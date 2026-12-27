@@ -134,7 +134,8 @@ fn main() {
         ),
     ];
     // The two columns, one with missing cells, and the key of the groups.
-    let key: Vec<i32> = (0..rows).map(|i| (i * 7_919 % GROUPS) as i32).collect();
+    // The missing cells, at the rows 7, 107, 207, and so on, fall into every group.
+    let key: Vec<i32> = (0..rows).map(|i| ((i + i / 100) % GROUPS) as i32).collect();
     let cors = Table::new(
         rows,
         Arc::new(["x", "y", "k"].into_iter().collect::<ColumnNames>()),

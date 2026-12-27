@@ -10,7 +10,7 @@ wording:
 - a formatter call, such as `format!`, `.join(`, `paste0(`, or an f-string;
 - a string literal of two or more words, the second in lowercase;
 - a raise outside the host's one bridge file, such as `Error::Other(`,
-  `Rf_error`, `stop(`, or `raise`;
+  `Rf_error`, `stop(`, or a `raise` of Python with an expression;
 - a code or a key of the core's catalog of messages, as a string literal or
   in brackets inside one;
 - in R, the argument `closing =` of a record, the closings that R's callers
@@ -107,7 +107,8 @@ RAISE = {
         r"(?<![\w.])(?:stop|warning|message|signalCondition|simpleError|simpleWarning"
         r"|simpleMessage|simpleCondition)\s*\("
     ),
-    "python": re.compile(r"\braise\b"),
+    # A `raise` without an expression passes on the error that is being handled.
+    "python": re.compile(r"\braise\b(?!\s*(?:;|$))"),
     "c": re.compile(r"\bRf_(?:error|errorcall|warning|warningcall)\s*\("),
 }
 # The argument `closing =` of a record in R, other than the default and the

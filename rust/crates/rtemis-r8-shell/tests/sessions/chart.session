@@ -373,3 +373,46 @@ r8> trial |> draw_survival(months, died, landmarks = ["a"])
     Expected: a number or a list of numbers, from 0 up
     Received: ["a"]
   Suggestion: write the times as in `[12, 24]`
+r8> labs |> draw_boxplot(crp, category = site)
+The chart leaves out 1 of 8 rows, whose value of `crp` is missing.
+box plot of crp by site, 7 values
+r8> p = labs |> draw_boxplot([crp, age], points = "all", show_mean = true)
+The chart leaves out 2 of 16 values, since `crp` or `age` is missing.
+p: box plot of crp and age, 14 values
+r8> labs |> draw_boxplot(site)
+`value` must be a column of numbers, not `site`, a character column. [chart_column_type]
+    labs |> draw_boxplot(site)
+                         ^^^^
+    Expected: a column of numbers
+    Received: `site`, a character column
+r8> labs |> draw_boxplot([crp, age], category = site)
+`category` must be left out where `value` names several columns. [chart_arguments]
+    labs |> draw_boxplot([crp, age], category = site)
+                                                ^^^^
+    Expected: left out where `value` names several columns
+    Received: given
+  Suggestion: write `group` in place of `category`, or name one column in `value`
+r8> labs |> draw_boxplot(crp, category = site, points = "some")
+`points` must be one of "outliers", "all", or "none", not "some". [value_problems_argument]
+    labs |> draw_boxplot(crp, category = site, points = "some")
+                                                        ^^^^^^
+  `points` [not_in_values]
+    Expected: one of "outliers", "all", or "none"
+    Received: "some"
+r8> labs |> draw_boxplot(crp, category = site, value_limits = 3)
+`value_limits` must be a list of two numbers, the lower first, not 3. [chart_option]
+    labs |> draw_boxplot(crp, category = site, value_limits = 3)
+                                                              ^
+    Expected: a list of two numbers, the lower first
+    Received: 3
+  Suggestion: write the limits as in `[0, 100]`
+r8> labs |> boxplot(crp)
+The shell has no function `boxplot`. [function_unknown]
+    labs |> boxplot(crp)
+            ^^^^^^^
+  Suggestion: labs |> draw_boxplot(crp)
+r8> labs |> geom_boxplot()
+The shell has no function `geom_boxplot`. [function_unknown]
+    labs |> geom_boxplot()
+            ^^^^^^^^^^^^
+  Suggestion: write it as in `labs |> draw_boxplot(crp, category = site)`

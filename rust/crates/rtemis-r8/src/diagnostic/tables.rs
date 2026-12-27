@@ -1129,6 +1129,8 @@ pub enum TableRefusal {
         differs: Box<ColumnDiffers>,
         /// Whether the type of the values marks the column `sensitive`.
         sensitive: bool,
+        /// Whether the type of the values declares the column.
+        declared: bool,
     },
     /// A column to bind with another fact than the first value's column.
     BindFact {
@@ -1894,6 +1896,8 @@ impl Refusal for TableRefusal {
                 call("R8::to_raven", &[("x", reference("x"))]),
                 "gives a raven of each value, which keeps its column types and its rules",
             )],
+            // A host without ravens gives a declared column no other type.
+            TableRefusal::BindColumn { declared: true, .. } if !s.has("R8::to_raven") => Vec::new(),
             TableRefusal::BindColumn {
                 column,
                 differs,
@@ -3167,6 +3171,7 @@ mod tests {
                 column: "a".into(),
                 differs: Box::new(ColumnDiffers::Type(None, None)),
                 sensitive: false,
+                declared: false,
             },
             TableRefusal::BindFact {
                 k: 2,
@@ -3188,6 +3193,7 @@ mod tests {
                     missing: false,
                 }),
                 sensitive: false,
+                declared: false,
             },
             TableRefusal::BindRows { rows: 9, limit: 3 },
             TableRefusal::ColumnNameInvalid {

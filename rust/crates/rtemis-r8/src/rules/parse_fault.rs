@@ -460,6 +460,15 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
             )
             .hint(phrase!["write ", Part::Expr(Box::new(written))])
         }
+        K::ArgumentRenamed { op, name, to, args } => {
+            let written = call(*op, logics(args, place)?);
+            must(
+                Part::Name((*name).to_string()),
+                "must be",
+                phrase!["written ", Part::Name((*to).to_string())],
+            )
+            .hint(phrase!["write ", Part::Expr(Box::new(written))])
+        }
         K::ArgumentNameNotAllowed {
             only, is_aggregate, ..
         } => {

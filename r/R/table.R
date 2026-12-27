@@ -3840,6 +3840,9 @@ r8deduplicate <- function(x, ..., by = NULL, verbosity = 1L) {
 #' numbers are all equal, has no correlation, which is missing. An infinite number makes a
 #' correlation by Pearson `NaN`, and has a rank for one by Spearman.
 #'
+#' `cor(x, y)` in [calc()] gives one correlation, as one value for a table or for each
+#' group of its rows.
+#'
 #' @param x An R8 table.
 #' @param columns Character: Integer and double columns, each once, at
 #'   least two and at most 1,000.

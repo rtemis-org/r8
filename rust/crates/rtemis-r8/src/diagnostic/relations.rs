@@ -57,22 +57,79 @@ impl Unmatched {
         crate::message::cut_text(&self.text, 40)
     }
 
-    /// The argument as the call writes it: `name = value`, or the value.
-    fn call_text(&self) -> String {
+    /// The argument as a call of the host writes it: `name = value`, or the value.
+    fn call_text(&self, s: &dyn Syntax) -> String {
         match &self.name {
-            Some(n) => format!("{n} = {}", self.shown_text()),
+            Some(n) => self.given_as(n, s),
             None => self.shown_text(),
         }
+    }
+
+    /// Its value as the argument of the parameter `parameter`.
+    fn given_as(&self, parameter: &str, s: &dyn Syntax) -> String {
+        s.argument(parameter, &source(&self.shown_text()))
+    }
+}
+
+/// An argument of a call of one of R8's functions, given by its name, of a host that
+/// hands over values and not the caller's code.
+pub struct NamedArgument {
+    /// Its name.
+    pub name: String,
+    /// Its value, where it is a text, a number, a logical value, nothing, or a list of
+    /// texts.
+    pub value: Option<CallExpr>,
+    /// The class of its value, as the host names it.
+    pub class: String,
+}
+
+impl NamedArgument {
+    /// The argument with the text of its value: the value itself, and the class of an
+    /// object or of a list of more than [`crate::problem::LISTED`] texts.
+    fn unmatched(self, s: &dyn Syntax) -> Unmatched {
+        let text = match self.value {
+            Some(CallExpr::Vector(items)) if items.len() > crate::problem::LISTED => None,
+            value => value.map(|v| s.call(&v)),
+        };
+        Unmatched {
+            name: Some(self.name),
+            text: text.unwrap_or_else(|| crate::diagnostic::call::data_object(&self.class)),
+        }
+    }
+}
+
+/// `(function, parameters, keyword, named, s) -> relation`: the
+/// [`Relation::CallArgumentsUnmatched`] of a call of R8's function `function`, whose
+/// arguments `named` hold one or more that match no parameter. `parameters` take an
+/// argument by position or by name, and `keyword` by name alone.
+pub fn arguments_unmatched(
+    function: &str,
+    parameters: Vec<String>,
+    keyword: Vec<String>,
+    named: Vec<NamedArgument>,
+    s: &dyn Syntax,
+) -> Relation {
+    let (known, unknown): (Vec<_>, Vec<_>) = named
+        .into_iter()
+        .partition(|a| parameters.contains(&a.name) || keyword.contains(&a.name));
+    let arguments: Vec<Unmatched> = unknown.into_iter().map(|a| a.unmatched(s)).collect();
+    Relation::CallArgumentsUnmatched {
+        function: format!("R8::{function}"),
+        parameters,
+        keyword,
+        given: known.into_iter().map(|a| a.name).collect(),
+        received: unmatched_received(&arguments, s),
+        arguments,
     }
 }
 
 /// The description of the arguments `arguments` that match no parameter, the
 /// Received of [`Relation::CallArgumentsUnmatched`]: each as the call writes
-/// it.
-pub fn unmatched_received(arguments: &[Unmatched]) -> Received {
+/// it in the syntax `s`.
+pub fn unmatched_received(arguments: &[Unmatched], s: &dyn Syntax) -> Received {
     let written: Vec<String> = arguments
         .iter()
-        .map(|a| format!("`{}`", a.call_text()))
+        .map(|a| format!("`{}`", a.call_text(s)))
         .collect();
     let text = match written.as_slice() {
         [one] => format!("the argument {one}"),
@@ -125,13 +182,24 @@ pub fn argument_missing(
 
 /// `(function, argument) -> parameter`: the parameter of R8's function `function` that
 /// means what the argument `argument` means in other software: `method` of R's `cor()` and
-/// of pandas' `corr()` is the `coefficient` of `pairwise_cor()`.
+/// of pandas' `corr()` is the `coefficient` of `pairwise_cor()`, `on` of pandas' `merge()`
+/// the `by` of `join()`, and `subset` of its `drop_duplicates()` that of `deduplicate()`.
 pub fn argument_elsewhere(function: &str, argument: &str) -> Option<&'static str> {
     match (function, argument) {
         ("R8::pairwise_cor", "method") => Some("coefficient"),
         ("R8::pairwise_cor", "na.rm" | "na_rm") => Some("skip_missing"),
+        ("R8::join", "on") | ("R8::deduplicate", "subset") => Some("by"),
         _ => None,
     }
+}
+
+/// `(function, argument, text) -> whether rows are left out`: what `use` of R's `cor()`,
+/// whose value has the text `text`, asks of `pairwise_cor()`, whose `skip_missing` leaves
+/// out the rows where a cell is missing; `None` for another argument.
+pub fn skips_missing_elsewhere(function: &str, argument: &str, text: &str) -> Option<bool> {
+    let rows = text.trim_matches(['"', '\'']);
+    let is_use = (function, argument) == ("R8::pairwise_cor", "use");
+    is_use.then(|| rtemis_r8_parser::is_of_complete_rows(rows))
 }
 
 /// What fixes an argument that matches no parameter.
@@ -145,6 +213,9 @@ enum Fix {
     /// The parameter that means what the argument means in other software
     /// ([`argument_elsewhere()`]).
     Elsewhere(String),
+    /// `skip_missing`, which is true, or left out, for the `use` of R's `cor()`
+    /// ([`skips_missing_elsewhere()`]).
+    SkipMissing(bool),
     /// The parameter whose name is nearest the argument's.
     Nearest(String),
     /// The inclusive bound `param` of a function whose bounds are inclusive,
@@ -218,6 +289,9 @@ fn unmatched_fixes(
             }
             if let Some(p) = argument_elsewhere(function, n) {
                 return Fix::Elsewhere(p.to_string());
+            }
+            if let Some(skips) = skips_missing_elsewhere(function, n, &a.text) {
+                return Fix::SkipMissing(skips);
             }
             let begun: Vec<&String> = free
                 .iter()
@@ -1307,18 +1381,18 @@ impl Refusal for Relation {
                         "`{}` must take its columns as one {}, not `{}` apart.",
                         s.call(&call(function, &[])),
                         sequence(s),
-                        a.call_text()
+                        a.call_text(s)
                     ),
                     None => match parameters.last() {
                         Some(last) => format!(
                             "The argument `{}` follows {}, the last parameter of `{}` that takes an argument by position.",
-                            a.call_text(),
+                            a.call_text(s),
                             s.name(last),
                             s.call(&call(function, &[]))
                         ),
                         None => format!(
                             "The argument `{}` has no name, and `{}` takes each argument by its name.",
-                            a.call_text(),
+                            a.call_text(s),
                             s.call(&call(function, &[]))
                         ),
                     },
@@ -1993,54 +2067,63 @@ impl Refusal for Relation {
                 given,
                 arguments,
                 ..
-            } if !are_columns(function, parameters, arguments) =>
-                unmatched_fixes(function, parameters, keyword, given, arguments)
-                .into_iter()
-                .zip(arguments)
-                .filter_map(|(fix, a)| {
-                    let n = a.name.as_deref().map(|n| s.name(n)).unwrap_or_default();
-                    let text = match fix {
-                        Fix::Full(p) => format!(
-                            "write `{p} = {}`, the parameter whose name begins with {n}",
-                            a.shown_text()
-                        ),
-                        Fix::Prefix(ps) => format!(
-                            "write the full name of {}, which {} begin with {n}",
-                            or_list(&names(&ps, s)),
-                            if ps.len() == 2 { "both" } else { "all" }
-                        ),
-                        Fix::Elsewhere(p) => format!("write `{p} = {}`", a.shown_text()),
-                        Fix::Nearest(p) => format!(
-                            "use the parameter {}, {}",
-                            s.name(&p),
-                            crate::name::nearest_clause(a.name.as_deref().unwrap_or_default(), &p)
-                        ),
-                        Fix::Inclusive { param, value } => format!(
-                            "write `{param} = {}`: the bounds {} and {} are inclusive",
-                            value.unwrap_or_else(|| format!(
+            } if !are_columns(function, parameters, arguments) => unmatched_fixes(
+                function, parameters, keyword, given, arguments,
+            )
+            .into_iter()
+            .zip(arguments)
+            .filter_map(|(fix, a)| {
+                let n = a.name.as_deref().map(|n| s.name(n)).unwrap_or_default();
+                let text = match fix {
+                    Fix::Full(p) => format!(
+                        "write `{}`, the parameter whose name begins with {n}",
+                        a.given_as(&p, s)
+                    ),
+                    Fix::Prefix(ps) => format!(
+                        "write the full name of {}, which {} begin with {n}",
+                        or_list(&names(&ps, s)),
+                        if ps.len() == 2 { "both" } else { "all" }
+                    ),
+                    Fix::Elsewhere(p) => format!("write `{}`", a.given_as(&p, s)),
+                    Fix::SkipMissing(true) => {
+                        let yes = CallExpr::Logical(true);
+                        format!("write `{}`", s.argument("skip_missing", &yes))
+                    }
+                    Fix::SkipMissing(false) => format!("leave {n} out"),
+                    Fix::Nearest(p) => format!(
+                        "use the parameter {}, {}",
+                        s.name(&p),
+                        crate::name::nearest_clause(a.name.as_deref().unwrap_or_default(), &p)
+                    ),
+                    Fix::Inclusive { param, value } => format!(
+                        "write `{}`: the bounds {} and {} are inclusive",
+                        s.argument(
+                            &param,
+                            &source(&value.unwrap_or_else(|| format!(
                                 "{} {} 1",
                                 a.shown_text(),
                                 if param == "min" { "+" } else { "-" }
-                            )),
-                            s.name("min"),
-                            s.name("max")
+                            )))
                         ),
-                        Fix::Name(p) => match parameters.last() {
-                            Some(last) => format!(
-                                "write `{p} = {}`: the parameters after {} take their arguments by name",
-                                a.shown_text(),
-                                s.name(last)
-                            ),
-                            None => format!(
-                                "write `{p} = {}`: each parameter takes its argument by name",
-                                a.shown_text()
-                            ),
-                        },
-                        Fix::None => return None,
-                    };
-                    Some(Suggestion::words(text))
-                })
-                .collect(),
+                        s.name("min"),
+                        s.name("max")
+                    ),
+                    Fix::Name(p) => match parameters.last() {
+                        Some(last) => format!(
+                            "write `{}`: the parameters after {} take their arguments by name",
+                            a.given_as(&p, s),
+                            s.name(last)
+                        ),
+                        None => format!(
+                            "write `{}`: each parameter takes its argument by name",
+                            a.given_as(&p, s)
+                        ),
+                    },
+                    Fix::None => return None,
+                };
+                Some(Suggestion::words(text))
+            })
+            .collect(),
             // The columns given apart, each after the first.
             Relation::CallArgumentsUnmatched { parameters, .. } => {
                 let items = ["a", "b"].map(|n| crate::ir::Logic::String(n.into()));
@@ -2092,7 +2175,12 @@ impl Refusal for Relation {
                 ..
             } => {
                 let changed = parent;
-                let repair = StaleNames { type_name, changed, through }.repair();
+                let repair = StaleNames {
+                    type_name,
+                    changed,
+                    through,
+                }
+                .repair();
                 vec![Suggestion::words(repair)]
             }
             Relation::UnknownType {
@@ -2120,10 +2208,7 @@ impl Refusal for Relation {
             Relation::ZoneRequired { function, .. } => vec![Suggestion::call(
                 call(
                     function,
-                    &[
-                        ("x", reference("x")),
-                        ("zone", CallExpr::from("UTC")),
-                    ],
+                    &[("x", reference("x")), ("zone", CallExpr::from("UTC"))],
                 ),
                 "reads them in the zone UTC",
             )],

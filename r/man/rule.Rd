@@ -126,7 +126,7 @@ same as \code{&&} and \code{||}), \code{\%in\%}, \code{if}, \code{is.na()}, \cod
 \code{log2()}, \code{log1p()}, \code{exp()}, \code{floor()}, \code{ceiling()}, \code{trunc()}, \code{round()},
 \code{as_integer()}, \code{as_double()},
 \code{min()}, \code{max()}, \code{pmin()}, \code{pmax()}, \code{sum()}, \code{mean()}, \code{median()},
-\code{quantile()}, \code{sd()}, \code{var()}, \code{n()}, \code{count()}, \code{na_count()}, \code{n_distinct()},
+\code{quantile()}, \code{sd()}, \code{var()}, \code{cor()}, \code{n()}, \code{count()}, \code{na_count()}, \code{n_distinct()},
 \code{first()}, \code{last()}, \code{all()}, \code{any()}, \code{subset()}, \code{is_subsequence()},
 \code{disjoint()}, \code{in_bounds()}, \code{non_decreasing()}, \code{non_increasing()},
 \code{paste0()} or \code{concat()}, \code{c()} of constants, \code{NA}, and \code{val()}; in an

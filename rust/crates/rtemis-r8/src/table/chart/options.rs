@@ -168,6 +168,82 @@ pub(super) static BARS: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
     of
 });
 
+/// The parameters of `draw_boxplot()`, which name the data by role, as those of `draw_bar()`.
+pub(super) static BOXES: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
+    let mut of = vec![
+        parameter("data", None, "The table whose columns the chart draws."),
+        ParamDef::Full(Param {
+            columns_of: Some("data".into()),
+            ..param(
+                "value",
+                Some(list(text(), 1)),
+                "The column of numbers that the boxes summarize, or a list of several, each with its box.",
+            )
+        }),
+        optional(column(
+            "category",
+            "A column whose values name the boxes; one box of every row if left out.",
+        )),
+        optional(column(
+            "group",
+            "A column whose values give each category several boxes, each group with its color.",
+        )),
+        flag(
+            "horizontal",
+            "Whether the boxes lie, with the categories from top to bottom.",
+        ),
+        option(
+            "points",
+            Some(choice(&["outliers", "all", "none"])),
+            "The values that have a point: `\"outliers\"`, the choice if left out, those past the ends of the whiskers; `\"all\"`; or `\"none\"`. A chart draws at most 10,000 of them.",
+        ),
+        flag(
+            "show_mean",
+            "Whether each box has a mark at the mean of its values.",
+        ),
+        option(
+            "order",
+            Some(choice(&["input", "mean", "median"])),
+            "The order of the categories: `\"input\"`, the choice if left out, that of `summarize()`; or by falling `\"mean\"` or `\"median\"` of their values.",
+        ),
+        palette(),
+        option(
+            "fill_alpha",
+            Some(number(Some(0.0), None, Some(1.0))),
+            "The opacity of the boxes, from 0 to 1; 0.25 if left out.",
+        ),
+        option(
+            "point_size",
+            Some(number(None, Some(0.0), None)),
+            "The width of a point in pixels; 5 if left out.",
+        ),
+        option(
+            "point_alpha",
+            Some(number(Some(0.0), None, Some(1.0))),
+            "The opacity of the points, from 0 to 1; 0.6 if left out.",
+        ),
+        option(
+            "value_limits",
+            None,
+            "The lowest and the highest value of the axis of the values, such as `[0, 100]`.",
+        ),
+        option(
+            "category_label",
+            Some(text()),
+            "The label of the axis of the categories; the column's description or name if left out.",
+        ),
+        option(
+            "value_label",
+            Some(text()),
+            "The label of the axis of the values; the column's description or name, with its unit, if left out.",
+        ),
+        option("title", Some(text()), "The title of the chart."),
+        zoom(),
+    ];
+    of.extend(legend());
+    of
+});
+
 /// The parameters of `draw_survival()`.
 pub(super) static SURVIVAL: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
     let shown = |name, description: &str| {

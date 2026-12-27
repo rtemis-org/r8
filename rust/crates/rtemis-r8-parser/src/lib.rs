@@ -31,7 +31,7 @@ pub use name::{
 pub use operator::Operator;
 pub use parse::{
     DEFAULT_COEFFICIENT, Tokens, infix_precedence, is_dotted_name, is_expression_function,
-    is_infix, parse,
+    is_infix, is_of_complete_rows, parse,
 };
 pub use spelling::{
     ArgumentOrder, Form, foreign_function, foreign_replacement, is_na_rm_allowed,

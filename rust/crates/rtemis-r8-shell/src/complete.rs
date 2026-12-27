@@ -847,13 +847,14 @@ mod tests {
             at("labs |>\n  dr‸"),
             [
                 "draw_bar(",
+                "draw_boxplot(",
                 "draw_histogram(",
                 "draw_scatter(",
                 "draw_survival(",
                 "drop("
             ]
         );
-        assert_eq!(at("labs |> ‸").len(), 19);
+        assert_eq!(at("labs |> ‸").len(), 20);
         assert_eq!(at("labs ‸"), [""; 0]);
         assert_eq!(at("labs |> filter(crp > 1‸"), [""; 0]);
         assert_eq!(at("labs # l‸"), [""; 0]);

@@ -137,3 +137,11 @@ ran_in_r <- function(expr) {
   expect(said, "The call raised no message of the class `r8_cost`.")
   value
 }
+
+# The value of the call that the message of the condition `e` suggests, for the
+# table `x`.
+suggested <- function(e, x) {
+  text <- sub(".*Suggestion: ", "", conditionMessage(e))
+  code <- sub("\\) (gives|states) .*", ")", text)
+  eval(str2lang(code), list(x = x), asNamespace("R8"))
+}

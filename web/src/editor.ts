@@ -1,7 +1,7 @@
 /** An editor of a script, whose answers come from the language server of a session. */
 
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
-import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory } from "@codemirror/commands";
 import { bracketMatching, indentUnit } from "@codemirror/language";
 import { type Diagnostic, setDiagnostics } from "@codemirror/lint";
 import {
@@ -151,7 +151,9 @@ export class ScriptEditor {
   }
 
   set text(insert: string) {
-    this.view.dispatch({ changes: { from: 0, to: this.view.state.doc.length, insert } });
+    const changes = { from: 0, to: this.view.state.doc.length, insert };
+    // One undo of its own, which keeps the text typed before it.
+    this.view.dispatch({ changes, annotations: isolateHistory.of("full") });
   }
 
   /** Writes `text` after the script, on a line of its own, with the cursor after it. */
@@ -162,6 +164,7 @@ export class ScriptEditor {
     this.view.dispatch({
       changes: { from: doc.length, insert },
       selection: { anchor: end },
+      annotations: isolateHistory.of("full"),
       scrollIntoView: true,
     });
   }

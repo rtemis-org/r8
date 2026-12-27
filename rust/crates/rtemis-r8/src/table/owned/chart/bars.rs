@@ -3,38 +3,12 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::{Call, complete, limits_of, text_of, written};
+use super::placed::{BY_ROLE, Lacking};
+use super::{Call, text_of};
 use crate::ir::Literal;
 use crate::table::chart::refusal::Why;
-use crate::table::chart::{Chart, ChartColumn, Data, Parts, Role, grouped};
-use crate::table::owned::extract::taken;
-use crate::table::owned::{FactorColumn, Notes, OwnedColumn, Table, TableError};
-
-/// The options that stand in a document under the name of a side of the chart.
-const BY_ROLE: [&str; 5] = [
-    "category",
-    "value",
-    "category_label",
-    "value_label",
-    "value_limits",
-];
-
-/// The rows of a table by a column: the texts of its groups in their order, and the
-/// position among them of the group of each row.
-struct Groups {
-    texts: Vec<String>,
-    of_row: Vec<usize>,
-}
-
-impl Groups {
-    /// The factor of `codes`, positions among the groups, from 0.
-    fn factor(&self, codes: impl Iterator<Item = usize>) -> OwnedColumn {
-        let codes: Vec<i32> = codes.map(|c| c as i32 + 1).collect();
-        let levels = self.texts.iter().map(|t| Box::from(t.as_str())).collect();
-        let made = FactorColumn::new(codes.into(), levels, false);
-        OwnedColumn::Factor(made.expect("distinct texts, and a code of one for each row"))
-    }
-}
+use crate::table::chart::{Chart, ChartColumn, Data, Parts, Role};
+use crate::table::owned::{Notes, OwnedColumn, Table, TableError};
 
 impl Table {
     /// The bars that `call` states: the value of each row, which has a category, and a
@@ -49,47 +23,25 @@ impl Table {
             return Err(TableError::Parts(why));
         };
         call.numbers("value", &value, false)?;
-        let limits = match call.given("value_limits") {
-            Some(l) => Some(limits_of(l, false).ok_or_else(|| {
-                let (given, is_time) = (written(l), false);
-                call.refused("value_limits", Why::Limits { given, is_time })
-            })?),
-            None => None,
-        };
+        let limits = call.value_limits()?;
 
         // The rows that have a category and a group, and then those that have a value.
         let mut is_named = vec![true; self.rows()];
-        let mut is_infinite = false;
-        let mut lacking: Vec<String> = Vec::new();
-        let mut check = |i: usize, is_complete: &mut [bool]| {
-            let is_lacking = complete(&self.columns()[i], is_complete, &mut is_infinite);
-            if is_lacking && !lacking.contains(&call.name(i)) {
-                lacking.push(call.name(i));
-            }
-        };
+        let mut lacking = Lacking::default();
         for &i in [of].iter().chain(&group) {
-            check(i, &mut is_named);
+            lacking.check(call, i, &mut is_named);
         }
         let mut is_drawn = is_named.clone();
         for &i in &value {
-            check(i, &mut is_drawn);
+            lacking.check(call, i, &mut is_drawn);
         }
         let drawn = is_drawn.iter().filter(|d| **d).count() as u64;
         if drawn == 0 {
             return Err(call.without_points([of].iter().chain(&group).chain(&value)));
         }
-        call.check_groups("category", &[of], &is_named)?;
-        call.check_groups("group", &group, &is_named)?;
-
-        let rows = (0..).zip(&is_named).filter(|(_, is)| **is);
-        let rows: Vec<u32> = rows.map(|(i, _)| i).collect();
-        let groups_of = |i: usize| -> Result<Groups, TableError> {
-            let kept = taken([&self.columns()[i]].into_iter(), &rows, 1)?;
-            let (texts, of_row) = grouped(&kept[0]);
-            Ok(Groups { texts, of_row })
-        };
-        let categories = groups_of(of)?;
-        let groups = group.first().map(|&i| groups_of(i)).transpose()?;
+        let placed = call.placed(&[of], &group, &is_named)?;
+        let (rows, groups) = (placed.rows, placed.groups);
+        let categories = placed.categories.expect("a chart of a category");
         // The category and the group of each row, and the number of rows of each bar.
         let bar = |row: usize| {
             let group = groups.as_ref().map_or(0, |g| g.of_row[row]);
@@ -151,22 +103,9 @@ impl Table {
             config.push(("group", add(call.name(i), cells, Role::Group)));
         }
 
-        let label = |option: &str, left_out: String| match call.given(option) {
-            Some(l) => l.clone(),
-            None => text_of(left_out),
-        };
-        let of_category = label("category_label", self.label(of));
-        let of_value = value
-            .first()
-            .map_or("Count".to_string(), |&i| self.label(i));
-        let of_value = label("value_label", of_value);
-        // The document names the labels by the side at which each stands.
-        let (across, up) = match call.given("horizontal") {
-            Some(Literal::Logical(true)) => (of_value, of_category),
-            _ => (of_category, of_value),
-        };
-        config.extend([("xlab", across), ("ylab", up)]);
-        config.extend(limits.map(|l| ("ylim", l)));
+        let of_value = value.first().map_or("Count".into(), |&i| self.label(i));
+        config.extend(call.labels_by_side(Some(self.label(of)), Some(of_value)));
+        config.extend(limits);
         call.add_options(&mut config, &BY_ROLE);
         let by = [of].iter().chain(&group).map(|&i| call.name(i)).collect();
         let chart = Chart(Arc::new(Parts {
@@ -180,7 +119,7 @@ impl Table {
         let rows = self.rows() as u64;
         Ok((
             chart,
-            call.left_out(rows - drawn, rows, lacking, is_infinite),
+            call.left_out(rows - drawn, rows, lacking.columns, lacking.is_infinite),
         ))
     }
 }

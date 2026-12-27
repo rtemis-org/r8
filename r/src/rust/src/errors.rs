@@ -503,7 +503,10 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
                 received: if arguments.is_empty() {
                     received()?
                 } else {
-                    rtemis_r8::diagnostic::relations::unmatched_received(&arguments)
+                    rtemis_r8::diagnostic::relations::unmatched_received(
+                        &arguments,
+                        &rtemis_r8::problem::RSyntax,
+                    )
                 },
                 arguments,
             }

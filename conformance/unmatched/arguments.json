@@ -251,6 +251,46 @@
         "received": "the argument `exclusive_min = k`",
         "suggestions": ["write `min = k + 1`: the bounds `min` and `max` are inclusive"]
       }
+    },
+    {
+      "id": "the-keys-of-a-merge",
+      "description": "`on` of pandas' `merge()` is the `by` of `join()`.",
+      "op": "unmatched",
+      "input": {
+        "host": "R",
+        "function": "R8::join",
+        "parameters": ["x", "y"],
+        "keyword": ["by", "how"],
+        "given": [],
+        "arguments": [{ "name": "on", "text": "\"id\"" }]
+      },
+      "expect": {
+        "code": "call_arguments_unmatched",
+        "headline": "`on` is not a parameter of `r8join()`.",
+        "expected": "arguments of `x` and `y` by position or by name, and of `by` and `how` by their full names",
+        "received": "the argument `on = \"id\"`",
+        "suggestions": ["write `by = \"id\"`"]
+      }
+    },
+    {
+      "id": "the-columns-of-duplicates",
+      "description": "`subset` of pandas' `drop_duplicates()` is the `by` of `deduplicate()`.",
+      "op": "unmatched",
+      "input": {
+        "host": "R",
+        "function": "R8::deduplicate",
+        "parameters": ["x"],
+        "keyword": ["by", "verbosity"],
+        "given": [],
+        "arguments": [{ "name": "subset", "text": "\"id\"" }]
+      },
+      "expect": {
+        "code": "call_arguments_unmatched",
+        "headline": "`subset` is not a parameter of `r8deduplicate()`.",
+        "expected": "arguments of `x` by position or by name, and of `by` and `verbosity` by their full names",
+        "received": "the argument `subset = \"id\"`",
+        "suggestions": ["write `by = \"id\"`"]
+      }
     }
   ]
 }

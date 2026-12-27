@@ -3,7 +3,7 @@
 //! has one name for each function.
 
 use rtemis_r8::chart::ChartKind;
-use rtemis_r8::diagnostic::relations::argument_elsewhere;
+use rtemis_r8::diagnostic::relations::{argument_elsewhere, skips_missing_elsewhere};
 use rtemis_r8::ir::{Operator, ParamDef};
 use rtemis_r8::rules::fault::{code, phrase_of};
 use rtemis_r8::rules::{Part, Phrase};
@@ -80,6 +80,10 @@ const HISTOGRAM: Habit = function(
     "labs |> draw_histogram(crp)",
 );
 const BARS: Habit = function(ChartKind::Bars.function(), "labs |> draw_bar(site)");
+const BOXES: Habit = function(
+    ChartKind::Boxes.function(),
+    "labs |> draw_boxplot(crp, category = site)",
+);
 const SURVIVAL: Habit = function(
     ChartKind::Survival.function(),
     "trial |> draw_survival(months, died)",
@@ -88,7 +92,7 @@ const TYPE_OF: Habit = function("type_of", "type_of(labs)");
 /// Names of functions of R, dplyr, data.table, pandas, and polars that have a
 /// counterpart in r8, in code-point order. A name near a function of r8, such as
 /// `summarise`, or with a word of one, such as `read_csv`, needs no row.
-const HABITS: [(&str, Habit); 66] = [
+const HABITS: [(&str, Habit); 71] = [
     ("View", Habit::View),
     ("agg", SUMMARIZE),
     ("aggregate", SUMMARIZE),
@@ -96,9 +100,13 @@ const HABITS: [(&str, Habit); 66] = [
     ("arrange", SORT),
     ("assign", SET),
     ("barplot", BARS),
+    ("boxplot", BOXES),
     ("c", Habit::List),
     ("class", TYPE_OF),
+    ("cor", PAIRWISE_COR),
+    ("corr", PAIRWISE_COR),
     ("correlate", PAIRWISE_COR),
+    ("correlation", PAIRWISE_COR),
     ("countplot", BARS),
     ("del", Habit::Remove),
     ("delete", Habit::Remove),
@@ -112,6 +120,7 @@ const HABITS: [(&str, Habit); 66] = [
     ("full_join", join("how = \"full\"")),
     ("fwrite", WRITE),
     ("geom_bar", BARS),
+    ("geom_boxplot", BOXES),
     ("geom_col", BARS),
     ("geom_histogram", HISTOGRAM),
     ("geom_point", SCATTER),
@@ -223,10 +232,13 @@ impl Session {
         for a in arguments {
             // A name in backticks keeps them.
             let name = a.name().map(|n| part(n.span(), text));
-            let own = name.map(|n| {
-                let qualified = ["R8::", function].concat();
-                argument_elsewhere(&qualified, n).unwrap_or(n)
-            });
+            let qualified = ["R8::", function].concat();
+            let value = part(a.value().span(), text);
+            if let Some(skips) = name.and_then(|n| skips_missing_elsewhere(&qualified, n, value)) {
+                named.extend(skips.then(|| "skip_missing = true".to_string()));
+                continue;
+            }
+            let own = name.map(|n| argument_elsewhere(&qualified, n).unwrap_or(n));
             match own.and_then(|n| params.iter().find(|p| p.name() == n)) {
                 Some(p) => named.push(format!(
                     "{} = {}",
@@ -526,6 +538,14 @@ mod tests {
                 "pairwise_cor([age, crp], coefficient = \"spearman\")",
             ),
             ("labs |> correlate([age, crp])", "pairwise_cor([age, crp])"),
+            (
+                "labs |> corr([age, crp], use = \"pairwise.complete.obs\")",
+                "pairwise_cor([age, crp], skip_missing = true)",
+            ),
+            (
+                "labs |> correlation([age, crp], method = \"spearman\")",
+                "pairwise_cor([age, crp], coefficient = \"spearman\")",
+            ),
             ("labs |> sort(desc(crp))", "sort(crp, descending = crp)"),
             (
                 "labs |> group_by(site)",

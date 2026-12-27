@@ -1182,17 +1182,17 @@ fn run_unmatched(case: &Value) -> Option<String> {
             text: a["text"].as_str().unwrap_or_default().to_string(),
         })
         .collect();
+    let s: &dyn Syntax = match need!(input["host"].as_str(), "`input.host`") {
+        "R" => &RSyntax,
+        _ => &Neutral,
+    };
     let relation = Relation::CallArgumentsUnmatched {
         function: need!(input["function"].as_str(), "`input.function`").to_string(),
         parameters: strings("parameters"),
         keyword: strings("keyword"),
         given: strings("given"),
-        received: unmatched_received(&arguments),
+        received: unmatched_received(&arguments, s),
         arguments,
-    };
-    let s: &dyn Syntax = match need!(input["host"].as_str(), "`input.host`") {
-        "R" => &RSyntax,
-        _ => &Neutral,
     };
     let d = Diagnostic::refusal(&relation, s);
     let got = serde_json::json!({

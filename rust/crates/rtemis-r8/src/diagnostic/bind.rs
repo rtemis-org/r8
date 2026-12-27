@@ -5,6 +5,7 @@ use std::borrow::Cow;
 
 use super::Suggestion;
 use super::call::{CallExpr, call, field_type, logical, reference, variable};
+use crate::ir::build::with_na;
 use crate::ir::notation::{column_notation, notation};
 use crate::ir::{FieldType, RuleDef};
 use crate::message::group_digits;
@@ -139,7 +140,9 @@ impl ColumnDiffers {
         }
     }
 
-    /// The call that resolves differing levels of `column`: for an unordered
+    /// The call that resolves the difference of `column`: for two types of one kind, or of
+    /// integers and doubles, one type; for two zones, the first value's zone; and for
+    /// differing levels, of an unordered
     /// column, the open factor, whose levels each value carries and a bind
     /// combines; for an ordered column whose levels are the first value's in
     /// another order, the first value's type, to which `reorder_levels` re-codes
@@ -151,14 +154,25 @@ impl ColumnDiffers {
         sensitive: bool,
         s: &dyn Syntax,
     ) -> Option<Suggestion> {
-        let ColumnDiffers::Levels {
-            first,
-            found,
-            ty,
-            missing,
-        } = self
-        else {
-            return None;
+        let columns = [column.to_string()];
+        let (first, found, ty, missing) = match self {
+            ColumnDiffers::Levels {
+                first,
+                found,
+                ty,
+                missing,
+            } => (first, found, ty, missing),
+            ColumnDiffers::Type(a, b) => return one_type(&columns, a.as_ref()?, b.as_ref()?, s),
+            ColumnDiffers::Zone(first, _) => {
+                let zoned = FieldType::Posixct {
+                    zone: Some(first.as_deref()?.into()),
+                    round_to_microsecond: false,
+                };
+                return Some(Suggestion::call(
+                    retyped(&columns, &with_na(zoned, true), Some("convert_zones"), s)?,
+                    "gives each value's date-times the first value's zone, at the same instants",
+                ));
+            }
         };
         let (_, ordered) = ty.as_ref()?.factor_parts().unwrap_or_default();
         if !ordered {
@@ -167,7 +181,7 @@ impl ColumnDiffers {
                 missing: *missing,
             };
             return Some(Suggestion::call(
-                retyped(&[column.to_string()], &open, None, s)?,
+                retyped(&columns, &open, None, s)?,
                 "declares the column's levels open in each value, which a bind combines",
             ));
         }
@@ -184,10 +198,32 @@ impl ColumnDiffers {
             missing: *missing,
         };
         Some(Suggestion::call(
-            retyped(&[column.to_string()], &ty, Some("reorder_levels"), s)?,
+            retyped(&columns, &ty, Some("reorder_levels"), s)?,
             "gives each value the first value's order of levels",
         ))
     }
+}
+
+/// `(columns, first, found, syntax) -> suggestion`: the call that gives the column of
+/// each value one type, where its types are `first` and `found`: that of their kind, and
+/// doubles for integers beside doubles; `None` for two other kinds, such as texts and
+/// numbers.
+fn one_type(
+    columns: &[String],
+    first: &FieldType,
+    found: &FieldType,
+    s: &dyn Syntax,
+) -> Option<Suggestion> {
+    use ColumnKind::{Double, Integer};
+    let kind = match (ColumnKind::of(first)?, ColumnKind::of(found)?) {
+        (Integer, Double) | (Double, Integer) => Double,
+        (a, b) if a == b => a,
+        _ => return None,
+    };
+    Some(Suggestion::call(
+        retyped(columns, &kind.default_type()?, None, s)?,
+        "gives the column of each value one type",
+    ))
 }
 
 /// The type `ty` of a column as its call, or, for a factor whose levels are

@@ -1,6 +1,6 @@
 //! What a chart refuses, and what it says of the points that it leaves out.
 
-use super::{ChartKind, MOST_POINTS};
+use super::{ChartKind, MOST_BOX_POINTS, MOST_POINTS};
 use crate::diagnostic::{
     Diagnostic, MISSING_VALUES, Object, PairKind, Received, Refusal, Severity, Suggestion,
 };
@@ -58,6 +58,8 @@ pub(crate) enum Why {
         given: String,
         is_time: bool,
     },
+    /// Every value beside its box is asked for, and they are more than a box plot draws.
+    EveryValue { values: u64 },
     /// The times to label are not numbers from 0 up; the argument, as the core writes it.
     Landmarks { given: String },
     /// The chart has more points than a page draws.
@@ -77,6 +79,8 @@ pub(crate) enum Excluded {
     Group,
     /// Several columns of `y`, whose points the color tells apart.
     SeveralY,
+    /// Several columns of `value`, each of which has its own place along the axis.
+    SeveralValues,
     /// A horizontal axis of dates or date-times, whose unit is another than that of `y`.
     Times,
 }
@@ -134,6 +138,7 @@ impl Why {
                 match by {
                     Excluded::Group => "left out where `group` is given",
                     Excluded::SeveralY => "left out where `y` names several columns",
+                    Excluded::SeveralValues => "left out where `value` names several columns",
                     Excluded::Times => "left out where `x` holds dates or date-times",
                 }
                 .to_string(),
@@ -153,6 +158,14 @@ impl Why {
                 }
                 .to_string(),
                 given.clone(),
+            ),
+            Why::EveryValue { values } => (
+                format!(
+                    "{} for more than {} values",
+                    or_list(&["outliers", "none"].map(|n| s.string(n))),
+                    group_digits(MOST_BOX_POINTS)
+                ),
+                format!("{} for {}", s.string("all"), group_digits(*values)),
             ),
             Why::Landmarks { given } => (
                 "a number or a list of numbers, from 0 up".to_string(),
@@ -192,6 +205,7 @@ impl Refusal for ChartRefusal {
             Why::Negative { .. }
             | Why::Limits { .. }
             | Why::Landmarks { .. }
+            | Why::EveryValue { .. }
             | Why::DensityOfTimes => "chart_option",
             Why::Groups { .. } => "chart_groups",
             Why::Rows { .. } => "chart_rows",
@@ -311,6 +325,9 @@ impl Refusal for ChartRefusal {
                 Excluded::SeveralY => {
                     "leave out `color`, or name one column in `y`, since the color of a point tells the columns apart"
                 }
+                Excluded::SeveralValues => {
+                    "write `group` in place of `category`, or name one column in `value`"
+                }
                 Excluded::Times => "leave out `equal_axes`",
             },
             Why::DensityOfTimes => {
@@ -320,6 +337,7 @@ impl Refusal for ChartRefusal {
                 "write the limits as in `[\"2026-01-01\", \"2026-12-31\"]`"
             }
             Why::Limits { .. } => "write the limits as in `[0, 100]`",
+            Why::EveryValue { .. } => "leave out `points` to draw the outliers alone",
             Why::Landmarks { .. } => "write the times as in `[12, 24]`",
             Why::Points { .. } => "keep fewer rows with `filter()` before the chart",
             Why::NoPoints { rows: 0, .. } => return Vec::new(),
@@ -344,6 +362,8 @@ pub(crate) struct PointsMissing {
     pub left_out: u64,
     /// The points of the chart with those left out, or the rows of a histogram.
     pub of: u64,
+    /// Whether a chart of several columns of values counts each value of a row.
+    pub of_values: bool,
     /// The columns in which a value is missing.
     pub columns: Vec<String>,
     /// Whether an infinite value leaves one of them out.
@@ -353,21 +373,28 @@ pub(crate) struct PointsMissing {
 impl PointsMissing {
     /// The message, for information.
     pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
-        let (one, several) = match self.kind {
-            ChartKind::Scatter => ("point", "points"),
-            // "Of 8 values, whose value" would give one word two meanings.
-            ChartKind::Histogram | ChartKind::Bars | ChartKind::Survival => ("row", "rows"),
+        let left_out = group_digits(self.left_out);
+        let columns = or_list(&listed_names(&self.columns, s));
+        let state = match self.is_infinite {
+            true => "missing or infinite",
+            false => "missing",
         };
-        let headline = format!(
-            "The chart leaves out {} of {}, whose value of {} is {}.",
-            group_digits(self.left_out),
-            pluralize(self.of, one, several),
-            or_list(&listed_names(&self.columns, s)),
-            match self.is_infinite {
-                true => "missing or infinite",
-                false => "missing",
+        // "Of 8 values, whose value" would give one word two meanings.
+        let headline = match (self.of_values, self.kind) {
+            (true, _) => {
+                let of = pluralize(self.of, "value", "values");
+                format!("The chart leaves out {left_out} of {of}, since {columns} is {state}.")
             }
-        );
+            (false, kind) => {
+                let of = match kind {
+                    ChartKind::Scatter => pluralize(self.of, "point", "points"),
+                    _ => pluralize(self.of, "row", "rows"),
+                };
+                format!(
+                    "The chart leaves out {left_out} of {of}, whose value of {columns} is {state}."
+                )
+            }
+        };
         Diagnostic {
             function: Some(self.kind.qualified().to_string()),
             ..Diagnostic::new(
@@ -376,6 +403,28 @@ impl PointsMissing {
                 Severity::Info,
                 headline,
             )
+        }
+    }
+}
+
+/// The outliers that a box plot leaves out, since they are more than it draws.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct OutliersMissing {
+    pub outliers: u64,
+}
+
+impl OutliersMissing {
+    /// The message, for information.
+    pub fn record(&self, _: &dyn Syntax) -> Diagnostic {
+        let headline = format!(
+            "The chart draws its boxes without their {} outliers, since it draws at most {} points.",
+            group_digits(self.outliers),
+            group_digits(MOST_BOX_POINTS)
+        );
+        let function = ChartKind::Boxes.qualified().to_string();
+        Diagnostic {
+            function: Some(function),
+            ..Diagnostic::new("chart_outliers", MISSING_VALUES, Severity::Info, headline)
         }
     }
 }

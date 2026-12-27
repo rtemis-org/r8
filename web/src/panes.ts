@@ -181,9 +181,49 @@ export class Values {
   }
 }
 
+/** The pages of the help that a way back leads to. */
+const EARLIER = 50;
+
+/** A field that shows the functions of `list` whose name or line has each word of its text, and
+ * the groups that hold them. Enter opens the first one. */
+function finder(list: readonly Element[]): HTMLElement {
+  const field = element("input") as HTMLInputElement;
+  field.type = "search";
+  field.placeholder = "Find a function";
+  field.setAttribute("aria-label", "Find a function");
+  const none = element("p", "r8-empty");
+  none.setAttribute("role", "status");
+  field.oninput = () => {
+    const words = field.value.toLowerCase().split(/\s+/);
+    let group: HTMLElement | undefined;
+    let count = 0;
+    for (const part of list as readonly HTMLElement[]) {
+      if (part.matches("h2")) {
+        group = part;
+        part.hidden = true;
+      }
+      if (!part.matches("p")) continue;
+      const text = part.textContent.toLowerCase();
+      part.hidden = !words.every((word) => text.includes(word));
+      if (part.hidden) continue;
+      count += 1;
+      if (group) group.hidden = false;
+    }
+    none.textContent = count === 0 ? `No function matches \u201c${field.value.trim()}\u201d.` : "";
+  };
+  field.onkeydown = ({ key }) => {
+    if (key === "Enter") list.find((p) => p.matches("p:not([hidden])"))?.querySelector("a")?.click();
+  };
+  return element("div", "r8-find", field, none);
+}
+
 /** The help of r8's functions, whose links open further pages in the same pane. */
 export class Help {
   readonly element = element("div", "r8-help");
+  /** The pages before the one that shows, the latest last, each with its place. */
+  readonly #earlier: { html: string; parts: Node[]; top: number }[] = [];
+  /** The page that shows, as r8 wrote it. */
+  #shown = "";
   readonly #ask: (topic?: string) => Promise<HelpPage | null>;
 
   /** `ask` gives a page as `ScriptEditor.help()` does. */
@@ -194,8 +234,9 @@ export class Help {
   /** Shows the help of `topic`, of the function at the cursor where none is given, or the list
    * of all functions where there is no such help. */
   async open(topic?: string): Promise<void> {
-    const page = (await this.#ask(topic)) ?? (await this.#ask(""));
-    if (!page) return;
+    const found = await this.#ask(topic);
+    const page = found ?? (await this.#ask(""));
+    if (!page || page.html === this.#shown) return;
     // A page's security policy can refuse a style that the text of an element states, and takes
     // the same one from a script.
     const html = page.html.replace(/ style="color:var\(--vscode-([\w-]+)\);"/g, ' data-color="$1"');
@@ -204,8 +245,28 @@ export class Help {
       colored.style.color = `var(--vscode-${colored.dataset["color"]})`;
     }
     for (const link of body.querySelectorAll("a")) this.#link(link);
+    if (topic === "" || !found) body.querySelector("h1")?.after(finder([...body.children]));
+    if (this.#shown) {
+      const { childNodes, scrollTop } = this.element;
+      this.#earlier.push({ html: this.#shown, parts: [...childNodes], top: scrollTop });
+      if (this.#earlier.length > EARLIER) this.#earlier.shift();
+      const back = element("button", "r8-back", "\u2190 Back") as HTMLButtonElement;
+      back.type = "button";
+      back.onclick = () => this.#back();
+      body.querySelector("header")?.prepend(back);
+    }
+    this.#shown = page.html;
     this.element.replaceChildren(...body.childNodes);
     this.element.scrollTop = 0;
+  }
+
+  /** Shows the page before, as it stood. */
+  #back(): void {
+    const earlier = this.#earlier.pop();
+    if (!earlier) return;
+    this.#shown = earlier.html;
+    this.element.replaceChildren(...earlier.parts);
+    this.element.scrollTop = earlier.top;
   }
 
   #link(link: HTMLAnchorElement): void {

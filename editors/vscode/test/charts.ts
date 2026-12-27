@@ -71,6 +71,22 @@ export const CHARTS = {
     },
     texts: ["north", "south", "F", "M", "Mean CRP"],
   },
+  boxplot: {
+    document: {
+      type: "boxplot",
+      data: {
+        variables: ["north", "south"],
+        levels: ["F", "M"],
+        cells: [
+          { variable: "north", level: "F", stats: [1, 3, 5, 7, 9], n: 10, range: [1, 30], mean: 7.5, points: [{ value: 30, id: "4", index: 4 }] },
+          { variable: "north", level: "M", stats: [2, 4, 6, 8, 10], n: 9, range: [2, 10], mean: 6, points: [] },
+          { variable: "south", level: "F", stats: [1, 2, 3, 4, 5], n: 5, range: [1, 5], mean: 3, points: [] },
+        ],
+      },
+      config: { xlab: "Site", ylab: "CRP", boxpoints: "outliers", mean_marker: true },
+    },
+    texts: ["north", "south", "F", "M", "Site", "CRP"],
+  },
   survival: {
     document: {
       type: "survival",

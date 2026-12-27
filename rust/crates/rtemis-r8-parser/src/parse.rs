@@ -644,6 +644,8 @@ impl Tokens {
         let mut named: Option<Built> = None;
         let mut na_rm: Option<SourceSpan> = None;
         let mut wrong = false;
+        // The name in another language of an argument given, and the one here.
+        let mut renamed: Option<(&'static str, &'static str)> = None;
         for a in args {
             match a.name.as_deref() {
                 None => {
@@ -655,7 +657,13 @@ impl Tokens {
                 }
                 // The word of R, Python, and others for the coefficient.
                 Some("method") if op == Operator::Cor && named.is_none() => {
-                    (wrong, named) = (true, Some(a.value));
+                    renamed.get_or_insert(("method", name));
+                    named = Some(a.value);
+                }
+                // R's choice of the rows where a cell is missing.
+                Some("use") if op == Operator::Cor && na_rm.is_none() => {
+                    renamed.get_or_insert(("use", NA_RM));
+                    na_rm = leaves_missing_out(&a.value.0).then_some(a.at);
                 }
                 Some(n) if n == name => match named {
                     Some(_) => wrong = true,
@@ -702,15 +710,24 @@ impl Tokens {
                 }
             }
         }
-        wrong |= named.is_none() && out.len() == before + 1;
+        // A third column of `cor()` is no coefficient without its name.
+        let is_meant =
+            |x: &Built| op != Operator::Cor || matches!(x.0.kind(), ParsedExprKind::String(_));
+        wrong |= named.is_none() && out.len() == before + 1 && out.last().is_some_and(is_meant);
         let is_default = |x: &Built| {
             op == Operator::Cor
                 && matches!(x.0.kind(), ParsedExprKind::String(s) if **s == *DEFAULT_COEFFICIENT)
         };
-        out.extend(named.filter(|x| wrong || !is_default(x)));
-        if wrong {
+        let is_refused = wrong || renamed.is_some();
+        out.extend(named.filter(|x| is_refused || !is_default(x)));
+        if is_refused {
             let args = out.into_iter().map(|a| a.0).collect();
-            return Err(refuse(K::ArgumentNameRequired { op, name, args }, whole));
+            let args = skipping(args, na_rm);
+            let kind = match renamed {
+                Some((name, to)) => K::ArgumentRenamed { op, name, to, args },
+                None => K::ArgumentNameRequired { op, name, args },
+            };
+            return Err(refuse(kind, whole));
         }
         if let Some(at) = na_rm {
             out = vec![self.node(Operator::NaRm, out, at, at)?];
@@ -887,6 +904,30 @@ const NA_RM: &str = "skip_missing";
 /// The `coefficient` of a call of `cor()` that states none.
 pub const DEFAULT_COEFFICIENT: &str = "pearson";
 
+/// Whether `rows`, the `use` of R's `cor()`, leaves out the rows where a cell is missing:
+/// `"complete.obs"`, `"pairwise.complete.obs"`, or a start of the second.
+pub fn is_of_complete_rows(rows: &str) -> bool {
+    rows.contains("complete") || rows.starts_with("pair")
+}
+
+/// [`is_of_complete_rows()`] of the argument `x`.
+fn leaves_missing_out(x: &ParsedExpr) -> bool {
+    matches!(x.kind(), ParsedExprKind::String(rows) if is_of_complete_rows(rows))
+}
+
+/// The arguments `args` of an aggregate, with `skip_missing = true` where `at` is its
+/// place.
+fn skipping(args: Vec<ParsedExpr>, at: Option<SourceSpan>) -> Vec<ParsedExpr> {
+    let Some(at) = at.filter(|_| !args.is_empty()) else {
+        return args;
+    };
+    let kind = ParsedExprKind::Call {
+        op: Operator::NaRm,
+        args: args.into(),
+    };
+    vec![ParsedExpr::new(kind, at)]
+}
+
 /// `name` where it is [`NA_RM`] or the word of the IR for it.
 fn na_rm_word(name: &str) -> Option<&'static str> {
     [NA_RM, "na_rm"].into_iter().find(|w| *w == name)
@@ -945,6 +986,9 @@ fn translated(
             Some("method" | "coefficient") if op == Operator::Cor && out.len() == 2 => {
                 out.push(a.value.0);
             }
+            Some("use") if op == Operator::Cor => {
+                skips = skips.or(leaves_missing_out(&a.value.0).then_some(a.at));
+            }
             Some(_) => return (op, Vec::new()),
         }
     }
@@ -976,14 +1020,7 @@ fn translated(
             None => out.clear(),
         }
     }
-    if let Some(at) = skips.filter(|_| !out.is_empty()) {
-        let kind = ParsedExprKind::Call {
-            op: Operator::NaRm,
-            args: out.into(),
-        };
-        out = vec![ParsedExpr::new(kind, at)];
-    }
-    (op, out)
+    (op, skipping(out, skips))
 }
 
 /// The element of the nearest closure without a parameter.

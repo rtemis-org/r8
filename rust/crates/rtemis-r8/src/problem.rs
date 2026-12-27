@@ -1744,7 +1744,9 @@ impl Syntax for Neutral {
             Shown::Content(x) => x[0].clone(),
             Shown::ColumnType(t) => crate::ir::notation::column_notation(&t.0, t.1, self),
             Shown::MissingName(p) => format!("a list whose name {p} is missing"),
-            Shown::BitLength(_) | Shown::Class(_) => x.neutral_phrase().unwrap_or_default(),
+            Shown::BitLength(_) | Shown::Class(_) | Shown::Cells(_) => {
+                x.neutral_phrase().unwrap_or_default()
+            }
             Shown::Zone(_) | Shown::Zones(_) | Shown::Unit(_) => found_phrase(x, self),
             Shown::Other => "a value of another kind".to_string(),
         }

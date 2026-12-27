@@ -107,6 +107,38 @@ for (const name of names) {
       assert.equal(await page.locator("#results .r8-table tbody tr").count(), 1);
     });
 
+    test("the list of functions is narrowed by words, and leads to a page and back", async () => {
+      const help = page.locator("#help");
+      const names = async () => (await help.locator("p:visible a").allInnerTexts()).join(" ");
+      const field = help.getByLabel("Find a function");
+      await page.locator("#tab-help").click();
+      if ((await field.count()) === 0) await help.locator("a", { hasText: "All functions" }).click();
+      await field.waitFor();
+      const all = await names();
+      // The head of a list, which has no group, begins where the text under it does.
+      const left = (of: Locator) => of.evaluate((e) => e.getBoundingClientRect().left);
+      const first = help.locator("header > :visible").first();
+      assert.equal(await left(first), await left(help.locator("h1")));
+
+      await field.fill("Rows CONDITION");
+      assert.equal(await names(), "filter count");
+      assert.equal(await help.locator("h2:visible").count(), 2);
+      await field.fill("zzz");
+      assert.equal(await names(), "");
+      await help.getByText("No function matches \u201czzz\u201d.").waitFor();
+      await field.fill("rows condition");
+      await field.press("Enter");
+      await help.locator("h1", { hasText: "filter" }).waitFor();
+      assert.equal(await field.count(), 0);
+
+      await help.getByRole("button", { name: "Back" }).click();
+      assert.equal(await field.inputValue(), "rows condition");
+      assert.equal(await names(), "filter count");
+      await field.fill("");
+      assert.equal(await names(), all);
+      assert.equal(await help.getByText("No function matches").count(), 0);
+    });
+
     test("a file that is opened gets the statement that reads it", async () => {
       const buffer = Buffer.from("a,<img src=x onerror=alert(1)>\n1,2\n");
       await page.locator("#open").setInputFiles({ name: "My Data-1.csv", mimeType: "text/csv", buffer });
@@ -294,6 +326,27 @@ for (const name of names) {
       assert.ok(scrolled > 100);
       assert.ok(numbers <= text + 1, `${numbers} and ${text}`);
       await write(kept);
+    });
+
+    test("an undo takes back an opened script or file, and keeps the text typed just before", async () => {
+      const before = await shown(script());
+      const open = (name: string, text: string) =>
+        page.locator("#open").setInputFiles({ name, mimeType: "text/plain", buffer: Buffer.from(text) });
+      const holds = (text: string) => script({ hasText: text }).waitFor();
+      const undo = async () => {
+        await script().click();
+        await page.keyboard.press("ControlOrMeta+z");
+      };
+      await write("k = 1");
+      await open("own.r8", "m = 2");
+      await holds("m = 2");
+      await undo();
+      await holds("k = 1");
+      await open("labs.csv", "crp\n1\n");
+      await holds("read_table");
+      await undo();
+      assert.match(await shown(script()), /^k = 1\s*(double|integer)?\s*$/);
+      await write(before);
     });
 
     test("the script stays where the page loads again", async () => {
