@@ -75,6 +75,9 @@ export type ChartDocument = {
   chart: string;
 };
 
+/** The start of a statement, the first document that it gives, with its place in the text. */
+export type StartedDocument = { kind: "started"; statement: number; at: Range };
+
 /** The end of a statement, the last document that it gives. */
 export type EndedDocument = {
   kind: "ended";
@@ -216,6 +219,7 @@ export type OutputDocument =
   | TableDocument
   | TextDocument
   | ChartDocument
+  | StartedDocument
   | EndedDocument
   | CompletionsDocument
   | CallHelpDocument

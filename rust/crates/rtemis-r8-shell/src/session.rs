@@ -263,6 +263,7 @@ impl Session {
         let script = parse(text).map_err(|e| Box::new(self.syntax_failure(&e, text)))?;
         for s in script.statements() {
             let at = s.span();
+            sink.started(at);
             // The text is read, so the block is right. It takes the place of an earlier one
             // whole, the title included. No value depends on it, and the log holds what
             // makes the values.

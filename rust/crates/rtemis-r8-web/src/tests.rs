@@ -11,7 +11,14 @@ use serde_json::{Value as Json, json};
 use super::*;
 
 /// The documents that `text` gives.
+/// The documents of a text but for those of its statements' starts.
 fn run(host: &mut Host, text: &str) -> Vec<Json> {
+    let mut sent = all_of(host, text);
+    sent.retain(|d| d["kind"] != "started");
+    sent
+}
+
+fn all_of(host: &mut Host, text: &str) -> Vec<Json> {
     let mut sent = Vec::new();
     host.run(text, &mut |d| sent.push(read(&d)));
     sent
@@ -90,6 +97,34 @@ fn each_output_is_a_document() {
     });
     assert_eq!(sent[3], end);
     assert_eq!(sent[1]["name"], "a");
+}
+
+/// A statement tells its place before it runs, one that fails too. A text with a mistake of
+/// syntax starts none.
+#[test]
+fn a_statement_tells_its_start() {
+    let mut host = Host::default();
+    let sent = all_of(&mut host, "a = 1 # one\n\nnosuch\nb = 2");
+    let expected = [
+        ("started", 0),
+        ("binding", 0),
+        ("ended", 0),
+        ("started", 1),
+        ("error", 1),
+        ("ended", 1),
+    ];
+    assert_eq!(kinds(&sent), expected);
+    let place = |line: u32, character: u32| json!({"line": line, "character": character});
+    assert_eq!(
+        sent[0]["at"],
+        json!({"start": place(0, 0), "end": place(0, 5)})
+    );
+    assert_eq!(
+        sent[3]["at"],
+        json!({"start": place(2, 0), "end": place(2, 6)})
+    );
+    let sent = all_of(&mut host, "a = 1\nx = = 3");
+    assert_eq!(kinds(&sent), [("error", 0), ("ended", 0)]);
 }
 
 /// A table is a page of its first rows, and the host gives the others until the page lets
@@ -293,8 +328,8 @@ fn a_call_from_send_gets_a_message() {
         with_host(&host, &mut answer, |h, send| send(h.page(1, 0..1, 0..1)));
     };
     with_host(&host, &mut send, |h, send| h.run("a = 1", send));
-    assert_eq!(kinds(&sent), [("binding", 0), ("ended", 0)]);
-    assert_eq!(answers.len(), 2);
+    assert_eq!(kinds(&sent), [("started", 0), ("binding", 0), ("ended", 0)]);
+    assert_eq!(answers.len(), 3);
     assert!(answers.iter().all(|a| text(a) == BUSY), "{answers:?}");
 }
 

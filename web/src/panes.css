@@ -25,6 +25,25 @@
   -webkit-line-clamp: 4;
   overflow: hidden;
 }
+/* The statements that wait for the one that runs. */
+.r8-waiting {
+  opacity: 0.55;
+}
+.r8-show-chart {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--r8-accent);
+  text-align: left;
+  cursor: pointer;
+}
+.r8-show-chart:hover {
+  text-decoration: underline;
+}
+.r8-show-chart * {
+  color: inherit;
+}
 .r8-values {
   font: var(--r8-font-size, 13px) / 1.6 var(--r8-font, ui-monospace, monospace);
 }

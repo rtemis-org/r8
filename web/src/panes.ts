@@ -1,6 +1,6 @@
 /** The panes beside a script: what its statements gave, the values, and the help. */
 
-import type { OutputDocument, Range } from "./documents.ts";
+import type { ChartDocument, OutputDocument } from "./documents.ts";
 import type { HelpPage } from "./editor.ts";
 import type { Session } from "./session.ts";
 import { drawDocument } from "./view.ts";
@@ -37,6 +37,22 @@ export function readingOf(name: string): string {
   return `${bound} = ${read}(${JSON.stringify(name)})`;
 }
 
+export type ResultsOptions = {
+  session: Session;
+  /** The text of the pane while it holds nothing. */
+  empty?: string;
+  /**
+   * Shows a chart in another pane. A chart is then a line here, whose click calls this, and is
+   * drawn in its place without it.
+   */
+  showChart?: (given: ChartDocument) => void;
+  /** Whether the pane takes the charts alone. */
+  chartsOnly?: boolean;
+};
+
+/** Whether `text` holds a statement, and more than comments. */
+const hasCode = (text: string) => text.split("\n").some((line) => /^\s*[^#\s]/.test(line));
+
 /**
  * What the statements gave, each under its own text, the newest last. The page places
  * `element`, and can take it away and place it again: the charts are then drawn anew.
@@ -45,35 +61,70 @@ export class Results {
   readonly element = element("div", "r8-results");
   readonly #session: Session;
   readonly #empty: string;
+  readonly #showChart: ResultsOptions["showChart"];
+  readonly #chartsOnly: boolean;
   /** The place of each document, with its statement around it. */
   readonly #places = new Map<OutputDocument, HTMLElement>();
 
-  /** `empty` stands in the pane while it holds nothing. */
-  constructor({ session, empty = "" }: { session: Session; empty?: string }) {
+  constructor({ session, empty = "", showChart, chartsOnly = false }: ResultsOptions) {
     this.#session = session;
     this.#empty = empty;
+    this.#showChart = showChart;
+    this.#chartsOnly = chartsOnly;
     this.clear();
   }
 
-  /** Takes the documents of a run of `text`, in their order. */
+  /**
+   * Takes the documents of a run of `text`, in their order. The statements that wait stand
+   * under the one that runs, until the run ends.
+   */
   taking(text: string): (given: OutputDocument) => void {
     const lines = text.split("\n");
+    let source = text;
     let statement: HTMLElement | undefined;
-    const source = ({ start, end }: Range) => lines.slice(start.line, end.line + 1).join("\n");
+    let waiting: HTMLElement | undefined;
+    const wait = (left: string) => {
+      waiting?.remove();
+      waiting = !this.#chartsOnly && hasCode(left) ? this.#add(element("pre", "r8-source r8-waiting", left)) : undefined;
+    };
+    const begin = () => this.#add(element("div", "r8-statement", element("pre", "r8-source", source)));
+    wait(text);
+    this.#toEnd();
     return (given) => {
-      const made = drawDocument(given, { turn: (...of) => this.#session.page(...of) });
-      if (made) {
-        statement ??= this.#add(element("div", "r8-statement"));
-        statement.append(made);
-        this.#places.set(given, made);
-        if (given.kind === "chart") void this.#draw(given.chart, made);
+      if (given.kind === "started") {
+        const { start, end } = given.at;
+        source = lines.slice(start.line, end.line + 1).join("\n");
+        wait("");
+        statement = this.#chartsOnly ? undefined : begin();
+        wait(lines.slice(end.line + 1).join("\n"));
+      } else if (!this.#chartsOnly || given.kind === "chart") {
+        const made = this.#drawn(given);
+        // A command, and a text with a mistake of syntax, start no statement.
+        if (made && !statement) wait("");
+        if (made) (statement ??= begin()).append(made);
       }
       if (given.kind === "ended") {
-        if (given.at) statement?.prepend(element("pre", "r8-source", source(given.at)));
         statement = undefined;
+        if (given.state !== "value") wait("");
       }
       this.#toEnd();
     };
+  }
+
+  /** The element of `given`, which the pane keeps until `remove()`. */
+  #drawn(given: OutputDocument): HTMLElement | null {
+    const made = drawDocument(given, { turn: (...of) => this.#session.page(...of) });
+    if (!made) return null;
+    this.#places.set(given, made);
+    if (given.kind !== "chart") return made;
+    if (this.#showChart) {
+      const show = element("button", "r8-show-chart", ...made.childNodes) as HTMLButtonElement;
+      show.type = "button";
+      show.title = "Show the chart";
+      show.onclick = () => this.#showChart?.(given);
+      made.append(show);
+    } else void this.#draw(given.chart, made);
+    return made;
   }
 
   /** Shows a line that no statement gave. */
