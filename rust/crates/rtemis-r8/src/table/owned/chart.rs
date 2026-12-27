@@ -39,7 +39,10 @@ impl Table {
     /// column has; a sensitive column; a column of another kind than its parameter takes;
     /// two arguments that exclude each other; more points than [`MOST_POINTS`] or more
     /// groups than [`MOST_GROUPS`]; more categories than [`MOST_CATEGORIES`]; several rows
-    /// for one bar; every value beside its box, above [`MOST_BOX_POINTS`]; a column of events that are not logical; and a table that gives no point.
+    /// for one bar; every value beside its box, above [`MOST_BOX_POINTS`]; a column of events
+    /// that are not logical; and a table that gives no point.
+    ///
+    /// [`MOST_BOX_POINTS`]: crate::table::chart::MOST_BOX_POINTS
     pub fn draw(
         &self,
         kind: ChartKind,

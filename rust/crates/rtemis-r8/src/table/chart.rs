@@ -33,9 +33,9 @@ pub const MOST_GROUPS: usize = 100;
 /// The most categories of a chart of bars. The page zooms into as many, and draws no
 /// readable label for more.
 pub const MOST_CATEGORIES: usize = 1000;
-/// The milliseconds of a day.
 /// The most points beside the boxes of a box plot.
 pub const MOST_BOX_POINTS: u64 = 10_000;
+/// The milliseconds of a day.
 const DAY: f64 = 86_400_000.0;
 
 /// A kind of chart, each of which has its function in every host.

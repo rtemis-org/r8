@@ -1087,8 +1087,9 @@ mod tests {
         for topic in FUNCTIONS.into_iter().chain([""]).chain(words) {
             let text = session.help(topic).expect("a help").to_string();
             // `set()` and `join()` take ten arguments, `read_table()` fourteen,
-            // `draw_histogram()` sixteen, `draw_bar()` seventeen, `draw_boxplot()` eighteen, `draw_survival()` more, and
-            // `draw_scatter()` twenty-eight; the overview lists every function and command.
+            // `draw_histogram()` sixteen, `draw_bar()` seventeen, `draw_boxplot()` eighteen,
+            // `draw_survival()` more, and `draw_scatter()` twenty-eight; the overview lists
+            // every function and command.
             let most = match topic {
                 "" => 55,
                 "read_table" => 65,
