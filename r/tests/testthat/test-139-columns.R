@@ -424,13 +424,18 @@ test_that("r8rename() of many columns refuses in the order of its checks", {
   refuses(r8rename(w, from, c(last, to[-1])), "column_exists")
   refuses(r8rename(w, c(from, "zz"), c(to, "y")), "unknown_column")
   # A column that takes a declared name moves to its declared place, without
-  # the facts that it held.
+  # the facts that it held, which the message states.
   P <- patients("col3b")
   e <- r8set(
     P(weight = 60, height = 1.6, a = "x", number = 7L),
     unit = c(number = "n")
   )
-  f <- r8rename(e, "number", "id")
+  expect_message(
+    f <- r8rename(e, "number", "id"),
+    "`id`: the unit \"n\" is removed",
+    fixed = TRUE,
+    class = "r8_info_convert_replaced"
+  )
   expect_s3_class(f, "col3b::Patients")
   expect_identical(names(f), c("weight", "height", "id", "a"))
   expect_identical(f$id, 7L)

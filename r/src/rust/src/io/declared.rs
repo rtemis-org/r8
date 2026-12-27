@@ -78,7 +78,7 @@ impl Declaring {
 
 /// The columns as R lists them, a vector for each variable: `name`, `kind`
 /// ([`DeclaredColumn::kind_name()`]), `optional`, `required`, the list
-/// `levels`, `ordered`, `zone`, `""` for none, and `sensitive`.
+/// `levels`, `ordered`, `zone`, `""` for none, `sensitive`, and `unique`.
 pub(crate) fn columns_to_r(columns: &[DeclaredColumn<'_>]) -> List {
     let texts = |f: &dyn Fn(&DeclaredColumn<'_>) -> String| -> Vec<String> {
         columns.iter().map(f).collect()
@@ -96,7 +96,8 @@ pub(crate) fn columns_to_r(columns: &[DeclaredColumn<'_>]) -> List {
         levels = List::from_values(levels),
         ordered = flags(&|c| c.ordered()),
         zone = texts(&|c| c.zone.unwrap_or_default().to_string()),
-        sensitive = flags(&|c| c.sensitive)
+        sensitive = flags(&|c| c.sensitive),
+        unique = flags(&|c| c.unique)
     )
 }
 

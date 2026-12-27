@@ -18,7 +18,7 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
 
-use super::facts::Fact;
+use super::facts::{Fact, MARKED};
 use super::part::Part;
 use crate::access::{ColumnFacts, is_sensitive};
 use crate::diagnostic::rules_dropped::{Lacking, RulesDropped};
@@ -26,7 +26,7 @@ use crate::diagnostic::{Diagnostic, Kind, Severity};
 use crate::ir::notation::column_notation;
 use crate::ir::{ColumnDef, FieldType, RuleDef, TableDef};
 use crate::message::pluralize;
-use crate::metadata::{ColumnKind, Merged, TableMetadata, declared_facts, merge_rules};
+use crate::metadata::{ColumnKind, Distinct, Merged, TableMetadata, declared_facts, merge_rules};
 use crate::name_index::NameIndex;
 use crate::problem::{Lit, Syntax};
 use crate::refine::{is_column_within, loosens};
@@ -71,6 +71,33 @@ pub struct ReplacedColumn {
     pub facts: Vec<(Fact, String, Option<String>)>,
 }
 
+impl ReplacedColumn {
+    /// What the declaration `c` replaces of a column that it declares, which is of the
+    /// type `held` in the table, `None` where no declaration and no call stated one,
+    /// has the facts `facts`, and is `sensitive` and `unique` as `marks` gives;
+    /// `None` where `c` states each of them.
+    pub(super) fn of(
+        held: Option<&FieldType>,
+        facts: &ColumnFacts,
+        (sensitive, unique): (bool, bool),
+        c: &ColumnDef,
+    ) -> Option<ReplacedColumn> {
+        let types = held
+            .filter(|t| loosens(t, &c.ty))
+            .map(|t| (t.clone(), c.ty.clone()));
+        let mut facts = replaced_facts(facts, c);
+        if unique && !c.unique {
+            facts.push((Fact::Unique, MARKED.to_string(), None));
+        }
+        (types.is_some() || !facts.is_empty()).then(|| ReplacedColumn {
+            column: c.name.as_str().to_string(),
+            types,
+            sensitive: sensitive || c.field.sensitive,
+            facts,
+        })
+    }
+}
+
 /// A rule of the table that the type declares with another description.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReplacedDescription {
@@ -89,16 +116,17 @@ pub struct ReplacedDescription {
 /// `convert_replaced`:
 ///
 /// ```text
-/// `demo::Visits` replaces what the table states of 2 columns and 1 rule. [convert_replaced]
-///   `dbp`: the description, "Diastolic", by "Diastolic pressure"
-///   `sbp`: double [0, 300] by double
-///   rule `BP` of the table is held as `BP_2`, since `demo::Visits` declares another rule `BP`
+/// `demo::Visits` changes 2 columns and 1 rule of the table. [convert_replaced]
+///   `dbp`: the description "Diastolic" becomes "Diastolic pressure"
+///   `sbp`: the type double [0, 300] becomes double
+///   rule `BP` of the table is renamed `BP_2`, since `demo::Visits` has its own rule `BP`
 /// ```
 ///
 /// The type in the table is listed where the declared type admits a value that
 /// it does not: a bound, a set of values, a pattern, or the absence of missing
 /// cells. The type of a column that no declaration and no call stated, the
-/// default of its kind, states none.
+/// default of its kind, states none. A mark, such as `unique`, is listed where the type
+/// declares the column without it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Replaced {
     /// The qualified name of the function of the call.
@@ -126,29 +154,32 @@ impl Replaced {
         if self.is_empty() {
             return None;
         }
-        let text = |t: Option<&str>| match t {
-            Some(t) => s.lit(&Lit::Str(t.to_string())),
-            None => "none".to_string(),
-        };
+        let text = |t: &str| s.lit(&Lit::Str(t.to_string()));
+        // A text of the table and the declared one, `None` for none.
+        let becomes =
+            |what: &str, held: Option<&str>, declared: Option<&str>| match (held, declared) {
+                (Some(h), Some(d)) => format!("{what} {} becomes {}", text(h), text(d)),
+                (Some(h), None) => format!("{what} {} is removed", text(h)),
+                (None, d) => format!("{what} is {}", text(d.unwrap_or_default())),
+            };
         let of = format!("`{}`", self.type_name);
         let mut lines: Vec<String> = Vec::new();
         for c in &self.columns {
             let mut parts: Vec<String> = Vec::new();
             if let Some((held, declared)) = &c.types {
                 let text = |t| column_notation(t, c.sensitive, s);
-                parts.push(format!("{} by {}", text(held), text(declared)));
+                let (held, declared) = (text(held), text(declared));
+                parts.push(format!("the type {held} becomes {declared}"));
             }
             for (fact, held, declared) in &c.facts {
-                if *fact == Fact::Sensitive {
-                    parts.push(format!("{}, which {of} does not state", fact.noun()));
+                if fact.is_mark() {
+                    parts.push(format!(
+                        "{} is removed, since {of} declares the column without it",
+                        fact.noun()
+                    ));
                     continue;
                 }
-                parts.push(format!(
-                    "{}, {}, by {}",
-                    fact.noun(),
-                    text(Some(held)),
-                    text(declared.as_deref())
-                ));
+                parts.push(becomes(fact.noun(), Some(held), declared.as_deref()));
             }
             lines.push(format!("{}: {}", s.name(&c.column), parts.join("; ")));
         }
@@ -157,15 +188,13 @@ impl Replaced {
                 Some(id) => format!("rule {}", s.name(id)),
                 None => format!("rule {}", d.place),
             };
-            lines.push(format!(
-                "{rule}: the description, {}, by {}",
-                text(d.held.as_deref()),
-                text(d.declared.as_deref())
-            ));
+            let what = Fact::Description.noun();
+            let change = becomes(what, d.held.as_deref(), d.declared.as_deref());
+            lines.push(format!("{rule}: {change}"));
         }
         for (id, to) in &self.renumbered {
             lines.push(format!(
-                "rule {} of the table is held as {}, since {of} declares another rule {}",
+                "rule {} of the table is renamed {}, since {of} has its own rule {}",
                 s.name(id),
                 s.name(to),
                 s.name(id)
@@ -193,10 +222,7 @@ impl Replaced {
                 "convert_replaced",
                 Kind::Types,
                 Severity::Info,
-                format!(
-                    "{of} replaces what the table states of {}.",
-                    what.join(" and ")
-                ),
+                format!("{of} changes {} of the table.", what.join(" and ")),
             )
         }))
     }
@@ -242,15 +268,21 @@ pub fn convert<'t>(
     // checked.
     let mut changes = vec![false; names.len()];
     let mut cells = vec![false; names.len()];
+    // The columns of the table that hold no value twice and that `to` does not declare.
+    let mut unique = Vec::new();
     let mut columns = Vec::new();
     for i in 0..names.len() {
         let was = find(&in_from, from, i).map(|j| &from.columns[j]);
+        let was_unique = was.map_or(held.is_unique(i), |w| w.unique);
         let at = find(&in_to, to, i);
         declared.push(at);
         if let Some(j) = at {
             column_of[j] = Some(i);
         }
         let Some(c) = at.map(|j| &to.columns[j]) else {
+            if was_unique {
+                unique.push(i);
+            }
             parts.push(match was {
                 Some(c) => crate::metadata::Part::new(Some(c.ty.clone()), declared_facts(c)),
                 None => crate::metadata::Part::At(i),
@@ -261,23 +293,19 @@ pub fn convert<'t>(
         let own = ty(i);
         changes[i] = own.as_deref() != Some(&c.ty);
         cells[i] = (changes[i] && !own.as_deref().is_some_and(|t| follows(t, &c.ty)))
-            || (c.unique && !was.is_some_and(|w| w.unique));
-        let types = own
-            .filter(|t| changes[i] && loosens(t, &c.ty))
-            .map(|t| (t.into_owned(), c.ty.clone()));
+            || (c.unique && !was_unique);
         let was_facts = match was {
             Some(w) => Cow::Owned(declared_facts(w)),
             None => held.facts(i).map_or_else(Cow::default, Cow::Borrowed),
         };
-        let facts = replaced_facts(&was_facts, c);
-        if types.is_some() || !facts.is_empty() {
-            columns.push(ReplacedColumn {
-                column: names[i].to_string(),
-                types,
-                sensitive: c.field.sensitive || is_sensitive(was.map(|w| &w.field), held, i),
-                facts,
-            });
-        }
+        let sensitive = is_sensitive(was.map(|w| &w.field), held, i);
+        let own = own.filter(|_| changes[i]);
+        columns.extend(ReplacedColumn::of(
+            own.as_deref(),
+            &was_facts,
+            (sensitive, was_unique),
+            c,
+        ));
     }
     // The position of a name that a rule reads, through an index of `names`.
     let in_names = NameIndex::new(names.len());
@@ -340,7 +368,10 @@ pub fn convert<'t>(
         .zip(&column_of)
         .all(|(c, i)| !c.required || i.is_some())
         && (to.open || declared.iter().all(Option::is_some));
-    let meta = held.compose(parts).with_rules(own);
+    let meta =
+        held.compose(parts)
+            .with_rules(own)
+            .keep_unique_of(&unique, Some, Distinct::RowsOnce);
     let part = complete.then(|| {
         // A rule of the type holds where the table holds a rule of its
         // condition over the same cells and types.
@@ -575,12 +606,12 @@ mod tests {
         let d = c.replaced.record(&RSyntax).unwrap();
         assert_eq!(
             d.headline,
-            "`demo::Visits` replaces what the table states of 2 columns and 1 rule."
+            "`demo::Visits` changes 2 columns and 1 rule of the table."
         );
         assert_eq!(
             d.detail.as_deref(),
             Some(
-                "  `sbp`: double [0, 300] by double; the description, \"Systolic\", by \"Systolic pressure\"\n  `dbp`: double [10, 200] by double [0, Inf)\n  rule `AGE` of the table is held as `AGE_2`, since `demo::Visits` declares another rule `AGE`"
+                "  `sbp`: the type double [0, 300] becomes double; the description \"Systolic\" becomes \"Systolic pressure\"\n  `dbp`: the type double [10, 200] becomes double [0, Inf)\n  rule `AGE` of the table is renamed `AGE_2`, since `demo::Visits` has its own rule `AGE`"
             )
         );
         assert_eq!(d.kind.classes(d.severity), &["r8_types"]);

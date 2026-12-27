@@ -216,10 +216,12 @@ r8infer <- function(
 #'   [r8read_table()]).
 #'
 #' @return A [Raven], whose columns of `types` store their types and the unit,
-#'   the description, and the mark `sensitive` that a `column()` of `types` states, and whose other
-#'   columns keep their types and their facts ([r8columns()]), with the rules of an
-#'   R8 table; raises `r8_value_error` where a text does not read, a column does
-#'   not satisfy its type, a row violates a rule, or a data frame has row names, and `r8_argument_error` for a factor of no
+#'   the description, and the marks `sensitive` and `unique` that a `column()` of
+#'   `types` states, and whose other columns keep their types and their facts
+#'   ([r8columns()]), with the rules of an R8 table. A unique column of an R8 table
+#'   keeps its mark in its new type and is checked for a value that two rows hold, while
+#'   [r8set()] removes the mark of a column that it converts. Raises `r8_value_error` where a text does not read, a
+#'   column does not satisfy its type, two rows hold one value of a unique column, a row violates a rule, or a data frame has row names, and `r8_argument_error` for a factor of no
 #'   levels.
 #'
 #' @examples
@@ -337,7 +339,10 @@ r8set_types <- function(
   } else {
     raven_of_read(columns, declared[["types"]], verbosity, facts)
   }
-  if (is.null(of)) out else r8set(out, of = of)
+  if (!is.null(of)) {
+    out <- r8set(out, of = of)
+  }
+  unique_as_declared(out, declared, verbosity)
 } # /r8set_types
 
 
@@ -348,7 +353,8 @@ r8set_types <- function(
 #' constraints, and the raven keeps the rules of `x`; a rule that reads an
 #' optional column that `x` lacks is left, with [r8to_raven()]'s message
 #' (`rules_dropped`). [r8set()] sets the other columns and checks their cells and
-#' the rules that read them, and no other cell.
+#' the rules that read them, and no other cell. A column that `x` marks `unique` keeps
+#' its mark, under which its cells are checked as they are read.
 #'
 #' @param x An R8 table.
 #' @param columns Named list: The columns of the result, in order: those of `x`,
@@ -383,7 +389,14 @@ retyped_table <- function(x, columns, read, types, verbosity) {
     of_vectors <- .table_type(r8schema(do.call(Raven, columns[inferred])))
     types <- c(types, of_vectors[["types"]])
   }
-  out <- r8set(out, columns[set], types = types, verbosity = verbosity)
+  given <- names(columns)[set]
+  out <- r8set(
+    out,
+    columns[set],
+    types = types,
+    unique = marked_unique(intersect(given, unique_marks(out))),
+    verbosity = verbosity
+  )
   if (!identical(names(out), names(columns))) {
     out <- r8select(out, names(columns), verbosity = 0L)
   }
@@ -439,6 +452,57 @@ marked_columns <- function(x) {
     marks
   }
 } # /marked_columns
+
+
+# %% unique_marks ----
+#' The columns that a raven marks `unique`
+#'
+#' @param x A [Raven].
+#'
+#' @return Character: Their names.
+#'
+#' @keywords internal
+#' @noRd
+unique_marks <- function(x) {
+  names(x)[r8columns(x)[["unique"]]]
+} # /unique_marks
+
+
+# %% marked_unique ----
+#' The argument `unique` of [r8set()] that marks columns
+#'
+#' @param columns Character: The names of the columns.
+#'
+#' @return Named logical, or `NULL` for no column.
+#'
+#' @keywords internal
+#' @noRd
+marked_unique <- function(columns) {
+  if (length(columns) > 0L) {
+    stats::setNames(rep(TRUE, length(columns)), columns)
+  }
+} # /marked_unique
+
+
+# %% unique_as_declared ----
+#' A raven of a read with the marks `unique` of the declaration of its columns
+#'
+#' @param x A [Raven].
+#' @param declared What `declared_columns()` gives.
+#' @param verbosity Integer: As [r8set()] takes it.
+#'
+#' @return A [Raven] whose marked columns are checked; signals `r8_value_error`.
+#'
+#' @keywords internal
+#' @noRd
+unique_as_declared <- function(x, declared, verbosity) {
+  columns <- declared[["columns"]]
+  unique <- intersect(columns[["name"]][columns[["unique"]]], names(x))
+  if (length(unique) == 0L) {
+    return(x)
+  }
+  r8set(x, unique = marked_unique(unique), verbosity = verbosity)
+} # /unique_as_declared
 
 
 # %% check_file_types ----

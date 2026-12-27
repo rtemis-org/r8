@@ -2390,7 +2390,11 @@ fn run_rename(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         if !declared(result[i]) {
             columns.insert(result[i].to_string(), input["$columns"][names[k]].clone());
         }
-        if let Some(m) = r.meta.facts(i).and_then(rtemis_r8::canonical::facts_object) {
+        if let Some(m) = r
+            .meta
+            .facts(i)
+            .and_then(|f| rtemis_r8::canonical::facts_object(f, r.meta.is_unique(i)))
+        {
             facts.insert(result[i].to_string(), Value::Object(m));
         }
     }

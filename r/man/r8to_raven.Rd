@@ -85,8 +85,10 @@ other arguments.
 }
 \details{
 An R8 table of a declared type keeps the types, the units, and the descriptions
-of its columns, and the rules of the type become the raven's own. \code{types} and
-\code{rules} then change them. A rule that reads an optional column that
+of its columns and their marks \code{sensitive} and \code{unique}, and the rules of the type
+become the raven's own. \code{types} and \code{rules} then change them; a unique column that
+\code{types} converts keeps its mark and is checked for a value that two rows hold, while
+\code{\link[=r8set]{r8set()}} removes the mark of a column that it converts. A rule that reads an optional column that
 the table lacks is dropped, which a message states (\code{rules_dropped}).
 
 A column of any other value takes the type of its R vector, which is optional. A

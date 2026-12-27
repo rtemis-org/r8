@@ -1129,6 +1129,25 @@ impl TableMetadata {
         }
     }
 
+    /// This structure, of a result that is no value of the type of the table that it
+    /// is made from, with the mark `unique` on each column that the table holds distinct:
+    /// `unique` gives the positions of those in the table, in order, those that its type
+    /// declares included ([`crate::table::extract::unique_columns()`]), and `from` and
+    /// the reason are those of [`TableMetadata::keep_unique`].
+    pub fn keep_unique_of(
+        self,
+        unique: &[usize],
+        from: impl Fn(usize) -> Option<usize>,
+        _why: Distinct,
+    ) -> TableMetadata {
+        match unique.is_empty() {
+            true => self,
+            false => {
+                self.with_unique(|i| from(i).is_some_and(|i| unique.binary_search(&i).is_ok()))
+            }
+        }
+    }
+
     /// Whether some column has a fact that is a text, such as its unit; the marks are
     /// apart ([`TableMetadata::has_sensitive()`]).
     pub fn has_texts(&self) -> bool {

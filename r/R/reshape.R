@@ -61,7 +61,7 @@
 #' @section Result:
 #' The result is a [Raven] of the repeated columns, the names column, and the
 #' value columns, in this order. The repeated columns keep their types,
-#' units, and descriptions; a raven's column holds no `unique`. The result
+#' units, and descriptions, without the mark `unique`. The result
 #' keeps the rules of `x` that read the repeated columns alone, and one
 #' message names the rules that it leaves (`rules_dropped`, of the condition
 #' class `r8_rules`). The rows of the result are the same for any number of

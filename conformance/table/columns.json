@@ -58,7 +58,7 @@
   "cases": [
     {
       "id": "extra-columns-with-facts",
-      "description": "Each column of an open table without declared columns has its stored type and the facts of the table's metadata: a unit and a description, a source name, and `of`, the column whose original texts it holds.",
+      "description": "Each column of an open table without declared columns has its stored type and the facts of the table's metadata: a unit, a description, and the mark `unique`, a source name, and `of`, the column whose original texts it holds.",
       "op": "columns",
       "type": "tab::Open",
       "input": {
@@ -97,7 +97,8 @@
         "$facts": {
           "dose": {
             "unit": "mg",
-            "description": "The dose."
+            "description": "The dose.",
+            "unique": true
           },
           "dose_text": {
             "of": "dose"
@@ -118,7 +119,7 @@
             "of": null,
             "source_name": null,
             "sensitive": false,
-            "unique": false,
+            "unique": true,
             "declared": false
           },
           {

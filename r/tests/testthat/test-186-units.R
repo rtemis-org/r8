@@ -68,7 +68,11 @@ test_that("a rename takes an equal unit, a column without one, and a name withou
     t$Doses(id = 1L, code = "a"),
     unit = c(code = "{code}")
   )
-  expect_identical(r8rename(label, "code", "site")[["site"]], "a")
+  expect_message(
+    site <- r8rename(label, "code", "site"),
+    class = "r8_info_convert_replaced"
+  )
+  expect_identical(site[["site"]], "a")
 })
 
 test_that("cleaned names refuse a column of another unit than the declared one", {

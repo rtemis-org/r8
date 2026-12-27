@@ -5,9 +5,11 @@ use serde_json::json;
 use super::super::test_support::{made, snapshot};
 use super::super::{ColumnNames, OwnedColumn};
 use super::*;
+use crate::access::ColumnFacts;
 use crate::compiled::Snapshot;
 use crate::ir::json::test_support::from_value;
 use crate::metadata::TableMetadata;
+use crate::problem::R8Syntax;
 use crate::rules::NoLookup;
 
 fn integers(x: &[i32]) -> OwnedColumn {
@@ -109,4 +111,35 @@ fn what_a_rename_refuses() {
     assert_eq!(code(&["m"], &["k", "l"]), "rename_count");
     assert_eq!(code(&["m"], &["n"]), "column_exists");
     assert_eq!(code(&["n"], &["k"]), "rename_declared");
+}
+
+/// The notes state the bound and the description of a column that the declaration of
+/// its new name replaces, and none of a column that takes no declared name.
+#[test]
+fn what_the_declaration_of_a_new_name_replaces() {
+    let docs = doses();
+    let x = table(&docs, OwnedColumn::Double(vec![1.0, 2.0].into()));
+    let mut meta = TableMetadata::builder(2);
+    meta.push(None, ColumnFacts::default());
+    let ty = json!({"kind": "double", "min": 0, "max": 9});
+    let facts = ColumnFacts {
+        description: Some("The dose".into()),
+        ..ColumnFacts::default()
+    };
+    meta.push(serde_json::from_value(ty).ok(), facts);
+    let names = Arc::new(x.names().iter().collect::<ColumnNames>());
+    let meta = Arc::new(meta.finish());
+    let x = made("t::Doses", &docs, 2, names, x.columns().to_vec(), meta).unwrap();
+    let renamed = |to: &str| x.rename(&["m"], &[to], &Settings::default()).unwrap().1;
+    assert_eq!(renamed("k"), Notes::default());
+    let text = renamed("w").replaced.unwrap().record(&R8Syntax).unwrap();
+    let text = text.render(&R8Syntax);
+    assert!(
+        text.contains("`w`: the type double [0, 9] becomes double [0, Inf)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("the description \"The dose\" is removed"),
+        "{text}"
+    );
 }

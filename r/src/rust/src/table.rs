@@ -41,7 +41,9 @@ use rtemis_r8::settings::StringWrites;
 use rtemis_r8::table::assign::{AssignCall, GivenColumn, NotAssigned, Source, assign, dry_run};
 use rtemis_r8::table::bind::CombinedLevels;
 use rtemis_r8::table::columns::{COLUMN_NAMES, ColumnRow, columns};
-use rtemis_r8::table::extract::{ExtractCall, KeptColumn, Rows, extract, kept_columns, unique_columns};
+use rtemis_r8::table::extract::{
+    ExtractCall, KeptColumn, Rows, extract, kept_columns, unique_columns,
+};
 use rtemis_r8::table::facts::{Fact, Facts};
 use rtemis_r8::table::part::{
     Numbers, Part as CheckedPart, number_rules, sensitive_refusal, units_refusal,
@@ -707,8 +709,8 @@ fn stored_column(
 /// The value of the table `q` of the columns of `fields`, whose names are
 /// `names`, or the problems of one, where the columns come from a value whose
 /// metadata is `held`, by position: each column that `def` does not declare
-/// keeps the type and the facts that `held` gives it. Every column is checked:
-/// values that enter a table from R are not known to satisfy its type. A
+/// keeps the type, the facts, and the mark `unique` that `held` gives it. Every
+/// column is checked: values that enter a table from R are not known to satisfy its type. A
 /// factor column is the stored form of a value made under an earlier
 /// declaration, whose levels are re-coded by label (`r8update()`). The unit of
 /// a column that `held` states is held against the declared one. The value
@@ -746,6 +748,17 @@ pub(crate) fn check_and_assemble(
             )
         }),
     );
+    // The check below reads every cell of a marked column.
+    let declared = NameIndex::new(def.columns.len());
+    let of_type = |i: usize| declared.find(names[i], |j| def.columns[j].name.as_str());
+    let meta = match held {
+        Some(held) => meta.keep_unique(
+            held,
+            |i| Some(i).filter(|&i| of_type(i).first().is_none()),
+            Distinct::Checked,
+        ),
+        None => meta,
+    };
     let options = Options {
         earlier_levels: true,
         ..Default::default()
@@ -761,12 +774,10 @@ pub(crate) fn check_and_assemble(
     });
     // The unit of a column that `held` states, which no declaration of the value
     // does, against the unit that `def` declares for the column.
-    let declared = NameIndex::new(def.columns.len());
     let mut errors: Vec<ValueError> = (0..held.map_or(0, TableMetadata::len))
         .filter_map(|i| {
             let unit = held?.facts(i)?.unit.as_deref()?;
-            let found = declared.find(names[i], |j| def.columns[j].name.as_str());
-            unit_problem(Some(unit), &def.columns[found.first()?])
+            unit_problem(Some(unit), &def.columns[of_type(i).first()?])
         })
         .collect();
     errors.extend(checked.errors);
@@ -2874,7 +2885,8 @@ fn values_check<'c>(
 /// at each renamed column `at[i]`, the string `new_name(i)`; or under the
 /// names `whole`, which hold every new name in order. Each column of `taken`
 /// is put in the stored form of its declaration, and the changes of storage
-/// are noted for the call's message, as a write notes them.
+/// are noted for the call's message, as a write notes them, and so is what those
+/// declarations replace.
 fn renamed_value(
     h: &Held,
     at: &[u32],
@@ -2929,6 +2941,7 @@ fn renamed_value(
         Rf_unprotect(2);
         let of = crate::conversion::given_values_of_type(&h.q.to_string(), "");
         crate::conversion::note(of, taken.changes);
+        crate::conversion::note_replaced(r.replaced);
         out
     }
 }
@@ -3123,13 +3136,13 @@ fn r8_table_rules(x: Robj) -> Result<Robj> {
 
 /// The table value `x` as a raven of its columns, in their order: each
 /// declared column with its declared type as a stored type, its constraints
-/// included, and the unit and the description of its declaration; each extra
-/// column with its type and its facts; and the rules of the type of `x`,
+/// included, the unit and the description of its declaration, and its marks
+/// `sensitive` and `unique`; each extra column with its type, its facts, and its
+/// marks; and the rules of the type of `x`,
 /// without their marks of inheritance, then its own rules, as the raven's own
 /// rules, less each that reads an optional column that `x` lacks, which the
 /// call's message names (`rules_dropped`). What a named type alone holds goes:
-/// its name, its version, its closed set of columns, a column's `unique`, and
-/// the methods and impls declared for it. `NULL` where `x` is no value of a
+/// its name, its version, its closed set of columns, and the methods and impls declared for it. `NULL` where `x` is no value of a
 /// current declaration, which `r8to_raven()` then refuses. No column is read:
 /// the columns of a valid value satisfy the types and the rules that the raven
 /// keeps. The raven of a raven is `x` itself.
@@ -3174,6 +3187,9 @@ fn r8_table_to_raven(x: Robj, types: Robj, rules: Robj) -> Result<Robj> {
     } else {
         raven_meta(meta, &h, Some("R8::to_raven"))
     };
+    // The raven has the rows of `x`, and `retyped_raven()` checks the cells that change.
+    let unique = unique_columns(h.def(), &h.meta, |_, name| h.position(name));
+    let meta = meta.keep_unique_of(&unique, Some, Distinct::RowsOnce);
     let out = if types.is_null() && rules.is_null() {
         let cols: Vec<SEXP> = (0..names.len()).map(|i| h.column(i)).collect();
         unsafe { value_of(&q, &cols, h.names_of, meta, &*h.docs, h.rows)? }
@@ -3234,7 +3250,8 @@ fn r8_raven_with_rules(x: Robj, rules: Robj, caller: &str) -> Result<Robj> {
 /// where given, the rules `rules`; or the problems of one. Only what the call
 /// changes is checked: the cells of the columns of `stated`, the rules that read
 /// one, and the rules of `rules`. Every other column is in its stored form and
-/// satisfies its type.
+/// satisfies its type. A column marked `unique` keeps its mark, and one of
+/// `stated` is checked for a value that its cells repeat in their new type.
 fn retyped_raven(
     h: &Held,
     def: &TableDef,
@@ -3256,7 +3273,7 @@ fn retyped_raven(
     let taken: Vec<bool> = names.iter().map(|n| types.contains_key(*n)).collect();
     let every_rule = rules.is_some();
     let rules = rules.unwrap_or_else(|| meta.rules().to_vec());
-    let meta = crate::rview::build_metadata(
+    let made = crate::rview::build_metadata(
         &def.columns,
         names.iter().enumerate().map(|(i, n)| {
             let ty = types.remove(*n).or_else(|| meta.stored_type(i).cloned());
@@ -3265,6 +3282,7 @@ fn retyped_raven(
         }),
     )
     .with_rules(rules);
+    let meta = made.keep_unique(&meta, Some, Distinct::Checked);
     // The draft of the columns and the rules to check.
     let scope = rtemis_r8::table::part::scope(names, &taken, meta.rules(), every_rule);
     let kept: Vec<RuleDef> = (scope.rules.iter())
@@ -3276,7 +3294,11 @@ fn retyped_raven(
         &pick.iter().map(|&i| names[i]).collect::<Vec<_>>(),
     );
     set_rows(unsafe { draft.get() }, h.rows);
-    let draft_meta = meta.gather(&pick).with_rules(kept.clone());
+    let draft_meta = meta.gather(&pick).with_rules(kept.clone()).keep_unique(
+        &meta,
+        |k| Some(pick[k]),
+        Distinct::Checked,
+    );
     // The columns of `h` are stored forms, so only the constraints of the
     // types given are checked.
     let options = rtemis_r8::validate::Options {
@@ -3298,6 +3320,8 @@ fn retyped_raven(
         number_rules(&mut found.errors, &def.rules, meta.rules(), &|r| {
             kept.contains(r)
         });
+        let marked = |name: &str| h.position(name).is_some_and(|i| h.meta.is_unique(i));
+        rtemis_r8::table::facts::suggest_unmarking(&mut found.errors, marked);
         return typed_problems(&found.errors, stated).map(Err);
     }
     let out = assemble_columns(

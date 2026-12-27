@@ -201,10 +201,18 @@ pub fn extract<'m, 'n>(
         Rows::At(_) => Distinct::Checked,
     };
     let from: Vec<usize> = s.order.iter().map(|&k| columns[k]).collect();
+    // A raven marks the columns that the type of `x` declares unique, too.
+    let made = match s.keeps_type {
+        true => s.meta.keep_unique(meta, |k| Some(from[k]), why),
+        false => {
+            let unique = unique_columns(def, meta, |j, name| names.find_at(j, name));
+            s.meta.keep_unique_of(&unique, |k| Some(from[k]), why)
+        }
+    };
     Ok(Extracted {
         keeps_columns: false,
         keeps_type: s.keeps_type,
-        meta: Cow::Owned(s.meta.keep_unique(meta, |k| Some(from[k]), why)),
+        meta: Cow::Owned(made),
         columns: from,
         rules_dropped,
         type_changed,
@@ -743,12 +751,13 @@ mod tests {
         let extracted = |columns: &[usize], rows: Rows<'_>| {
             let call = ExtractCall::Index;
             let e = extract_of(&def, &q, &ravens(), &names, &meta, columns, rows, call).unwrap();
-            // The mark goes with its column.
+            // The mark goes with its column, and a raven marks the declared `id`.
             let marked = (0..e.columns.len()).filter(|&k| e.meta.is_unique(k));
+            let unique = |i: usize| i == 2 || i == 0 && !e.keeps_type;
             assert!(
                 marked
                     .map(|k| e.columns[k])
-                    .eq(columns.iter().copied().filter(|&i| i == 2))
+                    .eq(columns.iter().copied().filter(|&i| unique(i)))
             );
             e.unique
         };

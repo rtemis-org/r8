@@ -932,7 +932,6 @@ impl<'l, S: Sink> Emitter<'l, S> {
         };
         let n = t.rows as usize;
         let extras = crate::access::extra_columns(columns, open, v);
-        let cells: HashMap<&str, A> = t.columns.iter().map(|(k, c)| (k.as_ref(), *c)).collect();
         // The columns in the order of the value, each with its type.
         let mut cols: Vec<(Cow<'a, str>, A, FieldType)> = Vec::new();
         let index = crate::name_index::NameIndex::new(columns.len());
@@ -944,11 +943,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
                 cols.push((name.clone(), *c, columns[i].field().ty.clone()));
             }
         }
-        for (name, ft, _) in &extras {
-            if let Some(c) = cells.get(name.as_ref()) {
-                cols.push((name.clone(), *c, ft.clone()));
-            }
-        }
+        cols.extend((extras.iter()).map(|c| (c.name.clone(), c.cells, c.ty.clone())));
         if !named {
             // A table field keeps the order of its data frame.
             let place: HashMap<&str, usize> = t
@@ -961,14 +956,19 @@ impl<'l, S: Sink> Emitter<'l, S> {
         }
         let types: serde_json::Map<String, Value> = extras
             .iter()
-            .map(|(k, ft, _)| {
-                let ft = serde_json::to_value(ft).unwrap_or(Value::Null);
-                (k.to_string(), ft)
+            .map(|c| {
+                let ft = serde_json::to_value(&c.ty).unwrap_or(Value::Null);
+                (c.name.to_string(), ft)
             })
             .collect();
         let facts: serde_json::Map<String, Value> = extras
             .iter()
-            .filter_map(|(k, _, f)| facts_object(f).map(|m| (k.to_string(), Value::Object(m))))
+            .filter_map(|c| {
+                Some((
+                    c.name.to_string(),
+                    Value::Object(facts_object(&c.facts, c.unique)?),
+                ))
+            })
             .collect();
         enum Member {
             Column(usize),
@@ -988,7 +988,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
             members.push(("$columns".into(), Member::Json(Value::Object(types))));
         }
         if named && extras.len() > 1 {
-            let order: Vec<&str> = extras.iter().map(|(k, _, _)| k.as_ref()).collect();
+            let order: Vec<&str> = extras.iter().map(|c| c.name.as_ref()).collect();
             members.push(("$order".into(), Member::Json(Value::from(order))));
         }
         if named && !facts.is_empty() {
@@ -1247,11 +1247,17 @@ fn walk<'a, A: Access<'a>>(
     }
 }
 
-/// `(facts) -> members`: the facts of a column as the members of their object
-/// in `"$facts"`, by name; `None` where the column has none.
-pub fn facts_object(facts: &crate::access::ColumnFacts) -> Option<serde_json::Map<String, Value>> {
-    let m: serde_json::Map<_, _> = facts.iter().map(|(k, v)| (k.into(), v.into())).collect();
-    (!m.is_empty()).then_some(m)
+/// `(facts, unique) -> members`: the facts of a column, and its mark `unique`, as the
+/// members of their object in `"$facts"`, by name; `None` where the column has none.
+pub fn facts_object(
+    facts: &crate::access::ColumnFacts,
+    unique: bool,
+) -> Option<serde_json::Map<String, Value>> {
+    let texts = facts.iter().map(|(k, v)| (k.to_string(), Value::from(v)));
+    let mark = unique.then(|| ("unique".to_string(), Value::from(true)));
+    let mut members: Vec<_> = texts.chain(mark).collect();
+    members.sort_by(|a, b| a.0.cmp(&b.0));
+    (!members.is_empty()).then(|| members.into_iter().collect())
 }
 
 #[cfg(test)]

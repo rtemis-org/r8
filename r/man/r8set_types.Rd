@@ -51,10 +51,12 @@ than half the setting \code{memory_limit} (section "Memory" of
 }
 \value{
 A \link{Raven}, whose columns of \code{types} store their types and the unit,
-the description, and the mark \code{sensitive} that a \code{column()} of \code{types} states, and whose other
-columns keep their types and their facts (\code{\link[=r8columns]{r8columns()}}), with the rules of an
-R8 table; raises \code{r8_value_error} where a text does not read, a column does
-not satisfy its type, a row violates a rule, or a data frame has row names, and \code{r8_argument_error} for a factor of no
+the description, and the marks \code{sensitive} and \code{unique} that a \code{column()} of
+\code{types} states, and whose other columns keep their types and their facts
+(\code{\link[=r8columns]{r8columns()}}), with the rules of an R8 table. A unique column of an R8 table
+keeps its mark in its new type and is checked for a value that two rows hold, while
+\code{\link[=r8set]{r8set()}} removes the mark of a column that it converts. Raises \code{r8_value_error} where a text does not read, a
+column does not satisfy its type, two rows hold one value of a unique column, a row violates a rule, or a data frame has row names, and \code{r8_argument_error} for a factor of no
 levels.
 }
 \description{

@@ -268,6 +268,20 @@ fn a_declaration_of_a_table_is_checked() {
     );
 }
 
+/// A document holds the mark `unique` of a column among its other facts, in the order of
+/// their names, and its writing gives what it read.
+#[test]
+fn a_document_keeps_the_mark_of_a_unique_column() {
+    let doc = document();
+    let mut v = raven();
+    v["$facts"]["Age (years)"]["unique"] = json!(true);
+    v["$facts"]["if"] = json!({"unique": true});
+    assert_eq!(codes(&v, "ns::Raven"), vec![]);
+    let text = canonical::to_document(&v, &q("ns::Raven"), &doc).unwrap();
+    let facts = r#""$facts":{"if":{"unique":true},"Age (years)":{"description":"Age","unique":true,"unit":"a"}}"#;
+    assert!(text.contains(facts), "{text}");
+}
+
 /// A value of `ns::Vitals` with extra columns: `site` of the default type of a
 /// text, with a description and a source name; `arm`, a factor whose type the
 /// metadata stores; and `arm_text`, the original texts of `arm`.

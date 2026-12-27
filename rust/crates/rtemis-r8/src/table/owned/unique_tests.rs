@@ -5,13 +5,15 @@ use std::io::Cursor;
 use std::sync::Arc;
 
 use super::test_support::{made, snapshot};
-use super::{Aggregate, Assignment, ColumnNames, Error, FactorColumn, Notes};
+use super::{Aggregate, Assignment, ColumnNames, ConvertOptions, Error, FactorColumn, Notes};
 use super::{OwnedColumn, OwnedView, Settings, Table, Values};
 use crate::access::ColumnFacts;
+use crate::compiled::Snapshot;
 use crate::hash::SensitiveMode;
-use crate::ir::{FieldType, Logic};
+use crate::ir::{ColumnDef, FieldDef, FieldType, Logic, TableDef};
 use crate::memory::MemoryLimit;
-use crate::metadata::TableMetadata;
+use crate::metadata::{ColumnKind, TableMetadata};
+use crate::name::{Name, QualifiedName};
 use crate::problem::{R8Syntax, RSyntax, Syntax};
 use crate::r8d::{Reader, write};
 use crate::rules::fault::ExprPlace;
@@ -162,6 +164,109 @@ fn rows_and_columns_that_are_kept_once_keep_the_mark() {
         };
         assert_unique(&of(x.join(&y, &call, &s)), both);
     }
+}
+
+/// The open type `t::Visits` of the unique integers `id`, the doubles `dose`, and the
+/// optional texts `code`, and `t::Plain`, which declares `id` and `code` without the mark
+/// and `code` with a description.
+fn types() -> Snapshot {
+    let column = |name: &str, kind: ColumnKind, unique: bool, required: bool| ColumnDef {
+        unique,
+        required,
+        ..ColumnDef::new(FieldDef::new(
+            Name::new(name).unwrap(),
+            kind.default_type().unwrap(),
+        ))
+    };
+    let table = |name: &str, columns: Vec<ColumnDef>| TableDef {
+        name: Name::new(name).unwrap(),
+        description: String::new(),
+        version: 1,
+        columns,
+        open: true,
+        rules: Vec::new(),
+        extensions: Default::default(),
+    };
+    let id = |unique: bool| column("id", ColumnKind::Integer, unique, true);
+    let code = column("code", ColumnKind::Character, false, false);
+    let mut described = code.clone();
+    described.field.description = "The code".into();
+    let dose = column("dose", ColumnKind::Double, false, true);
+    snapshot([
+        table("Visits", vec![id(true), dose, code]),
+        table("Plain", vec![id(false), described]),
+    ])
+}
+
+/// [`labs()`] as a value of `t::Visits`, whose column `key`, which no type declares, is
+/// `code` under another name.
+fn visits(docs: &Snapshot) -> Table {
+    let s = Settings::default();
+    let x = of(labs().rename(&["code"], &["key"], &s));
+    let to = docs.table_type(&QualifiedName::parse("t::Visits").unwrap());
+    of(x.convert(&to.unwrap(), &ConvertOptions::default(), &s))
+}
+
+/// A raven of some columns of a value marks those that the type declares `unique`.
+#[test]
+fn a_raven_marks_the_columns_that_the_type_declares_unique() {
+    let (s, docs) = (Settings::default(), types());
+    let x = visits(&docs);
+    // The type states the mark of `id`.
+    assert_unique(&x, &["key"]);
+    let y = of(x.select(&["key", "id"], &s));
+    assert_eq!(y.type_name().to_string(), "R8::Raven");
+    assert_unique(&y, &["key", "id"]);
+    assert_unique(&of(x.drop(&["id"], &s)), &["key"]);
+    assert_unique(&of(x.index(&[2, 0], &["id", "arm"], &s)), &["id"]);
+    assert_repeats(x.index(&[0, 0], &["id", "arm"], &s), "id");
+    // A value of the type marks what the type does not declare alone.
+    assert_unique(&of(x.drop(&["arm"], &s)), &["key"]);
+}
+
+/// A conversion keeps the marks of the columns that the type does not declare, and states
+/// each that the type drops.
+#[test]
+fn a_conversion_states_the_mark_that_the_type_does_not_declare() {
+    let (s, docs) = (Settings::default(), types());
+    let to = |name: &str| {
+        docs.table_type(&QualifiedName::parse(name).unwrap())
+            .unwrap()
+    };
+    let convert = |x: &Table, name: &str| x.convert(&to(name), &ConvertOptions::default(), &s);
+    let text = |notes: Notes, function: &str| {
+        let replaced = notes.replaced.expect("what the type replaces");
+        assert_eq!(replaced.function, function);
+        replaced.record(&R8Syntax).unwrap().render(&R8Syntax)
+    };
+    let stated =
+        "`id`: the mark `unique` is removed, since `t::Plain` declares the column without it";
+    for x in [labs(), visits(&docs)] {
+        let (y, notes) = convert(&x, "t::Plain").unwrap();
+        assert!(text(notes, "R8::convert").contains(stated));
+        let key = if x.names().find("key").first().is_some() {
+            vec!["key"]
+        } else {
+            vec![]
+        };
+        assert_unique(&y, &key);
+    }
+    // A marked column needs no check under a type that declares it unique, and one that is
+    // not marked is checked.
+    let (_, notes) = convert(&labs(), "t::Visits").unwrap();
+    let replaced = notes.replaced.unwrap().columns;
+    let replaced: Vec<_> = replaced.iter().map(|c| c.column.as_str()).collect();
+    assert_eq!(replaced, ["code"]);
+    assert_repeats(convert(&raven(&[7, 7], &[None; 2], &[]), "t::Visits"), "id");
+    // A rename to a declared name states the same.
+    let x = visits(&docs);
+    let (y, notes) = x.rename(&["key"], &["code"], &s).unwrap();
+    assert_unique(&y, &[]);
+    let text = text(notes, "R8::rename");
+    assert!(
+        text.contains("`code`: the mark `unique` is removed, since `t::Visits` declares"),
+        "{text}"
+    );
 }
 
 /// A row that repeats is refused where the result keeps a marked column with a value

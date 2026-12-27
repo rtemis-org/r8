@@ -833,7 +833,11 @@ test_that("rbind() binds values of one table", {
   refuses(rbind(U(id = c(m - 1L, m)), U(id = m)), "value_problems")
   expect_identical(rbind(U(id = -m), U(id = m))$id, c(-m, m))
   refuses(U(id = 1:2)[c(1, 1), ], "value_problems")
-  expect_identical(r8to_raven(U(id = 1:2))[c(1, 1), ]$id, c(1L, 1L))
+  # A raven keeps the mark until r8set() removes it.
+  r <- r8to_raven(U(id = 1:2))
+  refuses(r[c(1, 1), ], "value_problems")
+  r <- r8set(r, unique = c(id = FALSE))
+  expect_identical(r[c(1, 1), ]$id, c(1L, 1L))
 })
 
 test_that("rbind() compares levels by their texts, in any encoding", {
@@ -2433,6 +2437,15 @@ test_that("r8set() marks a column of a raven as unique, checks it, and removes t
   expect_identical(marks(v), "id")
   refuses(r8set(v, unique = c(id = FALSE)), "facts_of_declared")
   expect_match(paste(format(S), collapse = " "), "unique", fixed = TRUE)
+
+  # A document keeps the mark, and a read checks it.
+  text <- r8to_json(y)
+  back <- r8from_json(Raven, text)
+  expect_identical(marks(back), c("id", "code"))
+  expect_identical(back, y)
+  broken <- sub('"id":[1,2,3]', '"id":[1,2,2]', text, fixed = TRUE)
+  expect_false(identical(broken, text))
+  refuses(r8from_json(Raven, broken), "value_problems")
 
   # A row, a cell, and a bind that repeat a value are refused with the way out.
   way <- ", unique = c(\"id\" = FALSE)) removes the mark"

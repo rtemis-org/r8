@@ -19,8 +19,8 @@ every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message. 1 writes one message
-that summarizes the conversions of the columns that take a declared name, and
-2 and above lists each conversion.}
+that summarizes the conversions of the columns that take a declared name and one of
+what their declarations replace, and 2 and above lists each conversion.}
 }
 \value{
 A table of the type of \code{x}.
@@ -46,7 +46,9 @@ A column that takes the name of a column that the type declares, and that \code{
 lacks, is checked against that declaration and the rules that read it. It
 takes the declared unit where it has none, and is refused where its unit
 differs (\code{unit_differs}). Integers become doubles, whole doubles integers, and
-texts the levels of a factor, as in a write of the column, with a message.
+texts the levels of a factor, as in a write of the column, with a message. Another
+message (\code{convert_replaced}) lists what the declaration replaces of the column: a
+bound of its type, a description, and the mark \code{unique}, as \code{\link[=r8convert]{r8convert()}} states them.
 }
 
 \examples{

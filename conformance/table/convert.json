@@ -595,8 +595,8 @@
         "messages": [
           {
             "code": "convert_replaced",
-            "headline": "`tab::Lab` replaces what the table states of 1 column.",
-            "detail": "  `id`: the description, \"the id\", by none",
+            "headline": "`tab::Lab` changes 1 column of the table.",
+            "detail": "  `id`: the description \"the id\" is removed",
             "suggestions": []
           }
         ]
@@ -826,8 +826,8 @@
         "messages": [
           {
             "code": "convert_replaced",
-            "headline": "`tab::Lab` replaces what the table states of 1 rule.",
-            "detail": "  rule `POS` of the table is held as `POS_2`, since `tab::Lab` declares another rule `POS`",
+            "headline": "`tab::Lab` changes 1 rule of the table.",
+            "detail": "  rule `POS` of the table is renamed `POS_2`, since `tab::Lab` has its own rule `POS`",
             "suggestions": []
           }
         ]

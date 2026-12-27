@@ -2586,13 +2586,13 @@ r8_table_rules <- function(x) .Call(wrap__r8_table_rules, x)
 
 #' The table value `x` as a raven of its columns, in their order: each
 #' declared column with its declared type as a stored type, its constraints
-#' included, and the unit and the description of its declaration; each extra
-#' column with its type and its facts; and the rules of the type of `x`,
+#' included, the unit and the description of its declaration, and its marks
+#' `sensitive` and `unique`; each extra column with its type, its facts, and its
+#' marks; and the rules of the type of `x`,
 #' without their marks of inheritance, then its own rules, as the raven's own
 #' rules, less each that reads an optional column that `x` lacks, which the
 #' call's message names (`rules_dropped`). What a named type alone holds goes:
-#' its name, its version, its closed set of columns, a column's `unique`, and
-#' the methods and impls declared for it. `NULL` where `x` is no value of a
+#' its name, its version, its closed set of columns, and the methods and impls declared for it. `NULL` where `x` is no value of a
 #' current declaration, which `r8to_raven()` then refuses. No column is read:
 #' the columns of a valid value satisfy the types and the rules that the raven
 #' keeps. The raven of a raven is `x` itself.

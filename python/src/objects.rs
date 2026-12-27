@@ -352,8 +352,13 @@ impl<'py> Build for Objects<'py, '_> {
                 if !c.declared {
                     types.set_item(&c.name, pythonize::pythonize(py, &c.ty)?)?;
                 }
-                if let Some(f) = table.metadata.facts(i) {
-                    facts.set_item(&c.name, f.iter().into_py_dict(py)?)?;
+                let texts = table.metadata.facts(i).into_iter().flat_map(|f| f.iter());
+                let of = texts.into_py_dict(py)?;
+                if table.metadata.is_unique(i) {
+                    of.set_item("unique", true)?;
+                }
+                if !of.is_empty() {
+                    facts.set_item(&c.name, of)?;
                 }
             }
             if !types.is_empty() {
