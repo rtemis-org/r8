@@ -25,6 +25,9 @@ pub enum SessionValue {
     /// A value of another kind, such as a table, by its description, which the
     /// refusal states.
     Other(Received),
+    /// A list with an item of another kind, such as a missing one, by the description of
+    /// that item.
+    OtherItem(Received),
     /// An integer, or a list with one, outside `-2_147_483_647..=2_147_483_647`, of a
     /// host whose integers are longer.
     IntegerOutOfRange,
@@ -99,6 +102,10 @@ pub(crate) fn enter(
             let found = Part::Received(Box::new(r));
             return Err(refusal(NOT_CONSTANT, at, not_constant(names, found)));
         }
+        Some(SessionValue::OtherItem(r)) => {
+            let found = phrase!["a list that holds ", Part::Received(Box::new(r))];
+            return Err(refusal(NOT_CONSTANT, at, not_constant(names, found)));
+        }
         Some(SessionValue::IntegerOutOfRange) => {
             let kind = ParseErrorKind::IntegerOutOfRange;
             return Err(word_kind(&kind, at, ExprPlace::Rule));
@@ -152,7 +159,7 @@ fn unknown(names: &[&str], values: &dyn SessionValues) -> Fault {
             SessionValue::Constant(l) => Part::Expr(Box::new(l)),
             SessionValue::Rule(_) => Part::Words("a rule"),
             SessionValue::IntegerOutOfRange => Part::Words("an integer"),
-            SessionValue::Other(r) => Part::Received(Box::new(r)),
+            SessionValue::Other(r) | SessionValue::OtherItem(r) => Part::Received(Box::new(r)),
         };
         return wrong(phrase!["a value that ", mark(first), " holds"]).hint(phrase![
             mark(first),
@@ -172,7 +179,7 @@ fn unknown(names: &[&str], values: &dyn SessionValues) -> Fault {
 }
 
 /// The fault of a value that an expression does not take.
-fn not_constant(names: &[&str], found: Part) -> Fault {
+fn not_constant(names: &[&str], found: impl Into<Phrase>) -> Fault {
     Fault::required(
         Shape::Form,
         phrase![mark(names)],

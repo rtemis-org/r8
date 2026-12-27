@@ -508,6 +508,15 @@ fn array(x: &Bound<'_, PyAny>, depth: u32) -> Result<Option<Node>, Refused> {
         };
     }
     let b = PyUntypedBuffer::get(&view)?;
+    // `numpy.datetime64` exports the bytes of its count, which are no numbers.
+    if matches!(
+        ElementType::from_format(b.format()),
+        ElementType::UnsignedInteger { bytes: 1 }
+    ) && let Some(dtype) = x.getattr_opt("dtype")?
+        && matches!(&*dtype.getattr("kind")?.extract::<String>()?, "M" | "m")
+    {
+        return Ok(None);
+    }
     let shape = b.shape().to_vec();
     let len = b.item_count();
     let in_place = order(b.format()).is_none();
