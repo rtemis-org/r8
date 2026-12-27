@@ -762,7 +762,7 @@
         ]
       },
       "expect": {
-        "text": "mean(each(\"alpha\", \"beta\", base_type = \"double\")) + sum(each(starts_with = [\"x_\", \"y_\"], exclude = \"x_id\"))",
+        "text": "mean(each(alpha, beta, base_type = \"double\")) + sum(each(starts_with = [\"x_\", \"y_\"], exclude = x_id))",
         "r": "mean(each(\"alpha\", \"beta\", base_type = \"double\")) + sum(each(starts_with = c(\"x_\", \"y_\"), exclude = \"x_id\"))"
       }
     },

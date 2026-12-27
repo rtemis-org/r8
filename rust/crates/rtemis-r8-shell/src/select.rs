@@ -7,12 +7,12 @@ use rtemis_r8::index::IndexFault;
 use rtemis_r8::ir::{Logic, Operator};
 use rtemis_r8::rules::calc::selection_of_items;
 use rtemis_r8::rules::each::{SelectItem, SelectItemsFault};
-use rtemis_r8::rules::{ExprPlace, SessionValue, from_parsed};
+use rtemis_r8::rules::{ExprPlace, from_parsed};
 use rtemis_r8::table::owned::OwnedView;
 use rtemis_r8_lang::{SourceSpan, Value as Written, ValueKind};
 use rtemis_r8_parser::{ParsedExpr, ParsedExprKind};
 
-use crate::refusal::Refusal;
+use crate::refusal::{self as refuse, Refusal};
 use crate::session::{Run, SYNTAX, Session};
 use crate::value::{Table, Value};
 
@@ -57,7 +57,7 @@ pub(crate) fn with_each(v: &Written) -> Option<&[Written]> {
 
 impl Session {
     /// The list of the names of the columns that `items` select in `x`, in the order
-    /// of the items, each once. An item is one string or an `each()`.
+    /// of the items, each once. An item is a name, a string, `@names`, or an `each()`.
     pub(crate) fn selected(
         &self,
         items: &[Written],
@@ -65,31 +65,31 @@ impl Session {
         run: &mut Run<'_>,
     ) -> Result<Value, Refusal> {
         let mut read = Vec::with_capacity(items.len());
+        // The place in the text of each of `read`: `@names` gives several.
+        let mut places = Vec::with_capacity(items.len());
         for (at, v) in items.iter().enumerate() {
-            read.push(match each_of(v) {
-                Some(e) => Item::Each(from_parsed(e, ExprPlace::Calculation, self)?),
-                None => match bare_name(v).filter(|n| self.get(n).is_none()) {
-                    Some(name) => {
-                        return Err(self.not_an_item(items, at, received(SYNTAX.name(name))));
+            match each_of(v) {
+                Some(e) => read.push(Item::Each(from_parsed(e, ExprPlace::Calculation, self)?)),
+                None => match self.columns_of_item(v, false, run)? {
+                    Ok(names) => read.extend(names.into_iter().map(Item::Name)),
+                    Err(found) => {
+                        let SourceSpan { start, end } = v.span();
+                        let written = || run.text[start as usize..end as usize].to_string();
+                        let found = format!("`{}`", found.unwrap_or_else(written));
+                        let meant = self.meant(items, run);
+                        let meant: Option<Vec<_>> =
+                            meant.as_ref().map(|m| m.iter().map(Item::select).collect());
+                        let received = Received {
+                            text: Some(found),
+                            ..Received::of(Object::Other)
+                        };
+                        let fault = SelectListFault::Item { at, received };
+                        let error = select_list_refusal(&fault, meant.as_deref(), SYNTAX);
+                        return Err(refused(error, v.span()));
                     }
-                    None => match self.value(v, run)? {
-                        Value::Constant(Logic::String(s)) => Item::Name(s.into()),
-                        other => {
-                            let found = match other.in_expression() {
-                                SessionValue::Other(found) => found,
-                                _ => {
-                                    let text = match self.held_list(v) {
-                                        Some((name, _)) => name.to_string(),
-                                        None => other.text(),
-                                    };
-                                    received(format!("`{text}`"))
-                                }
-                            };
-                            return Err(self.not_an_item(items, at, found));
-                        }
-                    },
                 },
-            });
+            }
+            places.resize(read.len(), v.span());
         }
         let read: Vec<_> = read.iter().map(Item::select).collect();
         let found = selection_of_items(OwnedView::new(x), x.table_type().def(), &read);
@@ -108,83 +108,35 @@ impl Session {
                     SelectItemsFault::Name(_) => 0,
                 };
                 let names: Vec<_> = x.names().iter().map(ToString::to_string).collect();
-                let error = select_items_problem(&fault, &read, &names, SYNTAX);
-                Err(refused(error, items[at].span()))
+                let mut error = select_items_problem(&fault, &read, &names, SYNTAX);
+                // `select([keys, each()])`, where `keys` holds names.
+                if let SelectItem::Name(n) = read[at]
+                    && error.suggestions.is_empty()
+                    && let Some(Value::Constant(_)) = self.get(n)
+                {
+                    error.suggestions = vec![refuse::for_the_value(&["@", n].concat(), n)];
+                }
+                Err(refused(error, places[at]))
             }
         }
     }
 
-    /// The refusal of the item at `at` of `items`, which is `received`, with the list that is
-    /// meant where the items are names, lists of names, and `each()`.
-    fn not_an_item(&self, items: &[Written], at: usize, received: Received) -> Refusal {
-        let mut meant = Vec::with_capacity(items.len());
-        let known = items
-            .iter()
-            .all(|v| self.add_meant(v, &mut meant).is_some());
-        let meant: Option<Vec<_>> = known.then(|| meant.iter().map(Item::select).collect());
-        let fault = SelectListFault::Item { at, received };
-        let error = select_list_refusal(&fault, meant.as_deref(), SYNTAX);
-        refused(error, items[at].span())
-    }
-
-    /// Adds the items that `v` means to `out`: the names of a list are items each.
-    fn add_meant(&self, v: &Written, out: &mut Vec<Item>) -> Option<()> {
-        if let Some(e) = each_of(v) {
-            out.push(Item::Each(
-                from_parsed(e, ExprPlace::Calculation, self).ok()?,
-            ));
-        } else if let Some((_, names)) = self.held_list(v) {
-            out.extend(names.into_iter().map(|n| Item::Name(n.into())));
-        } else if let Some(name) = bare_name(v) {
-            let held = match self.get(name) {
-                Some(Value::Constant(Logic::String(s))) => s,
-                _ => name,
-            };
-            out.push(Item::Name(held.into()));
-        } else if let ValueKind::List(items) = v.kind() {
-            items.iter().try_for_each(|v| self.add_meant(v, out))?;
-        } else {
-            let ValueKind::Expression(e) = v.kind() else {
-                return None;
-            };
-            let ParsedExprKind::String(s) = e.kind() else {
-                return None;
-            };
-            out.push(Item::Name(s.to_string()));
+    /// The items that `items` mean, where those of a list in the list are items each.
+    fn meant(&self, items: &[Written], run: &mut Run<'_>) -> Option<Vec<Item>> {
+        let mut out = Vec::with_capacity(items.len());
+        for v in items {
+            match (v.kind(), each_of(v)) {
+                (ValueKind::List(items), _) => out.extend(self.meant(items, run)?),
+                (_, Some(e)) => out.push(Item::Each(
+                    from_parsed(e, ExprPlace::Calculation, self).ok()?,
+                )),
+                _ => {
+                    let names = self.columns_of_item(v, false, run).ok()?.ok()?;
+                    out.extend(names.into_iter().map(Item::Name));
+                }
+            }
         }
-        Some(())
-    }
-
-    /// The name and the strings of the list that `v` writes as a value of the session,
-    /// such as `keys`.
-    fn held_list<'a>(&'a self, v: &'a Written) -> Option<(&'a str, Vec<&'a str>)> {
-        let name = bare_name(v)?;
-        let Some(Value::Constant(Logic::Array(items))) = self.get(name) else {
-            return None;
-        };
-        let strings = items.iter().map(|l| match l {
-            Logic::String(s) => Some(&**s),
-            _ => None,
-        });
-        Some((name, strings.collect::<Option<_>>()?))
-    }
-}
-
-/// The name that `v` writes without quotes.
-fn bare_name(v: &Written) -> Option<&str> {
-    let ValueKind::Expression(e) = v.kind() else {
-        return None;
-    };
-    match e.kind() {
-        ParsedExprKind::Path(names) if names.len() == 1 => Some(&names[0].0),
-        _ => None,
-    }
-}
-
-fn received(text: String) -> Received {
-    Received {
-        text: Some(text),
-        ..Received::of(Object::Other)
+        Some(out)
     }
 }
 

@@ -28,7 +28,7 @@ impl Session {
     /// call does not run here: one that r8's parser refuses, one of a function
     /// that the shell lacks, and one that reads a name which the session does not
     /// hold. A call of a value that has no text, such as that of a pipeline, is
-    /// the step alone: `drop(columns = "crp")`.
+    /// the step alone: `drop(columns = crp)`.
     pub(crate) fn keep_runnable(
         &self,
         error: &mut Diagnostic,
@@ -83,20 +83,29 @@ impl Session {
     /// Whether a function that takes the arguments `placed` needs no other, and
     /// each is written as its parameter takes it.
     pub(crate) fn is_enough(&self, placed: &Placed) -> bool {
+        let is_column = |p: &ParamDef, v: &Written| match v.kind() {
+            ValueKind::Expression(e) => match e.kind() {
+                ParsedExprKind::Path(names) => names.len() == 1,
+                ParsedExprKind::String(_) => true,
+                ParsedExprKind::SessionValue(_) => self.reads(v),
+                _ => p.ty().is_none() && each_of(v).is_some() && self.reads(v),
+            },
+            _ => false,
+        };
         let takes = |p: &ParamDef, v: &Written| match (Takes::of(p), v.kind()) {
             (Takes::Entries | Takes::Texts | Takes::Facts | Takes::Marks, kind) => {
                 matches!(kind, ValueKind::Record(_))
             }
-            (Takes::Strings { .. }, ValueKind::Expression(e)) => {
-                matches!(
-                    e.kind(),
-                    ParsedExprKind::SessionValue(_) | ParsedExprKind::String(_)
-                ) || (p.ty().is_none() && each_of(v).is_some())
-            }
-            (Takes::Strings { .. }, kind) => matches!(kind, ValueKind::List(_)),
+            (Takes::Strings, ValueKind::Expression(e)) => matches!(
+                e.kind(),
+                ParsedExprKind::SessionValue(_) | ParsedExprKind::String(_)
+            ),
+            (Takes::Strings, kind) => matches!(kind, ValueKind::List(_)),
             (Takes::Condition, _) => true,
-            (Takes::Column { .. }, ValueKind::Expression(_)) => true,
-            (Takes::Column { many }, kind) => many && matches!(kind, ValueKind::List(_)),
+            (Takes::Column { many: true }, ValueKind::List(items)) => {
+                items.iter().all(|v| is_column(p, v))
+            }
+            (Takes::Column { .. }, _) => is_column(p, v),
             (Takes::Constant, ValueKind::Expression(e)) if p.name() == "file" => match e.kind() {
                 ParsedExprKind::Path(_) => self.is_path(v),
                 kind => matches!(
@@ -107,10 +116,10 @@ impl Session {
             _ => self.is_held(v),
         };
         placed.is_complete
-            && placed
-                .given
-                .iter()
-                .all(|(p, v)| self.reads(v) && takes(p, v))
+            && placed.given.iter().all(|(p, v)| match Takes::of(p) {
+                Takes::Column { .. } => takes(p, v),
+                _ => self.reads(v) && takes(p, v),
+            })
     }
 
     /// Whether `function` can take the file that `c` gives: a path, where `read()`, one
@@ -251,14 +260,14 @@ mod tests {
         assert_eq!(
             kept(vec![drop(), val("cutoff")], true),
             [
-                "drop(labs, columns = \"crp\") does it",
+                "drop(labs, columns = crp) does it",
                 "@cutoff does it",
                 "use `crp`"
             ]
         );
         assert_eq!(
             kept(vec![drop()], false),
-            ["drop(columns = \"crp\") does it", "use `crp`"]
+            ["drop(columns = crp) does it", "use `crp`"]
         );
     }
 

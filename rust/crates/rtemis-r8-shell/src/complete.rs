@@ -15,7 +15,7 @@ use rtemis_r8_lang::{SourceSpan, StatementKind, parse};
 use rtemis_r8_parser::{Form, Mode, Operator, Token, Tokens, is_na_rm_allowed, r8_spelling};
 
 use crate::Transcript;
-use crate::call::{DATA, FUNCTIONS, Takes, first_position};
+use crate::call::{FUNCTIONS, Takes, first_position};
 use crate::help::FunctionHelp;
 use crate::remove::REMOVE;
 use crate::session::{Run, SYNTAX, Session};
@@ -395,7 +395,16 @@ impl Session {
                 }
                 found
             }
-            (Takes::Strings { columns: true }, None | Some(Within::List)) => {
+            (Takes::Strings, None | Some(Within::List)) if begins || inside.is_some() => match p {
+                ParamDef::Full(p) if p.columns_of.is_some() => {
+                    let names = columns("x").into_iter();
+                    names.map(|(n, t)| (SYNTAX.string(&n), t)).collect()
+                }
+                _ => Vec::new(),
+            },
+            (Takes::Column { many }, None | Some(Within::List))
+                if (begins || inside.is_some()) && (many || inside.is_none()) =>
+            {
                 let of = match p {
                     ParamDef::Full(p) => p.columns_of.as_deref().unwrap_or("x"),
                     ParamDef::Name(_) => "x",
@@ -408,26 +417,14 @@ impl Session {
                     found.retain(|(name, _)| y.names().find(name).first().is_some());
                 }
                 for (name, _) in &mut found {
-                    *name = SYNTAX.string(name);
-                }
-                // The functions wait for the first letter.
-                if !typed.is_empty() && !in_string && p.ty().is_none() {
-                    found.push((format!("{EACH}("), String::new()));
-                }
-                match inside {
-                    None if !begins => Vec::new(),
-                    _ => found,
-                }
-            }
-            (Takes::Column { many }, None | Some(Within::List))
-                if (begins || inside.is_some()) && (many || inside.is_none()) =>
-            {
-                let mut found = columns(DATA);
-                for (name, _) in &mut found {
                     *name = match in_string {
                         true => SYNTAX.string(name),
                         false => bare(name),
                     };
+                }
+                // The functions wait for the first letter.
+                if !typed.is_empty() && !in_string && p.ty().is_none() {
+                    found.push((format!("{EACH}("), String::new()));
                 }
                 found
             }
@@ -483,7 +480,10 @@ impl Session {
             _ => Vec::new(),
         };
         for (text, _) in &mut found {
-            *text = SYNTAX.string(text);
+            *text = match takes {
+                ArgumentTakes::Columns if !in_string => bare(text),
+                _ => SYNTAX.string(text),
+            };
         }
         if !in_string && each.name.is_none() && open.len() == place + 1 {
             // The text of `each()` holds its arguments in this order.
@@ -888,7 +888,7 @@ mod tests {
         assert_eq!(at("labs |> set(sensitive = {crp: fa‸"), ["false"]);
         let of = "labs |> set({l_x: crp, lx_y: crp}) |>";
         assert_eq!(at(&format!("{of} filter(lx‸")), ["lx_y", "l_x"]);
-        assert_eq!(at(&format!("{of} drop([\"lxy‸\"])")), ["\"lx_y\""]);
+        assert_eq!(at(&format!("{of} drop([lxy‸])")), ["lx_y"]);
     }
 
     /// A column whose name has a dot takes its backticks, and its quotes in a list of
@@ -904,8 +904,8 @@ mod tests {
             assert_eq!(of("set(unit = {"), ["`Sepal.Length`: "], "{typed}");
             assert_eq!(of("draw_histogram("), ["`Sepal.Length`"], "{typed}");
             if !typed.starts_with('`') {
-                assert_eq!(of("select("), ["\"Sepal.Length\""], "{typed}");
-                assert_eq!(of("select([\"age\", "), ["\"Sepal.Length\""], "{typed}");
+                assert_eq!(of("select("), ["`Sepal.Length`"], "{typed}");
+                assert_eq!(of("select([age, "), ["`Sepal.Length`"], "{typed}");
             }
         }
         for text in [
@@ -936,7 +936,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            at("labs |> select([\"id\", \"age\"]) |> filter(‸"),
+            at("labs |> select([id, age]) |> filter(‸"),
             ["id", "age", "rule = ", "n_threads = ", "verbosity = "]
         );
         assert_eq!(
@@ -955,7 +955,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            at("labs |> join(sites |> filter(city == \"Oslo\"), by = [\"site\"]) |> filter(ci‸"),
+            at("labs |> join(sites |> filter(city == \"Oslo\"), by = [site]) |> filter(ci‸"),
             ["city"]
         );
         assert_eq!(at("labs |> set({log_crp: log(cr‸"), ["crp"]);
@@ -970,16 +970,16 @@ mod tests {
     }
 
     #[test]
-    fn a_list_takes_the_names_of_columns_as_strings() {
-        assert_eq!(at("labs |> select([\"id\", \"v‸\"])"), ["\"visit\""]);
-        assert_eq!(at("labs |> select([v‸"), ["\"visit\""]);
-        assert_eq!(at("labs |> summarize({n: n()}, by = s‸"), ["\"site\""]);
-        assert_eq!(at("labs |> join(sites, by = [‸"), ["\"site\""]);
+    fn a_list_takes_the_names_of_columns() {
+        assert_eq!(at("labs |> select([id, \"v‸\"])"), ["\"visit\""]);
+        assert_eq!(at("labs |> select([v‸"), ["visit"]);
+        assert_eq!(at("labs |> summarize({n: n()}, by = s‸"), ["site"]);
+        assert_eq!(at("labs |> join(sites, by = [‸"), ["site"]);
         assert_eq!(at("labs |> select([\"id\", ea‸"), ["each("]);
         assert_eq!(at("labs |> drop(ea‸"), ["each("]);
         assert!(at("labs |> sort(ea‸").is_empty());
         assert_eq!(
-            at("labs |> join(sites, by = [\"site\"], by_y = [\"c‸"),
+            at("labs |> join(sites, by = [site], by_y = [\"c‸"),
             ["\"city\""]
         );
     }
@@ -996,14 +996,14 @@ mod tests {
             "exclude",
         ];
         let keys = keys.map(|k| format!("{k} = "));
-        let columns = ["id", "site", "visit", "crp", "age"].map(|c| format!("\"{c}\""));
+        let columns = ["id", "site", "visit", "crp", "age"].map(str::to_string);
         let both: Vec<String> = columns.iter().chain(&keys).cloned().collect();
         assert_eq!(at("labs |> select(each(‸"), both);
         assert_eq!(at("labs |> summarize({mean(each(b‸"), ["base_type = "]);
-        assert_eq!(at("labs |> select(each(\"id\", ‸")[5..], keys);
+        assert_eq!(at("labs |> select(each(id, ‸")[5..], keys);
         assert_eq!(at("labs |> select(each(starts_with = \"a\", ‸"), keys[2..]);
         let types = ["\"integer\"", "\"double\"", "\"character\"", "\"date\""];
-        for call in ["labs |> drop(", "drop(labs, columns = [\"id\", "] {
+        for call in ["labs |> drop(", "drop(labs, columns = [id, "] {
             assert_eq!(at(&format!("{call}each(base_type = ‸")), types);
             let list = format!("{call}each(base_type = [\"date\", \"i‸");
             assert_eq!(at(&list), types[..1]);
@@ -1244,7 +1244,7 @@ mod tests {
         ));
         let read = format!("labs = read_table(\"{place}\")");
         assert!(session.run(&read, &mut Transcript::default()).is_ok());
-        let text = "labs |> join(labs, by = [\"id\"], suffix_y = \"_y\") |> filter(v";
+        let text = "labs |> join(labs, by = [id], suffix_y = \"_y\") |> filter(v";
         let found = session.completions(text, text.len());
         let found: Vec<_> = found.iter().map(|c| (&*c.text, &*c.about)).collect();
         assert_eq!(found[..2], [("visit", "date"), ("visit_y", "date")]);

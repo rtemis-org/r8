@@ -467,13 +467,13 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
             "must come",
             phrase!["before its other arguments"],
         )
-        .hint(write("each(\"a\", \"b\", exclude = [\"c\"])")),
+        .hint(write("each(a, b, exclude = c)")),
         K::EachNameNotString => must(
             phrase!["a name in ", Operator::Each],
             "must be",
-            "a column's name in quotes",
+            "the name of a column",
         )
-        .hint(write("each(\"a\", \"b\")")),
+        .hint(write("each(a, b)")),
         K::EachKeyUnknown { key } => must(
             phrase!["an argument of ", Operator::Each],
             "must be",
@@ -511,11 +511,15 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
                 },
                 _ => None,
             };
+            let required = match &**key {
+                "exclude" => "the name of a column or a list of names",
+                _ => "a string or a list of strings",
+            };
             let fault = Fault::required(
                 Shape::Form,
                 phrase![Part::Name(key.to_string()), " of ", Operator::Each],
                 "must be",
-                "a string or a list of strings",
+                required,
             )
             .found(Part::Expr(Box::new(value)));
             match name {

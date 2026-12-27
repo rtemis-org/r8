@@ -575,19 +575,51 @@ mod tests {
                 "is_nothing(x)",
             ),
             (
-                "each(exclude = a)",
-                "`exclude` of `each()` must be a string or a list of strings, not `a`; write `\"a\"`",
-                "each(exclude = \"a\")",
+                "each(base_type = a)",
+                "`base_type` of `each()` must be a string or a list of strings, not `a`; write `\"a\"`",
+                "each(base_type = \"a\")",
             ),
             (
                 "each(names = [\"a\"])",
-                "the names of `each()` must be given by position, without `names =`; write `each(\"a\")`",
-                "each(\"a\")",
+                "the names of `each()` must be given by position, without `names =`; write `each(a)`",
+                "each(a)",
             ),
         ] {
             let e = parse(text).expect_err(text);
             assert_eq!(e.fault.sentence(&crate::problem::Neutral), sentence);
             assert!(parse(corrected).is_ok(), "{corrected}");
+        }
+    }
+
+    /// `each(crp)` and `each("crp")` are one expression, with one hash, that reads no cell
+    /// of `crp`, and r8's text writes it bare.
+    #[test]
+    fn a_bare_name_of_each_is_the_string_of_the_name() {
+        use crate::identity::{Form, Strip};
+        let hashed = |e: &Logic| {
+            let mut form = Form::new(b"test", Strip::Declaration);
+            form.logic(e);
+            form.into_bytes()
+        };
+        for (bare, quoted) in [
+            ("each(crp)", r#"each("crp")"#),
+            (
+                "mean(each(crp, `n beds`, exclude = age))",
+                r#"mean(each("crp", "n beds", exclude = "age"))"#,
+            ),
+            (
+                "each(exclude = [crp, age])",
+                r#"each(exclude = ["crp", "age"])"#,
+            ),
+        ] {
+            let e = parse(bare).expect(bare);
+            assert_eq!(e, parse(quoted).expect(quoted));
+            assert_eq!(hashed(&e), hashed(&parse(quoted).expect(quoted)));
+            assert!(crate::rules::reads(&e).is_empty(), "{bare}");
+            assert_eq!(crate::rules::text::text(&e), bare);
+        }
+        for text in ["each(labs.crp)", "each(.x)", "each(crp + 1)"] {
+            refuses(text, "rule_syntax");
         }
     }
 

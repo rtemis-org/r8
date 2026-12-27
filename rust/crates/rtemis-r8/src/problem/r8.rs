@@ -77,6 +77,14 @@ impl Syntax for R8Syntax {
     fn base(&self) -> u64 {
         1
     }
+    fn argument(&self, name: &str, value: &CallExpr) -> String {
+        let value = match COLUMNS.contains(&name) {
+            true => bare(value.clone()),
+            false => value.clone(),
+        };
+        let name = Writer::symbol(self, name);
+        format!("{name} = {}", Syntax::call(self, &value))
+    }
     fn call(&self, e: &CallExpr) -> String {
         Writer::write(self, &translated(e))
     }
@@ -157,10 +165,17 @@ fn translated(e: &CallExpr) -> CallExpr {
                     more: false,
                 }
             }
-            _ => CallExpr::Call {
-                function: function.clone(),
-                arguments: named(arguments).into_iter().map(argument).collect(),
-            },
+            _ => {
+                let of_r8 = function.starts_with("R8::");
+                let written = |a| match argument(a) {
+                    (name, value) if of_r8 && COLUMNS.contains(&&*name) => (name, bare(value)),
+                    a => a,
+                };
+                CallExpr::Call {
+                    function: function.clone(),
+                    arguments: named(arguments).into_iter().map(written).collect(),
+                }
+            }
         },
         CallExpr::Vector(items) => CallExpr::Vector(items.iter().map(translated).collect()),
         CallExpr::Record { members, more } => CallExpr::Record {
@@ -168,6 +183,33 @@ fn translated(e: &CallExpr) -> CallExpr {
             more: *more,
         },
         e => e.clone(),
+    }
+}
+
+/// The parameters of R8's functions on tables that take names of columns, which r8's text
+/// writes bare: `by = site`. `from` of `rename()` takes strings.
+const COLUMNS: [&str; 13] = [
+    "asof",
+    "asof_y",
+    "by",
+    "by_y",
+    "columns",
+    "descending",
+    "endpoints",
+    "endpoints_y",
+    "keep_text_in",
+    "names_from",
+    "point",
+    "point_y",
+    "values_from",
+];
+
+/// The names of columns `value` without their quotes.
+fn bare(value: CallExpr) -> CallExpr {
+    match value {
+        CallExpr::Text(name) => CallExpr::Reference(name),
+        CallExpr::Vector(items) => CallExpr::Vector(items.into_iter().map(bare).collect()),
+        value => value,
     }
 }
 
@@ -307,6 +349,42 @@ mod tests {
         assert_eq!(Syntax::function(&R8Syntax, "R8::filter"), "filter()");
     }
 
+    /// [`COLUMNS`] holds each parameter of a function on tables that names their columns.
+    #[test]
+    fn every_parameter_of_columns_is_written_bare() {
+        use crate::ir::ParamDef;
+        use crate::name::QualifiedName;
+        use crate::rules::TypeLookup;
+        let declarations = crate::registry::Registry::new().snapshot();
+        let functions = [
+            "drop",
+            "join",
+            "join_asof",
+            "join_overlap",
+            "pivot",
+            "rename",
+            "select",
+            "set",
+            "sort",
+            "summarize",
+            "unpivot",
+        ];
+        let names = functions.iter().flat_map(|f| {
+            let q = QualifiedName::parse(&format!("R8::{f}")).expect("a name");
+            let params = match declarations.function_of(&q) {
+                Some(f) => &f.params,
+                None => &declarations.trait_of(&q).expect("a generic").methods[0].params,
+            };
+            params.iter().filter_map(|p| match p {
+                ParamDef::Full(p) if p.columns_of.is_some() && p.ty.is_some() => Some(&*p.name),
+                _ => None,
+            })
+        });
+        for name in names.filter(|n| *n != "from") {
+            assert!(COLUMNS.contains(&name), "{name}");
+        }
+    }
+
     /// Each call reads back in r8's text: its lists, records, constants, and the
     /// forms of `val()`, `calc()`, `calcs()`, and `list()`.
     #[test]
@@ -316,7 +394,15 @@ mod tests {
         for (e, text) in [
             (
                 call("R8::drop", &[x(), ("columns", CallExpr::from(vec!["a"]))]),
-                "drop(labs, columns = \"a\")",
+                "drop(labs, columns = a)",
+            ),
+            (
+                call("R8::sort", &[x(), ("by", vec!["site", "mean crp"].into())]),
+                "sort(labs, by = [site, `mean crp`])",
+            ),
+            (
+                call("R8::rename", &[x(), ("from", "a".into())]),
+                "rename(labs, from = \"a\")",
             ),
             (
                 call(

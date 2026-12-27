@@ -2231,7 +2231,8 @@
         "selections": [
           {
             "entry": 0,
-            "each": "each(\"age\", \"weight\")",
+            "each": "each(age, weight)",
+            "r": "each(\"age\", \"weight\")",
             "selected": [
               "age",
               "weight"
@@ -2592,7 +2593,8 @@
           },
           {
             "entry": 2,
-            "each": "each(\"weight\", \"height\")",
+            "each": "each(weight, height)",
+            "r": "each(\"weight\", \"height\")",
             "selected": [
               "weight",
               "height"
@@ -2777,7 +2779,8 @@
         "selections": [
           {
             "entry": 0,
-            "each": "each(\"weight\", \"age\")",
+            "each": "each(weight, age)",
+            "r": "each(\"weight\", \"age\")",
             "selected": [
               "weight",
               "age"
@@ -2786,7 +2789,8 @@
           },
           {
             "entry": 1,
-            "each": "each(\"weight\", \"age\")",
+            "each": "each(weight, age)",
+            "r": "each(\"weight\", \"age\")",
             "selected": [
               "weight",
               "age"
@@ -2991,7 +2995,8 @@
           },
           {
             "entry": 1,
-            "each": "each(matches = \"^[hw]e\", exclude = \"height\")",
+            "each": "each(matches = \"^[hw]e\", exclude = height)",
+            "r": "each(matches = \"^[hw]e\", exclude = \"height\")",
             "selected": [
               "weight"
             ],
@@ -3161,7 +3166,8 @@
         "selections": [
           {
             "entry": 0,
-            "each": "each(\"weight\", \"height\")",
+            "each": "each(weight, height)",
+            "r": "each(\"weight\", \"height\")",
             "selected": [
               "weight",
               "height"
@@ -3170,7 +3176,8 @@
           },
           {
             "entry": 0,
-            "each": "each(\"age\")",
+            "each": "each(age)",
+            "r": "each(\"age\")",
             "selected": [
               "age"
             ],

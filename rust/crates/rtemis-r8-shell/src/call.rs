@@ -354,11 +354,10 @@ pub(crate) enum Takes {
     /// `true` or `false` for each column that a record names: whether the column has a
     /// mark.
     Marks,
-    /// A list of strings, the names of columns where `columns`.
-    Strings {
-        columns: bool,
-    },
-    /// The name of a column, or a list of them where `many`: each bare, or as a string.
+    /// A list of strings.
+    Strings,
+    /// The name of a column, or a list of them where `many`: each bare or as a string,
+    /// and `@names` for those that a value of the session holds.
     Column {
         many: bool,
     },
@@ -369,15 +368,19 @@ pub(crate) enum Takes {
 
 impl Takes {
     pub(crate) fn of(p: &ParamDef) -> Takes {
-        let columns = matches!(p, ParamDef::Full(p) if p.columns_of.is_some());
-        let of_chart = matches!(p, ParamDef::Full(p) if p.columns_of.as_deref() == Some(DATA));
+        // `rule` reads the columns of a table and has no type.
+        let of_columns = matches!(p, ParamDef::Full(p) if p.columns_of.is_some() && p.ty.is_some());
         match (p.ty(), p.name()) {
-            (ty, _) if of_chart => Takes::Column {
-                many: matches!(ty, Some(FieldType::Vec { .. })),
-            },
+            // The names that `rename()` replaces are strings, as the new ones are.
+            (_, "from") => Takes::Strings,
+            (ty, name) if of_columns || matches!(name, "columns" | "keep_text_in") => {
+                Takes::Column {
+                    many: matches!(ty, None | Some(FieldType::Vec { .. })),
+                }
+            }
             // `dyn(Table)`, or the trait of every tabular value.
             (Some(FieldType::Dyn { .. }), _) => Takes::Table,
-            (Some(FieldType::Vec { .. }), _) => Takes::Strings { columns },
+            (Some(FieldType::Vec { .. }), _) => Takes::Strings,
             (Some(_), _) => Takes::Constant,
             (None, "x") if matches!(p, ParamDef::Full(p) if !p.dispatch) => Takes::Value,
             // The first parameter of a generic has the type of its dispatch.
@@ -385,7 +388,6 @@ impl Takes {
             (None, "names") => Takes::Value,
             (None, "rule") => Takes::Condition,
             (None, "values" | "aggregates") => Takes::Entries,
-            (None, "columns") => Takes::Strings { columns: true },
             (None, "descriptor" | "xlim" | "ylim" | "value_limits") => Takes::Constant,
             (None, "na_strings_in") => Takes::Texts,
             (None, "unit" | "description" | "of") => Takes::Facts,
@@ -406,9 +408,16 @@ impl Takes {
             (Takes::Column { many: false }, _) => {
                 ("a name of a column", "labs |> draw_scatter(age, crp)")
             }
-            (Takes::Column { many: true }, _) => (
+            (Takes::Column { many: true }, name) => (
                 "a name of a column or a list of names",
-                "labs |> draw_scatter(age, crp)",
+                match name {
+                    "by" => "by = site",
+                    "by_y" => "by_y = site",
+                    "columns" => "columns = crp",
+                    "descending" => "descending = crp",
+                    "keep_text_in" => "keep_text_in = crp",
+                    _ => "labs |> draw_scatter(age, crp)",
+                },
             ),
             (Takes::Constant, "xlim" | "ylim") => (
                 "a list of two numbers, or of two dates in double quotes",
@@ -423,9 +432,6 @@ impl Takes {
             (Takes::Condition, _) => ("a condition on the columns", "filter(crp > 10)"),
             (Takes::Entries, "values") => (calculations, "set({log_crp: log(crp)})"),
             (Takes::Entries, _) => (calculations, "summarize({mean_crp: mean(crp)})"),
-            (Takes::Strings { .. }, "columns") => {
-                ("a name of a column or a list of names", "select(\"crp\")")
-            }
             (Takes::Texts, _) => (
                 "names of columns, each with a string or a list of strings, in braces",
                 "na_strings_in = {country: \"NA\"}",
@@ -691,8 +697,9 @@ impl Session {
                     .retain(|s| !s.text(SYNTAX).starts_with('@'));
                 // `@cutoff > @cutoff` runs and is a mistake as well.
                 if !self.is_warned(&call) {
-                    let write = format!("write `{call}` for the value that you named `{name}`");
-                    error.suggestions.insert(0, Suggestion::words(write));
+                    error
+                        .suggestions
+                        .insert(0, refuse::for_the_value(&call, &name));
                 }
             }
             match refused {
@@ -871,7 +878,7 @@ impl Session {
             },
             Habit::Groups => refuse::write_as_in(
                 "name the groups in the function that uses them, as in ",
-                "labs |> summarize({mean_crp: mean(crp)}, by = \"site\")",
+                "labs |> summarize({mean_crp: mean(crp)}, by = site)",
             ),
             Habit::List => match self.as_list(c, text) {
                 Some(list) => return self.corrected(c, &list, run),
@@ -1032,7 +1039,8 @@ impl Session {
                 let argument =
                     self.argument(function, p, source, at, &read, run)
                         .map_err(|refused| {
-                            let is_list = matches!(Takes::of(p), Takes::Strings { .. });
+                            let is_list =
+                                matches!(Takes::of(p), Takes::Strings | Takes::Column { .. });
                             let down = given.filter(|v| is_list && is_descending(v, run.text));
                             // `select(-visit)` leaves the column out.
                             if let Some(v) = given
@@ -1075,7 +1083,10 @@ impl Session {
                     error.expected = Some(expected.to_string());
                     let example = match p.name() {
                         "file" => first_example(function).unwrap_or(example).to_string(),
-                        _ => chart_example(function).unwrap_or_else(|| example.to_string()),
+                        _ => (matches!(Takes::of(p), Takes::Column { .. }).then_some(*function))
+                            .and_then(crate::help::example)
+                            .or_else(|| chart_example(function))
+                            .unwrap_or_else(|| example.to_string()),
                     };
                     let example = format!("write it as in `{example}`");
                     error.suggestions = vec![Suggestion::words(example)];
@@ -1095,8 +1106,7 @@ impl Session {
     /// The refusal of the first column of `x` whose name has a dot, such as
     /// `Sepal.Length`, and that the arguments `given` of `params` write as a bare name,
     /// which reads as the field `Length` of `Sepal`. No column has fields. The edit
-    /// writes each such name as its place takes it: in quotes in a list of names, and
-    /// otherwise in backticks.
+    /// writes each such name in backticks.
     fn dotted_columns(
         &self,
         x: &Table,
@@ -1109,38 +1119,20 @@ impl Session {
         let is_dotted = |(name, at): &(String, SourceSpan)| {
             name.contains('.') && written(*at) == name && is_column(name)
         };
-        let mut arguments = Vec::new();
+        let mut names = Vec::new();
         for (p, given) in params.iter().zip(given) {
-            let Some((Source::Written(v), at)) = given else {
+            let Some((Source::Written(v), _)) = given else {
                 continue;
             };
-            let quoted = match Takes::of(p) {
-                Takes::Strings { .. } => true,
-                Takes::Condition | Takes::Entries | Takes::Column { .. } => false,
-                _ => continue,
-            };
-            arguments.push((p.name(), quoted, v, *at, columns_named(v, quoted)));
+            if let Takes::Condition | Takes::Entries | Takes::Column { .. } = Takes::of(p) {
+                names_of_value(v, &mut names);
+            }
         }
-        let (_, quoted, v, at, names) = arguments
-            .iter()
-            .find(|(.., names)| names.iter().any(is_dotted))?;
-        // A bare name in a list of strings lacks its quotes, with a dot or without.
-        let edits_of = |quoted: bool, names: &[(String, SourceSpan)]| -> Vec<_> {
-            let wrong = names
-                .iter()
-                .filter(|n| is_dotted(n) || quoted && is_column(&n.0));
-            let right = |name: &str| match quoted {
-                true => SYNTAX.string(name),
-                false => bare(name),
-            };
-            wrong.map(|(name, at)| (right(name), *at)).collect()
-        };
-        let mut edits: Vec<_> = arguments
-            .iter()
-            .flat_map(|(_, quoted, .., names)| edits_of(*quoted, names))
-            .collect();
-        edits.sort_by_key(|(_, at)| at.start);
-        let of = join(edits.first()?.1, edits.last()?.1);
+        names.retain(is_dotted);
+        names.sort_by_key(|(_, at)| at.start);
+        let edits: Vec<_> = names.iter().map(|(n, at)| (bare(n), *at)).collect();
+        let (name, place) = names.first()?;
+        let of = join(*place, names.last()?.1);
         let new = with_names(of, &edits, run.text);
         let before = &run.text[run.at.start as usize..of.start as usize];
         let after = &run.text[of.end as usize..run.at.end as usize];
@@ -1148,14 +1140,7 @@ impl Session {
             .runs(&[before, &new, after].concat())
             .then(|| corrected(run.text, of.start as usize..of.end as usize, &new))
             .flatten();
-        let refusal = if *quoted {
-            let list = with_names(v.span(), &edits_of(true, names), run.text);
-            let bare: Vec<&str> = names.iter().map(|(n, _)| &**n).collect();
-            refuse::names_without_quotes(&bare, *at, &list)
-        } else {
-            let (name, place) = names.iter().find(|n| is_dotted(n))?;
-            refuse::name_without_backticks(name, *place, correction.as_ref())
-        };
+        let refusal = refuse::name_without_backticks(name, *place, correction.as_ref());
         Some(refusal.corrected_by(correction))
     }
 
@@ -1175,64 +1160,97 @@ impl Session {
         refuse::chart_without_table(function, c.name().span(), call)
     }
 
-    /// The names of columns that `v` gives for the parameter `name` of a chart: one, bare
-    /// or as a string, or a list of them where `many`.
+    /// The names of columns that `v` gives for the parameter `name`: one, or a list of
+    /// them where `many`. `before` holds the arguments of the parameters before it.
     fn column_names(
         &self,
         function: &str,
         name: &str,
         v: &Written,
-        at: SourceSpan,
         many: bool,
+        before: &[(String, Given, SourceSpan)],
         run: &mut Run<'_>,
     ) -> Result<Value, Refusal> {
-        let text = |s: &str| Logic::String(s.into());
-        let bare = |v: &Written| match v.kind() {
-            ValueKind::Expression(e) => match e.kind() {
-                ParsedExprKind::Path(names) if names.len() == 1 => Some(text(&names[0].0)),
-                _ => None,
-            },
-            _ => None,
-        };
-        let form = || {
+        let is_chart = ChartKind::of_function(function).is_some();
+        let refused = |found: Option<String>| {
             let (expected, example) = Takes::Column { many }.form(name).expect("a form");
-            let of_chart = chart_example(function);
-            refuse::argument(name, at, expected, of_chart.as_deref().unwrap_or(example))
+            let example = match name {
+                "descending" => one_key(before),
+                _ if is_chart => chart_example(function).unwrap_or_else(|| example.to_string()),
+                _ => example.to_string(),
+            };
+            refuse::not_columns(name, v.span(), expected, found, &example)
         };
-        let given = match v.kind() {
-            _ if bare(v).is_some() => bare(v).expect("a name"),
-            ValueKind::List(_) if many => {
-                let names = names_of(v).ok_or_else(form)?;
-                Logic::Array(names.iter().map(|(n, _)| text(n)).collect())
+        let items = match v.kind() {
+            ValueKind::List(items) if many => &**items,
+            _ => std::slice::from_ref(v),
+        };
+        let mut names = Vec::with_capacity(items.len());
+        for item in items {
+            match self.columns_of_item(item, table(before).is_none(), run)? {
+                Ok(given) => names.extend(given),
+                Err(found) => return Err(refused(found)),
             }
-            // A name with a dot that is no column, or a calculation.
-            ValueKind::Expression(e)
-                if matches!(
-                    e.kind(),
-                    ParsedExprKind::Path(_) | ParsedExprKind::Call { .. }
-                ) =>
-            {
-                return Err(form());
-            }
-            ValueKind::Call(c) if c.expression().is_some() => return Err(form()),
-            // `@which`, since a bare name is a column here.
-            ValueKind::Expression(e) if matches!(e.kind(), ParsedExprKind::SessionValue(_)) => {
-                self.logic(e, ExprPlace::Calculation)?
-            }
+        }
+        let mut names = names.into_iter().map(|n| Logic::String(n.into()));
+        Ok(Value::Constant(match many {
+            true if is_chart && names.len() == 0 => return Err(refused(None)),
+            true => Logic::Array(names.collect()),
+            false => match (names.next(), names.next()) {
+                (Some(one), None) => one,
+                _ => return Err(refused(None)),
+            },
+        }))
+    }
+
+    /// The names of columns that `v`, an argument or an item of its list, gives: a bare
+    /// name or a string is one, and `@names` and a call give those that they hold. `Err`
+    /// holds the text of another value, where it has one. `is_unread` states that the
+    /// table is still to be read, so that no column can be found.
+    pub(crate) fn columns_of_item(
+        &self,
+        v: &Written,
+        is_unread: bool,
+        run: &mut Run<'_>,
+    ) -> Result<Result<Vec<String>, Option<String>>, Refusal> {
+        let held = match v.kind() {
+            ValueKind::Expression(e) => match e.kind() {
+                ParsedExprKind::Path(names) => {
+                    let names: Vec<_> = names.iter().map(|(n, _)| &**n).collect();
+                    return match &names[..] {
+                        [name] => Ok(Ok(vec![name.to_string()])),
+                        // The name of a column with a dot, `Sepal.Length`, stands bare in no
+                        // call, and one that the table lacks is refused as every other.
+                        _ if is_unread => {
+                            let name = names.join(".");
+                            Err(refuse::name_without_backticks(&name, v.span(), None))
+                        }
+                        names => Ok(Ok(vec![names.join(".")])),
+                    };
+                }
+                ParsedExprKind::Call { .. } => return Ok(Err(None)),
+                ParsedExprKind::SessionValue(_) => self.logic(e, ExprPlace::Calculation)?,
+                _ => match self.value(v, run)? {
+                    Value::Constant(l) => l,
+                    other => return Ok(Err(Some(other.text()))),
+                },
+            },
+            ValueKind::Call(c) if c.expression().is_some() => return Ok(Err(None)),
+            ValueKind::Record(_) | ValueKind::List(_) => return Ok(Err(None)),
             _ => match self.value(v, run)? {
                 Value::Constant(l) => l,
-                _ => return Err(form()),
+                other => return Ok(Err(Some(other.text()))),
             },
         };
-        let is_name = |l: &Logic| matches!(l, Logic::String(_));
-        Ok(Value::Constant(match given {
-            one @ Logic::String(_) if many => Logic::Array([one].into()),
-            Logic::Array(items) if many && !items.is_empty() && items.iter().all(is_name) => {
-                Logic::Array(items)
-            }
-            one @ Logic::String(_) => one,
-            _ => return Err(form()),
-        }))
+        let string = |l: &Logic| match l {
+            Logic::String(s) => Some(s.to_string()),
+            _ => None,
+        };
+        let names = match &held {
+            Logic::Array(items) => items.iter().map(string).collect(),
+            one => string(one).map(|n| vec![n]),
+        };
+        Ok(names.ok_or_else(|| Some(Value::Constant(held).text())))
     }
 
     /// The argument `source` at `at` as the parameter `p` takes it; `before`
@@ -1352,7 +1370,7 @@ impl Session {
                     if is_bare(e.value()) {
                         return Err(self.bare_text(argument, at, e.value(), run.text));
                     }
-                    match self.strings(name, e.value(), e.value().span(), false, before, run)? {
+                    match self.strings(name, e.value(), e.value().span(), run)? {
                         Value::Constant(l) => read.push((Some(name.into()), l)),
                         other => unreachable!("strings, not {}", other.text()),
                     }
@@ -1425,18 +1443,16 @@ impl Session {
                 }
             }
             (Takes::Column { many }, Source::Written(v)) => {
-                self.column_names(function, name, v, at, *many, run)?
-            }
-            (Takes::Strings { columns }, Source::Written(v)) => {
                 // `select()` and `drop()`, whose declaration leaves the type open.
                 let items = with_each(v).filter(|_| p.ty().is_none());
                 match (items, table(before)) {
                     (Some(items), Some(x)) => self.selected(items, x, run)?,
                     // The call refuses its `x`.
                     (Some(_), None) => Value::Constant(Logic::Array([].into())),
-                    (None, _) => self.strings(name, v, at, *columns, before, run)?,
+                    (None, _) => self.column_names(function, name, v, *many, before, run)?,
                 }
             }
+            (Takes::Strings, Source::Written(v)) => self.strings(name, v, at, run)?,
             (Takes::Table | Takes::Value, Source::Written(v)) => self.any_value(v, run)?,
             (_, Source::Written(v)) => self.value(v, run)?,
             (_, Source::Piped(v)) => v,
@@ -1542,104 +1558,53 @@ impl Session {
         ))
     }
 
-    /// The refusal of the first bare name of `v`, a name of a column or a list of them,
-    /// that neither the session holds nor a column of the table of the call has. A call of
-    /// two tables gives none, since either can lack the name.
-    fn not_columns(&self, v: &Written, before: &[(String, Given, SourceSpan)]) -> Option<Refusal> {
-        let x = table(before)?;
-        let is_table = |(_, g, _): &(String, Given, _)| matches!(g, Given::Value(Value::Table(_)));
-        if before[1..].iter().any(is_table) {
-            return None;
-        }
-        let is_column = |n: &str| x.names().iter().any(|c| c == n);
-        let mut names = columns_named(v, true).into_iter();
-        let (name, at) = names.find(|(n, _)| self.get(n).is_none() && !is_column(n))?;
-        let error = x.select(&[&*name], &Settings::default()).err()?;
-        let near = nearest_column(&name, x.names().iter()).map(|n| SYNTAX.string(n));
-        Some(tables::refused(&error, at).renamed(near))
-    }
-
     /// The list of strings `v`, or of the one string `v`, for the parameter `name`.
-    /// A bare name and another constant are refused with what the call means: the
-    /// names that the call gives, those of a session's value, or,
-    /// for `descending`, the one column of `by`.
+    /// A bare name that the session does not hold and another constant are refused with
+    /// what the call means.
     fn strings(
         &self,
         name: &str,
         v: &Written,
         at: SourceSpan,
-        columns: bool,
-        before: &[(String, Given, SourceSpan)],
         run: &mut Run<'_>,
     ) -> Result<Value, Refusal> {
-        let bare = match v.kind() {
-            ValueKind::Expression(e) => match e.kind() {
-                ParsedExprKind::Path(names) => {
-                    let names: Vec<_> = names.iter().map(|(n, _)| &**n).collect();
-                    Some(names.join("."))
-                }
-                _ => None,
-            },
-            _ => None,
-        };
-        // A bare name that no column has lacks more than its quotes.
-        if columns && let Some(refusal) = self.not_columns(v, before) {
-            return Err(refusal);
-        }
-        if let Some(bare) = &bare
-            && self.get(bare).is_none()
+        let refused = |found, write: &[&str]| Err(refuse::not_a_list(name, at, found, write));
+        if let ValueKind::Expression(e) = v.kind()
+            && let ParsedExprKind::Path(names) = e.kind()
         {
-            return Err(refuse::bare_name(name, at, columns, bare));
+            let names: Vec<_> = names.iter().map(|(n, _)| &**n).collect();
+            let bare = names.join(".");
+            if self.get(&bare).is_none() {
+                return refused(None, &[&bare]);
+            }
         }
         // `[site]`, whose names the session does not hold, and a function of
         // columns, such as `each()`, which gives no list of names.
         if let Some(names) = names_of(v)
-            && names
-                .iter()
-                .any(|(n, is_name)| *is_name && self.get(n).is_none())
+            && (names.iter()).any(|(n, is_name)| *is_name && self.get(n).is_none())
         {
-            let list: Vec<&str> = names.iter().map(|(n, _)| &**n).collect();
-            if columns {
-                let bare = names.iter().filter(|(_, is_name)| *is_name);
-                let bare: Vec<&str> = bare.map(|(n, _)| &**n).collect();
-                let list = SYNTAX.call(&refuse::list(&list));
-                return Err(refuse::names_without_quotes(&bare, at, &list));
-            }
-            return Err(refuse::not_a_list(
-                name,
-                at,
-                columns,
-                None,
-                refuse::list(&list),
-            ));
+            return refused(None, &names.iter().map(|(n, _)| &**n).collect::<Vec<_>>());
         }
         if matches!(v.kind(), ValueKind::Call(c) if c.expression().is_some())
             || with_each(v).is_some()
             || matches!(v.kind(), ValueKind::Expression(e) if matches!(e.kind(), ParsedExprKind::Call { .. }))
+            || matches!(v.kind(), ValueKind::Record(_))
         {
-            let example = refuse::list(&[if columns { "crp" } else { "a" }]);
-            return Err(refuse::not_a_list(name, at, columns, None, example));
-        }
-        if matches!(v.kind(), ValueKind::Record(_)) {
-            let example = refuse::list(&[if columns { "crp" } else { "a" }]);
-            return Err(refuse::not_a_list(name, at, columns, None, example));
+            return refused(None, &["a"]);
         }
         let value = self.value(v, run)?;
-        let write = match &value {
+        match &value {
             Value::Constant(Logic::Array(items))
                 if items.iter().all(|l| matches!(l, Logic::String(_))) =>
             {
-                return Ok(value);
+                Ok(value)
             }
             // One string is the list of it, for every parameter that takes a list.
             Value::Constant(one @ Logic::String(_)) => {
-                return Ok(Value::Constant(Logic::Array([one.clone()].into())));
+                Ok(Value::Constant(Logic::Array([one.clone()].into())))
             }
-            _ if name == "descending" => one_key(before),
-            _ => refuse::list(&[if columns { "crp" } else { "a" }]),
-        };
-        let found = Some(value.text());
-        Err(refuse::not_a_list(name, at, columns, found, write))
+            _ => refused(Some(value.text()), &["a"]),
+        }
     }
 }
 
@@ -1747,6 +1712,7 @@ fn names_of_value(v: &Written, out: &mut Vec<(String, SourceSpan)>) {
         ValueKind::Expression(e) | ValueKind::Rule(e) => bare_names(e, out),
         ValueKind::Call(c) => c.expression().iter().for_each(|e| bare_names(e, out)),
         ValueKind::Record(entries) => entries.iter().for_each(|e| names_of_value(e.value(), out)),
+        ValueKind::List(items) => items.iter().for_each(|v| names_of_value(v, out)),
         _ => {}
     }
 }
@@ -1779,9 +1745,13 @@ fn faulty(
     error: &Error,
     record: &Diagnostic,
 ) -> Option<SourceSpan> {
-    let (TableError::NotComputed { .. } | TableError::NotChosen(_)) = error.why() else {
+    let is_computed = matches!(
+        error.why(),
+        TableError::NotComputed { .. } | TableError::NotChosen(_)
+    );
+    if !is_computed && !is_of_names(record) {
         return None;
-    };
+    }
     if let TableError::NotComputed { why, .. } = error.why()
         && let NotComputed::Key(_) = &**why
     {
@@ -1833,27 +1803,13 @@ fn key_place(c: &Call, a: &Arguments, record: &Diagnostic) -> Option<SourceSpan>
     };
     let is_received = |v: &&Written| {
         matches!(v.kind(), ValueKind::Expression(e)
-            if matches!(e.kind(), ParsedExprKind::String(s) if Some(&**s) == received))
+        if match e.kind() {
+            ParsedExprKind::String(s) => Some(&**s) == received,
+            ParsedExprKind::Path(names) => names.len() == 1 && Some(&*names[0].0) == received,
+            _ => false,
+        })
     };
     Some(items.iter().find(is_received).map_or(by, Written::span))
-}
-
-/// The names of `v` that stand for columns, each with its place: those of a condition
-/// or of calculations, and where `quoted`, those that an argument of strings lists.
-fn columns_named(v: &Written, quoted: bool) -> Vec<(String, SourceSpan)> {
-    let mut names = Vec::new();
-    let items = match v.kind() {
-        ValueKind::List(items) => &**items,
-        _ => std::slice::from_ref(v),
-    };
-    for v in items {
-        let is_name = matches!(v.kind(), ValueKind::Expression(e)
-            if matches!(e.kind(), ParsedExprKind::Path(_)));
-        if is_name || !quoted {
-            names_of_value(v, &mut names);
-        }
-    }
-    names
 }
 
 /// The date in the call `c` that stands without quotes, `2026-12-15`, which reads
@@ -1999,15 +1955,17 @@ fn is_value_of_name(v: &Written) -> bool {
     }
 }
 
-/// The list of the one column of `by` among `before`, or an example.
-fn one_key(before: &[(String, Given, SourceSpan)]) -> CallExpr {
+/// The argument `descending` with the one column of `by` among `before`, or an example.
+fn one_key(before: &[(String, Given, SourceSpan)]) -> String {
     let by = before.iter().find(|(n, ..)| n == "by");
-    if let Some((_, Given::Literal(Literal::List(items)), _)) = by
-        && let [Literal::Character(one)] = &**items
-    {
-        return refuse::list(&[one]);
-    }
-    refuse::list(&["crp"])
+    let one = match by {
+        Some((_, Given::Literal(Literal::List(items)), _)) => match &**items {
+            [Literal::Character(one)] => bare(one),
+            _ => "crp".to_string(),
+        },
+        _ => "crp".to_string(),
+    };
+    format!("descending = {one}")
 }
 
 /// The arguments of `c` by the positions of `params`: the piped value and the
@@ -2024,6 +1982,14 @@ fn matched<'a>(
     let positional = positional.unwrap_or(params.len());
     let mut given: Vec<Option<(Source, SourceSpan)>> = params.iter().map(|_| None).collect();
     let mut unmatched: Vec<(Unmatched, SourceSpan)> = Vec::new();
+    // `select(age, x = labs)`, whose one argument by position names a column.
+    let is_column = |first: &Written, x: &Written| {
+        let written = |v: &Written| &text[v.span().start as usize..v.span().end as usize];
+        let takes = params.get(1).map(Takes::of);
+        matches!(takes, Some(Takes::Column { .. }))
+            && c.arguments().iter().filter(|a| a.name().is_none()).count() == 1
+            && written(first) != written(x)
+    };
     // No parameter that an argument takes by name alone takes a calculation.
     let mut calculates = false;
     let mut next = first_position(params, piped.is_some());
@@ -2045,7 +2011,9 @@ fn matched<'a>(
             Some(i) if given[i].is_some() => {
                 let call = match &given[i] {
                     // The first argument by position was meant for the next one.
-                    Some((Source::Written(first), _)) if i == 0 && !is_value_of_name(first) => {
+                    Some((Source::Written(first), _))
+                        if i == 0 && (!is_value_of_name(first) || is_column(first, v)) =>
+                    {
                         table_first(text, c, at, v.span())
                     }
                     _ => without(text, c.span(), at),
@@ -2205,17 +2173,25 @@ mod tests {
         ] {
             assert_eq!(read(text), filter, "{text}");
         }
-        let set = read("labs |> set({log_crp: log(crp), n: 1}, by = keys)");
+        let set = read("labs |> set({log_crp: log(crp), n: 1}, by = @keys)");
         assert_eq!(set[1], "values = log_crp: log(crp), n: 1");
         assert_eq!(set[2], "by = List([Character(\"site\")])");
-        let join = read("labs |> join(sites, by = [\"site\"])");
+        let join = read("labs |> join(sites, by = [site])");
         assert_eq!(join[1], "y = 0");
         assert!(
             join.contains(&"how = Character(\"left\")".to_string()),
             "{join:?}"
         );
         // One string is the list of it, as a session's value is.
-        for text in ["[\"site\"]", "\"site\"", "keys", "key"] {
+        for text in [
+            "[\"site\"]",
+            "\"site\"",
+            "@keys",
+            "@key",
+            "site",
+            "[site]",
+            "[@key]",
+        ] {
             let select = read(&format!("labs |> select({text})"));
             assert_eq!(select[1], "columns = List([Character(\"site\")])");
         }
@@ -2224,13 +2200,13 @@ mod tests {
     #[test]
     fn a_suggestion_takes_the_text_that_the_call_gives() {
         for (text, name, expected) in [
-            ("labs |> drop([\"a\"])", "x", Some("labs")),
-            ("filter(labs, a > 1) |> drop([\"a\"])", "x", None),
-            ("drop(labs, [\"a\"])", "x", Some("labs")),
-            ("drop(columns = [\"a\"], x = labs)", "x", Some("labs")),
-            ("drop(labs, columns = [\"a\"])", "columns", Some("[\"a\"]")),
-            ("drop(labs, [\"a\"])", "columns", Some("[\"a\"]")),
-            ("labs |> drop([\"a\"])", "columns", Some("[\"a\"]")),
+            ("labs |> drop([a])", "x", Some("labs")),
+            ("filter(labs, a > 1) |> drop([a])", "x", None),
+            ("drop(labs, [a])", "x", Some("labs")),
+            ("drop(columns = [a], x = labs)", "x", Some("labs")),
+            ("drop(labs, columns = [a])", "columns", Some("[a]")),
+            ("drop(labs, [a])", "columns", Some("[a]")),
+            ("labs |> drop([a])", "columns", Some("[a]")),
             ("drop(labs)", "columns", None),
         ] {
             let params = ["x", "columns"].map(|n| ParamDef::Name(n.to_string()));

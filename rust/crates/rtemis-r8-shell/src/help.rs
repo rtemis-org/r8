@@ -104,7 +104,7 @@ const HELP: [About; 19] = [
         "reads a table from an R8 data file (.r8d)",
         [
             "labs = read(\"labs.r8d\")",
-            "read(\"labs.r8d\", columns = [\"id\", \"crp\"])",
+            "read(\"labs.r8d\", columns = [id, crp])",
         ],
         "The table that `write()` wrote, with its types, units, and descriptions.",
     ),
@@ -118,8 +118,8 @@ const HELP: [About; 19] = [
         "select",
         "keeps the columns that a list names",
         [
-            "select(labs, [\"id\", \"crp\"])",
-            "labs |> select([\"id\", \"crp\"])",
+            "select(labs, [id, crp])",
+            "labs |> select([id, crp])",
         ],
         "A table with the same rows and the named columns, in the order of the list.",
     )
@@ -131,8 +131,8 @@ const HELP: [About; 19] = [
         "drop",
         "leaves out the columns that a list names",
         [
-            "drop(labs, [\"age\", \"visit\"])",
-            "labs |> drop([\"age\", \"visit\"])",
+            "drop(labs, [age, visit])",
+            "labs |> drop([age, visit])",
         ],
         "A table with the same rows and the other columns.",
     )
@@ -169,8 +169,8 @@ const HELP: [About; 19] = [
         "sort",
         "orders the rows",
         [
-            "sort(labs, [\"site\", \"crp\"], descending = \"crp\")",
-            "labs |> sort([\"site\", \"crp\"], descending = \"crp\")",
+            "sort(labs, [site, crp], descending = crp)",
+            "labs |> sort([site, crp], descending = crp)",
         ],
         "A table with the same columns and rows, in the new order. Rows with equal values keep their order, and those with a missing value come last.",
     ),
@@ -178,15 +178,15 @@ const HELP: [About; 19] = [
         "summarize",
         "computes one row for each group of rows",
         [
-            "summarize(labs, {n: n(), mean_age: mean(age)}, by = \"site\")",
-            "labs |> summarize({n: n(), mean_age: mean(age)}, by = \"site\")",
+            "summarize(labs, {n: n(), mean_age: mean(age)}, by = site)",
+            "labs |> summarize({n: n(), mean_age: mean(age)}, by = site)",
         ],
         "A table with one row for each group: the columns of `by`, then the calculations. The rows are sorted by the groups, a missing one last. Without `by` it has one row.",
     )
     .more(
         "Without names, `mean(age)` gives the column `age_mean`, and `n()` gives `n`:",
         &[
-            "labs |> summarize({n(), mean(age)}, by = \"site\")",
+            "labs |> summarize({n(), mean(age)}, by = site)",
             "labs |> summarize({mean(each(base_type = \"double\"))})",
         ],
     ),
@@ -194,8 +194,8 @@ const HELP: [About; 19] = [
         "join",
         "adds the columns of another table to the rows with the same key",
         [
-            "join(labs, sites, by = \"site\")",
-            "labs |> join(sites, by = \"site\")",
+            "join(labs, sites, by = site)",
+            "labs |> join(sites, by = site)",
         ],
         "A table with the columns of `x`, then those of `y`. The keys, the columns of `by`, stand once. With `how = \"left\"` it has every row of `x` in its order, and `missing` where `y` has no match.",
     ),
@@ -209,14 +209,14 @@ const HELP: [About; 19] = [
         crate::call::DISTRIBUTION,
         "counts the values of a column, and draws them as bars",
         [
-            "distribution(labs, \"crp\")",
-            "labs |> distribution(\"crp\")",
+            "distribution(labs, crp)",
+            "labs |> distribution(crp)",
         ],
         "The counts of each column that `columns` names, printed as one chart for each: a column of numbers has a bar for each range, below its mean, standard deviation, median, and quartiles, and one of categories a bar for each value. Above four columns, or without `columns`, each column prints as one line.",
     )
     .more(
         "A column of categories has a bar for each value:",
-        &["distribution(labs, \"site\")"],
+        &["distribution(labs, site)"],
     ),
     about(
         ChartKind::Bars.function(),
@@ -227,7 +227,7 @@ const HELP: [About; 19] = [
     .more(
         "The value of each category, which `summarize()` gives first:",
         &[
-            "labs |> summarize({mean_crp: mean(crp)}, by = \"site\") |> draw_bar(site, mean_crp)",
+            "labs |> summarize({mean_crp: mean(crp)}, by = site) |> draw_bar(site, mean_crp)",
         ],
     )
     .more(
@@ -690,13 +690,10 @@ pub(crate) fn argument_help(function: &str, p: &ParamDef, is_by_name_alone: bool
         }
         (Takes::Table, _) if matches!(p.name(), "x" | DATA) => "a table, which `|>` can give".to_string(),
         (Takes::Table, _) => "a table".to_string(),
-        (Takes::Strings { columns: true }, None) => {
+        (Takes::Column { many: true }, None) => {
             "a name of a column, an `each()` such as `each(base_type = \"double\")`, or a list of them".to_string()
         }
-        (Takes::Strings { columns: true }, _) => {
-            "a name of a column or a list of names".to_string()
-        }
-        (Takes::Strings { .. }, _) => "a string or a list of strings".to_string(),
+        (Takes::Strings, _) => "a string or a list of strings".to_string(),
         (_, Some(FieldType::Character(t))) if t.values.is_some() => {
             let values = t.values.iter().flatten();
             let values = values.map(|v| format!("`{}`", SYNTAX.string(v)));
@@ -911,7 +908,7 @@ fn overview() -> HelpText {
         vec![space(2)],
         &[
             "labs = read_table(\"labs.csv\")",
-            "labs |> filter(crp > 10) |> sort(\"crp\")",
+            "labs |> filter(crp > 10) |> sort(crp)",
         ],
     );
     out.blank();

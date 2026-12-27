@@ -653,12 +653,27 @@ impl Writer<'_> {
                             else {
                                 return self.unwritable(e, Unwritable::EachArgument);
                             };
-                            if key == "names" && !values.is_empty() {
-                                parts.extend(values.iter().map(|x| self.write(x)));
-                            } else if let [one] = &**values {
-                                parts.push(format!("{key} = {}", self.write(one)));
-                            } else {
-                                parts.push(format!("{key} = {}", self.write(&pair[1])));
+                            let is_bare =
+                                self.notation == Notation::R8 && matches!(key, "names" | "exclude");
+                            let write = |x: &Logic| match x {
+                                // `.x` and the empty name are no names of the text.
+                                Logic::String(n)
+                                    if is_bare
+                                        && !n.is_empty()
+                                        && !rtemis_r8_parser::is_dotted_name(n) =>
+                                {
+                                    self.name(n)
+                                }
+                                x => self.write(x),
+                            };
+                            let written: Vec<String> = values.iter().map(write).collect();
+                            match &written[..] {
+                                [_, ..] if key == "names" => parts.extend(written),
+                                [one] => parts.push(format!("{key} = {one}")),
+                                _ if is_bare => {
+                                    parts.push(format!("{key} = [{}]", written.join(", ")));
+                                }
+                                _ => parts.push(format!("{key} = {}", self.write(&pair[1]))),
                             }
                         }
                         format!("each({})", parts.join(", "))
