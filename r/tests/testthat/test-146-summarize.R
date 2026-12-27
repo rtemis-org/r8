@@ -1833,10 +1833,10 @@ test_that("cor() gives R's correlation of two columns in each group", {
     expect_equal(made$left, of("complete.obs"), tolerance = 1e-14)
   }
   expect_identical(r8summarize(r, list(z = calc(cor(x, same))))$z, NA_real_)
-  expect_identical(
-    calc(cor(x, y, coefficient = "pearson")),
-    calc(cor(x, y))
-  )
+  # The object keeps the call as it is written, beside one expression.
+  written <- calc(cor(x, y, coefficient = "pearson"))
+  written$call <- quote(cor(x, y))
+  expect_identical(written, calc(cor(x, y)))
 })
 
 test_that("cor() refuses the arguments of R's cor(), and names its own", {

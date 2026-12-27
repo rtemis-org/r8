@@ -57,6 +57,9 @@ missing value is \code{NaN}; with \code{skip_missing = TRUE}, each pair leaves o
 one of its two columns has either. A pair of fewer than two rows, or with a column whose
 numbers are all equal, has no correlation, which is missing. An infinite number makes a
 correlation by Pearson \code{NaN}, and has a rank for one by Spearman.
+
+\code{cor(x, y)} in \code{\link[=calc]{calc()}} gives one correlation, as one value for a table or for each
+group of its rows.
 }
 \examples{
 r <- Raven(age = c(41, 63, 58, 70), crp = c(4.2, 18.5, NA, 27.1), wbc = c(5, 9, 7, 8))
