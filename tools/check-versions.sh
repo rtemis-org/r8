@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Checks that the R package R8, its binding crate r8-r, and the workspace crates rtemis-r8, rtemis-r8-parser, rtemis-r8-macros,
+# Checks that the R package R8, its binding crate r8-r, the Python package
+# rtemis-r8, its binding crate, which has the package's own version, and the
+# workspace crates rtemis-r8, rtemis-r8-parser, rtemis-r8-macros,
 # rtemis-r8-api, and rtemis-r8-io share one major and minor version, that the
 # crates require that version of their dependencies, that the binding requires
 # rtemis-r8 and rtemis-r8-io at the workspace's version (X.Y.Z), without which
@@ -34,6 +36,10 @@ binding=$(sed -n "s/^version = '\(.*\)'$/\1/p" r/src/rust/Cargo.toml | head -n 1
 # A requirement is written `rtemis-r8 = '0.6'`, or as a table with `version`
 # where it names features.
 binding_req=$(sed -n -e "s/^rtemis-r8 = '\(.*\)'$/\1/p" -e "s/^rtemis-r8 = {.*version = '\([^']*\)'.*/\1/p" r/src/rust/Cargo.toml)
+python_package=$(sed -n 's/^version = "\(.*\)"$/\1/p' python/pyproject.toml | head -n 1)
+python_binding=$(sed -n 's/^version = "\(.*\)"$/\1/p' python/Cargo.toml | head -n 1)
+# The version that a lock of Python states for the package of this checkout.
+python_locked() { awk -v name="$2" '/^\[\[package\]\]/{f=0} $0 == "name = \"" name "\"" {f=1; next} f && /^version = /{gsub(/"/, "", $3); print $3; exit}' "python/$1"; }
 api_req=$(sed -n 's/^rtemis-r8 = .*version = "\([^"]*\)".*/\1/p' rust/crates/rtemis-r8-api/Cargo.toml)
 api_macros_req=$(sed -n 's/^rtemis-r8-macros = .*version = "\([^"]*\)".*/\1/p' rust/crates/rtemis-r8-api/Cargo.toml)
 io_req=$(sed -n 's/^rtemis-r8 = .*version = "\([^"]*\)".*/\1/p' rust/crates/rtemis-r8-io/Cargo.toml)
@@ -68,17 +74,22 @@ pinned "rtemis-r8-parser requirement of rtemis-r8" "$parser_req"
 pinned "rtemis-r8-parser requirement of rtemis-r8-macros" "$macros_parser_req"
 check "R package R8 (r/DESCRIPTION)" "$r_package"
 check "binding crate r8-r" "$binding"
+check "Python package (python/pyproject.toml)" "$python_package"
+check "binding crate of Python" "$python_binding"
 exact() {
-  local name=$1 value=$2
-  if [[ "$value" == "$workspace" ]]; then
+  local name=$1 value=$2 same=${3:-$workspace}
+  if [[ "$value" == "$same" ]]; then
     printf '  ok        %-40s %s\n' "$name" "$value"
   else
-    printf '  MISMATCH  %-40s %s (expected %s)\n' "$name" "$value" "$workspace"
+    printf '  MISMATCH  %-40s %s (expected %s)\n' "$name" "${value:-none}" "$same"
     status=1
   fi
 }
 exact "binding requirement of rtemis-r8" "$binding_req"
 exact "binding requirement of rtemis-r8-io" "$binding_io_req"
+exact "binding crate of Python, as its package" "$python_binding" "$python_package"
+exact "python/uv.lock" "$(python_locked uv.lock rtemis-r8)" "$python_package"
+exact "python/Cargo.lock" "$(python_locked Cargo.lock r8-py)" "$python_binding"
 check "rtemis-r8 requirement of rtemis-r8-api" "$api_req"
 check "rtemis-r8-macros requirement of rtemis-r8-api" "$api_macros_req"
 check "rtemis-r8 requirement of rtemis-r8-io" "$io_req"
