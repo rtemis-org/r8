@@ -501,6 +501,42 @@ mod exports {
         with(|h, send| send(h.pairwise_cor(&asked, table)));
     }
 
+    /// Keeps a sample of the rows of the table `table`, and sends its number.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_sample(asked: *const u8, length: usize, table: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.sample(&asked, table)));
+    }
+
+    /// Keeps the rows of the table `table` with a lowest or a highest cell, and sends its number.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_rows_at_extremes(asked: *const u8, length: usize, table: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.rows_at_extremes(&asked, table)));
+    }
+
+    /// Sends the counts of the cells of columns of the table `table` by bin or level.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_distributions(asked: *const u8, length: usize, table: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.distributions(&asked, table)));
+    }
+
     /// Gives the page the bytes of columns of the table `table`, and sends their places.
     ///
     /// # Safety

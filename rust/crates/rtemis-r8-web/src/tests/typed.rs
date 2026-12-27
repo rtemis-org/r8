@@ -273,6 +273,165 @@ fn equal_rows_are_kept_once_in_the_order_of_a_sort() {
 }
 
 #[test]
+fn a_sample_is_repeated_by_its_seed_and_kept_by_a_filter() {
+    let (_labs, mut host, labs) = opened("sample", 120);
+    let ids = |host: &Host, table| -> Vec<String> {
+        let of = arrays(host, table, &["id"]).remove(0);
+        serde_json::from_value(of).unwrap()
+    };
+    let asked = |n: usize, seed: u64| json!({"n": n, "seed": seed}).to_string();
+    let first = number(&read(&host.sample(&asked(40, 6), labs)));
+    let again = number(&read(&host.sample(&asked(40, 6), labs)));
+    let other = number(&read(&host.sample(&asked(40, 7), labs)));
+    let sampled = ids(&host, first);
+    assert_eq!((sampled.len(), &ids(&host, again)), (40, &sampled));
+    assert_ne!(ids(&host, other), sampled);
+    // The rows of the sample that a filter keeps are in the sample of the filtered rows.
+    let high = above("crp", 20.0).to_string();
+    let filtered = number(&read(&host.filter(&high, labs)));
+    let of_filtered = number(&read(&host.sample(&asked(40, 6), filtered)));
+    let kept = number(&read(&host.filter(&high, first)));
+    let of_filtered = ids(&host, of_filtered);
+    assert!(ids(&host, kept).iter().all(|id| of_filtered.contains(id)));
+    // A sample of sorted rows has the rows of the first, in the order of the sort.
+    let down = json!({"by": ["id"], "descending": ["id"]}).to_string();
+    let sorted = number(&read(&host.sort(&down, labs)));
+    let of_sorted = number(&read(&host.sample(&asked(40, 6), sorted)));
+    let mut expected = sampled.clone();
+    expected.sort();
+    expected.reverse();
+    assert_eq!(ids(&host, of_sorted), expected);
+    // Each group has its least number.
+    let by = json!({"n": 6, "seed": 6, "by": ["arm"], "at_least": 2}).to_string();
+    let grouped = number(&read(&host.sample(&by, labs)));
+    let arms = arrays(&host, grouped, &["arm"]).remove(0);
+    let arms = arms.as_array().unwrap();
+    assert!(
+        arms.iter()
+            .all(|a| arms.iter().filter(|b| a == *b).count() == 2)
+    );
+    let unknown = json!({"n": 6, "seed": 6, "by": ["site"], "at_least": 1}).to_string();
+    assert_eq!(refusal(&host.sample(&unknown, labs)), "unknown_column");
+}
+
+#[test]
+fn the_rows_at_extremes_are_those_of_a_filter_in_the_order_of_a_sort() {
+    let (_labs, mut host, labs) = opened("extremes", 120);
+    let asked = json!({"columns": ["crp"]}).to_string();
+    let ends = number(&read(&host.rows_at_extremes(&asked, labs)));
+    let cells = |host: &Host, table| arrays(host, table, &["crp"]).remove(0);
+    let whole = cells(&host, labs);
+    let whole: Vec<f64> = whole
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Json::as_f64)
+        .collect();
+    let least = whole.iter().copied().fold(f64::INFINITY, f64::min);
+    let greatest = whole.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    assert_eq!(cells(&host, ends), json!([least, greatest]));
+    let down = json!({"by": ["crp"], "descending": ["crp"]}).to_string();
+    let sorted = number(&read(&host.sort(&down, labs)));
+    let high = number(&read(&host.filter(&above("crp", 20.0).to_string(), sorted)));
+    let ends = number(&read(&host.rows_at_extremes(&asked, high)));
+    let above_20 = whole.iter().copied().filter(|x| *x > 20.0);
+    let least = above_20.fold(f64::INFINITY, f64::min);
+    assert_eq!(cells(&host, ends), json!([greatest, least]));
+    let by = json!({"columns": ["crp"], "by": ["arm"]}).to_string();
+    assert_eq!(read(&host.rows_at_extremes(&by, labs))["rows"], 6);
+    let text = json!({"columns": ["id"]}).to_string();
+    assert_eq!(
+        refusal(&host.rows_at_extremes(&text, labs)),
+        "extreme_column_type"
+    );
+}
+
+#[test]
+fn the_rows_among_are_counted_in_the_bins_of_every_row() {
+    let (_labs, mut host, labs) = opened("distributions", 120);
+    let of = |host: &Host, table, among: Json| {
+        let columns = ["crp", "arm", "id"];
+        let asked = json!({"columns": columns, "among": among, "most_levels": 5});
+        read(&host.distributions(&asked.to_string(), table))
+    };
+    let sum = |counts: &Json| -> u64 {
+        let counts = counts.as_array().unwrap().iter();
+        counts.map(|n| n.as_u64().unwrap()).sum()
+    };
+    let alone = of(&host, labs, Json::Null);
+    let both = of(&host, labs, above("crp", 20.0));
+    assert_eq!((&both["rows"], &alone["among"]), (&json!(120), &Json::Null));
+    let (one, two) = (&alone["columns"][0], &both["columns"][0]);
+    assert_eq!(
+        (&one["bins"], &one["every_row"]),
+        (&two["bins"], &two["every_row"])
+    );
+    assert_eq!(
+        (&one["among"], &one["missing_among"]),
+        (&Json::Null, &Json::Null)
+    );
+    let missing = two["missing"].as_u64().unwrap();
+    assert!(missing > 0);
+    assert_eq!(sum(&two["every_row"]["counts"]), 120 - missing);
+    assert_eq!(json!(sum(&two["among"]["counts"])), both["among"]);
+    assert_eq!(two["missing_among"], 0);
+    // Four texts have a count of their own, and the last one is that of the others.
+    let ids = &both["columns"][2];
+    assert_eq!(
+        (&ids["merged"], &ids["every_row"]["counts"]),
+        (&json!(116), &json!([1, 1, 1, 1, 116]))
+    );
+    // A filter is counted by itself.
+    let high = number(&read(&host.filter(&above("crp", 20.0).to_string(), labs)));
+    let filtered = of(&host, high, above("crp", 30.0));
+    assert_eq!(filtered["rows"], both["among"]);
+    assert!(filtered["among"].as_u64() < filtered["rows"].as_u64());
+    // More columns than one call of the core counts.
+    let wide: Vec<_> = (0..300)
+        .map(|i| json!([format!("c{i}"), {"val": ["crp"]}]))
+        .collect();
+    let names: Vec<_> = wide.iter().map(|c| c[0].clone()).collect();
+    let made = number(&read(&set(
+        &mut host,
+        labs,
+        &json!({"columns": wide, "by": []}),
+    )));
+    let asked = json!({"columns": names, "most_levels": 5}).to_string();
+    let columns = read(&host.distributions(&asked, made))["columns"].take();
+    let given: Vec<_> = columns
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["name"].clone())
+        .collect();
+    assert_eq!(given, names);
+    let unknown = json!({"columns": ["cpr"], "most_levels": 5}).to_string();
+    for table in [labs, high] {
+        assert_eq!(
+            refusal(&host.distributions(&unknown, table)),
+            "unknown_column"
+        );
+    }
+}
+
+#[test]
+fn a_sensitive_column_gives_its_missing_cells_over_every_row_alone() {
+    let mut host = Host::default();
+    host.tables.insert(1, Held::whole(kinds_table()));
+    let among = json!({"===": [{"val": ["flag"]}, true]});
+    let asked = json!({"columns": ["name", "flag"], "among": among, "most_levels": 5});
+    let made = read(&host.distributions(&asked.to_string(), 1));
+    let withheld = json!({
+        "name": "name", "missing": 0, "missing_among": null, "without": "sensitive",
+    });
+    assert_eq!(
+        (&made["among"], &made["columns"][0]),
+        (&json!(1), &withheld)
+    );
+    assert_eq!(made["columns"][1]["among"]["counts"], json!([0, 1]));
+}
+
+#[test]
 fn the_correlations_of_a_filter_read_its_rows_alone() {
     let (_labs, mut host, labs) = opened("pairwise_cor", 120);
     let twice = json!({"columns": [["twice", {"*": [{"val": ["crp"]}, 2]}]], "by": []});

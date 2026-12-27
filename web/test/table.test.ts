@@ -129,6 +129,29 @@ test("`writeCells()` refuses a row that is no number and a fact of a column", as
   });
 });
 
+test("a sample draws a seed, states it, and refuses a number that is not whole", async () => {
+  const asked: { seed: number }[] = [];
+  const asks = {
+    make: async (_name, given) => {
+      asked.push(given as { seed: number });
+      return new Table(asks, { rows: 1, columns: 1, messages: [] });
+    },
+  } as Partial<Asks> as Asks;
+  const table = new Table(asks, { rows: 3, columns: 1, messages: [] });
+  const drawn = [await table.sample(1), await table.sample(1), await table.sample(1, { seed: 0 })];
+  assert.deepEqual(drawn.map((t) => t.seed), asked.map((a) => a.seed));
+  assert.notEqual(drawn[0]?.seed, drawn[1]?.seed);
+  assert.equal(drawn[2]?.seed, 0);
+  await assert.rejects(table.sample(1.5), {
+    message: "`n` of `sample()` must be a whole number from 0 to 9,007,199,254,740,991, not 1.5.",
+  });
+  await assert.rejects(table.sample(1, { seed: -1 }), { message: /^`seed` of `sample\(\)` must be/ });
+  await assert.rejects(table.sample(1, { atLeast: 2 }), { message: /^`by` of `sample\(\)` must name/ });
+  await assert.rejects(table.distributions(["crp"], { mostLevels: 0 }), {
+    message: "`mostLevels` of `distributions()` must be a whole number from 1, not 0.",
+  });
+});
+
 test("`types` names columns of the call and kinds without levels", async () => {
   const table = new Table({} as Asks, { rows: 3, columns: 1, messages: [] });
   const n = { val: ["n"] };

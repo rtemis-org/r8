@@ -6,6 +6,7 @@ import type {
   ColumnsDocument,
   CompletionsDocument,
   EndedDocument,
+  DistributionsDocument,
   HashDocument,
   IsCompleteDocument,
   LevelsDocument,
@@ -476,6 +477,12 @@ export class Session {
       this.#queued(() => {
         const [of, under] = [this.#maker(table), this.#maker(below)];
         return this.#made({ call: "bind_rows", of, below: under }, table, below);
+      }),
+    distributions: (asked, table) =>
+      this.#queued(async () => {
+        const numbers = [this.#tables.get(table) ?? 0];
+        const call = { name: "distributions" as const, text: JSON.stringify(asked), numbers };
+        return (await this.#answer<DistributionsDocument>(call)).document;
       }),
     hash: (table, include) =>
       this.#queued(async () => {

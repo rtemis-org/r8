@@ -145,6 +145,46 @@ export type TableMadeDocument = {
   messages: Diagnosis[];
 };
 
+/** The cells of a group of rows of a column, by the bins or the levels of the column. */
+export type GroupCounts = {
+  rows: number;
+  missing: number;
+  nan: number;
+  negative_infinite: number;
+  positive_infinite: number;
+  counts: number[];
+};
+
+/**
+ * An edge of a bin: its exact text, and its number: days since 1970-01-01 of a date, and
+ * microseconds of the civil reading of a date-time in the zone of its column.
+ */
+export type BinEdge = { text: string; value: number };
+
+/** The counts of the cells of a column. */
+export type ColumnDistribution = {
+  name: string;
+  missing: number;
+  /** The missing cells of the rows chosen by `among`, `null` without it and for a sensitive column. */
+  missing_among: number | null;
+} & (
+  | ((
+      | { bins: { lower: BinEdge; upper: BinEdge; label: string }[] }
+      /** The last count is that of the `merged` other levels, where there are any. */
+      | { levels: string[]; merged: number }
+    ) & { every_row: GroupCounts; among: GroupCounts | null })
+  /** Why the column has no counts: it is sensitive, or its type has neither numbers nor levels. */
+  | { without: "sensitive" | "type" | "unread" }
+);
+
+/** The counts of columns over `rows` rows, and over the `among` of them that a condition chose. */
+export type DistributionsDocument = {
+  kind: "distributions";
+  rows: number;
+  among: number | null;
+  columns: ColumnDistribution[];
+};
+
 /** The hash of the content of a table, `sha256:` and 64 digits. */
 export type HashDocument = { kind: "hash"; hash: string };
 
@@ -187,5 +227,6 @@ export type OutputDocument =
   | ArraysDocument
   | WrittenDocument
   | HashDocument
+  | DistributionsDocument
   | RoleStylesDocument
   | LogDocument;

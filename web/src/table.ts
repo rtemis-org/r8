@@ -1,6 +1,6 @@
 /** A table that a session holds for a page, and its functions, whose arguments are values. */
 
-import type { Diagnosis, SummaryColumn, TableDocument, TextDocument } from "./documents.ts";
+import type { Diagnosis, DistributionsDocument, SummaryColumn, TableDocument, TextDocument } from "./documents.ts";
 
 /**
  * An expression of r8 as a value: a constant, `{ val: ["mean sbp"] }` for the cells of a
@@ -68,6 +68,8 @@ export type Asks = {
       | "select"
       | "drop"
       | "rename"
+      | "rows_at_extremes"
+      | "sample"
       | "unpivot"
       | "write_cells"
       | "summarize",
@@ -77,6 +79,7 @@ export type Asks = {
   ): Promise<Table>;
   slice(rows: Part, table: Table): Promise<Table>;
   bindRows(below: Table, table: Table): Promise<Table>;
+  distributions(asked: unknown, table: Table): Promise<DistributionsDocument>;
   hash(table: Table, include: boolean): Promise<string>;
   arrays(names: string[], table: Table): Promise<ColumnArray[]>;
   write(name: "write" | "write_table", asked: Target, table: Table): Promise<Diagnosis[]>;
@@ -162,6 +165,69 @@ export class Table {
     }: { coefficient?: "pearson" | "spearman"; skipMissing?: boolean } = {},
   ): Promise<Table> {
     return this.#asks.make("pairwise_cor", { columns, coefficient, skip_missing: skipMissing }, this);
+  }
+
+  /**
+   * At most `n` of the rows, chosen at random, in the order of the table. The result shares the
+   * columns, and its `seed` gives the same sample again. Without `seed`, each call draws one, a
+   * whole number below 4,294,967,296.
+   *
+   * With `by`, the first `atLeast` rows that are chosen of each group of equal cells in those
+   * columns come before the others; where `n` has no room for them, the groups share it evenly.
+   *
+   * A row is chosen by its position in the table that `filter()` and `sort()` read. With one
+   * seed, a larger `n` adds rows, and a filter keeps the sampled rows that it selects.
+   */
+  async sample(
+    n: number,
+    { seed, by = [], atLeast = 0 }: { seed?: number; by?: string[]; atLeast?: number } = {},
+  ): Promise<Table & { readonly seed: number }> {
+    const used = seed ?? (crypto.getRandomValues(new Uint32Array(1))[0] as number);
+    for (const [name, value] of Object.entries({ n, seed: used, atLeast })) {
+      if (Number.isSafeInteger(value) && value >= 0) continue;
+      throw new RangeError(
+        `\`${name}\` of \`sample()\` must be a whole number from 0 to 9,007,199,254,740,991, not ${value}.`,
+      );
+    }
+    if (atLeast > 0 && by.length === 0) {
+      throw new TypeError(
+        "`by` of `sample()` must name at least one column where `atLeast` is given, not none: `atLeast` is a number of rows from each group, and the columns of `by` make the groups.\n  Suggestion: name a column in `by`, or leave `atLeast` out",
+      );
+    }
+    const made = await this.#asks.make("sample", { n, seed: used, by, at_least: atLeast }, this);
+    return Object.assign(made, { seed: used });
+  }
+
+  /**
+   * The rows with the lowest or the highest cell of one of `columns`, each once, in the order of
+   * the table: among all rows, or in each group of equal cells in the columns `by`. Of equal
+   * cells, the first in the table that `filter()` and `sort()` read is taken. A missing cell and
+   * `NaN` are neither. The columns hold numbers, dates, date-times, or an ordered factor. The
+   * result shares the columns.
+   */
+  rowsAtExtremes(columns: string[], { by = [] }: { by?: string[] } = {}): Promise<Table> {
+    return this.#asks.make("rows_at_extremes", { columns, by }, this);
+  }
+
+  /**
+   * The counts of the cells of `columns`: by bins that r8 chooses, 20 at most, for numbers, dates,
+   * and date-times, and by level for factors, texts, and logicals. Above `mostLevels` levels, the
+   * most frequent keep their counts, and the last count is that of the others.
+   *
+   * The rows where the condition `among` is true are counted a second time, in the same bins and
+   * levels. A sensitive column has the number of its missing cells over every row alone.
+   */
+  async distributions(
+    columns: string[],
+    { among, mostLevels = 20 }: { among?: Expression; mostLevels?: number } = {},
+  ): Promise<DistributionsDocument> {
+    if (among !== undefined) checkFinite(among, "condition that chooses rows, `among` of `distributions()`,");
+    if (!Number.isSafeInteger(mostLevels) || mostLevels < 1) {
+      throw new RangeError(
+        `\`mostLevels\` of \`distributions()\` must be a whole number from 1, not ${mostLevels}.`,
+      );
+    }
+    return this.#asks.distributions({ columns, among, most_levels: mostLevels }, this);
   }
 
   /**

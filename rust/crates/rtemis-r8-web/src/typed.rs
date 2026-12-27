@@ -19,17 +19,18 @@ use rtemis_r8::rules::calc::{Entry, Naming, expand};
 use rtemis_r8::rules::reads;
 use rtemis_r8::table::owned::{
     Aggregate, ArrowValues, Assignment, ColumnNames, Error, Notes, OwnedColumn, OwnedView,
-    PageOptions, Settings, TablePage, Values,
+    PageOptions, SampleGroups, Settings, TablePage, Values,
 };
 use rtemis_r8::table::reshape::{Columns, RowOrder, Unpivot};
 use rtemis_r8::text::format_size;
 use rtemis_r8_io::{ReadTableOptions, WriteTableOptions, read_table, write_table};
 use rtemis_r8_shell::document::typed::{
-    ArrayPlace, CellsAsked, ColumnAsked, ColumnsAsked, NamesAsked, OrderAsked, PairsAsked,
-    SetAsked, UnpivotAsked, WriteAsked, arrays_json, binding_json, by_asked, cells_asked,
-    columns_asked, condition_asked, file_asked, hash_json, names_asked, new_names_asked,
-    order_asked, pairs_asked, refusal_json, set_asked, table_columns_json, table_json,
-    unpivot_asked, write_asked, written_json,
+    ArrayPlace, CellsAsked, ColumnAsked, ColumnsAsked, DistributionsAsked, ExtremesAsked,
+    NamesAsked, OrderAsked, PairsAsked, SampleAsked, SetAsked, UnpivotAsked, WriteAsked,
+    arrays_json, binding_json, by_asked, cells_asked, columns_asked, condition_asked,
+    distributions_asked, distributions_json, extremes_asked, file_asked, hash_json, names_asked,
+    new_names_asked, order_asked, pairs_asked, refusal_json, sample_asked, set_asked,
+    table_columns_json, table_json, unpivot_asked, write_asked, written_json,
 };
 use rtemis_r8_shell::document::{End, OutputDocument, message_json};
 use rtemis_r8_shell::{Table, Value, call_fault_text, column_summaries, read_file};
@@ -208,6 +209,79 @@ impl Held {
             Some(at) => of(&self.read_at(at, &asked.columns)?)?,
         };
         Ok((Held::whole(made), notes))
+    }
+
+    /// The rows `chosen` of the whole table, which are rows of this one, in the order of this
+    /// one. They share the columns.
+    fn of_chosen(&self, chosen: Vec<u32>) -> (Held, Notes) {
+        let rows = match &self.rows {
+            Some(at) if !at.is_sorted() => {
+                let is_chosen = |row: &u32| chosen.binary_search(row).is_ok();
+                at.iter().copied().filter(is_chosen).collect()
+            }
+            _ => chosen,
+        };
+        let held = Held {
+            table: self.table.clone(),
+            rows: Some(Rc::new(rows)),
+        };
+        (held, Notes::default())
+    }
+
+    /// A sample of the rows. The rows of a filter are chosen by their positions in the table
+    /// that was filtered, so that they stay in the sample of each filter that keeps them.
+    fn sample(&self, asked: &SampleAsked) -> Result<(Held, Notes), Refusal> {
+        let by = strs(&asked.by);
+        let groups = (!by.is_empty()).then_some(SampleGroups {
+            by: &by,
+            at_least: asked.at_least,
+        });
+        let among = self.rows.as_ref().map(|at| at.as_slice());
+        let settings = Settings::default();
+        let rows = (self.table).rows_sampled(asked.n, asked.seed, among, groups, &settings)?;
+        Ok(self.of_chosen(rows))
+    }
+
+    /// The rows with the lowest or the highest cell of a column of `asked` in their group.
+    fn rows_at_extremes(&self, asked: &ExtremesAsked) -> Result<(Held, Notes), Refusal> {
+        let (columns, by) = (strs(&asked.columns), strs(&asked.by));
+        let among = self.rows.as_ref().map(|at| at.as_slice());
+        let settings = Settings::default();
+        let rows = (self.table).rows_at_extremes(&columns, &by, among, &settings)?;
+        Ok(self.of_chosen(rows))
+    }
+
+    /// The document of the counts of the columns of `asked`, over the rows of the table and
+    /// over those of them where its condition is true.
+    fn distributions(&self, asked: &DistributionsAsked) -> Result<String, Refusal> {
+        let read;
+        let table = match &self.rows {
+            None => &self.table,
+            Some(at) => {
+                let of_condition = asked.among.as_ref().map(reads).unwrap_or_default();
+                read = self.read_at(at, &[&asked.columns[..], &of_condition].concat())?;
+                &read
+            }
+        };
+        let settings = silent();
+        let among = asked.among.as_ref();
+        let among = among.map(|condition| table.rows_where(condition, &settings));
+        let among = among.transpose()?.map(|(rows, _)| rows);
+        // One call of the core counts a part of many columns.
+        let names = strs(&asked.columns);
+        let mut columns = Vec::with_capacity(names.len());
+        while columns.len() < names.len() {
+            let left = &names[columns.len()..];
+            let made = table.distributions(Some(left), among.as_deref(), &settings)?;
+            columns.extend_from_slice(made.columns());
+        }
+        let count = among.as_ref().map(Vec::len);
+        Ok(distributions_json(
+            table.rows(),
+            count,
+            &columns,
+            asked.most_levels,
+        ))
     }
 
     /// The table with the columns of `asked`, replaced or added: those of an expression, an
@@ -737,6 +811,21 @@ impl Host {
     /// `(columns, number) -> document`: the correlation of each pair of the columns.
     pub fn pairwise_cor(&mut self, asked: &str, number: usize) -> String {
         self.keep_of(number, |x| x.pairwise_cor(&pairs_asked(asked)))
+    }
+
+    /// `(sample, number) -> document`: the table of a sample of the rows.
+    pub fn sample(&mut self, asked: &str, number: usize) -> String {
+        self.keep_of(number, |x| x.sample(&sample_asked(asked)))
+    }
+
+    /// `(extremes, number) -> document`: the table of the rows with a lowest or a highest cell.
+    pub fn rows_at_extremes(&mut self, asked: &str, number: usize) -> String {
+        self.keep_of(number, |x| x.rows_at_extremes(&extremes_asked(asked)))
+    }
+
+    /// `(columns, number) -> document`: the counts of the cells of columns by bin or level.
+    pub fn distributions(&self, asked: &str, number: usize) -> String {
+        self.over(number, |x| x.distributions(&distributions_asked(asked)?))
     }
 
     /// `(names, number, take) -> document`: the cells of the columns, whose bytes `take` gets
