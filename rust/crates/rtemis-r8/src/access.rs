@@ -964,15 +964,25 @@ pub enum HostZone<'a> {
     Unset,
     /// A stated zone, by its name.
     Named(Cow<'a, str>),
+    /// An instant written in UTC that names no zone, as Python's
+    /// `datetime.timezone.utc`: a value of an unset zone, and of the zone "UTC",
+    /// whose clock times are the same.
+    Utc,
 }
 
 impl HostZone<'_> {
     /// The zone's name, `None` where it is unset.
     pub fn name(&self) -> Option<&str> {
         match self {
-            HostZone::Unset => None,
+            HostZone::Unset | HostZone::Utc => None,
             HostZone::Named(n) => Some(n),
         }
+    }
+
+    /// Whether a date-time of a type of the zone `zone`, `None` where it is
+    /// unset, holds the instant without a conversion.
+    pub fn fits(&self, zone: Option<&str>) -> bool {
+        self.name() == zone || matches!((self, zone), (HostZone::Utc, Some("UTC")))
     }
 }
 
@@ -1158,6 +1168,13 @@ pub trait Access<'a>: Copy + 'a {
     /// compares it with the zone of the type (`Problem::Zone`).
     fn datetime_zone(self) -> Option<HostZone<'a>> {
         None
+    }
+    /// Whether the items of a sequence of date-times state zones that differ,
+    /// as those of a list in Python can: the validator then compares the zone of
+    /// each item, and `datetime_zone()` is that of the first. `false` for a form
+    /// that holds one zone for all its items.
+    fn has_several_zones(self) -> bool {
+        false
     }
     /// Whether the host form of a date-time, or of a sequence of date-times,
     /// whose zone is unset states no zone at all, as an R `POSIXct` without

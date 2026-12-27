@@ -698,21 +698,32 @@ pub(crate) fn column_fix(e: &ValueError, s: &dyn Syntax) -> Option<String> {
 }
 
 /// `(error, syntax) -> suggestion`: the call that gives a list of the dates or the
-/// date-times that `e`, of an array of numpy's `datetime64`, was given; `None` for another
-/// array and for another problem. A list of units below the microsecond holds counts, so
+/// date-times that `e`, of an array of numpy's `datetime64`, was given, and the one that
+/// gives numbers or texts of a list of another class of Python's library; `None` for
+/// another array, another class, and another problem. A list of units below the microsecond holds counts, so
 /// that its call takes the microseconds, and its words state what that leaves out.
 fn cells_fix(e: &ValueError, s: &dyn Syntax) -> Option<String> {
     let Some(Shown::Cells(found)) = &e.found else {
         return None;
     };
     let [class, cells] = &**found;
+    let last = e.segments.len().saturating_sub(1);
+    let path = s.path(&e.segments[last..]);
+    let x = plain(&path);
+    if class == "list" {
+        let (call, gives) = match cells.as_str() {
+            "time" => ("t.isoformat()", "texts"),
+            "timedelta" => ("t.total_seconds()", "numbers of seconds"),
+            "Decimal" | "Fraction" => ("float(t)", "doubles"),
+            "UUID" => ("str(t)", "texts"),
+            _ => return None,
+        };
+        return Some(format!("`[{call} for t in {x}]` gives a list of {gives}"));
+    }
     let unit = cells.strip_prefix("datetime64")?;
     if class != "ndarray" {
         return None;
     }
-    let last = e.segments.len().saturating_sub(1);
-    let path = s.path(&e.segments[last..]);
-    let x = plain(&path);
     let unit = unit.trim_start_matches('[').trim_end_matches(']');
     Some(
         match unit.trim_start_matches(|c: char| c.is_ascii_digit()) {

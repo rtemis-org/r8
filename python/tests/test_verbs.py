@@ -1,6 +1,7 @@
 """The methods of a table that make a table of another."""
 
 import datetime
+import decimal
 import inspect
 import logging
 import zoneinfo
@@ -187,10 +188,16 @@ def test_cor_gives_one_correlation_for_each_group() -> None:
         ),
         ('cor(age, bmi, use = "complete.obs")', "cor(age, bmi, skip_missing = true)"),
         ("corr(age, bmi)", "cor(age, bmi)"),
+        ("avg(bmi)", "mean(bmi)"),
+        ("std(bmi)", "sd(bmi)"),
+        ("var(bmi)", "variance(bmi)"),
     ]:
         assert f"write `{written}`" in raised(
             r8.ValidationError, x.summarize, {"r": text}
         )
+    # The covariance, near `cor` in its letters alone.
+    text = raised(r8.ValidationError, x.summarize, {"r": "cov(age, bmi)"})
+    assert "`cov` is not a function of r8." in text
 
 
 def test_an_unknown_argument_is_refused_with_the_parameter_to_use() -> None:
@@ -456,6 +463,34 @@ def test_texts_for_an_open_factor_name_the_call_that_states_the_levels() -> None
     # Numbers are no levels.
     text = raised(r8.ValidationError, x.set, types={"age": r8.type_factor_open()})
     assert "Suggestion" not in text
+
+
+@pytest.mark.parametrize(
+    ("cells", "of", "gives"),
+    [
+        ([None, datetime.time(9), datetime.time(10)], "time", None),
+        ([datetime.time(9)] * 3, "time", ["09:00:00"] * 3),
+        ([datetime.timedelta(minutes=1)] * 3, "timedelta", [60.0] * 3),
+        ([decimal.Decimal("1.5")] * 3, "Decimal", [1.5] * 3),
+        ([b"a"] * 3, "bytes", None),
+        ([[1.0]] * 3, "list", None),
+        ([1.5, datetime.time(9), 2.5], "", None),
+    ],
+)
+def test_cells_that_no_column_holds_are_refused(
+    cells: list[Any], of: str, gives: list[Any] | None
+) -> None:
+    x = labs()
+    text = raised(r8.ValidationError, x.set, {"w": cells})
+    if of:
+        assert "Expected: a sequence of `bool`, `int`," in text
+        assert f"Received: a `list` of `{of}`" in text
+    else:
+        assert "1 value at `w[1]`" in text
+    if gives:
+        code = text.split("Suggestion: `")[1].split("`")[0]
+        assert list(x.set({"w": eval(code, {"w": cells})})["w"]) == gives, text
+    assert x.set({"w": [None] * 3}).names[-1] == "w"
 
 
 def test_an_array_of_datetime64_is_refused_with_the_list_to_give() -> None:

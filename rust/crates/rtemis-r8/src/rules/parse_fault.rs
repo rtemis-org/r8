@@ -636,6 +636,7 @@ fn unknown_function(name: &str, place: ExprPlace) -> Fault {
         total: known.len(),
         nearest: nearest(name, known.iter().copied())
             .or_else(renamed)
+            .filter(|_| !rtemis_r8_parser::is_without_counterpart(name))
             .map(str::to_string),
     }
 }

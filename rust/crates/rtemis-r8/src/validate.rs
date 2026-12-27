@@ -2185,6 +2185,9 @@ impl<'l> Validator<'l, '_> {
         let (inner, optional) = unwrap_option(element);
         let optional = optional || cells_optional;
         match inner {
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } if v.has_several_zones() => {
+                self.zones(inner, v, n, path);
+            }
             FieldType::Posixct { zone, .. } => self.zone(zone.as_deref(), v, path),
             FieldType::PosixctOpen { .. } => {
                 self.known_zone(v, path);
@@ -2969,7 +2972,7 @@ impl<'l> Validator<'l, '_> {
         let Some(found) = self.known_zone(v, path) else {
             return;
         };
-        if found.name() == zone {
+        if found.fits(zone) {
             return;
         }
         if self.options.convert_zones {
@@ -2989,6 +2992,37 @@ impl<'l> Validator<'l, '_> {
             Some(Shown::Zone(found.name().map(str::to_string))),
             None,
         );
+    }
+
+    /// The zones of items `0..n` of a sequence of the date-time type `inner`
+    /// whose items state several ([`Access::has_several_zones`]): each against
+    /// the zone of the type, as [`Validator::zone`] compares it, and those of an
+    /// open type against the first, since a vector holds one zone
+    /// (`zones_differ`).
+    fn zones<'a, A: Access<'a>>(&mut self, inner: &FieldType, v: A, n: usize, path: &P) {
+        let mut first: Option<Option<String>> = None;
+        for i in 0..n {
+            let (item, at) = (v.item(i), P::Idx(path, i));
+            if let FieldType::Posixct { zone, .. } = inner {
+                self.zone(zone.as_deref(), item, &at);
+                continue;
+            }
+            let Some(z) = self.known_zone(item, &at) else {
+                continue;
+            };
+            let z = z.name().map(str::to_string);
+            let first = first.get_or_insert_with(|| z.clone());
+            if *first != z {
+                let found = Shown::Zones(Box::new([first.clone(), z]));
+                return self.report(
+                    "zones_differ",
+                    path,
+                    Problem::OneZoneVector,
+                    Some(found),
+                    None,
+                );
+            }
+        }
     }
 
     /// The zone that the host form of a date-time, or of a sequence of

@@ -1453,7 +1453,7 @@ fn check_zone(place: &str, ty: &FieldType, zone: Option<&HostZone<'_>>) -> Resul
         _ => None,
     };
     let held = zone.and_then(HostZone::name);
-    if zone.is_some() && held != stated {
+    if zone.is_some_and(|z| !z.fits(stated)) {
         let zone_text = |z: Option<&str>| {
             z.map_or("whose zone is unset".to_string(), |z| {
                 format!("in the zone {}", crate::problem::neutral_string(z))

@@ -131,7 +131,7 @@ impl Builder<'_> {
             FieldType::Posixct { zone, .. } => {
                 let micros = v.datetime()?;
                 if let Some(found) = v.datetime_zone()
-                    && found.name() != zone.as_deref()
+                    && !found.fits(zone.as_deref())
                 {
                     return Err(Reason::Zone {
                         declared: zone.clone(),
