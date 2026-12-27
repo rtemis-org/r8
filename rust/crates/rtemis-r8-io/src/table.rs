@@ -887,7 +887,9 @@ impl Call<'_> {
         let by = cells.described.expect("the descriptor of the read");
         let part = DescribedPart {
             is_part: cells.header.is_chosen(),
-            rows_of: cells.filtered.as_ref().map(|f| f.of_file),
+            rows_of: (cells.filtered.as_ref())
+                .map(|f| f.of_file)
+                .filter(|of_file| *of_file != cells.read.rows),
         };
         let names: Vec<&str> = cells.header.names().iter().map(String::as_str).collect();
         let (rows, columns) = (cells.read.rows, cells.read.columns);
@@ -906,7 +908,9 @@ impl Call<'_> {
             _ => e,
         })?;
         notes.memory_share = share.cloned();
-        notes.rows_missing = cells.filtered.and_then(|f| f.rows_missing);
+        if let Some(filtered) = cells.filtered {
+            filtered.add_to(&mut notes, self.label, rows, true);
+        }
         let value = (!made.table_type().is_raven()).then(|| made.type_name().to_string());
         let shape = Some((rows, made.columns().len() as u64));
         let of = cells
@@ -966,7 +970,9 @@ impl Call<'_> {
         let raven = Table::new(rows, names, columns, Arc::new(metadata.finish()))?;
         let mut notes = Notes::default();
         notes.memory_share = share.cloned();
-        notes.rows_missing = filtered.and_then(|f| f.rows_missing);
+        if let Some(filtered) = filtered {
+            filtered.add_to(&mut notes, self.label, read.rows, false);
+        }
         // The cells of texts and of factors that hold the default text, which a call
         // that names the text has asked for.
         let of_text = |k: usize| {

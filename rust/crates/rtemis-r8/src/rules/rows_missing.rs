@@ -71,8 +71,11 @@ pub struct RowsMissing {
     pub written: Option<String>,
     /// The rows where it is missing.
     pub missing: MissingRows,
-    /// The rows of the table.
+    /// The rows of the table, or those that a read of a file took the condition over.
     pub rows: u64,
+    /// The rows of the file that a read skipped, whose missing values it does not know; 0
+    /// for a call over a table.
+    pub skipped: u64,
 }
 
 impl RowsMissing {
@@ -112,18 +115,31 @@ impl RowsMissing {
         } else {
             self.missing.because(s)
         };
+        let of = pluralize(self.rows, "row", "rows");
         let headline = format!(
             "{} of {} {} {happened} {because}.",
             group_digits(*count),
-            pluralize(self.rows, "row", "rows"),
+            match self.skipped {
+                0 => of,
+                _ => format!("the {of} read"),
+            },
             if one { "was" } else { "were" },
         );
-        let detail = (columns.len() > 1).then(|| {
+        let mut lines = Vec::new();
+        if columns.len() > 1 {
             let line = |(c, n): &(String, u64)| {
                 format!("  {} is missing in {} of them", s.name(c), group_digits(*n))
             };
-            columns.iter().map(line).collect::<Vec<_>>().join("\n")
-        });
+            lines.extend(columns.iter().map(line));
+        }
+        if self.skipped > 0 {
+            lines.push(format!(
+                "  Another {} of the file {} left out without being read, and how many of those have a missing value is not known",
+                pluralize(self.skipped, "row", "rows"),
+                if self.skipped == 1 { "was" } else { "were" },
+            ));
+        }
+        let detail = (!lines.is_empty()).then(|| lines.join("\n"));
         let call = |op, args: &[Logic]| Logic::Call {
             op,
             args: args.into(),
@@ -215,7 +231,24 @@ mod tests {
                 columns: columns.iter().map(|(c, n)| (c.to_string(), *n)).collect(),
             },
             rows: 1344,
+            skipped: 0,
         }
+    }
+
+    #[test]
+    fn a_read_that_skipped_rows_states_that_it_does_not_count_them() {
+        let mut m = message(long(), 2, &[("bill_len", 2)], ChosenFor::Result);
+        m.skipped = 1;
+        let d = m.record(&Neutral);
+        assert_eq!(
+            d.headline,
+            "2 of the 1,344 rows read were left out because `bill_len` is missing in them."
+        );
+        let detail = d.detail.unwrap();
+        assert!(
+            detail.contains("Another 1 row of the file was left out without being read"),
+            "{detail}"
+        );
     }
 
     fn long() -> Value {

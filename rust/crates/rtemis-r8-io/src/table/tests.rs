@@ -1257,7 +1257,7 @@ fn a_group_that_the_statistics_exclude_is_not_read() {
     assert_eq!((&y, y.rows()), (&filtered, 1));
     let missing = "rows were left out because `age` is missing in them.";
     assert_eq!(rows_missing(&by_filter), Some(format!("2 of 4 {missing}")));
-    let of_part = "1 of 2 rows was left out because `age` is missing in it.";
+    let of_part = "1 of the 2 rows read was left out because `age` is missing in it.";
     assert_eq!(rows_missing(&notes).as_deref(), Some(of_part));
     // The first group is damaged, which a whole read alone meets.
     let file = SerializedFileReader::new(std::fs::File::open(&path).unwrap()).unwrap();

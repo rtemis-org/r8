@@ -7,6 +7,7 @@ use rtemis_r8::rules::{self, CellBounds, RowsNote};
 use super::*;
 use crate::kept::RowsKept;
 use crate::memory::MemoryRefused;
+use crate::message::{RowsOfFile, rows_read};
 use crate::text_column_name;
 
 /// What the condition of a read left out.
@@ -14,8 +15,30 @@ use crate::text_column_name;
 pub(super) struct Filtered {
     /// The rows of the file.
     pub(super) of_file: u64,
+    /// The rows of the row groups that the statistics exclude.
+    skipped: u64,
     /// The missing values of the condition, over the rows whose cells were read.
     pub(super) rows_missing: Option<RowsNote>,
+}
+
+impl Filtered {
+    /// Adds the messages of a read of the file `label` that kept `kept` rows to `notes`: the
+    /// rows whose condition is missing, and, where a row was left out, what was not read.
+    pub(super) fn add_to(self, notes: &mut Notes, label: &str, kept: u64, is_described: bool) {
+        let skipped = self.skipped;
+        notes.rows_missing = (self.rows_missing).map(|note| note.of_read(FUNCTION, skipped));
+        if kept == self.of_file {
+            return;
+        }
+        let rows = RowsOfFile {
+            kept,
+            skipped,
+            of_file: self.of_file,
+            is_described,
+        };
+        let said = rows_read(label, rows);
+        notes.worded.push(Worded::new(move |_| said.clone()));
+    }
 }
 
 /// Why a file gives no columns.
@@ -277,6 +300,7 @@ impl Call<'_> {
             Some(kept) => kept.of_file(),
             None => table.rows() as u64,
         };
+        let skipped = of_file - table.rows() as u64;
         drop(table);
         let kept = RowsKept::at(groups.as_ref(), of_file, &rows);
         drop(rows);
@@ -294,6 +318,7 @@ impl Call<'_> {
         let mut cells = self.whole(header, specs, read, by).map_err(of)?;
         cells.filtered = Some(Filtered {
             of_file,
+            skipped,
             rows_missing: notes.rows_missing,
         });
         Ok(cells)
