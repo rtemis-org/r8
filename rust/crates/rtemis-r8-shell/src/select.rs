@@ -12,6 +12,7 @@ use rtemis_r8::table::owned::OwnedView;
 use rtemis_r8_lang::{SourceSpan, Value as Written, ValueKind};
 use rtemis_r8_parser::{ParsedExpr, ParsedExprKind};
 
+use crate::call::name_received;
 use crate::refusal::{self as refuse, Refusal};
 use crate::session::{Run, SYNTAX, Session};
 use crate::value::{Table, Value};
@@ -116,7 +117,12 @@ impl Session {
                 {
                     error.suggestions = vec![refuse::for_the_value(&["@", n].concat(), n)];
                 }
-                Err(refused(error, places[at]))
+                let place = places[at];
+                name_received(
+                    &mut error,
+                    &run.text[place.start as usize..place.end as usize],
+                );
+                Err(refused(error, place))
             }
         }
     }
