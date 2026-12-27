@@ -60,7 +60,12 @@
         "items": {
           "type": "array"
         },
-        "value": true
+        "value": true,
+        "left_out": {
+          "description": "In an expected value, the number of items that `filter()` leaves out because its condition is missing, where there are any.",
+          "type": "integer",
+          "minimum": 1
+        }
       },
       "oneOf": [
         {

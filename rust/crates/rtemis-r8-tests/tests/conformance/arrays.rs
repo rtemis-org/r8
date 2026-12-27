@@ -54,12 +54,16 @@ pub fn run(case: &Value) -> Option<String> {
     let shape = shape_of(&e, &shapes);
     let names: Vec<_> = names.iter().map(|(n, x)| (*n, x)).collect();
     let made = ArrayValue::calculate(&e, &names, &Settings::default());
+    let left_out = made.as_ref().map_or(0, |x| x.1);
+    if json!(left_out) != *expect.get("left_out").unwrap_or(&json!(0)) {
+        return Some(format!("{left_out} items left out"));
+    }
     let refused = |code: &str, path: &str, message: String| {
         let found = json!({"refused": code, "path": path, "message": message});
         (*expect != found).then(|| format!("{found}, expected {expect}"))
     };
     match (made, shape) {
-        (Ok(x), Ok(shape)) => {
+        (Ok((x, _)), Ok(shape)) => {
             if x.shape().is_array() != shape.is_array() {
                 return Some(format!("{x:?}, of the shape {shape:?}"));
             }

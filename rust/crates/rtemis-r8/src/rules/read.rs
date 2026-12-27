@@ -696,7 +696,10 @@ impl ClosureFault {
     /// The fault that words the refusal.
     fn fault(&self) -> Fault {
         let key = |k: &str| Part::Doc(Doc::Key(k.to_string()));
-        let condition = |op: &Operator| phrase!["the condition of ", *op];
+        let condition = |op: &Operator| match op {
+            Operator::Map => phrase!["the function of ", *op],
+            op => phrase!["the condition of ", *op],
+        };
         let quantifiers = || phrase!["the condition of ", Operator::All, " or ", Operator::Any];
         let written = |named: &Logic| phrase!["write ", expr(named)];
         match self {
@@ -768,10 +771,13 @@ impl ClosureFault {
                 match named {
                     None => fault,
                     Some(named) if *reads => fault.hint(written(named)),
-                    Some(named) => fault.hint(phrase![
-                        "to test the same for every item, write ",
-                        expr(named)
-                    ]),
+                    Some(named) => {
+                        let same = match op {
+                            Operator::Map => "to give the same for every item, write ",
+                            _ => "to test the same for every item, write ",
+                        };
+                        fault.hint(phrase![same, expr(named)])
+                    }
                 }
             }
         }

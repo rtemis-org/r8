@@ -14,7 +14,7 @@ use rtemis_r8_lang::{
     Correction, ParsedExpr, SourceSpan, Statement, StatementKind, SyntaxError, SyntaxErrorKind,
     ValueKind, corrected, parse,
 };
-use rtemis_r8_parser::{Form, Operator, ParsedExprKind, r8_spelling};
+use rtemis_r8_parser::{Form, Operator, ParsedExprKind, is_expression_function, r8_spelling};
 
 use crate::block::Block;
 use crate::calculation::{calculate, marked_names, needless_mark};
@@ -538,6 +538,7 @@ impl Session {
             && !FUNCTIONS.contains(&&**name)
             && !(Operator::ALL.iter())
                 .filter_map(|op| r8_spelling(*op, Form::Function))
+                .filter(|f| is_expression_function(f))
                 .any(|f| name.chars().count() > 3 && is_one_edit(name, f))
         {
             let call = &text[at.start as usize..at.end as usize];

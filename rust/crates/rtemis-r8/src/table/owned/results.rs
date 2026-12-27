@@ -371,7 +371,11 @@ pub(super) fn stored_as(
 
 /// The column of `n` missing cells in the storage of `ty`, a type of a column
 /// other than an open factor's, without its missing value.
-fn missing(ty: &FieldType, n: usize, what: &'static str) -> Result<OwnedColumn, TableError> {
+pub(super) fn missing(
+    ty: &FieldType,
+    n: usize,
+    what: &'static str,
+) -> Result<OwnedColumn, TableError> {
     let i32s = || try_vec(n, i32::MIN, what).map(ArcSlice::from);
     let i64s = || try_vec(n, i64::MIN, what).map(ArcSlice::from);
     Ok(match ty {

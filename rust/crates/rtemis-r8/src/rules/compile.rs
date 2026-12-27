@@ -19,6 +19,7 @@ use super::fault::{
 use super::guarantee::{KeptPart, reads_arguments_alone};
 use super::read::{ClosureFault, ReadFault};
 use super::rewrite::{ReferenceFault, Replacement, Rewrite, group_of, matches_empty};
+use super::shapes::{ArrayShape, Reading, reading};
 use super::ty::{Members, Ty, TypeLookup, VariantFields, members};
 use super::zones::{Decides, Supply, Zone, zone_of};
 use crate::access::{valid_date, valid_posixct};
@@ -794,6 +795,43 @@ fn elementwise_hint(a: &Ty, b: &Ty) -> Option<Phrase> {
     }
 }
 
+/// The test `op`, `any()` or `all()`, of `test` over the items that `map()` and `filter()`
+/// give in `of`, with their calculations in its condition: `any(x, .x ^ 2 > 4)` of
+/// `any(map(x, .x ^ 2), .x > 4)`. `None` where `of` is no such call, or a function reads a
+/// member of an item.
+fn test_of_calculated(op: Operator, of: &Logic, test: &Logic) -> Option<Logic> {
+    use Operator as O;
+    let call = crate::ir::build::call;
+    let (mut of, mut test, mut found) = (of, test.body().clone(), false);
+    while let Logic::Call { op: by, args } = of
+        && let (O::Map | O::Filter, [items, Logic::Closure(f)]) = (by, &**args)
+    {
+        test = match (by, op) {
+            (O::Map, _) => test.with_element(f.body())?,
+            (_, O::All) => call(O::Or, vec![call(O::Not, vec![f.body().clone()]), test]),
+            _ => call(O::And, vec![f.body().clone(), test]),
+        };
+        (of, found) = (items, true);
+    }
+    found.then(|| Logic::quantifier(op, of.clone(), test))
+}
+
+/// Whether `e`, the body of a function of an item, goes row by row over a column in the
+/// place of the item: no summary of the column stands in it.
+fn goes_by_row(e: &Logic) -> bool {
+    let Logic::Call { op, args } = e else {
+        return true;
+    };
+    let mut shapes = vec![ArrayShape::Single; args.len()];
+    if let Some(first) = shapes.first_mut() {
+        *first = ArrayShape::Array(None);
+    }
+    match reading(*op, &shapes) {
+        Reading::Items | Reading::Test(_) => args.iter().all(goes_by_row),
+        _ => !e.reads_element(0),
+    }
+}
+
 /// The suggestion for a position compared with, or computed with, a number:
 /// a position counts from each host's first index, so its bound is a count.
 fn position_hint() -> Phrase {
@@ -1003,6 +1041,8 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         | O::N
         | O::Count
         | O::Cor
+        | O::Map
+        | O::Filter
         | O::NaRm
         | O::Each
         | O::Call
@@ -1032,6 +1072,7 @@ pub fn operand_counts(op: Operator) -> Option<std::ops::RangeInclusive<usize>> {
         O::Coalesce => 2..=usize::MAX,
         O::Cor => 2..=3,
         O::IsVariant | O::InBounds | O::Disjoint | O::All | O::Any => 2..=2,
+        O::Map | O::Filter => 2..=2,
         _ => return None,
     })
 }
@@ -2707,6 +2748,9 @@ impl Compiler<'_> {
         if operator == Operator::Call {
             return self.call(args, path);
         }
+        if matches!(operator, Operator::Map | Operator::Filter) {
+            return self.array_refused(op, args, path);
+        }
         if let Names::Columns { aggregates, .. } = self.names {
             use Operator as O;
             match operator {
@@ -3792,6 +3836,40 @@ impl Compiler<'_> {
         }
     }
 
+    /// The refusal of `op`, `map()` or `filter()`, which gives an array. Over a column, a
+    /// function that goes row by row is the calculation itself.
+    fn array_refused(&mut self, op: Operator, args: &[&Logic], path: &str) -> (Expr, Ty) {
+        let hint = match (op, args, &self.names) {
+            (Operator::Map, [of, Logic::Closure(f)], Names::Columns { .. })
+                if goes_by_row(f.body()) =>
+            {
+                let e = f.body().with_element(of);
+                e.map(|e| phrase!["to calculate for each row, write ", expr(&e)])
+            }
+            _ => None,
+        };
+        self.stands_elsewhere(op, path, hint)
+    }
+
+    /// The refusal of `op`, which stands in a calculation over an array alone.
+    fn stands_elsewhere(&mut self, op: Operator, path: &str, hint: Option<Phrase>) -> (Expr, Ty) {
+        let found = match self.place {
+            ExprPlace::Rule => "in a rule",
+            ExprPlace::Filter => "in the condition of a filter",
+            ExprPlace::Calculation => "in the calculation of a column or a field",
+        };
+        let hint = hint.unwrap_or_else(|| match self.place {
+            ExprPlace::Rule => {
+                let (any, all) = (Operator::Any, Operator::All);
+                phrase![any, " and ", all, " test the items of an array in a rule"]
+            }
+            _ => phrase!["a column gives one value for each row, not an array"],
+        });
+        let place = "in a calculation over an array";
+        let fault = Fault::wrong(Shape::Place, op, "must stand", place);
+        self.error("rule_operator", path, fault.found(found).hint(hint))
+    }
+
     /// Whether the expression is a rule of a type, which refuses `op`, a function that
     /// changes a string or reads a value from it: a missing result would satisfy the
     /// rule, and a changed one would hide what the value holds.
@@ -4376,6 +4454,13 @@ impl Compiler<'_> {
         let op = if all { Operator::All } else { Operator::Any };
         if !self.arity(op, args, path) {
             return (Expr::Lit(Scalar::Null), Ty::Bool);
+        }
+        if let Some(test) = test_of_calculated(op, args[0], args[1]) {
+            let Logic::Call { op: of, .. } = args[0] else {
+                unreachable!("a call of `map()` or `filter()`")
+            };
+            let hint = phrase!["to test the items, write ", expr(&test)];
+            return self.stands_elsewhere(*of, &format!("{path}/0/{}", of.as_str()), Some(hint));
         }
         let (coll, t) = self.compile(args[0], &format!("{path}/0"));
         let (kind, elem) = match &t {

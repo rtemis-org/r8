@@ -276,16 +276,18 @@ pub(crate) fn over_rows(e: &ParsedExpr) -> Option<(Operator, SourceSpan, SourceS
 }
 
 /// The names of `e` without the mark `@`, each with its place, in the order of
-/// the text. The element of an enclosing `all()` or `any()` is no name.
+/// the text. The element of a function inside a call is no name.
 pub(crate) fn bare_names(e: &ParsedExpr, out: &mut Vec<(String, SourceSpan)>) {
     if let ParsedExprKind::Path(names) = e.kind() {
         let names: Vec<&str> = names.iter().map(|(n, _)| &**n).collect();
         out.push((names.join("."), e.span()));
     }
-    let is_quantifier = matches!(e.kind(), ParsedExprKind::Call { op, .. } if matches!(op, Operator::All | Operator::Any));
+    use Operator as O;
+    let takes_function = matches!(e.kind(), ParsedExprKind::Call { op, .. }
+        if matches!(op, O::All | O::Any | O::Map | O::Filter));
     for (i, x) in e.operands().iter().enumerate() {
         // The bare name of a function is the function.
-        if !(is_quantifier && i == 1 && bare_function(x).is_some()) {
+        if !(takes_function && i == 1 && bare_function(x).is_some()) {
             bare_names(x, out);
         }
     }

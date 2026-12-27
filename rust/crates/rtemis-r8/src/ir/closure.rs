@@ -59,7 +59,8 @@ impl Spelling {
     }
 }
 
-/// A function of one element, which stands as an operand of `all()` and `any()`.
+/// A function of one element, which stands as an operand of `all()`, `any()`, `map()`, and
+/// `filter()`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Closure {
     written: Spelling,
@@ -141,7 +142,8 @@ impl Element {
 
 /// Whether the operand `i` of `op` is a closure.
 pub(crate) fn takes_closure(op: Operator, i: usize) -> bool {
-    matches!(op, Operator::All | Operator::Any) && i == 1
+    use Operator as O;
+    i == 1 && matches!(op, O::All | O::Any | O::Map | O::Filter)
 }
 
 /// The first of `base`, `base_2`, and so on that is not `taken`.
@@ -273,6 +275,23 @@ impl Logic {
             Logic::Closure(_) => self.clone(),
             e => e.map_operands(&mut |x| x.replaced(part, with)),
         }
+    }
+
+    /// The expression, the body of a closure, with `of` in the place of its element;
+    /// `None` where it reads a member of the element.
+    pub(crate) fn with_element(&self, of: &Logic) -> Option<Logic> {
+        fn put(e: &Logic, depth: u8, of: &Logic) -> Logic {
+            match e {
+                Logic::Element(x) if x.depth == depth => of.clone(),
+                Logic::Closure(c) => {
+                    let body = put(&c.body, depth + 1, &of.clone().into_closure());
+                    Logic::Closure(Box::new(Closure::new(c.written.clone(), body)))
+                }
+                e => e.map_operands(&mut |x| put(x, depth, of)),
+            }
+        }
+        let reads_member = self.any_element(0, &|d, x| d == 0 && !x.members.is_empty());
+        (!reads_member).then(|| put(self, 0, of))
     }
 
     /// The body of a closure, and another expression itself.

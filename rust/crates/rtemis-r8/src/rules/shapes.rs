@@ -4,10 +4,13 @@
 //! arrays of one length and single values beside it. One that gives true or false takes
 //! single values alone, so that a condition is one answer: `any()` and `all()` test the
 //! items. `==` compares two arrays whole, and a summary takes an array and gives one value.
+//! `map()` gives a value for each item, and `filter()` the items of which a condition is
+//! true; inside a function of an item, the item is one value.
 
 use super::RuleError;
 use super::fault::{Fault, Part, Phrase, Shape, expr, phrase};
-use crate::ir::{Closure, Logic, Operator, Spelling};
+use super::read::{ClosureFault, ReadFault};
+use crate::ir::{CLOSURE_BODY, Closure, Element, Logic, Operator, Spelling};
 use crate::message::pluralize;
 use crate::problem::pointer_token;
 
@@ -39,6 +42,8 @@ pub(crate) enum Reading {
     /// Its first `n` operands as arrays, and each of them as it is where `n` is 0, of
     /// which it gives one value.
     Summary(usize),
+    /// The first operand item by item, each given to the function that is the second.
+    Each,
     /// The rows of a table.
     Rows,
 }
@@ -59,7 +64,8 @@ pub(crate) fn reading(op: Operator, operands: &[ArrayShape]) -> Reading {
             _ => Reading::Test(2),
         },
         O::Length | O::Subset | O::Disjoint | O::IsSubsequence | O::InBounds => Reading::Whole,
-        O::NonIncreasing | O::NonDecreasing | O::All | O::Any => Reading::Whole,
+        O::NonIncreasing | O::NonDecreasing => Reading::Whole,
+        O::All | O::Any | O::Map | O::Filter => Reading::Each,
         O::Sum | O::Mean | O::Median | O::Sd | O::Variance | O::Quantile => Reading::Summary(1),
         O::NDistinct | O::NaCount | O::First | O::Last => Reading::Summary(1),
         O::Min | O::Max if operands.len() == 1 => Reading::Summary(1),
@@ -75,8 +81,8 @@ pub(crate) fn reading(op: Operator, operands: &[ArrayShape]) -> Reading {
 /// `(expression, the names it can read with their shapes) -> shape`: the shape of the
 /// value of `e`, found before anything is computed. The refusals: a name of none of
 /// `names`; an array for an operation that gives true or false, and for the condition of an
-/// `if`; one value for a summary; arrays of two lengths; and a function that reads the
-/// rows of a table.
+/// `if`; one value for a summary; arrays of two lengths; a function of an item that gives
+/// an array; and a function that reads the rows of a table.
 pub fn shape_of(e: &Logic, names: &[(&str, ArrayShape)]) -> Result<ArrayShape, RuleError> {
     shape_at(e, names, "")
 }
@@ -93,17 +99,24 @@ fn shape_at(e: &Logic, names: &[(&str, ArrayShape)], at: &str) -> Result<ArraySh
             });
         }
         Logic::Array(items) => return Ok(ArrayShape::Array(Some(items.len()))),
+        Logic::Element(x) if !x.members().is_empty() => {
+            let of = Element::new::<&str>(x.depth(), &[], Spelling::of(x.name()));
+            let of = of.map_or(Logic::Null, |of| Logic::Element(Box::new(of)));
+            let (of, held) = (phrase![expr(&of)], phrase!["one value"]);
+            let name = x.members()[0].to_string();
+            let fault = Fault::NoFields { of, held, name };
+            return Err(RuleError::new("rule_field", format!("{at}/element"), fault));
+        }
         Logic::Call { op, args } => (*op, args),
         _ => return Ok(ArrayShape::Single),
     };
     let below = |i: usize| operand_path(at, op, i);
+    if reading(op, &[]) == Reading::Each {
+        return shape_of_each(op, args, names, at);
+    }
     let mut shapes = Vec::with_capacity(args.len());
     for (i, x) in args.iter().enumerate() {
-        shapes.push(match x {
-            // The items that a function tests are single values, which the compiler checks.
-            Logic::Closure(_) => ArrayShape::Single,
-            x => shape_at(x, names, &below(i))?,
-        });
+        shapes.push(shape_at(x, names, &below(i))?);
     }
     let refused = |i: usize, verb, expected: Phrase, found: &'static str| {
         let of = without_missing(&args[i]);
@@ -118,7 +131,7 @@ fn shape_at(e: &Logic, names: &[(&str, ArrayShape)], at: &str) -> Result<ArraySh
             let fault = fault.hint_of(counts.then_some(hint));
             Err(RuleError::new("rule_aggregate", at, fault))
         }
-        Reading::Whole => Ok(ArrayShape::Single),
+        Reading::Whole | Reading::Each => Ok(ArrayShape::Single),
         Reading::Test(n) => match array_among(n) {
             Some(i) => {
                 let fault = refused(i, "must be", phrase!["one value for ", op], "an array");
@@ -150,6 +163,74 @@ fn shape_at(e: &Logic, names: &[(&str, ArrayShape)], at: &str) -> Result<ArraySh
             one_length(e, &shapes, at)
         }
     }
+}
+
+/// The shape of `op`, one of `map()`, `filter()`, `any()`, and `all()`, of `args` at `at`.
+fn shape_of_each(
+    op: Operator,
+    args: &[Logic],
+    names: &[(&str, ArrayShape)],
+    at: &str,
+) -> Result<ArrayShape, RuleError> {
+    let [of, function] = args else {
+        let fault = Fault::wrong(Shape::Arity, op, "must take", "an array and a function");
+        let given = pluralize(args.len() as u64, "argument", "arguments");
+        return Err(RuleError::new(
+            "rule_arity",
+            at,
+            fault.found(Part::Cause(given)),
+        ));
+    };
+    let below = |i: usize| operand_path(at, op, i);
+    let shape = shape_at(of, names, &below(0))?;
+    let ArrayShape::Array(length) = shape else {
+        let fault = Fault::wrong(
+            Shape::Operand,
+            expr(of),
+            "must be",
+            phrase!["an array for ", op],
+        );
+        return Err(RuleError::new(
+            "rule_type",
+            below(0),
+            fault.found("one value"),
+        ));
+    };
+    let Logic::Closure(f) = function else {
+        let fault = ReadFault::Closure(ClosureFault::Expected { op });
+        return Err(RuleError::new(fault.code(), below(1), fault.fault()));
+    };
+    let place = format!("{}{CLOSURE_BODY}", below(1));
+    // `x - mean(x)` of `map(x, .x - mean(.x))`, which reads the array and not one item.
+    let over_array = || {
+        let e = (op == Operator::Map)
+            .then(|| f.body().with_element(of))
+            .flatten()?;
+        let found = shape_at(&e, names, "").is_ok_and(ArrayShape::is_array);
+        found.then(|| phrase!["to calculate with the whole array, write ", expr(&e)])
+    };
+    let refused = |mut why: RuleError| {
+        if let Some(hint) = over_array() {
+            why.fault = Box::new(why.fault.hint(hint));
+        }
+        why
+    };
+    if shape_at(f.body(), names, &place)
+        .map_err(refused)?
+        .is_array()
+    {
+        let expected = match op {
+            Operator::Map => phrase!["one value for each item of ", op],
+            _ => phrase!["true or false for each item of ", op],
+        };
+        let fault = Fault::wrong(Shape::Operand, expr(f.body()), "must be", expected);
+        return Err(RuleError::new("rule_type", place, fault.found("an array")));
+    }
+    Ok(match op {
+        Operator::Map => ArrayShape::Array(length),
+        Operator::Filter => ArrayShape::Array(None),
+        _ => ArrayShape::Single,
+    })
 }
 
 /// The path of the operand `i` of an operation `op` at `at`.
@@ -189,8 +270,9 @@ fn one_length(e: &Logic, shapes: &[ArrayShape], at: &str) -> Result<ArrayShape, 
 }
 
 /// The tests of each item of the operand `i` of `op`, the one array among `args`, by
-/// `any()` and `all()`, or the items alone where `op` is an `if`; `None` where a function without a name stands in the others, inside
-/// which the element would have no name of its own.
+/// `any()` and `all()`, or the items alone where `op` is an `if`; `None` where a function
+/// without a name stands in the others, inside which the element would have no name of its
+/// own.
 fn test_of_items(op: Operator, args: &[Logic], i: usize, shapes: &[ArrayShape]) -> Option<Phrase> {
     fn holds_closure(e: &Logic) -> bool {
         matches!(e, Logic::Closure(_)) || e.operands().iter().any(holds_closure)

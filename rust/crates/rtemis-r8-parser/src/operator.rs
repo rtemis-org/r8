@@ -246,4 +246,10 @@ operators! {
     /// `cor`: the correlation of two columns over the rows of a group. A third operand
     /// names a coefficient other than Pearson's: `"spearman"`.
     Cor = "cor",
+    /// `map`: a value for each item of an array, by a function of the item, the second
+    /// operand; it stands in a calculation over an array.
+    Map = "map",
+    /// `filter`: the items of an array for which a condition of the item, the second
+    /// operand, is true; it stands in a calculation over an array.
+    Filter = "filter",
 }
