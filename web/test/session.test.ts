@@ -342,6 +342,8 @@ for (const name of names) {
           const last = await long.slice({ first: 0, count: 1 });
           const bound = await head.bindRows(last);
           await last.release();
+          const once = await bound.deduplicate({ by: ["id"] });
+          const pairs = await wide.pairwiseCor(["crp", "twice"], { coefficient: "spearman" });
           await renamed.write("high.r8d");
           await renamed.write("high.r8d", { overwrite: true });
           const told = await renamed.writeTable("high.csv", { descriptor: true });
@@ -358,6 +360,9 @@ for (const name of names) {
             head: (await head.page(all, all)).page.map((c) => c.cells),
             hash: await head.hash(),
             both: (await bound.page(all, all)).page.map((c) => c.cells),
+            once: (await once.page(all, all)).page.map((c) => c.cells),
+            every: (await bound.deduplicate()).rows,
+            pairs: (await pairs.page(all, all)).page.map((c) => c.cells),
           });
           const before = await state();
           await renamed.release();
@@ -373,6 +378,9 @@ for (const name of names) {
         assert.deepEqual(before.head[0], ["b", "c"]);
         assert.equal(before.head.length, 3);
         assert.deepEqual(before.both[0], [...(before.head[0] ?? []), "b"]);
+        // The first row of each id, and then of each row that is equal in every column.
+        assert.deepEqual([before.once[0], before.every], [["b", "c"], 3]);
+        assert.deepEqual(before.pairs.map((cells) => cells?.[0]), ["crp", "twice", "1", "2"]);
         assert.match(before.hash, /^sha256:[0-9a-f]{64}$/);
         assert.match(got.refused[0] ?? "", /^`to` holds another number of names than the 1 column/);
         assert.match(got.refused[1] ?? "", /^`to` names `a` twice\./);
