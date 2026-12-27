@@ -60,7 +60,9 @@ export type Asks = {
   page(table: Table, rows: Part, columns: Part): Promise<TableDocument>;
   make(
     name:
+      | "deduplicate"
       | "filter"
+      | "pairwise_cor"
       | "sort"
       | "set"
       | "select"
@@ -135,6 +137,31 @@ export class Table {
    */
   sort(by: string[], { descending = [] }: { descending?: string[] } = {}): Promise<Table> {
     return this.#asks.make("sort", { by, descending }, this);
+  }
+
+  /**
+   * The first of the rows that are equal in the columns `by`, or in every column without `by`,
+   * in the order of the table. A missing cell equals another. The result shares the columns.
+   */
+  deduplicate({ by }: { by?: string[] } = {}): Promise<Table> {
+    return this.#asks.make("deduplicate", { by }, this);
+  }
+
+  /**
+   * The correlation of each pair of the columns of numbers `columns`, a row for each pair:
+   * `column_x`, `column_y`, `correlation`, which is missing where it is undefined, and `n_used`,
+   * the number of rows that it reads. Spearman's coefficient gives equal values the mean of
+   * their ranks. A missing cell makes a correlation missing, and a `NaN` makes it `NaN`; with
+   * `skipMissing`, a pair leaves out the rows where one of its cells is either.
+   */
+  pairwiseCor(
+    columns: string[],
+    {
+      coefficient = "pearson",
+      skipMissing = false,
+    }: { coefficient?: "pearson" | "spearman"; skipMissing?: boolean } = {},
+  ): Promise<Table> {
+    return this.#asks.make("pairwise_cor", { columns, coefficient, skip_missing: skipMissing }, this);
   }
 
   /**
