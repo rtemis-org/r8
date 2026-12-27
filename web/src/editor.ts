@@ -20,6 +20,7 @@ import {
   Decoration,
   drawSelection,
   EditorView,
+  gutters,
   highlightActiveLine,
   keymap,
   lineNumbers,
@@ -125,6 +126,8 @@ export class ScriptEditor {
             { key: "Shift-Enter", run: runs("cell") },
           ]),
           lineNumbers(),
+          // The numbers scroll with a long line, whose text shows through a gutter that stays.
+          gutters({ fixed: false }),
           history(),
           drawSelection(),
           highlightActiveLine(),

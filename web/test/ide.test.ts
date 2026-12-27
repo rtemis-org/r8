@@ -231,6 +231,20 @@ for (const name of names) {
       await page.setViewportSize({ width: 1280, height: 800 });
     });
 
+    test("a long line that is scrolled stands beside the numbers of the lines", async () => {
+      const kept = (await script().innerText()).replaceAll("\u00a0", " ");
+      await write(`x = "${"long ".repeat(60)}"`);
+      await page.keyboard.press("End");
+      const [scrolled, numbers, text] = await page.locator("#script .cm-scroller").evaluate((e) => [
+        e.scrollLeft,
+        e.querySelector(".cm-gutters")!.getBoundingClientRect().right,
+        e.querySelector(".cm-content")!.getBoundingClientRect().left,
+      ]);
+      assert.ok(scrolled > 100);
+      assert.ok(numbers <= text + 1, `${numbers} and ${text}`);
+      await write(kept);
+    });
+
     test("the script stays where the page loads again", async () => {
       await page.reload();
       await ready();
