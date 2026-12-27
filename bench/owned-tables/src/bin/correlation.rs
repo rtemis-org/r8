@@ -9,11 +9,21 @@
 //! rounded correlation reads two arrays in two passes, one for the means and one for
 //! the products, 8 numbers side by side, on one thread, and checks no cell for a
 //! missing value.
+//!
+//! The cases of `cor()` run in a summary of every row, and in one by a key of 1,000
+//! groups, in the core and in polars, whose threads `POLARS_MAX_THREADS` states and whose
+//! sums are rounded. Polars leaves out each row where a cell is missing, as
+//! `skip_missing = true` does, and gives its groups in no order. A core without `cor()`
+//! runs those of polars alone.
 
 use std::hint::black_box;
 use std::sync::Arc;
 use std::time::Instant;
 
+use polars::prelude::{
+    Column, DataFrame, IntoLazy, col, pearson_corr as polars_pearson,
+    spearman_rank_corr as polars_spearman,
+};
 use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::rules::{ExprPlace, NoSession, parse};
 use rtemis_r8::table::correlation::Coefficient;
@@ -22,6 +32,7 @@ use rtemis_r8::table::owned::{Aggregate, ColumnNames, OwnedColumn, Settings, Tab
 /// The columns of the table, `c0` to `c19`; every fourth misses a cell in 100.
 const COLUMNS: usize = 20;
 const LANES: usize = 8;
+const GROUPS: usize = 1_000;
 
 fn cells(rows: usize, column: usize) -> Vec<f64> {
     let mut state = (column as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
@@ -122,6 +133,74 @@ fn main() {
             Box::new(|| correlations(&every, Pearson, true)),
         ),
     ];
+    // The two columns, one with missing cells, and the key of the groups.
+    let key: Vec<i32> = (0..rows).map(|i| (i * 7_919 % GROUPS) as i32).collect();
+    let cors = Table::new(
+        rows,
+        Arc::new(["x", "y", "k"].into_iter().collect::<ColumnNames>()),
+        vec![
+            OwnedColumn::Double(columns[0].clone().into()),
+            OwnedColumn::Double(columns[3].clone().into()),
+            OwnedColumn::Integer(key.clone().into()),
+        ],
+        Arc::new(TableMetadata::empty(3)),
+    )
+    .expect("a table");
+    let is_missing = |x: &f64| x.to_bits() == rtemis_r8::abi::NA_DOUBLE_BITS;
+    let y: Vec<Option<f64>> = (columns[3].iter())
+        .map(|x| (!is_missing(x)).then_some(*x))
+        .collect();
+    let frame = DataFrame::new(
+        rows,
+        vec![
+            Column::new("x".into(), &columns[0]),
+            Column::new("y".into(), y),
+            Column::new("k".into(), key),
+        ],
+    )
+    .expect("a frame");
+    let mut cases = cases;
+    for (coefficient, by) in [
+        ("pearson", false),
+        ("pearson", true),
+        ("spearman", false),
+        ("spearman", true),
+    ] {
+        let of = if by { "1,000 groups" } else { "every row" };
+        let text = format!("cor(x, y, coefficient = \"{coefficient}\", skip_missing = true)");
+        let expr = parse(&text, ExprPlace::Calculation, &NoSession).ok();
+        let (cors, settings, frame) = (&cors, &settings, &frame);
+        let polars = move || {
+            let of = match coefficient {
+                "pearson" => polars_pearson(col("x"), col("y")),
+                _ => polars_spearman(col("x"), col("y"), false),
+            };
+            let of = of.alias("r");
+            let lazy = frame.clone().lazy();
+            let made = match by {
+                true => lazy.group_by([col("k")]).agg([of]).select([col("r").sum()]),
+                false => lazy.select([of]),
+            };
+            let made = made.collect().expect("polars runs");
+            let r = made.column("r").expect("the correlation");
+            r.f64().expect("doubles").get(0).expect("a value")
+        };
+        if let Some(expr) = expr {
+            let core = move || {
+                let entry = Aggregate { name: "r", expr: &expr, ty: None };
+                let keys: &[&str] = if by { &["k"] } else { &[] };
+                let made = cors.summarize(&[entry], keys, settings).expect("cor()").0;
+                match &made.columns()[keys.len()] {
+                    OwnedColumn::Double(r) => r.iter().sum::<f64>(),
+                    other => panic!("a column of the kind {:?}", other.kind()),
+                }
+            };
+            let (own, peer) = (core(), polars());
+            assert!((own - peer).abs() < 1e-6, "{text}, {of}: {own} and {peer}");
+            cases.push((format!("cor(), {coefficient}, {of}, core"), Box::new(core)));
+        }
+        cases.push((format!("cor(), {coefficient}, {of}, polars"), Box::new(polars)));
+    }
     for (name, run) in &cases {
         // The first round warms the caches and is not printed.
         let ms: Vec<String> = (0..=rounds)
