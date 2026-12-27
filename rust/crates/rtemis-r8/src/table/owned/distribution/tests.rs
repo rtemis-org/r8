@@ -185,6 +185,12 @@ fn the_bins_are_those_of_a_histogram() {
         ),
         (integers(&many), 1.0),
         (integers(&[3, 3]), 1.0),
+        (doubles(&[5.3, NA, 5.3]), 1.0),
+        (doubles(&[f64::MAX, 0.0]), 1.0),
+        (
+            OwnedColumn::CivilDatetime(vec![at("2026-01-05 10:30:00"); 2].into()),
+            0.001,
+        ),
         (OwnedColumn::Date(days.into()), 86_400_000.0),
         (OwnedColumn::CivilDatetime(instants.clone().into()), 0.001),
         (in_tokyo(instants), 0.001),

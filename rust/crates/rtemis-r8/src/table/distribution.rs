@@ -215,8 +215,9 @@ pub struct Group {
     pub(crate) statistics: Option<Statistics>,
 }
 
-/// A bin, which holds the cells from `lower` to below `upper`. The one bin of a
-/// column of doubles that all equal one number has that number as both edges.
+/// A bin, which holds the cells from `lower` to below `upper`, those of the drawn
+/// histogram. The one bin of a column of doubles, or of date-times, that all have one value
+/// is labeled with that value.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Bin {
@@ -237,7 +238,7 @@ pub struct Bin {
 pub struct Edge {
     /// The exact text of the edge.
     pub text: String,
-    /// The double nearest to the edge.
+    /// The double nearest to the edge, or the largest double where the edge is past it.
     pub value: f64,
 }
 
@@ -528,24 +529,9 @@ pub(crate) fn drawn_edges(values: &[f64], is_whole: bool, most: Option<usize>) -
     let Some((lo, hi)) = range(values) else {
         return Vec::new();
     };
-    let edges = if lo == hi && !is_whole {
-        let (digits, exponent) = decimal(lo);
-        let places = digits.unsigned_abs().to_string().len() as i32;
-        let exponent = match digits {
-            0 => 0,
-            // The text of 1e-324 reads as 0, which is no width.
-            _ => (exponent + places - 1).max(-323),
-        };
-        let width = Width { digit: 1, exponent };
-        let k = width.below(lo);
-        vec![width.edge(k), width.edge(k + 1)]
-    } else {
-        let most = most.unwrap_or_else(|| most_bins(values.len()));
-        number_edges(lo, hi, is_whole, most)
-    };
-    // An edge past the largest double stands at it.
-    let within = |e: Edge| e.value.clamp(f64::MIN, f64::MAX);
-    edges.into_iter().map(within).collect()
+    let most = most.unwrap_or_else(|| most_bins(values.len()));
+    let edges = number_edges(lo, hi, is_whole, most);
+    edges.into_iter().map(|e| e.value).collect()
 }
 
 /// `(values, are they dates, most) -> edges`: the edges of the bins of a drawn histogram of
@@ -558,16 +544,8 @@ pub(crate) fn drawn_times(values: &[f64], is_days: bool, most: Option<usize>) ->
         return Vec::new();
     };
     let (lo, hi) = (lo as i64, hi as i64);
-    let edges = if lo == hi && !is_days {
-        let units = [DAY, HOUR, MINUTE, SECOND, MILLISECOND];
-        let width = units.into_iter().find(|unit| lo % unit == 0);
-        let width = width.unwrap_or(MILLISECOND);
-        let lower = lo.div_euclid(width) * width;
-        vec![lower, lower + width]
-    } else {
-        let most = most.unwrap_or_else(|| most_bins(values.len()));
-        calendar_edges(lo, hi, is_days, most).1
-    };
+    let most = most.unwrap_or_else(|| most_bins(values.len()));
+    let (_, edges) = calendar_edges(lo, hi, is_days, most);
     edges.into_iter().map(|e| e as f64).collect()
 }
 
@@ -632,14 +610,11 @@ fn number_bins(values: &[f64], is_whole: bool) -> Classes {
     let Some((lo, hi)) = range(values) else {
         return Classes::Bins(Vec::new());
     };
+    let edges = number_edges(lo, hi, is_whole, most_bins(values.len()));
     if lo == hi && !is_whole {
         let (digits, exponent) = decimal(lo);
-        let text = decimal_text(digits, exponent);
-        let edge = Edge { text, value: lo };
-        let label = edge.text.clone();
-        return bins(&[edge.clone(), edge], vec![label]);
+        return bins(&edges, vec![decimal_text(digits, exponent)]);
     }
-    let edges = number_edges(lo, hi, is_whole, most_bins(values.len()));
     let labels = (edges.iter().zip(&edges[1..]))
         .map(|(a, b)| match is_whole {
             true if b.value - a.value == 1.0 => a.text.clone(),
@@ -651,16 +626,35 @@ fn number_bins(values: &[f64], is_whole: bool) -> Classes {
 }
 
 /// The edges of the bins of numbers from `lo` to `hi`, at most `most` bins, which is 2 or
-/// more: numbers on both sides of 0 have an edge between them at every width.
+/// more: numbers on both sides of 0 have an edge between them at every width. Doubles that
+/// all equal one number take the bin of its power of ten, 5 to 6 for 5.3, since a bar has
+/// a width. An edge past the largest double stands at it.
 fn number_edges(lo: f64, hi: f64, is_whole: bool, most: usize) -> Vec<Edge> {
-    let least = if is_whole { 0 } else { -324 };
-    // A power of ten below the width that divides the range into the most bins.
-    let start = (hi / most as f64 - lo / most as f64).log10().floor() - 1.0;
-    let start = (start as i32).max(least);
-    (start..)
-        .flat_map(|exponent| [1, 2, 5].map(|digit| Width { digit, exponent }))
-        .find_map(|width| width.edges(lo, hi, most))
-        .expect("a width as large as the range gives two bins at most")
+    let mut edges = if lo == hi && !is_whole {
+        let (digits, exponent) = decimal(lo);
+        let places = digits.unsigned_abs().to_string().len() as i32;
+        let exponent = match digits {
+            0 => 0,
+            // The text of 1e-324 reads as 0, which is no width.
+            _ => (exponent + places - 1).max(-323),
+        };
+        let width = Width { digit: 1, exponent };
+        let k = width.below(lo);
+        vec![width.edge(k), width.edge(k + 1)]
+    } else {
+        let least = if is_whole { 0 } else { -324 };
+        // A power of ten below the width that divides the range into the most bins.
+        let start = (hi / most as f64 - lo / most as f64).log10().floor() - 1.0;
+        let start = (start as i32).max(least);
+        (start..)
+            .flat_map(|exponent| [1, 2, 5].map(|digit| Width { digit, exponent }))
+            .find_map(|width| width.edges(lo, hi, most))
+            .expect("a width as large as the range gives two bins at most")
+    };
+    for edge in &mut edges {
+        edge.value = edge.value.clamp(f64::MIN, f64::MAX);
+    }
+    edges
 }
 
 /// The digits and the power of ten of the shortest decimal that reads back as `x`.
@@ -777,7 +771,16 @@ fn instant(micros: i64) -> String {
 
 /// The smallest width of the calendar that gives the microseconds from `lo` to `hi` at most
 /// `most` bins, at least 2, with the edges of these bins. Those of dates are whole days.
+/// Date-times that are all one instant take the bin of the largest unit that begins there,
+/// from a day to a millisecond, since a bar has a width.
 fn calendar_edges(lo: i64, hi: i64, is_days: bool, most: usize) -> (Step, Vec<i64>) {
+    if lo == hi && !is_days {
+        let units = [DAY, HOUR, MINUTE, SECOND, MILLISECOND];
+        let width = units.into_iter().find(|unit| lo % unit == 0);
+        let width = width.unwrap_or(MILLISECOND);
+        let lower = lo.div_euclid(width) * width;
+        return (Step::Micros(width), vec![lower, lower + width]);
+    }
     let (step, first, last) = steps()
         .filter(|step| !is_days || !matches!(step, Step::Micros(width) if *width < DAY))
         .map(|step| (step, step.below(lo), step.below(hi)))
@@ -795,9 +798,12 @@ fn calendar_bins(values: &[f64], is_days: bool) -> Classes {
     let unit = if is_days { DAY } else { 1 };
     let (lo, hi) = (lo as i64 * unit, hi as i64 * unit);
     let (step, at) = calendar_edges(lo, hi, is_days, most_bins(values.len()));
-    let labels = (at.iter().zip(&at[1..]))
-        .map(|(a, b)| step.label(*a, *b))
-        .collect();
+    let labels = match lo == hi && !is_days {
+        true => vec![instant(lo)],
+        false => (at.iter().zip(&at[1..]))
+            .map(|(a, b)| step.label(*a, *b))
+            .collect(),
+    };
     let edge = |at: &i64| Edge {
         text: if is_days { day(*at) } else { instant(*at) },
         value: (at / unit) as f64,
