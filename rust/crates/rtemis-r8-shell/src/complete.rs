@@ -848,6 +848,7 @@ mod tests {
             [
                 "draw_bar(",
                 "draw_boxplot(",
+                "draw_heatmap(",
                 "draw_histogram(",
                 "draw_line(",
                 "draw_scatter(",
@@ -855,7 +856,7 @@ mod tests {
                 "drop("
             ]
         );
-        assert_eq!(at("labs |> ‸").len(), 21);
+        assert_eq!(at("labs |> ‸").len(), 22);
         assert_eq!(at("labs ‸"), [""; 0]);
         assert_eq!(at("labs |> filter(crp > 1‸"), [""; 0]);
         assert_eq!(at("labs # l‸"), [""; 0]);

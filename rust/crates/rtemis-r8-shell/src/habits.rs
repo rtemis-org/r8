@@ -79,6 +79,10 @@ const HISTOGRAM: Habit = function(
     ChartKind::Histogram.function(),
     "labs |> draw_histogram(crp)",
 );
+const HEATMAP: Habit = function(
+    ChartKind::Heatmap.function(),
+    "labs |> draw_heatmap(site, visit, crp)",
+);
 const LINES: Habit = function(
     ChartKind::Lines.function(),
     "labs |> draw_line(visit, crp, group = site)",
@@ -96,7 +100,7 @@ const TYPE_OF: Habit = function("type_of", "type_of(labs)");
 /// Names of functions of R, dplyr, data.table, pandas, and polars that have a
 /// counterpart in r8, in code-point order. A name near a function of r8, such as
 /// `summarise`, or with a word of one, such as `read_csv`, needs no row.
-const HABITS: [(&str, Habit); 72] = [
+const HABITS: [(&str, Habit); 73] = [
     ("View", Habit::View),
     ("agg", SUMMARIZE),
     ("aggregate", SUMMARIZE),
@@ -129,6 +133,7 @@ const HABITS: [(&str, Habit); 72] = [
     ("geom_histogram", HISTOGRAM),
     ("geom_line", LINES),
     ("geom_point", SCATTER),
+    ("geom_tile", HEATMAP),
     ("ggsurvplot", SURVIVAL),
     ("group_by", Habit::Groups),
     ("groupby", Habit::Groups),

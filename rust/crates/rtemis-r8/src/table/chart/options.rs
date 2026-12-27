@@ -272,6 +272,49 @@ pub(super) static BOXES: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
     of
 });
 
+/// The parameters of `draw_heatmap()`.
+pub(super) static HEATMAP: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
+    vec![
+        parameter(
+            "data",
+            None,
+            "The table whose columns the chart draws, with one row for each cell.",
+        ),
+        column("x", "The column whose values name the columns of cells."),
+        column("y", "The column whose values name the rows of cells."),
+        column(
+            "value",
+            "The column of numbers that gives each cell its color.",
+        ),
+        flag(
+            "symmetric",
+            "Whether the row of `a` and `b` fills the cell of `b` and `a` too, as for the table of `pairwise_cor()`, which has one row for each pair of columns. A cell of the diagonal without a row stays empty.",
+        ),
+        flag("show_values", "Whether each cell shows its number."),
+        option(
+            "value_digits",
+            Some(integer(Some(0.0), Some(20.0), None, true).expect("the type of a count")),
+            "The decimals of the numbers; 2 if left out, or 0 where every number is whole.",
+        ),
+        option(
+            "value_limits",
+            None,
+            "The numbers at the two ends of the color scale, such as `[-1, 1]`; the range of the numbers if left out.",
+        ),
+        option(
+            "colormap",
+            Some(list(text(), 2)),
+            "Two or more colors of the scale, from low to high.",
+        ),
+        option(
+            "square_cells",
+            Some(logical()),
+            "Whether the cells are squares; if left out, where the rows and the columns are as many.",
+        ),
+        option("title", Some(text()), "The title of the chart."),
+    ]
+});
+
 /// The parameters of `draw_survival()`.
 pub(super) static SURVIVAL: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
     let mut of = vec![

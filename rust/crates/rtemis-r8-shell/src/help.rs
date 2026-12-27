@@ -67,7 +67,7 @@ impl About {
 }
 
 /// The functions, in the order in which a session uses them.
-const HELP: [About; 24] = [
+const HELP: [About; 25] = [
     about(
         "read_table",
         "reads a CSV, TSV, or Parquet file",
@@ -274,6 +274,18 @@ const HELP: [About; 24] = [
         ],
     ),
     about(
+        ChartKind::Heatmap.function(),
+        "draws a number for each pair of two columns as a color",
+        ["draw_heatmap(site, visit, crp, data = labs)", "labs |> draw_heatmap(site, visit, crp)"],
+        "A chart, which the prompt shows in VS Code beside the script, and elsewhere in your browser. The values of `x` name its columns and those of `y` its rows. Each pair has one row of the table, and a pair without a row or without a number is an empty cell.",
+    )
+    .more(
+        "The correlations of columns, each on both sides of an empty diagonal:",
+        &[
+            "labs |> pairwise_cor([age, crp], skip_missing = true) |> draw_heatmap(column_x, column_y, correlation, symmetric = true)",
+        ],
+    ),
+    about(
         ChartKind::Histogram.function(),
         "draws the counts of the values of a column as bars",
         [
@@ -308,7 +320,7 @@ const HELP: [About; 24] = [
             "draw_scatter(age, crp, data = labs)",
             "labs |> draw_scatter(age, crp)",
         ],
-        "A chart, which the prompt shows in VS Code beside the script, and elsewhere in your browser. A row without a value in one of its columns is left out, with a message.",
+        "A chart, which the prompt shows in VS Code beside the script, and elsewhere in your browser. A row without a value in one of its columns is left out, with a message. A curve of an event needs `x` values at which both outcomes occur. Without them, take rows of a wider range of `x`, or leave out `fit`.",
     )
     .more(
         "A color for each value of a column, and for each a fitted line with its 95% confidence band:",
@@ -1118,7 +1130,7 @@ mod tests {
             // `draw_survival()` more, and `draw_scatter()` thirty-five; the overview lists
             // every function and command.
             let most = match topic {
-                "" => 50,
+                "" => 51,
                 "read_table" => 65,
                 "join" => 46,
                 "set" => 51,
@@ -1126,6 +1138,7 @@ mod tests {
                 "draw_bar" => 85,
                 "draw_boxplot" => 90,
                 "draw_line" => 85,
+                "draw_heatmap" => 51,
                 "draw_histogram" => 80,
                 "draw_survival" => 85,
                 _ => 44,

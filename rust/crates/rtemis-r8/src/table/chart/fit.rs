@@ -140,8 +140,9 @@ fn curve(
     };
     Fit {
         x,
-        // The standard error is undefined without residual degrees of freedom.
         fitted: predictor.iter().map(|at| family.mean(at.0)).collect(),
+        // Without residual degrees of freedom the standard error is undefined, and no quantile
+        // is given.
         band: quantile.map(|q| (bound(-q), bound(q))),
         rsq,
     }

@@ -33,6 +33,9 @@ pub const MOST_GROUPS: usize = 100;
 /// The most categories of a chart of bars. The page zooms into as many, and draws no
 /// readable label for more.
 pub const MOST_CATEGORIES: usize = 1000;
+/// The most columns of a heatmap, and its most rows. The page draws 500 by 500 cells in about
+/// a second, and answers the pointer in less than half of one.
+pub const MOST_SIDE: usize = 500;
 /// The most points beside the boxes of a box plot.
 pub const MOST_BOX_POINTS: u64 = 10_000;
 /// The milliseconds of a day.
@@ -52,18 +55,21 @@ pub enum ChartKind {
     Bars,
     /// A box of the quartiles of numbers for each category.
     Boxes,
+    /// A cell for each pair of two columns, whose number is its color.
+    Heatmap,
     /// Curves of the part of the rows that an event has not reached, by time.
     Survival,
 }
 
 impl ChartKind {
     /// Every kind.
-    pub const ALL: [ChartKind; 6] = [
+    pub const ALL: [ChartKind; 7] = [
         ChartKind::Scatter,
         ChartKind::Lines,
         ChartKind::Histogram,
         ChartKind::Bars,
         ChartKind::Boxes,
+        ChartKind::Heatmap,
         ChartKind::Survival,
     ];
 
@@ -80,6 +86,7 @@ impl ChartKind {
             ChartKind::Histogram => "draw_histogram",
             ChartKind::Bars => "draw_bar",
             ChartKind::Boxes => "draw_boxplot",
+            ChartKind::Heatmap => "draw_heatmap",
             ChartKind::Survival => "draw_survival",
         }
     }
@@ -92,6 +99,7 @@ impl ChartKind {
             ChartKind::Histogram => "R8::draw_histogram",
             ChartKind::Bars => "R8::draw_bar",
             ChartKind::Boxes => "R8::draw_boxplot",
+            ChartKind::Heatmap => "R8::draw_heatmap",
             ChartKind::Survival => "R8::draw_survival",
         }
     }
@@ -104,6 +112,7 @@ impl ChartKind {
             ChartKind::Histogram => "histogram",
             ChartKind::Bars => "bar",
             ChartKind::Boxes => "boxplot",
+            ChartKind::Heatmap => "heatmap",
             ChartKind::Survival => "survival",
         }
     }
@@ -115,6 +124,7 @@ impl ChartKind {
             ChartKind::Histogram => ("value", "values"),
             ChartKind::Bars => ("bar", "bars"),
             ChartKind::Boxes => ("value", "values"),
+            ChartKind::Heatmap => ("cell", "cells"),
             ChartKind::Survival => ("row", "rows"),
         }
     }
@@ -128,6 +138,7 @@ impl ChartKind {
             ChartKind::Histogram => &options::HISTOGRAM,
             ChartKind::Bars => &options::BARS,
             ChartKind::Boxes => &options::BOXES,
+            ChartKind::Heatmap => &options::HEATMAP,
             ChartKind::Survival => &options::SURVIVAL,
         }
     }
@@ -140,6 +151,7 @@ impl ChartKind {
             ChartKind::Histogram => 2,
             ChartKind::Bars => 3,
             ChartKind::Boxes => 3,
+            ChartKind::Heatmap => 4,
             ChartKind::Survival => 3,
         }
     }
@@ -151,7 +163,7 @@ impl ChartKind {
 /// `{}` writes one line, such as `scatter of crp by age, 1,204 points`,
 /// `line chart of crp by day and patient, 1,204 points`,
 /// `histogram of crp by site, 1,204 values`, `bar chart of rows by site and sex, 6 bars`,
-/// `box plot of crp by site, 1,204 values`, or
+/// `box plot of crp by site, 1,204 values`, `heatmap of n by site and sex, 6 cells`, or
 /// `survival of months by arm, 240 rows`.
 ///
 /// [`Table::draw()`]: crate::table::owned::Table::draw
@@ -198,11 +210,35 @@ pub(crate) enum Data {
         levels: Option<Vec<String>>,
         cells: Vec<BoxCell>,
     },
+    /// The number of each pair of a column and a row of cells, by row; `None` for an empty cell.
+    Cells {
+        columns: Vec<String>,
+        rows: Vec<String>,
+        values: Vec<Option<f64>>,
+    },
     /// The survival curve of each group of rows.
     Curves {
         curves: Vec<Curve>,
         risk: Option<Risk>,
     },
+}
+
+/// Writes the numbers of a heatmap by row, and the names of its sides.
+fn cells_of(columns: &[String], rows: &[String], values: &[Option<f64>], w: &mut Writer<String>) {
+    w.begin_object();
+    w.key("values");
+    w.begin_array();
+    for row in values.chunks(columns.len()) {
+        list(row.iter().copied(), w);
+    }
+    w.end_array();
+    for (key, names) in [("row_names", rows), ("col_names", columns)] {
+        w.key(key);
+        w.begin_array();
+        names.iter().for_each(|n| w.string(n));
+        w.end_array();
+    }
+    w.end_object();
 }
 
 /// The curve fitted to the points of a column of values, and of a group of rows where each
@@ -342,6 +378,11 @@ impl Chart {
                 levels,
                 cells,
             } => boxes(names, levels.as_deref(), cells, &mut w),
+            Data::Cells {
+                columns,
+                rows,
+                values,
+            } => cells_of(columns, rows, values, &mut w),
             Data::Curves { curves, risk } => curves_of(curves, risk.as_ref(), &mut w),
         }
         w.key("config");
@@ -594,6 +635,7 @@ impl fmt::Display for Chart {
             ChartKind::Lines => "line chart",
             ChartKind::Bars => "bar chart",
             ChartKind::Boxes => "box plot",
+            ChartKind::Heatmap => "heatmap",
             kind => kind.name(),
         };
         match &chart.of[..] {

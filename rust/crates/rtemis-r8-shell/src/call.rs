@@ -128,6 +128,19 @@ fn chart_example(function: &str) -> Option<String> {
     ChartKind::of_function(function).and_then(|_| crate::help::example(function))
 }
 
+/// The columns of the table that `pairwise_cor()` gives, and the call that draws them.
+const CORRELATIONS: [&str; 3] = ["column_x", "column_y", "correlation"];
+const HEATMAP_OF_CORRELATIONS: &str =
+    "draw_heatmap(column_x, column_y, correlation, symmetric = true)";
+
+/// The call of `function` for a table with the columns `columns`, where they are those of the
+/// correlations that a heatmap draws.
+fn heatmap_of_correlations(function: &str, columns: &[String]) -> Option<&'static str> {
+    let is_heatmap = function == ChartKind::Heatmap.function();
+    let has = |name: &&str| columns.iter().any(|c| c == name);
+    (is_heatmap && CORRELATIONS.iter().all(has)).then_some(HEATMAP_OF_CORRELATIONS)
+}
+
 /// The parameter that takes the table of a chart, by `|>` or by its name.
 pub(crate) const DATA: &str = "data";
 
@@ -149,11 +162,12 @@ fn selects_by_type(c: &Call, text: &str) -> bool {
 pub(crate) const DISTRIBUTION: &str = "distribution";
 
 /// r8's functions that the shell has, in code-point order.
-pub(crate) const FUNCTIONS: [&str; 24] = [
+pub(crate) const FUNCTIONS: [&str; 25] = [
     "deduplicate",
     DISTRIBUTION,
     ChartKind::Bars.function(),
     ChartKind::Boxes.function(),
+    ChartKind::Heatmap.function(),
     ChartKind::Histogram.function(),
     ChartKind::Lines.function(),
     ChartKind::Scatter.function(),
@@ -1113,8 +1127,11 @@ impl Session {
                             .or_else(|| chart_example(function))
                             .unwrap_or_else(|| example.to_string()),
                     };
-                    let example = format!("write it as in `{example}`");
-                    error.suggestions = vec![Suggestion::words(example)];
+                    let words = match heatmap_of_correlations(function, &columns) {
+                        Some(call) => self.corrected(c, call, run),
+                        None => format!("write it as in `{example}`"),
+                    };
+                    error.suggestions = vec![Suggestion::words(words)];
                 }
                 return Err(Refusal::Record {
                     error: Box::new(error),

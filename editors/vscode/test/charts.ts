@@ -107,6 +107,18 @@ export const CHARTS = {
     },
     texts: ["north", "south", "F", "M", "Site", "CRP"],
   },
+  heatmap: {
+    document: {
+      type: "heatmap",
+      data: {
+        values: [[null, 0.48], [0.48, null]],
+        row_names: ["age", "crp"],
+        col_names: ["age", "crp"],
+      },
+      config: { xlab: "column_x", ylab: "column_y", legend_title: "correlation", zlim: [-1, 1], show_values: true },
+    },
+    texts: ["age", "crp", "0.48"],
+  },
   survival: {
     document: {
       type: "survival",

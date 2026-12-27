@@ -12,14 +12,15 @@ use crate::ir::{Double, FieldDef, Literal, LiteralRef};
 use crate::name_index::{NameIndex, find_at};
 use crate::table::chart::refusal::{ChartRefusal, Excluded, PointsMissing, Why};
 use crate::table::chart::{
-    Chart, ChartColumn, ChartKind, Data, MOST_CATEGORIES, MOST_GROUPS, MOST_POINTS, Parts, Role,
-    is_number, is_time, milliseconds, text,
+    Chart, ChartColumn, ChartKind, Data, MOST_CATEGORIES, MOST_GROUPS, MOST_POINTS, MOST_SIDE,
+    Parts, Role, is_number, is_time, milliseconds, text,
 };
 use crate::validate::{Options, RuleCache, check_argument_access};
 
 mod bars;
 mod boxes;
 mod fits;
+mod heatmap;
 mod histogram;
 mod lines;
 mod placed;
@@ -42,7 +43,7 @@ impl Table {
     /// The refusals: a name that is no parameter, or a value of another type; a name that no
     /// column has; a sensitive column; a column of another kind than its parameter takes;
     /// two arguments that exclude each other; more points than [`MOST_POINTS`] or more
-    /// groups than [`MOST_GROUPS`]; more categories than [`MOST_CATEGORIES`]; several rows
+    /// groups than [`MOST_GROUPS`]; more categories than [`MOST_CATEGORIES`], or than [`MOST_SIDE`] on a side of a heatmap; several rows
     /// for one bar, or for one point of a line; every value beside its box, above [`MOST_BOX_POINTS`]; a column of events
     /// that are not logical; and a table that gives no point.
     ///
@@ -65,6 +66,7 @@ impl Table {
                 ChartKind::Histogram => self.histogram(&call),
                 ChartKind::Bars => self.bars(&call),
                 ChartKind::Boxes => self.boxes(&call),
+                ChartKind::Heatmap => self.heatmap(&call),
                 ChartKind::Survival => self.survival(&call),
             });
         drawn.map_err(|why| why.of_call(kind.qualified(), self))
@@ -415,6 +417,7 @@ impl Call<'_> {
         };
         let most = match argument {
             "group" => MOST_GROUPS,
+            "x" | "y" => MOST_SIDE,
             _ => MOST_CATEGORIES,
         };
         let cells = &self.table.columns()[i];
