@@ -243,6 +243,26 @@ test_that("a read by a descriptor refuses each option of a read of the cells, an
   )
 })
 
+test_that("a read of some columns by a descriptor is a selection of its table", {
+  x <- visits(visits_type())
+  every <- names(x)
+  for (ext in c(".csv", ".parquet")) {
+    p <- written(x, ext)
+    for (asked in list(every[[2L]], rev(every[1:2]), rev(every))) {
+      y <- r8read_table(p, columns = asked, verbosity = 0L)
+      expect_identical(y, r8select(x, asked, verbosity = 0L))
+    }
+    # The type and the rules that it leaves are stated, as `r8select()` does.
+    expect_message(
+      suppressMessages(
+        r8read_table(p, columns = every[[2L]]),
+        classes = "r8_progress"
+      ),
+      class = "r8_conversion"
+    )
+  }
+})
+
 test_that("a read of a Parquet file opens it once, and closes it at a refusal", {
   x <- visits(visits_type())
   p <- written(x, ".parquet")
@@ -251,9 +271,9 @@ test_that("a read of a Parquet file opens it once, and closes it at a refusal", 
   read <- read_parquet
   calls <- character()
   local_mocked_bindings(
-    parquet_open = function(path, label) {
+    parquet_open = function(path, label, columns) {
       calls <<- c(calls, "open")
-      open(path, label)
+      open(path, label, columns)
     },
     parquet_close = function(file) {
       calls <<- c(calls, "close")
@@ -273,12 +293,13 @@ test_that("a read of a Parquet file opens it once, and closes it at a refusal", 
   refused(r8read_table(p, time_zone = "UTC"), "descriptor_option")
   expect_identical(calls, c("open", "close"))
   # The read takes the file; a file taken or closed does not read again.
-  opened <- open(p, p)
+  opened <- open(p, p, NULL)
   expect_type(opened[["key"]], "character")
   close(opened[["file"]])
   expect_error(
     read_file(
       p,
+      NULL,
       NULL,
       "strict",
       c("", "NA"),

@@ -17,8 +17,8 @@ use rtemis_r8_io::arguments::{
 };
 use rtemis_r8_io::memory::{Layout, MemoryRefused, ReadMemory, Source};
 use rtemis_r8_io::{
-    Categoricals, ColumnSpec, ColumnsRead, Csv, Encoding, Kind, Limits, NotLoaded, Options, Placed,
-    ReadError, ReadOptions, Replacement, Scalar, Zone, decode, load_bytes, number_text,
+    Categoricals, ColumnSpec, ColumnsRead, Csv, Encoding, Header, Kind, Limits, NotLoaded, Options,
+    Placed, ReadError, ReadOptions, Replacement, Scalar, Zone, decode, load_bytes, number_text,
     read_stored,
 };
 
@@ -221,9 +221,10 @@ pub(super) fn memory_refusal(r: &MemoryRefused) -> Robj {
 /// types where `profile` is set. A column that the allocator refused, and a
 /// need of R's vectors above the limit, are the refusal `read_memory` of a
 /// read of at most `rows` rows; the record of the message `memory_share` of
-/// the read's largest need above half the limit is `memory`.
+/// the read's largest need above half the limit is `memory`. `of` holds the names of
+/// the columns of the file, and those that the read takes.
 pub(super) fn outcome(
-    header: &[String],
+    of: &Header,
     specs: &[ColumnSpec],
     read: std::result::Result<ColumnsRead, ReadError>,
     label: &str,
@@ -231,6 +232,7 @@ pub(super) fn outcome(
     memory: &mut ReadMemory,
     rows: u64,
 ) -> Result<Robj> {
+    let header = of.names();
     let columns = header.len() as u64;
     // The report and the messages of the call state what did not read.
     let read = match read.or_else(ReadError::into_columns) {
@@ -278,12 +280,19 @@ pub(super) fn outcome(
     let share = memory
         .share()
         .map(|m| crate::diagnostic::record_r(&m.record(&rtemis_r8::problem::RSyntax)));
-    read_to_list(header, specs, read, profile, share)
+    read_to_list(of, specs, read, profile, share)
+}
+
+/// The names of the columns that a read takes, `None` for `NULL`, every column.
+pub(super) fn chosen(columns: &Robj) -> Option<Vec<String>> {
+    (!columns.is_null()).then(|| non_na_strings(columns))
 }
 
 /// Reads a delimited file.
 ///
 /// @param path Character: The file, decompressed where it is a gzip stream.
+/// @param columns Optional character: The columns to read, by name, each once, in the
+///   order of the result; `NULL` reads every column.
 /// @param delimiter Integer: The byte between two cells.
 /// @param encoding Character: `"UTF-8"`, `"latin1"`, or `"windows-1252"`.
 /// @param declared List: What R's `declared_columns()` or `.descriptor_type()`
@@ -324,6 +333,7 @@ pub(super) fn outcome(
 #[allow(clippy::too_many_arguments)]
 fn read_delimited(
     path: &str,
+    columns: Robj,
     delimiter: i32,
     encoding: &str,
     declared: Robj,
@@ -388,12 +398,19 @@ fn read_delimited(
             Ok(c) => c,
             Err(e) => return Ok(unreadable(label, e.to_string(), false)),
         };
-        let header = csv.header().to_vec();
-        if let Some(r) = header_refusal(&header, label) {
+        let csv = match chosen(&columns) {
+            Some(columns) => match csv.choose(&columns) {
+                Ok(c) => c,
+                Err(r) => return Ok(argument_record(&*r)),
+            },
+            None => csv,
+        };
+        let header = csv.columns().clone();
+        if let Some(r) = header_refusal(header.names(), label) {
             return Ok(r);
         }
         let specs = or_refused!(column_specs(
-            &header,
+            header.names(),
             &declared,
             &undeclared,
             &na_strings,
@@ -407,7 +424,7 @@ fn read_delimited(
         // The columns' need, from the bound of the rows, before they are built.
         let rows = csv.rows_bound();
         let columns_need = csv.need(&specs, held_bytes);
-        if let Err(r) = memory.admit(&columns_need, rows, header.len() as u64) {
+        if let Err(r) = memory.admit(&columns_need, rows, specs.len() as u64) {
             return Ok(memory_refusal(&r));
         }
         let read = csv.read(&specs, &options);
@@ -543,7 +560,7 @@ fn read_vectors(
             &options,
         );
         outcome(
-            &header,
+            &Header::new(header),
             &specs,
             read,
             label,
@@ -560,12 +577,13 @@ fn read_vectors(
 /// message `memory_share`, or `NULL`. Each column of the read is freed once
 /// its vector is built, as `ColumnsRead::result_need()` counts.
 fn read_to_list(
-    header: &[String],
+    of_file: &Header,
     specs: &[ColumnSpec],
     mut read: ColumnsRead,
     profile: bool,
     memory: Option<List>,
 ) -> Result<Robj> {
+    let header = of_file.names();
     let row = |r: u64| r as i32 + 1;
     use rtemis_r8::problem::Syntax;
     let s = crate::rview::refusal_syntax();
@@ -697,7 +715,7 @@ fn read_to_list(
             .map(|w| w.cells as i32)
             .collect::<Vec<_>>(),
         all = read.other_widths as f64,
-        width = header.len() as i32
+        width = of_file.of_file().len() as i32
     )
     .into();
     let replaced = &read.replaced;
@@ -775,8 +793,13 @@ fn read_to_list(
         Some(p) => list!(taken = p.taken as i32, of = p.of as i32).into(),
         None => ().into(),
     };
+    let of_file: Robj = match of_file.is_chosen() {
+        true => of_file.of_file().to_vec().into(),
+        false => ().into(),
+    };
     Ok(list!(
         rows = read.rows as i32,
+        of_file = of_file,
         columns = columns,
         unread = unread,
         cells = cells,

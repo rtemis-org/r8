@@ -147,6 +147,7 @@ test_that("what a Parquet file cannot hold, and the arguments of CSV, are refuse
   )) {
     expect_match(m, line, fixed = TRUE)
   }
+  expect_match(m, "columns = c(\"id\", \"x\")) reads the other columns", fixed = TRUE)
   expect_match(
     m,
     "x <- as.data.frame(d[, setdiff(names(d), c(\"s\", \"l\"))]); r8set_types(x, types = )",
@@ -185,6 +186,52 @@ test_that("what a Parquet file cannot hold, and the arguments of CSV, are refuse
     "does not read",
     "r8_file_error"
   )
+})
+
+test_that("`columns` reads some columns of a file, in the order given", {
+  f <- fixture("arrow_unread.parquet")
+  x <- r8read_table(f, columns = c("x", "id"), verbosity = 0L)
+  expect_identical(names(x), c("x", "id"))
+  expect_identical(x$x, c(1.5, 2.5))
+  e <- refuses_file(
+    r8read_table(f, columns = c("id", "ts")),
+    "`columns` names 1 column of",
+    "r8_file_error"
+  )
+  expect_match(conditionMessage(e), "`ts`  INT96", fixed = TRUE)
+
+  g <- file_of("id,crp,,crp,n", "a,x,1,2,3", "b,NA,1,2,4")
+  y <- r8read_table(g, columns = c("n", "id"), verbosity = 0L)
+  expect_identical(names(y), c("n", "id"))
+  expect_identical(y$n, 3:4)
+  refuses_file(
+    r8read_table(g, columns = "idd"),
+    "`idd` is not a column",
+    "r8_argument_error"
+  )
+  refuses_file(
+    r8read_table(g, columns = c("id", "id")),
+    "`columns`",
+    "r8_argument_error"
+  )
+  # The lines of another number of cells are held against the whole header.
+  h <- file_of("id,crp", "a,1", "b")
+  refuses_file(
+    r8read_table(h, columns = "id"),
+    "line 3",
+    "r8_value_error"
+  )
+
+  # A column that the type requires and the call leaves out is missing.
+  labs <- type_table(columns = list(id = type_character(), n = type_integer()))
+  expect_identical(
+    names(r8read_table(g, columns = c("n", "id"), type = labs, verbosity = 0L)),
+    c("id", "n")
+  )
+  expect_error(r8read_table(g, columns = "id", type = labs), "`n`", fixed = TRUE)
+  report <- r8check_file(g, labs, columns = c("id", "n"))
+  expect_identical(report$columns$column, c("id", "n"))
+  expect_identical(nrow(report$unread), 0L)
 })
 
 test_that("the code that the refusal of unread columns suggests reads the other columns", {
