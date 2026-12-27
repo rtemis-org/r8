@@ -1016,9 +1016,12 @@ impl HelpText {
         let indent = width(&lead) + usage.first().map_or(0, width);
         let mut line = lead;
         for parts in usage {
-            // The space after a comma can stand beyond the width.
+            // The space after a comma ends no line, so it can stand beyond the width.
             let comma = usize::from(parts.last().is_some_and(|(_, text)| text.ends_with(' ')));
             if width(&line) > indent && width(&line) + width(&parts) > WIDTH + comma {
+                if let Some((_, text)) = line.last_mut() {
+                    text.truncate(text.trim_end().len());
+                }
                 self.line(std::mem::replace(&mut line, vec![space(indent)]));
             }
             line.extend(parts);
@@ -1091,6 +1094,7 @@ mod tests {
             );
             for line in text.lines() {
                 assert!(line.chars().count() <= WIDTH, "{topic}: {line}");
+                assert_eq!(line.trim_end(), line, "{topic}");
             }
         }
     }
