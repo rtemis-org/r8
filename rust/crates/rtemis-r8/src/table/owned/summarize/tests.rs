@@ -140,3 +140,85 @@ fn a_calculation_names_its_column() {
     let why = name(json!({"val": ["i"]})).unwrap_err();
     assert_eq!(why.code(), "expression_problems");
 }
+
+/// A comparison with a constant, and the count of the rows where it is true, give what each
+/// text gives alone: of a column of texts, of one of codes, and of a factor, over blocks of
+/// rows, for the table and for a group of every row.
+#[test]
+fn a_condition_on_texts_counts_as_each_text_does() {
+    use crate::ir::build::factor_of;
+    use crate::table::owned::{FactorColumn, TextColumn};
+
+    let levels = ["", "a", "b", "é", "ab"];
+    let rows = 9_000;
+    // Every level, with a missing cell among the rows of the last block alone.
+    let codes: Vec<i32> = (0..rows).map(|i| i % 5 + 1).collect();
+    let some_missing = |i: usize| i == 8_999;
+    let codes: Vec<i32> = (codes.iter().enumerate())
+        .map(|(i, &c)| if some_missing(i) { i32::MIN } else { c })
+        .collect();
+    let cell = |c: &i32| usize::try_from(c - 1).ok().map(|c| levels[c]);
+    let cells: Vec<Option<&str>> = codes
+        .iter()
+        .map(|c| if *c < 0 { None } else { cell(c) })
+        .collect();
+    let texts: TextColumn = cells.iter().copied().collect();
+    let coded = TextColumn::from_dictionary(codes.clone(), &levels).unwrap();
+    assert!(texts.codes().is_none() && coded.codes().is_some());
+    let own: Vec<Box<str>> = levels.iter().map(|l| Box::from(*l)).collect();
+    let factor = FactorColumn::new(codes.into(), own.clone().into(), false).unwrap();
+    let mut meta = TableMetadata::builder(4);
+    meta.push(None, Default::default());
+    meta.push(None, Default::default());
+    meta.push(
+        Some(factor_of(own.into(), false, true).unwrap()),
+        Default::default(),
+    );
+    meta.push(None, Default::default());
+    let x = made(
+        "R8::Raven",
+        &snapshot([]),
+        rows as usize,
+        Arc::new(ColumnNames::from_iter(["s", "c", "f", "k"])),
+        vec![
+            OwnedColumn::Character(texts),
+            OwnedColumn::Character(coded),
+            OwnedColumn::Factor(factor),
+            OwnedColumn::Integer(vec![1; rows as usize].into()),
+        ],
+        Arc::new(meta.finish()),
+    )
+    .unwrap();
+    let count = |column: &str, op: &str, t: &str, skip: bool, by: &[&str]| {
+        let holds = json!({op: [{"val": [column]}, t]});
+        let count = match skip {
+            true => json!({"count": [{"na_rm": [holds]}]}),
+            false => json!({"count": [holds]}),
+        };
+        let expr = expr(count);
+        let entry = Aggregate {
+            name: "n",
+            expr: &expr,
+            ty: None,
+        };
+        let made = x.summarize(&[entry], by, &Settings::default()).unwrap().0;
+        match &made.columns()[by.len()] {
+            OwnedColumn::Integer(n) => n[0],
+            other => panic!("a count of the kind {:?}", other.kind()),
+        }
+    };
+    // The last has a length that no cell has. A factor refuses a text that is no level.
+    for t in levels.into_iter().chain(["z", "ba", "longer than each"]) {
+        let equal = cells.iter().filter(|x| **x == Some(t)).count() as i32;
+        let other = cells.iter().flatten().count() as i32 - equal;
+        let columns = if levels.contains(&t) { 3 } else { 2 };
+        for column in &["s", "c", "f"][..columns] {
+            for by in [&[][..], &["k"]] {
+                let what = format!("{t:?} in {column} by {by:?}");
+                assert_eq!(count(column, "===", t, true, by), equal, "{what}");
+                assert_eq!(count(column, "!==", t, true, by), other, "{what}");
+                assert_eq!(count(column, "===", t, false, by), i32::MIN, "{what}");
+            }
+        }
+    }
+}
