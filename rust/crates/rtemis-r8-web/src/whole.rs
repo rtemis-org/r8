@@ -1,5 +1,5 @@
 //! The files that a call reads whole, which a page copies into memory for the call: a
-//! browser reads a whole file faster from a copy, and some columns of it from the disk.
+//! browser reads a whole file in less time from a copy, and some columns of it from the disk.
 
 use rtemis_r8_io::format::Format;
 use rtemis_r8_lang::{Call, StatementKind, Value, ValueKind, parse};

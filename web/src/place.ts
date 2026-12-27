@@ -102,9 +102,10 @@ export function place(files: Files, folder: string, name: string, content: Blob)
       taken = first === after ? Math.min(2 * taken, PART) : BLOCK;
       after = first + taken;
       const run = bytes(first, Math.min(after, size));
-      kept = run.subarray(0, BLOCK);
+      // A block is a copy, since a part of a run would hold the whole run in memory.
+      kept = run.length > BLOCK ? run.slice(0, BLOCK) : run;
       for (let at = BLOCK; at < run.length; at += BLOCK) {
-        blocks.set(first + at, run.subarray(at, at + BLOCK));
+        blocks.set(first + at, run.slice(at, at + BLOCK));
       }
     }
     // The last one used is the last of the map.
