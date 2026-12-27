@@ -11,8 +11,8 @@
 
 use std::borrow::Cow;
 
-use hashbrown::HashMap;
 use hashbrown::hash_map::Entry;
+use hashbrown::{HashMap, HashSet};
 
 use super::keys::{
     MISSING_KEY, NAN_KEY, double_key, integer_key, level_key, logical_key, text_ranks,
@@ -288,9 +288,119 @@ pub fn order_rows<'a, A: Access<'a>>(
     descending: &[bool],
     threads: usize,
 ) -> Result<Vec<u32>, MemoryRefusal> {
+    if let [key] = &columns.keys[..]
+        && matches!(ColumnKind::of(&key.ty), Some(ColumnKind::Character))
+        && columns.rows > 0
+        && !columns.text_keys(0, 0, &mut [])
+    {
+        let texts = |lo, hi| match columns.cells(0, lo, hi) {
+            KeyCells::Texts(x) => x,
+            _ => vec![None; hi - lo],
+        };
+        if are_mostly_distinct(columns.rows, texts) {
+            return order_of_texts(columns.rows, texts, descending[0], threads);
+        }
+    }
     order(columns.rows, columns.keys.len(), threads, |k| {
         column_keys(columns, k, descending[k])
     })
+}
+
+/// Whether the texts of a column are mostly distinct, which decides how a sort by it
+/// alone orders its rows: by the texts themselves ([`order_of_texts()`]), or by their
+/// ranks ([`text_keys()`]), which put each distinct text into a map once. The map is
+/// small, and faster, where few texts repeat over the rows, and each of its reads
+/// misses the processor's cache where it holds most of the cells.
+///
+/// The texts of [`SAMPLES`] blocks at equal distances stand for the column: at least
+/// three quarters of their cells with a text are distinct. A column of fewer rows than
+/// four times the sample goes by its ranks, and so does one whose sample the allocator
+/// refuses. The choice changes no order.
+fn are_mostly_distinct<'t>(
+    rows: usize,
+    texts: impl Fn(usize, usize) -> Vec<Option<Cow<'t, str>>>,
+) -> bool {
+    if rows < 4 * SAMPLES * BLOCK {
+        return false;
+    }
+    let mut seen = HashSet::new();
+    if seen.try_reserve(SAMPLES * BLOCK).is_err() {
+        return false;
+    }
+    let mut present = 0;
+    for i in 0..SAMPLES {
+        let lo = (rows - BLOCK) / (SAMPLES - 1) * i;
+        for text in texts(lo, lo + BLOCK).into_iter().flatten() {
+            present += 1;
+            seen.insert(text);
+        }
+    }
+    present > 0 && 4 * seen.len() >= 3 * present
+}
+
+/// The blocks of a column of texts that stand for it ([`are_mostly_distinct()`]).
+const SAMPLES: usize = 16;
+
+/// The positions of `rows` rows in the order of their texts, which `texts(lo, hi)` gives
+/// for the rows `lo..hi`, `None` for a missing cell: by code point, or in the reverse
+/// where `descending`. Rows of equal texts stay in the order they are in, and the
+/// missing cells come last in both directions, as in the order by [`text_keys()`].
+///
+/// The rows are ordered by the eight bytes that follow the prefix that every text
+/// shares, read as one number, and the texts of one number are then compared whole: a
+/// text of fewer bytes has the number of the same text followed by zero bytes.
+fn order_of_texts<'t>(
+    rows: usize,
+    texts: impl Fn(usize, usize) -> Vec<Option<Cow<'t, str>>>,
+    descending: bool,
+    threads: usize,
+) -> Result<Vec<u32>, MemoryRefusal> {
+    let mut cells: Vec<Option<Cow<'t, str>>> = try_with_capacity(rows, ORDER)?;
+    let mut at: Vec<u32> = try_with_capacity(rows, ORDER)?;
+    let mut missing: Vec<u32> = Vec::new();
+    for lo in (0..rows).step_by(BLOCK) {
+        tick_block();
+        for text in texts(lo, (lo + BLOCK).min(rows)) {
+            let row = cells.len() as u32;
+            match text {
+                Some(_) => at.push(row),
+                None => try_push(&mut missing, row, ORDER)?,
+            }
+            cells.push(text);
+        }
+    }
+    let text = |row: u32| cells[row as usize].as_deref().unwrap_or_default();
+    let first = at.first().map_or("", |&row| text(row)).as_bytes();
+    let common = at.iter().fold(first.len(), |common, &row| {
+        let both = first[..common].iter().zip(text(row).as_bytes());
+        both.take_while(|(a, b)| a == b).count()
+    });
+    let head = |cell: &Option<Cow<'t, str>>| {
+        let rest = cell.as_ref().map_or(&[][..], |t| &t.as_bytes()[common..]);
+        let mut head = [0u8; 8];
+        let n = rest.len().min(8);
+        head[..n].copy_from_slice(&rest[..n]);
+        let head = u64::from_be_bytes(head);
+        if descending { !head } else { head }
+    };
+    let heads: Vec<u64> = try_collect(cells.iter().map(head), ORDER)?;
+    progress::call();
+    try_sort_by_keys(&mut at, &heads, threads, ORDER)?;
+    progress::call();
+    for run in at.chunk_by_mut(|&a, &b| heads[a as usize] == heads[b as usize]) {
+        if run.len() > 1 {
+            tick_block();
+            // The row decides last, in place of a stable sort, which allocates.
+            run.sort_unstable_by(|&a, &b| {
+                let order = text(a).cmp(text(b));
+                let order = if descending { order.reverse() } else { order };
+                order.then(a.cmp(&b))
+            });
+        }
+    }
+    // `at` has room for every row.
+    at.extend(missing);
+    Ok(at)
 }
 
 /// The keys of the key column `k` of `columns` in the order of `r8sort()`, by
@@ -1019,6 +1129,75 @@ mod tests {
         assert_eq!(bytes, up);
         let down = text_keys(x.len(), by_host, text, true).unwrap();
         assert_eq!(by_one(x.len(), 1, down.clone()), [4, 0, 3, 2, 5, 1]);
+    }
+
+    /// The order by the texts themselves is the order by their ranks, in both directions
+    /// and on any number of threads: over texts with and without a shared prefix, that
+    /// share their first eight bytes, that are shorter, that hold or end with U+0000, that
+    /// repeat, and that are missing.
+    #[test]
+    fn texts_order_by_themselves_as_by_their_ranks() {
+        let shapes: [&dyn Fn(u64) -> String; 6] = [
+            &|r| format!("n{r}"),
+            &|r| format!("a shared start {}", r % 5000),
+            &|r| format!("{}same8byt{}", ["", "x"][r as usize % 2], r % 3000),
+            &|r| ["", "a", "a\0", "a\0\0", "a\0b", "ab", "\0"][r as usize % 7].to_string(),
+            &|r| format!("a\0{}", "\0".repeat(r as usize % 12)),
+            &|r| char::from_u32(0x61 + (r % 0x9000) as u32).map_or("z".into(), String::from),
+        ];
+        let mut s = 0x2545_f491_4f6c_dd1du64;
+        let mut next = || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            s >> 11
+        };
+        for (k, shape) in shapes.iter().enumerate() {
+            for (rows, some_missing) in [
+                (0, false),
+                (1, true),
+                (900, true),
+                (70_000, false),
+                (70_000, true),
+            ] {
+                let cells: Vec<Option<String>> = (0..rows)
+                    .map(|_| (!some_missing || next() % 9 > 0).then(|| shape(next())))
+                    .collect();
+                let texts = |lo: usize, hi: usize| -> Vec<Option<Cow<'_, str>>> {
+                    let part = cells[lo..hi].iter();
+                    part.map(|t| t.as_deref().map(Cow::Borrowed)).collect()
+                };
+                for descending in [false, true] {
+                    let keys = text_keys(rows, |_, _| false, texts, descending).unwrap();
+                    for threads in [1, 4] {
+                        let made = order_of_texts(rows, texts, descending, threads).unwrap();
+                        let case = (k, rows, some_missing, descending, threads);
+                        assert!(made == reference(&keys), "{case:?}");
+                    }
+                }
+            }
+        }
+        let all_missing = order_of_texts(3, |lo, hi| vec![None; hi - lo], true, 1);
+        assert_eq!(all_missing.unwrap(), [0, 1, 2]);
+    }
+
+    #[test]
+    fn the_share_of_distinct_texts_of_a_sample_decides() {
+        let rows = 4 * SAMPLES * BLOCK;
+        let of = |rows: usize, f: &dyn Fn(usize) -> Option<usize>| {
+            are_mostly_distinct(rows, |lo, hi| {
+                let text = |i| f(i).map(|k| Cow::Owned(k.to_string()));
+                (lo..hi).map(text).collect()
+            })
+        };
+        assert!(of(rows, &|i| Some(i)));
+        assert!(!of(rows - 1, &|i| Some(i)));
+        assert!(!of(rows, &|i| Some(i % 20)));
+        assert!(!of(rows, &|_| None));
+        // Missing cells do not count as repeats.
+        assert!(of(rows, &|i| (i % 5 == 0).then_some(i)));
+        // The first rows alone would mislead.
+        assert!(!of(rows, &|i| Some(if i < 4096 { i } else { 1 })));
     }
 
     /// The table `name` of the columns `columns`, each `(name, type)`, each

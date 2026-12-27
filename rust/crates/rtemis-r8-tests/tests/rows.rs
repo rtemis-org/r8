@@ -461,6 +461,31 @@ fn a_text_read_in_place_answers_as_one_made_first() {
     }
 }
 
+/// A sort by a column of mostly distinct texts, which reads the texts themselves, is the
+/// sort of the same column stored as codes, which ranks them.
+#[test]
+fn a_sort_by_distinct_texts_is_the_sort_by_their_codes() {
+    let mut r = Random(0x2545_f491_4f6c_dd1d);
+    let rows = 1 << 17;
+    let cell = |_| (r.next(50) > 0).then(|| format!("person {}", r.next(1_000_000)));
+    let cells: Vec<Option<String>> = (0..rows).map(cell).collect();
+    let texts = OwnedColumn::Character(cells.iter().map(Option::as_deref).collect());
+    let names = Arc::new(ColumnNames::from_iter(["s"]));
+    let facts = Arc::new(TableMetadata::empty(1));
+    let table = Table::new(rows, names, vec![texts], facts).unwrap();
+    let coded = table.to_codes().unwrap();
+    let mut want: Vec<u32> = (0..rows as u32).collect();
+    want.sort_by_key(|&k| (cells[k as usize].is_none(), &cells[k as usize]));
+    let settings = Settings::default();
+    for down in [&[][..], &["s"][..]] {
+        let order = table.row_order(&["s"], down, &settings).unwrap();
+        assert_eq!(order, coded.row_order(&["s"], down, &settings).unwrap());
+        if down.is_empty() {
+            assert_eq!(order, want);
+        }
+    }
+}
+
 /// Over every block, a number and a date read from their own text are the cell, and a text
 /// that is neither is an error of its row.
 #[test]
