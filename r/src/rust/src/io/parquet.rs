@@ -95,7 +95,16 @@ fn read_parquet(
         }
         let rows = file.rows();
         drop(file);
-        outcome(&header, &specs, read, label, profile, &mut memory, rows)
+        outcome(
+            &header,
+            &specs,
+            read,
+            label,
+            profile,
+            &mut memory,
+            rows,
+            None,
+        )
     })
 }
 

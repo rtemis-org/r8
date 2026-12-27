@@ -18,6 +18,7 @@ pub mod arguments;
 mod csv;
 mod decode;
 pub mod descriptor;
+mod first_lines;
 pub mod format;
 mod header;
 mod load;
@@ -33,10 +34,12 @@ mod smart;
 mod stored;
 mod table;
 pub mod text;
+mod unread_forms;
 mod write;
 
 pub use csv::{Cell, Csv, Malformed, MalformedKind, Options};
 pub use decode::{Encoding, NotText, decode};
+pub use first_lines::{StatedForm, TextForm, text_form};
 pub use header::Header;
 pub use load::{NotLoaded, load_bytes};
 pub use read::{
@@ -52,6 +55,7 @@ pub use table::{
     ReadTableOptions, TableStart, WriteTableOptions, read_table, read_table_start, unread_columns,
     write_table,
 };
+pub use unread_forms::{UnreadForm, read_as_text, unread_forms};
 pub use write::{Cells, write};
 
 /// Whether a double is R's missing value, a NaN whose low word is 1954, which is apart

@@ -330,6 +330,17 @@ r8> read_table("few.txt", format = "tsv") |> filter(site == "north")
 r8> few |> write_table("semicolons.csv", delimiter = ";")
 Wrote 4 rows × 3 columns to semicolons.csv (csv, 67 B).
 "semicolons.csv"
+r8> read_table("semicolons.csv") |> filter(site == "north")
+`semicolons.csv`: The cells are separated by semicolons (`delimiter = ";"`).
+<raven table> 2 rows × 3 columns
+┌───┬───────────┬───────────┬───────────┐
+│   │ id        │ site      │       crp │
+│   │ character │ character │    double │
+│   │           │           │ 1 missing │
+├───┼───────────┼───────────┼───────────┤
+│ 1 │ p03       │ north     │   missing │
+│ 2 │ p06       │ north     │      33.4 │
+└───┴───────────┴───────────┴───────────┘
 r8> read_table("semicolons.csv", delimiter = ";") |> filter(site == "north")
 <raven table> 2 rows × 3 columns
 ┌───┬───────────┬───────────┬───────────┐
@@ -340,6 +351,20 @@ r8> read_table("semicolons.csv", delimiter = ";") |> filter(site == "north")
 │ 1 │ p03       │ north     │   missing │
 │ 2 │ p06       │ north     │      33.4 │
 └───┴───────────┴───────────┴───────────┘
+r8> read_table("semicolons.csv", header = false)
+`semicolons.csv`: The cells are separated by semicolons (`delimiter = ";"`).
+<raven table> 5 rows × 3 columns
+┌───┬───────────┬───────────┬───────────┐
+│   │ x_1       │ x_2       │ x_3       │
+│   │ character │ character │ character │
+│   │           │           │ 1 missing │
+├───┼───────────┼───────────┼───────────┤
+│ 1 │ id        │ site      │ crp       │
+│ 2 │ p02       │ south     │ 18.5      │
+│ 3 │ p03       │ north     │ missing   │
+│ 4 │ p04       │ east      │ 27.1      │
+│ 5 │ p06       │ north     │ 33.4      │
+└───┴───────────┴───────────┴───────────┘
 r8> few |> filter(crp > 1000) |> write_table("none.csv")
 1 of 4 rows was left out because `crp` is missing in it.
   Suggestion: keep it with the condition `crp > 1000 || is_missing(crp)`;
@@ -347,6 +372,7 @@ r8> few |> filter(crp > 1000) |> write_table("none.csv")
 Wrote 0 rows × 3 columns to none.csv (csv, 12 B).
 "none.csv"
 r8> read_table("none.csv")
+`none.csv`: The file has one line, which was read as the names of the columns, so the table has no row. `header = false` reads the line as a row.
 <raven table> 0 rows × 3 columns
 ┌─────────┬─────────┬─────────┐
 │ id      │ site    │ crp     │

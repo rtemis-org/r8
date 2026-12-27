@@ -218,8 +218,8 @@
 #' A read by a descriptor takes the descriptor's reading of the cells: an option of a
 #' read of the cells (`infer_types`, `na_strings`, `na_strings_in`, `na_quoted`,
 #' `recode_in`, `limits`, `limits_in`, `categorical_text_max_levels`,
-#' `categorical_integer_max_levels`, `keep_text_in`, `delimiter`, `encoding`, and
-#' `time_zone`) is an error, and so is a `type` other than the descriptor's type. The
+#' `categorical_integer_max_levels`, `keep_text_in`, `header`, `delimiter`, `encoding`,
+#' and `time_zone`) is an error, and so is a `type` other than the descriptor's type. The
 #' descriptor holds the rows, the names of the columns, in order, and a digest of each
 #' column's cells. Cells other than those it describes, after an edit of the file, are
 #' an error that names each column that differs, of class `r8_file_error`.
@@ -227,6 +227,17 @@
 #' describes, a raven where a required column of its type is left out, and checks the names
 #' of every column and the cells of those it reads.
 #' `descriptor = FALSE` reads the cells alone, with the options of a read.
+#'
+#' @section First line:
+#' Where the call does not state `header`, the first line is compared with up to 100 lines
+#' below it. It holds the names of the columns where the call names one of them, by `type`,
+#' `columns`, or an argument by column; where a cell stands over numbers alone or dates
+#' alone and is none; and where it has three numbers or more, all whole and in equal
+#' steps, such as years. Otherwise the line looks like a row, and is refused, where at
+#' least half of the cells that can tell fit their columns: a date over dates, a number
+#' near the numbers below it, and a text that occurs again below. A line of texts of which
+#' none occurs again is read as the names, and so is the only line of a file, which the
+#' message of the read states.
 #'
 #' @param file Character: The file. A CSV or TSV file that is a gzip stream is
 #'   decompressed, whatever its name: its first two bytes state it.
@@ -259,8 +270,15 @@
 #'   each in a column `<name>.text`.
 #' @param format Optional character \{"csv", "tsv", "parquet"\}: The format; `NULL`
 #'   takes it from the name of the file.
+#' @param header Optional logical: Whether the first line of a CSV or TSV file holds the
+#'   names of the columns. `FALSE` reads it as a row, and names the columns `x_1`,
+#'   `x_2`, and so on. `NULL` takes it for the names, and refuses a line that looks like
+#'   a row, with the call for each (section "First line").
 #' @param delimiter Optional character: The character between two cells of a CSV or
-#'   TSV file; `NULL` takes it from the format.
+#'   TSV file. `NULL` is a tab for a TSV file, and finds that of a CSV file from its
+#'   first 100 lines: of a comma, a semicolon, a tab, and a vertical bar, the one that
+#'   gives every line the same number of cells. The message of the read states it where
+#'   it is not a comma, and a file that two of them fit is refused.
 #' @param encoding Optional character \{"UTF-8", "latin1", "windows-1252"\}: The
 #'   encoding of a CSV or TSV file; `NULL` is UTF-8. A file that begins with the mark
 #'   of UTF-16 is read as such.
@@ -312,6 +330,7 @@ r8read_table <- function(
   categorical_integer_max_levels = NULL,
   keep_text_in = NULL,
   format = NULL,
+  header = NULL,
   delimiter = NULL,
   encoding = NULL,
   time_zone = NULL,
@@ -324,7 +343,7 @@ r8read_table <- function(
   .Call(.r8_c_own_words, environment(), "type")
   start <- proc.time()[["elapsed"]]
   columns <- check_choice(columns)
-  form <- file_format(file, format, delimiter, encoding)
+  form <- file_format(file, format, delimiter, encoding, header)
   place <- descriptor_place(file, form, descriptor)
   opened <- open_parquet(file, form, columns)
   if (!is.null(opened)) {
@@ -343,6 +362,7 @@ r8read_table <- function(
       categorical_text_max_levels = missing(categorical_text_max_levels),
       categorical_integer_max_levels = missing(categorical_integer_max_levels),
       keep_text_in = missing(keep_text_in),
+      header = missing(header),
       delimiter = missing(delimiter),
       encoding = missing(encoding),
       time_zone = missing(time_zone)
@@ -383,6 +403,7 @@ r8read_table <- function(
     categorical_text_max_levels,
     categorical_integer_max_levels,
     format,
+    header,
     delimiter,
     encoding,
     time_zone,
@@ -610,7 +631,9 @@ read_by_descriptor <- function(
     categorical_text_max_levels = NULL,
     categorical_integer_max_levels = NULL,
     format = form[["format"]],
-    delimiter = NULL,
+    # What `r8write_table()` writes, so that the first lines decide nothing.
+    header = if (!identical(form[["format"]], "parquet")) TRUE,
+    delimiter = if (identical(form[["format"]], "csv")) ",",
     encoding = NULL,
     time_zone = NULL,
     limit = place[["limit"]],
@@ -788,6 +811,7 @@ r8check_file <- function(
   categorical_text_max_levels = NULL,
   categorical_integer_max_levels = NULL,
   format = NULL,
+  header = NULL,
   delimiter = NULL,
   encoding = NULL,
   time_zone = NULL,
@@ -826,6 +850,7 @@ r8check_file <- function(
     categorical_text_max_levels,
     categorical_integer_max_levels,
     format,
+    header,
     delimiter,
     encoding,
     time_zone,
@@ -1042,12 +1067,12 @@ check_recode <- function(x) {
 #'
 #' @param file Character: The file.
 #' @param format,delimiter,encoding The arguments.
-#' @param na_quoted Logical: As [r8read_table()] takes it.
+#' @param header,na_quoted As [r8read_table()] takes them.
 #' @param write Logical: Whether the call writes the file.
 #' @param descriptor Logical: Whether a write writes a descriptor.
 #'
 #' @return List: `format`, and, of a CSV or TSV file, `delimiter`, an integer,
-#'   and `encoding`; signals `r8_argument_error`.
+#'   or `NULL` where the read finds it, and `encoding`; signals `r8_argument_error`.
 #'
 #' @keywords internal
 #' @noRd
@@ -1056,12 +1081,16 @@ file_format <- function(
   format,
   delimiter,
   encoding = NULL,
+  header = NULL,
   na_quoted = TRUE,
   write = FALSE,
   descriptor = FALSE
 ) {
   if (!is.character(file) || length(file) != 1L || is.na(file)) {
     file <- .argument_value(file, "file", type_character())
+  }
+  if (!is.null(header) && !isTRUE(header) && !isFALSE(header)) {
+    header <- .argument_value(header, "header", type_logical())
   }
   given <- list(format = format, encoding = encoding)
   # The core states the names of an argument that is none of them, which R's
@@ -1073,6 +1102,7 @@ file_format <- function(
       given[["format"]],
       delimiter,
       given[["encoding"]],
+      header,
       na_quoted,
       descriptor
     )
@@ -1093,7 +1123,7 @@ file_format <- function(
 # %% read_file ----
 #' Read the columns of a file
 #'
-#' @param file,infer_types,na_strings,na_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,format,delimiter,encoding,time_zone
+#' @param file,infer_types,na_strings,na_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,format,header,delimiter,encoding,time_zone
 #'   As [r8read_table()] takes them.
 #' @param columns Optional character: The columns to read, as `check_choice()` gives
 #'   them.
@@ -1124,6 +1154,7 @@ read_file <- function(
   categorical_text_max_levels,
   categorical_integer_max_levels,
   format,
+  header,
   delimiter,
   encoding,
   time_zone,
@@ -1139,7 +1170,7 @@ read_file <- function(
   if (!isTRUE(na_quoted) && !isFALSE(na_quoted)) {
     na_quoted <- .argument_value(na_quoted, "na_quoted", type_logical())
   }
-  form <- file_format(file, format, delimiter, encoding, na_quoted)
+  form <- file_format(file, format, delimiter, encoding, header, na_quoted)
   open <- is.null(declared) || isTRUE(declared[["open"]])
   cell <- cell_arguments(
     infer_types,
@@ -1182,6 +1213,7 @@ read_file <- function(
       path,
       columns,
       form[["delimiter"]],
+      header,
       form[["encoding"]],
       declared,
       cell[["infer_types"]],

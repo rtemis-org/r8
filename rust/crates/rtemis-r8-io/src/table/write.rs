@@ -155,6 +155,7 @@ fn written(
         FileForm::Delimited {
             format, delimiter, ..
         } => {
+            let delimiter = delimiter.expect("the delimiter of a write");
             let names: Vec<&str> = x.names().iter().collect();
             let columns: Vec<ColumnCells<'_>> = x.columns().iter().map(ColumnCells).collect();
             let columns: Vec<&dyn Cells> = columns.iter().map(|c| c as &dyn Cells).collect();

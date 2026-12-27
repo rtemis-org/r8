@@ -867,3 +867,16 @@ fn a_read_that_leaves_out_a_cell_or_a_line_is_an_error() {
     );
     assert_eq!(stored.unwrap_err().to_string(), "1 cell did not read");
 }
+
+/// Without a header every line is a row, and the columns have the names of their places.
+#[test]
+fn a_text_without_a_header_names_its_columns() {
+    let of = Options::default().header(false);
+    let csv = Csv::new("\na,5\nb\nc,7\n", of).unwrap();
+    assert_eq!(csv.header(), ["x_1", "x_2"]);
+    let specs = vec![ColumnSpec::new(Kind::Infer).declared(false); 2];
+    let refused = csv.read(&specs, &ReadOptions::default()).unwrap_err();
+    let read = refused.into_columns().unwrap();
+    assert_eq!(read.rows, 2);
+    assert_eq!((read.widths[0].line, read.other_widths), (3, 1));
+}
