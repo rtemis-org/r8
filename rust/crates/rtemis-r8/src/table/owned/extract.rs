@@ -63,7 +63,7 @@ impl Table {
 
     /// The result of [`Table::take()`].
     fn rows_at(&self, rows: &[u32], settings: &Settings) -> Result<(Table, Notes), TableError> {
-        self.has_rows(rows)?;
+        self.has_rows(rows, "rows")?;
         self.rows_of(Rows::At(rows), ExtractCall::Index, settings)
     }
 
@@ -96,7 +96,7 @@ impl Table {
         settings: &Settings,
     ) -> Result<(Table, Notes), TableError> {
         let columns = self.columns_at(columns, "columns")?;
-        self.has_rows(rows)?;
+        self.has_rows(rows, "rows")?;
         self.cells_of(&columns, rows, Rows::At(rows), ExtractCall::Index, settings)
     }
 
@@ -338,8 +338,8 @@ impl Table {
         Ok((rows, budget.share()))
     }
 
-    /// The refusal of the first of `rows` that the table lacks.
-    pub(super) fn has_rows(&self, rows: &[u32]) -> Result<(), TableError> {
+    /// The refusal of the first of `rows`, which `argument` gives, that the table lacks.
+    pub(super) fn has_rows(&self, rows: &[u32], argument: &str) -> Result<(), TableError> {
         let count = self.rows();
         // The largest row, in the width of a row, so that the loop compiles to vectors.
         let last = rows.iter().fold(0, |last, &r| r.max(last));
@@ -350,7 +350,7 @@ impl Table {
         let position = u64::from(*absent.expect("a row that the table lacks"));
         let fault = IndexFault::Absent { position };
         Err(TableError::Index(Box::new(IndexRefusal {
-            argument: "rows".to_string(),
+            argument: argument.to_string(),
             part: Part::Row,
             count: count as u64,
             fault,

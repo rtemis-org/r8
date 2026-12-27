@@ -1,0 +1,437 @@
+{
+  "$corpus": 1,
+  "description": "The rows of a repeatable sample, which a seed and the position of each row choose: over a table, among the rows given, and with a least number for each group; the positions of the rows, and the refusal.",
+  "ir": [
+    {
+      "$ir": 1,
+      "namespace": "tab",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Visit",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "site",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              },
+              "description": ""
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "the-smallest-scores",
+      "description": "The rows of the smallest scores, in the order of the table.",
+      "op": "rows_sampled",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 20,
+        "site": [
+          "a",
+          "a",
+          "b",
+          "a",
+          "a",
+          "b",
+          "a",
+          "a",
+          "b",
+          "a",
+          "a",
+          "c",
+          "a",
+          "a",
+          null,
+          "a",
+          "a",
+          null,
+          "a",
+          "a"
+        ]
+      },
+      "options": {
+        "n": 6,
+        "seed": 6
+      },
+      "expect": {
+        "rows": [
+          3,
+          5,
+          6,
+          8,
+          17,
+          19
+        ]
+      }
+    },
+    {
+      "id": "among-the-rows-of-a-filter",
+      "description": "The rows of the sample of the whole table that are among those given stay in it.",
+      "op": "rows_sampled",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 20,
+        "site": [
+          "a",
+          "a",
+          "b",
+          "a",
+          "a",
+          "b",
+          "a",
+          "a",
+          "b",
+          "a",
+          "a",
+          "c",
+          "a",
+          "a",
+          null,
+          "a",
+          "a",
+          null,
+          "a",
+          "a"
+        ]
+      },
+      "options": {
+        "n": 6,
+        "seed": 6,
+        "among": [
+          0,
+          2,
+          4,
+          6,
+          8,
+          10,
+          12,
+          14,
+          16,
+          18
+        ]
+      },
+      "expect": {
+        "rows": [
+          0,
+          4,
+          6,
+          8,
+          10,
+          12
+        ]
+      }
+    },
+    {
+      "id": "a-least-number-of-each-group",
+      "description": "Each site has two rows, the one of a single row its row, and then the smallest scores follow.",
+      "op": "rows_sampled",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 20,
+        "site": [
+          "a",
+          "a",
+          "b",
+          "a",
+          "a",
+          "b",
+          "a",
+          "a",
+          "b",
+          "a",
+          "a",
+          "c",
+          "a",
+          "a",
+          null,
+          "a",
+          "a",
+          null,
+          "a",
+          "a"
+        ]
+      },
+      "options": {
+        "n": 10,
+        "seed": 6,
+        "by": [
+          "site"
+        ],
+        "at_least": 2
+      },
+      "expect": {
+        "rows": [
+          3,
+          4,
+          5,
+          6,
+          8,
+          9,
+          11,
+          14,
+          17,
+          19
+        ]
+      }
+    },
+    {
+      "id": "fewer-rows-than-groups-ask-for",
+      "description": "The groups share the sample: one row each, and the last one goes to the group whose second row has the smallest score.",
+      "op": "rows_sampled",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 20,
+        "site": [
+          "a",
+          "a",
+          "b",
+          "a",
+          "a",
+          "b",
+          "a",
+          "a",
+          "b",
+          "a",
+          "a",
+          "c",
+          "a",
+          "a",
+          null,
+          "a",
+          "a",
+          null,
+          "a",
+          "a"
+        ]
+      },
+      "options": {
+        "n": 5,
+        "seed": 6,
+        "by": [
+          "site"
+        ],
+        "at_least": 3
+      },
+      "expect": {
+        "rows": [
+          3,
+          5,
+          11,
+          17,
+          19
+        ]
+      }
+    },
+    {
+      "id": "every-row",
+      "description": "A sample of as many rows as there are holds each.",
+      "op": "rows_sampled",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 20,
+        "site": [
+          "a",
+          "a",
+          "b",
+          "a",
+          "a",
+          "b",
+          "a",
+          "a",
+          "b",
+          "a",
+          "a",
+          "c",
+          "a",
+          "a",
+          null,
+          "a",
+          "a",
+          null,
+          "a",
+          "a"
+        ]
+      },
+      "options": {
+        "n": 20,
+        "seed": 1
+      },
+      "expect": {
+        "rows": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19
+        ]
+      }
+    },
+    {
+      "id": "every-row-given",
+      "description": "The rows given are put in order, each once.",
+      "op": "rows_sampled",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 20,
+        "site": [
+          "a",
+          "a",
+          "b",
+          "a",
+          "a",
+          "b",
+          "a",
+          "a",
+          "b",
+          "a",
+          "a",
+          "c",
+          "a",
+          "a",
+          null,
+          "a",
+          "a",
+          null,
+          "a",
+          "a"
+        ]
+      },
+      "options": {
+        "n": 9,
+        "seed": 1,
+        "among": [
+          12,
+          3,
+          3,
+          0
+        ]
+      },
+      "expect": {
+        "rows": [
+          0,
+          3,
+          12
+        ]
+      }
+    },
+    {
+      "id": "no-row",
+      "description": "A sample of no rows.",
+      "op": "rows_sampled",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 20,
+        "site": [
+          "a",
+          "a",
+          "b",
+          "a",
+          "a",
+          "b",
+          "a",
+          "a",
+          "b",
+          "a",
+          "a",
+          "c",
+          "a",
+          "a",
+          null,
+          "a",
+          "a",
+          null,
+          "a",
+          "a"
+        ]
+      },
+      "options": {
+        "n": 0,
+        "seed": 1,
+        "by": [
+          "site"
+        ],
+        "at_least": 1
+      },
+      "expect": {
+        "rows": []
+      }
+    },
+    {
+      "id": "a-row-past-the-end",
+      "description": "A position of `among` that the table lacks is refused.",
+      "op": "rows_sampled",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 20,
+        "site": [
+          "a",
+          "a",
+          "b",
+          "a",
+          "a",
+          "b",
+          "a",
+          "a",
+          "b",
+          "a",
+          "a",
+          "c",
+          "a",
+          "a",
+          null,
+          "a",
+          "a",
+          null,
+          "a",
+          "a"
+        ]
+      },
+      "options": {
+        "n": 1,
+        "seed": 1,
+        "among": [
+          0,
+          20
+        ],
+        "syntax": "R",
+        "function": "R8::rows_sampled",
+        "arguments": {
+          "among": "among"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "index_out_of_range",
+          "headline": "`among` must hold positions from 0 to 19, not 20, since the table has 20 rows.",
+          "expected": "positions from 0 to 19",
+          "received": "20",
+          "suggestions": []
+        }
+      }
+    }
+  ]
+}

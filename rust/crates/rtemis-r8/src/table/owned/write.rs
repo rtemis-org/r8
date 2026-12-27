@@ -49,7 +49,7 @@ impl Table {
         cells: &[(&str, &OwnedColumn)],
     ) -> Result<(Table, Notes), TableError> {
         let (x, def) = (self, self.def());
-        self.has_rows(rows)?;
+        self.has_rows(rows, "rows")?;
         let given: Vec<GivenColumn<'_>> = (cells.iter())
             .map(|&(name, _)| GivenColumn {
                 name,
