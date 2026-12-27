@@ -197,7 +197,7 @@
         "text": "all(v, .x.w > 0)"
       },
       "expect": {
-        "ir": {"all": [{"val": ["v"]}, {">": [{"val": [".x", "w"]}, {"$integer": 0}]}]}
+        "ir": {"all": [{"val": ["v"]}, {"closure": [".x", {">": [{"element": [".x", "w"]}, {"$integer": 0}]}]}]}
       }
     },
     {

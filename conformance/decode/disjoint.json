@@ -495,17 +495,22 @@
                   ]
                 },
                 {
-                  "disjoint": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "a"
-                      ]
-                    },
-                    {
-                      "val": [
-                        ".x",
-                        "b"
+                      "disjoint": [
+                        {
+                          "element": [
+                            ".x",
+                            "a"
+                          ]
+                        },
+                        {
+                          "element": [
+                            ".x",
+                            "b"
+                          ]
+                        }
                       ]
                     }
                   ]

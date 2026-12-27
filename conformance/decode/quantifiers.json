@@ -142,17 +142,22 @@
                   ]
                 },
                 {
-                  "disjoint": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "a"
-                      ]
-                    },
-                    {
-                      "val": [
-                        ".x",
-                        "b"
+                      "disjoint": [
+                        {
+                          "element": [
+                            ".x",
+                            "a"
+                          ]
+                        },
+                        {
+                          "element": [
+                            ".x",
+                            "b"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -218,17 +223,22 @@
                   ]
                 },
                 {
-                  "disjoint": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "a"
-                      ]
-                    },
-                    {
-                      "val": [
-                        ".x",
-                        "b"
+                      "disjoint": [
+                        {
+                          "element": [
+                            ".x",
+                            "a"
+                          ]
+                        },
+                        {
+                          "element": [
+                            ".x",
+                            "b"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -294,16 +304,21 @@
                   ]
                 },
                 {
-                  "disjoint": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "a"
-                      ]
-                    },
-                    {
-                      "val": [
-                        "set"
+                      "disjoint": [
+                        {
+                          "element": [
+                            ".x",
+                            "a"
+                          ]
+                        },
+                        {
+                          "val": [
+                            "set"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -369,16 +384,21 @@
                   ]
                 },
                 {
-                  "disjoint": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "a"
-                      ]
-                    },
-                    {
-                      "val": [
-                        "set"
+                      "disjoint": [
+                        {
+                          "element": [
+                            ".x",
+                            "a"
+                          ]
+                        },
+                        {
+                          "val": [
+                            "set"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -444,16 +464,21 @@
                   ]
                 },
                 {
-                  "disjoint": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        "set"
-                      ]
-                    },
-                    {
-                      "val": [
-                        ".x",
-                        "b"
+                      "disjoint": [
+                        {
+                          "val": [
+                            "set"
+                          ]
+                        },
+                        {
+                          "element": [
+                            ".x",
+                            "b"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -519,16 +544,21 @@
                   ]
                 },
                 {
-                  "disjoint": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        "set"
-                      ]
-                    },
-                    {
-                      "val": [
-                        ".x",
-                        "b"
+                      "disjoint": [
+                        {
+                          "val": [
+                            "set"
+                          ]
+                        },
+                        {
+                          "element": [
+                            ".x",
+                            "b"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -594,17 +624,22 @@
                   ]
                 },
                 {
-                  "subset": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "a"
-                      ]
-                    },
-                    {
-                      "val": [
-                        ".x",
-                        "b"
+                      "subset": [
+                        {
+                          "element": [
+                            ".x",
+                            "a"
+                          ]
+                        },
+                        {
+                          "element": [
+                            ".x",
+                            "b"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -670,17 +705,22 @@
                   ]
                 },
                 {
-                  "subset": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "a"
-                      ]
-                    },
-                    {
-                      "val": [
-                        ".x",
-                        "b"
+                      "subset": [
+                        {
+                          "element": [
+                            ".x",
+                            "a"
+                          ]
+                        },
+                        {
+                          "element": [
+                            ".x",
+                            "b"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -746,16 +786,21 @@
                   ]
                 },
                 {
-                  "subset": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "a"
-                      ]
-                    },
-                    {
-                      "val": [
-                        "set"
+                      "subset": [
+                        {
+                          "element": [
+                            ".x",
+                            "a"
+                          ]
+                        },
+                        {
+                          "val": [
+                            "set"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -821,16 +866,21 @@
                   ]
                 },
                 {
-                  "subset": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "a"
-                      ]
-                    },
-                    {
-                      "val": [
-                        "set"
+                      "subset": [
+                        {
+                          "element": [
+                            ".x",
+                            "a"
+                          ]
+                        },
+                        {
+                          "val": [
+                            "set"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -896,16 +946,21 @@
                   ]
                 },
                 {
-                  "subset": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        "set"
-                      ]
-                    },
-                    {
-                      "val": [
-                        ".x",
-                        "b"
+                      "subset": [
+                        {
+                          "val": [
+                            "set"
+                          ]
+                        },
+                        {
+                          "element": [
+                            ".x",
+                            "b"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -971,16 +1026,21 @@
                   ]
                 },
                 {
-                  "subset": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        "set"
-                      ]
-                    },
-                    {
-                      "val": [
-                        ".x",
-                        "b"
+                      "subset": [
+                        {
+                          "val": [
+                            "set"
+                          ]
+                        },
+                        {
+                          "element": [
+                            ".x",
+                            "b"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -1046,17 +1106,22 @@
                   ]
                 },
                 {
-                  "in_bounds": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "p"
-                      ]
-                    },
-                    {
-                      "val": [
-                        ".x",
-                        "n"
+                      "in_bounds": [
+                        {
+                          "element": [
+                            ".x",
+                            "p"
+                          ]
+                        },
+                        {
+                          "element": [
+                            ".x",
+                            "n"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -1122,17 +1187,22 @@
                   ]
                 },
                 {
-                  "in_bounds": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "p"
-                      ]
-                    },
-                    {
-                      "val": [
-                        ".x",
-                        "n"
+                      "in_bounds": [
+                        {
+                          "element": [
+                            ".x",
+                            "p"
+                          ]
+                        },
+                        {
+                          "element": [
+                            ".x",
+                            "n"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -1198,16 +1268,21 @@
                   ]
                 },
                 {
-                  "in_bounds": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "p"
-                      ]
-                    },
-                    {
-                      "val": [
-                        "size"
+                      "in_bounds": [
+                        {
+                          "element": [
+                            ".x",
+                            "p"
+                          ]
+                        },
+                        {
+                          "val": [
+                            "size"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -1273,16 +1348,21 @@
                   ]
                 },
                 {
-                  "in_bounds": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "p"
-                      ]
-                    },
-                    {
-                      "val": [
-                        "size"
+                      "in_bounds": [
+                        {
+                          "element": [
+                            ".x",
+                            "p"
+                          ]
+                        },
+                        {
+                          "val": [
+                            "size"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -1348,16 +1428,21 @@
                   ]
                 },
                 {
-                  "in_bounds": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        "at"
-                      ]
-                    },
-                    {
-                      "val": [
-                        ".x",
-                        "n"
+                      "in_bounds": [
+                        {
+                          "val": [
+                            "at"
+                          ]
+                        },
+                        {
+                          "element": [
+                            ".x",
+                            "n"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -1423,16 +1508,21 @@
                   ]
                 },
                 {
-                  "in_bounds": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        "at"
-                      ]
-                    },
-                    {
-                      "val": [
-                        ".x",
-                        "n"
+                      "in_bounds": [
+                        {
+                          "val": [
+                            "at"
+                          ]
+                        },
+                        {
+                          "element": [
+                            ".x",
+                            "n"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -1498,17 +1588,22 @@
                   ]
                 },
                 {
-                  "in_bounds": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "q"
-                      ]
-                    },
-                    {
-                      "val": [
-                        ".x",
-                        "n"
+                      "in_bounds": [
+                        {
+                          "element": [
+                            ".x",
+                            "q"
+                          ]
+                        },
+                        {
+                          "element": [
+                            ".x",
+                            "n"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -1574,17 +1669,22 @@
                   ]
                 },
                 {
-                  "in_bounds": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "q"
-                      ]
-                    },
-                    {
-                      "val": [
-                        ".x",
-                        "n"
+                      "in_bounds": [
+                        {
+                          "element": [
+                            ".x",
+                            "q"
+                          ]
+                        },
+                        {
+                          "element": [
+                            ".x",
+                            "n"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -1650,11 +1750,16 @@
                   ]
                 },
                 {
-                  "non_increasing": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "x"
+                      "non_increasing": [
+                        {
+                          "element": [
+                            ".x",
+                            "x"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -1720,11 +1825,16 @@
                   ]
                 },
                 {
-                  "non_increasing": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "x"
+                      "non_increasing": [
+                        {
+                          "element": [
+                            ".x",
+                            "x"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -1790,17 +1900,22 @@
                   ]
                 },
                 {
-                  "===": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "a"
-                      ]
-                    },
-                    {
-                      "val": [
-                        ".x",
-                        "b"
+                      "===": [
+                        {
+                          "element": [
+                            ".x",
+                            "a"
+                          ]
+                        },
+                        {
+                          "element": [
+                            ".x",
+                            "b"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -1866,17 +1981,22 @@
                   ]
                 },
                 {
-                  "===": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "a"
-                      ]
-                    },
-                    {
-                      "val": [
-                        ".x",
-                        "b"
+                      "===": [
+                        {
+                          "element": [
+                            ".x",
+                            "a"
+                          ]
+                        },
+                        {
+                          "element": [
+                            ".x",
+                            "b"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -1942,17 +2062,22 @@
                   ]
                 },
                 {
-                  "in": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "n"
-                      ]
-                    },
-                    {
-                      "val": [
-                        ".x",
-                        "x"
+                      "in": [
+                        {
+                          "element": [
+                            ".x",
+                            "n"
+                          ]
+                        },
+                        {
+                          "element": [
+                            ".x",
+                            "x"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -2018,17 +2143,22 @@
                   ]
                 },
                 {
-                  "in": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "n"
-                      ]
-                    },
-                    {
-                      "val": [
-                        ".x",
-                        "x"
+                      "in": [
+                        {
+                          "element": [
+                            ".x",
+                            "n"
+                          ]
+                        },
+                        {
+                          "element": [
+                            ".x",
+                            "x"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -2094,11 +2224,16 @@
                   ]
                 },
                 {
-                  "non_decreasing": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "x"
+                      "non_decreasing": [
+                        {
+                          "element": [
+                            ".x",
+                            "x"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -2164,11 +2299,16 @@
                   ]
                 },
                 {
-                  "non_decreasing": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "x"
+                      "non_decreasing": [
+                        {
+                          "element": [
+                            ".x",
+                            "x"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -2234,17 +2374,22 @@
                   ]
                 },
                 {
-                  "is_subsequence": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "a"
-                      ]
-                    },
-                    {
-                      "val": [
-                        ".x",
-                        "b"
+                      "is_subsequence": [
+                        {
+                          "element": [
+                            ".x",
+                            "a"
+                          ]
+                        },
+                        {
+                          "element": [
+                            ".x",
+                            "b"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -2310,17 +2455,22 @@
                   ]
                 },
                 {
-                  "is_subsequence": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "a"
-                      ]
-                    },
-                    {
-                      "val": [
-                        ".x",
-                        "b"
+                      "is_subsequence": [
+                        {
+                          "element": [
+                            ".x",
+                            "a"
+                          ]
+                        },
+                        {
+                          "element": [
+                            ".x",
+                            "b"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -2386,23 +2536,33 @@
                   ]
                 },
                 {
-                  "all": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "a"
-                      ]
-                    },
-                    {
-                      "in": [
+                      "all": [
                         {
-                          "val": [
-                            ".x"
+                          "element": [
+                            ".x",
+                            "a"
                           ]
                         },
                         {
-                          "val": [
-                            "set"
+                          "closure": [
+                            "v",
+                            {
+                              "in": [
+                                {
+                                  "element": [
+                                    "v"
+                                  ]
+                                },
+                                {
+                                  "val": [
+                                    "set"
+                                  ]
+                                }
+                              ]
+                            }
                           ]
                         }
                       ]
@@ -2470,23 +2630,33 @@
                   ]
                 },
                 {
-                  "all": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "a"
-                      ]
-                    },
-                    {
-                      "in": [
+                      "all": [
                         {
-                          "val": [
-                            ".x"
+                          "element": [
+                            ".x",
+                            "a"
                           ]
                         },
                         {
-                          "val": [
-                            "set"
+                          "closure": [
+                            "v",
+                            {
+                              "in": [
+                                {
+                                  "element": [
+                                    "v"
+                                  ]
+                                },
+                                {
+                                  "val": [
+                                    "set"
+                                  ]
+                                }
+                              ]
+                            }
                           ]
                         }
                       ]
@@ -2554,23 +2724,33 @@
                   ]
                 },
                 {
-                  "any": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "a"
-                      ]
-                    },
-                    {
-                      "in": [
+                      "any": [
                         {
-                          "val": [
-                            ".x"
+                          "element": [
+                            ".x",
+                            "a"
                           ]
                         },
                         {
-                          "val": [
-                            "set"
+                          "closure": [
+                            "v",
+                            {
+                              "in": [
+                                {
+                                  "element": [
+                                    "v"
+                                  ]
+                                },
+                                {
+                                  "val": [
+                                    "set"
+                                  ]
+                                }
+                              ]
+                            }
                           ]
                         }
                       ]
@@ -2638,23 +2818,33 @@
                   ]
                 },
                 {
-                  "any": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "a"
-                      ]
-                    },
-                    {
-                      "in": [
+                      "any": [
                         {
-                          "val": [
-                            ".x"
+                          "element": [
+                            ".x",
+                            "a"
                           ]
                         },
                         {
-                          "val": [
-                            "set"
+                          "closure": [
+                            "v",
+                            {
+                              "in": [
+                                {
+                                  "element": [
+                                    "v"
+                                  ]
+                                },
+                                {
+                                  "val": [
+                                    "set"
+                                  ]
+                                }
+                              ]
+                            }
                           ]
                         }
                       ]
@@ -2695,25 +2885,35 @@
                   ]
                 },
                 {
-                  "all": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "pairs"
-                      ]
-                    },
-                    {
-                      "disjoint": [
+                      "all": [
                         {
-                          "val": [
+                          "element": [
                             ".x",
-                            "a"
+                            "pairs"
                           ]
                         },
                         {
-                          "val": [
-                            ".x",
-                            "b"
+                          "closure": [
+                            "v",
+                            {
+                              "disjoint": [
+                                {
+                                  "element": [
+                                    "v",
+                                    "a"
+                                  ]
+                                },
+                                {
+                                  "element": [
+                                    "v",
+                                    "b"
+                                  ]
+                                }
+                              ]
+                            }
                           ]
                         }
                       ]
@@ -2754,25 +2954,35 @@
                   ]
                 },
                 {
-                  "all": [
+                  "closure": [
+                    ".x",
                     {
-                      "val": [
-                        ".x",
-                        "pairs"
-                      ]
-                    },
-                    {
-                      "in_bounds": [
+                      "all": [
                         {
-                          "val": [
+                          "element": [
                             ".x",
-                            "p"
+                            "pairs"
                           ]
                         },
                         {
-                          "val": [
-                            ".x",
-                            "n"
+                          "closure": [
+                            "v",
+                            {
+                              "in_bounds": [
+                                {
+                                  "element": [
+                                    "v",
+                                    "p"
+                                  ]
+                                },
+                                {
+                                  "element": [
+                                    "v",
+                                    "n"
+                                  ]
+                                }
+                              ]
+                            }
                           ]
                         }
                       ]

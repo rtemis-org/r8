@@ -1417,22 +1417,27 @@
                     ]
                   },
                   {
-                    "===": [
+                    "closure": [
+                      ".x",
                       {
-                        "nrow": [
+                        "===": [
                           {
-                            "val": [
-                              ".x",
-                              "values"
+                            "nrow": [
+                              {
+                                "element": [
+                                  ".x",
+                                  "values"
+                                ]
+                              }
                             ]
-                          }
-                        ]
-                      },
-                      {
-                        "nrow": [
+                          },
                           {
-                            "val": [
-                              "row_data"
+                            "nrow": [
+                              {
+                                "val": [
+                                  "row_data"
+                                ]
+                              }
                             ]
                           }
                         ]
@@ -1453,22 +1458,27 @@
                     ]
                   },
                   {
-                    "===": [
+                    "closure": [
+                      ".x",
                       {
-                        "ncol": [
+                        "===": [
                           {
-                            "val": [
-                              ".x",
-                              "values"
+                            "ncol": [
+                              {
+                                "element": [
+                                  ".x",
+                                  "values"
+                                ]
+                              }
                             ]
-                          }
-                        ]
-                      },
-                      {
-                        "nrow": [
+                          },
                           {
-                            "val": [
-                              "col_data"
+                            "nrow": [
+                              {
+                                "val": [
+                                  "col_data"
+                                ]
+                              }
                             ]
                           }
                         ]
@@ -1603,22 +1613,27 @@
                     ]
                   },
                   {
-                    "===": [
+                    "closure": [
+                      ".x",
                       {
-                        "nrow": [
+                        "===": [
                           {
-                            "val": [
-                              ".x",
-                              "values"
+                            "nrow": [
+                              {
+                                "element": [
+                                  ".x",
+                                  "values"
+                                ]
+                              }
                             ]
-                          }
-                        ]
-                      },
-                      {
-                        "nrow": [
+                          },
                           {
-                            "val": [
-                              "row_data"
+                            "nrow": [
+                              {
+                                "val": [
+                                  "row_data"
+                                ]
+                              }
                             ]
                           }
                         ]
@@ -1640,22 +1655,27 @@
                     ]
                   },
                   {
-                    "===": [
+                    "closure": [
+                      ".x",
                       {
-                        "ncol": [
+                        "===": [
                           {
-                            "val": [
-                              ".x",
-                              "values"
+                            "ncol": [
+                              {
+                                "element": [
+                                  ".x",
+                                  "values"
+                                ]
+                              }
                             ]
-                          }
-                        ]
-                      },
-                      {
-                        "nrow": [
+                          },
                           {
-                            "val": [
-                              "col_data"
+                            "nrow": [
+                              {
+                                "val": [
+                                  "col_data"
+                                ]
+                              }
                             ]
                           }
                         ]
