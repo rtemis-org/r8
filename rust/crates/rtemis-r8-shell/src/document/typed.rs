@@ -347,6 +347,38 @@ pub fn new_names_asked(asked: &str) -> NamesAsked {
     }
 }
 
+/// The levels that a page sets or renames.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RelevelAsked {
+    /// The column.
+    pub column: String,
+    /// What the call does.
+    pub change: LevelsChange,
+}
+
+/// What a call of a page does to the levels of a column.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LevelsChange {
+    /// The levels that the column has after the call.
+    Set(Vec<String>),
+    /// New names of levels.
+    Rename(NamesAsked),
+}
+
+/// `{"column": name, "levels": [text, ...]}`, or `from` and `to` in place of `levels`, `->
+/// levels`.
+pub fn relevel_asked(asked: &str) -> RelevelAsked {
+    let of = members(asked);
+    let change = match of.get("levels") {
+        Some(levels) => LevelsChange::Set(texts(levels)),
+        None => LevelsChange::Rename(new_names_asked(asked)),
+    };
+    RelevelAsked {
+        column: of["column"].as_str().unwrap_or_default().to_string(),
+        change,
+    }
+}
+
 /// The cells that a page writes into rows of a table.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CellsAsked {

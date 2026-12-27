@@ -89,6 +89,8 @@
             "rows_sampled",
             "distributions",
             "rename",
+            "set_levels",
+            "rename_levels",
             "bind",
             "convert",
             "declared_again"

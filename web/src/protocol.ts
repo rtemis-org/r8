@@ -22,6 +22,7 @@ export type FunctionName =
   | "pairwise_cor"
   | "read"
   | "release"
+  | "relevel"
   | "remove"
   | "rename"
   | "restarted"

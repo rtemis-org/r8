@@ -544,8 +544,7 @@ fn kept(op: &str, x: &Table, options: &Value) -> Result<(Table, Notes), Refused>
 
 /// What differs from the case's `expect` in the table that the core makes for
 /// `op`, an index, a take, a select, a drop, a sort, the distinct rows, or the
-/// correlations of `x`: the code of a
-/// refusal, or the codes of the messages, and the type and the hash of the
+/// correlations of `x`: the code of a refusal, or the codes of the messages, and the type and the hash of the
 /// value, which every cell, type, fact, and rule enters.
 fn kept_differs(op: &str, x: &Table, docs: &Snapshot, case: &Value) -> Option<String> {
     let expect = &case["expect"];
@@ -740,6 +739,39 @@ fn renamed_differs(x: &Table, ty: &QualifiedName, docs: &Snapshot, case: &Value)
     (got != Some((want("code"), want("headline")))).then(|| format!("{got:?}, expected {expect}"))
 }
 
+/// What differs from the case's `expect` in the table that the core makes for `op`,
+/// levels of a column of `x` set or renamed: the code, the headline, and the suggestions of
+/// a refusal or of each message, and the type and the hash of the value.
+fn releveled_differs(op: &str, x: &Table, docs: &Snapshot, case: &Value) -> Option<String> {
+    let (options, expect) = (&case["options"], &case["expect"]);
+    let names = |k: &str| -> Option<Vec<&str>> {
+        let names = options.get(k)?.as_array().unwrap().iter();
+        Some(names.map(|n| n.as_str().unwrap()).collect())
+    };
+    let (column, settings) = (options["column"].as_str().unwrap(), Settings::default());
+    let made = match op {
+        "set_levels" => x.set_levels(column, names("levels").as_deref(), &settings),
+        _ => {
+            let [from, to] = ["from", "to"].map(|k| names(k).unwrap());
+            x.rename_levels(column, &from, &to, &settings)
+        }
+    };
+    let record = |d: Diagnostic| {
+        let suggestions: Vec<String> = d.suggestions.iter().map(|s| s.text(&RSyntax)).collect();
+        serde_json::json!({"code": d.code, "headline": d.headline, "suggestions": suggestions})
+    };
+    let differs = |got: Value, want: &Value| (got != *want).then(|| format!("{got}, not {want}"));
+    match made {
+        Ok((made, notes)) => {
+            let got = notes.diagnostics(&RSyntax).into_iter().map(record);
+            let none = serde_json::json!([]);
+            differs(got.collect(), expect.get("messages").unwrap_or(&none))
+                .or_else(|| value_differs(&made, docs, expect))
+        }
+        Err(why) => differs(record(why.diagnostic(&RSyntax)), &expect["refused"]),
+    }
+}
+
 /// What differs from the cells and the units of the case's `expect` in the
 /// columns that [`Table::assign()`] adds to the input for the expressions of
 /// the calc `case`, each under a new name in a table of the case's type made
@@ -887,6 +919,7 @@ fn run(
         "index" | "take" | "select" | "drop" | "sort" | "deduplicate" | "pairwise_cor" => {
             kept_differs(op, x, docs, case)
         }
+        "set_levels" | "rename_levels" => releveled_differs(op, x, docs, case),
         "rows_at_extremes" | "rows_sampled" => positions_differ(op, x, case),
         "distributions" => distributions_differ(x, case),
         "canonical" => differs("json", canonical_access(v, ty, docs)),

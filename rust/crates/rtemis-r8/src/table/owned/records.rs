@@ -84,6 +84,7 @@ impl Notes {
             self.unique_not_kept.as_ref().and_then(|u| u.record(s)),
             self.pivot_types.as_ref().and_then(|t| t.record(s)),
             self.replaced.as_ref().and_then(|r| r.record(s)),
+            self.levels_removed.as_ref().map(|l| l.record(s)),
             self.type_changed.as_ref().map(|t| t.record(s)),
             self.facts_dropped.record(s),
             self.text_marks.record(s),
@@ -139,6 +140,7 @@ impl TableError {
             TableError::Write(r) => r.diagnostic(s),
             // A refusal without a record of its own holds problems, which
             // `TableError::Invalid` states.
+            TableError::Levels(r) => r.record(s),
             TableError::Rename(r) => r.record(s).expect("a rename refused by its names"),
             TableError::UnknownType { name, nearest } => {
                 let mut d = Diagnostic::refusal(&Relation::unknown_type(name), s);

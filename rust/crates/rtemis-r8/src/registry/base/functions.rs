@@ -484,7 +484,7 @@ fn given(name: &'static str, description: &'static str) -> Arg {
     bare(name).or_null().described(description)
 }
 
-/// `set`, `rename`, and `clean_names`.
+/// `set`, `rename`, `set_levels`, `rename_levels`, and `clean_names`.
 fn columns(own: &mut Own) {
     let set = params(
         [
@@ -531,6 +531,49 @@ fn columns(own: &mut Own) {
         "rename",
         "A table with columns under new names.",
         rename,
+        ResultRule::Declared,
+    );
+    let of_levels = || {
+        [
+            table("x"),
+            typed("column", string())
+                .described("The column, by name.")
+                .columns_of("x"),
+        ]
+    };
+    let [x, column] = of_levels();
+    let set_levels = params(
+        [
+            x,
+            column,
+            typed("levels", strings())
+                .or_null()
+                .described("The levels of the column, in their order, among them every level or text that a cell holds."),
+        ],
+        [verbosity().described("0 signals no message; 1 the levels that the call removes, which no cell holds.")],
+    );
+    put(
+        own,
+        "set_levels",
+        "A table with a column of exactly the given levels, in their order.",
+        set_levels,
+        ResultRule::Declared,
+    );
+    let [x, column] = of_levels();
+    let rename_levels = params(
+        [
+            x,
+            column,
+            typed("from", strings()).described("The levels to rename, each once."),
+            typed("to", strings()).described("The new names, one for each level in `from`; levels of one new name become one level."),
+        ],
+        [verbosity().described("0 signals no message.")],
+    );
+    put(
+        own,
+        "rename_levels",
+        "A table with levels of a column under new names.",
+        rename_levels,
         ResultRule::Declared,
     );
     let styles = [

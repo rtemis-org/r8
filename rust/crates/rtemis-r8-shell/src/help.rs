@@ -68,7 +68,7 @@ impl About {
 }
 
 /// The functions, in the order in which a session uses them.
-const HELP: [About; 28] = [
+const HELP: [About; 30] = [
     about(
         "read_table",
         "reads a CSV, TSV, or Parquet file",
@@ -166,6 +166,24 @@ const HELP: [About; 28] = [
             "labs |> rename([\"id\", \"crp\"], [\"patient\", \"crp_mg_l\"])",
         ],
         "A table with the same rows and columns, under the new names.",
+    ),
+    about(
+        "set_levels",
+        "gives a column its categories, the levels, in an order",
+        [
+            "set_levels(labs, site, [\"south\", \"north\", \"east\"])",
+            "labs |> set_levels(site, [\"south\", \"north\", \"east\"])",
+        ],
+        "A table whose column is categorical, with exactly these levels. Each cell keeps its text. A level that a cell holds must be in the list, and one that no cell holds is removed, with a message.",
+    ),
+    about(
+        "rename_levels",
+        "gives categories of a column, its levels, new names",
+        [
+            "rename_levels(labs, site, [\"north\"], [\"Oslo\"])",
+            "labs |> rename_levels(site, [\"north\"], [\"Oslo\"])",
+        ],
+        "A table with the same rows, whose cells have the new names. The column must be categorical, as `set_levels()` makes one of texts. Levels of one new name become one level.",
     ),
     about(
         "set",
@@ -441,6 +459,8 @@ const SEE_ALSO: &[(&str, &str)] = &[
     ("select", "drop"),
     ("select", "rename"),
     ("set", "rename"),
+    ("set_levels", "rename_levels"),
+    ("set_levels", "set"),
     ("set", "summarize"),
     ("summarize", "distribution"),
     ("summarize", "draw_bar"),
@@ -1027,6 +1047,10 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         (crate::call::DISTRIBUTION, "columns") => "the columns to count",
         ("rename", "from") => "the columns to rename",
         ("rename", "to") => "their new names, in the same order",
+        ("set_levels" | "rename_levels", "column") => "the column",
+        ("set_levels", "levels") => "its levels, in the order that you want",
+        ("rename_levels", "from") => "the levels to rename",
+        ("rename_levels", "to") => "their new names, in the same order",
         ("set", "values") => "the columns to add or to replace",
         ("set" | "summarize", "by") => "the groups",
         ("set", "unit" | "description") => "a text for each column; `{crp: missing}` removes it",

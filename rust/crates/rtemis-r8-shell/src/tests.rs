@@ -347,10 +347,16 @@ fn each_session_prints_what_its_file_holds() {
         "sites = read_table(\"sites.csv\")",
         "trial = read_table(\"trial.csv\")",
         "high = 10",
+        "of_sites = read_table(\"labs.csv\") |> set_levels(site, [\"south\", \"north\", \"east\"])",
     ]
     .into_iter()
     .chain(examples())
     {
+        // `rename_levels()` takes a categorical column, and `site` of `labs` holds texts.
+        let line = &match line.contains("rename_levels(") {
+            true => line.replace("labs", "of_sites"),
+            false => line.to_string(),
+        };
         let ran = session.run(line, &mut Transcript::default());
         ran.unwrap_or_else(|e| panic!("{line}: {}", message_text(&e.error)));
     }

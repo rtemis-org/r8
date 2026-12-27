@@ -2817,6 +2817,67 @@
           "own_rules": []
         }
       }
+    },
+    {
+      "id": "computed-texts-for-levels",
+      "description": "A categorical column takes the texts of an expression, each of which the check of the cells stores as the level that it names.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "factor",
+                "levels": [
+                  "x",
+                  "y"
+                ]
+              }
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "a",
+            "computed_type": {
+              "kind": "character"
+            }
+          }
+        ]
+      },
+      "options": {
+        "call": "set"
+      },
+      "expect": {
+        "columns": [
+          {
+            "given": 0
+          }
+        ],
+        "stored_types": [
+          "optional factor {\"x\", \"y\"}"
+        ],
+        "keeps_identity": true,
+        "types": [
+          "optional factor {\"x\", \"y\"}"
+        ],
+        "units": [
+          null
+        ],
+        "part": {
+          "columns": [
+            0
+          ],
+          "declared": [
+            "a"
+          ],
+          "rules": [],
+          "own_rules": []
+        }
+      }
     }
   ]
 }

@@ -412,6 +412,19 @@ mod exports {
         with(|h, send| send(h.rename(&asked, table)));
     }
 
+    /// Keeps the table `table` with other levels of a column, or levels under new names, and
+    /// sends its number.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_relevel(asked: *const u8, length: usize, table: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.relevel(&asked, table)));
+    }
+
     /// Keeps the table `table` with cells of the arrays that the page gives, and sends its number.
     ///
     /// # Safety

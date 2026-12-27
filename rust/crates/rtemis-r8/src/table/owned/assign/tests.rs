@@ -728,3 +728,32 @@ fn an_ordered_factor_compares_by_its_levels() {
     let withheld = refusal(&staged(true), json!({">": [stage, "sever"]}));
     assert!(!withheld.contains("critical"), "{withheld}");
 }
+
+/// The texts of an expression for a categorical column are the levels that they name,
+/// and a text that names none is a problem of its cell. A column of any levels takes none.
+#[test]
+fn a_computed_text_is_the_level_that_it_names() {
+    let settings = Settings::default();
+    let levels = ["a", "b"].map(Box::from).into();
+    let arm = FactorColumn::new(vec![1, 2, i32::MIN].into(), levels, false).unwrap();
+    let mut meta = TableMetadata::builder(1);
+    let arm = OwnedColumn::Factor(arm);
+    meta.push(arm.stored_type(), ColumnFacts::default());
+    let names = Arc::new(ColumnNames::from_iter(["arm"]));
+    let x = Table::new(3, names, vec![arm], Arc::new(meta.finish())).unwrap();
+    let assigned = |x: &Table, text: &str| {
+        let is_a = json!({"===": [{"val": ["arm"]}, "a"]});
+        let e = expr(json!({"if": [is_a, text, "a"]}));
+        x.assign(&[values("arm", Values::Expr(&e))], &[], &settings)
+            .map(|(x, _)| x)
+    };
+    let y = assigned(&x, "b").unwrap();
+    let OwnedColumn::Factor(arm) = &y.columns()[0] else {
+        panic!("a categorical column");
+    };
+    assert_eq!(arm.codes()[..], [2, 1, i32::MIN]);
+    let e = assigned(&x, "c").map(|_| ()).unwrap_err();
+    assert_eq!(problems(e), [("not_a_level", "/arm/0".to_string())]);
+    let e = assigned(&staged(false), "b").map(|_| ()).unwrap_err();
+    assert_eq!(problems(e), [("column_type_changed", "/arm".to_string())]);
+}

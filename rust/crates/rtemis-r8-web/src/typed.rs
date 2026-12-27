@@ -26,11 +26,12 @@ use rtemis_r8::text::format_size;
 use rtemis_r8_io::{ReadTableOptions, WriteTableOptions, read_table, unread_columns, write_table};
 use rtemis_r8_shell::document::typed::{
     ArrayPlace, CellsAsked, ColumnAsked, ColumnsAsked, DistributionsAsked, ExtremesAsked,
-    NamesAsked, OrderAsked, PairsAsked, SampleAsked, SetAsked, UnpivotAsked, WriteAsked,
-    arrays_json, binding_json, by_asked, cells_asked, columns_asked, condition_asked,
-    distributions_asked, distributions_json, extremes_asked, file_asked, hash_json, names_asked,
-    new_names_asked, order_asked, pairs_asked, refusal_json, sample_asked, set_asked,
-    table_columns_json, table_json, unpivot_asked, unread_columns_json, write_asked, written_json,
+    LevelsChange, NamesAsked, OrderAsked, PairsAsked, RelevelAsked, SampleAsked, SetAsked,
+    UnpivotAsked, WriteAsked, arrays_json, binding_json, by_asked, cells_asked, columns_asked,
+    condition_asked, distributions_asked, distributions_json, extremes_asked, file_asked,
+    hash_json, names_asked, new_names_asked, order_asked, pairs_asked, refusal_json, relevel_asked,
+    sample_asked, set_asked, table_columns_json, table_json, unpivot_asked, unread_columns_json,
+    write_asked, written_json,
 };
 use rtemis_r8_shell::document::{End, OutputDocument, message_json};
 use rtemis_r8_shell::{Table, Value, call_fault_text, column_summaries, read_file};
@@ -317,6 +318,21 @@ impl Held {
                 read.assign_with_facts(&columns, &facts, &by, &settings)?
             }
         };
+        Ok((Held::whole(made), notes))
+    }
+
+    /// The table with the levels of a column as `asked` states them, those that the cells of
+    /// the rows hold among them. It shares the other columns with a table of every row, and
+    /// copies those of the rows at positions.
+    fn relevel(&self, asked: &RelevelAsked) -> Result<(Held, Notes), Refusal> {
+        let whole = self.whole_table()?;
+        let (column, settings) = (&*asked.column, Settings::default());
+        let (made, notes) = match &asked.change {
+            LevelsChange::Set(levels) => whole.set_levels(column, Some(&strs(levels)), &settings),
+            LevelsChange::Rename(NamesAsked { from, to }) => {
+                whole.rename_levels(column, &strs(from), &strs(to), &settings)
+            }
+        }?;
         Ok((Held::whole(made), notes))
     }
 
@@ -717,6 +733,13 @@ impl Host {
         self.keep_of(number, |x| {
             x.with_columns(|t| t.rename(&strs(&from), &strs(&to), &Settings::default()))
         })
+    }
+
+    /// `(levels, number) -> document`: the table with a column of other levels, or of levels
+    /// under new names.
+    pub fn relevel(&mut self, asked: &str, number: usize) -> String {
+        let asked = relevel_asked(asked);
+        self.keep_of(number, |x| x.relevel(&asked))
     }
 
     /// `(number, rows) -> document`: the table of the rows at the positions `rows`.

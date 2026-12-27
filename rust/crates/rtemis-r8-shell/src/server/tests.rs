@@ -445,7 +445,15 @@ fn a_completion_takes_the_names_that_the_file_binds_before() {
     let read = "labs = read_table(\"labs.csv\")\nlow = $\n";
     for (line, expected) in [
         ("la‸", &["labs"][..]),
-        ("x = l‸", &["x = labs", "x = low", "x = draw_line($0)"]),
+        (
+            "x = l‸",
+            &[
+                "x = labs",
+                "x = low",
+                "x = draw_line($0)",
+                "x = rename_levels($0)",
+            ],
+        ),
         ("filter(l‸)", &["filter(labs)", "filter(low)"]),
         ("labs |> fil‸", &["labs |> filter($0)"]),
         ("labs |> fil‸(crp > 1)", &["labs |> filter(crp > 1)"]),

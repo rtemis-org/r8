@@ -20,7 +20,7 @@ use std::borrow::Cow;
 pub struct PythonSyntax;
 
 /// The functions of a table that Python has as methods of `r8.Table`: `x.filter("n > 1")`.
-const METHODS: [&str; 14] = [
+const METHODS: [&str; 16] = [
     "R8::deduplicate",
     "R8::drop",
     "R8::filter",
@@ -30,8 +30,10 @@ const METHODS: [&str; 14] = [
     "R8::pairwise_cor",
     "R8::pivot",
     "R8::rename",
+    "R8::rename_levels",
     "R8::select",
     "R8::set",
+    "R8::set_levels",
     "R8::sort",
     "R8::summarize",
     "R8::unpivot",
@@ -410,6 +412,10 @@ fn translated(e: &CallExpr) -> CallExpr {
                 let argument = |(k, v): (String, CallExpr)| match (f, v) {
                     // `from` is a word of Python, so that `rename()` names no argument.
                     ("R8::rename", v) => (String::new(), v),
+                    ("R8::rename_levels", v) if k != "column" => (String::new(), v),
+                    ("R8::rename_levels" | "R8::set_levels", v) if k == "column" => {
+                        (String::new(), v)
+                    }
                     // A condition is r8's text.
                     (
                         "R8::filter",
