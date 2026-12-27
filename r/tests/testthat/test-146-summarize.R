@@ -1898,3 +1898,39 @@ test_that("rank() gives each row its place in its group, and refuses what has no
   e <- expect_error(r8summarize(x, calcs(z = rank(crp)), by = "site"))
   expect_match(conditionMessage(e), "max(rank(crp))", fixed = TRUE)
 })
+
+test_that("an ordered factor compares by the order of its levels, as in R", {
+  levels <- c("mild", "severe", "critical")
+  d <- data.frame(
+    stage = factor(c("severe", "critical", NA, "mild"), levels, ordered = TRUE),
+    first = factor(c("mild", "critical", "mild", "severe"), levels, ordered = TRUE),
+    grade = factor(c("low", "high", "low", "high"), c("low", "high"), ordered = TRUE),
+    arm = factor(c("a", "b", "a", "b"))
+  )
+  x <- r8to_raven(d)
+  for (e in expression(
+    stage > "mild",
+    stage >= "severe",
+    stage < "critical",
+    "severe" <= stage,
+    stage > first,
+    stage <= first
+  )) {
+    made <- eval(bquote(r8set(x, calcs(v = .(e)))))
+    expect_identical(made$v, eval(e, d), info = deparse1(e))
+  }
+  expect_identical(
+    r8filter(x, rule(stage > "mild"), verbosity = 0L)$stage,
+    d$stage[1:2]
+  )
+  refused <- list(
+    list(quote(stage > "sever"), "is not a level of `stage`"),
+    list(quote(arm > "a"), "`arm`, a factor whose levels have no order"),
+    list(quote(stage > grade), "whose levels differ"),
+    list(quote(stage > 2), "one of its levels")
+  )
+  for (case in refused) {
+    e <- expect_error(eval(bquote(r8filter(x, rule(.(case[[1L]]))))))
+    expect_match(conditionMessage(e), case[[2L]], fixed = TRUE)
+  }
+})

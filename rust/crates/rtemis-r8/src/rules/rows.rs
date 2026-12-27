@@ -637,6 +637,18 @@ impl<'a, A: Access<'a>, C: crate::ir::Column> RowScope for Held<'_, 'a, A, C> {
         let cells = self.t.column(name)?;
         cells.datetime_zone().and_then(|z| z.name().map(Into::into))
     }
+
+    fn held_levels(&self, name: &str) -> Option<Vec<Box<str>>> {
+        levels_held(self.t.column(name)?)
+    }
+}
+
+/// The levels of the factor `cells` in their order, `None` for another value and for a
+/// host form that encodes the labels of its cells.
+fn levels_held<'a, A: Access<'a>>(cells: A) -> Option<Vec<Box<str>>> {
+    let f = cells.factor(None, true).ok()?;
+    f.stated
+        .then(|| f.levels.iter().map(|l| (**l).into()).collect())
 }
 
 /// The columns of a table that a computation reads: those of the names
@@ -751,6 +763,10 @@ impl<'a, A: Access<'a>, C: crate::ir::Column> RowScope for Named<'_, 'a, A, C> {
     fn held_zone(&self, name: &str) -> super::zones::Zone {
         let cells = self.found(name).ok()?.1?;
         cells.datetime_zone().and_then(|z| z.name().map(Into::into))
+    }
+
+    fn held_levels(&self, name: &str) -> Option<Vec<Box<str>>> {
+        levels_held(self.found(name).ok()?.1?)
     }
 }
 
@@ -1432,7 +1448,7 @@ enum Column<'a, A> {
     Civil(A),
     /// A factor, with the place of each level in the declared order where the host's levels
     /// are an encoding of the labels.
-    Factor(Factor<'a, A>, Option<Vec<i32>>),
+    Factor(Factor<'a, A>, Option<DeclaredOrder>),
     Absent,
 }
 
@@ -2362,8 +2378,11 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 match a.factor(levels, ordered) {
                     Ok(f) => {
                         let declared = levels.filter(|_| ordered && !f.stated);
-                        let places = declared.map(|declared| places_in(&f.levels, declared));
-                        Column::Factor(f, places)
+                        let order = declared.map(|declared| DeclaredOrder {
+                            places: places_in(&f.levels, declared),
+                            levels: declared.into(),
+                        });
+                        Column::Factor(f, order)
                     }
                     Err(_) => Column::Absent,
                 }
@@ -3271,7 +3290,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         // The levels of a factor in their order, where the codes of the host have another.
         let places = match e {
             Expr::Cell(k) => match &self.columns[*k] {
-                Column::Factor(_, places) => places.as_deref(),
+                Column::Factor(_, order) => order.as_ref().map(|o| &*o.places),
                 _ => None,
             },
             _ => None,
@@ -3660,6 +3679,11 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     }
                     return Ok(Block::Bool(x));
                 }
+                if !matches!(op, Op::Eq | Op::Ne)
+                    && let Some(x) = self.compare_levels(e, op, args, lo..hi)?
+                {
+                    return Ok(Block::Bool(x));
+                }
                 self.compare(e, op, &one(0)?, &one(1)?, n)
             }
             Op::In => {
@@ -4025,15 +4049,83 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         codes: &[i32],
         f: impl Fn(&str) -> bool,
     ) -> Result<Vec<u8>, RowsNotEvaluated> {
+        self.by_place(e, levels.len(), codes, |i| f(&levels[i]))
+    }
+
+    /// What each of the `count` levels of a factor is under `f`, which takes its place
+    /// from 0, once for the evaluation.
+    fn by_place(
+        &self,
+        e: &Expr,
+        count: usize,
+        codes: &[i32],
+        f: impl Fn(usize) -> bool,
+    ) -> Result<Vec<u8>, RowsNotEvaluated> {
         let mut held = self.levels.borrow_mut();
         let of = match held.entry(std::ptr::from_ref(e) as usize) {
             Entry::Occupied(of) => of.into_mut(),
             Entry::Vacant(place) => {
-                let answers = levels.iter().map(|l| u8::from(f(l)));
+                let answers = (0..count).map(|i| u8::from(f(i)));
                 place.insert(LevelAnswers::new(memory::try_collect(answers, LEVELS)?))
             }
         };
         Ok(of.of_codes(codes))
+    }
+
+    /// The comparison `op` of two operands of which one is a column of an ordered factor,
+    /// by the order of its levels, and the other one of its levels or a factor of the same
+    /// levels; `None` for other operands.
+    fn compare_levels(
+        &self,
+        e: &Expr,
+        op: Op,
+        args: &[Expr],
+        rows: std::ops::Range<usize>,
+    ) -> Result<Option<Vec<u8>>, RowsNotEvaluated> {
+        let factor = |e: &Expr| match e {
+            Expr::Cell(k) => match &self.columns[*k] {
+                Column::Factor(f, order) => Some((*k, f, order.as_ref())),
+                _ => None,
+            },
+            _ => None,
+        };
+        let [a, b] = args else { return Ok(None) };
+        // Whether the literal is the first operand, which turns the comparison round.
+        let (column, text, turned) = match (factor(a), factor(b), a, b) {
+            (Some(x), None, _, Expr::Lit(Scalar::Str(t))) => (x, t, false),
+            (None, Some(x), Expr::Lit(Scalar::Str(t)), _) => (x, t, true),
+            (Some((i, _, x)), Some((j, _, y)), ..) => {
+                let (x, y) = (x.map(|o| &*o.places), y.map(|o| &*o.places));
+                let a = self.cells(i, rows.start, rows.end);
+                let b = self.cells(j, rows.start, rows.end);
+                let key =
+                    |b: &Block<'_, '_>, places, i| order_key(b, places, i).unwrap_or(MISSING_KEY);
+                let answers = (0..rows.len()).map(|i| match (key(&a, x, i), key(&b, y, i)) {
+                    (MISSING_KEY, _) | (_, MISSING_KEY) => NA,
+                    (x, y) => u8::from(holds(op, x.cmp(&y))),
+                });
+                return Ok(Some(answers.collect()));
+            }
+            _ => return Ok(None),
+        };
+        let (k, f, order) = column;
+        // Sought once for the evaluation, with the answers of the levels.
+        let sought = std::cell::LazyCell::new(|| {
+            let at = match order {
+                Some(o) => o.levels.iter().position(|l| **l == **text),
+                None => f.levels.iter().position(|l| **l == **text),
+            };
+            at.map_or(0, |at| at as i32 + 1)
+        });
+        let Block::Label(codes, levels) = self.cells(k, rows.start, rows.end) else {
+            return Ok(None);
+        };
+        let answer = |i: usize| {
+            let at = order.map_or(i as i32 + 1, |o| o.places[i]);
+            let found = at.cmp(&*sought);
+            holds(op, if turned { found.reverse() } else { found })
+        };
+        self.by_place(e, levels.len(), &codes, answer).map(Some)
     }
 
     /// What the strings of the column `k` in the rows `lo..hi` are under `f`, and under
@@ -4141,14 +4233,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             let holds = super::eval::scalar_eq(x, y) == (op == Op::Eq);
             return Ok(Block::Bool(vec![u8::from(holds); n]));
         }
-        let ordered = |o: Ordering| match op {
-            Op::Eq => o == Ordering::Equal,
-            Op::Ne => o != Ordering::Equal,
-            Op::Lt => o == Ordering::Less,
-            Op::Le => o != Ordering::Greater,
-            Op::Gt => o == Ordering::Greater,
-            _ => o != Ordering::Less,
-        };
+        let ordered = |o: Ordering| holds(op, o);
         let cell = |x: Result<bool, u8>| match x {
             Ok(b) => u8::from(b),
             Err(s) => logical_of_state(s),
@@ -4321,6 +4406,26 @@ fn values_of<'e, 'a>(
             .collect(),
         ),
         Values::Texts(v) => Block::Text(at.map(|k| Cow::Owned(v[k].clone())).collect(), st),
+    }
+}
+
+/// The declared order of the levels of a factor whose host form encodes the labels of its
+/// cells, whose codes are then in another order.
+struct DeclaredOrder {
+    /// The place of each level of the encoding in the declared order ([`places_in()`]).
+    places: Vec<i32>,
+    levels: Box<[Box<str>]>,
+}
+
+/// Whether the comparison `op` holds of two operands in the order `o`.
+fn holds(op: Op, o: std::cmp::Ordering) -> bool {
+    match op {
+        Op::Eq => o.is_eq(),
+        Op::Ne => o.is_ne(),
+        Op::Lt => o.is_lt(),
+        Op::Le => o.is_le(),
+        Op::Gt => o.is_gt(),
+        _ => o.is_ge(),
     }
 }
 

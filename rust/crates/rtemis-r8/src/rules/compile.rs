@@ -384,6 +384,12 @@ pub trait RowScope {
     fn held_zone(&self, _name: &str) -> Zone {
         None
     }
+    /// The levels of the factor that the column `name` holds, in their order, for a
+    /// column of `type_factor_open()`: `None` where no value is read, and where the
+    /// host form lists the levels in another order than theirs.
+    fn held_levels(&self, _name: &str) -> Option<Vec<Box<str>>> {
+        None
+    }
 }
 
 /// The cell of the declared column `f`, and its unit.
@@ -667,6 +673,13 @@ fn levels(ty: &FieldType) -> Option<&[Box<str>]> {
         _ => None,
     }
 }
+
+/// The words of the messages of a comparison by levels, and of `rank()`, for the types of
+/// its operands.
+const ORDERED_FACTOR: &str = "an ordered factor";
+const ORDERED_FACTORS: &str = "ordered factors";
+const UNORDERED_FACTOR: &str = "a factor whose levels have no order";
+const DECLARE_ORDER: &str = "declare the factor as ordered, if its levels have an order";
 
 /// Whether `==` compares values of the types `a` and `b`, which `in`,
 /// `subset()`, and `disjoint()` ask of their items too.
@@ -1864,6 +1877,116 @@ impl Compiler<'_> {
         }
     }
 
+    /// The column that `e` names, where it is a factor, and whether its levels have an
+    /// order.
+    fn factor_cell(&self, e: &Expr) -> Option<(&Cell, bool)> {
+        let Expr::Cell(k) = e else { return None };
+        let c = &self.cells[*k];
+        let (_, ordered) = unwrap_option(&c.ty).factor_parts()?;
+        Some((c, ordered))
+    }
+
+    /// The levels of the factor `c` in their order: those that its type states, or those
+    /// that the table holds.
+    fn levels_of(&self, c: &Cell) -> Option<Vec<Box<str>>> {
+        match (levels(&c.ty), &self.names) {
+            (Some(stated), _) => Some(stated.to_vec()),
+            (None, Names::Columns { columns, .. }) => columns.held_levels(&c.name),
+            (None, Names::Fields(_)) => None,
+        }
+    }
+
+    /// Whether the comparison `op` of `args`, compiled as `parts`, orders the cells of a
+    /// factor, by the order of its levels. The factor is ordered, and is compared with one
+    /// of its levels or with a factor of the same levels in the same order; another
+    /// comparison of a factor is refused.
+    fn by_levels(
+        &mut self,
+        op: Operator,
+        parts: &[(Expr, Ty)],
+        path: &str,
+        args: &[&Logic],
+    ) -> bool {
+        let of = |e: &Expr| self.factor_cell(e).map(|(c, ordered)| (c.clone(), ordered));
+        let factors = [of(&parts[0].0), of(&parts[1].0)];
+        let Some(at) = factors.iter().position(Option::is_some) else {
+            return false;
+        };
+        if let Some(i) = (0..2).find(|&i| matches!(factors[i], Some((_, false)))) {
+            let fault = Fault::wrong(
+                Shape::Operand,
+                op,
+                "must compare",
+                phrase!["numbers, dates, date-times, or ", ORDERED_FACTORS],
+            )
+            .found(phrase![expr(args[i]), ", ", UNORDERED_FACTOR])
+            .hint(DECLARE_ORDER);
+            self.error("rule_type", &format!("{path}/{i}"), fault);
+            return true;
+        }
+        let of = |i: usize| factors[i].as_ref().map(|(c, _)| (c, self.levels_of(c)));
+        let unstated = |i: usize| {
+            Fault::wrong(
+                Shape::Operand,
+                op,
+                "must compare",
+                phrase![ORDERED_FACTORS, " whose levels are listed in their types"],
+            )
+            .found(phrase![expr(args[i]), ", whose type lists no levels"])
+            .hint(phrase![
+                "list the levels of ",
+                expr(args[i]),
+                " in its type, in their order"
+            ])
+        };
+        let (other, operand) = (1 - at, &parts[1 - at]);
+        let fault = match (of(at), of(other), &operand.0) {
+            (Some((_, None)), _, _) => Some((at, "rule_type", unstated(at))),
+            (_, Some((_, None)), _) => Some((other, "rule_type", unstated(other))),
+            (Some((_, Some(a))), Some((_, Some(b))), _) => (a != b).then(|| {
+                let fault = Fault::wrong(
+                    Shape::Operand,
+                    op,
+                    "must compare",
+                    phrase![ORDERED_FACTORS, " of the same levels, in the same order"],
+                );
+                let found = phrase![
+                    expr(args[at]),
+                    " and ",
+                    expr(args[other]),
+                    ", whose levels differ"
+                ];
+                (other, "rule_type", fault.found(found))
+            }),
+            (Some((c, Some(known))), None, Expr::Lit(Scalar::Str(text))) => {
+                (!known.iter().any(|l| **l == **text)).then(|| {
+                    let fault = Fault::unknown_level(text, &c.name, &known, c.sensitive);
+                    (other, "rule_level", fault)
+                })
+            }
+            // An operand with an error of its own has the type of any value.
+            (_, _, Expr::Lit(Scalar::Null)) => None,
+            _ => {
+                let fault = Fault::required(
+                    Shape::Operand,
+                    expr(args[at]),
+                    "must be compared with",
+                    phrase![
+                        "one of its levels, or ",
+                        ORDERED_FACTOR,
+                        " of the same levels"
+                    ],
+                );
+                let found = phrase![expr(args[other]), ", which is ", &operand.1];
+                Some((other, "rule_type", fault.found(found)))
+            }
+        };
+        if let Some((i, code, fault)) = fault {
+            self.error(code, &format!("{path}/{i}"), fault);
+        }
+        true
+    }
+
     /// `mean`, `sum`, `median`, `min`, `max`, `n`, or `count` in a rule that
     /// reads rows: over all rows of every operand, or over the rows of each
     /// group. `na_rm` around the operands leaves out their missing cells.
@@ -2168,12 +2291,9 @@ impl Compiler<'_> {
         path: &str,
     ) -> (Expr, Ty) {
         let (x, t) = parts.remove(0);
-        let factor = match &x {
-            Expr::Cell(k) => unwrap_option(&self.cells[*k].ty).factor_parts(),
-            _ => None,
-        };
-        let is_ordered = match (&factor, &t) {
-            (Some((_, ordered)), _) => *ordered,
+        let factor = self.factor_cell(&x).map(|(_, ordered)| ordered);
+        let is_ordered = match (factor, &t) {
+            (Some(ordered), _) => ordered,
             (None, t) => matches!(
                 t,
                 Ty::Number { .. }
@@ -2190,12 +2310,12 @@ impl Compiler<'_> {
                 Shape::Operand,
                 Operator::Rank,
                 "must take",
-                "numbers, dates, date-times, or an ordered factor",
+                phrase!["numbers, dates, date-times, or ", ORDERED_FACTOR],
             );
             let fault = match of_factor {
                 true => fault
-                    .found(phrase![expr(arg), ", a factor whose levels have no order"])
-                    .hint("declare the factor as ordered, if its levels have an order"),
+                    .found(phrase![expr(arg), ", ", UNORDERED_FACTOR])
+                    .hint(DECLARE_ORDER),
                 false => fault.found(&t),
             };
             return self.error("rule_type", &format!("{path}/0"), fault);
@@ -3219,7 +3339,12 @@ impl Compiler<'_> {
             Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge | Op::In
         ) {
             self.read_dates(&mut parts, path, &|_| true, None);
-            self.labels(&parts, path);
+            if matches!(code, Op::Eq | Op::Ne | Op::In) {
+                self.labels(&parts, path);
+            } else if self.by_levels(op, &parts, path, args) {
+                let operands = parts.into_iter().map(|(e, _)| e).collect();
+                return (Expr::Op(code, operands), Ty::Bool);
+            }
         }
         if matches!(code, Op::In | Op::Subset) {
             self.read_dates_of_items(&mut parts, path);

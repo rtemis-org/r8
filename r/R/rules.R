@@ -44,7 +44,9 @@
 #'
 #' @section Rows:
 #' A rule of a [new_table_type()] or a [type_table()] reads the cells of one row by the
-#' names of the columns; the cell of a factor is its label. A rule also chooses the
+#' names of the columns; the cell of a factor is its label. The cells of an ordered
+#' factor compare by the order of its levels, with a level, as in `stage > "II"`, or with
+#' another factor of the same levels. A rule also chooses the
 #' rows of a table ([r8filter()]), and then the aggregates of [calc()] read whole
 #' columns. `pmin()` and `pmax()` are of the cells of a row.
 #'

@@ -7969,6 +7969,55 @@
           }
         ]
       }
+    },
+    {
+      "id": "order-of-open-levels",
+      "description": "A rule of a type that leaves the levels of an ordered factor open has no order to compare by.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "table",
+            "name": "Staged",
+            "version": 1,
+            "columns": [
+              {
+                "name": "stage",
+                "type": {
+                  "kind": "factor_open",
+                  "ordered": true
+                }
+              }
+            ],
+            "rules": [
+              {
+                "id": "R",
+                "invariant": {
+                  ">": [
+                    {
+                      "val": [
+                        "stage"
+                      ]
+                    },
+                    "I"
+                  ]
+                },
+                "description": "Message."
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/types/0/rules/0/invariant/>/0"
+          }
+        ]
+      }
     }
   ]
 }
