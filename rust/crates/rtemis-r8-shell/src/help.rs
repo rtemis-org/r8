@@ -371,6 +371,84 @@ pub(crate) fn example(function: &str) -> Option<String> {
     Some(format!("labs |> {function}({arguments}"))
 }
 
+/// The pages that lead to each other, each pair once: at most four for a function.
+const SEE_ALSO: &[(&str, &str)] = &[
+    ("read", "read_table"),
+    ("read", "write"),
+    ("read_table", "write_table"),
+    ("write", "write_table"),
+    ("filter", "select"),
+    ("filter", "sort"),
+    ("select", "drop"),
+    ("select", "rename"),
+    ("set", "rename"),
+    ("set", "summarize"),
+    ("summarize", "distribution"),
+    ("summarize", "draw_bar"),
+    ("inspect", "type_of"),
+    ("inspect", "distribution"),
+    ("deduplicate", "n_distinct"),
+    ("cor", "pairwise_cor"),
+    ("cor", "draw_scatter"),
+    ("draw_histogram", "distribution"),
+    ("draw_histogram", "draw_boxplot"),
+    ("draw_line", "draw_scatter"),
+    ("draw_line", "draw_survival"),
+    ("draw_boxplot", "quantile"),
+    ("quantile", "median"),
+    ("median", "mean"),
+    ("mean", "sum"),
+    ("mean", "sd"),
+    ("sd", "variance"),
+    ("min", "max"),
+    ("min", "pmin"),
+    ("max", "pmax"),
+    ("pmin", "pmax"),
+    ("first", "last"),
+    ("n", "count"),
+    ("n", "n_missing"),
+    ("n_missing", "is_missing"),
+    ("is_missing", "coalesce"),
+    ("round", "floor"),
+    ("round", "ceiling"),
+    ("round", "trunc"),
+    ("round", "as_integer"),
+    ("floor", "ceiling"),
+    ("floor", "floor_div"),
+    ("abs", "sign"),
+    ("log", "exp"),
+    ("contains", "starts_with"),
+    ("contains", "matches"),
+    ("starts_with", "ends_with"),
+    ("matches", "replace_matches"),
+    ("matches", "extract_match"),
+    ("extract_match", "extract_part"),
+    ("replace", "replace_matches"),
+    ("to_lowercase", "to_uppercase"),
+    ("parse_double", "parse_date"),
+    ("parse_double", "as_double"),
+    ("as_integer", "as_double"),
+    ("is_finite", "is_nan"),
+];
+
+/// The functions that [`SEE_ALSO`] pairs with `function`, each with what it does.
+fn see_also(function: &str) -> Vec<(&'static str, String)> {
+    let other = |&(a, b): &(&'static str, &'static str)| match function {
+        f if f == a => Some(b),
+        f if f == b => Some(a),
+        _ => None,
+    };
+    let about = |name| match HELP.iter().find(|a| a.name == name) {
+        Some(about) => Some((name, about.does.to_string())),
+        None => words::help_of(name).map(|h| (name, h.about)),
+    };
+    SEE_ALSO
+        .iter()
+        .filter_map(other)
+        .filter_map(about)
+        .collect()
+}
+
 impl Session {
     /// The help of the function `topic`, one of a calculation such as `mean` too, or that
     /// of the prompt where `topic` is empty, or how a statement is written for `syntax`, laid
@@ -441,7 +519,9 @@ impl Session {
     /// of neither.
     pub fn function_help(&self, function: &str) -> Option<FunctionHelp> {
         let Some(about) = HELP.iter().find(|a| a.name == function) else {
-            return words::help_of(function);
+            let help = words::help_of(function)?;
+            let see_also = see_also(function);
+            return Some(FunctionHelp { see_also, ..help });
         };
         let (params, positional, _) = self.declaration(function)?;
         let first = positional.unwrap_or(params.len());
@@ -461,6 +541,7 @@ impl Session {
             more: about.more,
             returns: about.returns.into(),
             arguments,
+            see_also: see_also(function),
         })
     }
 }
@@ -486,6 +567,8 @@ pub struct FunctionHelp {
     /// The arguments: those that a call gives by position or by name, then those by name
     /// alone, `verbosity` last.
     pub arguments: Vec<ArgumentHelp>,
+    /// The functions whose pages it leads to, each with what it does.
+    pub see_also: Vec<(&'static str, String)>,
 }
 
 /// The help of an argument, in its parts, whose texts hold code between backticks.
@@ -615,9 +698,13 @@ impl FunctionHelp {
                 }
             }
         }
+        out.see_also(heading("See also"), &self.see_also);
         out
     }
 }
+
+/// The lines of a terminal that the help of a function keeps within.
+const SCREEN: usize = 44;
 
 /// What a part of a help is, by which a host draws it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1107,6 +1194,30 @@ impl HelpText {
         }
     }
 
+    /// The functions `others` after `lead`: each on a line with what it does where the screen
+    /// has the room, and else the names alone.
+    fn see_also(&mut self, mut lead: HelpLine, others: &[(&str, String)]) {
+        if others.is_empty() {
+            return;
+        }
+        self.blank();
+        let name = |name: &str| (HelpPart::Function, name.to_string());
+        if self.lines.len() + others.len() > SCREEN {
+            for (i, (other, _)) in others.iter().enumerate() {
+                let comma = (HelpPart::Plain, ", ".to_string());
+                lead.extend((i > 0).then_some(comma));
+                lead.push(name(other));
+            }
+            return self.line(lead);
+        }
+        let indent = width(&lead);
+        let widest = others.iter().map(|(n, _)| n.len()).max().unwrap_or(0);
+        for (other, does) in others {
+            lead.extend([name(other), space(widest + 2 - other.len())]);
+            self.paragraph(std::mem::replace(&mut lead, vec![space(indent)]), does);
+        }
+    }
+
     /// A name in a column of `widest` characters, and what it does.
     fn entry(&mut self, (part, name): (HelpPart, &str), widest: usize, does: &str) {
         let name = (part, format!("{name:widest$}"));
@@ -1148,16 +1259,16 @@ mod tests {
             // every function and command.
             let most = match topic {
                 "" => 50,
-                "read_table" => 65,
+                "read_table" => 67,
                 "join" => 46,
                 "set" => 51,
-                "draw_scatter" => 115,
-                "draw_bar" => 85,
-                "draw_boxplot" => 90,
-                "draw_line" => 85,
-                "draw_histogram" => 80,
-                "draw_survival" => 80,
-                _ => 44,
+                "draw_scatter" => 117,
+                "draw_bar" => 87,
+                "draw_boxplot" => 92,
+                "draw_line" => 87,
+                "draw_histogram" => 82,
+                "draw_survival" => 82,
+                _ => SCREEN,
             };
             assert!(
                 text.lines().count() <= most,
@@ -1169,6 +1280,32 @@ mod tests {
                 assert_eq!(line.trim_end(), line, "{topic}");
             }
         }
+    }
+
+    #[test]
+    fn a_pair_of_pages_leads_both_ways_and_stands_once() {
+        let session = Session::new();
+        let page = |f: &str| session.function_help(f).unwrap_or_else(|| panic!("{f}"));
+        for (i, (a, b)) in SEE_ALSO.iter().enumerate() {
+            assert_ne!(a, b);
+            let rest = &SEE_ALSO[i + 1..];
+            assert!(
+                !rest.contains(&(a, b)) && !rest.contains(&(b, a)),
+                "{a} {b}"
+            );
+            for (from, to) in [(a, b), (b, a)] {
+                let others = page(from).see_also;
+                assert!(others.contains(&(to, page(to).about)), "{from}: {others:?}");
+                assert!(others.len() <= 4, "{from}: {others:?}");
+            }
+        }
+        let text = |topic| session.help(topic).expect("a help").to_string();
+        let short = "\n\nSee also  read         reads ";
+        assert!(text("write").contains(short), "{}", text("write"));
+        // A long page holds the names alone.
+        let long = "\n\nSee also  read, write_table";
+        assert!(text("read_table").ends_with(long), "{}", text("read_table"));
+        assert!(!text("remove").contains("See also"));
     }
 
     #[test]
@@ -1204,8 +1341,12 @@ mod tests {
                 .filter(move |(part, _)| *part == of);
             parts.map(|(_, text)| &**text).collect::<Vec<_>>()
         };
-        assert_eq!(parts(HelpPart::Function), ["filter", "filter"]);
-        assert_eq!(parts(HelpPart::Strong), ["Usage", "Examples", "Returns"]);
+        let functions = ["filter", "filter", "select", "sort"];
+        assert_eq!(parts(HelpPart::Function), functions);
+        assert_eq!(
+            parts(HelpPart::Strong),
+            ["Usage", "Examples", "Returns", "See also"]
+        );
         assert_eq!(
             parts(HelpPart::Argument),
             ["x", "rule", "n_threads", "verbosity"].repeat(2)
