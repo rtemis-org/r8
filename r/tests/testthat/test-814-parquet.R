@@ -147,7 +147,11 @@ test_that("what a Parquet file cannot hold, and the arguments of CSV, are refuse
   )) {
     expect_match(m, line, fixed = TRUE)
   }
-  expect_match(m, "columns = c(\"id\", \"x\")) reads the other columns", fixed = TRUE)
+  expect_match(
+    m,
+    "columns = c(\"id\", \"x\")) reads the other columns",
+    fixed = TRUE
+  )
   expect_match(
     m,
     "x <- as.data.frame(d[, setdiff(names(d), c(\"s\", \"l\"))]); r8set_types(x, types = )",
@@ -207,7 +211,7 @@ test_that("`columns` reads some columns of a file, in the order given", {
   refuses_file(
     r8read_table(g, columns = "idd"),
     "`idd` is not a column",
-    "r8_argument_error"
+    "r8_error_unknown_column"
   )
   refuses_file(
     r8read_table(g, columns = c("id", "id")),
@@ -219,16 +223,29 @@ test_that("`columns` reads some columns of a file, in the order given", {
   refuses_file(
     r8read_table(h, columns = "id"),
     "line 3",
-    "r8_value_error"
+    "r8_error_lines_unequal"
   )
 
   # A column that the type requires and the call leaves out is missing.
   labs <- type_table(columns = list(id = type_character(), n = type_integer()))
   expect_identical(
     names(r8read_table(g, columns = c("n", "id"), type = labs, verbosity = 0L)),
+    c("n", "id")
+  )
+  # A named type puts its own columns in its order.
+  Labs <- new_table_type(
+    "Labs",
+    columns = list(id = type_character(), n = type_integer())
+  )
+  expect_identical(
+    names(r8read_table(g, columns = c("n", "id"), type = Labs, verbosity = 0L)),
     c("id", "n")
   )
-  expect_error(r8read_table(g, columns = "id", type = labs), "`n`", fixed = TRUE)
+  expect_error(
+    r8read_table(g, columns = "id", type = labs),
+    "`n`",
+    fixed = TRUE
+  )
   report <- r8check_file(g, labs, columns = c("id", "n"))
   expect_identical(report$columns$column, c("id", "n"))
   expect_identical(nrow(report$unread), 0L)

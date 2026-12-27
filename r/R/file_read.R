@@ -16,7 +16,8 @@
 #' With `columns`, a read takes the columns that it names and leaves the others: a cell
 #' that does not read, a column of Parquet without a type of R8, and a header without a
 #' name or with a repeated one are no error where `columns` does not name the column. The
-#' columns are in the order of `columns`, after those that `type` declares, in its order.
+#' columns are in the order of `columns`; a type of [new_table_type()] puts those that it
+#' declares first, in its order.
 #' A column that `type` requires and `columns` leaves out is missing, as one that the
 #' file lacks is, and the other arguments name columns of `columns`.
 #'
@@ -468,7 +469,7 @@ r8read_table <- function(
 #' @return `NULL` for a file of another format or a file that does not exist,
 #'   which the read refuses after the other arguments; otherwise a list: `file`,
 #'   the open file; and `key`, the text of the key `r8`, or `NULL`; signals
-#'   `r8_file_error` for a file that does not open, and `r8_argument_error` for a
+#'   `r8_file_error` for a file that does not open, and `r8_value_error` for a
 #'   name in `columns` that is no column of the file.
 #'
 #' @keywords internal

@@ -258,7 +258,7 @@ test_that("a read of some columns by a descriptor is a selection of its table", 
         r8read_table(p, columns = every[[2L]]),
         classes = "r8_progress"
       ),
-      class = "r8_conversion"
+      class = "r8_info_type_changed"
     )
   }
 })
