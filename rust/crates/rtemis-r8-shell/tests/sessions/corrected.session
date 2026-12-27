@@ -329,10 +329,7 @@ r8> labs |> summarize({c: all(crp > 0)})
                           ^^^^^^^^^^^^
   Suggestion: write `count(crp > 0) == n()` to ask whether it is true in every row
 r8> all([1, 2, 3], is_missing)
-`all()` must be left out, since r8 calculates with single values and with columns, not with a list. [statement_unsupported]
-    all([1, 2, 3], is_missing)
-    ^^^^^^^^^^^^^^^^^^^^^^^^^^
-  Suggestion: write its value, such as `2` for the length of a list of 2 values
+false
 r8> all([1, 2, 3], |v| .x > 0)
 Each item must be read by the name that the function gives it, `v`, not `.x`. [rule_closure]
     all([1, 2, 3], |v| .x > 0)
@@ -368,15 +365,9 @@ r8> labs |> set({a: ifelse(crp > 3, 1, 2)})
                     ^^^^^^^^^^^^^^^^^^^^^
   Suggestion: write `if crp > 3 { 1 } else { 2 }`
 r8> min(1, 2)
-`min()` must read a column of a table. [statement_unsupported]
-    min(1, 2)
-    ^^^^^^^^^
-  Suggestion: write it in a function that takes a table, such as `labs |> summarize({min_crp: min(crp)})`
+1
 r8> cor([1.0, 2.0], [2.0, 1.0])
-`cor()` must read columns of a table. [statement_unsupported]
-    cor([1.0, 2.0], [2.0, 1.0])
-    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  Suggestion: write it in a function that takes a table, such as `labs |> summarize({r: cor(age, crp)})`
+-1.0
 r8> as_integer(3.5)
 `as_integer(3.5)` must have a value, not an integer made of a number that is not whole. [expression_no_value]
     as_integer(3.5)

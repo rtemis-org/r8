@@ -935,45 +935,6 @@ pub(crate) fn needless_mark(
     hinted(refusal, write(written.as_deref().unwrap_or(meant))).corrected_by(corrected)
 }
 
-/// The function `op`, which reads a column of a table or a list whole, in a
-/// calculation outside a table.
-pub(crate) fn reads_many(op: Operator, at: SourceSpan) -> Refusal {
-    if matches!(op, Operator::Length | Operator::All | Operator::Any) {
-        let why =
-            "left out, since r8 calculates with single values and with columns, not with a list";
-        let refusal = must(UNSUPPORTED, at, Part::Op(op), "must be", why);
-        let hint = [
-            Part::Words("write its value, such as "),
-            code("2"),
-            Part::Words(" for the length of a list of 2 values"),
-        ];
-        return hinted(refusal, phrase(hint));
-    }
-    // The call reads one column by the function of the user.
-    let one_column = (rtemis_r8_parser::r8_spelling(op, rtemis_r8_parser::Form::Function))
-        .filter(|_| rtemis_r8::rules::operand_counts(op).is_none_or(|n| n.contains(&1)))
-        .unwrap_or("mean");
-    let (reads, call) = match op {
-        Operator::N => ("the rows of a table", "labs |> summarize({n: n()})".into()),
-        Operator::Cor => (
-            "columns of a table",
-            "labs |> summarize({r: cor(age, crp)})".into(),
-        ),
-        _ => (
-            "a column of a table",
-            format!("labs |> summarize({{{one_column}_crp: {one_column}(crp)}})"),
-        ),
-    };
-    let refusal = must(UNSUPPORTED, at, Part::Op(op), "must read", reads);
-    hinted(
-        refusal,
-        phrase([
-            Part::Words("write it in a function that takes a table, such as "),
-            code(&call),
-        ]),
-    )
-}
-
 /// The calculation that the text writes as `written`, whose result is `found` in place of `expected`, with
 /// the reason `why` and the suggestion `hint`.
 fn result(

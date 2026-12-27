@@ -131,12 +131,30 @@ fn shape_at(e: &Logic, names: &[(&str, ArrayShape)], at: &str) -> Result<ArraySh
             fault.found(Part::Cause(given)),
         ));
     }
+    if of_single_values(op, args, &shapes).is_some() {
+        if args.len() > 1 {
+            return Ok(ArrayShape::Single);
+        }
+        // `pmax()` leaves out no missing value.
+        let expected = "an array to leave out missing values";
+        let fault = Fault::wrong(Shape::Operand, op, "must take", expected);
+        let fault = fault.found("single values alone");
+        let fault = fault.hint_of(over_an_array(op, args));
+        return Err(RuleError::new("rule_na_rm", at, fault));
+    }
     let array_among = |n: usize| shapes.iter().take(n).position(|x| x.is_array());
     match reading(op, &shapes) {
         Reading::Rows => {
             let fault = Fault::wrong(Shape::Place, op, "must read", "the rows of a table");
             let counts = matches!(op, Operator::N | Operator::Count);
-            let hint = phrase![Operator::Length, " gives the number of items of an array"];
+            let hint = phrase![
+                "count the rows of a table with ",
+                op,
+                " in ",
+                Part::Function("R8::summarize"),
+                ", and the items of an array with ",
+                Operator::Length
+            ];
             let fault = fault.hint_of(counts.then_some(hint));
             Err(RuleError::new("rule_aggregate", at, fault))
         }
@@ -187,11 +205,9 @@ fn shape_of_each(
     let [of, function] = args else {
         let fault = Fault::wrong(Shape::Arity, op, "must take", "an array and a function");
         let given = pluralize(args.len() as u64, "argument", "arguments");
-        return Err(RuleError::new(
-            "rule_arity",
-            at,
-            fault.found(Part::Cause(given)),
-        ));
+        let fault = fault.found(Part::Cause(given));
+        let fault = fault.hint_of(test_in_one(op, args, names));
+        return Err(RuleError::new("rule_arity", at, fault));
     };
     let below = |i: usize| operand_path(at, op, i);
     let shape = shape_at(of, names, &below(0))?;
@@ -286,6 +302,74 @@ fn one_length(e: &Logic, shapes: &[ArrayShape], at: &str) -> Result<ArrayShape, 
 /// without a name stands in the others, inside which the element would have no name of its
 /// own.
 fn test_of_items(op: Operator, args: &[Logic], i: usize, shapes: &[ArrayShape]) -> Option<Phrase> {
+    let closure = closure_of(op, args, i, shapes)?;
+    let test = |of| {
+        let call = crate::ir::build::call(of, vec![args[i].clone(), closure.clone()]);
+        Part::Expr(Box::new(call))
+    };
+    let (any, all) = (test(Operator::Any), test(Operator::All));
+    Some(match op {
+        Operator::StrictEq => phrase!["to test every item, write ", all],
+        Operator::StrictNe => phrase!["to test whether an item differs, write ", any],
+        _ => phrase!["to test the items, write ", any, " or ", all],
+    })
+}
+
+/// `min()` and `max()` of two or more single values as the operation that goes item by
+/// item, `pmin()` or `pmax()`; `None` for any other. Over the items of an array at once,
+/// `max(.x, 2)` is then the larger of each item and 2, and never the largest item.
+pub(crate) fn of_single_values(
+    op: Operator,
+    args: &[Logic],
+    shapes: &[ArrayShape],
+) -> Option<Operator> {
+    let of = match op {
+        Operator::Min => Operator::Pmin,
+        Operator::Max => Operator::Pmax,
+        _ => return None,
+    };
+    let count = match args {
+        [Logic::Call { op, args }] if *op == Operator::NaRm => args.len(),
+        args => args.len(),
+    };
+    (count > 1 && !shapes.iter().any(|x| x.is_array())).then_some(of)
+}
+
+/// `max([missing, 9], skip_missing = true)` for `op` of the constants of `args`, a call with
+/// `skip_missing`; `None` where an operand is no constant, which no array literal holds.
+fn over_an_array(op: Operator, args: &[Logic]) -> Option<Phrase> {
+    let [Logic::Call { args, .. }] = args else {
+        return None;
+    };
+    let is_single = |x: &Logic| x.is_constant() && !matches!(x, Logic::Call { .. });
+    if !args.iter().all(is_single) || args.iter().all(|x| *x == Logic::Null) {
+        return None;
+    }
+    let array = crate::ir::build::call(Operator::NaRm, vec![Logic::array(args.clone())]);
+    let call = crate::ir::build::call(op, vec![array]);
+    Some(phrase!["write ", expr(&call)])
+}
+
+/// `any(x > 1)` or `all(x > 1)`, `op` of the one operand `args`, as `op` takes it:
+/// `any(x, .x > 1)`; `None` where the operand is no test of one array.
+fn test_in_one(op: Operator, args: &[Logic], names: &[(&str, ArrayShape)]) -> Option<Phrase> {
+    let (Operator::Any | Operator::All, [Logic::Call { op: of, args }]) = (op, args) else {
+        return None;
+    };
+    let shapes: Result<Vec<_>, _> = args.iter().map(|x| shape_of(x, names)).collect();
+    let shapes = shapes.ok()?;
+    let Reading::Test(n) = reading(*of, &shapes) else {
+        return None;
+    };
+    let i = shapes.iter().take(n).position(|x| x.is_array())?;
+    let closure = closure_of(*of, args, i, &shapes)?;
+    let call = crate::ir::build::call(op, vec![args[i].clone(), closure]);
+    Some(phrase!["write ", expr(&call)])
+}
+
+/// The function of an item that does what `op` does with the operand `i` of `args`, as
+/// [`test_of_items()`] states it.
+fn closure_of(op: Operator, args: &[Logic], i: usize, shapes: &[ArrayShape]) -> Option<Logic> {
     fn holds_closure(e: &Logic) -> bool {
         matches!(e, Logic::Closure(_)) || e.operands().iter().any(holds_closure)
     }
@@ -301,15 +385,6 @@ fn test_of_items(op: Operator, args: &[Logic], i: usize, shapes: &[ArrayShape]) 
         Operator::If => Logic::element(),
         op => crate::ir::build::call(op, operands),
     };
-    let closure = Logic::Closure(Box::new(Closure::new(Spelling::Dot, body)));
-    let test = |of| {
-        let call = crate::ir::build::call(of, vec![args[i].clone(), closure.clone()]);
-        Part::Expr(Box::new(call))
-    };
-    let (any, all) = (test(Operator::Any), test(Operator::All));
-    Some(match op {
-        Operator::StrictEq => phrase!["to test every item, write ", all],
-        Operator::StrictNe => phrase!["to test whether an item differs, write ", any],
-        _ => phrase!["to test the items, write ", any, " or ", all],
-    })
+    let closure = Closure::new(Spelling::Dot, body);
+    Some(Logic::Closure(Box::new(closure)))
 }

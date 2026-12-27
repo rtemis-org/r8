@@ -30,7 +30,7 @@ use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
 use rtemis_r8_lang::{Call, SourceSpan, Statement, Value as Written, ValueKind, corrected};
 use rtemis_r8_parser::{ParsedExpr, ParsedExprKind, is_expression_function};
 
-use crate::calculation::{bare_names, over_rows, with_names};
+use crate::calculation::{bare_names, over_rows, with_names, with_summaries};
 use crate::complete::bare;
 use crate::files;
 use crate::habits::{Habit, all_left_out, habit, is_descending, leaving, makes_table};
@@ -1307,7 +1307,7 @@ impl Session {
             let (expected, example) = takes.form(name).expect("a form");
             refuse::argument(name, at, expected, example)
         };
-        let expression = |v: &Written, place| match v.kind() {
+        let read = |v: &Written, place| match v.kind() {
             ValueKind::Expression(e) => Some(self.logic(e, place)),
             ValueKind::Call(c) => Some(match c.expression() {
                 // The call of a typed function on columns.
@@ -1322,6 +1322,11 @@ impl Session {
             }),
             _ => None,
         };
+        let summarized = |l: Logic, at: SourceSpan| {
+            with_summaries(l, &run.text[at.start as usize..at.end as usize], at)
+        };
+        let expression =
+            |v: &Written, place| Some(read(v, place)?.and_then(|l| summarized(l, v.span())));
         // `all(crp > 0)` over a column, which `all()` of a list does not read.
         let over = |v: &Written| {
             let e = match v.kind() {
@@ -1353,7 +1358,10 @@ impl Session {
                     return Err(refuse::piped_column(name, at, &v.call_form(run.text)));
                 }
                 let read = match v.kind() {
-                    ValueKind::Rule(e) => Some(self.logic(e, ExprPlace::Filter)),
+                    ValueKind::Rule(e) => {
+                        let read = self.logic(e, ExprPlace::Filter);
+                        Some(read.and_then(|l| summarized(l, e.span())))
+                    }
                     _ => expression(v, ExprPlace::Filter),
                 };
                 let at = match v.kind() {
