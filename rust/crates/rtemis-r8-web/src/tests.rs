@@ -362,6 +362,17 @@ fn completions_and_help_are_documents() {
     let help = read(&host.help("filter"));
     assert_eq!(help["kind"], "help");
     assert_eq!(help["lines"][0][0], json!(["filter", "function"]));
+    for (question, topic) in [("?filter", "filter"), ("?Syntax", "syntax"), ("?", "")] {
+        let help = &run(&mut host, question)[0];
+        assert_eq!(
+            (&help["kind"], &help["topic"]),
+            (&json!("help"), &json!(topic))
+        );
+        assert!(
+            help["title"].as_str().is_some_and(|t| t.contains(topic)),
+            "{help}"
+        );
+    }
     let none = read(&host.help("nosuchtopic"));
     assert_eq!(
         (&none["kind"], &none["severity"]),

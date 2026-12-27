@@ -147,7 +147,7 @@ pub fn help_json(help: &HelpText) -> String {
         line.iter().map(part).collect()
     };
     let lines: Json = help.lines.iter().map(line).collect();
-    json!({"kind": "help", "lines": lines}).to_string()
+    json!({"kind": "help", "topic": help.topic, "title": help.title, "lines": lines}).to_string()
 }
 
 /// `message -> json`: a message that belongs to no statement, such as the one of a topic

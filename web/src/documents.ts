@@ -50,9 +50,12 @@ export type TableDocument = {
   rules: Span[][];
 };
 
-/** A value, a binding, a message, an error, or a help, in its lines. */
+/** The help of a topic, empty for the overview, and its line for a page that shows it elsewhere. */
+export type HelpDocument = { kind: "help"; topic: string; title: string; lines: Span[][] };
+
+/** A value, a binding, a message, or an error, in its lines. */
 export type TextDocument = {
-  kind: "value" | "binding" | "message" | "error" | "help";
+  kind: "value" | "binding" | "message" | "error";
   statement?: number;
   severity?: "error" | "warning" | "info";
   /** The code of a message, such as `unknown_column`. */
@@ -218,6 +221,7 @@ export type LogDocument = {
 export type OutputDocument =
   | TableDocument
   | TextDocument
+  | HelpDocument
   | ChartDocument
   | StartedDocument
   | EndedDocument

@@ -46,6 +46,8 @@ export type ResultsOptions = {
    * drawn in its place without it.
    */
   showChart?: (given: ChartDocument) => void;
+  /** Shows a help in another pane, by its topic, in the same way. */
+  showHelp?: (topic: string) => void;
   /** Whether the pane takes the charts alone. */
   chartsOnly?: boolean;
 };
@@ -62,14 +64,16 @@ export class Results {
   readonly #session: Session;
   readonly #empty: string;
   readonly #showChart: ResultsOptions["showChart"];
+  readonly #showHelp: ResultsOptions["showHelp"];
   readonly #chartsOnly: boolean;
   /** The place of each document, with its statement around it. */
   readonly #places = new Map<OutputDocument, HTMLElement>();
 
-  constructor({ session, empty = "", showChart, chartsOnly = false }: ResultsOptions) {
+  constructor({ session, empty = "", showChart, showHelp, chartsOnly = false }: ResultsOptions) {
     this.#session = session;
     this.#empty = empty;
     this.#showChart = showChart;
+    this.#showHelp = showHelp;
     this.#chartsOnly = chartsOnly;
     this.clear();
   }
@@ -116,14 +120,20 @@ export class Results {
     const made = drawDocument(given, { turn: (...of) => this.#session.page(...of) });
     if (!made) return null;
     this.#places.set(given, made);
-    if (given.kind !== "chart") return made;
-    if (this.#showChart) {
-      const show = element("button", "r8-show-chart", ...made.childNodes) as HTMLButtonElement;
-      show.type = "button";
-      show.title = "Show the chart";
-      show.onclick = () => this.#showChart?.(given);
-      made.append(show);
-    } else void this.#draw(given.chart, made);
+    const link = (title: string, show: () => void, ...line: (Node | string)[]) => {
+      const button = element("button", "r8-show", ...line) as HTMLButtonElement;
+      button.type = "button";
+      button.title = title;
+      button.onclick = show;
+      made.replaceChildren(button);
+    };
+    const { chart, help } = { chart: this.#showChart, help: this.#showHelp };
+    if (given.kind === "chart") {
+      if (chart) link("Show the chart", () => chart(given), ...made.childNodes);
+      else void this.#draw(given.chart, made);
+    } else if (given.kind === "help" && help) {
+      link("Show the help", () => help(given.topic), element("pre", "r8-lines", given.title));
+    }
     return made;
   }
 

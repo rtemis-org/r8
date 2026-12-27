@@ -29,7 +29,7 @@
 .r8-waiting {
   opacity: 0.55;
 }
-.r8-show-chart {
+.r8-show {
   display: block;
   padding: 0;
   border: 0;
@@ -38,10 +38,10 @@
   text-align: left;
   cursor: pointer;
 }
-.r8-show-chart:hover {
+.r8-show:hover {
   text-decoration: underline;
 }
-.r8-show-chart * {
+.r8-show * {
   color: inherit;
 }
 .r8-values {

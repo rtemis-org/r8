@@ -79,7 +79,7 @@ for (const name of names) {
       await page.locator("#results .r8-source", { hasText: /^labs$/ }).nth(1).waitFor();
       await ready();
       // The line of a chart shows it beside the console.
-      await page.locator("#results .r8-show-chart").click();
+      await page.locator("#results .r8-show").click();
       await page.locator("#charts canvas").first().waitFor();
       assert.ok(!(await page.locator("#values").isVisible()));
       assert.equal(await page.locator("#results .r8-table").count(), 3);
@@ -292,6 +292,13 @@ for (const name of names) {
       await page.keyboard.press("Enter");
       await page.locator("#results .r8-source", { hasText: /^\?filter$/ }).waitFor();
       await ready();
+      // The help shows beside the console, which has one line for it.
+      await page.locator("#help h1", { hasText: "filter" }).waitFor();
+      assert.equal(await page.locator("#results .r8-statement").last().locator(".r8-lines").count(), 1);
+      await page.locator("#tab-values").click();
+      await page.locator("#results .r8-show", { hasText: "filter: keeps the rows" }).click();
+      assert.ok(await page.locator("#help").isVisible());
+      await prompt().click();
       // The question is a text of r8, which the arrows give.
       await mark("r8>");
       await page.keyboard.press("ArrowUp");
