@@ -11,7 +11,10 @@ fn main() {}
 mod exports {
     use std::cell::RefCell;
 
-    use rtemis_r8_web::{Host, banner_json, describe, restarted, role_styles_json, with_host};
+    use rtemis_r8_web::{
+        Host, banner_json, describe, files_of_open, files_of_text, restarted, role_styles_json,
+        with_host,
+    };
 
     unsafe extern "C" {
         /// Gives the page a document. The page keeps it and calls no function of the module
@@ -77,6 +80,24 @@ mod exports {
         // SAFETY: the caller states it.
         let text = unsafe { read(text, length) };
         with(|h, send| h.run(&text, send));
+    }
+
+    /// Sends the names of the files that a text of statements reads whole, or that the
+    /// asked read of `r8_open()` does (`is_open` 1), with a NUL after each.
+    ///
+    /// # Safety
+    ///
+    /// `text` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_whole_files(text: *const u8, length: usize, is_open: i32) {
+        // SAFETY: the caller states it.
+        let text = unsafe { read(text, length) };
+        let files = match is_open {
+            0 => files_of_text(&text),
+            _ => files_of_open(&text),
+        };
+        let ended = files.iter().flat_map(|file| file.chars().chain(['\0']));
+        send(&ended.collect::<String>());
     }
 
     /// Sends `rows` rows from `first_row` and `columns` columns from `first_column` of the

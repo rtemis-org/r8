@@ -5,8 +5,9 @@
  */
 
 import assert from "node:assert/strict";
-import { copyFileSync, readFileSync, rmSync } from "node:fs";
-import { resolve } from "node:path";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { type Browser, type Page, chromium, firefox, webkit } from "playwright-core";
 import type { EndedDocument, OutputDocument } from "../src/documents.ts";
@@ -70,7 +71,7 @@ for (const name of names) {
         page = await browser.newPage();
         page.on("request", (r) => asked.push(r.url()));
         page.on("pageerror", (e) => errors.push(String(e)));
-        page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+        page.on("console", (m) => m.type() === "error" && errors.push(`${m.text()} ${m.location().url}`));
       });
       after(async () => {
         await browser?.close();
@@ -203,6 +204,68 @@ for (const name of names) {
         assert.equal((given.help[0]?.result as { name: string }).name, "filter");
         assert.ok(given.chart?.kind === "chart");
         assert.equal(JSON.parse(given.chart.chart).type, "histogram");
+      });
+
+      test("a file of the disk is read where it is, and asked for again once it changed", async () => {
+        const folder = mkdtempSync(join(tmpdir(), "r8-web-"));
+        const place = join(folder, "labs.csv");
+        const rows = Array.from({ length: 80_000 }, (_, i) => `p${i},${i % 97},${i}.5`);
+        writeFileSync(place, `id,n,crp\n${rows.join("\n")}\n`);
+        try {
+          await open(page, served.address, "/worker.js");
+          await page.evaluate(() => {
+            const input = Object.assign(document.createElement("input"), { type: "file", id: "disk" });
+            document.body.append(input);
+          });
+          await page.locator("#disk").setInputFiles(place);
+          const read = () =>
+            page.evaluate(async () => {
+              const { session } = r8;
+              const file = document.querySelector<HTMLInputElement>("#disk")?.files?.[0];
+              if (!file) throw new Error("no file was chosen");
+              await session.addFile("labs.csv", file);
+              const shown = async (text: string) => r8.told((await r8.run(text)).at(-1));
+              const last = async () => {
+                const table = await session.open("labs.csv");
+                const end = await table.slice({ first: table.rows - 1, count: 1 });
+                const [n, crp] = await end.arrays(["n", "crp"]);
+                return [table.rows, n?.values?.[0], crp?.values?.[0]];
+              };
+              const got = await last();
+              const size = (await session.readFile("labs.csv")).size === file.size;
+              // A small read at the end, then one at the start: the footer of a Parquet file.
+              await shown('read_table("labs.csv") |> write_table("labs.parquet")');
+              const parquet = await session.readFile("labs.parquet");
+              await session.addFile("again.parquet", new File([parquet], "again.parquet"));
+              const again = (await session.open("again.parquet")).rows;
+              return { got, size, again };
+            });
+          const got = await read();
+          assert.deepEqual(got, { got: [80_000, 79_999 % 97, 79_999.5], size: true, again: 80_000 });
+          // A write takes the name, and the file of the disk keeps its bytes.
+          const written = await page.evaluate(async () => {
+            const { session } = r8;
+            await r8.run('read_table("again.parquet") |> filter(crp < 2) |> write_table("labs.csv", overwrite = true)');
+            const rows = (await session.open("labs.csv")).rows;
+            return { rows, disk: document.querySelector<HTMLInputElement>("#disk")?.files?.[0]?.size };
+          });
+          assert.equal(written.rows, 2);
+          writeFileSync(place, "id,n,crp\nq,1,2\n");
+          const refused = await page.evaluate(async () => {
+            const file = document.querySelector<HTMLInputElement>("#disk")?.files?.[0];
+            if (!file) throw new Error("no file was chosen");
+            await r8.session.addFile("labs.csv", file);
+            const why = await r8.session.open("labs.csv").then(
+              () => "",
+              (error: Error) => error.message,
+            );
+            return { why, goesOn: (await r8.run("1 + 1")).map(r8.told).join("") };
+          });
+          assert.match(refused.why, /`labs\.csv` does not read: it may have changed or moved .* choose it again/);
+          assert.match(refused.goesOn, /2/);
+        } finally {
+          rmSync(folder, { recursive: true });
+        }
       });
 
       test("a table is opened, filtered, and summarized by values, and its cells are arrays", async () => {
@@ -826,7 +889,10 @@ for (const name of names) {
       test("the page asks no other server, and reports no error", () => {
         const other = asked.filter((u) => !u.startsWith(served.address) && !u.startsWith("blob:"));
         assert.deepEqual(other, []);
-        assert.deepEqual(errors, []);
+        // WebKit reports the read that is refused, of the file that changed, on Linux without its address.
+        const refused = /WebKitBlobResource|blob:|^Failed to load resource\s*$/;
+        const others = errors.filter((e) => name !== "webkit" || !refused.test(e));
+        assert.deepEqual(others, []);
       });
     });
   }

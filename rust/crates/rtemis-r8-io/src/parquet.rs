@@ -32,8 +32,11 @@ use rtemis_r8::memory::{MemoryLimit, MemoryRefusal, Need, bytes, try_reserve};
 use rtemis_r8::problem::ArrowType;
 use rtemis_r8::progress;
 
+use crate::load::unread_text;
 use crate::memory::{self as need, MemoryRefused, ReadMemory, Source};
-use crate::read::{MISSING_DATETIME, MISSING_INTEGER, read_stored};
+use crate::read::{
+    MISSING_DATETIME, MISSING_INTEGER, StoredColumn, read_stored, read_stored_columns,
+};
 use crate::{
     ColumnSpec, ColumnsRead, Header, Kind, ReadError, ReadOptions, Stored, is_missing_double,
 };
@@ -80,7 +83,12 @@ impl std::error::Error for ParquetError {}
 
 impl From<parquet::errors::ParquetError> for ParquetError {
     fn from(e: parquet::errors::ParquetError) -> Self {
-        ParquetError::File(e.to_string())
+        use parquet::errors::ParquetError::External;
+        let of_file = match &e {
+            External(of) => of.downcast_ref::<std::io::Error>(),
+            _ => None,
+        };
+        ParquetError::File(of_file.map_or_else(|| e.to_string(), unread_text))
     }
 }
 
@@ -197,7 +205,7 @@ impl Parquet {
     /// the names of those that read ([`ParquetError::Columns`]). A choice is refused as
     /// [`ParquetError::Choice`] states.
     pub fn open_columns(path: &str, columns: Option<&[String]>) -> Result<Parquet, ParquetError> {
-        let file = File::open(path).map_err(|e| ParquetError::File(e.to_string()))?;
+        let file = File::open(path).map_err(|e| ParquetError::File(unread_text(&e)))?;
         let reader = SerializedFileReader::new(file)?;
         let schema = reader.metadata().file_metadata().schema_descr_ptr();
         let fields = schema.root_schema().get_fields();
@@ -305,44 +313,49 @@ impl Parquet {
         self.read_within(specs, options, &mut memory)
     }
 
-    /// The need of the stored cells of the columns that a read takes, from the file's
-    /// metadata, checked before they are read: for each column, its values in memory, the number
-    /// of values of its column chunks at the width of its physical type; the
-    /// uncompressed bytes of the chunks of a column of byte arrays, whose pages
-    /// its values hold; and the place of each cell, 8 bytes a row; with the
-    /// definition levels of one column, 2 bytes a row.
+    /// The need of the stored cells that a read holds at once, from the file's metadata,
+    /// checked before they are read: those of the column that needs the most, since a
+    /// column is freed before the next one is read. A column needs its values in memory,
+    /// the number of values of its column chunks at the width of its physical type; for
+    /// byte arrays, the uncompressed bytes of the chunks, whose pages its values hold; the
+    /// place of each cell, 8 bytes a row; and the definition level of each, 2 bytes a row.
     pub fn stored_need(&self) -> Need {
+        let columns = 0..self.leaves.len();
+        let most = columns.map(|k| self.stored_bytes(k)).max();
+        Need::default().part(need::STORED, most.unwrap_or(0))
+    }
+
+    /// The bytes of the stored cells of the column `taken` of those that a read takes, as
+    /// [`Parquet::stored_need()`] counts them.
+    fn stored_bytes(&self, taken: usize) -> u64 {
+        let k = self.leaves[taken];
         let meta = self.reader.metadata();
-        let rows = self.rows();
-        let schema = meta.file_metadata().schema_descr();
-        let mut total = 0u64;
-        let mut levels = 0u64;
-        for &k in &self.leaves {
-            let p = schema.column(k).physical_type();
-            for g in meta.row_groups() {
-                let c = g.column(k);
-                let values = c.num_values().max(0) as u64;
-                total = total.saturating_add(bytes(values, value_bytes(p)));
-                if matches!(
-                    p,
-                    PhysicalType::BYTE_ARRAY | PhysicalType::FIXED_LEN_BYTE_ARRAY
-                ) {
-                    total = total.saturating_add(c.uncompressed_size().max(0) as u64);
-                }
-            }
-            total = total.saturating_add(bytes(rows, 8));
-            if schema.column(k).max_def_level() > 0 {
-                levels = bytes(rows, 2);
-            }
-        }
-        Need::default().part(need::STORED, total.saturating_add(levels))
+        let column = meta.file_metadata().schema_descr().column(k);
+        let p = column.physical_type();
+        let holds_bytes = matches!(
+            p,
+            PhysicalType::BYTE_ARRAY | PhysicalType::FIXED_LEN_BYTE_ARRAY
+        );
+        let cell = if column.max_def_level() > 0 { 10 } else { 8 };
+        let chunks = meta.row_groups().iter().map(|g| g.column(k));
+        chunks.fold(bytes(self.rows(), cell), |total, c| {
+            let values = bytes(c.num_values().max(0) as u64, value_bytes(p));
+            let pages = if holds_bytes {
+                c.uncompressed_size().max(0) as u64
+            } else {
+                0
+            };
+            total.saturating_add(values).saturating_add(pages)
+        })
     }
 
     /// The cells, as the columns of `specs`, one for each name of the header,
-    /// under the memory of the read `memory`: the need of the stored cells is
-    /// admitted before they are read ([`Parquet::stored_need()`]), and the need
-    /// of the columns before they are built, with the stored cells held and the
-    /// exact bytes of the stored texts ([`crate::memory`]). A column whose kind
+    /// under the memory of the read `memory`. A column is read from the file,
+    /// built, and its stored cells freed before the next one is read. The need of the
+    /// columns, with the most stored cells held at once ([`Parquet::stored_need()`]), is
+    /// admitted before the first one is read, and again with the exact bytes of the texts
+    /// so far before each column that holds texts is built ([`crate::memory`]). A column
+    /// whose kind
     /// is inferred and that has no value has the kind of its type. A string
     /// `""` or `"NA"` is a text in a column of text or of a factor, as a quoted
     /// cell is where [`ReadOptions::na_quoted`] is false: the file's nulls are
@@ -362,55 +375,31 @@ impl Parquet {
         let rows = self.rows();
         let columns = self.of.len() as u64;
         let refused = |r| ReadError::Parquet(ParquetError::Memory(r));
-        let stored = self.stored_need();
-        memory.admit(&stored, rows, columns).map_err(refused)?;
-        let mut stocks = Vec::with_capacity(self.of.len());
-        for (k, &of) in self.of.iter().enumerate() {
-            match self.stock(k, of) {
-                Ok(s) => stocks.push(s),
-                Err(StockError::Parquet(e)) => return Err(ReadError::Parquet(e)),
-                Err(StockError::Memory(e)) => {
-                    return Err(refused(Box::new(memory.refused(e, rows, columns))));
-                }
-            }
-        }
-        // The columns, with the stored cells held.
-        let texts = specs.iter().zip(&stocks).fold(0u64, |t, (spec, s)| {
-            let reads_text = spec.keep_text
-                || matches!(
-                    spec.kind,
-                    Kind::Text | Kind::FactorOpen { .. } | Kind::Smart
-                )
-                || (spec.kind == Kind::Infer && s.kind() == Kind::Text);
-            if !reads_text {
-                return t;
-            }
-            t.saturating_add(match &s.values {
-                Values::Bytes(v) if matches!(s.of, Of::Text) => {
-                    v.iter().fold(0u64, |n, b| n.saturating_add(b.len() as u64))
-                }
-                _ => bytes(rows, need::TYPED_TEXT),
-            })
-        });
-        let held = stored.total();
-        let columns_need = Need::default()
-            .part(need::STORED, held)
-            .part(need::COLUMNS, need::columns_bytes(specs, rows))
-            .part(need::TEXTS, texts);
+        let columns_need = |stored: u64, texts: u64| {
+            Need::default()
+                .part(need::STORED, stored)
+                .part(need::COLUMNS, need::columns_bytes(specs, rows))
+                .part(need::TEXTS, texts)
+        };
+        let most = self.stored_need().total();
         memory
-            .admit(&columns_need, rows, columns)
+            .admit(&columns_need(most, 0), rows, columns)
             .map_err(refused)?;
-        read_stored(
-            specs,
-            rows,
-            |k| {
-                let s = &stocks[k];
-                s.at.iter().map(move |at| s.cell(*at))
-            },
-            |k| stocks[k].kind(),
-            options,
-        )
-        .map_err(|e| match e {
+        let mut texts = 0u64;
+        let column = |k: usize| {
+            let stock = self.stock(k, self.of[k]).map_err(|e| match e {
+                StockError::Parquet(e) => ReadError::Parquet(e),
+                StockError::Memory(e) => refused(Box::new(memory.refused(e, rows, columns))),
+            })?;
+            let of_column = stock.text_bytes(&specs[k], rows);
+            if of_column > 0 {
+                texts = texts.saturating_add(of_column);
+                let need = columns_need(self.stored_bytes(k), texts);
+                memory.admit(&need, rows, columns).map_err(refused)?;
+            }
+            Ok(stock)
+        };
+        read_stored_columns(specs, rows, column, options).map_err(|e| match e {
             ReadError::Memory(m) => refused(Box::new(memory.refused(m, rows, columns))),
             e => e,
         })
@@ -766,7 +755,36 @@ fn decimal(v: i128, scale: i32) -> Stored<'static> {
     Stored::Double(t.parse().unwrap_or(f64::NAN))
 }
 
+impl StoredColumn for Stock {
+    fn kind(&self) -> Kind {
+        Stock::kind(self)
+    }
+
+    fn cells(&self) -> impl Iterator<Item = Stored<'_>> {
+        self.at.iter().map(|at| self.cell(*at))
+    }
+}
+
 impl Stock {
+    /// The bytes of the texts that a read of the column as `spec` builds, 0 for a column
+    /// that holds none: those of its values, or the most of each cell's text for values of
+    /// another type.
+    fn text_bytes(&self, spec: &ColumnSpec, rows: u64) -> u64 {
+        let reads_text = spec.keep_text
+            || matches!(
+                spec.kind,
+                Kind::Text | Kind::FactorOpen { .. } | Kind::Smart
+            )
+            || (spec.kind == Kind::Infer && self.kind() == Kind::Text);
+        match &self.values {
+            _ if !reads_text => 0,
+            Values::Bytes(v) if matches!(self.of, Of::Text) => {
+                v.iter().map(|b| b.len() as u64).sum()
+            }
+            _ => bytes(rows, need::TYPED_TEXT),
+        }
+    }
+
     /// The kind of a column whose kind is inferred and that has no value: a
     /// timestamp adjusted to UTC a date-time, and one that is not a civil
     /// date-time, which a read with a zone ([`ReadOptions::zone`]) reads as a

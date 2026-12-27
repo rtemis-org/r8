@@ -216,6 +216,12 @@ export class Session {
   /**
    * Writes a file, which statements read by its name.
    *
+   * A `File` that the user chose is read from the disk as statements ask for it. After it
+   * changes on the disk, a read refuses it until the user chooses it again and the page adds
+   * it. In Firefox, and in WebKit within the same second, a change that keeps the size and
+   * the first and last 64 KB is read as it stands, and in Firefox a file that had grown
+   * before the page added it is read up to its earlier size.
+   *
    * With `levels`, for a Parquet file whose factors are stored as texts, the session writes
    * `<name>.r8h` beside it, by which a statement reads the factors with these levels in their
    * order: `read_table("labs.parquet", descriptor = "labs.parquet.r8h")`. Where a column holds

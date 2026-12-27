@@ -216,4 +216,48 @@ mod parquet {
         let read = p.read_within(&s, &ReadOptions::default(), &mut m).unwrap();
         assert_eq!(read.rows, p.rows());
     }
+
+    /// A read holds the stored cells of one column at a time, so that it runs under a
+    /// limit that the stored cells of all its columns exceed. The texts of a column are
+    /// admitted once it is read, and refused by what they need.
+    #[test]
+    fn a_parquet_read_holds_the_stored_cells_of_one_column() {
+        let path = &fixture("arrow_snappy.parquet");
+        let p = Parquet::open(path).unwrap();
+        let specs = vec![ColumnSpec::new(Kind::Infer); p.header().len()];
+        let columns = memory::columns_bytes(&specs, p.rows());
+        let read = |limit: u64| {
+            let limit = MemoryLimit::Bytes(limit);
+            let mut m = ReadMemory::new(limit, "R8::read_table", "f.parquet", Source::File);
+            p.read_within(&specs, &ReadOptions::default(), &mut m)
+        };
+        let of_all: u64 = p
+            .header()
+            .iter()
+            .map(|name| Parquet::open_columns(path, Some(std::slice::from_ref(name))).unwrap())
+            .map(|p| p.stored_need().total())
+            .sum();
+        let whole = read(of_all + columns).unwrap();
+        assert_eq!(whole.columns.len(), specs.len());
+        let Err(ReadError::Parquet(ParquetError::Memory(r))) =
+            read(p.stored_need().total() + columns)
+        else {
+            panic!("a refusal of memory for the texts")
+        };
+        let d = Diagnostic::refusal(&*r, &RSyntax);
+        // The refusal is worded as the one before the first column.
+        let Err(ReadError::Parquet(ParquetError::Memory(first))) = read(1) else {
+            panic!("a refusal of memory before the first column")
+        };
+        let first = Diagnostic::refusal(&*first, &RSyntax);
+        let words = |d: &Diagnostic| -> Vec<String> {
+            let words = d.headline.split_whitespace().map(str::to_string);
+            let is_word = |w: &String| !w.starts_with(|c: char| c.is_ascii_digit());
+            let is_unit = |w: &String| ["B", "KiB"].contains(&w.as_str());
+            words.filter(|w| is_word(w) && !is_unit(w)).collect()
+        };
+        assert_eq!((&d.code, words(&d)), (&first.code, words(&first)));
+        let text = d.received.unwrap().text.unwrap();
+        assert!(text.contains("for the texts of the cells"), "{text}");
+    }
 }

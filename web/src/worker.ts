@@ -1,10 +1,11 @@
 /** The worker that holds the module of r8, and answers one question after another. */
 
+import { type Files, copyDuring, place, readsInPlace } from "./place.ts";
 import type { Answer, Question, StoredFile } from "./protocol.ts";
 
 /** The module that Emscripten writes, as far as this worker uses it. */
 type Module = {
-  FS: {
+  FS: Files & {
     mkdir(path: string): void;
     chdir(path: string): void;
     readdir(path: string): string[];
@@ -32,14 +33,18 @@ let taken: Uint8Array<ArrayBuffer> | undefined;
 /** The bytes of the arrays that the page gives the call that runs. */
 let given = new Uint8Array();
 
+/** Takes the text that the module sends, in place of the page. */
+let hear: ((text: string) => void) | undefined;
+
 const tell = (answer: Answer) => postMessage(answer);
 
 async function start(flag: SharedArrayBuffer | null): Promise<void> {
-  const place = new URL("r8-web.mjs", import.meta.url).href;
-  const { default: create } = await import(place);
+  const script = new URL("r8-web.mjs", import.meta.url).href;
+  const { default: create } = await import(script);
   module = await create({
     stop: flag && new Int32Array(flag),
     send: (document: string) => {
+      if (hear) return hear(document);
       const bytes = taken?.buffer;
       taken = undefined;
       const answer: Answer = { document, bytes };
@@ -66,6 +71,23 @@ function call(name: string, text: string | undefined, numbers: number[]): void {
   module._free(pointer);
 }
 
+/** The files that a call reads whole, as far as its text names them. */
+function wholeFiles({ name, text }: Question & { ask: "call" }): string[] {
+  if (text === undefined || !readsInPlace) return [];
+  if (name === "read") return [text];
+  if (name !== "run" && name !== "open") return [];
+  let names = "";
+  hear = (text) => {
+    names = text;
+  };
+  try {
+    call("whole_files", text, [name === "open" ? 1 : 0]);
+  } finally {
+    hear = undefined;
+  }
+  return names.split("\0").filter((name) => name !== "");
+}
+
 function files(): StoredFile[] {
   const { FS } = module;
   const all = FS.readdir(FOLDER).map((name) => ({ name, ...FS.stat(`${FOLDER}/${name}`) }));
@@ -78,8 +100,14 @@ async function answer(question: Question): Promise<Blob | StoredFile[] | null> {
       await start(question.flag);
       return null;
     case "write": {
-      const content = new Uint8Array(await question.content.arrayBuffer());
-      module.FS.writeFile(`${FOLDER}/${question.name}`, content, { canOwn: true });
+      const { name, content } = question;
+      if (readsInPlace) {
+        if (files().some((file) => file.name === name)) module.FS.unlink(`${FOLDER}/${name}`);
+        place(module.FS, FOLDER, name, content);
+      } else {
+        const bytes = new Uint8Array(await content.arrayBuffer());
+        module.FS.writeFile(`${FOLDER}/${name}`, bytes, { canOwn: true });
+      }
       return null;
     }
     case "read":
@@ -95,7 +123,9 @@ async function answer(question: Question): Promise<Blob | StoredFile[] | null> {
     case "call":
       if (question.bytes) given = new Uint8Array(await question.bytes.arrayBuffer());
       try {
-        call(question.name, question.text, question.numbers ?? []);
+        await copyDuring(module.FS, wholeFiles(question), () =>
+          call(question.name, question.text, question.numbers ?? []),
+        );
       } finally {
         given = new Uint8Array();
       }

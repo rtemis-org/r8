@@ -1,7 +1,7 @@
 //! The bytes of a delimited file, decompressed where the file is a gzip stream.
 
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use rtemis_r8::memory::try_with_capacity;
@@ -24,6 +24,20 @@ pub enum NotLoaded {
     Memory(Box<MemoryRefused>),
 }
 
+/// `error -> text`: why a file does not read, after "`labs.csv` does not read:".
+///
+/// A stale handle is that of a file that changed after it was opened: a page of a
+/// browser gives r8 a file that the user chose, and the browser stops reading it once it
+/// changes on the disk.
+pub(crate) fn unread_text(error: &std::io::Error) -> String {
+    match error.kind() {
+        ErrorKind::StaleNetworkFileHandle => {
+            "it may have changed or moved after it was chosen, so choose it again".to_string()
+        }
+        _ => error.to_string(),
+    }
+}
+
 /// `(path, label, encoding, memory) -> bytes`: the bytes of the text of the
 /// delimited file `path`, which a refusal names `label`.
 ///
@@ -41,7 +55,7 @@ pub fn load_bytes(
     let unread = |e: std::io::Error| {
         NotLoaded::File(FileState::Unreadable {
             file: label.to_string(),
-            why: e.to_string(),
+            why: unread_text(&e),
             encoding: false,
         })
     };
@@ -75,7 +89,7 @@ pub(crate) fn load_start(path: &Path, size: usize) -> std::io::Result<(Vec<u8>, 
             .take(most)
             .read_to_end(&mut bytes)?,
         #[cfg(not(feature = "gzip"))]
-        true => return Err(std::io::ErrorKind::Unsupported.into()),
+        true => return Err(ErrorKind::Unsupported.into()),
         false => file.take(most).read_to_end(&mut bytes)?,
     };
     let is_whole = bytes.len() <= size;
@@ -115,7 +129,6 @@ fn decompress(
     memory: &mut ReadMemory,
 ) -> Result<Vec<u8>, NotLoaded> {
     use flate2::read::MultiGzDecoder;
-    use std::io::ErrorKind;
 
     let damaged = |e: std::io::Error| {
         let why = match e.kind() {
@@ -123,7 +136,7 @@ fn decompress(
             ErrorKind::InvalidInput | ErrorKind::InvalidData => {
                 "its content is damaged".to_string()
             }
-            _ => e.to_string(),
+            _ => unread_text(&e),
         };
         NotLoaded::File(FileState::NotDecompressed {
             file: label.to_string(),
@@ -185,4 +198,24 @@ fn decompress(
     Err(NotLoaded::File(FileState::Compressed {
         file: label.to_string(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_that_changed_is_asked_for_again_whatever_its_format() {
+        let error = || std::io::Error::from(ErrorKind::StaleNetworkFileHandle);
+        let text = "it may have changed or moved after it was chosen, so choose it again";
+        assert_eq!(unread_text(&error()), text);
+        #[cfg(feature = "parquet")]
+        {
+            let of_reader = parquet::errors::ParquetError::External(Box::new(error()));
+            let read = crate::parquet::ParquetError::from(of_reader);
+            assert_eq!(read.to_string(), text);
+        }
+        let other = std::io::Error::from(ErrorKind::PermissionDenied);
+        assert_eq!(unread_text(&other), other.to_string());
+    }
 }

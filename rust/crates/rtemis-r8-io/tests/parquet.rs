@@ -211,8 +211,9 @@ fn a_choice_of_columns_reads_the_others_of_a_file() {
     let read = p.read(&specs, &ReadOptions::default()).unwrap();
     assert_eq!(doubles(&read.columns[0]), [Some(1.5), Some(2.5)]);
     assert!(matches!(&read.columns[1], Column::Integer(x) if x[..] == [1, 2]));
-    let one = Parquet::stored_need(&open(&["x"]).unwrap()).total();
-    assert!(one < p.stored_need().total());
+    // The read holds the stored cells of one column at a time.
+    let need = |of: &[&str]| open(of).unwrap().stored_need().total();
+    assert_eq!(need(&["x", "id"]), need(&["x"]).max(need(&["id"])));
     match open(&["x", "ts"]) {
         Err(ParquetError::Columns(c)) => {
             assert_eq!((c.unread.len(), &c.read), (1, &names(&["x"])));
