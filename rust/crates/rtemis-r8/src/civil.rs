@@ -9,6 +9,8 @@
 //! (`access::POSIXCT_MICROS`), so that each reading converts to an instant in
 //! UTC.
 
+use std::cell::{Cell, RefCell};
+
 use crate::access::POSIXCT_MICROS;
 use crate::canonical::civil_from_days;
 
@@ -150,6 +152,49 @@ impl Zone {
             return Err(Refusal::OutOfRange);
         }
         Ok(out)
+    }
+
+    /// `() -> function`: [`Zone::civil()`] for many instants, `None` where it refuses one.
+    /// The offset of a span between two changes of the zone is looked up once, since the
+    /// rule that follows the last change of the database costs more than the rest of a
+    /// cell's work.
+    pub(crate) fn readings(self) -> impl Fn(i64) -> Option<i64> {
+        // The spans found, in ascending order, each with its first second, the second after
+        // its last one, and its offset; and the one that holds the latest instant.
+        let spans: RefCell<Vec<[i64; 3]>> = RefCell::default();
+        let latest = Cell::new([0; 3]);
+        move |micros| {
+            let secs = micros.div_euclid(1_000_000);
+            let mut span = latest.get();
+            if !(span[0]..span[1]).contains(&secs) {
+                let mut spans = spans.borrow_mut();
+                let at = spans.partition_point(|s| s[0] <= secs);
+                if at == 0 || secs >= spans[at - 1][1] {
+                    spans.insert(at, self.span(secs)?);
+                    span = spans[at];
+                } else {
+                    span = spans[at - 1];
+                }
+                latest.set(span);
+            }
+            let out = micros + span[2] * 1_000_000;
+            (out.abs() <= POSIXCT_MICROS).then_some(out)
+        }
+    }
+
+    /// The span between two changes of the zone that holds the second `secs`: its first
+    /// second, the second after its last one, and its offset.
+    fn span(&self, secs: i64) -> Option<[i64; 3]> {
+        let at = jiff::Timestamp::from_second(secs).ok()?;
+        // The changes before the next second hold one at `secs`, where the span begins.
+        let next = jiff::Timestamp::from_second(secs + 1).unwrap_or(at);
+        let first = self.tz.preceding(next).next();
+        let end = self.tz.following(at).next();
+        Some([
+            first.map_or(i64::MIN, |t| t.timestamp().as_second()),
+            end.map_or(i64::MAX, |t| t.timestamp().as_second()),
+            i64::from(self.tz.to_offset(at).seconds()),
+        ])
     }
 
     /// The instant at which the civil date-time `micros` reads in the zone,
@@ -322,6 +367,29 @@ mod tests {
             Zone::from_name("america/new_york"),
             Err(Refusal::UnknownZone)
         ));
+    }
+
+    #[test]
+    fn the_readings_of_many_instants_are_those_of_each() {
+        const DAY: i64 = 86_400_000_000;
+        // Zones without a change, with a rule, with one of the south, and without a rule.
+        for name in [
+            "UTC",
+            "America/New_York",
+            "Australia/Lord_Howe",
+            "Asia/Tokyo",
+        ] {
+            let read = zone(name).readings();
+            let same = |i: i64| assert_eq!(read(i), zone(name).civil(i).ok(), "{name} at {i}");
+            // Out of order, and from 1850 to 2100, which holds the changes of the database
+            // and those of the rule after them.
+            (0..2_000).for_each(|k| same((k * 7_919 % 91_000 - 43_800) * DAY + k));
+            // A microsecond before a change, the change, and one after it.
+            for change in ["2024-03-10 07:00", "2024-11-03 06:00", "2061-03-13 07:00"] {
+                (-1..=1).for_each(|k| same(at(change) + k));
+            }
+            [-POSIXCT_MICROS, POSIXCT_MICROS].into_iter().for_each(same);
+        }
     }
 
     #[test]

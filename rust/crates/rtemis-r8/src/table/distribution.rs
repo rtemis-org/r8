@@ -3,14 +3,16 @@
 //! kept. The module `text` writes it as lines of bars, and merges levels there.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+
+use hashbrown::HashMap;
 
 use crate::access::{Access, MISSING_CODE, Read, is_na_real};
 use crate::canonical::{civil_from_days, days_from_civil};
-use crate::civil::Zone;
 use crate::ir::FieldType;
 use crate::layout::{qualifier, zone_name};
 use crate::rules::Statistics;
+use crate::table::chart::reading;
+use crate::table::keys::text_ranks;
 
 pub(crate) mod text;
 
@@ -299,14 +301,9 @@ impl Distribution {
             }
             FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
                 // An unset zone, and a name that the database lacks, read as UTC.
-                let zone = zone_name(ty, cells).and_then(|z| Zone::from_name(&z).ok());
-                let civil = |x: i64| match &zone {
-                    // A reading past the range of civil date-times stays at its limit.
-                    Some(zone) => zone.civil(x).unwrap_or(x),
-                    None => x,
-                };
+                let read = reading(zone_name(ty, cells).as_deref());
                 cells.each_datetime(n, |i, x| {
-                    tally.add(i, x.map(|x| x.map(|x| civil(x) as f64)));
+                    tally.add(i, x.map(|x| x.map(|x| read(x) as f64)));
                 });
                 calendar_bins(&tally.groups[0].values, false)
             }
@@ -322,14 +319,34 @@ impl Distribution {
             FieldType::Character(_) => {
                 // The cells of each text in each group.
                 let mut count: HashMap<Cow<'a, str>, [u64; GROUPS]> = HashMap::new();
-                cells.each_character(n, |i, x| {
-                    if let Some(x) = tally.seen(i, x) {
-                        let counts = count.entry(x).or_insert([0; GROUPS]);
-                        for (group, count) in counts.iter_mut().enumerate() {
-                            *count += u64::from(tally.holds(group, i));
+                let mut add = |text: Cow<'a, str>, cells: [u64; GROUPS]| {
+                    let counts = count.entry(text).or_insert([0; GROUPS]);
+                    counts.iter_mut().zip(cells).for_each(|(n, of)| *n += of);
+                };
+                if let Some((codes, texts)) = cells.text_codes() {
+                    let mut counts = vec![[0; GROUPS]; texts.len()];
+                    for (i, &c) in codes.iter().enumerate() {
+                        match usize::try_from(c) {
+                            Ok(c) => {
+                                for (group, n) in counts[c - 1].iter_mut().enumerate() {
+                                    *n += u64::from(tally.holds(group, i));
+                                }
+                            }
+                            Err(_) => tally.each(i, |t| t.counted.missing += 1),
                         }
                     }
-                });
+                    // A text without a cell is no level, and one that is twice in the pool
+                    // is one level.
+                    let held = texts.into_iter().zip(counts).filter(|(_, n)| n[0] > 0);
+                    held.for_each(|(text, n)| add(text.into(), n));
+                } else {
+                    cells.each_character(n, |i, x| {
+                        if let Some(x) = tally.seen(i, x) {
+                            let of = std::array::from_fn(|group| tally.holds(group, i).into());
+                            add(x, of);
+                        }
+                    });
+                }
                 let (texts, counts) = by_text(count);
                 for (k, group) in tally.groups.iter_mut().enumerate() {
                     group.counted.counts = counts.iter().map(|c| c[k]).collect();
@@ -837,11 +854,21 @@ fn calendar_bins(values: &[f64], is_days: bool) -> Classes {
 fn by_text<const GROUPS: usize>(
     count: HashMap<Cow<'_, str>, [u64; GROUPS]>,
 ) -> (Vec<String>, Vec<[u64; GROUPS]>) {
-    let mut texts: Vec<(Cow<'_, str>, [u64; GROUPS])> = count.into_iter().collect();
-    texts.sort_by(|a, b| b.1[0].cmp(&a.1[0]).then_with(|| a.0.cmp(&b.0)));
-    (texts.into_iter())
-        .map(|(text, count)| (text.into_owned(), count))
-        .unzip()
+    let (texts, counts): (Vec<Cow<'_, str>>, Vec<[u64; GROUPS]>) = count.into_iter().unzip();
+    let mut order: Vec<usize> = (0..texts.len()).collect();
+    match text_ranks(&texts, "the order of the texts") {
+        // The texts are distinct, and so are their ranks.
+        Ok((ranks, _)) => (ranks.iter().enumerate()).for_each(|(i, &r)| order[r as usize] = i),
+        // The comparisons take no memory beside the order.
+        Err(_) => order.sort_unstable_by(|&a, &b| texts[a].cmp(&texts[b])),
+    }
+    order.sort_by_key(|&i| std::cmp::Reverse(counts[i][0]));
+    let text = |&i: &usize| texts[i].to_string();
+    let count = |&i: &usize| counts[i];
+    (
+        order.iter().map(text).collect(),
+        order.iter().map(count).collect(),
+    )
 }
 
 #[cfg(test)]

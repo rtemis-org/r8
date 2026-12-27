@@ -302,6 +302,37 @@ fn levels_keep_their_order_and_texts_fall_by_count() {
     assert_eq!(levels(&d), [("false", 0), ("true", 2)]);
 }
 
+/// A column of codes gives what the same cells give without them: the texts that no cell
+/// has are no levels, and a slice counts its own cells.
+#[test]
+fn a_column_of_codes_counts_its_texts() {
+    let cells = |i: usize| (!i.is_multiple_of(7)).then(|| ["b", "a", "é", ""][i % 4]);
+    let plain = |from: usize| {
+        let mut x = crate::table::owned::TextBuilder::default();
+        (from..90).for_each(|i| match cells(i) {
+            Some(t) => x.push(t),
+            None => x.push_missing(),
+        });
+        x.finish().unwrap()
+    };
+    let coded = plain(0).to_codes().unwrap();
+    assert!(
+        OwnedView::of_column(&OwnedColumn::Character(coded.clone()))
+            .text_codes()
+            .is_some()
+    );
+    for (from, coded) in [(0, coded.clone()), (87, coded.slice(87..90))] {
+        let marks: Vec<bool> = (from..90).map(|i| i % 3 == 0).collect();
+        let [a, b] = [coded, plain(from)].map(|x| {
+            let x = OwnedColumn::Character(x);
+            let ty = OwnedView::of_column(&x);
+            let of = FieldType::Character(Default::default());
+            Distribution::of(&of, ty, 90 - from, Some(&marks), false).unwrap()
+        });
+        assert_eq!(a, b);
+    }
+}
+
 #[test]
 fn every_distinct_text_is_kept() {
     let names: Vec<String> = (0..2500).map(|k| k.to_string()).collect();
