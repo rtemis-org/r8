@@ -25,7 +25,7 @@ use rtemis_r8::table::reshape::{Columns, RowOrder, Unpivot};
 use rtemis_r8::text::format_size;
 use rtemis_r8_io::{ReadTableOptions, WriteTableOptions, read_table, write_table};
 use rtemis_r8_shell::document::typed::{
-    ArrayPlace, CellsAsked, ColumnAsked, ColumnsAsked, FileAsked, NamesAsked, OrderAsked, SetAsked,
+    ArrayPlace, CellsAsked, ColumnAsked, ColumnsAsked, NamesAsked, OrderAsked, SetAsked,
     UnpivotAsked, WriteAsked, arrays_json, binding_json, cells_asked, columns_asked,
     condition_asked, file_asked, hash_json, names_asked, new_names_asked, order_asked,
     refusal_json, set_asked, table_columns_json, table_json, unpivot_asked, write_asked,
@@ -37,12 +37,18 @@ use rtemis_r8_shell::{Table, Value, call_fault_text, column_summaries, read_file
 use crate::Host;
 use crate::given::{GiveBytes, column_of, statements};
 use crate::guard::{Ended, guarded};
+use crate::levels::{Levels, with_levels};
 
 /// The answer for a number under which the host keeps no table.
 pub(crate) const RELEASED: &str = "r8 no longer holds this table: it was released, or r8 started again \
                         without it.\n  \
                         Suggestion: open the file again, or repeat the filter or the summary that \
                         made the table";
+
+/// The refusal of a call that opens a file by a descriptor and by levels.
+const DESCRIPTOR_AND_LEVELS: &str = "`open()` must have `descriptor` or `levels`, not both.\n  \
+                                     Suggestion: leave out `descriptor`, so that the text \
+                                     columns take the levels that `levels` gives";
 
 /// Takes the bytes of the arrays of a call: the place of the first of them, the bytes, and
 /// the number of bytes of all arrays.
@@ -484,16 +490,31 @@ impl Host {
         })
     }
 
-    /// `{"file", "descriptor"} -> document`: the table of a file.
+    /// `{"file", "descriptor", "levels"} -> document`: the table of a file. With `levels`, its
+    /// text columns of those names are factors of them, from one read of the file, whose own
+    /// descriptor does not count.
     pub fn open(&mut self, asked: &str) -> String {
-        let FileAsked { file, descriptor } = file_asked(asked);
+        let asked = file_asked(asked);
         let options = ReadTableOptions::default();
-        let options = match descriptor {
+        let options = match &asked.descriptor {
             Some(path) => options.descriptor_file(path),
-            None => options,
+            None => options.descriptor(asked.levels.is_empty()),
         };
         self.keep(|_| {
-            let (table, notes) = read_table(&file, None, &options, &Settings::default())?;
+            if asked.descriptor.is_some() && !asked.levels.is_empty() {
+                return Err(Refusal::Text(DESCRIPTOR_AND_LEVELS.to_string()));
+            }
+            let (table, notes) = read_table(&asked.file, None, &options, &Settings::default())?;
+            if asked.levels.is_empty() {
+                return Ok((Held::whole(table), notes));
+            }
+            let given = asked.levels.iter().map(|l| Levels {
+                column: &l.column,
+                is_ordered: l.is_ordered,
+                levels: strs(&l.levels),
+            });
+            let given: Vec<Levels> = given.collect();
+            let table = with_levels(&table, &asked.file, &given).map_err(Refusal::Text)?;
             Ok((Held::whole(table), notes))
         })
     }
