@@ -620,7 +620,7 @@ impl<'a> Access<'a> for PyView<'a> {
         // An item that is no label is named in Python's words.
         let own = |e: Form| {
             let at = e.suffix.strip_prefix('/').and_then(|i| i.parse().ok());
-            let is_text = |n: &Node| matches!(n, Node::Str(_) | Node::Surrogate | Node::None);
+            let is_text = |n: &Node| matches!(n, Node::Str(_) | Node::None);
             match at.map(|i| self.item(i)) {
                 Some(item) if !item.read(is_text) => item.mismatch(ValueKind::Level).at(e.suffix),
                 _ => e,

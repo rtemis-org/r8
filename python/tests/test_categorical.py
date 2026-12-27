@@ -215,6 +215,7 @@ def test_a_field_refuses_other_labels() -> None:
 
     assert "`arm[1]`" in text(arm=["drug", "x"])
     assert "`arm[0]`" in text(arm=[1]) and "an `int`" in text(arm=[1])
+    assert "a `str` that holds a lone surrogate" in text(arm=["drug", "\ud800"])
     assert "a sequence of labels" in text(arm="drug")
     assert "in this order" in text(arm=r8.Categorical(["drug"], levels=ARMS[::-1]))
     assert "ordered factor" in text(arm=r8.Ordinal(["drug"], levels=ARMS))
