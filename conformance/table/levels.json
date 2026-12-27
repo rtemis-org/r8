@@ -86,10 +86,7 @@
               "kind": "character"
             }
           }
-        },
-        "$order": [
-          "arm"
-        ]
+        }
       },
       "options": {
         "column": "arm",
@@ -120,10 +117,7 @@
                 ],
                 "missing": true
               }
-            },
-            "$order": [
-              "arm"
-            ]
+            }
           },
           "hash": "sha256:d83a2d75e68ce89bfac3c9512beb2f778565d17ac1c618693d42f8310f5798b8"
         }
@@ -152,9 +146,6 @@
             "missing": true
           }
         },
-        "$order": [
-          "arm"
-        ],
         "$facts": {
           "arm": {
             "description": "The arm."
@@ -189,9 +180,6 @@
                 "missing": true
               }
             },
-            "$order": [
-              "arm"
-            ],
             "$facts": {
               "arm": {
                 "description": "The arm."
@@ -222,17 +210,15 @@
               "H"
             ]
           }
-        },
-        "$order": [
-          "arm"
-        ]
+        }
       },
       "options": {
         "column": "arm",
         "levels": [
           "P",
           "H"
-        ]
+        ],
+        "syntax": "R"
       },
       "expect": {
         "value": {
@@ -251,10 +237,7 @@
                   "H"
                 ]
               }
-            },
-            "$order": [
-              "arm"
-            ]
+            }
           },
           "hash": "sha256:1bce8af0d4bf61fc65decbfa35c8cdf7330fc36332f3dc1785fb457f595e0bca"
         },
@@ -289,16 +272,14 @@
             ],
             "missing": true
           }
-        },
-        "$order": [
-          "arm"
-        ]
+        }
       },
       "options": {
         "column": "arm",
         "levels": [
           "H"
-        ]
+        ],
+        "syntax": "R"
       },
       "expect": {
         "refused": {
@@ -359,7 +340,8 @@
         "column": "ward",
         "levels": [
           "H"
-        ]
+        ],
+        "syntax": "R"
       },
       "expect": {
         "refused": {
@@ -391,13 +373,11 @@
               "kind": "character"
             }
           }
-        },
-        "$order": [
-          "arm"
-        ]
+        }
       },
       "options": {
-        "column": "arm"
+        "column": "arm",
+        "syntax": "R"
       },
       "expect": {
         "refused": {
@@ -433,9 +413,6 @@
             "missing": true
           }
         },
-        "$order": [
-          "arm"
-        ],
         "$facts": {
           "arm": {
             "description": "The arm."
@@ -474,9 +451,6 @@
                 "missing": true
               }
             },
-            "$order": [
-              "arm"
-            ],
             "$facts": {
               "arm": {
                 "description": "The arm."
@@ -507,10 +481,7 @@
               "H"
             ]
           }
-        },
-        "$order": [
-          "arm"
-        ]
+        }
       },
       "options": {
         "column": "arm",
@@ -541,10 +512,7 @@
                   "P"
                 ]
               }
-            },
-            "$order": [
-              "arm"
-            ]
+            }
           },
           "hash": "sha256:1dc604c398ea557b1015b91b63f5b7122a8050bde0b9b281c2270fed73a06713"
         }
@@ -569,10 +537,7 @@
               "pbo"
             ]
           }
-        },
-        "$order": [
-          "arm"
-        ]
+        }
       },
       "options": {
         "column": "arm",
@@ -581,7 +546,8 @@
         ],
         "to": [
           "P"
-        ]
+        ],
+        "syntax": "R"
       },
       "expect": {
         "refused": {
@@ -612,10 +578,7 @@
               "high"
             ]
           }
-        },
-        "$order": [
-          "arm"
-        ]
+        }
       },
       "options": {
         "column": "arm",
@@ -624,7 +587,8 @@
         ],
         "to": [
           "P"
-        ]
+        ],
+        "syntax": "R"
       },
       "expect": {
         "refused": {
@@ -786,7 +750,8 @@
         ],
         "to": [
           "A"
-        ]
+        ],
+        "syntax": "R"
       },
       "expect": {
         "refused": {

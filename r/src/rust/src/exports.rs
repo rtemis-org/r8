@@ -1199,7 +1199,7 @@ pub(crate) struct Own {
 }
 
 /// The functions of R8 whose bodies are in Rust.
-fn own_rows() -> [Own; 20] {
+fn own_rows() -> [Own; 22] {
     [
         crate::table::SELECT,
         crate::table::DROP,
@@ -1212,6 +1212,8 @@ fn own_rows() -> [Own; 20] {
         crate::table::JOIN_OVERLAP,
         crate::table::RENAME,
         crate::table::CLEAN_NAMES,
+        crate::table::SET_LEVELS,
+        crate::table::RENAME_LEVELS,
         crate::table::UNPIVOT,
         crate::table::SET,
         crate::table::FILTER,

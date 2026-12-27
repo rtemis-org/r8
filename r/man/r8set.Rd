@@ -212,6 +212,11 @@ such as \code{calc(visits)} of an integer column \code{visits} (\code{stored_as_
 whose results are all whole constants (\code{stored_as_integer}).
 }
 
+A factor column stores a computed text as the level that it names, with a message, and a
+text that names no level is refused with the levels. \code{\link[=r8set_levels]{r8set_levels()}} adds a level first.
+A column of \code{\link[=type_factor_open]{type_factor_open()}}, which takes other levels from each value, takes a
+factor, and refuses a computed text.
+
 Any other expression of another kind is refused (\code{column_type_changed}), such
 as \code{age + 1} for an integer \code{age}: \code{age + 1L} keeps the integer, and
 \code{calc(age + 1, type = type_double())} states the double. \code{calc(1L)} for a

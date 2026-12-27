@@ -254,6 +254,89 @@ test_that("r8drop() gives a table without columns", {
   expect_identical(r8columns(q)$unit, c("kg", NA))
 })
 
+test_that("r8set_levels() states the levels of a column in their order", {
+  r <- r8set(
+    Raven(id = 1:4, arm = c("P", NA, "H", "P")),
+    description = c(arm = "The arm.")
+  )
+  s <- r8set_levels(r, "arm", c("H", "P", "L"))
+  expect_identical(s$arm, factor(r$arm, levels = c("H", "P", "L")))
+  expect_identical(r8columns(s)$description[[2L]], "The arm.")
+  expect_identical(r8sort(s, "arm")$id, c(3L, 1L, 4L, 2L))
+  expect_message(
+    u <- r8set_levels(s, "arm", c("P", "H")),
+    class = "r8_info_levels_removed"
+  )
+  expect_identical(u$arm, factor(r$arm, levels = c("P", "H")))
+  expect_silent(r8set_levels(s, "arm", c("P", "H"), verbosity = 0L))
+  # An ordered factor stays ordered.
+  o <- Raven(g = factor(c("a", "b"), ordered = TRUE))
+  expect_identical(
+    r8set_levels(o, "g", c("b", "a"))$g,
+    factor(c("a", "b"), levels = c("b", "a"), ordered = TRUE)
+  )
+  refuses(r8set_levels(r, "arm"), "levels_not_stated")
+  refuses(r8set_levels(r, "arm", "P"), "levels_held")
+  refuses(r8set_levels(s, "arm", "P"), "levels_held")
+  refuses(r8set_levels(r, "arm", character()), "levels_none")
+  refuses(r8set_levels(r, "arm", c("P", "H", "P")), "levels_repeated")
+  refuses(r8set_levels(r, "id", "a"), "levels_column_type")
+  refuses(r8set_levels(r, "ar", "a"), "unknown_column")
+  refuses(r8set_levels(r, "arm", 1), "value_problems_argument")
+  # A level in Latin-1 is that of the same text in UTF-8.
+  l <- Raven(g = c("\u00e9", "a"))
+  latin1 <- r8set_levels(l, "g", c("a", iconv("\u00e9", "UTF-8", "latin1")))
+  expect_identical(levels(latin1$g), c("a", "\u00e9"))
+  # No message shows a level of a sensitive column.
+  h <- r8set(s, sensitive = c(arm = TRUE))
+  e <- tryCatch(r8set_levels(h, "arm", c("L", "H")), error = identity)
+  expect_no_match(conditionMessage(e), "\"P\"", fixed = TRUE)
+})
+
+test_that("r8rename_levels() renames and merges levels", {
+  r <- Raven(arm = factor(c("P", "H", NA, "pbo"), levels = c("P", "H", "pbo")))
+  s <- r8rename_levels(r, "arm", c("pbo", "P"), c("placebo", "placebo"))
+  expect_identical(
+    s$arm,
+    factor(c("placebo", "H", NA, "placebo"), levels = c("placebo", "H"))
+  )
+  x <- r8rename_levels(r, "arm", c("P", "H"), c("H", "P"))
+  expect_identical(as.character(x$arm), c("H", "P", NA, "pbo"))
+  refuses(r8rename_levels(r, "arm", "pbo", "P"), "levels_taken")
+  refuses(r8rename_levels(r, "arm", "Q", "P"), "levels_unknown")
+  refuses(r8rename_levels(r, "arm", c("P", "H"), "a"), "levels_count")
+  refuses(
+    r8rename_levels(r, "arm", c("P", "P"), c("a", "b")),
+    "levels_repeated"
+  )
+  texts <- Raven(arm = c("P", "H"))
+  refuses(r8rename_levels(texts, "arm", "P", "a"), "levels_column_type")
+  # The levels that a type declares are part of the type; those of an open one change.
+  Arms <- declare_in(
+    "lev1",
+    new_table_type(
+      "Arms",
+      columns = list(
+        arm = type_factor(c("P", "H")),
+        site = type_factor_open(na = TRUE)
+      )
+    )
+  )
+  arms <- factor(c("P", "H"), levels = c("P", "H"))
+  a <- Arms(arm = arms, site = factor(c("n", NA)))
+  refuses(r8rename_levels(a, "arm", "P", "p"), "levels_declared")
+  b <- r8rename_levels(a, "site", "n", "north")
+  expect_s3_class(b, "lev1::Arms")
+  expect_identical(levels(b$site), "north")
+})
+
+test_that("a computed text is stored as the level of a factor that it names", {
+  r <- Raven(id = 1:3, arm = factor(c("P", "H", "P")))
+  s <- suppressMessages(r8set(r, list(arm = calc(if (id > 1L) "P" else "H"))))
+  expect_identical(s$arm, factor(c("H", "P", "P"), levels = levels(r$arm)))
+  refuses(r8set(r, list(arm = calc("Q"))), "value_problems")
+})
+
 test_that("r8rename() gives columns other names, and their facts go with them", {
   r <- r8set(Raven(a = 1:2, b = 3:4, c = 5:6), unit = c(b = "m"))
   s <- r8rename(r, "b", "length")

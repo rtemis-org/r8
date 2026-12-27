@@ -4,10 +4,10 @@ use super::assign::{Assignment, Values};
 use super::{
     ArcSlice, ConvertOptions, Error, FactorColumn, Notes, OwnedColumn, Settings, Table, TableError,
 };
-use crate::ir::FieldType;
 use crate::table::facts::{StatementFault, unknown_column};
-use crate::table::levels::{HeldCells, HeldColumn, LevelsCall, NotReleveled, relevel};
-use crate::table::part::without_option;
+use crate::table::levels::{
+    HeldCells, HeldColumn, LevelsCall, NotReleveled, relevel, states_levels,
+};
 
 impl Table {
     /// `(table, column, levels) -> (table, notes)`: the table whose column `column`, of
@@ -95,8 +95,6 @@ impl Table {
         let x = &self.columns()[at];
         let mut columns = self.def().columns.iter();
         let declared = columns.find(|c| c.name.as_str() == name);
-        // A declaration of any levels leaves them to the table.
-        let is_open = |ty: &FieldType| matches!(without_option(ty), FieldType::FactorOpen { .. });
         let type_name = self.type_name().to_string();
         let own: Vec<&str>;
         let text;
@@ -116,30 +114,25 @@ impl Table {
             name,
             cells,
             sensitive: self.metadata().is_sensitive(at) || declared.is_some_and(|c| c.sensitive),
-            declared_by: declared.filter(|c| !is_open(&c.ty)).map(|_| &*type_name),
+            declared_by: declared
+                .filter(|c| states_levels(&c.ty))
+                .map(|_| &*type_name),
         };
         let made = relevel(&held, &call).map_err(|why| match why {
             NotReleveled::Refused(r) => TableError::Levels(r),
             NotReleveled::Memory(r) => TableError::Memory(r),
         })?;
+        let ty = made.stored_type(self.metadata().stored_type(at), ordered);
         let codes = match (made.codes, x) {
             (None, OwnedColumn::Factor(x)) => x.codes().clone(),
             (codes, _) => ArcSlice::from(codes.unwrap_or_default()),
         };
         let new = FactorColumn::new(codes, made.levels.into(), ordered);
         let new = OwnedColumn::Factor(new.map_err(TableError::Parts)?);
-        // The column admits missing cells, or any levels, as its type did before the call.
-        let ty = match self.metadata().stored_type(at) {
-            Some(ty) if is_open(ty) => Some(ty.clone()),
-            Some(ty) if !ty.admits_missing() => {
-                (new.stored_type()).map(|new| new.split_missing().0.into_owned())
-            }
-            _ => new.stored_type(),
-        };
         let assignment = Assignment {
             column: name,
             values: Values::Converted(&new),
-            ty: ty.as_ref().filter(|_| declared.is_none()),
+            ty: declared.is_none().then_some(&ty),
         };
         let options = ConvertOptions::default();
         let (x, mut notes) = self.assigned(&[assignment], &[], &[], &options, settings)?;

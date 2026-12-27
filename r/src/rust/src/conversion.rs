@@ -67,6 +67,7 @@ use rtemis_r8::table::convert::Replaced;
 use rtemis_r8::table::facts_dropped::FactsDropped;
 use rtemis_r8::table::join::types::JoinTypes;
 use rtemis_r8::table::join::{DefaultKeys, JoinMessages, MissingEndpoints, SortMemory};
+use rtemis_r8::table::levels::LevelsRemoved;
 use rtemis_r8::table::reshape::pivot::{PivotByDefault, PivotTypes};
 use rtemis_r8::table::reshape::unpivot::{UniqueNotKept, UnpivotTypes};
 use rtemis_r8::table::summaries;
@@ -194,8 +195,9 @@ impl RulesNote {
 /// columns widen (`unpivot_types`), that a pivot's new columns make optional
 /// (`pivot_types`), or that a conversion to a table type replaces
 /// (`convert_replaced`), the unique columns that an unpivot takes apart
-/// (`unique_not_kept`), the type that a selection leaves (`type_changed`), or
-/// the facts of columns that a write of whole columns drops (`facts_dropped`).
+/// (`unique_not_kept`), the type that a selection leaves (`type_changed`),
+/// the facts of columns that a write of whole columns drops (`facts_dropped`), or the
+/// levels that a call removes from a column (`levels_removed`).
 enum TypesNote {
     /// The types that a join's result changes.
     Join(JoinTypes),
@@ -212,6 +214,8 @@ enum TypesNote {
     Changed(TypeChanged),
     /// The facts of columns that a write of whole columns drops.
     Facts(FactsDropped),
+    /// The levels without cells that a call removes from a column.
+    Levels(LevelsRemoved),
 }
 
 impl TypesNote {
@@ -226,6 +230,7 @@ impl TypesNote {
             TypesNote::Converted(t) => t.record(s),
             TypesNote::Changed(t) => Some(t.record(s)),
             TypesNote::Facts(f) => f.record(s),
+            TypesNote::Levels(l) => Some(l.record(s)),
         }
     }
 }
@@ -285,7 +290,8 @@ struct Notes {
     /// The type that a sensitive key of `y` makes the result of a join leave
     /// (`note_join()`), beside the column types that the join changes, and the unique
     /// columns that an unpivot takes apart (`note_unique_not_kept()`), beside the types
-    /// that it widens.
+    /// that it widens, and the levels that `r8set_levels()` removes
+    /// (`note_levels_removed()`), beside the facts that a call drops.
     remarked: Option<TypesNote>,
     /// The columns of original texts whose marks the call decides without naming them
     /// (`note_text_marks()`).
@@ -554,6 +560,16 @@ pub(crate) fn note_unique_not_kept(u: UniqueNotKept) {
         return;
     }
     OWN.with(|p| p.borrow_mut().notes.remarked = Some(TypesNote::Unique(u)));
+}
+
+/// Notes the levels without cells that `r8set_levels()` removes from a column, for the
+/// call's message of the kind `types` (`levels_removed`), which the C routine that ends
+/// the call raises as it raises the changes; `verbosity = 0` adds none.
+pub(crate) fn note_levels_removed(l: LevelsRemoved) {
+    if MODE.with(Cell::get) == SILENT {
+        return;
+    }
+    OWN.with(|p| p.borrow_mut().notes.remarked = Some(TypesNote::Levels(l)));
 }
 
 /// Notes the facts of a cleaning of names by `r8clean_names()`, for the

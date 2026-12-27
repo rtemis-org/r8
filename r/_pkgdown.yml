@@ -36,6 +36,8 @@ reference:
   - r8drop
   - r8rename
   - r8set
+  - r8set_levels
+  - r8rename_levels
   - table_cells
   - r8sort
   - r8deduplicate
