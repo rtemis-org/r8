@@ -431,6 +431,33 @@ def test_texts_for_an_open_factor_name_the_call_that_states_the_levels() -> None
     assert "Suggestion" not in text
 
 
+def test_an_array_of_datetime64_is_refused_with_the_list_to_give() -> None:
+    make: Any = Labs
+    given = {"id": ["a", "b"], "age": [1.0, 2.0], "crp": [1.0, 2.0]}
+    x = make(**given)
+    for unit, of, last in [
+        ("D", "dates", datetime.date(2026, 1, 2)),
+        ("s", "date-times", datetime.datetime(2026, 1, 2)),
+        ("ns", "date-times, without the digits", datetime.datetime(2026, 1, 2)),
+    ]:
+        for texts in (["2026-01-01", "2026-01-02"], ["NaT", "2026-01-02"]):
+            w = np.array(texts, dtype=f"datetime64[{unit}]")
+            one = raised(r8.ValidationError, make, **given, w=w)
+            two = raised(r8.ValidationError, x.set, {"w": w})
+            for text in (one, two):
+                assert f"a `ndarray` of `datetime64[{unit}]`" in text
+                assert f"gives a list of its {of}" in text
+            code = one.split("Suggestion: `")[1].split("`")[0]
+            assert make(**given, w=eval(code, {"w": w}))["w"][1] == last
+
+
+def test_no_object_is_refused_in_the_words_of_the_json_form() -> None:
+    make: Any = Labs
+    for w in [np.ones(1, complex), 3.0, "a", {"a": 1}, object(), None, labs()]:
+        text = raised(r8.ValidationError, make, id=["a"], age=[1.0], crp=[1.0], w=w)
+        assert "$" not in text and "`w`" in text
+
+
 class Amounts(r8.Table, namespace="verbs_two", open=True):
     n: r8.Vec[int] = r8.column(r8.type_integer())
     w: r8.Vec[float] = r8.column(r8.type_double())

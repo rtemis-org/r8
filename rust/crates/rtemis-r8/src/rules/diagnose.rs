@@ -86,6 +86,10 @@ pub enum Shown {
     /// A host's object by the name of its class, such as Python's `int`,
     /// which every syntax writes with its article: "an `int`".
     Class(String),
+    /// An array of cells that R8 does not hold, by the name of its class and that of its
+    /// cells' type, such as Python's `ndarray` of `datetime64[ns]`. Boxed, as
+    /// [`Shown::Zones`] is.
+    Cells(Box<[String; 2]>),
     /// A struct, an enum, a map, or another value a diagnosis does not show.
     Other,
 }
@@ -121,7 +125,8 @@ impl Shown {
             | Shown::Unit(_)
             | Shown::MissingName(_)
             | Shown::BitLength(_)
-            | Shown::Class(_) => true,
+            | Shown::Class(_)
+            | Shown::Cells(_) => true,
             Shown::Number(_)
             | Shown::Position(_)
             | Shown::Bool(_)
@@ -163,6 +168,7 @@ impl Shown {
             | Shown::MissingName(_)
             | Shown::BitLength(_)
             | Shown::Class(_)
+            | Shown::Cells(_)
             | Shown::Other => None,
         }
     }
@@ -170,7 +176,8 @@ impl Shown {
     /// `Shown -> text`: the phrase of a value that the neutral syntax and
     /// every other syntax write alike: the integer of `bits` bits, "an
     /// integer of 16,610 bits", its digits grouped, and a host's class with
-    /// its article, "an `int`"; `None` for another value.
+    /// its article, "an `int`", alone or with the type of its cells; `None` for another
+    /// value.
     pub fn neutral_phrase(&self) -> Option<String> {
         match self {
             Shown::BitLength(bits) => Some(format!(
@@ -180,6 +187,12 @@ impl Shown {
             Shown::Class(name) => Some(format!(
                 "{} `{name}`",
                 crate::diagnostic::conversions::indefinite_article(name)
+            )),
+            Shown::Cells(x) => Some(format!(
+                "{} `{}` of `{}`",
+                crate::diagnostic::conversions::indefinite_article(&x[0]),
+                x[0],
+                x[1]
             )),
             _ => None,
         }

@@ -87,8 +87,9 @@ pub enum Node {
     /// A value of a struct or a vector that the core holds, shared
     /// ([`capture_held()`]).
     Held(Cell),
-    /// Another object, by the name of its class.
-    Other(String),
+    /// Another object, by the name of its class, and, for an array, that of the type of
+    /// its cells.
+    Other(String, Option<String>),
 }
 
 /// An `int` beyond the range of `i64`.
@@ -363,7 +364,20 @@ fn node(x: &Bound<'_, PyAny>, depth: u32, held: bool) -> Result<Node, Refused> {
     if let Some(n) = array(x, depth)? {
         return Ok(n);
     }
-    Ok(Node::Other(x.get_type().name()?.to_string()))
+    Ok(Node::Other(x.get_type().name()?.to_string(), cells_type(x)))
+}
+
+/// The name of the type of the cells of an array, `x.dtype.name`; `None` for an object
+/// without one.
+fn cells_type(x: &Bound<'_, PyAny>) -> Option<String> {
+    let has_cells = x.getattr_opt("ndim").ok()??.extract::<usize>().ok()? > 0;
+    let dtype = x.getattr_opt("dtype").ok()??;
+    dtype
+        .getattr("name")
+        .ok()?
+        .extract()
+        .ok()
+        .filter(|_| has_cells)
 }
 
 /// The cell of an object that shares what the core holds.
