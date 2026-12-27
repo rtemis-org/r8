@@ -152,7 +152,7 @@ export class ScriptEditor {
 
   set text(insert: string) {
     const changes = { from: 0, to: this.view.state.doc.length, insert };
-    // One undo of its own, which keeps the text typed just before.
+    // One undo of its own, which keeps the text typed before it.
     this.view.dispatch({ changes, annotations: isolateHistory.of("full") });
   }
 
