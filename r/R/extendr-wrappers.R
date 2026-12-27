@@ -1689,6 +1689,8 @@ r8_table_type_columns <- function(type) .Call(wrap__r8_table_type_columns, type)
 #'
 #' @param file Character or external pointer: The path of the file, or the file
 #'   that `parquet_open()` opens, which the read takes and closes.
+#' @param columns Optional character: The columns to read of the file at a path, as
+#'   `read_delimited()` takes them. An open file holds those of `parquet_open()`.
 #' @param declared,infer_types,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile,memory_limit,caller
 #'   As `read_delimited()` takes them.
 #' @return List: what was read, with `memory`, or `refused` and `record`. The stored cells' need is checked from the file's metadata
@@ -1696,19 +1698,21 @@ r8_table_type_columns <- function(type) .Call(wrap__r8_table_type_columns, type)
 #'   vectors' before they are built (`rtemis_r8_io::memory`).
 #' @keywords internal
 #' @noRd
-read_parquet <- function(file, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, memory_limit, caller) .Call(wrap__read_parquet, file, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, memory_limit, caller)
+read_parquet <- function(file, columns, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, memory_limit, caller) .Call(wrap__read_parquet, file, columns, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, memory_limit, caller)
 
 #' Opens a Parquet file and parses its footer once for a read: the schema, and
 #' the key `r8` of its key-value metadata, a table's descriptor in base64.
 #'
 #' @param path Character: The file.
 #' @param label Character: The file as the call gave it, which a refusal names.
+#' @param columns Optional character: The columns to read, as `read_delimited()` takes
+#'   them.
 #' @return List: `file`, an external pointer to the open file, which
 #'   `read_parquet()` takes; and `key`, the text of the key `r8`, or `NULL` for a
 #'   file without the key; or `refused` and `record` for a file that does not open.
 #' @keywords internal
 #' @noRd
-parquet_open <- function(path, label) .Call(wrap__parquet_open, path, label)
+parquet_open <- function(path, label, columns) .Call(wrap__parquet_open, path, label, columns)
 
 #' Closes a Parquet file of `parquet_open()` that a read has not taken; a file
 #' that a read has taken, which the read closed, leaves nothing to close.
@@ -1722,6 +1726,8 @@ parquet_close <- function(file) invisible(.Call(wrap__parquet_close, file))
 #' Reads a delimited file.
 #'
 #' @param path Character: The file, decompressed where it is a gzip stream.
+#' @param columns Optional character: The columns to read, by name, each once, in the
+#'   order of the result; `NULL` reads every column.
 #' @param delimiter Integer: The byte between two cells.
 #' @param encoding Character: `"UTF-8"`, `"latin1"`, or `"windows-1252"`.
 #' @param declared List: What R's `declared_columns()` or `.descriptor_type()`
@@ -1758,7 +1764,7 @@ parquet_close <- function(file) invisible(.Call(wrap__parquet_close, file))
 #'   (`rtemis_r8_io::memory`).
 #' @keywords internal
 #' @noRd
-read_delimited <- function(path, delimiter, encoding, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, na_quoted, memory_limit, caller) .Call(wrap__read_delimited, path, delimiter, encoding, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, na_quoted, memory_limit, caller)
+read_delimited <- function(path, columns, delimiter, encoding, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, na_quoted, memory_limit, caller) .Call(wrap__read_delimited, path, columns, delimiter, encoding, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, na_quoted, memory_limit, caller)
 
 #' Reads the vectors of a table in memory as the columns of a file: a character
 #' vector as texts, which an undeclared column reads by the grammar of a file's
@@ -2394,6 +2400,9 @@ r8_descriptor_type <- function(descriptor, file, found, type_name) .Call(wrap__r
 #' @param file Character: The file of the cells, as the message and a refusal
 #'   name it.
 #' @param found Optional Character: As `r8_descriptor_type()` takes it.
+#' @param of_file Optional Character: Every column of the file, in its order, where
+#'   `columns` holds some of them; the value is then what `r8select()` gives of the
+#'   whole one. `NULL` where `columns` holds every one.
 #' @param unread Character: The columns with cells that do not read as the
 #'   descriptor's types, whose cells differ from those that it describes.
 #' @param seconds Numeric [0, Inf): The time of the read of the cells.
@@ -2402,7 +2411,7 @@ r8_descriptor_type <- function(descriptor, file, found, type_name) .Call(wrap__r
 #'   `r8_refused` or `r8_problems`.
 #' @keywords internal
 #' @noRd
-r8_descriptor_value <- function(descriptor, columns, rows, file, found, unread, seconds, threads) .Call(wrap__r8_descriptor_value, descriptor, columns, rows, file, found, unread, seconds, threads)
+r8_descriptor_value <- function(descriptor, columns, rows, file, found, of_file, unread, seconds, threads) .Call(wrap__r8_descriptor_value, descriptor, columns, rows, file, found, of_file, unread, seconds, threads)
 
 #' The parts of a Rust-stored value that `r8size()` adds up: the bytes of
 #' its state and the cached fields that are not views of the state.

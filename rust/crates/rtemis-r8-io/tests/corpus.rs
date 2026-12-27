@@ -310,7 +310,10 @@ fn run(case: &Value) -> Option<String> {
                 .and_then(Value::as_str)
                 .map_or(b',', |d| d.as_bytes()[0]);
             match Csv::new(text, Options::default().delimiter(delimiter)) {
-                Ok(c) => Some(c),
+                Ok(c) => Some(match options.get("chosen") {
+                    Some(chosen) => c.choose(&texts(Some(chosen))).expect("names of columns"),
+                    None => c,
+                }),
                 Err(e) => return compare_malformed(case, e.line),
             }
         }

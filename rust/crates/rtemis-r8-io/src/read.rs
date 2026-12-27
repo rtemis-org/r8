@@ -2737,14 +2737,15 @@ impl Csv<'_> {
         out: &mut ColumnsRead,
     ) -> Result<(), Malformed> {
         let mut rows = self.rows();
-        let mut cells = Vec::with_capacity(columns.len());
+        let width = self.width();
+        let mut cells = Vec::with_capacity(width);
         loop {
             let line = rows.line;
             if !rows.next(&mut cells)? {
                 return Ok(());
             }
             progress::tick();
-            if cells.len() != columns.len() {
+            if cells.len() != width {
                 if cells.len() == 1 && cells[0].is_empty() {
                     continue;
                 }
@@ -2757,7 +2758,7 @@ impl Csv<'_> {
                 }
                 continue;
             }
-            for (c, cell) in columns.iter_mut().zip(&cells) {
+            for (c, cell) in columns.iter_mut().zip(self.taken(&cells)) {
                 if c.active {
                     c.cell(cell, out.rows, limit);
                 }

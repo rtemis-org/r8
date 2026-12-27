@@ -155,6 +155,7 @@ run_read_case <- function(case) {
     if (is.null(case[["input"]][["table"]])) {
       read_file(
         file,
+        if (!is.null(o[["chosen"]])) as.character(unlist(o[["chosen"]])),
         declared,
         o[["infer_types"]] %||% "strict",
         na_strings,

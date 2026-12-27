@@ -19,6 +19,7 @@ mod csv;
 mod decode;
 pub mod descriptor;
 pub mod format;
+mod header;
 mod load;
 pub mod memory;
 pub mod message;
@@ -36,6 +37,7 @@ mod write;
 
 pub use csv::{Cell, Csv, Malformed, MalformedKind, Options};
 pub use decode::{Encoding, NotText, decode};
+pub use header::Header;
 pub use load::{NotLoaded, load_bytes};
 pub use read::{
     Categoricals, ColumnSpec, ColumnsRead, Decided, Decision, Incomplete, Kind, Limits,
@@ -47,7 +49,8 @@ pub use rtemis_r8::civil::Zone;
 pub use smart::Places;
 pub use stored::{Stored, number_text};
 pub use table::{
-    ReadTableOptions, TableStart, WriteTableOptions, read_table, read_table_start, write_table,
+    ReadTableOptions, TableStart, WriteTableOptions, read_table, read_table_start, unread_columns,
+    write_table,
 };
 pub use write::{Cells, write};
 

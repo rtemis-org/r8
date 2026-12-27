@@ -38,6 +38,7 @@ export type FunctionName =
   | "table_columns"
   | "table_from_arrays"
   | "unpivot"
+  | "unread_columns"
   | "values"
   | "write"
   | "write_cells"

@@ -264,6 +264,18 @@ mod exports {
         let name = unsafe { read(name, length) };
         with(|h, send| send(h.columns(&name, from, count)));
     }
+    /// Sends the columns of a file that no read takes, each with the reason.
+    ///
+    /// # Safety
+    ///
+    /// `file` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_unread_columns(file: *const u8, length: usize) {
+        // SAFETY: the caller states it.
+        let file = unsafe { read(file, length) };
+        with(|h, send| send(h.unread_columns(&file)));
+    }
+
     /// Keeps the table of a file, and sends its number.
     ///
     /// # Safety

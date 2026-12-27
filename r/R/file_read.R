@@ -12,6 +12,15 @@
 #' satisfy its rules. Reading requires: it gives a value of the type, or an error that
 #' lists what does not read. Checking looks: it raises no error for what it finds.
 #'
+#' @section Some columns:
+#' With `columns`, a read takes the columns that it names and leaves the others: a cell
+#' that does not read, a column of Parquet without a type of R8, and a header without a
+#' name or with a repeated one are no error where `columns` does not name the column. The
+#' columns are in the order of `columns`; a type of [new_table_type()] puts those that it
+#' declares first, in its order.
+#' A column that `type` requires and `columns` leaves out is missing, as one that the
+#' file lacks is, and the other arguments name columns of `columns`.
+#'
 #' @section With a type:
 #' A column is read as it is declared. A cell whose text is not of its type is
 #' collected with the other cells of the same text: 40 cells of `<0.1` in a column of
@@ -129,7 +138,7 @@
 #' STRING column is text; with `"smart"`, it has the type that its sampled texts
 #' decide, as a CSV column does, and one of fewer than 10 sampled cells the first
 #' type that every one of its texts has. A raw BYTE_ARRAY, INT96, TIME, and a nested
-#' or repeated column are an error that names the column.
+#' or repeated column are an error that names the column, and `columns` reads the others.
 #'
 #' With a type, a stored value is read where it is of the declared type exactly: a
 #' whole double as an integer, an integer within 2^53 as a double, a date-time at
@@ -214,6 +223,9 @@
 #' descriptor holds the rows, the names of the columns, in order, and a digest of each
 #' column's cells. Cells other than those it describes, after an edit of the file, are
 #' an error that names each column that differs, of class `r8_file_error`.
+#' With `columns`, the read gives what [r8select()] gives of the value that the descriptor
+#' describes, a raven where a required column of its type is left out, and checks the names
+#' of every column and the cells of those it reads.
 #' `descriptor = FALSE` reads the cells alone, with the options of a read.
 #'
 #' @param file Character: The file. A CSV or TSV file that is a gzip stream is
@@ -221,6 +233,8 @@
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
+#' @param columns Optional character: The columns to read, by name, each once, in the
+#'   order of the result; `NULL` reads every column (section "Some columns").
 #' @param type Optional table type: An R8 table type ([new_table_type()]), or an
 #'   [type_table()], of which the result is a [Raven].
 #'   `r words_help("type")`
@@ -286,6 +300,7 @@ r8read_table <- function(
   file,
   ...,
   type = NULL,
+  columns = NULL,
   infer_types = "strict",
   na_strings = c("", "NA"),
   na_strings_in = NULL,
@@ -308,9 +323,10 @@ r8read_table <- function(
   }
   .Call(.r8_c_own_words, environment(), "type")
   start <- proc.time()[["elapsed"]]
+  columns <- check_choice(columns)
   form <- file_format(file, format, delimiter, encoding)
   place <- descriptor_place(file, form, descriptor)
-  opened <- open_parquet(file, form)
+  opened <- open_parquet(file, form, columns)
   if (!is.null(opened)) {
     on.exit(parquet_close(opened[["file"]]), add = TRUE)
   }
@@ -343,6 +359,7 @@ r8read_table <- function(
     }
     return(read_by_descriptor(
       file,
+      columns,
       type,
       form,
       place,
@@ -352,10 +369,11 @@ r8read_table <- function(
       verbosity
     ))
   }
-  columns <- declared_columns(type)
+  declared <- declared_columns(type)
   read <- read_file(
     file,
     columns,
+    declared,
     infer_types,
     na_strings,
     na_strings_in,
@@ -391,7 +409,7 @@ r8read_table <- function(
   )
   if (!is.null(failed)) {
     report <- if (!is.null(type)) {
-      file_report(file, read, type, columns, 1000L)
+      file_report(file, read, type, declared, 1000L)
     }
     r8_raise(failed, data = list(report = report))
   }
@@ -401,9 +419,9 @@ r8read_table <- function(
   } else {
     raven_of_read(
       read[["columns"]],
-      columns[["types"]],
+      declared[["types"]],
       verbosity,
-      columns[["facts"]],
+      declared[["facts"]],
       file
     )
   }
@@ -414,7 +432,7 @@ r8read_table <- function(
       raven_error(res, read[["columns"]], file)
     }
     out <- keep_type_rules(out, r8rules(type), verbosity)
-    out <- unique_as_declared(out, columns, verbosity)
+    out <- unique_as_declared(out, declared, verbosity)
   }
   if (!is.null(read[["of"]])) {
     out <- r8set(out, of = read[["of"]])
@@ -445,15 +463,18 @@ r8read_table <- function(
 #'
 #' @param file Character: The file.
 #' @param form What `file_format()` gives.
+#' @param columns Optional character: The columns to read, as `check_choice()` gives
+#'   them.
 #'
 #' @return `NULL` for a file of another format or a file that does not exist,
 #'   which the read refuses after the other arguments; otherwise a list: `file`,
 #'   the open file; and `key`, the text of the key `r8`, or `NULL`; signals
-#'   `r8_file_error` for a file that does not open.
+#'   `r8_file_error` for a file that does not open, and `r8_value_error` for a
+#'   name in `columns` that is no column of the file.
 #'
 #' @keywords internal
 #' @noRd
-open_parquet <- function(file, form) {
+open_parquet <- function(file, form, columns = NULL) {
   path <- path.expand(file)
   if (
     !identical(form[["format"]], "parquet") ||
@@ -462,7 +483,7 @@ open_parquet <- function(file, form) {
   ) {
     return(NULL)
   }
-  opened <- parquet_open(path, file)
+  opened <- parquet_open(path, file, columns)
   if (!is.null(opened[["refused"]])) {
     read_outcome(opened)
   }
@@ -546,7 +567,7 @@ find_descriptor <- function(file, place, opened) {
 #' builds the value that the descriptor describes and checks its cells against
 #' the descriptor's digests (`.descriptor_value()`).
 #'
-#' @param file,type,verbosity As [r8read_table()] takes them.
+#' @param file,columns,type,verbosity As [r8read_table()] takes them.
 #' @param form What `file_format()` gives.
 #' @param place What `descriptor_place()` gives.
 #' @param found What `find_descriptor()` gives.
@@ -560,6 +581,7 @@ find_descriptor <- function(file, place, opened) {
 #' @noRd
 read_by_descriptor <- function(
   file,
+  columns,
   type,
   form,
   place,
@@ -577,6 +599,7 @@ read_by_descriptor <- function(
   )
   read <- read_file(
     file,
+    columns,
     declared,
     infer_types = "none",
     na_strings = place[["na_strings"]],
@@ -608,15 +631,29 @@ read_by_descriptor <- function(
   if (!is.null(failed)) {
     r8_raise(failed)
   }
+  # The rules and the type that a read of some columns leaves, as `r8select()` does.
+  mode <- .Call(
+    .r8_c_enter,
+    verbosity,
+    FALSE, # explicit
+    FALSE, # reorder_levels
+    FALSE, # round_to_microsecond
+    FALSE, # convert_zones
+    FALSE, # remove_attributes
+    FALSE # drop_members
+  )
+  on.exit(.Call(.r8_c_leave, mode), add = TRUE)
   res <- .descriptor_value(
     declared[["descriptor"]],
     read[["columns"]],
     read[["rows"]],
     label,
     found = found[["named"]],
+    of_file = read[["of_file"]],
     unread = unique(read[["unread"]][["column"]]),
     seconds = proc.time()[["elapsed"]] - start
   )
+  .Call(.r8_c_inform, verbosity)
   if (verbosity >= 1L) {
     .message(res[["message"]], "R8::read_table")
   }
@@ -740,6 +777,7 @@ r8check_file <- function(
   against,
   ...,
   limit = 1000L,
+  columns = NULL,
   infer_types = "strict",
   na_strings = c("", "NA"),
   na_strings_in = NULL,
@@ -770,13 +808,15 @@ r8check_file <- function(
   ) {
     limit <- .argument_value(limit, "limit", type_integer(min = 0L))
   }
-  columns <- declared_columns(against, "against")
-  if (is.null(columns)) {
+  columns <- check_choice(columns)
+  declared <- declared_columns(against, "against")
+  if (is.null(declared)) {
     refuse_type("against", against)
   }
   read <- read_file(
     file,
     columns,
+    declared,
     infer_types,
     na_strings,
     na_strings_in,
@@ -795,7 +835,7 @@ r8check_file <- function(
     caller = "R8::check_file",
     verbosity = verbosity
   )
-  file_report(file, read, against, columns, as.integer(limit))
+  file_report(file, read, against, declared, as.integer(limit))
 } # /r8check_file
 
 
@@ -861,6 +901,24 @@ check_texts <- function(x, arg) {
   }
   enc2utf8(x)
 } # /check_texts
+
+
+# %% check_choice ----
+#' Check the choice of the columns of a read
+#'
+#' @param columns The argument `columns`, or `NULL`.
+#'
+#' @return Character, in UTF-8, each name once, or `NULL` for every column; signals
+#'   `r8_argument_error`.
+#'
+#' @keywords internal
+#' @noRd
+check_choice <- function(columns) {
+  if (is.null(columns)) {
+    return(NULL)
+  }
+  enc2utf8(argument_value(columns, "columns", "distinct_strings"))
+} # /check_choice
 
 
 # %% check_column_names ----
@@ -1037,6 +1095,8 @@ file_format <- function(
 #'
 #' @param file,infer_types,na_strings,na_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,format,delimiter,encoding,time_zone
 #'   As [r8read_table()] takes them.
+#' @param columns Optional character: The columns to read, as `check_choice()` gives
+#'   them.
 #' @param declared What `declared_columns()` gives.
 #' @param limit Integer: The cells that do not read that each column lists.
 #' @param profile Logical: Whether the read describes each column for a report.
@@ -1053,6 +1113,7 @@ file_format <- function(
 #' @noRd
 read_file <- function(
   file,
+  columns,
   declared,
   infer_types,
   na_strings,
@@ -1098,6 +1159,7 @@ read_file <- function(
   res <- if (identical(form[["format"]], "parquet")) {
     read_parquet(
       if (is.null(opened)) path else opened,
+      columns,
       declared,
       cell[["infer_types"]],
       cell[["na_strings"]],
@@ -1118,6 +1180,7 @@ read_file <- function(
   } else {
     read_delimited(
       path,
+      columns,
       form[["delimiter"]],
       form[["encoding"]],
       declared,

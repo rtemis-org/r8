@@ -646,7 +646,8 @@ fn read_by(bytes: &[u8], cells: &Value) -> Result<Described, Refused> {
     };
     let value = b.table(node, list).map_err(refused)?;
     let built = host::Host::read(&value).expect("a value built reads");
-    d.check_cells(built.root(), lookup, 1).map_err(refused)?;
+    d.check_cells(built.root(), &d.contents().type_name, lookup, 1)
+        .map_err(refused)?;
     let hash = content_hash(built.root(), &ty, lookup, &whole()).unwrap();
     Ok(Described {
         ty,

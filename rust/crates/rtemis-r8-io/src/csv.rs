@@ -8,6 +8,10 @@
 use std::borrow::Cow;
 use std::fmt;
 
+use rtemis_r8::diagnostic::tables::IndexRefusal;
+
+use crate::Header;
+
 /// The form of a delimited text. A host builds it from `default()` and its setters.
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
@@ -108,7 +112,7 @@ impl std::error::Error for Malformed {}
 /// A delimited text with a header.
 #[derive(Debug, Clone)]
 pub struct Csv<'a> {
-    header: Vec<String>,
+    header: Header,
     body: Rows<'a>,
     /// The bound of the rows after the header, counted once
     /// ([`Csv::rows_bound()`]).
@@ -150,7 +154,7 @@ impl<'a> Csv<'a> {
             }
         }
         Ok(Csv {
-            header: cells.iter().map(|c| c.text().into_owned()).collect(),
+            header: Header::new(cells.iter().map(|c| c.text().into_owned()).collect()),
             body,
             bound: std::cell::OnceCell::new(),
         })
@@ -186,9 +190,33 @@ impl<'a> Csv<'a> {
         self.body.text.len() as u64
     }
 
-    /// The names of the columns.
+    /// The names of the columns that a read takes.
     pub fn header(&self) -> &[String] {
+        self.header.names()
+    }
+
+    /// The columns of the text, and those that a read takes.
+    pub fn columns(&self) -> &Header {
         &self.header
+    }
+
+    /// `(text, columns) -> text`: with the columns that `columns` names, in the order
+    /// given, which a read takes alone. A cell of another column is split and not read.
+    /// The refusal is that of a name that is no one column of the text, or that `columns`
+    /// repeats.
+    pub fn choose(mut self, columns: &[String]) -> Result<Csv<'a>, Box<IndexRefusal>> {
+        self.header.choose(columns)?;
+        Ok(self)
+    }
+
+    /// The number of cells of a row.
+    pub(crate) fn width(&self) -> usize {
+        self.header.of_file().len()
+    }
+
+    /// The cells of a row in the columns that a read takes.
+    pub(crate) fn taken<'c>(&self, row: &'c [Cell<'a>]) -> impl Iterator<Item = &'c Cell<'a>> {
+        (0..self.header().len()).map(|k| &row[self.header.place(k)])
     }
 
     /// The rows after the header.

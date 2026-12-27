@@ -11,6 +11,7 @@
   file,
   ...,
   found = NULL,
+  of_file = NULL,
   unread = character(),
   seconds = 0
 )
@@ -32,6 +33,10 @@ every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
 
 \item{found}{Optional character: As \code{\link[=.descriptor_type]{.descriptor_type()}} takes it.}
+
+\item{of_file}{Optional character: Every column of the file, in its order, where
+\code{columns} holds some of them. The value is then what \code{\link[=r8select]{r8select()}} gives of the
+table that the descriptor describes.}
 
 \item{unread}{Character: The columns with cells that do not read as the
 descriptor's types, which differ from those that it describes.}

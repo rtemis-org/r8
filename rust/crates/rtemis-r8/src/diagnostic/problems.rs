@@ -700,8 +700,9 @@ pub(crate) fn column_fix(e: &ValueError, s: &dyn Syntax) -> Option<String> {
 /// `(error, syntax) -> suggestion`: the call that gives a list of the dates or the
 /// date-times that `e`, of an array of numpy's `datetime64`, was given, and the one that
 /// gives numbers or texts of a list of another class of Python's library; `None` for
-/// another array, another class, and another problem. A list of units below the microsecond holds counts, so
-/// that its call takes the microseconds, and its words state what that leaves out.
+/// another array, another class, and another problem. A list of units below the
+/// microsecond holds counts, so that its call takes the microseconds, and its words state
+/// what that leaves out.
 fn cells_fix(e: &ValueError, s: &dyn Syntax) -> Option<String> {
     let Some(Shown::Cells(found)) = &e.found else {
         return None;

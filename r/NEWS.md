@@ -84,6 +84,7 @@
 - `nchar()` in `calc()` gives an integer, as in R; R8 0.7.2 gave a double.
 - `r8update()` of a table whose declaration states another time zone suggests the call that converts the table, `r8convert(as.data.frame(x), type = Visits, convert_zones = TRUE)`.
 - The error of a type that its loaded package did not register names the package and what its author adds: "`geo::Point` is not registered: package 'geo' is loaded and did not register its types with R8.", and suggests a call of `R8::r8register()` in the package's `.onLoad()`. The constructor of such a type raises it as `r8_error_unknown_type`, of the class `r8_type_error`, as `r8conform()` and an assignment do. R8 0.7.2 raised `r8_error_value_problems`, of the class `r8_value_error`, without a suggestion.
+- `r8read_table(file, columns = c("id", "crp"))` reads some columns of a CSV, TSV, or Parquet file, in that order, and `r8check_file(columns = )` checks them. A cell that does not read, a column of Parquet without a type of R8, and a header without a name are no error in a column that is left out. A read by a descriptor gives what `r8select()` gives of the table written. The refusal of a Parquet file with columns that R8 does not read suggests the call that reads the others.
 
 # R8 0.7.3
 

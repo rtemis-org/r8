@@ -12,6 +12,7 @@ import type {
   HelpDocument,
   IsCompleteDocument,
   LevelsDocument,
+  UnreadColumnsDocument,
   OutputDocument,
   Place,
   Range,
@@ -397,6 +398,9 @@ export class Session {
    * The table of a file that the page added, read as `read_table()` reads it: by the descriptor
    * beside it, or by `descriptor`, the name of another.
    *
+   * With `columns`, the table has the columns named, in the order given, and no other column
+   * is read, so that a column that r8 does not read refuses nothing where it is left out.
+   *
    * With `levels`, for a file whose factors are stored as texts, these text columns are factors
    * with these levels in their order, and no descriptor is written. Where a column
    * holds a text that is none of its levels, the promise rejects with a message that names
@@ -404,10 +408,25 @@ export class Session {
    */
   open(
     file: string,
-    options: { descriptor?: string; levels?: Record<string, FactorLevels> } = {},
+    options: {
+      columns?: string[];
+      descriptor?: string;
+      levels?: Record<string, FactorLevels>;
+    } = {},
   ): Promise<Table> {
     const asked = JSON.stringify({ file, ...options });
     return this.#queued(() => this.#made({ call: "open", asked }));
+  }
+
+  /**
+   * The columns of a file that the page added and that r8 does not read, each with the reason,
+   * such as `a nested group`: those that `columns` of `open()` has to leave out. It is empty
+   * where the file reads whole. No cell is read.
+   */
+  unreadColumns(file: string): Promise<{ name: string; reason: string }[]> {
+    return this.#queued(async () => {
+      return (await this.#document<UnreadColumnsDocument>("unread_columns", file)).columns;
+    });
   }
 
   /** The table of a `.r8d` file that the page added or a table wrote, with its type. */

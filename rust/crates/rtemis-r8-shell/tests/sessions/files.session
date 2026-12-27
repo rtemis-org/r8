@@ -98,6 +98,42 @@ r8> read_table("damaged.csv")
     read_table("damaged.csv")
                ^^^^^^^^^^^^^
   Suggestion: correct the line in the file, where a cell that holds the delimiter stands in double quotes
+r8> read_table("nested.parquet")
+`nested.parquet` holds 3 columns that R8 does not read, and 2 that it reads. [file_unreadable]
+    read_table("nested.parquet")
+               ^^^^^^^^^^^^^^^^
+  `s`   a nested group
+  `l`   a nested group
+  `ts`  INT96
+  Suggestion: read_table("nested.parquet", columns = [id, x]) reads the other columns
+r8> read_table("nested.parquet", columns = ["id", "x"])
+<raven table> 2 rows × 2 columns
+┌───┬─────────┬────────┐
+│   │      id │      x │
+│   │ integer │ double │
+├───┼─────────┼────────┤
+│ 1 │       1 │    1.5 │
+│ 2 │       2 │    2.5 │
+└───┴─────────┴────────┘
+r8> read_table("labs.csv", columns = ["crp", "id"]) |> filter(crp > 27)
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp > 27 || is_missing(crp)`;
+              leave it out without this message with the condition `crp > 27 && !is_missing(crp)`
+<raven table> 2 rows × 2 columns
+┌───┬────────┬───────────┐
+│   │    crp │ id        │
+│   │ double │ character │
+├───┼────────┼───────────┤
+│ 1 │   27.1 │ p04       │
+│ 2 │   33.4 │ p06       │
+└───┴────────┴───────────┘
+r8> read_table("labs.csv", columns = crpp)
+`crpp` is not a column of the table. [unknown_column]
+    read_table("labs.csv", columns = crpp)
+                                     ^^^^
+    Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
+    Received: the name `crpp`
+  Suggestion: use the column `crp`, whose name is nearest
 r8> read_table("codes.csv")
 `codes.csv`: "NA" was read as a missing value in 1 cell of `country`.
   Suggestion: na_strings = [""] in the call keeps "NA" as a text, and `na_strings_in` names the columns where it is a missing value

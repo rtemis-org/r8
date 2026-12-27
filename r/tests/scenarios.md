@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 115 files of 1592 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 115 files of 1594 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -114,13 +114,13 @@ What each feature does, in 115 files of 1592 tests. The runtime has its own test
 | `test-811-read.R` | r8read_table(): what is read, what is inferred, and what is refused. The tests of the crate rtemis-r8-io have the texts of each type. | 23 |
 | `test-812-check.R` | r8check_file(): the report of a file. | 8 |
 | `test-813-write.R` | r8write_table(): what is written reads back. | 8 |
-| `test-814-parquet.R` | Parquet files: those of other writers, typed values under a declared type, and clock readings of a time zone. | 8 |
+| `test-814-parquet.R` | Parquet files: those of other writers, typed values under a declared type, and clock readings of a time zone. | 9 |
 | `test-815-smart.R` | `"smart"`: types decided from samples, the texts that do not fit, limits, and categorical columns; the types of a table in memory and their conversion. | 24 |
 | `test-816-corpus.R` | The cases of the operation `read` of the conformance corpus at the root of the repository (`conformance/README.md`), which the crate's tests run too: a delimited text, written to a file and read, or a table in memory of character vectors, read as `r8infer()` reads one. The runner reports each case and checks its skips against `conformance/hosts.json` (`corpus_report()`). A source package has no corpus, so the test skips outside the repository. | 1 |
 | `test-817-texts.R` | The original texts of the cells that did not read as written: `keep_text_in`. | 7 |
 | `test-818-calls.R` | An error of a function of table files names the user's call of the function that refused, and the calls that a message writes read back with R's parser. | 3 |
 | `test-819-civil.R` | Date-times without an offset: civil date-times without `time_zone`, and the instants at which the clocks of its zone show them with it. | 5 |
-| `test-820-descriptor.R` | A table's descriptor: `r8write_table(descriptor = TRUE)` writes it under the key `r8` of a Parquet file and beside a CSV or TSV file, as `<file>.r8h`, and `r8read_table()` reads the value it describes, identical to the value written; cells other than those it describes, and an option of a read of the cells, are refused. | 12 |
+| `test-820-descriptor.R` | A table's descriptor: `r8write_table(descriptor = TRUE)` writes it under the key `r8` of a Parquet file and beside a CSV or TSV file, as `<file>.r8h`, and `r8read_table()` reads the value it describes, identical to the value written; cells other than those it describes, and an option of a read of the cells, are refused. | 13 |
 | `test-821-keyword-parameters.R` | Keyword-only parameters of the functions of table files. `test-180-keyword-parameters.R` checks every export of R8. | 1 |
 | `test-822-memory.R` | The memory of a read: each read states the memory it needs, from the file's size and metadata, from the rows that the line ends bound, and from the vectors of the result, and is refused with `read_memory` above the setting `memory_limit`; above half of it, the read signals `memory_share`. | 3 |
 
