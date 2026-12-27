@@ -88,3 +88,40 @@ The name `a b` must be made of letters, digits, and underscores, and start with 
     `a b` = 1
     ^^^^^
   Suggestion: choose another name
+r8> x = [1.0, 2.0, 3.0]
+x: 3 values, in place of its earlier value
+r8> x == [1.0, 2.0, 3.0]
+true
+r8> x != [1.0, 2.0, 3.0]
+false
+r8> x == [1, 2]
+false
+r8> x != [1, 2]
+true
+r8> x == [3, 2, 1]
+false
+r8> ["a", "b"] == ["a", "b"]
+true
+r8> ["a", "b"] == ["a"]
+false
+r8> ["a", "b"] != ["a", "c"]
+true
+r8> if x == [1.0, 2.0, 3.0] { "a" } else { "b" }
+"a"
+r8> x == 1
+`==` must compare two values of one type, not a list of numbers and a number, which are never equal. [rule_type]
+    x == 1
+    ^^^^^^
+r8> 1 != ["a"]
+`!=` must compare two values of one type, not a number and a list of strings, which are never equal. [rule_type]
+    1 != ["a"]
+    ^^^^^^^^^^
+r8> x == ["a"]
+`==` must compare two values of one type, not a list of numbers and a list of strings, which are never equal. [rule_type]
+    x == ["a"]
+    ^^^^^^^^^^
+r8> y = 1
+  > -y
+An operator that continues a line must stand at the end of that line, not at the start of the next. [operator_at_start]
+    2 | -y
+      | ^
