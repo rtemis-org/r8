@@ -2492,9 +2492,9 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
                 }))),
             }
         }
-        Op::N | Op::Count | Op::Cor | Op::Rank => Err(Box::new(EvalError::Misplaced(
-            Misplaced::Aggregate(op.operator()),
-        ))),
+        Op::N | Op::Count | Op::Cor | Op::Rank | Op::RowNumber => Err(Box::new(
+            EvalError::Misplaced(Misplaced::Aggregate(op.operator())),
+        )),
         Op::NDistinct | Op::NaCount | Op::First | Op::Last => {
             let Scalar::Array(xs) = &a[0] else {
                 return Err(operand_error(op.operator(), Takes::Array, &a[0]));

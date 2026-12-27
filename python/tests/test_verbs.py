@@ -184,6 +184,15 @@ def test_rank_gives_each_row_its_place_in_its_group() -> None:
     raised(r8.ValidationError, x.set, {"r": "rank(age, skip_missing = true)"})
 
 
+def test_row_number_numbers_the_rows_of_each_group() -> None:
+    x = r8.bind([labs(), labs()])
+    assert list(x.set({"nth": "row_number()"})["nth"]) == list(range(1, x.rows + 1))
+    again = x.set({"nth": "row_number()"}, by="id")
+    n = x.rows // 2
+    assert list(again["nth"]) == [1] * n + [2] * n
+    assert "rank(age)" in raised(r8.ValidationError, x.set, {"nth": "row_number(age)"})
+
+
 def test_cor_gives_one_correlation_for_each_group() -> None:
     x = r8.bind([labs(), labs()])
     made = x.summarize({"r": "cor(age, bmi, skip_missing = true)"})

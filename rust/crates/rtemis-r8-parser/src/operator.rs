@@ -249,4 +249,7 @@ operators! {
     /// `rank`: the place of each cell of a column in ascending order among the rows of a
     /// group, from 1. Equal cells have the mean of their places.
     Rank = "rank",
+    /// `row_number`: the place of each row among the rows of a group, in their order, from
+    /// 1. It takes no operand.
+    RowNumber = "row_number",
 }

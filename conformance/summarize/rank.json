@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "The ranks of the cells of a column, `rank`, a value for each row, within the aggregates of a summary, and its plan hash.",
+  "description": "The ranks of the cells of a column, `rank`, and the numbers of the rows, `row_number`, a value for each row, within the aggregates of a summary, and their plan hashes.",
   "ir": {
     "$ir": 1,
     "namespace": "ns",
@@ -1006,6 +1006,437 @@
       }
     },
     {
+      "id": "numbers-of-the-rows",
+      "description": "`row_number` counts the rows of each group in their order, from 1, those with a missing cell or `NaN` too. It is an integer.",
+      "op": "summarize",
+      "type": "ns::RankedLabs",
+      "input": {
+        "$length": 8,
+        "site": [
+          "n",
+          "n",
+          "s",
+          "n",
+          "s",
+          "n",
+          "s",
+          "s"
+        ],
+        "crp": [
+          3.0,
+          1.0,
+          "NaN",
+          3.0,
+          "-Infinity",
+          null,
+          5.0,
+          5.0
+        ],
+        "visit": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          "2020-01-02",
+          "2020-01-02",
+          null,
+          "2020-01-01",
+          "2020-01-05"
+        ],
+        "stage": [
+          "severe",
+          "critical",
+          "mild",
+          "mild",
+          "critical",
+          "mild",
+          null,
+          "critical"
+        ],
+        "arm": [
+          "a",
+          "b",
+          "a",
+          "b",
+          "a",
+          "b",
+          "a",
+          "b"
+        ]
+      },
+      "options": {
+        "by": [
+          "site"
+        ],
+        "entries": [
+          {
+            "name": "last",
+            "expr": {
+              "max": [
+                {
+                  "row_number": []
+                }
+              ]
+            }
+          },
+          {
+            "name": "ends",
+            "expr": {
+              "last": [
+                {
+                  "row_number": []
+                }
+              ]
+            }
+          },
+          {
+            "name": "unknown",
+            "expr": {
+              "sum": [
+                {
+                  "if": [
+                    {
+                      "is_na": [
+                        {
+                          "val": [
+                            "crp"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "row_number": []
+                    },
+                    0
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "half",
+            "expr": {
+              "mean": [
+                {
+                  "/": [
+                    {
+                      "row_number": []
+                    },
+                    2
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "keys": {
+          "site": {
+            "cells": [
+              "n",
+              "s"
+            ]
+          }
+        },
+        "first": [
+          0,
+          2
+        ],
+        "types": {
+          "site": "character",
+          "last": "integer or missing",
+          "ends": "integer or missing",
+          "unknown": "double [-Inf, Inf], NaN, or missing",
+          "half": "double [-Inf, Inf], NaN, or missing"
+        },
+        "columns": {
+          "last": {
+            "kind": "integer",
+            "cells": [
+              4,
+              4
+            ]
+          },
+          "ends": {
+            "kind": "integer",
+            "cells": [
+              4,
+              4
+            ]
+          },
+          "unknown": {
+            "kind": "double",
+            "cells": [
+              4.0,
+              1.0
+            ]
+          },
+          "half": {
+            "kind": "double",
+            "cells": [
+              1.25,
+              1.25
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "a-row-number-outside-an-aggregate",
+      "description": "`row_number` gives a value for each row, which a summary reads within an aggregate.",
+      "op": "summarize",
+      "type": "ns::RankedLabs",
+      "input": {
+        "$length": 8,
+        "site": [
+          "n",
+          "n",
+          "s",
+          "n",
+          "s",
+          "n",
+          "s",
+          "s"
+        ],
+        "crp": [
+          3.0,
+          1.0,
+          "NaN",
+          3.0,
+          "-Infinity",
+          null,
+          5.0,
+          5.0
+        ],
+        "visit": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          "2020-01-02",
+          "2020-01-02",
+          null,
+          "2020-01-01",
+          "2020-01-05"
+        ],
+        "stage": [
+          "severe",
+          "critical",
+          "mild",
+          "mild",
+          "critical",
+          "mild",
+          null,
+          "critical"
+        ],
+        "arm": [
+          "a",
+          "b",
+          "a",
+          "b",
+          "a",
+          "b",
+          "a",
+          "b"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "r",
+            "expr": {
+              "row_number": []
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "calc_summary",
+            "path": ""
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-row-number-of-a-column",
+      "description": "`row_number` takes no argument.",
+      "op": "summarize",
+      "type": "ns::RankedLabs",
+      "input": {
+        "$length": 8,
+        "site": [
+          "n",
+          "n",
+          "s",
+          "n",
+          "s",
+          "n",
+          "s",
+          "s"
+        ],
+        "crp": [
+          3.0,
+          1.0,
+          "NaN",
+          3.0,
+          "-Infinity",
+          null,
+          5.0,
+          5.0
+        ],
+        "visit": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          "2020-01-02",
+          "2020-01-02",
+          null,
+          "2020-01-01",
+          "2020-01-05"
+        ],
+        "stage": [
+          "severe",
+          "critical",
+          "mild",
+          "mild",
+          "critical",
+          "mild",
+          null,
+          "critical"
+        ],
+        "arm": [
+          "a",
+          "b",
+          "a",
+          "b",
+          "a",
+          "b",
+          "a",
+          "b"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "r",
+            "expr": {
+              "max": [
+                {
+                  "row_number": [
+                    {
+                      "val": [
+                        "crp"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_arity",
+            "path": "/max/0/row_number"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-row-number-of-present-cells",
+      "description": "`row_number` takes no `na_rm`: every row has a number.",
+      "op": "summarize",
+      "type": "ns::RankedLabs",
+      "input": {
+        "$length": 8,
+        "site": [
+          "n",
+          "n",
+          "s",
+          "n",
+          "s",
+          "n",
+          "s",
+          "s"
+        ],
+        "crp": [
+          3.0,
+          1.0,
+          "NaN",
+          3.0,
+          "-Infinity",
+          null,
+          5.0,
+          5.0
+        ],
+        "visit": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          "2020-01-02",
+          "2020-01-02",
+          null,
+          "2020-01-01",
+          "2020-01-05"
+        ],
+        "stage": [
+          "severe",
+          "critical",
+          "mild",
+          "mild",
+          "critical",
+          "mild",
+          null,
+          "critical"
+        ],
+        "arm": [
+          "a",
+          "b",
+          "a",
+          "b",
+          "a",
+          "b",
+          "a",
+          "b"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "r",
+            "expr": {
+              "max": [
+                {
+                  "row_number": [
+                    {
+                      "na_rm": [
+                        {
+                          "val": [
+                            "crp"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_na_rm",
+            "path": "/max/0/row_number"
+          }
+        ]
+      }
+    },
+    {
       "id": "hash-of-ranks",
       "description": "The plan hash of a call of `rank`.",
       "op": "plan_hash",
@@ -1040,6 +1471,37 @@
       "expect": {
         "preimage": "52385048010000000d0000000000000052383a3a73756d6d6172697a6502379bb62e78bcb9189365747acfa18fa6b65e25026ee94455641be8db9a0ea6df01000000000000000400000000000000736974650101000000000000000100000000000000720703000000000000006d6178010000000000000007040000000000000072616e6b010000000000000006010000000000000003000000000000006372700000000000000000",
         "hash": "sha256:9937ff43ade3448c274652d479788194d28bcfb05658a9fd2f03a21dd6b5b305"
+      }
+    },
+    {
+      "id": "hash-of-row-numbers",
+      "description": "The plan hash of a call of `row_number`.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::summarize",
+        "kind": "table",
+        "table": "ns::RankedLabs",
+        "by": [
+          "site"
+        ],
+        "summary": true,
+        "expressions": [
+          {
+            "column": "r",
+            "expr": {
+              "max": [
+                {
+                  "row_number": []
+                }
+              ]
+            }
+          }
+        ],
+        "functions": []
+      },
+      "expect": {
+        "preimage": "52385048010000000d0000000000000052383a3a73756d6d6172697a6502379bb62e78bcb9189365747acfa18fa6b65e25026ee94455641be8db9a0ea6df01000000000000000400000000000000736974650101000000000000000100000000000000720703000000000000006d61780100000000000000070a00000000000000726f775f6e756d62657200000000000000000000000000000000",
+        "hash": "sha256:efad25be9c8df14d5810fa5ef68472038086f57da94069ee3f2e93a612f0db76"
       }
     }
   ]
