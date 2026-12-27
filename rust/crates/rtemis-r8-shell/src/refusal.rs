@@ -294,18 +294,21 @@ pub(crate) fn descending(name: &str, at: SourceSpan, call: &str) -> Refusal {
         at,
         Part::Name(name.to_string()),
         "must be",
-        strings(true),
+        "a name of a column or a list of names",
     );
-    let mut hint = write(call);
-    let descending = call.split_once("descending = ").map(|(_, v)| v);
-    if descending.is_some_and(|v| v.starts_with(['[', '"'])) {
+    hinted(refusal, with_descending(write(call), call))
+}
+
+/// `hint`, the suggestion of `text`, with what `descending` lists where `text` gives it.
+fn with_descending(mut hint: Phrase, text: &str) -> Phrase {
+    if text.contains("descending = ") {
         hint.0.extend([
             Part::Words(", where "),
             Part::Name("descending".into()),
             Part::Words(" lists the columns that go from high to low"),
         ]);
     }
-    hinted(refusal, hint)
+    hint
 }
 
 /// The column `name`, whose calculation reads `reads`, another column of the same
@@ -340,7 +343,7 @@ pub(crate) fn given_twice(name: &str, at: SourceSpan, call: &str) -> Refusal {
         at,
         phrase([Part::Words("the argument "), Part::Name(name.to_string())]),
         "must be",
-        "given once",
+        "given once, by its place or by its name",
     );
     hinted(refusal, phrase([Part::Words("write "), code(call)]))
 }
@@ -425,10 +428,8 @@ pub(crate) fn argument(
         "must be",
         expected,
     );
-    hinted(
-        refusal,
-        phrase([Part::Words("write it as in "), code(example)]),
-    )
+    let hint = write_as_in("write it as in ", example);
+    hinted(refusal, with_descending(hint, example))
 }
 
 /// `nothing` as the calculation of the column `name`, which the table has where
@@ -775,16 +776,6 @@ pub(crate) fn not_a_table(
     )
 }
 
-/// An argument that takes a list of strings, given the bare name `bare`, which the
-/// session holds no value of: the name stands for a column, or for a string.
-pub(crate) fn bare_name(name: &str, at: SourceSpan, columns: bool, bare: &str) -> Refusal {
-    let column = list(&[bare]);
-    match columns {
-        true => names_without_quotes(&[bare], at, &SYNTAX.call(&column)),
-        false => not_a_list(name, at, columns, None, column),
-    }
-}
-
 /// `{crp: mg/L}` for `{crp: "mg/L"}`, the argument `name` whose record holds a text
 /// without its quotes; `write` is the record that the call means.
 pub(crate) fn bare_text(
@@ -810,53 +801,42 @@ fn argument_text(name: &str, value: &CallExpr) -> Part {
     code(&format!("{name} = {}", SYNTAX.call(value)))
 }
 
-/// What an argument that takes a list of strings must be.
-fn strings(columns: bool) -> &'static str {
-    if columns {
-        "a name of a column or a list of names"
-    } else {
-        "a string or a list of strings"
-    }
-}
-
-/// An argument that takes a list of strings, of the names of columns where
-/// `columns`, given `found`; `write` is the list that the call means.
+/// An argument that takes a list of strings, given `found`; `write` holds the strings
+/// that the call means.
 pub(crate) fn not_a_list(
     name: &str,
     at: SourceSpan,
-    columns: bool,
     found: Option<String>,
-    write: CallExpr,
+    write: &[&str],
 ) -> Refusal {
-    let mut refusal = must(
+    let refusal = must(
         ARGUMENT,
         at,
         Part::Name(name.to_string()),
         "must be",
-        strings(columns),
+        "a string or a list of strings",
     );
-    if let Some(found) = found {
-        refusal = found_as(refusal, code(&found));
-    }
-    hinted(
-        refusal,
-        phrase([Part::Words("write "), argument_text(name, &write)]),
-    )
+    let write = argument_text(name, &list(write));
+    hinted(of(refusal, found), phrase([Part::Words("write "), write]))
 }
 
-/// The names of columns `names`, at least one, which stand without quotes where a call
-/// takes strings; `write` is the string or the list that the call means.
-pub(crate) fn names_without_quotes(names: &[&str], at: SourceSpan, write: &str) -> Refusal {
-    let columns = match names {
-        [_] => "The column name ",
-        _ => "The column names ",
-    };
-    let subject = phrase([
-        Part::Words(columns),
-        fault::names(names.iter().copied(), "and"),
-    ]);
-    let refusal = must(ARGUMENT, at, subject, "must be", "in double quotes");
-    hinted(refusal, phrase([Part::Words("write "), code(write)]))
+/// The suggestion of `write`, which reads the value of the session under `name`, where the
+/// call names a column.
+pub(crate) fn for_the_value(write: &str, name: &str) -> Suggestion {
+    Suggestion::words(format!(
+        "write `{write}` for the value that you named `{name}`"
+    ))
+}
+
+/// An argument that takes names of columns, given `found`, with an example of it.
+pub(crate) fn not_columns(
+    name: &str,
+    at: SourceSpan,
+    expected: &'static str,
+    found: Option<String>,
+    example: &str,
+) -> Refusal {
+    of(argument(name, at, expected, example), found)
 }
 
 /// The column `name`, whose name has a dot and stands without backticks, and the corrected
@@ -878,6 +858,14 @@ pub(crate) fn name_without_backticks(
     );
     let line = correction.map_or_else(|| bare(name), |c| c.line.clone());
     hinted(refusal, phrase([Part::TypeName(line)]))
+}
+
+/// `refusal` with `found`, the text of the value given, where it has one.
+fn of(refusal: Refusal, found: Option<String>) -> Refusal {
+    match found {
+        Some(found) => found_as(refusal, code(&found)),
+        None => refusal,
+    }
 }
 
 /// `refusal` with what the text holds.

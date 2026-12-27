@@ -252,29 +252,23 @@ pub(crate) mod tests {
     #[test]
     fn each_function_gives_the_table_of_the_core() {
         for (text, expected) in [
-            (
-                "labs |> filter(crp > 10) |> select([\"crp\"])",
-                "crp: 12 20",
-            ),
+            ("labs |> filter(crp > 10) |> select([crp])", "crp: 12 20"),
             // A condition that is missing keeps no row.
+            ("labs |> filter(age > 50) |> select([age])", "age: 52 61"),
             (
-                "labs |> filter(age > 50) |> select([\"age\"])",
-                "age: 52 61",
-            ),
-            (
-                "labs |> sort([\"site\", \"crp\"], descending = [\"crp\"]) |> drop([\"age\"])",
+                "labs |> sort([site, crp], descending = [crp]) |> drop([age])",
                 "site: a a b b; crp: 12 8 20 4",
             ),
             (
-                "labs |> summarize({n: n(), mean_crp: mean(crp)}, by = [\"site\"]) |> sort([\"site\"])",
+                "labs |> summarize({n: n(), mean_crp: mean(crp)}, by = [site]) |> sort([site])",
                 "site: a b; n: 2 2; mean_crp: 10 12",
             ),
             (
-                "labs |> set({half: crp / 2.0}) |> select([\"half\"])",
+                "labs |> set({half: crp / 2.0}) |> select([half])",
                 "half: 2 6 10 4",
             ),
             (
-                "labs |> rename([\"crp\"], [\"CRP\"]) |> select([\"CRP\"])",
+                "labs |> rename([\"crp\"], [\"CRP\"]) |> select([CRP])",
                 "CRP: 4 12 20 8",
             ),
         ] {
@@ -287,11 +281,11 @@ pub(crate) mod tests {
     #[test]
     fn set_reads_groups_and_each() {
         assert_eq!(
-            cells("labs |> set({top: max(crp)}, by = [\"site\"]) |> select([\"top\"])"),
+            cells("labs |> set({top: max(crp)}, by = [site]) |> select([top])"),
             "top: 20 12 20 12"
         );
         assert_eq!(
-            cells("labs |> set({half: each(\"crp\") / 2.0}) |> select([\"crp_half\"])"),
+            cells("labs |> set({half: each(crp) / 2.0}) |> select([crp_half])"),
             "crp_half: 2 6 10 4"
         );
     }
@@ -338,7 +332,7 @@ pub(crate) mod tests {
     /// Each kind of join, and each word that checks its matches.
     #[test]
     fn a_join_takes_each_of_its_arguments() {
-        let join = "labs |> join(sites, by = [\"site\"], suffix_y = \"_s\"";
+        let join = "labs |> join(sites, by = [site], suffix_y = \"_s\"";
         for (rest, expected) in [
             ("", "site: b a b a; crp_s: missing 1.5 missing 1.5"),
             (", how = \"inner\"", "site: a a; crp_s: 1.5 1.5"),
@@ -347,13 +341,13 @@ pub(crate) mod tests {
                 "site: b a b a c; crp_s: missing 1.5 missing 1.5 2.5",
             ),
         ] {
-            let text = format!("{join}{rest}) |> select([\"site\", \"crp_s\"])");
+            let text = format!("{join}{rest}) |> select([site, crp_s])");
             assert_eq!(cells(&text), expected, "{text}");
         }
-        let anti = "labs |> join(sites, by = [\"site\"], how = \"anti\") |> select([\"crp\"])";
+        let anti = "labs |> join(sites, by = [site], how = \"anti\") |> select([crp])";
         assert_eq!(cells(anti), "crp: 4 20");
-        let keys = "sites |> rename([\"site\"], [\"id\"]) |> join(labs, by = [\"id\"], \
-                    by_y = [\"site\"], how = \"semi\") |> select([\"id\"])";
+        let keys = "sites |> rename([\"site\"], [\"id\"]) |> join(labs, by = [id], \
+                    by_y = [site], how = \"semi\") |> select([id])";
         let refused = |rest: &str| {
             let failure = run(&mut session(), &format!("{join}{rest})"));
             let failure = failure.expect_err(rest);
@@ -399,21 +393,15 @@ pub(crate) mod tests {
             ("labs |> set({a: crpp})", "crpp"),
             ("labs |> set({a: 1, b: site * 2})", "site * 2"),
             ("labs |> filter(crp + 1)", "crp + 1"),
-            ("labs |> select([\"crpp\"])", "[\"crpp\"]"),
-            (
-                "labs |> sort([\"crp\"], descending = [\"age\"])",
-                "[\"age\"]",
-            ),
+            ("labs |> select([crpp])", "crpp"),
+            ("labs |> sort([crp], descending = [age])", "[age]"),
             ("labs |> summarize({a: mean(crpp)})", "crpp"),
-            ("labs |> filter(labs > 1) |> drop([\"crpp\"])", "labs"),
+            ("labs |> filter(labs > 1) |> drop([crpp])", "labs"),
             // Of two wrong names, the one that the refusal names.
+            ("labs |> summarize({a: mean(crpp)}, by = sites)", "sites"),
             (
-                "labs |> summarize({a: mean(crpp)}, by = \"sites\")",
-                "\"sites\"",
-            ),
-            (
-                "labs |> summarize({a: mean(crpp)}, by = [\"site\", \"ages\"])",
-                "\"ages\"",
+                "labs |> summarize({a: mean(crpp)}, by = [site, ages])",
+                "ages",
             ),
             ("labs |> set({a: site * 2, b: crpp})", "site * 2"),
         ] {
@@ -427,8 +415,8 @@ pub(crate) mod tests {
         }
     }
 
-    /// A name without quotes that no column has is refused as such, with the nearest
-    /// column in quotes, and a column without quotes for its quotes.
+    /// A name that no column has is refused as such, with the nearest column, and with the
+    /// mark of a value where the session holds one of the name.
     #[test]
     fn a_bare_name_that_is_no_column_is_refused_as_one() {
         for (text, called, sentence, right) in [
@@ -436,22 +424,24 @@ pub(crate) mod tests {
                 "labs |> select(age_years)",
                 "age_years",
                 "`age_years` is not a column of the table.",
-                "labs |> select(\"age\")",
+                "labs |> select(age)",
             ),
             (
                 "labs |> select([\"site\", crpp])",
                 "crpp",
                 "`crpp` is not a column of the table.",
-                "labs |> select([\"site\", \"crp\"])",
+                "labs |> select([\"site\", crp])",
             ),
             (
-                "labs |> sort(crp)",
-                "crp",
-                "The column name `crp` must be in double quotes.",
+                "labs |> sort(cutoff)",
+                "cutoff",
+                "`cutoff` is not a column of the table.",
                 "",
             ),
         ] {
-            let failure = run(&mut session(), text).expect_err(text);
+            let mut session = session();
+            assert!(run(&mut session, "cutoff = \"crp\"").is_ok());
+            let failure = run(&mut session, text).expect_err(text);
             let at = failure.at.start as usize..failure.at.end as usize;
             assert_eq!((&text[at], &*failure.error.headline), (called, sentence));
             let made = failure.correction.map(|c| c.line);
@@ -490,8 +480,8 @@ pub(crate) mod tests {
     /// function that the shell lacks.
     #[test]
     fn a_refusal_says_what_to_do_in_the_shell() {
-        let kinds = "sites = labs |> set({d: age / 1}) |> select([\"d\"]) |> rename([\"d\"], [\"age\"])\n\
-                     labs |> join(sites, by = [\"age\"], how = \"full\")";
+        let kinds = "sites = labs |> set({d: age / 1}) |> select([d]) |> rename([\"d\"], [\"age\"])\n\
+                     labs |> join(sites, by = [age], how = \"full\")";
         for (text, line) in [
             (
                 "labs |> set({age: age / 2})",
@@ -505,16 +495,19 @@ pub(crate) mod tests {
                 "labs |> summarize({a: quantile(crp)})",
                 "as in `q90: quantile(x, 0.9)`",
             ),
-            ("labs |> select()", "write it as in `select(\"crp\")`"),
-            ("labs |> sort()", "Expected: list of strings: "),
+            (
+                "labs |> select()",
+                "write it as in `labs |> select([id, crp])`",
+            ),
+            ("labs |> sort()", "Expected: a name of a column"),
             ("labs |> filter()", "Expected: a condition on the columns"),
             (
-                "labs |> join(labs, by = [\"site\"])",
-                "join(labs, y = labs, by = \"site\", suffix_y = \"_y\") appends",
+                "labs |> join(labs, by = [site])",
+                "join(labs, y = labs, by = site, suffix_y = \"_y\") appends",
             ),
             (
-                "labs |> rename([\"age\"], [\"n\"]) |> join(labs, by = [\"site\"])",
-                "Suggestion: join(y = labs, by = \"site\", suffix_y = \"_y\") appends",
+                "labs |> rename([\"age\"], [\"n\"]) |> join(labs, by = [site])",
+                "Suggestion: join(y = labs, by = site, suffix_y = \"_y\") appends",
             ),
             (
                 "labs |> summarize({a: quantile(crp)})",
@@ -533,7 +526,7 @@ pub(crate) mod tests {
                 "`[1, 2]` is a list of numbers",
             ),
             (
-                "labs |> join(labs, by = [\"site\"])",
+                "labs |> join(labs, by = [site])",
                 "`y`, the table that is joined, has 2 columns besides its keys with names that `x` also has.",
             ),
             (

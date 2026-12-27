@@ -36,7 +36,7 @@ labs |>
       patients: n(),
       mean_age: mean(age),
     },
-    by = "site",
+    by = site,
   )
 ```
 

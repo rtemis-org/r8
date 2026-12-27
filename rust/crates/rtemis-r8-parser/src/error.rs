@@ -300,7 +300,7 @@ pub enum ParseErrorKind {
     },
     /// A name of `each()` by position after an argument by name.
     EachPositionalAfterKey,
-    /// A name of `each()` by position that is no string.
+    /// A name of `each()` by position that is neither a name nor a string.
     EachNameNotString,
     /// An argument of `each()` by an unknown name.
     EachKeyUnknown {
@@ -313,7 +313,7 @@ pub enum ParseErrorKind {
         key: Box<str>,
     },
     /// The names of `each()` after `names = `, which the text takes by
-    /// position: `each(names = ["a"])` for `each("a")`. An empty list alone
+    /// position: `each(names = [a])` for `each(a)`. An empty list alone
     /// stands there.
     EachNamesByKey {
         /// The names given: a string, a list of them, or a session's value.
@@ -535,7 +535,7 @@ mod tests {
             ("each(exclude = [\"a\"], base_type = [\"b\"])", |k| matches!(k, K::EachKeyOutOfOrder { key } if &**key == "base_type"), "each(base_type = [\"b\"], exclude = [\"a\"])"),
             ("each(names = [\"a\"])", |k| matches!(k, K::EachNamesByKey { .. }), "each(\"a\")"),
             ("each(names = [\"a\", \"b\"])", |k| matches!(k, K::EachNamesByKey { .. }), "each(\"a\", \"b\")"),
-            ("each(exclude = a)", |k| matches!(k, K::EachValueNotStrings { key, .. } if &**key == "exclude"), "each(exclude = \"a\")"),
+            ("each(exclude = 1)", |k| matches!(k, K::EachValueNotStrings { key, .. } if &**key == "exclude"), "each(exclude = a)"),
             ("each(names = \"a\")", |k| matches!(k, K::EachNamesByKey { .. }), "each(\"a\")"),
             ("p::f(1)", |k| *k == K::TypedCallArgumentPositional, "p::f(p = 1)"),
             ("p::f(if = 1)", |k| matches!(k, K::TypedCallNameInvalid { reason: NameErrorKind::Reserved, .. }), "p::f(p = 1)"),

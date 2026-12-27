@@ -787,7 +787,7 @@ pub fn select_list_refusal(
     d.argument = Some("columns".to_string());
     if let Some(items) = instead.filter(|i| i.len() <= ITEMS) {
         // A list with an `each()` is `list("id", each())` in R and
-        // `["id", each()]` in r8's text.
+        // `[id, each()]` in r8's text.
         let items = (items.iter())
             .map(|item| match item {
                 SelectItem::Name(name) => CallExpr::Text(name.to_string()),
@@ -3090,7 +3090,7 @@ mod tests {
         );
         assert!(
             item.ends_with(
-                "Suggestion: columns = [\"id\", each(base_type = \"double\")] selects these columns"
+                "Suggestion: columns = [id, each(base_type = \"double\")] selects these columns"
             ),
             "{item}"
         );

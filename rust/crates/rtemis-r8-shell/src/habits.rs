@@ -6,7 +6,7 @@ use rtemis_r8::chart::ChartKind;
 use rtemis_r8::ir::{Operator, ParamDef};
 use rtemis_r8::rules::fault::{code, phrase_of};
 use rtemis_r8::rules::{Part, Phrase};
-use rtemis_r8_lang::{Call, SourceSpan, Value as Written, ValueKind};
+use rtemis_r8_lang::{Call, SourceSpan, StatementKind, Value as Written, ValueKind};
 use rtemis_r8_parser::ParsedExprKind;
 
 use crate::call::Takes;
@@ -50,17 +50,14 @@ const fn join(argument: &'static str) -> Habit {
     Habit::Function {
         name: "join",
         argument: Some(argument),
-        example: "labs |> join(sites, by = \"site\")",
+        example: "labs |> join(sites, by = site)",
     }
 }
 
-const LEFT_JOIN: Habit = function("join", "labs |> join(sites, by = \"site\")");
+const LEFT_JOIN: Habit = function("join", "labs |> join(sites, by = site)");
 const SET: Habit = function("set", "labs |> set({double: crp * 2})");
 // The example sorts both ways, for a call whose order r8 does not read.
-const SORT: Habit = function(
-    "sort",
-    "labs |> sort([\"site\", \"crp\"], descending = \"crp\")",
-);
+const SORT: Habit = function("sort", "labs |> sort([site, crp], descending = crp)");
 const FILTER: Habit = function("filter", "labs |> filter(crp > 10)");
 const SUMMARIZE: Habit = function("summarize", "labs |> summarize({mean_crp: mean(crp)})");
 const READ: Habit = function("read_table", "labs = read_table(\"labs.csv\")");
@@ -70,7 +67,7 @@ const TYPES: Habit = Habit::Function {
     argument: Some("head = 0"),
     example: "inspect(labs)",
 };
-const DISTRIBUTION: Habit = function("distribution", "distribution(labs, \"crp\")");
+const DISTRIBUTION: Habit = function("distribution", "distribution(labs, crp)");
 const SCATTER: Habit = function(
     ChartKind::Scatter.function(),
     "labs |> draw_scatter(age, crp)",
@@ -228,7 +225,7 @@ impl Session {
         if !down.is_empty() {
             // Another function than `sort()` reads `-crp` otherwise.
             params.iter().find(|p| p.name() == "descending")?;
-            out.push(format!("descending = {}", list(&down)));
+            out.push(format!("descending = {}", list(&down, false)));
         }
         // `merge(how = "left")` states its kind itself.
         let states = |a: &&str| {
@@ -257,14 +254,26 @@ impl Session {
 /// Whether `v` names columns of which one is in `desc()` or after `-`.
 pub(crate) fn is_descending(v: &Written, text: &str) -> bool {
     let mut down = Vec::new();
-    strings(&[v], text, &mut down).is_some() && !down.is_empty()
+    strings(&[v], text, &mut down, false).is_some() && !down.is_empty()
 }
 
 /// The list of the columns that `v` leaves out, each after `-`.
 pub(crate) fn all_left_out(v: &Written, text: &str) -> Option<String> {
     let mut down = Vec::new();
-    let all = strings(&[v], text, &mut down)?;
-    (!down.is_empty() && all == list(&down)).then_some(all)
+    let all = strings(&[v], text, &mut down, false)?;
+    (!down.is_empty() && all == list(&down, false)).then_some(all)
+}
+
+/// The names of columns in `text`, a string or a list in brackets, as r8 writes them.
+pub(crate) fn columns_in(text: &str) -> Option<String> {
+    let script = rtemis_r8_lang::parse(text).ok()?;
+    let [s] = script.statements() else {
+        return None;
+    };
+    match s.kind() {
+        StatementKind::Value(v) => strings(&[v], text, &mut Vec::new(), false),
+        _ => None,
+    }
 }
 
 fn of<'a>(v: &Written, text: &'a str) -> &'a str {
@@ -279,7 +288,8 @@ fn part(at: SourceSpan, text: &str) -> &str {
 /// them are a list of strings for a parameter that takes one.
 fn argument_of(p: &ParamDef, v: &Written, text: &str, down: &mut Vec<String>) -> Option<String> {
     match Takes::of(p) {
-        Takes::Strings { .. } => strings(&[v], text, down),
+        Takes::Strings => strings(&[v], text, down, true),
+        Takes::Column { .. } => strings(&[v], text, down, false),
         _ => Some(of(v, text).to_string()),
     }
 }
@@ -322,7 +332,10 @@ fn gathered(
             });
             Some(conditions.collect::<Option<Vec<_>>>()?.join(" && "))
         }
-        (Takes::Strings { .. }, _) => strings(&unnamed().collect::<Option<Vec<_>>>()?, text, down),
+        (takes @ (Takes::Strings | Takes::Column { many: true }), _) => {
+            let quoted = matches!(takes, Takes::Strings);
+            strings(&unnamed().collect::<Option<Vec<_>>>()?, text, down, quoted)
+        }
         (_, [(None, v)]) => Some(of(v, text).to_string()),
         _ => None,
     }
@@ -330,8 +343,14 @@ fn gathered(
 
 /// The list of the strings that `values` write: names, strings, and `c()` of
 /// them, or the one list that they are. `down` takes those that `desc()` or `-`
-/// marks as descending.
-fn strings(values: &[&Written], text: &str, down: &mut Vec<String>) -> Option<String> {
+/// marks as descending. Each stands in quotes where `quoted`, and bare otherwise, as the
+/// name of a column.
+fn strings(
+    values: &[&Written],
+    text: &str,
+    down: &mut Vec<String>,
+    quoted: bool,
+) -> Option<String> {
     fn add(v: &Written, out: &mut Vec<String>, down: &mut Vec<String>) -> Option<()> {
         match v.kind() {
             ValueKind::Call(c) if c.name().name() == "desc" => {
@@ -376,13 +395,17 @@ fn strings(values: &[&Written], text: &str, down: &mut Vec<String>) -> Option<St
     }
     let mut out = Vec::new();
     values.iter().try_for_each(|v| add(v, &mut out, down))?;
-    Some(list(&out))
+    Some(list(&out, quoted))
 }
 
-/// The list of the strings `items`, as r8 writes it.
-fn list(items: &[String]) -> String {
+/// The list of the strings `items`, or of the names of columns that they are, as r8
+/// writes it.
+fn list(items: &[String], quoted: bool) -> String {
     let items: Vec<&str> = items.iter().map(|s| &**s).collect();
-    SYNTAX.call(&crate::refusal::list(&items))
+    match quoted {
+        true => SYNTAX.call(&crate::refusal::list(&items)),
+        false => crate::view::names_text(&items),
+    }
 }
 
 #[cfg(test)]
@@ -431,13 +454,13 @@ mod tests {
             ("labs |> set(double = crp * 2)", "set({double: crp * 2})"),
             (
                 "labs |> summarise(m = mean(crp), by = site)",
-                "summarize({m: mean(crp)}, by = \"site\")",
+                "summarize({m: mean(crp)}, by = site)",
             ),
-            ("labs |> arrange(site, crp)", "sort([\"site\", \"crp\"])"),
-            ("labs |> select(site, crp)", "select([\"site\", \"crp\"])"),
+            ("labs |> arrange(site, crp)", "sort([site, crp])"),
+            ("labs |> select(site, crp)", "select([site, crp])"),
             (
                 "labs |> sort_values(by = c(\"site\", \"crp\"))",
-                "sort(by = [\"site\", \"crp\"])",
+                "sort(by = [site, crp])",
             ),
             ("labs |> subset(crp > 10)", "filter(crp > 10)"),
             ("labs |> filter(crp = 10)", "filter(crp == 10)"),
@@ -450,39 +473,33 @@ mod tests {
                 "filter(crp > 10 && (site == \"north\" || age > 60))",
             ),
             (
-                "left_join(labs, sites, by = \"site\")",
-                "join(labs, sites, by = \"site\")",
+                "left_join(labs, sites, by = site)",
+                "join(labs, sites, by = site)",
             ),
             ("labs |> full_join(sites)", "join(sites, how = \"full\")"),
             (
                 "labs |> full_join(sites, by = join_by(site))",
-                "labs |> join(sites, by = \"site\", how = \"full\")",
+                "labs |> join(sites, by = site, how = \"full\")",
             ),
             ("x = c(1, 2)", "[1, 2]"),
             // An argument that r8 reads otherwise leaves the example.
-            (
-                "labs |> arrange(desc(crp))",
-                "sort(\"crp\", descending = \"crp\")",
-            ),
+            ("labs |> arrange(desc(crp))", "sort(crp, descending = crp)"),
             (
                 "labs |> arrange(site, -crp)",
-                "sort([\"site\", \"crp\"], descending = \"crp\")",
+                "sort([site, crp], descending = crp)",
             ),
             (
                 "arrange(labs, desc(site), crp)",
-                "sort(labs, [\"site\", \"crp\"], descending = \"site\")",
+                "sort(labs, [site, crp], descending = site)",
             ),
             (
                 "labs |> arrange(crp / 2)",
-                "labs |> sort([\"site\", \"crp\"], descending = \"crp\")",
+                "labs |> sort([site, crp], descending = crp)",
             ),
-            (
-                "labs |> sort(desc(crp))",
-                "sort(\"crp\", descending = \"crp\")",
-            ),
+            ("labs |> sort(desc(crp))", "sort(crp, descending = crp)"),
             (
                 "labs |> group_by(site)",
-                "labs |> summarize({mean_crp: mean(crp)}, by = \"site\")",
+                "labs |> summarize({mean_crp: mean(crp)}, by = site)",
             ),
         ] {
             let ran = session().run(text, &mut Transcript::default());

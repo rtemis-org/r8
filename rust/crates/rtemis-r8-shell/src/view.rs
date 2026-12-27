@@ -8,6 +8,7 @@ use rtemis_r8::table::owned::{OwnedColumn, Settings, Table};
 use rtemis_r8_lang::{Call, Statement, StatementKind, ValueKind, format, parse};
 
 use crate::call::FUNCTIONS;
+use crate::complete::bare;
 use crate::output::{Sink, message_text};
 use crate::session::{Failure, Run, SYNTAX, Session};
 use crate::value::Value;
@@ -276,9 +277,9 @@ fn piped(x: &str, call: &str) -> String {
     [x, call].join(" |> ")
 }
 
-/// `["site", "crp"]`, or `"site"` for one name.
-fn names_text(names: &[&str]) -> String {
-    let texts: Vec<_> = names.iter().map(|n| SYNTAX.string(n)).collect();
+/// `[site, crp]`, or `site` for one name.
+pub(crate) fn names_text(names: &[&str]) -> String {
+    let texts: Vec<_> = names.iter().map(|n| bare(n)).collect();
     match &texts[..] {
         [one] => one.to_string(),
         texts => format!("[{}]", texts.join(", ")),
@@ -371,13 +372,13 @@ mod tests {
             (
                 arrangement("", &[("crp", false)]),
                 "labs",
-                "labs |>\n  sort(\"crp\")",
+                "labs |>\n  sort(crp)",
             ),
             (
                 both.clone(),
-                "labs|>select([\"site\", \"crp\"])",
-                "labs |>\n  select([\"site\", \"crp\"]) |>\n  filter(crp > 10) |>\n  \
-                 sort([\"site\", \"c-rp\"], descending = \"c-rp\")",
+                "labs|>select([site, crp])",
+                "labs |>\n  select([site, crp]) |>\n  filter(crp > 10) |>\n  \
+                 sort([site, `c-rp`], descending = `c-rp`)",
             ),
         ] {
             assert_eq!(of.statement(text).as_deref(), Some(expected), "{text}");
@@ -490,12 +491,12 @@ mod tests {
             (
                 "",
                 &[("site", false), ("crp", true)],
-                "labs |> sort([\"site\", \"crp\"], descending = \"crp\")",
+                "labs |> sort([site, crp], descending = crp)",
             ),
             (
                 "age > 1",
                 &[("crp", true)],
-                "labs |> filter(age > 1) |> sort(\"crp\", descending = \"crp\")",
+                "labs |> filter(age > 1) |> sort(crp, descending = crp)",
             ),
         ] {
             let (rows, said) = rows(&session, condition, by).expect(call);

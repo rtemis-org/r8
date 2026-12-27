@@ -3,16 +3,14 @@
 
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
-use rtemis_r8::ir::{Operator, ParamDef};
+use rtemis_r8::ir::Operator;
 use rtemis_r8::problem::Syntax;
 use rtemis_r8_lang::{
-    Argument, Call, ParsedExpr, SourceSpan, Statement, StatementKind, Value, ValueKind, corrected,
-    marked,
+    Call, ParsedExpr, SourceSpan, Statement, StatementKind, Value, ValueKind, corrected, marked,
 };
 use rtemis_r8_parser::ParsedExprKind;
 
 use crate::calculation::operands;
-use crate::call::Takes;
 use crate::possible::is_possible;
 use crate::session::{Failure, SYNTAX, Session};
 
@@ -29,69 +27,22 @@ impl Session {
         found
     }
 
-    /// Adds the warnings of the names in `v`, the value of the statement at `at`, that read a
-    /// saved value and are also the name of a column: in a calculation outside a table, and
-    /// in an argument that takes names of columns, such as `by = site`.
+    /// Adds the warning of `v`, the value of the statement at `at`, where it is a calculation
+    /// outside a table that reads a saved value whose name a column has as well.
     fn read_values(&self, v: &Value, at: SourceSpan, text: &str, found: &mut Vec<Failure>) {
-        let calls = match v.kind() {
-            ValueKind::Expression(e) if matches!(e.kind(), ParsedExprKind::Call { .. }) => {
-                if let Some(meant) = self.over_columns(e, at, text)
-                    && self.get(&meant.column).is_some()
-                {
-                    let warning = Warning::ValueOverColumn {
-                        name: &meant.column,
-                        table: meant.table,
-                        reader: "this line",
-                        instead: &meant.call,
-                    };
-                    found.push(warning.record(e.span(), text));
-                }
-                return;
-            }
-            ValueKind::Call(c) => (std::slice::from_ref(c), 0),
-            // The value before `|>` is the first argument.
-            ValueKind::Pipeline { calls, .. } => (&**calls, 1),
-            _ => return,
-        };
-        let (calls, piped) = calls;
-        let arguments = calls.iter().flat_map(|c| {
-            let params = self.declaration(c.name().name());
-            let params = params.map(|(p, ..)| p).unwrap_or_default();
-            let of = move |(i, a): (usize, &'_ Argument)| match a.name() {
-                Some(name) => params.iter().find(|p| p.name() == name.name()),
-                None => params.get(i + piped),
+        if let ValueKind::Expression(e) = v.kind()
+            && matches!(e.kind(), ParsedExprKind::Call { .. })
+            && let Some(meant) = self.over_columns(e, at, text)
+            && self.get(&meant.column).is_some()
+        {
+            let warning = Warning::ValueOverColumn {
+                name: &meant.column,
+                table: meant.table,
+                reader: "this line",
+                instead: &meant.call,
             };
-            let takes = |p: &&ParamDef| matches!(Takes::of(p), Takes::Strings { columns: true });
-            let all = c.arguments().iter().enumerate();
-            all.filter_map(move |x| Some((x.1, of(x).filter(takes)?.name())))
-        });
-        for (a, argument) in arguments {
-            if let ValueKind::Expression(e) = a.value().kind()
-                && let ParsedExprKind::Path(names) = e.kind()
-                && let [(name, _)] = &**names
-                && self.get(name).is_some()
-                && let Some(table) = self.table_with(name)
-            {
-                let instead = &SYNTAX.string(name);
-                let warning = Warning::ValueOverColumn {
-                    name,
-                    table,
-                    reader: &format!("the argument `{argument}`"),
-                    instead,
-                };
-                found.push(warning.record(e.span(), text));
-            }
+            found.push(warning.record(e.span(), text));
         }
-    }
-
-    /// The last table of the session that has a column `name`.
-    fn table_with(&self, name: &str) -> Option<&str> {
-        let has = |v: &crate::Value| match v {
-            crate::Value::Table(x) => x.names().iter().any(|c| c == name),
-            _ => false,
-        };
-        let tables = self.bindings().filter(|(_, v)| has(v));
-        tables.map(|(n, _)| n).last()
     }
 
     /// Adds the warnings of `e` and of the expressions in it to `found`.
@@ -405,7 +356,7 @@ mod tests {
                 "operands_equal: @crp < @crp",
             ),
             (
-                "labs |> join(labs |> filter(age < age), by = \"id\")",
+                "labs |> join(labs |> filter(age < age), by = id)",
                 "operands_equal: age < age",
             ),
             (
@@ -437,9 +388,6 @@ mod tests {
         for (text, instead) in [
             ("high = crp > 10", "labs |> set({high: crp > 10})"),
             ("high = crp > low", "labs |> set({high: crp > @low})"),
-            ("labs |> summarize({n: n()}, by = site)", "\"site\""),
-            ("labs |> sort(site)", "\"site\""),
-            ("sort(labs, \"id\", descending = site)", "\"site\""),
         ] {
             let expected = format!("Suggestion: for the column, write `{instead}`");
             assert_eq!(warned(text), [expected], "{text}");
@@ -449,6 +397,7 @@ mod tests {
             "crp > 10",
             "high = crp",
             "labs |> filter(crp > @crp)",
+            "labs |> summarize({n: n()}, by = site)",
             "labs |> summarize({n: n()}, by = \"site\")",
             "labs |> draw_scatter(age, crp, group = site)",
         ] {

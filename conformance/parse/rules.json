@@ -439,6 +439,29 @@
       }
     },
     {
+      "id": "bare-names-of-each",
+      "description": "A bare name in `each()` and in its `exclude` is the name of a column, as the string is.",
+      "op": "parse",
+      "input": {
+        "text": "each(alpha, `n beds`, exclude = beta)"
+      },
+      "expect": {
+        "ir": {"each": ["names", ["alpha", "n beds"], "exclude", ["beta"]]}
+      }
+    },
+    {
+      "id": "bare-path-in-each",
+      "description": "A path names no column of `each()`.",
+      "op": "parse",
+      "input": {
+        "text": "each(labs.alpha)"
+      },
+      "expect": {
+        "code": "rule_syntax",
+        "at": [5, 15]
+      }
+    },
+    {
       "id": "session-names-of-each",
       "description": "`each()` takes a list of names from the session by position, among the names of the text.",
       "op": "parse",
@@ -849,11 +872,11 @@
       "description": "A key of `each()` takes a string or a list of strings.",
       "op": "parse",
       "input": {
-        "text": "mean(each(exclude = id))"
+        "text": "mean(each(base_type = id))"
       },
       "expect": {
         "code": "rule_syntax",
-        "at": [10, 22]
+        "at": [10, 24]
       }
     },
     {

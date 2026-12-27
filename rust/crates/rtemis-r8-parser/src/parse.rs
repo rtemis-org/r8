@@ -597,12 +597,16 @@ impl Tokens {
 
     /// `each(...)`: its names, then each named key in the IR's order with its
     /// list: one string alone is the list of it, and a session's value stands for
-    /// one string or a list, which the reader of the text checks.
+    /// one string or a list, which the reader of the text checks. A bare name among the
+    /// names and those of `exclude` is a column's, `each(crp)` for `each("crp")`.
     fn each(&mut self, args: Vec<Arg>, whole: SourceSpan) -> Parse<Built> {
         let mut names = Vec::new();
         let mut pairs: Vec<Built> = Vec::new();
         let mut last = 0;
-        for a in args {
+        for mut a in args {
+            if matches!(a.name.as_deref(), None | Some("names" | "exclude")) {
+                a.value.0 = column_name(a.value.0);
+            }
             match a.name {
                 None if last > 0 => return Err(refuse(K::EachPositionalAfterKey, a.at)),
                 None => match a.value.0.kind() {
@@ -721,6 +725,23 @@ fn is_each_name(e: &ParsedExpr) -> bool {
         e.kind(),
         ParsedExprKind::String(_) | ParsedExprKind::SessionValue(_)
     )
+}
+
+/// The string of the bare name `e` in `each()`, and of each bare name of the list `e`;
+/// another expression as it is.
+fn column_name(e: ParsedExpr) -> ParsedExpr {
+    let span = e.span();
+    let kind = match e.kind() {
+        ParsedExprKind::Path(names) => match &**names {
+            [(name, _)] if !is_dotted_name(name) => ParsedExprKind::String(name.clone()),
+            _ => return e,
+        },
+        ParsedExprKind::Array(items) => {
+            ParsedExprKind::Array(items.iter().cloned().map(column_name).collect())
+        }
+        _ => return e,
+    };
+    ParsedExpr::new(kind, span)
 }
 
 /// Whether the token is an operator between two operands: `&&`, `<`, `in`.

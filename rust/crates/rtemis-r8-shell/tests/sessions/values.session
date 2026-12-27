@@ -85,7 +85,7 @@ The name `trait` must be another word, since r8 reserves this one. [name_not_ide
   Suggestion: choose another name
 r8> high = read_table("labs.csv") |> set({trait: "height"}) |> filter(trait == "height")
 high: 8 rows × 6 columns
-r8> high |> summarize({n: n()}, by = "trait")
+r8> high |> summarize({n: n()}, by = trait)
 <raven table> 1 row × 2 columns
 ┌───┬───────────┬─────────┐
 │   │ trait     │       n │

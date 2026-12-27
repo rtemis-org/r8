@@ -169,8 +169,8 @@ fn ctrl_c_ends_a_statement_and_no_session() {
     screen.wait_for("x: 4,000 rows × 2 columns");
     screen.wait_for("r8> ");
     // Every row with every row, 16 million, and then their order.
-    screen.press("pairs = x |> join(x, by = [\"k\"], relationship = \"many_to_many\", suffix_y = \"_y\") |> sort([\"x\"])\n");
-    screen.wait_for("sort([\"x\"])");
+    screen.press("pairs = x |> join(x, by = [k], relationship = \"many_to_many\", suffix_y = \"_y\") |> sort([x])\n");
+    screen.wait_for("sort([x])");
     std::thread::sleep(Duration::from_millis(300));
     screen.press("\u{3}");
     screen.wait_for("The statement was stopped. It gave no value, and each name keeps");
@@ -202,8 +202,8 @@ fn r8_ends_when_its_terminal_closes() {
     let rows = (0..4_000).map(|i| format!("1,{i}\n"));
     let text = std::iter::once("k,x\n".to_string()).chain(rows);
     std::fs::write(directory.join("x.csv"), text.collect::<String>()).expect("a file");
-    let long = "read_table(\"x.csv\") |> join(read_table(\"x.csv\"), by = [\"k\"], \
-                relationship = \"many_to_many\", suffix_y = \"_y\") |> sort([\"x\"])";
+    let long = "read_table(\"x.csv\") |> join(read_table(\"x.csv\"), by = [k], \
+                relationship = \"many_to_many\", suffix_y = \"_y\") |> sort([x])";
     let block = "use POSIX; sigprocmask(SIG_BLOCK, POSIX::SigSet->new(SIGHUP)); exec @ARGV;";
     std::fs::write(directory.join("block.pl"), block).expect("a file");
     for first in ["", "trap '' HUP; ", "UNDER='perl block.pl'; "] {
@@ -729,8 +729,8 @@ fn what_an_editor_sends_stops_no_statement() {
     screen.wait_for("x: 2,000 rows × 2 columns");
     screen.wait_for("\u{1b}[?25h");
     screen.press(
-        "\u{1b}[200~y = 1\npairs = x |> join(x, by = [\"k\"], relationship = \
-         \"many_to_many\", suffix_y = \"_y\") |> sort([\"x\"])\u{1b}[201~\r",
+        "\u{1b}[200~y = 1\npairs = x |> join(x, by = [k], relationship = \
+         \"many_to_many\", suffix_y = \"_y\") |> sort([x])\u{1b}[201~\r",
     );
     screen.wait_for("y: 1");
     screen.press(SENT);
@@ -976,7 +976,9 @@ fn an_editor_is_told_and_its_secret_stays_in_r8() {
     assert_eq!([next().0, next().0], ["r8/ready", "r8/prompt"]);
     screen.press("x = read_table(\"x.csv\")\n");
     screen.wait_for("r8> ");
-    screen.press("x |> join(x, by = [\"k\"], relationship = \"many_to_many\", suffix_y = \"_y\") |> sort([\"x\"])\n");
+    screen.press(
+        "x |> join(x, by = [k], relationship = \"many_to_many\", suffix_y = \"_y\") |> sort([x])\n",
+    );
     let methods: Vec<_> = (0..5).map(|_| next().0).collect();
     assert_eq!(
         methods,

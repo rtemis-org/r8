@@ -1730,7 +1730,7 @@ mod tests {
         assert!(
             errors[0]
                 .message(&crate::problem::Neutral)
-                .contains("two columns of `mean(each(\"alpha\", \"beta\"))`")
+                .contains("two columns of `mean(each(alpha, beta))`")
         );
         let given = ["a".to_string(), String::new()];
         let empty = Entry {

@@ -9,7 +9,7 @@ r8> labs |> filter(crp > 10) |> type_of()
   Suggestion: keep it with the condition `crp > 10 || is_missing(crp)`;
               leave it out without this message with the condition `crp > 10 && !is_missing(crp)`
 table
-r8> labs |> set({log_crp: log(crp), high: crp > 10}) |> select(["id", "log_crp", "high"]) |> type_of()
+r8> labs |> set({log_crp: log(crp), high: crp > 10}) |> select([id, log_crp, high]) |> type_of()
 table
 r8> type_of(10)
 integer

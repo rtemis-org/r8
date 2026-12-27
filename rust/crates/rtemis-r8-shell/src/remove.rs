@@ -11,6 +11,7 @@ use rtemis_r8_lang::{Call, SourceSpan, Value as Written, ValueKind};
 use rtemis_r8_parser::ParsedExprKind;
 
 use crate::calculation::needless_mark;
+use crate::habits::columns_in;
 use crate::refusal::{self as refuse, Refusal};
 use crate::session::{Run, Session};
 use crate::value::Value;
@@ -214,7 +215,7 @@ impl Session {
         if let Some((table, columns)) = names.strip_suffix(']').and_then(|n| n.split_once('['))
             && let Some(Value::Table(_)) = self.get(table)
         {
-            let instead = format!("{table} |> drop({columns})");
+            let instead = format!("{table} |> drop({})", columns_in(columns)?);
             let instead = self.runs(&instead).then(|| refuse::write(&instead))?;
             return Some(refuse::word_of_removal(
                 word, at, "a column", "drop()", instead,
@@ -270,10 +271,10 @@ mod tests {
             ("remove(1 + 1)", "write it as in `remove(labs)`"),
             ("remove(\"labs\", high)", "write `remove(labs, high)`"),
             ("remove(names = labs)", "write it as in `remove(labs)`"),
-            ("remove(labs, \"crp\")", "write `drop(labs, \"crp\")`"),
+            ("remove(labs, \"crp\")", "write `drop(labs, crp)`"),
             ("x = remove(labs)", "write `remove(labs)`"),
             ("labs |> remove()", "write `remove(labs)`"),
-            ("labs |> remove(\"crp\")", "write `labs |> drop(\"crp\")`"),
+            ("labs |> remove(\"crp\")", "write `labs |> drop(crp)`"),
             ("type_of(remove(labs, high))", "write `remove(labs, high)`"),
         ] {
             let message = refused(&mut session, text);
@@ -344,7 +345,7 @@ mod tests {
             ("rm(\"labs\", high)", "write `remove(labs, high)`"),
             ("del labs", "write `remove(labs)`"),
             ("delete labs, high # both", "write `remove(labs, high)`"),
-            ("del labs[\"crp\"]", "write `labs |> drop(\"crp\")`"),
+            ("del labs[\"crp\"]", "write `labs |> drop(crp)`"),
             ("rm(lbas)", "write it as in `remove(labs)`"),
             ("rm(list = ls())", "write it as in `remove(labs)`"),
         ] {
