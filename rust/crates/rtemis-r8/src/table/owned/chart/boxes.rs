@@ -1,6 +1,5 @@
 //! The boxes of columns of numbers, by category.
 
-use std::cmp::Reverse;
 use std::sync::Arc;
 
 use super::placed::{BY_ROLE, Groups, Lacking};
@@ -77,20 +76,10 @@ impl Table {
             return Err(call.without_points(category.iter().chain(&group).chain(&value)));
         }
 
-        let mut order: Vec<usize> = (0..names.len()).collect();
-        if let Some(by @ ("mean" | "median")) = call.given("order").and_then(as_text) {
-            // Of every value of a name; a name without one stands last.
-            let of = |name: usize| {
-                let of_name = &samples[name * several..][..several];
-                let mut x: Vec<f64> = of_name.iter().flatten().map(|x| x.1).collect();
-                Statistics::of(&mut x).map(|s| if by == "mean" { s.mean } else { s.median })
-            };
-            let of: Vec<Option<f64>> = order.iter().map(|&name| of(name)).collect();
-            order.sort_by(|&a, &b| {
-                let [a, b] = [a, b].map(|i| Reverse(of[i].unwrap_or(f64::NEG_INFINITY)));
-                a.partial_cmp(&b).expect("finite numbers")
-            });
-        }
+        let order = call.ordered(names.len(), |name| {
+            let of_name = &samples[name * several..][..several];
+            of_name.iter().flatten().map(|x| x.1).collect()
+        });
         let shown = call.given("points").and_then(as_text).unwrap_or("outliers");
         if shown == "all" && points > MOST_BOX_POINTS {
             return Err(call.refused("points", Why::EveryValue { values: points }));

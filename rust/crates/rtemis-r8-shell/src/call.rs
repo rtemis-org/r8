@@ -162,11 +162,12 @@ fn selects_by_type(c: &Call, text: &str) -> bool {
 pub(crate) const DISTRIBUTION: &str = "distribution";
 
 /// r8's functions that the shell has, in code-point order.
-pub(crate) const FUNCTIONS: [&str; 25] = [
+pub(crate) const FUNCTIONS: [&str; 26] = [
     "deduplicate",
     DISTRIBUTION,
     ChartKind::Bars.function(),
     ChartKind::Boxes.function(),
+    ChartKind::Density.function(),
     ChartKind::Heatmap.function(),
     ChartKind::Histogram.function(),
     ChartKind::Lines.function(),

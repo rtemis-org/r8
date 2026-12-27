@@ -476,3 +476,30 @@ r8> labs |> pairwise_cor([age, crp], skip_missing = true) |> draw_heatmap()
     Expected: a name of a column
     Received: none
   Suggestion: labs |> pairwise_cor([age, crp], skip_missing = true) |> draw_heatmap(column_x, column_y, correlation, symmetric = true)
+r8> labs |> draw_density(crp, group = site)
+The chart leaves out 1 of 8 rows, whose value of `crp` is missing.
+density of crp by site, 7 values
+r8> labs |> filter(site == "north") |> draw_density(crp, group = visit)
+`x` must be a column whose groups have at least 2 distinct values, not `crp`, whose groups each hold one value. [chart_fit]
+    labs |> filter(site == "north") |> draw_density(crp, group = visit)
+                                                    ^^^
+    Expected: a column whose groups have at least 2 distinct values
+    Received: `crp`, whose groups each hold one value
+  Suggestion: write `bandwidth` too, such as `bandwidth = 1`, for a curve around each value
+r8> labs |> draw_density(visit)
+`x` must be a column of numbers, not `visit`, a date column. [chart_column_type]
+    labs |> draw_density(visit)
+                         ^^^^^
+    Expected: a column of numbers
+    Received: `visit`, a date column
+  Suggestion: draw the counts of `visit` with `draw_histogram()`
+r8> labs |> geom_density()
+The shell has no function `geom_density`. [function_unknown]
+    labs |> geom_density()
+            ^^^^^^^^^^^^
+  Suggestion: write it as in `labs |> draw_density(crp)`
+r8> labs |> density(crp)
+The shell has no function `density`. [function_unknown]
+    labs |> density(crp)
+            ^^^^^^^
+  Suggestion: labs |> draw_density(crp)

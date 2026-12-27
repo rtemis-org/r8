@@ -74,4 +74,15 @@ heatmap <- rtemis.draw::draw_heatmap(stats::cor(arms))
 data <- jsonlite::fromJSON(heatmap[["x"]][["build"]][["data"]], simplifyDataFrame = FALSE)
 add("heatmap", "all", "values", as.vector(t(data[["values"]])))
 
+# The densities of the times of each arm, at every 20th of their 512 places.
+density <- rtemis.draw::draw_density(aml[["time"]], group = aml[["x"]])
+data <- jsonlite::fromJSON(density[["x"]][["build"]][["data"]], simplifyDataFrame = FALSE)
+at <- seq(1L, 512L, by = 20L)
+for (sample in data[["samples"]]) {
+  # The name of a sample is that of the column and that of the group.
+  arm <- levels(aml[["x"]])[vapply(levels(aml[["x"]]), endsWith, logical(1L), x = sample[["name"]])]
+  add("density", arm, "x", sample[["x"]][at])
+  add("density", arm, "y", sample[["y"]][at])
+}
+
 writeLines(lines, out)

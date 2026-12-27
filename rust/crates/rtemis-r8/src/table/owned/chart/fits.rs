@@ -172,7 +172,7 @@ impl Call<'_> {
             let (_, of) = without.swap_remove(0);
             let argument = match of.why {
                 NoFit::Rows(_) => "data",
-                NoFit::OnePlace | NoFit::Places(_) => "x",
+                NoFit::OnePlace | NoFit::Places(_) | NoFit::Alike { .. } => "x",
                 NoFit::OneOutcome | NoFit::Separated => "y",
                 NoFit::Unsteady => "fit",
             };

@@ -1,8 +1,11 @@
 //! The place of each row in a chart of categories: its category, and its group beside the
 //! others of the category.
 
-use super::{Call, complete, limits_of, text_of, written};
+use std::cmp::Reverse;
+
+use super::{Call, as_text, complete, limits_of, text_of, written};
 use crate::ir::Literal;
+use crate::rules::Statistics;
 use crate::table::chart::grouped;
 use crate::table::chart::refusal::Why;
 use crate::table::owned::extract::taken;
@@ -84,6 +87,24 @@ impl Call<'_> {
             groups: group.first().map(groups_of).transpose()?,
             rows,
         })
+    }
+
+    /// The positions of `n` names, by the option `order`: their own order, or that of the
+    /// falling mean or median of the `values` of each, where a name without a value stands last.
+    pub(super) fn ordered(&self, n: usize, values: impl Fn(usize) -> Vec<f64>) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..n).collect();
+        if let Some(by @ ("mean" | "median")) = self.given("order").and_then(as_text) {
+            let of = |name: usize| {
+                Statistics::of(&mut values(name))
+                    .map(|s| if by == "mean" { s.mean } else { s.median })
+            };
+            let of: Vec<Option<f64>> = order.iter().map(|&name| of(name)).collect();
+            order.sort_by(|&a, &b| {
+                let [a, b] = [a, b].map(|i| Reverse(of[i].unwrap_or(f64::NEG_INFINITY)));
+                a.partial_cmp(&b).expect("finite numbers")
+            });
+        }
+        order
     }
 
     /// The limits of the axis of the values that the call gives, by their name in a document.

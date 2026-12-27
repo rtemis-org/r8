@@ -465,7 +465,8 @@ pub enum Expr {
     Cell(usize),
     /// `mean`, `sum`, `median`, `min`, `max`, `n`, or `count` over all rows of
     /// every operand, or over the rows of each group, which is one value, or `rank` or
-    /// `row_number`, which is one value for each row; `at` is its place among the rule's. `skip` leaves out the missing cells (`na.rm = TRUE`).
+    /// `row_number`, which is one value for each row; `at` is its place among the rule's.
+    /// `skip` leaves out the missing cells (`na.rm = TRUE`).
     Aggregate {
         op: Op,
         operands: Vec<Expr>,

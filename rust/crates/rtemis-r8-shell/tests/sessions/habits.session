@@ -154,7 +154,7 @@ r8> head(labs)
 The shell has no function `head`. [function_unknown]
     head(labs)
     ^^^^
-  Suggestion: write one of `deduplicate`, `distribution`, `draw_bar`, `draw_boxplot`, `draw_heatmap`, `draw_histogram`, `draw_line`, `draw_scatter`, `draw_survival`, `drop`, `filter`, `inspect`, `join`, `pairwise_cor`, `read`, `read_table`, `remove`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
+  Suggestion: write one of `deduplicate`, `distribution`, `draw_bar`, `draw_boxplot`, `draw_density`, `draw_heatmap`, `draw_histogram`, `draw_line`, `draw_scatter`, `draw_survival`, `drop`, `filter`, `inspect`, `join`, `pairwise_cor`, `read`, `read_table`, `remove`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
 r8> ls()
 The shell has no function `ls`. [function_unknown]
     ls()

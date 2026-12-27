@@ -156,6 +156,16 @@ impl FitRefused {
                 format!("a column that changes more than once along {x}"),
                 format!("{y}, which changes at one value of {x} alone"),
             ),
+            NoFit::Alike { in_groups } => match in_groups {
+                true => (
+                    "a column whose groups have at least 2 distinct values".to_string(),
+                    format!("{y}, whose groups each hold one value"),
+                ),
+                false => (
+                    "a column of at least 2 distinct values".to_string(),
+                    format!("{y}, which has 1"),
+                ),
+            },
             NoFit::Unsteady => (
                 "left out for points whose curve cannot be calculated".to_string(),
                 "given".to_string(),
@@ -177,6 +187,7 @@ impl FitRefused {
             ),
             NoFit::OneOutcome => format!("all its points have one value of {y}"),
             NoFit::Separated => format!("its {y} changes at one value of {x} alone"),
+            NoFit::Alike { .. } => format!("all its rows have one value of {y}"),
             NoFit::Unsteady => "its curve cannot be calculated".to_string(),
         }
     }
@@ -446,9 +457,20 @@ impl Refusal for ChartRefusal {
             } if self.kind == ChartKind::Scatter && self.argument == "y" => {
                 "write `fit = \"glm\"` too, whose curve is the probability along `x`"
             }
+            // A histogram has bars of the calendar.
+            Why::Kind {
+                column,
+                held: ColumnKind::Date | ColumnKind::DateTime | ColumnKind::CivilDatetime,
+                ..
+            } if self.kind == ChartKind::Density => {
+                let name = s.name(column);
+                let words = format!("draw the counts of {name} with `draw_histogram()`");
+                return vec![Suggestion::words(words)];
+            }
             // A distribution has a bar for each category.
             Why::Kind { column, .. }
-                if self.kind == ChartKind::Histogram && s.has("R8::distribution") =>
+                if matches!(self.kind, ChartKind::Histogram | ChartKind::Density)
+                    && s.has("R8::distribution") =>
             {
                 let name = s.name(column);
                 let words = format!("count the values of {name} with `distribution()`");
@@ -549,6 +571,9 @@ impl Refusal for ChartRefusal {
             Why::Fit { of } => match of.why {
                 NoFit::Places(_) => "write `fit = \"glm\"` for a straight line",
                 NoFit::Separated => "leave out `fit`, since no curve can follow a sudden step",
+                NoFit::Alike { .. } => {
+                    "write `bandwidth` too, such as `bandwidth = 1`, for a curve around each value"
+                }
                 _ => "leave out `fit`",
             },
             Why::FamilyOfLogical { .. } => "leave out `fit_family`",
@@ -675,10 +700,14 @@ impl Curveless {
             Some(group) => s.string(group),
             None => s.name(&self.first.y),
         };
+        let groups = match self.kind {
+            ChartKind::Density => "groups",
+            _ => "groups of points",
+        };
         let without = match self.missing {
             1 => first,
             n => format!(
-                "{} of {} groups of points, such as {first}",
+                "{} of {} {groups}, such as {first}",
                 group_digits(n),
                 group_digits(self.of)
             ),
