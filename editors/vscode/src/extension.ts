@@ -77,8 +77,8 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
   const show = registerCharts(context);
-  channel = registerChannel(context, (terminal, { document, title, lines }) =>
-    show({ document, title, statement: besides?.drawer(terminal, lines) }),
+  channel = registerChannel(context, (terminal, drawn) =>
+    show({ document: drawn.document, title: drawn.title, statement: besides?.drawer(terminal, drawn) }),
   );
   context.subscriptions.push(
     channel.onDidStand((terminal) => queue.release(terminal)),

@@ -237,7 +237,7 @@ test("a statement that draws is the same one through runs, edits, a reset, and a
     const text = t.lines.slice(first, last + 1).join("\n");
     t.marks.send(terminal, text, URI, first);
     t.marks.take(terminal, { number: ++t.input, text, statements: [], hasEnded: false }, () => t.lines);
-    return t.marks.drawer(terminal, [0, last - first]);
+    return t.marks.drawer(terminal, [0, last - first], text);
   };
   assert.deepEqual([drawer(1, 1), drawer(2, 3), drawer(1, 1)], ["1", "2", "1"]);
   t.edit([0, 0], [0, 0], "# one\n\n");
@@ -249,6 +249,26 @@ test("a statement that draws is the same one through runs, edits, a reset, and a
   t.edit([4, 0], [4, 0], "c |> draw_bar(x)");
   assert.equal(drawer(4, 4), "3");
   t.type("a |> draw_bar(x)", null);
-  assert.equal(t.marks.drawer("t", [0, 0]), undefined);
-  assert.equal(t.marks.drawer("t", null), undefined);
+  assert.equal(t.marks.drawer("t", [0, 0], "a |> draw_bar(x)"), undefined);
+  assert.equal(t.marks.drawer("t", null, "a |> draw_bar(x)"), undefined);
+});
+
+test("a statement of a file that `:run` reads is known by its lines and its text", () => {
+  const t = new Trial("a |> draw_bar(x)\nb |> draw_bar(x)");
+  /** Runs the file, which can differ from the text of the editor. */
+  const run = (lines: string[]) =>
+    lines.map((text, i) => (text === "" ? "" : t.marks.drawerOfFile(URI, [i, i], text)));
+  assert.deepEqual([run(t.lines), run(t.lines)], [["1", "2"], ["1", "2"]]);
+  // Each statement one line lower: none takes the chart of the one that stood there.
+  assert.deepEqual(run(["", ...t.lines]), ["", "3", "4"]);
+  assert.deepEqual(run(["", ...t.lines]), ["", "3", "4"]);
+  // The editor follows its own edits, and a statement that it sends is that of the file.
+  const other = new Trial("a |> draw_bar(x)\nb |> draw_bar(x)");
+  assert.equal(other.marks.drawerOfFile(URI, [1, 1], "b |> draw_bar(x)"), "1");
+  other.edit([0, 0], [0, 0], "# one\n");
+  assert.equal(other.marks.drawerOfFile(URI, [2, 2], "b |> draw_bar(x)"), "1");
+  other.marks.send("t", "b |> draw_bar(x)", URI, 2);
+  other.marks.take("t", { number: 1, text: "b |> draw_bar(x)", statements: [], hasEnded: false }, () => other.lines);
+  assert.equal(other.marks.drawer("t", [0, 0], "b |> draw_bar(x)"), "1");
+  assert.equal(other.marks.drawerOfFile("file:///b.r8", [2, 2], "b |> draw_bar(x)"), "2");
 });

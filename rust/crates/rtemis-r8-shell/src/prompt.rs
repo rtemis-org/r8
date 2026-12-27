@@ -435,6 +435,7 @@ fn answer(session: &mut Session, system: &mut System, channel: &mut Channel, tex
             let mut sink = Ran {
                 terminal,
                 channel: &mut *channel,
+                script: None,
             };
             let ran = session.log().entries().len();
             match within_terminal(|| session.run_file(file, &mut sink, &mut ask)) {
