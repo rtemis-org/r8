@@ -834,7 +834,14 @@ mod tests {
         assert_eq!(at("x = r‸"), ["read(", "read_table(", "remove(", "rename("]);
         assert_eq!(
             at("labs |> s‸"),
-            ["select(", "set(", "sort(", "summarize(", "draw_scatter("]
+            [
+                "select(",
+                "set(",
+                "sort(",
+                "summarize(",
+                "draw_scatter(",
+                "draw_survival("
+            ]
         );
         assert_eq!(
             at("labs |>\n  dr‸"),

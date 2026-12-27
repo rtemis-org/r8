@@ -1074,7 +1074,7 @@ mod tests {
             // `draw_histogram()` sixteen, `draw_bar()` seventeen, `draw_survival()` more, and
             // `draw_scatter()` twenty-eight; the overview lists every function and command.
             let most = match topic {
-                "" => 52,
+                "" => 54,
                 "read_table" => 65,
                 "join" => 46,
                 "set" => 51,
