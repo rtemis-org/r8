@@ -2922,6 +2922,20 @@ r8summarize <- function(
 #' `lapply(.SD, f)` does. `r8map(split(x, x[["g"]]), f)` maps `f`
 #' over the tables of the groups.
 #'
+#' @section Values for each row:
+#' Without `by`, an expression that gives a value for each row keeps the rows:
+#' `r8map(x, calc(each() / max(each())))`. So does a typed function whose return
+#' type is a vector, `r8map(x, center)`, called once on each whole column. The
+#' result has as many rows as `f` returns values, the same number for every
+#' column: a function that returns the smallest and the largest value gives two
+#' rows. The declared return type decides, so that a function that declares a
+#' vector and returns one value gives a column of one row. `args` holds the other
+#' arguments of such a function, `r8map(x, center, args = list(by = 2))`, and
+#' [r8select()] before the map chooses the columns. The result is a new table: it
+#' has none of the rules and descriptions of `x`, and its columns have a unit only
+#' where the expression of a [calc()] infers one. A column computed from a
+#' sensitive column is sensitive.
+#'
 #' @section Typed functions:
 #' A typed function of R8 ([new_function()]), with a body in R or in Rust, is
 #' called on the cells of each column in each group, as a direct call is, and
@@ -2961,15 +2975,17 @@ r8summarize <- function(
 #'   with its body in R runs on R's thread.
 #'
 #' @param args Optional named list: The constant arguments of every call of a typed
-#'   function over a list or a vector, by the names of its parameters other than
-#'   the first; a map over a table writes them in [calc()].
+#'   function over a list or a vector, or over the columns of a table where it
+#'   returns a vector, by the names of its parameters other than the first. For a
+#'   function that returns one value for a column, [calc()] holds them.
 #' @param verbosity Integer [0, Inf): 0 writes no message, and 1 the start and
 #'   the end of a map that takes longer than 0.2 s and, for a table, the
 #'   message of the calls of typed functions whose body is R code
 #'   (`calls_in_host`).
 #'
 #' @return Of a table, a [Raven] of the key columns and one column for each column
-#'   mapped, under its name; of a list or a vector, an atomic vector or a list,
+#'   mapped, under its name, with a row for each group, or for each value that `f`
+#'   gives; of a list or a vector, an atomic vector or a list,
 #'   with the names of `x`.
 #'
 #' @examples
@@ -2988,6 +3004,14 @@ r8summarize <- function(
 #' # `calc()` takes an expression, or a function called on the columns it names.
 #' r8map(m, calc(median(each())), by = "combo")
 #' r8map(m, calc(spread(each("auc"))), by = "combo")
+#' # An expression or a function with a value for each row keeps the rows.
+#' r8map(m, calc(each() / max(each())))
+#' center <- new_function(
+#'   "center",
+#'   function(x = arg(type_vec(type_double()))) x - mean(x),
+#'   return_type = type_vec(type_double())
+#' )
+#' r8map(r8select(m, c("auc", "brier")), center)
 #' # A resample is the indices of its training rows; the data is a constant.
 #' Fold <- new_struct("Fold", fields = list(train = type_vec(type_integer())))
 #' folds <- list(a = Fold(train = 1:2), b = Fold(train = 3:4))
@@ -3017,15 +3041,46 @@ r8map <- NULL
 #' @keywords internal
 #' @noRd
 implement_map <- function() {
-  # A table's methods call `map_columns()`, whose body is in Rust.
+  # A table's methods call `map_columns()`, whose body is in Rust, but for a
+  # typed function that returns a vector, which `map_each()` calls.
   of_table <- function(x, f, by, args, n_threads, verbosity) {
-    map_columns(x, f, by, args, n_threads, verbosity)
+    if (!returns_column(f)) {
+      return(map_columns(x, f, by, args, n_threads, verbosity))
+    }
+    gather <- function(out, name) table_result(r8_map_table(x, out, name), x)
+    map_each(
+      x,
+      f,
+      by,
+      args,
+      n_threads,
+      verbosity,
+      environment(),
+      gather,
+      exposed_columns(x)
+    )
+  }
+  dry_run <- companion_of(map_columns, "dry_run")
+  explain <- companion_of(map_columns, "explain")
+  of_table_dry_run <- function(x, f, by, args, n_threads, verbosity) {
+    if (!returns_column(f)) {
+      return(dry_run(x, f, by, args, n_threads, verbosity))
+    }
+    map_signature(x, f, by, args, n_threads)
+    made <- r8_map_table_dry_run(x, f)
+    dry_run_stop(x, made[["result"]], made[["rows_after"]])
+  }
+  of_table_explain <- function(x, f, by, args, n_threads, verbosity) {
+    if (!returns_column(f)) {
+      return(explain(x, f, by, args, n_threads, verbosity))
+    }
+    map_items_explain(x, f, by, args, n_threads, verbosity)
   }
   for (kind in list(host_class("r8_calc"), host_class("r8_function"))) {
     implement(r8map, Raven, kind) <- with_companions(
       of_table,
-      dry_run = companion_of(map_columns, "dry_run"),
-      explain = companion_of(map_columns, "explain")
+      dry_run = of_table_dry_run,
+      explain = of_table_explain
     )
   }
   kinds <- list(
@@ -3226,10 +3281,42 @@ map_signature <- function(x, f, by, args, n_threads) {
 #' @keywords internal
 #' @noRd
 map_items <- function(x, f, by, args, n_threads, verbosity) {
+  map_each(x, f, by, args, n_threads, verbosity, environment())
+} # /R8::map_items
+
+
+# %% map_each ----
+#' The map of a typed function over the items of `x`, or over its columns
+#'
+#' @param frame Environment: The frame of the method that `r8map()` called,
+#'   from which the binding finds the call of `r8map()`.
+#' @param gather Function: Of the results, as `collect_items()` gives them, and
+#'   the name of the function, the value of the map. Its error fails the map.
+#' @param items The items of the calls, one for each name of `x`: of a table, the
+#'   columns with the sensitive ones among them (`exposed_columns()`).
+#'
+#' @return The value of `gather`.
+#'
+#' @keywords internal
+#' @noRd
+map_each <- function(
+  x,
+  f,
+  by,
+  args,
+  n_threads,
+  verbosity,
+  frame,
+  gather = function(out, name) {
+    names(out) <- names(x)
+    out
+  },
+  items = x
+) {
   # A body in R runs on R's thread: the threads are checked, and unused.
   sig <- map_signature(x, f, by, args, n_threads)
   progress <- table_result(
-    r8_items_progress(sig[["name"]], f, length(x), verbosity, environment()),
+    r8_items_progress(sig[["name"]], f, length(x), verbosity, frame),
     NULL
   )
   # The item after which the loop reports, `Inf` where the map reports
@@ -3257,7 +3344,7 @@ map_items <- function(x, f, by, args, n_threads, verbosity) {
     length(x),
     f,
     progress[["stages"]],
-    environment()
+    frame
   )
   call_f <- if (length(args) == 0L) {
     f
@@ -3268,7 +3355,7 @@ map_items <- function(x, f, by, args, n_threads, verbosity) {
   at <- 0L
   each <- function(i) {
     at <<- i
-    v <- call_f(x[[i]])
+    v <- call_f(items[[i]])
     at <<- 0L
     if (i >= next_at) {
       next_at <<- table_result(r8_items_report(progress[["handle"]], i), NULL)
@@ -3299,16 +3386,32 @@ map_items <- function(x, f, by, args, n_threads, verbosity) {
     r8_items_calls(run)
   }
   out <- withCallingHandlers(
-    collect_items(seq_along(x), each, sig[["kind"]], sig[["zone"]]),
+    gather(
+      collect_items(seq_along(x), each, sig[["kind"]], sig[["zone"]]),
+      sig[["name"]]
+    ),
     error = failed,
     message = function(cnd) r8_progress_clear(),
     interrupt = function(cnd) r8_progress_clear()
   )
   status <- "completed"
   plan_end()
-  names(out) <- names(x)
   out
-} # /R8::map_items
+} # /R8::map_each
+
+
+# %% returns_column ----
+#' Whether a map over a table gives a column for each column
+#'
+#' @param f A typed function or a `calc()` value.
+#'
+#' @return Logical: `TRUE` for a typed function that returns a vector.
+#'
+#' @keywords internal
+#' @noRd
+returns_column <- function(f) {
+  !inherits(f, "r8_calc") && r8_returns_column(f)
+} # /R8::returns_column
 
 
 # %% collect_items ----

@@ -2889,6 +2889,43 @@ pub fn plan<'a, 't, A: Access<'a>>(
     )
 }
 
+/// `(table, declaration, expression) -> bool`: whether `expr` gives a value for each row of
+/// the table, as `crp / max(crp)` does, and not one value, as `max(crp)` does. `false` for
+/// an expression that is refused. No cell is read.
+pub fn gives_every_row<'a, A: Access<'a>>(
+    table: A,
+    def: &TableDef,
+    expr: &Logic,
+    lookup: &dyn TypeLookup,
+) -> bool {
+    let of_one = with_row_scope(
+        table,
+        def,
+        Grouping::By(&[], None),
+        &[expr],
+        1,
+        false,
+        |held, _, _, _| {
+            let scope: &dyn RowScope = held;
+            compile_exprs(
+                &[expr],
+                StatedTypes {
+                    types: &[],
+                    convert_zones: None,
+                },
+                scope,
+                lookup,
+                true,
+            )
+            .map(|_| ())
+        },
+    );
+    let Err(NotComputed::Rule { errors, .. }) = of_one else {
+        return false;
+    };
+    errors.iter().any(|e| e.code == "calc_summary")
+}
+
 /// The column type and the unit of the column that each expression of
 /// `exprs` computes, and whether it is sensitive, over a value of the table `def`, or, where `summary`, for
 /// each group of its rows: the expressions are compiled against the types of

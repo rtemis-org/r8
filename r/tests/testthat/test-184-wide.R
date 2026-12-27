@@ -128,8 +128,12 @@ test_that("a summary, its dry run, and a map find 60,000 columns by name", {
   means <- r8map(x, calc(mean(each())), by = "k", verbosity = 0L)
   expect_identical(means[[k + 1L]], c(k + 1, k + 1))
   expect_no_error(r8dry_run(r8map(x, calc(mean(each())), by = "k")))
-  # A map of a column of each row is refused by its expression.
-  refuses(r8dry_run(r8map(x, calc(each() * 2))), "expression_problems")
+  # A map of a value for each row keeps the rows, and its groups are refused.
+  expect_identical(r8dry_run(r8map(x, calc(each() * 2)))$rows_after, 3L)
+  refuses(
+    r8dry_run(r8map(x, calc(each() * 2), by = "k")),
+    "expression_problems"
+  )
 })
 
 test_that("a table of many columns refuses repeated names as a scan does", {

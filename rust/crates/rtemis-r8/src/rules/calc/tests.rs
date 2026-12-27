@@ -558,6 +558,34 @@ fn few_groups_and_many_have_the_sizes_and_first_rows_of_one_count_a_group() {
     }
 }
 
+/// An expression without a summary at its top gives a value for each row, one of summaries
+/// alone one value, and a refused one neither.
+#[test]
+fn an_expression_gives_one_value_or_one_for_every_row() {
+    let def: TableDef = crate::ir::json::test_support::from_value(
+        json!({"name": "T", "version": 1, "columns": [
+            {"name": "x", "type": {"kind": "double"}},
+            {"name": "s", "type": {"kind": "character"}},
+        ]}),
+        &crate::rules::NoLookup,
+    )
+    .unwrap();
+    let table = json!({"$length": 2, "x": [1.0, 2.0], "s": ["a", "b"]});
+    let gives = |e: serde_json::Value| {
+        let e = Logic::from_value(&e).unwrap();
+        gives_every_row(Json::new(&table), &def, &e, &NoTypes)
+    };
+    let x = || json!({"val": ["x"]});
+    let max = || json!({"max": [x()]});
+    assert!(gives(x()));
+    assert!(gives(json!({"/": [x(), max()]})));
+    assert!(!gives(max()));
+    assert!(!gives(json!({"/": [max(), {"min": [x()]}]})));
+    // A refused expression, and a name of no column.
+    assert!(!gives(json!({"*": [{"val": ["s"]}, 2]})));
+    assert!(!gives(json!({"val": ["y"]})));
+}
+
 /// The argument `aggregates` is refused at its first fault: one `calc()`
 /// value, no list, an entry that is no `calc()` value, which is the argument
 /// `by` where it is named `by`, and the first entry `by` of text.

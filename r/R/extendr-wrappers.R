@@ -2753,8 +2753,9 @@ r8_text_hash <- function(text) .Call(wrap__r8_text_hash, text)
 r8_set_cells <- function(x, i, j, value, written) .Call(wrap__r8_set_cells, x, i, j, value, written)
 
 #' The checked signature of the typed function `f` of a map over the items
-#' of `x`, a list or an atomic vector, or its refusal, in this order: a `by`
-#' that is not `NULL` (`by_of_items`); the option `r8.math` and `n_threads`
+#' of `x`, a list or an atomic vector, or over the columns of a table, each of which `f`
+#' gives as a vector, or its refusal, in this order: a `by`
+#' that is not `NULL` (`by_of_items`, `by_of_columns`); a table that is out of date or damaged; the option `r8.math` and `n_threads`
 #' (`super::call_threads()`); a function that the map cannot call
 #' (`not_mappable_function`, `rtemis_r8::rules::each::map_signature()`), of
 #' the declaration that `with_declaration()` finds; `args` that is not a
@@ -2765,7 +2766,7 @@ r8_set_cells <- function(x, i, j, value, written) .Call(wrap__r8_set_cells, x, i
 #' orders them; and a constant that the type of its parameter does not take,
 #' checked also where `x` holds no item.
 #'
-#' @param x The list or the atomic vector.
+#' @param x The list, the atomic vector, or the table.
 #' @param f The typed function.
 #' @param by The argument `by`.
 #' @param n_threads The argument `n_threads`.
@@ -2781,6 +2782,40 @@ r8_set_cells <- function(x, i, j, value, written) .Call(wrap__r8_set_cells, x, i
 #' @keywords internal
 #' @noRd
 r8_map_signature <- function(x, f, by, n_threads, args) .Call(wrap__r8_map_signature, x, f, by, n_threads, args)
+
+#' The raven of the vectors that a typed function returned for the columns of a table, each
+#' under the name of its column. The raven has the rows of the vectors, and no type, rule,
+#' unit, or description of the table. A column computed from a sensitive one is sensitive.
+#'
+#' @param x The table mapped.
+#' @param values List: The vector returned for each column, in order.
+#' @param name Character: The typed function's qualified name.
+#' @return The raven; or the refusal, of class `r8_refused`, of vectors that differ in
+#'   length (`map_lengths`), or the problems of the raven, of class `r8_problems`.
+#' @keywords internal
+#' @noRd
+r8_map_table <- function(x, values, name) .Call(wrap__r8_map_table, x, values, name)
+
+#' The columns of the dry run of the map of the typed function `f`, which returns a
+#' vector, over the columns of the table `x`: each new, from the column of its name, of the
+#' type of the values that `f` declares. The rows are those of the values, which a run
+#' alone knows.
+#'
+#' @param x An R8 table.
+#' @param f The typed function.
+#' @return List: `result`, `rows_after`, and `selections`, for R's `changes_of()`.
+#' @keywords internal
+#' @noRd
+r8_map_table_dry_run <- function(x, f) .Call(wrap__r8_map_table_dry_run, x, f)
+
+#' Whether a map of the typed function `f` over the columns of a table gives a column for
+#' each (`rtemis_r8::rules::each::MapSignature::column()`).
+#'
+#' @param f The typed function.
+#' @return Logical.
+#' @keywords internal
+#' @noRd
+r8_returns_column <- function(f) .Call(wrap__r8_returns_column, f)
 
 #' The position `i` of a column among the columns `names`, checked, for `x[[i]]` of a
 #' table, or the refusal of the position. The names are read for the refusal alone, so

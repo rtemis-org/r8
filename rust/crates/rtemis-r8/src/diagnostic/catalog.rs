@@ -468,6 +468,8 @@ pub static ENTRIES: &[Entry] = &[
     record("column_null", Argument, Severity::Error),
     record("by_without_aggregate", Argument, Severity::Error),
     record("by_of_items", Argument, Severity::Error),
+    record("by_of_columns", Argument, Severity::Error),
+    record("map_lengths", Result, Severity::Error),
     record("columns_of_no_table", Argument, Severity::Error),
     record("args_of_table", Argument, Severity::Error),
     record("not_ancestor", Type, Severity::Error),
