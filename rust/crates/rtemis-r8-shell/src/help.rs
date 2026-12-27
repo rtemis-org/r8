@@ -898,32 +898,27 @@ fn written(l: &Literal) -> String {
 }
 
 /// The commands and the keys of the prompt, each with what it does.
-const COMMANDS: [(&str, &str); 16] = [
-    (":values", "lists the names that hold a value"),
+const COMMANDS: [(&str, &str); 11] = [
     (
-        ":view",
-        "shows a table in a tab of VS Code, as in `:view labs`",
-    ),
-    (":log", "lists the statements that ran"),
-    (":save", "writes them to a file, as in `:save clean.r8`"),
-    (
-        ":run",
-        "runs the statements of a file, as in `:run clean.r8`",
+        ":values, :view",
+        "list the values, and show a table in a tab of VS Code",
     ),
     (
-        ":hash",
-        "records a file, to tell when it changes, as in `:hash clean.r8`",
+        ":log, :save, :run",
+        "list the statements that ran, write them to a file, and run those of a file",
     ),
     (
-        ":title",
-        "gives the session a title, as in `:title Cleaning of the labs`",
+        ":hash, :title",
+        "record a file, to tell when it changes, and give the session a title",
     ),
-    (":reset", "removes every value and starts the session over"),
     (
         ":distributions",
-        "`on` plots each column in a table's header, and `off` ends it; a plot reads at most 10,000 rows",
+        "plots each column in a table's header, as in `:distributions on`; a plot reads at most 10,000 rows",
     ),
-    (":quit", "ends r8, as Ctrl-D does"),
+    (
+        ":reset, :quit",
+        "remove every value, and end r8, as Ctrl-D does",
+    ),
     (
         "Enter",
         "runs the statement, or starts a line where it goes on",
@@ -960,9 +955,26 @@ fn overview() -> HelpText {
     );
     out.blank();
     out.heading("Functions, of which `:help filter`, or `?filter` for short, explains one:");
-    for a in &HELP {
-        out.entry((HelpPart::Function, a.name), 11, a.does);
+    let is_chart = |a: &&About| ChartKind::of_function(a.name).is_some();
+    let others = || HELP.iter().filter(|a| !is_chart(a));
+    let widest = others().map(|a| a.name.len()).max().unwrap_or(0);
+    for a in others() {
+        out.entry((HelpPart::Function, a.name), widest, a.does);
     }
+    out.blank();
+    out.heading("Charts:");
+    let mut line = vec![space(2)];
+    for (i, a) in HELP.iter().filter(is_chart).enumerate() {
+        let comma = if i == 0 { "" } else { ", " };
+        if width(&line) + comma.len() + a.name.len() >= WIDTH {
+            line.push((HelpPart::Plain, ",".into()));
+            out.line(std::mem::replace(&mut line, vec![space(2)]));
+        } else if i > 0 {
+            line.push((HelpPart::Plain, comma.into()));
+        }
+        line.push((HelpPart::Function, a.name.into()));
+    }
+    out.line(line);
     out.blank();
     for text in [
         "On a table, `filter(crp > @limit)` reads the column `crp` and the value `limit`.",
@@ -972,9 +984,9 @@ fn overview() -> HelpText {
         out.line(vec![(HelpPart::Plain, text.into())]);
     }
     out.blank();
-    out.heading("Commands:");
+    out.heading("Commands, which Tab lists after `:`, and keys:");
     for (name, does) in COMMANDS {
-        out.entry((HelpPart::Strong, name), 14, does);
+        out.entry((HelpPart::Strong, name), 17, does);
     }
     out
 }
@@ -1077,7 +1089,7 @@ mod tests {
             // `draw_histogram()` sixteen, `draw_bar()` seventeen, `draw_survival()` more, and
             // `draw_scatter()` twenty-eight; the overview lists every function and command.
             let most = match topic {
-                "" => 54,
+                "" => 50,
                 "read_table" => 65,
                 "join" => 46,
                 "set" => 51,
