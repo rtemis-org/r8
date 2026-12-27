@@ -480,11 +480,11 @@ r8> labs |> draw_density(crp, group = site)
 The chart leaves out 1 of 8 rows, whose value of `crp` is missing.
 density of crp by site, 7 values
 r8> labs |> filter(site == "north") |> draw_density(crp, group = visit)
-`x` must be a column whose groups have at least 2 distinct values, not `crp`, whose groups each hold one value. [chart_fit]
+`x` must be a column whose groups have at least 2 distinct values, not `crp`, which has 1 in each group. [chart_fit]
     labs |> filter(site == "north") |> draw_density(crp, group = visit)
                                                     ^^^
     Expected: a column whose groups have at least 2 distinct values
-    Received: `crp`, whose groups each hold one value
+    Received: `crp`, which has 1 in each group
   Suggestion: write `bandwidth` too, such as `bandwidth = 1`, for a curve around each value
 r8> labs |> draw_density(visit)
 `x` must be a column of numbers, not `visit`, a date column. [chart_column_type]
@@ -503,3 +503,23 @@ The shell has no function `density`. [function_unknown]
     labs |> density(crp)
             ^^^^^^^
   Suggestion: labs |> draw_density(crp)
+r8> labs |> draw_violin(crp, category = site, show_box = true)
+The chart leaves out 1 of 8 rows, whose value of `crp` is missing.
+violin plot of crp by site, 7 values
+r8> labs |> draw_violin(crp, points = "each")
+`points` must be one of "outliers", "all", or "none", not "each". [value_problems_argument]
+    labs |> draw_violin(crp, points = "each")
+                                      ^^^^^^
+  `points` [not_in_values]
+    Expected: one of "outliers", "all", or "none"
+    Received: "each"
+r8> labs |> geom_violin()
+The shell has no function `geom_violin`. [function_unknown]
+    labs |> geom_violin()
+            ^^^^^^^^^^^
+  Suggestion: write it as in `labs |> draw_violin(crp, category = site)`
+r8> labs |> violinplot(crp)
+The shell has no function `violinplot`. [function_unknown]
+    labs |> violinplot(crp)
+            ^^^^^^^^^^
+  Suggestion: labs |> draw_violin(crp)

@@ -68,7 +68,7 @@ impl About {
 }
 
 /// The functions, in the order in which a session uses them.
-const HELP: [About; 26] = [
+const HELP: [About; 27] = [
     about(
         "read_table",
         "reads a CSV, TSV, or Parquet file",
@@ -281,7 +281,7 @@ const HELP: [About; 26] = [
             "draw_density(crp, data = labs)",
             "labs |> draw_density(crp)",
         ],
-        "A chart, which the prompt shows in VS Code beside the script, and elsewhere in your browser. The area under a curve between two values is the part of the rows whose value lies between them. A curve reaches below the lowest value and above the highest one, since it spreads each value to both sides. A group whose values are all equal has no curve, and a row without a value is left out, each with a message.",
+        "A chart, which the prompt shows in VS Code beside the script, and elsewhere in your browser. The area under a curve between two values is the share of the rows with a value between them. A curve reaches below the lowest value and above the highest one, since it spreads each value to both sides. A group whose values are all equal has no curve, and a row without a value is left out, each with a message.",
     )
     .more(
         "A curve for each value of a column, each in a row of its own, and a curve with more detail:",
@@ -355,6 +355,16 @@ const HELP: [About; 26] = [
     .more(
         "A curve for each arm of a trial, and the patients at risk under them:",
         &["trial |> draw_survival(months, died, group = arm, risk_table = true)"],
+    ),
+    about(
+        ChartKind::Violins.function(),
+        "draws the distribution of a column as violins",
+        ["draw_violin(crp, data = labs)", "labs |> draw_violin(crp)"],
+        "A chart, which the prompt shows in VS Code beside the script, and elsewhere in your browser. A violin runs from the lowest value to the highest, and is wide where many values lie. Its width shows the shape of one distribution alone, since every violin is as wide at its widest. Values that are all equal give a line. A row without a value or a category is left out, with a message.",
+    )
+    .more(
+        "A violin for each value of a column, with the box of its quartiles:",
+        &["labs |> draw_violin(crp, category = site, show_box = true)"],
     ),
     about(
         "type_of",
@@ -1288,7 +1298,7 @@ mod tests {
             // `draw_survival()` more, and `draw_scatter()` thirty-five; the overview lists
             // every function and command.
             let most = match topic {
-                "" => 52,
+                "" => 53,
                 "read_table" => 69,
                 "join" => 46,
                 "set" => 51,
@@ -1296,6 +1306,7 @@ mod tests {
                 "draw_bar" => 87,
                 "draw_boxplot" => 92,
                 "draw_density" => 80,
+                "draw_violin" => 105,
                 "draw_line" => 87,
                 "draw_heatmap" => 51,
                 "draw_histogram" => 82,

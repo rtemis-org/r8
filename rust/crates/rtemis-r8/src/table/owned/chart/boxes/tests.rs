@@ -1,6 +1,6 @@
 //! The document of a box plot, the points beside its boxes, their order, and what it refuses.
 
-use crate::ir::Literal;
+use crate::ir::{Double, Literal};
 use crate::table::chart::{Chart, ChartKind, Data, MOST_BOX_POINTS};
 use crate::table::distribution::ColumnDistribution;
 use crate::table::owned::chart_tests::{
@@ -258,4 +258,81 @@ fn a_box_plot_refuses_a_column_without_numbers() {
     assert!(
         refused(&none, &[("value", list(&["x"]))]).starts_with("`data` must be a table with a row")
     );
+}
+
+/// The outline of each violin of `made`, with its number of values.
+fn outlines(made: &Chart) -> Vec<(u64, &[f64], &[f64])> {
+    let Data::Boxes { cells, .. } = &made.0.data else {
+        panic!("the cells of violins");
+    };
+    assert!(cells.iter().all(|c| c.profile.is_some()));
+    (cells.iter())
+        .filter_map(|c| c.profile.as_ref().map(|(x, w)| (c.n, &x[..], &w[..])))
+        .collect()
+}
+
+#[test]
+fn a_violin_runs_from_the_least_value_to_the_greatest() {
+    let of = |options: &[(&str, Literal)]| {
+        let arguments = [&[("value", list(&["crp"]))], options].concat();
+        let made = ten().draw(ChartKind::Violins, &arguments);
+        made.unwrap_or_else(|e| panic!("{e:#}")).0
+    };
+    let made = of(&[]);
+    assert_eq!(made.to_string(), "violin plot of crp, 10 values");
+    let (n, places, widths) = outlines(&made)[0];
+    assert_eq!((n, places[0], places[511]), (10, 1.0, 30.0));
+    assert_eq!(widths.iter().copied().fold(0.0, f64::max), 1.0);
+    let document = made.document();
+    assert!(document.starts_with(r#"{"type":"boxplot""#), "{document}");
+    assert!(document.contains(r#""geometry":"violin","boxpoints":"none"}"#));
+    assert!(document.contains(r#""points":[]"#), "{document}");
+    // The box brings its outlier, 30.
+    let document = of(&[("show_box", Literal::Logical(true))]).document();
+    assert!(document.contains(r#""geometry":"both","boxpoints":"outliers"}"#));
+    assert!(document.contains(r#""points":[{"value":30,"#), "{document}");
+    // A box has no outline.
+    let (boxes, _) = draw(&ten(), &[("value", list(&["crp"]))]).unwrap_or_else(|e| panic!("{e:#}"));
+    assert!(!boxes.document().contains("profile"));
+}
+
+#[test]
+fn equal_values_give_a_line_and_not_a_violin() {
+    let x = table(
+        vec![
+            ("x", doubles(&[2.0, 2.0, 1.0, 5.0])),
+            ("g", texts(&["a", "a", "b", "b"].map(Some))),
+        ],
+        vec![],
+    );
+    let arguments = [
+        ("value", list(&["x"])),
+        ("category", text("g")),
+        ("bandwidth", Literal::Double(Double::value(1.0))),
+    ];
+    let (made, _) = (x.draw(ChartKind::Violins, &arguments)).unwrap_or_else(|e| panic!("{e:#}"));
+    let outlines = outlines(&made);
+    assert_eq!(outlines[0], (2, &[2.0][..], &[1.0][..]));
+    assert_eq!(outlines[1].1.len(), 512);
+}
+
+/// The outlines of the times of `aml` are those that `draw_boxplot()` of rtemis.draw draws, whose
+/// densities R approximates on bins.
+#[test]
+fn the_violins_are_those_of_rtemis_draw() {
+    let arguments = [("value", list(&["weeks"])), ("category", text("arm"))];
+    let (made, _) =
+        (remissions().draw(ChartKind::Violins, &arguments)).unwrap_or_else(|e| panic!("{e:#}"));
+    let arms = ["Maintained", "Nonmaintained"];
+    assert_eq!(outlines(&made).len(), arms.len());
+    for (arm, (_, places, widths)) in arms.into_iter().zip(outlines(&made)) {
+        for (quantity, made, largest) in [("position", places, 161.0), ("width", widths, 1.0)] {
+            let drawn = drawn_in_r("violin", arm, quantity);
+            assert_eq!(drawn.len(), 26);
+            for (a, b) in made.iter().step_by(20).zip(drawn) {
+                let b = b.expect("a number");
+                assert!((a - b).abs() < 1e-3 * largest, "{quantity}: {a} {b}");
+            }
+        }
+    }
 }

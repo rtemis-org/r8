@@ -67,7 +67,7 @@ impl Table {
                 ChartKind::Histogram => self.histogram(&call),
                 ChartKind::Density => self.density(&call),
                 ChartKind::Bars => self.bars(&call),
-                ChartKind::Boxes => self.boxes(&call),
+                ChartKind::Boxes | ChartKind::Violins => self.boxes(&call),
                 ChartKind::Heatmap => self.heatmap(&call),
                 ChartKind::Survival => self.survival(&call),
             });

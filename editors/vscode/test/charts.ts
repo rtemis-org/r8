@@ -120,6 +120,20 @@ export const CHARTS = {
     },
     texts: ["north", "south", "F", "M", "Site", "CRP"],
   },
+  violin: {
+    document: {
+      type: "boxplot",
+      data: {
+        variables: ["north", "south"],
+        cells: [
+          { variable: "north", stats: [1, 3, 5, 7, 9], n: 10, range: [1, 9], mean: 5, profile: { position: [1, 5, 9], width: [0.2, 1, 0.2] }, points: [] },
+          { variable: "south", stats: [4, 4, 4, 4, 4], n: 2, range: [4, 4], mean: 4, profile: { position: [4], width: [1] }, points: [] },
+        ],
+      },
+      config: { xlab: "Site", ylab: "CRP", geometry: "both", boxpoints: "outliers" },
+    },
+    texts: ["north", "south", "Site", "CRP"],
+  },
   heatmap: {
     document: {
       type: "heatmap",

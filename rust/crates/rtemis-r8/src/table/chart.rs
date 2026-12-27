@@ -58,6 +58,8 @@ pub enum ChartKind {
     Bars,
     /// A box of the quartiles of numbers for each category.
     Boxes,
+    /// A violin of the density of numbers for each category.
+    Violins,
     /// A cell for each pair of two columns, whose number is its color.
     Heatmap,
     /// Curves of the part of the rows that an event has not reached, by time.
@@ -66,13 +68,14 @@ pub enum ChartKind {
 
 impl ChartKind {
     /// Every kind.
-    pub const ALL: [ChartKind; 8] = [
+    pub const ALL: [ChartKind; 9] = [
         ChartKind::Scatter,
         ChartKind::Lines,
         ChartKind::Histogram,
         ChartKind::Density,
         ChartKind::Bars,
         ChartKind::Boxes,
+        ChartKind::Violins,
         ChartKind::Heatmap,
         ChartKind::Survival,
     ];
@@ -91,6 +94,7 @@ impl ChartKind {
             ChartKind::Density => "draw_density",
             ChartKind::Bars => "draw_bar",
             ChartKind::Boxes => "draw_boxplot",
+            ChartKind::Violins => "draw_violin",
             ChartKind::Heatmap => "draw_heatmap",
             ChartKind::Survival => "draw_survival",
         }
@@ -105,6 +109,7 @@ impl ChartKind {
             ChartKind::Density => "R8::draw_density",
             ChartKind::Bars => "R8::draw_bar",
             ChartKind::Boxes => "R8::draw_boxplot",
+            ChartKind::Violins => "R8::draw_violin",
             ChartKind::Heatmap => "R8::draw_heatmap",
             ChartKind::Survival => "R8::draw_survival",
         }
@@ -118,7 +123,8 @@ impl ChartKind {
             ChartKind::Histogram => "histogram",
             ChartKind::Density => "density",
             ChartKind::Bars => "bar",
-            ChartKind::Boxes => "boxplot",
+            // One builder draws both.
+            ChartKind::Boxes | ChartKind::Violins => "boxplot",
             ChartKind::Heatmap => "heatmap",
             ChartKind::Survival => "survival",
         }
@@ -130,7 +136,7 @@ impl ChartKind {
             ChartKind::Scatter | ChartKind::Lines => ("point", "points"),
             ChartKind::Histogram | ChartKind::Density => ("value", "values"),
             ChartKind::Bars => ("bar", "bars"),
-            ChartKind::Boxes => ("value", "values"),
+            ChartKind::Boxes | ChartKind::Violins => ("value", "values"),
             ChartKind::Heatmap => ("cell", "cells"),
             ChartKind::Survival => ("row", "rows"),
         }
@@ -146,6 +152,7 @@ impl ChartKind {
             ChartKind::Density => &options::DENSITY,
             ChartKind::Bars => &options::BARS,
             ChartKind::Boxes => &options::BOXES,
+            ChartKind::Violins => &options::VIOLINS,
             ChartKind::Heatmap => &options::HEATMAP,
             ChartKind::Survival => &options::SURVIVAL,
         }
@@ -158,7 +165,7 @@ impl ChartKind {
             ChartKind::Lines => 3,
             ChartKind::Histogram | ChartKind::Density => 2,
             ChartKind::Bars => 3,
-            ChartKind::Boxes => 3,
+            ChartKind::Boxes | ChartKind::Violins => 3,
             ChartKind::Heatmap => 4,
             ChartKind::Survival => 3,
         }
@@ -172,7 +179,8 @@ impl ChartKind {
 /// `line chart of crp by day and patient, 1,204 points`,
 /// `histogram of crp by site, 1,204 values`, `density of crp by site, 1,204 values`,
 /// `bar chart of rows by site and sex, 6 bars`, `box plot of crp by site, 1,204 values`,
-/// `heatmap of n by site and sex, 6 cells`, or `survival of months by arm, 240 rows`.
+/// `violin plot of crp by site, 1,204 values`, `heatmap of n by site and sex, 6 cells`, or
+/// `survival of months by arm, 240 rows`.
 ///
 /// [`Table::draw()`]: crate::table::owned::Table::draw
 #[derive(Debug, Clone)]
@@ -274,6 +282,9 @@ pub(crate) struct BoxCell {
     pub n: u64,
     pub range: (f64, f64),
     pub mean: f64,
+    /// The outline of its violin: places along the axis of the values, ascending, and the width
+    /// at each, of which the widest is 1.
+    pub profile: Option<(Vec<f64>, Vec<f64>)>,
     /// The values that have a point of their own, each with its row in the table, from 0.
     pub points: Vec<(u32, f64)>,
 }
@@ -371,7 +382,8 @@ impl Chart {
     /// Those of densities are `{"samples": [{"name", "n", "x", "y"}]}`.
     /// Those of a box plot are `{"variables", "levels", "cells": [{"variable", "level", "stats",
     /// "n", "range", "mean", "points": [{"value", "id", "index"}]}]}`, with the ends of the
-    /// whiskers and the quartiles in `stats`, and the row of a point, from 1, in `id`.
+    /// whiskers and the quartiles in `stats`, and the row of a point, from 1, in `id`. A
+    /// violin has its outline in `"profile": {"position", "width"}`.
     /// Those of survival curves are `{"curves": [{"name", "time", "survival", "lower", "upper",
     /// "n_censor", "n_risk"}]}`, with `"risk": {"time", "counts"}` for the table under them.
     ///
@@ -603,6 +615,15 @@ fn boxes(names: &[String], levels: Option<&[String]>, cells: &[BoxCell], w: &mut
         list([Some(c.range.0), Some(c.range.1)], w);
         w.key("mean");
         number(Some(c.mean), w);
+        if let Some((places, widths)) = &c.profile {
+            w.key("profile");
+            w.begin_object();
+            for (key, numbers) in [("position", places), ("width", widths)] {
+                w.key(key);
+                list(numbers.iter().copied().map(Some), w);
+            }
+            w.end_object();
+        }
         w.key("points");
         w.begin_array();
         for &(row, value) in &c.points {
@@ -679,6 +700,7 @@ impl fmt::Display for Chart {
             ChartKind::Lines => "line chart",
             ChartKind::Bars => "bar chart",
             ChartKind::Boxes => "box plot",
+            ChartKind::Violins => "violin plot",
             ChartKind::Heatmap => "heatmap",
             kind => kind.name(),
         };
