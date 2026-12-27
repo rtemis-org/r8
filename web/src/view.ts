@@ -1,6 +1,7 @@
 /** Draws the documents of a session as elements of a page. */
 
 import type {
+  BannerDocument,
   OutputDocument,
   PageColumn,
   RoleStylesDocument,
@@ -25,8 +26,8 @@ export type ViewOptions = {
 };
 
 /**
- * The element of a document, or `null` for one that shows nothing: the end of a statement
- * that gave a value, an answer to an editor, and a `kind` that this function does not know.
+ * The element of a document, or `null` for one that shows nothing: the start of a statement,
+ * the end of one that gave a value, an answer to an editor, and a `kind` that this function does not know.
  *
  * A turned page replaces the content of the element. The caller lets the table go by
  * `Session.release()` once the element leaves the page. Every text enters as a text node.
@@ -35,7 +36,7 @@ export type ViewOptions = {
  * whose cells and heads have `r8-number` in a column of numbers, and `r8-row` for the number
  * of a row; `r8-about` holds the type of a column under its name, `r8-plot` the plot of its
  * distribution, and `r8-turns` the buttons, `r8-turn`. `r8-lines` holds lines of text, with
- * `r8-error` for an error. A part of a line, a type, and a missing cell have the class of
+ * `r8-error` for an error, and `r8-banner` the `r8-logo` with its lines. A part of a line, a type, and a missing cell have the class of
  * their role, such as `r8-role-column_name` and `r8-role-missing`, which `styleRoles()`
  * gives its color.
  */
@@ -80,10 +81,12 @@ function contentOf(given: OutputDocument, options: ViewOptions): Child[] | null 
     case "binding":
     case "message":
     case "error":
-    case "help":
       return [lines(given.lines, given.kind === "error" || given.severity === "error")];
     case "chart":
+    case "help":
       return [lines(given.lines, false)];
+    case "banner":
+      return [banner(given)];
     case "ended":
       return given.lines ? [lines(given.lines, true)] : null;
     case "values":
@@ -106,8 +109,22 @@ const spans = (line: Span[]) =>
   line.map(([text, role]) => element("span", `r8-role-${role}`, text));
 
 function lines(of: Span[][], isError: boolean): HTMLElement {
-  const children = of.flatMap((line, i) => (i === 0 ? spans(line) : ["\n", ...spans(line)]));
+  const children = of.map((line, i) => {
+    const made = element("span", "r8-line", ...spans(line), i < of.length - 1 ? "\n" : "");
+    // What a narrow pane wraps stays under the first word of its line.
+    const { length } = /^ */.exec(line.map(([text]) => text).join(""))?.[0] ?? "";
+    if (length > 0) Object.assign(made.style, { paddingLeft: `${length}ch`, textIndent: `-${length}ch` });
+    return made;
+  });
   return element("pre", isError ? "r8-lines r8-error r8-role-error_code" : "r8-lines", ...children);
+}
+
+/** The logo with its text beside it, which stands alone in a narrow place. */
+function banner({ logo, colors, lines: text }: BannerDocument): HTMLElement {
+  const drawn = element("pre", "r8-logo", logo.join("\n"));
+  drawn.setAttribute("aria-hidden", "true");
+  drawn.style.backgroundImage = `linear-gradient(90deg, ${colors.join(", ")})`;
+  return element("div", "r8-banner", drawn, lines(text, false));
 }
 
 /** The message of an answer without an entry, or its entries. */

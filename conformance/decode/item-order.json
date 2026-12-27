@@ -1,0 +1,316 @@
+{
+  "$corpus": 1,
+  "description": "`any()` and `all()` where the condition is an error for an item: an error in each order of the items, and none where the condition guards its item.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "ns",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "Ratios",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "double"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "ANY",
+            "invariant": {
+              "any": [
+                {
+                  "val": [
+                    "x"
+                  ]
+                },
+                {
+                  "closure": [
+                    ".x",
+                    {
+                      ">": [
+                        {
+                          "/": [
+                            1,
+                            {
+                              "element": [
+                                ".x"
+                              ]
+                            }
+                          ]
+                        },
+                        0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "description": "Message."
+          },
+          {
+            "id": "ALL",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    "x"
+                  ]
+                },
+                {
+                  "closure": [
+                    ".x",
+                    {
+                      ">": [
+                        {
+                          "/": [
+                            1,
+                            {
+                              "element": [
+                                ".x"
+                              ]
+                            }
+                          ]
+                        },
+                        0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "description": "Message."
+          },
+          {
+            "id": "NOT_ALL",
+            "invariant": {
+              "!": [
+                {
+                  "all": [
+                    {
+                      "val": [
+                        "x"
+                      ]
+                    },
+                    {
+                      "closure": [
+                        ".x",
+                        {
+                          ">": [
+                            {
+                              "/": [
+                                1,
+                                {
+                                  "element": [
+                                    ".x"
+                                  ]
+                                }
+                              ]
+                            },
+                            0
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "description": "Message."
+          },
+          {
+            "id": "GUARDED",
+            "invariant": {
+              "any": [
+                {
+                  "val": [
+                    "x"
+                  ]
+                },
+                {
+                  "closure": [
+                    ".x",
+                    {
+                      "and": [
+                        {
+                          "!==": [
+                            {
+                              "element": [
+                                ".x"
+                              ]
+                            },
+                            0
+                          ]
+                        },
+                        {
+                          ">": [
+                            {
+                              "/": [
+                                1,
+                                {
+                                  "element": [
+                                    ".x"
+                                  ]
+                                }
+                              ]
+                            },
+                            0
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "description": "Message."
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "an-item-that-passes-then-zero",
+      "description": "`any()` is an error after an item that is true.",
+      "op": "decode",
+      "type": "ns::Ratios",
+      "input": {
+        "x": [
+          1.0,
+          0.0
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_error",
+            "path": "",
+            "rule": "ANY"
+          },
+          {
+            "code": "rule_error",
+            "path": "",
+            "rule": "ALL"
+          },
+          {
+            "code": "rule_error",
+            "path": "",
+            "rule": "NOT_ALL"
+          }
+        ]
+      }
+    },
+    {
+      "id": "zero-then-an-item-that-passes",
+      "description": "The other order gives the same.",
+      "op": "decode",
+      "type": "ns::Ratios",
+      "input": {
+        "x": [
+          0.0,
+          1.0
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_error",
+            "path": "",
+            "rule": "ANY"
+          },
+          {
+            "code": "rule_error",
+            "path": "",
+            "rule": "ALL"
+          },
+          {
+            "code": "rule_error",
+            "path": "",
+            "rule": "NOT_ALL"
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-item-that-fails-then-zero",
+      "description": "`all()` is an error after an item that is false, inside another expression too.",
+      "op": "decode",
+      "type": "ns::Ratios",
+      "input": {
+        "x": [
+          -1.0,
+          0.0
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_error",
+            "path": "",
+            "rule": "ANY"
+          },
+          {
+            "code": "rule_error",
+            "path": "",
+            "rule": "ALL"
+          },
+          {
+            "code": "rule_error",
+            "path": "",
+            "rule": "NOT_ALL"
+          },
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "GUARDED"
+          }
+        ]
+      }
+    },
+    {
+      "id": "zero-then-an-item-that-fails",
+      "description": "The other order gives the same.",
+      "op": "decode",
+      "type": "ns::Ratios",
+      "input": {
+        "x": [
+          0.0,
+          -1.0
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_error",
+            "path": "",
+            "rule": "ANY"
+          },
+          {
+            "code": "rule_error",
+            "path": "",
+            "rule": "ALL"
+          },
+          {
+            "code": "rule_error",
+            "path": "",
+            "rule": "NOT_ALL"
+          },
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "GUARDED"
+          }
+        ]
+      }
+    }
+  ]
+}

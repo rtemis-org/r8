@@ -487,6 +487,7 @@ fn inner_of<'a, A: Access<'a>>(env: &Env<'_, A>, e: &Expr, test: &[usize]) -> Op
         collection,
         kind,
         condition,
+        ..
     } = e
     else {
         return None;

@@ -99,6 +99,7 @@ test_that("aggregates give what R gives", {
   agrees(
     "sum(p); sum(j); mean(p); mean(j); median(p); median(q); min(p); max(p); min(j); max(j)",
     "quantile(p, 0.3); quantile(q, 0.9); quantile(j, 0.5); p - mean(p); p > median(p)",
+    "rank(p); rank(j); rank(-q); rank(round(p)) + p",
     "sum(i); mean(i); min(i); max(i); sd(i)",
     "sum(i, na.rm = TRUE); mean(i, na.rm = TRUE); max(i, na.rm = TRUE); min(i, na.rm = TRUE)",
     "quantile(i, 0.25, na.rm = TRUE)"
@@ -148,6 +149,11 @@ test_that("each known difference from R is stated with its reason", {
   # From 4.6 on, R computes a third and a fourth power by products, each rounded.
   for (e in parse(text = "p^3; p^4; x^3")) {
     expect_equal(by_r8(e), by_r(e), tolerance = 1e-15, label = deparse1(e))
+  }
+  differs(rank(i), c(1:6, NA, 7) + 0, "a missing cell has no rank")
+  for (x in c("i", "day")) {
+    by_place <- bquote(rank(.(as.name(x)), na.last = "keep"))
+    expect_identical(by_r8(call("rank", as.name(x))), by_r(by_place), label = x)
   }
   # The sums of a correlation are exact, and R rounds each addition.
   for (e in parse(text = "cor(p, q); cor(j, p); cor(i, p)")) {

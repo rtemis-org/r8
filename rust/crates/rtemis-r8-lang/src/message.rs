@@ -442,10 +442,8 @@ fn nearest_function(name: &str) -> Option<&'static str> {
         return None;
     }
     let functions = Operator::ALL.iter();
-    let near = nearest(
-        name,
-        functions.filter_map(|op| r8_spelling(*op, Form::Function)),
-    );
+    let functions = functions.filter_map(|op| r8_spelling(*op, Form::Function));
+    let near = nearest(name, functions.filter(|f| is_expression_function(f)));
     near.filter(|f| is_one_edit(name, f))
 }
 

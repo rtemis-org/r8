@@ -33,6 +33,10 @@ use crate::value::{Cell, OwnedValue};
 #[derive(Debug, Clone, Copy)]
 pub struct OwnedView<'a>(At<'a>);
 
+/// The operands of a calculation over arrays, by name.
+#[derive(Debug)]
+pub(crate) struct NamedViews<'a>(pub Vec<(&'a str, OwnedView<'a>)>);
+
 /// What a handle names. A position is one of a table, below
 /// [`crate::table::join::MAX_ROWS`].
 #[derive(Debug, Clone, Copy)]
@@ -50,6 +54,8 @@ enum At<'a> {
     Held(&'a Cell),
     /// A node within a semi-structured value.
     Node(&'a Literal),
+    /// The operands of a calculation over arrays, by name.
+    Names(&'a NamedViews<'a>),
     /// A column that the table lacks, a cell beyond a column, or a field that a value
     /// under construction is not given.
     Missing,
@@ -99,6 +105,11 @@ impl<'a> OwnedView<'a> {
     /// The handle of the cells of `column`.
     pub(crate) fn of_column(column: &'a OwnedColumn) -> Self {
         OwnedView(At::Column(column))
+    }
+
+    /// The handle of the values that an expression over arrays reads, by name.
+    pub(crate) fn of_names(names: &'a NamedViews<'a>) -> Self {
+        OwnedView(At::Names(names))
     }
 
     /// The handle of the value `x`.
@@ -159,6 +170,7 @@ impl<'a> OwnedView<'a> {
             At::Value(x) => format!("a value of `{}`", x.value_type().name()),
             At::Held(x) => x.noun().to_string(),
             At::Node(l) => l.kind().to_string(),
+            At::Names(_) => "the values of a calculation".to_string(),
             At::Missing => "a missing column".to_string(),
         }
     }
@@ -706,7 +718,7 @@ impl<'a> Access<'a> for OwnedView<'a> {
             At::Table(x) => Some(Cell::Table(Arc::new(x.clone()))),
             At::Column(x) => Cell::column(x.clone()).ok(),
             At::Cell(x, i, _) => Some(Cell::item_of(x, i as usize)),
-            At::Row(..) | At::Node(_) | At::Missing => None,
+            At::Row(..) | At::Node(_) | At::Names(_) | At::Missing => None,
         }
     }
 
@@ -945,7 +957,11 @@ impl<'a> Access<'a> for OwnedView<'a> {
             return found.map_or(OwnedView(At::Missing), |(_, x)| OwnedView::of(x));
         }
         let (At::Table(t) | At::Row(t, _)) = self.0 else {
-            return OwnedView(At::Missing);
+            return match self.0 {
+                At::Names(NamedViews(names)) => (names.iter().find(|(n, _)| *n == name))
+                    .map_or(OwnedView(At::Missing), |(_, x)| *x),
+                _ => OwnedView(At::Missing),
+            };
         };
         let Some(k) = t.names().find(name).first() else {
             return OwnedView(At::Missing);

@@ -69,6 +69,7 @@ export const look = EditorView.theme({
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": {
     font: "var(--r8-font-size, 13px) / 1.6 var(--r8-font, ui-monospace, Menlo, Consolas, monospace)",
+    fontFeatureSettings: "var(--r8-font-features, normal)",
   },
   ".cm-content": { caretColor: "currentColor" },
   ".cm-cursor": { borderLeftColor: "currentColor" },
@@ -78,12 +79,68 @@ export const look = EditorView.theme({
     ...color("muted", "#8a8a8a", "#7a7a7a"),
   },
   ".r8-prompt": { minWidth: "3ch", textAlign: "right" },
+  ".r8-help-mark": color("name", "#9C5400", "#FDB808"),
   ".cm-activeLine": { background: "color-mix(in srgb, currentColor 4%, transparent)" },
+  ".cm-panels": {
+    background: "var(--r8-background, Canvas)",
+    color: "inherit",
+    borderBottom: "1px solid var(--r8-line, light-dark(#ddd, #444))",
+    font: "var(--r8-tip-font-size, 12px) / 1.5 var(--r8-tip-font, system-ui, sans-serif)",
+  },
+  ".cm-panel.cm-search :is(input, button)": {
+    border: "1px solid var(--r8-line, light-dark(#ddd, #444))",
+    borderRadius: "4px",
+    background: "transparent",
+    color: "inherit",
+    fontSize: "inherit",
+  },
+  ".cm-panel.cm-search label": { fontSize: "inherit" },
   ".cm-tooltip": {
     background: "var(--r8-background, Canvas)",
     color: "inherit",
     border: "1px solid var(--r8-line, light-dark(#ddd, #444))",
     borderRadius: "6px",
+  },
+  // The help at the pointer, and the text beside a completion: 60 characters and 12 lines at most.
+  ".cm-tooltip-hover, .cm-tooltip.cm-completionInfo": {
+    boxSizing: "border-box",
+    width: "max-content",
+    maxWidth: "min(62ch, 90vw)",
+    maxHeight: "calc(12lh + 1em)",
+    overflow: "auto",
+    padding: "0.5em 0.75em",
+    // A page whose tips are light on a dark page, or dark on a light one, states their scheme.
+    colorScheme: "var(--r8-tip-scheme, inherit)",
+    background: "var(--r8-tip-background, var(--r8-background, Canvas))",
+    color: "var(--r8-tip-color, inherit)",
+    font: "var(--r8-tip-font-size, 12px) / 1.5 var(--r8-tip-font, system-ui, sans-serif)",
+  },
+  // Darker than in the script, for a tip on gray: 4.5 to 1 on #b7b7b7.
+  ".r8-tip": {
+    "--r8-function": "light-dark(#004A80, #69AAEA)",
+    "--r8-number": "light-dark(#004F53, #00BDC5)",
+    "--r8-string": "light-dark(#00502F, #45BF82)",
+    "--r8-keyword": "light-dark(#4B2E94, #A696EB)",
+  },
+  ".r8-tip pre, .r8-tip code": {
+    font: "1em / 1.5 var(--r8-font, ui-monospace, Menlo, Consolas, monospace)",
+    fontFeatureSettings: "var(--r8-font-features, normal)",
+  },
+  ".r8-tip pre": { margin: "0 0 0.5em", whiteSpace: "pre-wrap", paddingLeft: "2ch", textIndent: "-2ch" },
+  ".r8-tip p, .r8-tip ul": { margin: "0", padding: "0", listStyle: "none" },
+  ".r8-tip button": {
+    marginTop: "0.5em",
+    padding: "0",
+    border: "0",
+    background: "none",
+    font: "inherit",
+    cursor: "pointer",
+    textDecoration: "underline",
+    ...color("function", "#006BB9", "#69AAEA"),
+  },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul": {
+    fontFamily: "var(--r8-font, ui-monospace, Menlo, Consolas, monospace)",
+    fontFeatureSettings: "var(--r8-font-features, normal)",
   },
   ".cm-tooltip-autocomplete > ul > li[aria-selected]": {
     background: "color-mix(in srgb, currentColor 12%, transparent)",

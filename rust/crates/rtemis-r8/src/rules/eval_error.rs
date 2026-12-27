@@ -284,6 +284,42 @@ pub enum EvalError {
     },
 }
 
+/// `(rule's invariant, aggregate without a value) -> invariant`: the invariant that also
+/// holds for an array too short for its aggregates, `length(x) == 0 || mean(x) > 0.0`;
+/// `None` where they read other arrays than one that a path names, or the items of an array
+/// that are not missing.
+pub(crate) fn admitting_empty(invariant: &Logic) -> Option<Logic> {
+    use Operator as O;
+    fn aggregates<'l>(e: &'l Logic, out: &mut Vec<(Operator, &'l Logic)>) {
+        if let Logic::Call { op, args } = e
+            && let Some(of) = args.first()
+            && (matches!(op, O::Mean | O::Median | O::Sd | O::Variance | O::Quantile)
+                || matches!(op, O::First | O::Last)
+                || (matches!(op, O::Min | O::Max) && args.len() == 1))
+        {
+            out.push((*op, of));
+        }
+        e.body().operands().iter().for_each(|x| aggregates(x, out));
+    }
+    let mut found = Vec::new();
+    aggregates(invariant, &mut found);
+    let (_, of) = *found.first()?;
+    if !matches!(of, Logic::Path(_)) || found.iter().any(|(_, x)| *x != of) {
+        return None;
+    }
+    let length = crate::ir::build::call(O::Length, vec![of.clone()]);
+    let is_spread = |(op, _): &(Operator, &Logic)| matches!(op, O::Sd | O::Variance);
+    let (op, n) = match found.iter().any(is_spread) {
+        true => (O::Lt, 2),
+        false => (O::StrictEq, 0),
+    };
+    let short = crate::ir::build::call(op, vec![length, Logic::Integer(n)]);
+    Some(crate::ir::build::call(
+        O::Or,
+        vec![short, invariant.clone()],
+    ))
+}
+
 /// A value found, as an error of evaluation writes it: an array by its number
 /// of elements, and every other value by [`Syntax::shown`].
 fn found_text(x: &Shown, s: &dyn Syntax) -> String {
@@ -439,5 +475,33 @@ impl From<Form> for Box<EvalError> {
 impl From<Undefined> for Box<EvalError> {
     fn from(u: Undefined) -> Box<EvalError> {
         Box::new(EvalError::Undefined(u))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::rules::{ExprPlace, NoSession, admitting_empty, parse, text};
+
+    /// The rule that a message suggests where an aggregate has no value for a short array.
+    #[test]
+    fn a_rule_over_a_short_array_is_suggested_with_a_test_of_its_length() {
+        for (rule, expected) in [
+            ("mean(x) > 0.0", Some("length(x) == 0 || mean(x) > 0.0")),
+            (
+                "max(x) - min(x) < 5",
+                Some("length(x) == 0 || max(x) - min(x) < 5"),
+            ),
+            ("sd(x) < mean(x)", Some("length(x) < 2 || sd(x) < mean(x)")),
+            // The test of one array leaves the other without a value.
+            ("mean(x) < mean(y)", None),
+            ("mean(x, skip_missing = true) > 0.0", None),
+            ("all(folds, |f| mean(f) > 0.0)", None),
+            ("sum(x) > 0.0", None),
+        ] {
+            let read = |t: &str| parse(t, ExprPlace::Rule, &NoSession).unwrap();
+            let made = admitting_empty(&read(rule));
+            assert_eq!(made.as_ref().map(text::text).as_deref(), expected, "{rule}");
+            assert_eq!(made, expected.map(read), "{rule}");
+        }
     }
 }

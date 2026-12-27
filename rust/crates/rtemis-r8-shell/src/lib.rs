@@ -15,6 +15,8 @@
 //! assert_eq!(out.text(), "cutoff: 10\n10\n");
 //! ```
 
+#[cfg(feature = "documents")]
+mod banner;
 mod block;
 mod calculation;
 mod call;
@@ -47,6 +49,7 @@ mod select;
 pub mod server;
 mod session;
 mod suggest;
+mod syntax;
 mod tables;
 #[cfg(test)]
 mod tests;
@@ -54,6 +57,8 @@ mod value;
 mod view;
 mod words;
 
+#[cfg(feature = "program")]
+pub use banner::banner;
 pub use columns::{ColumnSummary, column_summaries};
 pub use command::Command;
 pub use complete::Completion;

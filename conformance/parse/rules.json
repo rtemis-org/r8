@@ -338,6 +338,27 @@
       }
     },
     {
+      "id": "rank",
+      "description": "`rank` takes one column.",
+      "op": "parse",
+      "input": {"text": "rank(x) <= 2.5"},
+      "expect": {"ir": {"<=": [{"rank": [{"val": ["x"]}]}, 2.5]}}
+    },
+    {
+      "id": "rank-of-present-cells",
+      "description": "`rank` takes no `skip_missing`, since a missing cell has no rank.",
+      "op": "parse",
+      "input": {"text": "rank(x, skip_missing = true)"},
+      "expect": {"code": "rule_na_rm", "at": [8, 27]}
+    },
+    {
+      "id": "row-number",
+      "description": "`row_number` takes no argument.",
+      "op": "parse",
+      "input": {"text": "row_number() <= 2.5"},
+      "expect": {"ir": {"<=": [{"row_number": []}, 2.5]}}
+    },
+    {
       "id": "correlation",
       "description": "`cor` takes two columns, and the coefficient by its name before `skip_missing = true`.",
       "op": "parse",

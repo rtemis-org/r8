@@ -12,7 +12,9 @@ use rtemis_r8::rules::each::{ARGUMENTS, ArgumentTakes};
 use rtemis_r8::rules::operand_counts;
 use rtemis_r8::table::owned::OwnedColumn;
 use rtemis_r8_lang::{SourceSpan, StatementKind, parse};
-use rtemis_r8_parser::{Form, Mode, Operator, Token, Tokens, is_na_rm_allowed, r8_spelling};
+use rtemis_r8_parser::{
+    Form, Mode, Operator, Token, Tokens, is_expression_function, is_na_rm_allowed, r8_spelling,
+};
 
 use crate::Transcript;
 use crate::call::{FUNCTIONS, Takes, first_position};
@@ -73,7 +75,11 @@ impl OpenFunction {
     /// What stands where an argument begins: `operands`, where the function takes one
     /// more, and first `skip_missing = true`, after the operands that it needs.
     fn go_on(&self, mut operands: Found) -> Found {
-        let is_named = |op: &&Operator| r8_spelling(**op, Form::Function) == Some(&self.name);
+        // `filter(` and `map(` open a call over a table.
+        let is_named = |op: &&Operator| {
+            is_expression_function(&self.name)
+                && r8_spelling(**op, Form::Function) == Some(&self.name)
+        };
         let Some(op) = Operator::ALL.iter().find(is_named) else {
             return operands;
         };
@@ -784,6 +790,8 @@ pub(crate) fn open_word(text: &str) -> Option<(FunctionHelp, Option<usize>)> {
 fn functions() -> Found {
     let names = Operator::ALL.iter();
     let names = names.filter_map(|op| r8_spelling(*op, Form::Function));
+    // `map()`, `filter()`, and `range()` stand in no calculation over a table.
+    let names = names.filter(|f| is_expression_function(f) && *f != "range");
     let names = names.chain([EACH]);
     let about = |f| words::word_of(f).map_or(String::new(), |(_, w)| w.gives.replace('`', ""));
     let mut names: Vec<_> = names.map(|f| (format!("{f}("), about(f))).collect();
@@ -848,14 +856,17 @@ mod tests {
             [
                 "draw_bar(",
                 "draw_boxplot(",
+                "draw_density(",
+                "draw_heatmap(",
                 "draw_histogram(",
                 "draw_line(",
                 "draw_scatter(",
                 "draw_survival(",
+                "draw_violin(",
                 "drop("
             ]
         );
-        assert_eq!(at("labs |> ‸").len(), 21);
+        assert_eq!(at("labs |> ‸").len(), 24);
         assert_eq!(at("labs ‸"), [""; 0]);
         assert_eq!(at("labs |> filter(crp > 1‸"), [""; 0]);
         assert_eq!(at("labs # l‸"), [""; 0]);
@@ -989,7 +1000,7 @@ mod tests {
         );
         assert_eq!(
             at("labs |> set({ratio: crp / age}) |> filter(log(ra‸"),
-            ["ratio"]
+            ["ratio", "rank("]
         );
         assert_eq!(
             at("labs |> join(sites |> filter(‸"),
@@ -1220,7 +1231,8 @@ mod tests {
     #[test]
     fn each_calculation_offers_what_it_takes() {
         for op in Operator::ALL {
-            let Some(name) = r8_spelling(*op, Form::Function) else {
+            let name = r8_spelling(*op, Form::Function);
+            let Some(name) = name.filter(|f| is_expression_function(f)) else {
                 continue;
             };
             let Some(counts) = operand_counts(*op) else {

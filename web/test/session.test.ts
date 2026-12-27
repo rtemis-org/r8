@@ -141,6 +141,7 @@ for (const name of names) {
           return {
             log: (await r8.run(":log"))[0],
             help: await r8.session.help("filter"),
+            banner: await r8.session.banner(),
             complete: await r8.session.complete("labs |> filt", at),
             called: await r8.session.complete("labs |> filt(crp > 1)", at),
             call: await r8.session.callHelp("labs |> filter(", { line: 0, character: 15 }),
@@ -151,6 +152,15 @@ for (const name of names) {
         });
         assert.equal(got.log?.kind, "log");
         assert.equal(got.help.kind, "help");
+        const { logo, width, colors, lines } = got.banner;
+        assert.equal(logo.length, 7);
+        assert.ok(logo.every((line) => line.length <= width));
+        assert.deepEqual(colors, ["#6CA3A0", "#F08904"]);
+        const [name, core, ...rest] = lines.map((line) => line.map(([text]) => text).join(""));
+        assert.match(name ?? "", /^r8 \d+\.\d+\.\d+  the r8 shell/);
+        assert.match(core ?? "", /^rtemis-r8 \d+\.\d+\.\d+$/);
+        const keys = "? for help, Ctrl+C to interrupt";
+        assert.deepEqual(rest, ["WebAssembly, 1 thread", keys, "https://r8.rtemis.org"]);
         // A function closes its bracket, and uses one that follows.
         const start = { line: 0, character: 8 };
         const of = (d: typeof got.complete) => {

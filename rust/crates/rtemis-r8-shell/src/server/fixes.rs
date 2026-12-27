@@ -7,7 +7,8 @@ use super::diagnostic;
 use super::document::Document;
 
 /// The edit of each of `failures`, the errors of `document`, that one edit corrects
-/// and that the place of `asked` touches. An editor that asks for actions of other
+/// and that the place of `asked` touches. The title states a name that takes the place of another,
+/// and otherwise the corrected line. An editor that asks for actions of other
 /// kinds alone, as at a save, takes none.
 pub fn fixes(
     document: &Document,
@@ -23,10 +24,16 @@ pub fn fixes(
     let touched = failures.filter(|f| f.at.start <= to && from <= f.at.end);
     let fixes = touched.filter_map(|mut failure| {
         let correction = failure.correction.take()?;
-        let edit = TextEdit::new(document.range(correction.at), correction.new);
         let lines: Vec<_> = correction.line.lines().map(str::trim).collect();
+        let is_name = !correction.new.is_empty()
+            && (correction.new.chars()).all(|c| c.is_alphanumeric() || c == '_');
+        let (verb, code) = match is_name {
+            true => ("Use", correction.new.clone()),
+            false => ("Write", lines.join(" ")),
+        };
+        let edit = TextEdit::new(document.range(correction.at), correction.new);
         Some(CodeAction {
-            title: format!("Write `{}`", lines.join(" ")),
+            title: format!("{verb} `{code}`"),
             kind: Some(CodeActionKind::QuickFix),
             diagnostics: Some(vec![diagnostic(document, failure)]),
             is_preferred: Some(true),

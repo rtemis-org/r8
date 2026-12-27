@@ -11,7 +11,14 @@ use serde_json::{Value as Json, json};
 use super::*;
 
 /// The documents that `text` gives.
+/// The documents of a text but for those of its statements' starts.
 fn run(host: &mut Host, text: &str) -> Vec<Json> {
+    let mut sent = all_of(host, text);
+    sent.retain(|d| d["kind"] != "started");
+    sent
+}
+
+fn all_of(host: &mut Host, text: &str) -> Vec<Json> {
     let mut sent = Vec::new();
     host.run(text, &mut |d| sent.push(read(&d)));
     sent
@@ -86,10 +93,38 @@ fn each_output_is_a_document() {
     let place = |line: u32, character: u32| json!({"line": line, "character": character});
     let end = json!({
         "kind": "ended", "state": "value", "name": null, "position": 1, "reads": [0],
-        "at": {"start": place(1, 0), "end": place(1, 1)}, "statement": 1,
+        "at": {"start": place(1, 0), "end": place(1, 1)}, "statement": 1, "table": null,
     });
     assert_eq!(sent[3], end);
     assert_eq!(sent[1]["name"], "a");
+}
+
+/// A statement tells its place before it runs, one that fails too. A text with a mistake of
+/// syntax starts none.
+#[test]
+fn a_statement_tells_its_start() {
+    let mut host = Host::default();
+    let sent = all_of(&mut host, "a = 1 # one\n\nnosuch\nb = 2");
+    let expected = [
+        ("started", 0),
+        ("binding", 0),
+        ("ended", 0),
+        ("started", 1),
+        ("error", 1),
+        ("ended", 1),
+    ];
+    assert_eq!(kinds(&sent), expected);
+    let place = |line: u32, character: u32| json!({"line": line, "character": character});
+    assert_eq!(
+        sent[0]["at"],
+        json!({"start": place(0, 0), "end": place(0, 5)})
+    );
+    assert_eq!(
+        sent[3]["at"],
+        json!({"start": place(2, 0), "end": place(2, 6)})
+    );
+    let sent = all_of(&mut host, "a = 1\nx = = 3");
+    assert_eq!(kinds(&sent), [("error", 0), ("ended", 0)]);
 }
 
 /// A table is a page of its first rows, and the host gives the others until the page lets
@@ -160,6 +195,7 @@ fn a_document_withholds_a_sensitive_column() {
         shown: &mut host.shown,
         text: "",
         statement: 0,
+        table: None,
         send: &mut |d| sent.push(d),
     };
     page.value(&Value::Table(table), SourceSpan { start: 0, end: 0 });
@@ -293,8 +329,8 @@ fn a_call_from_send_gets_a_message() {
         with_host(&host, &mut answer, |h, send| send(h.page(1, 0..1, 0..1)));
     };
     with_host(&host, &mut send, |h, send| h.run("a = 1", send));
-    assert_eq!(kinds(&sent), [("binding", 0), ("ended", 0)]);
-    assert_eq!(answers.len(), 2);
+    assert_eq!(kinds(&sent), [("started", 0), ("binding", 0), ("ended", 0)]);
+    assert_eq!(answers.len(), 3);
     assert!(answers.iter().all(|a| text(a) == BUSY), "{answers:?}");
 }
 
@@ -310,10 +346,34 @@ fn completions_and_help_are_documents() {
     assert_eq!(found["closing"], "");
     let found = read(&host.complete("labels |> filt", 0, 14));
     assert_eq!(found["completions"][0]["closing"], ")", "{found}");
+    for (question, start) in [("?fil", 1), (":help fil", 6), (" ? fil", 3)] {
+        let found = read(&host.complete(question, 0, question.len()));
+        let found = &found["completions"][0];
+        assert_eq!(
+            (&found["text"], &found["closing"]),
+            (&json!("filter"), &json!(""))
+        );
+        assert_eq!(found["at"]["start"]["character"], start, "{question}");
+    }
+    assert_eq!(
+        read(&host.complete("?nosuch", 0, 7))["completions"],
+        json!([])
+    );
 
     let help = read(&host.help("filter"));
     assert_eq!(help["kind"], "help");
     assert_eq!(help["lines"][0][0], json!(["filter", "function"]));
+    for (question, topic) in [("?filter", "filter"), ("?Syntax", "syntax"), ("?", "")] {
+        let help = &run(&mut host, question)[0];
+        assert_eq!(
+            (&help["kind"], &help["topic"]),
+            (&json!("help"), &json!(topic))
+        );
+        assert!(
+            help["title"].as_str().is_some_and(|t| t.contains(topic)),
+            "{help}"
+        );
+    }
     let none = read(&host.help("nosuchtopic"));
     assert_eq!(
         (&none["kind"], &none["severity"]),
@@ -769,6 +829,39 @@ fn an_editor_on_the_page_has_the_language_server() {
     assert_eq!(help[0]["result"]["name"], "filter");
     let ended = tell("shutdown", Some(4), Json::Null);
     assert_eq!((ended.len(), &ended[0]["result"]), (1, &Json::Null));
+}
+
+/// A name that the script beside the session binds is refused with the line to run, and the end
+/// of a statement states the size of its table.
+#[test]
+fn a_name_that_the_script_binds_states_its_line() {
+    let labs = Labs::new("names", 5);
+    let mut host = Host::default();
+    let script = format!("# Read\n{}\nlab = 1\nlabs = 2\n", labs.read());
+    let message = |method: &str, params: Json| {
+        json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).to_string()
+    };
+    host.editor(
+        &message("initialize", json!({"capabilities": {}})),
+        &mut |_| {},
+    );
+    let document = json!({"uri": "file:///a.r8", "languageId": "r8", "version": 1, "text": script});
+    let open = json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": document}});
+    host.editor(&open.to_string(), &mut |_| {});
+    run(&mut host, "lab = 1");
+    let refused = text(&run(&mut host, "labs |> nrow()")[0]);
+    let hint = "run line 2 of the script, which gives the name its value";
+    assert!(refused.contains(hint), "{refused}");
+    let refused = text(&run(&mut host, "other")[0]);
+    assert!(refused.contains("on a line before this one"), "{refused}");
+    let sent = run(
+        &mut host,
+        &format!("{}\nlabs |> filter(arm == 1)\nlab", labs.read()),
+    );
+    let ended = sent.iter().filter(|d| d["kind"] == "ended");
+    let tables: Vec<_> = ended.map(|d| d["table"].as_str()).collect();
+    let sizes = ["table, 5 rows × 3 columns", "table, 2 rows × 3 columns"].map(Some);
+    assert_eq!(tables, [sizes[0], sizes[1], None]);
 }
 
 /// A text that is no message of the protocol gets a message in its place.

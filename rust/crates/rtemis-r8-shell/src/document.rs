@@ -16,6 +16,7 @@ use rtemis_r8::text::{self, Line, Role, Span, Text};
 use rtemis_r8_lang::SourceSpan;
 use serde_json::{Value as Json, json};
 
+use crate::banner::{LOGO, LOGO_WIDTH, page_lines, shade};
 use crate::help::{HelpPart, HelpText};
 use crate::highlight::Highlight;
 use crate::{
@@ -29,6 +30,13 @@ pub mod typed;
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum OutputDocument<'a> {
+    /// The start of a statement, the first document that it gives.
+    Started {
+        /// The statement in the text that runs.
+        at: SourceSpan,
+        /// The text that runs.
+        text: &'a str,
+    },
     /// A page of a table, which the host keeps under the number `output`.
     Table {
         /// The number by which the reader asks for another page.
@@ -69,6 +77,8 @@ pub enum End<'a> {
         at: SourceSpan,
         /// The text that ran.
         text: &'a str,
+        /// A table that it gave or bound, in one line, `table, 344 rows × 8 columns`.
+        table: Option<&'a str>,
     },
     /// An error ended it, which has a document of its own.
     Failed,
@@ -91,6 +101,9 @@ impl OutputDocument<'_> {
     /// text that runs, from 0.
     pub fn json(&self, statement: usize) -> String {
         let mut of = match self {
+            OutputDocument::Started { at, text } => {
+                json!({"kind": "started", "at": range(text, *at)})
+            }
             OutputDocument::Table { output, page } => self::page(*output, page),
             OutputDocument::Value(text) => json!({"kind": "value", "lines": lines(&text.lines)}),
             OutputDocument::Chart(chart, text) => json!({
@@ -137,7 +150,20 @@ pub fn help_json(help: &HelpText) -> String {
         line.iter().map(part).collect()
     };
     let lines: Json = help.lines.iter().map(line).collect();
-    json!({"kind": "help", "lines": lines}).to_string()
+    json!({"kind": "help", "topic": help.topic, "title": help.title, "lines": lines}).to_string()
+}
+
+/// `() -> json`: what a prompt shows as it starts, for a page: the logo in lines of at most
+/// `width` characters, whose columns go from the first of `colors` to the second, and the
+/// lines that stand beside it from its second line on.
+pub fn banner_json() -> String {
+    let lines: Json = page_lines().iter().map(|line| spans(line)).collect();
+    let colors = [0, LOGO_WIDTH - 1].map(|column| shade(column).hex());
+    let logo: Vec<_> = LOGO.lines().collect();
+    json!({
+        "kind": "banner", "logo": logo, "width": LOGO_WIDTH, "colors": colors, "lines": lines,
+    })
+    .to_string()
 }
 
 /// `message -> json`: a message that belongs to no statement, such as the one of a topic
@@ -429,10 +455,12 @@ fn ended(end: &End) -> Json {
             position,
             at,
             text,
+            table,
         } => {
             let mut of = ran(entry, *position);
             of["kind"] = json!("ended");
             of["at"] = range(text, *at);
+            of["table"] = json!(table);
             of
         }
         End::Failed => json!({"kind": "ended", "state": "failed"}),

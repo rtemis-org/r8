@@ -1139,3 +1139,50 @@ fn a_membership_without_an_answer_states_its_correction() {
         assert_eq!(fault.hint_text(r8).unwrap_or_default(), in_r8);
     }
 }
+
+/// `map()` and `filter()` over an array are not available in a rule. The refusal shows the
+/// calculation in the condition of `any()` or `all()`, where that is one.
+#[test]
+fn map_and_filter_are_refused_with_the_test_of_the_items() {
+    use rtemis_r8::problem::Neutral;
+    use rtemis_r8::rules::{ExprPlace, NoSession, parse};
+    let doc = json!({"$ir": 1, "namespace": "ns", "types": [{"kind": "struct", "name": "T",
+        "version": 1, "fields": [{"name": "x", "type": {"kind": "vec",
+        "element": {"kind": "double"}}}, {"name": "y", "type": {"kind": "double"}}]}]});
+    let doc = IrDocument::from_json(&doc.to_string(), &rtemis_r8::rules::NoLookup).unwrap();
+    let fields = &struct_of(&doc, "T").fields;
+    for (written, meant) in [
+        ("all(map(x, .x ^ 2), .x < y)", Some("all(x, .x^2 < y)")),
+        (
+            "any(filter(x, .x > 0), .x < y)",
+            Some("any(x, .x > 0 && .x < y)"),
+        ),
+        (
+            "all(filter(x, .x > 0), .x < y)",
+            Some("all(x, !(.x > 0) || .x < y)"),
+        ),
+        (
+            "any(map(filter(x, |a| a > 0), sqrt), .x > 2)",
+            Some("any(x, .x > 0 && sqrt(.x) > 2)"),
+        ),
+        ("mean(map(x, .x ^ 2)) < 1", None),
+        ("length(filter(x, .x > 0)) > 2", None),
+    ] {
+        let compiled = |text: &str| {
+            let mut rule: RuleDef = serde_json::from_value(json!({"invariant": true})).unwrap();
+            rule.invariant = parse(text, ExprPlace::Rule, &NoSession).unwrap();
+            CompiledRule::compile(&rule, fields, &doc)
+        };
+        let refused = compiled(written).err().unwrap();
+        assert_eq!(refused[0].code, "rule_operator", "{written}");
+        let message = refused[0].message(&Neutral);
+        let hint = meant.map_or(
+            "; test the items of `x` with `any()` or `all()`, such as `all(x, .x < 1)`".to_string(),
+            |m| format!("; to test the items, write `{m}`"),
+        );
+        let place = " is not available in a rule";
+        let end = [place, &hint].concat();
+        assert!(message.ends_with(&end), "{message}");
+        assert!(meant.is_none_or(|m| compiled(m).is_ok()), "{written}");
+    }
+}

@@ -221,3 +221,113 @@ r8> labs |> pairwise_cor([age, crp], method = "spearman", use = "complete.obs")
     Expected: arguments of `x` and `columns` by position or by name, and of `coefficient`, `skip_missing`, `n_threads`, and `verbosity` by their full names
     Received: the arguments `method = "spearman"` and `use = "complete.obs"`
   Suggestion: write `pairwise_cor([age, crp], coefficient = "spearman", skip_missing = true)`
+r8> labs |> set({place: rank(crp)}, by = site) |> select([site, crp, place])
+<raven table> 8 rows × 3 columns
+┌───┬───────────┬───────────┬───────────┐
+│   │ site      │       crp │     place │
+│   │ character │    double │    double │
+│   │           │ 1 missing │ 1 missing │
+├───┼───────────┼───────────┼───────────┤
+│ 1 │ north     │       4.2 │         1 │
+│ 2 │ south     │      18.5 │         3 │
+│ 3 │ north     │   missing │   missing │
+│ 4 │ east      │      27.1 │         2 │
+│ 5 │ south     │       9.8 │         1 │
+│ 6 │ north     │      33.4 │         2 │
+│ 7 │ east      │       6.0 │         1 │
+│ 8 │ south     │      12.7 │         2 │
+└───┴───────────┴───────────┴───────────┘
+r8> labs |> filter(rank(-crp) <= 2) |> select([id, crp])
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `rank(-crp) <= 2 || is_missing(rank(-crp) <= 2)`;
+              leave it out without this message with the condition `rank(-crp) <= 2 && !is_missing(rank(-crp) <= 2)`
+<raven table> 2 rows × 2 columns
+┌───┬───────────┬────────┐
+│   │ id        │    crp │
+│   │ character │ double │
+├───┼───────────┼────────┤
+│ 1 │ p04       │   27.1 │
+│ 2 │ p06       │   33.4 │
+└───┴───────────┴────────┘
+r8> labs |> summarize({top: max(rank(crp)), middle: mean(rank(visit))})
+<raven table> 1 row × 2 columns
+┌───┬───────────┬────────┐
+│   │       top │ middle │
+│   │    double │ double │
+│   │ 1 missing │        │
+├───┼───────────┼────────┤
+│ 1 │   missing │    4.5 │
+└───┴───────────┴────────┘
+r8> labs |> summarize({place: rank(crp)}, by = site)
+`place` cannot be computed: `rank(crp)` must be inside an aggregate, such as `max(rank(crp))`. [expression_problems]
+    labs |> summarize({place: rank(crp)}, by = site)
+                              ^^^^^^^^^
+  Suggestion: `set()` computes a column with a value for every row
+r8> labs |> set({place: rank(site)})
+`place` cannot be computed: `rank()` must take numbers, dates, date-times, or an ordered factor, not a string. [expression_problems]
+    labs |> set({place: rank(site)})
+                        ^^^^^^^^^^
+r8> labs |> set({place: rank(crp, skip_missing = true)})
+`rank()` must be written without `skip_missing`. [rule_na_rm]
+    labs |> set({place: rank(crp, skip_missing = true)})
+                                  ^^^^^^^^^^^^^^^^^^^
+r8> labs |> set({place: rank(mean(crp))})
+`place` cannot be computed: `rank()` must read the cells of a column, not `mean(crp)`, which gives one value. [expression_problems]
+    labs |> set({place: rank(mean(crp))})
+                        ^^^^^^^^^^^^^^^
+r8> labs |> set({place: rank(crp, descending = true)})
+An argument of this function must be given without a name; only `skip_missing = true` has one, and it comes last. [rule_syntax]
+    labs |> set({place: rank(crp, descending = true)})
+                                  ^^^^^^^^^^^^^^^^^
+r8> rank([3, 1, 2])
+`rank()` must read a column of a table. [statement_unsupported]
+    rank([3, 1, 2])
+    ^^^^^^^^^^^^^^^
+  Suggestion: write it in a function that takes a table, such as `labs |> set({place: rank(crp)})`
+r8> labs |> set({top: max(rank(crp)), place: rank(crp) + 1}) |> select([top, place]) |> inspect(head = 2)
+<raven table> 8 rows × 2 columns
+  top    double  missing missing ...
+  place  double  2 6 ...
+r8> labs |> set({nth: row_number()}, by = site) |> select([site, id, nth])
+<raven table> 8 rows × 3 columns
+┌───┬───────────┬───────────┬─────────┐
+│   │ site      │ id        │     nth │
+│   │ character │ character │ integer │
+├───┼───────────┼───────────┼─────────┤
+│ 1 │ north     │ p01       │       1 │
+│ 2 │ south     │ p02       │       1 │
+│ 3 │ north     │ p03       │       2 │
+│ 4 │ east      │ p04       │       1 │
+│ 5 │ south     │ p05       │       2 │
+│ 6 │ north     │ p06       │       3 │
+│ 7 │ east      │ p07       │       2 │
+│ 8 │ south     │ p08       │       3 │
+└───┴───────────┴───────────┴─────────┘
+r8> labs |> filter(row_number() <= 2) |> select([id, crp])
+<raven table> 2 rows × 2 columns
+┌───┬───────────┬────────┐
+│   │ id        │    crp │
+│   │ character │ double │
+├───┼───────────┼────────┤
+│ 1 │ p01       │    4.2 │
+│ 2 │ p02       │   18.5 │
+└───┴───────────┴────────┘
+r8> labs |> summarize({nth: row_number()}, by = site)
+`nth` cannot be computed: `row_number()` must be inside an aggregate. [expression_problems]
+    labs |> summarize({nth: row_number()}, by = site)
+                            ^^^^^^^^^^^^
+  Suggestion: `set()` computes a column with a value for every row, and `n()` gives the number of rows
+r8> labs |> set({nth: row_number(crp)})
+`nth` cannot be computed: `row_number()` must take 0 arguments, not 1. [expression_problems]
+    labs |> set({nth: row_number(crp)})
+                      ^^^^^^^^^^^^^^^
+  Suggestion: write `rank(crp)` for the places of the sorted values
+r8> labs |> set({nth: row_number(skip_missing = true)})
+`row_number()` must be written without `skip_missing`. [rule_na_rm]
+    labs |> set({nth: row_number(skip_missing = true)})
+                                 ^^^^^^^^^^^^^^^^^^^
+r8> row_number()
+`row_number()` must read the rows of a table. [statement_unsupported]
+    row_number()
+    ^^^^^^^^^^^^
+  Suggestion: write it in a function that takes a table, such as `labs |> set({nth: row_number()})`

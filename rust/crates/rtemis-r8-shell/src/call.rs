@@ -8,7 +8,7 @@
 use std::sync::{Arc, LazyLock};
 
 use rtemis_r8::Error;
-use rtemis_r8::chart::{ChartKind, FIT_OPTIONS};
+use rtemis_r8::chart::ChartKind;
 use rtemis_r8::diagnostic::call::CallExpr;
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, record};
 use rtemis_r8::diagnostic::relations::{Relation, Unmatched, unmatched_received};
@@ -128,6 +128,19 @@ fn chart_example(function: &str) -> Option<String> {
     ChartKind::of_function(function).and_then(|_| crate::help::example(function))
 }
 
+/// The columns of the table that `pairwise_cor()` gives, and the call that draws them.
+const CORRELATIONS: [&str; 3] = ["column_x", "column_y", "correlation"];
+const HEATMAP_OF_CORRELATIONS: &str =
+    "draw_heatmap(column_x, column_y, correlation, symmetric = true)";
+
+/// The call of `function` for a table with the columns `columns`, where they are those of the
+/// correlations that a heatmap draws.
+fn heatmap_of_correlations(function: &str, columns: &[String]) -> Option<&'static str> {
+    let is_heatmap = function == ChartKind::Heatmap.function();
+    let has = |name: &&str| columns.iter().any(|c| c == name);
+    (is_heatmap && CORRELATIONS.iter().all(has)).then_some(HEATMAP_OF_CORRELATIONS)
+}
+
 /// The parameter that takes the table of a chart, by `|>` or by its name.
 pub(crate) const DATA: &str = "data";
 
@@ -149,15 +162,18 @@ fn selects_by_type(c: &Call, text: &str) -> bool {
 pub(crate) const DISTRIBUTION: &str = "distribution";
 
 /// r8's functions that the shell has, in code-point order.
-pub(crate) const FUNCTIONS: [&str; 24] = [
+pub(crate) const FUNCTIONS: [&str; 27] = [
     "deduplicate",
     DISTRIBUTION,
     ChartKind::Bars.function(),
     ChartKind::Boxes.function(),
+    ChartKind::Density.function(),
+    ChartKind::Heatmap.function(),
     ChartKind::Histogram.function(),
     ChartKind::Lines.function(),
     ChartKind::Scatter.function(),
     ChartKind::Survival.function(),
+    ChartKind::Violins.function(),
     "drop",
     "filter",
     "inspect",
@@ -1024,17 +1040,12 @@ impl Session {
         let qualified = QualifiedName::parse(&format!("R8::{function}")).expect("a name");
         let (params, positional, method) = self.declared(&qualified).expect("a declaration");
         let is_piped = piped.is_some();
-        if let Some(kind) = ChartKind::of_function(function) {
-            let named = |name: &str| {
+        if ChartKind::of_function(function).is_some() {
+            let has_table = is_piped || {
                 let mut names = c.arguments().iter().filter_map(|a| a.name());
-                names.find(|n| n.name() == name)
+                names.any(|n| n.name() == DATA)
             };
-            if kind == ChartKind::Scatter
-                && let Some(n) = FIT_OPTIONS.iter().find_map(|name| named(name))
-            {
-                return Err(refuse::no_fitted_line(n.name(), n.span(), function));
-            }
-            if !is_piped && named(DATA).is_none() {
+            if !has_table {
                 return Err(self.without_table(c, function, run.text));
             }
         }
@@ -1118,8 +1129,11 @@ impl Session {
                             .or_else(|| chart_example(function))
                             .unwrap_or_else(|| example.to_string()),
                     };
-                    let example = format!("write it as in `{example}`");
-                    error.suggestions = vec![Suggestion::words(example)];
+                    let words = match heatmap_of_correlations(function, &columns) {
+                        Some(call) => self.corrected(c, call, run),
+                        None => format!("write it as in `{example}`"),
+                    };
+                    error.suggestions = vec![Suggestion::words(words)];
                 }
                 return Err(Refusal::Record {
                     error: Box::new(error),

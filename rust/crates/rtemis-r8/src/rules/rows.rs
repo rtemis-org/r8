@@ -27,7 +27,7 @@ use super::calc::{self, Argument, CallValue, Data, Functions, Kind};
 use super::changed::{Change, ChangedLevels, Written, changed_cell};
 use super::compile::{
     ArgValue, CallArg, Cell, Expr, Op, RowScope, Rows, RuleError, compile_rows, declared_cell,
-    reads_cell_outside,
+    has_value_of_each_row,
 };
 use super::correlation::{Coefficient, Correlated, correlation};
 use super::diagnose::{Diagnosis, ValueRead, is_comparison, reads_any, shown_scalar};
@@ -56,10 +56,15 @@ use crate::name::Name;
 use crate::name::QualifiedName;
 use crate::name_index::{self, NameIndex};
 use crate::problem::Segment;
-use crate::table::keys::NAN_KEY;
+use crate::table::keys::{
+    MISSING_KEY, NAN_KEY, RANKS, average_ranks, double_key, integer_key, level_key,
+};
 
 /// The part of the memory that an expression keeps for each level of a factor.
 const LEVELS: &str = "the levels of the factor";
+
+/// The part of a call's memory that `row_number()` takes.
+const NUMBERS: &str = "the numbers of the rows";
 
 /// The part of a call's memory that holds the rows it keeps.
 pub(crate) const KEPT: &str = "the rows kept";
@@ -635,6 +640,18 @@ impl<'a, A: Access<'a>, C: crate::ir::Column> RowScope for Held<'_, 'a, A, C> {
         let cells = self.t.column(name)?;
         cells.datetime_zone().and_then(|z| z.name().map(Into::into))
     }
+
+    fn held_levels(&self, name: &str) -> Option<Vec<Box<str>>> {
+        levels_held(self.t.column(name)?)
+    }
+}
+
+/// The levels of the factor `cells` in their order, `None` for another value and for a
+/// host form that encodes the labels of its cells.
+fn levels_held<'a, A: Access<'a>>(cells: A) -> Option<Vec<Box<str>>> {
+    let f = cells.factor(None, true).ok()?;
+    f.stated
+        .then(|| f.levels.iter().map(|l| (**l).into()).collect())
 }
 
 /// The columns of a table that a computation reads: those of the names
@@ -749,6 +766,10 @@ impl<'a, A: Access<'a>, C: crate::ir::Column> RowScope for Named<'_, 'a, A, C> {
     fn held_zone(&self, name: &str) -> super::zones::Zone {
         let cells = self.found(name).ok()?.1?;
         cells.datetime_zone().and_then(|z| z.name().map(Into::into))
+    }
+
+    fn held_levels(&self, name: &str) -> Option<Vec<Box<str>>> {
+        levels_held(self.found(name).ok()?.1?)
     }
 }
 
@@ -1428,7 +1449,9 @@ enum Column<'a, A> {
     Date(A),
     Datetime(A),
     Civil(A),
-    Factor(Factor<'a, A>),
+    /// A factor, with the place of each level in the declared order where the host's levels
+    /// are an encoding of the labels.
+    Factor(Factor<'a, A>, Option<DeclaredOrder>),
     Absent,
 }
 
@@ -1831,7 +1854,8 @@ enum Found<'e> {
     Call(&'e QualifiedName, &'e [CallArg], Kind),
 }
 
-/// An aggregate's value for each group, and its state, 0 where it has a value.
+/// An aggregate's value for each group, or `rank()`'s for each row, and its state, 0 where
+/// it has a value.
 pub(super) struct Aggregated {
     pub(super) values: Values,
     pub(super) states: Vec<u8>,
@@ -2264,7 +2288,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     /// host holds them as one array, with the number of its levels.
     pub(super) fn factor_codes(&self, k: usize) -> Option<(&[i32], usize)> {
         match &self.columns[k] {
-            Column::Factor(f) => f
+            Column::Factor(f, _) => f
                 .codes
                 .slice()
                 .filter(|x| x.len() >= self.rows)
@@ -2328,7 +2352,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     /// The levels of the column `k` of a factor, in order.
     pub(super) fn levels(&self, k: usize) -> Option<&[Cow<'a, str>]> {
         match &self.columns[k] {
-            Column::Factor(f) => Some(&f.levels),
+            Column::Factor(f, _) => Some(&f.levels),
             _ => None,
         }
     }
@@ -2355,7 +2379,14 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             t @ (FieldType::Factor { .. } | FieldType::FactorOpen { .. }) => {
                 let (levels, ordered) = t.factor_parts().unwrap_or((None, false));
                 match a.factor(levels, ordered) {
-                    Ok(f) => Column::Factor(f),
+                    Ok(f) => {
+                        let declared = levels.filter(|_| ordered && !f.stated);
+                        let order = declared.map(|declared| DeclaredOrder {
+                            places: places_in(&f.levels, declared),
+                            levels: declared.into(),
+                        });
+                        Column::Factor(f, order)
+                    }
                     Err(_) => Column::Absent,
                 }
             }
@@ -2488,7 +2519,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 }
                 instants(out, of)
             }
-            Column::Factor(f) => Block::Label(
+            Column::Factor(f, _) => Block::Label(
                 match f.codes.slice() {
                     Some(x) => Cow::Borrowed(&x[lo..hi]),
                     None => {
@@ -2529,6 +2560,12 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         }
         if op == Op::Cor {
             return self.correlation(operands, skip);
+        }
+        if op == Op::Rank {
+            return self.ranks(&operands[0]);
+        }
+        if op == Op::RowNumber {
+            return self.row_numbers();
         }
         // A column that the host holds as one array: a kernel over its rows.
         if matches!(op, Op::Sum | Op::Mean | Op::Min | Op::Max)
@@ -2587,7 +2624,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         };
         let mut times: Option<(Vec<i64>, Instant)> = None;
         for e in read {
-            let once = !reads_cell_outside(e);
+            let once = !has_value_of_each_row(e);
             let (n_rows, at_group): (usize, bool) =
                 if once { (g, true) } else { (self.rows, false) };
             self.over_groups.set(at_group);
@@ -2918,6 +2955,16 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             Expr::Lit(Scalar::Null) => Ok(Block::Nothing(MISSING)),
             Expr::Lit(s) => Ok(Block::One(s.clone())),
             Expr::Cell(k) => Ok(self.cells(*k, lo, hi)),
+            Expr::Aggregate {
+                op: Op::Rank | Op::RowNumber,
+                at,
+                ..
+            } => {
+                let of = &self.aggregates[*at];
+                let states = &of.states[lo..hi];
+                let states = states.iter().any(|&s| s != 0).then(|| states.to_vec());
+                Ok(values_of(of, lo..hi, states))
+            }
             Expr::Aggregate { at, .. } | Expr::Call { at, .. } => {
                 Ok(self.aggregate_block(&self.aggregates[*at], lo, hi))
             }
@@ -3237,6 +3284,98 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         }
         Ok(Aggregated {
             values: Values::Numbers(values),
+            states,
+        })
+    }
+
+    /// `row_number()`: the place of each row among the rows of its group, or of the table,
+    /// in their order, from 1.
+    fn row_numbers(&self) -> Result<Aggregated, RowsNotEvaluated> {
+        let numbers = match self.groups.as_deref() {
+            None => try_collect((0..self.rows).map(|r| (r + 1) as f64), NUMBERS)?,
+            Some(groups) => {
+                let mut counted: Vec<u32> = try_zeros(groups.count, NUMBERS)?;
+                let number = |&id: &u32| {
+                    counted[id as usize] += 1;
+                    f64::from(counted[id as usize])
+                };
+                try_collect(groups.ids.iter().map(number), NUMBERS)?
+            }
+        };
+        Ok(Aggregated {
+            values: Values::Numbers(numbers),
+            states: try_zeros(self.rows, STATES)?,
+        })
+    }
+
+    /// `rank()` of the operand `e`, a value for each row: the place of its cell in
+    /// ascending order among the cells of its group, or of the table, from 1. Equal cells
+    /// have the mean of their places. A missing cell stays missing, `NaN` stays `NaN`, a
+    /// cell with an error keeps it, and none of them is counted.
+    fn ranks(&self, e: &Expr) -> Result<Aggregated, RowsNotEvaluated> {
+        let mut keys: Vec<u64> = try_with_capacity(self.rows, RANKS)?;
+        let mut states: Vec<u8> = try_zeros(self.rows, STATES)?;
+        // The levels of a factor in their order, where the codes of the host have another.
+        let places = match e {
+            Expr::Cell(k) => match &self.columns[*k] {
+                Column::Factor(_, order) => order.as_ref().map(|o| &*o.places),
+                _ => None,
+            },
+            _ => None,
+        };
+        self.over_groups.set(false);
+        for lo in (0..self.rows).step_by(BLOCK) {
+            crate::progress::tick_block();
+            let hi = (lo + BLOCK).min(self.rows);
+            let b = self.block(e, lo, hi)?;
+            if !has_order(&b) {
+                return Err(RowsNotEvaluated::Internal(OperandFault::NumberKind));
+            }
+            for (i, state) in states[lo..hi].iter_mut().enumerate() {
+                keys.push(match order_key(&b, places, i) {
+                    Ok(key) => key,
+                    Err(s) => {
+                        *state = s;
+                        MISSING_KEY
+                    }
+                });
+            }
+        }
+        let ranks = match self.groups.as_deref() {
+            None => average_ranks(&keys, self.threads)?,
+            Some(groups) => {
+                let g = groups.count;
+                let by_group = groups.rows()?;
+                let threads = parallel::threads_for(self.rows, self.threads).min(g);
+                // The ranks of the rows in the order of their groups.
+                let parts = parallel::over_ranges(g, threads, |lo, hi, _| {
+                    let mut cells: Vec<u64> = Vec::new();
+                    let of_range = by_group.starts[hi] - by_group.starts[lo];
+                    let mut out = try_with_capacity(of_range as usize, RANKS)?;
+                    for k in lo..hi {
+                        let rows = by_group.of(k);
+                        cells.clear();
+                        try_grow(&mut cells, rows.len(), RANKS)?;
+                        cells.extend(rows.iter().map(|&r| keys[r as usize]));
+                        out.extend(average_ranks(&cells, 1)?);
+                    }
+                    Ok(out)
+                });
+                let in_order = parallel::joined(parts, self.rows)?;
+                let mut ranks = try_vec(self.rows, NA_NUMBER, RANKS)?;
+                for (&r, rank) in by_group.rows.iter().zip(in_order) {
+                    ranks[r as usize] = rank;
+                }
+                ranks
+            }
+        };
+        for (&rank, state) in ranks.iter().zip(&mut states) {
+            if *state == 0 && is_na_real(rank) {
+                *state = MISSING;
+            }
+        }
+        Ok(Aggregated {
+            values: Values::Numbers(ranks),
             states,
         })
     }
@@ -3566,6 +3705,11 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     if op == Op::Ne {
                         x.iter_mut().for_each(|v| *v ^= u8::from(*v < NA));
                     }
+                    return Ok(Block::Bool(x));
+                }
+                if !matches!(op, Op::Eq | Op::Ne)
+                    && let Some(x) = self.compare_levels(e, op, args, lo..hi)?
+                {
                     return Ok(Block::Bool(x));
                 }
                 self.compare(e, op, &one(0)?, &one(1)?, n)
@@ -3933,15 +4077,83 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         codes: &[i32],
         f: impl Fn(&str) -> bool,
     ) -> Result<Vec<u8>, RowsNotEvaluated> {
+        self.by_place(e, levels.len(), codes, |i| f(&levels[i]))
+    }
+
+    /// What each of the `count` levels of a factor is under `f`, which takes its place
+    /// from 0, once for the evaluation.
+    fn by_place(
+        &self,
+        e: &Expr,
+        count: usize,
+        codes: &[i32],
+        f: impl Fn(usize) -> bool,
+    ) -> Result<Vec<u8>, RowsNotEvaluated> {
         let mut held = self.levels.borrow_mut();
         let of = match held.entry(std::ptr::from_ref(e) as usize) {
             Entry::Occupied(of) => of.into_mut(),
             Entry::Vacant(place) => {
-                let answers = levels.iter().map(|l| u8::from(f(l)));
+                let answers = (0..count).map(|i| u8::from(f(i)));
                 place.insert(LevelAnswers::new(memory::try_collect(answers, LEVELS)?))
             }
         };
         Ok(of.of_codes(codes))
+    }
+
+    /// The comparison `op` of two operands of which one is a column of an ordered factor,
+    /// by the order of its levels, and the other one of its levels or a factor of the same
+    /// levels; `None` for other operands.
+    fn compare_levels(
+        &self,
+        e: &Expr,
+        op: Op,
+        args: &[Expr],
+        rows: std::ops::Range<usize>,
+    ) -> Result<Option<Vec<u8>>, RowsNotEvaluated> {
+        let factor = |e: &Expr| match e {
+            Expr::Cell(k) => match &self.columns[*k] {
+                Column::Factor(f, order) => Some((*k, f, order.as_ref())),
+                _ => None,
+            },
+            _ => None,
+        };
+        let [a, b] = args else { return Ok(None) };
+        // Whether the literal is the first operand, which turns the comparison round.
+        let (column, text, turned) = match (factor(a), factor(b), a, b) {
+            (Some(x), None, _, Expr::Lit(Scalar::Str(t))) => (x, t, false),
+            (None, Some(x), Expr::Lit(Scalar::Str(t)), _) => (x, t, true),
+            (Some((i, _, x)), Some((j, _, y)), ..) => {
+                let (x, y) = (x.map(|o| &*o.places), y.map(|o| &*o.places));
+                let a = self.cells(i, rows.start, rows.end);
+                let b = self.cells(j, rows.start, rows.end);
+                let key =
+                    |b: &Block<'_, '_>, places, i| order_key(b, places, i).unwrap_or(MISSING_KEY);
+                let answers = (0..rows.len()).map(|i| match (key(&a, x, i), key(&b, y, i)) {
+                    (MISSING_KEY, _) | (_, MISSING_KEY) => NA,
+                    (x, y) => u8::from(holds(op, x.cmp(&y))),
+                });
+                return Ok(Some(answers.collect()));
+            }
+            _ => return Ok(None),
+        };
+        let (k, f, order) = column;
+        // Sought once for the evaluation, with the answers of the levels.
+        let sought = std::cell::LazyCell::new(|| {
+            let at = match order {
+                Some(o) => o.levels.iter().position(|l| **l == **text),
+                None => f.levels.iter().position(|l| **l == **text),
+            };
+            at.map_or(0, |at| at as i32 + 1)
+        });
+        let Block::Label(codes, levels) = self.cells(k, rows.start, rows.end) else {
+            return Ok(None);
+        };
+        let answer = |i: usize| {
+            let at = order.map_or(i as i32 + 1, |o| o.places[i]);
+            let found = at.cmp(&*sought);
+            holds(op, if turned { found.reverse() } else { found })
+        };
+        self.by_place(e, levels.len(), &codes, answer).map(Some)
     }
 
     /// What the strings of the column `k` in the rows `lo..hi` are under `f`, and under
@@ -4049,14 +4261,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             let holds = super::eval::scalar_eq(x, y) == (op == Op::Eq);
             return Ok(Block::Bool(vec![u8::from(holds); n]));
         }
-        let ordered = |o: Ordering| match op {
-            Op::Eq => o == Ordering::Equal,
-            Op::Ne => o != Ordering::Equal,
-            Op::Lt => o == Ordering::Less,
-            Op::Le => o != Ordering::Greater,
-            Op::Gt => o == Ordering::Greater,
-            _ => o != Ordering::Less,
-        };
+        let ordered = |o: Ordering| holds(op, o);
         let cell = |x: Result<bool, u8>| match x {
             Ok(b) => u8::from(b),
             Err(s) => logical_of_state(s),
@@ -4229,6 +4434,65 @@ fn values_of<'e, 'a>(
             .collect(),
         ),
         Values::Texts(v) => Block::Text(at.map(|k| Cow::Owned(v[k].clone())).collect(), st),
+    }
+}
+
+/// The declared order of the levels of a factor whose host form encodes the labels of its
+/// cells, whose codes are then in another order.
+struct DeclaredOrder {
+    /// The place of each level of the encoding in the declared order ([`places_in()`]).
+    places: Vec<i32>,
+    levels: Box<[Box<str>]>,
+}
+
+/// Whether the comparison `op` holds of two operands in the order `o`.
+fn holds(op: Op, o: std::cmp::Ordering) -> bool {
+    match op {
+        Op::Eq => o.is_eq(),
+        Op::Ne => o.is_ne(),
+        Op::Lt => o.is_lt(),
+        Op::Le => o.is_le(),
+        Op::Gt => o.is_gt(),
+        _ => o.is_ge(),
+    }
+}
+
+/// The place of each of `levels`, an encoding of the labels of a column's cells, in the
+/// order of the levels `declared`, from 1. A label that is none of them follows them all.
+fn places_in(levels: &[Cow<'_, str>], declared: &[Box<str>]) -> Vec<i32> {
+    let mut others = 0;
+    let mut place = |level: &Cow<'_, str>| {
+        let at = declared.iter().position(|l| **l == **level);
+        at.unwrap_or_else(|| {
+            others += 1;
+            declared.len() + others - 1
+        }) as i32
+            + 1
+    };
+    levels.iter().map(&mut place).collect()
+}
+
+/// Whether the cells of `b` have an order: numbers, instants, the labels of a factor by
+/// their codes, and a block without a value.
+fn has_order(b: &Block<'_, '_>) -> bool {
+    b.is_number() || b.is_time() || matches!(b, Block::Label(..) | Block::Nothing(_))
+}
+
+/// The key of cell `i` of `b`, whose cells have an order, a label by its level's place
+/// among `places` or by its code, in ascending order
+/// ([`crate::table::keys`]), or the state of a cell without a value.
+fn order_key(b: &Block<'_, '_>, places: Option<&[i32]>, i: usize) -> Result<u64, u8> {
+    match b {
+        Block::Number(x, states) => match states.as_ref().map_or(0, |s| s[i]) {
+            0 => Ok(double_key(x.all()[i])),
+            s => Err(s),
+        },
+        Block::One(Scalar::Num(x)) => Ok(double_key(*x)),
+        Block::Label(codes, levels) => Ok(match (level_key(codes[i], levels.len()), places) {
+            (MISSING_KEY, _) | (_, None) => level_key(codes[i], levels.len()),
+            (code, Some(places)) => places[code as usize - 1] as u64,
+        }),
+        _ => b.time(i).map(integer_key),
     }
 }
 
@@ -4481,9 +4745,15 @@ fn kept_missing<'e>(e: &'e Expr, out: &mut Vec<(usize, &'e [Expr])>) {
 /// The columns whose missing cell can make `e` missing in its row, each once, by
 /// its place among the rule's columns, in the order it reads them: those outside
 /// `is.na()`, `is.nan()`, and `is.null()`, whose value is never missing, and
-/// outside the aggregates and the calls, whose value is that of every row.
+/// outside the aggregates and the calls, whose value is that of every row. The rank of a
+/// missing cell is missing in its row.
 fn cells_kept(e: &Expr, out: &mut Vec<usize>) {
     match e {
+        Expr::Aggregate {
+            op: Op::Rank,
+            operands,
+            ..
+        } => operands.iter().for_each(|x| cells_kept(x, out)),
         Expr::Cell(k) => {
             if !out.contains(k) {
                 out.push(*k);

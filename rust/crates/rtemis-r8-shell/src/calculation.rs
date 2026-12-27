@@ -152,10 +152,10 @@ impl Session {
                 false => self.get(n).map(|_| (format!("@{}", bare(n)), *at)),
             };
             let names = names.iter().map(mark).collect::<Option<Vec<_>>>()?;
-            let function = if reads_many(e).is_some() {
-                "summarize"
-            } else {
-                "set"
+            // `rank()` and `row_number()` give a value for each row, as a function of one value does.
+            let function = match reads_many(e) {
+                Some((op, _)) if !matches!(op, Operator::Rank | Operator::RowNumber) => "summarize",
+                _ => "set",
             };
             let written = with_names(e.span(), &names, text);
             Some(OverColumns {
@@ -276,16 +276,18 @@ pub(crate) fn over_rows(e: &ParsedExpr) -> Option<(Operator, SourceSpan, SourceS
 }
 
 /// The names of `e` without the mark `@`, each with its place, in the order of
-/// the text. The element of an enclosing `all()` or `any()` is no name.
+/// the text. The element of a function inside a call is no name.
 pub(crate) fn bare_names(e: &ParsedExpr, out: &mut Vec<(String, SourceSpan)>) {
     if let ParsedExprKind::Path(names) = e.kind() {
         let names: Vec<&str> = names.iter().map(|(n, _)| &**n).collect();
         out.push((names.join("."), e.span()));
     }
-    let is_quantifier = matches!(e.kind(), ParsedExprKind::Call { op, .. } if matches!(op, Operator::All | Operator::Any));
+    use Operator as O;
+    let takes_function = matches!(e.kind(), ParsedExprKind::Call { op, .. }
+        if matches!(op, O::All | O::Any | O::Map | O::Filter));
     for (i, x) in e.operands().iter().enumerate() {
         // The bare name of a function is the function.
-        if !(is_quantifier && i == 1 && bare_function(x).is_some()) {
+        if !(takes_function && i == 1 && bare_function(x).is_some()) {
             bare_names(x, out);
         }
     }
@@ -329,6 +331,8 @@ fn reads_many(e: &ParsedExpr) -> Option<(Operator, SourceSpan)> {
                     | O::NaCount
                     | O::First
                     | O::Last
+                    | O::Rank
+                    | O::RowNumber
                     | O::Min
                     | O::Max
                     | O::Length

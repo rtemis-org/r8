@@ -22,7 +22,7 @@ for (const name of names) {
       served = await serve(BUILT, true);
       browser = await BROWSERS[name].launch();
       page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-      page.setDefaultTimeout(60_000);
+      page.setDefaultTimeout(30_000);
       page.on("request", (r) => asked.push(r.url()));
       page.on("pageerror", (e) => errors.push(String(e)));
       page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
@@ -38,13 +38,33 @@ for (const name of names) {
     const script = (of = {}) => page.locator("#script .cm-content", of);
     const prompt = () => page.locator("#prompt .cm-content");
     const shown = async (of: Locator) => (await of.innerText()).replaceAll("\u00a0", " ");
+    /** The script without the types that stand beside its lines. */
+    const source = () =>
+      script().evaluate((e) => {
+        const lines = [...e.querySelectorAll(".cm-line")].map((line) => line.cloneNode(true) as Element);
+        for (const line of lines) for (const type of line.querySelectorAll(".r8-type")) type.remove();
+        return lines.map((line) => line.textContent).join("\n");
+      });
     /** Writes `text` in place of the script. */
     const write = async (text: string) => {
       await script().click();
       await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.press("Delete");
-      await page.keyboard.insertText(text);
+      if (text !== "") await page.keyboard.insertText(text);
     };
+
+    test("the console opens with r8's logo beside its versions, and a narrow one with the text", async () => {
+      const [logo, text] = [page.locator("#results .r8-logo"), page.locator("#results .r8-banner .r8-lines")];
+      const [first, second] = [await logo.boundingBox(), await text.boundingBox()];
+      assert.ok(first && second && second.x > first.x + first.width, JSON.stringify([first, second]));
+      assert.equal((await logo.innerText()).trimEnd().split("\n").length, 7);
+      assert.match(await text.innerText(), /^r8 [\d.]+  the r8 shell/);
+      await page.setViewportSize({ width: 390, height: 780 });
+      await logo.waitFor({ state: "hidden" });
+      assert.ok(await text.isVisible());
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await logo.waitFor();
+    });
 
     test("the script has the colors and the types of the language server", async () => {
       await page.locator(".r8-code-comment").first().waitFor();
@@ -56,11 +76,13 @@ for (const name of names) {
 
     test("the example runs, with a table, a summary, and a chart", async () => {
       await page.locator("#run").click();
-      await page.locator("#results .r8-chart canvas").waitFor();
+      await page.locator("#charts .r8-chart canvas").waitFor();
       await ready();
       assert.equal(await page.locator("#results .r8-table").count(), 2);
       const sources = await page.locator("#results .r8-source").allTextContents();
-      assert.ok(sources.some((s) => s.includes("draw_scatter(")));
+      assert.ok(sources.some((s) => s.startsWith("labs |>\n  draw_scatter(")), sources.join("\n---\n"));
+      assert.equal(await page.locator("#results .r8-waiting, #results canvas").count(), 0);
+      assert.equal(await page.locator("#charts .r8-table").count(), 0);
       await page.locator("#tab-values").click();
       const table = page.locator("#values button").first();
       assert.match((await table.textContent()) ?? "", /^labs: table, 400 rows × 5 columns/);
@@ -69,7 +91,10 @@ for (const name of names) {
       await table.click();
       await page.locator("#results .r8-source", { hasText: /^labs$/ }).nth(1).waitFor();
       await ready();
-      assert.ok(await page.locator("#results").isVisible());
+      // The line of a chart shows it beside the console.
+      await page.locator("#results .r8-show").click();
+      await page.locator("#charts canvas").first().waitFor();
+      assert.ok(!(await page.locator("#values").isVisible()));
       assert.equal(await page.locator("#results .r8-table").count(), 3);
     });
 
@@ -104,12 +129,164 @@ for (const name of names) {
       await page.locator("#help a", { hasText: "All functions" }).click();
       await page.locator("#help h1", { hasText: "All functions" }).waitFor();
       await script().focus();
-      await page.locator("#tab-results").click();
-      await script().focus();
       await page.keyboard.press("ControlOrMeta+Enter");
       await page.locator("#results .r8-table tbody tr").first().waitFor();
       await ready();
       assert.equal(await page.locator("#results .r8-table tbody tr").count(), 1);
+    });
+
+    test("keys write a section, a cell, and a pipe, and AltGr writes its own character", async () => {
+      const keys = process.platform === "darwin" ? "Alt+Meta" : "Alt+Control";
+      await write("");
+      await page.keyboard.press(`${keys}+Digit2`);
+      await page.keyboard.type("Data");
+      await page.keyboard.press("End");
+      await page.keyboard.press("Enter");
+      await page.keyboard.press(`${keys}+Digit3`);
+      await page.keyboard.type("Read");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("labs");
+      await page.keyboard.press(`${keys}+KeyM`);
+      await page.keyboard.type("n_rows");
+      assert.equal(await source(), "# Data ----\n# %% Read\nlabs |> n_rows");
+      const isLeft = await script().evaluate((editor) => {
+        const held = { altKey: true, ctrlKey: true, metaKey: true, modifierAltGraph: true };
+        const init = { key: "³", code: "Digit3", keyCode: 51, bubbles: true, cancelable: true, ...held };
+        return editor.dispatchEvent(new KeyboardEvent("keydown", init));
+      });
+      assert.ok(isLeft);
+      await prompt().click();
+      await page.keyboard.type("labs ");
+      await page.keyboard.press(`${keys}+KeyM`);
+      assert.equal(await shown(prompt()), "labs |> ");
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("Delete");
+    });
+
+    test("a key makes a line a comment, and a cursor at the start of a long line shows the numbers", async () => {
+      await write(`one = "${"long ".repeat(60)}"\ntwo = 2`);
+      await page.keyboard.press("ControlOrMeta+/");
+      assert.match(await source(), /\n# two = 2$/);
+      await page.keyboard.press("ArrowUp");
+      await page.keyboard.press("End");
+      const isScrolled = (to: boolean) =>
+        page.waitForFunction((to) => {
+          const editor = document.querySelector("#script")?.shadowRoot?.querySelector(".cm-scroller");
+          return editor && editor.scrollLeft > 0 === to;
+        }, to);
+      await isScrolled(true);
+      await page.keyboard.press("Home");
+      await isScrolled(false);
+    });
+
+    test("a chart takes the place of the one before, and a table's rows stand beside its line", async () => {
+      await write('labs = read_table("labs.csv")\nlabs |> filter(crp > 1000)\nlabs |> draw_scatter(x = age, y = crp)');
+      await page.locator("#clear").click();
+      const charts = page.locator("#charts .r8-chart");
+      for (const _ of [1, 2]) {
+        await page.locator("#run").click();
+        await ready();
+        await charts.first().waitFor();
+        assert.equal(await charts.count(), 1);
+      }
+      // The line of the chart before leads to the one in its place.
+      await page.locator("#tab-values").click();
+      await page.locator("#results .r8-show").first().click();
+      await charts.waitFor();
+      const type = page.locator("#script .r8-type");
+      await type.filter({ hasText: /table, [\d,]+ rows × 5 columns/ }).first().waitFor();
+      await type.filter({ hasText: "table, 0 rows × 5 columns" }).waitFor();
+      // A change before a statement makes its rows unknown.
+      await page.keyboard.press("ControlOrMeta+Home");
+      await script().click({ position: { x: 5, y: 5 } });
+      await page.keyboard.press("ControlOrMeta+Home");
+      await page.keyboard.insertText("# Read\n");
+      await type.filter({ hasText: "?" }).first().waitFor();
+    });
+
+    test("a key opens the search in the script", async () => {
+      await write("one = 1\ntwo = 2\none + two");
+      await page.keyboard.press("ControlOrMeta+f");
+      await page.keyboard.type("two");
+      await page.locator("#script .cm-searchMatch").nth(1).waitFor();
+      await page.keyboard.press("Escape");
+      await page.locator("#script .cm-search").waitFor({ state: "detached" });
+    });
+
+    test("a statement that ends the script leaves the cursor in a new line after it", async () => {
+      await write("one = 1");
+      await page.keyboard.press("ControlOrMeta+Enter");
+      await page.locator("#results .r8-lines", { hasText: "one" }).first().waitFor();
+      await ready();
+      await page.keyboard.type("two = 2");
+      assert.equal(await source(), "one = 1\ntwo = 2");
+    });
+
+    test("a function at the pointer shows its usage in colors, and a button for its help", async () => {
+      await write('labs = read_table("labs.csv")\nlabs |> summarize({n: n()}, by = site)');
+      const tip = page.locator("#script .r8-tip");
+      await page.locator("#script .r8-code-function", { hasText: "summarize" }).hover();
+      await tip.locator("pre .r8-code-function", { hasText: "summarize" }).waitFor();
+      await tip.getByText("computes one row for each group of rows").waitFor();
+      assert.equal(await tip.locator("ul").count(), 0);
+      const { width = 0, height = 0 } = (await page.locator("#script .cm-tooltip-hover").boundingBox()) ?? {};
+      assert.ok(width > 100 && width < 560 && height > 40 && height < 240, `${width} by ${height}`);
+      await tip.getByRole("button", { name: "Show the help" }).click();
+      await page.locator("#help h1", { hasText: "summarize" }).waitFor();
+    });
+
+    test("Tab in the script completes a name, and indents where none stands before the cursor", async () => {
+      const kept = await source();
+      const list = page.locator("#script .cm-tooltip-autocomplete");
+      const line = async (text: string) => {
+        for (let i = 0; i < 100 && (await source()).split("\n").at(-1) !== text; i++) await page.waitForTimeout(50);
+        assert.equal((await source()).split("\n").at(-1), text);
+      };
+      const READ = 'labs = read_table("labs.csv")\n';
+      // The list shows, and has taken no key yet.
+      await write(`${READ}labs |> `);
+      await page.keyboard.type("fil", { delay: 30 });
+      await list.waitFor();
+      await page.keyboard.press("Tab");
+      await line("labs |> filter()");
+      // The list is closed, after a part of a name and after a bracket.
+      for (const [text, done] of [["labs |> fil", "labs |> filter()"], ["labs |> filter(", null]] as const) {
+        await write(READ + text);
+        await page.keyboard.press("Escape");
+        await list.waitFor({ state: "detached" });
+        await page.keyboard.press("Tab");
+        await list.waitFor();
+        await page.waitForTimeout(150);
+        if (done) await page.keyboard.press("Tab");
+        else await page.keyboard.press("Escape");
+        await line(done ?? text);
+      }
+      // The start of a line, a space, and a selection.
+      await write("a = 1");
+      await page.keyboard.press("Home");
+      await page.keyboard.press("Tab");
+      await line("  a = 1");
+      await page.keyboard.press("Shift+Tab");
+      await line("a = 1");
+      await write("a = ");
+      await page.keyboard.press("Tab");
+      await line("  a = ");
+      await write("a = b");
+      await page.keyboard.press("Shift+Home");
+      await page.keyboard.press("Tab");
+      await line("  a = b");
+      assert.equal(await list.count(), 0);
+      await write(kept);
+    });
+
+    test("Tab at the prompt takes the completion of a list that just opened", async () => {
+      await prompt().click();
+      await page.keyboard.type("fil", { delay: 30 });
+      await page.locator("#prompt .cm-tooltip-autocomplete").waitFor();
+      await page.keyboard.press("Tab");
+      await page.locator("#prompt .cm-line", { hasText: /^filter\(\)$/ }).waitFor({ timeout: 5000 });
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("Delete");
     });
 
     test("the list of functions is narrowed by words, and leads to a page and back", async () => {
@@ -144,14 +321,13 @@ for (const name of names) {
       assert.equal(await help.getByText("No function matches").count(), 0);
     });
 
-    test("a file that is opened gets the statement that reads it", async () => {
+    test("a file that is opened gets the statement that reads it, which runs", async () => {
       const buffer = Buffer.from("a,<img src=x onerror=alert(1)>\n1,2\n");
       await page.locator("#open").setInputFiles({ name: "My Data-1.csv", mimeType: "text/csv", buffer });
       await ready();
       const text = await shown(script());
       assert.match(text, /my_data_1 = read_table\("My Data-1\.csv"\)/);
-      await page.locator("#run").click();
-      await ready();
+      await page.locator("#script .r8-type", { hasText: "table, 1 row × 2 columns" }).waitFor();
       await page.locator("#tab-values").click();
       await page.locator("#values", { hasText: "my_data_1" }).waitFor();
       assert.equal(await page.locator("img[src]").count(), 0);
@@ -172,7 +348,6 @@ for (const name of names) {
       await page.locator("#prompt .cm-line").nth(1).waitFor();
       await page.keyboard.type("{rows: n()})");
       await page.keyboard.press("Escape");
-      await page.locator("#tab-results").click();
       await page.locator("#clear").click();
       await prompt().focus();
       await page.keyboard.press("Enter");
@@ -193,6 +368,75 @@ for (const name of names) {
       await page.keyboard.press("ArrowDown");
       await page.keyboard.press("ArrowDown");
       assert.equal(await shown(prompt()), "new");
+    });
+
+    test("a click anywhere in the console writes in the prompt", async () => {
+      await prompt().click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("Delete");
+      const area = async (of: Locator) => (await of.boundingBox())!;
+      const [pane, mark] = [await area(page.locator("#console")), await area(page.locator("#prompt .r8-prompt", { hasText: "r8>" }).last())];
+      for (const [x, y] of [[mark.x + 4, mark.y + 8], [pane.x + 200, pane.y + pane.height - 5]] as const) {
+        await script().focus();
+        await page.mouse.click(x, y);
+        await page.keyboard.insertText("k");
+      }
+      assert.equal(await shown(prompt()), "kk");
+    });
+
+    test("a question mark at the empty prompt asks for help, and two keys go back", async () => {
+      const mark = (text: string) => page.locator("#prompt .r8-prompt", { hasText: text }).last().waitFor();
+      await prompt().click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("Delete");
+      for (const back of ["Backspace", "Escape"]) {
+        await page.keyboard.type("?");
+        await mark("help>");
+        await page.keyboard.press(back);
+        await mark("r8>");
+      }
+      await page.keyboard.type("?filt", { delay: 30 });
+      assert.equal(await shown(prompt()), "filt");
+      await page.locator("#prompt .cm-tooltip-autocomplete li", { hasText: "filter" }).first().waitFor();
+      await page.waitForTimeout(150);
+      await page.keyboard.press("Tab");
+      assert.equal(await shown(prompt()), "filter");
+      await page.keyboard.press("Enter");
+      await page.locator("#results .r8-source", { hasText: /^\?filter$/ }).waitFor();
+      await ready();
+      // The help shows beside the console, which has one line for it.
+      await page.locator("#help h1", { hasText: "filter" }).waitFor();
+      assert.equal(await page.locator("#results .r8-statement").last().locator(".r8-lines").count(), 1);
+      await page.locator("#tab-values").click();
+      await page.locator("#results .r8-show", { hasText: "filter: keeps the rows" }).click();
+      await page.locator("#help").waitFor();
+      await prompt().click();
+      // The question is a text of r8, which the arrows give.
+      await mark("r8>");
+      await page.keyboard.press("ArrowUp");
+      assert.equal(await shown(prompt()), "?filter");
+      // Within a text the mark is a character.
+      await page.keyboard.type("?");
+      assert.equal(await shown(prompt()), "?filter?");
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("Delete");
+    });
+
+    test("each statement stands over what it gave, and the ones after a mistake leave", async () => {
+      const kept = await source();
+      await write("# One\nfirst_one = 1\n\nb = first_one + nosuch\nc = 3");
+      await page.locator("#clear").click();
+      await page.locator("#run").click();
+      await page.locator("#results .r8-error").waitFor();
+      await ready();
+      const parts = await page.locator("#results .r8-statement").evaluateAll((all) => all.map((e) => [...e.children].map((c) => c.textContent)));
+      assert.deepEqual(parts.map(([source]) => source), ["first_one = 1", "b = first_one + nosuch"]);
+      assert.equal(parts[0]?.[1], "first_one: 1");
+      assert.equal(await page.locator("#results .r8-waiting").count(), 0);
+      // The console stays at its end, over the prompt.
+      const [results, field] = [await page.locator("#results").boundingBox(), await page.locator("#prompt").boundingBox()];
+      assert.ok(Math.abs(results!.y + results!.height - field!.y) < 2);
+      await write(kept);
     });
 
     test("the last of several texts typed fast has its colors, and two codes asked at once have theirs", async () => {
@@ -290,21 +534,81 @@ for (const name of names) {
         const dataTransfer = new DataTransfer();
         dataTransfer.items.add(new File([`id,crp\n${rows.join("\n")}\n`], "long.csv"));
         const event = new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true });
-        document.querySelector("#results")?.dispatchEvent(event);
+        document.querySelector("#console")?.dispatchEvent(event);
       });
       await script({ hasText: 'long = read_table("long.csv")' }).waitFor();
       await ready();
-      await script().focus();
-      await page.keyboard.press("ControlOrMeta+End");
-      await page.keyboard.press("ArrowUp");
-      await page.keyboard.press("Shift+Enter");
+      await page.locator("#clear").click();
+      assert.equal(await page.locator(".r8-banner").count(), 0);
+      const runCell = async () => {
+        await script().focus();
+        await page.keyboard.press("ControlOrMeta+End");
+        await page.keyboard.press("ArrowUp");
+        await page.keyboard.press("Shift+Enter");
+      };
+      await runCell();
       await page.locator("#stop:enabled").click();
-      await page.locator("#results", { hasText: "The statement was stopped." }).waitFor();
+      const stopped = page.locator("#results .r8-error", { hasText: "The statement was stopped." });
+      await stopped.waitFor();
       await ready();
       assert.ok(!(await page.locator("#results").innerText()).includes("a = 1"));
+      // The key stops it as well, from the script and from the prompt.
+      for (const place of [script(), prompt()]) {
+        await page.locator("#clear").click();
+        await runCell();
+        await place.focus();
+        await page.locator("#stop:enabled").waitFor();
+        await page.keyboard.press("Control+c");
+        await stopped.waitFor();
+        await ready();
+      }
     });
 
-    test("a narrow screen shows the results under the script, and nothing beside the screen", async () => {
+    test("a statement that runs long shows its time, until it ends", async () => {
+      const got = await page.evaluate(async (address) => {
+        const { Results } = (await import(address)) as typeof import("../src/panes.ts");
+        const results = new Results({ session: {} as import("../src/session.ts").Session });
+        document.body.append(results.element);
+        const place = { line: 0, character: 0 };
+        const at = { start: place, end: place };
+        const line = () => results.element.querySelector(".r8-progress")?.textContent;
+        const wait = (time: number) => new Promise((done) => setTimeout(done, time));
+        const take = results.taking("a = 1");
+        take({ kind: "started", statement: 0, at });
+        const first = line();
+        await wait(700);
+        const long = line();
+        take({ kind: "value", statement: 0, lines: [[["1", "plain"]]] });
+        const last = results.element.querySelector(".r8-statement")?.lastElementChild?.className;
+        await wait(500);
+        const later = line();
+        take({ kind: "ended", statement: 0, state: "value" });
+        const ended = line();
+        // A run that fails ends no statement.
+        results.taking("b = 1")({ kind: "started", statement: 0, at });
+        await wait(700);
+        results.clear();
+        const cleared = line();
+        results.taking("b = 1")({ kind: "started", statement: 0, at });
+        results.idle();
+        await wait(700);
+        const idle = line();
+        results.element.remove();
+        return { first, long, last, later, ended, cleared, idle };
+      }, `${served.address}panes.js`);
+      assert.match(got.long ?? "", /^0\.\d sRunning$/);
+      assert.equal(got.last, "r8-progress");
+      assert.match(got.later ?? "", /^1 sRunning$/);
+      for (const none of [got.first, got.ended, got.cleared, got.idle]) assert.equal(none, undefined);
+    });
+
+    test("a key empties the prompt while nothing runs", async () => {
+      await prompt().fill("mean(crp");
+      await page.keyboard.press("Control+c");
+      assert.equal((await shown(prompt())).trim(), "");
+    });
+
+    test("a narrow screen shows the console and the charts under the script, and nothing beside the screen", async () => {
       await page.setViewportSize({ width: 390, height: 780 });
       const [script, side] = [await page.locator("#script").boundingBox(), await page.locator("#side").boundingBox()];
       assert.ok(script && side && side.y >= script.y + script.height - 1, JSON.stringify({ script, side }));

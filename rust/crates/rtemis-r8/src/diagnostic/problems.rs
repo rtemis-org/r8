@@ -27,7 +27,7 @@ use super::call::{call, reference};
 use crate::message::{group_digits, pluralize};
 use crate::problem::action::HostAction;
 use crate::problem::{Ordinal, Position, Problem, Segment, Syntax, and_list};
-use crate::rules::Shown;
+use crate::rules::{EvalError, Shown, admitting_empty};
 use crate::validate::ValueError;
 
 /// The rows, the paths, and the values that a group lists before it elides the
@@ -412,6 +412,14 @@ impl Item {
                             item.reads.push(name);
                         }
                     }
+                }
+                if let (Some(Problem::Evaluation(why)), None) = (&e.problem, &d.when)
+                    && let EvalError::NoValue { one, .. } = **why
+                    && let Some(rule) = d.invariant.as_ref().and_then(admitting_empty)
+                {
+                    let short = if one { "one number" } else { "an empty array" };
+                    let rule = code_text(&rule, s);
+                    item.fix = Some(format!("write {rule} to accept {short}"));
                 }
                 if let Some(inv) = &d.invariant {
                     let mut t = crate::rules::text::text_in(inv, s);
@@ -1412,7 +1420,7 @@ mod tests {
     #[test]
     fn a_rules_note_is_worded_in_the_hosts_syntax() {
         use crate::problem::r::RSyntax;
-        use crate::rules::{EvalError, Fault, Shape};
+        use crate::rules::{Fault, Shape};
         let e = ValueError::rule_error(
             None,
             0,

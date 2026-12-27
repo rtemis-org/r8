@@ -41,6 +41,8 @@
             "plan",
             "text",
             "clean_names",
+            "array",
+            "map_columns",
             "set_rules",
             "keep_rules",
             "assign",
@@ -130,6 +132,10 @@
     },
     "R": {
       "description": "The R package R8.",
+      "without": {
+        "array": "R calculates over its own vectors, and R8 has no function in R that takes an expression over arrays",
+        "map_columns": "`r8map()` takes a typed function, and no expression"
+      },
       "may_skip": [],
       "runners": {
         "R8": {
@@ -181,6 +187,10 @@
     },
     "python": {
       "description": "The Python binding, a probe without a public interface.",
+      "without": {
+        "array": "the binding has no function that takes an expression over arrays",
+        "map_columns": "the binding has no function that maps an expression over the columns of a table"
+      },
       "may_skip": [
         "sub_microsecond",
         "untyped_missing",

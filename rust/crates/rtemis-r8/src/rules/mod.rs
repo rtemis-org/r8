@@ -58,6 +58,7 @@ mod rows;
 mod rows_missing;
 mod search;
 pub(crate) mod session;
+pub mod shapes;
 mod sought;
 pub mod spelling;
 mod sums;
@@ -79,6 +80,7 @@ pub use compile::{Cell, RowScope, RuleError, mixed_items, operand_counts};
 pub(crate) use declared::without_origin;
 pub use declared::{Declared, id_in_list, rules_of};
 pub use diagnose::{Diagnosis, Difference, SHOWN_CHARS, Shown};
+pub(crate) use eval_error::admitting_empty;
 pub use eval_error::{Condition, EvalError, Misplaced, Takes, Undefined};
 pub use fault::{Among, ExprPlace, Fault, Part, Phrase, Shape};
 use guarantee::Kept;
@@ -350,6 +352,7 @@ impl CompiledRule {
             collection,
             kind,
             condition,
+            ..
         } = &self.invariant
         else {
             return Ok((vec![Vec::new()], 1));
@@ -480,6 +483,32 @@ pub fn evaluate_computed_access<'a, A: Access<'a>>(
             s => Some(Computed::Scalar(s)),
         },
     })
+}
+
+/// `(expression, fields, value) -> scalar`: the value of an expression over the whole
+/// arrays that `value` holds under the names of `fields`; `None` where it is missing. An
+/// `all()` or `any()` is missing where a missing item leaves it undecided.
+pub(crate) fn evaluate_over_arrays<'a, A: Access<'a>>(
+    logic: &crate::ir::Logic,
+    fields: &[FieldDef],
+    value: A,
+) -> Result<Option<Scalar>, ComputedError> {
+    let expr = compile_computed(logic, fields, &NoLookup, &Ty::Bool);
+    let expr = expr.map_err(ComputedError::Compile)?;
+    let env = Env {
+        data: value,
+        scope: fields,
+        lookup: &NoLookup,
+        sets: &Default::default(),
+        element: None,
+        outer: None,
+        exit: None,
+        of_guarantee: true,
+    };
+    match env.eval(&expr)? {
+        Err(Absent) => Ok(None),
+        Ok(v) => Ok(Some(env.scalar(v)?)),
+    }
 }
 
 /// The result of a computed field's expression.

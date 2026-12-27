@@ -294,7 +294,13 @@ fn a_fix_writes_the_corrected_line_in_its_place() {
         ),
     ] {
         let told = fixed(text, mark);
-        assert_eq!(told, Some(format!("Write `{title}`\n{after}")), "{text}");
+        // A name that takes the place of another stands in the title alone.
+        let title = match mark {
+            "my.table" => "Use `my_table`".to_string(),
+            "col" => "Use `crp`".to_string(),
+            _ => format!("Write `{title}`"),
+        };
+        assert_eq!(told, Some(format!("{title}\n{after}")), "{text}");
     }
 }
 
@@ -446,8 +452,8 @@ fn a_completion_takes_the_names_that_the_file_binds_before() {
             &[
                 "  draw_bar($0)",
                 "  draw_boxplot($0)",
-                "  draw_histogram($0)",
-                "  draw_line($0)",
+                "  draw_density($0)",
+                "  draw_heatmap($0)",
             ],
         ),
         (
@@ -1027,4 +1033,16 @@ fn a_mistake_that_runs_is_a_warning() {
     assert_eq!(shown.severity, Some(DiagnosticSeverity::Warning));
     let new = fixed(text, "crp > crp").expect("a fix");
     assert!(new.ends_with("labs |> filter(crp > @crp)\n"), "{new}");
+}
+
+/// The forms of a statement stand above the functions, without a heading or a paragraph, which a
+/// page's search narrows.
+#[test]
+fn the_list_of_functions_begins_with_the_forms() {
+    let page = super::help::list(crate::Session::new().function_helps());
+    let (_, rest) = page.split_once("<section>").expect("a section");
+    let (forms, functions) = rest.split_once("</section>").expect("its end");
+    assert_eq!(forms.matches("<tr>").count(), 8);
+    assert!(!forms.contains("<h2>") && !forms.contains("<p>"), "{forms}");
+    assert!(functions.contains("<h2>Functions</h2>"));
 }

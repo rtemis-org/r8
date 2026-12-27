@@ -1087,6 +1087,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 collection,
                 kind,
                 condition,
+                reads_every,
             } => {
                 let c = val!(self.eval(collection));
                 if *all
@@ -1117,7 +1118,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                     unanswered |= holds.is_none();
                     if holds == Some(!*all) {
                         result = Some(!*all);
-                        return Ok(false);
+                        return Ok(*reads_every);
                     }
                     Ok(true)
                 })?;
@@ -2492,9 +2493,9 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
                 }))),
             }
         }
-        Op::N | Op::Count | Op::Cor => Err(Box::new(EvalError::Misplaced(Misplaced::Aggregate(
-            op.operator(),
-        )))),
+        Op::N | Op::Count | Op::Cor | Op::Rank | Op::RowNumber => Err(Box::new(
+            EvalError::Misplaced(Misplaced::Aggregate(op.operator())),
+        )),
         Op::NDistinct | Op::NaCount | Op::First | Op::Last => {
             let Scalar::Array(xs) = &a[0] else {
                 return Err(operand_error(op.operator(), Takes::Array, &a[0]));

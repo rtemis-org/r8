@@ -7,6 +7,8 @@
   --r8-muted: light-dark(#6b7280, #969ca6);
   --r8-font: ui-monospace, Menlo, Consolas, monospace;
   --r8-accent: light-dark(#006bb9, #69aaea);
+  --r8-busy-first: #b3cfe8;
+  --r8-busy-last: #7364f2;
   background: var(--r8-background);
   color: light-dark(#1c1f24, #e4e6ea);
   font: 14px/1.5 system-ui, sans-serif;
@@ -25,6 +27,7 @@ body.dropping {
   outline-offset: -2px;
 }
 body > header,
+.bar,
 [role="tablist"] {
   display: flex;
   flex-wrap: wrap;
@@ -36,6 +39,16 @@ body > header,
 h1 {
   margin: 0 0.6rem 0 0;
   font-size: 1.15rem;
+}
+.bar {
+  padding-block: 0.2rem;
+  border: 0;
+  color: var(--r8-muted);
+}
+.bar h2 {
+  margin: 0;
+  font-size: 1em;
+  font-weight: normal;
 }
 .space {
   flex: 1;
@@ -86,7 +99,7 @@ button.main:not(:disabled) {
 }
 main {
   display: grid;
-  grid-template: "script side" minmax(0, 1fr) "prompt side" auto / minmax(0, 1fr) minmax(0, 1fr);
+  grid-template: "script side" minmax(0, 3fr) "console side" minmax(0, 2fr) / minmax(0, 1fr) minmax(0, 1fr);
   min-height: 0;
 }
 #script {
@@ -94,13 +107,31 @@ main {
   min-height: 0;
   border-right: 1px solid var(--r8-line);
 }
-#prompt {
-  grid-area: prompt;
-  max-height: 30dvh;
-  padding: 0.3rem 0.8rem;
-  overflow: auto;
+/* The prompt follows the last output, and stays in sight under a long one. */
+#console {
+  grid-area: console;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   border: solid var(--r8-line);
   border-width: 1px 1px 0 0;
+  cursor: text;
+}
+#results {
+  display: flex;
+  flex: 0 1 auto;
+  min-height: 0;
+}
+#results > * {
+  flex: 1;
+  height: auto;
+  padding-block: 0;
+}
+#prompt {
+  flex: none;
+  max-height: 50%;
+  padding: 0.3rem 0.8rem;
+  overflow: auto;
 }
 #side {
   grid-area: side;
@@ -127,12 +158,12 @@ body > footer {
 }
 @media (max-width: 800px) {
   main {
-    grid-template: "script" minmax(0, 1fr) "prompt" auto "side" minmax(0, 1fr) / minmax(0, 1fr);
+    grid-template: "script" minmax(0, 1fr) "console" minmax(0, 1fr) "side" minmax(0, 1fr) / minmax(0, 1fr);
   }
   #script {
     border: 0;
   }
-  #prompt {
+  #console {
     border-width: 1px 0;
   }
 }

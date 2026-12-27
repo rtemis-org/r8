@@ -11,7 +11,7 @@ fn main() {}
 mod exports {
     use std::cell::RefCell;
 
-    use rtemis_r8_web::{Host, describe, restarted, role_styles_json, with_host};
+    use rtemis_r8_web::{Host, banner_json, describe, restarted, role_styles_json, with_host};
 
     unsafe extern "C" {
         /// Gives the page a document. The page keeps it and calls no function of the module
@@ -129,6 +129,12 @@ mod exports {
         // SAFETY: the caller states it.
         let lost = unsafe { read(lost, length) };
         send(&restarted(&lost, statement, is_stopped != 0));
+    }
+
+    /// Sends what r8's prompt shows as it starts.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn r8_banner() {
+        send(&banner_json());
     }
 
     /// Sends the help of a topic, or of r8 for an empty text.

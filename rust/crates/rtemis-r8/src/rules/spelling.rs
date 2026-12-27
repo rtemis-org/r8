@@ -110,6 +110,8 @@ pub const SPELLINGS: &[Spelling] = &[
     s(Operator::Variance, "var", Function),
     s(Operator::Quantile, "quantile", Function),
     s(Operator::Cor, "cor", Function),
+    s(Operator::Rank, "rank", Function),
+    s(Operator::RowNumber, "row_number", Function),
     s(Operator::NDistinct, "n_distinct", Function),
     s(Operator::NaCount, "na_count", Function),
     s(Operator::First, "first", Function),
@@ -182,6 +184,9 @@ mod tests {
             Operator::Call,
             Operator::LooseEq,
             Operator::LooseNe,
+            Operator::Map,
+            Operator::Filter,
+            Operator::Range,
         ];
         for &op in Operator::ALL {
             let written = SPELLINGS
@@ -244,6 +249,7 @@ mod tests {
                 Operator::NaCount => Some("n_missing"),
                 Operator::Nchar => Some("n_chars"),
                 Operator::Cat => Some("concat"),
+                Operator::Map | Operator::Filter | Operator::Range => Some(op.as_str()),
                 _ => None,
             };
             let want = variadic.or(own).or(named.then(|| op.as_str()));

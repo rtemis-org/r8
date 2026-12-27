@@ -2,6 +2,7 @@
 //! editor's own colors where it takes HTML inside Markdown, and in Markdown alone
 //! elsewhere.
 
+use crate::syntax::FORMS;
 use crate::{ArgumentHelp, FunctionHelp, HelpPart, Highlight, code_parts, highlight_tokens};
 use rtemis_r8::ir::FieldDef;
 use rtemis_r8::script;
@@ -66,6 +67,7 @@ pub fn page(help: &FunctionHelp) -> String {
         ("Examples", calls(help)),
         ("Returns", format!("<p>{}</p>", text(&help.returns))),
         ("Arguments", arguments),
+        ("See also", listed(&help.see_also)),
     ] {
         if !html.is_empty() {
             body += &format!("<h2>{heading}</h2>\n{html}\n");
@@ -74,17 +76,37 @@ pub fn page(help: &FunctionHelp) -> String {
     framed(help.group, &body)
 }
 
-/// The page that lists every function of `helps` under its group, each with a link to its help.
+/// Each of `functions` on a line, as a link to its help, with what it does.
+fn listed(functions: &[(&str, String)]) -> String {
+    let line = |(name, about): &(&str, String)| {
+        let link = link(name, &html(name));
+        format!("\n<p>{}&nbsp; {}</p>", code(&link), text(about))
+    };
+    functions.iter().map(line).collect()
+}
+
+/// The page that lists every function of `helps` under its group, each with a link to its help,
+/// after the forms of a statement. These stand in a section without a heading or a paragraph, the
+/// elements that a page narrows by the words of a search.
 pub fn list(helps: impl Iterator<Item = FunctionHelp>) -> String {
-    let mut body = String::from("<h1>All functions</h1>");
+    let forms = FORMS.iter().map(|f| {
+        let [form, example] = [f.form, f.example].map(|t| code(&r8(t)));
+        format!(
+            "<tr><td>{form}</td><td>{}<br>{example}</td></tr>",
+            text(f.means)
+        )
+    });
+    let mut body = format!(
+        "<h1>All functions</h1>\n<section><strong>Syntax</strong><table><tbody>{}</tbody></table></section>",
+        forms.collect::<String>()
+    );
     let mut group = "";
     for help in helps {
         if group != help.group {
             group = help.group;
             body += &format!("\n<h2>{group}</h2>");
         }
-        let link = link(help.function, &html(help.function));
-        body += &format!("\n<p>{}&nbsp; {}</p>", code(&link), text(&help.about));
+        body += &listed(&[(help.function, help.about)]);
     }
     framed("", &body)
 }
@@ -409,6 +431,12 @@ mod tests {
                 "{page}"
             );
             assert!(page.contains(env!("CARGO_PKG_VERSION")), "{page}");
+            for (other, _) in &help.see_also {
+                let link = format!("command:r8.openHelp?%5B%22{other}%22%5D");
+                assert!(page.contains(&link), "{page}");
+            }
+            let has_section = page.contains("<h2>See also</h2>");
+            assert_eq!(has_section, !help.see_also.is_empty(), "{page}");
             assert!(page.contains("command:r8.openHelp?%5B%22%22%5D"), "{page}");
             // `each()` takes strings alone, for which the names of its usage stand.
             if help.function == "each" {

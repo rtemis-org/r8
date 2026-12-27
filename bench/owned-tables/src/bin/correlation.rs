@@ -14,20 +14,25 @@
 //! groups, in the core and in polars, whose threads `POLARS_MAX_THREADS` states and whose
 //! sums are rounded. Polars leaves out each row where a cell is missing, as
 //! `skip_missing = true` does, and gives its groups in no order. A core without `cor()`
-//! runs those of polars alone.
+//! runs those of polars alone. The cases of `rank()` compute the column of the ranks of
+//! `y`, whose missing cells have none, over every row and within each of those groups.
+//! Equal cells have the mean of their places in both, polars' method `Average`. A
+//! core without `rank()` runs those of polars alone.
 
 use std::hint::black_box;
 use std::sync::Arc;
 use std::time::Instant;
 
 use polars::prelude::{
-    Column, DataFrame, IntoLazy, col, pearson_corr as polars_pearson,
+    Column, DataFrame, DataType, IntoLazy, RankMethod, RankOptions, col, pearson_corr as polars_pearson,
     spearman_rank_corr as polars_spearman,
 };
 use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::rules::{ExprPlace, NoSession, parse};
 use rtemis_r8::table::correlation::Coefficient;
-use rtemis_r8::table::owned::{Aggregate, ColumnNames, OwnedColumn, Settings, Table};
+use rtemis_r8::table::owned::{
+    Aggregate, Assignment, ColumnNames, OwnedColumn, Settings, Table, Values,
+};
 
 /// The columns of the table, `c0` to `c19`; every fourth misses a cell in 100.
 const COLUMNS: usize = 20;
@@ -201,6 +206,31 @@ fn main() {
             cases.push((format!("cor(), {coefficient}, {of}, core"), Box::new(core)));
         }
         cases.push((format!("cor(), {coefficient}, {of}, polars"), Box::new(polars)));
+    }
+    for by in [false, true] {
+        let of = if by { "1,000 groups" } else { "every row" };
+        let (cors, settings, frame) = (&cors, &settings, &frame);
+        let polars = move || {
+            let average = RankOptions { method: RankMethod::Average, descending: false };
+            let ranks = col("y").rank(average, None);
+            let ranks = if by { ranks.over([col("k")]) } else { Ok(ranks) };
+            let ranks = ranks.expect("the groups").cast(DataType::Float64).alias("r");
+            let made = frame.clone().lazy().with_columns([ranks]).collect();
+            let made = made.expect("polars runs");
+            let r = made.column("r").expect("the ranks").f64().expect("doubles");
+            r.get(0).expect("a value")
+        };
+        if let Ok(expr) = parse("rank(y)", ExprPlace::Calculation, &NoSession) {
+            let core = move || {
+                let entry = Assignment { column: "r", values: Values::Expr(&expr), ty: None };
+                let keys: &[&str] = if by { &["k"] } else { &[] };
+                first(&cors.assign(&[entry], keys, settings).expect("rank()").0, 3)
+            };
+            let (own, peer) = (core(), polars());
+            assert!(own == peer, "rank(), {of}: {own} and {peer}");
+            cases.push((format!("rank(), {of}, core"), Box::new(core)));
+        }
+        cases.push((format!("rank(), {of}, polars"), Box::new(polars)));
     }
     for (name, run) in &cases {
         // The first round warms the caches and is not printed.

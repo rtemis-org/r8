@@ -760,6 +760,20 @@
       }
     },
     {
+      "id": "words-of-ranks",
+      "description": "`rank` is a function of one name in both texts.",
+      "op": "text",
+      "input": {"<=": [{"rank": [{"-": [{"val": ["x"]}]}]}, 3]},
+      "expect": {"text": "rank(-x) <= 3.0", "r": "rank(-x) <= 3"}
+    },
+    {
+      "id": "words-of-row-numbers",
+      "description": "`row_number` is a function of one name in both texts.",
+      "op": "text",
+      "input": {"<=": [{"row_number": []}, 3]},
+      "expect": {"text": "row_number() <= 3.0", "r": "row_number() <= 3"}
+    },
+    {
       "id": "words-of-correlation",
       "description": "`cor` writes a coefficient other than Pearson's by its name, before the argument of `na_rm`, and leaves out Pearson's.",
       "op": "text",

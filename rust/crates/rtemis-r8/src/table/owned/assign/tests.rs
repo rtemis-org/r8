@@ -3,14 +3,15 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use super::super::test_support::{made, snapshot};
-use super::super::{ColumnNames, FactorColumn};
+use super::super::{ColumnNames, FactorColumn, LogicalColumn};
 use super::*;
 use crate::access::{Access, ColumnFacts};
 use crate::compiled::Snapshot;
-use crate::ir::TableDef;
 use crate::ir::json::test_support::from_value;
+use crate::ir::{FieldType, TableDef};
 use crate::memory::MemoryLimit;
 use crate::metadata::TableMetadata;
+use crate::problem::R8Syntax;
 use crate::rules::NoLookup;
 use crate::table::facts::Fact;
 
@@ -588,4 +589,142 @@ fn a_statement_that_does_not_hold_is_refused() {
     assert_eq!(refused.expect_err("a refusal").code(), "facts_of_declared");
     let removed = [states("low", Fact::Unit, None)];
     assert!(x.assign_with_facts(&[], &removed, &[], &settings).is_err());
+}
+
+/// `rank()` gives each row its place among the rows of its group: equal cells share the
+/// mean of their places, and a missing cell has none. The groups of many rows are ranked
+/// on several threads, with the ranks of one.
+#[test]
+fn a_rank_is_the_place_of_the_row_in_its_group() {
+    let docs = doses(true);
+    let x = table("t::Doses", &docs, TableMetadata::empty(3));
+    let down = expr(json!({"rank": [{"-": [{"val": ["high"]}]}]}));
+    let made = |by: &[&str]| {
+        let call = [values("place", Values::Expr(&down))];
+        let made = x.assign(&call, by, &Settings::default());
+        made.unwrap().0.columns()[3].clone()
+    };
+    assert_eq!(made(&[]), doubles(&[3.0, 2.0, 1.0]));
+    assert_eq!(made(&["n"]), doubles(&[2.0, 1.0, 1.0]));
+
+    let rows = 300_000;
+    let names = Arc::new(ColumnNames::from_iter(["g", "v"]));
+    let cell = |i: i32| match i % 11 {
+        0 => i32::MIN,
+        _ => i % 1009,
+    };
+    let columns = vec![
+        OwnedColumn::Integer((0..rows).map(|i| i % 501).collect::<Vec<_>>().into()),
+        OwnedColumn::Integer((0..rows).map(cell).collect::<Vec<_>>().into()),
+    ];
+    let meta = Arc::new(TableMetadata::empty(2));
+    let many = Table::new(rows as usize, names, columns, meta).unwrap();
+    let rank = expr(json!({"rank": [{"val": ["v"]}]}));
+    let ranks = |threads: usize| -> Vec<f64> {
+        let settings = Settings {
+            threads,
+            ..Settings::default()
+        };
+        let call = [values("place", Values::Expr(&rank))];
+        let made = many.assign(&call, &["g"], &settings).unwrap().0;
+        made.columns()[2].f64_slice().unwrap().to_vec()
+    };
+    let one = ranks(1);
+    let bits = |x: &[f64]| x.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+    assert_eq!(bits(&one), bits(&ranks(4)));
+    // The definition: the cells of the group below, and the middle of the equal ones.
+    for row in [0, 1, 502, 299_999] {
+        let v = cell(row);
+        let group = || (0..rows).filter(|i| i % 501 == row % 501).map(cell);
+        let below = group().filter(|&c| c != i32::MIN && c < v).count() as f64;
+        let equal = group().filter(|&c| c == v).count() as f64;
+        match v {
+            i32::MIN => assert!(crate::access::is_na_real(one[row as usize])),
+            _ => assert_eq!(one[row as usize], below + (equal + 1.0) / 2.0),
+        }
+    }
+}
+
+/// A raven of the ordered factors `stage`, whose levels are mild, severe, and critical,
+/// `first`, of the same levels, and `grade`, of others, and of the factor `arm`, whose
+/// levels have no order. The cells of `stage` are not shown where `sensitive`.
+fn staged(sensitive: bool) -> Table {
+    let factor = |codes: &[i32], levels: &[&str], ordered| {
+        let levels: Vec<Box<str>> = levels.iter().map(|l| (*l).into()).collect();
+        let made = FactorColumn::new(codes.to_vec().into(), levels.into(), ordered);
+        OwnedColumn::Factor(made.unwrap())
+    };
+    let stages = ["mild", "severe", "critical"];
+    let columns = vec![
+        factor(&[1, 2, 3, i32::MIN], &stages, true),
+        factor(&[1, 3, 2, 1], &stages, true),
+        factor(&[1, 1, 2, 2], &["mild", "severe"], true),
+        factor(&[1, 2, 1, 2], &["a", "b"], false),
+    ];
+    let names = Arc::new(ColumnNames::from_iter(["stage", "first", "grade", "arm"]));
+    let mut meta = TableMetadata::builder(4);
+    for k in 0..4 {
+        let facts = ColumnFacts {
+            sensitive: sensitive && k == 0,
+            ..Default::default()
+        };
+        let ty = FieldType::FactorOpen {
+            ordered: k < 3,
+            missing: true,
+        };
+        meta.push(Some(ty), facts);
+    }
+    Table::new(4, names, columns, Arc::new(meta.finish())).unwrap()
+}
+
+/// The cells of an ordered factor compare by the order of its levels, which the table
+/// holds where no type states them, with a level or with a factor of the same levels.
+/// Another comparison is refused.
+#[test]
+fn an_ordered_factor_compares_by_its_levels() {
+    let x = staged(false);
+    let settings = Settings::default();
+    let of = |x: &Table, e: Value| {
+        let e = expr(e);
+        let made = x.assign(&[values("v", Values::Expr(&e))], &[], &settings);
+        made.map(|(x, _)| x.columns()[4].clone())
+    };
+    let (stage, first) = (json!({"val": ["stage"]}), json!({"val": ["first"]}));
+    let na = i32::MIN;
+    for (e, want) in [
+        (json!({">": [stage, "mild"]}), [0, 1, 1, na]),
+        (json!({">=": [stage, "severe"]}), [0, 1, 1, na]),
+        (json!({"<": [stage, "critical"]}), [1, 1, 0, na]),
+        (json!({"<": ["mild", stage]}), [0, 1, 1, na]),
+        (json!({"<": [stage, first]}), [0, 1, 0, na]),
+        (json!({">=": [stage, first]}), [1, 0, 1, na]),
+    ] {
+        let got = of(&x, e.clone()).unwrap();
+        let want = LogicalColumn::new(want.to_vec().into()).unwrap();
+        assert_eq!(got, OwnedColumn::Logical(want), "{e}");
+    }
+    let refusal = |x: &Table, e: Value| {
+        let e = of(x, e).expect_err("a refusal").diagnostic(&R8Syntax);
+        e.render(&R8Syntax)
+    };
+    for (e, holds) in [
+        (
+            json!({">": [stage, "sever"]}),
+            "\"sever\" is not a level of `stage`",
+        ),
+        (
+            json!({">": [{"val": ["arm"]}, "a"]}),
+            "a factor whose levels have no order",
+        ),
+        (
+            json!({">": [stage, {"val": ["grade"]}]}),
+            "whose levels differ",
+        ),
+        (json!({">": [stage, 2]}), "one of its levels"),
+    ] {
+        let text = refusal(&x, e);
+        assert!(text.contains(holds), "{text}");
+    }
+    let withheld = refusal(&staged(true), json!({">": [stage, "sever"]}));
+    assert!(!withheld.contains("critical"), "{withheld}");
 }

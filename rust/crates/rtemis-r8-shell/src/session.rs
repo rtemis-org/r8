@@ -14,7 +14,7 @@ use rtemis_r8_lang::{
     Correction, ParsedExpr, SourceSpan, Statement, StatementKind, SyntaxError, SyntaxErrorKind,
     ValueKind, corrected, parse,
 };
-use rtemis_r8_parser::{Form, Operator, ParsedExprKind, r8_spelling};
+use rtemis_r8_parser::{Form, Operator, ParsedExprKind, is_expression_function, r8_spelling};
 
 use crate::block::Block;
 use crate::calculation::{calculate, marked_names, needless_mark};
@@ -109,6 +109,9 @@ pub struct Session {
     rows: Vec<(Box<str>, usize)>,
     /// Whether every value comes from the lines of one file, as messages then say.
     pub(crate) is_of_file: bool,
+    /// The names that the script beside the session binds, each with its first line there,
+    /// from 1 ([`Session::set_script_names()`]).
+    pub(crate) script_names: Vec<(Box<str>, usize)>,
     /// Whether the header of a table that the prompt prints holds a plot of each column
     /// ([`Session::plots()`]).
     plots: bool,
@@ -127,6 +130,12 @@ impl Default for Session {
 }
 
 impl Session {
+    /// Takes the names that the script beside the session binds, each with its first line,
+    /// from 1. The refusal of a name without a value then states the line to run.
+    pub fn set_script_names(&mut self, names: Vec<(Box<str>, usize)>) {
+        self.script_names = names;
+    }
+
     /// A session that holds no value.
     pub fn new() -> Session {
         Session {
@@ -141,6 +150,7 @@ impl Session {
             rows: Vec::new(),
             removed: Vec::new(),
             is_of_file: false,
+            script_names: Vec::new(),
             plots: false,
             title: None,
             block: None,
@@ -263,6 +273,7 @@ impl Session {
         let script = parse(text).map_err(|e| Box::new(self.syntax_failure(&e, text)))?;
         for s in script.statements() {
             let at = s.span();
+            sink.started(at);
             // The text is read, so the block is right. It takes the place of an earlier one
             // whole, the title included. No value depends on it, and the log holds what
             // makes the values.
@@ -538,6 +549,7 @@ impl Session {
             && !FUNCTIONS.contains(&&**name)
             && !(Operator::ALL.iter())
                 .filter_map(|op| r8_spelling(*op, Form::Function))
+                .filter(|f| is_expression_function(f))
                 .any(|f| name.chars().count() > 3 && is_one_edit(name, f))
         {
             let call = &text[at.start as usize..at.end as usize];

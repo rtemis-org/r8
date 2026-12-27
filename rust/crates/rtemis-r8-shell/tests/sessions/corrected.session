@@ -249,7 +249,7 @@ r8> labs |> dropna()
 The shell has no function `dropna`. [function_unknown]
     labs |> dropna()
             ^^^^^^
-  Suggestion: write one of `deduplicate`, `distribution`, `draw_bar`, `draw_boxplot`, `draw_histogram`, `draw_line`, `draw_scatter`, `draw_survival`, `drop`, `filter`, `inspect`, `join`, `pairwise_cor`, `read`, `read_table`, `remove`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
+  Suggestion: write one of `deduplicate`, `distribution`, `draw_bar`, `draw_boxplot`, `draw_density`, `draw_heatmap`, `draw_histogram`, `draw_line`, `draw_scatter`, `draw_survival`, `draw_violin`, `drop`, `filter`, `inspect`, `join`, `pairwise_cor`, `read`, `read_table`, `remove`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
 r8> labs |> fitler()
 The shell has no function `fitler`. [function_unknown]
     labs |> fitler()
@@ -605,3 +605,43 @@ r8> labs |> set({z: length(crp)})
 `z` cannot be computed: `length()` must read a whole field, not a cell of a row. [expression_problems]
     labs |> set({z: length(crp)})
                     ^^^^^^^^^^^
+r8> labs |> filter(mean(filter(crp, .x > 2)) > 1)
+`filter()` over an array is not available in the condition of a filter. [expression_problems]
+    labs |> filter(mean(filter(crp, .x > 2)) > 1)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: to test each row, write `crp > 2`
+r8> labs |> filter(map(crp, .x > 2))
+`map()` over an array is not available in the condition of a filter. [expression_problems]
+    labs |> filter(map(crp, .x > 2))
+                   ^^^^^^^^^^^^^^^^
+  Suggestion: to test each row, write `crp > 2`
+r8> labs |> filter(mean(map(crp, .x ^ 2)) < 1)
+`map()` over an array is not available in the condition of a filter. [expression_problems]
+    labs |> filter(mean(map(crp, .x ^ 2)) < 1)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write a condition on the column itself, such as `crp > 2`
+r8> labs |> filter(first(filter(site, .x == "a")) == "a")
+`filter()` over an array is not available in the condition of a filter. [expression_problems]
+    labs |> filter(first(filter(site, .x == "a")) == "a")
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: to test each row, write `site == "a"`
+r8> labs |> set({z: map(crp, .x * 2)})
+`z` cannot be computed: `map()` over an array is not available in a column of a table. [expression_problems]
+    labs |> set({z: map(crp, .x * 2)})
+                    ^^^^^^^^^^^^^^^^
+  Suggestion: to calculate for each row, write `crp * 2`
+r8> labs |> summarize({z: mean(filter(crp, .x > 2))})
+`z` cannot be computed: `filter()` over an array is not available in a column of a table. [expression_problems]
+    labs |> summarize({z: mean(filter(crp, .x > 2))})
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: to calculate over some of the rows, first filter the table by `crp > 2`
+r8> labs |> summarize({r: range(crp)})
+`r` cannot be computed: `range()` is not available in a column of a table. [expression_problems]
+    labs |> summarize({r: range(crp)})
+                          ^^^^^^^^^^
+  Suggestion: `min(crp)` and `max(crp)` give the smallest and the largest value
+r8> labs |> filter(range(crp) > 2)
+`range()` is not available in the condition of a filter. [expression_problems]
+    labs |> filter(range(crp) > 2)
+                   ^^^^^^^^^^^^^^
+  Suggestion: `min(crp)` and `max(crp)` give the smallest and the largest value

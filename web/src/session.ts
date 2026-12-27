@@ -1,13 +1,15 @@
 /** A session of r8 in a worker of the page. */
 
 import type {
-  CallHelpDocument,
   ArraysDocument,
+  BannerDocument,
+  CallHelpDocument,
   ColumnsDocument,
   CompletionsDocument,
   EndedDocument,
   DistributionsDocument,
   HashDocument,
+  HelpDocument,
   IsCompleteDocument,
   LevelsDocument,
   UnreadColumnsDocument,
@@ -318,9 +320,14 @@ export class Session {
     });
   }
 
+  /** The logo, the versions, and the first keys, as r8's prompt shows them where it starts. */
+  banner(): Promise<BannerDocument> {
+    return this.#queued(() => this.#document("banner"));
+  }
+
   /** The help of a topic, or of r8 for an empty one. */
-  help(topic: string): Promise<TextDocument> {
-    return this.#queued(() => this.#document<TextDocument>("help", topic));
+  help(topic: string): Promise<HelpDocument | TextDocument> {
+    return this.#queued(() => this.#document<HelpDocument | TextDocument>("help", topic));
   }
 
   complete(text: string, at: Place): Promise<CompletionsDocument> {
