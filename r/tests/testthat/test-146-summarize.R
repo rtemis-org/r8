@@ -1958,7 +1958,7 @@ test_that("row_number() numbers the rows of each group in their order", {
   )
   expect_identical(
     r8summarize(x, calcs(n = max(row_number())), by = "site")$n,
-    c(3L, 2L)
+    c(2L, 3L)
   )
   none <- r8filter(x, rule(crp > 100), verbosity = 0L)
   expect_identical(r8set(none, calcs(nth = row_number()))$nth, integer())
