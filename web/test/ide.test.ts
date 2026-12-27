@@ -111,10 +111,41 @@ for (const name of names) {
       assert.equal(await page.locator("img[src]").count(), 0);
     });
 
+    test("a file that is dropped is read by the cell that the keys run, and a stop ends the read", async () => {
+      await write("# %% One\na = 1\n# %% Two\n");
+      await page.locator("#clear").click();
+      await page.evaluate(() => {
+        const rows = Array.from({ length: 1_500_000 }, (_, i) => `p${i},${i % 40}`);
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(new File([`id,crp\n${rows.join("\n")}\n`], "long.csv"));
+        const event = new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true });
+        document.querySelector("#results")?.dispatchEvent(event);
+      });
+      await page.locator(".cm-content", { hasText: 'long = read_table("long.csv")' }).waitFor();
+      await ready();
+      await page.locator(".cm-content").focus();
+      await page.keyboard.press("ControlOrMeta+End");
+      await page.keyboard.press("ArrowUp");
+      await page.keyboard.press("Shift+Enter");
+      await page.locator("#stop:enabled").click();
+      await page.locator("#results", { hasText: "The statement was stopped." }).waitFor();
+      await ready();
+      assert.ok(!(await page.locator("#results").innerText()).includes("a = 1"));
+    });
+
+    test("a narrow screen shows the results under the script, and nothing beside the screen", async () => {
+      await page.setViewportSize({ width: 390, height: 780 });
+      const [script, side] = [await page.locator("#script").boundingBox(), await page.locator("#side").boundingBox()];
+      assert.ok(script && side && side.y >= script.y + script.height - 1, JSON.stringify({ script, side }));
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+      assert.equal(wide, 390);
+      await page.setViewportSize({ width: 1280, height: 800 });
+    });
+
     test("the script stays where the page loads again", async () => {
       await page.reload();
       await ready();
-      assert.match(await page.locator(".cm-content").innerText(), /my_data_1/);
+      assert.match(await page.locator(".cm-content").innerText(), /long/);
     });
 
     test("the page asks no other server, and reports no error", () => {

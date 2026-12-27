@@ -21,7 +21,7 @@
 }
 body {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
   height: 100dvh;
   margin: 0;
 }
@@ -72,6 +72,10 @@ button.main:not(:disabled) {
   outline: 2px solid var(--r8-accent);
   outline-offset: 1px;
 }
+.button {
+  position: relative;
+  overflow: hidden;
+}
 .button input {
   position: absolute;
   width: 1px;
@@ -96,7 +100,7 @@ main {
 }
 #side {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
   min-height: 0;
 }
 [role="tab"] {
@@ -183,8 +187,8 @@ body > footer {
 }
 @media (max-width: 800px) {
   main {
-    grid-template-columns: none;
-    grid-template-rows: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
   }
   #script {
     border: 0;
