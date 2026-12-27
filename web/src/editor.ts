@@ -1,7 +1,7 @@
 /** An editor of a script, whose answers come from the language server of a session. */
 
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
-import { defaultKeymap, history, historyKeymap, isolateHistory } from "@codemirror/commands";
+import { defaultKeymap, history, historyKeymap, isolateHistory, toggleComment } from "@codemirror/commands";
 import { bracketMatching, indentUnit } from "@codemirror/language";
 import { type Diagnostic, setDiagnostics } from "@codemirror/lint";
 import {
@@ -129,6 +129,8 @@ export class ScriptEditor {
             { key: "Mod-Enter", run: runs("statement") },
             { key: "Shift-Enter", run: runs("cell") },
             insertKeys,
+            // A page can have the same key for its own use.
+            { key: "Mod-/", run: toggleComment, stopPropagation: true },
           ]),
           lineNumbers(),
           // The numbers scroll with a long line, whose text shows through a gutter that stays.
