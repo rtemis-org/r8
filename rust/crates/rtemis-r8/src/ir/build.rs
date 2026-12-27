@@ -1341,7 +1341,7 @@ pub fn array_literal(items: Vec<Logic>) -> Built<Logic> {
         return Err(BuildError::ArrayMissing);
     }
     if items.iter().all(is_constant) {
-        Ok(Logic::Array(items.into_boxed_slice()))
+        Ok(Logic::array(items.into_boxed_slice()))
     } else {
         Err(BuildError::ArrayLiteral)
     }

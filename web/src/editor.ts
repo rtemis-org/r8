@@ -15,21 +15,23 @@ import {
   type Transport,
   type WorkspaceMapping,
 } from "@codemirror/lsp-client";
-import { EditorState, type Range as Placed, RangeSet, StateEffect, StateField } from "@codemirror/state";
+import { EditorState, type Range as Placed, RangeSet } from "@codemirror/state";
 import {
   Decoration,
-  type DecorationSet,
   drawSelection,
   EditorView,
+  gutters,
   highlightActiveLine,
   keymap,
   lineNumbers,
   WidgetType,
 } from "@codemirror/view";
 import type { Range } from "./documents.ts";
-import { look, offset, rootOf } from "./look.ts";
+import { tokensOf } from "./code.ts";
+import { colorOf, look, marks, offset, rootOf, setMarks } from "./look.ts";
 import type { ServerMessage, Session } from "./session.ts";
 
+export { type CodeKind, codeParts } from "./code.ts";
 export { Prompt, type PromptOptions } from "./prompt.ts";
 
 /** What a run takes: the statement at the cursor, its cell, or the whole script. */
@@ -83,18 +85,6 @@ class TypeWidget extends WidgetType {
   }
 }
 
-const setMarks = StateEffect.define<DecorationSet>();
-
-/** The colors and the types of the script, which move with its text until the next ones. */
-const marks = StateField.define<DecorationSet>({
-  create: () => Decoration.none,
-  update(shown, change) {
-    const given = change.effects.find((e) => e.is(setMarks));
-    return given ? given.value : shown.map(change.changes);
-  },
-  provide: (field) => EditorView.decorations.from(field),
-});
-
 /** An editor of one script. */
 export class ScriptEditor {
   readonly view: EditorView;
@@ -136,6 +126,8 @@ export class ScriptEditor {
             { key: "Shift-Enter", run: runs("cell") },
           ]),
           lineNumbers(),
+          // The numbers scroll with a long line, whose text shows through a gutter that stays.
+          gutters({ fixed: false }),
           history(),
           drawSelection(),
           highlightActiveLine(),
@@ -304,23 +296,12 @@ export class ScriptEditor {
 const isSame = (a: Fault, b: Fault) =>
   a.message === b.message && JSON.stringify(a.range) === JSON.stringify(b.range);
 
-/** The classes of the tokens, by their place in the legend that the server states. */
-const KINDS = ["comment", "function", "keyword", "number", "string", "name"];
-
-/** The colors of a script, from the numbers of its tokens, five for each. */
+/** The colors of a script, from the server's numbers. */
 function colored(data: number[], at: (place: Range["start"]) => number): Placed<Decoration>[] {
-  const found: Placed<Decoration>[] = [];
-  let [line, character] = [0, 0];
-  for (let i = 0; i + 4 < data.length; i += 5) {
-    const [lines = 0, start = 0, length = 0, kind = 0, isConstant = 0] = data.slice(i, i + 5);
-    character = lines === 0 ? character + start : start;
-    line += lines;
+  return tokensOf(data).flatMap(({ line, character, length, kind }) => {
     const [from, to] = [at({ line, character }), at({ line, character: character + length })];
-    // A constant, such as `true`, has the color of a number, as at r8's prompt.
-    const name = isConstant ? "number" : KINDS[kind];
-    if (from < to) found.push(Decoration.mark({ class: `r8-code-${name}` }).range(from, to));
-  }
-  return found;
+    return from < to ? [colorOf[kind].range(from, to)] : [];
+  });
 }
 
 const TAGS = new Set("P PRE CODE EM STRONG UL OL LI HR BR H1 H2 H3 H4 SPAN TABLE THEAD TBODY TR TH TD".split(" "));

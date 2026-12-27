@@ -12,9 +12,10 @@ import {
 } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, insertNewlineAndIndent } from "@codemirror/commands";
 import { bracketMatching, indentUnit } from "@codemirror/language";
-import { EditorState } from "@codemirror/state";
+import { EditorState, RangeSet } from "@codemirror/state";
 import { drawSelection, EditorView, gutter, GutterMarker, keymap } from "@codemirror/view";
-import { look, offset, rootOf } from "./look.ts";
+import { codeTokens } from "./code.ts";
+import { colorOf, look, marks, offset, rootOf, setMarks } from "./look.ts";
 import type { Session } from "./session.ts";
 
 export type PromptOptions = {
@@ -26,6 +27,8 @@ export type PromptOptions = {
   run: (text: string) => boolean;
   /** Texts that ran before, the latest last, which the arrows give. */
   ran?: readonly string[];
+  /** Called with the text and the place of the cursor, in UTF-16 units, where one changed. */
+  changed?: (text: string, cursor: number) => void;
 };
 
 /** `r8>` beside the first line, and `>` beside each further one, as at r8's prompt. */
@@ -56,8 +59,10 @@ export class Prompt {
   /** The new text, while the prompt shows an earlier one. */
   #draft = "";
   #isAsking = false;
+  #isColoring = false;
+  #isGone = false;
 
-  constructor({ session, parent, run, ran = [] }: PromptOptions) {
+  constructor({ session, parent, run, ran = [], changed }: PromptOptions) {
     this.#session = session;
     this.#ran = [...ran];
     this.#shown = ran.length;
@@ -84,6 +89,13 @@ export class Prompt {
           bracketMatching(),
           closeBrackets(),
           indentUnit.of("  "),
+          marks,
+          EditorView.updateListener.of((u) => {
+            if (u.docChanged) void this.#color();
+            if (u.docChanged || u.selectionSet) {
+              changed?.(u.state.doc.toString(), u.state.selection.main.head);
+            }
+          }),
           EditorView.lineWrapping,
           EditorView.contentAttributes.of({ "aria-label": "Prompt", spellcheck: "false" }),
           look,
@@ -93,7 +105,13 @@ export class Prompt {
   }
 
   destroy(): void {
+    this.#isGone = true;
     this.view.destroy();
+  }
+
+  /** Empties the prompt. */
+  clear(): void {
+    this.#show("");
   }
 
   #show(insert: string): void {
@@ -103,6 +121,26 @@ export class Prompt {
       selection: { anchor: insert.length },
       scrollIntoView: true,
     });
+  }
+
+  /** Gives the text its colors. One question waits for its answer, and then the latest text is
+   * asked about, so that the texts between them ask nothing. */
+  async #color(): Promise<void> {
+    if (this.#isColoring) return;
+    this.#isColoring = true;
+    let isLatest = false;
+    while (!isLatest && !this.#isGone) {
+      const { state } = this.view;
+      const tokens = await codeTokens(this.#session, state.doc.toString()).catch(() => []);
+      isLatest = state.doc.eq(this.view.state.doc);
+      if (!isLatest || this.#isGone) continue;
+      const colors = tokens.map(({ line, character, length, kind }) => {
+        const from = offset(state, { line, character });
+        return colorOf[kind].range(from, from + length);
+      });
+      this.view.dispatch({ effects: setMarks.of(RangeSet.of(colors, true)) });
+    }
+    this.#isColoring = false;
   }
 
   #enter(): boolean {

@@ -137,6 +137,7 @@ for (const name of names) {
       await ready();
       assert.equal((await shown(prompt())).trim(), "");
       await page.keyboard.type("a = 40 + 2");
+      await page.locator("#prompt .r8-code-number", { hasText: "40" }).waitFor();
       await page.keyboard.press("Enter");
       await page.locator("#results", { hasText: "a = 40 + 2" }).waitFor();
       await ready();
@@ -149,6 +150,54 @@ for (const name of names) {
       await page.keyboard.press("ArrowDown");
       await page.keyboard.press("ArrowDown");
       assert.equal(await shown(prompt()), "new");
+    });
+
+    test("the last of several texts typed fast has its colors, and two codes asked at once have theirs", async () => {
+      await prompt().click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("Delete");
+      const text = 'x = labs |> filter(crp > 12345 && site == "north")';
+      await page.keyboard.type(text);
+      await page.locator("#prompt .r8-code-number", { hasText: /^12345$/ }).waitFor({ timeout: 5000 });
+      await page.locator("#prompt .r8-code-string", { hasText: /^"north"$/ }).waitFor({ timeout: 5000 });
+      // A shortcut of the page on a character takes no key of an editor.
+      await page.evaluate(() => {
+        document.addEventListener("keydown", (e) => e.key === "~" && e.preventDefault());
+      });
+      await page.keyboard.type(" # ~1");
+      assert.match(await shown(prompt()), /# ~1$/);
+      const got = await page.evaluate(async () => {
+        const [sessions, editors] = ["./session.js", "./editor.js"];
+        const { Session } = (await import(sessions)) as typeof import("../src/session.ts");
+        const { codeParts } = (await import(editors)) as typeof import("../src/editor.ts");
+        const session = await Session.start();
+        const parts = await Promise.all(["a = 1", "b = 2\nmean(b)", "# c"].map((t) => codeParts(session, t)));
+        session.close();
+        return parts;
+      });
+      const b = [[null, "b = "], ["number", "2"], [null, "\n"], ["function", "mean"], [null, "(b)"]];
+      assert.deepEqual(got, [[[null, "a = "], ["number", "1"]], b, [["comment", "# c"]]]);
+    });
+
+    test("a prompt tells its page of each change of the text or of the cursor, and is emptied", async () => {
+      const got = await page.evaluate(async () => {
+        const [sessions, editors] = ["./session.js", "./editor.js"];
+        const { Session } = (await import(sessions)) as typeof import("../src/session.ts");
+        const { Prompt } = (await import(editors)) as typeof import("../src/editor.ts");
+        const session = await Session.start();
+        const parent = document.body.appendChild(document.createElement("div"));
+        const told: [string, number][] = [];
+        const changed = (text: string, cursor: number) => void told.push([text, cursor]);
+        const prompt = new Prompt({ session, parent, run: () => true, changed });
+        prompt.view.dispatch({ changes: { from: 0, insert: "mean(b)" }, selection: { anchor: 7 } });
+        prompt.view.dispatch({ selection: { anchor: 5 } });
+        prompt.clear();
+        prompt.destroy();
+        parent.remove();
+        session.close();
+        return told;
+      });
+      assert.deepEqual(got, [["mean(b)", 7], ["mean(b)", 5], ["", 0]]);
     });
 
     test("a file that is dropped is read by the cell that the keys run, and a stop ends the read", async () => {
@@ -180,6 +229,20 @@ for (const name of names) {
       const wide = await page.evaluate(() => document.documentElement.scrollWidth);
       assert.equal(wide, 390);
       await page.setViewportSize({ width: 1280, height: 800 });
+    });
+
+    test("a long line that is scrolled stands beside the numbers of the lines", async () => {
+      const kept = (await script().innerText()).replaceAll("\u00a0", " ");
+      await write(`x = "${"long ".repeat(60)}"`);
+      await page.keyboard.press("End");
+      const [scrolled, numbers, text] = await page.locator("#script .cm-scroller").evaluate((e) => [
+        e.scrollLeft,
+        e.querySelector(".cm-gutters")!.getBoundingClientRect().right,
+        e.querySelector(".cm-content")!.getBoundingClientRect().left,
+      ]);
+      assert.ok(scrolled > 100);
+      assert.ok(numbers <= text + 1, `${numbers} and ${text}`);
+      await write(kept);
     });
 
     test("the script stays where the page loads again", async () => {

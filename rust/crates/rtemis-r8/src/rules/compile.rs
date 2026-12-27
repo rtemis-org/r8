@@ -695,6 +695,33 @@ fn type_of_constant(x: &Scalar) -> Ty {
     }
 }
 
+/// The first of the constants `items` of an array that has another type than the
+/// first one, by its position, and its refusal: an array has one type. A missing
+/// item has the type of the others.
+pub fn mixed_items(items: &[Logic]) -> Option<(usize, Fault)> {
+    let ty = |x: &Logic| match x {
+        Logic::Bool(_) => Some(Ty::Bool),
+        Logic::Integer(_) | Logic::Double(_) => Some(Ty::Number {
+            unit: None,
+            exact: true,
+            int: false,
+        }),
+        Logic::String(_) => Some(Ty::String),
+        _ => None,
+    };
+    let mut types = (items.iter().enumerate()).filter_map(|(i, x)| Some((i, ty(x)?)));
+    let (_, first) = types.next()?;
+    let (at, other) = types.find(|(_, t)| *t != first)?;
+    let array = expr(&Logic::Array(items.into()));
+    let fault = Fault::wrong(
+        Shape::Operand,
+        phrase!["the items of ", array],
+        "must have",
+        "one type",
+    );
+    Some((at, fault.found(phrase![&first, " and ", &other])))
+}
+
 /// The types of the items of the operand `e`, of the type `t`: of a list of
 /// constants each type once, with the place of the first item of it, and of a
 /// vector or a factor, whose items are its labels, the one type without a place.
@@ -1092,11 +1119,20 @@ impl Compiler<'_> {
             }
             Logic::Call { op, args, .. } => {
                 let args: Vec<&Logic> = args.iter().collect();
-                self.operation(
-                    *op,
-                    &args,
-                    &format!("{path}/{}", crate::problem::pointer_token(op.as_str())),
-                )
+                let path = format!("{path}/{}", crate::problem::pointer_token(op.as_str()));
+                let known = self.errors.len();
+                let made = self.operation(*op, &args, &path);
+                // An item that the operation refuses has the more exact message.
+                if self.errors.len() == known {
+                    for (i, arg) in args.iter().enumerate() {
+                        if let Logic::Array(items) = arg
+                            && let Some((at, fault)) = mixed_items(items)
+                        {
+                            return self.error("rule_type", &format!("{path}/{i}/{at}"), fault);
+                        }
+                    }
+                }
+                made
             }
         }
     }

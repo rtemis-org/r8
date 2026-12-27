@@ -1839,10 +1839,9 @@ fn write_texts<'a, A: Access<'a>, S: Write>(
 ) -> Result<(), R8dError> {
     let mut codes = try_vec(n, MISSING_CODE, CELLS)?;
     let mut dictionary = Dictionary::default();
-    let mut enter = |text: Cow<'a, str>| -> Result<i32, R8dError> {
-        if let Some(&c) = dictionary.by_text.get(text.as_ref()) {
-            return Ok(c);
-        }
+    // A text that the dictionary lacks. The walk of the cells looks a text up itself, so
+    // that a cell of a text found before makes no `Result` of this size.
+    let add = |dictionary: &mut Dictionary<'a>, text: Cow<'a, str>| -> Result<i32, R8dError> {
         if text.contains('\0') {
             return Err(value_error(
                 "r8d_value",
@@ -1871,7 +1870,10 @@ fn write_texts<'a, A: Access<'a>, S: Write>(
                             Ok(t) => t,
                             Err(e) => return Err(host_form_error(place, e)),
                         };
-                        let c = enter(text)?;
+                        let c = match dictionary.by_text.get(text.as_ref()) {
+                            Some(&c) => c,
+                            None => add(&mut dictionary, text)?,
+                        };
                         try_room(&mut by_key, CELLS)?;
                         by_key.insert(key, c);
                         c
@@ -1887,14 +1889,16 @@ fn write_texts<'a, A: Access<'a>, S: Write>(
             if failed.is_some() {
                 return;
             }
-            let code = match r {
-                Ok(Some(t)) => enter(t),
-                Ok(None) => return,
-                Err(e) => Err(host_form_error(place, e)),
-            };
-            match code {
-                Ok(c) => codes[i] = c,
-                Err(e) => failed = Some(e),
+            match r {
+                Ok(Some(t)) => match dictionary.by_text.get(t.as_ref()) {
+                    Some(&c) => codes[i] = c,
+                    None => match add(&mut dictionary, t) {
+                        Ok(c) => codes[i] = c,
+                        Err(e) => failed = Some(e),
+                    },
+                },
+                Ok(None) => {}
+                Err(e) => failed = Some(host_form_error(place, e)),
             }
         });
         if let Some(e) = failed {

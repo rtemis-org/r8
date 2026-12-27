@@ -36,6 +36,28 @@
       }
     },
     {
+      "id": "whole-numbers-among-doubles",
+      "description": "An array has one type: a whole number among doubles is a double, before the first of them or after it.",
+      "op": "parse",
+      "input": {
+        "text": "x in [0, 0.5, missing, -1]"
+      },
+      "expect": {
+        "ir": {"in": [{"val": ["x"]}, [0.0, 0.5, null, -1.0]]}
+      }
+    },
+    {
+      "id": "whole-numbers-alone",
+      "description": "An array of whole numbers alone has integers.",
+      "op": "parse",
+      "input": {
+        "text": "x in [0, missing, 1]"
+      },
+      "expect": {
+        "ir": {"in": [{"val": ["x"]}, [{"$integer": 0}, null, {"$integer": 1}]]}
+      }
+    },
+    {
       "id": "minus-of-a-number",
       "description": "A minus before a parenthesized number is the minus of the number.",
       "op": "parse",

@@ -57,7 +57,11 @@ fn convert(
                 .map_err(|_| word_kind(&ParseErrorKind::DoubleNotFinite, e.span(), place))?,
         ),
         ParsedExprKind::String(s) => Logic::String(s.clone()),
-        ParsedExprKind::Array(items) => Logic::Array(all(items)?),
+        ParsedExprKind::Array(items) => match values {
+            // A message shows the items as they are written.
+            None => Logic::Array(all(items)?),
+            Some(_) => Logic::array(all(items)?),
+        },
         ParsedExprKind::Path(names) => {
             let names: Vec<&str> = names.iter().map(|(n, _)| &**n).collect();
             Logic::Path(FieldPath::new(&names).map_err(|_| {
