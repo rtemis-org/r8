@@ -55,6 +55,9 @@ pub(crate) enum NoFit {
     OneOutcome,
     /// A value of `x` separates the outcomes, so that the slope has no limit.
     Separated,
+    /// The values of a density are all equal, or those of each group are, so that nothing
+    /// gives its bandwidth.
+    Alike { in_groups: bool },
     /// The steps of the fit reach no end.
     Unsteady,
 }

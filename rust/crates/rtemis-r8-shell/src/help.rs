@@ -67,7 +67,7 @@ impl About {
 }
 
 /// The functions, in the order in which a session uses them.
-const HELP: [About; 25] = [
+const HELP: [About; 26] = [
     about(
         "read_table",
         "reads a CSV, TSV, or Parquet file",
@@ -271,6 +271,22 @@ const HELP: [About; 25] = [
         &[
             "labs |> draw_boxplot(crp, category = site, order = \"median\")",
             "labs |> draw_boxplot([crp, age])",
+        ],
+    ),
+    about(
+        ChartKind::Density.function(),
+        "draws the distribution of a column as a smooth curve",
+        [
+            "draw_density(crp, data = labs)",
+            "labs |> draw_density(crp)",
+        ],
+        "A chart, which the prompt shows in VS Code beside the script, and elsewhere in your browser. The area under a curve between two values is the part of the rows whose value lies between them. A curve reaches below the lowest value and above the highest one, since it spreads each value to both sides. A group whose values are all equal has no curve, and a row without a value is left out, each with a message.",
+    )
+    .more(
+        "A curve for each value of a column, each in a row of its own, and a curve with more detail:",
+        &[
+            "labs |> draw_density(crp, group = site, mode = \"ridge\")",
+            "labs |> draw_density(crp, adjust = 0.5)",
         ],
     ),
     about(
@@ -1130,13 +1146,14 @@ mod tests {
             // `draw_survival()` more, and `draw_scatter()` thirty-five; the overview lists
             // every function and command.
             let most = match topic {
-                "" => 51,
+                "" => 52,
                 "read_table" => 65,
                 "join" => 46,
                 "set" => 51,
                 "draw_scatter" => 150,
                 "draw_bar" => 85,
                 "draw_boxplot" => 90,
+                "draw_density" => 80,
                 "draw_line" => 85,
                 "draw_heatmap" => 51,
                 "draw_histogram" => 80,

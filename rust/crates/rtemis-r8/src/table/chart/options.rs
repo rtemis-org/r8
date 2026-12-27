@@ -137,6 +137,51 @@ pub(super) static HISTOGRAM: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
     of
 });
 
+/// The parameters of `draw_density()`.
+pub(super) static DENSITY: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
+    let mut of = vec![
+        parameter("data", None, "The table whose column the chart draws."),
+        column(
+            "x",
+            "The column of numbers whose distribution the curves show.",
+        ),
+        optional(column(
+            "group",
+            "A column whose values give the rows their groups, each with a curve of its own color.",
+        )),
+        option(
+            "mode",
+            Some(choice(&["overlap", "ridge"])),
+            "Where the curves of several groups stand: `\"overlap\"`, the choice if left out, one in front of another; or `\"ridge\"`, each in a row of its own.",
+        ),
+        option(
+            "order",
+            Some(choice(&["input", "mean", "median"])),
+            "The order of the groups: `\"input\"`, the choice if left out, that of `summarize()`; or by falling `\"mean\"` or `\"median\"` of their values.",
+        ),
+        option(
+            "bandwidth",
+            Some(number(None, Some(0.0), None)),
+            "How far each value spreads, in the unit of `x`: the standard deviation of the normal curve around it; if left out, Silverman's rule of thumb gives each group its own.",
+        ),
+        option(
+            "adjust",
+            Some(number(None, Some(0.0), None)),
+            "The factor that multiplies the bandwidth, such as 0.5 for more detail or 2 for a smoother curve; 1 if left out.",
+        ),
+        palette(),
+        option(
+            "fill_alpha",
+            Some(number(Some(0.0), None, Some(1.0))),
+            "The opacity of the areas under the curves, from 0 to 1; 0.25 if left out.",
+        ),
+    ];
+    of.extend(labels("`Density`"));
+    of.push(zoom());
+    of.extend(legend());
+    of
+});
+
 /// The parameters of `draw_bar()`, which name the data by role, so that `horizontal` turns
 /// the picture and no argument changes its meaning.
 pub(super) static BARS: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {

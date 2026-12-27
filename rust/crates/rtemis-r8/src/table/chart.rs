@@ -21,6 +21,7 @@ use crate::problem::{Neutral, Syntax, and_list};
 use crate::table::owned::OwnedColumn;
 use fit::Fit;
 
+pub(crate) mod density;
 pub(crate) mod fit;
 mod options;
 pub(crate) mod refusal;
@@ -51,6 +52,8 @@ pub enum ChartKind {
     Lines,
     /// Bars of the counts of a column of numbers or times, by ranges of its values.
     Histogram,
+    /// Curves of the density of a column of numbers.
+    Density,
     /// Bars of a number for each category, or of the count of its rows.
     Bars,
     /// A box of the quartiles of numbers for each category.
@@ -63,10 +66,11 @@ pub enum ChartKind {
 
 impl ChartKind {
     /// Every kind.
-    pub const ALL: [ChartKind; 7] = [
+    pub const ALL: [ChartKind; 8] = [
         ChartKind::Scatter,
         ChartKind::Lines,
         ChartKind::Histogram,
+        ChartKind::Density,
         ChartKind::Bars,
         ChartKind::Boxes,
         ChartKind::Heatmap,
@@ -84,6 +88,7 @@ impl ChartKind {
             ChartKind::Scatter => "draw_scatter",
             ChartKind::Lines => "draw_line",
             ChartKind::Histogram => "draw_histogram",
+            ChartKind::Density => "draw_density",
             ChartKind::Bars => "draw_bar",
             ChartKind::Boxes => "draw_boxplot",
             ChartKind::Heatmap => "draw_heatmap",
@@ -97,6 +102,7 @@ impl ChartKind {
             ChartKind::Scatter => "R8::draw_scatter",
             ChartKind::Lines => "R8::draw_line",
             ChartKind::Histogram => "R8::draw_histogram",
+            ChartKind::Density => "R8::draw_density",
             ChartKind::Bars => "R8::draw_bar",
             ChartKind::Boxes => "R8::draw_boxplot",
             ChartKind::Heatmap => "R8::draw_heatmap",
@@ -110,6 +116,7 @@ impl ChartKind {
             ChartKind::Scatter => "scatter",
             ChartKind::Lines => "line",
             ChartKind::Histogram => "histogram",
+            ChartKind::Density => "density",
             ChartKind::Bars => "bar",
             ChartKind::Boxes => "boxplot",
             ChartKind::Heatmap => "heatmap",
@@ -121,7 +128,7 @@ impl ChartKind {
     fn drawn(self) -> (&'static str, &'static str) {
         match self {
             ChartKind::Scatter | ChartKind::Lines => ("point", "points"),
-            ChartKind::Histogram => ("value", "values"),
+            ChartKind::Histogram | ChartKind::Density => ("value", "values"),
             ChartKind::Bars => ("bar", "bars"),
             ChartKind::Boxes => ("value", "values"),
             ChartKind::Heatmap => ("cell", "cells"),
@@ -136,6 +143,7 @@ impl ChartKind {
             ChartKind::Scatter => &options::SCATTER,
             ChartKind::Lines => &options::LINES,
             ChartKind::Histogram => &options::HISTOGRAM,
+            ChartKind::Density => &options::DENSITY,
             ChartKind::Bars => &options::BARS,
             ChartKind::Boxes => &options::BOXES,
             ChartKind::Heatmap => &options::HEATMAP,
@@ -148,7 +156,7 @@ impl ChartKind {
         match self {
             ChartKind::Scatter => 3,
             ChartKind::Lines => 3,
-            ChartKind::Histogram => 2,
+            ChartKind::Histogram | ChartKind::Density => 2,
             ChartKind::Bars => 3,
             ChartKind::Boxes => 3,
             ChartKind::Heatmap => 4,
@@ -162,7 +170,7 @@ impl ChartKind {
 ///
 /// `{}` writes one line, such as `scatter of crp by age, 1,204 points`,
 /// `line chart of crp by day and patient, 1,204 points`,
-/// `histogram of crp by site, 1,204 values`, `bar chart of rows by site and sex, 6 bars`,
+/// `histogram of crp by site, 1,204 values`, `density of crp by site, 1,204 values`, `bar chart of rows by site and sex, 6 bars`,
 /// `box plot of crp by site, 1,204 values`, `heatmap of n by site and sex, 6 cells`, or
 /// `survival of months by arm, 240 rows`.
 ///
@@ -183,7 +191,7 @@ pub(crate) struct Parts {
     pub data: Data,
     /// The options with a value, by their names in a document.
     pub config: Vec<(&'static str, Literal)>,
-    /// How many points or bars it draws, how many values the bars of a histogram count, or
+    /// How many points or bars it draws, how many values the bars of a histogram count or the curves of a density describe, or
     /// how many rows survival curves estimate.
     pub points: u64,
 }
@@ -204,6 +212,8 @@ pub(crate) enum Data {
         /// The column whose values are times, with the edges in milliseconds.
         time: Option<String>,
     },
+    /// The density of the values of each group.
+    Densities(Vec<DensityCurve>),
     /// The boxes of the values of each name along the axis, and of each level beside it.
     Boxes {
         names: Vec<String>,
@@ -291,6 +301,17 @@ pub(crate) struct Risk {
     pub counts: Vec<Vec<u64>>,
 }
 
+/// The density of the values of a group of rows, or of a column.
+#[derive(Debug)]
+pub(crate) struct DensityCurve {
+    pub name: String,
+    /// The number of the values.
+    pub n: u64,
+    /// The places along the axis, ascending, and the density at each.
+    pub x: Vec<f64>,
+    pub y: Vec<f64>,
+}
+
 /// The counts of a group of rows, or of every row, which has no name.
 #[derive(Debug)]
 pub(crate) struct Sample {
@@ -347,6 +368,7 @@ impl Chart {
     /// `{"columns", "levels", "types"}`, with the fitted curves in `"fits": [{"y", "group", "x",
     /// "fitted", "lower", "upper", "rsq"}]`, and those of a histogram
     /// `{"edges", "samples": [{"name", "n", "counts"}]}`, with `types` where the edges are times.
+    /// Those of densities are `{"samples": [{"name", "n", "x", "y"}]}`.
     /// Those of a box plot are `{"variables", "levels", "cells": [{"variable", "level", "stats",
     /// "n", "range", "mean", "points": [{"value", "id", "index"}]}]}`, with the ends of the
     /// whiskers and the quartiles in `stats`, and the row of a point, from 1, in `id`.
@@ -373,6 +395,7 @@ impl Chart {
                 samples,
                 time,
             } => bins(edges, samples, time.as_deref(), &mut w),
+            Data::Densities(curves) => densities(curves, &mut w),
             Data::Boxes {
                 names,
                 levels,
@@ -517,6 +540,27 @@ fn bins(edges: &[f64], samples: &[Sample], time: Option<&str>, w: &mut Writer<St
         w.string("time");
         w.end_object();
     }
+    w.end_object();
+}
+
+/// Writes the densities of the groups.
+fn densities(curves: &[DensityCurve], w: &mut Writer<String>) {
+    w.begin_object();
+    w.key("samples");
+    w.begin_array();
+    for c in curves {
+        w.begin_object();
+        w.key("name");
+        w.string(&c.name);
+        w.key("n");
+        w.number(c.n as f64);
+        for (key, numbers) in [("x", &c.x), ("y", &c.y)] {
+            w.key(key);
+            list(numbers.iter().copied().map(Some), w);
+        }
+        w.end_object();
+    }
+    w.end_array();
     w.end_object();
 }
 

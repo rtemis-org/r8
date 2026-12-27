@@ -77,6 +77,19 @@ export const CHARTS = {
     },
     texts: ["2026", "Apr", "Jul", "Oct", "Visit", "Count"],
   },
+  density: {
+    document: {
+      type: "density",
+      data: {
+        samples: [
+          { name: "north", n: 3, x: [0, 2, 4, 6], y: [0.01, 0.2, 0.2, 0.01] },
+          { name: "south", n: 2, x: [1, 3, 5, 7], y: [0.02, 0.21, 0.19, 0.02] },
+        ],
+      },
+      config: { x: "crp", group: "site", xlab: "CRP", ylab: "Density", mode: "overlap" },
+    },
+    texts: ["north", "south", "CRP", "Density"],
+  },
   bar: {
     document: {
       type: "bar",

@@ -19,6 +19,7 @@ use crate::validate::{Options, RuleCache, check_argument_access};
 
 mod bars;
 mod boxes;
+mod density;
 mod fits;
 mod heatmap;
 mod histogram;
@@ -64,6 +65,7 @@ impl Table {
                 ChartKind::Scatter => self.scatter(&call),
                 ChartKind::Lines => self.lines(&call),
                 ChartKind::Histogram => self.histogram(&call),
+                ChartKind::Density => self.density(&call),
                 ChartKind::Bars => self.bars(&call),
                 ChartKind::Boxes => self.boxes(&call),
                 ChartKind::Heatmap => self.heatmap(&call),
