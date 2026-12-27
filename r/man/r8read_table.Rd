@@ -8,8 +8,8 @@
 r8read_table(
   file,
   ...,
-  columns = NULL,
   type = NULL,
+  columns = NULL,
   infer_types = "strict",
   na_strings = c("", "NA"),
   na_strings_in = NULL,
@@ -32,8 +32,8 @@ r8check_file(
   file,
   against,
   ...,
-  columns = NULL,
   limit = 1000L,
+  columns = NULL,
   infer_types = "strict",
   na_strings = c("", "NA"),
   na_strings_in = NULL,
@@ -58,12 +58,12 @@ decompressed, whatever its name: its first two bytes state it.}
 every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
 
-\item{columns}{Optional character: The columns to read, by name, each once, in the
-order of the result; \code{NULL} reads every column (section "Some columns").}
-
 \item{type}{Optional table type: An R8 table type (\code{\link[=new_table_type]{new_table_type()}}), or an
 \code{\link[=type_table]{type_table()}}, of which the result is a \link{Raven}.
 A call of \code{\link[=optional]{optional()}}, \code{\link[=host_class]{host_class()}}, or a \verb{type_*()} function written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::optional()} states R8's.}
+
+\item{columns}{Optional character: The columns to read, by name, each once, in the
+order of the result; \code{NULL} reads every column (section "Some columns").}
 
 \item{infer_types}{Character \{"strict", "smart", "none"\}: How the columns without
 a declared type are read.}
