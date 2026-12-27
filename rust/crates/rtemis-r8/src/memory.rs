@@ -61,10 +61,20 @@ use crate::text::format_size;
 /// runs: 64 MiB.
 pub const FLOOR: u64 = 64 << 20;
 
-/// The bytes that the address space of the target holds in one process:
-/// `isize::MAX`, 2 GiB on a 32-bit target such as WebAssembly. A need above it
-/// is refused whatever the setting.
-pub const ADDRESS_SPACE: u64 = isize::MAX as u64;
+/// The bytes that the address space of the target holds in one process: a little below
+/// 4 GiB on a 32-bit target such as WebAssembly, and `isize::MAX` elsewhere. A need above
+/// it is refused whatever the setting. One allocation holds at most `isize::MAX` bytes,
+/// 2 GiB on a 32-bit target, by the refusal of the allocation itself
+/// ([`MemoryRefusal::Failed`]): a need is the sum of many.
+pub const ADDRESS_SPACE: u64 = address_space(usize::BITS);
+
+/// [`ADDRESS_SPACE`] of a target whose addresses have `bits` bits.
+const fn address_space(bits: u32) -> u64 {
+    match bits {
+        32 => u32::MAX as u64,
+        _ => i64::MAX as u64,
+    }
+}
 
 /// The bytes of one cell of a column of the kind `kind` in the host's layout:
 /// 4 for a logical, an integer, and a factor's code; 8 for a double, a date, a
@@ -1912,6 +1922,26 @@ mod tests {
             Err(MemoryRefusal::AddressSpace { .. })
         ));
         assert_eq!(unlimited.share(), None);
+    }
+
+    #[test]
+    fn a_target_of_32_bits_holds_twice_the_largest_allocation() {
+        assert_eq!(format_size(address_space(32)), "4.00 GiB");
+        assert_eq!(address_space(64), i64::MAX as u64);
+        // Three columns of 1 GiB: each is one allocation, and the call needs all three.
+        let need = Need::default().part("the new columns", 3 << 30);
+        assert_eq!(check("R8::set", &need, MemoryLimit::Unlimited), Ok(None));
+        let above = need.part(GROUPING, address_space(usize::BITS));
+        assert_eq!(
+            check("R8::set", &above, MemoryLimit::Unlimited),
+            Err(MemoryRefusal::AddressSpace { need: above })
+        );
+        // One allocation above `isize::MAX` is refused by itself.
+        let one = isize::MAX as usize / 8 + 1;
+        assert!(matches!(
+            try_with_capacity::<u64>(one, GROUPING),
+            Err(MemoryRefusal::Failed { .. })
+        ));
     }
 
     #[test]
