@@ -1,7 +1,7 @@
 //! The functions of text over a column of texts and over a factor of the same
 //! rows, in the core and in polars.
 //!
-//! `text <rows> <rounds> <threads>` prints the milliseconds of each round, one
+//! `text <rows> <rounds> <threads> [call]` prints the milliseconds of each round, one
 //! line for each function, column, and system, separated by tabs. `POLARS_MAX_THREADS`
 //! states the threads of polars. The values of the two systems agree, or the program
 //! stops.
@@ -161,8 +161,10 @@ fn timed(f: impl FnOnce() -> f64) -> (f64, f64) {
 }
 
 fn main() {
+    let only = std::env::args().nth(4);
     let args: Vec<usize> = std::env::args()
         .skip(1)
+        .take(3)
         .map(|a| a.parse().expect("a whole number"))
         .collect();
     let [rows, rounds, threads] = args[..] else {
@@ -173,6 +175,9 @@ fn main() {
     for (c, column) in [("s", "text"), ("f", "factor"), ("d", "date")] {
         let calls = if c == "d" { dates() } else { operations(c) };
         for (call, peer) in calls {
+            if only.as_ref().is_some_and(|only| *only != call) {
+                continue;
+            }
             let is_number = call.starts_with("n_chars") || call.starts_with("parse_double");
             let aggregate = if is_number { "mean" } else { "count" };
             let text = format!("{aggregate}({call})");
