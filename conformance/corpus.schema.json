@@ -40,6 +40,41 @@
     }
   },
   "$defs": {
+    "array_value": {
+      "description": "The items of an array, or one value, of the base type `type`.",
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "logical",
+            "integer",
+            "double",
+            "character",
+            "date"
+          ]
+        },
+        "items": {
+          "type": "array"
+        },
+        "value": true
+      },
+      "oneOf": [
+        {
+          "required": [
+            "items"
+          ]
+        },
+        {
+          "required": [
+            "value"
+          ]
+        }
+      ]
+    },
     "id": {
       "type": "string",
       "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
@@ -163,7 +198,8 @@
             "rows_at_extremes",
             "rows_sampled",
             "distributions",
-            "declared_again"
+            "declared_again",
+            "array"
           ]
         },
         "type": {
@@ -4267,6 +4303,69 @@
                   "options"
                 ]
               }
+            ]
+          }
+        },
+        {
+          "description": "A calculation over arrays and single values outside a table.",
+          "required": [
+            "input",
+            "options"
+          ],
+          "properties": {
+            "op": {
+              "const": "array"
+            },
+            "input": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/array_value"
+              }
+            },
+            "options": {
+              "type": "object",
+              "required": [
+                "expression"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "expression": {
+                  "description": "The expression, in r8's text.",
+                  "type": "string"
+                }
+              }
+            },
+            "expect": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/array_value"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "refused",
+                    "path",
+                    "message"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "refused": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "not": {
+            "required": [
+              "type"
             ]
           }
         },

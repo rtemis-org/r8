@@ -101,6 +101,9 @@ mod plan_hash_cases;
 #[path = "conformance/owned.rs"]
 mod owned_cases;
 
+#[path = "conformance/arrays.rs"]
+mod array_cases;
+
 #[path = "conformance/values.rs"]
 mod value_cases;
 
@@ -871,6 +874,7 @@ fn conformance_corpus() {
                 "missing" => run_missing(ir.as_ref(), case),
                 "text" => run_text(case),
                 "clean_names" => run_clean_names(case),
+                "array" => array_cases::run(case),
                 "set_call" => run_set_call(case),
                 "plan" => run_plan(ir.as_ref(), case),
                 "refine" => run_refine(ir.as_ref(), &case["type"], &case["input"], &case["expect"]),
@@ -918,6 +922,7 @@ fn conformance_corpus() {
             ));
         }
     }
+    failures.extend(hosts.unstated());
     let update = std::env::var_os("R8_UPDATE_CORPUS").is_some();
     if update {
         rewrite_canonical_ir(&dir, &not_canonical);
@@ -1021,13 +1026,33 @@ impl Hosts {
 
     /// Whether a runner of any host runs `op`.
     fn named(&self, op: &str) -> bool {
-        self.0["hosts"].as_object().unwrap().values().any(|h| {
-            h["runners"]
-                .as_object()
-                .unwrap()
-                .values()
-                .any(|r| r["runs"].as_array().unwrap().iter().any(|o| o == op))
-        })
+        let mut hosts = self.0["hosts"].as_object().unwrap().values();
+        hosts.any(|h| Hosts::runs_in(h, op))
+    }
+
+    /// Whether a runner of the host `h` runs `op`.
+    fn runs_in(h: &Value, op: &str) -> bool {
+        let mut runners = h["runners"].as_object().unwrap().values();
+        runners.any(|r| r["runs"].as_array().unwrap().iter().any(|o| o == op))
+    }
+
+    /// The operations that a host lists in its `without`, each of which every host either
+    /// runs or lists: what differs from that.
+    fn unstated(&self) -> Vec<String> {
+        let hosts = self.0["hosts"].as_object().unwrap();
+        let listed = hosts.values().filter_map(|h| h["without"].as_object());
+        let ops: std::collections::BTreeSet<&String> = listed.flat_map(|w| w.keys()).collect();
+        let mut out = Vec::new();
+        for op in ops {
+            for (host, h) in hosts {
+                if Hosts::runs_in(h, op) == h["without"].get(op).is_some() {
+                    out.push(format!(
+                        "conformance/hosts.json: `{host}` must either run `{op}` or list it in `without`"
+                    ));
+                }
+            }
+        }
+        out
     }
 }
 
