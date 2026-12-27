@@ -197,7 +197,15 @@ fn descriptor(x: &Table, docs: &Snapshot) -> Descriptor {
 fn of_cells(d: &Descriptor, x: &Table, docs: &Snapshot) -> Read {
     let names: Vec<&str> = x.names().iter().collect();
     let columns = x.columns().to_vec();
-    Table::from_descriptor(d, &names, x.rows(), columns, docs, &Settings::default())
+    Table::from_descriptor(
+        d,
+        &names,
+        false,
+        x.rows(),
+        columns,
+        docs,
+        &Settings::default(),
+    )
 }
 
 /// The cells with the descriptor of a table give the table, with its type, its

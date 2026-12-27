@@ -4,6 +4,8 @@
 //! not read ([`FileState`]), errors of state of the kind `file`. A file that a
 //! write does not write is a record of R8's ([`rtemis_r8::file::NotWritten`]).
 
+use std::collections::HashMap;
+
 use rtemis_r8::diagnostic::call::CallExpr;
 use rtemis_r8::diagnostic::exits::{Exit, SensitiveExit};
 use rtemis_r8::diagnostic::messages::{FactError, FactProblem, FactSource, MessageRefusal};
@@ -708,25 +710,40 @@ pub struct UnreadColumn {
     pub arrow: rtemis_r8::problem::ArrowType,
 }
 
+/// The columns of a read of a Parquet file, at least one of which r8 does not read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ColumnsUnread {
+    /// The file, as the call gives it.
+    pub file: String,
+    /// Each column that r8 does not read, in the order of the read.
+    pub unread: Vec<UnreadColumn>,
+    /// The names of the columns that r8 reads.
+    pub read: Vec<String>,
+    /// Whether the call names the columns, and does not read the whole file.
+    pub is_chosen: bool,
+}
+
 /// The columns that a refusal of a Parquet file names before it counts the
 /// others.
 const UNREAD_COLUMNS_NAMED: usize = 10;
 
-/// The record of a Parquet file that holds columns that R8 does not read
+/// The columns that a suggested read names where the file holds more than
+/// [`UNREAD_COLUMNS_NAMED`] that r8 reads.
+const FIRST_COLUMNS: usize = 3;
+
+/// The record of a read of a Parquet file that takes columns that r8 does not read
 /// (`file_unreadable`, `crate::parquet::ParquetError::Columns` of the feature
-/// `parquet`): the headline counts them and the columns that read, the detail
-/// names the first ten, each with its form, and counts the others, and the
-/// suggestion is the action that reads through Arrow every column whose Arrow
-/// type has an R8 kind, the columns that R8 reads and those of INT96 and
-/// FLOAT16 among them, and sets their types (`HostAction::ParquetReadExcept`),
-/// with the host's code where it has some. A file whose every column is left
-/// out has no suggestion.
-pub fn columns_unread_record(
-    file: &str,
-    unread: &[UnreadColumn],
-    read: u64,
-    s: &dyn Syntax,
-) -> Diagnostic {
+/// `parquet`): the headline counts them and the columns that read, and the detail names
+/// the first ten, each with its form, and counts the others.
+///
+/// The first suggestion is the call that reads the other columns by their names, or the
+/// first [`FIRST_COLUMNS`] of more than ten. A host that has code for it gets a second
+/// one, which reads through Arrow every column whose Arrow type has an r8 kind and sets
+/// their types (`HostAction::ParquetReadExcept`), where that reads more columns than the
+/// call: those of INT96 and FLOAT16, and those that the call does not name. A read whose
+/// every column is left out has no suggestion.
+pub fn columns_unread_record(c: &ColumnsUnread, s: &dyn Syntax) -> Diagnostic {
+    let (file, unread, read) = (&c.file, &c.unread, c.read.len());
     let named = &unread[..unread.len().min(UNREAD_COLUMNS_NAMED)];
     let widest = named
         .iter()
@@ -751,30 +768,20 @@ pub fn columns_unread_record(
             )
         ));
     }
-    let left_out: Vec<(String, rtemis_r8::problem::ArrowType)> = unread
-        .iter()
-        .filter(|u| !u.arrow.has_kind())
-        .map(|u| (u.name.clone(), u.arrow))
-        .collect();
-    let any_kept = read > 0 || left_out.len() < unread.len();
+    let of_read = |read: String| match c.is_chosen {
+        true => format!("`columns` names {read} of `{file}`"),
+        false => format!("`{file}` holds {read}"),
+    };
     Diagnostic {
         detail: Some(lines.join("\n")),
-        suggestions: any_kept
-            .then(|| {
-                Suggestion::action(HostAction::ParquetReadExcept {
-                    file: file.to_string(),
-                    left_out,
-                })
-            })
-            .into_iter()
-            .collect(),
+        suggestions: others_read(c, s),
         ..Diagnostic::new(
             "file_unreadable",
             rtemis_r8::diagnostic::Kind::File,
             Severity::Error,
             format!(
-                "`{file}` holds {} that R8 does not read, and {} that it reads.",
-                pluralize(unread.len() as u64, "column", "columns"),
+                "{} that R8 does not read, and {} that it reads.",
+                of_read(pluralize(unread.len() as u64, "column", "columns")),
                 match read {
                     0 => "none".to_string(),
                     n => n.to_string(),
@@ -783,6 +790,55 @@ pub fn columns_unread_record(
         )
     }
     .checked()
+}
+
+/// The suggestions of [`columns_unread_record()`].
+fn others_read(c: &ColumnsUnread, s: &dyn Syntax) -> Vec<Suggestion> {
+    use rtemis_r8::diagnostic::call::call;
+    // A choice names a column by a name that no other column has.
+    let mut columns: HashMap<&str, usize> = HashMap::new();
+    for name in c.read.iter().chain(c.unread.iter().map(|u| &u.name)) {
+        *columns.entry(name).or_default() += 1;
+    }
+    let names = c.read.iter().map(String::as_str);
+    let names: Vec<&str> = names.filter(|n| !n.is_empty() && columns[n] == 1).collect();
+    let is_whole = names.len() <= UNREAD_COLUMNS_NAMED;
+    let mut out = Vec::new();
+    if !names.is_empty() {
+        let first = if is_whole { names.len() } else { FIRST_COLUMNS };
+        let names = CallExpr::from(&names[..first]);
+        let read = call(
+            "R8::read_table",
+            &[
+                ("file", CallExpr::from(c.file.as_str())),
+                ("columns", names),
+            ],
+        );
+        out.push(Suggestion::call(
+            read,
+            match (first == c.read.len(), is_whole) {
+                (true, _) => "reads the other columns".to_string(),
+                (_, true) => format!("reads {first} of those {} columns", c.read.len()),
+                (_, false) => format!(
+                    "reads {first} of those {} columns; name more of them to read more",
+                    c.read.len()
+                ),
+            },
+        ));
+    }
+    let left_out: Vec<_> = (c.unread.iter())
+        .filter(|u| !u.arrow.has_kind())
+        .map(|u| (u.name.clone(), u.arrow))
+        .collect();
+    let reads_more = left_out.len() < c.unread.len() || !is_whole;
+    let through_arrow = HostAction::ParquetReadExcept {
+        file: c.file.clone(),
+        left_out,
+    };
+    if reads_more && !c.is_chosen && s.action(&through_arrow).is_some() {
+        out.push(Suggestion::action(through_arrow));
+    }
+    out
 }
 
 /// The reason of a read or a write of a Parquet file by a build of R8 without
@@ -1296,16 +1352,17 @@ mod tests {
             .collect();
         out.extend(states.iter().map(|x| Diagnostic::condition(x, &Neutral)));
         out.push(unread_record("`f.csv` does not read", r(), None));
-        out.push(columns_unread_record(
-            "f.parquet",
-            &[UnreadColumn {
+        let unread = ColumnsUnread {
+            file: "f.parquet".into(),
+            unread: vec![UnreadColumn {
                 name: "s".into(),
                 form: "a nested group".into(),
                 arrow: rtemis_r8::problem::ArrowType::Nested,
             }],
-            2,
-            &Neutral,
-        ));
+            read: vec!["id".into(), "x".into()],
+            is_chosen: false,
+        };
+        out.push(columns_unread_record(&unread, &Neutral));
         let mut memory = crate::memory::ReadMemory::new(
             rtemis_r8::memory::MemoryLimit::Bytes(10),
             "R8::read_table",

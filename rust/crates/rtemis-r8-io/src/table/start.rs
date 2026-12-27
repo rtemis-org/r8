@@ -57,7 +57,11 @@ pub fn read_table_start(
     };
     let (cells, is_guessed) = call.first_cells(size).map_err(|w| w.error(FUNCTION))?;
     let table = match &cells.described {
-        Some(by) => Table::without_rows(by.descriptor.contents(), None, &Snapshot::default())?,
+        Some(by) => {
+            let names: Vec<&str> = cells.header.names().iter().map(String::as_str).collect();
+            let names = cells.header.is_chosen().then_some(&names[..]);
+            Table::without_rows(by.descriptor.contents(), names, &Snapshot::default())?
+        }
         None => call.raven(cells, None)?.0.slice(0..0),
     };
     Ok(TableStart { table, is_guessed })
@@ -89,12 +93,13 @@ impl Call<'_> {
                 };
                 let csv = Csv::new(text, Options::default().delimiter(delimiter))
                     .map_err(|e| self.unreadable(e, false))?;
-                let specs = self.specs(csv.header(), by.as_ref())?;
+                let csv = self.choose(csv)?;
+                let specs = self.specs(csv.columns(), by.as_ref())?;
                 if by.is_some() {
                     let read = ColumnsRead::default();
-                    return Ok((self.whole(csv.header().to_vec(), specs, read, by)?, false));
+                    return Ok((self.whole(csv.columns().clone(), specs, read, by)?, false));
                 }
-                let header = csv.header().to_vec();
+                let header = csv.columns().clone();
                 let read = csv.read(&specs, &self.reading(Format::Csv, None, &options));
                 let read = read.map_err(|e| self.unreadable(e, false))?;
                 Ok((self.whole(header, specs, read, by)?, !is_whole))
@@ -107,14 +112,12 @@ impl Call<'_> {
     #[cfg(feature = "parquet")]
     fn no_cells(&self, options: &ReadOptions) -> Result<(Cells, bool), Worded> {
         let mut by = self.beside(Format::Parquet, self.choice())?;
-        let path = self.path.to_str();
-        let path = path.ok_or_else(|| self.unreadable("its path is not UTF-8", false))?;
-        let file = crate::parquet::Parquet::open(path).map_err(|e| self.unreadable(e, false))?;
+        let file = self.open_parquet()?;
         let of_key = matches!(self.choice(), DescriptorChoice::Own);
         if let Some(key) = file.key("r8").filter(|_| of_key) {
             by = Some(self.by(&base64_decode(key), None)?);
         }
-        let header = file.header().to_vec();
+        let header = file.columns().clone();
         let specs = self.specs(&header, by.as_ref())?;
         let read = file
             .read_no_rows(&specs, options)

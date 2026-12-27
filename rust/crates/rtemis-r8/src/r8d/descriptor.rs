@@ -715,6 +715,13 @@ impl Descriptor {
                 },
             ));
         }
+        self.check_rows(rows)
+    }
+
+    /// Checks the number of rows read, `rows`, against that of the table that the
+    /// descriptor describes.
+    pub fn check_rows(&self, rows: u64) -> Result<(), R8dError> {
+        let t = self.table();
         if rows != t.rows {
             return Err(R8dError::Differs(
                 String::new(),
@@ -771,17 +778,18 @@ impl Descriptor {
         })
     }
 
-    /// Checks the digest of each column of the table value `v` of the
-    /// descriptor's type, whose declaration `lookup` gives, against the
-    /// descriptor's, with `threads` threads, and refuses the columns whose
-    /// cells differ ([`Differ::Cells`]).
+    /// Checks the digest of each column of the table value `v` of the type `q`,
+    /// whose declaration `lookup` gives, against the descriptor's of the column
+    /// of its name, with `threads` threads, and refuses the columns whose cells
+    /// differ ([`Differ::Cells`]). `v` holds every column described, or some of
+    /// them, of which it is a raven where the descriptor's type requires another.
     pub fn check_cells<'a, A: Access<'a>>(
         &self,
         v: A,
+        q: &QualifiedName,
         lookup: &dyn TypeLookup,
         threads: usize,
     ) -> Result<(), R8dError> {
-        let q = &self.contents.type_name;
         let Some(TypeDef::Table(def)) = lookup.find(q) else {
             return Err(super::undeclared(q));
         };
@@ -793,13 +801,16 @@ impl Descriptor {
             .table_metadata(&def.columns, &t)
             .map_err(|e| host_form_error(&place, e))?;
         let digests = crate::hash::column_digests(&def.columns, &t, Some(&meta), v, threads);
+        let described = self.table().columns.iter().map(|c| c.name.as_str());
+        let notes: HashMap<&str, &Note> = described.zip(&self.notes).collect();
+        let is_same =
+            |name: &str, d: &[u8; 32]| notes.get(name).is_some_and(|note| note.digest == *d);
         let differ: Vec<String> = t
             .columns
             .iter()
             .zip(&digests)
-            .zip(&self.notes)
-            .filter(|((_, d), note)| **d != note.digest)
-            .map(|(((name, _), _), _)| name.to_string())
+            .filter(|((name, _), d)| !is_same(name, d))
+            .map(|((name, _), _)| name.to_string())
             .collect();
         if differ.is_empty() {
             Ok(())

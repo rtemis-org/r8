@@ -3887,6 +3887,13 @@
                 "na_quoted": {
                   "type": "boolean"
                 },
+                "chosen": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string"
+                  }
+                },
                 "keep_text_in": {
                   "type": "array",
                   "uniqueItems": true,

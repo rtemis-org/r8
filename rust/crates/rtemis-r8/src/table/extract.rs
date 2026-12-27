@@ -42,6 +42,8 @@ pub enum ExtractCall {
     Join,
     /// A read of a file of R8, `r8read()`.
     Read,
+    /// A read of a table file by its descriptor, `r8read_table()`.
+    ReadTable,
 }
 
 /// The rows of `x` that an extract keeps, each by its position from 0.
@@ -60,7 +62,8 @@ pub enum Rows<'a> {
 impl ExtractCall {
     /// The qualified name of the call's function: `base::[` for an index, R's
     /// name of its operator, and `R8::select`, `R8::drop`, `R8::filter`,
-    /// `R8::sort`, `R8::deduplicate`, `R8::join`, and `R8::read`.
+    /// `R8::sort`, `R8::deduplicate`, `R8::join`, `R8::read`, and
+    /// `R8::read_table`.
     pub fn function(self) -> &'static str {
         match self {
             ExtractCall::Index => "base::[",
@@ -71,6 +74,7 @@ impl ExtractCall {
             ExtractCall::Deduplicate => "R8::deduplicate",
             ExtractCall::Join => "R8::join",
             ExtractCall::Read => "R8::read",
+            ExtractCall::ReadTable => "R8::read_table",
         }
     }
 }
@@ -927,6 +931,7 @@ mod tests {
             (ExtractCall::Deduplicate, "R8::deduplicate"),
             (ExtractCall::Join, "R8::join"),
             (ExtractCall::Read, "R8::read"),
+            (ExtractCall::ReadTable, "R8::read_table"),
         ];
         for (call, function) in calls {
             assert_eq!(call.function(), function);

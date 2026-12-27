@@ -149,7 +149,7 @@ fn a_file_with_columns_without_an_r8_kind_is_refused_with_each() {
     use rtemis_r8::problem::ArrowType;
     use rtemis_r8_io::parquet::UnreadColumn;
     let refused = |name: &str| match Parquet::open(&fixture(name)) {
-        Err(ParquetError::Columns { unread, read, .. }) => (unread, read),
+        Err(ParquetError::Columns(c)) => (c.unread, c.read),
         Err(e) => panic!("{name}: {e}"),
         Ok(_) => panic!("{name} opens"),
     };
@@ -166,7 +166,7 @@ fn a_file_with_columns_without_an_r8_kind_is_refused_with_each() {
                 column("l", "a nested group", ArrowType::Nested),
                 column("ts", "INT96", ArrowType::Timestamp),
             ],
-            2
+            vec!["id".to_string(), "x".to_string()]
         )
     );
     for (file, name, form, arrow) in [
@@ -196,17 +196,56 @@ fn a_file_with_columns_without_an_r8_kind_is_refused_with_each() {
     ));
 }
 
-/// The record names the first ten columns with their forms and counts the
-/// others. R's suggestion reads through arrow every column whose Arrow type
-/// has an R8 kind: the columns other than those left out, by name, or by a
-/// test of their Arrow types where more than ten are left out, and the whole
-/// file where none is; the host-neutral syntax words it without code. A file
-/// whose every column is left out has no suggestion.
+/// A choice reads the columns that it names, in the order given, past the nested columns
+/// that stand between them, and refuses a column that does not read, with what it reads
+/// of the choice, and a name that the file lacks.
+#[test]
+fn a_choice_of_columns_reads_the_others_of_a_file() {
+    let names = |of: &[&str]| of.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+    let open =
+        |of: &[&str]| Parquet::open_columns(&fixture("arrow_unread.parquet"), Some(&names(of)));
+    let p = open(&["x", "id"]).unwrap();
+    assert_eq!(p.header(), names(&["x", "id"]));
+    assert_eq!(p.columns().of_file().len(), 5);
+    let specs = vec![ColumnSpec::new(Kind::Infer); 2];
+    let read = p.read(&specs, &ReadOptions::default()).unwrap();
+    assert_eq!(doubles(&read.columns[0]), [Some(1.5), Some(2.5)]);
+    assert!(matches!(&read.columns[1], Column::Integer(x) if x[..] == [1, 2]));
+    let one = Parquet::stored_need(&open(&["x"]).unwrap()).total();
+    assert!(one < p.stored_need().total());
+    match open(&["x", "ts"]) {
+        Err(ParquetError::Columns(c)) => {
+            assert_eq!((c.unread.len(), &c.read), (1, &names(&["x"])));
+            let d = rtemis_r8_io::records::columns_unread_record(&c, &rtemis_r8::problem::RSyntax);
+            assert!(d.headline.starts_with("`columns` names 1 column of `"));
+            assert_eq!(d.suggestions.len(), 1);
+        }
+        _ => panic!("INT96 does not read"),
+    }
+    for asked in [&["idd"][..], &["x", "x"]] {
+        assert!(matches!(open(asked), Err(ParquetError::Choice(_))));
+    }
+}
+
+/// The record names the first ten columns with their forms and counts the others, and
+/// suggests the call that reads the columns that r8 reads, by name, or the first three of
+/// more than ten. R's second suggestion reads through arrow every column whose Arrow type
+/// has an r8 kind, where the call reads fewer: the columns other than those left out, by
+/// name, or by a test of their Arrow types where more than ten are left out, and the whole
+/// file where none is. A file whose every column is left out has no suggestion.
 #[test]
 fn the_refusal_of_unread_columns_suggests_a_read_of_the_others() {
-    use rtemis_r8::problem::{ArrowType, Neutral, RSyntax};
-    use rtemis_r8_io::parquet::UnreadColumn;
-    use rtemis_r8_io::records::columns_unread_record;
+    use rtemis_r8::problem::{ArrowType, Neutral, RSyntax, Syntax};
+    use rtemis_r8_io::parquet::{ColumnsUnread, UnreadColumn};
+    let columns_unread_record = |unread: &[UnreadColumn], read: usize, s: &dyn Syntax| {
+        let c = ColumnsUnread {
+            file: "f.parquet".into(),
+            unread: unread.to_vec(),
+            read: (1..=read).map(|i| format!("c{i}")).collect(),
+            is_chosen: false,
+        };
+        rtemis_r8_io::records::columns_unread_record(&c, s)
+    };
     let column = |n: String, f: &str, arrow: ArrowType| UnreadColumn {
         name: n,
         form: f.to_string(),
@@ -217,19 +256,24 @@ fn the_refusal_of_unread_columns_suggests_a_read_of_the_others() {
         column("ts".into(), "INT96", ArrowType::Timestamp),
     ];
     assert_eq!(
-        columns_unread_record("f.parquet", &few, 3, &RSyntax).render(&RSyntax),
+        columns_unread_record(&few, 3, &RSyntax).render(&RSyntax),
         "`f.parquet` holds 2 columns that R8 does not read, and 3 that it reads. \
          [file_unreadable]\n  \
          `s`   a nested group\n  \
          `ts`  INT96\n  \
-         Suggestion: read through Arrow the columns whose Arrow type has an R8 kind, then \
+         Suggestion: r8read_table(\"f.parquet\", columns = c(\"c1\", \"c2\", \"c3\")) reads \
+         the other columns;\n              \
+         read through Arrow the columns whose Arrow type has an R8 kind, then \
          set their types: d <- arrow::open_dataset(\"f.parquet\"); x <- as.data.frame(d[, \
          setdiff(names(d), c(\"s\"))]); r8set_types(x, types = )"
     );
-    // The host-neutral syntax words the action without code.
+    // A host without Arrow gets the call alone, of the first three of many columns.
+    let d = columns_unread_record(&few, 12, &Neutral);
+    assert_eq!(d.suggestions.len(), 1);
     assert_eq!(
-        columns_unread_record("f.parquet", &few, 3, &Neutral).suggestions[0].text(&Neutral),
-        "read through Arrow the columns whose Arrow type has an R8 kind, then set their types"
+        d.suggestions[0].text(&Neutral),
+        "read_table(\"f.parquet\", columns = [\"c1\", \"c2\", \"c3\"]) reads 3 of \
+         those 12 columns; name more of them to read more"
     );
     // Every unread column has an R8 kind through Arrow: the whole file reads.
     let kinds = vec![
@@ -240,8 +284,7 @@ fn the_refusal_of_unread_columns_suggests_a_read_of_the_others() {
             ArrowType::HalfFloat,
         ),
     ];
-    let code =
-        columns_unread_record("f.parquet", &kinds, 0, &RSyntax).suggestions[0].text(&RSyntax);
+    let code = columns_unread_record(&kinds, 0, &RSyntax).suggestions[0].text(&RSyntax);
     assert!(
         code.ends_with("x <- arrow::read_parquet(\"f.parquet\"); r8set_types(x, types = )"),
         "{code}"
@@ -249,14 +292,14 @@ fn the_refusal_of_unread_columns_suggests_a_read_of_the_others() {
     let many: Vec<UnreadColumn> = (1..=12)
         .map(|i| column(format!("n{i}"), "a nested group", ArrowType::Nested))
         .collect();
-    let d = columns_unread_record("f.parquet", &many, 3, &RSyntax);
+    let d = columns_unread_record(&many, 11, &RSyntax);
     let detail = d.detail.unwrap();
     assert!(
         detail.contains("`n10`") && !detail.contains("`n11`"),
         "{detail}"
     );
     assert!(detail.ends_with("  and 2 other columns"), "{detail}");
-    let code = d.suggestions[0].text(&RSyntax);
+    let code = d.suggestions[1].text(&RSyntax);
     assert!(
         code.contains("names(d)[vapply(d$schema$fields, function(f) f$type$num_fields == 0L, NA)]")
             && !code.contains("n11"),
@@ -267,8 +310,7 @@ fn the_refusal_of_unread_columns_suggests_a_read_of_the_others() {
     mixed.push(column("tm".into(), "TIME", ArrowType::Time));
     mixed.push(column("b".into(), "a raw BYTE_ARRAY", ArrowType::Binary));
     mixed.push(column("u".into(), "INT32 (Unknown)", ArrowType::Null));
-    let code =
-        columns_unread_record("f.parquet", &mixed, 3, &RSyntax).suggestions[0].text(&RSyntax);
+    let code = columns_unread_record(&mixed, 11, &RSyntax).suggestions[1].text(&RSyntax);
     assert!(
         code.contains(
             "function(f) f$type$num_fields == 0L && !inherits(f$type, c(\"Time32\", \
@@ -279,14 +321,13 @@ fn the_refusal_of_unread_columns_suggests_a_read_of_the_others() {
     // A type outside the groups is named, however many columns are left out.
     let mut other = many.clone();
     other.push(column("o".into(), "INT64 (Bson)", ArrowType::Other));
-    let code =
-        columns_unread_record("f.parquet", &other, 3, &RSyntax).suggestions[0].text(&RSyntax);
+    let code = columns_unread_record(&other, 11, &RSyntax).suggestions[1].text(&RSyntax);
     assert!(
         code.contains("\"n12\", \"o\"))") && !code.contains("vapply"),
         "{code}"
     );
     // No column reads: no suggestion.
-    let d = columns_unread_record("f.parquet", &many, 0, &RSyntax);
+    let d = columns_unread_record(&many, 0, &RSyntax);
     assert_eq!(
         d.headline,
         "`f.parquet` holds 12 columns that R8 does not read, and none that it reads."
