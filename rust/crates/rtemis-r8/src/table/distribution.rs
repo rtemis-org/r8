@@ -255,31 +255,47 @@ impl Distribution {
         if is_sensitive {
             return Err(NoDistribution::Sensitive);
         }
+        match among {
+            Some(marks) => Distribution::counted::<_, 2>(ty, cells, n, marks),
+            None => Distribution::counted::<_, 1>(ty, cells, n, &[]),
+        }
+    }
+
+    /// [`Distribution::of()`] of a column that is not sensitive, by `GROUPS` groups of rows:
+    /// every row, and with 2 those that `marks` marks. The loop over the cells is compiled
+    /// for each number, so that a call without marks tests none at a cell.
+    fn counted<'a, A: Access<'a>, const GROUPS: usize>(
+        ty: &FieldType,
+        cells: A,
+        n: usize,
+        marks: &[bool],
+    ) -> Result<Distribution, NoDistribution> {
         let ty = match ty {
             FieldType::Option { inner, .. } => inner.as_ref(),
             ty => ty,
         };
-        let mut tally = Tally {
-            marks: among,
-            ..Tally::default()
+        let mut tally = Tally::<GROUPS> {
+            marks,
+            groups: std::array::from_fn(|_| Counting::default()),
+            is_unread: false,
         };
         let whole = |x: Read<Option<i64>>| x.map(|x| x.map(|x| x as f64));
         let classes = match ty {
             FieldType::Double(_) => {
                 cells.each_double(n, |i, x| tally.double(i, x));
-                number_bins(&tally.every_row.values, false)
+                number_bins(&tally.groups[0].values, false)
             }
             FieldType::Integer(_) => {
                 cells.each_integer(n, |i, x| tally.add(i, whole(x)));
-                number_bins(&tally.every_row.values, true)
+                number_bins(&tally.groups[0].values, true)
             }
             FieldType::Date => {
                 cells.each_date(n, |i, x| tally.add(i, whole(x)));
-                calendar_bins(&tally.every_row.values, true)
+                calendar_bins(&tally.groups[0].values, true)
             }
             FieldType::CivilDatetime => {
                 cells.each_civil_datetime(n, |i, x| tally.add(i, whole(x)));
-                calendar_bins(&tally.every_row.values, false)
+                calendar_bins(&tally.groups[0].values, false)
             }
             FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
                 // An unset zone, and a name that the database lacks, read as UTC.
@@ -292,7 +308,7 @@ impl Distribution {
                 cells.each_datetime(n, |i, x| {
                     tally.add(i, x.map(|x| x.map(|x| civil(x) as f64)));
                 });
-                calendar_bins(&tally.every_row.values, false)
+                calendar_bins(&tally.groups[0].values, false)
             }
             FieldType::Logical => {
                 tally.set_levels(2);
@@ -304,17 +320,18 @@ impl Distribution {
                 Classes::Levels(["false", "true"].map(str::to_string).into())
             }
             FieldType::Character(_) => {
-                // The cells of each text, in every row and in the rows marked.
-                let mut count: HashMap<Cow<'a, str>, [u64; 2]> = HashMap::new();
+                // The cells of each text in each group.
+                let mut count: HashMap<Cow<'a, str>, [u64; GROUPS]> = HashMap::new();
                 cells.each_character(n, |i, x| {
                     if let Some(x) = tally.seen(i, x) {
-                        let [every_row, among] = count.entry(x).or_default();
-                        *every_row += 1;
-                        *among += u64::from(tally.is_marked(i));
+                        let counts = count.entry(x).or_insert([0; GROUPS]);
+                        for (group, count) in counts.iter_mut().enumerate() {
+                            *count += u64::from(tally.holds(group, i));
+                        }
                     }
                 });
                 let (texts, counts) = by_text(count);
-                for (group, k) in [(&mut tally.every_row, 0), (&mut tally.among, 1)] {
+                for (k, group) in tally.groups.iter_mut().enumerate() {
                     group.counted.counts = counts.iter().map(|c| c[k]).collect();
                 }
                 Classes::Levels(texts)
@@ -338,9 +355,13 @@ impl Distribution {
             return Err(NoDistribution::Unread);
         }
         let has_statistics = matches!(ty, FieldType::Double(_) | FieldType::Integer(_));
-        let marked = among.map(|marks| marks.iter().filter(|is| **is).count());
-        let among = marked.map(|rows| tally.among.group(&classes, rows, false));
-        let every_row = tally.every_row.group(&classes, n, has_statistics);
+        let mut groups = tally.groups.into_iter();
+        let mut group = |rows, has_statistics| {
+            let group = groups.next()?;
+            Some(group.group(&classes, rows, has_statistics))
+        };
+        let every_row = group(n, has_statistics).expect("the group of every row");
+        let among = group(marks.iter().filter(|is| **is).count(), false);
         Ok(Distribution {
             classes,
             merged: 0,
@@ -432,26 +453,26 @@ impl Counting {
     }
 }
 
-/// The cells of a column while they are read: those of every row, and those of the rows
-/// that `marks` marks, where the call names any.
-#[derive(Default)]
-struct Tally<'m> {
-    marks: Option<&'m [bool]>,
-    every_row: Counting,
-    among: Counting,
+/// The cells of a column while they are read: those of every row, and, where `GROUPS` is 2,
+/// those of the rows that `marks` marks.
+struct Tally<'m, const GROUPS: usize> {
+    marks: &'m [bool],
+    groups: [Counting; GROUPS],
     is_unread: bool,
 }
 
-impl Tally<'_> {
-    fn is_marked(&self, row: usize) -> bool {
-        self.marks.is_some_and(|marks| marks[row])
+impl<const GROUPS: usize> Tally<'_, GROUPS> {
+    /// Whether the group at `group` holds the row `row`.
+    fn holds(&self, group: usize, row: usize) -> bool {
+        group == 0 || self.marks[row]
     }
 
     /// Applies `f` to each group that holds the row `row`.
     fn each(&mut self, row: usize, f: impl Fn(&mut Counting)) {
-        f(&mut self.every_row);
-        if self.is_marked(row) {
-            f(&mut self.among);
+        for group in 0..GROUPS {
+            if self.holds(group, row) {
+                f(&mut self.groups[group]);
+            }
         }
     }
 
@@ -492,7 +513,7 @@ impl Tally<'_> {
 
     /// Counts the cells of a column of `n` levels.
     fn set_levels(&mut self, n: usize) {
-        for group in [&mut self.every_row, &mut self.among] {
+        for group in &mut self.groups {
             group.counted.counts = vec![0; n];
         }
     }
@@ -811,10 +832,12 @@ fn calendar_bins(values: &[f64], is_days: bool) -> Classes {
     bins(&at.iter().map(edge).collect::<Vec<_>>(), labels)
 }
 
-/// The distinct texts with the counts of each, by falling count in every row, the first of
-/// the two, and then in the order of their code points.
-fn by_text(count: HashMap<Cow<'_, str>, [u64; 2]>) -> (Vec<String>, Vec<[u64; 2]>) {
-    let mut texts: Vec<(Cow<'_, str>, [u64; 2])> = count.into_iter().collect();
+/// The distinct texts with the counts of each, by falling count in every row, the first
+/// group, and then in the order of their code points.
+fn by_text<const GROUPS: usize>(
+    count: HashMap<Cow<'_, str>, [u64; GROUPS]>,
+) -> (Vec<String>, Vec<[u64; GROUPS]>) {
+    let mut texts: Vec<(Cow<'_, str>, [u64; GROUPS])> = count.into_iter().collect();
     texts.sort_by(|a, b| b.1[0].cmp(&a.1[0]).then_with(|| a.0.cmp(&b.0)));
     (texts.into_iter())
         .map(|(text, count)| (text.into_owned(), count))
