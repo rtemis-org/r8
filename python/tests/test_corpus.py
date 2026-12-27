@@ -52,6 +52,8 @@ OPERATIONS = {
     "deduplicate",
     "pairwise_cor",
     "rename",
+    "set_levels",
+    "rename_levels",
     "bind",
     "convert",
     "filter",

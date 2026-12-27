@@ -69,7 +69,7 @@ fn key(name: &str) -> &'static str {
         | "allow_exact_matches"
         | "reorder_levels"
         | "convert_zones" => "flag",
-        "names_from" | "names_to" | "values_to" | "separator" | "suffix_y" => "string",
+        "column" | "names_from" | "names_to" | "values_to" | "separator" | "suffix_y" => "string",
         "asof" | "asof_y" | "point" | "point_y" => "string",
         "verbosity" | "max_columns" => "count",
         "memory_limit" => "bytes",
@@ -708,6 +708,21 @@ pub fn table_verb<'py>(
             }
             let (from, to) = (a.names("from")?, a.names("to")?);
             run(&|| x.rename(&texts(&from), &texts(&to), settings))
+        }
+        "set_levels" => {
+            let (column, levels) = (
+                a.checked("column")?.extract::<String>()?,
+                a.names_given("levels")?,
+            );
+            run(&|| x.set_levels(&column, levels.as_deref().map(texts).as_deref(), settings))
+        }
+        "rename_levels" => {
+            let (column, from, to) = (
+                a.checked("column")?.extract::<String>()?,
+                a.names("from")?,
+                a.names("to")?,
+            );
+            run(&|| x.rename_levels(&column, &texts(&from), &texts(&to), settings))
         }
         _ => unreachable!("the method `{verb}`"),
     };

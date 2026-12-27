@@ -2828,14 +2828,12 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "factor",
-                "levels": [
-                  "x",
-                  "y"
-                ]
-              }
+              "kind": "factor",
+              "levels": [
+                "x",
+                "y"
+              ],
+              "missing": true
             }
           }
         ],
@@ -2858,11 +2856,11 @@
           }
         ],
         "stored_types": [
-          "optional factor {\"x\", \"y\"}"
+          "factor {\"x\", \"y\"} or missing"
         ],
         "keeps_identity": true,
         "types": [
-          "optional factor {\"x\", \"y\"}"
+          "factor {\"x\", \"y\"} or missing"
         ],
         "units": [
           null

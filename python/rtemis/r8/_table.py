@@ -219,9 +219,10 @@ class Table(_core.TableValue, metaclass=TableMeta):
         group by the columns `by`. The texts of a column are a list, one for each row, and
         one text for every row stands in double quotes within the string: `'"north"'`,
         since `"north"` reads the column `north`. A template string takes a text of the
-        program as it is, `t"{site}"`. A column that the class declares keeps
-        its type, and its values are checked; a table takes another column where its class
-        is `open`.
+        program as it is, `t"{site}"`. A categorical column stores a computed text as the
+        level that it names, and one whose type takes any levels refuses it. A column that
+        the class declares keeps its type, and its values are checked; a table takes another
+        column where its class is `open`.
 
         Of a column that the class does not declare, a dictionary by column states the type
         and the facts::
@@ -678,6 +679,48 @@ class Table(_core.TableValue, metaclass=TableMeta):
         """
         names: dict[str, Any] = {"from": from_, "to": to}
         return _core.table_verb(self, "rename", **names, verbosity=verbosity)
+
+    def set_levels(
+        self,
+        column: str,
+        levels: str | Sequence[str] | None = None,
+        *,
+        verbosity: int = 1,
+    ) -> Self:
+        """The table whose column `column`, of texts or categorical, is categorical with
+        exactly the levels `levels`, in their order::
+
+            visits.set_levels("arm", ["placebo", "low", "high"])
+
+        Each cell keeps its text, and a missing cell stays missing. A level that cells hold must be
+        in `levels`; one that no cell holds is removed, with a message. A call without
+        `levels` is refused with the levels or the texts that the column holds. The levels
+        that the class declares cannot change. `verbosity=0` silences the messages.
+        """
+        return _core.table_verb(
+            self, "set_levels", column=column, levels=levels, verbosity=verbosity
+        )
+
+    def rename_levels(
+        self,
+        column: str,
+        from_: str | Sequence[str],
+        to: str | Sequence[str] = (),
+        /,
+        *,
+        verbosity: int = 1,
+    ) -> Self:
+        """The table whose categorical column `column` has the level `from_` under the name
+        `to`; two lists rename several levels, pair by pair::
+
+            visits.rename_levels("arm", ["P", "pbo"], ["placebo", "placebo"])
+
+        Levels of one new name become one level, at the place of the first of them. A new
+        name that another level has is refused with the call that merges the two. The levels
+        that the class declares cannot change. `verbosity=0` silences the messages.
+        """
+        names: dict[str, Any] = {"column": column, "from": from_, "to": to}
+        return _core.table_verb(self, "rename_levels", **names, verbosity=verbosity)
 
 
 def keys_of(declaration: _core.TableDeclaration) -> dict[str, Any]:

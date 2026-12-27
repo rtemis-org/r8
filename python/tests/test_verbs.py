@@ -276,6 +276,53 @@ def test_rename_takes_one_name_or_lists() -> None:
     raised(r8.ValidationError, x.rename, "bmi")
 
 
+def levels(x: Any, column: str) -> tuple[str, ...]:
+    """The levels of the column `column`, in order."""
+    return x[column].levels
+
+
+def test_set_levels_states_the_levels_in_order(messages: list[str]) -> None:
+    x = labs().set({"site": ["north", None, "south"]})
+    y = x.set_levels("site", ["south", "north", "west"])
+    assert_type(y, r8.Table)
+    assert type(y) is type(x)
+    assert levels(y, "site") == ("south", "north", "west")
+    assert list(y.sort("site")["id"]) == ["c", "a", "b"]
+    assert not messages
+    z = y.set_levels("site", ("north", "south"))
+    assert levels(z, "site") == ("north", "south")
+    assert '"west"' in messages[0]
+    y.set_levels(column="site", levels=["north", "south"], verbosity=0)
+    assert len(messages) == 1
+    text = raised(r8.ValidationError, x.set_levels, "site")
+    assert 'x.set_levels("site", levels=["north", "south"])' in text
+    assert "(1 cell)" in raised(r8.ValidationError, y.set_levels, "site", "north")
+    raised(r8.ColumnNotFoundError, x.set_levels, "sites", ["north"])
+    names: Any = ["site", "id"]
+    raised(TypeError, x.set_levels, names, ["north"])
+
+
+def test_rename_levels_takes_one_name_or_lists() -> None:
+    x = labs().set({"site": ["n", None, "s"]}).set_levels("site", ["n", "s"])
+    y = x.rename_levels("site", "n", "north")
+    assert_type(y, r8.Table)
+    assert type(y) is type(x)
+    assert levels(y, "site") == ("north", "s")
+    one = x.rename_levels("site", ["n", "s"], ["Oslo", "Oslo"])
+    assert levels(one, "site") == ("Oslo",)
+    text = raised(r8.ValidationError, x.rename_levels, "site", "n", "s")
+    assert 'x.rename_levels("site", ["n", "s"], ["s", "s"])' in text
+    raised(r8.ValidationError, x.rename_levels, "site", "north", "n")
+
+
+def test_a_computed_text_is_stored_as_the_level_that_it_names() -> None:
+    x = labs().set({"site": ["n", None, "s"]}).set_levels("site", ["n", "s"])
+    y = x.set({"site": 'if age > 50 { "n" } else { "s" }'})
+    assert levels(y, "site") == ("n", "s")
+    assert list(y["site"]) == ["s", "n", "n"]
+    raised(r8.ValidationError, x.set, {"site": '"west"'})
+
+
 def test_a_result_keeps_the_marks_of_sensitive_columns() -> None:
     x = labs()
     for made in (x.filter("age > 0"), x.sort("age"), x.select(["id", "crp"])):
