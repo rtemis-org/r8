@@ -95,11 +95,12 @@
 #' `log2()`, `log1p()`, `exp()`, `floor()`, `ceiling()`, `trunc()`, `round()`,
 #' `as_integer()`, `as_double()`,
 #' `min()`, `max()`, `pmin()`, `pmax()`, `sum()`, `mean()`, `median()`,
-#' `quantile()`, `sd()`, `var()`, `cor()`, `n()`, `count()`, `na_count()`, `n_distinct()`,
+#' `quantile()`, `sd()`, `var()`, `cor()`, `rank()`, `n()`, `count()`, `na_count()`, `n_distinct()`,
 #' `first()`, `last()`, `all()`, `any()`, `subset()`, `is_subsequence()`,
 #' `disjoint()`, `in_bounds()`, `non_decreasing()`, `non_increasing()`,
 #' `paste0()` or `concat()`, `c()` of constants, `NA`, and `val()`; in an
-#' expression of [calc()], [each()]. `na.rm = TRUE` in an aggregate other than `n()` and `na_count()`
+#' expression of [calc()], [each()]. `na.rm = TRUE` in an aggregate other than `n()`,
+#' `na_count()`, and `rank()`
 #' leaves out the missing cells of a table's column.
 #'
 #' `contains(x, part)`, `starts_with(x, prefix)`, and `ends_with(x, suffix)` search the strings
@@ -941,7 +942,7 @@ each_call <- function(s) {
 #'   `last()`, `pmin()`, `pmax()`, `if`, and `coalesce()`).
 #' * Double: a double operand, a double constant (`1`), `/`, `^`, a root, a
 #'   logarithm, `exp()`, the roundings, `mean()`, `median()`, `quantile()`,
-#'   `sd()`, `var()`, `cor()`, `as_double()`, and `parse_double()`.
+#'   `sd()`, `var()`, `cor()`, `rank()`, `as_double()`, and `parse_double()`.
 #' * An integer outside R's integers is an error of its row; `as_double(x) * y`
 #'   computes in doubles.
 #'
@@ -961,7 +962,7 @@ each_call <- function(s) {
 #'   `abs()`, `floor()`, `ceiling()`, `trunc()`, `round()`, `pmin()`, `pmax()`,
 #'   `if`, and `coalesce()`.
 #' * No unit: `*`, `/`, `^`, `sqrt()`, the logarithms, `exp()`, `sign()`,
-#'   `var()`, `cor()`, and the counts.
+#'   `var()`, `cor()`, `rank()`, and the counts.
 #'
 #' @section Aggregates:
 #' An aggregate reads whole columns: over all rows, or over the rows of each group
@@ -981,6 +982,10 @@ each_call <- function(s) {
 #'   Pearson's, or Spearman's, of the ranks, with `coefficient = "spearman"`. R's `method`
 #'   and `use` are refused, with `coefficient` and `na.rm` in their place.
 #'   [r8pairwise_cor()] gives a table with one row for each pair of columns.
+#' * `rank(x)`: the place of each cell of `x` in ascending order, from 1, as a double, one
+#'   value for each row: `calc(rank(crp))` in [r8set()], and `rule(rank(-crp) <= 3)` in
+#'   [r8filter()] for the three largest. Equal cells have the mean of their places. `x` holds
+#'   numbers, dates, or date-times, or is an ordered factor.
 #' * `min()` and `max()`: the least and the greatest value of one column. `pmin()`
 #'   and `pmax()` compare the cells of each row, over several columns.
 #' * `first()` and `last()`: the cell of the first and the last row, of the
@@ -992,6 +997,9 @@ each_call <- function(s) {
 #'   `last()` of a missing first or last cell.
 #' * `na.rm = TRUE` leaves the missing cells out, and `na_count()` takes none. `cor()`
 #'   leaves out the rows where one of its two columns is missing or `NaN`.
+#' * `rank()` of a missing cell is missing, and that of `NaN` is `NaN`. Neither counts among
+#'   the places of the others, as with `na.last = "keep"` of R's `rank()`, so `rank()` takes
+#'   no `na.rm`.
 #' * With no cell left, `sum()`, `n_distinct()`, and `na_count()` are 0, and the
 #'   others are missing, as are `sd()` and `var()` of one cell. `cor()` is missing for
 #'   fewer than two rows, and where the numbers of a column are all equal.

@@ -989,7 +989,7 @@ mod tests {
         );
         assert_eq!(
             at("labs |> set({ratio: crp / age}) |> filter(log(ra‸"),
-            ["ratio"]
+            ["ratio", "rank("]
         );
         assert_eq!(
             at("labs |> join(sites |> filter(‸"),

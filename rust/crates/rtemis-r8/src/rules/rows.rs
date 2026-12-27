@@ -56,7 +56,9 @@ use crate::name::Name;
 use crate::name::QualifiedName;
 use crate::name_index::{self, NameIndex};
 use crate::problem::Segment;
-use crate::table::keys::NAN_KEY;
+use crate::table::keys::{
+    MISSING_KEY, NAN_KEY, RANKS, average_ranks, double_key, integer_key, level_key,
+};
 
 /// The part of the memory that an expression keeps for each level of a factor.
 const LEVELS: &str = "the levels of the factor";
@@ -1428,7 +1430,9 @@ enum Column<'a, A> {
     Date(A),
     Datetime(A),
     Civil(A),
-    Factor(Factor<'a, A>),
+    /// A factor, with the place of each level in the declared order where the host's levels
+    /// are an encoding of the labels.
+    Factor(Factor<'a, A>, Option<Vec<i32>>),
     Absent,
 }
 
@@ -1831,7 +1835,8 @@ enum Found<'e> {
     Call(&'e QualifiedName, &'e [CallArg], Kind),
 }
 
-/// An aggregate's value for each group, and its state, 0 where it has a value.
+/// An aggregate's value for each group, or `rank()`'s for each row, and its state, 0 where
+/// it has a value.
 pub(super) struct Aggregated {
     pub(super) values: Values,
     pub(super) states: Vec<u8>,
@@ -2264,7 +2269,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     /// host holds them as one array, with the number of its levels.
     pub(super) fn factor_codes(&self, k: usize) -> Option<(&[i32], usize)> {
         match &self.columns[k] {
-            Column::Factor(f) => f
+            Column::Factor(f, _) => f
                 .codes
                 .slice()
                 .filter(|x| x.len() >= self.rows)
@@ -2328,7 +2333,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     /// The levels of the column `k` of a factor, in order.
     pub(super) fn levels(&self, k: usize) -> Option<&[Cow<'a, str>]> {
         match &self.columns[k] {
-            Column::Factor(f) => Some(&f.levels),
+            Column::Factor(f, _) => Some(&f.levels),
             _ => None,
         }
     }
@@ -2355,7 +2360,11 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             t @ (FieldType::Factor { .. } | FieldType::FactorOpen { .. }) => {
                 let (levels, ordered) = t.factor_parts().unwrap_or((None, false));
                 match a.factor(levels, ordered) {
-                    Ok(f) => Column::Factor(f),
+                    Ok(f) => {
+                        let declared = levels.filter(|_| ordered && !f.stated);
+                        let places = declared.map(|declared| places_in(&f.levels, declared));
+                        Column::Factor(f, places)
+                    }
                     Err(_) => Column::Absent,
                 }
             }
@@ -2488,7 +2497,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 }
                 instants(out, of)
             }
-            Column::Factor(f) => Block::Label(
+            Column::Factor(f, _) => Block::Label(
                 match f.codes.slice() {
                     Some(x) => Cow::Borrowed(&x[lo..hi]),
                     None => {
@@ -2529,6 +2538,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         }
         if op == Op::Cor {
             return self.correlation(operands, skip);
+        }
+        if op == Op::Rank {
+            return self.ranks(&operands[0]);
         }
         // A column that the host holds as one array: a kernel over its rows.
         if matches!(op, Op::Sum | Op::Mean | Op::Min | Op::Max)
@@ -2918,6 +2930,14 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             Expr::Lit(Scalar::Null) => Ok(Block::Nothing(MISSING)),
             Expr::Lit(s) => Ok(Block::One(s.clone())),
             Expr::Cell(k) => Ok(self.cells(*k, lo, hi)),
+            Expr::Aggregate {
+                op: Op::Rank, at, ..
+            } => {
+                let of = &self.aggregates[*at];
+                let states = &of.states[lo..hi];
+                let states = states.iter().any(|&s| s != 0).then(|| states.to_vec());
+                Ok(values_of(of, lo..hi, states))
+            }
             Expr::Aggregate { at, .. } | Expr::Call { at, .. } => {
                 Ok(self.aggregate_block(&self.aggregates[*at], lo, hi))
             }
@@ -3237,6 +3257,78 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         }
         Ok(Aggregated {
             values: Values::Numbers(values),
+            states,
+        })
+    }
+
+    /// `rank()` of the operand `e`, a value for each row: the place of its cell in
+    /// ascending order among the cells of its group, or of the table, from 1. Equal cells
+    /// have the mean of their places. A missing cell stays missing, `NaN` stays `NaN`, a
+    /// cell with an error keeps it, and none of them is counted.
+    fn ranks(&self, e: &Expr) -> Result<Aggregated, RowsNotEvaluated> {
+        let mut keys: Vec<u64> = try_with_capacity(self.rows, RANKS)?;
+        let mut states: Vec<u8> = try_zeros(self.rows, STATES)?;
+        // The levels of a factor in their order, where the codes of the host have another.
+        let places = match e {
+            Expr::Cell(k) => match &self.columns[*k] {
+                Column::Factor(_, places) => places.as_deref(),
+                _ => None,
+            },
+            _ => None,
+        };
+        self.over_groups.set(false);
+        for lo in (0..self.rows).step_by(BLOCK) {
+            crate::progress::tick_block();
+            let hi = (lo + BLOCK).min(self.rows);
+            let b = self.block(e, lo, hi)?;
+            if !has_order(&b) {
+                return Err(RowsNotEvaluated::Internal(OperandFault::NumberKind));
+            }
+            for (i, state) in states[lo..hi].iter_mut().enumerate() {
+                keys.push(match order_key(&b, places, i) {
+                    Ok(key) => key,
+                    Err(s) => {
+                        *state = s;
+                        MISSING_KEY
+                    }
+                });
+            }
+        }
+        let ranks = match self.groups.as_deref() {
+            None => average_ranks(&keys, self.threads)?,
+            Some(groups) => {
+                let g = groups.count;
+                let by_group = groups.rows()?;
+                let threads = parallel::threads_for(self.rows, self.threads).min(g);
+                // The ranks of the rows in the order of their groups.
+                let parts = parallel::over_ranges(g, threads, |lo, hi, _| {
+                    let mut cells: Vec<u64> = Vec::new();
+                    let of_range = by_group.starts[hi] - by_group.starts[lo];
+                    let mut out = try_with_capacity(of_range as usize, RANKS)?;
+                    for k in lo..hi {
+                        let rows = by_group.of(k);
+                        cells.clear();
+                        try_grow(&mut cells, rows.len(), RANKS)?;
+                        cells.extend(rows.iter().map(|&r| keys[r as usize]));
+                        out.extend(average_ranks(&cells, 1)?);
+                    }
+                    Ok(out)
+                });
+                let in_order = parallel::joined(parts, self.rows)?;
+                let mut ranks = try_vec(self.rows, NA_NUMBER, RANKS)?;
+                for (&r, rank) in by_group.rows.iter().zip(in_order) {
+                    ranks[r as usize] = rank;
+                }
+                ranks
+            }
+        };
+        for (&rank, state) in ranks.iter().zip(&mut states) {
+            if *state == 0 && is_na_real(rank) {
+                *state = MISSING;
+            }
+        }
+        Ok(Aggregated {
+            values: Values::Numbers(ranks),
             states,
         })
     }
@@ -4232,6 +4324,45 @@ fn values_of<'e, 'a>(
     }
 }
 
+/// The place of each of `levels`, an encoding of the labels of a column's cells, in the
+/// order of the levels `declared`, from 1. A label that is none of them follows them all.
+fn places_in(levels: &[Cow<'_, str>], declared: &[Box<str>]) -> Vec<i32> {
+    let mut others = 0;
+    let mut place = |level: &Cow<'_, str>| {
+        let at = declared.iter().position(|l| **l == **level);
+        at.unwrap_or_else(|| {
+            others += 1;
+            declared.len() + others - 1
+        }) as i32
+            + 1
+    };
+    levels.iter().map(&mut place).collect()
+}
+
+/// Whether the cells of `b` have an order: numbers, instants, the labels of a factor by
+/// their codes, and a block without a value.
+fn has_order(b: &Block<'_, '_>) -> bool {
+    b.is_number() || b.is_time() || matches!(b, Block::Label(..) | Block::Nothing(_))
+}
+
+/// The key of cell `i` of `b`, whose cells have an order, a label by its level's place
+/// among `places` or by its code, in ascending order
+/// ([`crate::table::keys`]), or the state of a cell without a value.
+fn order_key(b: &Block<'_, '_>, places: Option<&[i32]>, i: usize) -> Result<u64, u8> {
+    match b {
+        Block::Number(x, states) => match states.as_ref().map_or(0, |s| s[i]) {
+            0 => Ok(double_key(x.all()[i])),
+            s => Err(s),
+        },
+        Block::One(Scalar::Num(x)) => Ok(double_key(*x)),
+        Block::Label(codes, levels) => Ok(match (level_key(codes[i], levels.len()), places) {
+            (MISSING_KEY, _) | (_, None) => level_key(codes[i], levels.len()),
+            (code, Some(places)) => places[code as usize - 1] as u64,
+        }),
+        _ => b.time(i).map(integer_key),
+    }
+}
+
 /// Whether cell `i` of `b` is a number `NaN` other than R's missing double.
 fn is_nan_value(b: &Block<'_, '_>, i: usize) -> bool {
     let x = match b {
@@ -4481,9 +4612,15 @@ fn kept_missing<'e>(e: &'e Expr, out: &mut Vec<(usize, &'e [Expr])>) {
 /// The columns whose missing cell can make `e` missing in its row, each once, by
 /// its place among the rule's columns, in the order it reads them: those outside
 /// `is.na()`, `is.nan()`, and `is.null()`, whose value is never missing, and
-/// outside the aggregates and the calls, whose value is that of every row.
+/// outside the aggregates and the calls, whose value is that of every row. The rank of a
+/// missing cell is missing in its row.
 fn cells_kept(e: &Expr, out: &mut Vec<usize>) {
     match e {
+        Expr::Aggregate {
+            op: Op::Rank,
+            operands,
+            ..
+        } => operands.iter().for_each(|x| cells_kept(x, out)),
         Expr::Cell(k) => {
             if !out.contains(k) {
                 out.push(*k);

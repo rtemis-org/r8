@@ -589,3 +589,57 @@ fn a_statement_that_does_not_hold_is_refused() {
     let removed = [states("low", Fact::Unit, None)];
     assert!(x.assign_with_facts(&[], &removed, &[], &settings).is_err());
 }
+
+/// `rank()` gives each row its place among the rows of its group: equal cells share the
+/// mean of their places, and a missing cell has none. The groups of many rows are ranked
+/// on several threads, with the ranks of one.
+#[test]
+fn a_rank_is_the_place_of_the_row_in_its_group() {
+    let docs = doses(true);
+    let x = table("t::Doses", &docs, TableMetadata::empty(3));
+    let down = expr(json!({"rank": [{"-": [{"val": ["high"]}]}]}));
+    let made = |by: &[&str]| {
+        let call = [values("place", Values::Expr(&down))];
+        let made = x.assign(&call, by, &Settings::default());
+        made.unwrap().0.columns()[3].clone()
+    };
+    assert_eq!(made(&[]), doubles(&[3.0, 2.0, 1.0]));
+    assert_eq!(made(&["n"]), doubles(&[2.0, 1.0, 1.0]));
+
+    let rows = 300_000;
+    let names = Arc::new(ColumnNames::from_iter(["g", "v"]));
+    let cell = |i: i32| match i % 11 {
+        0 => i32::MIN,
+        _ => i % 1009,
+    };
+    let columns = vec![
+        OwnedColumn::Integer((0..rows).map(|i| i % 501).collect::<Vec<_>>().into()),
+        OwnedColumn::Integer((0..rows).map(cell).collect::<Vec<_>>().into()),
+    ];
+    let meta = Arc::new(TableMetadata::empty(2));
+    let many = Table::new(rows as usize, names, columns, meta).unwrap();
+    let rank = expr(json!({"rank": [{"val": ["v"]}]}));
+    let ranks = |threads: usize| -> Vec<f64> {
+        let settings = Settings {
+            threads,
+            ..Settings::default()
+        };
+        let call = [values("place", Values::Expr(&rank))];
+        let made = many.assign(&call, &["g"], &settings).unwrap().0;
+        made.columns()[2].f64_slice().unwrap().to_vec()
+    };
+    let one = ranks(1);
+    let bits = |x: &[f64]| x.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+    assert_eq!(bits(&one), bits(&ranks(4)));
+    // The definition: the cells of the group below, and the middle of the equal ones.
+    for row in [0, 1, 502, 299_999] {
+        let v = cell(row);
+        let group = || (0..rows).filter(|i| i % 501 == row % 501).map(cell);
+        let below = group().filter(|&c| c != i32::MIN && c < v).count() as f64;
+        let equal = group().filter(|&c| c == v).count() as f64;
+        match v {
+            i32::MIN => assert!(crate::access::is_na_real(one[row as usize])),
+            _ => assert_eq!(one[row as usize], below + (equal + 1.0) / 2.0),
+        }
+    }
+}

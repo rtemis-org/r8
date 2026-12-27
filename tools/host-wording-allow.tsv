@@ -27,7 +27,7 @@
 18	host:r/src:wording
 19	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-26: a bare name is a saved value outside a calculation on a table
 1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
-1095	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-27: the refusals of a result that no name holds and of a wrong `of`, the examples of min() and cor(), and the help of draw_line()
+1100	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-27: the help of rank() and its example
 0	host:rust/crates/rtemis-r8-web/src:codes
 0	host:rust/crates/rtemis-r8-web/src:descriptions
 0	host:rust/crates/rtemis-r8-web/src:raises
@@ -157,7 +157,7 @@
 20	rust/crates/rtemis-r8-shell/src/prompt.rs  # raised 2026-12-26: `:hash` and the question about a changed script
 2	rust/crates/rtemis-r8-shell/src/question.rs  # raised 2026-12-26: `:hash` and the question about a changed script
 34	rust/crates/rtemis-r8-shell/src/records.rs  # raised 2026-12-26: `:hash` and the question about a changed script
-174	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-27: the refusal of a result that no name holds, and the examples of min() and cor()
+175	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-27: the help of rank() and its example
 13	rust/crates/rtemis-r8-shell/src/remove.rs  # raised 2026-12-26: remove()
 62	rust/crates/rtemis-r8-shell/src/script.rs  # raised 2026-12-26: the commands :reset and :title
 14	rust/crates/rtemis-r8-shell/src/scripts.rs  # raised 2026-12-25: the command r8 lint and its warnings
@@ -174,7 +174,7 @@
 1	rust/crates/rtemis-r8-shell/src/tables.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 14	rust/crates/rtemis-r8-shell/src/value.rs  # raised 2026-12-26: the function distribution(), and what a message calls its value and a chart
 34	rust/crates/rtemis-r8-shell/src/view.rs  # raised 2026-12-26: the table of a file in a tab
-152	rust/crates/rtemis-r8-shell/src/words.rs  # raised 2026-12-26: the help of cor()
+156	rust/crates/rtemis-r8-shell/src/words.rs  # raised 2026-12-27: the help of rank() and its example
 2	rust/crates/rtemis-r8-web/src/guard.rs  # raised 2026-12-26: first count of the browser's crate
 12	rust/crates/rtemis-r8-web/src/levels.rs  # raised 2026-12-26: first count of the browser's crate
 5	rust/crates/rtemis-r8-web/src/lib.rs  # raised 2026-12-26: first count of the browser's crate

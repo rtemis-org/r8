@@ -152,10 +152,10 @@ impl Session {
                 false => self.get(n).map(|_| (format!("@{}", bare(n)), *at)),
             };
             let names = names.iter().map(mark).collect::<Option<Vec<_>>>()?;
-            let function = if reads_many(e).is_some() {
-                "summarize"
-            } else {
-                "set"
+            // `rank()` gives a value for each row, as a function of one value does.
+            let function = match reads_many(e) {
+                Some((op, _)) if op != Operator::Rank => "summarize",
+                _ => "set",
             };
             let written = with_names(e.span(), &names, text);
             Some(OverColumns {
@@ -329,6 +329,7 @@ fn reads_many(e: &ParsedExpr) -> Option<(Operator, SourceSpan)> {
                     | O::NaCount
                     | O::First
                     | O::Last
+                    | O::Rank
                     | O::Min
                     | O::Max
                     | O::Length

@@ -1865,3 +1865,36 @@ test_that("cor() refuses the arguments of R's cor(), and names its own", {
     expect_error(eval(e[[1L]]), e[[2L]], fixed = TRUE)
   }
 })
+
+test_that("rank() gives each row its place in its group, and refuses what has no order", {
+  stage <- factor(
+    c("mild", "critical", "severe", "mild", NA),
+    levels = c("mild", "severe", "critical"),
+    ordered = TRUE
+  )
+  x <- r8to_raven(data.frame(
+    site = c("a", "a", "b", "b", "b"),
+    crp = c(3, 3, NA, 1, 7),
+    stage = stage,
+    arm = factor(c("p", "q", "p", "q", "p"))
+  ))
+  by_site <- r8set(x, calcs(place = rank(crp), at = rank(stage)), by = "site")
+  expect_identical(by_site$place, c(1.5, 1.5, NA, 1, 2))
+  expect_identical(by_site$at, c(1, 2, 2, 1, NA))
+  largest <- r8filter(x, rule(rank(-crp) <= 1 & !is.na(crp)), verbosity = 0L)
+  expect_identical(largest$crp, 7)
+  top <- r8summarize(x, calcs(top = max(rank(crp), na.rm = TRUE)), by = "site")
+  expect_identical(top$top, c(1.5, 2))
+  refused <- list(
+    list(quote(calcs(z = rank(arm))), "a factor whose levels have no order"),
+    list(quote(calcs(z = rank(site))), "ordered factor, not a string"),
+    list(quote(calcs(z = rank(crp, na.rm = TRUE))), "na.rm"),
+    list(quote(calcs(z = rank(crp, ties.method = "min"))), "ties.method")
+  )
+  for (case in refused) {
+    e <- expect_error(eval(bquote(r8set(x, .(case[[1L]])))))
+    expect_match(conditionMessage(e), case[[2L]], fixed = TRUE)
+  }
+  e <- expect_error(r8summarize(x, calcs(z = rank(crp)), by = "site"))
+  expect_match(conditionMessage(e), "max(rank(crp))", fixed = TRUE)
+})

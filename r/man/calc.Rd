@@ -73,7 +73,7 @@ A number's kind follows R's arithmetic and is known before the expression runs:
 \code{last()}, \code{pmin()}, \code{pmax()}, \code{if}, and \code{coalesce()}).
 \item Double: a double operand, a double constant (\code{1}), \code{/}, \code{^}, a root, a
 logarithm, \code{exp()}, the roundings, \code{mean()}, \code{median()}, \code{quantile()},
-\code{sd()}, \code{var()}, \code{cor()}, \code{as_double()}, and \code{parse_double()}.
+\code{sd()}, \code{var()}, \code{cor()}, \code{rank()}, \code{as_double()}, and \code{parse_double()}.
 \item An integer outside R's integers is an error of its row; \code{as_double(x) * y}
 computes in doubles.
 }
@@ -95,7 +95,7 @@ The unit of a result is the one the compiler infers:
 \code{abs()}, \code{floor()}, \code{ceiling()}, \code{trunc()}, \code{round()}, \code{pmin()}, \code{pmax()},
 \code{if}, and \code{coalesce()}.
 \item No unit: \code{*}, \code{/}, \code{^}, \code{sqrt()}, the logarithms, \code{exp()}, \code{sign()},
-\code{var()}, \code{cor()}, and the counts.
+\code{var()}, \code{cor()}, \code{rank()}, and the counts.
 }
 }
 
@@ -118,6 +118,10 @@ type 7 (also written \code{probs = p}).
 Pearson's, or Spearman's, of the ranks, with \code{coefficient = "spearman"}. R's \code{method}
 and \code{use} are refused, with \code{coefficient} and \code{na.rm} in their place.
 \code{\link[=r8pairwise_cor]{r8pairwise_cor()}} gives a table with one row for each pair of columns.
+\item \code{rank(x)}: the place of each cell of \code{x} in ascending order, from 1, as a double, one
+value for each row: \code{calc(rank(crp))} in \code{\link[=r8set]{r8set()}}, and \code{rule(rank(-crp) <= 3)} in
+\code{\link[=r8filter]{r8filter()}} for the three largest. Equal cells have the mean of their places. \code{x} holds
+numbers, dates, or date-times, or is an ordered factor.
 \item \code{min()} and \code{max()}: the least and the greatest value of one column. \code{pmin()}
 and \code{pmax()} compare the cells of each row, over several columns.
 \item \code{first()} and \code{last()}: the cell of the first and the last row, of the
@@ -130,6 +134,9 @@ Missing cells:
 \code{last()} of a missing first or last cell.
 \item \code{na.rm = TRUE} leaves the missing cells out, and \code{na_count()} takes none. \code{cor()}
 leaves out the rows where one of its two columns is missing or \code{NaN}.
+\item \code{rank()} of a missing cell is missing, and that of \code{NaN} is \code{NaN}. Neither counts among
+the places of the others, as with \code{na.last = "keep"} of R's \code{rank()}, so \code{rank()} takes
+no \code{na.rm}.
 \item With no cell left, \code{sum()}, \code{n_distinct()}, and \code{na_count()} are 0, and the
 others are missing, as are \code{sd()} and \code{var()} of one cell. \code{cor()} is missing for
 fewer than two rows, and where the numbers of a column are all equal.

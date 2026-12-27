@@ -162,6 +162,7 @@ fn aggregates() -> Vec<Logic> {
         "n_distinct(r)",
         "last(s)",
         "n_missing(t1)",
+        "max(rank(r))",
     ]
     .map(|text| expr(text, ExprPlace::Calculation))
     .into()

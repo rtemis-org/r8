@@ -246,4 +246,7 @@ operators! {
     /// `cor`: the correlation of two columns over the rows of a group. A third operand
     /// names a coefficient other than Pearson's: `"spearman"`.
     Cor = "cor",
+    /// `rank`: the place of each cell of a column in ascending order among the rows of a
+    /// group, from 1. Equal cells have the mean of their places.
+    Rank = "rank",
 }

@@ -959,6 +959,10 @@ pub(crate) fn reads_many(op: Operator, at: SourceSpan) -> Refusal {
             "columns of a table",
             "labs |> summarize({r: cor(age, crp)})".into(),
         ),
+        Operator::Rank => (
+            "a column of a table",
+            "labs |> set({place: rank(crp)})".into(),
+        ),
         _ => (
             "a column of a table",
             format!("labs |> summarize({{{one_column}_crp: {one_column}(crp)}})"),

@@ -347,7 +347,8 @@ fn is_function(op: Operator) -> bool {
         | O::ExtractPart
         | O::ParseDouble
         | O::ParseDate
-        | O::Cor => true,
+        | O::Cor
+        | O::Rank => true,
         O::StrictEq
         | O::StrictNe
         | O::LooseEq
