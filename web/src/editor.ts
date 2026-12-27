@@ -1,7 +1,7 @@
 /** An editor of a script, whose answers come from the language server of a session. */
 
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
-import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory } from "@codemirror/commands";
+import { defaultKeymap, history, historyKeymap, isolateHistory } from "@codemirror/commands";
 import { bracketMatching, indentUnit } from "@codemirror/language";
 import { type Diagnostic, setDiagnostics } from "@codemirror/lint";
 import {
@@ -30,6 +30,7 @@ import type { Range } from "./documents.ts";
 import { tokensOf } from "./code.ts";
 import { colorOf, look, marks, offset, rootOf, setMarks, steadyCursor } from "./look.ts";
 import type { ServerMessage, Session } from "./session.ts";
+import { tabInScript } from "./tab.ts";
 
 export { type CodeKind, codeParts } from "./code.ts";
 export { Prompt, type PromptOptions } from "./prompt.ts";
@@ -137,7 +138,7 @@ export class ScriptEditor {
           marks,
           steadyCursor,
           this.#client.plugin(this.#uri, "r8"),
-          keymap.of([...closeBracketsKeymap, ...formatKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
+          keymap.of([...closeBracketsKeymap, ...formatKeymap, ...defaultKeymap, ...historyKeymap, tabInScript]),
           EditorView.contentAttributes.of({ "aria-label": "Script", spellcheck: "false" }),
           EditorView.updateListener.of((u) => u.docChanged && changed?.(this.text)),
           look,

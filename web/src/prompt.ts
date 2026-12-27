@@ -1,14 +1,12 @@
 /** The prompt of a session: a line that runs at Enter, with the lines before it. */
 
 import {
-  acceptCompletion,
   autocompletion,
   closeBrackets,
   closeBracketsKeymap,
   type Completion,
   type CompletionContext,
   type CompletionResult,
-  startCompletion,
 } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, insertNewlineAndIndent } from "@codemirror/commands";
 import { bracketMatching, indentUnit } from "@codemirror/language";
@@ -17,6 +15,7 @@ import { drawSelection, EditorView, gutter, GutterMarker, keymap } from "@codemi
 import { codeTokens } from "./code.ts";
 import { colorOf, look, marks, offset, rootOf, setMarks, steadyCursor } from "./look.ts";
 import type { Session } from "./session.ts";
+import { completeByTab } from "./tab.ts";
 
 export type PromptOptions = {
   /** The session whose values complete a name. */
@@ -76,7 +75,7 @@ export class Prompt {
           autocompletion({ override: [(context) => this.#complete(context)], aboveCursor: true }),
           keymap.of([
             { key: "Enter", run: () => this.#enter(), shift: insertNewlineAndIndent },
-            { key: "Tab", run: (view) => acceptCompletion(view) || startCompletion(view) },
+            { key: "Tab", run: completeByTab },
             { key: "ArrowUp", run: () => this.#turn(-1) },
             { key: "ArrowDown", run: () => this.#turn(1) },
             ...closeBracketsKeymap,
