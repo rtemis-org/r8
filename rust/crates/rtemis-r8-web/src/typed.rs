@@ -614,7 +614,10 @@ impl Host {
     /// the columns named, whose text columns that `levels` names are factors of these
     /// levels, from one read of the file.
     pub fn open(&mut self, asked: &str) -> String {
-        let asked = file_asked(asked);
+        let asked = match file_asked(asked) {
+            Ok(asked) => asked,
+            Err(refused) => return self.keep(|_| Err(Refusal::Core(refused))),
+        };
         let options = ReadTableOptions::default();
         let options = match &asked.descriptor {
             Some(path) => options.descriptor_file(path),
@@ -622,6 +625,10 @@ impl Host {
         };
         let options = match &asked.columns {
             Some(columns) => options.columns(columns),
+            None => options,
+        };
+        let options = match asked.filter {
+            Some(condition) => options.filter(condition),
             None => options,
         };
         self.keep(|_| {

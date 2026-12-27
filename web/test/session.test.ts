@@ -749,7 +749,7 @@ for (const name of names) {
         assert.deepEqual(got.files, ["t.csv"]);
       });
 
-      test("a file opens with the columns named, and lists those that do not read", async () => {
+      test("a file opens with the columns named and the rows chosen, and lists those that do not read", async () => {
         await open(page, served.address, "/worker.js");
         const place = "../../rust/crates/rtemis-r8-io/tests/fixtures/arrow_unread.parquet";
         const bytes = [...readFileSync(new URL(place, import.meta.url))];
@@ -760,8 +760,18 @@ for (const name of names) {
           const whole = session.open("nested.parquet");
           const refused = await whole.then(() => "", (error: Error) => error.message);
           const table = await session.open("nested.parquet", { columns: ["x", "id"] });
-          return { unread, refused, rows: table.rows, names: (await table.columns()).map((c) => c.name) };
+          await session.addFile("ages.csv", new Blob(["id,age\na,41\nb,70\nc,\n"]));
+          await r8.run('read_table("ages.csv") |> write_table("ages.parquet")');
+          const old: unknown[] = [];
+          for (const file of ["ages.csv", "ages.parquet"]) {
+            const some = await session.open(file, { columns: ["id"], filter: { ">": [{ val: ["age"] }, 60] } });
+            const [ids] = await some.arrays(["id"]);
+            old.push([some.rows, (await some.columns()).length, String(ids?.values?.[0])]);
+          }
+          const names = (await table.columns()).map((c) => c.name);
+          return { unread, refused, rows: table.rows, names, old };
         }, bytes);
+        assert.deepEqual(got.old, [[1, 1, "98"], [1, 1, "98"]]);
         assert.deepEqual(got.unread.map((c) => c.name), ["s", "l", "ts"]);
         assert.equal(got.unread[0]?.reason, "a nested group");
         assert.match(got.refused, /holds 3 columns that R8 does not read/);

@@ -717,6 +717,30 @@ fn a_file_opens_without_the_columns_that_do_not_read() {
     assert!(absent.contains("There is no file `no.parquet`"), "{absent}");
 }
 
+/// `open()` with a condition keeps its rows and says what it did not check, and refuses a
+/// condition that is no expression or that does not fit the file.
+#[test]
+fn a_file_opens_with_the_rows_of_a_condition() {
+    let file = std::env::temp_dir().join(format!("r8-web-rows-{}.csv", std::process::id()));
+    std::fs::write(&file, "id,age\na,41\nb,70\nc,\n").expect("a file");
+    let mut host = Host::default();
+    let mut open = |filter: Json| {
+        let asked = json!({"file": file, "columns": ["id"], "filter": filter});
+        read(&host.open(&asked.to_string()))
+    };
+    let above = |column: &str| json!({">": [{"val": [column]}, 60]});
+    let made = open(above("age"));
+    assert_eq!((&made["rows"], &made["columns"]), (&json!(1), &json!(1)));
+    let said = made["messages"].to_string();
+    assert!(said.contains("`filter` kept 1 of 3 rows"), "{said}");
+    assert!(said.contains("`age` is missing"), "{said}");
+    let unknown = text(&open(above("agee")));
+    assert!(unknown.contains("agee"), "{unknown}");
+    assert!(!text(&open(json!({"no such": []}))).is_empty());
+    assert_eq!(open(Json::Null)["rows"], 3);
+    std::fs::remove_file(&file).expect("the file");
+}
+
 /// `levels()` gives no level of a sensitive factor.
 #[test]
 fn the_levels_of_a_sensitive_column_are_left_out() {
