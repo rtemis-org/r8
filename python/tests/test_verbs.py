@@ -178,6 +178,9 @@ def test_an_unknown_argument_is_refused_with_the_parameter_to_use() -> None:
     text = raised(TypeError, x.filter, "age > 1", other=x)
     assert "<Labs>" in text and "40" not in text and "`self`" not in text
     assert "<Vec>" in raised(TypeError, x.sort, "id", other=x["id"])
+    for value, shown in {None: "None", 0.5: "0.5", 2: "2", "é": '"é"'}.items():
+        assert f"`other={shown}`" in raised(TypeError, x.sort, "id", other=value)
+    assert "<list>" in raised(TypeError, x.sort, "id", other=["a"] * 6)
     raised(TypeError, r8.bind, [x], colums="id")
     raised(TypeError, r8.convert, x, Labs, strict=True)
 

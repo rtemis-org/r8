@@ -14,16 +14,17 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use rtemis_r8::Error;
 use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::call::CallExpr;
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::diagnostic::messages::class_statement::{
     ColumnsNotDict, RenamePairs, TablesNotList,
 };
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, value_refusal};
-use rtemis_r8::diagnostic::relations::{Relation, Unmatched, unmatched_received};
+use rtemis_r8::diagnostic::relations::{NamedArgument, arguments_unmatched};
 use rtemis_r8::ir::Logic;
 use rtemis_r8::memory::MemoryLimit;
 use rtemis_r8::metadata::ColumnKind;
-use rtemis_r8::problem::{LISTED, Lit, PythonSyntax, Segment, Syntax};
+use rtemis_r8::problem::{PythonSyntax, Segment, Syntax};
 use rtemis_r8::rules::ExprPlace;
 use rtemis_r8::table::correlation::Coefficient;
 use rtemis_r8::table::facts::{Fact, MARKED, Statement};
@@ -529,6 +530,27 @@ fn unpivot(x: &Table, a: &Arguments<'_, '_>, settings: &Settings) -> PyResult<Do
     }))
 }
 
+/// The value `x` of an argument as a call writes it: a text, a number, a logical value,
+/// `None`, or a list of texts. A column has the values of a table and is none of them.
+fn literal(x: &Bound<'_, PyAny>) -> Option<CallExpr> {
+    if x.is_none() {
+        Some(CallExpr::Nothing)
+    } else if x.is_instance_of::<PyBool>() {
+        x.extract().ok().map(CallExpr::Logical)
+    } else if x.is_instance_of::<PyInt>() {
+        x.extract().ok().map(CallExpr::Integer)
+    } else if x.is_instance_of::<PyFloat>() {
+        x.extract().ok().map(CallExpr::Double)
+    } else if x.is_instance_of::<PyString>() {
+        x.extract().ok().map(CallExpr::Text)
+    } else {
+        let texts: Vec<String> = x.cast::<PyList>().ok()?.extract().ok()?;
+        Some(CallExpr::Vector(
+            texts.into_iter().map(CallExpr::Text).collect(),
+        ))
+    }
+}
+
 /// `(function, parameters, keyword, named) -> TypeError`: the refusal of a call of
 /// `function` whose arguments `named` have names that it does not take. `parameters` are
 /// its parameters by position or by name, and `keyword` those by name alone.
@@ -540,36 +562,15 @@ pub fn refuse_arguments(
     keyword: Vec<String>,
     named: Vec<(String, Bound<'_, PyAny>)>,
 ) -> PyResult<()> {
-    let (mut given, mut arguments) = (Vec::new(), Vec::new());
-    for (name, x) in named {
-        if parameters.contains(&name) || keyword.contains(&name) {
-            given.push(name);
-            continue;
-        }
-        // The words of a list of the call alone: a column has the values of a table.
-        let words = x.cast::<PyList>().ok().and_then(|l| l.extract().ok());
-        let words = words.filter(|w: &Vec<String>| w.len() <= LISTED);
-        let number = x.is_instance_of::<PyInt>() || x.is_instance_of::<PyFloat>();
-        let text = match (x.cast::<PyString>(), words) {
-            (Ok(text), _) => PythonSyntax.lit(&Lit::Str(text.extract()?)),
-            (_, Some(words)) => {
-                let words = words.into_iter().map(|w| PythonSyntax.lit(&Lit::Str(w)));
-                format!("[{}]", words.collect::<Vec<_>>().join(", "))
-            }
-            _ if number || x.is_none() => x.repr()?.to_string(),
-            _ => format!("<{}>", x.get_type().name()?),
-        };
-        let name = Some(name);
-        arguments.push(Unmatched { name, text });
-    }
-    let relation = Relation::CallArgumentsUnmatched {
-        function: format!("R8::{function}"),
-        parameters,
-        keyword,
-        given,
-        received: unmatched_received(&arguments, &PythonSyntax),
-        arguments,
-    };
+    let named = named.into_iter().map(|(name, x)| {
+        Ok(NamedArgument {
+            name,
+            value: literal(&x),
+            class: x.get_type().name()?.to_string(),
+        })
+    });
+    let named = named.collect::<PyResult<Vec<_>>>()?;
+    let relation = arguments_unmatched(function, parameters, keyword, named, &PythonSyntax);
     let d = Diagnostic::refusal(&relation, &PythonSyntax);
     Err(exception::<PyTypeError>(
         py,

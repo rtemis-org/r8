@@ -71,6 +71,58 @@ impl Unmatched {
     }
 }
 
+/// An argument of a call of one of R8's functions, given by its name, of a host that
+/// hands over values and not the caller's code.
+pub struct NamedArgument {
+    /// Its name.
+    pub name: String,
+    /// Its value, where it is a text, a number, a logical value, nothing, or a list of
+    /// texts.
+    pub value: Option<CallExpr>,
+    /// The class of its value, as the host names it.
+    pub class: String,
+}
+
+impl NamedArgument {
+    /// The argument with the text of its value: the value itself, and the class of an
+    /// object or of a list of more than [`crate::problem::LISTED`] texts.
+    fn unmatched(self, s: &dyn Syntax) -> Unmatched {
+        let text = match self.value {
+            Some(CallExpr::Vector(items)) if items.len() > crate::problem::LISTED => None,
+            value => value.map(|v| s.call(&v)),
+        };
+        Unmatched {
+            name: Some(self.name),
+            text: text.unwrap_or_else(|| crate::diagnostic::call::data_object(&self.class)),
+        }
+    }
+}
+
+/// `(function, parameters, keyword, named, s) -> relation`: the
+/// [`Relation::CallArgumentsUnmatched`] of a call of R8's function `function`, whose
+/// arguments `named` hold one or more that match no parameter. `parameters` take an
+/// argument by position or by name, and `keyword` by name alone.
+pub fn arguments_unmatched(
+    function: &str,
+    parameters: Vec<String>,
+    keyword: Vec<String>,
+    named: Vec<NamedArgument>,
+    s: &dyn Syntax,
+) -> Relation {
+    let (known, unknown): (Vec<_>, Vec<_>) = named
+        .into_iter()
+        .partition(|a| parameters.contains(&a.name) || keyword.contains(&a.name));
+    let arguments: Vec<Unmatched> = unknown.into_iter().map(|a| a.unmatched(s)).collect();
+    Relation::CallArgumentsUnmatched {
+        function: format!("R8::{function}"),
+        parameters,
+        keyword,
+        given: known.into_iter().map(|a| a.name).collect(),
+        received: unmatched_received(&arguments, s),
+        arguments,
+    }
+}
+
 /// The description of the arguments `arguments` that match no parameter, the
 /// Received of [`Relation::CallArgumentsUnmatched`]: each as the call writes
 /// it in the syntax `s`.
