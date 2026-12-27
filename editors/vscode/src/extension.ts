@@ -302,7 +302,9 @@ async function startRepl(): Promise<void> {
   }
 }
 
-/** Saves the document, and runs its file by `r8 <file>`, whose output stays shown. */
+/** Saves the document, and runs its file by `r8 <file>`, whose output stays shown. The
+ * terminal takes the keys, since r8 asks there before it runs a file that differs from its
+ * record. */
 async function runFile(editor: vscode.TextEditor): Promise<void> {
   const { document } = editor;
   if (!(await document.save()) || running === undefined) {
@@ -316,7 +318,7 @@ async function runFile(editor: vscode.TextEditor): Promise<void> {
     LANGUAGE,
     new vscode.ProcessExecution(running.program, [file], { cwd: folderOf(document) }),
   );
-  task.presentationOptions = { clear: true, focus: false };
+  task.presentationOptions = { clear: true, focus: true };
   await vscode.tasks.executeTask(task);
 }
 
