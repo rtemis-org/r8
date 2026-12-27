@@ -3216,8 +3216,9 @@ pub(crate) fn column_kind(col: SEXP) -> Option<ColumnKind> {
 /// type is its declaration, which states its unit and description. Any other
 /// column stores the type given, or that of its vector ([`vector_type`]),
 /// where it differs from the default of its kind, and its facts; a type
-/// given that does not admit the vector's kind is stored as given, which the
-/// check of the column refuses (`rtemis_r8::metadata::Builder::push_given`).
+/// given of another kind than the vector's is stored as given, for the check of
+/// the column to refuse or the value's stored form to convert
+/// (`rtemis_r8::metadata::Builder::push_given`).
 /// The one build of a table's metadata from R's vectors: a table value holds
 /// the result in its identity from the moment it is made.
 pub(crate) fn build_metadata<'n, C: rtemis_r8::ir::Column>(

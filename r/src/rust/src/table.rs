@@ -609,6 +609,9 @@ fn assemble_columns(
             out.push(cols[i]);
         }
     }
+    // The columns are in their stored forms, so that a default given for
+    // numbers in the other storage is the type of its column's vector.
+    let meta = meta.without_defaults();
     let in_order = order.iter().enumerate().all(|(k, &i)| k == i);
     let from = from.filter(|_| in_order);
     if let Some(id) = from.as_ref().and_then(|f| f.id) {

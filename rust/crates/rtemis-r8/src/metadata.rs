@@ -1176,6 +1176,41 @@ impl TableMetadata {
         rules
     }
 
+    /// This structure with no type stored for a column whose type is the
+    /// default of its kind, as [`Builder::push_given`] stores one until the
+    /// cells are of the type's kind: the structure of a table made of the
+    /// converted cells. It reads each distinct type once, and no column where
+    /// none is a default.
+    pub fn without_defaults(self) -> TableMetadata {
+        if !self.types.iter().any(is_default) {
+            return self;
+        }
+        let kept: Vec<FieldType> = (self.types.iter())
+            .filter(|t| !is_default(t))
+            .cloned()
+            .collect();
+        let mut last = 0;
+        let entries: Vec<u32> = (self.types.iter())
+            .map(|t| match is_default(t) {
+                true => 0,
+                false => {
+                    last += 1;
+                    last
+                }
+            })
+            .collect();
+        let of = |i| match self.entry(i) {
+            0 => 0,
+            k => entries[k as usize - 1],
+        };
+        let index: Vec<u32> = (0..self.len).map(of).collect();
+        TableMetadata {
+            index: Index::new(&index, kept.len()),
+            types: stored_types(kept),
+            ..self
+        }
+    }
+
     /// This structure with the rules `rules` in place of its own; the types
     /// and the facts are kept.
     pub fn with_rules(self, rules: Vec<RuleDef>) -> TableMetadata {
@@ -1655,16 +1690,15 @@ impl Builder {
     }
 
     /// Adds the next column, of the type `ty` given for cells of the kind
-    /// `held`, as [`Builder::push`] does, except that a type that does not
-    /// admit the cells ([`ColumnKind::admits`]) is stored as given, the
-    /// default of its kind included, so that the check of the column refuses
-    /// it (`column_type`) where the default would admit the cells as the
-    /// default of their own kind.
+    /// `held`, as [`Builder::push`] does, except that a type of another kind
+    /// than the cells is stored as given, the default of its kind included: a
+    /// column that stores no type has the default of its cells' own kind, for
+    /// which neither the check refuses the cells nor the host converts them.
+    /// Once the cells are converted, [`TableMetadata::without_defaults`]
+    /// leaves such a type out.
     pub fn push_given(&mut self, ty: FieldType, held: Option<ColumnKind>, facts: ColumnFacts) {
-        let refused = held
-            .zip(ColumnKind::of(&ty))
-            .is_some_and(|(h, k)| !k.admits(h));
-        if refused {
+        let differs = held.zip(ColumnKind::of(&ty)).is_some_and(|(h, k)| h != k);
+        if differs {
             let i = self.stored.len();
             self.push(None, facts);
             self.stored[i] = Some(ty);
@@ -2390,8 +2424,8 @@ mod tests {
         let r_logical = ColumnKind::Logical.default_type().unwrap();
         let r_double = ColumnKind::Double.default_type().unwrap();
         let mut b = TableMetadata::builder(4);
-        // The default of the cells' own kind, and of numbers in the other
-        // storage, stores nothing.
+        // The default of the cells' own kind stores nothing, and that of
+        // numbers in the other storage is kept until the cells are converted.
         b.push_given(
             r_double.clone(),
             Some(ColumnKind::Double),
@@ -2415,9 +2449,19 @@ mod tests {
         );
         let m = b.finish();
         assert_eq!(m.stored_type(0), None);
-        assert_eq!(m.stored_type(1), None);
+        assert_eq!(m.stored_type(1), Some(&r_double));
         assert_eq!(m.stored_type(2), Some(&r_logical));
         assert!(m.stored_type(3).is_some());
+        assert_eq!(m.without_defaults(), TableMetadata::empty(4));
+        let mut b = TableMetadata::builder(3);
+        for ty in [double(0.0), r_double.clone(), double(-1.0)] {
+            b.push_given(ty, Some(ColumnKind::Integer), ColumnFacts::default());
+        }
+        let mut same = TableMetadata::builder(3);
+        for ty in [Some(double(0.0)), None, Some(double(-1.0))] {
+            same.push(ty, ColumnFacts::default());
+        }
+        assert_eq!(b.finish().without_defaults(), same.finish());
         assert!(ColumnKind::Factor { ordered: true }.admits(ColumnKind::Factor { ordered: false }));
         assert!(!ColumnKind::Date.admits(ColumnKind::Double));
         assert!(ColumnKind::Factor { ordered: false }.admits(ColumnKind::Character));
