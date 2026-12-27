@@ -8,7 +8,7 @@ use rtemis_r8::problem::series;
 use rtemis_r8::chart::ChartKind;
 
 use crate::call::{DATA, FUNCTIONS, Takes, is_required};
-use crate::complete::begins_as;
+use crate::complete::fit;
 use crate::files;
 use crate::habits::{Habit, habit};
 use crate::highlight::{Highlight, highlight_tokens};
@@ -337,16 +337,16 @@ impl Session {
         ))
     }
 
-    /// `typed -> topics`: the functions with a help whose names go on from `typed`, each with
+    /// `typed -> topics`: the functions with a help that `typed` completes to, each with
     /// what it does. Those of a calculation, which are many, wait for the first letter.
     pub fn help_topics(&self, typed: &str) -> Vec<(&'static str, String)> {
         let words = words::words().filter(|_| !typed.is_empty());
         let words = words.map(|w| (w.name, w.gives.replace('`', "")));
         let topics = FUNCTIONS.map(|f| (f, purpose(f).to_string()));
         let mut found: Vec<_> = (topics.into_iter().chain(words))
-            .filter_map(|topic| Some((!begins_as(topic.0, typed)?, topic)))
+            .filter_map(|topic| Some((fit(topic.0, typed)?, topic)))
             .collect();
-        found.sort_by_key(|(is_near, _)| *is_near);
+        found.sort_by_key(|(fit, _)| *fit);
         found.into_iter().map(|(_, topic)| topic).collect()
     }
 

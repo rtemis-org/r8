@@ -287,7 +287,7 @@ r8> read_table("codes.csv", keep_text_in = countri)
     read_table("codes.csv", keep_text_in = countri)
                                            ^^^^^^^
     Expected: one of the columns `site` or `country`
-    Received: the text "countri"
+    Received: the name `countri`
   Suggestion: use the column `country`, whose name is nearest
 r8> read_table("quoted.csv", na_quoted = false)
 `quoted.csv`: "NA" was read as a missing value in 1 cell of `country`.

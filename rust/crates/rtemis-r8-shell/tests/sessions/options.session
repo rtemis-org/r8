@@ -153,7 +153,7 @@ r8> labs |> sort(site, descending = age)
     labs |> sort(site, descending = age)
                                     ^^^
     Expected: columns of `by`: `site`
-    Received: the text "age"
+    Received: the name `age`
 r8> labs |> sort([])
 <raven table> 8 rows × 5 columns
 ┌───┬───────────┬───────────┬────────────┬───────────┬───────────┐
@@ -201,7 +201,7 @@ r8> labs |> summarize({n: n()}, by = sites)
     labs |> summarize({n: n()}, by = sites)
                                      ^^^^^
     Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
-    Received: the text "sites"
+    Received: the name `sites`
   Suggestion: use the column `site`, whose name is nearest
 r8> labs |> summarize({n: n()}, by = site)
 <raven table> 3 rows × 2 columns
@@ -371,13 +371,13 @@ r8> labs |> select([crp, crp])
     labs |> select([crp, crp])
                    ^^^^^^^^^^
     Expected: each column once
-    Received: the text "crp", at element 2
+    Received: the name `crp`, at element 2
 r8> labs |> select(crpp)
 `crpp` is not a column of the table. [unknown_column]
     labs |> select(crpp)
                    ^^^^
     Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
-    Received: the text "crpp"
+    Received: the name `crpp`
   Suggestion: use the column `crp`, whose name is nearest
 r8> labs |> filter(starts_with(id, "p0") && site != "north") |> select([id, site])
 <raven table> 5 rows × 2 columns

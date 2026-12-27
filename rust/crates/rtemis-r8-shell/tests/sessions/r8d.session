@@ -87,7 +87,7 @@ r8> read("labs.r8d", columns = crpp)
     read("labs.r8d", columns = crpp)
                                ^^^^
     Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
-    Received: the text "crpp"
+    Received: the name `crpp`
   Suggestion: use the column `crp`, whose name is nearest
 r8> read("labs.r8d", columns = [crp])
 <raven table> 8 rows × 1 column
@@ -110,7 +110,7 @@ r8> read("labs.r8d", columns = [crp, crp])
     read("labs.r8d", columns = [crp, crp])
                                ^^^^^^^^^^
     Expected: each column once
-    Received: the text "crp", at element 2
+    Received: the name `crp`, at element 2
 r8> read(labs.r8d)
 `file` must be the path of a file, in double quotes. [argument_form]
     read(labs.r8d)

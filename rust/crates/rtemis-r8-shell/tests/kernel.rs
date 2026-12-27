@@ -5,7 +5,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value as Json, json};
@@ -23,13 +23,19 @@ const LIMIT: Duration = Duration::from_secs(60);
 struct Peer(BufReader<TcpStream>);
 
 impl Peer {
-    fn new(port: u16, kind: &str) -> Peer {
+    fn new(port: u16, kind: &str, kernel: &mut Running) -> Peer {
         let from = Instant::now();
         let mut stream = loop {
             match TcpStream::connect(("127.0.0.1", port)) {
                 Ok(stream) => break stream,
-                Err(e) if from.elapsed() > LIMIT => panic!("no kernel: {e}"),
-                Err(_) => std::thread::sleep(Duration::from_millis(10)),
+                Err(e) => {
+                    let ended = kernel.0.try_wait().expect("a state");
+                    if ended.is_some() || from.elapsed() > LIMIT {
+                        let told = kernel.end();
+                        panic!("no kernel at {port}: {e}; its end: {ended:?}; its errors: {told}");
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
             }
         };
         stream.set_read_timeout(Some(LIMIT)).expect("a limit");
@@ -91,6 +97,19 @@ impl Peer {
 /// A program that ends with its test.
 struct Running(Child);
 
+impl Running {
+    /// Ends the program, and gives what it wrote as errors.
+    fn end(&mut self) -> String {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+        let mut told = String::new();
+        if let Some(mut errors) = self.0.stderr.take() {
+            let _ = errors.read_to_string(&mut told);
+        }
+        told
+    }
+}
+
 impl Drop for Running {
     fn drop(&mut self) {
         let _ = self.0.kill();
@@ -138,14 +157,19 @@ fn free_ports() -> ([u16; 5], TcpListener) {
     }
 }
 
+/// The lock of a test that opens a listener or starts a program. On macOS a program that starts
+/// can inherit a listener that another thread opens at that moment, and a kernel cannot listen
+/// at that port until the program ends.
+fn alone() -> MutexGuard<'static, ()> {
+    static START: Mutex<()> = Mutex::new(());
+    START.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 impl Kernel {
     fn new(name: &str) -> Kernel {
         let folder = std::env::temp_dir().join(format!("r8-kernel-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&folder).expect("a folder");
-        // One test at a time looks for ports and starts its kernel, which on macOS can inherit
-        // a listener that another thread opens at that moment.
-        static START: Mutex<()> = Mutex::new(());
-        let start = START.lock().unwrap_or_else(PoisonError::into_inner);
+        let start = alone();
         let (ports, held) = free_ports();
         let file = json!({
             "shell_port": ports[0], "control_port": ports[1], "iopub_port": ports[2],
@@ -157,18 +181,22 @@ impl Kernel {
         let child = Command::new(env!("CARGO_BIN_EXE_r8"))
             .args(["kernel", "kernel.json"])
             .current_dir(&folder)
+            .stderr(Stdio::piped())
             .spawn();
-        let running = Running(child.expect("the binary"));
+        let mut running = Running(child.expect("the binary"));
         drop(start);
-        let mut iopub = Peer::new(ports[2], "SUB");
+        // The kernel listens at the port of its shell socket last.
+        let shell = Peer::new(ports[0], "DEALER", &mut running);
+        let control = Peer::new(ports[1], "DEALER", &mut running);
+        let mut iopub = Peer::new(ports[2], "SUB", &mut running);
         iopub.send(&[vec![1]]);
         let mut kernel = Kernel {
             running,
             _held: held,
             folder,
             writer: Writer::new(Key::new(KEY).expect("a key")),
-            shell: Peer::new(ports[0], "DEALER"),
-            control: Peer::new(ports[1], "DEALER"),
+            shell,
+            control,
             iopub,
         };
         // The subscription has arrived once an output of a request comes.
@@ -532,6 +560,7 @@ fn a_file_that_is_not_jupyters_is_refused() {
     let r8 = |file: &str| -> Output {
         let mut r8 = Command::new(env!("CARGO_BIN_EXE_r8"));
         let r8 = r8.args(["kernel", file]).stdin(Stdio::null());
+        let _start = alone();
         r8.output().expect("the binary")
     };
     for (file, told) in [
@@ -553,6 +582,7 @@ fn an_install_writes_its_file_and_says_where() {
     let r8 = |arguments: &[&str]| -> Output {
         let mut r8 = Command::new(env!("CARGO_BIN_EXE_r8"));
         let r8 = r8.args(arguments).env("JUPYTER_DATA_DIR", &folder);
+        let _start = alone();
         r8.stdin(Stdio::null()).output().expect("the binary")
     };
     let out = r8(&["kernel", "install"]);

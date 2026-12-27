@@ -12,7 +12,7 @@ use rtemis_r8::chart::{ChartKind, FIT_OPTIONS};
 use rtemis_r8::diagnostic::call::CallExpr;
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, record};
 use rtemis_r8::diagnostic::relations::{Relation, Unmatched, unmatched_received};
-use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
+use rtemis_r8::diagnostic::{Diagnostic, Object, Suggestion};
 use rtemis_r8::ir::build::integer;
 use rtemis_r8::ir::{Double, FieldType, Literal, LiteralRef, Logic, Operator, Param, ParamDef};
 use rtemis_r8::name::{
@@ -60,6 +60,21 @@ fn is_of_names(error: &Diagnostic) -> bool {
             !error.problems.is_empty() && error.problems.iter().all(|p| lacks(&p.code))
         }
         code => lacks(code),
+    }
+}
+
+/// States the column that `error` refuses as a name where `written`, the names at its
+/// place, holds it without quotes.
+pub(crate) fn name_received(error: &mut Diagnostic, written: &str) {
+    let Some(received) = &mut error.received else {
+        return;
+    };
+    let mut items = written.split(['[', ',', ']']).map(str::trim);
+    if let (Object::Text, Some(name)) = (received.object, &mut received.text)
+        && items.any(|w| w == name || w == bare(name))
+    {
+        *name = format!("the name `{name}`");
+        received.object = Object::Other;
     }
 }
 
@@ -706,7 +721,8 @@ impl Session {
                 Refusal::Record { error, .. } if self.follows && !is_of_names(&error) => {
                     Refusal::NotKnown
                 }
-                Refusal::Record { error, at } => {
+                Refusal::Record { mut error, at } => {
+                    name_received(&mut error, &run.text[at.start as usize..at.end as usize]);
                     let near = near_column(&error, &arguments, at, run.text);
                     let of_rows = count_of_rows(c).filter(|_| near.is_none());
                     let of_rows = of_rows.and_then(|at| {

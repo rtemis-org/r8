@@ -64,7 +64,7 @@ r8> distribution(labs, crpp)
     distribution(labs, crpp)
                        ^^^^
     Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
-    Received: the text "crpp"
+    Received: the name `crpp`
   Suggestion: use the column `crp`, whose name is nearest
 r8> d = distribution(labs, site)
 d: distribution

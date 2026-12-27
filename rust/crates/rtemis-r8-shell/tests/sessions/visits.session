@@ -208,7 +208,7 @@ r8> labs |> summarize({n: n()}, by = keys)
     labs |> summarize({n: n()}, by = keys)
                                      ^^^^
     Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
-    Received: the text "keys"
+    Received: the name `keys`
   Suggestion: write `summarize({n: n()}, by = @keys)` for the value that you named `keys`
 r8> labs |> filter(crp > 20) |> select(id)
 1 of 8 rows was left out because `crp` is missing in it.
@@ -306,7 +306,7 @@ r8> labs |> filter(crp > 20, verbosity = 0) |> select([each(base_type = "integer
     labs |> filter(crp > 20, verbosity = 0) |> select([each(base_type = "integer"), crp, keys, each()])
                                                                                          ^^^^
     Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
-    Received: the text "keys", at element 3
+    Received: the name `keys`, at element 3
   Suggestion: write `@keys` for the value that you named `keys`
 r8> labs |> select([id, each(base_type = "double")])
 <raven table> 8 rows × 2 columns
@@ -344,7 +344,7 @@ r8> labs |> select([pair, each(base_type = "double")])
     labs |> select([pair, each(base_type = "double")])
                     ^^^^
     Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
-    Received: the text "pair", at element 1
+    Received: the name `pair`, at element 1
   Suggestion: write `@pair` for the value that you named `pair`
 r8> labs |> select(["idd", each(base_type = "double")])
 `idd` is not a column of the table. [unknown_column]
