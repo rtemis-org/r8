@@ -29,7 +29,7 @@ use super::compile::{
     ArgValue, CallArg, Cell, Expr, Op, RowScope, Rows, RuleError, compile_rows, declared_cell,
     has_value_of_each_row,
 };
-use super::correlation::{Coefficient, Correlated, correlation};
+use super::correlation::{Coefficient, correlation_of};
 use super::diagnose::{Diagnosis, ValueRead, is_comparison, reads_any, shown_scalar};
 use super::eval::{
     INTEGER_MAX, Scalar, extreme, floor_div, floored_mod, median, one_or, power_of,
@@ -3221,13 +3221,18 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     }
 
     /// `cor()` of the operands `x`, `y`, and the name of a coefficient other than
-    /// Pearson's, over the rows of each group or of the table ([`correlation()`]). A
+    /// Pearson's, over the rows of each group or of the table ([`correlation_of()`]). A
     /// correlation that does not exist, of fewer than two rows or of equal numbers, is
     /// missing.
     fn correlation(&self, operands: &[Expr], skip: bool) -> Result<Aggregated, RowsNotEvaluated> {
         let g = self.group_count();
         let mut states: Vec<u8> = try_zeros(g, STATES)?;
-        let mut read = |e: &Expr| -> Result<Vec<f64>, RowsNotEvaluated> {
+        let mut read = |e: &Expr| -> Result<Cow<'_, [f64]>, RowsNotEvaluated> {
+            if let Expr::Cell(k) = e
+                && let Some(x) = self.doubles(*k)
+            {
+                return Ok(Cow::Borrowed(&x[..self.rows]));
+            }
             let mut out = try_with_capacity(self.rows, STATES)?;
             for lo in (0..self.rows).step_by(BLOCK) {
                 crate::progress::tick_block();
@@ -3247,7 +3252,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     });
                 }
             }
-            Ok(out)
+            Ok(Cow::Owned(out))
         };
         self.over_groups.set(false);
         let (x, y) = (read(&operands[0])?, read(&operands[1])?);
@@ -3256,8 +3261,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             _ => Coefficient::default(),
         };
         let of = |x: &[f64], y: &[f64], threads: usize| -> Result<f64, MemoryRefusal> {
-            let of = |x| Correlated::new(Cow::Borrowed(x), coefficient, threads);
-            let made = correlation(&of(x)?, &of(y)?, coefficient, skip, threads)?;
+            let made = correlation_of(x, y, coefficient, skip, threads)?;
             Ok(made.value.unwrap_or(NA_NUMBER))
         };
         let mut values = match self.groups.as_deref() {
