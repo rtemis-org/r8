@@ -839,12 +839,22 @@ mod tests {
     #[test]
     fn a_statement_and_a_step_take_a_function() {
         assert_eq!(at("la‸"), ["labs"]);
-        assert_eq!(at("x = r‸"), ["read(", "read_table(", "remove(", "rename("]);
+        assert_eq!(
+            at("x = r‸"),
+            [
+                "read(",
+                "read_table(",
+                "remove(",
+                "rename(",
+                "rename_levels("
+            ]
+        );
         assert_eq!(
             at("labs |> s‸"),
             [
                 "select(",
                 "set(",
+                "set_levels(",
                 "sort(",
                 "summarize(",
                 "draw_scatter(",
@@ -866,7 +876,7 @@ mod tests {
                 "drop("
             ]
         );
-        assert_eq!(at("labs |> ‸").len(), 24);
+        assert_eq!(at("labs |> ‸").len(), 26);
         assert_eq!(at("labs ‸"), [""; 0]);
         assert_eq!(at("labs |> filter(crp > 1‸"), [""; 0]);
         assert_eq!(at("labs # l‸"), [""; 0]);

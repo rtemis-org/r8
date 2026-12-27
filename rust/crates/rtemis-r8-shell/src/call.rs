@@ -162,7 +162,7 @@ fn selects_by_type(c: &Call, text: &str) -> bool {
 pub(crate) const DISTRIBUTION: &str = "distribution";
 
 /// r8's functions that the shell has, in code-point order.
-pub(crate) const FUNCTIONS: [&str; 27] = [
+pub(crate) const FUNCTIONS: [&str; 29] = [
     "deduplicate",
     DISTRIBUTION,
     ChartKind::Bars.function(),
@@ -183,8 +183,10 @@ pub(crate) const FUNCTIONS: [&str; 27] = [
     "read_table",
     REMOVE,
     "rename",
+    "rename_levels",
     "select",
     "set",
+    "set_levels",
     "sort",
     "summarize",
     "type_of",
@@ -193,7 +195,15 @@ pub(crate) const FUNCTIONS: [&str; 27] = [
 ];
 
 /// The functions whose table has the rows of `x`.
-const KEEP_ROWS: [&str; 5] = ["drop", "rename", "select", "set", "sort"];
+const KEEP_ROWS: [&str; 7] = [
+    "drop",
+    "rename",
+    "rename_levels",
+    "select",
+    "set",
+    "set_levels",
+    "sort",
+];
 
 /// The parameters of `inspect()`, of which `type_of()` takes the first, functions of
 /// the shell alone: any value, and the number of its values that a line shows.

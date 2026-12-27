@@ -21,6 +21,7 @@ use crate::rules::{NotChosen, RuleError, Shown, TypeLookup};
 use crate::table::assign::WriteRefusal;
 use crate::table::facts::StatementFault;
 use crate::table::join::JoinRefusal;
+use crate::table::levels::LevelsRefusal;
 use crate::table::rename::RenameRefusal;
 use crate::table::reshape::{PivotRefusal, UnpivotRefusal};
 use crate::table_type::{Redeclared, TableType};
@@ -241,6 +242,8 @@ pub enum TableError {
     Write(Box<WriteRefusal>),
     /// A rename of the columns that the call names, or to its new names.
     Rename(Box<RenameRefusal>),
+    /// The levels that a call sets or renames.
+    Levels(Box<LevelsRefusal>),
     /// The refusal of the tables of an operation.
     Refused(Box<TableRefusal>),
     /// Expressions that compute no columns, which
@@ -393,6 +396,7 @@ impl TableError {
             TableError::Index(r) => r.code().into(),
             TableError::Write(r) => r.diagnostic(&Neutral).code.into(),
             TableError::Rename(r) => r.code().into(),
+            TableError::Levels(r) => r.code().into(),
             TableError::Refused(r) => r.code().into(),
             TableError::NotComputed { columns, why, .. } => {
                 match calc_refusal((**why).clone(), columns, &Neutral) {

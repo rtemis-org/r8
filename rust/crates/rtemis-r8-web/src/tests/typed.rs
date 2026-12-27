@@ -655,6 +655,24 @@ fn columns_are_chosen_dropped_and_renamed_over_the_rows_of_a_filter() {
     }
 }
 
+/// The levels are those of the rows of a filter, whose other cells hold no level.
+#[test]
+fn the_levels_of_a_column_are_set_and_renamed_over_the_rows_of_a_filter() {
+    let (_labs, mut host, labs) = opened("relevel", 120);
+    let set = |levels: &[&str]| json!({"column": "id", "levels": levels}).to_string();
+    let two = json!({"in": [{"val": ["id"]}, ["p1", "p3"]]}).to_string();
+    let some = number(&read(&host.filter(&two, labs)));
+    let made = read(&host.relevel(&set(&["p3", "p1", "p0"]), some));
+    assert_eq!(made["rows"], 2);
+    let made = number(&made);
+    let to = json!({"column": "id", "from": ["p1", "p3"], "to": ["a", "a"]}).to_string();
+    let merged = number(&read(&host.relevel(&to, made)));
+    let less = read(&host.relevel(&set(&["a"]), merged));
+    assert!(less.to_string().contains("levels_removed"), "{less}");
+    assert_eq!(refusal(&host.relevel(&set(&["p1"]), labs)), "levels_held");
+    assert_eq!(refusal(&host.relevel(&to, labs)), "levels_column_type");
+}
+
 #[test]
 fn a_slice_and_a_hash_read_the_rows_in_their_order() {
     let (_labs, mut host, labs) = opened("slice", 120);

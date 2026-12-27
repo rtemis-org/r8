@@ -45,6 +45,9 @@ pub enum Values<'a> {
     /// The cells that the table has in the column of this name, converted to the type
     /// that the call states, which keeps the facts of the column.
     Held,
+    /// These cells, to which the call converts those that the table has in the column of
+    /// this name, which keeps its facts.
+    Converted(&'a OwnedColumn),
     /// The value of this expression in each row; with an `each()`, a column for each
     /// column of its selection, named after that column and the assignment's name.
     Expr(&'a Logic),
@@ -263,7 +266,9 @@ impl Table {
         let index = NameIndex::new(given.len());
         let is_text = |i: usize| match index.find(facts.names()[i], |j| given[j].name).first() {
             Some(j) => match assignments[j].values {
-                Values::Cells(c) => matches!(c, OwnedColumn::Character(_)),
+                Values::Cells(c) | Values::Converted(c) => {
+                    matches!(c, OwnedColumn::Character(_))
+                }
                 Values::Held | Values::Expr(_) => is_texts(&given[j]),
             },
             None => matches!(x.columns()[i], OwnedColumn::Character(_)),
@@ -278,7 +283,7 @@ impl Table {
     }
 
     /// The result of [`Table::assign_with_options()`].
-    fn assigned(
+    pub(super) fn assigned(
         &self,
         assignments: &[Assignment<'_>],
         statements: &[Statement],
@@ -480,7 +485,7 @@ impl Table {
                 .into_iter();
         }
         let cells = |a: &Assignment<'a>| match a.values {
-            Values::Cells(x) => (a.column, x.clone()),
+            Values::Cells(x) | Values::Converted(x) => (a.column, x.clone()),
             Values::Held => {
                 let at = self.names().find(a.column).first().expect("a column");
                 (a.column, self.columns()[at].clone())
@@ -548,7 +553,7 @@ fn given_column<'a>(
         (None, Numbers::Data, None, false, own)
     };
     let (computed_type, numbers, unit, sensitive, own) = match a.values {
-        Values::Cells(c) => of_cells(c),
+        Values::Cells(c) | Values::Converted(c) => of_cells(c),
         Values::Held => match x.names().find(a.column).first() {
             Some(at) => of_cells(&x.columns()[at]),
             None => {
@@ -573,7 +578,7 @@ fn given_column<'a>(
     };
     Ok(GivenColumn {
         name: a.column,
-        converts: matches!(a.values, Values::Held),
+        converts: matches!(a.values, Values::Held | Values::Converted(_)),
         stated_type: a.ty.cloned(),
         computed_type,
         numbers,
