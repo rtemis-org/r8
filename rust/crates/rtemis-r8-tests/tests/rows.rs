@@ -3,11 +3,16 @@
 
 mod common;
 
+use std::sync::Arc;
+
 use rtemis_r8::access::Json;
 use rtemis_r8::ir::{FieldDef, Logic, RuleDef};
+use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::rules::{
-    Chosen, CompiledRule, Computed, DocumentSet, Outcome, RowRule, Scalar, evaluate_computed_access,
+    Chosen, CompiledRule, Computed, DocumentSet, ExprPlace, NoSession, Outcome, RowRule, Scalar,
+    evaluate_computed_access, parse,
 };
+use rtemis_r8::table::owned::{ColumnNames, OwnedColumn, Settings, Table};
 use serde_json::{Value, json};
 
 const ROWS: usize = 1500;
@@ -374,6 +379,86 @@ fn the_strings_of_a_block_are_those_of_each_row() {
         }
     }
     assert!(chosen > 10_000 && missing > 10_000, "{chosen} {missing}");
+}
+
+/// The conditions that read the texts of a column where the table holds them give the
+/// rows of the same condition over `concat(x, "")`, whose texts are made first: in a
+/// whole table, a slice, a filtered table, and a table of repeated texts, with and
+/// without missing cells.
+#[test]
+fn a_text_read_in_place_answers_as_one_made_first() {
+    let mut r = Random(0x2545_f491_4f6c_dd1d);
+    let texts = ["", "a", "ab", "b", "é", "aé", "治験", "験", "2020-01-31"];
+    let whole = |missing: bool, r: &mut Random| {
+        let mut column = |of: &dyn Fn(&mut Random) -> String| -> OwnedColumn {
+            let cell = |_| (!missing || r.next(5) > 0).then(|| of(r));
+            let cells: Vec<Option<String>> = (0..ROWS * 2).map(cell).collect();
+            OwnedColumn::Character(cells.iter().map(Option::as_deref).collect())
+        };
+        let columns = vec![
+            column(&|r| r.of(&texts).to_string()),
+            column(&|r| format!("{}", r.next(40) as f64 / 4.0)),
+            column(&|r| format!("2020-01-{:02}", 1 + r.next(31))),
+            OwnedColumn::Integer((0..ROWS as i32 * 2).collect::<Vec<_>>().into()),
+        ];
+        let names = Arc::new(ColumnNames::from_iter(["s", "n", "d", "row"]));
+        let facts = Arc::new(TableMetadata::empty(4));
+        Table::new(ROWS * 2, names, columns, facts).unwrap()
+    };
+    let settings = Settings::default();
+    let rows = |table: &Table, rule: &str| -> Vec<i32> {
+        let rule = parse(rule, ExprPlace::Filter, &NoSession).unwrap();
+        let made = table.filter(&rule, &settings).unwrap().0;
+        let OwnedColumn::Integer(rows) = &made.columns()[3] else {
+            panic!("the numbers of the rows")
+        };
+        rows.to_vec()
+    };
+    let mut conditions = Vec::new();
+    for t in texts {
+        let calls = [
+            "$ == \"t\"",
+            "$ != \"t\"",
+            "starts_with($, \"t\")",
+            "ends_with($, \"t\")",
+        ];
+        // An empty prefix and an empty suffix are refused.
+        for call in &calls[..if t.is_empty() { 2 } else { 4 }] {
+            conditions.push(('s', call.replace("\"t\"", &format!("\"{t}\""))));
+        }
+    }
+    let others = [
+        ('s', "contains($, \"b\")"),
+        ('s', "matches($, \"^a|験$\")"),
+        ('s', "$ in [\"a\", \"\", \"治験\"]"),
+        ('s', "n_chars($) == 2"),
+        ('n', "parse_double($) > 4.5"),
+        ('d', "parse_date($) > \"2020-01-15\""),
+    ];
+    conditions.extend(others.map(|(c, call)| (c, call.to_string())));
+    for missing in [false, true] {
+        let whole = whole(missing, &mut r);
+        let slice = whole.slice(1203..ROWS * 2 - 5);
+        let part = parse("row % 3 != 1", ExprPlace::Filter, &NoSession).unwrap();
+        let filtered = slice.filter(&part, &settings).unwrap().0;
+        let coded = slice.to_codes().unwrap();
+        for (k, table) in [whole, slice, filtered, coded].iter().enumerate() {
+            for (c, condition) in &conditions {
+                let of = |x: &str| condition.replacen('$', x, 1);
+                let (held, made) = (of(&c.to_string()), of(&format!("concat({c}, \"\")")));
+                let mut found = 0;
+                for test in [
+                    |x: &str| x.to_string(),
+                    |x: &str| format!("is_missing({x})"),
+                ] {
+                    let want = rows(table, &test(&made));
+                    assert_eq!(rows(table, &test(&held)), want, "{held}, table {k}");
+                    found += want.len();
+                }
+                assert!(found > 0, "{held}, table {k}");
+            }
+        }
+    }
 }
 
 /// Over every block, a number and a date read from their own text are the cell, and a text

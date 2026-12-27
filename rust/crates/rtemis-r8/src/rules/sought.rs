@@ -3,6 +3,7 @@
 
 use regex::{Regex, RegexBuilder};
 
+use crate::access::TextTest;
 use crate::ir::Operator;
 
 /// The texts or the regular expressions that one search looks for, of which one
@@ -52,6 +53,16 @@ impl Sought {
             texts: texts.into(),
             how,
         })
+    }
+
+    /// The search as a comparison with one constant, which a host makes over its own
+    /// strings; `None` for an expression.
+    pub fn test(&self) -> Option<TextTest<'_>> {
+        match self.how {
+            How::Prefix => Some(TextTest::StartsWith(&self.texts[0])),
+            How::Suffix => Some(TextTest::EndsWith(&self.texts[0])),
+            How::Patterns(_) => None,
+        }
     }
 
     /// Whether `text` holds what the search looks for.
