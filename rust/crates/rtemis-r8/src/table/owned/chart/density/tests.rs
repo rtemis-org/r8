@@ -111,11 +111,11 @@ fn what_has_no_density_is_refused() {
     let one = of(doubles(&[2.0, 2.0]), texts(&["a", "b"].map(Some)));
     assert_eq!(
         refused(&one, &[]),
-        "`x` must be a column of at least 2 distinct values, not `x`, which has 1."
+        "`x` must be a column of at least 2 distinct values, not `x`, which has 1 distinct value."
     );
     assert_eq!(
         refused(&one, &[group()]),
-        "`x` must be a column whose groups have at least 2 distinct values, not `x`, which has 1 in each group."
+        "`x` must be a column whose groups have at least 2 distinct values, not `x`, which has 1 distinct value in each group."
     );
     let days = of(OwnedColumn::Date(vec![1, 2].into()), integers(&[1, 2]));
     assert_eq!(

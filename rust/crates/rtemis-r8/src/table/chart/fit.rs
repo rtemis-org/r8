@@ -11,6 +11,8 @@
 
 /// The knots of a smooth curve, whose values there are its coefficients.
 const KNOTS: usize = 10;
+/// The knots at which a smooth curve bends: its curvature is 0 at the first and the last.
+const BENDS: usize = KNOTS - 2;
 /// The fewest distinct places of a smooth curve.
 pub(crate) const FEWEST_PLACES: usize = KNOTS;
 /// The fewest points of a curve. A straight line passes through two, which leave no residual
@@ -18,6 +20,12 @@ pub(crate) const FEWEST_PLACES: usize = KNOTS;
 pub(crate) const FEWEST_POINTS: usize = 2;
 /// The 0.975 quantile of the normal distribution, which with its opposite bounds 95% of it.
 const NORMAL: f64 = 1.959_963_984_540_054;
+/// The most points of a reweighted smooth curve whose penalty is selected from each point
+/// alone. The penalty of more points is selected from groups of neighbors, [`GROUPS`] between
+/// two knots, and the curve and its band then read every point.
+const MOST_ALONE: usize = 10_000;
+/// The groups of neighbors between two knots.
+const GROUPS: usize = 512;
 /// The most steps of a reweighted fit.
 const MOST_STEPS: usize = 100;
 
@@ -35,7 +43,8 @@ pub(crate) enum Family {
 pub(crate) struct Fit {
     pub x: Vec<f64>,
     pub fitted: Vec<f64>,
-    /// The lower and the upper bounds of the band; `None` without residual degrees of freedom.
+    /// The lower and the upper bounds of the band; `None` without residual degrees of freedom,
+    /// and where a bound is not finite.
     pub band: Option<(Vec<f64>, Vec<f64>)>,
     /// The part of the variance that the curve explains: of a Gaussian fit alone, and `None`
     /// where the values are all equal.
@@ -58,6 +67,9 @@ pub(crate) enum NoFit {
     /// The values of a density are all equal, or those of each group are, so that nothing
     /// gives its bandwidth.
     Alike { in_groups: bool },
+    /// The likelihood grows without limit as a smooth curve bends more, toward one that follows
+    /// the points in steps.
+    Steps,
     /// The steps of the fit reach no end.
     Unsteady,
 }
@@ -84,12 +96,16 @@ impl Family {
         }
     }
 
-    /// The weight of a value whose mean is `mean`, and the derivative of the mean.
-    fn weight(self, mean: f64) -> f64 {
+    /// The weight of a value at the value `eta` of the predictor, and the derivative of the
+    /// mean there.
+    fn weight(self, eta: f64) -> f64 {
+        // Its square root has a square above 0.
+        const LEAST: f64 = 1e-280;
         match self {
             Family::Gaussian => 1.0,
-            Family::Binomial => (mean * (1.0 - mean)).max(f64::EPSILON),
-            Family::Poisson => mean.max(f64::EPSILON),
+            // `1 - mean` has no digits left where the mean is near 1.
+            Family::Binomial => (self.mean(eta) * self.mean(-eta)).max(LEAST),
+            Family::Poisson => eta.exp().max(LEAST),
         }
     }
 
@@ -146,7 +162,10 @@ fn curve(
         fitted: predictor.iter().map(|at| family.mean(at.0)).collect(),
         // Without residual degrees of freedom the standard error is undefined, and no quantile
         // is given.
-        band: quantile.map(|q| (bound(-q), bound(q))),
+        // The mean of a count has no finite bound where a wide range of `x` holds no count.
+        band: quantile
+            .map(|q| (bound(-q), bound(q)))
+            .filter(|(_, upper)| upper.iter().all(|x| x.is_finite())),
         rsq,
     }
 }
@@ -181,7 +200,7 @@ pub(crate) fn linear(x: &[f64], y: &[f64], family: Family, count: usize) -> Resu
             .map(|&y| {
                 let eta = family.start(y);
                 let mean = family.mean(eta);
-                let weight = family.weight(mean);
+                let weight = family.weight(eta);
                 (weight, eta + (y - mean) / weight)
             })
             .collect(),
@@ -202,7 +221,7 @@ pub(crate) fn linear(x: &[f64], y: &[f64], family: Family, count: usize) -> Resu
             let working = x.iter().zip(y).map(|(&x, &y)| {
                 let eta = line.at(place(x));
                 let mean = family.mean(eta);
-                let weight = family.weight(mean);
+                let weight = family.weight(eta);
                 (weight, eta + (y - mean) / weight)
             });
             let mut next = Line::of(x.iter().map(|&x| place(x)), working);
@@ -330,9 +349,9 @@ impl Line {
     }
 }
 
-/// `(x, y) -> curve`: the smooth curve through the points, of Gaussian values, at `count`
-/// places over the range of `x`.
-pub(crate) fn smooth(x: &[f64], y: &[f64], count: usize) -> Result<Fit, NoFit> {
+/// `(x, y) -> curve`: the smooth curve of the predictor of `family` through the points, at
+/// `count` places over the range of `x`. It takes the numbers that [`linear`] takes.
+pub(crate) fn smooth(x: &[f64], y: &[f64], family: Family, count: usize) -> Result<Fit, NoFit> {
     let n = x.len();
     if n < FEWEST_POINTS {
         return Err(NoFit::Rows(n as u64));
@@ -350,6 +369,44 @@ pub(crate) fn smooth(x: &[f64], y: &[f64], count: usize) -> Result<Fit, NoFit> {
     }
     distinct.iter_mut().for_each(|x| *x = place(*x));
     let spline = Spline::of(&distinct);
+    if family != Family::Gaussian {
+        // A straight line has no penalty, so its likelihood alone decides whether a curve
+        // is the likeliest.
+        has_slope(x, y, family, (low, high))?;
+        let point = |(&x, &y): (&f64, &f64)| {
+            let (interval, row) = spline.row(place(x));
+            Point {
+                interval,
+                row,
+                count: 1.0,
+                y,
+            }
+        };
+        let points = Reweighted {
+            family,
+            spline: &spline,
+            points: x.iter().zip(y).map(point).collect(),
+        };
+        let state = match n > MOST_ALONE {
+            true => points.in_groups(x.iter().map(|&x| place(x))).likeliest(),
+            false => points.likeliest(),
+        };
+        let state = match state {
+            Some(of) if n > MOST_ALONE => points.at(of.rho, Some(of.curve), 1e-13),
+            of => of,
+        };
+        let state = state.ok_or(NoFit::Steps)?;
+        let x = grid(low, high, count);
+        let predictor: Vec<(f64, f64)> = (x.iter())
+            .map(|&x| {
+                let (j, row) = spline.row(place(x));
+                let row = spline.widened(j, &row);
+                let error = dot(&state.of.solved(row), &state.of.solved(row)).sqrt();
+                (dot(&row, &state.curve), error)
+            })
+            .collect();
+        return Ok(curve(family, x, &predictor, Some(NORMAL), None));
+    }
     let level = mean(y);
 
     // The rows of an interval between two knots read four numbers of the curve: its values
@@ -372,16 +429,12 @@ pub(crate) fn smooth(x: &[f64], y: &[f64], count: usize) -> Result<Fit, NoFit> {
     }
 
     // In the basis of `axes` both the points and the penalty are diagonal.
-    let half: Vec<_> = spline
-        .penalty
-        .iter()
-        .map(|column| of.solved(*column))
-        .collect();
+    let half = spline.bends.map(|bend| of.solved(bend));
     let scaled: [[f64; KNOTS]; KNOTS] =
-        std::array::from_fn(|i| of.solved(std::array::from_fn(|j| half[j][i])));
+        std::array::from_fn(|i| std::array::from_fn(|j| half.iter().map(|h| h[i] * h[j]).sum()));
     let (mut roughness, axes) = axes(scaled);
     // A straight line has no curvature.
-    roughness[KNOTS - 2..].fill(0.0);
+    roughness[BENDS..].fill(0.0);
     let along = |v: &[f64; KNOTS]| -> [f64; KNOTS] {
         std::array::from_fn(|i| axes[i].iter().zip(v).map(|(a, v)| a * v).sum())
     };
@@ -434,8 +487,7 @@ impl Penalized {
     fn at(&self, rho: f64) -> (f64, f64) {
         let (mut sum, mut by_sum) = (self.residual, 0.0);
         let (mut volume, mut by_volume) = (0.0, 0.0);
-        let bent = KNOTS - 2;
-        for i in 0..bent {
+        for i in 0..BENDS {
             let r = rho.exp() * self.roughness[i];
             let part = r / (1.0 + r);
             sum += self.values[i].powi(2) * part;
@@ -454,9 +506,9 @@ impl Penalized {
     /// since the likelihood can have several maxima.
     fn penalty(&self) -> f64 {
         const STEPS: usize = 120;
-        let of = &self.roughness[..KNOTS - 2];
+        let of = &self.roughness[..BENDS];
         let low = -of[0].ln() - 14.0;
-        let high = -of[KNOTS - 3].ln() + 16.0;
+        let high = -of[BENDS - 1].ln() + 16.0;
         let rho = |i: usize| low + (high - low) * i as f64 / STEPS as f64;
         let best = (0..=STEPS)
             .min_by(|&a, &b| self.at(rho(a)).0.total_cmp(&self.at(rho(b)).0))
@@ -479,13 +531,269 @@ impl Penalized {
     }
 }
 
+/// The points of a curve of binomial or Poisson values, whose weights follow the curve.
+struct Reweighted<'a> {
+    family: Family,
+    spline: &'a Spline,
+    points: Vec<Point>,
+}
+
+/// A point, or several neighbors at their mean place.
+#[derive(Clone, Copy)]
+struct Point {
+    /// The interval that holds the place, and its weights there ([`Spline::row`]).
+    interval: usize,
+    row: [f64; 4],
+    count: f64,
+    /// The mean of the values.
+    y: f64,
+}
+
+/// The likeliest curve at one penalty.
+#[derive(Clone, Copy)]
+struct Curved {
+    /// The logarithm of the penalty.
+    rho: f64,
+    /// The values of the predictor at the knots.
+    curve: [f64; KNOTS],
+    /// The factor of the points, at the weights of the curve, and of the penalty.
+    of: Triangle<KNOTS>,
+    /// Twice the negative logarithm of Laplace's approximation of the restricted likelihood,
+    /// up to a constant: Wood (2011), section 2.1, at a dispersion of 1.
+    criterion: f64,
+    /// The deviance of the points with the penalty.
+    deviance: f64,
+}
+
+impl Reweighted<'_> {
+    /// The points at `places` as groups of neighbors. The number and the mean of its values
+    /// are all that the likelihood of the points at one place reads.
+    fn in_groups(&self, places: impl Iterator<Item = f64>) -> Self {
+        // The count of each group, and the sums of its places and of its values.
+        let mut groups = vec![(0.0, 0.0, 0.0); GROUPS * (KNOTS - 1)];
+        let knots = &self.spline.knots;
+        for (point, place) in self.points.iter().zip(places) {
+            let j = point.interval;
+            let part = (place - knots[j]) / (knots[j + 1] - knots[j]);
+            let within = ((part * GROUPS as f64) as usize).min(GROUPS - 1);
+            let group = &mut groups[j * GROUPS + within];
+            *group = (group.0 + 1.0, group.1 + place, group.2 + point.y);
+        }
+        let point = |&(count, places, values): &(f64, f64, f64)| {
+            let (interval, row) = self.spline.row(places / count);
+            Point {
+                interval,
+                row,
+                count,
+                y: values / count,
+            }
+        };
+        Reweighted {
+            family: self.family,
+            spline: self.spline,
+            points: groups.iter().filter(|g| g.0 > 0.0).map(point).collect(),
+        }
+    }
+
+    /// The factor of the points and of the penalty `exp(rho)`, with the working values, and
+    /// the deviance with the penalty, at the values `curve` at the knots, or where the steps
+    /// start.
+    fn factor(&self, curve: Option<&[f64; KNOTS]>, rho: f64) -> (Triangle<KNOTS>, f64) {
+        let family = self.family;
+        let within = curve.map(|curve| self.spline.within(curve));
+        let mut intervals = [Triangle::<4>::NONE; KNOTS - 1];
+        let mut deviance = 0.0;
+        for point in &self.points {
+            let (j, row, y) = (point.interval, point.row, point.y);
+            let eta = match &within {
+                Some(within) => dot(&row, &within[j]),
+                None => family.start(y),
+            };
+            let mean = family.mean(eta);
+            let weight = family.weight(eta);
+            let root = (point.count * weight).sqrt();
+            deviance += point.count * family.deviance(y, eta);
+            intervals[j].add(row.map(|r| root * r), root * (eta + (y - mean) / weight));
+        }
+        let mut of = Triangle::<KNOTS>::NONE;
+        for (j, interval) in intervals.iter().enumerate() {
+            for (row, value) in interval.rows.iter().zip(interval.values) {
+                of.add(self.spline.widened(j, row), value);
+            }
+        }
+        let root = (rho / 2.0).exp();
+        for bend in self.spline.bends {
+            let bend = bend.map(|b| root * b);
+            of.add(bend, 0.0);
+            deviance += curve.map_or(0.0, |curve| dot(&bend, curve).powi(2));
+        }
+        (of, deviance)
+    }
+
+    /// The likeliest curve at the penalty `exp(rho)`, by steps from `from`, which end where
+    /// the deviance changes by less than the part `slack` of it; `None` where they reach no
+    /// end.
+    fn at(&self, rho: f64, from: Option<[f64; KNOTS]>, slack: f64) -> Option<Curved> {
+        let mut curve = from.unwrap_or_else(|| self.factor(None, rho).0.solution());
+        let (mut of, mut reached) = self.factor(Some(&curve), rho);
+        let mut last = f64::INFINITY;
+        for _ in 0..MOST_STEPS {
+            let mut next = of.solution();
+            let (mut next_of, mut deviance) = self.factor(Some(&next), rho);
+            // A step past the least deviance is halved.
+            for _ in 0..MOST_STEPS {
+                if deviance <= reached + 1e-10 * (reached.abs() + 0.1) {
+                    break;
+                }
+                next = std::array::from_fn(|k| next[k].midpoint(curve[k]));
+                (next_of, deviance) = self.factor(Some(&next), rho);
+            }
+            // Near the end the changes are those of rounding, which do not get smaller.
+            let change = (deviance - reached).abs();
+            let size = deviance.abs() + 0.1;
+            let is_steady = change <= slack * size || (change >= last && change <= 1e-8 * size);
+            last = change;
+            (curve, of, reached) = (next, next_of, deviance);
+            if !reached.is_finite() {
+                return None;
+            }
+            if is_steady {
+                let volume: f64 = (0..KNOTS).map(|i| of.rows[i][i].abs().ln()).sum();
+                return Some(Curved {
+                    rho,
+                    curve,
+                    of,
+                    criterion: reached + 2.0 * volume - BENDS as f64 * rho,
+                    deviance: reached,
+                });
+            }
+        }
+        None
+    }
+
+    /// The derivative of the criterion by the logarithm of the penalty. The weights of the
+    /// points follow the curve, which follows the penalty.
+    fn slope(&self, at: &Curved) -> f64 {
+        let root = (at.rho / 2.0).exp();
+        let mut sum = -(BENDS as f64);
+        let mut toward = [0.0; KNOTS];
+        for bend in self.spline.bends {
+            let bend = bend.map(|b| root * b);
+            let along = dot(&bend, &at.curve);
+            let half = at.of.solved(bend);
+            sum += along * along + dot(&half, &half);
+            for (t, h) in toward.iter_mut().zip(half) {
+                *t -= along * h;
+            }
+        }
+        let change = self.spline.within(&at.of.back(toward));
+        // The variance of the predictor in each interval, as a quadratic form of its row.
+        let variance: [[[f64; 4]; 4]; KNOTS - 1] = std::array::from_fn(|j| {
+            let half: [[f64; KNOTS]; 4] = std::array::from_fn(|a| {
+                let unit = std::array::from_fn(|b| f64::from(u8::from(a == b)));
+                at.of.solved(self.spline.widened(j, &unit))
+            });
+            std::array::from_fn(|a| std::array::from_fn(|b| dot(&half[a], &half[b])))
+        });
+        let within = self.spline.within(&at.curve);
+        let by_weight = |point: &Point| {
+            let (j, row) = (point.interval, point.row);
+            let eta = dot(&row, &within[j]);
+            let (mean, weight) = (self.family.mean(eta), self.family.weight(eta));
+            let change = dot(&row, &change[j])
+                * match self.family {
+                    Family::Binomial => weight * (1.0 - 2.0 * mean),
+                    _ => weight,
+                };
+            point.count * change * dot(&row, &variance[j].map(|of| dot(&of, &row)))
+        };
+        sum + self.points.iter().map(by_weight).sum::<f64>()
+    }
+
+    /// The curve at the penalty of the greatest restricted likelihood; `None` where the
+    /// criterion falls without limit toward no penalty, or the steps reach no end.
+    fn likeliest(&self) -> Option<Curved> {
+        /// The distance of the penalties of the first search, on the scale of the logarithm.
+        const STEP: f64 = 2.0;
+        // The penalties from one that leaves a straight line to one that leaves each value at
+        // a knot free, by the size of the points beside that of the curvature.
+        let (start, _) = self.factor(None, f64::NEG_INFINITY);
+        let size = |rows: &[[f64; KNOTS]]| rows.iter().flatten().map(|r| r * r).sum::<f64>();
+        let middle = (size(&start.rows) / size(&self.spline.bends)).ln();
+        let mut tried: Vec<Curved> = Vec::new();
+        for i in 0..=40 {
+            // The criterion of large counts falls further.
+            if let [.., before, at] = &tried[..]
+                && i > 20
+                && at.criterion > before.criterion
+            {
+                break;
+            }
+            let rho = middle + 24.0 - STEP * f64::from(i);
+            match self.at(rho, tried.last().map(|t| t.curve), 1e-7) {
+                // A curve that separates the outcomes, as every curve of a lower penalty does.
+                Some(at) if at.deviance < 1e-6 => break,
+                Some(at) => tried.push(at),
+                None if tried.is_empty() => {}
+                None => break,
+            }
+        }
+        // Where a curve separates the outcomes, the criterion falls without limit toward no
+        // penalty, so the last penalty is no minimum.
+        let last = tried.len().checked_sub(1)?;
+        let is_least = |&i: &usize| {
+            let of = tried[i].criterion;
+            (i == 0 || of <= tried[i - 1].criterion) && i < last && of <= tried[i + 1].criterion
+        };
+        let best = (0..=last)
+            .filter(is_least)
+            .min_by(|&a, &b| tried[a].criterion.total_cmp(&tried[b].criterion))?;
+        let from = Some(tried[best].curve);
+        let exact = |rho: f64, from| -> Option<(Curved, f64)> {
+            let at = self.at(rho, from, 1e-13)?;
+            Some((at, self.slope(&at)))
+        };
+        let (mut low, mut high) = (tried[best].rho - STEP, tried[best].rho + STEP);
+        let (at_low, mut by_low) = exact(low, from)?;
+        let (at_high, mut by_high) = exact(high, from)?;
+        if by_low >= 0.0 {
+            return Some(at_low);
+        }
+        if by_high <= 0.0 {
+            return Some(at_high);
+        }
+        // The Illinois method: the secant of two penalties of opposite slopes, whose kept
+        // slope is halved where one end stays twice.
+        let (mut at, mut stayed) = (at_low, 0);
+        for _ in 0..MOST_STEPS {
+            let rho = (low * by_high - high * by_low) / (by_high - by_low);
+            let slope;
+            (at, slope) = exact(rho, Some(at.curve))?;
+            if slope.abs() < 1e-10 || high - low < 1e-10 {
+                break;
+            }
+            if slope < 0.0 {
+                (low, by_low) = (rho, slope);
+                by_high /= if stayed == 1 { 2.0 } else { 1.0 };
+                stayed = 1;
+            } else {
+                (high, by_high) = (rho, slope);
+                by_low /= if stayed == -1 { 2.0 } else { 1.0 };
+                stayed = -1;
+            }
+        }
+        Some(at)
+    }
+}
+
 /// A cubic regression spline, by its values at its knots.
 struct Spline {
     knots: [f64; KNOTS],
     /// The curvature at each knot by the values at the knots, none at the first and the last.
     curvature: [[f64; KNOTS]; KNOTS],
-    /// The integral of the square of the curvature, as a quadratic form of the values.
-    penalty: [[f64; KNOTS]; KNOTS],
+    /// Weights of the values at the knots, whose sums squared add to the integral of the
+    /// square of the curvature.
+    bends: [[f64; KNOTS]; BENDS],
 }
 
 impl Spline {
@@ -499,18 +807,16 @@ impl Spline {
             places[below] + part * (places[below + 1] - places[below])
         });
         let gap = |k: usize| knots[k + 1] - knots[k];
-        const INNER: usize = KNOTS - 2;
         // The curvatures solve a system of three diagonals.
-        let mut right = [[0.0; KNOTS]; INNER];
-        let mut diagonal = [0.0; INNER];
+        let mut right = [[0.0; KNOTS]; BENDS];
+        let mut diagonal = [0.0; BENDS];
         for (i, row) in right.iter_mut().enumerate() {
             row[i] = 1.0 / gap(i);
             row[i + 1] = -1.0 / gap(i) - 1.0 / gap(i + 1);
             row[i + 2] = 1.0 / gap(i + 1);
             diagonal[i] = (gap(i) + gap(i + 1)) / 3.0;
         }
-        let second = right;
-        for i in 1..INNER {
+        for i in 1..BENDS {
             let beside = gap(i) / 6.0;
             let times = beside / diagonal[i - 1];
             diagonal[i] -= times * beside;
@@ -520,9 +826,9 @@ impl Spline {
             }
         }
         let mut curvature = [[0.0; KNOTS]; KNOTS];
-        for i in (0..INNER).rev() {
+        for i in (0..BENDS).rev() {
             for k in 0..KNOTS {
-                let after = if i + 1 < INNER {
+                let after = if i + 1 < BENDS {
                     gap(i + 1) / 6.0 * curvature[i + 2][k]
                 } else {
                     0.0
@@ -530,13 +836,12 @@ impl Spline {
                 curvature[i + 1][k] = (right[i][k] - after) / diagonal[i];
             }
         }
-        let penalty = std::array::from_fn(|a| {
-            std::array::from_fn(|b| (0..INNER).map(|i| second[i][a] * curvature[i + 1][b]).sum())
-        });
+        let bends =
+            std::array::from_fn(|i| right[i].map(|weight: f64| weight / diagonal[i].sqrt()));
         Spline {
             knots,
             curvature,
-            penalty,
+            bends,
         }
     }
 
@@ -559,6 +864,13 @@ impl Spline {
         of[j] += row[0];
         of[j + 1] += row[1];
         of
+    }
+
+    /// What the rows of each interval read of the values `curve` at the knots: the values and
+    /// the curvatures at its two ends.
+    fn within(&self, curve: &[f64; KNOTS]) -> [[f64; 4]; KNOTS - 1] {
+        let bent = self.curvature.map(|row| dot(&row, curve));
+        std::array::from_fn(|j| [curve[j], curve[j + 1], bent[j], bent[j + 1]])
     }
 }
 
@@ -608,6 +920,27 @@ impl<const W: usize> Triangle<W> {
         }
         of
     }
+
+    /// The solution `v` of `Rv = of`, where `R` is the factor.
+    fn back(&self, mut of: [f64; W]) -> [f64; W] {
+        for i in (0..W).rev() {
+            for j in i + 1..W {
+                of[i] -= self.rows[i][j] * of[j];
+            }
+            of[i] /= self.rows[i][i];
+        }
+        of
+    }
+
+    /// The weights whose sums of the rows are nearest to the values.
+    fn solution(&self) -> [f64; W] {
+        self.back(self.values)
+    }
+}
+
+/// The sum of the products of `a` and `b`.
+fn dot<const W: usize>(a: &[f64; W], b: &[f64; W]) -> f64 {
+    a.iter().zip(b).map(|(a, b)| a * b).sum()
 }
 
 /// The eigenvalues of the symmetric matrix `of`, descending, and their eigenvectors, by

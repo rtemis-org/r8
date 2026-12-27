@@ -139,7 +139,7 @@ impl Call<'_> {
                 let name = placed.groups.as_ref().map(|g| g.texts[k].clone());
                 let made = match asked.model {
                     Model::Linear => fit::linear(at, y, family, PLACES),
-                    Model::Smooth => fit::smooth(at, y, PLACES),
+                    Model::Smooth => fit::smooth(at, y, family, PLACES),
                 };
                 match made {
                     Ok(fit) => {
@@ -174,7 +174,7 @@ impl Call<'_> {
                 NoFit::Rows(_) => "data",
                 NoFit::OnePlace | NoFit::Places(_) | NoFit::Alike { .. } => "x",
                 NoFit::OneOutcome | NoFit::Separated => "y",
-                NoFit::Unsteady => "fit",
+                NoFit::Steps | NoFit::Unsteady => "fit",
             };
             return Err(self.refused(argument, Why::Fit { of }));
         }
@@ -200,7 +200,7 @@ impl Call<'_> {
 
     /// The family of the values of the column `i`: the one that the call states, or else
     /// binomial for logical values and Gaussian for numbers. Values that it does not take
-    /// are refused, and so is a smooth curve of another family than the Gaussian.
+    /// are refused.
     fn family_of(
         &self,
         asked: &Asked,
@@ -231,10 +231,7 @@ impl Call<'_> {
             let column = self.name(i);
             return Err(self.refused("y", Why::Outcomes { column, family }));
         }
-        match asked.model == Model::Smooth && family != Family::Gaussian {
-            true => Err(self.refused("fit", Why::SmoothFamily { family })),
-            false => Ok(family),
-        }
+        Ok(family)
     }
 }
 
