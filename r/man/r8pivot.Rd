@@ -128,7 +128,7 @@ every column outside \code{names_from}, \code{values_from}, and the columns that
 
 The result is a \link{Raven} of the id columns, then, for each value column or
 entry in order, its new columns in the order of the names. The id columns
-keep their types, units, and descriptions. A new column takes the unit of
+keep their types, units, descriptions, and marks \code{unique}. A new column takes the unit of
 its value column or entry, and the description of its value column followed
 by the clause "where \verb{<names_from>} is \verb{<name>}". The result keeps the rules
 of \code{x} that read the id columns alone, and one message names the rules that

@@ -124,7 +124,10 @@ column form one contiguous range of its value column, written as one copy.
 
 The result is a \link{Raven} of the repeated columns, the names column, and the
 value columns, in this order. The repeated columns keep their types,
-units, and descriptions, without the mark \code{unique}. The result
+units, and descriptions. Each row of \code{x} gives a row for every
+stacked column, so no column of the result has the mark \code{unique}, and a
+message names the columns of \code{x} that have it (\code{unique_not_kept}, of the
+condition class \code{r8_types}). The result
 keeps the rules of \code{x} that read the repeated columns alone, and one
 message names the rules that it leaves (\code{rules_dropped}, of the condition
 class \code{r8_rules}). The rows of the result are the same for any number of
