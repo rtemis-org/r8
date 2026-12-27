@@ -133,6 +133,12 @@ export class ScriptEditor {
           lineNumbers(),
           // The numbers scroll with a long line, whose text shows through a gutter that stays.
           gutters({ fixed: false }),
+          // A cursor at the start of a line brings its number back into sight.
+          EditorView.scrollMargins.of(({ dom }) => ({
+            // The cursor is as wide as 2 pixels.
+            left: (dom.querySelector<HTMLElement>(".cm-gutters")?.offsetWidth ?? 0) + 2,
+          })),
+          EditorState.languageData.of(() => [{ commentTokens: { line: "#" } }]),
           history(),
           drawSelection(),
           highlightActiveLine(),

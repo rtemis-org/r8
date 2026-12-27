@@ -132,6 +132,9 @@
   font-size: 1em;
   font-weight: bold;
 }
+.r8-help section {
+  margin-top: 0.8rem;
+}
 .r8-help p {
   margin: 0.6rem 0;
 }

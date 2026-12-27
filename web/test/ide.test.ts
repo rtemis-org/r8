@@ -150,6 +150,22 @@ for (const name of names) {
       await page.keyboard.press("Delete");
     });
 
+    test("a key makes a line a comment, and a cursor at the start of a long line shows the numbers", async () => {
+      await write(`one = "${"long ".repeat(60)}"\ntwo = 2`);
+      await page.keyboard.press("ControlOrMeta+/");
+      assert.match(await source(), /\n# two = 2$/);
+      await page.keyboard.press("ArrowUp");
+      await page.keyboard.press("End");
+      const isScrolled = (to: boolean) =>
+        page.waitForFunction((to) => {
+          const editor = document.querySelector("#script")?.shadowRoot?.querySelector(".cm-scroller");
+          return editor && editor.scrollLeft > 0 === to;
+        }, to);
+      await isScrolled(true);
+      await page.keyboard.press("Home");
+      await isScrolled(false);
+    });
+
     test("a statement that ends the script leaves the cursor in a new line after it", async () => {
       await write("one = 1");
       await page.keyboard.press("ControlOrMeta+Enter");
@@ -347,7 +363,7 @@ for (const name of names) {
       assert.equal(await page.locator("#results .r8-statement").last().locator(".r8-lines").count(), 1);
       await page.locator("#tab-values").click();
       await page.locator("#results .r8-show", { hasText: "filter: keeps the rows" }).click();
-      assert.ok(await page.locator("#help").isVisible());
+      await page.locator("#help").waitFor();
       await prompt().click();
       // The question is a text of r8, which the arrows give.
       await mark("r8>");
