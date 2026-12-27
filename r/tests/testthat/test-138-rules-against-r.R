@@ -149,6 +149,15 @@ test_that("each known difference from R is stated with its reason", {
   for (e in parse(text = "p^3; p^4; x^3")) {
     expect_equal(by_r8(e), by_r(e), tolerance = 1e-15, label = deparse1(e))
   }
+  # The sums of a correlation are exact, and R rounds each addition.
+  for (e in parse(text = "cor(p, q); cor(j, p); cor(i, p)")) {
+    expect_equal(by_r8(e), by_r(e), tolerance = 1e-14, label = deparse1(e))
+  }
+  expect_equal(
+    by_r8(quote(cor(p, q, coefficient = "spearman"))),
+    by_r(quote(cor(p, q, method = "spearman"))),
+    tolerance = 1e-14
+  )
   if (getRversion() >= "4.6.0") {
     differs(
       (p * 0 + 5.2)^3,
