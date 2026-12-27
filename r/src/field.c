@@ -287,8 +287,17 @@ int r8_has_sensitive(SEXP x);
 SEXP r8_c_exit(SEXP x, SEXP exit);
 
 // The field `name` of the value `x`, NULL for an absent one and for another name; a
-// sensitive field is refused, and a sensitive column of a table.
+// sensitive field is refused, and a sensitive column of a table. An integer `name` is
+// the position of the element, from 1, which `r8_column_at()` checks.
 SEXP r8_c_get(SEXP x, SEXP name) {
+  if (TYPEOF(name) == INTSXP && TYPEOF(x) == VECSXP && XLENGTH(name) == 1) {
+    const R_xlen_t at = (R_xlen_t) INTEGER_ELT(name, 0) - 1;
+    if (at < 0 || at >= XLENGTH(x)) {
+      return R_NilValue;
+    }
+    r8_check_read(x, at);
+    return r8_field_out(VECTOR_ELT(x, at));
+  }
   SEXP names = Rf_getAttrib(x, R_NamesSymbol);
   if (TYPEOF(x) != VECSXP || TYPEOF(names) != STRSXP || TYPEOF(name) != STRSXP ||
       XLENGTH(name) != 1) {
