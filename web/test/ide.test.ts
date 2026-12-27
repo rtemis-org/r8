@@ -88,11 +88,16 @@ for (const name of names) {
     test("a name is completed, and the keys run the statement and open its help", async () => {
       await write('labs = read_table("labs.csv")\nlabs |> ');
       await page.keyboard.type("fil", { delay: 30 });
-      await page.locator(".cm-tooltip-autocomplete").waitFor();
+      const chosen = page.locator('.cm-tooltip-autocomplete [aria-selected="true"]');
+      await chosen.filter({ hasText: "filter" }).waitFor();
+      // The editor takes no key for a list in its first 75 ms, and tells of no end of that time.
       await page.waitForTimeout(150);
       await page.keyboard.press("Enter");
+      await page.locator("#script .cm-line", { hasText: "labs |> filter()" }).waitFor();
       await page.keyboard.type("id == \"p007\"");
       await page.locator("#clear").click();
+      // The colors arrive while the editor is without the focus, and the cursor stays in the call.
+      await page.locator("#script .r8-code-string", { hasText: '"p007"' }).waitFor();
       await script().focus();
       await page.keyboard.press("F1");
       await page.locator("#help h1", { hasText: "filter" }).waitFor();

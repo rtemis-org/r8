@@ -88,3 +88,11 @@ jobs:
           path: target/web
           if-no-files-found: error
           retention-days: 14
+      # For a trial of the page that failed. Its name keeps it apart from a tested page.
+      - name: Keep the page of a failed test
+        if: failure() && hashFiles('target/web/r8_web.wasm') != ''
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: failed-r8-web-${{ github.sha }}
+          path: target/web
+          retention-days: 3

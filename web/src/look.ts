@@ -40,6 +40,13 @@ export const marks = StateField.define<DecorationSet>({
   provide: (field) => EditorView.decorations.from(field),
 });
 
+/**
+ * Puts the cursor of an editor that takes the focus where it was. Colors that arrive while the
+ * editor is without the focus replace the text's elements, so the browser has another place for
+ * the cursor, which the editor would take for a move by the user.
+ */
+export const steadyCursor = EditorView.domEventHandlers({ focus: (_, view) => view.focus() });
+
 const code = (kind: CodeKind) => Decoration.mark({ class: `r8-code-${kind}` });
 
 /** The mark of each kind of code, whose color the look states. */
