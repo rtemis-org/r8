@@ -73,6 +73,7 @@ pub(crate) const SET: crate::exports::Own = crate::exports::Own {
 
 /// The positions of the arguments of `r8set()` among `SET.params`, which the build looks up.
 mod at {
+    /// The position of `name`; the build fails for a name that `SET.params` lacks.
     const fn position(name: &str) -> usize {
         let mut i = 0;
         while i < super::SET.params.len() {
@@ -81,7 +82,7 @@ mod at {
             }
             i += 1;
         }
-        panic!("no argument of `r8set()` has this name")
+        panic!()
     }
 
     const fn is(a: &[u8], b: &[u8]) -> bool {
