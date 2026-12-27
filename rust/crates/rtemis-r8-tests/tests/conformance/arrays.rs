@@ -9,7 +9,7 @@ use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::problem::Neutral;
 use rtemis_r8::rules::calc::NotComputed;
 use rtemis_r8::rules::shapes::shape_of;
-use rtemis_r8::rules::{ExprPlace, NoSession, parse};
+use rtemis_r8::rules::{ExprPlace, ItemsMissing, NoSession, parse};
 use rtemis_r8::table::owned::{ArrayValue, ColumnNames, OwnedColumn, Settings, Table, TableError};
 use serde_json::{Value, json};
 
@@ -41,7 +41,7 @@ fn value(of: &Value) -> Result<ArrayValue, String> {
 /// refuse the expression.
 pub fn run(case: &Value) -> Option<String> {
     let (expect, text) = (&case["expect"], case["options"]["expression"].as_str()?);
-    let e = match parse(text, ExprPlace::Calculation, &NoSession) {
+    let e = match parse(text, ExprPlace::Arrays, &NoSession) {
         Ok(e) => e,
         Err(e) => return Some(format!("does not read: {e:?}")),
     };
@@ -57,7 +57,7 @@ pub fn run(case: &Value) -> Option<String> {
     let shape = shape_of(&e, &shapes);
     let names: Vec<_> = names.iter().map(|(n, x)| (*n, x)).collect();
     let made = ArrayValue::calculate(&e, &names, &Settings::default());
-    let left_out = made.as_ref().map_or(0, |x| x.1);
+    let left_out = made.as_ref().map_or(0, |x| counted(&x.1));
     if json!(left_out) != *expect.get("left_out").unwrap_or(&json!(0)) {
         return Some(format!("{left_out} items left out"));
     }
@@ -73,6 +73,11 @@ pub fn run(case: &Value) -> Option<String> {
         (Err(_), Err(why)) => refused(expect, why.code, &why.path, why.message(&Neutral)),
         (Err(e), Ok(_)) => refusal(expect, &e),
     }
+}
+
+/// The number of the items that every `filter()` leaves out.
+fn counted(left_out: &[ItemsMissing]) -> u64 {
+    left_out.iter().map(|x| x.count).sum()
 }
 
 /// What differs from `expect` in a refusal.
@@ -103,11 +108,7 @@ fn refusal(expect: &Value, e: &rtemis_r8::Error) -> Option<String> {
 /// `input`, or in its refusal.
 pub fn run_map_columns(case: &Value) -> Option<String> {
     let (expect, text) = (&case["expect"], case["options"]["function"].as_str()?);
-    let of = match parse(
-        &format!("map(x, {text})"),
-        ExprPlace::Calculation,
-        &NoSession,
-    ) {
+    let of = match parse(&format!("map(x, {text})"), ExprPlace::Arrays, &NoSession) {
         Ok(Logic::Call { args, .. }) => args,
         e => return Some(format!("does not read: {e:?}")),
     };
@@ -133,6 +134,7 @@ pub fn run_map_columns(case: &Value) -> Option<String> {
         Ok(made) => made,
         Err(e) => return refusal(expect, &e),
     };
+    let left_out = counted(&left_out);
     if json!(left_out) != *expect.get("left_out").unwrap_or(&json!(0)) {
         return Some(format!("{left_out} cells left out"));
     }

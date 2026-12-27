@@ -1,0 +1,216 @@
+The calculation or the call that a refusal writes in place of the one refused.
+
+r8> set({a: 1})
+The table of `set()` must be given before `|>` or as the first argument. [argument_form]
+    set({a: 1})
+    ^^^
+  Suggestion: write it as in `labs |> set({a: 1})` or `set(labs, {a: 1})`
+r8> filter(crp > 10)
+The table of `filter()` must be given before `|>` or as the first argument. [argument_form]
+    filter(crp > 10)
+    ^^^^^^
+  Suggestion: write it as in `labs |> filter(crp > 10)` or `filter(labs, crp > 10)`
+r8> labs = read_table("labs.csv")
+labs: 8 rows × 5 columns
+r8> dat = set({a: 1})
+The table of `set()` must be given before `|>` or as the first argument. [argument_form]
+    dat = set({a: 1})
+          ^^^
+  Suggestion: write `labs |> set({a: 1})` or `set(labs, {a: 1})`
+r8> summarize({n: n()}, by = site)
+The table of `summarize()` must be given before `|>` or as the first argument. [argument_form]
+    summarize({n: n()}, by = site)
+    ^^^^^^^^^
+  Suggestion: write `labs |> summarize({n: n()}, by = site)` or `summarize(labs, {n: n()}, by = site)`
+r8> rename({patient: id})
+The table of `rename()` must be given before `|>` or as the first argument. [argument_form]
+    rename({patient: id})
+    ^^^^^^
+  Suggestion: write `labs |> rename("id", "patient")` or `rename(labs, "id", "patient")`
+r8> select(crp)
+The table of `select()` must be given before `|>` or as the first argument. [argument_form]
+    select(crp)
+    ^^^^^^
+  Suggestion: write `labs |> select(crp)` or `select(labs, crp)`
+r8> select([site, crp])
+The table of `select()` must be given before `|>` or as the first argument. [argument_form]
+    select([site, crp])
+    ^^^^^^
+  Suggestion: write `labs |> select([site, crp])` or `select(labs, [site, crp])`
+r8> sort(crp)
+The table of `sort()` must be given before `|>` or as the first argument. [argument_form]
+    sort(crp)
+    ^^^^
+  Suggestion: write `labs |> sort(crp)` or `sort(labs, crp)`
+r8> filter(crp > 1)
+The table of `filter()` must be given before `|>` or as the first argument. [argument_form]
+    filter(crp > 1)
+    ^^^^^^
+  Suggestion: write `labs |> filter(crp > 1)` or `filter(labs, crp > 1)`
+r8> filter(crp > 1, age > 50)
+The table of `filter()` must be given before `|>` or as the first argument. [argument_form]
+    filter(crp > 1, age > 50)
+    ^^^^^^
+  Suggestion: write `labs |> filter(crp > 1 && age > 50)` or `filter(labs, crp > 1 && age > 50)`
+r8> select(crp, age)
+The table of `select()` must be given before `|>` or as the first argument. [argument_form]
+    select(crp, age)
+    ^^^^^^
+  Suggestion: write `labs |> select([crp, age])` or `select(labs, [crp, age])`
+r8> labs |> filter(crp > 10)
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp > 10 || is_missing(crp)`;
+              leave it out without this message with the condition `crp > 10 && !is_missing(crp)`
+<raven table> 4 rows × 5 columns
+┌───┬───────────┬───────────┬────────────┬────────┬─────────┐
+│   │ id        │ site      │ visit      │    crp │     age │
+│   │ character │ character │ date       │ double │ integer │
+├───┼───────────┼───────────┼────────────┼────────┼─────────┤
+│ 1 │ p02       │ south     │ 2026-01-13 │   18.5 │      63 │
+│ 2 │ p04       │ east      │ 2026-01-15 │   27.1 │      70 │
+│ 3 │ p06       │ north     │ 2026-01-19 │   33.4 │      66 │
+│ 4 │ p08       │ south     │ 2026-01-21 │   12.7 │      52 │
+└───┴───────────┴───────────┴────────────┴────────┴─────────┘
+r8> selec(crp)
+The shell has no function `selec`. [function_unknown]
+    selec(crp)
+    ^^^^^
+  Suggestion: write `select`
+r8> select(lab)
+`lab` must name a value that the session holds. [session_value_unknown]
+    select(lab)
+           ^^^
+  Suggestion: write `labs`
+r8> labs |> set({ratio: crp / (age - 70)})
+`ratio` has no value in 1 row. [expression_no_value]
+    labs |> set({ratio: crp / (age - 70)})
+                        ^^^^^^^^^^^^^^^^
+    Expected: a value in every row
+    Received: division by zero in row 4
+  Suggestion: to give a missing value in place of division by zero, write `if age - 70 == 0 { missing } else { crp / (age - 70) }`
+r8> labs |> set({ratio: if age - 70 == 0 { missing } else { crp / (age - 70) }}) |> select(ratio)
+<raven table> 8 rows × 1 column
+┌───┬───────────┐
+│   │     ratio │
+│   │    double │
+│   │ 3 missing │
+├───┼───────────┤
+│ 1 │   -0.1448 │
+│ 2 │   -2.6429 │
+│ 3 │   missing │
+│ 4 │   missing │
+│ 5 │   missing │
+│ 6 │   -8.3500 │
+│ 7 │   -0.1714 │
+│ 8 │   -0.7056 │
+└───┴───────────┘
+r8> labs |> set({l: round(log(crp - 4.2)) + 1})
+`l` has no value in 1 row. [expression_no_value]
+    labs |> set({l: round(log(crp - 4.2)) + 1})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^
+    Expected: a value in every row
+    Received: a logarithm of a number that is not positive in row 1
+  Suggestion: to give a missing value in place of a logarithm of a number that is not positive, write `if crp - 4.2 <= 0 { missing } else { round(log(crp - 4.2)) + 1 }`
+r8> labs |> set({s: sqrt(crp - 10)})
+`s` has no value in 3 rows. [expression_no_value]
+    labs |> set({s: sqrt(crp - 10)})
+                    ^^^^^^^^^^^^^^
+    Expected: a value in every row
+    Received: the square root of a negative number in row 1, and in 2 other rows
+  Suggestion: to give a missing value in place of the square root of a negative number, write `if crp - 10 < 0 { missing } else { sqrt(crp - 10) }`
+r8> labs |> set({s: (crp - 10) ^ 0.5})
+`s` has no value in 3 rows. [expression_no_value]
+    labs |> set({s: (crp - 10) ^ 0.5})
+                    ^^^^^^^^^^^^^^^^
+    Expected: a value in every row
+    Received: a negative number to a power that is not a whole number in row 1, and in 2 other rows
+  Suggestion: to give a missing value in place of a negative number to a power that is not a whole number, write `if crp - 10 < 0 { missing } else { (crp - 10)^0.5 }`
+r8> labs |> summarize({r: sum(crp, skip_missing = true) / (n() - 1)}, by = site)
+<raven table> 3 rows × 2 columns
+┌───┬───────────┬────────┐
+│   │ site      │      r │
+│   │ character │ double │
+├───┼───────────┼────────┤
+│ 1 │ east      │   33.1 │
+│ 2 │ north     │   18.8 │
+│ 3 │ south     │   20.5 │
+└───┴───────────┴────────┘
+r8> labs |> summarize({r: mean(crp / (age - 70), skip_missing = true)})
+`r` has no value in 1 row. [expression_no_value]
+    labs |> summarize({r: mean(crp / (age - 70), skip_missing = true)})
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    Expected: a value in every row
+    Received: division by zero in row 1
+  Suggestion: to give a missing value in place of division by zero, write `mean(if age - 70 == 0 { missing } else { crp / (age - 70) }, skip_missing = true)`
+r8> labs |> set({ratio: crp / (age - 70) + crp / (age - 35)})
+`ratio` has no value in 2 rows. [expression_no_value]
+    labs |> set({ratio: crp / (age - 70) + crp / (age - 35)})
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    Expected: a value in every row
+    Received: division by zero in row 4, and in 1 other row
+r8> labs |> filter(crp / (age - 70) > 1)
+The rule has no value in 1 row. [expression_no_value]
+    labs |> filter(crp / (age - 70) > 1)
+                   ^^^^^^^^^^^^^^^^^^^^
+    Expected: a value in every row
+    Received: division by zero in row 4
+r8> labs |> set({l: LN(crp)})
+`LN()` must be written `log()`. [unknown_rule_function]
+    labs |> set({l: LN(crp)})
+                    ^^^^^^^
+  Suggestion: write `log(crp)`
+r8> labs |> set({l: POWER(crp, 2)})
+`POWER()` must be written `^`. [unknown_rule_function]
+    labs |> set({l: POWER(crp, 2)})
+                    ^^^^^^^^^^^^^
+  Suggestion: write `crp^2`
+r8> labs |> set({l: CEIL(crp)})
+`CEIL()` must be written `ceiling()`. [unknown_rule_function]
+    labs |> set({l: CEIL(crp)})
+                    ^^^^^^^^^
+  Suggestion: write `ceiling(crp)`
+r8> labs |> summarize({m: AVG(crp)})
+`AVG()` must be written `mean()`. [unknown_rule_function]
+    labs |> summarize({m: AVG(crp)})
+                          ^^^^^^^^
+  Suggestion: write `mean(crp)`
+r8> labs |> set({l: nvl(crp, 0)})
+`nvl()` must be written `coalesce()`. [unknown_rule_function]
+    labs |> set({l: nvl(crp, 0)})
+                    ^^^^^^^^^^^
+  Suggestion: write `coalesce(crp, 0)`
+r8> labs |> set({map([crp, age], .x * 2)})
+`map()` over an array is not available in a column of a table. [expression_problems]
+    labs |> set({map([crp, age], .x * 2)})
+                 ^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: to calculate for each column, write `each(crp, age) * 2`, with a name for the entry
+r8> labs |> set({map(each(crp, age), |col| col - mean(col))})
+`map()` over an array is not available in a column of a table. [expression_problems]
+    labs |> set({map(each(crp, age), |col| col - mean(col))})
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: to calculate for each column, write `each(crp, age) - mean(each(crp, age))`, with a name for the entry
+r8> labs |> set({map(each(crp, age), sqrt)})
+`map()` over an array is not available in a column of a table. [expression_problems]
+    labs |> set({map(each(crp, age), sqrt)})
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: to calculate for each column, write `sqrt(each(crp, age))`
+r8> labs |> set({double: map(each(crp, age), .x * 2)})
+`double` cannot be computed: `map()` over an array is not available in a column of a table. [expression_problems]
+    labs |> set({double: map(each(crp, age), .x * 2)})
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: to calculate for each column, write `each(crp, age) * 2`
+r8> filter(crp > 1 || age > 50, site == "east")
+The table of `filter()` must be given before `|>` or as the first argument. [argument_form]
+    filter(crp > 1 || age > 50, site == "east")
+    ^^^^^^
+  Suggestion: write `labs |> filter((crp > 1 || age > 50) && site == "east")` or `filter(labs, (crp > 1 || age > 50) && site == "east")`
+r8> filter(crp, age)
+`crp` must name a value that the session holds. [session_value_unknown]
+    filter(crp, age)
+           ^^^
+  Suggestion: give the name a value on a line before this one
+r8> filter(x * 2, .x > 1)
+`x` must name a value that the session holds. [session_value_unknown]
+    filter(x * 2, .x > 1)
+           ^
+  Suggestion: give the name a value on a line before this one

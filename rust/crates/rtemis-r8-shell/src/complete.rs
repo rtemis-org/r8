@@ -866,7 +866,7 @@ mod tests {
                 "drop("
             ]
         );
-        assert_eq!(at("labs |> ‸").len(), 24);
+        assert_eq!(at("labs |> ‸").len(), 25);
         assert_eq!(at("labs ‸"), [""; 0]);
         assert_eq!(at("labs |> filter(crp > 1‸"), [""; 0]);
         assert_eq!(at("labs # l‸"), [""; 0]);

@@ -319,9 +319,15 @@ impl Parser {
             };
         }
         if called {
+            let start = self.tokens.position();
             let call = self.call()?;
-            self.ends(&call)?;
-            return Ok(called_value(call));
+            // `map(x, sqrt) + 1`: over an array, the call gives an operand.
+            let gives_array = matches!(&*call.name.name, "map" | "filter");
+            if !(gives_array && is_infix(self.tokens.peek().0)) {
+                self.ends(&call)?;
+                return Ok(called_value(call));
+            }
+            self.tokens.set_position(start);
         }
         let e = self.tokens.expression()?;
         debug_assert!(at.start <= e.span().start);

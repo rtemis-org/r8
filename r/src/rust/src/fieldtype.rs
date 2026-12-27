@@ -23,7 +23,9 @@ use rtemis_r8::ir::{FieldType, Logic, Operator};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::spelling::{SPELLINGS, r_operator};
-use rtemis_r8::rules::{ClosureFault, Closures, ReadFault, of_function, operand_counts};
+use rtemis_r8::rules::{
+    ClosureFault, Closures, ExprPlace, ReadFault, of_function, operand_counts,
+};
 
 use crate::rview::{attr_string, inherits, is_null, sexptype, string_elt, sym_r8_name, xlen};
 
@@ -1702,7 +1704,7 @@ fn expression(x: SEXP, within: &mut Closures) -> Built<Logic> {
             _ => Err(BuildError::VariantName),
         },
         "[[" | "[" => Err(BuildError::RuleIndex { expr: deparse(x) }),
-        "function" => Err(closure_refused(ClosureFault::Misplaced)),
+        "function" => Err(closure_refused(ClosureFault::Misplaced(ExprPlace::Rule))),
         // A typed function that `calc()` found, and the arguments that it
         // matched, by parameter: `.r8_call("ns::f", x = expr, trim = 0.2)`.
         ".r8_call" => {

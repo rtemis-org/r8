@@ -124,11 +124,12 @@ true
 r8> if x == [1.0, 2.0, 3.0] { "a" } else { "b" }
 "a"
 r8> x == 1
-`==` must compare two values of one type, not a list of numbers and a number, which are never equal. [rule_type]
+`x` must be one value for `==`, not an array. [rule_type]
     x == 1
     ^^^^^^
+  Suggestion: to test every item, write `all(x, .x == 1)`
 r8> 1 != ["a"]
-`!=` must compare two values of one type, not a number and a list of strings, which are never equal. [rule_type]
+`["a"]` must be one value for `!=`, not an array. [rule_type]
     1 != ["a"]
     ^^^^^^^^^^
 r8> x == ["a"]

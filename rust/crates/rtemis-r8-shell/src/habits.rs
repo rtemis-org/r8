@@ -365,7 +365,7 @@ fn argument_of(p: &ParamDef, v: &Written, text: &str, down: &mut Vec<String>) ->
 
 /// The arguments `given`, each its name and its value, as the one argument that
 /// the parameter `p` takes.
-fn gathered(
+pub(crate) fn gathered(
     p: &ParamDef,
     given: &[(Option<&str>, &Written)],
     text: &str,

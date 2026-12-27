@@ -774,6 +774,7 @@ pub static ENTRIES: &[Entry] = &[
     ),
     record("rule_aggregate_na", MISSING_VALUES, Severity::Info),
     record("rule_aggregate_na_repeated", MISSING_VALUES, Severity::Info),
+    record("rule_items_missing", MISSING_VALUES, Severity::Info),
     record("rule_rows_missing", MISSING_VALUES, Severity::Info),
     record("rule_rows_missing_repeated", MISSING_VALUES, Severity::Info),
     record("descriptor_large", Cost, Severity::Info),

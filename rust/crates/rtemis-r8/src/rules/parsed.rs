@@ -36,6 +36,26 @@ pub fn from_parsed(
     convert(e, place, Some(values), MAX_EXPRESSION_DEPTH)
 }
 
+/// `(operation, array, function, place, values) -> call`: the call of `op`, `map()` or
+/// `filter()`, on `of` with the function that `f` writes: `|v| v > 1`, an expression of
+/// `.x`, or the name of a function, `sqrt`. A host whose text gives the array apart from the
+/// call, as before `|>`, reads the function here; [`from_parsed`] reads the whole call.
+pub fn call_with_function(
+    op: Operator,
+    of: Logic,
+    f: &ParsedExpr,
+    place: ExprPlace,
+    values: &dyn SessionValues,
+) -> Result<Logic, Box<ParseFault>> {
+    let mut reader = Reader {
+        place,
+        values: Some(values),
+        closures: Closures::default(),
+    };
+    let args = reader.with_function(op, of, f, MAX_EXPRESSION_DEPTH)?;
+    Ok(crate::ir::build::call(op, args.into_vec()))
+}
+
 /// The tree of `e` as a message shows it: [`from_parsed`]'s, with `@name` as written.
 pub(crate) fn logic(e: &ParsedExpr, place: ExprPlace) -> Result<Logic, Box<ParseFault>> {
     convert(e, place, None, MAX_EXPRESSION_DEPTH)
@@ -106,7 +126,7 @@ impl Reader<'_> {
             }
             ParsedExprKind::Closure { parameter, body } => {
                 if self.values.is_some() {
-                    return Err(closure_fault(ClosureFault::Misplaced, e.span()));
+                    return Err(closure_fault(ClosureFault::Misplaced(place), e.span()));
                 }
                 self.closures.enter(Some(&parameter.0));
                 let body = self.expr(body, levels.saturating_sub(1))?;
@@ -159,12 +179,12 @@ impl Reader<'_> {
             (Ok(None), Some(_)) => Err(Box::new(ParseFault {
                 code: "rule_element",
                 at,
-                fault: Box::new(element_misplaced()),
+                fault: Box::new(element_misplaced(self.place)),
             })),
         }
     }
 
-    /// The operands of `op`, `all()` or `any()`, over the collection `of`.
+    /// The operands of `op`, a call that takes a function, over the array `of`.
     fn quantified(
         &mut self,
         op: Operator,
@@ -172,8 +192,19 @@ impl Reader<'_> {
         condition: &ParsedExpr,
         levels: u32,
     ) -> Result<Box<[Logic]>, Box<ParseFault>> {
+        let of = self.expr(of, levels.saturating_sub(1))?;
+        self.with_function(op, of, condition, levels)
+    }
+
+    /// The operands of `op` over `of` with the function `condition`.
+    fn with_function(
+        &mut self,
+        op: Operator,
+        of: Logic,
+        condition: &ParsedExpr,
+        levels: u32,
+    ) -> Result<Box<[Logic]>, Box<ParseFault>> {
         let levels = levels.saturating_sub(1);
-        let of = self.expr(of, levels)?;
         // The bare name of a function is the function.
         if let Some(function) = bare_function(condition) {
             return Ok(Box::new([of, of_function(function)]));
@@ -194,7 +225,7 @@ impl Reader<'_> {
     }
 }
 
-/// The function that `condition`, the condition of `all()` or `any()`, names without a
+/// The function that `condition`, the function of `all()`, `any()`, `map()`, or `filter()`, names without a
 /// call, as `is_missing` in `any(x, is_missing)`.
 pub fn bare_function(condition: &ParsedExpr) -> Option<Operator> {
     let ParsedExprKind::Path(names) = condition.kind() else {

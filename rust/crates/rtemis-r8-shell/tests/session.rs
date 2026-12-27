@@ -117,10 +117,10 @@ const REFUSED: &[(&str, &str, &str, &str)] = &[
         "`cutof` must name a value that the session holds.",
     ),
     (
-        "2 * mean([1, 2])",
-        "statement_unsupported",
-        "mean([1, 2])",
-        "`mean()` must read a column of a table.",
+        "2 * n()",
+        "rule_aggregate",
+        "2 * n()",
+        "`n()` must read the rows of a table.",
     ),
     (
         "\"a\" * 2",
@@ -267,6 +267,9 @@ fn a_calculation_gives_a_value() {
         ("x = missing + 1\nx", "x: missing\nmissing\n"),
         ("[1 + missing, 2.5]", "[missing, 2.5]\n"),
         ("x = 1 > 0 && missing", "x: missing\n"),
+        ("[1, 2] * 2", "[2, 4]\n"),
+        ("2 * mean([1, 2])", "3.0\n"),
+        ("length([1, 2])", "2\n"),
         ("(1 + 1) in [1, 2]", "true\n"),
     ] {
         assert_eq!(printed(text), expected, "{text}");
@@ -303,12 +306,15 @@ fn a_refused_calculation_says_what_to_write() {
             "`x` must be an array with at least one value that is not missing",
         ),
         (
-            "mean([1, 2])",
-            "such as `labs |> summarize({mean_crp: mean(crp)})`",
+            "mean(2)",
+            "`2` must be an array for `mean()`, not one value.",
         ),
-        ("length([1, 2])", "`length()` must be left out"),
-        ("n()", "such as `labs |> summarize({n: n()})`"),
-        ("[1, 2] * 2", "`[1, 2]` must be a number"),
+        (
+            "n()",
+            "count the rows of a table with `n()` in `summarize()`",
+        ),
+        ("[1, 2] > 1", "write `any([1, 2], .x > 1)`"),
+        ("any([1, 2] > 1)", "write `any([1, 2], .x > 1)`"),
     ] {
         let mut session = Session::new();
         run(&mut session, "cutoff = 10").1.expect("a binding");

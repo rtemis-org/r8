@@ -7,7 +7,7 @@ use rtemis_r8::problem::series;
 
 use rtemis_r8::chart::ChartKind;
 
-use crate::call::{DATA, FUNCTIONS, Takes, is_required};
+use crate::call::{DATA, FUNCTIONS, MAP, Takes, is_required};
 use crate::complete::fit;
 use crate::files;
 use crate::habits::{Habit, habit};
@@ -68,7 +68,7 @@ impl About {
 }
 
 /// The functions, in the order in which a session uses them.
-const HELP: [About; 27] = [
+const HELP: [About; 28] = [
     about(
         "read_table",
         "reads a CSV, TSV, or Parquet file",
@@ -114,6 +114,23 @@ const HELP: [About; 27] = [
         "keeps the rows where a condition is true",
         ["filter(labs, crp > 10)", "labs |> filter(crp > 10)"],
         "A table with the same columns and the rows where the condition is true, in their order. A row where the condition is missing is left out, with a message.",
+    )
+    .more(
+        "Over an array, it keeps the items for which a function of the item `.x` is true:",
+        &["filter([1, 4, 9], .x > 2)"],
+    ),
+    about(
+        "map",
+        "gives each column of a table, or each item of an array, to a function",
+        [
+            "labs |> select([age, crp]) |> map(mean)",
+            "map([1.0, 4.0, 9.0], sqrt)",
+        ],
+        "Of a table, a table with the same columns and the values that the function gives for each: one row for `mean`, two for `range`, and every row for `|v| v - mean(v)`. Of an array, an array of the same length.",
+    )
+    .more(
+        "The item is `.x`, or has the name that the function gives it:",
+        &["map([1, 4, 9], .x * 2)", "map([1, 4, 9], |v| v * 2)"],
     ),
     about(
         "select",
@@ -401,6 +418,9 @@ pub(crate) fn example(function: &str) -> Option<String> {
         return Some("remove(labs)".to_string());
     }
     let about = HELP.iter().find(|a| a.name == function)?;
+    if function == MAP {
+        return Some(about.examples[0].to_string());
+    }
     if let Some((call, table)) = about.examples[0].split_once(", data = ") {
         return Some(format!("{} |> {call})", table.trim_end_matches(')')));
     }
@@ -415,6 +435,7 @@ const SEE_ALSO: &[(&str, &str)] = &[
     ("read", "write"),
     ("read_table", "write_table"),
     ("write", "write_table"),
+    ("filter", "map"),
     ("filter", "select"),
     ("filter", "sort"),
     ("select", "drop"),
@@ -999,6 +1020,7 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         ("read" | "read_table", "file") => "the file to read",
         (_, "file") => "the file to write",
         ("filter", "rule") => "the rows to keep",
+        ("map", "f") => "the function of each column or item",
         ("select", "columns") => "the columns to keep",
         ("drop", "columns") => "the columns to leave out",
         ("read" | "read_table", "columns") => "the columns to read",
@@ -1331,7 +1353,7 @@ mod tests {
             // `draw_survival()` more, and `draw_scatter()` thirty-five; the overview lists
             // every function and command.
             let most = match topic {
-                "" => 54,
+                "" => 55,
                 "differences" => 72,
                 "read_table" => 76,
                 "join" => 46,
@@ -1418,7 +1440,7 @@ mod tests {
                 .filter(move |(part, _)| *part == of);
             parts.map(|(_, text)| &**text).collect::<Vec<_>>()
         };
-        let functions = ["filter", "filter", "select", "sort"];
+        let functions = ["filter", "filter", "map", "select", "sort"];
         assert_eq!(parts(HelpPart::Function), functions);
         assert_eq!(
             parts(HelpPart::Strong),
@@ -1428,10 +1450,7 @@ mod tests {
             parts(HelpPart::Argument),
             ["x", "rule", "n_threads", "verbosity"].repeat(2)
         );
-        assert_eq!(
-            parts(HelpPart::Code(Highlight::Function)),
-            ["filter", "filter"]
-        );
+        assert_eq!(parts(HelpPart::Code(Highlight::Function)), ["filter"; 3]);
         assert_eq!(session.help("\"filter\""), session.help("filter()"));
     }
 
@@ -1500,7 +1519,8 @@ mod tests {
 
     #[test]
     fn a_function_of_a_table_shows_its_call_then_the_pipeline() {
-        let has_pipeline = |a: &&About| !a.name.starts_with("read") && a.name != REMOVE;
+        let has_pipeline =
+            |a: &&About| !a.name.starts_with("read") && ![REMOVE, MAP].contains(&a.name);
         for a in HELP.iter().filter(has_pipeline) {
             let [call, pipeline] = a.examples;
             let is_of_labs = call.starts_with(&format!("{}(labs", a.name));

@@ -45,6 +45,8 @@ pub(crate) mod exact;
 mod extremes;
 pub mod fault;
 mod guarantee;
+mod guarded;
+mod items_missing;
 mod kernel;
 pub mod key_cells;
 pub mod parallel;
@@ -72,6 +74,7 @@ use crate::access::{Access, absent_at};
 pub use aggregate_na::{
     AggregateNa, AggregatesNa, Chosen, RowsNote, repeated as aggregate_na_repeated,
 };
+pub use items_missing::ItemsMissing;
 pub use rows_missing::{ChosenFor, MissingRows, RowsMissing, repeated as rows_missing_repeated};
 
 pub use closures::{Closures, of_function};
@@ -90,7 +93,7 @@ pub use guarantee::{Guarantees, KeptPart, KeptValues};
 pub(crate) use parallel::STATES;
 pub use parse::parse;
 pub use parse_fault::ParseFault;
-pub use parsed::{bare_function, from_parsed};
+pub use parsed::{bare_function, call_with_function, from_parsed};
 pub use read::{ClosureFault, INTEGER_MIN, READ_CODES, ReadFault, read};
 pub use rows::{
     CallCause, Groups, NotChosen, OperandFault, RowError, RowRule, RowsNotEvaluated, TableNotRead,

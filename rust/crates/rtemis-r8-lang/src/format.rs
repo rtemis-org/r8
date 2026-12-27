@@ -351,6 +351,12 @@ impl Layout<'_> {
         token.is("!") || token.is("-") && (self.parts[i].is_first || !is_after(&self.parts[i - 1]))
     }
 
+    /// Whether the part `i` is the first `|` of a function, `|v| v > 1`.
+    fn opens_function(&self, i: usize) -> bool {
+        let follows = |p: &Part| !p.comma && p.ends_operand();
+        self.parts[i].token.is("|") && (i == 0 || !follows(&self.parts[i - 1]))
+    }
+
     /// Whether a space stands between the part `i` and the one before it on its line.
     fn is_spaced(&self, i: usize) -> bool {
         let (before, part) = (&self.parts[i - 1], &self.parts[i]);
@@ -363,6 +369,10 @@ impl Layout<'_> {
         }
         if before.is_open() {
             return before.is_block;
+        }
+        // The element of a function has its bars at its name: `|v| v > 1`.
+        if self.opens_function(i - 1) || i > 1 && self.opens_function(i - 2) {
+            return false;
         }
         let is_name = matches!(before.token, Token::Name(_)) && before.ends_operand();
         let is_joined = is_any(&part.token, &[":", "::"])

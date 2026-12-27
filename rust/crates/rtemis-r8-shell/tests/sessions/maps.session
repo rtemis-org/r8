@@ -1,0 +1,229 @@
+Functions of each item of an array, and of each column of a table.
+
+r8> x = [1, missing, 5]
+x: 3 values
+r8> limit = 2
+limit: 2
+r8> filter(x, .x > 1)
+1 of 3 items was left out because it is missing.
+  Suggestion: keep it with the condition `.x > 1 || is_missing(.x)`;
+              leave it out without this message with the condition `.x > 1 && !is_missing(.x)`
+[5]
+r8> filter(x, |v| v > limit)
+1 of 3 items was left out because it is missing.
+  Suggestion: keep it with the condition `v > limit || is_missing(v)`;
+              leave it out without this message with the condition `v > limit && !is_missing(v)`
+[5]
+r8> filter(x, .x > 1 || is_missing(.x))
+[missing, 5]
+r8> filter(x, .x > 1 && !is_missing(.x))
+[5]
+r8> filter(x, .x > mean(x))
+3 of 3 items were left out because the condition `.x > mean(x)` is missing for them.
+  Suggestion: keep them with the condition `.x > mean(x) || is_missing(.x > mean(x))`;
+              leave them out without this message with the condition `.x > mean(x) && !is_missing(.x > mean(x))`
+[]
+r8> high = x |> filter(.x > 1, verbosity = 0)
+high: 1 value
+r8> high
+[5]
+r8> x |> filter(.x > 1, verbosity = 0) |> map(sqrt)
+[2.23606797749979]
+r8> x |> filter(.x > 1) |> map(sqrt, verbosity = 0)
+1 of 3 items was left out because it is missing.
+  Suggestion: keep it with the condition `.x > 1 || is_missing(.x)`;
+              leave it out without this message with the condition `.x > 1 && !is_missing(.x)`
+[2.23606797749979]
+r8> map(filter([1, 4], .x > 2), |v| v * limit)
+[8]
+r8> map(x, sqrt) + 1
+[2.0, missing, 3.23606797749979]
+r8> mean(filter(x, .x > 1))
+1 of 3 items was left out because it is missing.
+  Suggestion: keep it with the condition `.x > 1 || is_missing(.x)`;
+              leave it out without this message with the condition `.x > 1 && !is_missing(.x)`
+5.0
+r8> map(x, max(.x, 2, skip_missing = true))
+`max()` must take an array to leave out missing values, not single values alone. [rule_na_rm]
+    map(x, max(.x, 2, skip_missing = true))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `max(coalesce(.x, 2), 2)`
+r8> map(x, max(coalesce(.x, 2), 2))
+[2, 2, 5]
+r8> any(x, is_missing)
+true
+r8> filter(["a", "b"], .x == "a")
+["a"]
+r8> filter(x, x > 1)
+The condition of `filter()` must read `.x`, which stands for each item. [rule_closure]
+    filter(x, x > 1)
+              ^^^^^
+  Suggestion: write `filter(x, .x > 1)`
+r8> filter(x, .x > @limit)
+`@limit` must be written without `@`, which marks a saved value among the columns of a table. [statement_unsupported]
+    filter(x, .x > @limit)
+                   ^^^^^^
+  Suggestion: write `filter(x, .x > limit)`
+r8> filter(x, crp > 1)
+`crp` must name a value that the session holds. [session_value_unknown]
+    filter(x, crp > 1)
+              ^^^
+  Suggestion: give the name a value on a line before this one
+r8> filter(x)
+`rule` must be a function of an item. [argument_form]
+    filter(x)
+    ^^^^^^
+  Suggestion: write it as in `filter([1, 4], .x > 2)`
+r8> map(x, 5)
+The function of `map()` must read `.x`, which stands for each item. [rule_closure]
+    map(x, 5)
+           ^
+r8> map(x, {a: 1})
+`f` must be a function of an item. [argument_form]
+    map(x, {a: 1})
+           ^^^^^^
+  Suggestion: write it as in `map([1, 4], sqrt)`
+r8> map(x, sqrt, 3)
+The argument `3` follows `f`, the last parameter of `map()` that takes an argument by position. [call_arguments_unmatched]
+    map(x, sqrt, 3)
+                 ^
+    Expected: arguments of `x` and `f` by position or by name, and of `n_threads` and `verbosity` by their full names
+    Received: the argument `3`
+  Suggestion: write `n_threads = 3`: the parameters after `f` take their arguments by name
+r8> map(5, sqrt)
+`5` must be an array for `map()`, not one value. [rule_type]
+    map(5, sqrt)
+    ^^^^^^^^^^^^
+r8> .x + 1
+`.x` must be the element of an enclosing `map()`, `filter()`, `any()`, or `all()`. [rule_element]
+    .x + 1
+    ^^
+  Suggestion: write it in such a function, as in `map([1, 4], .x + 1)`
+r8> labs = read_table("labs.csv")
+labs: 8 rows × 5 columns
+r8> map(labs, mean)
+Each of `id`, `site`, and `visit` must be a number, not a string or a date. [expression_problems]
+    map(labs, mean)
+    ^^^
+  Suggestion: to leave them out, first write `drop(columns = [id, site, visit])`
+r8> labs |> select([age, crp]) |> map(mean)
+<raven table> 1 row × 2 columns
+┌───┬───────────┬───────────┐
+│   │       age │       crp │
+│   │    double │    double │
+│   │ 1 missing │ 1 missing │
+├───┼───────────┼───────────┤
+│ 1 │   missing │   missing │
+└───┴───────────┴───────────┘
+r8> labs |> select([age, crp]) |> map(range(.x, skip_missing = true))
+<raven table> 2 rows × 2 columns
+┌───┬─────────┬────────┐
+│   │     age │    crp │
+│   │ integer │ double │
+├───┼─────────┼────────┤
+│ 1 │      35 │    4.2 │
+│ 2 │      70 │   33.4 │
+└───┴─────────┴────────┘
+r8> labs |> select(age) |> map(|v| v - min(v) + @limit)
+<raven table> 8 rows × 1 column
+┌───┬───────────┐
+│   │       age │
+│   │   integer │
+│   │ 8 missing │
+├───┼───────────┤
+│ 1 │   missing │
+│ 2 │   missing │
+│ 3 │   missing │
+│ 4 │   missing │
+│ 5 │   missing │
+│ 6 │   missing │
+│ 7 │   missing │
+│ 8 │   missing │
+└───┴───────────┘
+r8> labs |> select([age, crp]) |> map(|v| length(filter(v, .x > 10)))
+2 of 16 items were left out because they are missing.
+  Suggestion: keep them with the condition `.x > 10 || is_missing(.x)`;
+              leave them out without this message with the condition `.x > 10 && !is_missing(.x)`
+<raven table> 1 row × 2 columns
+┌───┬─────────┬─────────┐
+│   │     age │     crp │
+│   │ integer │ integer │
+├───┼─────────┼─────────┤
+│ 1 │       7 │       4 │
+└───┴─────────┴─────────┘
+r8> labs |> select([age, crp]) |> map(|v| length(filter(v, .x > 10)), verbosity = 0)
+<raven table> 1 row × 2 columns
+┌───┬─────────┬─────────┐
+│   │     age │     crp │
+│   │ integer │ integer │
+├───┼─────────┼─────────┤
+│ 1 │       7 │       4 │
+└───┴─────────┴─────────┘
+r8> labs |> select([age, crp]) |> map(.x > @limit)
+`.x` must be one value for `>`, not an array. [expression_problems]
+    labs |> select([age, crp]) |> map(.x > @limit)
+                                  ^^^
+  Suggestion: to test the items, write `|col| any(col, .x > 2)` or `|col| all(col, .x > 2)`
+r8> labs |> summarize({over: mean(filter(@x, .x > 1))})
+1 of 3 items was left out because it is missing.
+  Suggestion: keep it with the condition `.x > 1 || is_missing(.x)`;
+              leave it out without this message with the condition `.x > 1 && !is_missing(.x)`
+<raven table> 1 row × 1 column
+┌───┬────────┐
+│   │   over │
+│   │ double │
+├───┼────────┤
+│ 1 │      5 │
+└───┴────────┘
+r8> labs |> set({over: crp - mean(filter(@x, .x > 1))}, verbosity = 0) |> select(over)
+<raven table> 8 rows × 1 column
+┌───┬───────────┐
+│   │      over │
+│   │    double │
+│   │ 1 missing │
+├───┼───────────┤
+│ 1 │      -0.8 │
+│ 2 │      13.5 │
+│ 3 │   missing │
+│ 4 │      22.1 │
+│ 5 │       4.8 │
+│ 6 │      28.4 │
+│ 7 │       1.0 │
+│ 8 │       7.7 │
+└───┴───────────┘
+r8> map(labs)
+`f` is not given, and `map()` takes no default for it. [call_argument_missing]
+    map(labs)
+    ^^^
+    Expected: a function of a column
+    Received: none
+  Suggestion: write it as in `labs |> select([age, crp]) |> map(mean)`
+r8> map(labs, {a: 1})
+`f` must be a function of a column. [argument_form]
+    map(labs, {a: 1})
+              ^^^^^^
+  Suggestion: write it as in `labs |> select([age, crp]) |> map(mean)`
+r8> filter(labs, crp > 1) + 1
+`labs` must be given to a function that takes a table. [statement_unsupported]
+    filter(labs, crp > 1) + 1
+           ^^^^
+  Suggestion: write it as in `labs |> summarize({n: n()})`
+r8> labs |> set({a: map(crp, .x + 1)})
+`a` cannot be computed: `map()` over an array is not available in a column of a table. [expression_problems]
+    labs |> set({a: map(crp, .x + 1)})
+                    ^^^^^^^^^^^^^^^^
+  Suggestion: to calculate for each row, write `crp + 1`
+r8> labs |> set({a: .x + 1})
+`.x` must be the element of an enclosing `all()` or `any()`. [rule_element]
+    labs |> set({a: .x + 1})
+                    ^^
+r8> filter(crp > 1)
+The table of `filter()` must be given before `|>` or as the first argument. [argument_form]
+    filter(crp > 1)
+    ^^^^^^
+  Suggestion: write `labs |> filter(crp > 1)` or `filter(labs, crp > 1)`
+r8> map(nope, sqrt)
+`nope` must name a value that the session holds. [session_value_unknown]
+    map(nope, sqrt)
+        ^^^^
+  Suggestion: give the name a value on a line before this one

@@ -1,0 +1,176 @@
+Calculations and summaries of arrays, at the prompt and in the call of a table.
+
+r8> x = [1, 2, 4]
+x: 3 values
+r8> w = [0.5, 0.25, 0.25]
+w: 3 values
+r8> x + 12
+[13, 14, 16]
+r8> x * w
+[0.5, 0.5, 1.0]
+r8> x + [1, 2]
+The arrays of `x + [1, 2]` must have the same length, not 3 items and 2 items. [rule_type]
+    x + [1, 2]
+    ^^^^^^^^^^
+r8> x + [1]
+The arrays of `x + [1]` must have the same length, not 3 items and 1 item. [rule_type]
+    x + [1]
+    ^^^^^^^
+r8> log(w)
+[-0.6931471805599453, -1.3862943611198906, -1.3862943611198906]
+r8> to_uppercase(["a", "b"])
+["A", "B"]
+r8> (x - mean(x)) / 2
+[-0.6666666666666667, -0.16666666666666674, 0.8333333333333333]
+r8> doubled = x * 2
+doubled: 3 values
+r8> type_of(doubled)
+list of integer
+r8> x == [1, 2, 4]
+true
+r8> x > 1
+`x` must be one value for `>`, not an array. [rule_type]
+    x > 1
+    ^^^^^
+  Suggestion: to test the items, write `any(x, .x > 1)` or `all(x, .x > 1)`
+r8> x == 1
+`x` must be one value for `==`, not an array. [rule_type]
+    x == 1
+    ^^^^^^
+  Suggestion: to test every item, write `all(x, .x == 1)`
+r8> is_missing(x)
+`x` must be one value for `is_missing()`, not an array. [rule_type]
+    is_missing(x)
+    ^^^^^^^^^^^^^
+  Suggestion: to test the items, write `any(x, is_missing(.x))` or `all(x, is_missing(.x))`
+r8> 3 in x
+false
+r8> any(x, .x > 1)
+true
+r8> all(x, |v| v > 1)
+false
+r8> any(x > 1)
+`any()` must take an array and a function, not 1 argument. [rule_arity]
+    any(x > 1)
+    ^^^^^^^^^^
+  Suggestion: write `any(x, .x > 1)`
+r8> if x > 1 { "high" } else { "low" }
+`x` must be one value for `>`, not an array. [rule_type]
+    if x > 1 { "high" } else { "low" }
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: to test the items, write `any(x, .x > 1)` or `all(x, .x > 1)`
+r8> mean(x)
+2.3333333333333335
+r8> quantile(x, 0.5)
+2.0
+r8> max(x)
+4
+r8> max(x, 9)
+9
+r8> max(3, 9)
+9
+r8> max(missing, 9, skip_missing = true)
+`max()` must take an array to leave out missing values, not single values alone. [rule_na_rm]
+    max(missing, 9, skip_missing = true)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `max([missing, 9], skip_missing = true)`
+r8> mean(map(x, max(.x, 2)))
+2.6666666666666665
+r8> pmax(x, 3)
+[3, 3, 4]
+r8> length(x)
+3
+r8> range(x)
+[1, 4]
+r8> cor(x, w)
+-0.7559289460184544
+r8> mean([1, missing])
+missing
+r8> mean([1, missing], skip_missing = true)
+1.0
+r8> mean(5)
+`5` must be an array for `mean()`, not one value. [rule_type]
+    mean(5)
+    ^^^^^^^
+r8> n()
+`n()` must read the rows of a table. [rule_aggregate]
+    n()
+    ^^^
+  Suggestion: count the rows of a table with `n()` in `summarize()`, and the items of an array with `length()`
+r8> x / 0
+`x / 0` must have a finite result, and a division by zero has none. [expression_no_value]
+    x / 0
+    ^^^^^
+r8> [2147483647, 1] + 1
+`[2147483647, 1] + 1` must have a value, not an integer outside the range from -2,147,483,647 to 2,147,483,647. [expression_no_value]
+    [2147483647, 1] + 1
+    ^^^^^^^^^^^^^^^^^^^
+  Suggestion: write a number with a point, such as `2.0`, to calculate in doubles
+r8> ["a", "b"] + ["c", "d"]
+`["a", "b"]` must be a number, not a string. [rule_type]
+    ["a", "b"] + ["c", "d"]
+    ^^^^^^^^^^^^^^^^^^^^^^^
+r8> x != ["a"]
+`!=` must compare two values of one type, not a list of numbers and a list of strings, which are never equal. [rule_type]
+    x != ["a"]
+    ^^^^^^^^^^
+r8> [] + 1
+`[]` must have an item that is not missing, so that its type is known. [rule_array_literal]
+    [] + 1
+    ^^^^^^
+r8> name = to_uppercase(missing)
+name: missing
+r8> name + 1
+`name` must be a number, not a string. [rule_type]
+    name + 1
+    ^^^^^^^^
+r8> age = missing + 1
+age: missing
+r8> type_of(age * 2)
+double
+r8> labs = read_table("labs.csv")
+labs: 8 rows × 5 columns
+r8> labs |> set({d: crp - mean(@x)}) |> select([id, d])
+<raven table> 8 rows × 2 columns
+┌───┬───────────┬───────────┐
+│   │ id        │         d │
+│   │ character │    double │
+│   │           │ 1 missing │
+├───┼───────────┼───────────┤
+│ 1 │ p01       │     1.867 │
+│ 2 │ p02       │    16.167 │
+│ 3 │ p03       │   missing │
+│ 4 │ p04       │    24.767 │
+│ 5 │ p05       │     7.467 │
+│ 6 │ p06       │    31.067 │
+│ 7 │ p07       │     3.667 │
+│ 8 │ p08       │    10.367 │
+└───┴───────────┴───────────┘
+r8> labs |> filter(crp > max(@x) * 5) |> select([id, crp])
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp > max(@x) * 5 || is_missing(crp)`;
+              leave it out without this message with the condition `crp > max(@x) * 5 && !is_missing(crp)`
+<raven table> 2 rows × 2 columns
+┌───┬───────────┬────────┐
+│   │ id        │    crp │
+│   │ character │ double │
+├───┼───────────┼────────┤
+│ 1 │ p04       │   27.1 │
+│ 2 │ p06       │   33.4 │
+└───┴───────────┴────────┘
+r8> labs |> summarize({share: mean(crp, skip_missing = true) / sum(@x)})
+<raven table> 1 row × 1 column
+┌───┬────────┐
+│   │  share │
+│   │ double │
+├───┼────────┤
+│ 1 │   2.28 │
+└───┴────────┘
+r8> labs |> set({d: crp - mean([1, "a"])})
+The items of `[1, "a"]` must have one type, not a number and a string. [rule_type]
+    labs |> set({d: crp - mean([1, "a"])})
+                    ^^^^^^^^^^^^^^^^^^^^
+r8> labs |> set({d: crp * @x})
+`d` cannot be computed: `[1, 2, 4]` must be a number, not a list of numbers. [expression_problems]
+    labs |> set({d: crp * @x})
+                    ^^^^^^^^
