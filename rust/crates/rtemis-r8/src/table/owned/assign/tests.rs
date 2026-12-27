@@ -523,6 +523,40 @@ fn a_call_states_the_facts_of_columns() {
     assert_eq!(a.metadata(), b.metadata());
 }
 
+/// A held column that a call converts to a type keeps its facts, beside those that the
+/// call states.
+#[test]
+fn a_conversion_of_a_held_column_keeps_its_facts() {
+    let (labs, settings) = (labs(), Settings::default());
+    let stated = [
+        states("crp", Fact::Unit, Some("mg/L")),
+        states("crp", Fact::Description, Some("C-reactive protein")),
+    ];
+    let (labs, _) = labs
+        .assign_with_facts(&[], &stated, &[], &settings)
+        .expect("the facts");
+    let ty = FieldType::Double(Default::default());
+    let convert = |column| Assignment {
+        column,
+        values: Values::Held,
+        ty: Some(&ty),
+    };
+    let unit = [states("crp", Fact::Unit, Some("g/L"))];
+    for (stated, unit) in [(&[][..], "mg/L"), (&unit, "g/L")] {
+        let (made, notes) = labs
+            .assign_with_facts(&[convert("crp")], stated, &[], &settings)
+            .expect("a conversion");
+        let at = made.names().find("crp").first().expect("the column");
+        let facts = made.metadata().facts(at).expect("facts");
+        assert_eq!(facts.unit.as_deref(), Some(unit));
+        assert_eq!(facts.description.as_deref(), Some("C-reactive protein"));
+        assert_eq!(made.columns()[at], labs.columns()[at]);
+        assert!(notes.facts_dropped.is_empty());
+    }
+    let refused = labs.assign(&[convert("cpr")], &[], &settings);
+    assert_eq!(refused.expect_err("a refusal").code(), "unknown_column");
+}
+
 /// Each refusal of a statement comes before a cell is computed.
 #[test]
 fn a_statement_that_does_not_hold_is_refused() {

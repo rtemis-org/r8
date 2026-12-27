@@ -689,6 +689,7 @@ fn check<'a, A: Access<'a>>(
                 .map_or(&keys[0].ty, |i| &keys[i].ty);
             return Err(UnpivotRefusal::Kinds {
                 entry,
+                declared: declared(),
                 kinds: parts(&kinds),
                 to: Box::new(to.clone()),
             });
@@ -735,6 +736,7 @@ fn check<'a, A: Access<'a>>(
             if !one_part(&zones) {
                 return Err(UnpivotRefusal::Zones {
                     entry,
+                    declared: declared(),
                     zones: parts(&zones),
                     missing: (keys.iter()).any(|c| matches!(c.ty, FieldType::Option { .. })),
                 });
@@ -762,6 +764,7 @@ fn check<'a, A: Access<'a>>(
                 if ordered || !open {
                     return Err(UnpivotRefusal::Levels {
                         entry,
+                        declared: !declared().is_empty(),
                         column: keys[j].name.clone(),
                         levels: all[j].clone(),
                         sensitive: keys[j].sensitive || keys[0].sensitive,

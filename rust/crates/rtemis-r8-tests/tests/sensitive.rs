@@ -573,6 +573,7 @@ fn the_levels_in_the_refusal_of_a_table_are_a_count_where_values_are_withheld() 
         };
         let unpivot = UnpivotRefusal::Levels {
             entry: None,
+            declared: false,
             column: "b".to_string(),
             levels: levels(),
             sensitive,

@@ -1,13 +1,15 @@
 //! What differs between a column of two tables that do not bind, held as facts
 //! and worded in the syntax of the host that states the refusal.
 
+use std::borrow::Cow;
+
 use super::Suggestion;
-use super::call::{CallExpr, call, field_type, logical, reference};
-use crate::ir::notation::column_notation;
+use super::call::{CallExpr, call, field_type, logical, reference, variable};
+use crate::ir::notation::{column_notation, notation};
 use crate::ir::{FieldType, RuleDef};
 use crate::message::group_digits;
 use crate::metadata::ColumnKind;
-use crate::problem::{Lit, Syntax, hides_content};
+use crate::problem::{Lit, Syntax, and_list, hides_content, listed_names};
 use crate::rules::Shown;
 use crate::rules::text::text_in;
 
@@ -32,6 +34,75 @@ pub enum ColumnDiffers {
     },
     /// The zone of each, `None` for an unset one.
     Zone(Option<String>, Option<String>),
+}
+
+/// `(columns, type, flag, syntax) -> call`: the call that gives each of `columns` of the
+/// table `x` the type `ty`, with the argument `flag` as `TRUE`: `to_raven()`, or, in a
+/// host without ravens, `set()`, of columns that the table's type does not declare. A
+/// host whose types admit no missing value takes the type without it.
+pub(crate) fn retyped(
+    columns: &[String],
+    ty: &FieldType,
+    flag: Option<&str>,
+    s: &dyn Syntax,
+) -> Option<CallExpr> {
+    let ty = match s.has("R8::double(na)") {
+        true => Cow::Borrowed(ty),
+        false => ty.split_missing().0,
+    };
+    let written = field_type(&ty)?;
+    let types = CallExpr::record(columns.iter().map(|c| (c.clone(), written.clone())));
+    let mut arguments = vec![("x", reference("x")), ("types", types)];
+    arguments.extend(flag.map(|f| (f, logical(true))));
+    let function = match s.has("R8::to_raven") {
+        true => "R8::to_raven",
+        false => "R8::set",
+    };
+    Some(call(function, &arguments))
+}
+
+/// `(what, table, flag, syntax) -> suggestion`: the way forward in a host that declares a
+/// table's type by a class and has no raven: a class that gives `what`, such as
+/// `` `n` the type `r8.type_double()` ``, to which `convert()` takes `table`, with the
+/// argument `flag` as `TRUE`.
+pub(crate) fn one_class(what: &str, table: &str, flag: Option<&str>, s: &dyn Syntax) -> Suggestion {
+    let mut arguments = vec![("", reference("x")), ("", variable("T"))];
+    arguments.extend(flag.map(|f| (f, logical(true))));
+    Suggestion::words(format!(
+        "declare a class `T` that gives {what}, and convert {table} to it with `{}`",
+        s.call(&call("R8::convert", &arguments))
+    ))
+}
+
+/// How two tables of two types come to one type, found where they do not bind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fit {
+    /// The place, from 1, of the table that converts to the type of the other, and that
+    /// type by its qualified name; `None` where neither converts.
+    pub converts: Option<(u64, String)>,
+    /// The columns that only one of the tables has, or that have two types.
+    pub columns: Vec<String>,
+}
+
+impl Fit {
+    /// The way forward in a host without ravens.
+    pub(super) fn repair(&self, s: &dyn Syntax) -> Suggestion {
+        if let Some((k, name)) = &self.converts {
+            let to = CallExpr::Type(name.clone());
+            return Suggestion::call(
+                call("R8::convert", &[("", reference("x")), ("", to)]),
+                match k {
+                    1 => "gives `x`, the first value, the type of the other".to_string(),
+                    k => format!("gives `x`, value {k}, the type of the first value"),
+                },
+            );
+        }
+        let what = match &self.columns[..] {
+            [] => "the columns of both one type".to_string(),
+            c => format!("{} one type", and_list(&listed_names(c, s))),
+        };
+        one_class(&what, "each value", None, s)
+    }
 }
 
 impl ColumnDiffers {
@@ -91,11 +162,12 @@ impl ColumnDiffers {
         };
         let (_, ordered) = ty.as_ref()?.factor_parts().unwrap_or_default();
         if !ordered {
-            let na = missing.then(|| ("na", logical(true)));
-            let open = call("R8::factor_open", na.as_slice());
-            let types = CallExpr::record([(column, open)]);
+            let open = FieldType::FactorOpen {
+                ordered: false,
+                missing: *missing,
+            };
             return Some(Suggestion::call(
-                call("R8::to_raven", &[("x", reference("x")), ("types", types)]),
+                retyped(&[column.to_string()], &open, None, s)?,
                 "declares the column's levels open in each value, which a bind combines",
             ));
         }
@@ -111,16 +183,8 @@ impl ColumnDiffers {
             ordered: true,
             missing: *missing,
         };
-        let types = CallExpr::record([(column, field_type(&ty)?)]);
         Some(Suggestion::call(
-            call(
-                "R8::to_raven",
-                &[
-                    ("x", reference("x")),
-                    ("types", types),
-                    ("reorder_levels", CallExpr::from(true)),
-                ],
-            ),
+            retyped(&[column.to_string()], &ty, Some("reorder_levels"), s)?,
             "gives each value the first value's order of levels",
         ))
     }
@@ -132,6 +196,8 @@ fn type_text(ty: Option<&FieldType>, sensitive: bool, s: &dyn Syntax) -> String 
     let factor = |t: &FieldType| matches!(ColumnKind::of(t), Some(ColumnKind::Factor { .. }));
     match ty {
         Some(t) if factor(t) && (sensitive || hides_content(s)) => column_notation(t, sensitive, s),
+        // A type of a host whose types admit no missing value has no call.
+        Some(t) if !s.has("R8::double(na)") => notation(t, s),
         _ => (ty.and_then(field_type))
             .map_or_else(|| "another type".to_string(), |call| s.call(&call)),
     }

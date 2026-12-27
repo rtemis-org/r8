@@ -583,7 +583,7 @@ pub fn unknown_column_refusal<'c, S: AsRef<str>>(
 }
 
 /// The refusal of `name`, which is none of `columns`.
-fn unknown_column<S: AsRef<str>>(name: &str, columns: &[S]) -> UnknownColumn {
+pub(crate) fn unknown_column<S: AsRef<str>>(name: &str, columns: &[S]) -> UnknownColumn {
     UnknownColumn {
         name: name.to_string(),
         columns: columns.iter().map(|n| n.as_ref().to_string()).collect(),

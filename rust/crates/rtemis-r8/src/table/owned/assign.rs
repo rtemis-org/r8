@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 use super::call::{Notes, Settings};
 use super::results::{assembled, part_table, store_checked};
-use super::{Error, OwnedColumn, OwnedView, Table, TableError};
+use super::{ConvertOptions, Error, OwnedColumn, OwnedView, Table, TableError};
 use crate::access::{ColumnFacts, column_type, infer_column_type};
 use crate::diagnostic::tables::Taking;
 use crate::ir::{FieldType, Logic};
@@ -19,10 +19,9 @@ use crate::rules::calc::{
 use crate::rules::fault::{Fault, Part, Shape, phrase};
 use crate::rules::{RuleError, calls};
 use crate::table::assign::{AssignCall, Assigned, GivenColumn, NotAssigned, Source, assign};
-use crate::table::facts::{Facts, Statement, stated_unit_refusal};
+use crate::table::facts::{Facts, Statement, StatementFault, stated_unit_refusal, unknown_column};
 use crate::table::part::{Numbers, check_part, sensitive_refusal, units_refusal};
 use crate::table::text_marks::TextMarks;
-use crate::validate::Options;
 
 /// The qualified name of the function of an assignment.
 const FUNCTION: &str = "R8::set";
@@ -43,6 +42,9 @@ pub struct Assignment<'a> {
 pub enum Values<'a> {
     /// These cells.
     Cells(&'a OwnedColumn),
+    /// The cells that the table has in the column of this name, converted to the type
+    /// that the call states, which keeps the facts of the column.
+    Held,
     /// The value of this expression in each row; with an `each()`, a column for each
     /// column of its selection, named after that column and the assignment's name.
     Expr(&'a Logic),
@@ -204,9 +206,24 @@ impl Table {
         by: &[&str],
         settings: &Settings,
     ) -> Result<(Table, Notes), Error> {
+        let options = ConvertOptions::default();
+        self.assign_with_options(assignments, statements, by, &options, settings)
+    }
+
+    /// [`Table::assign_with_facts()`] with the changes that `options` admits in the
+    /// cells of the columns that the call gives or converts: levels in another order,
+    /// and date-times in another zone.
+    pub fn assign_with_options(
+        &self,
+        assignments: &[Assignment<'_>],
+        statements: &[Statement],
+        by: &[&str],
+        options: &ConvertOptions,
+        settings: &Settings,
+    ) -> Result<(Table, Notes), Error> {
         self.done(
             "R8::set",
-            self.assigned(assignments, statements, by, settings),
+            self.assigned(assignments, statements, by, options, settings),
         )
     }
 
@@ -222,11 +239,19 @@ impl Table {
         let refused = |r| TableError::Refused(Box::new(r));
         let (x, declared) = (self, &self.def().columns);
         let units = || given.iter().map(|g| (g.name, g.unit));
-        let cells = given.iter().map(|g| (g.name, g.unit, g.sensitive));
+        let cells = given.iter().filter(|g| !g.converts);
+        let cells = cells.map(|g| (g.name, g.unit, g.sensitive));
+        let kind = |g: &GivenColumn<'_>| {
+            let ty = g.stated_type.as_ref().or(g.computed_type.as_ref());
+            ty.and_then(ColumnKind::of)
+        };
+        let is_texts = |g: &GivenColumn<'_>| kind(g) == Some(ColumnKind::Character);
+        let converted = given.iter().filter(|g| g.converts);
         let held = |i| x.metadata().facts(i).cloned().unwrap_or_default();
         let names: Vec<&str> = x.names().iter().collect();
         let mut facts = Facts::new(names, (0..x.columns().len()).map(held).collect());
         facts.set_cells(cells, declared);
+        facts.convert(converted.map(|g| (g.name, is_texts(g))));
         let stated = statements.iter().map(|s| s.column.as_str());
         if let Some(fault) = facts.columns_fault(stated, declared, x.type_name()) {
             return Err(fault.into());
@@ -239,11 +264,7 @@ impl Table {
         let is_text = |i: usize| match index.find(facts.names()[i], |j| given[j].name).first() {
             Some(j) => match assignments[j].values {
                 Values::Cells(c) => matches!(c, OwnedColumn::Character(_)),
-                Values::Expr(_) => {
-                    let ty = given[j].stated_type.as_ref();
-                    let ty = ty.or(given[j].computed_type.as_ref());
-                    ty.and_then(ColumnKind::of) == Some(ColumnKind::Character)
-                }
+                Values::Held | Values::Expr(_) => is_texts(&given[j]),
             },
             None => matches!(x.columns()[i], OwnedColumn::Character(_)),
         };
@@ -256,17 +277,18 @@ impl Table {
         }
     }
 
-    /// The result of [`Table::assign_with_facts()`].
+    /// The result of [`Table::assign_with_options()`].
     fn assigned(
         &self,
         assignments: &[Assignment<'_>],
         statements: &[Statement],
         by: &[&str],
+        options: &ConvertOptions,
         settings: &Settings,
     ) -> Result<(Table, Notes), TableError> {
         if let Some(expansion) = self.expanded(assignments, by)? {
             let columns = columns_of(assignments, &expansion);
-            return self.assigned(&columns, statements, by, settings);
+            return self.assigned(&columns, statements, by, options, settings);
         }
         let (x, def) = (self, self.def());
         let name = x.type_name();
@@ -284,8 +306,8 @@ impl Table {
         };
         let mut kinds = computed.iter();
         let given: Vec<GivenColumn<'_>> = (assignments.iter())
-            .map(|a| given_column(a, &mut kinds))
-            .collect();
+            .map(|a| given_column(self, a, &mut kinds))
+            .collect::<Result<_, _>>()?;
         let units = given.iter().map(|g| (g.name, g.unit));
         if let Some(r) = units_refusal(units, &def.columns, name, |_| Taking::Computed) {
             return Err(TableError::Refused(Box::new(r)));
@@ -330,7 +352,7 @@ impl Table {
             &a.part,
             def.open,
             self.table_type(),
-            Options::default(),
+            options.of_check(),
         )
         .map_err(TableError::Invalid)?;
         let facts_dropped = std::mem::take(&mut a.dropped);
@@ -459,6 +481,10 @@ impl Table {
         }
         let cells = |a: &Assignment<'a>| match a.values {
             Values::Cells(x) => (a.column, x.clone()),
+            Values::Held => {
+                let at = self.names().find(a.column).first().expect("a column");
+                (a.column, self.columns()[at].clone())
+            }
             Values::Expr(_) => {
                 let cells = computed.next().expect("a column for each expression");
                 (a.column, cells)
@@ -475,7 +501,7 @@ fn columns_of<'a>(assignments: &[Assignment<'a>], expansion: &'a Expansion) -> V
     let mut out = Vec::with_capacity(assignments.len());
     let mut entry = 0;
     for a in assignments {
-        if let Values::Cells(_) = a.values {
+        if !matches!(a.values, Values::Expr(_)) {
             out.push(*a);
             continue;
         }
@@ -508,23 +534,29 @@ fn expressions<'a>(assignments: &[Assignment<'a>]) -> Expressions<'a> {
     out
 }
 
-/// The description of the assignment `a`, whose expression takes the next of
-/// `kinds`, what each expression computes.
+/// The description of the assignment `a` to the table `x`, whose expression takes the
+/// next of `kinds`, what each expression computes; the refusal of a conversion of a
+/// column that the table lacks (`unknown_column`).
 fn given_column<'a>(
+    x: &Table,
     a: &Assignment<'a>,
     kinds: &mut impl Iterator<Item = &'a ComputedType>,
-) -> GivenColumn<'a> {
+) -> Result<GivenColumn<'a>, TableError> {
+    let of_cells = |c| {
+        let cells = OwnedView::of_column(c);
+        let own = infer_column_type(cells, a.column, cells);
+        (None, Numbers::Data, None, false, own)
+    };
     let (computed_type, numbers, unit, sensitive, own) = match a.values {
-        Values::Cells(c) => {
-            let cells = OwnedView::of_column(c);
-            (
-                None,
-                Numbers::Data,
-                None,
-                false,
-                infer_column_type(cells, a.column, cells),
-            )
-        }
+        Values::Cells(c) => of_cells(c),
+        Values::Held => match x.names().find(a.column).first() {
+            Some(at) => of_cells(&x.columns()[at]),
+            None => {
+                let names: Vec<&str> = x.names().iter().collect();
+                let unknown = unknown_column(a.column, &names);
+                return Err(StatementFault::Unknown(unknown).into());
+            }
+        },
         Values::Expr(e) => {
             let c = kinds.next().expect("a type for each expression");
             let kind = ColumnKind::of(&c.ty).and_then(ColumnKind::default_type);
@@ -539,8 +571,9 @@ fn given_column<'a>(
             )
         }
     };
-    GivenColumn {
+    Ok(GivenColumn {
         name: a.column,
+        converts: matches!(a.values, Values::Held),
         stated_type: a.ty.cloned(),
         computed_type,
         numbers,
@@ -548,7 +581,7 @@ fn given_column<'a>(
         sensitive,
         inferred_type: own.filter(|t| !is_default(t)),
         ..GivenColumn::default()
-    }
+    })
 }
 
 #[cfg(test)]

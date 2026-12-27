@@ -51,7 +51,7 @@ impl ConvertOptions {
     }
 
     /// The options of the check.
-    fn of_check(self) -> Options {
+    pub fn of_check(self) -> Options {
         Options {
             reorder_levels: self.reorder_levels,
             convert_zones: self.convert_zones,

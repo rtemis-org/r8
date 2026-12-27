@@ -204,6 +204,137 @@ def test_a_declared_column_keeps_its_type(messages: list[str]) -> None:
     assert "a number" in text or "double" in text
 
 
+def test_set_states_the_types_and_the_facts_of_columns() -> None:
+    x = labs().set({"n": [1, 2, 3]})
+    made = x.set(types={"n": r8.type_double()}, unit={"n": "mg"})
+    assert list(made["n"]) == [1.0, 2.0, 3.0] and "[mg]" in repr(made)
+    # A conversion keeps the facts, and `None` removes one.
+    again = made.set(types={"n": r8.type_double(min=0)})
+    assert "[mg]" in repr(again)
+    assert "[mg]" not in repr(again.set(unit={"n": None}))
+    # The type of given cells, and of a calculation.
+    typed = {"a": r8.type_double(), "b": r8.type_double()}
+    both = x.set({"a": [1, 2, 3], "b": "n * 2"}, types=typed)
+    assert list(both["a"]) + list(both["b"]) == [1.0, 2.0, 3.0, 2.0, 4.0, 6.0]
+    hidden = x.set({"note": '"seen"'}, sensitive={"note": True})
+    assert "<sensitive>" in repr(hidden) and "seen" not in repr(hidden)
+    assert "seen" in repr(hidden.set(sensitive={"note": False}))
+    unique = x.set(unique={"n": True})
+    raised(r8.ValidationError, r8.bind, [unique, unique])
+    assert x.set() == x
+
+
+def test_set_refuses_what_states_no_type_or_fact() -> None:
+    x = labs().set({"n": [1, 2, 3]})
+    double = r8.type_double()
+    for kind, texts, given in [
+        (TypeError, ['`types["n"]` must be a column type'], {"types": {"n": float}}),
+        (TypeError, ['`types["n"]`'], {"types": {"n": r8.type_vec(double)}}),
+        (TypeError, ["`x.set(types="], {"types": [double]}),
+        (r8.ColumnNotFoundError, ["`zz`"], {"types": {"zz": double}}),
+        (
+            r8.ValidationError,
+            ["`age` [calc_type"],
+            {"types": {"age": r8.type_integer()}},
+        ),
+        (TypeError, ['`unit["n"]` must be a string'], {"unit": {"n": 3}}),
+        (TypeError, ["`x.set(unit="], {"unit": "mg"}),
+        (r8.ColumnNotFoundError, ["`zz`"], {"unit": {"zz": "mg"}}),
+        (r8.ValidationError, ["in the declaration of"], {"unit": {"age": "days"}}),
+        (TypeError, ['`sensitive["n"]`'], {"sensitive": {"n": "yes"}}),
+        (TypeError, ['`unique["n"]`'], {"unique": {"n": None}}),
+        (r8.ValidationError, ["`of` must"], {"of": {"n": "id"}}),
+    ]:
+        said = raised(kind, x.set, **given)
+        assert all(text in said for text in texts), said
+
+
+def suggested(text: str, x: r8.Table) -> Any:
+    """The result of the one call that the message `text` suggests for the table `x`."""
+    code = text.split("Suggestion: ")[1]
+    code = code[: code.index(")}") + 2] if ")}" in code else code[: code.index("}") + 1]
+    rest = text.split(code)[1]
+    return eval(code + rest[: rest.index(")") + 1], {"r8": r8, "x": x})
+
+
+def test_the_calls_that_a_refusal_suggests_run() -> None:
+    zone = datetime.UTC
+    at = [datetime.datetime(2026, 1, 1, tzinfo=zone)] * 3
+    athens = {"q": r8.type_posixct(zone="Europe/Athens")}
+    lo_hi = r8.type_factor(["lo", "hi"], ordered=True)
+    hi_lo = r8.type_factor(["hi", "lo"], ordered=True)
+    x = labs().set(
+        {
+            "n": [1, 2, 3],
+            "m": [1.5, 2.5, 3.5],
+            "p": at,
+            "q": at,
+            "a": '"lo"',
+            "b": '"hi"',
+        }
+    )
+    x = x.set(types=athens, unit={"bmi": "kg/m2"}, convert_zones=True)
+    ordered = x.set(types={"a": lo_hi, "b": hi_lo})
+    lo, hi = r8.type_factor(["lo"]), r8.type_factor(["hi"])
+    plain = x.set(types={"a": lo, "b": hi})
+    for table, columns in [
+        (x, ["m", "n"]),
+        (x, ["bmi", "m"]),
+        (x, ["p", "q"]),
+        (ordered, ["a", "b"]),
+        (plain, ["a", "b"]),
+    ]:
+        text = raised(r8.ValidationError, table.unpivot, columns)
+        assert suggested(text, table).unpivot(columns).rows == 6, text
+    # No call gives factors of other levels one order.
+    other = x.set(types={"a": lo_hi, "b": r8.type_factor(["hi", "top"], ordered=True)})
+    assert "Suggestion" not in raised(r8.ValidationError, other.unpivot, ["a", "b"])
+
+
+class Amounts(r8.Table, namespace="verbs_two", open=True):
+    n: r8.Vec[int] = r8.column(r8.type_integer())
+    w: r8.Vec[float] = r8.column(r8.type_double())
+
+
+class Weights(r8.Table, namespace="verbs_two", open=True):
+    n: r8.Vec[float] = r8.column(r8.type_double())
+
+
+class Notes(r8.Table, namespace="verbs_two"):
+    n: r8.Vec[str] = r8.column(r8.type_character())
+
+
+def test_a_refusal_of_declared_columns_names_the_class_to_declare() -> None:
+    x = Amounts(n=[1], w=[2.0])
+    text = raised(r8.ValidationError, x.unpivot, ["n", "w"])
+    assert "gives `n` the type `r8.type_double()`" in text
+    assert "with `r8.convert(x, T)`" in text
+    y = x.set({"v": [1.0]}, unit={"v": "kg"})
+    text = raised(r8.ValidationError, y.unpivot, ["v", "w"])
+    assert 'gives `w` the unit "kg"' in text
+
+
+def test_a_bind_of_two_classes_names_the_one_that_fits_both() -> None:
+    x, y = Amounts(n=[1], w=[2.0]), Weights(n=[1.5])
+    text = raised(r8.ValidationError, r8.bind, [y, x])
+    assert "r8.convert(x, Weights) gives `x`, value 2, the type" in text
+    text = raised(r8.ValidationError, r8.bind, [x, y])
+    assert "r8.convert(x, Weights) gives `x`, the first value, the type" in text
+    text = raised(r8.ValidationError, r8.bind, [x, Notes(n=["a"])])
+    assert "gives `n` and `w` one type, and convert each value to it" in text
+
+
+def test_a_conversion_to_another_declared_unit_names_both_ways() -> None:
+    class Grams(r8.Table, namespace="verbs_two"):
+        n: r8.Vec[float] = r8.column(r8.type_double(), unit="g")
+
+    class Kilograms(r8.Table, namespace="verbs_two"):
+        n: r8.Vec[float] = r8.column(r8.type_double(), unit="kg")
+
+    text = raised(r8.ValidationError, r8.convert, Kilograms(n=[1.0]), Grams)
+    assert 'declare `n` in "kg", or make the table' in text
+
+
 def test_set_refuses_what_is_no_column() -> None:
     x = labs()
     assert '`x.set({"ratio"' in raised(TypeError, x.set, ["age"])

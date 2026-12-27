@@ -578,6 +578,16 @@ fn read_r8d<'py>(
     ))
 }
 
+/// The messages so far that end without a suggestion that the core has, each its code and
+/// the functions suggested, for the tests; none in a release build.
+#[pyfunction]
+fn messages_without_suggestion() -> Vec<String> {
+    #[cfg(debug_assertions)]
+    return rtemis_r8::diagnostic::left_out::messages();
+    #[cfg(not(debug_assertions))]
+    Vec::new()
+}
+
 // The module reads the cells of arrays in place, which a thread of a
 // free-threaded interpreter could write meanwhile.
 #[pymodule(gil_used = true)]
@@ -590,9 +600,9 @@ mod _core {
         declare::field, declare::refuse_enum_call, declare::refuse_extension,
         declare::refuse_subclass, declare::refuse_variant, declare::rule, documents::read_document,
         documents::type_schema, documents::write_document, files::content_hash,
-        files::declaration_hash, files::read, files::write, ir_same, math_library, read_r8d,
-        tables::ColumnKey, tables::TableDeclaration, tables::TableValue, types::FieldType,
-        types::field_type, value::Member, value::Value, value::expose, value::hold_class,
-        value::members, verbs::bind_tables, verbs::table_verb,
+        files::declaration_hash, files::read, files::write, ir_same, math_library,
+        messages_without_suggestion, read_r8d, tables::ColumnKey, tables::TableDeclaration,
+        tables::TableValue, types::FieldType, types::field_type, value::Member, value::Value,
+        value::expose, value::hold_class, value::members, verbs::bind_tables, verbs::table_verb,
     };
 }

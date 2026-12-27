@@ -170,21 +170,15 @@ impl Syntax for PythonSyntax {
                 | "R8::setting"
         )
     }
-    /// The module converts no table by `to_raven()`, its expressions read no value from
-    /// outside, and `set()` takes the values of columns, and no fact of one.
+    /// The module converts no table by `to_raven()`, and its expressions read no value from
+    /// outside.
     fn runs(&self, call: &CallExpr) -> bool {
-        const FACTS: [&str; 5] = ["description", "of", "sensitive", "types", "unit"];
         let each = |m: &[(String, CallExpr)]| m.iter().all(|(_, e)| self.runs(e));
         match call {
             CallExpr::Call {
                 function: f,
                 arguments: a,
-            } => {
-                let is_fact = |(k, _): &(String, CallExpr)| FACTS.contains(&k.as_str());
-                !matches!(&**f, "R8::to_raven" | "R8::val")
-                    && !(f == "R8::set" && a.iter().any(is_fact))
-                    && each(a)
-            }
+            } => !matches!(&**f, "R8::to_raven" | "R8::val") && each(a),
             CallExpr::Record { members, .. } => each(members),
             CallExpr::Vector(items) => items.iter().all(|e| self.runs(e)),
             _ => true,
@@ -642,7 +636,7 @@ mod tests {
             )
         };
         assert!(PythonSyntax.runs(&set("values")));
-        assert!(!PythonSyntax.runs(&set("unit")));
+        assert!(PythonSyntax.runs(&set("unit")));
         let raven = call("R8::to_raven", std::slice::from_ref(&x));
         assert!(!PythonSyntax.runs(&call("R8::drop", &[("x", raven)])));
     }

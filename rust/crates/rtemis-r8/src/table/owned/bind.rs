@@ -1,14 +1,19 @@
 //! The table that a bind of tables by rows gives over the tables that the core
 //! owns.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use super::call::{Notes, Settings};
 use super::host::{NEW, NewColumn, TEXTS};
 use super::pools::{Pools, pools};
 use super::table::share_levels;
-use super::{Error, OwnedColumn, OwnedView, Table, TableError, TextBuilder, TextColumn};
-use crate::access::{HostZone, MISSING_CODE, infer_column_type};
+use super::{
+    ConvertOptions, Error, OwnedColumn, OwnedView, Table, TableError, TextBuilder, TextColumn,
+};
+use crate::access::{HostZone, MISSING_CODE, column_type, infer_column_type};
+use crate::diagnostic::bind::Fit;
+use crate::diagnostic::tables::TableRefusal;
 use crate::diagnostic::{Object, Received};
 use crate::ir::TableDef;
 use crate::memory::{MemoryRefusal, try_with_capacity};
@@ -56,7 +61,12 @@ impl Table {
             let beside = Beside::First(k + 1);
             first.table_type().same(t.table_type(), beside)?;
         }
-        let combine = checked_bind(tables, first.def()).map_err(TableError::Refused)?;
+        let combine = checked_bind(tables, first.def()).map_err(|mut r| {
+            if let TableRefusal::BindType { k, fit, .. } = &mut *r {
+                *fit = Some(fit_of(first, tables[*k as usize - 1], *k, settings));
+            }
+            TableError::Refused(r)
+        })?;
         if tables.len() == 1 {
             return Ok((first.clone(), Notes::default()));
         }
@@ -90,6 +100,38 @@ impl Table {
         let mut columns = made.into_iter().map(|m| m.1).collect::<Vec<_>>();
         share_levels(&mut columns);
         Ok((first.with_rows(rows, columns, why), Notes::default()))
+    }
+}
+
+/// How `first` and the value `k`, `later`, of another type, come to one type: by a
+/// conversion that the core makes, of the later to the type of the first or of the first
+/// to that of the later, and the columns in which they differ.
+fn fit_of(first: &Table, later: &Table, k: u64, settings: &Settings) -> Fit {
+    let converts = |x: &Table, to: &Table| {
+        let made = x.convert(to.table_type(), &ConvertOptions::default(), settings);
+        made.is_ok()
+    };
+    let place = match () {
+        () if converts(later, first) => Some((k, first)),
+        () if converts(first, later) => Some((1, later)),
+        () => None,
+    };
+    let type_of = |x: &Table, name: &str| {
+        let i = x.names().find(name).first()?;
+        let def = x.def().columns.iter().find(|c| c.name.as_str() == name);
+        let cells = OwnedView::of_column(&x.columns()[i]);
+        let ty = column_type(x.metadata(), i, name, def.map(|c| &c.ty), cells, cells);
+        ty.ok().map(Cow::into_owned)
+    };
+    let lacks = |n: &&str| first.names().find(n).first().is_none();
+    let names = first
+        .names()
+        .iter()
+        .chain(later.names().iter().filter(lacks));
+    let differs = names.filter(|n| type_of(first, n) != type_of(later, n));
+    Fit {
+        converts: place.map(|(k, to)| (k, to.type_name().to_string())),
+        columns: differs.map(str::to_string).collect(),
     }
 }
 

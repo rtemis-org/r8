@@ -7,7 +7,8 @@
 //! above the setting `memory_limit`. Each is a record of the catalog's codes
 //! `unpivot_*`.
 
-use crate::diagnostic::call::{CallExpr, call, field_type, reference};
+use crate::diagnostic::bind::{one_class, retyped};
+use crate::diagnostic::call::{CallExpr, call, reference, type_text};
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
 use crate::ir::FieldType;
 use crate::ir::notation::notation;
@@ -117,6 +118,9 @@ pub enum UnpivotRefusal {
         /// Each kind and its columns, in the order of the first column of
         /// each.
         kinds: Vec<(ColumnKind, Vec<String>)>,
+        /// The stacked columns that the table's type declares, of which no call
+        /// states a type.
+        declared: Vec<String>,
         /// The type of the first column of doubles, which a conversion of the
         /// columns of integers takes, or of the first column where none holds
         /// doubles.
@@ -142,6 +146,8 @@ pub enum UnpivotRefusal {
         zones: Vec<(Option<String>, Vec<String>)>,
         /// Whether the type of a column admits missing cells.
         missing: bool,
+        /// The stacked columns that the table's type declares.
+        declared: Vec<String>,
     },
     /// Stacked factors, or the factors of an entry, of other levels: of a type
     /// that states its levels, or ordered.
@@ -163,6 +169,8 @@ pub enum UnpivotRefusal {
         /// The type of the first column, which a conversion of the others
         /// takes where the factors are ordered.
         to: Box<FieldType>,
+        /// Whether the table's type declares one of the stacked columns.
+        declared: bool,
     },
     /// A result of more rows than a table holds.
     Rows {
@@ -611,13 +619,28 @@ impl Refusal for UnpivotRefusal {
         // A conversion of the columns `columns` of `x` to the type `t`, where
         // its call holds at most `SUGGESTED` values (`call::suggested()`), and
         // in words where it holds more; with the argument `flag`, such as
-        // `convert_zones`, as `TRUE`.
+        // `convert_zones`, as `TRUE`. Where the table's type declares one of them,
+        // a host without ravens converts the table to a class.
         let convert = |columns: &[String], t: &FieldType, flag: Option<&str>, gloss: String| {
-            field_type(t).map(|written| {
-                let types = CallExpr::record(columns.iter().map(|c| (c.clone(), written.clone())));
-                let mut args = vec![("x", reference("x")), ("types", types)];
-                args.extend(flag.map(|f| (f, true.into())));
-                let c = call("R8::to_raven", &args);
+            let is_declared = match self {
+                UnpivotRefusal::Kinds { declared, .. } | UnpivotRefusal::Zones { declared, .. } => {
+                    columns.iter().any(|c| declared.contains(c))
+                }
+                UnpivotRefusal::Levels { declared, .. } => *declared,
+                _ => false,
+            };
+            if !s.has("R8::to_raven") && is_declared {
+                let is_factor = matches!(ColumnKind::of(t), Some(ColumnKind::Factor { .. }));
+                let t = type_text(&t.split_missing().0, s);
+                let what = format!("{} the type `{t}`", names_text(columns, s));
+                return (!is_factor).then(|| one_class(&what, &s.name("x"), flag, s));
+            }
+            retyped(columns, t, flag, s).map(|c| {
+                let function = match &c {
+                    CallExpr::Call { function, .. } => function.clone(),
+                    _ => String::new(),
+                };
+                let flags: Vec<_> = flag.map(|f| (f, true.into())).into_iter().collect();
                 match crate::diagnostic::call::suggested(c) {
                     Some(c) => Suggestion::call(c, gloss),
                     None => Suggestion::words(format!(
@@ -630,7 +653,7 @@ impl Refusal for UnpivotRefusal {
                         names_text(columns, s),
                         s.name("x"),
                         crate::ir::notation::notation(t, s),
-                        s.call(&call("R8::to_raven", &args[2..]))
+                        s.call(&call(&function, &flags))
                     )),
                 }
             })
@@ -726,6 +749,14 @@ impl Refusal for UnpivotRefusal {
                         // No call states the unit of a column that a type declares.
                         let mut x = reference("x");
                         if bare.iter().any(|c| declared.contains(c)) {
+                            if !s.has("R8::to_raven") {
+                                let what = format!(
+                                    "{} the unit {}, where their cells are in it",
+                                    names_text(&bare, s),
+                                    s.lit(&Lit::Str((*unit).clone()))
+                                );
+                                return vec![one_class(&what, &s.name("x"), None, s)];
+                            }
                             x = call("R8::to_raven", &[("x", x)]);
                         }
                         let units =
@@ -929,6 +960,7 @@ mod tests {
             },
             UnpivotRefusal::Kinds {
                 entry: None,
+                declared: Vec::new(),
                 kinds: vec![
                     (ColumnKind::Integer, vec!["a".into()]),
                     (ColumnKind::Double, vec!["b".into()]),
@@ -945,6 +977,7 @@ mod tests {
             },
             UnpivotRefusal::Zones {
                 entry: Some("t".into()),
+                declared: Vec::new(),
                 zones: vec![
                     (Some("UTC".into()), vec!["a".into()]),
                     (None, vec!["b".into()]),
@@ -953,6 +986,7 @@ mod tests {
             },
             UnpivotRefusal::Levels {
                 entry: None,
+                declared: false,
                 column: "b".into(),
                 levels: vec!["x".into(), "y".into()],
                 sensitive: false,
@@ -1010,6 +1044,7 @@ mod tests {
     fn a_refusal_of_other_kinds_names_the_columns_of_each_and_the_conversion() {
         let r = UnpivotRefusal::Kinds {
             entry: Some("sbp".into()),
+            declared: Vec::new(),
             kinds: vec![
                 (ColumnKind::Double, vec!["sbp_v1".into(), "sbp_v3".into()]),
                 (ColumnKind::Integer, vec!["sbp_v2".into()]),
@@ -1035,6 +1070,7 @@ mod tests {
         // holds for every integer.
         let r = UnpivotRefusal::Kinds {
             entry: None,
+            declared: Vec::new(),
             kinds: vec![
                 (ColumnKind::Integer, vec!["a".into()]),
                 (ColumnKind::Double, vec!["b".into()]),
@@ -1049,6 +1085,7 @@ mod tests {
         // A factor among doubles: no conversion holds for its labels.
         let r = UnpivotRefusal::Kinds {
             entry: None,
+            declared: Vec::new(),
             kinds: vec![
                 (ColumnKind::Double, vec!["sbp".into(), "dbp".into()]),
                 (ColumnKind::Factor { ordered: false }, vec!["sex".into()]),
@@ -1066,6 +1103,7 @@ mod tests {
         // The columns of an entry of a list: the entry of `columns`.
         let r = UnpivotRefusal::Kinds {
             entry: Some("sbp".into()),
+            declared: Vec::new(),
             kinds: vec![
                 (ColumnKind::Double, vec!["sbp".into(), "dbp".into()]),
                 (ColumnKind::Factor { ordered: false }, vec!["sex".into()]),
@@ -1104,6 +1142,7 @@ mod tests {
     fn the_levels_are_written_as_the_host_writes_a_string() {
         let r = UnpivotRefusal::Levels {
             entry: None,
+            declared: false,
             column: "r2".into(),
             levels: vec!["a\"b".into(), "c\\d".into()],
             sensitive: false,
@@ -1131,6 +1170,7 @@ mod tests {
         let texts = |n: usize| -> Vec<String> {
             UnpivotRefusal::Levels {
                 entry: None,
+                declared: false,
                 column: "b".into(),
                 levels: (1..=n).rev().map(|i| format!("L{i}")).collect(),
                 sensitive: false,
