@@ -1,5 +1,6 @@
 //! What a chart refuses, and what it says of the points that it leaves out.
 
+use super::fit::{FEWEST_PLACES, FEWEST_POINTS, Family, NoFit};
 use super::{ChartKind, MOST_BOX_POINTS, MOST_POINTS};
 use crate::diagnostic::call::{CallExpr, call, reference};
 use crate::diagnostic::{
@@ -64,6 +65,14 @@ pub(crate) enum Why {
     EveryValue { values: u64 },
     /// The times to label are not numbers from 0 up; the argument, as the core writes it.
     Landmarks { given: String },
+    /// Points have no fit.
+    Fit { of: FitRefused },
+    /// The family stated is another than that of logical values.
+    FamilyOfLogical { column: String, family: Family },
+    /// The column named holds a value that the family does not take.
+    Outcomes { column: String, family: Family },
+    /// A smooth curve of another family than the Gaussian.
+    SmoothFamily { family: Family },
     /// The chart has more points than a page draws.
     Points {
         points: u64,
@@ -98,6 +107,78 @@ pub(crate) enum Excluded {
     Categories,
     /// Lines without `area`, whose fill shows the part of each in a sum.
     NoArea,
+    /// Points without `fit`, which alone draws a curve.
+    NoFit,
+    /// A family that has no part of the variance explained.
+    NoVariance,
+}
+
+/// Points without a fit: why, and the columns of their two axes.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct FitRefused {
+    pub why: NoFit,
+    pub x: String,
+    pub y: String,
+}
+
+impl FitRefused {
+    /// What the argument must be, and what was given.
+    fn parts(&self, s: &dyn Syntax) -> (String, String) {
+        let (x, y) = (s.name(&self.x), s.name(&self.y));
+        match self.why {
+            NoFit::Rows(n) => (
+                format!("a table of at least {FEWEST_POINTS} points for a fit"),
+                format!("of {n}"),
+            ),
+            NoFit::OnePlace => (
+                "a column of at least 2 distinct values for a fit".to_string(),
+                format!("{x}, which has 1"),
+            ),
+            NoFit::Places(n) => (
+                format!("a column of at least {FEWEST_PLACES} distinct values for a smooth curve"),
+                format!("{x}, which has {n}"),
+            ),
+            NoFit::OneOutcome => (
+                "a column of at least 2 distinct values for a fit".to_string(),
+                format!("{y}, which has 1"),
+            ),
+            NoFit::Separated => (
+                format!("a column that changes more than once along {x}"),
+                format!("{y}, which changes at one value of {x} alone"),
+            ),
+            NoFit::Unsteady => (
+                "left out for points whose curve cannot be calculated".to_string(),
+                "given".to_string(),
+            ),
+        }
+    }
+
+    /// Why a group of points has no curve, as a clause.
+    fn reason(&self, s: &dyn Syntax) -> String {
+        let (x, y) = (s.name(&self.x), s.name(&self.y));
+        match self.why {
+            NoFit::Rows(n) => {
+                let of = pluralize(n, "point", "points");
+                format!("it has {of}, and a fit needs at least {FEWEST_POINTS}")
+            }
+            NoFit::OnePlace => format!("all its points have one value of {x}"),
+            NoFit::Places(n) => format!(
+                "it has {n} distinct values of {x}, and a smooth curve needs at least {FEWEST_PLACES}"
+            ),
+            NoFit::OneOutcome => format!("all its points have one value of {y}"),
+            NoFit::Separated => format!("its {y} changes at one value of {x} alone"),
+            NoFit::Unsteady => "its curve cannot be calculated".to_string(),
+        }
+    }
+}
+
+/// The text of a family, as `fit_family` takes it.
+fn family_text(family: Family) -> &'static str {
+    match family {
+        Family::Gaussian => "gaussian",
+        Family::Binomial => "binomial",
+        Family::Poisson => "poisson",
+    }
 }
 
 impl Why {
@@ -161,6 +242,8 @@ impl Why {
                     Excluded::Times => "left out where `x` holds dates or date-times",
                     Excluded::Categories => "left out where `x` names a column of categories",
                     Excluded::NoArea => "left out where `area` is left out",
+                    Excluded::NoFit => "left out where `fit` is left out",
+                    Excluded::NoVariance => "left out for a curve of logical values or of counts",
                 }
                 .to_string(),
                 "given".to_string(),
@@ -191,6 +274,41 @@ impl Why {
             Why::Landmarks { given } => (
                 "a number or a list of numbers, from 0 up".to_string(),
                 given.clone(),
+            ),
+            Why::Fit { of } => of.parts(s),
+            Why::FamilyOfLogical { column, family } => (
+                format!(
+                    "{} for the logical values of {}",
+                    s.string("binomial"),
+                    s.name(column)
+                ),
+                s.string(family_text(*family)),
+            ),
+            Why::Outcomes { column, family } => (
+                format!(
+                    "{} for the family {}",
+                    match family {
+                        Family::Binomial => "a column of logical values, or of 0 and 1,",
+                        _ => "a column of whole numbers from 0 up",
+                    },
+                    s.string(family_text(*family))
+                ),
+                format!(
+                    "{}, which holds {}",
+                    s.name(column),
+                    match family {
+                        Family::Binomial => "other numbers",
+                        _ => "a negative number or a fraction",
+                    }
+                ),
+            ),
+            Why::SmoothFamily { family } => (
+                format!(
+                    "{} for the family {}",
+                    s.string("glm"),
+                    s.string(family_text(*family))
+                ),
+                s.string("gam"),
             ),
             Why::Points { points, of_rows } => {
                 let what = if *of_rows { "rows" } else { "points" };
@@ -235,11 +353,15 @@ impl Refusal for ChartRefusal {
             | Why::Limits { .. }
             | Why::Landmarks { .. }
             | Why::EveryValue { .. }
+            | Why::FamilyOfLogical { .. }
+            | Why::Outcomes { .. }
+            | Why::SmoothFamily { .. }
             | Why::DensityOfTimes => "chart_option",
             Why::Groups { .. } => "chart_groups",
             Why::Rows { .. } => "chart_rows",
             Why::Excluded { .. } => "chart_arguments",
             Why::Points { .. } => "chart_points",
+            Why::Fit { .. } => "chart_fit",
             Why::NoPoints { .. } => "chart_no_points",
         }
         .to_string()
@@ -253,7 +375,14 @@ impl Refusal for ChartRefusal {
         let (expected, given) = self.why.parts(self.kind, s);
         let name = s.name(self.argument);
         match self.why {
-            Why::Excluded { .. } => format!("{name} must be {expected}."),
+            Why::Excluded { .. }
+            | Why::Fit {
+                of:
+                    FitRefused {
+                        why: NoFit::Unsteady,
+                        ..
+                    },
+            } => format!("{name} must be {expected}."),
             Why::Points { points, of_rows } => format!(
                 "{name} must have at most {} {} to draw, not {}.",
                 group_digits(MOST_POINTS),
@@ -287,6 +416,12 @@ impl Refusal for ChartRefusal {
             Why::Sensitive { .. } => "name another column, since a chart shows each value",
             Why::Kind { .. } if self.argument == "color" => {
                 "write `group` in place of `color` for a column that is not of numbers"
+            }
+            Why::Kind {
+                held: ColumnKind::Logical,
+                ..
+            } if self.kind == ChartKind::Scatter && self.argument == "y" => {
+                "write `fit = \"glm\"` too, whose curve is the probability along `x`"
             }
             // A distribution has a bar for each category.
             Why::Kind { column, .. }
@@ -365,10 +500,15 @@ impl Refusal for ChartRefusal {
                 Excluded::SeveralValues => {
                     "write `group` in place of `category`, or name one column in `value`"
                 }
+                Excluded::Times if self.argument == "fit" => {
+                    "add a column of the days since a first date, and name it in `x`"
+                }
                 Excluded::Times => "leave out `equal_axes`",
                 Excluded::Categories => {
                     "leave out `xlim`, and choose the categories with `filter()` before the chart"
                 }
+                Excluded::NoFit => "write `fit` too, such as `fit = \"gam\"`",
+                Excluded::NoVariance => "leave out `rsq`",
                 Excluded::NoArea => {
                     "write `area` too, whose fill shows the part of each line in the sum"
                 }
@@ -382,6 +522,14 @@ impl Refusal for ChartRefusal {
             Why::Limits { .. } => "write the limits as in `[0, 100]`",
             Why::EveryValue { .. } => "leave out `points` to draw the outliers alone",
             Why::Landmarks { .. } => "write the times as in `[12, 24]`",
+            Why::Fit { of } => match of.why {
+                NoFit::Places(_) => "write `fit = \"glm\"` for a straight line",
+                NoFit::Separated => "leave out `fit`, since no curve can follow a sudden step",
+                _ => "leave out `fit`",
+            },
+            Why::FamilyOfLogical { .. } => "leave out `fit_family`",
+            Why::Outcomes { .. } => "leave out `fit_family` for a curve of numbers",
+            Why::SmoothFamily { .. } => "write `fit = \"glm\"`",
             Why::Points { .. } => "keep fewer rows with `filter()` before the chart",
             Why::NoPoints { rows: 0, .. } => return Vec::new(),
             Why::NoPoints { .. } => "name columns that have their values in the same rows",
@@ -473,6 +621,42 @@ impl GapsMissing {
         Diagnostic {
             function: Some(self.kind.qualified().to_string()),
             ..Diagnostic::new("chart_gaps", MISSING_VALUES, Severity::Info, headline)
+        }
+    }
+}
+
+/// The groups of points without a curve, where others of the chart have one.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Curveless {
+    pub kind: ChartKind,
+    pub missing: u64,
+    /// The groups of points, with those that have a curve.
+    pub of: u64,
+    /// The first group without a curve; `None` where its points are those of a column.
+    pub group: Option<String>,
+    pub first: FitRefused,
+}
+
+impl Curveless {
+    /// The message, for information.
+    pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
+        let first = match &self.group {
+            Some(group) => s.string(group),
+            None => s.name(&self.first.y),
+        };
+        let without = match self.missing {
+            1 => first,
+            n => format!(
+                "{} of {} groups of points, such as {first}",
+                group_digits(n),
+                group_digits(self.of)
+            ),
+        };
+        let reason = self.first.reason(s);
+        let headline = format!("The chart has no curve for {without}, since {reason}.");
+        Diagnostic {
+            function: Some(self.kind.qualified().to_string()),
+            ..Diagnostic::new("chart_no_curve", MISSING_VALUES, Severity::Info, headline)
         }
     }
 }

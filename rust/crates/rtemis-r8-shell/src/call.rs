@@ -8,7 +8,7 @@
 use std::sync::{Arc, LazyLock};
 
 use rtemis_r8::Error;
-use rtemis_r8::chart::{ChartKind, FIT_OPTIONS};
+use rtemis_r8::chart::ChartKind;
 use rtemis_r8::diagnostic::call::CallExpr;
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, record};
 use rtemis_r8::diagnostic::relations::{Relation, Unmatched, unmatched_received};
@@ -1024,17 +1024,12 @@ impl Session {
         let qualified = QualifiedName::parse(&format!("R8::{function}")).expect("a name");
         let (params, positional, method) = self.declared(&qualified).expect("a declaration");
         let is_piped = piped.is_some();
-        if let Some(kind) = ChartKind::of_function(function) {
-            let named = |name: &str| {
+        if ChartKind::of_function(function).is_some() {
+            let has_table = is_piped || {
                 let mut names = c.arguments().iter().filter_map(|a| a.name());
-                names.find(|n| n.name() == name)
+                names.any(|n| n.name() == DATA)
             };
-            if kind == ChartKind::Scatter
-                && let Some(n) = FIT_OPTIONS.iter().find_map(|name| named(name))
-            {
-                return Err(refuse::no_fitted_line(n.name(), n.span(), function));
-            }
-            if !is_piped && named(DATA).is_none() {
+            if !has_table {
                 return Err(self.without_table(c, function, run.text));
             }
         }

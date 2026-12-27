@@ -110,7 +110,10 @@ impl Table {
             kind: call.kind,
             of: value.iter().map(|&i| call.name(i)).collect(),
             by,
-            data: Data::Columns(columns),
+            data: Data::Columns {
+                columns,
+                fits: Vec::new(),
+            },
             config,
             points,
         }));

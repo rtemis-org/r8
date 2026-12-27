@@ -19,6 +19,26 @@ export const CHARTS = {
     },
     texts: ["south", "north", "Age", "CRP (mg/L)"],
   },
+  "scatter with a fit": {
+    document: {
+      type: "scatter",
+      data: {
+        columns: { dose: [1, 2, 3], crp: [3, 5, 6] },
+        fits: [
+          {
+            y: "crp",
+            x: [1, 2, 3],
+            fitted: [3.2, 4.7, 6.2],
+            lower: [0.5, 3.1, 3.5],
+            upper: [5.9, 6.3, 8.9],
+            rsq: 0.964,
+          },
+        ],
+      },
+      config: { x: "dose", y: ["crp"], fit: "glm", rsq: true, caption: "Linear fit" },
+    },
+    texts: ["Fit (R² = 0.964)"],
+  },
   line: {
     document: {
       type: "line",

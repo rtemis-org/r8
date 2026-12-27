@@ -10,20 +10,6 @@ use std::sync::LazyLock;
 use crate::ir::build::{DoubleSpec, character, double, integer, logical, vec};
 use crate::ir::{FieldType, Literal, Param, ParamDef};
 
-/// The options of a fitted line in `@rtemis/draw`, which no function draws. A host that is
-/// given one says so.
-pub const FIT_OPTIONS: [&str; 9] = [
-    "fit",
-    "fit_params",
-    "fit_per_group",
-    "fit_name",
-    "fit_alpha",
-    "n_fit",
-    "se",
-    "se_times",
-    "rsq",
-];
-
 /// The parameters of `draw_scatter()`.
 pub(super) static SCATTER: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
     let mut of = vec![
@@ -37,7 +23,7 @@ pub(super) static SCATTER: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
             ..param(
                 "y",
                 Some(list(text(), 1)),
-                "The column of numbers along the vertical axis, or a list of several, each a series.",
+                "The column of numbers along the vertical axis, or of logical values where `fit` is given; or a list of several, each a series.",
             )
         }),
         optional(column(
@@ -57,6 +43,7 @@ pub(super) static SCATTER: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
             "A column whose value labels a point under the pointer.",
         )),
     ];
+    of.extend(fits());
     of.extend(axes());
     of.extend(points());
     of.extend(legend());
@@ -287,10 +274,6 @@ pub(super) static BOXES: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
 
 /// The parameters of `draw_survival()`.
 pub(super) static SURVIVAL: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
-    let shown = |name, description: &str| {
-        let description = format!("{description} `true` if left out.");
-        option(name, Some(logical()), &description)
-    };
     let mut of = vec![
         parameter("data", None, "The table whose columns the chart draws."),
         column(
@@ -322,6 +305,7 @@ pub(super) static SURVIVAL: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
             None,
             "A time, or a list of them, at which each curve is labeled with its percent, such as `[12, 24]`.",
         ),
+        show_caption(),
         flag(
             "risk_table",
             "Whether to write under the chart how many rows of each group reach a time without the event.",
@@ -406,6 +390,45 @@ fn limits() -> [ParamDef; 3] {
             "The part of the range of the data that each axis adds at both ends; 0.04 if left out.",
         ),
     ]
+}
+
+/// The options of the curves fitted to points.
+fn fits() -> [ParamDef; 7] {
+    [
+        option(
+            "fit",
+            Some(choice(&["glm", "gam"])),
+            "The curve through the points: `\"glm\"`, a straight line, or `\"gam\"`, a smooth curve: a cubic regression spline whose smoothness restricted maximum likelihood (REML) selects.",
+        ),
+        option(
+            "fit_family",
+            Some(choice(&["gaussian", "binomial", "poisson"])),
+            "The distribution of `y`: `\"gaussian\"`, the choice for numbers; `\"binomial\"`, that for logical values, whose curve is a probability; or `\"poisson\"`, for counts. `\"gam\"` takes `\"gaussian\"` alone.",
+        ),
+        shown("fit_per_group", "Whether each group has its own curve."),
+        shown(
+            "show_ci",
+            "Whether each curve has a band, the pointwise 95% confidence interval of its mean, by Student's t distribution for `\"gaussian\"` and the normal distribution for the others.",
+        ),
+        option(
+            "ci_opacity",
+            Some(number(Some(0.0), None, Some(1.0))),
+            "The opacity of the bands, from 0 to 1; 0.25 if left out.",
+        ),
+        flag(
+            "rsq",
+            "Whether the legend states the part of the variance that each curve explains, for `\"gaussian\"` alone.",
+        ),
+        show_caption(),
+    ]
+}
+
+/// The switch of the line under a chart that says what its curves and bands are.
+fn show_caption() -> ParamDef {
+    shown(
+        "show_caption",
+        "Whether a line under the chart says what the curves and their bands are.",
+    )
 }
 
 /// The options of points.
@@ -525,6 +548,12 @@ fn option(name: &str, ty: Option<FieldType>, description: &str) -> ParamDef {
 
 fn flag(name: &str, description: &str) -> ParamDef {
     let description = format!("{description} `false` if left out.");
+    option(name, Some(logical()), &description)
+}
+
+/// A flag that is set where the call leaves it out.
+fn shown(name: &str, description: &str) -> ParamDef {
+    let description = format!("{description} `true` if left out.");
     option(name, Some(logical()), &description)
 }
 
