@@ -915,7 +915,7 @@ def test_the_key_of_a_column_reads_it() -> None:
 def test_a_column_can_have_the_name_of_a_method() -> None:
     class Counts(r8.Table, namespace="verbs_test"):
         n_rows: r8.Vec[int] = r8.column(r8.type_integer(), name="rows")
-        filter: r8.Vec[str] = r8.column(r8.type_character())  # ty: ignore[incompatible-attribute-override]
+        filter: r8.Vec[str] = r8.column(r8.type_character())  # ty: ignore[incompatible-attribute-override]  # pyright: ignore[reportIncompatibleMethodOverride]
 
     make: Any = Counts
     x: Any = make(n_rows=[4, 5], filter=["a", "b"])

@@ -83,6 +83,7 @@ def test_index(case: Case) -> None:
     i, j = options.get("i"), options.get("j")
     t = table(case, d, case.body["type"], case.body["input"])
     rows = None if i is None else positions(i, None, t.rows)
+    columns: list[str] = []
     if j is not None and all(isinstance(n, str) for n in j):
         columns = j
     elif j is not None:

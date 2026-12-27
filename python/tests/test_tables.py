@@ -443,4 +443,4 @@ def built_for_the_type_checker() -> None:
     x = Visits(patient=["a"], start=[0.0], end=np.zeros(1), mean_sbp=[1])
     first: str = x["patient"][0]
     del first
-    Visits(patient=[1], start=[0.0], end=[1.0], mean_sbp=[1])  # ty: ignore[invalid-argument-type]
+    Visits(patient=[1], start=[0.0], end=[1.0], mean_sbp=[1])  # ty: ignore[invalid-argument-type]  # pyright: ignore[reportArgumentType]
