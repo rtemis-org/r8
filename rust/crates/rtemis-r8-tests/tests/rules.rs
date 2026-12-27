@@ -859,14 +859,14 @@ fn an_operator_is_refused_over_a_type_that_it_cannot_read() {
         (&raw, "rownames", false),
         (&table, "nrow", true),
         (&table, "ncol", true),
-        (&table, "n_unique", false),
+        (&table, "n_distinct", false),
         (&table, "dim", false),
         (&table, "length", false),
         (&of(&table), "length", true),
-        (&of(&table), "n_unique", false),
+        (&of(&table), "n_distinct", false),
         (&subtype, "nrow", false),
         (&raw, "length", true),
-        (&raw, "n_unique", false),
+        (&raw, "n_distinct", false),
         (&raw, "nrow", false),
     ] {
         let doc = json!({"$ir": 1, "namespace": "ns", "types": [

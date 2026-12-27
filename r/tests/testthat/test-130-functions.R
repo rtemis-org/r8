@@ -1088,7 +1088,7 @@ test_that("a rule counts the rows of a table given to type_dyn(Table)", {
       new_function(
         "g",
         function(x = arg(type_dyn(Table))) x,
-        rules = list(rule(n_unique(x) > 1L))
+        rules = list(rule(n_distinct(x) > 1L))
       )
     }),
     "a value that implements",
@@ -1210,7 +1210,7 @@ test_that("a rule reads the columns of a table, declared or not", {
     LENGTH = rule(length(x$id) <= 3L),
     SUM = rule(sum(x$n) > 0),
     SUBSET = rule(subset(x$id, c("a", "b", "c", "d"))),
-    UNIQUE = rule(n_unique(x$id) == length(x$id)),
+    UNIQUE = rule(n_distinct(x$id) == length(x$id)),
     ARMS = rule(levels(x$arm) == c("u", "v")),
     ARM = rule("u" %in% x$arm)
   )

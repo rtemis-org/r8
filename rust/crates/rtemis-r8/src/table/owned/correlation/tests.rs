@@ -2,13 +2,13 @@
 
 use crate::access::{ColumnFacts, is_na_real};
 use crate::memory::MemoryLimit;
-use crate::table::correlation::{CorrelationMethod, MOST_COLUMNS};
+use crate::table::correlation::{Coefficient, MOST_COLUMNS};
 use crate::table::owned::chart_tests::{NONE, doubles, factor, first_line, integers, table, texts};
 use crate::table::owned::{
     DateTimeColumn, Error, FactorColumn, LogicalColumn, OwnedColumn, Settings, Table,
 };
 
-use CorrelationMethod::{Pearson, Spearman};
+use Coefficient::{Pearson, Spearman};
 
 const NA: f64 = super::MISSING;
 
@@ -40,10 +40,10 @@ fn rows(x: &Table) -> Vec<(String, String, Option<f64>, i32)> {
 fn pairs(
     x: &Table,
     columns: &[&str],
-    method: CorrelationMethod,
+    coefficient: Coefficient,
     skip_missing: bool,
 ) -> Vec<(String, String, Option<f64>, i32)> {
-    let made = x.correlations(columns, method, skip_missing, &Settings::default());
+    let made = x.pairwise_cor(columns, coefficient, skip_missing, &Settings::default());
     rows(&made.unwrap_or_else(|e| panic!("{e:#}")).0)
 }
 
@@ -77,17 +77,17 @@ fn each_pair_of_columns_has_a_row() {
             named("age", "one", None, 4),
         ]
     );
-    let one = labs().correlations(&["age"], Pearson, false, &Settings::default());
+    let one = labs().pairwise_cor(&["age"], Pearson, false, &Settings::default());
     let (one, _) = one.unwrap();
     assert_eq!((one.rows(), one.columns().len()), (0, 4));
     let names: Vec<&str> = one.names().iter().collect();
-    assert_eq!(names, ["x", "y", "correlation", "rows"]);
+    assert_eq!(names, ["column_x", "column_y", "correlation", "n_used"]);
 }
 
 #[test]
 fn a_missing_cell_makes_a_correlation_missing_or_leaves_its_row_out() {
-    let of = |method, skip| {
-        let of = pairs(&labs(), &["age", "wbc"], method, skip);
+    let of = |coefficient, skip| {
+        let of = pairs(&labs(), &["age", "wbc"], coefficient, skip);
         (of[0].2, of[0].3)
     };
     assert_eq!(of(Pearson, false), (None, 4));
@@ -126,10 +126,14 @@ fn the_threads_do_not_change_a_correlation() {
         Vec::new(),
     );
     let names: Vec<&str> = columns.iter().map(|(n, _)| &n[..]).collect();
-    for method in [Pearson, Spearman] {
+    for coefficient in [Pearson, Spearman] {
         let by = |threads| {
             let settings = Settings::default().with_threads(threads);
-            rows(&of.correlations(&names, method, true, &settings).unwrap().0)
+            rows(
+                &of.pairwise_cor(&names, coefficient, true, &settings)
+                    .unwrap()
+                    .0,
+            )
         };
         let one = by(1);
         assert_eq!(one.len(), 66);
@@ -148,7 +152,7 @@ fn a_sensitive_column_marks_the_correlations() {
         vec![ColumnFacts::SENSITIVE],
     );
     let marks = |columns: &[&str]| {
-        let made = of.correlations(columns, Pearson, false, &Settings::default());
+        let made = of.pairwise_cor(columns, Pearson, false, &Settings::default());
         let made = made.unwrap().0;
         [0, 1, 2, 3].map(|i| made.metadata().is_sensitive(i))
     };
@@ -159,7 +163,7 @@ fn a_sensitive_column_marks_the_correlations() {
 #[test]
 fn a_correlation_refuses_what_it_does_not_read() {
     let of =
-        |columns: &[&str]| said(labs().correlations(columns, Pearson, false, &Settings::default()));
+        |columns: &[&str]| said(labs().pairwise_cor(columns, Pearson, false, &Settings::default()));
     assert_eq!(
         of(&["age", "site"]),
         (
@@ -178,17 +182,17 @@ fn a_correlation_refuses_what_it_does_not_read() {
     let names: Vec<&str> = names.iter().map(|n| &n[..]).collect();
     let settings = Settings::default();
     assert_eq!(
-        said(wide.correlations(&names, Pearson, false, &settings)),
+        said(wide.pairwise_cor(&names, Pearson, false, &settings)),
         (
             "correlation_columns".to_string(),
             "`columns` must name at most 1,000 columns, not 1,001, which make 500,500 pairs."
                 .to_string()
         )
     );
-    let made = wide.correlations(&names[1..], Pearson, false, &settings);
+    let made = wide.pairwise_cor(&names[1..], Pearson, false, &settings);
     assert_eq!(made.unwrap().0.rows(), 499_500);
     let small = settings.with_memory_limit(MemoryLimit::Bytes(16));
-    let refused = labs().correlations(&["age", "crp"], Pearson, false, &small);
+    let refused = labs().pairwise_cor(&["age", "crp"], Pearson, false, &small);
     assert!(refused.is_err());
     assert!(labs().rank("age", &small).is_err());
 }

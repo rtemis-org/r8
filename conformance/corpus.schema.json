@@ -158,8 +158,8 @@
             "select",
             "drop",
             "sort",
-            "distinct",
-            "correlations",
+            "deduplicate",
+            "pairwise_cor",
             "rows_at_extremes",
             "rows_sampled",
             "distributions",
@@ -6139,7 +6139,7 @@
           "properties": {
             "op": {
               "enum": [
-                "distinct"
+                "deduplicate"
               ]
             },
             "input": {
@@ -6152,7 +6152,7 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "columns": {
+                "by": {
                   "description": "The columns whose cells are compared, by name; absent: every column.",
                   "type": "array",
                   "items": {
@@ -6193,7 +6193,7 @@
           "properties": {
             "op": {
               "enum": [
-                "correlations"
+                "pairwise_cor"
               ]
             },
             "input": {
@@ -6216,7 +6216,7 @@
                     "type": "string"
                   }
                 },
-                "method": {
+                "coefficient": {
                   "description": "The correlation of the numbers, or of their ranks; absent: `pearson`.",
                   "enum": [
                     "pearson",

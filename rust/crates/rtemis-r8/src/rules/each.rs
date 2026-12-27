@@ -1664,11 +1664,11 @@ mod tests {
 
     #[test]
     fn every_column_but_the_keys() {
-        let e = logic(json!({"n_unique": [{"each": []}]}));
+        let e = logic(json!({"n_distinct": [{"each": []}]}));
         let x = expand(&[entry(&e)], &table(), &["g"], Naming::Entries).unwrap();
         assert_eq!(
             names(&x),
-            ["alpha_n_unique", "beta_n_unique", "n_obs_n_unique"]
+            ["alpha_n_distinct", "beta_n_distinct", "n_obs_n_distinct"]
         );
         assert_eq!(
             x.selections[0].columns[0],

@@ -71,6 +71,11 @@ test_that("a rule searches the strings of a text and of a factor column", {
   refuses(kept(x, rule(to_lowercase(code) == "E11")), "expression_problems")
   refuses(rule(toupper(code) == "E11"), "unknown_rule_function")
   expect_error(calc(toupper(code)), "write `to_uppercase(code)`", fixed = TRUE)
+  expect_error(
+    calc(n_unique(code, na.rm = TRUE)),
+    "write `n_distinct(code, na.rm = TRUE)`",
+    fixed = TRUE
+  )
   refuses(calc(substr(code, 1, 2)), "calc_host_function")
   toupper <- function(x) x
   refuses(calc(toupper(code)), "calc_host_function")

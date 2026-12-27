@@ -16,7 +16,7 @@ use std::time::Instant;
 
 use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::rules::{ExprPlace, NoSession, parse};
-use rtemis_r8::table::correlation::CorrelationMethod;
+use rtemis_r8::table::correlation::Coefficient;
 use rtemis_r8::table::owned::{Aggregate, ColumnNames, OwnedColumn, Settings, Table};
 
 /// The columns of the table, `c0` to `c19`; every fourth misses a cell in 100.
@@ -94,11 +94,11 @@ fn main() {
         let made = table.summarize(&entries, &[], &settings).expect("the means").0;
         first(&made, 0)
     };
-    let correlations = |names: &[&str], method, skip_missing| {
-        let made = table.correlations(names, method, skip_missing, &settings);
+    let correlations = |names: &[&str], coefficient, skip_missing| {
+        let made = table.pairwise_cor(names, coefficient, skip_missing, &settings);
         first(&made.expect("the correlations").0, 2)
     };
-    use CorrelationMethod::{Pearson, Spearman};
+    use Coefficient::{Pearson, Spearman};
     let every: Vec<&str> = names.iter().map(|n| &**n).collect();
     let whole: Vec<&str> = (0..COLUMNS).filter(|c| c % 4 != 3).map(|c| every[c]).collect();
     let two = ["c0", "c1"];

@@ -253,59 +253,57 @@ impl Table {
         Ok(order_rows(&keys, &down, settings.threads)?)
     }
 
-    /// `(table, columns) -> (table, notes)`: the first row of each combination of the
-    /// cells of `columns`, of every column where they are `None`, in the order of the
+    /// `(table, by) -> (table, notes)`: the first row of each combination of the
+    /// cells of `by`, of every column where they are `None`, in the order of the
     /// table, with all its columns. A missing cell equals a missing one, `NaN` equals
     /// `NaN` alone, and `-0` equals `0`; texts are equal by their characters. A result of
     /// every row shares the columns.
     ///
-    /// The refusals: a name that no column has or that `columns` repeats, and the
+    /// The refusals: a name that no column has or that `by` repeats, and the
     /// memory of the comparison and of the columns.
-    pub fn distinct(
+    pub fn deduplicate(
         &self,
-        columns: Option<&[&str]>,
+        by: Option<&[&str]>,
         settings: &Settings,
     ) -> Result<(Table, Notes), Error> {
         self.done(
-            ExtractCall::Distinct.function(),
-            self.distinct_of(columns, settings),
+            ExtractCall::Deduplicate.function(),
+            self.deduplicated(by, settings),
         )
     }
 
-    /// `(table, columns) -> count`: the rows that [`Table::distinct()`] keeps, with its
-    /// refusals. No cell is copied.
-    pub fn count_distinct(
-        &self,
-        columns: Option<&[&str]>,
-        settings: &Settings,
-    ) -> Result<u64, Error> {
-        Ok(self.rows_distinct(columns, settings)?.len() as u64)
+    /// `(table, columns) -> count`: the distinct rows by `columns`, those that
+    /// [`Table::deduplicate()`] keeps, with its refusals. No cell is copied.
+    pub fn n_distinct(&self, columns: Option<&[&str]>, settings: &Settings) -> Result<u64, Error> {
+        let rows = self.rows_first(columns, "columns", settings);
+        let rows = rows.map_err(|why| why.of_call("R8::n_distinct", self));
+        Ok(rows?.0.len() as u64)
     }
 
-    /// `(table, columns) -> positions`: the positions, from 0 and in order, of the rows
-    /// that [`Table::distinct()`] keeps, with its refusals. No cell is copied.
-    pub fn rows_distinct(
+    /// `(table, by) -> positions`: the positions, from 0 and in order, of the rows
+    /// that [`Table::deduplicate()`] keeps, with its refusals. No cell is copied.
+    pub fn rows_deduplicated(
         &self,
-        columns: Option<&[&str]>,
+        by: Option<&[&str]>,
         settings: &Settings,
     ) -> Result<Vec<u32>, Error> {
-        let rows = self.rows_first(columns, settings);
-        let rows = rows.map_err(|why| why.of_call(ExtractCall::Distinct.function(), self));
+        let rows = self.rows_first(by, "by", settings);
+        let rows = rows.map_err(|why| why.of_call(ExtractCall::Deduplicate.function(), self));
         Ok(rows?.0)
     }
 
-    /// The result of [`Table::distinct()`].
-    fn distinct_of(
+    /// The result of [`Table::deduplicate()`].
+    fn deduplicated(
         &self,
-        columns: Option<&[&str]>,
+        by: Option<&[&str]>,
         settings: &Settings,
     ) -> Result<(Table, Notes), TableError> {
-        let (rows, memory_share) = self.rows_first(columns, settings)?;
+        let (rows, memory_share) = self.rows_first(by, "by", settings)?;
         let rows = match rows.len() == self.rows() {
             true => Rows::Every,
             false => Rows::Once(&rows),
         };
-        let (made, notes) = self.rows_of(rows, ExtractCall::Distinct, settings)?;
+        let (made, notes) = self.rows_of(rows, ExtractCall::Deduplicate, settings)?;
         let notes = Notes {
             memory_share,
             ..notes
@@ -313,17 +311,19 @@ impl Table {
         Ok((made, notes))
     }
 
-    /// The positions of [`Table::rows_distinct()`], and the share of the memory limit
-    /// that finding them takes, where it is above half.
+    /// The positions of [`Table::rows_deduplicated()`] by `columns`, which `argument`
+    /// gives, and the share of the memory limit that finding them takes, where it is
+    /// above half.
     fn rows_first(
         &self,
         columns: Option<&[&str]>,
+        argument: &str,
         settings: &Settings,
     ) -> Result<(Vec<u32>, Option<MemoryShare>), TableError> {
         let every: Vec<&str>;
         let columns = match columns {
             Some(asked) => {
-                self.columns_at(asked, "columns")?;
+                self.columns_at(asked, argument)?;
                 asked
             }
             None => {
@@ -333,7 +333,7 @@ impl Table {
         };
         let keys = key_columns(OwnedView::new(self), self.def(), columns);
         let keys = keys.map_err(|why| not_computed(&[], &[], why.into(), false))?;
-        let budget = Budget::new(ExtractCall::Distinct.function(), settings.memory_limit);
+        let budget = Budget::new(ExtractCall::Deduplicate.function(), settings.memory_limit);
         let rows = first_rows(&keys, &budget)?;
         Ok((rows, budget.share()))
     }

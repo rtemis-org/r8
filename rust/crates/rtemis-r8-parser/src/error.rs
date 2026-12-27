@@ -501,6 +501,8 @@ mod tests {
             ("grepl(\"a\", x)", |k| matches!(k, K::FunctionRenamed { op: Operator::Matches, args, .. } if args.len() == 2), "matches(x, \"a\")"),
             ("grepl(\"a\", x, fixed = true)", |k| matches!(k, K::FunctionRenamed { op: Operator::Contains, args, .. } if args.len() == 2), "contains(x, \"a\")"),
             ("grepl(\"a\", x, perl = true)", |k| matches!(k, K::FunctionRenamed { op: Operator::Matches, args, .. } if args.is_empty()), "matches(x, \"a\")"),
+            ("n_unique(x)", |k| matches!(k, K::FunctionRenamed { op: Operator::NDistinct, args, .. } if args.len() == 1), "n_distinct(x)"),
+            ("n_unique(x, skip_missing = true)", |k| matches!(k, K::FunctionRenamed { op: Operator::NDistinct, args, .. } if matches!(args[0].kind(), crate::ParsedExprKind::Call { op: Operator::NaRm, .. })), "n_distinct(x, skip_missing = true)"),
             ("if a { nothing } else { b }", |k| *k == K::NothingAsOperand, "if a { missing } else { b }"),
             ("[1, null]", |k| matches!(k, K::MissingWordForeign { word } if &**word == "null"), "[1, missing]"),
             ("a == na", |k| matches!(k, K::MissingWordForeign { word } if &**word == "na"), "a == `na`"),

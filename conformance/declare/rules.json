@@ -7797,13 +7797,13 @@
             "kind": "struct", "name": "T", "version": 1,
             "fields": [ { "name": "x", "type": { "kind": "named", "name": "ns::Visits" } } ],
             "rules": [
-              { "id": "R", "invariant": { "===": [ { "n_unique": [ { "val": ["x", "ids"] } ] }, 1 ] }, "description": "Message." }
+              { "id": "R", "invariant": { "===": [ { "n_distinct": [ { "val": ["x", "ids"] } ] }, 1 ] }, "description": "Message." }
             ]
           }
         ]
       },
       "expect": {
-        "errors": [ { "code": "rule_field", "path": "/types/1/rules/0/invariant/===/0/n_unique/0/val" } ]
+        "errors": [ { "code": "rule_field", "path": "/types/1/rules/0/invariant/===/0/n_distinct/0/val" } ]
       }
     },
     {

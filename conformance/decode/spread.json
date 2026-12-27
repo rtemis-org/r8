@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "The rule functions sd(), var(), quantile(), n_unique(), na_count(), first(), and last() of one array, and log10(), sign(), trunc(), and coalesce() of numbers.",
+  "description": "The rule functions sd(), var(), quantile(), n_distinct(), na_count(), first(), and last() of one array, and log10(), sign(), trunc(), and coalesce() of numbers.",
   "ir": {
     "$ir": 1,
     "namespace": "ns",
@@ -213,7 +213,7 @@
             "invariant": {
               "===": [
                 {
-                  "n_unique": [{
+                  "n_distinct": [{
                     "val": [
                       "s"
                     ]
@@ -541,7 +541,7 @@
     },
     {
       "id": "vector-counts-and-ends-hold",
-      "description": "`n_unique`, `na_count`, `first`, and `last` of a vector in a rule of a value.",
+      "description": "`n_distinct`, `na_count`, `first`, and `last` of a vector in a rule of a value.",
       "op": "decode",
       "type": "ns::V",
       "input": {

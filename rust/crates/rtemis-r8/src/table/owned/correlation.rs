@@ -12,8 +12,8 @@ use crate::metadata::{ColumnKind, TableMetadata};
 use crate::progress;
 use crate::table::correlation::refusal::{ColumnsRefusal, pairs};
 use crate::table::correlation::{
-    Correlated, Correlation, CorrelationMethod, MOST_COLUMNS, average_ranks, correlation,
-    pair_bytes, rank_bytes,
+    Coefficient, Correlated, Correlation, MOST_COLUMNS, average_ranks, correlation, pair_bytes,
+    rank_bytes,
 };
 use crate::table::gather::{CELLS_FOR_THREADS, beside_host};
 use crate::table::keys::{MISSING_KEY, double_key, integer_key, level_key};
@@ -28,8 +28,8 @@ const PAIRS: &str = "the pairs of columns";
 /// ([`progress::call()`]).
 const CELLS_BETWEEN: usize = 1 << 26;
 
-/// The columns of the result of [`Table::correlations()`].
-const RESULT: [&str; 4] = ["x", "y", "correlation", "rows"];
+/// The columns of the result of [`Table::pairwise_cor()`].
+const RESULT: [&str; 4] = ["column_x", "column_y", "correlation", "n_used"];
 
 impl Table {
     /// `(table, column) -> ranks`: the place of each cell of the column in ascending
@@ -63,10 +63,10 @@ impl Table {
         Ok(OwnedColumn::Double(ranks.into()))
     }
 
-    /// `(table, columns, method, skip_missing) -> (table, notes)`: the correlation of
+    /// `(table, columns, coefficient, skip_missing) -> (table, notes)`: the correlation of
     /// each pair of `columns`, a raven with one row for each pair, in the order of
-    /// `columns`: the names `x` and `y`, the `correlation`, from -1 to 1, and the number
-    /// of `rows` that it reads. One column has no pair.
+    /// `columns`: the names `column_x` and `column_y`, the `correlation`, from -1 to 1, and
+    /// `n_used`, the number of rows that it reads. One column has no pair.
     ///
     /// A missing cell makes a correlation missing, and otherwise a `NaN` makes it `NaN`;
     /// with `skip_missing`, each pair leaves out the rows where one of its columns has
@@ -74,29 +74,29 @@ impl Table {
     /// all equal, does not exist and is missing. An infinite number makes it `NaN` by
     /// Pearson, and has a rank by Spearman.
     ///
-    /// Where a column of `columns` is sensitive, so are `correlation` and `rows`.
+    /// Where a column of `columns` is sensitive, so are `correlation` and `n_used`.
     ///
     /// The refusals: a name that no column has or that `columns` repeats; more than
     /// [`MOST_COLUMNS`] columns; a column that holds no numbers; and the memory of the
     /// numbers and of the result.
-    pub fn correlations(
+    pub fn pairwise_cor(
         &self,
         columns: &[&str],
-        method: CorrelationMethod,
+        coefficient: Coefficient,
         skip_missing: bool,
         settings: &Settings,
     ) -> Result<(Table, Notes), Error> {
         self.done(
-            "R8::correlations",
-            self.correlated(columns, method, skip_missing, settings),
+            "R8::pairwise_cor",
+            self.correlated(columns, coefficient, skip_missing, settings),
         )
     }
 
-    /// The result of [`Table::correlations()`].
+    /// The result of [`Table::pairwise_cor()`].
     fn correlated(
         &self,
         columns: &[&str],
-        method: CorrelationMethod,
+        coefficient: Coefficient,
         skip_missing: bool,
         settings: &Settings,
     ) -> Result<(Table, Notes), TableError> {
@@ -116,7 +116,7 @@ impl Table {
 
         let (rows, count) = (self.rows(), at.len());
         let threads = settings.threads.max(1);
-        let budget = Budget::new("R8::correlations", settings.memory_limit);
+        let budget = Budget::new("R8::pairwise_cor", settings.memory_limit);
         let integers = at
             .iter()
             .filter(|&&i| self.columns()[i].kind() == ColumnKind::Integer);
@@ -125,9 +125,9 @@ impl Table {
         // The names' codes, the correlation, the rows, and the pair with its answer.
         let width = 3 * 4 + 8 + size_of::<Pair>() as u64;
         let held = budget.holding(PAIRS, bytes(of_pairs, width));
-        let ranked = match method {
-            CorrelationMethod::Pearson => 0,
-            CorrelationMethod::Spearman => rank_bytes(rows as u64),
+        let ranked = match coefficient {
+            Coefficient::Pearson => 0,
+            Coefficient::Spearman => rank_bytes(rows as u64),
         };
         let at_once = threads.min(count) as u64;
         held.admit(
@@ -137,14 +137,14 @@ impl Table {
 
         let mut made: Vec<(usize, Option<Made<'_>>)> = at.iter().map(|&i| (i, None)).collect();
         in_parts(&mut made, rows, threads, |(i, made)| {
-            let of = |cells| Correlated::new(cells, method, 1);
+            let of = |cells| Correlated::new(cells, coefficient, 1);
             *made = Some(numbers_of(&self.columns()[*i]).and_then(of));
         });
         let made = made.into_iter().map(|(_, c)| c.expect("a column read"));
         let made: Vec<Correlated<'_>> = made.collect::<Result<_, _>>()?;
         if skip_missing && !made.iter().all(Correlated::is_whole) {
             let at_once = threads.min(of_pairs as usize) as u64;
-            let more = pair_bytes(rows as u64, method).saturating_mul(at_once);
+            let more = pair_bytes(rows as u64, coefficient).saturating_mul(at_once);
             held.holding(NUMBERS, numbers)
                 .admit("the rows that each pair reads", more)?;
         }
@@ -152,7 +152,13 @@ impl Table {
         let mut found: Vec<Pair> = try_with_capacity(of_pairs as usize, PAIRS)?;
         found.extend((0..count).flat_map(|x| (x + 1..count).map(move |y| (x, y, None))));
         in_parts(&mut found, rows, threads, |(x, y, found)| {
-            *found = Some(correlation(&made[*x], &made[*y], method, skip_missing, 1));
+            *found = Some(correlation(
+                &made[*x],
+                &made[*y],
+                coefficient,
+                skip_missing,
+                1,
+            ));
         });
         let mut values: Vec<f64> = try_with_capacity(found.len(), PAIRS)?;
         let mut read: Vec<i32> = try_with_capacity(found.len(), PAIRS)?;
@@ -178,7 +184,7 @@ impl Table {
         let is_sensitive = names.iter().any(|n| sensitive.iter().any(|(s, _)| s == n));
         let mut metadata = TableMetadata::builder(RESULT.len());
         for name in RESULT {
-            let facts = match is_sensitive && matches!(name, "correlation" | "rows") {
+            let facts = match is_sensitive && matches!(name, "correlation" | "n_used") {
                 true => ColumnFacts::SENSITIVE,
                 false => ColumnFacts::default(),
             };

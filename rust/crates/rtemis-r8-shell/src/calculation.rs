@@ -329,7 +329,7 @@ fn reads_many(e: &ParsedExpr) -> Option<(Operator, SourceSpan)> {
                     | O::Sd
                     | O::Variance
                     | O::Quantile
-                    | O::NUnique
+                    | O::NDistinct
                     | O::NaCount
                     | O::First
                     | O::Last

@@ -488,7 +488,7 @@ pub fn aggregate_of_no_rows<'a, A: Access<'a>>(
 }
 
 /// Whether the aggregate of no rows of `expr` is a value: `n()`, `count()`,
-/// `sum()`, `n_unique()`, and `na_count()` give 0, and every other
+/// `sum()`, `n_distinct()`, and `na_count()` give 0, and every other
 /// expression may give a missing value.
 fn counts(expr: &Logic) -> bool {
     use crate::ir::Operator;
@@ -498,7 +498,7 @@ fn counts(expr: &Logic) -> bool {
             op: Operator::N
                 | Operator::Count
                 | Operator::Sum
-                | Operator::NUnique
+                | Operator::NDistinct
                 | Operator::NaCount,
             ..
         }
@@ -871,7 +871,7 @@ fn state_bytes(exprs: &[&Logic], x_rows: u64, cells: u64, threads: usize) -> (u6
             Operator::Sum | Operator::Mean | Operator::Sd | Operator::Variance => (80 * kernel, 0),
             Operator::Min | Operator::Max => (16 * kernel, 0),
             Operator::Median | Operator::Quantile => (12, 4),
-            Operator::NUnique => (8, 16),
+            Operator::NDistinct => (8, 16),
             _ => (8, 0),
         };
         out.0 = out.0.saturating_add(cell);

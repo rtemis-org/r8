@@ -692,7 +692,7 @@
           {
             "<": [
               {
-                "n_unique": [{
+                "n_distinct": [{
                   "na_rm": [{
                     "val": [
                       "g"
@@ -715,8 +715,8 @@
         ]
       },
       "expect": {
-        "text": "variance(x) > quantile(x, 0.9, skip_missing = true) && is_finite(y) && n_unique(g, skip_missing = true) < coalesce(z, 0.0)",
-        "r": "var(x) > quantile(x, 0.9, na.rm = TRUE) && is.finite(y) && n_unique(g, na.rm = TRUE) < coalesce(z, 0)"
+        "text": "variance(x) > quantile(x, 0.9, skip_missing = true) && is_finite(y) && n_distinct(g, skip_missing = true) < coalesce(z, 0.0)",
+        "r": "var(x) > quantile(x, 0.9, na.rm = TRUE) && is.finite(y) && n_distinct(g, na.rm = TRUE) < coalesce(z, 0)"
       }
     },
     {

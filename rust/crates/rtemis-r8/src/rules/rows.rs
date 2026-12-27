@@ -2461,7 +2461,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 states: try_zeros(g, STATES)?,
             });
         }
-        if matches!(op, Op::First | Op::Last | Op::NUnique | Op::NaCount) {
+        if matches!(op, Op::First | Op::Last | Op::NDistinct | Op::NaCount) {
             return self.cell_aggregate(op, &operands[0], skip);
         }
         // A column that the host holds as one array: a kernel over its rows.
@@ -2721,7 +2721,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         })
     }
 
-    /// `first()`, `last()`, `n_unique()`, and `na_count()` of the cells of
+    /// `first()`, `last()`, `n_distinct()`, and `na_count()` of the cells of
     /// `e`, read in the order of the rows, of each group or of the table.
     /// Without `skip`, the first or the last cell decides `first()` or
     /// `last()`, missing or not, and the missing cells count as one distinct
@@ -2734,15 +2734,15 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         let group = |r: usize| groups.as_ref().map_or(0, |x| x.ids[r] as usize);
         let mut states: Vec<u8> = try_zeros(g, STATES)?;
         // Of each group: whether a cell decided `first()` or `last()`; whether
-        // that cell, or for `n_unique()` any cell, is missing; and the count
-        // of `na_count()` or `n_unique()`.
+        // that cell, or for `n_distinct()` any cell, is missing; and the count
+        // of `na_count()` or `n_distinct()`.
         let mut decided: Vec<bool> = try_zeros(g, STATES)?;
         let mut missing: Vec<bool> = try_zeros(g, STATES)?;
         let mut counts: Vec<u64> = try_zeros(g, STATES)?;
         // The values of `first()` or `last()`, of the kind of the first block
         // with a value.
         let mut values: Option<Values> = None;
-        // The pairs of a group and a value's key that `n_unique()` met, and
+        // The pairs of a group and a value's key that `n_distinct()` met, and
         // the key of each text.
         let mut seen: hashbrown::HashSet<(u32, u64)> = hashbrown::HashSet::new();
         let mut texts: hashbrown::HashMap<String, u64> = hashbrown::HashMap::new();
@@ -2751,7 +2751,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             crate::progress::tick_block();
             let hi = (lo + BLOCK).min(self.rows);
             let b = self.block(e, lo, hi)?;
-            if op == Op::NUnique {
+            if op == Op::NDistinct {
                 // Room for each cell of the block, so that no entry grows a map.
                 let (set, map) = (seen.len(), texts.len());
                 seen.try_reserve(hi - lo)
@@ -2773,13 +2773,13 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     Op::NaCount => counts[k] += u64::from(s == MISSING),
                     // A `NaN` is missing to `is.na()` and a value of its own
                     // to `unique()`, as in R.
-                    Op::NUnique if s == MISSING && is_nan_value(&b, i) => {
+                    Op::NDistinct if s == MISSING && is_nan_value(&b, i) => {
                         if !skip && seen.insert((k as u32, NAN_KEY)) {
                             counts[k] += 1;
                         }
                     }
-                    Op::NUnique if s == MISSING => missing[k] = true,
-                    Op::NUnique => {
+                    Op::NDistinct if s == MISSING => missing[k] = true,
+                    Op::NDistinct => {
                         if seen.insert((k as u32, distinct_key(&b, i, &mut texts)?)) {
                             counts[k] += 1;
                         }
@@ -2813,7 +2813,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         }
         let values = match op {
             Op::NaCount => Values::Numbers(try_collect(counts.iter().map(|&c| c as f64), STATES)?),
-            Op::NUnique => Values::Numbers(try_collect(
+            Op::NDistinct => Values::Numbers(try_collect(
                 (0..g).map(|k| (counts[k] + u64::from(missing[k] && !skip)) as f64),
                 STATES,
             )?),

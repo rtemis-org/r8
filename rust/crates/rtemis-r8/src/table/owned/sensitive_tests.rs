@@ -257,7 +257,7 @@ fn a_column_computed_from_a_sensitive_one_is_sensitive() {
     for x in [table(&docs), raven(&docs)] {
         for (e, marked) in [
             ("mean(crp)", true),
-            ("n_unique(crp)", true),
+            ("n_distinct(crp)", true),
             ("sum(if is_missing(crp) { 1 } else { 0 })", true),
             ("mean(dose + crp)", true),
             ("mean(dose)", false),
