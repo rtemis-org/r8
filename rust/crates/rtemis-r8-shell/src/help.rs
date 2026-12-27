@@ -244,8 +244,11 @@ const HELP: [About; 19] = [
         "A chart, which the prompt shows in VS Code beside the script, and elsewhere in your browser. A bar holds the values from its lower edge up to its upper one, which the next bar holds. A row without a value is left out, with a message.",
     )
     .more(
-        "Bars for each value of a column, and more of them:",
-        &["labs |> draw_histogram(crp, group = site, bins = 40)"],
+        "Bars for each value of a column, more of them, and bars of dates by the calendar:",
+        &[
+            "labs |> draw_histogram(crp, group = site, bins = 40)",
+            "labs |> draw_histogram(visit)",
+        ],
     ),
     about(
         ChartKind::Scatter.function(),

@@ -1,12 +1,14 @@
 //! The document of a histogram, its bins, what it refuses, and what it leaves out.
 
 use crate::access::ColumnFacts;
+use crate::canonical::date_days;
+use crate::civil;
 use crate::ir::{Double, Literal};
-use crate::table::chart::{Chart, ChartKind, MOST_GROUPS};
+use crate::table::chart::{Chart, ChartKind, MOST_GROUPS, milliseconds};
 use crate::table::owned::chart_tests::{
     NONE, doubles, factor, first_line, integers, labs, said, table, text, texts,
 };
-use crate::table::owned::{Error, Notes, OwnedColumn, Table};
+use crate::table::owned::{DateTimeColumn, Error, Notes, OwnedColumn, Table};
 
 fn draw(of: &Table, arguments: &[(&str, Literal)]) -> Result<(Chart, Notes), Error> {
     of.draw(ChartKind::Histogram, arguments)
@@ -142,6 +144,108 @@ fn bins_is_the_most_bins() {
     }
 }
 
+/// The bins of times are those of the calendar, read in the zone of the column, with their
+/// edges in milliseconds.
+#[test]
+fn times_have_the_bins_of_the_calendar() {
+    let day = |text: &str| date_days(text) as i32;
+    let at = |text: &str| civil::parse(text).expect("a date-time");
+    let zoned = |cells: Vec<i64>| {
+        OwnedColumn::DateTime(DateTimeColumn::new(cells.into(), Some("Asia/Tokyo".into())).unwrap())
+    };
+    let visits = ["2026-01-05", "2026-02-09", "2026-05-11", "2026-08-20"].map(day);
+    let x = table(
+        vec![
+            (
+                "visit",
+                OwnedColumn::Date([&visits[..], &[i32::MIN]].concat().into()),
+            ),
+            (
+                "site",
+                texts(&[Some("a"), Some("b"), Some("a"), Some("a"), Some("a")]),
+            ),
+            (
+                "taken",
+                zoned(vec![
+                    at("2026-01-12T00:30"),
+                    at("2026-01-12T04:30"),
+                    i64::MIN,
+                    i64::MIN,
+                    i64::MIN,
+                ]),
+            ),
+            (
+                "same",
+                OwnedColumn::CivilDatetime(vec![at("2026-01-12T10:32:00"); 5].into()),
+            ),
+        ],
+        Vec::new(),
+    );
+    let ms = |text: &str| milliseconds(at(text)).to_string();
+    let data = |of: &str, options: &[(&str, Literal)]| {
+        let document = chart(&x, of, options).0.document();
+        let (_, data) = document.split_once(r#""data":"#).expect("the data");
+        data.split_once(r#","config""#)
+            .expect("the config")
+            .0
+            .to_string()
+    };
+    let edges = |of: &[&str]| of.iter().map(|t| ms(t)).collect::<Vec<_>>().join(",");
+    // Three quarters, of 90, 91, and 92 days.
+    let quarters = edges(&[
+        "2026-01-01T00:00",
+        "2026-04-01T00:00",
+        "2026-07-01T00:00",
+        "2026-10-01T00:00",
+    ]);
+    assert_eq!(
+        data("visit", &[("group", text("site"))]),
+        format!(
+            r#"{{"edges":[{quarters}],"samples":[{{"name":"a","n":3,"counts":[1,1,1]}},{{"name":"b","n":1,"counts":[1,0,0]}}],"types":{{"visit":"time"}}}}"#
+        )
+    );
+    let bins = ("bins", Literal::Integer(8));
+    let months: Vec<String> = (1..=9)
+        .map(|m| ms(&format!("2026-{m:02}-01T00:00")))
+        .collect();
+    let of_months = format!(
+        r#"{{"edges":[{}],"samples":[{{"n":4,"counts":[1,1,0,0,1,0,0,1]}}],"#,
+        months.join(",")
+    );
+    assert!(
+        data("visit", &[bins]).starts_with(&of_months),
+        "{of_months}"
+    );
+    // 00:30 in UTC is 09:30 in Tokyo.
+    let hours = edges(&[
+        "2026-01-12T09:00",
+        "2026-01-12T10:00",
+        "2026-01-12T11:00",
+        "2026-01-12T12:00",
+        "2026-01-12T13:00",
+        "2026-01-12T14:00",
+    ]);
+    assert_eq!(
+        data("taken", &[]),
+        format!(
+            r#"{{"edges":[{hours}],"samples":[{{"n":2,"counts":[1,0,0,0,1]}}],"types":{{"taken":"time"}}}}"#
+        )
+    );
+    // Equal date-times take a bar of the last unit that is not zero.
+    let minute = edges(&["2026-01-12T10:32", "2026-01-12T10:33"]);
+    assert!(data("same", &[]).starts_with(&format!(r#"{{"edges":[{minute}],"#)));
+    let (made, notes) = chart(&x, "taken", &[("normalization", text("percent"))]);
+    assert_eq!(made.to_string(), "histogram of taken, 2 values");
+    assert!(
+        made.document()
+            .contains(r#""xlab":"taken (Asia/Tokyo)","ylab":"Percent""#)
+    );
+    assert_eq!(
+        said(&notes),
+        ["The chart leaves out 3 of 5 rows, whose value of `taken` is missing."]
+    );
+}
+
 #[test]
 fn the_vertical_axis_says_what_a_bar_is() {
     for (normalization, label) in [
@@ -194,13 +298,13 @@ fn what_no_histogram_draws_is_refused() {
             "site",
             vec![],
             "chart_column_type",
-            "`x` must be a column of numbers, not `site`, a character column.".into(),
+            "`x` must be a column of numbers, dates, or date-times, not `site`, a character column.".into(),
         ),
         (
             "day",
-            vec![],
-            "chart_column_type",
-            "`x` must be a column of numbers, not `day`, a date column.".into(),
+            vec![("normalization", text("density"))],
+            "chart_option",
+            "`normalization` must be \"count\", \"probability\", or \"percent\" where `x` holds dates or date-times, not \"density\".".into(),
         ),
         (
             "gone",

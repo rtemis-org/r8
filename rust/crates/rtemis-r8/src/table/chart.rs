@@ -42,7 +42,7 @@ const DAY: f64 = 86_400_000.0;
 pub enum ChartKind {
     /// Points at the values of two columns.
     Scatter,
-    /// Bars of the counts of a column of numbers, by ranges of its values.
+    /// Bars of the counts of a column of numbers or times, by ranges of its values.
     Histogram,
     /// Bars of a number for each category, or of the count of its rows.
     Bars,
@@ -149,6 +149,8 @@ pub(crate) enum Data {
         /// The edges, ascending. A bin holds its lower one.
         edges: Vec<f64>,
         samples: Vec<Sample>,
+        /// The column whose values are times, with the edges in milliseconds.
+        time: Option<String>,
     },
 }
 
@@ -188,7 +190,7 @@ impl Chart {
     /// `chart -> text`: the document that a page draws, as JSON:
     /// `{"type", "data", "config"}`. The data of a scatter are
     /// `{"columns", "levels", "types"}`, and those of a histogram
-    /// `{"edges", "samples": [{"name", "n", "counts"}]}`.
+    /// `{"edges", "samples": [{"name", "n", "counts"}]}`, with `types` where the edges are times.
     ///
     /// A number is its shortest text that reads back the same, and `null` where it is
     /// missing, `NaN`, or infinite. A date and a date-time are the milliseconds from 1970 to
@@ -205,7 +207,11 @@ impl Chart {
         w.key("data");
         match &chart.data {
             Data::Columns(columns) => columns_of(columns, &mut w),
-            Data::Bins { edges, samples } => bins(edges, samples, &mut w),
+            Data::Bins {
+                edges,
+                samples,
+                time,
+            } => bins(edges, samples, time.as_deref(), &mut w),
         }
         w.key("config");
         w.begin_object();
@@ -273,8 +279,9 @@ fn columns_of(columns: &[ChartColumn], w: &mut Writer<String>) {
     w.end_object();
 }
 
-/// Writes the edges of the bins, and the counts of each group.
-fn bins(edges: &[f64], samples: &[Sample], w: &mut Writer<String>) {
+/// Writes the edges of the bins, the counts of each group, and the column `time` whose values
+/// are times.
+fn bins(edges: &[f64], samples: &[Sample], time: Option<&str>, w: &mut Writer<String>) {
     w.begin_object();
     w.key("edges");
     w.begin_array();
@@ -297,6 +304,13 @@ fn bins(edges: &[f64], samples: &[Sample], w: &mut Writer<String>) {
         w.end_object();
     }
     w.end_array();
+    if let Some(name) = time {
+        w.key("types");
+        w.begin_object();
+        w.key(name);
+        w.string("time");
+        w.end_object();
+    }
     w.end_object();
 }
 
@@ -340,7 +354,7 @@ pub(crate) fn is_number(column: &OwnedColumn) -> bool {
 
 /// `column -> function`: the reading of an instant in the zone of a column of
 /// date-times, in UTC where the column has none.
-fn reading(zone: Option<&str>) -> impl Fn(i64) -> i64 {
+pub(crate) fn reading(zone: Option<&str>) -> impl Fn(i64) -> i64 {
     let zone = zone.and_then(|z| Zone::from_name(z).ok());
     move |micros| {
         let read = zone.as_ref().and_then(|z| z.civil(micros).ok());

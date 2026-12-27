@@ -48,6 +48,8 @@ pub(crate) enum Why {
     },
     /// Another argument that the call gives excludes this one.
     Excluded { by: Excluded },
+    /// The height of a bar is a density, and the bars of times differ in width.
+    DensityOfTimes,
     /// The limits of an axis are not two values of the axis, the lower first.
     Limits {
         /// The argument, as the core writes it.
@@ -129,6 +131,13 @@ impl Why {
                 .to_string(),
                 "given".to_string(),
             ),
+            Why::DensityOfTimes => (
+                format!(
+                    "{} where `x` holds dates or date-times",
+                    or_list(&["count", "probability", "percent"].map(|n| s.string(n)))
+                ),
+                s.string("density"),
+            ),
             Why::Limits { given, is_time } => (
                 match is_time {
                     true => "a list of two dates in quotes, the earlier first",
@@ -168,7 +177,7 @@ impl Refusal for ChartRefusal {
         match self.why {
             Why::Sensitive { .. } => "chart_column_sensitive",
             Why::Kind { .. } => "chart_column_type",
-            Why::Negative { .. } | Why::Limits { .. } => "chart_option",
+            Why::Negative { .. } | Why::Limits { .. } | Why::DensityOfTimes => "chart_option",
             Why::Groups { .. } => "chart_groups",
             Why::Rows { .. } => "chart_rows",
             Why::Excluded { .. } => "chart_arguments",
@@ -221,7 +230,7 @@ impl Refusal for ChartRefusal {
             Why::Kind { .. } if self.argument == "color" => {
                 "write `group` in place of `color` for a column that is not of numbers"
             }
-            // A distribution has bins of dates, and a bar for each category.
+            // A distribution has a bar for each category.
             Why::Kind { column, .. }
                 if self.kind == ChartKind::Histogram && s.has("R8::distribution") =>
             {
@@ -267,6 +276,9 @@ impl Refusal for ChartRefusal {
                 }
                 Excluded::Times => "leave out `equal_axes`",
             },
+            Why::DensityOfTimes => {
+                "write `\"percent\"`, since the bars of the calendar differ in width"
+            }
             Why::Limits { is_time: true, .. } => {
                 "write the limits as in `[\"2026-01-01\", \"2026-12-31\"]`"
             }
