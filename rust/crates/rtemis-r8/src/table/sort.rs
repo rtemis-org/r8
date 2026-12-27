@@ -308,9 +308,9 @@ pub fn order_rows<'a, A: Access<'a>>(
 
 /// Whether the texts of a column are mostly distinct, which decides how a sort by it
 /// alone orders its rows: by the texts themselves ([`order_of_texts()`]), or by their
-/// ranks ([`text_keys()`]), which put each distinct text into a map once. The map is
-/// small, and faster, where few texts repeat over the rows, and each of its reads
-/// misses the processor's cache where it holds most of the cells.
+/// ranks ([`text_keys()`]), which put each distinct text into a map once. The map stays
+/// in the processor's cache where few texts repeat over the rows, and most of its reads
+/// miss the cache where it holds most of the cells.
 ///
 /// The texts of [`SAMPLES`] blocks at equal distances stand for the column: at least
 /// three quarters of their cells with a text are distinct. A column of fewer rows than

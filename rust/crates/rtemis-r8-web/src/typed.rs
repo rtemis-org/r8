@@ -45,11 +45,6 @@ pub(crate) const RELEASED: &str = "r8 no longer holds this table: it was release
                         Suggestion: open the file again, or repeat the filter or the summary that \
                         made the table";
 
-/// The refusal of a call that opens a file by a descriptor and by levels.
-const DESCRIPTOR_AND_LEVELS: &str = "`open()` must have `descriptor` or `levels`, not both.\n  \
-                                     Suggestion: leave out `descriptor`, so that the text \
-                                     columns take the levels that `levels` gives";
-
 /// Takes the bytes of the arrays of a call: the place of the first of them, the bytes, and
 /// the number of bytes of all arrays.
 pub type TakeBytes<'a> = &'a mut dyn FnMut(usize, &[u8], usize);
@@ -490,20 +485,16 @@ impl Host {
         })
     }
 
-    /// `{"file", "descriptor", "levels"} -> document`: the table of a file. With `levels`, its
-    /// text columns of those names are factors of them, from one read of the file, whose own
-    /// descriptor does not count.
+    /// `{"file", "descriptor", "levels"} -> document`: the table of a file, whose text columns
+    /// that `levels` names are factors of these levels, from one read of the file.
     pub fn open(&mut self, asked: &str) -> String {
         let asked = file_asked(asked);
         let options = ReadTableOptions::default();
         let options = match &asked.descriptor {
             Some(path) => options.descriptor_file(path),
-            None => options.descriptor(asked.levels.is_empty()),
+            None => options,
         };
         self.keep(|_| {
-            if asked.descriptor.is_some() && !asked.levels.is_empty() {
-                return Err(Refusal::Text(DESCRIPTOR_AND_LEVELS.to_string()));
-            }
             let (table, notes) = read_table(&asked.file, None, &options, &Settings::default())?;
             if asked.levels.is_empty() {
                 return Ok((Held::whole(table), notes));
