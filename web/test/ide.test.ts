@@ -195,6 +195,20 @@ for (const name of names) {
       assert.equal(await shown(prompt()), "new");
     });
 
+    test("a click on the mark of the prompt, and beside its line, writes in the prompt", async () => {
+      await prompt().click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("Delete");
+      const area = async (of: Locator) => (await of.boundingBox())!;
+      const [pane, mark] = [await area(page.locator("#prompt")), await area(page.locator("#prompt .r8-prompt", { hasText: "r8>" }).last())];
+      for (const [x, y] of [[mark.x + 4, mark.y + 8], [pane.x + 200, pane.y + pane.height - 3]] as const) {
+        await script().focus();
+        await page.mouse.click(x, y);
+        await page.keyboard.insertText("k");
+      }
+      assert.equal(await shown(prompt()), "kk");
+    });
+
     test("the last of several texts typed fast has its colors, and two codes asked at once have theirs", async () => {
       await prompt().click();
       await page.keyboard.press("ControlOrMeta+a");

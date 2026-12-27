@@ -96,6 +96,7 @@ main {
 }
 #prompt {
   grid-area: prompt;
+  cursor: text;
   max-height: 30dvh;
   padding: 0.3rem 0.8rem;
   overflow: auto;

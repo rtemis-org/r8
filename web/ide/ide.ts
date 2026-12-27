@@ -30,6 +30,13 @@ function show(pane: "results" | "values" | "help"): void {
   }
 }
 
+/** Puts the cursor in `prompt` after a click beside its text, as in a terminal. A click that
+ * ends a selection of text leaves the selection. */
+function focusPrompt({ target }: MouseEvent, prompt: Prompt): void {
+  if (target instanceof Element && target.closest("a, button, input, summary")) return;
+  if (getSelection()?.isCollapsed !== false) prompt.view.focus();
+}
+
 // The files.
 
 /** Takes the files of the user: a script into the editor, and any other for its statements. */
@@ -120,7 +127,7 @@ async function start(): Promise<void> {
     changed: draft,
   });
   editor = made;
-  new Prompt({
+  const prompt = new Prompt({
     session,
     parent: at("prompt"),
     run: (text) => {
@@ -129,6 +136,7 @@ async function start(): Promise<void> {
       return true;
     },
   });
+  at("prompt").onclick = (event) => focusPrompt(event, prompt);
 
   buttons.run.onclick = () => run("script");
   buttons.cell.onclick = () => run("cell");
