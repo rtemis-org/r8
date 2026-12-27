@@ -35,9 +35,9 @@ and removes it.
 }
 
 A column that the type of \code{x} declares has the unit, the description, and the marks
-\code{sensitive} and \code{unique} of its declaration. Two tables that differ only in \code{description}, \code{of},
-\code{source_name}, \code{sensitive}, or \code{unique} are equal (\code{\link[=r8equal]{r8equal()}}) and have one hash (\code{\link[=r8hash]{r8hash()}}); a
-different unit makes them differ.
+\code{sensitive} and \code{unique} of its declaration. Two tables that differ only in
+\code{description}, \code{of}, \code{source_name}, \code{sensitive}, or \code{unique} are equal
+(\code{\link[=r8equal]{r8equal()}}) and have one hash (\code{\link[=r8hash]{r8hash()}}); a different unit makes them differ.
 }
 \section{Base types}{
 

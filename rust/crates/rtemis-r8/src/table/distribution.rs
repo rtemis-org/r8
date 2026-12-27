@@ -10,6 +10,7 @@ use crate::canonical::{civil_from_days, days_from_civil};
 use crate::civil::Zone;
 use crate::ir::FieldType;
 use crate::layout::{qualifier, zone_name};
+use crate::rules::Statistics;
 
 pub(crate) mod text;
 
@@ -24,8 +25,8 @@ pub struct Distributions {
     /// The columns asked for, of which those past the first [`MOST_LINES`] are not
     /// counted, since no print shows them.
     pub(crate) asked: usize,
-    /// Whether each column prints as one line, not as a chart.
-    pub(crate) is_list: bool,
+    /// Whether the call named no column, so that they are those of the table.
+    pub(crate) is_whole: bool,
     pub(crate) columns: Vec<ColumnDistribution>,
 }
 
@@ -158,6 +159,9 @@ pub(crate) struct Group {
     pub positive_infinite: u64,
     /// The cells of each bin or level, in the order of [`Distribution::classes`].
     pub counts: Vec<u64>,
+    /// The statistics of the finite cells of a column of numbers, where it has any. A
+    /// column of dates, of levels, or of texts has none.
+    pub statistics: Option<Statistics>,
 }
 
 /// A bin, which holds the cells from `lower` to below `upper`. The one bin of a
@@ -200,14 +204,19 @@ impl Distribution {
             ty => ty,
         };
         let mut tally = Tally::default();
+        let mut statistics = None;
         let (classes, counts) = match ty {
             FieldType::Double(_) => {
                 cells.each_double(n, |_, x| tally.double(x));
-                number_bins(&tally.values, false)
+                let counted = number_bins(&tally.values, false);
+                statistics = Statistics::of(&mut tally.values);
+                counted
             }
             FieldType::Integer(_) => {
                 cells.each_integer(n, |_, x| tally.add(x.map(|x| x.map(|x| x as f64))));
-                number_bins(&tally.values, true)
+                let counted = number_bins(&tally.values, true);
+                statistics = Statistics::of(&mut tally.values);
+                counted
             }
             FieldType::Date => {
                 cells.each_date(n, |_, x| tally.add(x.map(|x| x.map(|x| x as f64))));
@@ -268,6 +277,7 @@ impl Distribution {
         let every_row = Group {
             rows: n as u64,
             counts,
+            statistics,
             ..tally.others
         };
         let groups = vec![every_row];

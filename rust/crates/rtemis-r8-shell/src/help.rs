@@ -212,7 +212,7 @@ const HELP: [About; 19] = [
             "distribution(labs, \"crp\")",
             "labs |> distribution(\"crp\")",
         ],
-        "The counts of each column that `columns` names, printed as one chart for each: a column of numbers has a bar for each range, and one of categories a bar for each value. Above four columns, or without `columns`, each column prints as one line.",
+        "The counts of each column that `columns` names, printed as one chart for each: a column of numbers has a bar for each range, below its mean, standard deviation, median, and quartiles, and one of categories a bar for each value. Above four columns, or without `columns`, each column prints as one line.",
     )
     .more(
         "A column of categories has a bar for each value:",

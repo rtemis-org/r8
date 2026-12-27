@@ -3797,9 +3797,9 @@ r8sort <- function(
 #'   and removes it.
 #'
 #' A column that the type of `x` declares has the unit, the description, and the marks
-#' `sensitive` and `unique` of its declaration. Two tables that differ only in `description`, `of`,
-#' `source_name`, `sensitive`, or `unique` are equal ([r8equal()]) and have one hash ([r8hash()]); a
-#' different unit makes them differ.
+#' `sensitive` and `unique` of its declaration. Two tables that differ only in
+#' `description`, `of`, `source_name`, `sensitive`, or `unique` are equal
+#' ([r8equal()]) and have one hash ([r8hash()]); a different unit makes them differ.
 #'
 #' @param x An R8 table.
 #'

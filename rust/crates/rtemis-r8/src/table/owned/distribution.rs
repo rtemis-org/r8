@@ -5,13 +5,13 @@ use super::{Error, OwnedView, Settings, Table, TableError};
 use crate::access::{column_type, is_sensitive};
 use crate::metadata::unit_at;
 use crate::name_index::{NameIndex, find_at};
-use crate::table::distribution::{ColumnDistribution, Distributions, MOST_CHARTS, MOST_LINES};
+use crate::table::distribution::{ColumnDistribution, Distributions, MOST_LINES};
 use crate::table::gather::{CELLS_FOR_THREADS, beside_host};
 
 impl Table {
     /// `(table, columns, settings) -> distributions`: the counts of the
     /// cells of `columns`, or of every column where it is `None`, in bins of numbers and
-    /// dates or by level, over every row. Up to four columns named print as a chart each,
+    /// dates or by level, over every row, and the statistics of numbers. Up to four columns named print as a chart each,
     /// and more, or every column, as a line each. The columns past the first 128 lines
     /// are not counted.
     ///
@@ -85,7 +85,7 @@ impl Table {
         Ok(Distributions {
             rows: self.rows() as u64,
             asked,
-            is_list: columns.is_none() || asked > MOST_CHARTS,
+            is_whole: columns.is_none(),
             columns: columns_made.collect(),
         })
     }

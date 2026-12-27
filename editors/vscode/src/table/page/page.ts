@@ -410,7 +410,8 @@ function headerLine(row: number, [from, to]: [number, number]): HTMLElement {
       if (plot !== undefined) {
         const part = document.createElement("div");
         [part.className, part.textContent] = ["plot", plot.join("\n")];
-        part.title = "The distribution of the whole column, also while a filter is on.";
+        part.title = 
+          "The distribution of the whole column, also while a filter is on. It is drawn from at most 10,000 rows.";
         part.setAttribute("aria-hidden", "true");
         at.append(part);
       }

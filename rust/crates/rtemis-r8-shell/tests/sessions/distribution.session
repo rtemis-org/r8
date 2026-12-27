@@ -4,6 +4,7 @@ r8> labs = read_table("labs.csv")
 labs: 8 rows × 5 columns
 r8> distribution(labs, "crp")
 crp  double, 8 rows, 1 missing (13% of all rows)
+mean 15.96, sd 10.96, median 12.70, quartiles 7.90 and 22.80
                                                         rows  % of 7 not missing
  0 to <10  ███████████████████████████████████████████     3     43
 10 to <20  ████████████████████████████▋                   2     29
@@ -18,6 +19,7 @@ south  ████████████████████████�
  east  ██████████████████████████████████▋                      2     25
 
 age  integer, 8 rows, 1 missing (13% of all rows)
+mean 55.00, sd 13.06, median 58.00, quartiles 46.50 and 64.50
                                                         rows  % of 7 not missing
 30 to 39  ██████████████████████                           1     14
 40 to 49  ██████████████████████                           1     14
@@ -26,19 +28,21 @@ age  integer, 8 rows, 1 missing (13% of all rows)
 70 to 79  ██████████████████████                           1     14
  missing                                                   1
 r8> distribution(labs)
-5 columns, 8 rows; percent of the rows not missing in each column
+5 columns, 8 rows
 column  type       missing  distribution
 id      character        0  8 distinct values
 site    character        0  north 38%, south 38%, east 25%
 visit   date             0  2026-01-12 █▃▃▃▆ 2026-01-21
-crp     double           1  0 █▆▃▃ 40
-age     integer          1  30 ▄▄██▄ 79
+crp     double           1           0 █▆▃▃  40  15.96 (10.96)
+age     integer          1          30 ▄▄██▄ 79  55.00 (13.06)
+first bin's start, plot, last bin's end, mean (sd); % of the rows not missing
 distribution(labs, "site") draws one column.
 r8> labs |> filter(crp > 5) |> distribution(each(base_type = "integer"))
 1 of 8 rows was left out because `crp` is missing in it.
   Suggestion: keep it with the condition `crp > 5 || is_missing(crp)`;
               leave it out without this message with the condition `crp > 5 && !is_missing(crp)`
 age  integer, 6 rows, 1 missing (17% of all rows)
+mean 57.20, sd 14.10, median 63.00, quartiles 52.00 and 66.00
                                                         rows  % of 5 not missing
 30 to 39  ██████████████████████                           1     20
 40 to 49                                                   0      0

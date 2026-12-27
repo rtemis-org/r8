@@ -23,7 +23,7 @@ fn printed(
     let d = Distributions {
         rows: c.rows,
         asked: 1,
-        is_list: false,
+        is_whole: false,
         columns: vec![c],
     };
     let lines = d.layout("labs", options).plain_lines();
@@ -77,7 +77,9 @@ fn numbers_print_their_bins_and_the_cells_that_are_no_number() {
     let x = OwnedColumn::Double(ArcSlice::from(x));
     let lines = printed("crp", &x, Some("mg/L"), &options(50, &RSyntax));
     assert_eq!(lines[0], "crp [mg/L]  double, 6 rows");
-    assert_eq!(lines[2].trim_start().split("  ").next(), Some("0 to <2"));
+    assert_eq!(lines[1], "mean 3.12, sd 2.95, median 2.00,");
+    assert_eq!(lines[2], "quartiles 1.75 and 3.38, of 4 finite values");
+    assert_eq!(lines[4].trim_start().split("  ").next(), Some("0 to <2"));
     let last: Vec<String> = lines[lines.len() - 2..]
         .iter()
         .map(|l| l.split_whitespace().next().unwrap().to_string())
@@ -159,6 +161,8 @@ fn the_missing_cells_take_no_part_in_the_scale() {
         lines,
         [
             "x  integer, 100 rows, 97 missing (97% of all rows)",
+            "mean 1.667, sd 0.577, median 2.000,",
+            "quartiles 1.500 and 2.000",
             "                                    rows  % of 3 not missing",
             "      1  ████████████▌                 1     33",
             "      2  █████████████████████████     2     67",
@@ -244,13 +248,14 @@ fn every_column_prints_as_a_line() {
     assert_eq!(
         list_of(&x, None, &options(80, &R8Syntax)),
         [
-            "5 columns, 300 rows; percent of the rows not missing in each column",
+            "5 columns, 300 rows",
             "column      type       missing  distribution",
             "id          character        0  300 distinct values",
             "site        character        0  north 40.0%, east 20.0%, south 20.0%, 1 more",
-            "age         integer          0  20 ████████████ 79",
-            "crp [mg/L]  double          30  0 █▃▃▃▃ ▃ ▃ 45",
+            "age         integer          0  20 ████████████ 79  49.50 (17.35)",
+            "crp [mg/L]  double          30   0 █▃▃▃▃ ▃ ▃    45  15.83 (13.26)",
             "dose        double           3  <sensitive>",
+            "first bin's start, plot, last bin's end, mean (sd); % of the rows not missing",
             "distribution(labs, \"site\") draws one column.",
         ]
     );
@@ -260,6 +265,75 @@ fn every_column_prints_as_a_line() {
         ascii.last().unwrap().starts_with("r8distribution(labs, "),
         "{ascii:#?}"
     );
+}
+
+/// The mean leaves every line of a narrower list, and the ends of the bins where they have
+/// no room next. The legend names what stands.
+#[test]
+fn a_narrow_list_leaves_out_the_means_first() {
+    let x = labs(300);
+    let columns = ["age", "crp", "site", "dose", "id"];
+    let at = |width| list_of(&x, Some(&columns), &options(width, &R8Syntax));
+    let wide = at(68);
+    assert!(
+        wide[2].ends_with("20 ████████████ 79  49.50 (17.35)"),
+        "{wide:#?}"
+    );
+    let narrow = at(55);
+    assert!(narrow[2].ends_with("  20 ████████████ 79"), "{narrow:#?}");
+    assert!(narrow[3].ends_with("   0 █▃▃▃▃ ▃ ▃    45"), "{narrow:#?}");
+    assert_eq!(
+        narrow[7..9],
+        [
+            "first bin's start, plot, last bin's end;",
+            "% of the rows not missing"
+        ]
+    );
+    let least = at(30);
+    assert!(least[2].ends_with("  █████████…"), "{least:#?}");
+    assert_eq!(least[7], "% of the rows not missing");
+    // Beside the means, a plot of dates starts where its own first day ends.
+    let days = OwnedColumn::Date(vec![20_000, 20_001, 20_002].into());
+    let weights = OwnedColumn::Double(vec![2600.0, 4000.0, 6300.0].into());
+    let names = Arc::new(ColumnNames::from_iter(["day", "weight"]));
+    let meta = Arc::new(TableMetadata::empty(2));
+    let y = Table::new(3, names, vec![days, weights], meta).unwrap();
+    let at = |width| list_of(&y, None, &options(width, &R8Syntax));
+    assert!(at(80)[3].contains("        2000 "), "{:#?}", at(80));
+    assert!(at(64)[3].contains("  2000 "), "{:#?}", at(64));
+    assert!(!at(64)[3].contains("   2000 ") && at(64)[3].ends_with(')'));
+    // The legend names no plot where the list has none.
+    let levels = x.distributions(None, &Settings::default()).unwrap();
+    let levels = Distributions {
+        columns: levels.columns.into_iter().take(2).collect(),
+        asked: 2,
+        ..levels
+    };
+    let lines = levels.layout("labs", &options(80, &R8Syntax)).plain_lines();
+    assert_eq!(lines[4], "% of the rows not missing");
+}
+
+/// The statistics are those of the functions of their names, over the finite cells.
+#[test]
+fn a_column_of_numbers_has_its_statistics() {
+    let of = |x: Vec<f64>| {
+        let x = OwnedColumn::Double(x.into());
+        let ty = x.kind().default_type().unwrap();
+        let n = x.len();
+        let c = ColumnDistribution::of("x", &ty, None, OwnedView::of_column(&x), n, false);
+        only_group(&c.counts.unwrap()).statistics.clone()
+    };
+    let texts = |x: Vec<f64>| mean_and_sd(&of(x).unwrap(), Words::of(&R8Syntax));
+    let x = of(vec![4.0, 1.0, f64::INFINITY, 2.0, f64::NAN, 3.0]).unwrap();
+    assert_eq!((x.n, x.mean, x.median), (4, 2.5, 2.5));
+    assert_eq!((x.lower_quartile, x.upper_quartile), (1.75, 3.25));
+    assert_eq!(x.sd, Some((5.0f64 / 3.0).sqrt()));
+    assert_eq!(of(vec![f64::NAN]), None);
+    assert_eq!(texts(vec![5.3]), "5.30 (missing)");
+    assert_eq!(texts(vec![5.0, 5.0]), "5.00 (0.00)");
+    assert_eq!(texts(vec![0.012, 0.013]), "0.012500 (0.000707)");
+    assert_eq!(texts(vec![-1.0, 1.0, -0.001]), "0.00 (1.00)");
+    assert_eq!(texts(vec![1e12, 3e12]), "2000000000000 (1414213562373)");
 }
 
 /// The value holds the number of missing cells of a sensitive column and no other count,
@@ -309,13 +383,13 @@ fn a_wide_table_prints_128_lines() {
     let meta = Arc::new(TableMetadata::empty(5_000));
     let x = Table::new(3, names, vec![column; 5_000], meta).unwrap();
     let lines = list_of(&x, None, &options(80, &R8Syntax));
-    assert_eq!(lines.len(), 132);
-    assert!(lines[0].starts_with("5,000 columns, 3 rows; "));
+    assert_eq!(lines.len(), 133);
+    assert!(lines[0].starts_with("5,000 columns, 3 rows"));
     assert_eq!(
-        lines[130],
+        lines[131],
         "4,872 more columns not shown. Name up to 128 in `columns` to choose which."
     );
-    assert_eq!(lines[131], "distribution(labs, \"g1\") draws one column.");
+    assert_eq!(lines[132], "distribution(labs, \"g1\") draws one column.");
 }
 
 #[test]
