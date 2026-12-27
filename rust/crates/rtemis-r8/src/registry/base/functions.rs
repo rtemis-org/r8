@@ -796,8 +796,8 @@ fn files(own: &mut Own) {
     let read_table = params(
         [file("The file. A CSV or TSV file whose name ends in `.gz` is decompressed.")],
         [
-            typed("columns", strings()).or_null().described("The columns to read, by name; `NULL` reads every column."),
             given("type", "The table type of the result; `NULL` infers the types of the columns."),
+            typed("columns", strings()).or_null().described("The columns to read, by name; `NULL` reads every column."),
             choice("infer_types", ["strict", "smart", "none"])
                 .described("How the columns without a declared type are read."),
             na_strings(),
