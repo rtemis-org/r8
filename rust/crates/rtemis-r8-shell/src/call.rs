@@ -316,6 +316,14 @@ impl Arguments {
         matches!(self.get(name), Some(Given::Literal(Literal::Logical(true))))
     }
 
+    /// The logical of the parameter `name`; `None` where the call leaves it out.
+    pub fn logical(&self, name: &str) -> Option<bool> {
+        match self.get(name) {
+            Some(Given::Literal(Literal::Logical(b))) => Some(*b),
+            _ => None,
+        }
+    }
+
     /// The table of the parameter `name`, which the call has checked.
     pub fn table(&self, name: &str) -> &Table {
         match self.get(name) {

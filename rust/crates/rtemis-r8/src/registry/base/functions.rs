@@ -812,6 +812,7 @@ fn files(own: &mut Own) {
             max_levels("categorical_integer_max_levels", "The most levels of an inferred column of integer codes that is read as a factor."),
             typed("keep_text_in", strings()).or_null().described("The columns whose original texts are kept, each in a column `<name>.text`."),
             format(),
+            typed("header", logical()).or_null().described("Whether the first line of a CSV or TSV file holds the names of the columns; `NULL` takes it for them, and refuses a line that looks like data. `FALSE` reads it as a row and names the columns `x_1`, `x_2`, and so on."),
             delimiter("The character between two cells of a CSV or TSV file; `NULL` is a tab for a TSV file, and finds that of a CSV file from its first lines."),
             one_of("encoding", ["UTF-8", "latin1", "windows-1252"])
                 .or_null()

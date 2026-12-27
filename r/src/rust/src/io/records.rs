@@ -337,6 +337,7 @@ fn io_record(key: &str, facts: List) -> List {
 /// @param file Character: The file's name.
 /// @param write Logical: Whether the call writes the file.
 /// @param format,delimiter,encoding The arguments, any object.
+/// @param header Optional logical: Whether the first line holds the names of the columns.
 /// @param na_quoted Logical: Whether a quoted cell is read as an unquoted one.
 /// @param descriptor Logical: Whether a write writes a descriptor.
 /// @return List: `format`, and, of a CSV or TSV file, `delimiter`, an
@@ -352,6 +353,7 @@ fn table_file_form(
     format: Robj,
     delimiter: Robj,
     encoding: Robj,
+    header: Robj,
     na_quoted: bool,
     descriptor: bool,
 ) -> extendr_api::Result<List> {
@@ -371,6 +373,7 @@ fn table_file_form(
     }
     let given = FormArguments {
         format: of_format.flatten(),
+        header: header.as_bool(),
         delimiter: separator.as_ref().map(|t| t.as_deref().unwrap_or("")),
         encoding: of_encoding.flatten(),
         na_quoted: Some(na_quoted),
@@ -381,6 +384,7 @@ fn table_file_form(
         let x = match argument {
             "delimiter" => &delimiter,
             "encoding" => &encoding,
+            "header" => &header,
             "na_quoted" => &quoted,
             _ => &file,
         };
@@ -393,6 +397,7 @@ fn table_file_form(
             format,
             delimiter,
             encoding,
+            ..
         }) => list!(
             format = format.name(),
             delimiter = delimiter.map_or_else(|| Robj::from(()), |d| i32::from(d).into()),

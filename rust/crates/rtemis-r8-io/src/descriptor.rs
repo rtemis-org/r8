@@ -66,7 +66,7 @@ pub fn descriptor_place(
 
 /// The arguments of a read that state how the cells read, which a read by a
 /// descriptor refuses, in the order in which it names the first one.
-pub const CELL_ARGUMENTS: [&str; 13] = [
+pub const CELL_ARGUMENTS: [&str; 14] = [
     "infer_types",
     "na_strings",
     "na_strings_in",
@@ -77,6 +77,7 @@ pub const CELL_ARGUMENTS: [&str; 13] = [
     "categorical_text_max_levels",
     "categorical_integer_max_levels",
     "keep_text_in",
+    "header",
     "delimiter",
     "encoding",
     "time_zone",

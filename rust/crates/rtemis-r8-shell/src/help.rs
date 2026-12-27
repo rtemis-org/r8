@@ -955,9 +955,8 @@ fn left_out(function: &str, name: &str) -> Option<&'static str> {
         ("read_table", "keep_text_in") => "none are kept",
         ("read_table", "time_zone") => "such times have no zone",
         ("join", "suffix_y") => "a join with such a column is refused",
-        ("read_table", "delimiter") => {
-            "a tab for a TSV file, and that of a CSV file is found from its first lines"
-        }
+        ("read_table", "header") => "it does, and a line that looks like data is refused",
+        ("read_table", "delimiter") => "a tab for a TSV file, and found in a CSV file",
         (_, "delimiter") => "that of the format",
         (_, "n_threads") => "r8 chooses how many",
         (_, "format") => "that of the file's name",
@@ -1046,6 +1045,9 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         }
         ("read_table", "encoding") => "the encoding of the file",
         (_, "format") => "the format of the file",
+        ("read_table", "header") => {
+            "whether the first line holds the names of the columns; `false` names them `x_1`, `x_2`, and so on"
+        }
         (_, "delimiter") => "the character between two cells",
         (_, "n_threads") => "the most threads that the work takes",
         (_, "verbosity") => "`0` silences the messages",
@@ -1300,13 +1302,13 @@ mod tests {
         let words = words::words().map(|w| w.name);
         for topic in FUNCTIONS.into_iter().chain(["", "syntax"]).chain(words) {
             let text = session.help(topic).expect("a help").to_string();
-            // `set()` and `join()` take ten arguments, `read_table()` fifteen,
+            // `set()` and `join()` take ten arguments, `read_table()` and
             // `draw_histogram()` sixteen, `draw_bar()` seventeen, `draw_boxplot()` eighteen,
             // `draw_survival()` more, and `draw_scatter()` thirty-five; the overview lists
             // every function and command.
             let most = match topic {
                 "" => 53,
-                "read_table" => 69,
+                "read_table" => 76,
                 "join" => 46,
                 "set" => 51,
                 "draw_scatter" => 152,

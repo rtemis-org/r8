@@ -77,7 +77,7 @@ impl Call<'_> {
                 format,
                 delimiter,
                 encoding,
-                ..
+                header,
             } => {
                 let by = self.beside(format, self.choice())?;
                 let (bytes, is_whole) =
@@ -87,13 +87,12 @@ impl Call<'_> {
                     false => whole_characters(&bytes, encoding),
                 };
                 let text = decode(bytes, encoding).map_err(|e| self.unreadable(e, true))?;
-                let (delimiter, _) = self.delimiter(delimiter, by.as_ref(), &text, is_whole)?;
+                let form = self.text_form((delimiter, header), by.as_ref(), &text, is_whole)?;
                 let text = match is_whole {
                     true => &*text,
-                    false => whole_lines(&text, delimiter),
+                    false => whole_lines(&text, form.delimiter),
                 };
-                let csv = Csv::new(text, Options::default().delimiter(delimiter))
-                    .map_err(|e| self.unreadable(e, false))?;
+                let csv = Csv::new(text, form.options()).map_err(|e| self.unreadable(e, false))?;
                 let csv = self.choose(csv)?;
                 let specs = self.specs(csv.columns(), by.as_ref())?;
                 if by.is_some() {

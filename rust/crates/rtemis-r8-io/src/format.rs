@@ -69,6 +69,8 @@ pub enum Access {
 pub struct FormArguments<'a> {
     /// The format, in place of the one that the file's name ends in.
     pub format: Option<Format>,
+    /// Whether the first line of the text holds the names of the columns, of a read.
+    pub header: Option<bool>,
     /// The text that sets the cells apart. A host gives an empty text for an
     /// argument that is not one text, which [`file_form()`] refuses.
     pub delimiter: Option<&'a str>,
@@ -89,10 +91,13 @@ pub enum FileForm {
         /// [`Format::Csv`] or [`Format::Tsv`].
         format: Format,
         /// The byte between two cells; `None` for a read of a CSV file that states none,
-        /// which [`crate::delimiter_of()`] finds in the text.
+        /// which [`crate::text_form()`] finds in the text.
         delimiter: Option<u8>,
         /// The encoding of the text.
         encoding: Encoding,
+        /// Whether the first line holds the names of the columns; `None` for a call that does
+        /// not state it, which [`crate::text_form()`] decides by the text.
+        header: Option<bool>,
     },
     /// A Parquet file.
     Parquet,
@@ -124,13 +129,13 @@ fn delimiter_byte(text: &str) -> Option<u8> {
 /// UTF-8, where `given` states none.
 ///
 /// Refused, in this order: a name that ends in no format, without a format
-/// given (`format_unknown`); a delimiter, an encoding, or a false `na_quoted`
+/// given (`format_unknown`); a header, a delimiter, an encoding, or a false `na_quoted`
 /// given for a Parquet file (`argument_of_delimited`); a Parquet file whose name ends in `.gz`
 /// (`parquet_compressed`); a delimiter that sets no cells apart
 /// (`delimiter_invalid`); a write of a CSV or TSV file whose name ends in
 /// `.gz` (`delimited_compressed`); and a delimiter given to a write of a
 /// descriptor (`descriptor_delimiter`). `received` describes the argument of the
-/// name it takes, `file`, `delimiter`, `encoding`, or `na_quoted`, as the
+/// name it takes, `file`, `header`, `delimiter`, `encoding`, or `na_quoted`, as the
 /// host's caller gave it, and is called for a refusal alone.
 pub fn file_form(
     file: &str,
@@ -153,6 +158,7 @@ pub fn file_form(
         Format::Tsv => Some(b'\t'),
         Format::Parquet => {
             let other = [
+                ("header", given.header.is_some()),
                 ("delimiter", given.delimiter.is_some()),
                 ("encoding", given.encoding.is_some()),
                 ("na_quoted", given.na_quoted == Some(false)),
@@ -193,6 +199,7 @@ pub fn file_form(
         format,
         delimiter,
         encoding: given.encoding.unwrap_or_default(),
+        header: given.header,
     })
 }
 
@@ -214,6 +221,7 @@ mod tests {
             format,
             delimiter,
             encoding: Encoding::Utf8,
+            header: None,
         })
     }
 
@@ -236,6 +244,7 @@ mod tests {
     fn an_argument_takes_the_place_of_the_name() {
         let given = FormArguments {
             format: Some(Format::Csv),
+            header: Some(false),
             delimiter: Some(";"),
             encoding: Some(Encoding::Latin1),
             na_quoted: Some(false),
@@ -247,12 +256,22 @@ mod tests {
                 format: Format::Csv,
                 delimiter: Some(b';'),
                 encoding: Encoding::Latin1,
+                header: Some(false),
             })
         );
         let parquet = FormArguments {
             format: Some(Format::Parquet),
+            header: None,
             ..given
         };
+        let header = FormArguments {
+            header: Some(true),
+            ..parquet
+        };
+        assert_eq!(
+            form("a.csv", Access::Read, header),
+            Err("argument_of_delimited of header".into())
+        );
         assert_eq!(
             form("a.csv", Access::Read, parquet),
             Err("argument_of_delimited of delimiter".into())

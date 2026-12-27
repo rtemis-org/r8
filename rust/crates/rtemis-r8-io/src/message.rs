@@ -72,28 +72,31 @@ pub fn texts_missing(
 }
 
 /// The line of a read that found `delimiter` between the cells of a CSV file
-/// ([`crate::delimiter_of()`]); `None` for a comma.
+/// ([`crate::text_form()`]).
 ///
 /// ```text
 /// The cells are separated by semicolons (`delimiter = ";"`).
 /// ```
-pub fn delimiter_line(delimiter: u8, s: &dyn Syntax) -> Option<String> {
+pub(crate) fn delimiter_line(delimiter: u8, s: &dyn Syntax) -> String {
     let text = Logic::String(char::from(delimiter).to_string().into());
-    (delimiter != b',').then(|| {
-        format!(
-            "The cells are separated by {} (`delimiter = {}`).",
-            delimiters(delimiter),
-            s.call(&CallExpr::Expression(text))
-        )
-    })
+    format!(
+        "The cells are separated by {} (`delimiter = {}`).",
+        delimiters(delimiter),
+        s.call(&CallExpr::Expression(text))
+    )
 }
 
-/// The record `delimiter_found` of a read of the file `label`, whose line is that of
-/// [`delimiter_line()`]; `None` for a comma.
-pub fn delimiter_found(label: &str, delimiter: u8, s: &dyn Syntax) -> Option<Diagnostic> {
-    let line = delimiter_line(delimiter, s)?;
-    let headline = format!("`{}`: {line}", escape_controls(label));
-    Some(Progress::DelimiterFound.record(headline, None))
+/// The line of a read of a file of one line, which holds the names of the columns.
+pub(crate) fn header_only_line(s: &dyn Syntax) -> String {
+    format!(
+        "The file has one line, which was read as the names of the columns, so the table has no row. `header = {}` reads the line as a row.",
+        s.call(&CallExpr::Logical(false))
+    )
+}
+
+/// The sentence `line` about the file `label`.
+pub(crate) fn of_file(label: &str, line: &str) -> String {
+    format!("`{}`: {line}", escape_controls(label))
 }
 
 /// The lines of a read that inferred the kinds of columns of text, none where
