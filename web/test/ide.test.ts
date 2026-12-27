@@ -122,6 +122,43 @@ for (const name of names) {
       assert.equal(await page.locator("#results .r8-table tbody tr").count(), 1);
     });
 
+    test("keys write a section, a cell, and a pipe, and AltGr writes its own character", async () => {
+      const keys = process.platform === "darwin" ? "Alt+Meta" : "Alt+Control";
+      await write("");
+      await page.keyboard.press(`${keys}+Digit2`);
+      await page.keyboard.type("Data");
+      await page.keyboard.press("End");
+      await page.keyboard.press("Enter");
+      await page.keyboard.press(`${keys}+Digit3`);
+      await page.keyboard.type("Read");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("labs");
+      await page.keyboard.press(`${keys}+KeyM`);
+      await page.keyboard.type("n_rows");
+      assert.equal(await source(), "# Data ----\n# %% Read\nlabs |> n_rows");
+      const isLeft = await script().evaluate((editor) => {
+        const held = { altKey: true, ctrlKey: true, metaKey: true, modifierAltGraph: true };
+        const init = { key: "³", code: "Digit3", keyCode: 51, bubbles: true, cancelable: true, ...held };
+        return editor.dispatchEvent(new KeyboardEvent("keydown", init));
+      });
+      assert.ok(isLeft);
+      await prompt().click();
+      await page.keyboard.type("labs ");
+      await page.keyboard.press(`${keys}+KeyM`);
+      assert.equal(await shown(prompt()), "labs |> ");
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("Delete");
+    });
+
+    test("a statement that ends the script leaves the cursor in a new line after it", async () => {
+      await write("one = 1");
+      await page.keyboard.press("ControlOrMeta+Enter");
+      await page.locator("#results .r8-lines", { hasText: "one" }).first().waitFor();
+      await ready();
+      await page.keyboard.type("two = 2");
+      assert.equal(await source(), "one = 1\ntwo = 2");
+    });
+
     test("a function at the pointer shows its usage in colors, and a button for its help", async () => {
       await write('labs = read_table("labs.csv")\nlabs |> summarize({n: n()}, by = site)');
       const tip = page.locator("#script .r8-tip");

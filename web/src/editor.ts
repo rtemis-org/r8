@@ -27,6 +27,7 @@ import {
 } from "@codemirror/view";
 import type { Range } from "./documents.ts";
 import { tokensOf } from "./code.ts";
+import { insertKeys } from "./insert.ts";
 import { colorOf, look, marks, offset, rootOf, setMarks, steadyCursor } from "./look.ts";
 import type { ServerMessage, Session } from "./session.ts";
 import { tabInScript } from "./tab.ts";
@@ -127,6 +128,7 @@ export class ScriptEditor {
           keymap.of([
             { key: "Mod-Enter", run: runs("statement") },
             { key: "Shift-Enter", run: runs("cell") },
+            insertKeys,
           ]),
           lineNumbers(),
           // The numbers scroll with a long line, whose text shows through a gutter that stays.
@@ -183,7 +185,7 @@ export class ScriptEditor {
   /**
    * The text that a run of `part` takes, with its first line, from 0: the selected text, or the
    * statement at the cursor, its cell, or the script. After a statement the cursor
-   * goes to the next one.
+   * goes to the next one, or to a new line where the statement ends the script.
    */
   async take(part: Part): Promise<{ text: string; line: number }> {
     const { state } = this.view;
@@ -203,8 +205,9 @@ export class ScriptEditor {
     const { range } = part === "cell" && around.parent ? around.parent : around;
     const [start, end] = [offset(state, range.start), offset(state, range.end)];
     if (part === "statement" && state.doc.eq(this.view.state.doc)) {
-      const next = Math.min(state.doc.lineAt(end).to + 1, state.doc.length);
-      this.view.dispatch({ selection: { anchor: next }, scrollIntoView: true });
+      const { to } = state.doc.lineAt(end);
+      const changes = to === state.doc.length ? { from: to, insert: "\n" } : undefined;
+      this.view.dispatch({ changes, selection: { anchor: to + 1 }, scrollIntoView: true });
     }
     return { text: state.sliceDoc(start, end), line: range.start.line };
   }
