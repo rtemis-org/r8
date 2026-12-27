@@ -558,9 +558,9 @@ fn the_levels_in_the_refusal_of_a_table_are_a_count_where_values_are_withheld() 
     use rtemis_r8::diagnostic::{Diagnostic, Refusal};
     use rtemis_r8::table::join::{How, JoinRefusal};
     use rtemis_r8::table::reshape::unpivot::UnpivotRefusal;
-    let ty = json!({"kind": "factor", "levels": ["SECRET-8", "b"], "ordered": true});
+    let ty = json!({"kind": "factor", "levels": ["SECRET-8", "SECRET-9"], "ordered": true});
     let ty: FieldType = serde_json::from_value(ty).unwrap();
-    let levels = || vec!["SECRET-9".to_string(), "b".to_string()];
+    let levels = || vec!["SECRET-9".to_string(), "SECRET-8".to_string()];
     for (sensitive, hidden) in [(false, false), (false, true), (true, false)] {
         let join = JoinRefusal::OuterLevels {
             how: How::Full,
@@ -698,8 +698,7 @@ fn the_error_of_a_computed_field_withholds_a_sensitive_fields_value() {
 /// a factor's levels where values are withheld.
 #[test]
 fn the_notation_of_a_column_withholds_levels() {
-    let ty =
-        json!({"kind": "factor", "levels": ["SECRET-8", "b"], "ordered": true, "missing": true});
+    let ty = json!({"kind": "factor", "levels": ["SECRET-8", "SECRET-9"], "ordered": true, "missing": true});
     let ty: FieldType = serde_json::from_value(ty).unwrap();
     let text = |sensitive: bool, hidden: bool| {
         let syntax = &RSyntax;

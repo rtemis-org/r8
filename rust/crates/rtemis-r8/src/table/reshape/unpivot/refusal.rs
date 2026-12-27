@@ -607,16 +607,13 @@ impl Refusal for UnpivotRefusal {
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
         // A conversion of the columns `columns` of `x` to the type `t`, where
         // its call holds at most `SUGGESTED` values (`call::suggested()`), and
-        // in words where it holds more; with `convert_zones = TRUE` for a type
-        // of date-times.
-        let convert = |columns: &[String], t: &FieldType, gloss: String| {
+        // in words where it holds more; with the argument `flag`, such as
+        // `convert_zones`, as `TRUE`.
+        let convert = |columns: &[String], t: &FieldType, flag: Option<&str>, gloss: String| {
             field_type(t).map(|written| {
-                let zones = ColumnKind::of(t) == Some(ColumnKind::DateTime);
                 let types = CallExpr::record(columns.iter().map(|c| (c.clone(), written.clone())));
                 let mut args = vec![("x", reference("x")), ("types", types)];
-                if zones {
-                    args.push(("convert_zones", true.into()));
-                }
+                args.extend(flag.map(|f| (f, true.into())));
                 let c = call("R8::to_raven", &args);
                 match crate::diagnostic::call::suggested(c) {
                     Some(c) => Suggestion::call(c, gloss),
@@ -696,6 +693,7 @@ impl Refusal for UnpivotRefusal {
                 convert(
                     &of(ColumnKind::Integer),
                     to,
+                    None,
                     format!(
                         "converts the columns of integers to the type of {}, refusing a value that the type does not admit",
                         names_text(&doubles[..1], s)
@@ -765,7 +763,7 @@ impl Refusal for UnpivotRefusal {
                 if *missing {
                     ty = FieldType::Option { inner: Box::new(ty) };
                 }
-                convert(&others, &ty, gloss).into_iter().collect()
+                convert(&others, &ty, Some("convert_zones"), gloss).into_iter().collect()
             }
             UnpivotRefusal::Levels {
                 ordered: false,
@@ -777,6 +775,7 @@ impl Refusal for UnpivotRefusal {
                     ordered: false,
                     missing: false,
                 },
+                None,
                 "gives the factors the open type, whose levels an unpivot combines in the order of the columns".to_string(),
             )
             .into_iter()
@@ -787,15 +786,27 @@ impl Refusal for UnpivotRefusal {
             UnpivotRefusal::Levels {
                 ordered: true,
                 columns,
+                levels,
                 to,
                 ..
             } => {
+                // No call decides the order of levels that the first column lacks.
+                let sorted = |all: &mut Vec<&str>| all.sort_unstable();
+                let mut found: Vec<&str> = levels.iter().map(String::as_str).collect();
+                let first = to.factor_parts().and_then(|(l, _)| l);
+                let mut first: Vec<&str> = first.unwrap_or_default().iter().map(|l| &**l).collect();
+                sorted(&mut found);
+                sorted(&mut first);
+                if found != first {
+                    return Vec::new();
+                }
                 let others: Vec<String> = columns.iter().skip(1).cloned().collect();
                 convert(
                     &others,
                     to,
+                    Some("reorder_levels"),
                     format!(
-                        "converts the other factors to the levels of {}, refusing a value outside them",
+                        "gives the other factors the order of the levels of {}",
                         s.name(&columns[0])
                     ),
                 )
@@ -1110,7 +1121,7 @@ mod tests {
             UnpivotRefusal::Levels {
                 entry: None,
                 column: "b".into(),
-                levels: vec!["L1".into()],
+                levels: (1..=n).rev().map(|i| format!("L{i}")).collect(),
                 sensitive: false,
                 ordered: true,
                 columns: vec!["a".into(), "b".into()],
@@ -1129,7 +1140,7 @@ mod tests {
         assert_eq!(
             texts(60),
             [format!(
-                "convert the column `b` of `x` to {} with r8to_raven()",
+                "convert the column `b` of `x` to {} with r8to_raven(reorder_levels = TRUE)",
                 crate::ir::notation::notation(&factor(60), &crate::problem::RSyntax)
             )]
         );
