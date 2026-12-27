@@ -164,7 +164,10 @@ too and says so, unless it states \code{unique} again, while \code{\link[=r8to_r
 \code{\link[=r8set_types]{r8set_types()}}, which change the type alone, keep the mark and check the column. The
 mark of a column that the type of \code{x} declares is that of its declaration,
 \code{column(unique = )}: a raven made from the table keeps it, and \code{\link[=r8convert]{r8convert()}} to a type
-that declares the column without it says so (\code{convert_replaced}).
+that declares the column without it says so (\code{convert_replaced}). \code{\link[=r8join]{r8join()}} keeps the
+mark where the call lets each row match one row at most, \code{\link[=r8summarize]{r8summarize()}}, \code{\link[=r8map]{r8map()}}, and
+\code{\link[=r8pivot]{r8pivot()}} keep that of the columns \code{by}, and \code{\link[=r8unpivot]{r8unpivot()}} removes it and says so
+(\code{unique_not_kept}).
 }
 
 \section{Values of a group}{

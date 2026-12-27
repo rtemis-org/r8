@@ -1600,7 +1600,16 @@ fn check<'a, A: Access<'a>>(
     };
     // The rules of `x` that read the id columns alone.
     let all = x_meta.rules_with_type(x_def);
-    let (meta, dropped) = b.finish().with_rules(all.clone()).split_rules(is_by);
+    // An id column that is unique in `x` is so in the result, which holds a row for each
+    // combination of the id columns.
+    let unique: Vec<bool> = (by.iter().zip(&by_at))
+        .map(|(name, &i)| input.is_unique(i, name))
+        .collect();
+    let meta = match unique.contains(&true) {
+        true => b.finish().with_unique(|k| unique.get(k) == Some(&true)),
+        false => b.finish(),
+    };
+    let (meta, dropped) = meta.with_rules(all.clone()).split_rules(is_by);
     let rule_ids = all
         .iter()
         .map(|r| r.id.as_ref().map(|n| n.as_str().to_string()))

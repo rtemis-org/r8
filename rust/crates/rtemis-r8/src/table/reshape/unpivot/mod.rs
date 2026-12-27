@@ -22,6 +22,10 @@
 //! the union of their types ([`crate::table::join::union()`]), which the
 //! message `unpivot_types` lists ([`types`]).
 //!
+//! The result marks no column `unique`: a row of `x` gives one row for each stacked
+//! column. The message `unique_not_kept` names the unique columns of `x`
+//! ([`UniqueNotKept`]).
+//!
 //! [`dry_run()`] describes the result from the call and the types, and
 //! [`explain()`] gives its plan; both read the stacked columns only to count
 //! the rows that `drop_missing` drops. [`traced()`] gives the result with the
@@ -32,11 +36,13 @@ mod materialize;
 pub mod plan;
 mod refusal;
 pub mod types;
+mod unique_not_kept;
 
 pub use dry_run::{Change, ChangedColumn, KeptRule, UnpivotChanges};
 pub use plan::PlanCall;
 pub use refusal::UnpivotRefusal;
 pub use types::{TypeChange, UnpivotTypes};
+pub use unique_not_kept::UniqueNotKept;
 
 use std::sync::atomic::Ordering;
 
@@ -190,6 +196,9 @@ pub struct Unpivoted {
     /// The stacked columns whose types the value columns widen, for the
     /// message `unpivot_types`.
     pub types: UnpivotTypes,
+    /// The columns of `x` whose mark `unique` the result leaves, for the message
+    /// `unique_not_kept`.
+    pub unique: UniqueNotKept,
     /// The memory of a call that needs more than half its limit, for the
     /// message `memory_share`.
     pub memory: Option<crate::memory::MemoryShare>,
@@ -377,6 +386,7 @@ fn unpivoted<'a, A: Access<'a>, F>(
         meta: c.meta,
         rules: c.rules,
         types: c.types,
+        unique: c.unique,
         memory: c.memory,
     };
     Ok((u, facts))
@@ -405,6 +415,8 @@ struct Checked<'a, A> {
     rules: RulesDropped,
     /// The types that the value columns widen.
     types: UnpivotTypes,
+    /// The columns of `x` that are unique.
+    unique: UniqueNotKept,
     /// The type of the names column.
     names_type: FieldType,
     /// The type of each value column, in the order of the groups; `None`
@@ -878,6 +890,12 @@ fn check<'a, A: Access<'a>>(
         types: UnpivotTypes {
             function: "R8::unpivot".to_string(),
             changes,
+        },
+        unique: UniqueNotKept {
+            function: "R8::unpivot".to_string(),
+            columns: (input.unique().iter())
+                .map(|&i| x_names[i].to_string())
+                .collect(),
         },
         names_type,
         value_types,

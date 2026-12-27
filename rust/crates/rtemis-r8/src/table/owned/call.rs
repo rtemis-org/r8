@@ -14,7 +14,7 @@ use crate::table::facts_dropped::FactsDropped;
 use crate::table::join::types::JoinTypes;
 use crate::table::join::{DefaultKeys, MissingEndpoints, SortMemory};
 use crate::table::reshape::pivot::{PivotByDefault, PivotTypes};
-use crate::table::reshape::unpivot::UnpivotTypes;
+use crate::table::reshape::unpivot::{UniqueNotKept, UnpivotTypes};
 use crate::table::text_marks::TextMarks;
 use crate::update::Updated;
 use crate::validate::Change;
@@ -124,6 +124,9 @@ pub struct Notes {
     pub pivot_types: Option<PivotTypes>,
     /// The stacked columns whose types an unpivot widens, for `unpivot_types`.
     pub unpivot_types: Option<UnpivotTypes>,
+    /// The unique columns of the table that an unpivot takes apart, for
+    /// `unique_not_kept`.
+    pub unique_not_kept: Option<UniqueNotKept>,
     /// The largest need of memory above half the limit, for `memory_share`.
     pub memory_share: Option<MemoryShare>,
     /// The messages whose facts another crate holds, such as those of a read of a

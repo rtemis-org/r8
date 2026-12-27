@@ -77,6 +77,12 @@
 #' where the type of `x` declares the key without the mark; a message names the
 #' key (`type_changed`, of the condition class `r8_types`). A semi and an anti
 #' join hold no cell of `y`, and each column keeps the mark that `x` gives it.
+#' A column with the mark `unique` ([r8set()]) keeps it where the call lets each row of
+#' its table match one row of the other at most: a column of `x` where `relationship` is
+#' `"many_to_one"` or `"one_to_one"`, and in a semi and an anti join; and a column of `y`
+#' where it is `"one_to_many"` or `"one_to_one"`. Otherwise a value may repeat, and the
+#' column loses the mark. In a full join, and in a right join of `"many_to_one"`, the one
+#' key keeps the mark where both tables mark it.
 #' The types follow from the call and the two tables' types alone: a join whose
 #' rows all match changes them too. After a join that changes a column's type,
 #' one message lists each such column with its two types and counts the rows

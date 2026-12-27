@@ -154,10 +154,11 @@ impl Table {
         columns.extend(computed);
         let mut metadata = TableMetadata::builder(columns.len());
         let names: Vec<&str> = summary.columns.iter().map(|c| c.name).collect();
-        for c in summary.columns {
-            metadata.push(c.ty, c.facts);
+        for c in &summary.columns {
+            metadata.push(c.ty.clone(), c.facts.clone());
         }
-        let made = table(None, rows, names.into_iter(), columns, metadata.finish());
+        let metadata = summary.marked(metadata.finish());
+        let made = table(None, rows, names.into_iter(), columns, metadata);
         let notes = Notes {
             memory_share: whole.share(),
             ..Notes::default()

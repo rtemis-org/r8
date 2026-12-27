@@ -289,7 +289,8 @@ written_call <- function(call) {
 #' `r8_default`), the rules that the call's result leaves (`rules_dropped` and
 #' `join_rules`, of the class `r8_rules`), the column types that its result
 #' changes (such as `join_types` and `convert_replaced`, of the class
-#' `r8_types`), the units and the descriptions that a write of a whole column
+#' `r8_types`), the unique columns that an unpivot takes apart (`unique_not_kept`, of
+#' the same class), the units and the descriptions that a write of a whole column
 #' drops (`facts_dropped`, of the same class), the columns of original texts that a
 #' mark `sensitive` extends to (`texts_sensitive`, of the same class), and the costs and risks that the call meets, of the class
 #' `r8_cost`: the calls of typed functions whose body is R code

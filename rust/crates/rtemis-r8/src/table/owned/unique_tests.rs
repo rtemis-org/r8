@@ -342,34 +342,97 @@ fn a_write_checks_a_marked_column_and_a_replacement_drops_its_mark() {
     assert_unique(&of(x.assign_with_facts(&[], &[unit], &[], &s)), both);
 }
 
-/// The operations that make cells or repeat rows of a table by themselves give no mark.
+/// `x` joined to `y` by `id`, in the kind `how`, where each row matches as `relationship`
+/// states.
+fn joined(x: &Table, y: &Table, how: How, relationship: Relationship) -> Table {
+    let call = Join::default().by(&["id"]).how(how).suffix_y("_y");
+    of(x.join(y, &call.relationship(relationship), &Settings::default()))
+}
+
+/// A join keeps the marks of each table whose rows the call lets match one row at most.
 #[test]
-fn a_join_a_summary_and_a_reshape_give_no_mark() {
-    let (s, x) = (Settings::default(), labs());
-    let y = of(x.select(&["id", "dose"], &s));
-    let call = Join::default()
-        .by(&["id"])
-        .relationship(Relationship::ManyToMany)
-        .suffix_y("_y");
-    assert_unique(&of(x.join(&y, &call, &s)), &[]);
-    let n = expr("n()");
+fn a_join_keeps_the_mark_of_a_table_whose_rows_it_holds_once() {
+    use How::{Full, Inner, Left, Right};
+    use Relationship::{ManyToMany, ManyToOne, OneToMany, OneToOne};
+    let x = labs();
+    let y = raven(&[2, 3, 4], &[Some("p"), Some("q"), None], &["id", "code"]);
+    let both = &["id", "code", "code_y"][..];
+    for how in [Left, Inner, Right, Full] {
+        assert_unique(&joined(&x, &y, how, OneToOne), both);
+        assert_unique(&joined(&x, &y, how, ManyToOne), &both[..2]);
+        assert_unique(&joined(&x, &y, how, ManyToMany), &[]);
+    }
+    // The key shows the cells of `y` alone where every row has one.
+    for (how, marked) in [
+        (Left, &both[2..]),
+        (Inner, &["id", "code_y"][..]),
+        (Right, &["id", "code_y"]),
+        (Full, &both[2..]),
+    ] {
+        assert_unique(&joined(&x, &y, how, OneToMany), marked);
+    }
+}
+
+/// A key that shows the cells of both tables is unique where it is so in both, and is the
+/// one key.
+#[test]
+fn a_key_of_both_tables_is_unique_where_each_holds_it_once() {
+    let x = labs();
+    let y = raven(&[4, 4], &[Some("p"), Some("q")], &["code"]);
+    let made = joined(&x, &y, How::Full, Relationship::ManyToOne);
+    assert_unique(&made, &["code"]);
+    // Of two keys, a row of `y` that differs in `arm` holds an `id` of `x`.
+    let y = raven(&[9, 1], &[Some("p"), Some("q")], &["id"]);
+    let call = Join::default().by(&["id", "arm"]).suffix_y("_y");
+    let call = call.how(How::Full).relationship(Relationship::OneToOne);
+    let made = of(x.join(&y, &call, &Settings::default()));
+    assert_eq!(made.rows(), 5);
+    assert_unique(&made, &["code"]);
+}
+
+/// The columns that the types of two tables declare unique are marked in the raven that
+/// their join, summary, and pivot give.
+#[test]
+fn a_raven_made_from_a_typed_table_marks_the_columns_that_its_type_declares_unique() {
+    let (s, x) = (Settings::default(), visits(&types()));
+    let count = expr("n()");
     let count = Aggregate {
         name: "n",
-        expr: &n,
+        expr: &count,
         ty: None,
     };
-    assert_unique(&of(x.summarize(&[count], &["id"], &s)), &[]);
-    let call = Unpivot {
-        columns: Columns::One(&["dose"]),
-        names_to: "name",
-        values_to: Some("value"),
-        labels: None,
-        drop_missing: false,
-        row_order: RowOrder::default(),
-        memory_limit: MemoryLimit::Available,
-        threads: 1,
+    assert_unique(&of(x.summarize(&[count], &["id"], &s)), &["id"]);
+    let once = Relationship::OneToOne;
+    let made = joined(&labs(), &x, How::Left, once);
+    assert_unique(&made, &["id", "code", "key"]);
+    // The join keeps the type of `x`, which states its mark, and marks the columns of `y`.
+    let y = of(labs().select(&["id", "code"], &s));
+    let y = of(y.rename(&["code"], &["other"], &s));
+    let made = joined(&x, &y, How::Left, once);
+    assert_eq!(made.type_name(), x.type_name());
+    assert_unique(&made, &["key", "other"]);
+    let made = joined(&x, &y, How::Full, once);
+    assert_eq!(made.type_name().to_string(), "R8::Raven");
+    assert_unique(&made, &["id", "key", "other"]);
+}
+
+/// A summary and a pivot hold each group once, so a key keeps its mark, and the columns
+/// that they compute or spread have none.
+#[test]
+fn a_summary_and_a_pivot_keep_the_marks_of_their_keys() {
+    let (s, x) = (Settings::default(), labs());
+    let n = expr("n()");
+    let count = |by: &[&str]| {
+        let count = Aggregate {
+            name: "n",
+            expr: &n,
+            ty: None,
+        };
+        of(x.summarize(&[count], by, &s))
     };
-    assert_unique(&of(x.unpivot(&call, &s)), &[]);
+    assert_unique(&count(&["id"]), &["id"]);
+    assert_unique(&count(&["arm", "code"]), &["code"]);
+    assert_unique(&count(&["arm"]), &[]);
     let call = Pivot {
         names_from: "arm",
         values_from: Some(&["dose"]),
@@ -380,7 +443,50 @@ fn a_join_a_summary_and_a_reshape_give_no_mark() {
         memory_limit: MemoryLimit::Available,
         threads: 1,
     };
-    assert_unique(&of(x.pivot(&call, None, &s)), &[]);
+    assert_unique(&of(x.pivot(&call, None, &s)), &["id"]);
+    let y = visits(&types());
+    assert_unique(&of(y.pivot(&call, None, &s)), &["id"]);
+}
+
+/// An unpivot marks no column, and its message names the unique columns of the table.
+#[test]
+fn an_unpivot_names_the_unique_columns_whose_mark_it_leaves() {
+    let s = Settings::default();
+    let call = Unpivot {
+        columns: Columns::One(&["dose"]),
+        names_to: "name",
+        values_to: Some("value"),
+        labels: None,
+        drop_missing: false,
+        row_order: RowOrder::default(),
+        memory_limit: MemoryLimit::Available,
+        threads: 1,
+    };
+    let said = |x: &Table| {
+        let (made, notes) = x.unpivot(&call, &s).unwrap();
+        assert_unique(&made, &[]);
+        let said = notes.diagnostics(&RSyntax).into_iter();
+        said.map(|d| (d.code, d.headline)).collect::<Vec<_>>()
+    };
+    let message = |of: &str| {
+        let text = format!(
+            "The {of} values may repeat in the result, which has a row for every stacked column of each row of `x`."
+        );
+        vec![("unique_not_kept".into(), text)]
+    };
+    assert_eq!(
+        said(&labs()),
+        message("columns `id` and `code` are unique in `x`, and their")
+    );
+    assert_eq!(
+        said(&visits(&types())),
+        message("columns `id` and `key` are unique in `x`, and their")
+    );
+    assert_eq!(
+        said(&raven(&[1, 2], &[None, None], &["id"])),
+        message("column `id` is unique in `x`, and its")
+    );
+    assert_eq!(said(&raven(&[1], &[None], &[])), []);
 }
 
 /// A file keeps the mark, and a read refuses one whose cells break it.

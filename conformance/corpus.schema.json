@@ -1914,6 +1914,13 @@
                         "type": "string"
                       }
                     },
+                    "unique": {
+                      "description": "The columns of the result that are marked `unique`, in order.",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "keeps_type": {
                       "description": "Whether the result is a value of the type of `x`; a raven otherwise.",
                       "type": "boolean"
@@ -2255,6 +2262,13 @@
                         ]
                       }
                     },
+                    "unique_not_kept": {
+                      "description": "The unique columns of the table, in order, which the message `unique_not_kept` names: the result marks no column. Absent where the table has none.",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "widened": {
                       "description": "Each stacked column whose type differs from its value column's, with the value column, in order.",
                       "type": "array",
@@ -2568,6 +2582,13 @@
                           "string",
                           "null"
                         ]
+                      }
+                    },
+                    "unique": {
+                      "description": "The columns of the result that are marked `unique`, in order.",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
                       }
                     },
                     "optional": {

@@ -212,6 +212,14 @@ fn made_differs(
             return Some(format!("the messages {codes:?}, expected {want:?}"));
         }
     }
+    let dropped = notes.unique_not_kept.map(|u| u.columns);
+    if dropped != serde_json::from_value(expect["unique_not_kept"].clone()).unwrap() {
+        return Some(format!("the unique columns {dropped:?} are named"));
+    }
+    let marked = super::marked_unique(made.metadata(), made.names().iter());
+    if expect.get("unique").is_some_and(|want| *want != marked) {
+        return Some(format!("the unique columns {marked}"));
+    }
     let (view, cache) = (OwnedView::new(&made), &mut RuleCache::new());
     let keeps_type = made.type_name() == ty;
     let errors = if keeps_type {

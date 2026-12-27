@@ -142,6 +142,12 @@ sensitive in either table is sensitive in the result, which is a \link{Raven}
 where the type of \code{x} declares the key without the mark; a message names the
 key (\code{type_changed}, of the condition class \code{r8_types}). A semi and an anti
 join hold no cell of \code{y}, and each column keeps the mark that \code{x} gives it.
+A column with the mark \code{unique} (\code{\link[=r8set]{r8set()}}) keeps it where the call lets each row of
+its table match one row of the other at most: a column of \code{x} where \code{relationship} is
+\code{"many_to_one"} or \code{"one_to_one"}, and in a semi and an anti join; and a column of \code{y}
+where it is \code{"one_to_many"} or \code{"one_to_one"}. Otherwise a value may repeat, and the
+column loses the mark. In a full join, and in a right join of \code{"many_to_one"}, the one
+key keeps the mark where both tables mark it.
 The types follow from the call and the two tables' types alone: a join whose
 rows all match changes them too. After a join that changes a column's type,
 one message lists each such column with its two types and counts the rows

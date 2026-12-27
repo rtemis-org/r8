@@ -2342,7 +2342,10 @@ subset.r8_table <- function(x, ...) {
 #' [r8set_types()], which change the type alone, keep the mark and check the column. The
 #' mark of a column that the type of `x` declares is that of its declaration,
 #' `column(unique = )`: a raven made from the table keeps it, and [r8convert()] to a type
-#' that declares the column without it says so (`convert_replaced`).
+#' that declares the column without it says so (`convert_replaced`). [r8join()] keeps the
+#' mark where the call lets each row match one row at most, [r8summarize()], [r8map()], and
+#' [r8pivot()] keep that of the columns `by`, and [r8unpivot()] removes it and says so
+#' (`unique_not_kept`).
 #'
 #' @section Values of a group:
 #' An aggregate, such as `mean(weight)` or `n()`, is computed over all rows, and
@@ -2750,8 +2753,8 @@ threads_of <- function(n_threads) {
 #' A group is one combination of the values of the keys that a row has. Groups are
 #' in the order of [r8sort()] of the keys: ascending, missing last, strings by code
 #' point, and factors by level. A missing key is one group; a level of a factor
-#' without a row has no group. The key columns keep their kinds, levels, units, and
-#' descriptions, and a key keeps the column it is `of` (see [r8set()]) when
+#' without a row has no group. The key columns keep their kinds, levels, units,
+#' descriptions, and marks `unique`, and a key keeps the column it is `of` (see [r8set()]) when
 #' that column is a key too.
 #'
 #' @section Missing cells:

@@ -167,6 +167,27 @@ test_that("a JSON document of a value refuses a sensitive field at any depth", {
   }
 })
 
+test_that("a sensitive column of a table in a struct or an argument has no document", {
+  labs <- r8set(Raven(crp = c(700.5, 800.5)), sensitive = c(crp = TRUE))
+  held <- declare_in("sens8", {
+    Study <- new_struct("Study", fields = list(labs = Raven))
+    list(
+      value = Study(labs = labs),
+      count = new_function("count", function(x = arg(Raven)) nrow(x))
+    )
+  })
+  for (sensitive in c("refuse", "write")) {
+    withholds(
+      r8to_json(held$value, sensitive = sensitive),
+      "json_columns_sensitive"
+    )
+    withholds(
+      r8call_to_json(held$count, labs, sensitive = sensitive),
+      "json_columns_sensitive"
+    )
+  }
+})
+
 test_that("a document of a call refuses an argument with a sensitive field", {
   types <- logins("sens7")
   greet <- declare_in("sens7", {

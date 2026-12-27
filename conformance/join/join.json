@@ -576,6 +576,53 @@
         "version": 1,
         "open": true,
         "columns": []
+      },
+      {
+        "kind": "table",
+        "name": "Keyed",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "integer"
+            },
+            "description": "",
+            "unique": true
+          },
+          {
+            "name": "dose",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Coded",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "integer"
+            },
+            "description": "",
+            "unique": true
+          },
+          {
+            "name": "code",
+            "type": {
+              "kind": "character"
+            },
+            "description": "",
+            "unique": true
+          }
+        ]
       }
     ]
   },
@@ -5331,6 +5378,207 @@
           "keeps_type": false,
           "result_type": "R8::Raven"
         }
+      }
+    },
+    {
+      "id": "unique-columns-of-both-tables",
+      "description": "Each row of either table matches one row at most, so the result holds the rows of both once, and keeps the mark of the unique columns of both.",
+      "op": "join",
+      "type": "jn::Keyed",
+      "input": {
+        "x": {
+          "$length": 2,
+          "id": [
+            1,
+            2
+          ],
+          "dose": [
+            1.5,
+            2.5
+          ]
+        },
+        "y": {
+          "$length": 2,
+          "id": [
+            2,
+            3
+          ],
+          "code": [
+            "a",
+            "b"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Coded",
+        "by": [
+          "id"
+        ],
+        "relationship": "one_to_one"
+      },
+      "expect": {
+        "columns": {
+          "id": [
+            1,
+            2
+          ],
+          "dose": [
+            1.5,
+            2.5
+          ],
+          "code": [
+            null,
+            "a"
+          ]
+        },
+        "types": {
+          "id": "integer",
+          "dose": "double",
+          "code": "character or missing"
+        },
+        "unique": [
+          "id",
+          "code"
+        ],
+        "keeps_type": false,
+        "messages": [
+          "join_types"
+        ]
+      }
+    },
+    {
+      "id": "unique-columns-of-x-alone",
+      "description": "A row of `y` may match several rows of `x`, so a column of `y` loses the mark. The key, unique in both tables, keeps it beside the row that only `y` has.",
+      "op": "join",
+      "type": "jn::Keyed",
+      "input": {
+        "x": {
+          "$length": 2,
+          "id": [
+            1,
+            2
+          ],
+          "dose": [
+            1.5,
+            2.5
+          ]
+        },
+        "y": {
+          "$length": 2,
+          "id": [
+            2,
+            3
+          ],
+          "code": [
+            "a",
+            "b"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Coded",
+        "by": [
+          "id"
+        ],
+        "how": "full"
+      },
+      "expect": {
+        "columns": {
+          "id": [
+            1,
+            2,
+            3
+          ],
+          "dose": [
+            1.5,
+            2.5,
+            null
+          ],
+          "code": [
+            null,
+            "a",
+            "b"
+          ]
+        },
+        "types": {
+          "id": "integer",
+          "dose": "double or missing",
+          "code": "character or missing"
+        },
+        "unique": [
+          "id"
+        ],
+        "keeps_type": false,
+        "messages": [
+          "join_types"
+        ]
+      }
+    },
+    {
+      "id": "unique-columns-of-y-alone",
+      "description": "A row of `x` may match several rows of `y`, and each row of the result has a row of `y`, whose key it shows: the key and the unique column of `y` keep the mark.",
+      "op": "join",
+      "type": "jn::Keyed",
+      "input": {
+        "x": {
+          "$length": 2,
+          "id": [
+            1,
+            2
+          ],
+          "dose": [
+            1.5,
+            2.5
+          ]
+        },
+        "y": {
+          "$length": 2,
+          "id": [
+            2,
+            3
+          ],
+          "code": [
+            "a",
+            "b"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Coded",
+        "by": [
+          "id"
+        ],
+        "how": "right",
+        "relationship": "one_to_many"
+      },
+      "expect": {
+        "columns": {
+          "id": [
+            2,
+            3
+          ],
+          "dose": [
+            2.5,
+            null
+          ],
+          "code": [
+            "a",
+            "b"
+          ]
+        },
+        "types": {
+          "id": "integer",
+          "dose": "double or missing",
+          "code": "character"
+        },
+        "unique": [
+          "id",
+          "code"
+        ],
+        "keeps_type": false,
+        "messages": [
+          "join_types"
+        ]
       }
     }
   ]

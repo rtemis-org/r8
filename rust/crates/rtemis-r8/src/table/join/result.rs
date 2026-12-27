@@ -23,7 +23,11 @@
 //!   column of `x` that holds the key's original texts. Where the type of `x`
 //!   declares a column that gains the mark so, the result is a raven, since the
 //!   type states no mark for it.
-//! - A column of `x` marked `unique` keeps the mark in a semi and an anti join.
+//! - A unique column of a table keeps its mark `unique` where the call lets each row of
+//!   that table match one row of the other at most, so that the result holds each of its
+//!   rows once: a column of `x` under `"many_to_one"` and `"one_to_one"`, and in a semi
+//!   and an anti join; a column of `y` under `"one_to_many"` and `"one_to_one"`. A key
+//!   holds cells of both tables, and [`unique_key()`] gives its mark.
 //! - Each column whose stored type differs from its type in its table is
 //!   listed for the message `join_types` ([`JoinTypes`]), with the rows of
 //!   each table that match none.
@@ -46,7 +50,7 @@ use crate::access::{ColumnFacts, is_sensitive};
 use crate::diagnostic::join_rules::{EqualRule, JoinRule, JoinRules};
 use crate::diagnostic::types::SensitiveKey;
 use crate::ir::{Bound, CharacterType, DoubleType, FieldType, IntegerType, RuleDef, TableDef};
-use crate::metadata::{ColumnKind, Distinct, Merged, TableMetadata};
+use crate::metadata::{ColumnKind, Merged, TableMetadata};
 use crate::table::input::Input;
 
 /// The type, the metadata, and the rules of a join's result.
@@ -105,6 +109,25 @@ fn keeps_type(x: &TableDef, columns: &[JoinedColumn], call: &Join<'_>) -> bool {
                 declared.find(n, |i| x.columns[i].name.as_str()) == crate::name_index::Found::Absent
             }));
     rows && admitted
+}
+
+/// Whether a key of the result of `call` is unique, where `x` and `y` are whether it is
+/// unique in each table and `alone` whether it is the one match of the call, by equal
+/// values. The result shows the cells of `x` in each row that has one, and those of `y`
+/// in the others:
+///
+/// - Where every row has a row of `x`, the key is unique as a column of `x` is.
+/// - Where every row has a row of `y`, whose key equals the cell shown, it is unique as a
+///   column of `y` is.
+/// - Otherwise the rows of `y` alone hold values that no row of `x` has, and the key is
+///   unique where it is unique in both tables. Of several keys, two rows that differ in
+///   another key can share a value of this one.
+fn unique_key(call: &Join<'_>, x: bool, y: bool, alone: bool) -> bool {
+    let once = |side| call.how.filters() || call.relationship.once(side);
+    let (lacks_x, lacks_y) = fills(call);
+    let of_x = x && once(Side::X);
+    let of_y = y && once(Side::Y) && !call.how.filters();
+    of_x && (!lacks_x || (y && alone)) || of_y && !lacks_y
 }
 
 /// The rows of each table that match no row of the other, as a join counts
@@ -329,16 +352,30 @@ pub(super) fn joined_table(
         }
     }
     let meta = b.finish().with_rules(own);
-    // A semi and an anti join hold each row of `x` at most once.
-    let meta = match call.how.filters() {
-        true => {
-            let of_x = |k: usize| match columns[k].source {
-                Source::X(i) | Source::Key { x: i, .. } => Some(i),
-                _ => None,
-            };
-            meta.keep_unique(x.meta, of_x, Distinct::RowsOnce)
-        }
-        false => meta,
+    let (x_unique, y_unique) = (x.unique(), y.unique());
+    let meta = if x_unique.is_empty() && y_unique.is_empty() {
+        meta
+    } else {
+        let has = |unique: &[usize], i: usize| unique.binary_search(&i).is_ok();
+        let once = |side| call.how.filters() || call.relationship.once(side);
+        let (x_once, y_once) = (once(Side::X), once(Side::Y));
+        let keys = columns
+            .iter()
+            .filter(|c| matches!(c.source, Source::Key { .. }));
+        let alone = call.ordered.is_none() && keys.count() == 1;
+        meta.with_unique(|k| match columns[k].source {
+            // The type states the mark of a column that it declares.
+            Source::X(i) | Source::Key { x: i, .. }
+                if keeps && x.declared(&x.names[i]).is_some() =>
+            {
+                false
+            }
+            Source::X(i) => x_once && has(&x_unique, i),
+            Source::Y(j) => y_once && has(&y_unique, j),
+            Source::Key { x: i, y: j } => {
+                unique_key(call, has(&x_unique, i), has(&y_unique, j), alone)
+            }
+        })
     };
     JoinedTable {
         keeps_type: keeps,

@@ -255,6 +255,13 @@ test_that("R joins the tables of the corpus as the crate joins them", {
             r_types(unlist(expect[["types"]])),
             info = paste(id, "types")
           )
+          if (!is.null(expect[["unique"]])) {
+            expect_identical(
+              cols[["name"]][cols[["unique"]]],
+              as.character(unlist(expect[["unique"]])),
+              info = paste(id, "unique")
+            )
+          }
           out <- corpus_document(joined())
           want <- expect[["columns"]]
           expect_identical(

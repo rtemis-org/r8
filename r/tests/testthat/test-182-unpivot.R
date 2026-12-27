@@ -29,9 +29,13 @@ visits <- function() {
 # The value of `expr` and the messages that it raises, by condition class,
 # each muffled.
 said <- function(expr) {
-  out <- list(types = character(), rules = character())
+  out <- list(types = character(), rules = character(), unique = character())
   value <- withCallingHandlers(
     expr,
+    r8_info_unique_not_kept = function(m) {
+      out$unique <<- c(out$unique, conditionMessage(m))
+      invokeRestart("muffleMessage")
+    },
     r8_types = function(m) {
       out$types <<- c(out$types, conditionMessage(m))
       invokeRestart("muffleMessage")
@@ -287,6 +291,13 @@ test_that("R unpivots the tables of the corpus as the crate unpivots them", {
           info = paste(id, "types")
         )
       }
+      # The message of the unique columns of `x`, apart from that of the types.
+      dropped <- strings(expect[["unique_not_kept"]])
+      expect_length(run$unique, as.integer(length(dropped) > 0L))
+      for (k in dropped) {
+        expect_match(run$unique, sprintf("`%s`", k), fixed = TRUE, info = id)
+      }
+      expect_false(any(r8columns(run$value)$unique), info = id)
       widened <- expect[["widened"]]
       if (!is.null(widened)) {
         expect_length(run$types, as.integer(length(widened) > 0L))
@@ -706,7 +717,10 @@ test_that("the value column takes the facts that its stacked columns share", {
       "Systolic blood pressure."
     )
   )
-  # A raven's column holds no `unique`, and the value column keeps the type.
+  # The result marks no column `unique`, with a message, and the value column keeps
+  # the type.
+  expect_false(any(facts$unique))
+  expect_length(run$unique, 1L)
   expect_identical(
     facts$type,
     c(

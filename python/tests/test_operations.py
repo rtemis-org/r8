@@ -166,8 +166,13 @@ def cells(case: Case, d: Declarations, run: Any, want: dict[str, Any] | None) ->
     assert {k: labels(held[k]) for k in want} == want
     if "keeps_type" in expect:
         assert (t.type == case.body["type"]) == expect["keeps_type"]
+    if "unique" in expect:
+        facts = held.get("$facts", {})
+        assert [k for k in want if facts.get(k, {}).get("unique")] == expect["unique"]
     if "messages" in expect:
         assert codes(messages) == expect["messages"]
+    if case.body["op"] == "unpivot":
+        assert ("unique_not_kept" in codes(messages)) == ("unique_not_kept" in expect)
 
 
 def distance(x: Any) -> Any:

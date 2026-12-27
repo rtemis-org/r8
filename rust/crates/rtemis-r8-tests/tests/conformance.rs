@@ -19,6 +19,15 @@ use rtemis_r8::rules::DocumentSet;
 use rtemis_r8::validate::validate;
 use serde_json::Value;
 
+/// The columns of the result `names`, in order, that its metadata `meta` marks `unique`.
+fn marked_unique<'n>(
+    meta: &rtemis_r8::metadata::TableMetadata,
+    names: impl Iterator<Item = &'n str>,
+) -> Value {
+    let marked = names.enumerate().filter(|&(i, _)| meta.is_unique(i));
+    marked.map(|(_, n)| n).collect()
+}
+
 /// The notation of `t` in the words of the corpus.
 fn neutral(t: &rtemis_r8::ir::FieldType) -> String {
     rtemis_r8::ir::notation::notation(t, &rtemis_r8::problem::Neutral)
@@ -3103,6 +3112,10 @@ fn join_of<'a, A: rtemis_r8::access::Access<'a>>(
                 got["types"] = Value::Object(types);
             }
             got["keeps_type"] = Value::Bool(j.table.keeps_type);
+            if want.get("unique").is_some() {
+                let names = j.columns.iter().map(|c| c.name.as_str());
+                got["unique"] = marked_unique(&j.table.meta, names);
+            }
             got["messages"] = serde_json::json!(j.messages(call.how).codes());
             if want.get("dry_run").is_some()
                 && let Ok(d) = &dried
@@ -3364,6 +3377,12 @@ fn unpivot_of<'a, A: rtemis_r8::access::Access<'a>>(
                     })
                     .collect();
                 got["types"] = Value::Object(types);
+            }
+            if u.meta.has_unique() {
+                return Some("a column of the result is marked".to_string());
+            }
+            if !u.unique.is_empty() {
+                got["unique_not_kept"] = serde_json::json!(u.unique.columns);
             }
             if want.get("widened").is_some() {
                 got["widened"] = u
@@ -3688,6 +3707,9 @@ fn pivot_of<'a, A: rtemis_r8::access::Access<'a>>(
                     })
                     .collect();
                 got["types"] = Value::Object(types);
+            }
+            if want.get("unique").is_some() {
+                got["unique"] = marked_unique(&p.meta, p.columns.iter().map(|c| c.name.as_str()));
             }
             if want.get("optional").is_some() {
                 got["optional"] = p
