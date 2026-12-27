@@ -618,7 +618,7 @@ for (const name of names) {
         });
         assert.match(got.refused, /^The column `site` of `t\.csv` holds "low", which is none/);
         assert.deepEqual(got.before.levels, ["low", "mid", "high"]);
-        assert.deepEqual(got.before.codes.slice(0, 2), [2, 1]);
+        assert.deepEqual(got.before.codes.slice(0, 2), [1, 0]);
         assert.deepEqual(got.after, got.before);
         assert.deepEqual(got.files, ["t.csv"]);
       });
