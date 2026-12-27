@@ -21,6 +21,7 @@ r8read_table(
   categorical_integer_max_levels = NULL,
   keep_text_in = NULL,
   format = NULL,
+  header = NULL,
   delimiter = NULL,
   encoding = NULL,
   time_zone = NULL,
@@ -44,6 +45,7 @@ r8check_file(
   categorical_text_max_levels = NULL,
   categorical_integer_max_levels = NULL,
   format = NULL,
+  header = NULL,
   delimiter = NULL,
   encoding = NULL,
   time_zone = NULL,
@@ -97,8 +99,16 @@ each in a column \verb{<name>.text}.}
 \item{format}{Optional character \{"csv", "tsv", "parquet"\}: The format; \code{NULL}
 takes it from the name of the file.}
 
+\item{header}{Optional logical: Whether the first line of a CSV or TSV file holds the
+names of the columns. \code{FALSE} reads it as a row, and names the columns \code{x_1},
+\code{x_2}, and so on. \code{NULL} takes it for the names, and refuses a line that looks like
+a row, with the call for each (section "First line").}
+
 \item{delimiter}{Optional character: The character between two cells of a CSV or
-TSV file; \code{NULL} takes it from the format.}
+TSV file. \code{NULL} is a tab for a TSV file, and finds that of a CSV file from its
+first 100 lines: of a comma, a semicolon, a tab, and a vertical bar, the one that
+gives every line the same number of cells. The message of the read states it where
+it is not a comma, and a file that two of them fit is refused.}
 
 \item{encoding}{Optional character \{"UTF-8", "latin1", "windows-1252"\}: The
 encoding of a CSV or TSV file; \code{NULL} is UTF-8. A file that begins with the mark
@@ -380,8 +390,8 @@ any format.
 A read by a descriptor takes the descriptor's reading of the cells: an option of a
 read of the cells (\code{infer_types}, \code{na_strings}, \code{na_strings_in}, \code{na_quoted},
 \code{recode_in}, \code{limits}, \code{limits_in}, \code{categorical_text_max_levels},
-\code{categorical_integer_max_levels}, \code{keep_text_in}, \code{delimiter}, \code{encoding}, and
-\code{time_zone}) is an error, and so is a \code{type} other than the descriptor's type. The
+\code{categorical_integer_max_levels}, \code{keep_text_in}, \code{header}, \code{delimiter}, \code{encoding},
+and \code{time_zone}) is an error, and so is a \code{type} other than the descriptor's type. The
 descriptor holds the rows, the names of the columns, in order, and a digest of each
 column's cells. Cells other than those it describes, after an edit of the file, are
 an error that names each column that differs, of class \code{r8_file_error}.
@@ -389,6 +399,19 @@ With \code{columns}, the read gives what \code{\link[=r8select]{r8select()}} giv
 describes, a raven where a required column of its type is left out, and checks the names
 of every column and the cells of those it reads.
 \code{descriptor = FALSE} reads the cells alone, with the options of a read.
+}
+
+\section{First line}{
+
+Where the call does not state \code{header}, the first line is compared with up to 100 lines
+below it. It holds the names of the columns where the call names one of them, by \code{type},
+\code{columns}, or an argument by column; where a cell stands over numbers alone or dates
+alone and is none; and where it has three numbers or more, all whole and in equal
+steps, such as years. Otherwise the line looks like a row, and is refused, where at
+least half of the cells that can tell fit their columns: a date over dates, a number
+near the numbers below it, and a text that occurs again below. A line of texts of which
+none occurs again is read as the names, and so is the only line of a file, which the
+message of the read states.
 }
 
 \examples{
