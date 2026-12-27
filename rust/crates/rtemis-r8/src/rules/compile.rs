@@ -255,7 +255,8 @@ impl Op {
             // Of an empty array, or of one without an order.
             Op::Min | Op::Max | Op::Sum | Op::Mean | Op::Median | Op::Sd | Op::Variance => true,
             Op::Quantile | Op::NDistinct | Op::NaCount | Op::First | Op::Last => true,
-            Op::N | Op::Count | Op::Cor | Op::NonIncreasing | Op::NonDecreasing => true,
+            Op::N | Op::Count | Op::Cor | Op::Rank => true,
+            Op::NonIncreasing | Op::NonDecreasing => true,
             // Its columns can be of types that the core does not know.
             Op::ColumnTypes => true,
         }
