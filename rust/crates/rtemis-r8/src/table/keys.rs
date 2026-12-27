@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
-use crate::memory::{MemoryRefusal, try_collect, try_zeros};
+use crate::memory::{MemoryRefusal, try_collect, try_vec, try_zeros};
 
 /// A hash of keys by one multiplication and shift, for maps whose keys are
 /// keys of cells, places, or the host's keys of texts ([`KeyMap`]).
@@ -154,6 +154,32 @@ pub fn text_ranks<T: AsRef<str>>(
     }
     let distinct = if texts.is_empty() { 0 } else { at as usize + 1 };
     Ok((rank, distinct))
+}
+
+/// The part of a call's memory that orders the cells of a column by their keys.
+pub(crate) const RANKS: &str = "the ranks of the cells";
+
+/// `(keys, threads) -> ranks`: the place of each cell in ascending order from 1, by its
+/// key. Equal cells have the mean of their places. A missing cell
+/// stays missing and `NaN` stays `NaN`, and neither is counted.
+pub fn average_ranks(keys: &[u64], threads: usize) -> Result<Vec<f64>, MemoryRefusal> {
+    let mut at: Vec<u32> = try_collect(0..keys.len() as u32, RANKS)?;
+    super::sort::try_sort_by_keys(&mut at, keys, threads, RANKS)?;
+    let missing = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
+    let mut ranks = try_vec(keys.len(), missing, RANKS)?;
+    let mut before = 0;
+    // `NaN` and the missing cells are the last in the order.
+    for equal in at.chunk_by(|&a, &b| keys[a as usize] == keys[b as usize]) {
+        let rank = match keys[equal[0] as usize] {
+            MISSING_KEY => break,
+            NAN_KEY => f64::NAN,
+            // The mean of the places `before + 1` to `before + equal.len()`.
+            _ => before as f64 + (equal.len() + 1) as f64 / 2.0,
+        };
+        equal.iter().for_each(|&i| ranks[i as usize] = rank);
+        before += equal.len();
+    }
+    Ok(ranks)
 }
 
 #[cfg(test)]

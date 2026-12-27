@@ -66,6 +66,7 @@ use crate::rules::calc::{
 use crate::rules::key_cells::{KeyCells, KeyColumns, key_columns, key_columns_named};
 use crate::rules::{Groups, STATES, Shown, TypeLookup};
 use crate::table::NONE;
+use crate::table::correlation::{Coefficient, pair_bytes};
 use crate::table::input::Input;
 use crate::table::join::{MAX_ROWS, optional};
 use crate::validate::{Options, RuleCache, check_field_access};
@@ -854,8 +855,9 @@ fn need_of(f: &NeedFacts) -> Need {
 /// thread of the kernel ([`crate::rules::parallel::kernel_threads()`]), whose
 /// states the threads merge. A median and a quantile take the rows of each
 /// cell, 4 bytes a row of `x` and 12 a cell; a count of distinct values a
-/// hash of at most one value a row, 16 bytes a row, and 8 a cell; and every
-/// other call a value for each cell, 8 bytes.
+/// hash of at most one value a row, 16 bytes a row, and 8 a cell; a correlation the
+/// numbers of both columns, for each row and for the rows of a cell, beside the rows of
+/// each cell and the memory of one pair; and every other call a value for each cell, 8 bytes.
 fn state_bytes(exprs: &[&Logic], x_rows: u64, cells: u64, threads: usize) -> (u64, u64) {
     use crate::ir::Operator;
     let kernel = crate::rules::parallel::kernel_threads(
@@ -872,6 +874,22 @@ fn state_bytes(exprs: &[&Logic], x_rows: u64, cells: u64, threads: usize) -> (u6
             Operator::Min | Operator::Max => (16 * kernel, 0),
             Operator::Median | Operator::Quantile => (12, 4),
             Operator::NDistinct => (8, 16),
+            Operator::Cor => {
+                let is_ranked = |x: &Logic| x.as_str() == Some("spearman");
+                // `na_rm` holds the operands of a call that leaves out missing cells.
+                let ranked = args.iter().any(|x| match x {
+                    Logic::Call {
+                        op: Operator::NaRm,
+                        args,
+                    } => args.iter().any(is_ranked),
+                    x => is_ranked(x),
+                });
+                let coefficient = match ranked {
+                    true => Coefficient::Spearman,
+                    false => Coefficient::Pearson,
+                };
+                (8, 4 + 4 * 8 + pair_bytes(1, coefficient))
+            }
             _ => (8, 0),
         };
         out.0 = out.0.saturating_add(cell);

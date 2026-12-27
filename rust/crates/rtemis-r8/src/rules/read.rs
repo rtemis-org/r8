@@ -180,12 +180,12 @@ fn member(key: &str, operand: &Tree, at: &mut String, errors: &mut Vec<RuleError
         ),
         op => match Operator::parse(op) {
             Some(op) => match operand {
-                Tree::Array(items) => Logic::Call {
-                    op,
-                    args: (items.iter().enumerate())
+                Tree::Array(items) => {
+                    let args = (items.iter().enumerate())
                         .map(|(i, x)| at_index(at, i, |p| node(x, p, errors)))
-                        .collect(),
-                },
+                        .collect();
+                    crate::ir::build::call(op, args)
+                }
                 Tree::Doubles(_) => Logic::Call {
                     op,
                     args: match node(operand, at, errors) {

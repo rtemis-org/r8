@@ -1,5 +1,5 @@
-//! The columns that `select()` and `drop()` name with `each()`: an `each()` alone, or a
-//! list of names and `each()`.
+//! The columns that `select()`, `drop()`, and `pairwise_cor()` name with `each()`: an `each()`
+//! alone, or a list of names and `each()`.
 
 use rtemis_r8::diagnostic::tables::{SelectListFault, select_items_problem, select_list_refusal};
 use rtemis_r8::diagnostic::{Diagnostic, Object, Received};
@@ -8,6 +8,7 @@ use rtemis_r8::ir::{Logic, Operator};
 use rtemis_r8::rules::calc::selection_of_items;
 use rtemis_r8::rules::each::{SelectItem, SelectItemsFault};
 use rtemis_r8::rules::{ExprPlace, from_parsed};
+use rtemis_r8::table::correlation::ColumnsRefusal;
 use rtemis_r8::table::owned::OwnedView;
 use rtemis_r8_lang::{SourceSpan, Value as Written, ValueKind};
 use rtemis_r8_parser::{ParsedExpr, ParsedExprKind};
@@ -144,6 +145,25 @@ impl Session {
         }
         Some(out)
     }
+}
+
+/// The refusal of an `each()` at `at`, the one item of the `columns` of `pairwise_cor()`,
+/// where the `names` that it selects are fewer than two.
+pub(crate) fn a_pair_matched(at: SourceSpan, names: &Value, run: &Run<'_>) -> Result<(), Refusal> {
+    let Value::Constant(Logic::Array(names)) = names else {
+        return Ok(());
+    };
+    if names.len() > 1 {
+        return Ok(());
+    }
+    let few = ColumnsRefusal::Few {
+        column: names.first().and_then(|name| match name {
+            Logic::String(name) => Some(name.to_string()),
+            _ => None,
+        }),
+        each: Some(run.text[at.start as usize..at.end as usize].to_string()),
+    };
+    Err(refused(Diagnostic::refusal(&few, SYNTAX), at))
 }
 
 fn refused(error: Diagnostic, at: SourceSpan) -> Refusal {

@@ -1119,92 +1119,46 @@
     },
     {
       "id": "one-column",
-      "description": "One column has no pair.",
+      "description": "One column makes no pair, and the refusal states that one is given.",
       "op": "pairwise_cor",
       "type": "tab::Lab",
       "input": {
-        "$length": 4,
+        "$length": 1,
         "age": [
-          1,
-          2,
-          3,
-          4
+          1
         ],
         "crp": [
-          2.0,
-          4.0,
-          6.0,
-          8.0
+          2.0
         ],
         "wbc": [
-          1.0,
-          3.0,
-          2.0,
-          null
+          1.0
         ],
         "one": [
-          7,
-          7,
-          7,
           7
         ],
         "site": [
-          "a",
-          "b",
-          "a",
-          "b"
+          "a"
         ]
       },
       "options": {
         "columns": [
-          "age"
-        ]
+          "crp"
+        ],
+        "syntax": "R",
+        "function": "R8::pairwise_cor",
+        "arguments": {
+          "columns": "columns"
+        }
       },
       "expect": {
-        "value": {
-          "type": "R8::Raven",
-          "document": {
-            "$length": 0,
-            "column_x": [],
-            "column_y": [],
-            "correlation": [],
-            "n_used": [],
-            "$columns": {
-              "column_x": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
-              },
-              "column_y": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
-              },
-              "correlation": {
-                "kind": "option",
-                "inner": {
-                  "kind": "double",
-                  "nan": true,
-                  "infinite": true
-                }
-              },
-              "n_used": {
-                "kind": "option",
-                "inner": {
-                  "kind": "integer"
-                }
-              }
-            },
-            "$order": [
-              "column_x",
-              "column_y",
-              "correlation",
-              "n_used"
-            ]
-          },
-          "hash": "sha256:d071a756ff4ca08a1506f326c5f66008a918f8b3873751cf1cedc6f43ecd1bfb"
+        "refused": {
+          "code": "correlation_columns",
+          "headline": "`columns` must name at least two columns, not one, `crp`.",
+          "expected": "at least two columns",
+          "received": "one, `crp`",
+          "suggestions": [
+            "add another column of numbers to `columns`"
+          ]
         }
       }
     },
@@ -1368,6 +1322,51 @@
           "received": "none",
           "suggestions": [
             "name the columns of numbers to correlate"
+          ]
+        }
+      }
+    },
+    {
+      "id": "one-column-of-text",
+      "description": "The number of the columns is refused before the type of one.",
+      "op": "pairwise_cor",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 1,
+        "age": [
+          1
+        ],
+        "crp": [
+          2.0
+        ],
+        "wbc": [
+          1.0
+        ],
+        "one": [
+          7
+        ],
+        "site": [
+          "a"
+        ]
+      },
+      "options": {
+        "columns": [
+          "site"
+        ],
+        "syntax": "R",
+        "function": "R8::pairwise_cor",
+        "arguments": {
+          "columns": "columns"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "correlation_columns",
+          "headline": "`columns` must name at least two columns, not one, `site`.",
+          "expected": "at least two columns",
+          "received": "one, `site`",
+          "suggestions": [
+            "add another column of numbers to `columns`"
           ]
         }
       }

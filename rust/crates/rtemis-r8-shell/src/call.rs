@@ -40,7 +40,7 @@ use crate::log::{FileUse, place_of};
 use crate::output::message_text;
 use crate::refusal::{self as refuse, Refusal};
 use crate::remove::{REMOVE, example};
-use crate::select::with_each;
+use crate::select::{a_pair_matched, with_each};
 use crate::session::{Run, SYNTAX, Session};
 use crate::tables;
 use crate::value::{Table, Value, literal, type_of};
@@ -1468,10 +1468,18 @@ impl Session {
                 }
             }
             (Takes::Column { many }, Source::Written(v)) => {
-                // `select()` and `drop()`, whose declaration leaves the type open.
-                let items = with_each(v).filter(|_| p.ty().is_none());
+                // `select()` and `drop()`, whose declaration leaves the type open, and
+                // `pairwise_cor()`, which takes the names selected.
+                let selects = p.ty().is_none() || function == "pairwise_cor";
+                let items = with_each(v).filter(|_| selects);
                 match (items, table(before)) {
-                    (Some(items), Some(x)) => self.selected(items, x, run)?,
+                    (Some(items), Some(x)) => {
+                        let names = self.selected(items, x, run)?;
+                        if let ([each], "pairwise_cor") = (items, function) {
+                            a_pair_matched(each.span(), &names, run)?;
+                        }
+                        names
+                    }
                     // The call refuses its `x`.
                     (Some(_), None) => Value::Constant(Logic::Array([].into())),
                     (None, _) => self.column_names(function, name, v, *many, before, run)?,

@@ -10,6 +10,7 @@ use std::sync::Arc;
 use regex::Regex;
 
 use super::calc::{Kind, kind_of};
+use super::correlation::Coefficient;
 use super::date_format::{DateFormat, FormatFault};
 use super::eval::{Scalar, unwrap_option};
 use super::fault::{
@@ -222,6 +223,9 @@ pub enum Op {
     /// `parse_date(x, date_format = )`: the date that the string `x` writes, whose format
     /// is a compiled constant ([`Scalar::DateFormat`]).
     ParseDate,
+    /// `cor(x, y, coefficient = )`: the correlation of two columns over the rows of a
+    /// group. Its third operand is the constant `"spearman"`, or absent for Pearson's.
+    Cor,
 }
 
 impl Op {
@@ -301,6 +305,7 @@ impl Op {
             Op::ExtractPart => O::ExtractPart,
             Op::ParseDouble => O::ParseDouble,
             Op::ParseDate => O::ParseDate,
+            Op::Cor => O::Cor,
         }
     }
 }
@@ -490,6 +495,7 @@ fn rounds(x: &Expr) -> bool {
             | Op::Sd
             | Op::Variance
             | Op::Quantile
+            | Op::Cor
             | Op::Sqrt
             | Op::Log
             | Op::Log10
@@ -986,6 +992,7 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         | O::Or
         | O::N
         | O::Count
+        | O::Cor
         | O::NaRm
         | O::Each
         | O::Call
@@ -1013,6 +1020,7 @@ pub fn operand_counts(op: Operator) -> Option<std::ops::RangeInclusive<usize>> {
         O::Count | O::IsNa | O::IsNan | O::IsFinite | O::IsNull | O::Levels => 1..=1,
         O::And | O::Or => 1..=usize::MAX,
         O::Coalesce => 2..=usize::MAX,
+        O::Cor => 2..=3,
         O::IsVariant | O::InBounds | O::Disjoint | O::All | O::Any => 2..=2,
         _ => return None,
     })
@@ -1918,6 +1926,9 @@ impl Compiler<'_> {
         // An operand of one value for each group, such as `mean(x)`, is that
         // value; `min()` and `max()` of several operands compare it with
         // others.
+        if code == Op::Cor {
+            return self.correlation(parts, &args, (written, skip), path);
+        }
         if !many && code != Op::N && !reads_cell_outside(&parts[0].0) {
             return self.error(
                 "rule_aggregate",
@@ -2054,24 +2065,76 @@ impl Compiler<'_> {
                     && parts.iter().all(|(_, t)| int_of(t)),
             }
         };
+        let operands = parts.into_iter().map(|(e, _)| e).collect();
+        let e = self.aggregate_of(code, operands, written, skip);
+        (checked_integer(e, &ty), ty)
+    }
+
+    /// The aggregate `code` of `operands`, the next of the expression, whose call has the
+    /// arguments `written`. A call that keeps the missing cells is noted for the messages.
+    fn aggregate_of(
+        &mut self,
+        code: Op,
+        operands: Vec<Expr>,
+        written: &[&Logic],
+        skip: bool,
+    ) -> Expr {
         let at = self.aggregates;
         self.aggregates += 1;
         if !skip {
-            self.kept_missing.push((
-                at,
-                Logic::Call {
-                    op,
-                    args: written.iter().map(|a| (*a).clone()).collect(),
-                },
-            ));
+            let args = written.iter().map(|a| (*a).clone()).collect();
+            let op = code.operator();
+            self.kept_missing.push((at, Logic::Call { op, args }));
         }
-        let e = Expr::Aggregate {
+        Expr::Aggregate {
             op: code,
-            operands: parts.into_iter().map(|(e, _)| e).collect(),
+            operands,
             at,
             skip,
+        }
+    }
+
+    /// `cor()` of its compiled arguments `parts`, written as `args`: two columns of
+    /// numbers, and the name of a coefficient other than Pearson's. Its value has no unit.
+    fn correlation(
+        &mut self,
+        parts: Vec<(Expr, Ty)>,
+        args: &[&Logic],
+        (written, skip): (&[&Logic], bool),
+        path: &str,
+    ) -> (Expr, Ty) {
+        let op = Operator::Cor;
+        let before = self.errors.len();
+        for (i, (x, t)) in parts.iter().take(2).enumerate() {
+            let at = format!("{path}/{i}");
+            if reads_cell_outside(x) {
+                self.expect_number(t, &at, || expr(args[i]));
+                continue;
+            }
+            let fault = Fault::wrong(Shape::Operand, op, "must take", "two columns of numbers");
+            self.error("rule_aggregate", &at, fault.found(expr(args[i])));
+        }
+        if let Some(third) = parts.get(2) {
+            let at = format!("{path}/2");
+            let of = (op, "coefficient", &*at);
+            if let Some(name) = self.text_constant(third, args[2], of, true)
+                && Coefficient::parse(name).is_err()
+            {
+                let [pearson, spearman] = ["pearson", "spearman"].map(|x| Part::Str((*x).into()));
+                let expected = phrase![pearson, " or ", spearman];
+                self.argument(of, expected, expr(args[2]), None);
+            }
+        }
+        if self.errors.len() > before {
+            return (Expr::Lit(Scalar::Null), Ty::Any);
+        }
+        let operands = parts.into_iter().map(|(e, _)| e).collect();
+        let ty = Ty::Number {
+            unit: None,
+            exact: false,
+            int: false,
         };
-        (checked_integer(e, &ty), ty)
+        (self.aggregate_of(Op::Cor, operands, written, skip), ty)
     }
 
     /// A call of a typed function: `["ns::f", name, argument, ...]`.
@@ -2624,6 +2687,7 @@ impl Compiler<'_> {
                 O::Last => return self.aggregate(Op::Last, op, args, aggregates, path),
                 O::N => return self.aggregate(Op::N, op, args, aggregates, path),
                 O::Count => return self.aggregate(Op::Count, op, args, aggregates, path),
+                O::Cor => return self.aggregate(Op::Cor, op, args, aggregates, path),
                 O::IsNull => {
                     return self.error(
                         "rule_type",
@@ -2666,6 +2730,14 @@ impl Compiler<'_> {
                     "rule_aggregate",
                     path,
                     Fault::wrong(Shape::Place, op, "must count", "the rows of a table")
+                        .found("a rule of a value, which has none"),
+                );
+            }
+            Operator::Cor => {
+                return self.error(
+                    "rule_aggregate",
+                    path,
+                    Fault::wrong(Shape::Place, op, "must read", "two columns of a table")
                         .found("a rule of a value, which has none"),
                 );
             }
@@ -3409,7 +3481,7 @@ impl Compiler<'_> {
                 }
                 Ty::Bool
             }
-            Op::N | Op::Count => num,
+            Op::N | Op::Count | Op::Cor => num,
             // Of a vector in a rule of a value: its elements, or a factor's
             // labels.
             Op::NDistinct | Op::NaCount | Op::First | Op::Last => {

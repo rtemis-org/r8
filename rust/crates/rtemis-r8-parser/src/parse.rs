@@ -533,7 +533,14 @@ impl Tokens {
                 },
                 Some(n) => {
                     let name = n.into();
-                    return Err(refuse(K::ArgumentNameNotAllowed { name, only: None }, a.at));
+                    return Err(refuse(
+                        K::ArgumentNameNotAllowed {
+                            name,
+                            only: None,
+                            is_aggregate: false,
+                        },
+                        a.at,
+                    ));
                 }
             }
         }
@@ -555,7 +562,8 @@ impl Tokens {
     }
 
     /// A call of `op`, whose argument `name` is written by its name, after the `before`
-    /// others.
+    /// others. An aggregate takes `skip_missing = true` after them too. A `coefficient`
+    /// that the call has without it is left out, so that both calls are one tree.
     fn function_with_name(
         &mut self,
         op: Operator,
@@ -565,32 +573,78 @@ impl Tokens {
     ) -> Parse<Built> {
         let mut out: Vec<Built> = Vec::with_capacity(args.len());
         let mut named: Option<Built> = None;
+        let mut na_rm: Option<SourceSpan> = None;
         let mut wrong = false;
         for a in args {
             match a.name.as_deref() {
                 None => {
                     wrong |= named.is_some();
+                    if let Some(at) = na_rm {
+                        return Err(refuse(K::NaRmNotLast { op }, at));
+                    }
                     out.push(a.value);
+                }
+                // The word of R, Python, and others for the coefficient.
+                Some("method") if op == Operator::Cor && named.is_none() => {
+                    (wrong, named) = (true, Some(a.value));
                 }
                 Some(n) if n == name => match named {
                     Some(_) => wrong = true,
                     None => named = Some(a.value),
                 },
                 Some(n) => {
-                    if let Some(name) = na_rm_word(n) {
-                        return Err(refuse(K::NaRmNotAllowed { op, name }, a.at));
+                    let is_aggregate = is_na_rm_allowed(op);
+                    match na_rm_word(n) {
+                        Some(name) if !is_aggregate => {
+                            return Err(refuse(K::NaRmNotAllowed { op, name }, a.at));
+                        }
+                        Some(_) if na_rm.is_some() => {
+                            return Err(refuse(K::NaRmRepeated { op }, a.at));
+                        }
+                        Some(NA_RM) if matches!(a.value.0.kind(), ParsedExprKind::Bool(true)) => {
+                            na_rm = Some(a.at);
+                            continue;
+                        }
+                        Some(word) => {
+                            let value = a.value.0;
+                            let operands = out.into_iter().chain(named).map(|x| x.0).collect();
+                            let kind = match word {
+                                NA_RM => K::NaRmNotTrue {
+                                    op,
+                                    value,
+                                    operands,
+                                },
+                                _ => K::NaRmRenamed {
+                                    op,
+                                    value,
+                                    operands,
+                                },
+                            };
+                            return Err(refuse(kind, a.at));
+                        }
+                        None => {}
                     }
-                    let only = Some(name);
-                    let name = n.into();
-                    return Err(refuse(K::ArgumentNameNotAllowed { name, only }, a.at));
+                    let kind = K::ArgumentNameNotAllowed {
+                        name: n.into(),
+                        only: Some(name),
+                        is_aggregate,
+                    };
+                    return Err(refuse(kind, a.at));
                 }
             }
         }
         wrong |= named.is_none() && out.len() == before + 1;
-        out.extend(named);
+        let is_default = |x: &Built| {
+            op == Operator::Cor
+                && matches!(x.0.kind(), ParsedExprKind::String(s) if **s == *DEFAULT_COEFFICIENT)
+        };
+        out.extend(named.filter(|x| wrong || !is_default(x)));
         if wrong {
             let args = out.into_iter().map(|a| a.0).collect();
             return Err(refuse(K::ArgumentNameRequired { op, name, args }, whole));
+        }
+        if let Some(at) = na_rm {
+            out = vec![self.node(Operator::NaRm, out, at, at)?];
         }
         self.node(op, out, whole, whole)
     }
@@ -760,6 +814,9 @@ pub fn infix_precedence(token: &Token) -> Option<u8> {
 /// `na_rm` of the IR.
 const NA_RM: &str = "skip_missing";
 
+/// The `coefficient` of a call of `cor()` that states none.
+pub const DEFAULT_COEFFICIENT: &str = "pearson";
+
 /// `name` where it is [`NA_RM`] or the word of the IR for it.
 fn na_rm_word(name: &str) -> Option<&'static str> {
     [NA_RM, "na_rm"].into_iter().find(|w| *w == name)
@@ -813,6 +870,9 @@ fn translated(
                 out.push(a.value.0);
             }
             Some("format" | "date_format") if op == Operator::ParseDate && out.len() == 1 => {
+                out.push(a.value.0);
+            }
+            Some("method" | "coefficient") if op == Operator::Cor && out.len() == 2 => {
                 out.push(a.value.0);
             }
             Some(_) => return (op, Vec::new()),

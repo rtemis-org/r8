@@ -234,6 +234,109 @@
       }
     },
     {
+      "id": "correlation",
+      "description": "`cor` takes two columns, and the coefficient by its name before `skip_missing = true`.",
+      "op": "parse",
+      "input": {
+        "text": "cor(x, y, coefficient = \"spearman\", skip_missing = true) > 0.5"
+      },
+      "expect": {
+        "ir": {
+          ">": [
+            {
+              "cor": [
+                {
+                  "na_rm": [
+                    {
+                      "val": [
+                        "x"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "y"
+                      ]
+                    },
+                    "spearman"
+                  ]
+                }
+              ]
+            },
+            0.5
+          ]
+        }
+      }
+    },
+    {
+      "id": "correlation-that-names-the-default",
+      "description": "`coefficient = \"pearson\"` gives the expression of the call without it.",
+      "op": "parse",
+      "input": {
+        "text": "cor(x, y, coefficient = \"pearson\")"
+      },
+      "expect": {
+        "ir": {
+          "cor": [
+            {
+              "val": [
+                "x"
+              ]
+            },
+            {
+              "val": [
+                "y"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "correlation-with-a-coefficient-without-its-name",
+      "description": "The coefficient is given by its name.",
+      "op": "parse",
+      "input": {
+        "text": "cor(x, y, \"spearman\")"
+      },
+      "expect": {
+        "code": "rule_syntax",
+        "at": [
+          0,
+          21
+        ]
+      }
+    },
+    {
+      "id": "correlation-by-a-method",
+      "description": "`method` is refused: the argument is `coefficient`.",
+      "op": "parse",
+      "input": {
+        "text": "cor(x, y, method = \"spearman\")"
+      },
+      "expect": {
+        "code": "rule_syntax",
+        "at": [
+          0,
+          30
+        ]
+      }
+    },
+    {
+      "id": "correlation-of-another-language",
+      "description": "`corr()` is refused with the call of `cor()`.",
+      "op": "parse",
+      "input": {
+        "text": "corr(x, y)"
+      },
+      "expect": {
+        "code": "unknown_rule_function",
+        "at": [
+          0,
+          10
+        ]
+      }
+    },
+    {
       "id": "if-flat",
       "description": "`else if` is the flat form of `if`.",
       "op": "parse",
