@@ -107,6 +107,11 @@ export class Channel implements vscode.Disposable {
     return this.#inputs.get(terminal)?.all ?? [];
   }
 
+  /** Whether the r8 of `terminal` runs a statement. */
+  isRunning(terminal: vscode.Terminal): boolean {
+    return this.#inputs.get(terminal)?.isRunning ?? false;
+  }
+
   /** The terminals whose r8 answers, in the order of the window's list. */
   get sessions(): readonly vscode.Terminal[] {
     return vscode.window.terminals.filter((t) => this.#answering.has(t));

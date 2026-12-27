@@ -47,8 +47,11 @@ class ValuesView implements vscode.TreeDataProvider<Row>, vscode.Disposable {
       vscode.window.onDidChangeActiveTerminal(() => this.#follow()),
       channel.onDidChangeSessions(() => this.#follow()),
       channel.onDidChange(({ terminal, input }) => {
-        if (terminal === this.#terminal && input.hasEnded) {
-          this.#changed.fire();
+        if (terminal === this.#terminal) {
+          this.#mark();
+          if (input.hasEnded) {
+            this.#changed.fire();
+          }
         }
       }),
     ];
@@ -103,6 +106,13 @@ class ValuesView implements vscode.TreeDataProvider<Row>, vscode.Disposable {
     return answer?.values.map(rowOf) ?? [];
   }
 
+  /** Tells the menus whether the session shown runs a statement, during which no name of the
+   * list can be removed. */
+  #mark(): void {
+    const isRunning = this.#terminal !== undefined && this.#channel.isRunning(this.#terminal);
+    void vscode.commands.executeCommand("setContext", "r8.isRunning", isRunning);
+  }
+
   /** Shows the session of the terminal in front, or else goes on with the one shown. */
   #follow(): void {
     const { sessions } = this.#channel;
@@ -110,6 +120,7 @@ class ValuesView implements vscode.TreeDataProvider<Row>, vscode.Disposable {
     const shown = [vscode.window.activeTerminal, last].find((t) => t && sessions.includes(t));
     this.#terminal = shown ?? sessions[0];
     void vscode.commands.executeCommand("setContext", "r8.hasSession", this.#terminal !== undefined);
+    this.#mark();
     // The terminals of r8 share one name, and VS Code writes each word of a title with a
     // capital letter, a name too.
     const place = sessions.findIndex((t) => t === this.#terminal) + 1;

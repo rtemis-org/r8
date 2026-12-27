@@ -43,6 +43,11 @@ const MOST_INPUTS = 1000;
 export class Inputs {
   readonly all: Input[] = [];
 
+  /** Whether the last input has not ended. */
+  get isRunning(): boolean {
+    return this.all.at(-1)?.hasEnded === false;
+  }
+
   /** Takes a message of r8, and gives the input that it changed. */
   take(method: string, message: { input: number }): Input | undefined {
     let input = this.all.at(-1);

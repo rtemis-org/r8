@@ -39,6 +39,7 @@ build: check
     node notices.ts > "{{out}}/extension/NOTICES.txt"
     cp README.md package.json language-configuration.json "{{out}}/extension/"
     cp -R icons "{{out}}/extension/icons"
+    cp -R syntaxes "{{out}}/extension/syntaxes"
     cp ../../LICENSE.md "{{out}}/extension/LICENSE.md"
     cd "{{out}}/extension" && npm exec --yes --ignore-scripts --package=@vscode/vsce@4.1.1 -- vsce package "{{version}}" --no-update-package-json --no-dependencies --baseContentUrl "{{pages}}/blob/HEAD/editors/vscode" --baseImagesUrl "{{pages}}/raw/HEAD/editors/vscode" --out ../r8.vsix
 

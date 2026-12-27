@@ -29,6 +29,7 @@
     "table.js",
     "NOTICES.txt",
     "language-configuration.json",
+    "syntaxes",
     "LICENSE.md"
   ],
   "capabilities": {
@@ -86,6 +87,18 @@
         "configuration": "./language-configuration.json"
       }
     ],
+    "grammars": [
+      {
+        "scopeName": "source.r8",
+        "path": "./syntaxes/r8.tmLanguage.json"
+      },
+      {
+        "scopeName": "markdown.r8.codeblock",
+        "path": "./syntaxes/markdown.tmLanguage.json",
+        "injectTo": ["text.html.markdown", "text.html.quarto"],
+        "embeddedLanguages": { "meta.embedded.block.r8": "r8" }
+      }
+    ],
     "commands": [
       {
         "command": "r8.runStatement",
@@ -131,7 +144,9 @@
       {
         "command": "r8.removeValue",
         "title": "Remove from Session",
-        "category": "r8"
+        "category": "r8",
+        "icon": "$(trash)",
+        "enablement": "r8.hasSession && !r8.isRunning"
       },
       {
         "command": "r8.showCharts",
@@ -237,6 +252,11 @@
         {
           "command": "r8.removeValue",
           "when": "view == r8.values && viewItem == value"
+        },
+        {
+          "command": "r8.removeValue",
+          "when": "view == r8.values && viewItem == value",
+          "group": "inline"
         }
       ],
       "editor/context": [
@@ -434,6 +454,8 @@
     "@types/node": "20.19.0",
     "@types/vscode": "1.106.0",
     "esbuild": "0.28.2",
-    "typescript": "7.1.2"
+    "typescript": "7.1.2",
+    "vscode-oniguruma": "1.7.0",
+    "vscode-textmate": "9.4.1"
   }
 }
