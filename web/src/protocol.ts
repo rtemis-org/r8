@@ -40,6 +40,7 @@ export type FunctionName =
   | "unpivot"
   | "unread_columns"
   | "values"
+  | "whole_files"
   | "write"
   | "write_cells"
   | "write_table";

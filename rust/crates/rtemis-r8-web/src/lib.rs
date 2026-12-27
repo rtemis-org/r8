@@ -5,6 +5,7 @@ mod given;
 mod guard;
 mod levels;
 mod typed;
+mod whole;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -27,6 +28,7 @@ use guard::{Ended, guarded};
 pub use rtemis_r8_shell::document::{banner_json, role_styles_json};
 use typed::Held;
 pub use typed::TakeBytes;
+pub use whole::{files_of_open, files_of_text};
 
 /// The rows and the columns of a table that its output shows. The page asks for others.
 const FIRST_PAGE: (usize, usize) = (50, 20);

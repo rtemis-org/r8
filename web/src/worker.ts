@@ -1,6 +1,6 @@
 /** The worker that holds the module of r8, and answers one question after another. */
 
-import { type Files, place, readsInPlace } from "./place.ts";
+import { type Files, copyDuring, place, readsInPlace } from "./place.ts";
 import type { Answer, Question, StoredFile } from "./protocol.ts";
 
 /** The module that Emscripten writes, as far as this worker uses it. */
@@ -33,6 +33,9 @@ let taken: Uint8Array<ArrayBuffer> | undefined;
 /** The bytes of the arrays that the page gives the call that runs. */
 let given = new Uint8Array();
 
+/** Takes the text that the module sends, in place of the page. */
+let hear: ((text: string) => void) | undefined;
+
 const tell = (answer: Answer) => postMessage(answer);
 
 async function start(flag: SharedArrayBuffer | null): Promise<void> {
@@ -41,6 +44,7 @@ async function start(flag: SharedArrayBuffer | null): Promise<void> {
   module = await create({
     stop: flag && new Int32Array(flag),
     send: (document: string) => {
+      if (hear) return hear(document);
       const bytes = taken?.buffer;
       taken = undefined;
       const answer: Answer = { document, bytes };
@@ -65,6 +69,23 @@ function call(name: string, text: string | undefined, numbers: number[]): void {
   const pointer = module.stringToNewUTF8(text);
   run(pointer, module.lengthBytesUTF8(text), ...numbers);
   module._free(pointer);
+}
+
+/** The files that a call reads whole, as far as its text names them. */
+function wholeFiles({ name, text }: Question & { ask: "call" }): string[] {
+  if (text === undefined || !readsInPlace) return [];
+  if (name === "read") return [text];
+  if (name !== "run" && name !== "open") return [];
+  let names = "";
+  hear = (text) => {
+    names = text;
+  };
+  try {
+    call("whole_files", text, [name === "open" ? 1 : 0]);
+  } finally {
+    hear = undefined;
+  }
+  return names.split("\0").filter((name) => name !== "");
 }
 
 function files(): StoredFile[] {
@@ -102,7 +123,9 @@ async function answer(question: Question): Promise<Blob | StoredFile[] | null> {
     case "call":
       if (question.bytes) given = new Uint8Array(await question.bytes.arrayBuffer());
       try {
-        call(question.name, question.text, question.numbers ?? []);
+        await copyDuring(module.FS, wholeFiles(question), () =>
+          call(question.name, question.text, question.numbers ?? []),
+        );
       } finally {
         given = new Uint8Array();
       }
