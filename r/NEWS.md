@@ -1,5 +1,6 @@
 # R8 0.8.0
 
+- `r8read_table(file, filter = rule(age > 65))` reads the rows of a file that meet a condition, as `r8filter()` keeps them of the whole table, and holds the other rows in no column. The rule reads any column of the file, and `columns` names those of the result. Of a Parquet file, the parts whose stored lowest and highest values show that no row meets the condition are not read. A cell of a row left out is not checked, and a message states so.
 - `r8read_table()` reads two more types of a Parquet column: a 16-bit float as a double, and a column of the type Null, which holds no value, as a logical column whose cells are all missing. The refusal of a column that R8 does not read says what it holds: lists or records, binary data, times of day, or date-times in the old INT96 form.
 - `r8deduplicate(x, by = "id")` keeps the first row of each value of `id`, and `r8deduplicate(x)` that of each combination of values of all columns. Missing values are equal to each other.
 - `r8pairwise_cor(x, c("age", "crp", "wbc"))` gives a table with the correlation of each pair of columns, by Pearson or, with `coefficient = "spearman"`, by the ranks. `skip_missing = TRUE` leaves out of each pair the rows where one of its columns is missing.

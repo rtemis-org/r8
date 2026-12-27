@@ -1918,6 +1918,33 @@ fn chosen_by(
     counts: bool,
 ) -> std::result::Result<(Logic, Chosen), NotAsked> {
     let s = RSyntax;
+    let condition = condition_of(rule)?;
+    let found = choose_rows(RView::Whole(x), h.def(), &condition, &*h.docs, counts);
+    let found = found.map(|chosen| (condition, chosen));
+    found.map_err(|e| {
+        NotAsked::Record(Box::new(match e {
+            NotChosen::Rule(errors) => expression_problems(&[(None, errors)], &s),
+            NotChosen::Row(e) => Diagnostic::refusal(
+                &ExpressionNoValue {
+                    name: None,
+                    groups: false,
+                    first: (e.row + 1).to_string(),
+                    count: e.count as u64,
+                    cause: e.cause,
+                    no_rows: false,
+                },
+                &s,
+            ),
+            NotChosen::Table(t) => Internal::record_of(&Check::from(t), &s),
+            NotChosen::Memory(m) => memory_refused(function, &m, Some(h.rows)),
+        }))
+    })
+}
+
+/// The condition of `rule`, a list of one `rule()`, or why it is none, such as a rule with
+/// `when`.
+fn condition_of(rule: SEXP) -> std::result::Result<Logic, NotAsked> {
+    let s = RSyntax;
     let one = xlen(rule) == 1 && inherits(unsafe { VECTOR_ELT(rule, 0) }, "r8_rule");
     if !one {
         return Err(NotAsked::Kind);
@@ -1941,25 +1968,26 @@ fn chosen_by(
             &s,
         ))));
     }
-    let found = choose_rows(RView::Whole(x), h.def(), &rule.invariant, &*h.docs, counts);
-    let found = found.map(|chosen| (rule.invariant.clone(), chosen));
-    found.map_err(|e| {
-        NotAsked::Record(Box::new(match e {
-            NotChosen::Rule(errors) => expression_problems(&[(None, errors)], &s),
-            NotChosen::Row(e) => Diagnostic::refusal(
-                &ExpressionNoValue {
-                    name: None,
-                    groups: false,
-                    first: (e.row + 1).to_string(),
-                    count: e.count as u64,
-                    cause: e.cause,
-                    no_rows: false,
-                },
-                &s,
-            ),
-            NotChosen::Table(t) => Internal::record_of(&Check::from(t), &s),
-            NotChosen::Memory(m) => memory_refused(function, &m, Some(h.rows)),
-        }))
+    Ok(rule.invariant.clone())
+}
+
+/// The condition of the argument `argument` of a function of R8, a `rule()`, or the record of
+/// its refusal.
+pub(crate) fn condition(
+    rule: &Robj,
+    argument: &str,
+) -> std::result::Result<Logic, Box<Diagnostic>> {
+    let one = List::from_values([rule]);
+    condition_of(unsafe { one.get() }).map_err(|why| match why {
+        NotAsked::Record(d) => d,
+        NotAsked::Kind | NotAsked::Fault(_) => Box::new(
+            WrongKind {
+                argument: argument.to_string(),
+                takes: Takes::Rule,
+                received: received_of(unsafe { rule.get() }),
+            }
+            .record(&RSyntax),
+        ),
     })
 }
 

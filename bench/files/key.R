@@ -71,7 +71,7 @@ for (size in sizes) {
   write <- proc.time()[["elapsed"]]
   r8write_table(x, file, descriptor = size > 0)
   write <- proc.time()[["elapsed"]] - write
-  key <- if (size > 0) nchar(R8:::parquet_open(file)[["key"]]) else 0
+  key <- if (size > 0) nchar(R8:::parquet_open(file, file, NULL, NULL)[["key"]]) else 0
   path <- normalizePath(file)
   row <- data.frame(
     key_mb = key / 1e6,
@@ -83,7 +83,7 @@ for (size in sizes) {
     }),
     nanoparquet = timed(function() nanoparquet::read_parquet(path)),
     r8_cells = timed(function() r8read_table(path, descriptor = FALSE)),
-    r8_key = timed(function() R8:::parquet_open(path)),
+    r8_key = timed(function() R8:::parquet_open(path, path, NULL, NULL)),
     r8_descriptor = if (size > 0) timed(function() r8read_table(path)) else "",
     stringsAsFactors = FALSE
   )
