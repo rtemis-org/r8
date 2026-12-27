@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use super::error::TableError;
 use super::{Error, OwnedView, Settings, Table, Worded};
 use crate::compiled::Snapshot;
 use crate::emit::Sensitive;
@@ -52,12 +53,15 @@ impl Table {
     ///
     /// The refusals: a `path` that names a table file, such as `labs.csv`
     /// (`r8d_table_file`), or a page, such as `labs.html` (`r8d_page`), a file at `path` without `overwrite` (`file_exists`), a write that
-    /// the file system refuses (`file_not_written`), and a cell that the file cannot
-    /// hold, such as a text with a NUL character.
+    /// the file system refuses (`file_not_written`), a cell that the file cannot
+    /// hold, such as a text with a NUL character, and the memory that the allocator refuses
+    /// (`table_memory`).
     pub fn write_file(&self, path: &Path, overwrite: bool) -> Result<u64, Error> {
         let ty = self.table_type();
-        r8d::write_file(path, OwnedView::new(self), ty.name(), ty, overwrite)
-            .map_err(|e| Error::not_written(e, path))
+        r8d::write_file(path, OwnedView::new(self), ty.name(), ty, overwrite).map_err(|e| match e {
+            R8dError::Memory(refused) => TableError::Memory(refused).of_call("R8::write", self),
+            e => Error::not_written(e, path),
+        })
     }
 }
 

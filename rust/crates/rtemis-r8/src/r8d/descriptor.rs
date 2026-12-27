@@ -583,8 +583,9 @@ impl Descriptor {
         for c in &columns {
             let levels = if c.buffer == Buffer::Levels {
                 let levels = r.seq(1, |r| Ok(r.str()?.to_string()))?;
-                check_levels(&levels)
-                    .map_err(|why| footer_error(format!("column `{}` {why}", c.name)))?;
+                check_levels(&levels, |why| {
+                    footer_error(format!("column `{}` {why}", c.name))
+                })?;
                 Some(levels)
             } else {
                 None
