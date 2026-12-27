@@ -417,7 +417,7 @@ impl Call<'_> {
         };
         let most = match argument {
             "group" => MOST_GROUPS,
-            "x" | "y" => MOST_SIDE,
+            "x" | "y" if self.kind == ChartKind::Heatmap => MOST_SIDE,
             _ => MOST_CATEGORIES,
         };
         let cells = &self.table.columns()[i];
