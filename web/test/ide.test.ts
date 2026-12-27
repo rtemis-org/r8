@@ -213,14 +213,14 @@ for (const name of names) {
 
     test("each statement stands over what it gave, and the ones after a mistake leave", async () => {
       const kept = (await shown(script())).replace(/\s+$/, "");
-      await write("# One\na = 1\n\nb = a + nosuch\nc = 3");
+      await write("# One\nfirst_one = 1\n\nb = first_one + nosuch\nc = 3");
       await page.locator("#clear").click();
       await page.locator("#run").click();
       await page.locator("#results .r8-error").waitFor();
       await ready();
       const parts = await page.locator("#results .r8-statement").evaluateAll((all) => all.map((e) => [...e.children].map((c) => c.textContent)));
-      assert.deepEqual(parts.map(([source]) => source), ["a = 1", "b = a + nosuch"]);
-      assert.equal(parts[0]?.[1], "a: 1");
+      assert.deepEqual(parts.map(([source]) => source), ["first_one = 1", "b = first_one + nosuch"]);
+      assert.equal(parts[0]?.[1], "first_one: 1");
       assert.equal(await page.locator("#results .r8-waiting").count(), 0);
       // The console stays at its end, over the prompt.
       const [results, field] = [await page.locator("#results").boundingBox(), await page.locator("#prompt").boundingBox()];
