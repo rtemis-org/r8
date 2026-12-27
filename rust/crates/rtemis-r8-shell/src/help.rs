@@ -808,7 +808,9 @@ fn left_out(function: &str, name: &str) -> Option<&'static str> {
     Some(match (function, name) {
         ("join", "by") => "the names that both tables have",
         ("set" | "summarize", "by") => "all rows are one group",
-        ("read" | crate::call::DISTRIBUTION, "columns") | ("deduplicate", "by") => "every column",
+        ("read" | "read_table" | crate::call::DISTRIBUTION, "columns") | ("deduplicate", "by") => {
+            "every column"
+        }
         ("read_table", "categorical_text_max_levels" | "categorical_integer_max_levels") => {
             "no such column is read as a factor"
         }
@@ -841,7 +843,7 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         ("filter", "rule") => "the rows to keep",
         ("select", "columns") => "the columns to keep",
         ("drop", "columns") => "the columns to leave out",
-        ("read", "columns") => "the columns to read",
+        ("read" | "read_table", "columns") => "the columns to read",
         (crate::call::DISTRIBUTION, "columns") => "the columns to count",
         ("rename", "from") => "the columns to rename",
         ("rename", "to") => "their new names, in the same order",
@@ -1113,13 +1115,13 @@ mod tests {
         let words = words::words().map(|w| w.name);
         for topic in FUNCTIONS.into_iter().chain([""]).chain(words) {
             let text = session.help(topic).expect("a help").to_string();
-            // `set()` and `join()` take ten arguments, `read_table()` fourteen,
+            // `set()` and `join()` take ten arguments, `read_table()` fifteen,
             // `draw_histogram()` sixteen, `draw_bar()` seventeen, `draw_boxplot()` eighteen,
             // `draw_survival()` more, and `draw_scatter()` twenty-eight; the overview lists
             // every function and command.
             let most = match topic {
                 "" => 50,
-                "read_table" => 65,
+                "read_table" => 67,
                 "join" => 46,
                 "set" => 51,
                 "draw_scatter" => 115,

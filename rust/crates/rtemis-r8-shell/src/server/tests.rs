@@ -514,7 +514,7 @@ fn the_help_stands_beside_a_function_and_in_its_call() {
     assert_eq!((start, end), (18, 28));
     let (help, ..) = shown("read_‸table(\"labs.csv\")", true).expect("a help");
     assert!(
-        help.contains("[All 14 arguments](command:r8.openHelp?"),
+        help.contains("[All 15 arguments](command:r8.openHelp?"),
         "{help}"
     );
     assert!(help.contains("<td align=\"right\">"), "{help}");

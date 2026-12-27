@@ -616,6 +616,47 @@ fn a_file_of_texts_opens_with_the_levels_of_its_factors() {
     );
 }
 
+/// The columns of a file that r8 does not read are listed with the reason, and `open()` with
+/// the others gives a table; with one of those it refuses, and lists it.
+#[test]
+fn a_file_opens_without_the_columns_that_do_not_read() {
+    let fixtures = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../rtemis-r8-io/tests/fixtures"
+    );
+    let file = format!("{fixtures}/arrow_unread.parquet");
+    let mut host = Host::default();
+    let expected = json!([
+        {"name": "s", "reason": "a nested group"},
+        {"name": "l", "reason": "a nested group"},
+        {"name": "ts", "reason": "INT96"},
+    ]);
+    let listed = read(&host.unread_columns(&file));
+    assert_eq!(
+        (&listed["kind"], &listed["columns"]),
+        (&json!("unread_columns"), &expected)
+    );
+    let mut open =
+        |columns: Json| read(&host.open(&json!({"file": file, "columns": columns}).to_string()));
+    let made = open(json!(["x", "id"]));
+    assert_eq!((&made["rows"], &made["columns"]), (&json!(2), &json!(2)));
+    let refused = [
+        open(Json::Null),
+        open(json!(["x", "ts"])),
+        open(json!(["idd"])),
+    ];
+    let refused = refused.map(|d| text(&d));
+    assert!(refused[0].contains("columns = [id, x]"), "{}", refused[0]);
+    assert!(
+        refused[1].contains("`columns` names 1 column"),
+        "{}",
+        refused[1]
+    );
+    assert!(refused[2].contains("idd"), "{}", refused[2]);
+    let absent = text(&read(&host.unread_columns("no.parquet")));
+    assert!(absent.contains("There is no file `no.parquet`"), "{absent}");
+}
+
 /// `levels()` gives no level of a sensitive factor.
 #[test]
 fn the_levels_of_a_sensitive_column_are_left_out() {

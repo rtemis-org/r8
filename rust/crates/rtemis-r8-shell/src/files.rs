@@ -122,6 +122,10 @@ pub(crate) fn read_cells(a: &Arguments) -> Made {
         None => options.descriptor(!a.is_written("descriptor") || a.flag("descriptor")),
     };
     let options = cell_options(options, a);
+    let options = match a.strings_given("columns") {
+        Some(columns) => options.columns(columns),
+        None => options,
+    };
     let file = path(a);
     let (table, notes) = read_table(&*expanded(file), None, &options, &settings(a))?;
     Ok((Value::Table(table), notes))

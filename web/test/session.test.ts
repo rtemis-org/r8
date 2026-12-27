@@ -5,7 +5,7 @@
  */
 
 import assert from "node:assert/strict";
-import { copyFileSync, rmSync } from "node:fs";
+import { copyFileSync, readFileSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { type Browser, type Page, chromium, firefox, webkit } from "playwright-core";
@@ -674,6 +674,25 @@ for (const name of names) {
         assert.deepEqual(got.before.codes.slice(0, 2), [1, 0]);
         assert.deepEqual(got.after, got.before);
         assert.deepEqual(got.files, ["t.csv"]);
+      });
+
+      test("a file opens with the columns named, and lists those that do not read", async () => {
+        await open(page, served.address, "/worker.js");
+        const place = "../../rust/crates/rtemis-r8-io/tests/fixtures/arrow_unread.parquet";
+        const bytes = [...readFileSync(new URL(place, import.meta.url))];
+        const got = await page.evaluate(async (bytes) => {
+          const { session } = r8;
+          await session.addFile("nested.parquet", new Blob([new Uint8Array(bytes)]));
+          const unread = await session.unreadColumns("nested.parquet");
+          const whole = session.open("nested.parquet");
+          const refused = await whole.then(() => "", (error: Error) => error.message);
+          const table = await session.open("nested.parquet", { columns: ["x", "id"] });
+          return { unread, refused, rows: table.rows, names: (await table.columns()).map((c) => c.name) };
+        }, bytes);
+        assert.deepEqual(got.unread.map((c) => c.name), ["s", "l", "ts"]);
+        assert.equal(got.unread[0]?.reason, "a nested group");
+        assert.match(got.refused, /holds 3 columns that R8 does not read/);
+        assert.deepEqual([got.rows, got.names], [2, ["x", "id"]]);
       });
 
       test("a stop ends the statement, and the session goes on", async () => {

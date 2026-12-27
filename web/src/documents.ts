@@ -185,6 +185,12 @@ export type DistributionsDocument = {
   columns: ColumnDistribution[];
 };
 
+/** The columns of a file that r8 does not read, each with the reason, such as `a nested group`. */
+export type UnreadColumnsDocument = {
+  kind: "unread_columns";
+  columns: { name: string; reason: string }[];
+};
+
 /** The hash of the content of a table, `sha256:` and 64 digits. */
 export type HashDocument = { kind: "hash"; hash: string };
 
@@ -227,6 +233,7 @@ export type OutputDocument =
   | ArraysDocument
   | WrittenDocument
   | HashDocument
+  | UnreadColumnsDocument
   | DistributionsDocument
   | RoleStylesDocument
   | LogDocument;
