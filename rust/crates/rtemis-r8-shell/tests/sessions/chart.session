@@ -70,11 +70,11 @@ r8> labs |> draw_scatter(age, crp, group = site, color = age)
     Received: given
   Suggestion: leave out `color` or `group`, since both color the points
 r8> labs |> draw_scatter(age, crp, fit = "gam")
-`x` must be a column of at least 10 distinct values for a smooth curve, not `age`, which has 6. [chart_fit]
+`x` must be a column of at least 10 distinct values for a smooth curve, not `age`, which has 6 distinct values. [chart_fit]
     labs |> draw_scatter(age, crp, fit = "gam")
                          ^^^
     Expected: a column of at least 10 distinct values for a smooth curve
-    Received: `age`, which has 6
+    Received: `age`, which has 6 distinct values
   Suggestion: write `fit = "glm"` for a straight line
 r8> labs |> draw_scatter(age, crp, fit = "glm")
 The chart leaves out 2 of 8 points, whose value of `age` or `crp` is missing.
@@ -480,11 +480,11 @@ r8> labs |> draw_density(crp, group = site)
 The chart leaves out 1 of 8 rows, whose value of `crp` is missing.
 density of crp by site, 7 values
 r8> labs |> filter(site == "north") |> draw_density(crp, group = visit)
-`x` must be a column whose groups have at least 2 distinct values, not `crp`, which has 1 in each group. [chart_fit]
+`x` must be a column whose groups have at least 2 distinct values, not `crp`, which has 1 distinct value in each group. [chart_fit]
     labs |> filter(site == "north") |> draw_density(crp, group = visit)
                                                     ^^^
     Expected: a column whose groups have at least 2 distinct values
-    Received: `crp`, which has 1 in each group
+    Received: `crp`, which has 1 distinct value in each group
   Suggestion: write `bandwidth` too, such as `bandwidth = 1`, for a curve around each value
 r8> labs |> draw_density(visit)
 `x` must be a column of numbers, not `visit`, a date column. [chart_column_type]

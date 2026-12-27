@@ -74,8 +74,6 @@ pub(crate) enum Why {
     FamilyOfLogical { column: String, family: Family },
     /// The column named holds a value that the family does not take.
     Outcomes { column: String, family: Family },
-    /// A smooth curve of another family than the Gaussian.
-    SmoothFamily { family: Family },
     /// The chart has more points than a page draws.
     Points {
         points: u64,
@@ -142,15 +140,18 @@ impl FitRefused {
             ),
             NoFit::OnePlace => (
                 "a column of at least 2 distinct values for a fit".to_string(),
-                format!("{x}, which has 1"),
+                format!("{x}, which has 1 distinct value"),
             ),
             NoFit::Places(n) => (
                 format!("a column of at least {FEWEST_PLACES} distinct values for a smooth curve"),
-                format!("{x}, which has {n}"),
+                format!(
+                    "{x}, which has {}",
+                    pluralize(n, "distinct value", "distinct values")
+                ),
             ),
             NoFit::OneOutcome => (
                 "a column of at least 2 distinct values for a fit".to_string(),
-                format!("{y}, which has 1"),
+                format!("{y}, which has 1 distinct value"),
             ),
             NoFit::Separated => (
                 format!("a column that changes more than once along {x}"),
@@ -159,13 +160,20 @@ impl FitRefused {
             NoFit::Alike { in_groups } => match in_groups {
                 true => (
                     "a column whose groups have at least 2 distinct values".to_string(),
-                    format!("{y}, which has 1 in each group"),
+                    format!("{y}, which has 1 distinct value in each group"),
                 ),
                 false => (
                     "a column of at least 2 distinct values".to_string(),
-                    format!("{y}, which has 1"),
+                    format!("{y}, which has 1 distinct value"),
                 ),
             },
+            NoFit::Steps => (
+                format!(
+                    "{} for points that are too few or change too abruptly for a smooth curve",
+                    s.string("glm")
+                ),
+                s.string("gam"),
+            ),
             NoFit::Unsteady => (
                 "left out for points whose curve cannot be calculated".to_string(),
                 "given".to_string(),
@@ -188,6 +196,9 @@ impl FitRefused {
             NoFit::OneOutcome => format!("all its points have one value of {y}"),
             NoFit::Separated => format!("its {y} changes at one value of {x} alone"),
             NoFit::Alike { .. } => format!("all its rows have one value of {y}"),
+            NoFit::Steps => {
+                "its points are too few or change too abruptly for a smooth curve".to_string()
+            }
             NoFit::Unsteady => "its curve cannot be calculated".to_string(),
         }
     }
@@ -334,14 +345,6 @@ impl Why {
                     }
                 ),
             ),
-            Why::SmoothFamily { family } => (
-                format!(
-                    "{} for the family {}",
-                    s.string("glm"),
-                    s.string(family_text(*family))
-                ),
-                s.string("gam"),
-            ),
             Why::Points { points, of_rows } => {
                 let what = if *of_rows { "rows" } else { "points" };
                 (
@@ -388,7 +391,6 @@ impl Refusal for ChartRefusal {
             | Why::EveryValue { .. }
             | Why::FamilyOfLogical { .. }
             | Why::Outcomes { .. }
-            | Why::SmoothFamily { .. }
             | Why::DensityOfTimes => "chart_option",
             Why::Groups { .. } => "chart_groups",
             Why::Rows { .. } => "chart_rows",
@@ -569,7 +571,7 @@ impl Refusal for ChartRefusal {
             Why::Asymmetric { .. } => "leave out `symmetric`",
             Why::Landmarks { .. } => "write the times as in `[12, 24]`",
             Why::Fit { of } => match of.why {
-                NoFit::Places(_) => "write `fit = \"glm\"` for a straight line",
+                NoFit::Places(_) | NoFit::Steps => "write `fit = \"glm\"` for a straight line",
                 NoFit::Separated => "leave out `fit`, since no curve can follow a sudden step",
                 NoFit::Alike { .. } => {
                     "write `bandwidth` too, such as `bandwidth = 1`, for a curve around each value"
@@ -578,7 +580,6 @@ impl Refusal for ChartRefusal {
             },
             Why::FamilyOfLogical { .. } => "leave out `fit_family`",
             Why::Outcomes { .. } => "leave out `fit_family` for a curve of numbers",
-            Why::SmoothFamily { .. } => "write `fit = \"glm\"`",
             Why::Points { .. } => "keep fewer rows with `filter()` before the chart",
             Why::NoPoints { rows: 0, .. } => return Vec::new(),
             Why::NoPoints { .. } => "name columns that have their values in the same rows",

@@ -508,7 +508,7 @@ fn fits() -> [ParamDef; 7] {
         option(
             "fit_family",
             Some(choice(&["gaussian", "binomial", "poisson"])),
-            "The distribution of `y`: `\"gaussian\"`, the choice for numbers; `\"binomial\"`, that for logical values, whose curve is a probability; or `\"poisson\"`, for counts. `\"gam\"` takes `\"gaussian\"` alone.",
+            "The distribution of `y`: `\"gaussian\"`, the choice for numbers; `\"binomial\"`, that for logical values, whose curve is a probability; or `\"poisson\"`, for counts.",
         ),
         shown("fit_per_group", "Whether each group has its own curve."),
         shown(

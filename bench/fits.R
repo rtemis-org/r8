@@ -69,10 +69,17 @@ for (model in c("glm", "gam")) {
 }
 event <- as.integer(stats::runif(40L) < stats::plogis(0.6 * x - 3))
 count <- stats::rpois(40L, exp(0.2 * x))
-curve("glm", "binomial", "event", x, event)
-curve("glm", "binomial", "large", year, event)
-curve("glm", "poisson", "count", x, count)
-curve("glm", "poisson", "zeros", x, count * (x > 4))
+for (model in c("glm", "gam")) {
+  curve(model, "binomial", "event", x, event)
+  curve(model, "binomial", "large", year, event)
+  curve(model, "poisson", "count", x, count)
+  curve(model, "poisson", "zeros", x, count * (x > 4))
+}
+# Outcomes and counts whose curves bend.
+many <- round(stats::runif(300L, 0, 10), 3L)
+curve("gam", "binomial", "bent", many, as.integer(stats::runif(300L) < stats::plogis(2 * sin(many))))
+curve("gam", "poisson", "bent", many, stats::rpois(300L, exp(1 + sin(many))))
+curve("gam", "poisson", "high", many, stats::rpois(300L, 1e4 * exp(sin(many) / 5)))
 
 for (df in c(0.7, 1, 2.5, 8, 37.4, 499, 501, 1e6)) {
   add(c("t", "quantile", format(df)), "0.975", stats::qt(0.975, df))

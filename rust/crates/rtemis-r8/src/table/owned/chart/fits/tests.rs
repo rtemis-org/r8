@@ -113,7 +113,11 @@ fn a_caption_says_what_the_curves_and_their_bands_are() {
         of(std::slice::from_ref(&glm)).as_deref(),
         Some("Linear fit, pointwise 95% confidence band of the mean")
     );
-    assert_eq!(of(&[gam, ("show_caption", NO)]), None);
+    assert_eq!(of(&[gam.clone(), ("show_caption", NO)]), None);
+    assert_eq!(
+        caption(&["y", "event"], &[gam]).as_deref(),
+        Some("GAM fit (REML), pointwise 95% confidence band of the mean")
+    );
     assert_eq!(
         caption(&["event"], std::slice::from_ref(&glm)).as_deref(),
         Some("Logistic fit, pointwise 95% confidence band of the mean")
@@ -160,14 +164,21 @@ fn what_no_curve_fits_is_refused() {
         vec![],
     );
     let of = |y: &str, options: &[(&str, Literal)]| refused(&few, "x", &[y], options);
+    let steps = table(
+        vec![
+            ("x", integers(&(0..12).collect::<Vec<_>>())),
+            ("y", integers(&[0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0])),
+        ],
+        vec![],
+    );
     for (made, expected) in [
         (
             of("loss", std::slice::from_ref(&gam)),
-            "`x` must be a column of at least 10 distinct values for a smooth curve, not `x`, which has 4.",
+            "`x` must be a column of at least 10 distinct values for a smooth curve, not `x`, which has 4 distinct values.",
         ),
         (
             refused(&few, "same", &["x"], std::slice::from_ref(&glm)),
-            "`x` must be a column of at least 2 distinct values for a fit, not `same`, which has 1.",
+            "`x` must be a column of at least 2 distinct values for a fit, not `same`, which has 1 distinct value.",
         ),
         (
             of("late", &[glm.clone(), family("binomial")]),
@@ -178,16 +189,16 @@ fn what_no_curve_fits_is_refused() {
             "`y` must be a column of whole numbers from 0 up for the family \"poisson\", not `loss`, which holds a negative number or a fraction.",
         ),
         (
+            refused(&steps, "x", &["y"], &[gam.clone(), family("binomial")]),
+            "`fit` must be \"glm\" for points that are too few or change too abruptly for a smooth curve, not \"gam\".",
+        ),
+        (
             of("dose", &[glm.clone(), family("poisson")]),
             "`y` must be a column of whole numbers from 0 up for the family \"poisson\", not `dose`, which holds a negative number or a fraction.",
         ),
         (
             of("dose", &[glm.clone(), family("binomial")]),
             "`y` must be a column of logical values, or of 0 and 1, for the family \"binomial\", not `dose`, which holds other numbers.",
-        ),
-        (
-            of("late", &[gam.clone(), family("poisson")]),
-            "`fit` must be \"glm\" for the family \"poisson\", not \"gam\".",
         ),
         (
             refused(&sites(), "x", &["event"], &[glm.clone(), family("poisson")]),
@@ -215,17 +226,24 @@ fn what_no_curve_fits_is_refused() {
 #[test]
 fn the_curves_are_those_of_rtemis_draw() {
     let of = remissions();
-    for (name, fit, x, y) in [
-        ("glm", "glm", "time", "id"),
-        ("gam", "gam", "time", "id"),
-        ("logistic", "glm", "time", "status"),
+    for (name, fit, family, y) in [
+        ("glm", "glm", "gaussian", "id"),
+        ("gam", "gam", "gaussian", "id"),
+        ("logistic", "glm", "binomial", "status"),
+        ("logistic_gam", "gam", "binomial", "status"),
+        ("poisson_gam", "gam", "poisson", "id"),
     ] {
         let mut columns = vec![("time", of.columns()[0].clone())];
         columns.push(match y {
             "status" => ("status", of.columns()[1].clone()),
             _ => ("id", integers(&(1..=23).collect::<Vec<_>>())),
         });
-        let (made, _) = document(&table(columns, vec![]), x, &[y], &[("fit", text(fit))]);
+        let (made, _) = document(
+            &table(columns, vec![]),
+            "time",
+            &[y],
+            &[("fit", text(fit)), ("fit_family", text(family))],
+        );
         let expected = |quantity| -> Vec<f64> {
             let of = drawn_in_r("scatter", name, quantity).into_iter();
             of.map(|x| x.expect("a number")).collect()
@@ -240,7 +258,7 @@ fn the_curves_are_those_of_rtemis_draw() {
                 let distance = (a - b).abs() / if quantity == "x" { 161.0 } else { width };
                 // rtemis.draw calls mgcv with the tolerance that mgcv has by default, which ends
                 // the search for the penalty early: a strict one gives the curve here.
-                let most = if name == "gam" { 1e-4 } else { 1e-9 };
+                let most = if fit == "gam" { 1e-4 } else { 1e-9 };
                 assert!(distance < most, "{name}, {quantity}: {a}, {b}");
             }
         }

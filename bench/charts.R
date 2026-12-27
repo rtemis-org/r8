@@ -67,6 +67,8 @@ drawn <- function(name, y, fit, fit_params = NULL) {
 drawn("glm", seq_len(nrow(aml)), "glm")
 drawn("gam", seq_len(nrow(aml)), "gam")
 drawn("logistic", as.integer(aml[["status"]]), "glm", list(family = "binomial"))
+drawn("logistic_gam", as.integer(aml[["status"]]), "gam", list(family = "binomial"))
+drawn("poisson_gam", seq_len(nrow(aml)), "gam", list(family = "poisson"))
 
 # The correlations of the times, the events, and the arms, by row.
 arms <- cbind(time = aml[["time"]], status = aml[["status"]], arm = as.integer(aml[["x"]]))
