@@ -343,13 +343,6 @@ mod tests {
                 ValueKind::UnnamedList,
                 ValueKind::NamedList,
                 ValueKind::MapKey,
-                ValueKind::Factor { ordered: None },
-                ValueKind::Factor {
-                    ordered: Some(true),
-                },
-                ValueKind::Factor {
-                    ordered: Some(false),
-                },
                 ValueKind::Level,
                 ValueKind::Dense,
                 ValueKind::Sparse,
