@@ -10,20 +10,6 @@ use std::sync::LazyLock;
 use crate::ir::build::{DoubleSpec, character, double, integer, logical, vec};
 use crate::ir::{FieldType, Literal, Param, ParamDef};
 
-/// The options of a fitted line in `@rtemis/draw`, which no function draws. A host that is
-/// given one says so.
-pub const FIT_OPTIONS: [&str; 9] = [
-    "fit",
-    "fit_params",
-    "fit_per_group",
-    "fit_name",
-    "fit_alpha",
-    "n_fit",
-    "se",
-    "se_times",
-    "rsq",
-];
-
 /// The parameters of `draw_scatter()`.
 pub(super) static SCATTER: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
     let mut of = vec![
@@ -37,7 +23,7 @@ pub(super) static SCATTER: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
             ..param(
                 "y",
                 Some(list(text(), 1)),
-                "The column of numbers along the vertical axis, or a list of several, each a series.",
+                "The column of numbers along the vertical axis, or of logical values where `fit` is given; or a list of several, each a series.",
             )
         }),
         optional(column(
@@ -57,6 +43,7 @@ pub(super) static SCATTER: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
             "A column whose value labels a point under the pointer.",
         )),
     ];
+    of.extend(fits());
     of.extend(axes());
     of.extend(points());
     of.extend(legend());
@@ -150,6 +137,44 @@ pub(super) static HISTOGRAM: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
     of
 });
 
+/// The parameters of `draw_density()`.
+pub(super) static DENSITY: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
+    let mut of = vec![
+        parameter("data", None, "The table whose column the chart draws."),
+        column(
+            "x",
+            "The column of numbers whose distribution the curves show.",
+        ),
+        optional(column(
+            "group",
+            "A column whose values give the rows their groups, each with a curve of its own color.",
+        )),
+        option(
+            "mode",
+            Some(choice(&["overlap", "ridge"])),
+            "Where the curves of several groups stand: `\"overlap\"`, the choice if left out, one in front of another; or `\"ridge\"`, each in a row of its own.",
+        ),
+        option(
+            "order",
+            Some(choice(&["input", "mean", "median"])),
+            "The order of the groups: `\"input\"`, the choice if left out, that of `summarize()`; or by falling `\"mean\"` or `\"median\"` of their values.",
+        ),
+    ];
+    of.extend(widths());
+    of.extend([
+        palette(),
+        option(
+            "fill_alpha",
+            Some(number(Some(0.0), None, Some(1.0))),
+            "The opacity of the areas under the curves, from 0 to 1; 0.25 if left out.",
+        ),
+    ]);
+    of.extend(labels("`Density`"));
+    of.push(zoom());
+    of.extend(legend());
+    of
+});
+
 /// The parameters of `draw_bar()`, which name the data by role, so that `horizontal` turns
 /// the picture and no argument changes its meaning.
 pub(super) static BARS: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
@@ -209,8 +234,27 @@ pub(super) static BARS: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
     of
 });
 
-/// The parameters of `draw_boxplot()`, which name the data by role, as those of `draw_bar()`.
+/// The parameters of `draw_boxplot()`.
 pub(super) static BOXES: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
+    let points = "The values that have a point: `\"outliers\"`, the choice if left out, those past the ends of the whiskers; `\"all\"`; or `\"none\"`. A chart draws at most 10,000 of them.";
+    summaries(["box", "boxes"], points, Vec::new())
+});
+
+/// The parameters of `draw_violin()`.
+pub(super) static VIOLINS: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
+    let points = "The values that have a point: `\"none\"`, the choice if left out; `\"outliers\"`, the choice with `show_box`, those farther from the box than 1.5 times its height; or `\"all\"`. A chart draws at most 10,000 of them.";
+    let mut own = vec![flag(
+        "show_box",
+        "Whether each violin has a narrow box of its quartiles.",
+    )];
+    own.extend(widths());
+    summaries(["violin", "violins"], points, own)
+});
+
+/// The parameters of a chart that summarizes numbers by category in shapes named `one` and
+/// `several`, which name the data by role, as those of `draw_bar()`. `points` describes the
+/// option of that name, and the parameters `own` follow it.
+fn summaries([one, several]: [&str; 2], points: &str, own: Vec<ParamDef>) -> Vec<ParamDef> {
     let mut of = vec![
         parameter("data", None, "The table whose columns the chart draws."),
         ParamDef::Full(Param {
@@ -218,29 +262,34 @@ pub(super) static BOXES: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
             ..param(
                 "value",
                 Some(list(text(), 1)),
-                "The column of numbers that the boxes summarize, or a list of several, each with its box.",
+                &format!(
+                    "The column of numbers that the {several} summarize, or a list of several, each with its {one}."
+                ),
             )
         }),
         optional(column(
             "category",
-            "A column whose values name the boxes; one box of every row if left out.",
+            &format!(
+                "A column whose values name the {several}; one {one} of every row if left out."
+            ),
         )),
         optional(column(
             "group",
-            "A column whose values give each category several boxes, each group with its color.",
+            &format!(
+                "A column whose values give each category several {several}, each group with its color."
+            ),
         )),
         flag(
             "horizontal",
-            "Whether the boxes lie, with the categories from top to bottom.",
+            &format!("Whether the {several} lie, with the categories from top to bottom."),
         ),
-        option(
-            "points",
-            Some(choice(&["outliers", "all", "none"])),
-            "The values that have a point: `\"outliers\"`, the choice if left out, those past the ends of the whiskers; `\"all\"`; or `\"none\"`. A chart draws at most 10,000 of them.",
-        ),
+        option("points", Some(choice(&["outliers", "all", "none"])), points),
+    ];
+    of.extend(own);
+    of.extend([
         flag(
             "show_mean",
-            "Whether each box has a mark at the mean of its values.",
+            &format!("Whether each {one} has a mark at the mean of its values."),
         ),
         option(
             "order",
@@ -251,7 +300,7 @@ pub(super) static BOXES: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
         option(
             "fill_alpha",
             Some(number(Some(0.0), None, Some(1.0))),
-            "The opacity of the boxes, from 0 to 1; 0.25 if left out.",
+            &format!("The opacity of the {several}, from 0 to 1; 0.25 if left out."),
         ),
         option(
             "point_size",
@@ -280,17 +329,56 @@ pub(super) static BOXES: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
         ),
         option("title", Some(text()), "The title of the chart."),
         zoom(),
-    ];
+    ]);
     of.extend(legend());
     of
+}
+
+/// The parameters of `draw_heatmap()`.
+pub(super) static HEATMAP: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
+    vec![
+        parameter(
+            "data",
+            None,
+            "The table whose columns the chart draws, with one row for each cell.",
+        ),
+        column("x", "The column whose values name the columns of cells."),
+        column("y", "The column whose values name the rows of cells."),
+        column(
+            "value",
+            "The column of numbers that gives each cell its color.",
+        ),
+        flag(
+            "symmetric",
+            "Whether the row of `a` and `b` fills the cell of `b` and `a` too, as for the table of `pairwise_cor()`, which has one row for each pair of columns. A cell of the diagonal without a row stays empty.",
+        ),
+        flag("show_values", "Whether each cell shows its number."),
+        option(
+            "value_digits",
+            Some(integer(Some(0.0), Some(20.0), None, true).expect("the type of a count")),
+            "The decimals of the numbers; 2 if left out, or 0 where every number is whole.",
+        ),
+        option(
+            "value_limits",
+            None,
+            "The numbers at the two ends of the color scale, such as `[-1, 1]`; the range of the numbers if left out.",
+        ),
+        option(
+            "colormap",
+            Some(list(text(), 2)),
+            "Two or more colors of the scale, from low to high.",
+        ),
+        option(
+            "square_cells",
+            Some(logical()),
+            "Whether the cells are squares; if left out, where the rows and the columns are as many.",
+        ),
+        option("title", Some(text()), "The title of the chart."),
+    ]
 });
 
 /// The parameters of `draw_survival()`.
 pub(super) static SURVIVAL: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
-    let shown = |name, description: &str| {
-        let description = format!("{description} `true` if left out.");
-        option(name, Some(logical()), &description)
-    };
     let mut of = vec![
         parameter("data", None, "The table whose columns the chart draws."),
         column(
@@ -322,6 +410,7 @@ pub(super) static SURVIVAL: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
             None,
             "A time, or a list of them, at which each curve is labeled with its percent, such as `[12, 24]`.",
         ),
+        show_caption(),
         flag(
             "risk_table",
             "Whether to write under the chart how many rows of each group reach a time without the event.",
@@ -408,6 +497,45 @@ fn limits() -> [ParamDef; 3] {
     ]
 }
 
+/// The options of the curves fitted to points.
+fn fits() -> [ParamDef; 7] {
+    [
+        option(
+            "fit",
+            Some(choice(&["glm", "gam"])),
+            "The curve through the points: `\"glm\"`, a straight line, or `\"gam\"`, a smooth curve: a cubic regression spline whose smoothness restricted maximum likelihood (REML) selects.",
+        ),
+        option(
+            "fit_family",
+            Some(choice(&["gaussian", "binomial", "poisson"])),
+            "The distribution of `y`: `\"gaussian\"`, the choice for numbers; `\"binomial\"`, that for logical values, whose curve is a probability; or `\"poisson\"`, for counts.",
+        ),
+        shown("fit_per_group", "Whether each group has its own curve."),
+        shown(
+            "show_ci",
+            "Whether each curve has a band, the pointwise 95% confidence interval of its mean, by Student's t distribution for `\"gaussian\"` and the normal distribution for the others.",
+        ),
+        option(
+            "ci_opacity",
+            Some(number(Some(0.0), None, Some(1.0))),
+            "The opacity of the bands, from 0 to 1; 0.25 if left out.",
+        ),
+        flag(
+            "rsq",
+            "Whether the legend states the part of the variance that each curve explains, for `\"gaussian\"` alone.",
+        ),
+        show_caption(),
+    ]
+}
+
+/// The switch of the line under a chart that says what its curves and bands are.
+fn show_caption() -> ParamDef {
+    shown(
+        "show_caption",
+        "Whether a line under the chart says what the curves and their bands are.",
+    )
+}
+
 /// The options of points.
 fn points() -> Vec<ParamDef> {
     vec![
@@ -453,6 +581,22 @@ fn points() -> Vec<ParamDef> {
             "The color of that line; gray if left out.",
         ),
         zoom(),
+    ]
+}
+
+/// The options of the bandwidth of a density.
+fn widths() -> [ParamDef; 2] {
+    [
+        option(
+            "bandwidth",
+            Some(number(None, Some(0.0), None)),
+            "How far each value spreads, in its own unit: the standard deviation of the normal curve around it; if left out, Silverman's rule of thumb gives each group its own.",
+        ),
+        option(
+            "adjust",
+            Some(number(None, Some(0.0), None)),
+            "The factor that multiplies the bandwidth, such as 0.5 for more detail or 2 for a smoother curve; 1 if left out.",
+        ),
     ]
 }
 
@@ -525,6 +669,12 @@ fn option(name: &str, ty: Option<FieldType>, description: &str) -> ParamDef {
 
 fn flag(name: &str, description: &str) -> ParamDef {
     let description = format!("{description} `false` if left out.");
+    option(name, Some(logical()), &description)
+}
+
+/// A flag that is set where the call leaves it out.
+fn shown(name: &str, description: &str) -> ParamDef {
+    let description = format!("{description} `true` if left out.");
     option(name, Some(logical()), &description)
 }
 

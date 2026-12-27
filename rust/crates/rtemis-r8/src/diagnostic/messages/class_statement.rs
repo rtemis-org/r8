@@ -8,7 +8,8 @@ use super::{Fact, FactError, FactProblem, FactSource, ReceivedClause, Requiremen
 use crate::diagnostic::call::type_text;
 use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion, one_line};
 use crate::ir::FieldType;
-use crate::problem::{Syntax, and_list};
+use crate::message::more_items;
+use crate::problem::{Syntax, and_list, or_list};
 use crate::rules::ParseFault;
 
 /// What a class statement declares, the fact `of`: `"struct"`, `"table"`, `"enum"`, or
@@ -422,6 +423,90 @@ messages! {
             false => format!("compute with {noun}: `{make} {} ...`", m.operator),
         }
     }];
+
+    /// A `Categorical` or an `Ordinal` is compared by `==` with a text, a list, a tuple, an
+    /// array, or a number.
+    LabelsEquality = "labels_equality" {
+        /// The value is an `Ordinal`.
+        ordered: bool,
+        /// The class of the other object.
+        class: String,
+        /// The other object, where it is a short text.
+        text: Option<String>,
+    }
+    |m, s| format!(
+        "`==` must compare {0} with {0}, not with an object of the class `{1}`.",
+        labels(m.ordered), m.class
+    ),
+    suggests [match &m.text {
+        Some(text) => format!("compare each item: `[item == {} for item in x]`", s.string(text)),
+        None => "compare each item: `[a == b for a, b in zip(x, y)]`".to_string(),
+    }];
+
+    /// An operator of an order is applied to a `Categorical` or an `Ordinal`.
+    LabelsOperator = "labels_operator" {
+        /// The value is an `Ordinal`.
+        ordered: bool,
+        /// The operator.
+        operator: String,
+    }
+    |m, _s| match m.ordered {
+        true => format!("The operator `{}` applies to the items of an `Ordinal`, not to the whole object.", m.operator),
+        false => format!("The operator `{}` does not apply to a `Categorical`, whose levels are not ranked.", m.operator),
+    },
+    suggests [match m.ordered {
+        true => format!("compare each item: `[a {} b for a, b in zip(x, y)]`", m.operator),
+        false => "use `r8.Ordinal`, whose levels are ranked, and its type `r8.type_factor(levels, ordered=True)`".to_string(),
+    }];
+
+    /// A `Categorical` or an `Ordinal` is read as an array.
+    LabelsArray = "labels_array" {
+        /// The value is an `Ordinal`.
+        ordered: bool,
+    }
+    |m, _s| format!("An array must be made of the codes or of the labels of {}, not of the whole object.", labels(m.ordered)),
+    suggests [
+        "write `np.asarray(x.codes)` for the codes, each the position of its level from 0".to_string(),
+        "write `np.asarray(list(x))` for the labels".to_string(),
+    ];
+
+    /// An item of an `Ordinal` is compared with a text that names no level, or made of one.
+    LevelUnknown = "level_unknown" {
+        /// The text.
+        label: String,
+        /// The first levels, in order.
+        levels: Vec<String>,
+        /// The number of all levels.
+        count: u64,
+        /// The item is made, not compared.
+        made: bool,
+    }
+    |m, s| {
+        let mut levels: Vec<String> = m.levels.iter().map(|l| s.string(l)).collect();
+        let more = m.count.saturating_sub(levels.len() as u64);
+        if more > 0 {
+            levels.push(more_items(more));
+        }
+        let (levels, label) = (or_list(&levels), s.string(&m.label));
+        match m.made {
+            true => format!("`label` must be one of the levels {levels}, not {label}."),
+            false => format!("An item of an `Ordinal` must be compared with one of its levels, {levels}, not with {label}."),
+        }
+    };
+
+    /// Items of two orders of levels are compared.
+    LevelsDiffer = "levels_differ" {}
+    |_m, _s| "Two items of an `Ordinal` must have the same levels in the same order to be compared.".to_string(),
+    suggests ["make both of the same levels: `r8.Ordinal(list(y), levels=x.levels)`".to_string()];
+}
+
+/// The class of the values of a factor, with its article.
+fn labels(ordered: bool) -> &'static str {
+    if ordered {
+        "an `Ordinal`"
+    } else {
+        "a `Categorical`"
+    }
 }
 
 /// Two annotations as a message shows them: each class of R8 by its name, and by its

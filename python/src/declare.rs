@@ -34,7 +34,7 @@ use rtemis_r8::ir::build::{
 use rtemis_r8::ir::{self, RuleDef, TypeDef};
 use rtemis_r8::layout::declaration::{type_label, type_text as declared_text, variant_text};
 use rtemis_r8::name::{Name, QualifiedName};
-use rtemis_r8::problem::{Annotation, PythonSyntax, annotation, class_name};
+use rtemis_r8::problem::{Annotation, PythonSyntax, annotation, class_name, column_annotation};
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::{ExprPlace, TypeLookup};
 use rtemis_r8::text::{Text, notebook_html};
@@ -475,8 +475,7 @@ struct Call<'a> {
 }
 
 /// The type of the field or the column `f` of the class `class`, which declares `of`, whose
-/// annotation is the one as which it reads: for a column, a `Vec` of the reading of its
-/// type.
+/// annotation is the one as which it reads: for a column, that of its cells together.
 fn type_of(
     py: Python<'_>,
     f: &Stated<'_>,
@@ -527,7 +526,16 @@ fn type_of(
             },
         ));
     };
-    let Some(expected) = annotation(&ty, &*registry().snapshot()) else {
+    let docs = &*registry().snapshot();
+    let expected = match of {
+        Declares::Table => column_annotation(&ty, docs),
+        _ => annotation(&ty, docs),
+    };
+    let Some(expected) = expected else {
+        // No column holds such a type, which the core refuses in every host.
+        if of == Declares::Table {
+            return Ok(ty);
+        }
         return Err(unbuilt_error(
             py,
             Unbuilt::Field {
@@ -537,10 +545,6 @@ fn type_of(
                 of,
             },
         ));
-    };
-    let expected = match of {
-        Declares::Table => Annotation::Vec(vec![expected]),
-        _ => expected,
     };
     match given_annotation {
         Some(a) if a.states(&expected) => Ok(ty),

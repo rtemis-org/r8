@@ -2,6 +2,7 @@
 //! with a descriptor.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::io::{Read, Seek};
 use std::sync::Arc;
 
@@ -51,7 +52,7 @@ impl Table {
     ) -> Result<(Table, Notes), Error> {
         let q = &reader.contents().type_name.clone();
         let refused = |why: TableError| why.of_named(READS, q, None);
-        let taken = taken(reader.contents(), columns, docs).map_err(refused)?;
+        let taken = taken(reader.contents(), columns, docs, ExtractCall::Read).map_err(refused)?;
         let rows = taken.table.rows as usize;
         let (order, taken) = (taken.order, taken.made);
         let read = order.iter().map(|&k| column(reader.column(k), rows));
@@ -76,7 +77,7 @@ impl Table {
         docs: &Snapshot,
     ) -> Result<Table, Error> {
         let refused = |why: TableError| why.of_named(READS, &contents.type_name, None);
-        let taken = taken(contents, columns, docs).map_err(refused)?;
+        let taken = taken(contents, columns, docs, ExtractCall::Read).map_err(refused)?;
         let columns = taken.order.iter().map(|&k| {
             let c = &taken.table.columns[k];
             empty_column(c.form.kind, &c.ty)
@@ -85,9 +86,11 @@ impl Table {
         taken.made.of_columns(0, columns).map_err(refused)
     }
 
-    /// `(descriptor, names, rows, columns, declarations, settings) -> (table, notes)`:
-    /// the table that `d` describes, of the cells `columns` that a table file holds
-    /// under `names`, each read as [`Descriptor::declared_columns()`] declares it.
+    /// `(descriptor, names, is_part, rows, columns, declarations, settings) -> (table,
+    /// notes)`: the table that `d` describes, of the cells `columns` that a table file
+    /// holds under `names`, each read as [`Descriptor::declared_columns()`] declares it.
+    /// With `is_part`, `names` are some of the columns described, and the result is what
+    /// [`super::Table::select()`] gives of the whole table, with its notes.
     ///
     /// The table has the type, the facts, and the rules of the descriptor, under the
     /// declarations of `docs` or the descriptor's own, as [`Table::from_file()`]
@@ -98,6 +101,7 @@ impl Table {
     pub fn from_descriptor(
         d: &Descriptor,
         names: &[&str],
+        is_part: bool,
         rows: usize,
         columns: Vec<OwnedColumn>,
         docs: &Snapshot,
@@ -106,17 +110,37 @@ impl Table {
         const READS: Option<&str> = Some("R8::read_table");
         let q = &d.contents().type_name;
         let refused = |why: TableError| why.of_named(READS, q, None);
-        d.check_shape(names, rows as u64)
-            .map_err(|e| refused(e.into()))?;
-        let of = declared(d.contents(), docs).map_err(refused)?;
-        let names = Arc::new(names.iter().copied().collect::<ColumnNames>());
-        let meta = Arc::new(d.table().metadata.clone());
-        let def = &of.def().columns;
-        let made = Table::of_type(Some(of.clone()), def, rows, names, columns, meta);
-        let made = made.map_err(TableError::Parts).map_err(refused)?;
-        d.check_cells(OwnedView::new(&made), &of, settings.threads)
-            .map_err(|e| refused(e.into()))?;
-        let notes = checked(&made, &of, READS)?;
+        let shape = match is_part {
+            true => d.check_rows(rows as u64),
+            false => d.check_shape(names, rows as u64),
+        };
+        shape.map_err(|e| refused(e.into()))?;
+        let asked = is_part.then_some(names);
+        let taken = taken(d.contents(), asked, docs, ExtractCall::ReadTable).map_err(refused)?;
+        // The columns in the order of the result, which declared columns begin.
+        let columns = match is_part {
+            true => {
+                let mut given: HashMap<&str, OwnedColumn> =
+                    names.iter().copied().zip(columns).collect();
+                let of = |&k: &usize| given.remove(&*taken.table.columns[k].name);
+                taken.order.iter().filter_map(of).collect()
+            }
+            false => columns,
+        };
+        let taken = taken.made;
+        let made = taken.of_columns(rows, columns).map_err(refused)?;
+        d.check_cells(
+            OwnedView::new(&made),
+            taken.of.name(),
+            &taken.of,
+            settings.threads,
+        )
+        .map_err(|e| refused(e.into()))?;
+        let notes = Notes {
+            rules_dropped: taken.rules_dropped,
+            type_changed: taken.type_changed,
+            ..checked(&made, &taken.of, READS)?
+        };
         Ok((made, notes.of(q)))
     }
 }
@@ -149,11 +173,13 @@ impl Made {
     }
 }
 
-/// The columns `asked`, every one where `None`, of the table that `contents` states.
+/// The columns `asked`, every one where `None`, of the table that `contents` states, for
+/// the read `call`.
 fn taken<'c>(
     contents: &'c Contents,
     asked: Option<&[&str]>,
     docs: &Snapshot,
+    call: ExtractCall,
 ) -> Result<Taken<'c>, TableError> {
     let q = &contents.type_name;
     let (TypeDef::Table(def), Some(table)) = (contents.def(), &contents.table) else {
@@ -181,7 +207,7 @@ fn taken<'c>(
         &|i| Cow::Borrowed(names.get(i)),
         &at,
         Rows::Every,
-        ExtractCall::Read,
+        call,
     )
     .expect("the type of a raven finds itself");
     let of = match keeps_type {

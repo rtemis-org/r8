@@ -1777,6 +1777,41 @@
           }
         ]
       }
+    },
+    {
+      "id": "some-columns-of-a-text",
+      "description": "A read of some columns takes those that `chosen` names: a column without a name, a name that two columns have, and a text that does not read are no error in a column that is left out.",
+      "op": "read",
+      "input": {
+        "text": "id,crp,,crp,n\na,x,1,2,3\nb,NA,1,2,4\n"
+      },
+      "options": {
+        "infer_types": "strict",
+        "columns": {
+          "id": "character"
+        },
+        "chosen": ["n", "id"]
+      },
+      "expect": {
+        "columns": {
+          "n": {
+            "kind": "integer",
+            "cells": [
+              3,
+              4
+            ]
+          },
+          "id": {
+            "kind": "character",
+            "cells": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "unread": [],
+        "replaced": []
+      }
     }
   ]
 }

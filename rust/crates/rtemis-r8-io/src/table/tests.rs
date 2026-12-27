@@ -946,3 +946,127 @@ fn a_start_takes_the_types_of_a_descriptor_and_of_a_schema() {
         Err("file_missing".into())
     );
 }
+
+/// A choice of columns comes before every other argument: the table has the columns named,
+/// in the order given, a column left out refuses nothing, and an argument by column and a
+/// type meet the columns named alone. A line is held against the whole header.
+#[test]
+fn a_choice_of_columns_comes_first() {
+    let dir = Dir::new("choice");
+    let path = dir.file("a.csv", "id,crp,,crp,n\na,x,1,2,3\nb,NA,1,2,4\n");
+    for infer in [InferTypes::Strict, InferTypes::Smart] {
+        let (x, _) = read(
+            &path,
+            None,
+            options().columns(["n", "id"]).infer_types(infer),
+        )
+        .unwrap();
+        assert_eq!(
+            (names(&x), kinds(&x)),
+            (vec!["n", "id"], vec!["integer", "character"])
+        );
+        let OwnedColumn::Integer(n) = &x.columns()[0] else {
+            panic!("integers")
+        };
+        assert_eq!(n[..], [3, 4]);
+    }
+    let code = |o| read(&path, None, o).unwrap_err().code().to_string();
+    assert_eq!(code(options()), "header_unnamed");
+    assert_eq!(code(options().columns(["idd"])), "unknown_column");
+    assert_eq!(code(options().columns(["crp"])), "index_ambiguous");
+    assert_eq!(
+        code(options().columns(["n"]).keep_text_in(["id"])),
+        "unknown_column"
+    );
+    let (x, _) = read_start(&path, options().columns(["n"]));
+    assert_eq!(x, "n");
+    let short = dir.file("b.csv", "id,crp\na,1\nb\n");
+    assert_eq!(
+        read(&short, None, options().columns(["id"]))
+            .unwrap_err()
+            .code(),
+        "lines_unequal"
+    );
+    // The type of the read meets the columns named: a required one is missing.
+    let of = dir.file("c.csv", "id,crp,site\na,0.3,b\n");
+    let ty = labs(false);
+    let refused = read(&of, Some(&ty), options().columns(["id", "crp"])).unwrap_err();
+    let refused = format!("{refused:#}");
+    assert!(refused.contains("site"), "{refused}");
+    let all = options().columns(["site", "crp", "id"]);
+    assert_eq!(
+        names(&read(&of, Some(&ty), all).unwrap().0),
+        ["id", "crp", "site"]
+    );
+}
+
+/// The columns that a start of the file gives, joined by commas.
+fn read_start(path: &Path, o: ReadTableOptions) -> (String, bool) {
+    let start = read_table_start(path, &o, 1024).unwrap();
+    (names(&start.table).join(","), start.is_guessed)
+}
+
+/// Of a file with a descriptor a choice gives what a selection of the whole table gives,
+/// its type and its rules, and checks the cells of the columns named alone.
+#[test]
+fn a_choice_of_a_described_file_is_a_selection_of_its_table() {
+    let dir = Dir::new("choice-described");
+    let (x, path) = described(&dir, "x.csv");
+    let every = names(&x);
+    for asked in [vec![every[1]], vec![every[2], every[0]], every.clone()] {
+        let (y, notes) = read(&path, None, options().columns(asked.clone())).unwrap();
+        let (z, of) = x.select(&asked, &Settings::default()).unwrap();
+        assert_eq!((names(&y), y.type_name()), (names(&z), z.type_name()));
+        assert_eq!((y.metadata(), y.columns()), (z.metadata(), z.columns()));
+        let mut changed = of.type_changed;
+        if let Some(c) = &mut changed {
+            c.function = "R8::read_table".to_string();
+        }
+        assert_eq!(
+            (notes.rules_dropped, notes.type_changed),
+            (of.rules_dropped, changed)
+        );
+        let start = read_table_start(&path, &options().columns(asked), 1024).unwrap();
+        assert_eq!(names(&start.table), names(&z));
+    }
+    let text = std::fs::read_to_string(&path).unwrap();
+    let last = text.trim_end().rfind(',').unwrap();
+    std::fs::write(&path, format!("{}\n", &text[..=last])).unwrap();
+    let last = every.last().unwrap();
+    assert!(read(&path, None, options().columns([every[0]])).is_ok());
+    let refused = read(&path, None, options().columns([*last])).unwrap_err();
+    assert_eq!(refused.code(), "descriptor_cells");
+}
+
+/// The columns of a file that no read takes are listed with their forms, those of a choice
+/// alone, and a file of texts has none.
+#[cfg(feature = "parquet")]
+#[test]
+fn the_columns_that_do_not_read_are_listed() {
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/arrow_unread.parquet"
+    );
+    let of = |o: ReadTableOptions| {
+        let columns = unread_columns(file, &o).unwrap();
+        let columns = columns
+            .into_iter()
+            .map(|c| format!("{}: {}", c.name, c.form));
+        columns.collect::<Vec<_>>()
+    };
+    assert_eq!(
+        of(options()),
+        ["s: a nested group", "l: a nested group", "ts: INT96"]
+    );
+    assert_eq!(of(options().columns(["ts", "x"])), ["ts: INT96"]);
+    let (x, _) = read(Path::new(file), None, options().columns(["x", "id"])).unwrap();
+    assert_eq!((names(&x), x.rows()), (vec!["x", "id"], 2));
+    let dir = Dir::new("unread");
+    assert!(
+        unread_columns(dir.file("a.csv", "a\n1\n"), &options())
+            .unwrap()
+            .is_empty()
+    );
+    let absent = unread_columns(dir.0.join("no.parquet"), &options()).unwrap_err();
+    assert_eq!(absent.code(), "file_missing");
+}

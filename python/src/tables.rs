@@ -6,7 +6,6 @@
 
 use std::sync::Arc;
 
-use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{PyAttributeError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -14,7 +13,7 @@ use pyo3::types::{PyDict, PyString, PyTuple, PyType};
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::messages::class_statement::{
-    ColumnAttribute, Declares, FieldsUnnamed, Unbuilt, class_changed,
+    ColumnAttribute, Declares, FieldsUnnamed, class_changed,
 };
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, value_refusal};
 use rtemis_r8::identity::Digest;
@@ -23,7 +22,7 @@ use rtemis_r8::ir::{ColumnDef, FieldType};
 use rtemis_r8::layout::LayoutOptions;
 use rtemis_r8::layout::declaration::type_text;
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::problem::{PythonSyntax, Segment, annotation};
+use rtemis_r8::problem::{PythonSyntax, Segment};
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::table::owned::{ConvertOptions, OwnedColumn, Table, TableError, TableType};
 use rtemis_r8::text::{Text, notebook_html};
@@ -31,13 +30,12 @@ use rtemis_r8::validate::{Change, Options, RuleCache, ValueError, check_argument
 use rtemis_r8::value::Cell;
 
 use crate::capture::{Node, Refused, capture_held, table_as_shown};
-use crate::declare::{
-    attributes_of, declined_record, equality, first_bytes, registry, unbuilt_error,
-};
+use crate::categorical::column_object;
+use crate::declare::{attributes_of, declined_record, equality, first_bytes, registry};
 use crate::given::{Arg, Columns};
 use crate::operations::{own_type, unknown_column};
-use crate::table::{Column, Items};
 use crate::value::{held_class, invalid, raised, report, undeclared};
+use crate::view::without_kind;
 use crate::{argument_problem, coded, exception};
 
 /// The declaration of a class of `r8.Table`: the table type, and the keyword by which a
@@ -232,6 +230,19 @@ fn length(n: &Node) -> Option<usize> {
     }
 }
 
+/// The type of the cells `n` of the column `name` by their own class ([`own_type()`]):
+/// logicals where each is `None`. Cells of a class that no column holds are refused.
+fn type_of_cells(py: Python<'_>, d: &TableType, name: &str, n: &Node) -> PyResult<FieldType> {
+    if let Some(ty) = own_type(n) {
+        return Ok(ty);
+    }
+    let Some(f) = without_kind(n) else {
+        return Ok(with_na(FieldType::Logical, true));
+    };
+    let path = vec![Segment::Field(name.into())];
+    Err(refused_table(py, d, &[ValueError::of_form(f, path)]))
+}
+
 /// The cells `n` of the column `name`, which the open type `d` does not declare, stored
 /// as their own class: logicals where no cell states one.
 fn undeclared_column(py: Python<'_>, d: &TableType, name: &str, n: Node) -> PyResult<Node> {
@@ -239,7 +250,7 @@ fn undeclared_column(py: Python<'_>, d: &TableType, name: &str, n: Node) -> PyRe
         return Ok(n);
     }
     let rows = length(&n).unwrap_or(0);
-    let own = own_type(&n).unwrap_or_else(|| with_na(FieldType::Logical, true));
+    let own = type_of_cells(py, d, name, &n)?;
     let (made, _) = column_of(py, d, name, &n, own, rows, Options::default())?;
     Ok(Cell::column(made).map_or(n, Node::Held))
 }
@@ -255,19 +266,24 @@ fn column_of(
     rows: usize,
     options: Options,
 ) -> PyResult<(OwnedColumn, Vec<Change>)> {
-    let whole = FieldType::Vec {
-        element: Box::new(ty),
-        min_length: None,
-        max_length: None,
-        unique: false,
+    // The cells of a factor are one value of its type.
+    let whole = match ty.factor_parts() {
+        Some(_) => ty,
+        None => FieldType::Vec {
+            element: Box::new(ty),
+            min_length: None,
+            max_length: None,
+            unique: false,
+        },
     };
     let (v, cache) = (Arg::new(n), &mut RuleCache::default());
     let found = check_argument_access(v, name, &whole, &d.snapshot(), cache, options);
     if !found.errors.is_empty() {
         return Err(refused_table(py, d, &found.errors));
     }
-    let FieldType::Vec { element, .. } = &whole else {
-        unreachable!()
+    let element = match &whole {
+        FieldType::Vec { element, .. } => element,
+        ty => ty,
     };
     let made = OwnedColumn::from_access(v, element, rows);
     let made = made.map_err(|e| unmade(py, d, e.why(), &e.diagnostic(&PythonSyntax)))?;
@@ -288,9 +304,6 @@ pub(crate) fn cells_of(
     let (py, d) = (x.py(), of.table_type());
     let n = captured(d, name, x)?;
     let def = d.def().columns.iter().find(|c| c.name.as_str() == name);
-    if let Some(c) = def {
-        is_built(py, c)?;
-    }
     if let Node::Held(Cell::Column(x)) = n {
         return Ok((Arc::unwrap_or_clone(x), Vec::new()));
     }
@@ -300,8 +313,7 @@ pub(crate) fn cells_of(
         stored.or_else(|| of.columns()[i].kind().default_type())
     };
     let ty = def.map(|c| &c.ty).or(stated).cloned().or_else(held);
-    let ty = ty.or_else(|| own_type(&n));
-    let ty = ty.unwrap_or_else(|| with_na(FieldType::Logical, true));
+    let ty = ty.map_or_else(|| type_of_cells(py, d, name, &n), Ok)?;
     column_of(
         py,
         d,
@@ -311,15 +323,6 @@ pub(crate) fn cells_of(
         length(&n).unwrap_or(0),
         options.of_check(),
     )
-}
-
-/// Refuses the column `c` where Python does not build its type yet.
-fn is_built(py: Python<'_>, c: &ColumnDef) -> PyResult<()> {
-    if annotation(&c.ty, &*registry().snapshot()).is_some() {
-        return Ok(());
-    }
-    let (name, ty, of) = (c.name.as_str(), &c.ty, Declares::Table);
-    Err(unbuilt_error(py, Unbuilt::Read { name, ty, of }))
 }
 
 /// The refusal of a table or a column that the core does not make.
@@ -347,9 +350,6 @@ fn made(
         let own = at.or_else(|| defs.iter().position(|c| c.name.as_str() == key));
         let def = own.map(|i| &defs[i]);
         let name = def.map_or(key, |c| c.name.to_string());
-        if let Some(c) = def {
-            is_built(py, c)?;
-        }
         let mut n = captured(&d.of, &name, &x)?;
         if def.is_none() && d.of.def().open {
             n = undeclared_column(py, &d.of, &name, n)?;
@@ -442,8 +442,8 @@ impl TableValue {
         self.0.names().iter().collect()
     }
 
-    /// The column `name`, a name or the key of a column ([`ColumnKey`]), as a `Vec` that
-    /// shares the cells of the table. Raises
+    /// The column `name`, a name or the key of a column ([`ColumnKey`]), as a `Vec`, or as
+    /// a `Categorical` or an `Ordinal` for a factor, that shares the cells of the table. Raises
     /// `ColumnNotFoundError` for a name that no column has.
     fn __getitem__<'py>(&self, name: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
         let (py, x) = (name.py(), &*table_as_shown(&self.0));
@@ -459,9 +459,6 @@ impl TableValue {
                 &unknown_column(x.names(), name).record(&PythonSyntax),
             ));
         };
-        let of = Declares::Table;
-        let defs = &x.table_type().def().columns;
-        let def = defs.iter().find(|c| c.name.as_str() == name);
         if let Some(refused) = x.read_refusal(i) {
             let d = Diagnostic::refusal(&refused, &PythonSyntax);
             return Err(exception::<PyTypeError>(
@@ -470,17 +467,7 @@ impl TableValue {
                 d.render(&PythonSyntax),
             ));
         }
-        let cells = &x.columns()[i];
-        if let OwnedColumn::Factor(_) = cells {
-            let ty = x.metadata().stored_type(i).or(def.map(|c| &c.ty));
-            let open = FieldType::FactorOpen {
-                ordered: false,
-                missing: false,
-            };
-            let ty = ty.unwrap_or(&open);
-            return Err(unbuilt_error(py, Unbuilt::Read { name, ty, of }));
-        }
-        Column::of_field(Items::Column(cells.clone())).into_bound_py_any(py)
+        column_object(py, x.columns()[i].clone())
     }
 
     /// Refuses `x.age` of a column, which `x["age"]` reads, and any other name as Python

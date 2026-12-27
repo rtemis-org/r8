@@ -44,7 +44,9 @@
 #'
 #' @section Rows:
 #' A rule of a [new_table_type()] or a [type_table()] reads the cells of one row by the
-#' names of the columns; the cell of a factor is its label. A rule also chooses the
+#' names of the columns; the cell of a factor is its label. The cells of an ordered
+#' factor compare by the order of its levels, with a level, as in `stage > "II"`, or with
+#' another factor of the same levels. A rule also chooses the
 #' rows of a table ([r8filter()]), and then the aggregates of [calc()] read whole
 #' columns. `pmin()` and `pmax()` are of the cells of a row.
 #'
@@ -95,11 +97,13 @@
 #' `log2()`, `log1p()`, `exp()`, `floor()`, `ceiling()`, `trunc()`, `round()`,
 #' `as_integer()`, `as_double()`,
 #' `min()`, `max()`, `pmin()`, `pmax()`, `sum()`, `mean()`, `median()`,
-#' `quantile()`, `sd()`, `var()`, `cor()`, `n()`, `count()`, `na_count()`, `n_distinct()`,
+#' `quantile()`, `sd()`, `var()`, `cor()`, `rank()`, `row_number()`, `n()`, `count()`,
+#' `na_count()`, `n_distinct()`,
 #' `first()`, `last()`, `all()`, `any()`, `subset()`, `is_subsequence()`,
 #' `disjoint()`, `in_bounds()`, `non_decreasing()`, `non_increasing()`,
 #' `paste0()` or `concat()`, `c()` of constants, `NA`, and `val()`; in an
-#' expression of [calc()], [each()]. `na.rm = TRUE` in an aggregate other than `n()` and `na_count()`
+#' expression of [calc()], [each()]. `na.rm = TRUE` in an aggregate other than `n()`,
+#' `na_count()`, `rank()`, and `row_number()`
 #' leaves out the missing cells of a table's column.
 #'
 #' `contains(x, part)`, `starts_with(x, prefix)`, and `ends_with(x, suffix)` search the strings
@@ -941,7 +945,7 @@ each_call <- function(s) {
 #'   `last()`, `pmin()`, `pmax()`, `if`, and `coalesce()`).
 #' * Double: a double operand, a double constant (`1`), `/`, `^`, a root, a
 #'   logarithm, `exp()`, the roundings, `mean()`, `median()`, `quantile()`,
-#'   `sd()`, `var()`, `cor()`, `as_double()`, and `parse_double()`.
+#'   `sd()`, `var()`, `cor()`, `rank()`, `as_double()`, and `parse_double()`.
 #' * An integer outside R's integers is an error of its row; `as_double(x) * y`
 #'   computes in doubles.
 #'
@@ -961,7 +965,7 @@ each_call <- function(s) {
 #'   `abs()`, `floor()`, `ceiling()`, `trunc()`, `round()`, `pmin()`, `pmax()`,
 #'   `if`, and `coalesce()`.
 #' * No unit: `*`, `/`, `^`, `sqrt()`, the logarithms, `exp()`, `sign()`,
-#'   `var()`, `cor()`, and the counts.
+#'   `var()`, `cor()`, `rank()`, `row_number()`, and the counts.
 #'
 #' @section Aggregates:
 #' An aggregate reads whole columns: over all rows, or over the rows of each group
@@ -981,6 +985,13 @@ each_call <- function(s) {
 #'   Pearson's, or Spearman's, of the ranks, with `coefficient = "spearman"`. R's `method`
 #'   and `use` are refused, with `coefficient` and `na.rm` in their place.
 #'   [r8pairwise_cor()] gives a table with one row for each pair of columns.
+#' * `rank(x)`: the place of each cell of `x` in ascending order, from 1, as a double, one
+#'   value for each row: `calc(rank(crp))` in [r8set()], and `rule(rank(-crp) <= 3)` in
+#'   [r8filter()] for the three largest. Equal cells have the mean of their places. `x` holds
+#'   numbers, dates, or date-times, or is an ordered factor.
+#' * `row_number()`: the number of each row in the order of the table, from 1, as an integer,
+#'   one value for each row: `r8set(x, calcs(nth = row_number()), by = "id")` numbers the rows
+#'   of each `id`. It takes no argument, and numbers the rows with missing cells too.
 #' * `min()` and `max()`: the least and the greatest value of one column. `pmin()`
 #'   and `pmax()` compare the cells of each row, over several columns.
 #' * `first()` and `last()`: the cell of the first and the last row, of the
@@ -992,6 +1003,9 @@ each_call <- function(s) {
 #'   `last()` of a missing first or last cell.
 #' * `na.rm = TRUE` leaves the missing cells out, and `na_count()` takes none. `cor()`
 #'   leaves out the rows where one of its two columns is missing or `NaN`.
+#' * `rank()` of a missing cell is missing, and that of `NaN` is `NaN`. Neither counts among
+#'   the places of the others, as with `na.last = "keep"` of R's `rank()`, so `rank()` takes
+#'   no `na.rm`.
 #' * With no cell left, `sum()`, `n_distinct()`, and `na_count()` are 0, and the
 #'   others are missing, as are `sd()` and `var()` of one cell. `cor()` is missing for
 #'   fewer than two rows, and where the numbers of a column are all equal.

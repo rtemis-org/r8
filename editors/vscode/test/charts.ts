@@ -19,6 +19,26 @@ export const CHARTS = {
     },
     texts: ["south", "north", "Age", "CRP (mg/L)"],
   },
+  "scatter with a fit": {
+    document: {
+      type: "scatter",
+      data: {
+        columns: { dose: [1, 2, 3], crp: [3, 5, 6] },
+        fits: [
+          {
+            y: "crp",
+            x: [1, 2, 3],
+            fitted: [3.2, 4.7, 6.2],
+            lower: [0.5, 3.1, 3.5],
+            upper: [5.9, 6.3, 8.9],
+            rsq: 0.964,
+          },
+        ],
+      },
+      config: { x: "dose", y: ["crp"], fit: "glm", rsq: true, caption: "Linear fit" },
+    },
+    texts: ["Fit (R² = 0.964)"],
+  },
   line: {
     document: {
       type: "line",
@@ -57,6 +77,19 @@ export const CHARTS = {
     },
     texts: ["2026", "Apr", "Jul", "Oct", "Visit", "Count"],
   },
+  density: {
+    document: {
+      type: "density",
+      data: {
+        samples: [
+          { name: "north", n: 3, x: [0, 2, 4, 6], y: [0.01, 0.2, 0.2, 0.01] },
+          { name: "south", n: 2, x: [1, 3, 5, 7], y: [0.02, 0.21, 0.19, 0.02] },
+        ],
+      },
+      config: { x: "crp", group: "site", xlab: "CRP", ylab: "Density", mode: "overlap" },
+    },
+    texts: ["north", "south", "CRP", "Density"],
+  },
   bar: {
     document: {
       type: "bar",
@@ -86,6 +119,32 @@ export const CHARTS = {
       config: { xlab: "Site", ylab: "CRP", boxpoints: "outliers", mean_marker: true },
     },
     texts: ["north", "south", "F", "M", "Site", "CRP"],
+  },
+  violin: {
+    document: {
+      type: "boxplot",
+      data: {
+        variables: ["north", "south"],
+        cells: [
+          { variable: "north", stats: [1, 3, 5, 7, 9], n: 10, range: [1, 9], mean: 5, profile: { position: [1, 5, 9], width: [0.2, 1, 0.2] }, points: [] },
+          { variable: "south", stats: [4, 4, 4, 4, 4], n: 2, range: [4, 4], mean: 4, profile: { position: [4], width: [1] }, points: [] },
+        ],
+      },
+      config: { xlab: "Site", ylab: "CRP", geometry: "both", boxpoints: "outliers" },
+    },
+    texts: ["north", "south", "Site", "CRP"],
+  },
+  heatmap: {
+    document: {
+      type: "heatmap",
+      data: {
+        values: [[null, 0.48], [0.48, null]],
+        row_names: ["age", "crp"],
+        col_names: ["age", "crp"],
+      },
+      config: { xlab: "column_x", ylab: "column_y", legend_title: "correlation", zlim: [-1, 1], show_values: true },
+    },
+    texts: ["age", "crp", "0.48"],
   },
   survival: {
     document: {

@@ -146,7 +146,10 @@ impl Table {
             kind: call.kind,
             of: y.iter().map(|&i| call.name(i)).collect(),
             by: [x].iter().chain(&group).map(|&i| call.name(i)).collect(),
-            data: Data::Columns(columns),
+            data: Data::Columns {
+                columns,
+                fits: Vec::new(),
+            },
             config,
             points,
         }));

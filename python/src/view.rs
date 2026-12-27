@@ -86,6 +86,28 @@ fn kind(n: &Node) -> Shown {
     })
 }
 
+/// `cells -> (the kinds of a column's cells, what was given)`: the refusal of a list whose
+/// first cell that is not `None` has no kind of a column; `None` for a list of `None` alone
+/// and for another object.
+pub(crate) fn without_kind(n: &Node) -> Option<Form> {
+    let Node::List(items) = n else {
+        return None;
+    };
+    let class = match items.iter().find(|n| !matches!(n, Node::None))? {
+        Node::Bytes(_) => "bytes".to_string(),
+        Node::List(_) => "list".to_string(),
+        Node::Dict(_) => "dict".to_string(),
+        Node::Other(class, _) => class.clone(),
+        x => match kind(x) {
+            Shown::Class(class) => class,
+            _ => "ndarray".to_string(),
+        },
+    };
+    let found = Shown::Cells(Box::new(["list".to_string(), class]));
+    let python = Some(ValueForm::Python);
+    Some(Form::mismatch_shown(ValueKind::Cells, python, found))
+}
+
 impl<'a> JsonNode<'a> for Ref<'a> {
     fn is_null(self) -> bool {
         self.read(|n| matches!(n, Node::None))
@@ -192,6 +214,17 @@ impl<'a> JsonNode<'a> for Ref<'a> {
 #[derive(Debug, Clone, Copy)]
 pub struct PyView<'a>(JsonOf<Ref<'a>>);
 
+/// The zone of an aware `datetime`; `None` for another object.
+fn zone_of(n: &Node) -> Option<HostZone<'_>> {
+    match n {
+        Node::Instant(_, Zone::Utc) => Some(HostZone::Utc),
+        Node::Instant(_, Zone::Named(z) | Zone::Unnamed(z)) => {
+            Some(HostZone::Named(Cow::Borrowed(z.as_str())))
+        }
+        _ => None,
+    }
+}
+
 impl<'a> PyView<'a> {
     /// A handle to the value of the tree `n`.
     pub fn new(n: &'a Node) -> Self {
@@ -208,12 +241,18 @@ impl<'a> PyView<'a> {
 
     /// The storage of an array, and of an `int` or a `float`, or a list of them, by
     /// the rule of a call that makes a value: doubles where one is a `float`, and
-    /// otherwise none.
+    /// otherwise none. The labels of a list, stored as levels where a factor takes them, are
+    /// texts.
     pub fn storage_of_objects(self) -> Option<Storage> {
         let is_float = |n: &Node| matches!(n, Node::Float(_));
         let any = match self.at()? {
             Ref::Node(Node::Array(_)) => return self.storage(),
-            Ref::Node(Node::List(v)) => v.iter().any(is_float),
+            Ref::Node(Node::List(v)) => {
+                if let Some(Node::Str(_)) = v.iter().find(|n| !matches!(n, Node::None)) {
+                    return Some(Storage::Atomic);
+                }
+                v.iter().any(is_float)
+            }
             Ref::Node(n) => is_float(n),
             Ref::Cell(..) => return None,
         };
@@ -239,8 +278,13 @@ impl<'a> PyView<'a> {
 
     /// `type_mismatch`: the object is not of the kind `want`, named in
     /// Python's words.
-    fn mismatch(self, want: ValueKind) -> Form {
+    pub fn mismatch(self, want: ValueKind) -> Form {
         Form::mismatch_shown(want, Some(ValueForm::Python), self.read(kind))
+    }
+
+    /// Whether the object is a list or a tuple.
+    pub fn is_list(self) -> bool {
+        self.read(|n| matches!(n, Node::List(_)))
     }
 
     /// `type_mismatch`: the object is no value of the class `name`.
@@ -398,20 +442,22 @@ impl<'a> Access<'a> for PyView<'a> {
         })
     }
 
-    /// The zone of an aware `datetime`, and of a list of them the zone of the
-    /// first; `datetime.timezone.utc` states none, as a JSON date-time.
+    /// The zone of an aware `datetime`, and of a list the zone of its first.
     fn datetime_zone(self) -> Option<HostZone<'a>> {
-        let of = |n: &'a Node| match n {
-            Node::Instant(_, Zone::Named(z) | Zone::Unnamed(z)) => {
-                Some(HostZone::Named(Cow::Borrowed(z.as_str())))
-            }
-            _ => None,
-        };
         match self.at()? {
-            Ref::Node(Node::List(v)) => of(v.iter().find(|n| !matches!(n, Node::None))?),
-            Ref::Node(n) => of(n),
+            Ref::Node(Node::List(v)) => v.iter().find_map(zone_of),
+            Ref::Node(n) => zone_of(n),
             Ref::Cell(..) => None,
         }
+    }
+
+    fn has_several_zones(self) -> bool {
+        let Some(Ref::Node(Node::List(v))) = self.at() else {
+            return false;
+        };
+        let mut zones = v.iter().filter_map(zone_of);
+        let first = zones.next();
+        zones.any(|z| Some(z) != first)
     }
 
     fn raw(self) -> Read<()> {
@@ -571,6 +617,16 @@ impl<'a> Access<'a> for PyView<'a> {
 
     fn factor(self, declared: Option<&[Box<str>]>, ordered: bool) -> Read<Factor<'a, Self>> {
         let f = self.0.factor(declared, ordered)?;
+        // An item that is no label is named in Python's words.
+        let own = |e: Form| {
+            let at = e.suffix.strip_prefix('/').and_then(|i| i.parse().ok());
+            let is_text = |n: &Node| matches!(n, Node::Str(_) | Node::None);
+            match at.map(|i| self.item(i)) {
+                Some(item) if !item.read(is_text) => item.mismatch(ValueKind::Level).at(e.suffix),
+                _ => e,
+            }
+        };
+        let problems = f.problems.into_iter().map(own).collect();
         Ok(Factor {
             levels: f.levels,
             codes: match f.codes {
@@ -579,7 +635,7 @@ impl<'a> Access<'a> for PyView<'a> {
                 }
                 rtemis_r8::access::Codes::Owned(v) => rtemis_r8::access::Codes::Owned(v),
             },
-            problems: f.problems,
+            problems,
             stated: f.stated,
         })
     }

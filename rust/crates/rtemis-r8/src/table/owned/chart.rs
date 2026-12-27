@@ -12,17 +12,22 @@ use crate::ir::{Double, FieldDef, Literal, LiteralRef};
 use crate::name_index::{NameIndex, find_at};
 use crate::table::chart::refusal::{ChartRefusal, Excluded, PointsMissing, Why};
 use crate::table::chart::{
-    Chart, ChartColumn, ChartKind, Data, MOST_CATEGORIES, MOST_GROUPS, MOST_POINTS, Parts, Role,
-    is_number, is_time, milliseconds, text,
+    Chart, ChartColumn, ChartKind, Data, MOST_CATEGORIES, MOST_GROUPS, MOST_POINTS, MOST_SIDE,
+    Parts, Role, is_number, is_time, milliseconds, text,
 };
 use crate::validate::{Options, RuleCache, check_argument_access};
 
 mod bars;
 mod boxes;
+mod density;
+mod fits;
+mod heatmap;
 mod histogram;
 mod lines;
 mod placed;
 mod survival;
+
+use fits::{OF_A_FIT, numbers};
 
 /// The most characters of a description that labels an axis. A longer one leaves the label
 /// to the column's name.
@@ -39,7 +44,7 @@ impl Table {
     /// The refusals: a name that is no parameter, or a value of another type; a name that no
     /// column has; a sensitive column; a column of another kind than its parameter takes;
     /// two arguments that exclude each other; more points than [`MOST_POINTS`] or more
-    /// groups than [`MOST_GROUPS`]; more categories than [`MOST_CATEGORIES`]; several rows
+    /// groups than [`MOST_GROUPS`]; more categories than [`MOST_CATEGORIES`], or than [`MOST_SIDE`] on a side of a heatmap; several rows
     /// for one bar, or for one point of a line; every value beside its box, above [`MOST_BOX_POINTS`]; a column of events
     /// that are not logical; and a table that gives no point.
     ///
@@ -60,8 +65,10 @@ impl Table {
                 ChartKind::Scatter => self.scatter(&call),
                 ChartKind::Lines => self.lines(&call),
                 ChartKind::Histogram => self.histogram(&call),
+                ChartKind::Density => self.density(&call),
                 ChartKind::Bars => self.bars(&call),
-                ChartKind::Boxes => self.boxes(&call),
+                ChartKind::Boxes | ChartKind::Violins => self.boxes(&call),
+                ChartKind::Heatmap => self.heatmap(&call),
                 ChartKind::Survival => self.survival(&call),
             });
         drawn.map_err(|why| why.of_call(kind.qualified(), self))
@@ -86,7 +93,11 @@ impl Table {
             return Err(TableError::Parts(why));
         };
         call.numbers("x", &[x], true)?;
-        call.numbers("y", &y, false)?;
+        let asked = call.asked_fit(x)?;
+        // A fit takes logical values too, as 0 and 1.
+        let is_event = |i: usize| asked.is_some() && matches!(cells(i), OwnedColumn::Logical(_));
+        let of_numbers: Vec<usize> = y.iter().copied().filter(|&i| !is_event(i)).collect();
+        call.numbers("y", &of_numbers, false)?;
         call.numbers("size", &size, false)?;
         call.numbers("color", &color, false)?;
         let exclusions = [
@@ -139,6 +150,10 @@ impl Table {
             return Err(call.without_points(shared.iter().chain(&y)));
         }
         call.check_groups("group", &group, &is_complete)?;
+        let fitted = asked
+            .as_ref()
+            .map(|asked| call.fitted(asked, x, &y, &group, &is_complete))
+            .transpose()?;
 
         let names = |at: &[usize]| at.iter().map(|&i| name(i)).collect::<Vec<_>>();
         let mut columns: Vec<ChartColumn> = Vec::new();
@@ -146,7 +161,10 @@ impl Table {
             if !columns.iter().any(|c| c.name == name(i)) {
                 columns.push(ChartColumn {
                     name: name(i),
-                    cells: cells(i).clone(),
+                    cells: match is_event(i) {
+                        true => OwnedColumn::Double(numbers(cells(i)).into()),
+                        false => cells(i).clone(),
+                    },
                     role: Role::Values,
                 });
             }
@@ -183,7 +201,15 @@ impl Table {
             }
         }
         config.extend(limited);
-        call.add_options(&mut config, &[]);
+        if let Some(asked) = &asked {
+            asked.add_options(call, &mut config);
+        }
+        let (mut curves, mut curveless) = (Vec::new(), None);
+        if let Some(of) = fitted {
+            (curves, curveless) = (of.curves, of.curveless);
+            config.extend(of.caption.map(|c| ("caption", text_of(c))));
+        }
+        call.add_options(&mut config, &[&["fit"][..], &OF_A_FIT].concat());
         if is_drawn.contains(&false) {
             let rows = (0..).zip(&is_drawn).filter(|(_, d)| **d);
             let rows: Vec<u32> = rows.map(|(i, _)| i).collect();
@@ -196,12 +222,18 @@ impl Table {
             kind,
             of: names(&y),
             by: vec![name(x)],
-            data: Data::Columns(columns),
+            data: Data::Columns {
+                columns,
+                fits: curves,
+            },
             config,
             points,
         }));
         let of = self.rows() as u64 * y.len() as u64;
-        let notes = call.left_out(of - points, of, names(&lacking), is_infinite);
+        let mut notes = call.left_out(of - points, of, names(&lacking), is_infinite);
+        if let Some(of) = curveless {
+            notes.worded.push(Worded::new(move |s| of.record(s)));
+        }
         Ok((chart, notes))
     }
 
@@ -387,6 +419,7 @@ impl Call<'_> {
         };
         let most = match argument {
             "group" => MOST_GROUPS,
+            "x" | "y" if self.kind == ChartKind::Heatmap => MOST_SIDE,
             _ => MOST_CATEGORIES,
         };
         let cells = &self.table.columns()[i];

@@ -79,9 +79,9 @@ impl ArrayValue {
     /// An operation that gives a number, a text, or a date goes item by item; a summary
     /// gives one value, which for an empty array is missing, and 0 for `sum()`; `map()` gives
     /// a value for each item, `range()` the smallest and the largest item, which are missing
-    /// where an item is, unless `skip_missing` leaves it out, and `filter()` the items for which its condition is true;
-    /// `any()` and `all()` test every item, and are missing where a missing one leaves them
-    /// undecided.
+    /// where an item is, unless `skip_missing` leaves it out, and `filter()` the items for
+    /// which its condition is true; `any()` and `all()` test every item, and are missing
+    /// where a missing one leaves them undecided.
     ///
     /// The refusals: those of [`shape_of()`], before anything is computed, and those of
     /// [`Table::assign()`] and [`Table::summarize()`], whose rows are items here.

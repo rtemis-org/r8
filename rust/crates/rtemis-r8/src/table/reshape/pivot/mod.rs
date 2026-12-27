@@ -66,7 +66,7 @@ use crate::rules::calc::{
 use crate::rules::key_cells::{KeyCells, KeyColumns, key_columns, key_columns_named};
 use crate::rules::{Groups, STATES, Shown, TypeLookup};
 use crate::table::NONE;
-use crate::table::correlation::{Coefficient, pair_bytes};
+use crate::table::correlation::{Coefficient, pair_bytes, rank_bytes};
 use crate::table::input::Input;
 use crate::table::join::{MAX_ROWS, optional};
 use crate::validate::{Options, RuleCache, check_field_access};
@@ -874,6 +874,11 @@ fn state_bytes(exprs: &[&Logic], x_rows: u64, cells: u64, threads: usize) -> (u6
             Operator::Min | Operator::Max => (16 * kernel, 0),
             Operator::Median | Operator::Quantile => (12, 4),
             Operator::NDistinct => (8, 16),
+            // Of each row: its place among the rows of its group, its key, its rank, and
+            // its state, beside the memory of the ranks of a group.
+            Operator::Rank => (8, 4 + 8 + 8 + 1 + rank_bytes(1)),
+            // Of each group: the rows counted; of each row: its place, a double, and its state.
+            Operator::RowNumber => (8, 8 + 1),
             Operator::Cor => {
                 let is_ranked = |x: &Logic| x.as_str() == Some("spearman");
                 // `na_rm` holds the operands of a call that leaves out missing cells.

@@ -154,11 +154,11 @@ pub enum ArgumentOrder {
     Other,
 }
 
-/// The functions of R, its packages, Python, and SQL that search, trim, replace, extract, read,
-/// or join strings, count their characters, or change their case, those of Python that
-/// count distinct values or correlate two columns, and those of R that choose one of two
-/// values, in code-point order, each with
-/// r8's function of the same task and the order of its arguments.
+/// The functions of R, its packages, Python, and SQL that search, trim, replace, extract,
+/// read, or join strings, count their characters, or change their case, those that count
+/// distinct values, summarize a column, or correlate two, and those of R that choose one
+/// of two values, in code-point order, each with r8's function of the same task and the
+/// order of its arguments.
 const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
     use ArgumentOrder::{Other, Same, StringLast};
     use Operator as O;
@@ -167,6 +167,8 @@ const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
         ("as.double", O::ParseDouble, Same),
         ("as.numeric", O::ParseDouble, Same),
         ("as_date", O::ParseDate, Same),
+        ("average", O::Mean, Same),
+        ("avg", O::Mean, Same),
         ("concat_ws", O::Cat, Other),
         ("corr", O::Cor, Same),
         ("correlation", O::Cor, Same),
@@ -193,6 +195,9 @@ const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
         ("split_part", O::ExtractPart, Same),
         ("startsWith", O::StartsWith, Same),
         ("startswith", O::StartsWith, Same),
+        ("std", O::Sd, Same),
+        ("stddev", O::Sd, Same),
+        ("stdev", O::Sd, Same),
         ("str_c", O::Cat, Same),
         ("str_contains", O::Contains, Same),
         ("str_detect", O::Matches, Same),
@@ -217,9 +222,16 @@ const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
         ("toupper", O::ToUppercase, Same),
         ("trimws", O::Trim, Same),
         ("upper", O::ToUppercase, Same),
+        ("var", O::Variance, Same),
         ("ymd", O::ParseDate, Other),
     ]
 };
+
+/// Whether `name` is a function of another language for whose task r8 has none, so that
+/// a function of r8 with a near name does another: `cov`, near `cor`.
+pub fn is_without_counterpart(name: &str) -> bool {
+    name == "cov"
+}
 
 /// `the name of a function of another language -> the operator that does its
 /// task, and the order of its arguments`: `grepl` gives `matches` and
@@ -351,6 +363,8 @@ fn is_function(op: Operator) -> bool {
         | O::Cor
         | O::Map
         | O::Filter
+        | O::Rank
+        | O::RowNumber
         | O::Range => true,
         O::StrictEq
         | O::StrictNe

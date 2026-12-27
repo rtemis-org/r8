@@ -1,6 +1,7 @@
 /** The functions of the module, whose names there begin with `r8_`. */
 export type FunctionName =
   | "arrays"
+  | "banner"
   | "bind"
   | "bind_rows"
   | "call_help"
@@ -37,6 +38,7 @@ export type FunctionName =
   | "table_columns"
   | "table_from_arrays"
   | "unpivot"
+  | "unread_columns"
   | "values"
   | "write"
   | "write_cells"

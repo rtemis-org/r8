@@ -71,22 +71,42 @@ pub(crate) const SET: crate::exports::Own = crate::exports::Own {
     generic: None,
 };
 
-/// The positions of the arguments of `r8set()`, in the order of `SET.params`.
+/// The positions of the arguments of `r8set()` among `SET.params`, which the build looks up.
 mod at {
-    pub const X: usize = 0;
-    pub const VALUES: usize = 1;
-    pub const BY: usize = 2;
-    pub const UNIT: usize = 3;
-    pub const DESCRIPTION: usize = 4;
-    pub const OF: usize = 5;
-    pub const SENSITIVE: usize = 6;
-    pub const UNIQUE: usize = 7;
-    pub const TYPES: usize = 8;
-    pub const N_THREADS: usize = 9;
-    pub const REORDER_LEVELS: usize = 10;
-    pub const ROUND_TO_MICROSECOND: usize = 11;
-    pub const CONVERT_ZONES: usize = 12;
-    pub const VERBOSITY: usize = 13;
+    /// The position of `name`; the build fails for a name that `SET.params` lacks.
+    const fn position(name: &str) -> usize {
+        let mut i = 0;
+        while i < super::SET.params.len() {
+            if is(super::SET.params[i].as_bytes(), name.as_bytes()) {
+                return i;
+            }
+            i += 1;
+        }
+        panic!()
+    }
+
+    const fn is(a: &[u8], b: &[u8]) -> bool {
+        let mut i = 0;
+        while i < a.len() && i < b.len() && a[i] == b[i] {
+            i += 1;
+        }
+        i == a.len() && i == b.len()
+    }
+
+    pub const X: usize = position("x");
+    pub const VALUES: usize = position("values");
+    pub const BY: usize = position("by");
+    pub const UNIT: usize = position("unit");
+    pub const DESCRIPTION: usize = position("description");
+    pub const OF: usize = position("of");
+    pub const SENSITIVE: usize = position("sensitive");
+    pub const UNIQUE: usize = position("unique");
+    pub const TYPES: usize = position("types");
+    pub const N_THREADS: usize = position("n_threads");
+    pub const REORDER_LEVELS: usize = position("reorder_levels");
+    pub const ROUND_TO_MICROSECOND: usize = position("round_to_microsecond");
+    pub const CONVERT_ZONES: usize = position("convert_zones");
+    pub const VERBOSITY: usize = position("verbosity");
 }
 
 /// The body of `r8set()`: the table value `x` with the columns of `values`

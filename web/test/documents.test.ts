@@ -47,7 +47,7 @@ test("each document of a session has the type that documents.ts states", async (
     }, STATEMENTS);
     const kinds = [...new Set(given.map((d) => d.kind))].sort();
     const all = ["binding", "call_help", "columns", "completions", "ended", "error", "help"];
-    assert.deepEqual(kinds, [...all, "log", "message", "role_styles", "table", "value", "values"]);
+    assert.deepEqual(kinds, [...all, "log", "message", "role_styles", "started", "table", "value", "values"]);
     const literals = given.map((d) => `(${JSON.stringify(d)}) satisfies OutputDocument;\n`);
     writeFileSync(LITERALS, `import type { OutputDocument } from "../src/documents.ts";\n${literals.join("")}`);
     const tsc = resolve(import.meta.dirname, "../node_modules/.bin/tsc");

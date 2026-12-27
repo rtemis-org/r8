@@ -70,10 +70,15 @@ r8> labs |> draw_scatter(age, crp, group = site, color = age)
     Received: given
   Suggestion: leave out `color` or `group`, since both color the points
 r8> labs |> draw_scatter(age, crp, fit = "gam")
-`fit` must be left out, since `draw_scatter()` draws no fitted line yet. [argument_form]
+`x` must be a column of at least 10 distinct values for a smooth curve, not `age`, which has 6 distinct values. [chart_fit]
     labs |> draw_scatter(age, crp, fit = "gam")
-                                   ^^^
-  Suggestion: leave it out
+                         ^^^
+    Expected: a column of at least 10 distinct values for a smooth curve
+    Received: `age`, which has 6 distinct values
+  Suggestion: write `fit = "glm"` for a straight line
+r8> labs |> draw_scatter(age, crp, fit = "glm")
+The chart leaves out 2 of 8 points, whose value of `age` or `crp` is missing.
+scatter of crp by age, 6 points
 r8> hidden = labs |> set(sensitive = {crp: true})
 hidden: 8 rows × 5 columns
 r8> hidden |> draw_scatter(age, crp)
@@ -448,3 +453,73 @@ The shell has no function `geom_line`. [function_unknown]
     labs |> geom_line()
             ^^^^^^^^^
   Suggestion: write it as in `labs |> draw_line(visit, crp, group = site)`
+r8> means |> draw_heatmap(site, visit, crp)
+The chart leaves 1 of 8 cells empty, since `crp` is missing.
+heatmap of crp by site and visit, 7 cells
+r8> labs |> pairwise_cor([age, crp], skip_missing = true) |> draw_heatmap(column_x, column_y, correlation, symmetric = true)
+heatmap of correlation by column_x and column_y, 2 cells
+r8> labs |> draw_heatmap(site, sex, crp)
+`sex` is not a column of the table. [unknown_column]
+    labs |> draw_heatmap(site, sex, crp)
+                               ^^^
+    Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
+    Received: the name `sex`
+r8> labs |> geom_tile()
+The shell has no function `geom_tile`. [function_unknown]
+    labs |> geom_tile()
+            ^^^^^^^^^
+  Suggestion: write it as in `labs |> draw_heatmap(site, visit, crp)`
+r8> labs |> pairwise_cor([age, crp], skip_missing = true) |> draw_heatmap()
+`x` is not given, and `draw_heatmap()` takes no default for it. [call_argument_missing]
+    labs |> pairwise_cor([age, crp], skip_missing = true) |> draw_heatmap()
+                                                             ^^^^^^^^^^^^
+    Expected: a name of a column
+    Received: none
+  Suggestion: labs |> pairwise_cor([age, crp], skip_missing = true) |> draw_heatmap(column_x, column_y, correlation, symmetric = true)
+r8> labs |> draw_density(crp, group = site)
+The chart leaves out 1 of 8 rows, whose value of `crp` is missing.
+density of crp by site, 7 values
+r8> labs |> filter(site == "north") |> draw_density(crp, group = visit)
+`x` must be a column whose groups have at least 2 distinct values, not `crp`, which has 1 distinct value in each group. [chart_fit]
+    labs |> filter(site == "north") |> draw_density(crp, group = visit)
+                                                    ^^^
+    Expected: a column whose groups have at least 2 distinct values
+    Received: `crp`, which has 1 distinct value in each group
+  Suggestion: write `bandwidth` too, such as `bandwidth = 1`, for a curve around each value
+r8> labs |> draw_density(visit)
+`x` must be a column of numbers, not `visit`, a date column. [chart_column_type]
+    labs |> draw_density(visit)
+                         ^^^^^
+    Expected: a column of numbers
+    Received: `visit`, a date column
+  Suggestion: draw the counts of `visit` with `draw_histogram()`
+r8> labs |> geom_density()
+The shell has no function `geom_density`. [function_unknown]
+    labs |> geom_density()
+            ^^^^^^^^^^^^
+  Suggestion: write it as in `labs |> draw_density(crp)`
+r8> labs |> density(crp)
+The shell has no function `density`. [function_unknown]
+    labs |> density(crp)
+            ^^^^^^^
+  Suggestion: labs |> draw_density(crp)
+r8> labs |> draw_violin(crp, category = site, show_box = true)
+The chart leaves out 1 of 8 rows, whose value of `crp` is missing.
+violin plot of crp by site, 7 values
+r8> labs |> draw_violin(crp, points = "each")
+`points` must be one of "outliers", "all", or "none", not "each". [value_problems_argument]
+    labs |> draw_violin(crp, points = "each")
+                                      ^^^^^^
+  `points` [not_in_values]
+    Expected: one of "outliers", "all", or "none"
+    Received: "each"
+r8> labs |> geom_violin()
+The shell has no function `geom_violin`. [function_unknown]
+    labs |> geom_violin()
+            ^^^^^^^^^^^
+  Suggestion: write it as in `labs |> draw_violin(crp, category = site)`
+r8> labs |> violinplot(crp)
+The shell has no function `violinplot`. [function_unknown]
+    labs |> violinplot(crp)
+            ^^^^^^^^^^
+  Suggestion: labs |> draw_violin(crp)

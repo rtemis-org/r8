@@ -72,16 +72,29 @@ def test_a_declared_zone_is_a_name_of_the_database() -> None:
         struct(x={"kind": "posixct", "zone": "Europe/Londn"})
 
 
-@finding
 def test_zones_that_differ_in_a_vector_are_refused() -> None:
-    assert codes(struct(x=vec(kind="posixct_open")), x=[TOKYO, LONDON]) != []
+    d = struct(x=vec(kind="posixct_open"))
+    for zones in ([TOKYO, LONDON], [TOKYO, T], [T, TOKYO], [T, None, TOKYO]):
+        assert "zones_differ" in codes(d, x=zones)
+    assert codes(d, x=[TOKYO, TOKYO]) == codes(d, x=[T, T]) == []
+    d = struct(x={"kind": "btree_map", "value": {"kind": "posixct_open"}})
+    assert codes(d, x={"a": TOKYO, "b": T}) == ["zones_differ"]
 
 
-@finding
 def test_a_zone_after_the_first_is_compared_with_the_type() -> None:
     d = struct(x=vec(kind="posixct", zone="Asia/Tokyo"))
-    assert codes(d, x=[LONDON]) == ["zone_mismatch"]
-    assert codes(d, x=[TOKYO, LONDON]) != []
+    for zones in ([LONDON], [TOKYO, LONDON], [LONDON, TOKYO], [T], [TOKYO, T]):
+        assert codes(d, x=zones) == ["zone_mismatch"]
+
+
+def test_utc_fits_an_unset_zone_and_the_zone_utc() -> None:
+    utc = T.astimezone(ZoneInfo("UTC"))
+    for zone, fits in (("UTC", [T, utc]), (None, [T]), ("Asia/Tokyo", [TOKYO])):
+        kind = {"kind": "posixct"} | ({"zone": zone} if zone else {})
+        for t in (T, utc, TOKYO):
+            expected = [] if any(t is x for x in fits) else ["zone_mismatch"]
+            assert codes(struct(x=kind), x=t) == expected, (zone, t)
+            assert codes(struct(x=vec(**kind)), x=[t]) == expected, (zone, t)
 
 
 @finding

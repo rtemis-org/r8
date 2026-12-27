@@ -476,7 +476,7 @@ fn read_table(
         start,
         None,
         |k| Ok(unsafe { vector_of(reader.column(k)) }),
-        |_, _| Ok(()),
+        |_, _, _| Ok(()),
         &|e| file_refusal(&e, label),
     )
 }
@@ -497,7 +497,7 @@ fn table_value(
     start: Instant,
     by: Option<&str>,
     mut column: impl FnMut(usize) -> Result<std::result::Result<SEXP, R8dError>>,
-    check: impl FnOnce(SEXP, &dyn TypeLookup) -> std::result::Result<(), R8dError>,
+    check: impl FnOnce(SEXP, &QualifiedName, &dyn TypeLookup) -> std::result::Result<(), R8dError>,
     refuse: &dyn Fn(R8dError) -> Robj,
 ) -> Result<Robj> {
     let table = contents.table.as_ref().expect("a file of a table");
@@ -527,7 +527,10 @@ fn table_value(
         &|i| std::borrow::Cow::Borrowed(names[i]),
         &at,
         Rows::Every,
-        ExtractCall::Read,
+        match by {
+            Some(_) => ExtractCall::ReadTable,
+            None => ExtractCall::Read,
+        },
     )
     .map_err(|e| extendr_api::Error::Other(e.to_string()))?;
     if let Some(r) = e.rules_dropped {
@@ -594,8 +597,9 @@ fn table_value(
             &*registry
         };
         let mut check = Some(check);
-        let checked = crate::value::looking(|| (check.take().expect("one check"))(x.get(), lookup))
-            .ok_or_else(crate::interrupt::walk_ended)?;
+        let checked =
+            crate::value::looking(|| (check.take().expect("one check"))(x.get(), &q, lookup))
+                .ok_or_else(crate::interrupt::walk_ended)?;
         if let Err(e) = checked {
             return Ok(refuse(e));
         }
@@ -1269,6 +1273,9 @@ fn r8_descriptor_type(
 /// @param file Character: The file of the cells, as the message and a refusal
 ///   name it.
 /// @param found Optional Character: As `r8_descriptor_type()` takes it.
+/// @param of_file Optional Character: Every column of the file, in its order, where
+///   `columns` holds some of them; the value is then what `r8select()` gives of the
+///   whole one. `NULL` where `columns` holds every one.
 /// @param unread Character: The columns with cells that do not read as the
 ///   descriptor's types, whose cells differ from those that it describes.
 /// @param seconds Numeric [0, Inf): The time of the read of the cells.
@@ -1285,6 +1292,7 @@ fn r8_descriptor_value(
     rows: f64,
     file: &str,
     found: Nullable<String>,
+    of_file: Nullable<Strings>,
     unread: Strings,
     seconds: f64,
     threads: i32,
@@ -1315,7 +1323,15 @@ fn r8_descriptor_value(
         .map(|n| n.map(str::to_string).collect())
         .unwrap_or_default();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    if let Err(e) = d.check_shape(&names, rows.max(0.0) as u64) {
+    let of_file: Option<Vec<String>> = of_file.into_option().map(|names| {
+        let names = names.iter().map(|s| s.to_string());
+        names.collect()
+    });
+    let every: Vec<&str> = match &of_file {
+        Some(every) => every.iter().map(String::as_str).collect(),
+        None => names.clone(),
+    };
+    if let Err(e) = d.check_shape(&every, rows.max(0.0) as u64) {
         return Ok(differ(e));
     }
     if !unread.is_empty() {
@@ -1335,20 +1351,29 @@ fn r8_descriptor_value(
     let threads = usize::try_from(threads).unwrap_or(1).max(1);
     let cols = unsafe { columns.get() };
     let by = found.by();
+    // A read of some columns holds the vectors in the order of the call.
+    let asked = match of_file.is_some() {
+        true => unsafe { extendr_ffi::Rf_getAttrib(cols, extendr_ffi::R_NamesSymbol) },
+        false => unsafe { R_NilValue },
+    };
+    let given = |k: usize| match of_file.is_some() {
+        true => names.iter().position(|n| *n == every[k]).unwrap_or(k),
+        false => k,
+    };
     crate::interrupt::interruptible_if(true, || {
         table_value(
             d.contents(),
             file,
-            unsafe { R_NilValue },
+            asked,
             start,
             Some(&by),
             |k| {
-                let x = unsafe { VECTOR_ELT(cols, k as R_xlen_t) };
+                let x = unsafe { VECTOR_ELT(cols, given(k) as R_xlen_t) };
                 let b = crate::value::looking(|| d.buffer(k, RView::Whole(x)));
                 let b = b.ok_or_else(crate::interrupt::walk_ended)?;
                 Ok(b.and_then(|mut b| unsafe { vector_of(b.cells(d)) }))
             },
-            |v, lookup| d.check_cells(RView::Whole(v), lookup, threads),
+            |v, q, lookup| d.check_cells(RView::Whole(v), q, lookup, threads),
             &differ,
         )
     })

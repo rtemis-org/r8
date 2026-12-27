@@ -145,6 +145,9 @@ class Table(_core.TableValue, metaclass=TableMeta):
         visits = Visits(patient=["a", "b"], start=[0.0, 1.5], end=[2.0, 4.0])
         visits["start"][0]
 
+    A column of the type `r8.type_factor()` is annotated by `r8.Categorical`, or by
+    `r8.Ordinal` where its levels have an order, and reads as that object.
+
     `visits[Visits.start]` reads the column as well, and a type checker then knows the
     type of its items. A column whose name is an attribute of every table, such as
     `rows` or `filter`, is declared under another attribute, with its name in the call::

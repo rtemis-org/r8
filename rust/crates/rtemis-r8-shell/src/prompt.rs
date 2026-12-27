@@ -223,7 +223,7 @@ pub fn prompt(quiet: bool) {
     end_with_terminal();
     let dumb = std::env::var_os("TERM").is_some_and(|t| t == "dumb");
     if !quiet && !dumb && io::stdout().is_terminal() {
-        print_line(crate::banner::banner(crate::width(), crate::colors()));
+        print_line(rtemis_r8_shell::banner(crate::width(), crate::colors()));
     }
     if dumb || !io::stdout().is_terminal() || !io::stderr().is_terminal() {
         read_plain(&mut channel);
@@ -1091,11 +1091,14 @@ mod tests {
             };
             found.into_iter().map(line).collect()
         };
+        let topics = Session::new().help_topics("").len();
+        assert!(topics > 0);
         for text in ["?", "? ", "??", ":help", ":help ", "help(", "help(\""] {
-            assert_eq!(lines(text).len(), 24, "{text}");
+            assert_eq!(lines(text).len(), topics, "{text}");
         }
         for (text, expected) in [
             ("?fil", "?filter"),
+            ("?syn", "?syntax"),
             ("? fil", "? filter"),
             (":help fil", ":help filter"),
             ("help(fil", "help(filter)"),

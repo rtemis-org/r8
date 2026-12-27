@@ -123,7 +123,7 @@ pub(crate) fn own_type(x: &Node) -> Option<FieldType> {
         Node::Bool(_) => Some(ColumnKind::Logical),
         Node::Int(_) => Some(ColumnKind::Integer),
         Node::Float(_) | Node::BigInt(_) => Some(ColumnKind::Double),
-        Node::Str(_) => Some(ColumnKind::Character),
+        Node::Str(_) | Node::Surrogate => Some(ColumnKind::Character),
         Node::Date(_) => Some(ColumnKind::Date),
         Node::Instant(..) => Some(ColumnKind::DateTime),
         Node::Civil(_) => Some(ColumnKind::CivilDatetime),

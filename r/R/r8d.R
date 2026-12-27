@@ -278,6 +278,9 @@ r8read <- function(file, ..., columns = NULL, verbosity = 1L) {
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
 #' @param found Optional character: As [.descriptor_type()] takes it.
+#' @param of_file Optional character: Every column of the file, in its order, where
+#'   `columns` holds some of them. The value is then what [r8select()] gives of the
+#'   table that the descriptor describes.
 #' @param unread Character: The columns with cells that do not read as the
 #'   descriptor's types, which differ from those that it describes.
 #' @param seconds Numeric \[0, Inf): The time of the read of the cells, which
@@ -305,6 +308,7 @@ r8read <- function(file, ..., columns = NULL, verbosity = 1L) {
   file,
   ...,
   found = NULL,
+  of_file = NULL,
   unread = character(),
   seconds = 0
 ) {
@@ -317,6 +321,7 @@ r8read <- function(file, ..., columns = NULL, verbosity = 1L) {
     as.double(rows),
     file,
     found,
+    of_file,
     as.character(unread),
     as.double(seconds),
     threads_of(NULL)

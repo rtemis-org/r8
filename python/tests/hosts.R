@@ -53,6 +53,14 @@ Study <- new_struct(
   )
 )
 
+Patients <- new_table_type(
+  "Patients",
+  columns = list(
+    arm = type_factor(c("placebo", "drug")),
+    stage = type_factor(c("I", "II", "III"), ordered = TRUE)
+  )
+)
+
 gbm <- GBM(n_trees = 500L, learning_rate = 0.1, weights = c(0.5, 1))
 visits <- Visits(
   patient = c("a", "b"),
@@ -65,6 +73,11 @@ held <- Kernel@Held(n_trees = 500L, learning_rate = 0.1, weights = c(0.5, 1))
 fit <- Fit(kernels = list(Kernel@Linear, Kernel@Rbf(gamma = 0.5), held))
 
 study <- Study(visits = visits, parts = list(visits, visits))
+
+patients <- Patients(
+  arm = factor(c("drug", "placebo"), levels = c("placebo", "drug")),
+  stage = factor(c("III", "I"), levels = c("I", "II", "III"), ordered = TRUE)
+)
 
 messages <- character()
 read <- function(file) {
@@ -80,7 +93,8 @@ equal <- c(
   identical(r8hash(read("python_gbm.r8d")), r8hash(gbm)),
   identical(r8hash(read("python_visits.r8d")), r8hash(visits)),
   identical(r8hash(read("python_fit.r8d")), r8hash(fit)),
-  identical(r8hash(read("python_study.r8d")), r8hash(study))
+  identical(r8hash(read("python_study.r8d")), r8hash(study)),
+  identical(r8hash(read("python_patients.r8d")), r8hash(patients))
 )
 put("equal.txt", as.character(equal))
 put("messages.txt", messages)
@@ -89,7 +103,11 @@ r8write(gbm, path("r_gbm.r8d"), verbosity = 0L)
 r8write(visits, path("r_visits.r8d"), verbosity = 0L)
 r8write(fit, path("r_fit.r8d"), verbosity = 0L)
 r8write(study, path("r_study.r8d"), verbosity = 0L)
-put("hashes.txt", c(r8hash(gbm), r8hash(visits), r8hash(fit), r8hash(study)))
+r8write(patients, path("r_patients.r8d"), verbosity = 0L)
+put(
+  "hashes.txt",
+  vapply(list(gbm, visits, fit, study, patients), r8hash, character(1L))
+)
 
 json <- function(type, name, x) {
   put(paste0("r_", name, ".json"), r8to_json(x))
@@ -102,7 +120,8 @@ json_equal <- c(
   json(GBM, "gbm", gbm),
   json(Visits, "visits", visits),
   json(Fit, "fit", fit),
-  json(Study, "study", study)
+  json(Study, "study", study),
+  json(Patients, "patients", patients)
 )
 put("json_equal.txt", as.character(json_equal))
 

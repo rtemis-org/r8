@@ -120,13 +120,17 @@ def type_civil_datetime() -> FieldType:
 def type_factor(levels: Strings, *, ordered: bool = False) -> FieldType:
     """A list of categorical values of the levels `levels`.
 
-    The levels, in their order, and `ordered` are part of the type.
+    The levels, in their order, and `ordered` are part of the type. A field or a column of
+    it reads as an `r8.Categorical`, and with `ordered` as an `r8.Ordinal`, whose levels are
+    given from the lowest. It takes a list of labels too.
     """
     return field_type("R8::type_factor", locals())
 
 
 def type_factor_open(*, ordered: bool = False) -> FieldType:
-    """A list of categorical values whose levels each value carries."""
+    """A list of categorical values whose levels each value carries: an `r8.Categorical`,
+    or an `r8.Ordinal` with `ordered`. A list of labels is refused, since it states no
+    levels."""
     return field_type("R8::type_factor_open", locals())
 
 

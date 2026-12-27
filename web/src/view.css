@@ -1,15 +1,49 @@
 /* The style of the elements of view.ts, whose text has the colors of `styleRoles()`. A page
    states the color of the line under a table's head by `--r8-line`, that behind the head by
-   `--r8-background`, and its font by `--r8-font`, whose characters have one width, and
-   `--r8-font-size`. */
+   `--r8-background`, and its font by `--r8-font`, whose characters have one width,
+   `--r8-font-size`, and `--r8-font-features`, such as the one that joins `|>`. */
 .r8-lines,
 .r8-header,
 .r8-table {
   font: var(--r8-font-size, 13px) / 1.5 var(--r8-font, ui-monospace, monospace);
+  font-feature-settings: var(--r8-font-features, normal);
 }
 .r8-lines {
   margin: 0.3rem 0;
   white-space: pre-wrap;
+}
+.r8-line {
+  display: block;
+}
+.r8-document:has(> .r8-banner) {
+  container-type: inline-size;
+}
+.r8-banner {
+  display: flex;
+  gap: 1.8rem;
+  font: var(--r8-font-size, 13px) / 1.5 var(--r8-font, ui-monospace, monospace);
+  font-feature-settings: var(--r8-font-features, normal);
+}
+/* The text begins beside the second line of the logo. */
+.r8-banner .r8-lines {
+  margin: 1.5em 0 0;
+}
+/* The colors go over the characters, whose font can be another one than the text's. */
+.r8-logo {
+  flex: none;
+  width: max-content;
+  margin: 0;
+  background-clip: text;
+  color: transparent;
+  font: inherit;
+}
+@container (width < 36rem) {
+  .r8-logo {
+    display: none;
+  }
+  .r8-banner .r8-lines {
+    margin-top: 0;
+  }
 }
 .r8-scroll {
   overflow: auto;

@@ -9,6 +9,7 @@ r8read_table(
   file,
   ...,
   type = NULL,
+  columns = NULL,
   infer_types = "strict",
   na_strings = c("", "NA"),
   na_strings_in = NULL,
@@ -32,6 +33,7 @@ r8check_file(
   against,
   ...,
   limit = 1000L,
+  columns = NULL,
   infer_types = "strict",
   na_strings = c("", "NA"),
   na_strings_in = NULL,
@@ -59,6 +61,9 @@ refused, naming the parameter to use.}
 \item{type}{Optional table type: An R8 table type (\code{\link[=new_table_type]{new_table_type()}}), or an
 \code{\link[=type_table]{type_table()}}, of which the result is a \link{Raven}.
 A call of \code{\link[=optional]{optional()}}, \code{\link[=host_class]{host_class()}}, or a \verb{type_*()} function written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::optional()} states R8's.}
+
+\item{columns}{Optional character: The columns to read, by name, each once, in the
+order of the result; \code{NULL} reads every column (section "Some columns").}
 
 \item{infer_types}{Character \{"strict", "smart", "none"\}: How the columns without
 a declared type are read.}
@@ -141,6 +146,17 @@ no answer in their rows.
 satisfy its rules. Reading requires: it gives a value of the type, or an error that
 lists what does not read. Checking looks: it raises no error for what it finds.
 }
+\section{Some columns}{
+
+With \code{columns}, a read takes the columns that it names and leaves the others: a cell
+that does not read, a column of Parquet without a type of R8, and a header without a
+name or with a repeated one are no error where \code{columns} does not name the column. The
+columns are in the order of \code{columns}; a type of \code{\link[=new_table_type]{new_table_type()}} puts those that it
+declares first, in its order.
+A column that \code{type} requires and \code{columns} leaves out is missing, as one that the
+file lacks is, and the other arguments name columns of \code{columns}.
+}
+
 \section{With a type}{
 
 A column is read as it is declared. A cell whose text is not of its type is
@@ -273,7 +289,7 @@ is integer at scale 0, and double otherwise. With \code{infer_types = "strict"},
 STRING column is text; with \code{"smart"}, it has the type that its sampled texts
 decide, as a CSV column does, and one of fewer than 10 sampled cells the first
 type that every one of its texts has. A raw BYTE_ARRAY, INT96, TIME, and a nested
-or repeated column are an error that names the column.
+or repeated column are an error that names the column, and \code{columns} reads the others.
 
 With a type, a stored value is read where it is of the declared type exactly: a
 whole double as an integer, an integer within 2^53 as a double, a date-time at
@@ -369,6 +385,9 @@ read of the cells (\code{infer_types}, \code{na_strings}, \code{na_strings_in}, 
 descriptor holds the rows, the names of the columns, in order, and a digest of each
 column's cells. Cells other than those it describes, after an edit of the file, are
 an error that names each column that differs, of class \code{r8_file_error}.
+With \code{columns}, the read gives what \code{\link[=r8select]{r8select()}} gives of the value that the descriptor
+describes, a raven where a required column of its type is left out, and checks the names
+of every column and the cells of those it reads.
 \code{descriptor = FALSE} reads the cells alone, with the options of a read.
 }
 

@@ -40,6 +40,7 @@ use rtemis_r8::validate::{
 use rtemis_r8::value::{Cell, OwnedValue, Refused as Unmade, ValueType, Within};
 
 use crate::capture::{Node, Refused, as_shown, capture_held};
+use crate::categorical::column_object;
 use crate::declare::{Declaration, declaration_of, declined_record, registry, unbuilt_error};
 use crate::given::{Arg, Call, Slot};
 use crate::objects::{date, datetime, instant};
@@ -191,6 +192,7 @@ fn same_form(n: &Node, ty: &FieldType) -> Option<Cell> {
         (Node::Float(x), FieldType::Double(_)) => Cell::double(*x),
         (Node::Str(x), FieldType::Character(_)) => Cell::Text((&**x).into()),
         (Node::Held(x), FieldType::Named { .. } | FieldType::Vec { .. }) => x.clone(),
+        (Node::Held(x), ty) if ty.factor_parts().is_some() => x.clone(),
         _ => return None,
     })
 }
@@ -409,7 +411,7 @@ fn class_of(py: Python<'_>, ty: &ValueType, at: usize) -> PyResult<Py<PyType>> {
 }
 
 /// The Python object of the cell of a field: `None` for an absent one, a `Vec` for a
-/// vector, and an object of its class for a value of a struct or of an enum and for a
+/// vector, a `Categorical` or an `Ordinal` for a factor, and an object of its class for a value of a struct or of an enum and for a
 /// table. The caller refuses a missing value, and a field of a type that Python does not
 /// build.
 pub fn object<'py>(py: Python<'py>, x: &Cell) -> PyResult<Bound<'py, PyAny>> {
@@ -426,7 +428,7 @@ pub fn object<'py>(py: Python<'py>, x: &Cell) -> PyResult<Bound<'py, PyAny>> {
         }
         Cell::Text(x) => x.into_bound_py_any(py),
         Cell::Raw(x) => Ok(PyBytes::new(py, x).into_any()),
-        Cell::Column(x) => Column::of_field(Items::Column((**x).clone())).into_bound_py_any(py),
+        Cell::Column(x) => column_object(py, (**x).clone()),
         Cell::List(x) => {
             let all = 0..x.items().len();
             Column::of_field(Items::List(x.clone(), all)).into_bound_py_any(py)

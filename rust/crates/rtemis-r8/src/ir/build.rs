@@ -1519,7 +1519,9 @@ pub fn unknown_function(
             use crate::rules::spelling::{Form, r_spelling};
             r_spelling(op, Form::Function).map(str::to_string)
         });
-        let nearest = counterpart.or(nearest);
+        let nearest = counterpart
+            .or(nearest)
+            .filter(|_| !rtemis_r8_parser::is_without_counterpart(&name));
         BuildError::UnknownFunction {
             name,
             nearest,

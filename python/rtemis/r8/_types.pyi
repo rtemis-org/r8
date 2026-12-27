@@ -8,9 +8,9 @@ type yet is `Any`, and so is an enum, whose values `Kernel.Value` annotates.
 
 from collections.abc import Buffer, Sequence
 from datetime import date, datetime
-from typing import Any, overload
+from typing import Any, Literal, overload
 
-from rtemis.r8._core import Vec
+from rtemis.r8._core import Categorical, Ordinal, Vec
 from rtemis.r8._enum import EnumMeta
 
 type Strings = str | Sequence[str]
@@ -47,8 +47,14 @@ def type_posixct(
 ) -> datetime: ...
 def type_posixct_open(*, round_to_microsecond: bool = False) -> datetime: ...
 def type_civil_datetime() -> datetime: ...
-def type_factor(levels: Strings, *, ordered: bool = False) -> Any: ...
-def type_factor_open(*, ordered: bool = False) -> Any: ...
+@overload
+def type_factor(levels: Strings, *, ordered: Literal[False] = False) -> Categorical: ...
+@overload
+def type_factor(levels: Strings, *, ordered: Literal[True]) -> Ordinal: ...
+@overload
+def type_factor_open(*, ordered: Literal[False] = False) -> Categorical: ...
+@overload
+def type_factor_open(*, ordered: Literal[True]) -> Ordinal: ...
 def type_semi_structured() -> Any: ...
 @overload
 def type_vec(
@@ -139,6 +145,17 @@ def column(
     unique: bool = False,
     required: bool = True,
 ) -> Vec[Any]: ...
+@overload
+def column[T: Categorical | Ordinal](  # pyright: ignore[reportOverlappingOverload]
+    type: T,
+    *,
+    name: str | None = None,
+    description: str = "",
+    unit: str | None = None,
+    sensitive: bool = False,
+    unique: bool = False,
+    required: bool = True,
+) -> T: ...
 @overload
 def column[T](
     type: type[T],

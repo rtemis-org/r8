@@ -81,6 +81,11 @@ const HISTOGRAM: Habit = function(
     ChartKind::Histogram.function(),
     "labs |> draw_histogram(crp)",
 );
+const DENSITY: Habit = function(ChartKind::Density.function(), "labs |> draw_density(crp)");
+const HEATMAP: Habit = function(
+    ChartKind::Heatmap.function(),
+    "labs |> draw_heatmap(site, visit, crp)",
+);
 const LINES: Habit = function(
     ChartKind::Lines.function(),
     "labs |> draw_line(visit, crp, group = site)",
@@ -90,6 +95,10 @@ const BOXES: Habit = function(
     ChartKind::Boxes.function(),
     "labs |> draw_boxplot(crp, category = site)",
 );
+const VIOLINS: Habit = function(
+    ChartKind::Violins.function(),
+    "labs |> draw_violin(crp, category = site)",
+);
 const SURVIVAL: Habit = function(
     ChartKind::Survival.function(),
     "trial |> draw_survival(months, died)",
@@ -98,7 +107,7 @@ const TYPE_OF: Habit = function("type_of", "type_of(labs)");
 /// Names of functions of R, dplyr, data.table, pandas, and polars that have a
 /// counterpart in r8, in code-point order. A name near a function of r8, such as
 /// `summarise`, or with a word of one, such as `read_csv`, needs no row.
-const HABITS: [(&str, Habit); 75] = [
+const HABITS: [(&str, Habit); 80] = [
     ("DataFrame", Habit::Table),
     ("View", Habit::View),
     ("agg", SUMMARIZE),
@@ -118,6 +127,7 @@ const HABITS: [(&str, Habit); 75] = [
     ("data_frame", Habit::Table),
     ("del", Habit::Remove),
     ("delete", Habit::Remove),
+    ("density", DENSITY),
     ("desc", SORT),
     ("describe", DISTRIBUTION),
     ("distinct", DEDUPLICATE),
@@ -130,9 +140,12 @@ const HABITS: [(&str, Habit); 75] = [
     ("geom_bar", BARS),
     ("geom_boxplot", BOXES),
     ("geom_col", BARS),
+    ("geom_density", DENSITY),
     ("geom_histogram", HISTOGRAM),
     ("geom_line", LINES),
     ("geom_point", SCATTER),
+    ("geom_tile", HEATMAP),
+    ("geom_violin", VIOLINS),
     ("ggsurvplot", SURVIVAL),
     ("group_by", Habit::Groups),
     ("groupby", Habit::Groups),
@@ -172,6 +185,7 @@ const HABITS: [(&str, Habit); 75] = [
     ("unique", DEDUPLICATE),
     ("value_counts", DISTRIBUTION),
     ("view", Habit::View),
+    ("violinplot", VIOLINS),
     ("where", FILTER),
     ("with_columns", SET),
 ];

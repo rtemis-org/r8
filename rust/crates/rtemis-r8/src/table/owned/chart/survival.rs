@@ -117,7 +117,11 @@ impl Table {
         }
         config.extend(landmarks.map(|l| ("landmarks", l)));
         // The curves hold what these three name.
-        call.add_options(&mut config, &["time", "event", "group"]);
+        call.add_options(&mut config, &["time", "event", "group", "show_caption"]);
+        let is_shown = |name| call.given(name).is_none_or(is_true);
+        if is_shown("show_ci") && is_shown("show_caption") {
+            config.push(("caption", text_of("Pointwise 95% confidence band")));
+        }
         let drawn = rows.len() as u64;
         let of = self.rows() as u64;
         let chart = Chart(Arc::new(Parts {

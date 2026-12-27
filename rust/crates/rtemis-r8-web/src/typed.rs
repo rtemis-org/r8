@@ -23,14 +23,14 @@ use rtemis_r8::table::owned::{
 };
 use rtemis_r8::table::reshape::{Columns, RowOrder, Unpivot};
 use rtemis_r8::text::format_size;
-use rtemis_r8_io::{ReadTableOptions, WriteTableOptions, read_table, write_table};
+use rtemis_r8_io::{ReadTableOptions, WriteTableOptions, read_table, unread_columns, write_table};
 use rtemis_r8_shell::document::typed::{
     ArrayPlace, CellsAsked, ColumnAsked, ColumnsAsked, DistributionsAsked, ExtremesAsked,
     NamesAsked, OrderAsked, PairsAsked, SampleAsked, SetAsked, UnpivotAsked, WriteAsked,
     arrays_json, binding_json, by_asked, cells_asked, columns_asked, condition_asked,
     distributions_asked, distributions_json, extremes_asked, file_asked, hash_json, names_asked,
     new_names_asked, order_asked, pairs_asked, refusal_json, sample_asked, set_asked,
-    table_columns_json, table_json, unpivot_asked, write_asked, written_json,
+    table_columns_json, table_json, unpivot_asked, unread_columns_json, write_asked, written_json,
 };
 use rtemis_r8_shell::document::{End, OutputDocument, message_json};
 use rtemis_r8_shell::{Table, Value, call_fault_text, column_summaries, read_file};
@@ -596,13 +596,32 @@ impl Host {
         })
     }
 
-    /// `{"file", "descriptor", "levels"} -> document`: the table of a file, whose text columns
-    /// that `levels` names are factors of these levels, from one read of the file.
+    /// `file -> document`: the columns of a file that [`Host::open()`] refuses to read, each
+    /// with the reason. No cell is read.
+    pub fn unread_columns(&self, file: &str) -> String {
+        told(
+            || match unread_columns(file, &ReadTableOptions::default()) {
+                Err(error) => Refusal::from(error).json(),
+                Ok(columns) => {
+                    let of = columns.iter().map(|c| (&*c.name, &*c.form));
+                    unread_columns_json(&of.collect::<Vec<_>>())
+                }
+            },
+        )
+    }
+
+    /// `{"file", "columns", "descriptor", "levels"} -> document`: the table of a file, or of
+    /// the columns named, whose text columns that `levels` names are factors of these
+    /// levels, from one read of the file.
     pub fn open(&mut self, asked: &str) -> String {
         let asked = file_asked(asked);
         let options = ReadTableOptions::default();
         let options = match &asked.descriptor {
             Some(path) => options.descriptor_file(path),
+            None => options,
+        };
+        let options = match &asked.columns {
+            Some(columns) => options.columns(columns),
             None => options,
         };
         self.keep(|_| {

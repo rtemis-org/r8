@@ -1,5 +1,6 @@
 /* The style of the panes of panes.ts, beside that of view.css. A page states, besides the names
-   of view.css, the color of secondary text by `--r8-muted` and that of a link by `--r8-accent`. */
+   of view.css, the color of secondary text by `--r8-muted` and that of a link by `--r8-accent`, and those of the ring beside the time of a statement by
+   `--r8-busy-first` and `--r8-busy-last`. */
 .r8-results,
 .r8-values,
 .r8-help {
@@ -17,6 +18,7 @@
   border-left: 2px solid var(--r8-line);
   color: var(--r8-muted);
   font: var(--r8-font-size, 12px) / 1.5 var(--r8-font, ui-monospace, monospace);
+  font-feature-settings: var(--r8-font-features, normal);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   /* A long statement shows its first lines. */
@@ -25,8 +27,63 @@
   -webkit-line-clamp: 4;
   overflow: hidden;
 }
+/* The statements that wait for the one that runs. */
+.r8-waiting {
+  opacity: 0.55;
+}
+/* The ring takes its two colors from the page. */
+.r8-progress {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  color: var(--r8-muted);
+  font: var(--r8-font-size, 12px) / 1.5 var(--r8-font, ui-monospace, monospace);
+  font-feature-settings: var(--r8-font-features, normal);
+}
+.r8-ring {
+  width: 1em;
+  height: 1em;
+  border-radius: 50%;
+  background: conic-gradient(transparent 10%, var(--r8-busy-first), var(--r8-busy-last));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+  animation: r8-turn 1s linear infinite;
+}
+@keyframes r8-turn {
+  to {
+    rotate: 1turn;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .r8-ring {
+    animation: none;
+  }
+}
+/* What a screen reader says, and the page does not show. */
+.r8-spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.r8-show {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--r8-accent);
+  text-align: left;
+  cursor: pointer;
+}
+.r8-show:hover {
+  text-decoration: underline;
+}
+.r8-show * {
+  color: inherit;
+}
 .r8-values {
   font: var(--r8-font-size, 13px) / 1.6 var(--r8-font, ui-monospace, monospace);
+  font-feature-settings: var(--r8-font-features, normal);
 }
 .r8-values :is(p, button, summary) {
   margin: 0;
@@ -113,6 +170,9 @@
   font-size: 1em;
   font-weight: bold;
 }
+.r8-help section {
+  margin-top: 0.8rem;
+}
 .r8-help p {
   margin: 0.6rem 0;
 }
@@ -129,6 +189,7 @@
 }
 .r8-help :is(pre, code) {
   font: 13px/1.5 var(--r8-font, ui-monospace, monospace);
+  font-feature-settings: var(--r8-font-features, normal);
 }
 .r8-help td {
   padding: 0 0.8rem 0.4rem 0;

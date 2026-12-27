@@ -31,13 +31,16 @@ pub struct LevelsAsked {
     pub is_ordered: bool,
 }
 
-/// A file that a page asks for, and its descriptor or the levels of its factors.
+/// A file that a page asks for, the columns to read of it, and its descriptor or the levels
+/// of its factors.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileAsked {
     /// The path of the file.
     pub file: String,
     /// The path of its descriptor, `None` for the one beside the file.
     pub descriptor: Option<String>,
+    /// The columns to read, by name, `None` for every column.
+    pub columns: Option<Vec<String>>,
     /// The levels of the columns of texts that are factors.
     pub levels: Vec<LevelsAsked>,
 }
@@ -199,7 +202,7 @@ fn expression(of: &Json, name: Option<&str>) -> Result<Logic, Box<Diagnostic>> {
     })
 }
 
-/// `{"file", "descriptor", "levels": {column: {"levels", "is_ordered"}}} -> file`.
+/// `{"file", "columns", "descriptor", "levels": {column: {"levels", "is_ordered"}}} -> file`.
 pub fn file_asked(asked: &str) -> FileAsked {
     let of = members(asked);
     let text = |name: &str| of[name].as_str().map(str::to_string);
@@ -213,6 +216,7 @@ pub fn file_asked(asked: &str) -> FileAsked {
         levels: levels.collect(),
         file: text("file").unwrap_or_default(),
         descriptor: text("descriptor"),
+        columns: of["columns"].is_array().then(|| texts(&of["columns"])),
     }
 }
 
@@ -485,6 +489,13 @@ pub fn table_json(number: usize, rows: usize, columns: usize, messages: &[Diagno
 pub fn written_json(messages: &[Diagnostic]) -> String {
     let messages: Json = messages.iter().map(|m| message("message", m)).collect();
     of_kind("written", json!({"messages": messages}))
+}
+
+/// `columns -> document`: the columns of a file that no read takes, each its name and why.
+pub fn unread_columns_json(columns: &[(&str, &str)]) -> String {
+    let column = |(name, reason): &(&str, &str)| json!({"name": name, "reason": reason});
+    let columns: Json = columns.iter().map(column).collect();
+    of_kind("unread_columns", json!({"columns": columns}))
 }
 
 /// `hash -> document`: the hash of the content of a table.

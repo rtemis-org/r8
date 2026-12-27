@@ -14,6 +14,7 @@ use crate::habits::{Habit, habit};
 use crate::highlight::{Highlight, highlight_tokens};
 use crate::remove::REMOVE;
 use crate::session::{SYNTAX, Session};
+use crate::syntax;
 use crate::words;
 
 /// The characters in a line of the help.
@@ -67,7 +68,7 @@ impl About {
 }
 
 /// The functions, in the order in which a session uses them.
-const HELP: [About; 24] = [
+const HELP: [About; 27] = [
     about(
         "read_table",
         "reads a CSV, TSV, or Parquet file",
@@ -274,6 +275,34 @@ const HELP: [About; 24] = [
         ],
     ),
     about(
+        ChartKind::Density.function(),
+        "draws the distribution of a column as a smooth curve",
+        [
+            "draw_density(crp, data = labs)",
+            "labs |> draw_density(crp)",
+        ],
+        "A chart, which the prompt shows in VS Code beside the script, and elsewhere in your browser. The area under a curve between two values is the share of the rows with a value between them. A curve reaches below the lowest value and above the highest one, since it spreads each value to both sides. A group whose values are all equal has no curve, and a row without a value is left out, each with a message.",
+    )
+    .more(
+        "A curve for each value of a column, each in a row of its own, and a curve with more detail:",
+        &[
+            "labs |> draw_density(crp, group = site, mode = \"ridge\")",
+            "labs |> draw_density(crp, adjust = 0.5)",
+        ],
+    ),
+    about(
+        ChartKind::Heatmap.function(),
+        "draws a number for each pair of two columns as a color",
+        ["draw_heatmap(site, visit, crp, data = labs)", "labs |> draw_heatmap(site, visit, crp)"],
+        "A chart, which the prompt shows in VS Code beside the script, and elsewhere in your browser. The values of `x` name its columns and those of `y` its rows. Each pair has one row of the table, and a pair without a row or without a number is an empty cell.",
+    )
+    .more(
+        "The correlations of columns, each on both sides of an empty diagonal:",
+        &[
+            "labs |> pairwise_cor([age, crp], skip_missing = true) |> draw_heatmap(column_x, column_y, correlation, symmetric = true)",
+        ],
+    ),
+    about(
         ChartKind::Histogram.function(),
         "draws the counts of the values of a column as bars",
         [
@@ -308,11 +337,11 @@ const HELP: [About; 24] = [
             "draw_scatter(age, crp, data = labs)",
             "labs |> draw_scatter(age, crp)",
         ],
-        "A chart, which the prompt shows in VS Code beside the script, and elsewhere in your browser. A row without a value in one of its columns is left out, with a message.",
+        "A chart, which the prompt shows in VS Code beside the script, and elsewhere in your browser. A row without a value in one of its columns is left out, with a message. A curve of an event needs `x` values at which both outcomes occur. Without them, take rows of a wider range of `x`, or leave out `fit`.",
     )
     .more(
-        "A color for each value of a column:",
-        &["labs |> draw_scatter(age, crp, group = site)"],
+        "A color for each value of a column, and for each a fitted line with its 95% confidence band:",
+        &["labs |> draw_scatter(age, crp, group = site, fit = \"glm\")"],
     ),
     about(
         ChartKind::Survival.function(),
@@ -326,6 +355,16 @@ const HELP: [About; 24] = [
     .more(
         "A curve for each arm of a trial, and the patients at risk under them:",
         &["trial |> draw_survival(months, died, group = arm, risk_table = true)"],
+    ),
+    about(
+        ChartKind::Violins.function(),
+        "draws the distribution of a column as violins",
+        ["draw_violin(crp, data = labs)", "labs |> draw_violin(crp)"],
+        "A chart, which the prompt shows in VS Code beside the script, and elsewhere in your browser. A violin runs from the lowest value to the highest, and is wide where many values lie. Its width shows the shape of one distribution alone, since every violin is as wide at its widest. Values that are all equal give a line. A row without a value or a category is left out, with a message.",
+    )
+    .more(
+        "A violin for each value of a column, with the box of its quartiles:",
+        &["labs |> draw_violin(crp, category = site, show_box = true)"],
     ),
     about(
         "type_of",
@@ -370,17 +409,102 @@ pub(crate) fn example(function: &str) -> Option<String> {
     Some(format!("labs |> {function}({arguments}"))
 }
 
+/// The pages that lead to each other, each pair once: at most four for a function.
+const SEE_ALSO: &[(&str, &str)] = &[
+    ("read", "read_table"),
+    ("read", "write"),
+    ("read_table", "write_table"),
+    ("write", "write_table"),
+    ("filter", "select"),
+    ("filter", "sort"),
+    ("select", "drop"),
+    ("select", "rename"),
+    ("set", "rename"),
+    ("set", "summarize"),
+    ("summarize", "distribution"),
+    ("summarize", "draw_bar"),
+    ("inspect", "type_of"),
+    ("inspect", "distribution"),
+    ("deduplicate", "n_distinct"),
+    ("cor", "pairwise_cor"),
+    ("cor", "draw_scatter"),
+    ("pairwise_cor", "draw_heatmap"),
+    ("draw_histogram", "distribution"),
+    ("draw_histogram", "draw_boxplot"),
+    ("draw_histogram", "draw_density"),
+    ("draw_density", "draw_violin"),
+    ("draw_boxplot", "draw_violin"),
+    ("draw_line", "draw_scatter"),
+    ("draw_line", "draw_survival"),
+    ("draw_boxplot", "quantile"),
+    ("quantile", "median"),
+    ("median", "mean"),
+    ("mean", "sum"),
+    ("mean", "sd"),
+    ("sd", "variance"),
+    ("min", "max"),
+    ("min", "pmin"),
+    ("max", "pmax"),
+    ("pmin", "pmax"),
+    ("first", "last"),
+    ("n", "count"),
+    ("n", "n_missing"),
+    ("n_missing", "is_missing"),
+    ("is_missing", "coalesce"),
+    ("round", "floor"),
+    ("round", "ceiling"),
+    ("round", "trunc"),
+    ("round", "as_integer"),
+    ("floor", "ceiling"),
+    ("floor", "floor_div"),
+    ("abs", "sign"),
+    ("log", "exp"),
+    ("contains", "starts_with"),
+    ("contains", "matches"),
+    ("starts_with", "ends_with"),
+    ("matches", "replace_matches"),
+    ("matches", "extract_match"),
+    ("extract_match", "extract_part"),
+    ("replace", "replace_matches"),
+    ("to_lowercase", "to_uppercase"),
+    ("parse_double", "parse_date"),
+    ("parse_double", "as_double"),
+    ("as_integer", "as_double"),
+    ("is_finite", "is_nan"),
+];
+
+/// The functions that [`SEE_ALSO`] pairs with `function`, each with what it does.
+fn see_also(function: &str) -> Vec<(&'static str, String)> {
+    let other = |&(a, b): &(&'static str, &'static str)| match function {
+        f if f == a => Some(b),
+        f if f == b => Some(a),
+        _ => None,
+    };
+    let about = |name| match HELP.iter().find(|a| a.name == name) {
+        Some(about) => Some((name, about.does.to_string())),
+        None => words::help_of(name).map(|h| (name, h.about)),
+    };
+    SEE_ALSO
+        .iter()
+        .filter_map(other)
+        .filter_map(about)
+        .collect()
+}
+
 impl Session {
     /// The help of the function `topic`, one of a calculation such as `mean` too, or that
-    /// of the prompt where `topic` is empty, laid out for a terminal; the error is the sentence of a topic without
-    /// help and its suggestion.
+    /// of the prompt where `topic` is empty, or how a statement is written for `syntax`, laid
+    /// out for a terminal; the error is the sentence of a topic without help and its suggestion.
     pub fn help(&self, topic: &str) -> Result<HelpText, String> {
         let topic = name_of(topic);
         if topic.is_empty() {
-            return Ok(overview());
+            return Ok(overview().named("", "the functions of r8"));
+        }
+        if topic.eq_ignore_ascii_case(syntax::TOPIC) {
+            return Ok(forms().named(syntax::TOPIC, syntax::PURPOSE));
         }
         if let Some(help) = self.function_help(topic) {
-            return Ok(help.text());
+            return Ok(help.text().named(help.function, &help.about));
         }
         let near = match habit(topic) {
             Some(Habit::Function { name, .. }) => vec![name],
@@ -401,13 +525,14 @@ impl Session {
         ))
     }
 
-    /// `typed -> topics`: the functions with a help that `typed` completes to, each with
-    /// what it does. Those of a calculation, which are many, wait for the first letter.
+    /// `typed -> topics`: the functions with a help that `typed` completes to, and `syntax`, each
+    /// with what it does. Those of a calculation, which are many, wait for the first letter.
     pub fn help_topics(&self, typed: &str) -> Vec<(&'static str, String)> {
         let words = words::words().filter(|_| !typed.is_empty());
         let words = words.map(|w| (w.name, w.gives.replace('`', "")));
         let topics = FUNCTIONS.map(|f| (f, purpose(f).to_string()));
-        let mut found: Vec<_> = (topics.into_iter().chain(words))
+        let forms = [(syntax::TOPIC, syntax::PURPOSE.to_string())];
+        let mut found: Vec<_> = (topics.into_iter().chain(forms).chain(words))
             .filter_map(|topic| Some((fit(topic.0, typed)?, topic)))
             .collect();
         found.sort_by_key(|(fit, _)| *fit);
@@ -436,7 +561,9 @@ impl Session {
     /// of neither.
     pub fn function_help(&self, function: &str) -> Option<FunctionHelp> {
         let Some(about) = HELP.iter().find(|a| a.name == function) else {
-            return words::help_of(function);
+            let help = words::help_of(function)?;
+            let see_also = see_also(function);
+            return Some(FunctionHelp { see_also, ..help });
         };
         let (params, positional, _) = self.declaration(function)?;
         let first = positional.unwrap_or(params.len());
@@ -456,6 +583,7 @@ impl Session {
             more: about.more,
             returns: about.returns.into(),
             arguments,
+            see_also: see_also(function),
         })
     }
 }
@@ -481,6 +609,8 @@ pub struct FunctionHelp {
     /// The arguments: those that a call gives by position or by name, then those by name
     /// alone, `verbosity` last.
     pub arguments: Vec<ArgumentHelp>,
+    /// The functions whose pages it leads to, each with what it does.
+    pub see_also: Vec<(&'static str, String)>,
 }
 
 /// The help of an argument, in its parts, whose texts hold code between backticks.
@@ -610,9 +740,13 @@ impl FunctionHelp {
                 }
             }
         }
+        out.see_also(heading("See also"), &self.see_also);
         out
     }
 }
+
+/// The lines of a terminal that the help of a function keeps within.
+const SCREEN: usize = 44;
 
 /// What a part of a help is, by which a host draws it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -636,6 +770,10 @@ pub enum HelpPart {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct HelpText {
+    /// What it explains, such as `filter`; empty for the overview.
+    pub topic: String,
+    /// The topic and what it does, in one line.
+    pub title: String,
     /// The lines, each in its parts.
     pub lines: Vec<HelpLine>,
 }
@@ -808,7 +946,9 @@ fn left_out(function: &str, name: &str) -> Option<&'static str> {
     Some(match (function, name) {
         ("join", "by") => "the names that both tables have",
         ("set" | "summarize", "by") => "all rows are one group",
-        ("read" | crate::call::DISTRIBUTION, "columns") | ("deduplicate", "by") => "every column",
+        ("read" | "read_table" | crate::call::DISTRIBUTION, "columns") | ("deduplicate", "by") => {
+            "every column"
+        }
         ("read_table", "categorical_text_max_levels" | "categorical_integer_max_levels") => {
             "no such column is read as a factor"
         }
@@ -841,7 +981,7 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         ("filter", "rule") => "the rows to keep",
         ("select", "columns") => "the columns to keep",
         ("drop", "columns") => "the columns to leave out",
-        ("read", "columns") => "the columns to read",
+        ("read" | "read_table", "columns") => "the columns to read",
         (crate::call::DISTRIBUTION, "columns") => "the columns to count",
         ("rename", "from") => "the columns to rename",
         ("rename", "to") => "their new names, in the same order",
@@ -1007,7 +1147,7 @@ fn overview() -> HelpText {
     for text in [
         "On a table, `filter(crp > @limit)` reads the column `crp` and the value `limit`.",
         "A cell without a value is `missing`, and `is_missing(crp)` tests for it.",
-        "`:help mean` explains a function of a calculation, such as `mean(crp)`.",
+        "`:help mean` explains a calculation's function, and `:help syntax` how to write.",
     ] {
         out.line(vec![(HelpPart::Plain, text.into())]);
     }
@@ -1019,7 +1159,27 @@ fn overview() -> HelpText {
     out
 }
 
+/// The forms of a statement, each with its meaning and, under that, an example.
+fn forms() -> HelpText {
+    let mut out = HelpText::default();
+    out.heading("How to write a statement of r8:");
+    let widest = syntax::FORMS.iter().map(|f| f.form.len()).max();
+    let widest = widest.unwrap_or(0);
+    for f in &syntax::FORMS {
+        out.blank();
+        out.entry((HelpPart::Strong, f.form), widest, f.means);
+        out.code(vec![space(widest + 4)], &[f.example]);
+    }
+    out
+}
+
 impl HelpText {
+    fn named(mut self, topic: &str, about: &str) -> HelpText {
+        self.topic = topic.to_string();
+        self.title = [topic, about].join(if topic.is_empty() { "" } else { ": " });
+        self
+    }
+
     fn line(&mut self, line: HelpLine) {
         self.lines.push(line);
     }
@@ -1078,6 +1238,30 @@ impl HelpText {
         }
     }
 
+    /// The functions `others` after `lead`: each on a line with what it does where the screen
+    /// has the room, and else the names alone.
+    fn see_also(&mut self, mut lead: HelpLine, others: &[(&str, String)]) {
+        if others.is_empty() {
+            return;
+        }
+        self.blank();
+        let name = |name: &str| (HelpPart::Function, name.to_string());
+        if self.lines.len() + others.len() > SCREEN {
+            for (i, (other, _)) in others.iter().enumerate() {
+                let comma = (HelpPart::Plain, ", ".to_string());
+                lead.extend((i > 0).then_some(comma));
+                lead.push(name(other));
+            }
+            return self.line(lead);
+        }
+        let indent = width(&lead);
+        let widest = others.iter().map(|(n, _)| n.len()).max().unwrap_or(0);
+        for (other, does) in others {
+            lead.extend([name(other), space(widest + 2 - other.len())]);
+            self.paragraph(std::mem::replace(&mut lead, vec![space(indent)]), does);
+        }
+    }
+
     /// A name in a column of `widest` characters, and what it does.
     fn entry(&mut self, (part, name): (HelpPart, &str), widest: usize, does: &str) {
         let name = (part, format!("{name:widest$}"));
@@ -1089,14 +1273,14 @@ impl HelpText {
 /// a session.
 #[cfg(test)]
 pub(crate) fn examples() -> Vec<&'static str> {
-    (HELP.iter())
-        .flat_map(|a| {
-            a.examples
-                .iter()
-                .chain(a.more.map_or(&[][..], |(_, c)| c))
-                .copied()
-        })
-        .collect()
+    // `remove()`, whose example ends the session, is the last function.
+    let functions = HELP.iter().flat_map(|a| {
+        let more = a.more.map_or(&[][..], |(_, c)| c);
+        a.examples.iter().chain(more).copied()
+    });
+    let forms = syntax::FORMS.iter().map(|f| f.example);
+    let (first, others) = (functions.clone().take(1), functions.skip(1));
+    first.chain(forms).chain(others).collect()
 }
 
 #[cfg(test)]
@@ -1111,24 +1295,27 @@ mod tests {
         assert_eq!(names, FUNCTIONS);
         let session = Session::new();
         let words = words::words().map(|w| w.name);
-        for topic in FUNCTIONS.into_iter().chain([""]).chain(words) {
+        for topic in FUNCTIONS.into_iter().chain(["", "syntax"]).chain(words) {
             let text = session.help(topic).expect("a help").to_string();
-            // `set()` and `join()` take ten arguments, `read_table()` fourteen,
+            // `set()` and `join()` take ten arguments, `read_table()` fifteen,
             // `draw_histogram()` sixteen, `draw_bar()` seventeen, `draw_boxplot()` eighteen,
-            // `draw_survival()` more, and `draw_scatter()` twenty-eight; the overview lists
+            // `draw_survival()` more, and `draw_scatter()` thirty-five; the overview lists
             // every function and command.
             let most = match topic {
-                "" => 50,
-                "read_table" => 65,
+                "" => 53,
+                "read_table" => 69,
                 "join" => 46,
                 "set" => 51,
-                "draw_scatter" => 115,
-                "draw_bar" => 85,
-                "draw_boxplot" => 90,
-                "draw_line" => 85,
-                "draw_histogram" => 80,
-                "draw_survival" => 80,
-                _ => 44,
+                "draw_scatter" => 152,
+                "draw_bar" => 87,
+                "draw_boxplot" => 92,
+                "draw_density" => 80,
+                "draw_violin" => 105,
+                "draw_line" => 87,
+                "draw_heatmap" => 53,
+                "draw_histogram" => 82,
+                "draw_survival" => 87,
+                _ => SCREEN,
             };
             assert!(
                 text.lines().count() <= most,
@@ -1140,6 +1327,32 @@ mod tests {
                 assert_eq!(line.trim_end(), line, "{topic}");
             }
         }
+    }
+
+    #[test]
+    fn a_pair_of_pages_leads_both_ways_and_stands_once() {
+        let session = Session::new();
+        let page = |f: &str| session.function_help(f).unwrap_or_else(|| panic!("{f}"));
+        for (i, (a, b)) in SEE_ALSO.iter().enumerate() {
+            assert_ne!(a, b);
+            let rest = &SEE_ALSO[i + 1..];
+            assert!(
+                !rest.contains(&(a, b)) && !rest.contains(&(b, a)),
+                "{a} {b}"
+            );
+            for (from, to) in [(a, b), (b, a)] {
+                let others = page(from).see_also;
+                assert!(others.contains(&(to, page(to).about)), "{from}: {others:?}");
+                assert!(others.len() <= 4, "{from}: {others:?}");
+            }
+        }
+        let text = |topic| session.help(topic).expect("a help").to_string();
+        let short = "\n\nSee also  read         reads ";
+        assert!(text("write").contains(short), "{}", text("write"));
+        // A long page holds the names alone.
+        let long = "\n\nSee also  read, write_table";
+        assert!(text("read_table").ends_with(long), "{}", text("read_table"));
+        assert!(!text("remove").contains("See also"));
     }
 
     #[test]
@@ -1175,8 +1388,12 @@ mod tests {
                 .filter(move |(part, _)| *part == of);
             parts.map(|(_, text)| &**text).collect::<Vec<_>>()
         };
-        assert_eq!(parts(HelpPart::Function), ["filter", "filter"]);
-        assert_eq!(parts(HelpPart::Strong), ["Usage", "Examples", "Returns"]);
+        let functions = ["filter", "filter", "select", "sort"];
+        assert_eq!(parts(HelpPart::Function), functions);
+        assert_eq!(
+            parts(HelpPart::Strong),
+            ["Usage", "Examples", "Returns", "See also"]
+        );
         assert_eq!(
             parts(HelpPart::Argument),
             ["x", "rule", "n_threads", "verbosity"].repeat(2)
@@ -1269,6 +1486,16 @@ mod tests {
             assert_eq!(pipeline, piped);
         }
         assert_eq!(example("read_table"), None);
+    }
+
+    #[test]
+    fn the_topic_of_the_forms_is_found_by_its_name() {
+        let session = Session::new();
+        let text = session.help("Syntax").expect("a help").to_string();
+        for f in &syntax::FORMS {
+            assert!(text.contains(f.form) && text.contains(f.example), "{text}");
+        }
+        assert_eq!(session.help_topics("synt")[0].0, "syntax");
     }
 
     #[test]

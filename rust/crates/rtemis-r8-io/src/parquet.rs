@@ -4,10 +4,12 @@
 //! INT64, and the integer logical types as whole numbers; FLOAT and DOUBLE as doubles;
 //! STRING, ENUM, JSON, and UUID as quoted texts; DATE as dates; TIMESTAMP as
 //! date-times, those not adjusted to UTC as clock readings; DECIMAL of scale 0 as
-//! whole numbers and of another scale as doubles. A file that holds a column of
-//! another type, or a nested or repeated column, is refused as it opens, with
-//! every such column named ([`ParquetError::Columns`]).
+//! whole numbers and of another scale as doubles. A column of another type, or a
+//! nested or repeated column, does not read: a file is refused as it opens where a
+//! read would take such a column, with every one named ([`ParquetError::Columns`]),
+//! and a read can name the others ([`Parquet::open_columns()`]).
 
+use std::collections::HashSet;
 use std::fmt;
 use std::fs::File;
 use std::io::Write;
@@ -25,13 +27,16 @@ use parquet::file::properties::WriterProperties;
 use parquet::file::reader::{FileReader, SerializedFileReader};
 use parquet::file::writer::SerializedFileWriter;
 use parquet::schema::types::{ColumnDescriptor, Type};
+use rtemis_r8::diagnostic::tables::IndexRefusal;
 use rtemis_r8::memory::{MemoryLimit, MemoryRefusal, Need, bytes, try_reserve};
 use rtemis_r8::problem::ArrowType;
 use rtemis_r8::progress;
 
 use crate::memory::{self as need, MemoryRefused, ReadMemory, Source};
 use crate::read::{MISSING_DATETIME, MISSING_INTEGER, read_stored};
-use crate::{ColumnSpec, ColumnsRead, Kind, ReadError, ReadOptions, Stored, is_missing_double};
+use crate::{
+    ColumnSpec, ColumnsRead, Header, Kind, ReadError, ReadOptions, Stored, is_missing_double,
+};
 
 /// A file that does not read, or a column of it.
 #[derive(Debug, Clone)]
@@ -39,35 +44,29 @@ use crate::{ColumnSpec, ColumnsRead, Kind, ReadError, ReadOptions, Stored, is_mi
 pub enum ParquetError {
     /// The file is not Parquet, or is damaged: the message of the reader.
     File(String),
-    /// A file that holds columns whose type has no R8 kind: the refusal
+    /// A read of columns whose type has no r8 kind: the refusal
     /// `file_unreadable` that [`crate::records::columns_unread_record()`] words.
-    Columns {
-        /// The path of the file, as the read gives it.
-        file: String,
-        /// Each such column, in the order of the file.
-        unread: Vec<UnreadColumn>,
-        /// The number of the file's columns that R8 reads.
-        read: u64,
-    },
+    Columns(ColumnsUnread),
+    /// A choice of columns that names one that the file lacks, one that two columns
+    /// of the file have, or one twice.
+    Choice(Box<IndexRefusal>),
     /// A read whose need of memory the limit refuses, or an allocation of it
     /// that the allocator refused: the refusal `read_memory`.
     Memory(Box<MemoryRefused>),
 }
 
-pub use crate::records::UnreadColumn;
+pub use crate::records::{ColumnsUnread, UnreadColumn};
 
 impl fmt::Display for ParquetError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ParquetError::File(m) => f.write_str(m),
-            ParquetError::Columns { file, unread, read } => {
-                let d = crate::records::columns_unread_record(
-                    file,
-                    unread,
-                    *read,
-                    &rtemis_r8::problem::Neutral,
-                );
+            ParquetError::Columns(c) => {
+                let d = crate::records::columns_unread_record(c, &rtemis_r8::problem::Neutral);
                 f.write_str(&d.headline)
+            }
+            ParquetError::Choice(r) => {
+                f.write_str(&r.record(&rtemis_r8::problem::Neutral).headline)
             }
             ParquetError::Memory(m) => {
                 use rtemis_r8::diagnostic::Refusal;
@@ -174,19 +173,30 @@ struct Stock {
     sub_micros: bool,
 }
 
-/// A Parquet file.
+/// A Parquet file, and the columns that a read of it takes.
 pub struct Parquet {
     reader: SerializedFileReader<File>,
-    header: Vec<String>,
+    header: Header,
+    /// The column of the file's values of each column taken, which a nested column
+    /// before it moves away from its place in the header.
+    leaves: Vec<usize>,
+    /// How the values of each column taken are read.
     of: Vec<Of>,
 }
 
 impl Parquet {
-    /// Opens a file and reads its schema. A file that holds a column that R8
-    /// does not read, a nested group, a repeated field, or a column of a type
-    /// without an R8 kind (`of()`), is refused with every such column and the
-    /// number of those that read ([`ParquetError::Columns`]).
+    /// Opens a file for a read of every column ([`Parquet::open_columns()`]).
     pub fn open(path: &str) -> Result<Parquet, ParquetError> {
+        Parquet::open_columns(path, None)
+    }
+
+    /// `(path, columns) -> file`: opens a file and reads its schema, for a read of the
+    /// columns that `columns` names, in the order given, or of every column. A column of
+    /// these that r8 does not read, a nested group, a repeated field, or a column of a
+    /// type without an r8 kind (`of()`), refuses the file, with every such column and
+    /// the names of those that read ([`ParquetError::Columns`]). A choice is refused as
+    /// [`ParquetError::Choice`] states.
+    pub fn open_columns(path: &str, columns: Option<&[String]>) -> Result<Parquet, ParquetError> {
         let file = File::open(path).map_err(|e| ParquetError::File(e.to_string()))?;
         let reader = SerializedFileReader::new(file)?;
         let schema = reader.metadata().file_metadata().schema_descr_ptr();
@@ -199,39 +209,51 @@ impl Parquet {
                 leaf[root] = Some(k);
             }
         }
-        let mut header = Vec::with_capacity(fields.len());
-        let mut kinds = Vec::with_capacity(fields.len());
+        let names = fields.iter().map(|f| f.name().to_string()).collect();
+        let mut header = Header::new(names);
+        if let Some(columns) = columns {
+            header.choose(columns).map_err(ParquetError::Choice)?;
+        }
+        let taken = header.names().len();
+        let mut leaves = Vec::with_capacity(taken);
+        let mut kinds = Vec::with_capacity(taken);
         let mut unread = Vec::new();
-        for (field, leaf) in fields.iter().zip(leaf) {
+        for (k, name) in header.names().iter().enumerate() {
+            let (field, leaf) = (&fields[header.place(k)], leaf[header.place(k)]);
             let repeated = field.get_basic_info().has_repetition()
                 && field.get_basic_info().repetition() == Repetition::REPEATED;
             let nested = |form: &str| Err((form.to_string(), ArrowType::Nested));
             let found = match leaf {
-                _ if field.is_group() => nested("a nested group"),
                 _ if repeated => nested("a repeated field"),
-                Some(k) => of(schema.column(k).as_ref()),
+                Some(leaf) => of(schema.column(leaf).as_ref()).map(|of| (leaf, of)),
                 None => nested("a nested group"),
             };
             match found {
-                Ok(o) => kinds.push(o),
+                Ok((leaf, of)) => {
+                    leaves.push(leaf);
+                    kinds.push(of);
+                }
                 Err((form, arrow)) => unread.push(UnreadColumn {
-                    name: field.name().to_string(),
+                    name: name.clone(),
                     form,
                     arrow,
                 }),
             }
-            header.push(field.name().to_string());
         }
         if !unread.is_empty() {
-            return Err(ParquetError::Columns {
+            let is_unread: HashSet<&str> = unread.iter().map(|u| &*u.name).collect();
+            let read = header.names().iter().filter(|n| !is_unread.contains(&***n));
+            return Err(ParquetError::Columns(ColumnsUnread {
                 file: path.to_string(),
-                read: kinds.len() as u64,
+                read: read.cloned().collect(),
+                is_chosen: header.is_chosen(),
                 unread,
-            });
+            }));
         }
         Ok(Parquet {
             reader,
             header,
+            leaves,
             of: kinds,
         })
     }
@@ -250,8 +272,13 @@ impl Parquet {
             .as_deref()
     }
 
-    /// The names of the columns.
+    /// The names of the columns that a read takes.
     pub fn header(&self) -> &[String] {
+        self.header.names()
+    }
+
+    /// The columns of the file, and those that a read takes.
+    pub fn columns(&self) -> &Header {
         &self.header
     }
 
@@ -278,8 +305,8 @@ impl Parquet {
         self.read_within(specs, options, &mut memory)
     }
 
-    /// The need of the stored cells of the file, from its metadata, checked
-    /// before they are read: for each column, its values in memory, the number
+    /// The need of the stored cells of the columns that a read takes, from the file's
+    /// metadata, checked before they are read: for each column, its values in memory, the number
     /// of values of its column chunks at the width of its physical type; the
     /// uncompressed bytes of the chunks of a column of byte arrays, whose pages
     /// its values hold; and the place of each cell, 8 bytes a row; with the
@@ -290,7 +317,7 @@ impl Parquet {
         let schema = meta.file_metadata().schema_descr();
         let mut total = 0u64;
         let mut levels = 0u64;
-        for k in 0..self.header.len() {
+        for &k in &self.leaves {
             let p = schema.column(k).physical_type();
             for g in meta.row_groups() {
                 let c = g.column(k);
@@ -330,14 +357,14 @@ impl Parquet {
         options: &ReadOptions,
         memory: &mut ReadMemory,
     ) -> Result<ColumnsRead, ReadError> {
-        assert_eq!(specs.len(), self.header.len(), "one column for each name");
+        assert_eq!(specs.len(), self.of.len(), "one column for each name");
         let options = &options.clone().na_quoted(false);
         let rows = self.rows();
-        let columns = self.header.len() as u64;
+        let columns = self.of.len() as u64;
         let refused = |r| ReadError::Parquet(ParquetError::Memory(r));
         let stored = self.stored_need();
         memory.admit(&stored, rows, columns).map_err(refused)?;
-        let mut stocks = Vec::with_capacity(self.header.len());
+        let mut stocks = Vec::with_capacity(self.of.len());
         for (k, &of) in self.of.iter().enumerate() {
             match self.stock(k, of) {
                 Ok(s) => stocks.push(s),
@@ -402,15 +429,16 @@ impl Parquet {
         specs: &[ColumnSpec],
         options: &ReadOptions,
     ) -> Result<ColumnsRead, ReadError> {
-        assert_eq!(specs.len(), self.header.len(), "one column for each name");
+        assert_eq!(specs.len(), self.of.len(), "one column for each name");
         let kind = |k: usize| self.of[k].kind(false);
         read_stored(specs, 0, |_| std::iter::empty(), kind, options)
     }
 
-    /// The cells of column `k` of every row group, its values and its
+    /// The cells of the column `taken` of a read in every row group, its values and its
     /// definition levels reserved by `try_reserve_exact()` from the counts of
     /// its column chunks.
-    fn stock(&self, k: usize, of: Of) -> Result<Stock, StockError> {
+    fn stock(&self, taken: usize, of: Of) -> Result<Stock, StockError> {
+        let k = self.leaves[taken];
         let groups = self.reader.metadata().num_row_groups();
         let mut defs: Vec<i16> = Vec::new();
         let mut values = match self
@@ -498,7 +526,7 @@ impl Parquet {
         {
             return Err(ParquetError::File(format!(
                 "the column `{}` holds a text that is not UTF-8, its value {}",
-                self.header[k],
+                self.header()[taken],
                 k_bad + 1
             ))
             .into());

@@ -856,14 +856,17 @@ mod tests {
             [
                 "draw_bar(",
                 "draw_boxplot(",
+                "draw_density(",
+                "draw_heatmap(",
                 "draw_histogram(",
                 "draw_line(",
                 "draw_scatter(",
                 "draw_survival(",
+                "draw_violin(",
                 "drop("
             ]
         );
-        assert_eq!(at("labs |> ‸").len(), 21);
+        assert_eq!(at("labs |> ‸").len(), 24);
         assert_eq!(at("labs ‸"), [""; 0]);
         assert_eq!(at("labs |> filter(crp > 1‸"), [""; 0]);
         assert_eq!(at("labs # l‸"), [""; 0]);
@@ -997,7 +1000,7 @@ mod tests {
         );
         assert_eq!(
             at("labs |> set({ratio: crp / age}) |> filter(log(ra‸"),
-            ["ratio"]
+            ["ratio", "rank("]
         );
         assert_eq!(
             at("labs |> join(sites |> filter(‸"),

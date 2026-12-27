@@ -126,6 +126,7 @@ pub(crate) fn help_of(name: &str) -> Option<FunctionHelp> {
         more: None,
         returns: returns.join(" "),
         arguments: word.argument_helps(),
+        see_also: Vec::new(),
     })
 }
 
@@ -203,7 +204,7 @@ pub(crate) fn word_of(name: &str) -> Option<(&'static Group, &'static Word)> {
     words.find(|(_, w)| w.name == name)
 }
 
-const OF_MANY_ROWS: [Word; 15] = [
+const OF_MANY_ROWS: [Word; 17] = [
     word(
         "n",
         "the number of rows",
@@ -279,6 +280,21 @@ const OF_MANY_ROWS: [Word; 15] = [
         ("y", "the numbers of the other"),
         ("coefficient", "`\"pearson\"`, the default, or `\"spearman\"`, which correlates the ranks"),
     ]),
+    word(
+        "rank",
+        "the place of each value when they are sorted, from 1",
+        "labs |> set({place: rank(crp)}, by = site)",
+    )
+    .note("Equal values share the mean of their places. `rank(-x)` gives 1 to the largest number.")
+    .missing("A missing value has no rank and is not counted. It takes no `skip_missing`.")
+    .arguments(&[("x", "numbers, dates, date-times, or an ordered factor")]),
+    word(
+        "row_number",
+        "the number of each row in the order of the table, from 1",
+        "labs |> set({nth: row_number()}, by = site)",
+    )
+    .note("It takes no argument. `rank(crp)` numbers the rows by the values of `crp`.")
+    .missing("It numbers the rows with missing values too."),
     word(
         "min",
         "the smallest number, or the earliest date",
@@ -685,7 +701,7 @@ mod tests {
             let counts = operand_counts(*op).expect("the count of its operands");
             // `min()` and `max()` read one column, as a rule, and `pmin()` and `pmax()` several.
             let is_of_one = *counts.end() <= 1 || matches!(word.name, "min" | "max");
-            let is_told_apart = word.name == "count";
+            let is_told_apart = matches!(word.name, "count" | "rank");
             assert_eq!(
                 word.arguments.is_empty(),
                 is_of_one && !is_told_apart,
@@ -696,7 +712,7 @@ mod tests {
                 assert_eq!(word.arguments[1].0, sought, "{}", word.name);
             }
             let is_aggregate = OF_MANY_ROWS.contains(word);
-            let is_told = matches!(word.name, "n" | "n_missing");
+            let is_told = matches!(word.name, "n" | "n_missing" | "rank" | "row_number");
             assert_eq!(
                 is_na_rm_allowed(*op),
                 is_aggregate && !is_told,
@@ -761,6 +777,8 @@ quantile 1 q90 double 29.62
 sd 3 spread double 14.91995 20.64752 4.429823
 variance 3 spread double 222.605 426.32 19.62333
 cor 1 r double 0.912918
+rank 8 place double 1 3 missing 2 1 2 1 2
+row_number 8 nth integer 1 1 2 1 2 3 2 3
 min 3 first_visit date 2026-01-15 2026-01-12 2026-01-13
 max 3 last_visit date 2026-01-20 2026-01-19 2026-01-21
 first 3 crp double 27.1 4.2 18.5
@@ -841,6 +859,10 @@ each 1 age_mean double 55
             ("sum(crp + missing, skip_missing = true)", "0"),
             ("first(crp)", "4.2"),
             ("last(age)", "52"),
+            ("rank(crp)", "1"),
+            ("rank(-crp)", "7"),
+            ("rank(visit)", "1"),
+            ("row_number()", "1"),
             ("n_distinct(crp)", "8"),
             ("contains(site, \"NOR\")", "false"),
             ("contains(site, if crp > 0 { \"\" } else { site })", "true"),
@@ -905,6 +927,11 @@ each 1 age_mean double 55
             "matches(site, \"(\")",
             "n(skip_missing = true)",
             "n_missing(crp, skip_missing = true)",
+            "rank(crp, skip_missing = true)",
+            "rank(site)",
+            "rank(mean(crp))",
+            "row_number(crp)",
+            "row_number(skip_missing = true)",
         ] {
             assert!(
                 printed(&format!("labs |> set({{v: {refused}}})")).is_err(),

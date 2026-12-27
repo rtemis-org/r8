@@ -110,6 +110,8 @@ pub const SPELLINGS: &[Spelling] = &[
     s(Operator::Variance, "var", Function),
     s(Operator::Quantile, "quantile", Function),
     s(Operator::Cor, "cor", Function),
+    s(Operator::Rank, "rank", Function),
+    s(Operator::RowNumber, "row_number", Function),
     s(Operator::NDistinct, "n_distinct", Function),
     s(Operator::NaCount, "na_count", Function),
     s(Operator::First, "first", Function),

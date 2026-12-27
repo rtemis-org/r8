@@ -159,10 +159,10 @@ pub(crate) fn sample_csv(
     specs: &[ColumnSpec],
     options: &ReadOptions,
 ) -> (Vec<Decider>, Option<Places>) {
-    let width = csv.header().len();
+    let width = csv.width();
     let mut deciders = vec![Decider::default(); specs.len()];
     let feed = |cells: &[Cell<'_>], deciders: &mut [Decider]| {
-        for ((spec, cell), d) in specs.iter().zip(cells).zip(deciders.iter_mut()) {
+        for ((spec, cell), d) in specs.iter().zip(csv.taken(cells)).zip(deciders.iter_mut()) {
             if spec.kind == Kind::Smart {
                 d.add(spec, &cell.text(), options.zone.as_ref());
             }

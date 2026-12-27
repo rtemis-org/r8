@@ -25,10 +25,12 @@ from typing import (
 )
 
 from rtemis.r8 import _core, _types
-from rtemis.r8._core import Rule, Vec
+from rtemis.r8._core import Categorical, Ordinal, Rule, Vec
 
 _NAMES = {
     Vec: "r8.Vec",
+    Categorical: "r8.Categorical",
+    Ordinal: "r8.Ordinal",
     datetime.date: "datetime.date",
     datetime.datetime: "datetime.datetime",
 }
@@ -349,6 +351,8 @@ def class_of(declaration: _core.Declaration) -> StructMeta:
 
 # `isinstance(x, Sequence)` holds, and a match statement takes `[first, *rest]`.
 Sequence.register(Vec)
+Sequence.register(Categorical)
+Sequence.register(Ordinal)
 
 # A traceback and `help()` name each object by the module that exports it.
 Struct.__module__ = rule.__module__ = "rtemis.r8"
