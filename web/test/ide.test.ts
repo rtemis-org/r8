@@ -50,7 +50,7 @@ for (const name of names) {
       await script().click();
       await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.press("Delete");
-      await page.keyboard.insertText(text);
+      if (text !== "") await page.keyboard.insertText(text);
     };
 
     test("the script has the colors and the types of the language server", async () => {
