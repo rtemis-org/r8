@@ -122,6 +122,19 @@ for (const name of names) {
       assert.equal(await page.locator("#results .r8-table tbody tr").count(), 1);
     });
 
+    test("a function at the pointer shows its usage in colors, and a button for its help", async () => {
+      await write('labs = read_table("labs.csv")\nlabs |> summarize({n: n()}, by = site)');
+      const tip = page.locator("#script .r8-tip");
+      await page.locator("#script .r8-code-function", { hasText: "summarize" }).hover();
+      await tip.locator("pre .r8-code-function", { hasText: "summarize" }).waitFor();
+      await tip.getByText("computes one row for each group of rows").waitFor();
+      assert.equal(await tip.locator("ul").count(), 0);
+      const { width = 0, height = 0 } = (await page.locator("#script .cm-tooltip-hover").boundingBox()) ?? {};
+      assert.ok(width > 100 && width < 560 && height > 40 && height < 240, `${width} by ${height}`);
+      await tip.getByRole("button", { name: "Show the help" }).click();
+      await page.locator("#help h1", { hasText: "summarize" }).waitFor();
+    });
+
     test("Tab in the script completes a name, and indents where none stands before the cursor", async () => {
       const kept = await source();
       const list = page.locator("#script .cm-tooltip-autocomplete");

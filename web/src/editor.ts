@@ -6,7 +6,6 @@ import { bracketMatching, indentUnit } from "@codemirror/language";
 import { type Diagnostic, setDiagnostics } from "@codemirror/lint";
 import {
   formatKeymap,
-  hoverTooltips,
   LSPClient,
   LSPPlugin,
   serverCompletion,
@@ -31,6 +30,7 @@ import { tokensOf } from "./code.ts";
 import { colorOf, look, marks, offset, rootOf, setMarks, steadyCursor } from "./look.ts";
 import type { ServerMessage, Session } from "./session.ts";
 import { tabInScript } from "./tab.ts";
+import { tips } from "./tip.ts";
 
 export { type CodeKind, codeParts } from "./code.ts";
 export { Prompt, type PromptOptions } from "./prompt.ts";
@@ -48,6 +48,8 @@ export type ScriptOptions = {
   name?: string;
   /** Called by the keys of a run: Ctrl or Cmd with Enter, and Shift with Enter for the cell. */
   run?: (part: Part) => void;
+  /** Shows the whole help of a function, for the button beside its short one at the pointer. */
+  showHelp?: (topic: string) => void;
   changed?: (text: string) => void;
 };
 
@@ -96,14 +98,14 @@ export class ScriptEditor {
   /** Whether the session has gone, whose server then answers nothing. */
   #isClosed = false;
 
-  constructor({ session, parent, text = "", name = "script.r8", run, changed }: ScriptOptions) {
+  constructor({ session, parent, text = "", name = "script.r8", run, showHelp, changed }: ScriptOptions) {
     this.#session = session;
     this.#uri = `file:///files/${encodeURIComponent(name)}`;
     this.#client = new LSPClient({
       timeout: PATIENCE,
       initializationOptions: { readColumns: true },
       sanitizeHTML: plainHTML,
-      extensions: [serverCompletion(), hoverTooltips(), signatureHelp(), serverDiagnostics()],
+      extensions: [serverCompletion(), signatureHelp(), serverDiagnostics()],
       notificationHandlers: {
         "textDocument/publishDiagnostics": (_, { version, diagnostics }) => {
           if (version === this.#client.workspace.getFile(this.#uri)?.version) void this.#show(diagnostics);
@@ -138,6 +140,7 @@ export class ScriptEditor {
           marks,
           steadyCursor,
           this.#client.plugin(this.#uri, "r8"),
+          tips({ session, showHelp }),
           keymap.of([...closeBracketsKeymap, ...formatKeymap, ...defaultKeymap, ...historyKeymap, tabInScript]),
           EditorView.contentAttributes.of({ "aria-label": "Script", spellcheck: "false" }),
           EditorView.updateListener.of((u) => u.docChanged && changed?.(this.text)),

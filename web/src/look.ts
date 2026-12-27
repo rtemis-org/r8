@@ -86,6 +86,36 @@ export const look = EditorView.theme({
     border: "1px solid var(--r8-line, light-dark(#ddd, #444))",
     borderRadius: "6px",
   },
+  // The help at the pointer, and the text beside a completion: 60 characters and 12 lines at most.
+  ".cm-tooltip-hover, .cm-tooltip.cm-completionInfo": {
+    boxSizing: "border-box",
+    width: "max-content",
+    maxWidth: "min(62ch, 90vw)",
+    maxHeight: "calc(12lh + 1em)",
+    overflow: "auto",
+    padding: "0.5em 0.75em",
+    // A page whose tips are light on a dark page, or dark on a light one, states their scheme.
+    colorScheme: "var(--r8-tip-scheme, inherit)",
+    background: "var(--r8-tip-background, var(--r8-background, Canvas))",
+    color: "var(--r8-tip-color, inherit)",
+    font: "var(--r8-tip-font-size, 12px) / 1.5 var(--r8-tip-font, system-ui, sans-serif)",
+  },
+  ".r8-tip pre, .r8-tip code": { font: "1em / 1.5 var(--r8-font, ui-monospace, Menlo, Consolas, monospace)" },
+  ".r8-tip pre": { margin: "0 0 0.5em", whiteSpace: "pre-wrap", paddingLeft: "2ch", textIndent: "-2ch" },
+  ".r8-tip p, .r8-tip ul": { margin: "0", padding: "0", listStyle: "none" },
+  ".r8-tip button": {
+    marginTop: "0.5em",
+    padding: "0",
+    border: "0",
+    background: "none",
+    font: "inherit",
+    cursor: "pointer",
+    textDecoration: "underline",
+    ...color("function", "#006BB9", "#69AAEA"),
+  },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul": {
+    fontFamily: "var(--r8-font, ui-monospace, Menlo, Consolas, monospace)",
+  },
   ".cm-tooltip-autocomplete > ul > li[aria-selected]": {
     background: "color-mix(in srgb, currentColor 12%, transparent)",
     color: "inherit",
