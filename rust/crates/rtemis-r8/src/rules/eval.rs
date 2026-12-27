@@ -685,12 +685,18 @@ pub(crate) struct Env<'l, A> {
     pub lookup: &'l dyn TypeLookup,
     pub sets: &'l Searches,
     pub element: Option<Element<'l, A>>,
-    /// The element of the quantifier around that one ([`Expr::Around`]).
-    pub outer: Option<Element<'l, A>>,
+    /// The elements of the quantifiers around that one.
+    pub outer: Option<Rc<Outer<'l, A>>>,
     /// At the exit of a call, what its guarantees read; `None` elsewhere.
     pub exit: Option<&'l Exit<'l, A>>,
     /// The expression is of a guarantee, which refuses without an answer.
     pub of_guarantee: bool,
+}
+
+/// The element of a quantifier around another, and those around it.
+pub(crate) struct Outer<'l, A> {
+    element: Element<'l, A>,
+    outer: Option<Rc<Outer<'l, A>>>,
 }
 
 /// What the guarantees of a function read at the exit of a call.
@@ -718,21 +724,37 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             lookup: self.lookup,
             sets: self.sets,
             element: None,
-            outer: self.element.clone(),
+            outer: self.element.clone().map(|element| {
+                Rc::new(Outer {
+                    element,
+                    outer: self.outer.clone(),
+                })
+            }),
             exit: self.exit,
             of_guarantee: self.of_guarantee,
         }
     }
 
-    /// The environment of the quantifier's own place, in which
-    /// [`Expr::Around`] is evaluated. An `Around` within that expression stands
-    /// in a quantifier of its own, which gives the element around it.
-    pub fn around(&self) -> Env<'l, A> {
-        Env {
-            element: self.outer.clone(),
-            outer: None,
-            ..*self
+    /// The element of the quantifier `depth` quantifiers out from the nearest. A rule
+    /// reads the nearest one for every item, so its path holds no call.
+    #[inline(always)]
+    fn element(&self, depth: u8) -> Option<&Element<'l, A>> {
+        match depth {
+            0 => self.element.as_ref(),
+            farther => self.farther_element(farther - 1),
         }
+    }
+
+    /// The element of the quantifier `farther` quantifiers out from the one around the
+    /// nearest.
+    #[cold]
+    #[inline(never)]
+    fn farther_element(&self, farther: u8) -> Option<&Element<'l, A>> {
+        let mut around = self.outer.as_deref()?;
+        for _ in 0..farther {
+            around = around.outer.as_deref()?;
+        }
+        Some(&around.element)
     }
 
     /// What an element without an answer counts as in `all()`, where `all` holds,
@@ -856,7 +878,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
     pub(super) fn is_missing(&self, e: &Expr) -> bool {
         match e {
             Expr::Var { root, steps } => {
-                let element = *root == Root::Element && steps.is_empty();
+                let element = matches!(root, Root::Element(_)) && steps.is_empty();
                 let missing = self.var_as(*root, steps, |cur, ty| {
                     let atomic = element && ty.is_some_and(|t| unwrap_option(t).is_scalar());
                     present(Scalar::Bool(atomic || !cur.is_absent()))
@@ -867,7 +889,6 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 Some(x) => !matches!(x.kept[*at], super::Kept::Null),
                 None => self.is_missing(part),
             },
-            Expr::Around(x) => self.around().is_missing(x),
             _ => true,
         }
     }
@@ -886,7 +907,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 Some(x) => (x.result.0, Some(x.result.1)),
                 None => return Err(Box::new(EvalError::Misplaced(Misplaced::Result))),
             },
-            Root::Element => match &self.element {
+            Root::Element(depth) => match self.element(depth) {
                 Some(Element::Held(a, ty)) => (*a, *ty),
                 // A member of a computed element is one of a value without
                 // members.
@@ -898,7 +919,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
         let mut at_root = root == Root::Data;
         for (i, s) in steps.iter().enumerate() {
             // The path of the value that holds `s`; an element's is not told.
-            let above = if root == Root::Element {
+            let above = if matches!(root, Root::Element(_)) {
                 &[]
             } else {
                 &steps[..i]
@@ -985,7 +1006,6 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
         match e {
             Expr::Lit(v) => present(v.clone()),
             Expr::Var { root, steps } => self.var(*root, steps),
-            Expr::Around(x) => self.around().eval(x),
             Expr::Kept { at, part } => match self.exit {
                 Some(x) => x.kept[*at].read(),
                 None => self.eval(part),
@@ -1074,7 +1094,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                     && let [Expr::Op(Op::In, of)] = not.as_slice()
                     && let [
                         Expr::Var {
-                            root: Root::Element,
+                            root: Root::Element(0),
                             steps,
                         },
                         set,
@@ -1186,9 +1206,15 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
     fn none_in(&self, c: &Val<'l, A>, set: &Expr) -> Option<bool> {
         let (a, element) = sequence(c)?;
         let n = a.vec(element).ok().filter(|&n| n > SCAN)?;
-        let set = match set {
-            Expr::Around(set) => Rc::new(Items::new(Cow::Owned(self.array(set)?), n)),
-            set => self.sets.all_items(set, || self.array(set))?,
+        // The set stands in the condition.
+        let read = || self.within().array(set);
+        let set = match self.sets.all_items(set, read) {
+            Some(items) => items,
+            // A set that reads an element of a quantifier farther out is read for each.
+            None => match super::diagnose::nearest_element(set) {
+                None | Some(0) => return None,
+                Some(_) => Rc::new(Items::new(Cow::Owned(read()?), n)),
+            },
         };
         let (mut at, mut decided, mut apart) = (0, true, true);
         each_item(a, element, n, self.lookup, |x| {

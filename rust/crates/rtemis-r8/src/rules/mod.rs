@@ -214,7 +214,7 @@ fn collection_path(e: &Expr) -> Option<(Vec<Step>, Vec<crate::problem::Segment>)
     let Expr::Var { root, steps } = e else {
         return None;
     };
-    let steps = diagnose::rooted(*root, steps, None)?;
+    let steps = diagnose::rooted(*root, steps, &[])?;
     let segments = var_segments(&steps)?;
     Some((steps, segments))
 }
@@ -456,7 +456,7 @@ pub fn evaluate_computed_access<'a, A: Access<'a>>(
         of_guarantee: false,
     };
     let withheld = |mut e: Box<EvalError>| {
-        if diagnose::reads_sensitive(&expr, None, fields, lookup) {
+        if diagnose::reads_sensitive(&expr, &[], fields, lookup) {
             e.withhold();
         }
         e

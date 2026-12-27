@@ -347,6 +347,16 @@ impl Diagnosis {
     }
 }
 
+/// The place of an element of a vector that a rule reads.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Place {
+    /// For a vector below the element of a quantifier around its test, the count of
+    /// the quantifiers between the two.
+    pub element: Option<u8>,
+    /// The path below that element, or from the value that the rule belongs to.
+    pub path: Vec<crate::problem::Segment>,
+}
+
 /// The first element that fails the test of each element of a vector, within the
 /// failing element `.x` of an `all()`: `train[2]` of
 /// `all(folds, disjoint(.x$train, .x$test))`.
@@ -354,7 +364,7 @@ impl Diagnosis {
 pub struct Inner {
     /// The place of the element in the rule's terms, `.x$train[2]`; where the
     /// tests are more than two deep, one place for each, from the outermost.
-    pub places: Vec<Vec<crate::problem::Segment>>,
+    pub places: Vec<Place>,
     /// The element.
     pub value: Shown,
     /// The test, as its positions in the rule's invariant ([`Logic::at`]).
@@ -375,29 +385,31 @@ impl Inner {
     /// `.x$test` ``, `` 3 at `.x$rows[2]`, where `.x$size` is 2 ``, or the value and
     /// its place alone; `None` where the syntax hides the values.
     pub fn text(&self, invariant: Option<&Logic>, s: &dyn Syntax) -> Option<String> {
-        let places: Vec<String> = (self.places.iter().rev())
-            .map(|p| format!("`{}`", s.path(p).trim_matches('`')))
-            .collect();
+        let shown = |p: &Place| {
+            let mut path = p.path.clone();
+            if p.element.is_some() {
+                path.insert(0, crate::problem::Segment::Field(".x".to_string()));
+            }
+            format!("`{}`", s.path(&path).trim_matches('`'))
+        };
+        let places: Vec<String> = self.places.iter().rev().map(shown).collect();
         self.described(&format!(" at {}", places.join(" of ")), invariant, s)
     }
 
     /// `(self, element) -> path`: the place of the element in the value that holds
     /// `element`, the failing element `.x` of the `all()`: `folds[[2]]$train[1]`.
-    /// `None` where a test reads a vector outside its `.x`.
+    /// `None` where a test reads a vector outside the elements.
     pub(crate) fn path_in(
         &self,
         element: &[crate::problem::Segment],
     ) -> Option<Vec<crate::problem::Segment>> {
-        let mut path = element.to_vec();
+        // The place of the element of each quantifier, the outermost first.
+        let mut elements = vec![element.to_vec()];
         for place in &self.places {
-            match place.split_first() {
-                Some((crate::problem::Segment::Field(x), rest)) if x == ".x" => {
-                    path.extend_from_slice(rest);
-                }
-                _ => return None,
-            }
+            let of = elements.iter().rev().nth(usize::from(place.element?))?;
+            elements.push([of, &place.path[..]].concat());
         }
-        Some(path)
+        elements.pop()
     }
 
     /// [`Inner::text`] with `at` after the value, empty where a message names
@@ -443,9 +455,9 @@ fn inner_of<'a, A: Access<'a>>(env: &Env<'_, A>, e: &Expr, test: &[usize]) -> Op
     else {
         return None;
     };
-    let base = match path_of(collection)? {
-        (Root::Element, steps) => [&[Step::Field(".x".to_string(), None)], steps].concat(),
-        (root, steps) => rooted(root, steps, None)?,
+    let (element, base) = match path_of(collection)? {
+        (Root::Element(depth), steps) => (Some(depth), steps.to_vec()),
+        (root, steps) => (None, rooted(root, steps, &[])?),
     };
     let base = super::var_segments(&base)?;
     let mut found = None;
@@ -468,7 +480,13 @@ fn inner_of<'a, A: Access<'a>>(env: &Env<'_, A>, e: &Expr, test: &[usize]) -> Op
             });
         let mut place = base.clone();
         place.extend(suffix.segments());
-        inner.places.insert(0, place);
+        inner.places.insert(
+            0,
+            Place {
+                element,
+                path: place,
+            },
+        );
         found = Some(inner);
         Ok(false)
     });
@@ -490,16 +508,25 @@ pub(super) enum ValueRead<'e> {
     Path(&'e [Step]),
     Cell(usize),
     Unknown,
+    /// An element of a quantifier around the expression whose collection is not
+    /// given, by the count of the quantifiers between the two.
+    Element(u8),
 }
 
+/// The path of the collection of a quantifier, `None` for a computed one.
+pub(super) type Collected = Option<Vec<Step>>;
+
 /// `(root, steps, element) -> path`: the path from the root of the rule's value,
-/// where `element` is the path of the collection of `.x`, `None` where it is
-/// not known. The function's value is the member `.result`, a field of the scope
+/// where `elements` holds the path of the collection of each quantifier around the
+/// expression, the nearest last, `None` where it is not known. The function's value is the member `.result`, a field of the scope
 /// of a function's guarantees.
-pub(super) fn rooted(root: Root, steps: &[Step], element: Option<&[Step]>) -> Option<Vec<Step>> {
+pub(super) fn rooted(root: Root, steps: &[Step], elements: &[Collected]) -> Option<Vec<Step>> {
     match root {
         Root::Data => Some(steps.to_vec()),
-        Root::Element => element.map(|at| [at, steps].concat()),
+        Root::Element(depth) => {
+            let at = elements.iter().rev().nth(usize::from(depth))?.as_ref()?;
+            Some([at, steps].concat())
+        }
         Root::Result => Some([&[Step::Field(RESULT.to_string(), None)], steps].concat()),
     }
 }
@@ -514,34 +541,26 @@ fn path_of(e: &Expr) -> Option<(Root, &[Step])> {
     }
 }
 
-/// `(expression, element, test) -> bool`: whether `test` holds of any value that
+/// `(expression, elements, test) -> bool`: whether `test` holds of any value that
 /// the expression reads, within its aggregates, calls, and quantifiers too,
-/// whose element `.x` is read at the path of its collection, `element` outside
-/// them; `None` is a collection that an expression computes. Every variant is
+/// whose element is read at the path of its collection; `elements` holds those of
+/// the quantifiers around the expression, the nearest last. Every variant is
 /// listed, so that a new one states what it reads.
 pub(super) fn reads_any(
     e: &Expr,
-    element: Option<&[Step]>,
+    elements: &[Collected],
     test: &dyn Fn(ValueRead) -> bool,
 ) -> bool {
-    reads(e, element, None, test)
-}
-
-/// [`reads_any`] of an expression in a quantifier within another, the path of
-/// whose collection is `outer`.
-fn reads(
-    e: &Expr,
-    element: Option<&[Step]>,
-    outer: Option<&[Step]>,
-    test: &dyn Fn(ValueRead) -> bool,
-) -> bool {
-    let of = |x: &Expr| reads(x, element, outer, test);
+    let of = |x: &Expr| reads_any(x, elements, test);
     let any = |xs: &[Expr]| xs.iter().any(of);
     match e {
         Expr::Lit(_) => false,
-        Expr::Var { root, steps } => match rooted(*root, steps, element) {
-            Some(path) => test(ValueRead::Path(&path)),
-            None => test(ValueRead::Unknown),
+        Expr::Var { root, steps } => match (rooted(*root, steps, elements), root) {
+            (Some(path), _) => test(ValueRead::Path(&path)),
+            (None, Root::Element(depth)) if usize::from(*depth) >= elements.len() => {
+                test(ValueRead::Element(depth - elements.len() as u8))
+            }
+            (None, _) => test(ValueRead::Unknown),
         },
         Expr::Cell(k) => test(ValueRead::Cell(*k)),
         Expr::If(xs) | Expr::And(xs) | Expr::Or(xs) | Expr::Op(_, xs) => any(xs),
@@ -553,29 +572,41 @@ fn reads(
         Expr::IsNull(x) | Expr::IsNa(x) | Expr::IsNan(x) => of(x),
         Expr::IsVariant { value, .. } | Expr::Levels { value, .. } => of(value),
         Expr::Kept { part, .. } => of(part),
-        Expr::Around(x) => reads(x, outer, None, test),
         Expr::Quantifier {
             collection,
             condition,
             ..
         } => {
-            let items = path_of(collection).and_then(|(root, steps)| rooted(root, steps, element));
-            of(collection) || reads(condition, items.as_deref(), element, test)
+            let items = path_of(collection).and_then(|(root, steps)| rooted(root, steps, elements));
+            of(collection) || reads_any(condition, &[elements, &[items]].concat(), test)
         }
     }
 }
 
+/// The nearest quantifier around `e` whose element `e` reads, by the count of the
+/// quantifiers between the two; `None` where `e` reads the elements of its own alone.
+pub(super) fn nearest_element(e: &Expr) -> Option<u8> {
+    let nearest = std::cell::Cell::new(None::<u8>);
+    reads_any(e, &[], &|r| {
+        if let ValueRead::Element(depth) = r {
+            nearest.set(Some(nearest.get().map_or(depth, |n| n.min(depth))));
+        }
+        nearest.get() == Some(0)
+    });
+    nearest.get()
+}
+
 /// Whether an expression over a value whose fields are `scope` reads a value
-/// that is, or that may be, [`sensitive`]; `element` as [`reads_any`] takes it.
+/// that is, or that may be, [`sensitive`]; `elements` as [`reads_any`] takes them.
 pub(super) fn reads_sensitive(
     e: &Expr,
-    element: Option<&[Step]>,
+    elements: &[Collected],
     scope: &[FieldDef],
     lookup: &dyn TypeLookup,
 ) -> bool {
-    reads_any(e, element, &|r| match r {
+    reads_any(e, elements, &|r| match r {
         ValueRead::Path(p) => sensitive(scope, lookup, p),
-        ValueRead::Cell(_) | ValueRead::Unknown => true,
+        ValueRead::Cell(_) | ValueRead::Unknown | ValueRead::Element(_) => true,
     })
 }
 
@@ -607,7 +638,7 @@ fn field_paths(e: &Expr, out: &mut Vec<(Root, Vec<Step>)>) {
         Expr::If(xs) | Expr::And(xs) | Expr::Or(xs) | Expr::Op(_, xs) => {
             xs.iter().for_each(|x| field_paths(x, out));
         }
-        Expr::IsNull(x) | Expr::IsNa(x) | Expr::IsNan(x) | Expr::Around(x) => field_paths(x, out),
+        Expr::IsNull(x) | Expr::IsNa(x) | Expr::IsNan(x) => field_paths(x, out),
         Expr::IsVariant { value, .. } | Expr::Levels { value, .. } => field_paths(value, out),
         Expr::Quantifier {
             collection,
@@ -850,13 +881,13 @@ impl CompiledRule {
         if let Some(w) = &self.when {
             field_paths(w, &mut paths);
         }
-        let withheld = |e: &Expr| reads_sensitive(e, None, scope, lookup);
+        let withheld = |e: &Expr| reads_sensitive(e, &[], scope, lookup);
         let mut out = Diagnosis {
             reads_sensitive: withheld(&self.invariant) || self.when.as_ref().is_some_and(withheld),
             ..Default::default()
         };
         for (root, steps) in paths {
-            let p = rooted(root, &steps, None).unwrap_or_default();
+            let p = rooted(root, &steps, &[]).unwrap_or_default();
             let s = if sensitive(scope, lookup, &p) {
                 Shown::Sensitive
             } else {
@@ -866,7 +897,7 @@ impl CompiledRule {
             out.fields.push((segments, s));
         }
         if path.is_empty() {
-            out.operands = operands(env, &self.invariant, &[], None);
+            out.operands = operands(env, &self.invariant, &[], &[]);
             out.difference = difference(env, &self.invariant, withheld(&self.invariant));
             return out;
         }
@@ -901,15 +932,15 @@ impl CompiledRule {
                 out.element = Some(Shown::Sensitive);
             } else {
                 let x = Expr::Var {
-                    root: Root::Element,
+                    root: Root::Element(0),
                     steps: Vec::new(),
                 };
                 out.element = Some(shown_part(&e, &x));
-                out.operands = operands(&e, condition, &[1], Some(&steps));
+                out.operands = operands(&e, condition, &[1], &[Some(steps.clone())]);
             }
             out.inner = inner_of(&e, condition, &[1]).map(Box::new);
             if let Some(x) = &mut out.inner
-                && reads_sensitive(condition, Some(&steps), scope, lookup)
+                && reads_sensitive(condition, &[Some(steps.clone())], scope, lookup)
             {
                 x.withhold();
             }
@@ -933,9 +964,6 @@ pub(super) fn missing<'a, 'l, A: Access<'a>>(
     e: &Expr,
     logic: &Logic,
 ) -> (Logic, Shown) {
-    if let Expr::Around(x) = e {
-        return missing(&env.around(), x, logic);
-    }
     if let Expr::Op(_, xs) | Expr::And(xs) | Expr::Or(xs) = e
         && let Logic::Call { args, .. } = logic
         && args.len() == xs.len()
@@ -1007,12 +1035,12 @@ fn missing_at_element<'a, 'l, A: Access<'a>>(
 /// The computed operands of a comparison at the top of `e`, whose positions
 /// in the invariant are `at`: each operand that is neither a field nor a
 /// literal, with its positions and its value, withheld where the operand reads a
-/// `sensitive` field; `element` is the path of the collection of `.x`.
+/// `sensitive` field; `elements` as [`reads_any`] takes them.
 fn operands<'l, 'a, A: Access<'a>>(
     env: &Env<'l, A>,
     e: &Expr,
     at: &[usize],
-    element: Option<&[Step]>,
+    elements: &[Collected],
 ) -> Vec<(Vec<usize>, Shown)> {
     let Expr::Op(op, args) = e else {
         return Vec::new();
@@ -1026,7 +1054,7 @@ fn operands<'l, 'a, A: Access<'a>>(
             continue;
         }
         let s = match env.eval(x) {
-            _ if reads_sensitive(x, element, env.scope, env.lookup) => Shown::Sensitive,
+            _ if reads_sensitive(x, elements, env.scope, env.lookup) => Shown::Sensitive,
             Ok(Ok(v)) => shown_val(env, v),
             Ok(Err(_)) if env.is_missing(x) => Shown::Missing,
             Ok(Err(_)) => Shown::Absent,

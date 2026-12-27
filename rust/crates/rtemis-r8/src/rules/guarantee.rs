@@ -304,7 +304,7 @@ impl Guarantees {
                 }
             }
             if let Some(at) = refused {
-                let sensitive = |x: &Expr| reads_sensitive(x, None, &self.scope, lookup);
+                let sensitive = |x: &Expr| reads_sensitive(x, &[], &self.scope, lookup);
                 let mut read = Diagnosis {
                     reads_sensitive: sensitive(&g.rule.invariant)
                         || g.rule.when.as_ref().is_some_and(sensitive),
@@ -430,7 +430,7 @@ impl<'a, A: Access<'a>> KeptValues<A> {
                     {
                         continue;
                     }
-                    let shown = if reads_sensitive(&part.value, None, &of.scope, lookup) {
+                    let shown = if reads_sensitive(&part.value, &[], &of.scope, lookup) {
                         Shown::Sensitive
                     } else {
                         let value = Arc::clone(&part.value);
@@ -570,7 +570,6 @@ fn each_kept(e: &Expr, conjunct: bool, always: bool, f: &mut impl FnMut(usize, b
         Expr::If(xs) => each(xs, false, &|i| always && i == 0),
         Expr::Op(_, xs) => each(xs, false, &|_| always),
         Expr::IsNull(x) | Expr::IsNa(x) | Expr::IsNan(x) => each_kept(x, false, false, f),
-        Expr::Around(x) => each_kept(x, false, always, f),
         Expr::IsVariant { value, .. } | Expr::Levels { value, .. } => {
             each_kept(value, false, always, f);
         }

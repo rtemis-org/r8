@@ -68,8 +68,9 @@ impl RuleError {
 pub enum Root {
     /// The value the rule belongs to: a struct, a variant, or a table row.
     Data,
-    /// The element `.x` of an enclosing `all()` or `any()`.
-    Element,
+    /// The element of an enclosing `all()` or `any()`, by the count of the
+    /// quantifiers between the path and its own: 0 is the nearest.
+    Element(u8),
     /// The function's value, `.result` in a guarantee.
     Result,
 }
@@ -463,11 +464,6 @@ pub enum Expr {
         kind: Collection,
         condition: Box<Expr>,
     },
-    /// Within the condition of a quantifier that `disjoint()` or `in_bounds()`
-    /// compiles to, their second operand where it reads `.x`: the element of the
-    /// quantifier that the call is written in, not the element of the first
-    /// operand that the condition tests.
-    Around(Box<Expr>),
     /// A part of a guarantee that reads arguments alone, at its place among the
     /// kept parts of the function's guarantees: at the exit of a call, the value
     /// kept from its entry, and elsewhere the value of the part.
@@ -514,7 +510,6 @@ fn rounds(x: &Expr) -> bool {
             .enumerate()
             .any(|(i, p)| (i % 2 == 1 || i + 1 == parts.len()) && rounds(p)),
         Expr::Kept { part, .. } => rounds(part),
-        Expr::Around(x) => rounds(x),
         _ => false,
     }
 }
@@ -595,7 +590,9 @@ struct Compiler<'a> {
     names: Names<'a>,
     /// How the field of the latest path compiled holds no value.
     no_value: NoValue,
-    element: Option<Ty>,
+    /// The types of the elements of the quantifiers around the expression, the
+    /// nearest last.
+    elements: Vec<Ty>,
     /// The type of the function's value, which `.result` names in a
     /// guarantee; `None` in every other expression.
     result: Option<&'a FieldType>,
@@ -1515,9 +1512,9 @@ impl Compiler<'_> {
         let first = segments.remove(0);
         let mut cell = None;
         let (root, mut ty) = if first == ".x"
-            && (self.element.is_some() || matches!(self.names, Names::Fields(_)))
+            && (!self.elements.is_empty() || matches!(self.names, Names::Fields(_)))
         {
-            match &self.element {
+            match self.elements.last() {
                 Some(t) => {
                     // An element of an atomic type is missing, never absent.
                     self.no_value = if is_atomic(t) {
@@ -1525,7 +1522,7 @@ impl Compiler<'_> {
                     } else {
                         NoValue::Unstated
                     };
-                    (Root::Element, t.clone())
+                    (Root::Element(0), t.clone())
                 }
                 None => {
                     return self.error(
@@ -4366,9 +4363,9 @@ impl Compiler<'_> {
                 );
             }
         };
-        let outer = self.element.replace(elem);
+        self.elements.push(elem);
         let (cond, ct) = self.compile(args[1], &format!("{path}/1"));
-        self.element = outer;
+        self.elements.pop();
         self.expect_bool(&ct, &format!("{path}/1"), phrase!["the condition of ", op]);
         (
             Expr::Quantifier {
@@ -4384,21 +4381,18 @@ impl Compiler<'_> {
 
 /// The quantifier to which a test of each element of `of` against the operand
 /// `with` compiles: `all()` over `of`, whose condition is `test` of the element
-/// and of `with`. An operand that reads `.x` reads the element of the quantifier
-/// around the call ([`Expr::Around`]).
-fn each_element(of: Expr, kind: Collection, with: Expr, test: impl Fn(Expr, Expr) -> Expr) -> Expr {
+/// and of `with`, which reads the elements of the quantifiers around the call.
+fn each_element(
+    of: Expr,
+    kind: Collection,
+    mut with: Expr,
+    test: impl Fn(Expr, Expr) -> Expr,
+) -> Expr {
     let element = Expr::Var {
-        root: Root::Element,
+        root: Root::Element(0),
         steps: Vec::new(),
     };
-    let reads_element = super::diagnose::reads_any(&with, None, &|r| {
-        matches!(r, super::diagnose::ValueRead::Unknown)
-    });
-    let with = if reads_element {
-        Expr::Around(Box::new(with))
-    } else {
-        with
-    };
+    into_quantifier(&mut with, 0);
     Expr::Quantifier {
         all: true,
         collection: Box::new(of),
@@ -4407,12 +4401,51 @@ fn each_element(of: Expr, kind: Collection, with: Expr, test: impl Fn(Expr, Expr
     }
 }
 
+/// Moves `e` into the condition of a further quantifier: each element that `e` reads
+/// of a quantifier around it, those beyond the `within` quantifiers of `e` itself, is
+/// one quantifier farther away. Every variant is listed, so that a new one is moved.
+fn into_quantifier(e: &mut Expr, within: u8) {
+    let each = |xs: &mut [Expr]| xs.iter_mut().for_each(|x| into_quantifier(x, within));
+    match e {
+        Expr::Var { root, .. } => {
+            if let Root::Element(depth) = root
+                && *depth >= within
+            {
+                *depth += 1;
+            }
+        }
+        Expr::If(xs) | Expr::And(xs) | Expr::Or(xs) | Expr::Op(_, xs) => each(xs),
+        Expr::Aggregate { operands, .. } => each(operands),
+        Expr::Call { args, .. } => {
+            for a in args {
+                if let ArgValue::Cells { expr, .. } = &mut a.value {
+                    into_quantifier(expr, within);
+                }
+            }
+        }
+        Expr::IsNull(x) | Expr::IsNa(x) | Expr::IsNan(x) => into_quantifier(x, within),
+        Expr::IsVariant { value, .. } | Expr::Levels { value, .. } => {
+            into_quantifier(value, within);
+        }
+        Expr::Quantifier {
+            collection,
+            condition,
+            ..
+        } => {
+            into_quantifier(collection, within);
+            into_quantifier(condition, within + 1);
+        }
+        // A kept part reads arguments alone.
+        Expr::Lit(_) | Expr::Cell(_) | Expr::Kept { .. } => {}
+    }
+}
+
 fn compiler<'a>(names: Names<'a>, lookup: &'a dyn TypeLookup, place: ExprPlace) -> Compiler<'a> {
     Compiler {
         lookup,
         names,
         no_value: NoValue::Unstated,
-        element: None,
+        elements: Vec::new(),
         result: None,
         kept: Vec::new(),
         in_kept: false,
