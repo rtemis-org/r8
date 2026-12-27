@@ -15,7 +15,7 @@ import { bracketMatching, indentUnit } from "@codemirror/language";
 import { EditorState, RangeSet } from "@codemirror/state";
 import { drawSelection, EditorView, gutter, GutterMarker, keymap } from "@codemirror/view";
 import { codeTokens } from "./code.ts";
-import { colorOf, look, marks, offset, rootOf, setMarks } from "./look.ts";
+import { colorOf, look, marks, offset, rootOf, setMarks, steadyCursor } from "./look.ts";
 import type { Session } from "./session.ts";
 
 export type PromptOptions = {
@@ -90,6 +90,7 @@ export class Prompt {
           closeBrackets(),
           indentUnit.of("  "),
           marks,
+          steadyCursor,
           EditorView.updateListener.of((u) => {
             if (u.docChanged) void this.#color();
             if (u.docChanged || u.selectionSet) {

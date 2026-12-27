@@ -28,7 +28,7 @@ import {
 } from "@codemirror/view";
 import type { Range } from "./documents.ts";
 import { tokensOf } from "./code.ts";
-import { colorOf, look, marks, offset, rootOf, setMarks } from "./look.ts";
+import { colorOf, look, marks, offset, rootOf, setMarks, steadyCursor } from "./look.ts";
 import type { ServerMessage, Session } from "./session.ts";
 
 export { type CodeKind, codeParts } from "./code.ts";
@@ -135,6 +135,7 @@ export class ScriptEditor {
           closeBrackets(),
           indentUnit.of("  "),
           marks,
+          steadyCursor,
           this.#client.plugin(this.#uri, "r8"),
           keymap.of([...closeBracketsKeymap, ...formatKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
           EditorView.contentAttributes.of({ "aria-label": "Script", spellcheck: "false" }),

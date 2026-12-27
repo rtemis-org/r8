@@ -96,9 +96,9 @@ for (const name of names) {
       await page.locator("#script .cm-line", { hasText: "labs |> filter()" }).waitFor();
       await page.keyboard.type("id == \"p007\"");
       await page.locator("#clear").click();
+      // The colors arrive while the editor is without the focus, and the cursor stays in the call.
+      await page.locator("#script .r8-code-string", { hasText: '"p007"' }).waitFor();
       await script().focus();
-      // The help is that of the function at the cursor, which stays where the text was typed.
-      await page.locator("#script .cm-activeLine", { hasText: 'filter(id == "p007")' }).waitFor();
       await page.keyboard.press("F1");
       await page.locator("#help h1", { hasText: "filter" }).waitFor();
       await page.locator("#help a", { hasText: "All functions" }).click();
