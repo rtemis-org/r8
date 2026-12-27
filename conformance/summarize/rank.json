@@ -1,0 +1,1046 @@
+{
+  "$corpus": 1,
+  "description": "The ranks of the cells of a column, `rank`, a value for each row, within the aggregates of a summary, and its plan hash.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "ns",
+    "types": [
+      {
+        "kind": "table",
+        "name": "RankedLabs",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "site",
+            "type": {
+              "kind": "character"
+            },
+            "description": ""
+          },
+          {
+            "name": "crp",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            },
+            "description": "",
+            "unit": "mg/L"
+          },
+          {
+            "name": "visit",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "date"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "stage",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "mild",
+                "severe",
+                "critical"
+              ],
+              "ordered": true,
+              "missing": true
+            },
+            "description": ""
+          },
+          {
+            "name": "arm",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "a",
+                "b"
+              ]
+            },
+            "description": ""
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "ranks-by-group",
+      "description": "`rank` is over the rows of each group: a missing cell has no rank, `NaN` stays `NaN`, neither is counted, and equal cells share the mean of their places. A date has the order of its days, and an ordered factor that of its levels.",
+      "op": "summarize",
+      "type": "ns::RankedLabs",
+      "input": {
+        "$length": 8,
+        "site": [
+          "n",
+          "n",
+          "s",
+          "n",
+          "s",
+          "n",
+          "s",
+          "s"
+        ],
+        "crp": [
+          3.0,
+          1.0,
+          "NaN",
+          3.0,
+          "-Infinity",
+          null,
+          5.0,
+          5.0
+        ],
+        "visit": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          "2020-01-02",
+          "2020-01-02",
+          null,
+          "2020-01-01",
+          "2020-01-05"
+        ],
+        "stage": [
+          "severe",
+          "critical",
+          "mild",
+          "mild",
+          "critical",
+          "mild",
+          null,
+          "critical"
+        ],
+        "arm": [
+          "a",
+          "b",
+          "a",
+          "b",
+          "a",
+          "b",
+          "a",
+          "b"
+        ]
+      },
+      "options": {
+        "by": [
+          "site"
+        ],
+        "entries": [
+          {
+            "name": "first",
+            "expr": {
+              "first": [
+                {
+                  "rank": [
+                    {
+                      "val": [
+                        "crp"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "last",
+            "expr": {
+              "last": [
+                {
+                  "rank": [
+                    {
+                      "val": [
+                        "crp"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "top",
+            "expr": {
+              "max": [
+                {
+                  "na_rm": [
+                    {
+                      "rank": [
+                        {
+                          "val": [
+                            "crp"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "visits",
+            "expr": {
+              "first": [
+                {
+                  "rank": [
+                    {
+                      "val": [
+                        "visit"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "stages",
+            "expr": {
+              "first": [
+                {
+                  "rank": [
+                    {
+                      "val": [
+                        "stage"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "keys": {
+          "site": {
+            "cells": [
+              "n",
+              "s"
+            ]
+          }
+        },
+        "first": [
+          0,
+          2
+        ],
+        "types": {
+          "site": "character",
+          "first": "double [-Inf, Inf], NaN, or missing",
+          "last": "double [-Inf, Inf], NaN, or missing",
+          "top": "double [-Inf, Inf], NaN, or missing",
+          "visits": "double [-Inf, Inf], NaN, or missing",
+          "stages": "double [-Inf, Inf], NaN, or missing"
+        },
+        "columns": {
+          "first": {
+            "kind": "double",
+            "cells": [
+              2.5,
+              "NaN"
+            ]
+          },
+          "last": {
+            "kind": "double",
+            "cells": [
+              null,
+              2.5
+            ]
+          },
+          "top": {
+            "kind": "double",
+            "cells": [
+              2.5,
+              2.5
+            ]
+          },
+          "visits": {
+            "kind": "double",
+            "cells": [
+              3.0,
+              2.5
+            ]
+          },
+          "stages": {
+            "kind": "double",
+            "cells": [
+              3.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "ranks-of-the-table",
+      "description": "Without keys, `rank` is over all rows, and an infinite cell has a place.",
+      "op": "summarize",
+      "type": "ns::RankedLabs",
+      "input": {
+        "$length": 8,
+        "site": [
+          "n",
+          "n",
+          "s",
+          "n",
+          "s",
+          "n",
+          "s",
+          "s"
+        ],
+        "crp": [
+          3.0,
+          1.0,
+          "NaN",
+          3.0,
+          "-Infinity",
+          null,
+          5.0,
+          5.0
+        ],
+        "visit": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          "2020-01-02",
+          "2020-01-02",
+          null,
+          "2020-01-01",
+          "2020-01-05"
+        ],
+        "stage": [
+          "severe",
+          "critical",
+          "mild",
+          "mild",
+          "critical",
+          "mild",
+          null,
+          "critical"
+        ],
+        "arm": [
+          "a",
+          "b",
+          "a",
+          "b",
+          "a",
+          "b",
+          "a",
+          "b"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "top",
+            "expr": {
+              "max": [
+                {
+                  "na_rm": [
+                    {
+                      "rank": [
+                        {
+                          "val": [
+                            "crp"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "first",
+            "expr": {
+              "first": [
+                {
+                  "rank": [
+                    {
+                      "val": [
+                        "crp"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "both",
+            "expr": {
+              "mean": [
+                {
+                  "*": [
+                    {
+                      "rank": [
+                        {
+                          "val": [
+                            "visit"
+                          ]
+                        }
+                      ]
+                    },
+                    2
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "types": {
+          "top": "double [-Inf, Inf], NaN, or missing",
+          "first": "double [-Inf, Inf], NaN, or missing",
+          "both": "double [-Inf, Inf], NaN, or missing"
+        },
+        "columns": {
+          "top": {
+            "kind": "double",
+            "cells": [
+              5.5
+            ]
+          },
+          "first": {
+            "kind": "double",
+            "cells": [
+              3.5
+            ]
+          },
+          "both": {
+            "kind": "double",
+            "cells": [
+              null
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "rank-of-no-rows",
+      "description": "No row has a rank.",
+      "op": "summarize",
+      "type": "ns::RankedLabs",
+      "input": {
+        "$length": 0,
+        "site": [],
+        "crp": [],
+        "visit": [],
+        "stage": [],
+        "arm": []
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "top",
+            "expr": {
+              "max": [
+                {
+                  "rank": [
+                    {
+                      "val": [
+                        "crp"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "types": {
+          "top": "double [-Inf, Inf], NaN, or missing"
+        },
+        "columns": {
+          "top": {
+            "kind": "double",
+            "cells": [
+              null
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "rank-outside-an-aggregate",
+      "description": "`rank` gives a value for each row, which a summary reads within an aggregate.",
+      "op": "summarize",
+      "type": "ns::RankedLabs",
+      "input": {
+        "$length": 8,
+        "site": [
+          "n",
+          "n",
+          "s",
+          "n",
+          "s",
+          "n",
+          "s",
+          "s"
+        ],
+        "crp": [
+          3.0,
+          1.0,
+          "NaN",
+          3.0,
+          "-Infinity",
+          null,
+          5.0,
+          5.0
+        ],
+        "visit": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          "2020-01-02",
+          "2020-01-02",
+          null,
+          "2020-01-01",
+          "2020-01-05"
+        ],
+        "stage": [
+          "severe",
+          "critical",
+          "mild",
+          "mild",
+          "critical",
+          "mild",
+          null,
+          "critical"
+        ],
+        "arm": [
+          "a",
+          "b",
+          "a",
+          "b",
+          "a",
+          "b",
+          "a",
+          "b"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "r",
+            "expr": {
+              "rank": [
+                {
+                  "val": [
+                    "crp"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "calc_summary",
+            "path": ""
+          }
+        ]
+      }
+    },
+    {
+      "id": "rank-of-strings",
+      "description": "A column of strings has no ranks.",
+      "op": "summarize",
+      "type": "ns::RankedLabs",
+      "input": {
+        "$length": 8,
+        "site": [
+          "n",
+          "n",
+          "s",
+          "n",
+          "s",
+          "n",
+          "s",
+          "s"
+        ],
+        "crp": [
+          3.0,
+          1.0,
+          "NaN",
+          3.0,
+          "-Infinity",
+          null,
+          5.0,
+          5.0
+        ],
+        "visit": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          "2020-01-02",
+          "2020-01-02",
+          null,
+          "2020-01-01",
+          "2020-01-05"
+        ],
+        "stage": [
+          "severe",
+          "critical",
+          "mild",
+          "mild",
+          "critical",
+          "mild",
+          null,
+          "critical"
+        ],
+        "arm": [
+          "a",
+          "b",
+          "a",
+          "b",
+          "a",
+          "b",
+          "a",
+          "b"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "r",
+            "expr": {
+              "max": [
+                {
+                  "rank": [
+                    {
+                      "val": [
+                        "site"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/max/0/rank/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "rank-of-a-factor",
+      "description": "A factor has ranks where its levels are ordered.",
+      "op": "summarize",
+      "type": "ns::RankedLabs",
+      "input": {
+        "$length": 8,
+        "site": [
+          "n",
+          "n",
+          "s",
+          "n",
+          "s",
+          "n",
+          "s",
+          "s"
+        ],
+        "crp": [
+          3.0,
+          1.0,
+          "NaN",
+          3.0,
+          "-Infinity",
+          null,
+          5.0,
+          5.0
+        ],
+        "visit": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          "2020-01-02",
+          "2020-01-02",
+          null,
+          "2020-01-01",
+          "2020-01-05"
+        ],
+        "stage": [
+          "severe",
+          "critical",
+          "mild",
+          "mild",
+          "critical",
+          "mild",
+          null,
+          "critical"
+        ],
+        "arm": [
+          "a",
+          "b",
+          "a",
+          "b",
+          "a",
+          "b",
+          "a",
+          "b"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "r",
+            "expr": {
+              "max": [
+                {
+                  "rank": [
+                    {
+                      "val": [
+                        "arm"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/max/0/rank/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "rank-of-present-cells",
+      "description": "`rank` takes no `na_rm`: a missing cell has no rank.",
+      "op": "summarize",
+      "type": "ns::RankedLabs",
+      "input": {
+        "$length": 8,
+        "site": [
+          "n",
+          "n",
+          "s",
+          "n",
+          "s",
+          "n",
+          "s",
+          "s"
+        ],
+        "crp": [
+          3.0,
+          1.0,
+          "NaN",
+          3.0,
+          "-Infinity",
+          null,
+          5.0,
+          5.0
+        ],
+        "visit": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          "2020-01-02",
+          "2020-01-02",
+          null,
+          "2020-01-01",
+          "2020-01-05"
+        ],
+        "stage": [
+          "severe",
+          "critical",
+          "mild",
+          "mild",
+          "critical",
+          "mild",
+          null,
+          "critical"
+        ],
+        "arm": [
+          "a",
+          "b",
+          "a",
+          "b",
+          "a",
+          "b",
+          "a",
+          "b"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "r",
+            "expr": {
+              "max": [
+                {
+                  "rank": [
+                    {
+                      "na_rm": [
+                        {
+                          "val": [
+                            "crp"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_na_rm",
+            "path": "/max/0/rank"
+          }
+        ]
+      }
+    },
+    {
+      "id": "rank-of-a-summary",
+      "description": "The mean of a column is one value, and no column.",
+      "op": "summarize",
+      "type": "ns::RankedLabs",
+      "input": {
+        "$length": 8,
+        "site": [
+          "n",
+          "n",
+          "s",
+          "n",
+          "s",
+          "n",
+          "s",
+          "s"
+        ],
+        "crp": [
+          3.0,
+          1.0,
+          "NaN",
+          3.0,
+          "-Infinity",
+          null,
+          5.0,
+          5.0
+        ],
+        "visit": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          "2020-01-02",
+          "2020-01-02",
+          null,
+          "2020-01-01",
+          "2020-01-05"
+        ],
+        "stage": [
+          "severe",
+          "critical",
+          "mild",
+          "mild",
+          "critical",
+          "mild",
+          null,
+          "critical"
+        ],
+        "arm": [
+          "a",
+          "b",
+          "a",
+          "b",
+          "a",
+          "b",
+          "a",
+          "b"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "r",
+            "expr": {
+              "max": [
+                {
+                  "rank": [
+                    {
+                      "mean": [
+                        {
+                          "val": [
+                            "crp"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_aggregate",
+            "path": "/max/0/rank"
+          }
+        ]
+      }
+    },
+    {
+      "id": "rank-of-two-columns",
+      "description": "`rank` takes one column.",
+      "op": "summarize",
+      "type": "ns::RankedLabs",
+      "input": {
+        "$length": 8,
+        "site": [
+          "n",
+          "n",
+          "s",
+          "n",
+          "s",
+          "n",
+          "s",
+          "s"
+        ],
+        "crp": [
+          3.0,
+          1.0,
+          "NaN",
+          3.0,
+          "-Infinity",
+          null,
+          5.0,
+          5.0
+        ],
+        "visit": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          "2020-01-02",
+          "2020-01-02",
+          null,
+          "2020-01-01",
+          "2020-01-05"
+        ],
+        "stage": [
+          "severe",
+          "critical",
+          "mild",
+          "mild",
+          "critical",
+          "mild",
+          null,
+          "critical"
+        ],
+        "arm": [
+          "a",
+          "b",
+          "a",
+          "b",
+          "a",
+          "b",
+          "a",
+          "b"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "r",
+            "expr": {
+              "max": [
+                {
+                  "rank": [
+                    {
+                      "val": [
+                        "crp"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "visit"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_arity",
+            "path": "/max/0/rank"
+          }
+        ]
+      }
+    },
+    {
+      "id": "hash-of-ranks",
+      "description": "The plan hash of a call of `rank`.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::summarize",
+        "kind": "table",
+        "table": "ns::RankedLabs",
+        "by": [
+          "site"
+        ],
+        "summary": true,
+        "expressions": [
+          {
+            "column": "r",
+            "expr": {
+              "max": [
+                {
+                  "rank": [
+                    {
+                      "val": [
+                        "crp"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "functions": []
+      },
+      "expect": {
+        "preimage": "52385048010000000d0000000000000052383a3a73756d6d6172697a6502379bb62e78bcb9189365747acfa18fa6b65e25026ee94455641be8db9a0ea6df01000000000000000400000000000000736974650101000000000000000100000000000000720703000000000000006d6178010000000000000007040000000000000072616e6b010000000000000006010000000000000003000000000000006372700000000000000000",
+        "hash": "sha256:9937ff43ade3448c274652d479788194d28bcfb05658a9fd2f03a21dd6b5b305"
+      }
+    }
+  ]
+}

@@ -252,4 +252,7 @@ operators! {
     /// `filter`: the items of an array for which a condition of the item, the second
     /// operand, is true; it stands in a calculation over an array.
     Filter = "filter",
+    /// `rank`: the place of each cell of a column in ascending order among the rows of a
+    /// group, from 1. Equal cells have the mean of their places.
+    Rank = "rank",
 }

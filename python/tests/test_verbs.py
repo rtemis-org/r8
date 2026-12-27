@@ -172,6 +172,19 @@ def test_pairwise_cor_refuses_other_columns_and_other_words() -> None:
     assert "write `skip_missing=True`" in text
 
 
+def test_rank_gives_each_row_its_place_in_its_group() -> None:
+    x = r8.bind([labs(), labs()])
+    whole = x.set({"place": "rank(age)"})
+    n = x.rows
+    assert sum(whole["place"]) == n * (n + 1) / 2
+    grouped = x.set({"place": "rank(age)"}, by="id")
+    assert set(grouped["place"]) == {1.5}
+    assert "max(rank(age))" in raised(
+        r8.ValidationError, x.summarize, {"r": "rank(age)"}
+    )
+    raised(r8.ValidationError, x.set, {"r": "rank(age, skip_missing = true)"})
+
+
 def test_cor_gives_one_correlation_for_each_group() -> None:
     x = r8.bind([labs(), labs()])
     made = x.summarize({"r": "cor(age, bmi, skip_missing = true)"})

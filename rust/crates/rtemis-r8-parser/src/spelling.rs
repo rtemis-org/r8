@@ -361,7 +361,8 @@ fn is_function(op: Operator) -> bool {
         | O::ParseDate
         | O::Cor
         | O::Map
-        | O::Filter => true,
+        | O::Filter
+        | O::Rank => true,
         O::StrictEq
         | O::StrictNe
         | O::LooseEq

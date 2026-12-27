@@ -260,6 +260,7 @@ fn a_column_computed_from_a_sensitive_one_is_sensitive() {
             ("n_distinct(crp)", true),
             ("sum(if is_missing(crp) { 1 } else { 0 })", true),
             ("mean(dose + crp)", true),
+            ("max(rank(crp))", true),
             ("mean(dose)", false),
             ("n()", false),
         ] {

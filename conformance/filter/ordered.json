@@ -1,0 +1,792 @@
+{
+  "$corpus": 1,
+  "description": "Comparisons of the cells of an ordered factor by the order of its levels, with a level and with another factor.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "ns",
+    "types": [
+      {
+        "kind": "table",
+        "name": "Severities",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "severity",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "none",
+                "mild",
+                "severe",
+                "critical"
+              ],
+              "ordered": true,
+              "missing": true
+            },
+            "description": ""
+          },
+          {
+            "name": "before",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "none",
+                "mild",
+                "severe",
+                "critical"
+              ],
+              "ordered": true,
+              "missing": true
+            },
+            "description": ""
+          },
+          {
+            "name": "grade",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "mild",
+                "severe",
+                "critical"
+              ],
+              "ordered": true,
+              "missing": true
+            },
+            "description": ""
+          },
+          {
+            "name": "arm",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "a",
+                "b"
+              ],
+              "missing": true
+            },
+            "description": ""
+          },
+          {
+            "name": "site",
+            "type": {
+              "kind": "character"
+            },
+            "description": ""
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "above-a-level",
+      "description": "The levels have their declared order, `none`, `mild`, `severe`, and `critical`, which is neither that of the alphabet nor that of the cells. A missing cell is left out.",
+      "op": "filter",
+      "type": "ns::Severities",
+      "input": {
+        "$length": 5,
+        "severity": [
+          "severe",
+          "critical",
+          null,
+          "mild",
+          "severe"
+        ],
+        "before": [
+          "mild",
+          "critical",
+          "mild",
+          null,
+          "critical"
+        ],
+        "grade": [
+          "mild",
+          "mild",
+          "severe",
+          "critical",
+          null
+        ],
+        "arm": [
+          "a",
+          "b",
+          "a",
+          "b",
+          "a"
+        ],
+        "site": [
+          "n",
+          "s",
+          "n",
+          "s",
+          "n"
+        ]
+      },
+      "options": {
+        "rule": {
+          ">": [
+            {
+              "val": [
+                "severity"
+              ]
+            },
+            "mild"
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          1,
+          4
+        ]
+      }
+    },
+    {
+      "id": "at-most-a-level",
+      "op": "filter",
+      "type": "ns::Severities",
+      "input": {
+        "$length": 5,
+        "severity": [
+          "severe",
+          "critical",
+          null,
+          "mild",
+          "severe"
+        ],
+        "before": [
+          "mild",
+          "critical",
+          "mild",
+          null,
+          "critical"
+        ],
+        "grade": [
+          "mild",
+          "mild",
+          "severe",
+          "critical",
+          null
+        ],
+        "arm": [
+          "a",
+          "b",
+          "a",
+          "b",
+          "a"
+        ],
+        "site": [
+          "n",
+          "s",
+          "n",
+          "s",
+          "n"
+        ]
+      },
+      "options": {
+        "rule": {
+          "<=": [
+            {
+              "val": [
+                "severity"
+              ]
+            },
+            "severe"
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          3,
+          4
+        ]
+      }
+    },
+    {
+      "id": "a-level-first",
+      "description": "The level may be the first operand.",
+      "op": "filter",
+      "type": "ns::Severities",
+      "input": {
+        "$length": 5,
+        "severity": [
+          "severe",
+          "critical",
+          null,
+          "mild",
+          "severe"
+        ],
+        "before": [
+          "mild",
+          "critical",
+          "mild",
+          null,
+          "critical"
+        ],
+        "grade": [
+          "mild",
+          "mild",
+          "severe",
+          "critical",
+          null
+        ],
+        "arm": [
+          "a",
+          "b",
+          "a",
+          "b",
+          "a"
+        ],
+        "site": [
+          "n",
+          "s",
+          "n",
+          "s",
+          "n"
+        ]
+      },
+      "options": {
+        "rule": {
+          "<=": [
+            "severe",
+            {
+              "val": [
+                "severity"
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          1,
+          4
+        ]
+      }
+    },
+    {
+      "id": "a-level-of-no-cell",
+      "description": "A level that no cell holds has its place.",
+      "op": "filter",
+      "type": "ns::Severities",
+      "input": {
+        "$length": 5,
+        "severity": [
+          "severe",
+          "critical",
+          null,
+          "mild",
+          "severe"
+        ],
+        "before": [
+          "mild",
+          "critical",
+          "mild",
+          null,
+          "critical"
+        ],
+        "grade": [
+          "mild",
+          "mild",
+          "severe",
+          "critical",
+          null
+        ],
+        "arm": [
+          "a",
+          "b",
+          "a",
+          "b",
+          "a"
+        ],
+        "site": [
+          "n",
+          "s",
+          "n",
+          "s",
+          "n"
+        ]
+      },
+      "options": {
+        "rule": {
+          ">": [
+            {
+              "val": [
+                "severity"
+              ]
+            },
+            "none"
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          1,
+          3,
+          4
+        ]
+      }
+    },
+    {
+      "id": "not-below-a-level",
+      "description": "The comparison of a missing cell is missing, and so is its negation.",
+      "op": "filter",
+      "type": "ns::Severities",
+      "input": {
+        "$length": 5,
+        "severity": [
+          "severe",
+          "critical",
+          null,
+          "mild",
+          "severe"
+        ],
+        "before": [
+          "mild",
+          "critical",
+          "mild",
+          null,
+          "critical"
+        ],
+        "grade": [
+          "mild",
+          "mild",
+          "severe",
+          "critical",
+          null
+        ],
+        "arm": [
+          "a",
+          "b",
+          "a",
+          "b",
+          "a"
+        ],
+        "site": [
+          "n",
+          "s",
+          "n",
+          "s",
+          "n"
+        ]
+      },
+      "options": {
+        "rule": {
+          "!": [
+            {
+              "<": [
+                {
+                  "val": [
+                    "severity"
+                  ]
+                },
+                "severe"
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          1,
+          4
+        ]
+      }
+    },
+    {
+      "id": "two-ordered-factors",
+      "description": "Two factors of the same levels compare by them; a row where one is missing is left out.",
+      "op": "filter",
+      "type": "ns::Severities",
+      "input": {
+        "$length": 5,
+        "severity": [
+          "severe",
+          "critical",
+          null,
+          "mild",
+          "severe"
+        ],
+        "before": [
+          "mild",
+          "critical",
+          "mild",
+          null,
+          "critical"
+        ],
+        "grade": [
+          "mild",
+          "mild",
+          "severe",
+          "critical",
+          null
+        ],
+        "arm": [
+          "a",
+          "b",
+          "a",
+          "b",
+          "a"
+        ],
+        "site": [
+          "n",
+          "s",
+          "n",
+          "s",
+          "n"
+        ]
+      },
+      "options": {
+        "rule": {
+          ">": [
+            {
+              "val": [
+                "severity"
+              ]
+            },
+            {
+              "val": [
+                "before"
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0
+        ]
+      }
+    },
+    {
+      "id": "two-ordered-factors-not-below",
+      "op": "filter",
+      "type": "ns::Severities",
+      "input": {
+        "$length": 5,
+        "severity": [
+          "severe",
+          "critical",
+          null,
+          "mild",
+          "severe"
+        ],
+        "before": [
+          "mild",
+          "critical",
+          "mild",
+          null,
+          "critical"
+        ],
+        "grade": [
+          "mild",
+          "mild",
+          "severe",
+          "critical",
+          null
+        ],
+        "arm": [
+          "a",
+          "b",
+          "a",
+          "b",
+          "a"
+        ],
+        "site": [
+          "n",
+          "s",
+          "n",
+          "s",
+          "n"
+        ]
+      },
+      "options": {
+        "rule": {
+          ">=": [
+            {
+              "val": [
+                "severity"
+              ]
+            },
+            {
+              "val": [
+                "before"
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "id": "order-of-no-level",
+      "op": "filter",
+      "type": "ns::Severities",
+      "input": {
+        "$length": 5,
+        "severity": [
+          "severe",
+          "critical",
+          null,
+          "mild",
+          "severe"
+        ],
+        "before": [
+          "mild",
+          "critical",
+          "mild",
+          null,
+          "critical"
+        ],
+        "grade": [
+          "mild",
+          "mild",
+          "severe",
+          "critical",
+          null
+        ],
+        "arm": [
+          "a",
+          "b",
+          "a",
+          "b",
+          "a"
+        ],
+        "site": [
+          "n",
+          "s",
+          "n",
+          "s",
+          "n"
+        ]
+      },
+      "options": {
+        "rule": {
+          ">": [
+            {
+              "val": [
+                "severity"
+              ]
+            },
+            "sever"
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_level",
+            "path": "/>/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "order-of-a-factor-without-order",
+      "op": "filter",
+      "type": "ns::Severities",
+      "input": {
+        "$length": 5,
+        "severity": [
+          "severe",
+          "critical",
+          null,
+          "mild",
+          "severe"
+        ],
+        "before": [
+          "mild",
+          "critical",
+          "mild",
+          null,
+          "critical"
+        ],
+        "grade": [
+          "mild",
+          "mild",
+          "severe",
+          "critical",
+          null
+        ],
+        "arm": [
+          "a",
+          "b",
+          "a",
+          "b",
+          "a"
+        ],
+        "site": [
+          "n",
+          "s",
+          "n",
+          "s",
+          "n"
+        ]
+      },
+      "options": {
+        "rule": {
+          ">": [
+            {
+              "val": [
+                "arm"
+              ]
+            },
+            "a"
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/>/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "order-of-other-levels",
+      "op": "filter",
+      "type": "ns::Severities",
+      "input": {
+        "$length": 5,
+        "severity": [
+          "severe",
+          "critical",
+          null,
+          "mild",
+          "severe"
+        ],
+        "before": [
+          "mild",
+          "critical",
+          "mild",
+          null,
+          "critical"
+        ],
+        "grade": [
+          "mild",
+          "mild",
+          "severe",
+          "critical",
+          null
+        ],
+        "arm": [
+          "a",
+          "b",
+          "a",
+          "b",
+          "a"
+        ],
+        "site": [
+          "n",
+          "s",
+          "n",
+          "s",
+          "n"
+        ]
+      },
+      "options": {
+        "rule": {
+          ">": [
+            {
+              "val": [
+                "severity"
+              ]
+            },
+            {
+              "val": [
+                "grade"
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/>/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "order-of-a-factor-and-a-string",
+      "op": "filter",
+      "type": "ns::Severities",
+      "input": {
+        "$length": 5,
+        "severity": [
+          "severe",
+          "critical",
+          null,
+          "mild",
+          "severe"
+        ],
+        "before": [
+          "mild",
+          "critical",
+          "mild",
+          null,
+          "critical"
+        ],
+        "grade": [
+          "mild",
+          "mild",
+          "severe",
+          "critical",
+          null
+        ],
+        "arm": [
+          "a",
+          "b",
+          "a",
+          "b",
+          "a"
+        ],
+        "site": [
+          "n",
+          "s",
+          "n",
+          "s",
+          "n"
+        ]
+      },
+      "options": {
+        "rule": {
+          ">": [
+            {
+              "val": [
+                "severity"
+              ]
+            },
+            {
+              "val": [
+                "site"
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/>/1"
+          }
+        ]
+      }
+    }
+  ]
+}

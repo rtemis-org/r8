@@ -230,6 +230,9 @@ pub enum Op {
     /// `cor(x, y, coefficient = )`: the correlation of two columns over the rows of a
     /// group. Its third operand is the constant `"spearman"`, or absent for Pearson's.
     Cor,
+    /// `rank(x)`: the place of each cell of a column in ascending order among the rows of
+    /// a group, a value for each row.
+    Rank,
 }
 
 impl Op {
@@ -335,6 +338,7 @@ impl Op {
             Op::ParseDouble => O::ParseDouble,
             Op::ParseDate => O::ParseDate,
             Op::Cor => O::Cor,
+            Op::Rank => O::Rank,
         }
     }
 }
@@ -406,6 +410,12 @@ pub trait RowScope {
     fn held_zone(&self, _name: &str) -> Zone {
         None
     }
+    /// The levels of the factor that the column `name` holds, in their order, for a
+    /// column of `type_factor_open()`: `None` where no value is read, and where the
+    /// host form lists the levels in another order than theirs.
+    fn held_levels(&self, _name: &str) -> Option<Vec<Box<str>>> {
+        None
+    }
 }
 
 /// The cell of the declared column `f`, and its unit.
@@ -450,8 +460,8 @@ pub enum Expr {
     /// A cell of the row: the column's place among those that the rule reads.
     Cell(usize),
     /// `mean`, `sum`, `median`, `min`, `max`, `n`, or `count` over all rows of
-    /// every operand, or over the rows of each group; `at` is its place among
-    /// the rule's. `skip` leaves out the missing cells (`na.rm = TRUE`).
+    /// every operand, or over the rows of each group, which is one value, or `rank`,
+    /// which is one value for each row; `at` is its place among the rule's. `skip` leaves out the missing cells (`na.rm = TRUE`).
     Aggregate {
         op: Op,
         operands: Vec<Expr>,
@@ -692,7 +702,8 @@ fn reads_cell(e: &Expr) -> bool {
     }
 }
 
-/// Whether an expression reads a cell outside an aggregate.
+/// Whether an expression reads a cell outside an aggregate, so that it has a value for
+/// each row.
 pub(crate) fn reads_cell_outside(e: &Expr) -> bool {
     cell_outside(e).is_some()
 }
@@ -706,6 +717,12 @@ fn cell_outside(e: &Expr) -> Option<usize> {
             xs.iter().find_map(cell_outside)
         }
         Expr::IsNa(x) | Expr::IsNan(x) | Expr::IsNull(x) => cell_outside(x),
+        // `rank()` reads the cells of the group and gives a value for each row.
+        Expr::Aggregate {
+            op: Op::Rank,
+            operands,
+            ..
+        } => operands.iter().find_map(cell_outside),
         _ => None,
     }
 }
@@ -717,6 +734,13 @@ fn levels(ty: &FieldType) -> Option<&[Box<str>]> {
         _ => None,
     }
 }
+
+/// The words of the messages of a comparison by levels, and of `rank()`, for the types of
+/// its operands.
+const ORDERED_FACTOR: &str = "an ordered factor";
+const ORDERED_FACTORS: &str = "ordered factors";
+const UNORDERED_FACTOR: &str = "a factor whose levels have no order";
+const DECLARE_ORDER: &str = "declare the factor as ordered, if its levels have an order";
 
 /// Whether `==` compares values of the types `a` and `b`, which `in`,
 /// `subset()`, and `disjoint()` ask of their items too.
@@ -1103,6 +1127,7 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         | O::Cor
         | O::Map
         | O::Filter
+        | O::Rank
         | O::NaRm
         | O::Each
         | O::Call
@@ -1127,7 +1152,7 @@ pub fn operand_counts(op: Operator) -> Option<std::ops::RangeInclusive<usize>> {
     }
     Some(match op {
         O::N => 0..=0,
-        O::Count | O::IsNa | O::IsNan | O::IsFinite | O::IsNull | O::Levels => 1..=1,
+        O::Count | O::Rank | O::IsNa | O::IsNan | O::IsFinite | O::IsNull | O::Levels => 1..=1,
         O::And | O::Or => 1..=usize::MAX,
         O::Coalesce => 2..=usize::MAX,
         O::Cor => 2..=3,
@@ -1959,6 +1984,116 @@ impl Compiler<'_> {
         }
     }
 
+    /// The column that `e` names, where it is a factor, and whether its levels have an
+    /// order.
+    fn factor_cell(&self, e: &Expr) -> Option<(&Cell, bool)> {
+        let Expr::Cell(k) = e else { return None };
+        let c = &self.cells[*k];
+        let (_, ordered) = unwrap_option(&c.ty).factor_parts()?;
+        Some((c, ordered))
+    }
+
+    /// The levels of the factor `c` in their order: those that its type states, or those
+    /// that the table holds.
+    fn levels_of(&self, c: &Cell) -> Option<Vec<Box<str>>> {
+        match (levels(&c.ty), &self.names) {
+            (Some(stated), _) => Some(stated.to_vec()),
+            (None, Names::Columns { columns, .. }) => columns.held_levels(&c.name),
+            (None, Names::Fields(_)) => None,
+        }
+    }
+
+    /// Whether the comparison `op` of `args`, compiled as `parts`, orders the cells of a
+    /// factor, by the order of its levels. The factor is ordered, and is compared with one
+    /// of its levels or with a factor of the same levels in the same order; another
+    /// comparison of a factor is refused.
+    fn by_levels(
+        &mut self,
+        op: Operator,
+        parts: &[(Expr, Ty)],
+        path: &str,
+        args: &[&Logic],
+    ) -> bool {
+        let of = |e: &Expr| self.factor_cell(e).map(|(c, ordered)| (c.clone(), ordered));
+        let factors = [of(&parts[0].0), of(&parts[1].0)];
+        let Some(at) = factors.iter().position(Option::is_some) else {
+            return false;
+        };
+        if let Some(i) = (0..2).find(|&i| matches!(factors[i], Some((_, false)))) {
+            let fault = Fault::wrong(
+                Shape::Operand,
+                op,
+                "must compare",
+                phrase!["numbers, dates, date-times, or ", ORDERED_FACTORS],
+            )
+            .found(phrase![expr(args[i]), ", ", UNORDERED_FACTOR])
+            .hint(DECLARE_ORDER);
+            self.error("rule_type", &format!("{path}/{i}"), fault);
+            return true;
+        }
+        let of = |i: usize| factors[i].as_ref().map(|(c, _)| (c, self.levels_of(c)));
+        let unstated = |i: usize| {
+            Fault::wrong(
+                Shape::Operand,
+                op,
+                "must compare",
+                phrase![ORDERED_FACTORS, " whose levels are listed in their types"],
+            )
+            .found(phrase![expr(args[i]), ", whose type lists no levels"])
+            .hint(phrase![
+                "list the levels of ",
+                expr(args[i]),
+                " in its type, in their order"
+            ])
+        };
+        let (other, operand) = (1 - at, &parts[1 - at]);
+        let fault = match (of(at), of(other), &operand.0) {
+            (Some((_, None)), _, _) => Some((at, "rule_type", unstated(at))),
+            (_, Some((_, None)), _) => Some((other, "rule_type", unstated(other))),
+            (Some((_, Some(a))), Some((_, Some(b))), _) => (a != b).then(|| {
+                let fault = Fault::wrong(
+                    Shape::Operand,
+                    op,
+                    "must compare",
+                    phrase![ORDERED_FACTORS, " of the same levels, in the same order"],
+                );
+                let found = phrase![
+                    expr(args[at]),
+                    " and ",
+                    expr(args[other]),
+                    ", whose levels differ"
+                ];
+                (other, "rule_type", fault.found(found))
+            }),
+            (Some((c, Some(known))), None, Expr::Lit(Scalar::Str(text))) => {
+                (!known.iter().any(|l| **l == **text)).then(|| {
+                    let fault = Fault::unknown_level(text, &c.name, &known, c.sensitive);
+                    (other, "rule_level", fault)
+                })
+            }
+            // An operand with an error of its own has the type of any value.
+            (_, _, Expr::Lit(Scalar::Null)) => None,
+            _ => {
+                let fault = Fault::required(
+                    Shape::Operand,
+                    expr(args[at]),
+                    "must be compared with",
+                    phrase![
+                        "one of its levels, or ",
+                        ORDERED_FACTOR,
+                        " of the same levels"
+                    ],
+                );
+                let found = phrase![expr(args[other]), ", which is ", &operand.1];
+                Some((other, "rule_type", fault.found(found)))
+            }
+        };
+        if let Some((i, code, fault)) = fault {
+            self.error(code, &format!("{path}/{i}"), fault);
+        }
+        true
+    }
+
     /// `mean`, `sum`, `median`, `min`, `max`, `n`, or `count` in a rule that
     /// reads rows: over all rows of every operand, or over the rows of each
     /// group. `na_rm` around the operands leaves out their missing cells.
@@ -2031,6 +2166,15 @@ impl Compiler<'_> {
                             .hint(phrase![Operator::NaCount, " counts the missing cells"]),
                     );
                 }
+                if code == Op::Rank {
+                    return self.error(
+                        "rule_na_rm",
+                        path,
+                        Fault::wrong(Shape::Arity, Operator::Rank, "must take", "one argument")
+                            .found(Part::Token("na.rm"))
+                            .hint(phrase!["a missing cell has no rank and is not counted"]),
+                    );
+                }
                 (inner.iter().collect(), true)
             }
             _ => (args.to_vec(), false),
@@ -2080,8 +2224,11 @@ impl Compiler<'_> {
                 "rule_aggregate",
                 path,
                 Fault::wrong(Shape::Operand, op, "must read", "the cells of a column")
-                    .found("an operand of one value for the rows"),
+                    .found(phrase![expr(args[0]), ", which gives one value"]),
             );
+        }
+        if code == Op::Rank {
+            return self.ranks(parts, (args[0], written), path);
         }
         let dates = many
             && matches!(parts[0].1, Ty::Date | Ty::Posixct | Ty::Civil)
@@ -2227,7 +2374,8 @@ impl Compiler<'_> {
     ) -> Expr {
         let at = self.aggregates;
         self.aggregates += 1;
-        if !skip {
+        // The rank of a missing cell is missing in its row alone.
+        if !skip && code != Op::Rank {
             let args = written.iter().map(|a| (*a).clone()).collect();
             let op = code.operator();
             self.kept_missing.push((at, Logic::Call { op, args }));
@@ -2238,6 +2386,53 @@ impl Compiler<'_> {
             at,
             skip,
         }
+    }
+
+    /// `rank()` of its compiled argument, written as `arg`: a column whose cells have an
+    /// order, which is numbers, dates, date-times, and an ordered factor by its levels.
+    /// Its value has no unit, and is exact: a whole number or a half.
+    fn ranks(
+        &mut self,
+        mut parts: Vec<(Expr, Ty)>,
+        (arg, written): (&Logic, &[&Logic]),
+        path: &str,
+    ) -> (Expr, Ty) {
+        let (x, t) = parts.remove(0);
+        let factor = self.factor_cell(&x).map(|(_, ordered)| ordered);
+        let is_ordered = match (factor, &t) {
+            (Some(ordered), _) => ordered,
+            (None, t) => matches!(
+                t,
+                Ty::Number { .. }
+                    | Ty::Date
+                    | Ty::Posixct
+                    | Ty::Civil
+                    | Ty::Any
+                    | Ty::SemiStructured
+            ),
+        };
+        if !is_ordered {
+            let of_factor = factor.is_some();
+            let fault = Fault::wrong(
+                Shape::Operand,
+                Operator::Rank,
+                "must take",
+                phrase!["numbers, dates, date-times, or ", ORDERED_FACTOR],
+            );
+            let fault = match of_factor {
+                true => fault
+                    .found(phrase![expr(arg), ", ", UNORDERED_FACTOR])
+                    .hint(DECLARE_ORDER),
+                false => fault.found(&t),
+            };
+            return self.error("rule_type", &format!("{path}/0"), fault);
+        }
+        let ty = Ty::Number {
+            unit: None,
+            exact: true,
+            int: false,
+        };
+        (self.aggregate_of(Op::Rank, vec![x], written, false), ty)
     }
 
     /// `cor()` of its compiled arguments `parts`, written as `args`: two columns of
@@ -2835,6 +3030,7 @@ impl Compiler<'_> {
                 O::N => return self.aggregate(Op::N, op, args, aggregates, path),
                 O::Count => return self.aggregate(Op::Count, op, args, aggregates, path),
                 O::Cor => return self.aggregate(Op::Cor, op, args, aggregates, path),
+                O::Rank => return self.aggregate(Op::Rank, op, args, aggregates, path),
                 O::IsNull => {
                     return self.error(
                         "rule_type",
@@ -2885,7 +3081,15 @@ impl Compiler<'_> {
                     "rule_aggregate",
                     path,
                     Fault::wrong(Shape::Place, op, "must read", "two columns of a table")
-                        .found("a rule of a value, which has none"),
+                        .found("a field"),
+                );
+            }
+            Operator::Rank => {
+                return self.error(
+                    "rule_aggregate",
+                    path,
+                    Fault::wrong(Shape::Place, op, "must read", "a column of a table")
+                        .found("a field"),
                 );
             }
             Operator::NaRm => {
@@ -3245,7 +3449,12 @@ impl Compiler<'_> {
             Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge | Op::In
         ) {
             self.read_dates(&mut parts, path, &|_| true, None);
-            self.labels(&parts, path);
+            if matches!(code, Op::Eq | Op::Ne | Op::In) {
+                self.labels(&parts, path);
+            } else if self.by_levels(op, &parts, path, args) {
+                let operands = parts.into_iter().map(|(e, _)| e).collect();
+                return (Expr::Op(code, operands), Ty::Bool);
+            }
         }
         if matches!(code, Op::In | Op::Subset) {
             self.read_dates_of_items(&mut parts, path);
@@ -3628,7 +3837,7 @@ impl Compiler<'_> {
                 }
                 Ty::Bool
             }
-            Op::N | Op::Count | Op::Cor => num,
+            Op::N | Op::Count | Op::Cor | Op::Rank => num,
             // Of a vector in a rule of a value: its elements, or a factor's
             // labels.
             Op::NDistinct | Op::NaCount | Op::First | Op::Last => {
@@ -4957,8 +5166,24 @@ pub fn compile_calc(
     let (expr, ty) = c.whole(logic, "");
     if c.errors.is_empty() {
         if summary && let Some(k) = cell_outside(&expr) {
-            let column = c.cells[k].name.to_string();
-            let expected = match aggregate_of(&c.cells[k], columns, lookup) {
+            // The calculation where it is `rank()`, which reads a column whole and gives a
+            // value for each row, and otherwise the column.
+            let ranks = matches!(
+                logic,
+                Logic::Call {
+                    op: Operator::Rank,
+                    ..
+                }
+            );
+            let (subject, example) = if ranks {
+                let example = crate::ir::build::call(Operator::Max, vec![logic.clone()]);
+                (Part::Expr(Box::new(logic.clone())), Some(example))
+            } else {
+                let column = c.cells[k].name.to_string();
+                let example = aggregate_of(&c.cells[k], columns, lookup);
+                (Part::Name(column), example)
+            };
+            let expected = match example {
                 Some(example) => phrase![
                     "inside an aggregate, such as ",
                     Part::Expr(Box::new(example))
@@ -4968,12 +5193,10 @@ pub fn compile_calc(
             c.error(
                 "calc_summary",
                 "",
-                Fault::required(Shape::Place, Part::Name(column), "must be", expected).hint(
-                    phrase![
-                        Part::Function("R8::set"),
-                        " computes a column with a value for every row"
-                    ],
-                ),
+                Fault::required(Shape::Place, subject, "must be", expected).hint(phrase![
+                    Part::Function("R8::set"),
+                    " computes a column with a value for every row"
+                ]),
             );
         }
         if !matches!(
