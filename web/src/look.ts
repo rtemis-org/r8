@@ -36,7 +36,7 @@ export const look = EditorView.theme({
     border: "none",
     ...color("muted", "#8a8a8a", "#7a7a7a"),
   },
-  ".r8-prompt": { minWidth: "2.2em", textAlign: "right" },
+  ".r8-prompt": { minWidth: "3ch", textAlign: "right" },
   ".cm-activeLine": { background: "color-mix(in srgb, currentColor 4%, transparent)" },
   ".cm-tooltip": {
     background: "var(--r8-background, Canvas)",
