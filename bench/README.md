@@ -15,6 +15,7 @@ The benchmarks of R8, with the reports that the guide publishes: [values and typ
 | `sh bench/owned-chain.sh <library>` | `owned-tables/src/bin/chain.rs`, `owned-chain.R` | A chain of operations over the table that the core owns, from `.r8d` files to one, with its peak of memory |
 | `bench/owned-tables/src/bin/text.rs`, whose header states its arguments | `owned-tables/` | The functions of text over a column of texts and over a factor, in the core and polars |
 | `bench/owned-tables/src/bin/correlation.rs`, whose header states its arguments | `owned-tables/` | The correlations of columns in the core beside their means, and beside a correlation of rounded sums |
+| `bench/owned-tables/src/bin/distribution.rs`, whose header states its arguments | `owned-tables/` | The distributions of columns in the core, one kind of column at a time |
 | `sh bench/owned-values.sh` | `owned-values/` | The values of a struct that the core owns: time, memory, file, and the stack that the deepest one needs |
 
 `just --usage <recipe>` lists the options of a recipe, such as the library or the tier.
