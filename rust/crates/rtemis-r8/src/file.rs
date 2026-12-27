@@ -538,9 +538,9 @@ pub enum DescriptorWritten<'a> {
 /// to visits.csv (csv, 7.07 KiB).`, ``Wrote a value of `labkit::Fit` to
 /// fit.r8d (r8d, 2.31 KiB).``, `Wrote a list of 3 elements to fit.rds (rds,
 /// 120 B).`, `Wrote 150 rows × 5 columns to visits.csv (csv, 7.07 KiB), and
-/// its descriptor to visits.csv.r8h (1.02 KiB).`, or ``Wrote 150 rows × 5
-/// columns to visits.parquet (parquet, 7.07 KiB), with its descriptor in its
-/// key `r8`.``
+/// its descriptor to visits.csv.r8h (1.02 KiB).`, or `Wrote 150 rows × 5
+/// columns to visits.parquet (parquet, 7.07 KiB), with its descriptor stored
+/// in the file.`
 pub fn write_message(
     label: &str,
     what: &Received,
@@ -564,7 +564,7 @@ pub fn write_message(
             ", and its descriptor to {d} ({})",
             crate::text::format_size(n)
         ),
-        Some(DescriptorWritten::Key) => ", with its descriptor in its key `r8`".to_string(),
+        Some(DescriptorWritten::Key) => ", with its descriptor stored in the file".to_string(),
     };
     let text = format!("Wrote {held} to {label} ({format}, {size}){beside}.");
     Progress::FileWritten.record(text, None)
@@ -982,7 +982,7 @@ mod tests {
                 &s
             )
             .headline,
-            "Wrote 150 rows × 5 columns to visits.parquet (parquet, 7.07 KiB), with its descriptor in its key `r8`."
+            "Wrote 150 rows × 5 columns to visits.parquet (parquet, 7.07 KiB), with its descriptor stored in the file."
         );
     }
 }

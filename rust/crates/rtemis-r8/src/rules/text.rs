@@ -41,7 +41,9 @@
 //! the same text, with each branch of an `if` in braces, and refuses an
 //! expression that the host's reader reads back to no rule.
 
-use crate::ir::{FieldPath, Logic, Operator};
+use crate::ir::closure::{ELEMENT, text_name};
+use crate::ir::logic::RESULT;
+use crate::ir::{Closure, Element, FieldPath, Logic, Operator, Spelling};
 use crate::problem::{Neutral, Notation, SUGGESTED, Syntax};
 use crate::rules::spelling::{self, Form};
 use rtemis_r8_parser::named_argument;
@@ -175,6 +177,9 @@ fn pointer_to(e: &Logic, at: *const Logic) -> String {
                 .iter()
                 .enumerate()
                 .find_map(|(i, x)| find(x, at).map(|below| format!("/{i}{below}"))),
+            Logic::Closure(c) => {
+                find(c.body(), at).map(|below| format!("{}{below}", crate::ir::CLOSURE_BODY))
+            }
             Logic::Call { op, args } => args.iter().enumerate().find_map(|(i, x)| {
                 find(x, at).map(|below| {
                     format!("/{}/{i}{below}", crate::problem::pointer_token(op.as_str()))
@@ -198,6 +203,23 @@ struct Writer<'s> {
     written: Option<(&'s Logic, &'s str)>,
     /// Whether a long list and a long text are cut ([`shown_in`]).
     short: bool,
+    /// The names of the elements of the closures around the part, the nearest last.
+    elements: std::cell::RefCell<Vec<String>>,
+}
+
+/// `(expression, syntax) -> names`: the names that the text gives the elements of the
+/// closure in the condition of the quantifier `e`, of the one in the condition of its
+/// body, and so on.
+pub(crate) fn element_names(e: &Logic, s: &dyn Syntax) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut e = e;
+    while let Logic::Call { args, .. } = e
+        && let Some(Logic::Closure(c)) = args.get(1)
+    {
+        names.push(text_name(c, &names, s.notation() == Notation::R));
+        e = c.body();
+    }
+    names
 }
 
 /// The precedence of R's comparisons, which take no comparison as an operand
@@ -369,6 +391,7 @@ impl Writer<'_> {
             refused: std::cell::Cell::new(None),
             written: None,
             short: false,
+            elements: std::cell::RefCell::default(),
         }
     }
 
@@ -409,8 +432,7 @@ impl Writer<'_> {
     }
 
     /// A path as its names joined by the notation's separator, `a.b` in r8
-    /// and `a$b` in R: a first name `.x` or `.result`
-    /// ([`rtemis_r8_parser::is_dotted_name`]) as itself, and each other name by
+    /// and `a$b` in R: a first name `.result` as itself, and each other name by
     /// [`Writer::name`]. A session's value in a message is `@a.b`.
     fn path(&self, p: &FieldPath) -> String {
         if let Some(names) = p.session_names() {
@@ -422,17 +444,62 @@ impl Writer<'_> {
             .iter()
             .enumerate()
             .map(|(i, n)| {
-                if i == 0 && rtemis_r8_parser::is_dotted_name(n) {
+                if i == 0 && &**n == RESULT {
                     n.to_string()
                 } else {
                     self.name(n)
                 }
             })
             .collect();
-        parts.join(match self.notation {
+        parts.join(self.separator())
+    }
+
+    /// The mark between a value and its member.
+    fn separator(&self) -> &'static str {
+        match self.notation {
             Notation::R8 => ".",
             Notation::R => "$",
-        })
+        }
+    }
+
+    /// The name of an element: `.x` as itself.
+    fn element_name(&self, name: &str) -> String {
+        match name {
+            ELEMENT => name.to_string(),
+            name => self.name(name),
+        }
+    }
+
+    /// The element of a closure, by the name that the text gives it, and its members.
+    fn element(&self, x: &Element) -> String {
+        let around = self.elements.borrow();
+        let given = around.iter().rev().nth(usize::from(x.depth()));
+        let first = self.element_name(given.map_or(x.name(), String::as_str));
+        let members = x.members().iter().map(|m| self.name(m));
+        let parts: Vec<String> = std::iter::once(first).chain(members).collect();
+        parts.join(self.separator())
+    }
+
+    /// A closure: `|v| v > 0` in r8 and `\(v) v > 0` in R, its body alone where the
+    /// element is `.x`, and the name of its function where that alone was written.
+    fn closure(&self, c: &Closure) -> String {
+        if let (Spelling::Bare, Logic::Call { op, args }) = (c.written(), c.body())
+            && let [Logic::Element(x)] = &**args
+            && (x.depth(), x.members().len()) == (0, 0)
+            && let Some(function) = self.s.spelling(*op, Form::Function)
+        {
+            return function.to_string();
+        }
+        let name = text_name(c, &self.elements.borrow(), self.notation == Notation::R);
+        let named = match self.notation {
+            _ if name == ELEMENT => String::new(),
+            Notation::R8 => format!("|{}| ", self.name(&name)),
+            Notation::R => format!("\\({}) ", self.name(&name)),
+        };
+        self.elements.borrow_mut().push(name);
+        let body = self.write(c.body());
+        self.elements.borrow_mut().pop();
+        named + &body
     }
 
     /// The text of `e` as an operand of `outer`, an operator of the form
@@ -570,6 +637,8 @@ impl Writer<'_> {
                 }
             }
             Logic::Path(p) => self.path(p),
+            Logic::Closure(c) => self.closure(c),
+            Logic::Element(x) => self.element(x),
             Logic::Call { op, args, .. } => {
                 let args = &**args;
                 match (op, args.len()) {
@@ -662,7 +731,7 @@ impl Writer<'_> {
                             let is_bare =
                                 self.notation == Notation::R8 && matches!(key, "names" | "exclude");
                             let write = |x: &Logic| match x {
-                                // `.x` and the empty name are no names of the text.
+                                // `.result` and the empty name are no names of the text.
                                 Logic::String(n)
                                     if is_bare
                                         && !n.is_empty()
@@ -837,7 +906,9 @@ mod tests {
             "kernel.gamma <= 10.0"
         );
         assert_eq!(
-            t(json!({"all": [{"val": ["v"]}, {">": [{"val": [".x"]}, 0.5]}]})),
+            t(
+                json!({"all": [{"val": ["v"]}, {"closure": [".x", {">": [{"element": [".x"]}, 0.5]}]}]})
+            ),
             "all(v, .x > 0.5)"
         );
         assert_eq!(
@@ -947,10 +1018,12 @@ mod tests {
         assert_eq!(t(json!({"val": ["value"]})), "value");
         assert_eq!(t(json!({"val": ["kernel", "gamma"]})), "kernel.gamma");
         assert_eq!(
-            t(json!({"all": [{"val": ["v"]}, {">": [{"val": [".x", "a b"]}, 0]}]})),
+            t(
+                json!({"all": [{"val": ["v"]}, {"closure": [".x", {">": [{"element": [".x", "a b"]}, 0]}]}]})
+            ),
             "all(v, .x.`a b` > 0.0)"
         );
-        assert_eq!(t(json!({"val": [".x", "Sepal_Width"]})), ".x.Sepal_Width");
+        assert_eq!(t(json!({"val": [".x", "Sepal_Width"]})), "`.x`.Sepal_Width");
         assert_eq!(t(json!({"val": ["a", ".x"]})), "a.`.x`");
         assert_eq!(t(json!({"val": [".result", "a b"]})), ".result.`a b`");
         assert_eq!(t(json!({"val": ["a", ".result"]})), "a.`.result`");
@@ -1005,6 +1078,15 @@ mod tests {
             .unwrap();
             assert_eq!(back, e, "{neutral}");
         }
+    }
+
+    /// A condition whose closure reads `.x` nowhere is written with a name, since the reader refuses
+    /// one without a name that reads no element.
+    #[test]
+    fn a_condition_that_reads_no_element_is_written_with_a_name() {
+        use serde_json::json;
+        let input = json!({"all": [{"val": ["v"]}, {"closure": [".x", {"val": ["a"]}]}]});
+        assert_eq!(t(input), "all(v, |v| a)");
     }
 
     /// A string of the host-neutral text takes r8's escapes alone, and reads

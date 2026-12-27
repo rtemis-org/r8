@@ -347,13 +347,13 @@ fn no_part_of_an_error_holds_a_sensitive_value() {
     let x = json!({"val": ["x"]});
     let below = |e: Value| json!({"<": [e, 3]});
     let above = |e: Value| json!({">": [{"+": [e, 1]}, 9999]});
-    let item = json!({"val": [".x"]});
+    let item = json!({"element": [".x"]});
     let rules = [
         below(json!({"nchar": [x]})),
         below(json!({"length": [x]})),
         above(x.clone()),
         above(json!({"max": [x]})),
-        json!({"all": [x, above(item)]}),
+        json!({"all": [x, {"closure": [".x", above(item)]}]}),
         json!({">": [x, 9999]}),
         json!({"starts_with": [x, "z"]}),
         json!({"matches": [x, "^z"]}),
@@ -413,11 +413,11 @@ fn a_rule_withholds_what_it_computes_of_a_nested_sensitive_field() {
     let val = |path: &[&str]| json!({"val": path});
     let cases = [
         (
-            json!({"all": [val(&["keys"]), nchar(val(&[".x", "token"]))]}),
+            json!({"all": [val(&["keys"]), {"closure": [".x", nchar(json!({"element": [".x", "token"]}))]}]}),
             true,
         ),
         (
-            json!({"all": [val(&["keys"]), next(val(&[".x", "n"]))]}),
+            json!({"all": [val(&["keys"]), {"closure": [".x", next(json!({"element": [".x", "n"]}))]}]}),
             false,
         ),
         (nchar(val(&["by", "k", "token"])), true),
@@ -429,7 +429,7 @@ fn a_rule_withholds_what_it_computes_of_a_nested_sensitive_field() {
         // An inherited member, which a child of the declared type marks.
         (next(val(&["child", "n"])), true),
         (
-            json!({"all": [val(&["children"]), next(val(&[".x", "n"]))]}),
+            json!({"all": [val(&["children"]), {"closure": [".x", next(json!({"element": [".x", "n"]}))]}]}),
             true,
         ),
         (next(val(&["child_by", "k", "n"])), true),
@@ -822,7 +822,8 @@ fn the_names_of_a_map_are_content() {
         let field = |name: &str, ty: Value| json!({"name": name, "sensitive": sensitive, "type": {"kind": "option", "inner": ty}});
         let keys = json!({"pattern": "^k"});
         let m = json!({"kind": "btree_map", "value": {"kind": "integer", "max": 1}, "keys": keys});
-        let rule = json!({"all": [{"val": ["m"]}, {">=": [{"val": [".x"]}, 0]}]});
+        let rule =
+            json!({"all": [{"val": ["m"]}, {"closure": [".x", {">=": [{"element": [".x"]}, 0]}]}]});
         let doc: IrDocument = common::from_value(
             json!({"$ir": 1, "namespace": "ns", "types": [{
                 "kind": "struct", "name": "S", "description": "", "version": 1,
@@ -916,7 +917,7 @@ fn an_element_within_an_element_is_withheld_with_either_member() {
                     {"name": "folds",
                      "type": {"kind": "vec", "element": {"kind": "named", "name": "ns::Fold"}}}
                 ], "rules": [{"invariant": {"all": [{"val": ["folds"]},
-                    {"disjoint": [{"val": [".x", "train"]}, {"val": [".x", "test"]}]}]}}]}
+                    {"closure": [".x", {"disjoint": [{"element": [".x", "train"]}, {"element": [".x", "test"]}]}]}]}}]}
             ]}),
             &NoLookup,
         )

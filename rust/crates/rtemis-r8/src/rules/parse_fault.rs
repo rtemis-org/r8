@@ -110,6 +110,14 @@ fn expected(e: Expected) -> Phrase {
         Expected::ClosingParenthesis => {
             phrase!["a closing ", Part::Token(")")]
         }
+        Expected::ClosureParameter => {
+            phrase!["the name of an item, such as ", Part::Token("|v| v > 0")]
+        }
+        Expected::ClosureBar => phrase![
+            Part::Token("|"),
+            " to close the name of the item, as in ",
+            Part::Token("|v| v > 0")
+        ],
         Expected::DottedName => phrase![Part::Token(".x"), " or ", Part::Token(".result")],
         Expected::NameAfterDot => phrase!["a name after ", Part::Token(".")],
         Expected::NameAfterAt => phrase!["the name of a session's value after ", Part::Token("@")],
@@ -341,9 +349,13 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
                     Part::Expr(Box::new(call(op, logics(args, place)?)))
                 ]),
             };
+            let written = match name.starts_with(char::is_alphabetic) {
+                true => format!("{name}()"),
+                false => name.to_string(),
+            };
             Fault::required(
                 Shape::Form,
-                code(&format!("{name}()")),
+                code(&written),
                 "must be",
                 phrase!["written ", op],
             )
@@ -580,7 +592,6 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
             "must be",
             "between -1.7976931348623157e308 and 1.7976931348623157e308",
         ),
-        K::NameBackticksUnnecessary { name } if &**name == ".x" => dotted_ticked(".x"),
         K::NameBackticksUnnecessary { name } if &**name == ".result" => dotted_ticked(".result"),
         K::NameBackticksUnnecessary { name } => Fault::required(
             Shape::Form,

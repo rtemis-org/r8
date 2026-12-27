@@ -94,7 +94,7 @@ test_that("a value written with its descriptor reads back identical, in each for
       f <- written(x, ext)
       expect_identical(file.exists(paste0(f, ".r8h")), ext != ".parquet")
       by <- if (ext == ".parquet") {
-        "with the column types in its key `r8`"
+        "with the column types stored in the file"
       } else {
         paste0("with the column types of ", basename(f), ".r8h")
       }
@@ -238,7 +238,7 @@ test_that("a read by a descriptor refuses each option of a read of the cells, an
   e <- refused(r8read_table(p, infer_types = "none"), "descriptor_option")
   expect_match(
     conditionMessage(e),
-    "the descriptor in its key `r8`",
+    "the descriptor stored in the file",
     fixed = TRUE
   )
 })
@@ -532,7 +532,7 @@ test_that("a write with a descriptor refuses a .r8h file that exists, and replac
   )
   expect_match(
     conditionMessage(m),
-    "), with its descriptor in its key `r8`.",
+    "), with its descriptor stored in the file.",
     fixed = TRUE
   )
   expect_identical(readLines(paste0(p, ".r8h")), "before")
@@ -553,7 +553,7 @@ test_that("a large key of a Parquet file is stated, with the columns whose level
     r8_cost = function(c) large <<- c
   ))
   expect_length(m, 2L)
-  expect_match(m[[1L]], "with its descriptor in its key `r8`", fixed = TRUE)
+  expect_match(m[[1L]], "with its descriptor stored in the file", fixed = TRUE)
   expect_s3_class(large, "r8_info_descriptor_large")
   expect_identical(large[["function_name"]], "R8::write_table")
   expect_match(

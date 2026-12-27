@@ -125,7 +125,7 @@ const HELP: [About; 23] = [
     )
     .more(
         "`each()` selects columns by their type or their name:",
-        &["labs |> select([\"id\", each(base_type = \"double\")])"],
+        &["labs |> select([id, each(base_type = \"double\")])"],
     ),
     about(
         "drop",
@@ -251,14 +251,11 @@ const HELP: [About; 23] = [
         "A chart, which the prompt shows in VS Code beside the script, and elsewhere in your browser. Without `value`, a bar counts the rows of its category. A row without a category is left out, with a message.",
     )
     .more(
-        "The value of each category, which `summarize()` gives first:",
+        "The value of each category, which `summarize()` gives first, and horizontal bars, the longest first:",
         &[
             "labs |> summarize({mean_crp: mean(crp)}, by = site) |> draw_bar(site, mean_crp)",
+            "labs |> draw_bar(site, horizontal = true, order = \"decreasing\")",
         ],
-    )
-    .more(
-        "Horizontal bars, the longest first:",
-        &["labs |> draw_bar(site, horizontal = true, order = \"decreasing\")"],
     ),
     about(
         ChartKind::Boxes.function(),
@@ -743,6 +740,9 @@ pub(crate) fn argument_help(function: &str, p: &ParamDef, is_by_name_alone: bool
         _ if (function, p.name()) == ("read_table", "descriptor") => {
             "`true`, `false`, or the path of a file, in double quotes".to_string()
         }
+        (Takes::Table, _) if function == "write" => {
+            "a table or a chart, which `|>` can give".to_string()
+        }
         (Takes::Table, _) if matches!(p.name(), "x" | DATA) => "a table, which `|>` can give".to_string(),
         (Takes::Table, _) => "a table".to_string(),
         (Takes::Column { many: true }, None) => {
@@ -822,7 +822,7 @@ fn first_lower(text: &str) -> String {
 fn meaning(function: &str, name: &str) -> Option<&'static str> {
     Some(match (function, name) {
         ("inspect" | "type_of", "x") => "the value to look at",
-        ("write", "x") => "the table or the chart to write",
+        ("write", "x") => "what to write",
         (f, "x") if ChartKind::of_function(f).is_none() => "the table to work on",
         ("read" | "read_table", "file") => "the file to read",
         (_, "file") => "the file to write",
@@ -837,7 +837,7 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         ("set" | "summarize", "by") => "the groups",
         ("set", "unit" | "description") => "a text for each column; `{crp: missing}` removes it",
         ("set", "of") => {
-            "the column whose original strings a column holds, as in `{crp_text: \"crp\"}`"
+            "the column whose original strings a column holds, as in `{crp_text: crp}`"
         }
         ("set", "sensitive") => {
             "which columns print as `<sensitive>`: `{crp: true}` marks `crp` and the column of its original texts, `{crp: false}` unmarks `crp` alone"
@@ -914,32 +914,27 @@ fn written(l: &Literal) -> String {
 }
 
 /// The commands and the keys of the prompt, each with what it does.
-const COMMANDS: [(&str, &str); 16] = [
-    (":values", "lists the names that hold a value"),
+const COMMANDS: [(&str, &str); 11] = [
     (
-        ":view",
-        "shows a table in a tab of VS Code, as in `:view labs`",
-    ),
-    (":log", "lists the statements that ran"),
-    (":save", "writes them to a file, as in `:save clean.r8`"),
-    (
-        ":run",
-        "runs the statements of a file, as in `:run clean.r8`",
+        ":values, :view",
+        "list the values, and show a table in a tab of VS Code",
     ),
     (
-        ":hash",
-        "records a file, to tell when it changes, as in `:hash clean.r8`",
+        ":log, :save, :run",
+        "list the statements that ran, write them to a file, and run those of a file",
     ),
     (
-        ":title",
-        "gives the session a title, as in `:title Cleaning of the labs`",
+        ":hash, :title",
+        "record a file, to tell when it changes, and give the session a title",
     ),
-    (":reset", "removes every value and starts the session over"),
     (
         ":distributions",
-        "`on` plots each column in a table's header, and `off` ends it; a plot reads at most 10,000 rows",
+        "plots each column in a table's header, as in `:distributions on`; a plot reads at most 10,000 rows",
     ),
-    (":quit", "ends r8, as Ctrl-D does"),
+    (
+        ":reset, :quit",
+        "remove every value, and end r8, as Ctrl-D does",
+    ),
     (
         "Enter",
         "runs the statement, or starts a line where it goes on",
@@ -976,9 +971,26 @@ fn overview() -> HelpText {
     );
     out.blank();
     out.heading("Functions, of which `:help filter`, or `?filter` for short, explains one:");
-    for a in &HELP {
-        out.entry((HelpPart::Function, a.name), 11, a.does);
+    let is_chart = |a: &&About| ChartKind::of_function(a.name).is_some();
+    let others = || HELP.iter().filter(|a| !is_chart(a));
+    let widest = others().map(|a| a.name.len()).max().unwrap_or(0);
+    for a in others() {
+        out.entry((HelpPart::Function, a.name), widest, a.does);
     }
+    out.blank();
+    out.heading("Charts:");
+    let mut line = vec![space(2)];
+    for (i, a) in HELP.iter().filter(is_chart).enumerate() {
+        let comma = if i == 0 { "" } else { ", " };
+        if width(&line) + comma.len() + a.name.len() >= WIDTH {
+            line.push((HelpPart::Plain, ",".into()));
+            out.line(std::mem::replace(&mut line, vec![space(2)]));
+        } else if i > 0 {
+            line.push((HelpPart::Plain, comma.into()));
+        }
+        line.push((HelpPart::Function, a.name.into()));
+    }
+    out.line(line);
     out.blank();
     for text in [
         "On a table, `filter(crp > @limit)` reads the column `crp` and the value `limit`.",
@@ -988,9 +1000,9 @@ fn overview() -> HelpText {
         out.line(vec![(HelpPart::Plain, text.into())]);
     }
     out.blank();
-    out.heading("Commands:");
+    out.heading("Commands, which Tab lists after `:`, and keys:");
     for (name, does) in COMMANDS {
-        out.entry((HelpPart::Strong, name), 14, does);
+        out.entry((HelpPart::Strong, name), 17, does);
     }
     out
 }
@@ -1032,9 +1044,12 @@ impl HelpText {
         let indent = width(&lead) + usage.first().map_or(0, width);
         let mut line = lead;
         for parts in usage {
-            // The space after a comma can stand beyond the width.
+            // The space after a comma ends no line, so it can stand beyond the width.
             let comma = usize::from(parts.last().is_some_and(|(_, text)| text.ends_with(' ')));
             if width(&line) > indent && width(&line) + width(&parts) > WIDTH + comma {
+                if let Some((_, text)) = line.last_mut() {
+                    text.truncate(text.trim_end().len());
+                }
                 self.line(std::mem::replace(&mut line, vec![space(indent)]));
             }
             line.extend(parts);
@@ -1091,7 +1106,7 @@ mod tests {
             // `draw_survival()` more, and `draw_scatter()` twenty-eight; the overview lists
             // every function and command.
             let most = match topic {
-                "" => 55,
+                "" => 50,
                 "read_table" => 65,
                 "join" => 46,
                 "set" => 51,
@@ -1109,6 +1124,7 @@ mod tests {
             );
             for line in text.lines() {
                 assert!(line.chars().count() <= WIDTH, "{topic}: {line}");
+                assert_eq!(line.trim_end(), line, "{topic}");
             }
         }
     }

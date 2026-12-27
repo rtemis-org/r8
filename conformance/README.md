@@ -91,6 +91,8 @@ A suite's `ir` is in canonical form, as `IrDocument::to_json()` writes it, compa
 | `bind` | an array of tables, each `{"type": "...", "document": {...}}`, whose rows the result holds in order | none | as `index` |
 | `convert` | a table value's JSON document; `options.to` holds the qualified type to convert to, and `options.reorder_levels` and `options.convert_zones`, where `true`, admit a factor's levels in another order and date-times in another zone | the qualified type of a table | as `index` |
 
+In an expression of the IR, a function of one argument is `{"closure": [name, body]}`, whose body reads the element as `{"element": [name]}`, or a member of the element as `{"element": [name, member, ...]}`. `all` and `any` take the array and then the function: `{"all": [{"val": ["x"]}, {"closure": ["v", {">": [{"element": ["v"]}, 0]}]}]}` is `all(x, |v| v > 0)`. The name `.x` is that of a function written without a parameter, and the names of nested functions differ.
+
 An error is `{"code": "...", "path": "...", "rule": "..."}`: the stable code, a JSON Pointer into `input`, and, for a rule violation, the rule ID, or `"rule_index"`, the rule's 0-based position among its scope's rules, for a rule without an ID. The message of an error is not compared. A host reports every error, and a runner compares the reported and expected lists as multisets, after sorting both by path, then code, then rule; an empty list means the input passes.
 
 Operations are added to the table only; a new `op` does not change the meaning of an existing case.

@@ -418,9 +418,9 @@ impl RowRule {
 
     fn diagnosis<'a, A: Access<'a>>(&self, eval: &Eval<'a, A>, row: usize) -> Diagnosis {
         let withheld = |e: &Expr| {
-            reads_any(e, None, &|r| match r {
+            reads_any(e, &[], &|r| match r {
                 ValueRead::Cell(k) => self.rows.cells[k].sensitive,
-                ValueRead::Path(_) | ValueRead::Unknown => true,
+                ValueRead::Path(_) | ValueRead::Unknown | ValueRead::Element(_) => true,
             })
         };
         let mut out = Diagnosis {

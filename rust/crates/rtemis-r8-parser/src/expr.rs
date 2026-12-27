@@ -41,9 +41,20 @@ pub enum ParsedExprKind {
     String(Box<str>),
     /// An array literal.
     Array(Box<[ParsedExpr]>),
-    /// A path of names, `.x` first where it starts at the element of an
-    /// enclosing `all()` or `any()`, each name with its place in the text.
+    /// A path of names, each with its place in the text.
     Path(Box<[(Box<str>, SourceSpan)]>),
+    /// The element of a closure around the node, or a member of it: `.x`, or the
+    /// parameter of the nearest closure of that name, then the names of the member,
+    /// each with its place in the text.
+    Element(Box<[(Box<str>, SourceSpan)]>),
+    /// `|dose| dose > 0`, a function of one element. The condition of `all()` and
+    /// `any()` without a parameter is the body alone, whose element is `.x`.
+    Closure {
+        /// The name of the element, with its place in the text.
+        parameter: (Box<str>, SourceSpan),
+        /// The expression of the element.
+        body: Box<ParsedExpr>,
+    },
     /// `@name` or `@name.member`, a value that the session holds: the names
     /// after the mark, each with its place in the text. The IR holds the value
     /// itself, which the reader of the text puts in the node's place.
@@ -82,9 +93,18 @@ impl ParsedExpr {
         };
         match (&self.kind, &other.kind) {
             (K::Array(a), K::Array(b)) => all(a, b),
-            (K::Path(a), K::Path(b)) | (K::SessionValue(a), K::SessionValue(b)) => {
+            (K::Path(a), K::Path(b))
+            | (K::Element(a), K::Element(b))
+            | (K::SessionValue(a), K::SessionValue(b)) => {
                 a.iter().map(|(n, _)| n).eq(b.iter().map(|(n, _)| n))
             }
+            (
+                K::Closure { parameter, body },
+                K::Closure {
+                    parameter: other,
+                    body: of,
+                },
+            ) => parameter.0 == other.0 && body.is_same(of),
             (K::Call { op: f, args: a }, K::Call { op: g, args: b }) => f == g && all(a, b),
             // The other variants hold no place.
             (a, b) => a == b,
@@ -96,20 +116,36 @@ impl ParsedExpr {
     pub fn session_value(&self) -> Option<&ParsedExpr> {
         match &self.kind {
             ParsedExprKind::SessionValue(_) => Some(self),
-            ParsedExprKind::Array(items) | ParsedExprKind::Call { args: items, .. } => {
-                items.iter().find_map(ParsedExpr::session_value)
-            }
-            _ => None,
+            _ => self.operands().iter().find_map(ParsedExpr::session_value),
+        }
+    }
+
+    /// The nodes below this one: the operands of a call, the items of an array, and the
+    /// body of a closure.
+    pub fn operands(&self) -> &[ParsedExpr] {
+        match &self.kind {
+            ParsedExprKind::Array(items) | ParsedExprKind::Call { args: items, .. } => items,
+            ParsedExprKind::Closure { body, .. } => std::slice::from_ref(body),
+            _ => &[],
         }
     }
 
     /// The node at `positions`, each the position of an operand from 0, from
-    /// this node down, as `Logic::at` gives the node of the IR; `None` where a
-    /// position is past the operands or below a node other than a call.
+    /// this node down, as `Logic::at` gives the node of the IR: the body of a closure
+    /// stands for it; `None` where a position is past the operands or below a node
+    /// other than a call.
     pub fn at(&self, positions: &[usize]) -> Option<&ParsedExpr> {
-        positions.iter().try_fold(self, |e, &i| match &e.kind {
-            ParsedExprKind::Call { args, .. } => args.get(i),
-            _ => None,
+        positions.iter().try_fold(self, |e, &i| {
+            let ParsedExprKind::Call { args, .. } = &e.kind else {
+                return None;
+            };
+            Some(match args.get(i)? {
+                ParsedExpr {
+                    kind: ParsedExprKind::Closure { body, .. },
+                    ..
+                } => body,
+                e => e,
+            })
         })
     }
 }

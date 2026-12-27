@@ -35,11 +35,11 @@ pub use parse::{
 };
 pub use spelling::{
     ArgumentOrder, Form, foreign_function, foreign_replacement, is_na_rm_allowed,
-    is_r8_parentheses_required, named_argument, r8_spelling,
+    is_r8_parentheses_required, named_argument, r8_function, r8_spelling,
 };
 
-/// The levels that a rule's expression nests at most: a call, an array, and
-/// a leaf are one level each. In JSON a level takes at most two containers
+/// The levels that a rule's expression nests at most: a call, an array, the
+/// function that `all()` and `any()` take, and a leaf are one level each. In JSON a level takes at most two containers
 /// (`{"op": [...]}`, `{"val": ["a"]}`), and the deepest envelope of an
 /// expression, a variant's computed field in a value document's `"$ir"`
 /// (the document, `$ir`, the IR document, `types`, the type, `variants`, the

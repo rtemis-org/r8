@@ -10,8 +10,9 @@
 //! the document writes `{"val": ["visit", "sbp"]}`: the operator `val` of the
 //! JSON Logic community, whose names are keys taken literally, so that a name
 //! with a period or a space, `{"val": ["Sepal.Length"]}`, has one form. The
-//! first name `.x` is the element of an enclosing `all()` or `any()`, and
-//! `.result` is the function's value in a guarantee (`ensures`). In R,
+//! first name `.result` is the function's value in a guarantee (`ensures`). The
+//! condition of `all()` and `any()` is a [`Closure`], `{"closure": ["v", body]}`,
+//! whose element its body reads as `{"element": ["v"]}`. In R,
 //! `val(x)` inside a rule is R's value of `x`, a constant, which R evaluates
 //! before the IR is built; the document's `val` is a path alone.
 
@@ -19,7 +20,8 @@ use serde::de::{self, Deserializer};
 use serde::ser::{SerializeMap, SerializeSeq, Serializer};
 use serde::{Deserialize, Serialize};
 
-use crate::ir::{Double, Number};
+use crate::ir::closure::document_name;
+use crate::ir::{Closure, Double, Element, Number};
 use crate::rules::read::{PathFound, ReadFault};
 use crate::tree::Tree;
 
@@ -28,11 +30,8 @@ use crate::tree::Tree;
 pub use rtemis_r8_parser::Operator;
 
 /// The path of a field or a column that a rule reads: its names in order,
-/// at least one, each a column name ([`crate::name::is_column_name`]). The
-/// first name `.x` is the element of an enclosing `all()` or `any()`, which
-/// the compiler of rules resolves by scope; a column named `.x` is read
-/// outside a quantifier and shadowed inside one. One path has one value, so
-/// two paths are `==` exactly where their names are. The first name `.result`
+/// at least one, each a column name ([`crate::name::is_column_name`]). One path
+/// has one value, so two paths are `==` exactly where their names are. The first name `.result`
 /// is the function's value in a guarantee ([`FieldPath::starts_at_result`]).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FieldPath(Box<[Box<str>]>);
@@ -61,11 +60,6 @@ impl FieldPath {
         Ok(FieldPath(names.iter().map(|n| n.as_ref().into()).collect()))
     }
 
-    /// The path `.x`, the element of an enclosing `all()` or `any()`.
-    pub(crate) fn element() -> FieldPath {
-        FieldPath(Box::new([".x".into()]))
-    }
-
     /// The names of a session's value, `@name.member`, as the message of a
     /// refusal shows them: after [`SESSION`], which no path of a declaration
     /// holds, since no column name starts with `$`.
@@ -90,15 +84,9 @@ impl FieldPath {
         FieldPath(self.0[..n.max(1)].into())
     }
 
-    /// The first name, the field, the column, `.x`, or `.result`.
+    /// The first name, the field, the column, or `.result`.
     pub fn first(&self) -> &str {
         &self.0[0]
-    }
-
-    /// Whether the first name is `.x`, the element of an enclosing `all()` or
-    /// `any()`.
-    pub fn starts_at_element(&self) -> bool {
-        self.first() == ".x"
     }
 
     /// Whether the first name is `.result`, the function's value in a
@@ -154,16 +142,23 @@ pub enum Logic {
         /// The operands.
         args: Box<[Logic]>,
     },
+    /// `{"closure": ["v", body]}`, the function of an element that `all()` and `any()`
+    /// take as their condition.
+    Closure(Box<Closure>),
+    /// `{"element": ["v", "dose"]}`, the element of an enclosing closure, or a member
+    /// of it.
+    Element(Box<Element>),
 }
 
 impl Logic {
     /// The subexpression at `positions`, each the position of an operand from
     /// 0, from the expression down: `[0]` is `sum(p)` in `sum(p) <= 1`, and
-    /// `[1, 0]` the left operand of the condition of an `all()`; `None` where
-    /// a position is past the operands or below a constant.
+    /// `[1, 0]` the left operand of the condition of an `all()`, whose closure
+    /// takes no position; `None` where a position is past the operands or below a
+    /// constant.
     pub fn at(&self, positions: &[usize]) -> Option<&Logic> {
         positions.iter().try_fold(self, |e, &i| match e {
-            Logic::Call { args, .. } => args.get(i),
+            Logic::Call { args, .. } => args.get(i).map(Logic::body),
             _ => None,
         })
     }
@@ -173,7 +168,8 @@ impl Logic {
     /// operation without operands, such as `n()`, reads the rows.
     pub fn is_constant(&self) -> bool {
         match self {
-            Logic::Path(_) => false,
+            Logic::Path(_) | Logic::Element(_) => false,
+            Logic::Closure(c) => c.body().is_constant(),
             Logic::Call { args, .. } => !args.is_empty() && args.iter().all(Logic::is_constant),
             Logic::Array(items) => items.iter().all(Logic::is_constant),
             _ => true,
@@ -209,6 +205,10 @@ impl Logic {
             e = args.get(i)?;
             let key = op.as_str().replace('~', "~0").replace('/', "~1");
             out.push_str(&format!("/{key}/{i}"));
+            if let Logic::Closure(c) = e {
+                e = c.body();
+                out.push_str(CLOSURE_BODY);
+            }
         }
         Some(out)
     }
@@ -226,6 +226,14 @@ impl Logic {
     /// writes the tree's numbers through
     /// [`crate::semi_structured::serialize_untyped`].
     pub fn to_tree(&self) -> Tree {
+        self.tree(&mut Vec::new())
+    }
+
+    /// The tree of the expression within closures whose elements have the names
+    /// `around`, the nearest last.
+    fn tree(&self, around: &mut Vec<String>) -> Tree {
+        let mut all = |xs: &[Logic]| Tree::Array(xs.iter().map(|x| x.tree(around)).collect());
+        let of = |key: &str, x: Tree| Tree::Object(Box::new([(key.into(), x)]));
         match self {
             Logic::Null => Tree::Null,
             Logic::Bool(b) => Tree::Bool(*b),
@@ -235,15 +243,26 @@ impl Logic {
             }),
             Logic::Double(d) => Tree::Num(Number::F64(d.get())),
             Logic::String(s) => Tree::Str(s.clone()),
-            Logic::Array(items) => Tree::Array(items.iter().map(Logic::to_tree).collect()),
-            Logic::Path(p) => Tree::Object(Box::new([(
-                "val".into(),
-                Tree::Array(p.names().iter().map(|n| Tree::Str(n.clone())).collect()),
-            )])),
-            Logic::Call { op, args } => Tree::Object(Box::new([(
-                op.as_str().into(),
-                Tree::Array(args.iter().map(Logic::to_tree).collect()),
-            )])),
+            Logic::Array(items) => all(items),
+            Logic::Path(p) => {
+                let names = p.names().iter().map(|n| Tree::Str(n.clone()));
+                of("val", Tree::Array(names.collect()))
+            }
+            Logic::Call { op, args } => of(op.as_str(), all(args)),
+            Logic::Closure(c) => {
+                let name = document_name(c, around);
+                let written = Tree::Str(name.as_str().into());
+                around.push(name);
+                let body = c.body().tree(around);
+                around.pop();
+                of("closure", Tree::Array([written, body].into()))
+            }
+            Logic::Element(x) => {
+                let names = [element_name(x, around)];
+                let names = names.into_iter().chain(x.members().iter().map(|m| &**m));
+                let names = names.map(|n| Tree::Str(n.into()));
+                of("element", Tree::Array(names.collect()))
+            }
         }
     }
 }
@@ -253,7 +272,27 @@ impl Logic {
 /// in its shortest text, and in its kind to a host's form, such as R's lists.
 impl Serialize for Logic {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        match self {
+        Within(self, &[]).serialize(s)
+    }
+}
+
+/// The JSON Pointer from a closure to its body, the second item of `closure`.
+pub(crate) const CLOSURE_BODY: &str = "/closure/1";
+
+/// The name of the element `x` in a document, within closures whose elements have the
+/// names `around`; the one that the user gave outside its closure.
+fn element_name<'a>(x: &'a Element, around: &'a [String]) -> &'a str {
+    let given = around.iter().rev().nth(usize::from(x.depth()));
+    given.map_or(x.name(), String::as_str)
+}
+
+/// An expression within closures whose elements have these names, the nearest last.
+struct Within<'a>(&'a Logic, &'a [String]);
+
+impl Serialize for Within<'_> {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let Within(e, around) = *self;
+        match e {
             Logic::Null => s.serialize_unit(),
             Logic::Bool(b) => s.serialize_bool(*b),
             Logic::Integer(i) if s.is_human_readable() => {
@@ -268,7 +307,7 @@ impl Serialize for Logic {
             Logic::Array(items) => {
                 let mut seq = s.serialize_seq(Some(items.len()))?;
                 for x in items.iter() {
-                    seq.serialize_element(x)?;
+                    seq.serialize_element(&Within(x, around))?;
                 }
                 seq.end()
             }
@@ -279,7 +318,22 @@ impl Serialize for Logic {
             }
             Logic::Call { op, args } => {
                 let mut m = s.serialize_map(Some(1))?;
-                m.serialize_entry(op.as_str(), &**args)?;
+                let args: Vec<Within> = args.iter().map(|x| Within(x, around)).collect();
+                m.serialize_entry(op.as_str(), &args)?;
+                m.end()
+            }
+            Logic::Closure(c) => {
+                let name = document_name(c, around);
+                let within = [around, std::slice::from_ref(&name)].concat();
+                let mut m = s.serialize_map(Some(1))?;
+                m.serialize_entry("closure", &(name, Within(c.body(), &within)))?;
+                m.end()
+            }
+            Logic::Element(x) => {
+                let mut names = vec![element_name(x, around)];
+                names.extend(x.members().iter().map(|m| &**m));
+                let mut m = s.serialize_map(Some(1))?;
+                m.serialize_entry("element", &names)?;
                 m.end()
             }
         }
@@ -326,6 +380,7 @@ impl schemars::JsonSchema for Logic {
 #[cfg(test)]
 mod tests {
     use super::{Logic, Operator};
+    use crate::ir::{Closure, Spelling};
 
     fn call(op: Operator, args: Vec<Logic>) -> Logic {
         Logic::Call {
@@ -341,12 +396,19 @@ mod tests {
         let field = |n: &str| Logic::String(n.into());
         let ratio = call(Operator::Div, vec![field("p"), field("n")]);
         let condition = call(Operator::Le, vec![ratio.clone(), Logic::Integer(1)]);
-        let all = call(Operator::All, vec![field("xs"), condition.clone()]);
+        let of_each = |body| Logic::Closure(Box::new(Closure::new(Spelling::Dot, body)));
+        let all = call(Operator::All, vec![field("xs"), of_each(condition.clone())]);
         assert_eq!(all.at(&[]), Some(&all));
         assert_eq!(all.at(&[1]), Some(&condition));
         assert_eq!(all.at(&[1, 0]), Some(&ratio));
-        assert_eq!(all.pointer(&[1, 0]).as_deref(), Some("/all/1/<=/0"));
-        assert_eq!(all.pointer(&[1, 0, 1]).as_deref(), Some("/all/1/<=/0/~1/1"));
+        assert_eq!(
+            all.pointer(&[1, 0]).as_deref(),
+            Some("/all/1/closure/1/<=/0")
+        );
+        assert_eq!(
+            all.pointer(&[1, 0, 1]).as_deref(),
+            Some("/all/1/closure/1/<=/0/~1/1")
+        );
         // Past the operands, and below a constant.
         assert_eq!(all.at(&[2]), None);
         assert_eq!(all.at(&[1, 1, 0]), None);

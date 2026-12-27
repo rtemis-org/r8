@@ -35,6 +35,7 @@ use crate::ir::{
     SelfMarker, StructDef, TableDef, TraitDef, TypeDef, TypeRef, Typed, TypedImplMethod,
     VariantDef, VariantKind, WorkflowDef,
 };
+use crate::ir::{Closure, Element, Spelling};
 use crate::name::{MethodName, Name, QualifiedName};
 use crate::rules::read::{PathFound, ReadFault};
 
@@ -699,8 +700,11 @@ pub(crate) fn w_literal(w: &mut W, l: &crate::ir::Literal) {
 /// and 2 the logicals `false` and `true`; 3 an integer of R8's domain, a
 /// zigzag varint; 4 a double, its bits, eight bytes little-endian; 5 a
 /// string; 6 an array, its count and its items; 7 a path, its count of names
-/// and each name; and 8 an operation, its operator's tag
-/// ([`operator_tag`]), its count of arguments, and each argument.
+/// and each name; 8 an operation, its operator's tag ([`operator_tag`]), its
+/// count of arguments, and each argument; 9 a closure, 0 for `.x`, 1 and the
+/// name of its element, or 2 for the name of a function, then its body; and 10
+/// the element of a closure, the count of the closures between the two and its
+/// members, its name being the closure's.
 fn w_logic(w: &mut W, l: &Logic) {
     match l {
         Logic::Null => w.u8(0),
@@ -730,6 +734,23 @@ fn w_logic(w: &mut W, l: &Logic) {
             w.u8(8);
             w.u8(operator_tag(*op));
             w.seq(args, w_logic);
+        }
+        Logic::Closure(c) => {
+            w.u8(9);
+            match c.written() {
+                Spelling::Dot => w.u8(0),
+                Spelling::Named(name) => {
+                    w.u8(1);
+                    w.str(name);
+                }
+                Spelling::Bare => w.u8(2),
+            }
+            w_logic(w, c.body());
+        }
+        Logic::Element(x) => {
+            w.u8(10);
+            w.u8(x.depth());
+            w_strs(w, x.members());
         }
     }
 }
@@ -1718,9 +1739,12 @@ pub(crate) fn r_literal(r: &mut R) -> Res<crate::ir::Literal> {
 }
 
 /// An expression of at most [`crate::rules::MAX_EXPRESSION_DEPTH`] levels, the bound
-/// of the declaration's check.
+/// of the declaration's check, each of whose elements has its closure.
 fn r_logic(r: &mut R) -> Res<Logic> {
     let l = r_logic_tree(r)?;
+    if l.is_open() {
+        return Err(RecordError::Tag("closure of an element", 10));
+    }
     if crate::rules::is_within_max_depth(&l) {
         Ok(l)
     } else {
@@ -1749,6 +1773,27 @@ fn r_logic_tree(r: &mut R) -> Res<Logic> {
                 op: operator_of(r.u8()?)?,
                 args: r.seq(1, r_logic_tree)?.into_boxed_slice(),
             },
+            9 => {
+                let written = match r.u8()? {
+                    0 => Spelling::Dot,
+                    1 => {
+                        let name = r.str()?;
+                        if !crate::name::is_column_name(name) {
+                            return Err(RecordError::Name(name.to_string()));
+                        }
+                        Spelling::Named(name.into())
+                    }
+                    2 => Spelling::Bare,
+                    t => return Err(RecordError::Tag("closure", t)),
+                };
+                Logic::Closure(Box::new(Closure::new(written, r_logic_tree(r)?)))
+            }
+            10 => {
+                let depth = r.u8()?;
+                let members = r.seq(1, |r| r.str())?;
+                let element = Element::new(depth, &members, Spelling::Dot);
+                Logic::Element(Box::new(element.map_err(path_error)?))
+            }
             t => return Err(RecordError::Tag("expression", t)),
         })
     })
@@ -1757,10 +1802,14 @@ fn r_logic_tree(r: &mut R) -> Res<Logic> {
 /// A path: its count of names, then each name.
 fn r_path(r: &mut R) -> Res<crate::ir::FieldPath> {
     let names = r.seq(1, |r| r.str())?;
-    crate::ir::FieldPath::new(&names).map_err(|e| match e {
+    crate::ir::FieldPath::new(&names).map_err(path_error)
+}
+
+fn path_error(e: ReadFault) -> RecordError {
+    match e {
         ReadFault::Path(PathFound::Name(n)) => RecordError::Name(n),
         _ => RecordError::Tag("path", 0),
-    })
+    }
 }
 
 /// Namespaced extensions, their names in strictly increasing order, as

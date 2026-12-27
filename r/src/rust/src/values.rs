@@ -723,7 +723,7 @@ impl rtemis_r8::reader::HostValues for Values<'_> {
 /// values, named by their JSON Pointers into the invariant
 /// ([`rtemis_r8::ir::Logic::pointer`]); `difference`, the first difference of
 /// two vectors compared by `==`, or `NULL`; and `element`,
-/// the line of `.x`, or `NULL`.
+/// the line of the failing element, or `NULL`.
 pub(crate) fn diagnosis_r(d: &rtemis_r8::rules::Diagnosis) -> Robj {
     let logic = |l: &Option<rtemis_r8::ir::Logic>| {
         l.as_ref()
@@ -750,11 +750,7 @@ pub(crate) fn diagnosis_r(d: &rtemis_r8::rules::Diagnosis) -> Robj {
     let _ = operands.set_names(shown.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>());
     let difference = (d.difference.as_ref()).map(|x| x.text(d.invariant.as_ref(), &RSyntax));
     let difference = difference.map_or(Robj::from(()), Robj::from);
-    let element = d
-        .element
-        .as_ref()
-        .and_then(|s| field_text(".x", s, &RSyntax))
-        .map_or(Robj::from(()), Robj::from);
+    let element = d.element_text(&RSyntax).map_or(Robj::from(()), Robj::from);
     list!(
         invariant = logic(&d.invariant),
         when = logic(&d.when),

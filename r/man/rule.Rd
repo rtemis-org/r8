@@ -90,6 +90,10 @@ A check fails where the rule is false, and a filter keeps the rows where it is t
 
 \verb{all(x, <condition>)} and \verb{any(x, <condition>)} test a condition on each
 element of the vector \code{x}, with \code{.x} the element: \code{all(values, .x > 0)}.
+A function of one argument names the element, \verb{all(values, \\(v) v > 0)}, and a
+condition inside another one reads both elements by it: of nested conditions, one at
+most reads \code{.x}, as in \verb{all(folds, \\(fold) all(fold, .x <= length(fold)))}. The
+name of a function of the dialect stands for it: \code{any(values, is.na)}.
 A violation of an invariant that is an \code{all()} reports each failing
 element's path. \code{length()}, \code{sum()}, \code{mean()}, \code{median()}, \code{min()}, \code{max()},
 \code{sd()}, \code{var()}, \code{quantile(x, p)}, \code{non_decreasing()}, and \code{non_increasing()}
@@ -211,7 +215,7 @@ The dialect is R syntax with its own meanings; these words differ from
 the R functions of the same name, or exist in rules only:\tabular{ll}{
    Word \tab In a rule \cr
    \code{is_variant(x, "V")} \tab The variant of the enum field \code{x} is \code{V}; R tests a value with \code{r8is_variant()}. \cr
-   \code{all(x, cond)}, \code{any(x, cond)} \tab \code{cond} holds for every or some element \code{.x} of \code{x}. \cr
+   \code{all(x, cond)}, \code{any(x, cond)} \tab \code{cond} holds for every or some element of \code{x}, \code{.x} or the argument of a function: \verb{all(x, \\(v) v > 0)}. \cr
    \code{subset(x, y)} \tab Every element of the vector \code{x} is an element of \code{y}. \cr
    \code{is_subsequence(x, y)} \tab The vector \code{x} is \code{y} with elements left out and the order kept: \code{is_subsequence(colnames(x), colnames(y))}. \cr
    \code{colnames(x)}, \code{rownames(x)} \tab The column names of a table or a matrix, and the row names of a matrix. A matrix without them has a missing value there, as an absent field is, so that a comparison of them holds; \code{!is.null(rownames(x))} requires them. \cr

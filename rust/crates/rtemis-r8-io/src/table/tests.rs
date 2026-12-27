@@ -389,7 +389,7 @@ fn a_parquet_file_is_read_by_the_descriptor_of_its_key() {
     assert!(
         said[0]
             .headline
-            .contains(" with the column types in its key")
+            .contains(" with the column types stored in the file")
     );
     let other = write("y.parquet", &[1, 3]);
     let refused = read(&other, None, options()).unwrap_err();
@@ -543,7 +543,7 @@ fn a_table_written_with_its_descriptor_reads_as_itself() {
     let o = || WriteTableOptions::default().descriptor(true);
     let mut formats = vec![("x.csv", "x.csv.r8h"), ("x.tsv", "x.tsv.r8h")];
     if cfg!(feature = "parquet") {
-        formats.push(("x.parquet", "key `r8`"));
+        formats.push(("x.parquet", "stored in the file"));
     }
     for (name, named) in formats {
         let path = dir.0.join(name);

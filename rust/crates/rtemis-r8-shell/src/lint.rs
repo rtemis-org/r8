@@ -10,7 +10,6 @@ use rtemis_r8_lang::{
 };
 use rtemis_r8_parser::ParsedExprKind;
 
-use crate::calculation::operands;
 use crate::possible::is_possible;
 use crate::session::{Failure, SYNTAX, Session};
 
@@ -69,7 +68,7 @@ impl Session {
                     });
                 }
                 [_, list] if *op == Operator::In => {
-                    let items = operands(list);
+                    let items = list.operands();
                     let is_repeated =
                         |i: &usize| items[..*i].iter().any(|x| is_equal(x, &items[*i]));
                     for i in (0..items.len()).filter(is_repeated) {
@@ -98,7 +97,7 @@ impl Session {
                 _ => {}
             }
         }
-        operands(e)
+        e.operands()
             .iter()
             .for_each(|x| self.warnings_of(x, text, found));
     }
@@ -157,9 +156,9 @@ pub(crate) fn is_comparison(op: Operator) -> bool {
 
 /// Whether `a` and `b` are one column, or one value of the session.
 pub(crate) fn is_same_name(a: &ParsedExpr, b: &ParsedExpr) -> bool {
-    use ParsedExprKind::{Path, SessionValue};
+    use ParsedExprKind::{Element, Path, SessionValue};
     match (a.kind(), b.kind()) {
-        (Path(a), Path(b)) | (SessionValue(a), SessionValue(b)) => {
+        (Path(a), Path(b)) | (Element(a), Element(b)) | (SessionValue(a), SessionValue(b)) => {
             a.iter().map(|(n, _)| n).eq(b.iter().map(|(n, _)| n))
         }
         _ => false,

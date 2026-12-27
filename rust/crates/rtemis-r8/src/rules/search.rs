@@ -11,7 +11,7 @@ use std::rc::Rc;
 use hashbrown::{DefaultHashBuilder, HashTable};
 
 use super::compile::Expr;
-use super::diagnose::{ValueRead, reads_any};
+use super::diagnose::nearest_element;
 use super::eval::{Scalar, scalar_eq};
 
 /// The items, and the searches of one set, up to which each search scans.
@@ -45,12 +45,17 @@ impl<'s> Items<'s> {
         let Some(index) = &self.index else {
             return self.items.iter().any(|y| scalar_eq(x, y));
         };
-        let find = |k: &Scalar| {
-            let equal = |&(_, i): &(u64, usize)| scalar_eq(x, &self.items[i]);
-            let h = index.hasher.hash_one(Key(k));
-            index.places.find(h, equal).is_some()
-        };
-        find(x) || (index.instants && written(x).iter().flatten().any(find))
+        let written = || (written(x).iter().flatten()).any(|k| self.finds(index, x, k));
+        self.finds(index, x, x) || (index.instants && written())
+    }
+
+    /// Whether `index` holds, under the hash of `k`, an item that equals `x`. A rule of
+    /// `disjoint()` calls it for every item, so it is inlined where it is called.
+    #[inline(always)]
+    fn finds(&self, index: &Index, x: &Scalar, k: &Scalar) -> bool {
+        let equal = |&(_, i): &(u64, usize)| scalar_eq(x, &self.items[i]);
+        let h = index.hasher.hash_one(Key(k));
+        index.places.find(h, equal).is_some()
     }
 }
 
@@ -208,8 +213,8 @@ impl Searches {
         at: usize,
         read: impl FnOnce() -> Option<Vec<Scalar>>,
     ) -> Option<Rc<Items<'static>>> {
-        let varies = reads_any(e, None, &|r| matches!(r, ValueRead::Unknown));
-        let items = (!varies)
+        let items = nearest_element(e)
+            .is_none()
             .then(read)
             .flatten()
             .map(|xs| Rc::new(Items::new(Cow::Owned(xs), usize::MAX)));

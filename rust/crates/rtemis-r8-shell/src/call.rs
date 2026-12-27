@@ -30,7 +30,7 @@ use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
 use rtemis_r8_lang::{Call, SourceSpan, Statement, Value as Written, ValueKind, corrected};
 use rtemis_r8_parser::{ParsedExpr, ParsedExprKind, is_expression_function};
 
-use crate::calculation::{bare_names, operands, over_rows, with_names};
+use crate::calculation::{bare_names, over_rows, with_names};
 use crate::complete::bare;
 use crate::files;
 use crate::habits::{Habit, all_left_out, habit, is_descending, leaving};
@@ -461,12 +461,15 @@ impl Takes {
                 "names of columns, each with a string or a list of strings, in braces",
                 "na_strings_in = {country: \"NA\"}",
             ),
+            (Takes::Facts, "of") => (
+                "names of columns, each with the name of another column, in braces",
+                "of = {crp_text: crp}",
+            ),
             (Takes::Facts, name) => (
                 "names of columns, each with a string in double quotes, in braces",
                 match name {
                     "unit" => "unit = {crp: \"mg/L\"}",
-                    "description" => "description = {crp: \"C-reactive protein\"}",
-                    _ => "of = {crp_text: \"crp\"}",
+                    _ => "description = {crp: \"C-reactive protein\"}",
                 },
             ),
             (Takes::Marks, name) => (
@@ -1414,6 +1417,16 @@ impl Session {
                         ValueKind::Expression(e) if matches!(e.kind(), ParsedExprKind::Missing) => {
                             Logic::Null
                         }
+                        // The name of a column stands bare.
+                        ValueKind::Expression(e)
+                            if name == "of"
+                                && matches!(e.kind(), ParsedExprKind::Path(n) if n.len() == 1) =>
+                        {
+                            let ParsedExprKind::Path(n) = e.kind() else {
+                                return Err(form());
+                            };
+                            Logic::String(n[0].0.clone())
+                        }
                         _ => match self.value(e.value(), run) {
                             Ok(Value::Constant(text @ Logic::String(_))) => text,
                             Err(Refusal::NotKnown) => return Err(Refusal::NotKnown),
@@ -1755,7 +1768,7 @@ fn names_of_value(v: &Written, out: &mut Vec<(String, SourceSpan)>) {
 fn count_of_rows(c: &Call) -> Option<SourceSpan> {
     fn of(e: &ParsedExpr) -> Option<SourceSpan> {
         let is_empty = matches!(e.kind(), ParsedExprKind::Call { op: Operator::Count, args } if args.is_empty());
-        let inside = || operands(e).iter().find_map(of);
+        let inside = || e.operands().iter().find_map(of);
         is_empty.then(|| e.span()).or_else(inside)
     }
     fn of_value(v: &Written) -> Option<SourceSpan> {

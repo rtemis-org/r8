@@ -159,8 +159,10 @@ fn expression_at(path: &str, rules: &RulesOf, syntax: &dyn Syntax) -> String {
     };
     let is_position = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     let n = segments.len();
-    if n >= 3 && segments[n - 1] == "val" && is_position(segments[n - 2]) {
-        segments.truncate(n - 3);
+    if n >= 3 && matches!(segments[n - 1], "val" | "element") && is_position(segments[n - 2]) {
+        // The condition of `all()` and `any()` stands in a closure, `1/closure/1`.
+        let of_closure = n >= 5 && segments[n - 3] == "closure";
+        segments.truncate(if of_closure { n - 5 } else { n - 3 });
     }
     match segments.last() {
         None => return String::new(),
@@ -220,7 +222,9 @@ fn subexpression(e: &Logic, steps: &[&str]) -> Option<Logic> {
         {
             subexpression(args.get(index(rest.first())?)?, rest.get(1..)?)
         }
+        (Logic::Closure(c), ["closure", "1", rest @ ..]) => subexpression(c.body(), rest),
         (Logic::Array(items), [i, rest @ ..]) => subexpression(items.get(index(Some(i))?)?, rest),
+        (Logic::Element(_), ["element"]) => Some(e.clone()),
         (Logic::Path(p), ["val", i]) => {
             Some(Logic::String(p.names().get(index(Some(i))?)?.clone()))
         }

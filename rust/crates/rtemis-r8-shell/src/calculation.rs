@@ -11,7 +11,7 @@ use rtemis_r8::Error;
 use rtemis_r8::ir::{Double, Logic, Operator};
 use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::rules::calc::NotComputed;
-use rtemis_r8::rules::{ExprPlace, Fault, ParseFault};
+use rtemis_r8::rules::{ExprPlace, Fault, ParseFault, bare_function};
 use rtemis_r8::table::owned::{Assignment, OwnedColumn, Settings, TableError, Values};
 use rtemis_r8_lang::{ParsedExpr, SourceSpan, corrected};
 use rtemis_r8_parser::ParsedExprKind;
@@ -83,8 +83,8 @@ pub(crate) fn calculate(
         return Err(refuse::printed_in_calculation(name, found, at));
     }
     run.reads.extend(names.into_iter().map(|(n, _)| n.into()));
-    let mut logic = session.logic(e, ExprPlace::Calculation)?;
-    put_values(&mut logic, session);
+    let logic = session.logic(e, ExprPlace::Calculation)?;
+    let logic = with_values(&logic, session);
     if is_scalar(&logic) {
         return Ok(logic);
     }
@@ -110,6 +110,9 @@ pub(crate) fn calculate(
             Err(refuse::missing_result(written, kind, e.span()))
         }
         (Some(value), _) => Ok(value),
+        (None, _) if !matches!(column, OwnedColumn::Double(_)) => {
+            Err(refuse::not_saved(written, column, e.span()))
+        }
         (None, _) => {
             let nan = matches!(column, OwnedColumn::Double(x) if x[0].is_nan());
             Err(refuse::not_finite(written, nan, e.span()))
@@ -164,19 +167,16 @@ impl Session {
     }
 }
 
-/// Puts the value of each name of `l` in its place: a constant, or the expression of a rule.
+/// `l` with the value of each name in its place: a constant, or the expression of a rule.
 /// The session holds one under every name.
-fn put_values(l: &mut Logic, session: &Session) {
+fn with_values(l: &Logic, session: &Session) -> Logic {
     match l {
         Logic::Path(path) => match session.get(&path.names().join(".")) {
-            Some(Value::Constant(value)) => *l = value.clone(),
-            Some(Value::Rule(rule)) => *l = rule.invariant.clone(),
-            _ => {}
+            Some(Value::Constant(value)) => value.clone(),
+            Some(Value::Rule(rule)) => rule.invariant.clone(),
+            _ => l.clone(),
         },
-        Logic::Array(items) | Logic::Call { args: items, .. } => {
-            items.iter_mut().for_each(|x| put_values(x, session));
-        }
-        _ => {}
+        l => l.map_operands(&mut |x| with_values(x, session)),
     }
 }
 
@@ -188,7 +188,7 @@ pub(crate) fn needless_mark(e: &ParsedExpr, session: &Session, text: &str) -> Op
             let written = &text[e.span().start as usize..e.span().end as usize];
             out.push((written.trim_start_matches('@').trim().into(), e.span()));
         }
-        operands(e).iter().for_each(|x| marked(x, out, text));
+        e.operands().iter().for_each(|x| marked(x, out, text));
     }
     let mut names = Vec::new();
     marked(e, &mut names, text);
@@ -198,7 +198,8 @@ pub(crate) fn needless_mark(e: &ParsedExpr, session: &Session, text: &str) -> Op
     }
     let meant = with_names(e.span(), &names, text);
     let range = e.span().start as usize..e.span().end as usize;
-    Some(refuse::needless_mark(name, *at, &meant).corrected_by(corrected(text, range, &meant)))
+    let corrected = corrected(text, range, &meant);
+    Some(refuse::needless_mark(name, *at, &meant, corrected))
 }
 
 /// The refusal `why` of the calculation `written` at `at`, in the words of the
@@ -235,6 +236,7 @@ fn has_list(l: &Logic) -> bool {
     match l {
         Logic::Array(_) => true,
         Logic::Call { args, .. } => args.iter().any(has_list),
+        Logic::Closure(c) => has_list(c.body()),
         _ => false,
     }
 }
@@ -270,28 +272,22 @@ pub(crate) fn over_rows(e: &ParsedExpr) -> Option<(Operator, SourceSpan, SourceS
             return Some((*op, e.span(), of.span()));
         }
     }
-    operands(e).iter().find_map(over_rows)
-}
-
-/// The nodes under `e`, none for a leaf.
-pub(crate) fn operands(e: &ParsedExpr) -> &[ParsedExpr] {
-    match e.kind() {
-        ParsedExprKind::Array(items) | ParsedExprKind::Call { args: items, .. } => items,
-        _ => &[],
-    }
+    e.operands().iter().find_map(over_rows)
 }
 
 /// The names of `e` without the mark `@`, each with its place, in the order of
-/// the text. `.x`, the element of an enclosing `all()` or `any()`, is no name.
+/// the text. The element of an enclosing `all()` or `any()` is no name.
 pub(crate) fn bare_names(e: &ParsedExpr, out: &mut Vec<(String, SourceSpan)>) {
-    if let ParsedExprKind::Path(names) = e.kind()
-        && names.first().is_some_and(|(n, _)| &**n != ".x")
-    {
+    if let ParsedExprKind::Path(names) = e.kind() {
         let names: Vec<&str> = names.iter().map(|(n, _)| &**n).collect();
         out.push((names.join("."), e.span()));
     }
-    for x in operands(e) {
-        bare_names(x, out);
+    let is_quantifier = matches!(e.kind(), ParsedExprKind::Call { op, .. } if matches!(op, Operator::All | Operator::Any));
+    for (i, x) in e.operands().iter().enumerate() {
+        // The bare name of a function is the function.
+        if !(is_quantifier && i == 1 && bare_function(x).is_some()) {
+            bare_names(x, out);
+        }
     }
 }
 
@@ -300,7 +296,7 @@ pub(crate) fn marked_names<'a>(e: &'a ParsedExpr, out: &mut Vec<&'a str>) {
     if let ParsedExprKind::SessionValue(names) = e.kind() {
         out.extend(names.first().map(|(n, _)| &**n));
     }
-    operands(e).iter().for_each(|x| marked_names(x, out));
+    e.operands().iter().for_each(|x| marked_names(x, out));
 }
 
 /// The part `of` of the text with each of `names` at its place.
@@ -338,10 +334,11 @@ fn reads_many(e: &ParsedExpr) -> Option<(Operator, SourceSpan)> {
                     | O::Length
                     | O::All
                     | O::Any
+                    | O::Cor
             ) =>
         {
             Some((*op, e.span()))
         }
-        _ => operands(e).iter().find_map(reads_many),
+        _ => e.operands().iter().find_map(reads_many),
     }
 }

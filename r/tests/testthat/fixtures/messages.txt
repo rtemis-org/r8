@@ -1078,7 +1078,7 @@ class: r8_error_expression_no_value r8_value_error r8_error error condition
 kind: value
 `i` has no value in 1 row. [expression_no_value]
     Expected: a value in every row
-    Received: `as_integer` of a number that is not whole in row 1
+    Received: an integer made of a number that is not whole in row 1
   Suggestion: round the number first, as in `as_integer(round(x))`
 
 ## expression_no_value (error)

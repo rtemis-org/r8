@@ -302,10 +302,14 @@ test_that("a violation shows the rule in R and the values it read", {
 })
 
 test_that("the generator renders the element .x of all() as R", {
-  r <- rule(all(train, all(.x, .x <= n_cases)), description = "m", id = "A")
+  r <- rule(
+    all(train, \(fold) all(fold, .x <= n_cases)),
+    description = "m",
+    id = "A"
+  )
   expect_identical(
     R8:::unwrap(R8:::r8_rule_source(r[["invariant"]])),
-    "all(train, all(.x, .x <= n_cases))"
+    "all(train, \\(fold) all(fold, .x <= n_cases))"
   )
   r <- rule(all(items, .x$w > 0), description = "m", id = "B")
   expect_identical(

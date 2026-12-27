@@ -98,6 +98,10 @@ const PUNCT: &[&str] = &[
 /// that `::` is one token.
 const STATEMENT_PUNCT: &[&str] = &["|>", "#[", ":"];
 
+/// The bar on each side of the parameter of a closure, tried last, so that `||` and
+/// `|>` are one token each.
+const BAR: &str = "|";
+
 fn span(start: usize, end: usize) -> SourceSpan {
     // The text's length fits in `u32`, checked by `lex()`.
     SourceSpan {
@@ -201,6 +205,7 @@ pub(super) fn lex(text: &str, mode: Mode) -> Parse<Vec<(Token, SourceSpan)>> {
         } else if let Some(p) = PUNCT
             .iter()
             .chain(STATEMENT_PUNCT.iter().filter(|_| statements))
+            .chain([&BAR])
             .find(|p| text[i..].starts_with(**p))
         {
             i += p.len();
@@ -214,7 +219,6 @@ pub(super) fn lex(text: &str, mode: Mode) -> Parse<Vec<(Token, SourceSpan)>> {
             let ch = text[i..].chars().next().map_or(1, char::len_utf8);
             let kind = match c {
                 b'&' => ParseErrorKind::LogicalOperatorIncomplete { op: Operator::And },
-                b'|' => ParseErrorKind::LogicalOperatorIncomplete { op: Operator::Or },
                 _ => ParseErrorKind::CharacterUnexpected,
             };
             return Err(refusal(kind, start, i + ch));
@@ -389,7 +393,6 @@ mod tests {
             ("0xyz", 0, 2),
             (".5", 0, 1),
             ("a & b", 2, 3),
-            ("a | b", 2, 3),
             ("a $ b", 2, 3),
             ("a // b", 2, 4),
             ("a # b", 2, 3),

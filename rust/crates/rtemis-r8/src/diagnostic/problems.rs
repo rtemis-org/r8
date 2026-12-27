@@ -921,7 +921,13 @@ impl Group {
             };
             format!("{word} {}", elide(&self.places, "in total", ", "))
         } else {
-            elide(&self.places, "in total", ", ")
+            // "position 2" where each place is "`by` at position 2" of the subject `by`.
+            let within = |p: &String| {
+                let rest = p.strip_prefix(&self.subject)?.strip_prefix(" at ")?;
+                Some(rest.to_string())
+            };
+            let within: Option<Vec<String>> = self.places.iter().map(within).collect();
+            elide(within.as_ref().unwrap_or(&self.places), "in total", ", ")
         };
         format!(
             "{}: {} {missing}{values} at {at} [{}]",

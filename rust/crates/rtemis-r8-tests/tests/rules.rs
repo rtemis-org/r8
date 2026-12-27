@@ -920,11 +920,11 @@ fn a_search_for_each_element_agrees_with_the_search_for_one() {
         .map(|i| json!(i))
         .chain([json!(0), json!("NaN"), json!(null)])
         .collect();
-    let (var, x) = (|n: &str| json!({"val": [n]}), json!({"val": [".x"]}));
+    let (var, x) = (|n: &str| json!({"val": [n]}), json!({"element": [".x"]}));
     for invariant in [
         json!({"disjoint": [var("a"), var("b")]}),
-        json!({"all": [var("a"), {"in": [x, var("b")]}]}),
-        json!({"all": [var("a"), {"in": [x, {"if": [{">": [x, 5]}, var("a"), var("b")]}]}]}),
+        json!({"all": [var("a"), {"closure": [".x", {"in": [x, var("b")]}]}]}),
+        json!({"all": [var("a"), {"closure": [".x", {"in": [x, {"if": [{">": [x, 5]}, var("a"), var("b")]}]}]}]}),
     ] {
         let rule: RuleDef = serde_json::from_value(json!({"invariant": invariant})).unwrap();
         let rule = CompiledRule::compile(&rule, fields, &doc).unwrap();

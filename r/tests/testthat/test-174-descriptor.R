@@ -173,7 +173,7 @@ test_that("a descriptor in the key of a Parquet file is its text in base64, name
   expect_identical(res[["value"]], x)
   expect_match(
     res[["message"]][["headline"]],
-    "with the column types in its key `r8`",
+    "with the column types stored in the file",
     fixed = TRUE
   )
   e <- refuses(

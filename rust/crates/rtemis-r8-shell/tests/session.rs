@@ -277,7 +277,7 @@ fn a_refused_calculation_says_what_to_write() {
     for (text, shown) in [
         (
             "x = @cutoff * (2 + cutoff - @cutoff)",
-            "write `cutoff * (2 + cutoff - cutoff)`",
+            "write `x = cutoff * (2 + cutoff - cutoff)`",
         ),
         ("@cutoff / 0", "write `cutoff / 0`"),
         (

@@ -94,21 +94,21 @@ impl Found<'_> {
 
     /// The descriptor as the message of a read names it
     /// ([`super::read_message`]): `the column types of visits.csv.r8h`, or `the
-    /// column types in its key `r8``.
+    /// column types stored in the file`.
     pub fn by(&self) -> String {
         match self {
             Found::File(d) => format!("the column types of {d}"),
-            Found::Key => "the column types in its key `r8`".to_string(),
+            Found::Key => "the column types stored in the file".to_string(),
         }
     }
 
     /// The descriptor as a refusal of an argument of a read names it, after
-    /// the file: `` its descriptor `visits.csv.r8h` ``, or `` the descriptor
-    /// in its key `r8` ``.
+    /// the file: `` its descriptor `visits.csv.r8h` ``, or `the descriptor
+    /// stored in the file`.
     pub fn citation(&self) -> String {
         match self {
             Found::File(d) => format!("its descriptor `{d}`"),
-            Found::Key => "the descriptor in its key `r8`".to_string(),
+            Found::Key => "the descriptor stored in the file".to_string(),
         }
     }
 }
@@ -1218,13 +1218,13 @@ mod tests {
         assert_eq!(file.label(), "`v.csv.r8h`");
         assert_eq!(file.by(), "the column types of v.csv.r8h");
         assert_eq!(file.citation(), "its descriptor `v.csv.r8h`");
-        assert_eq!(Found::Key.citation(), "the descriptor in its key `r8`");
+        assert_eq!(Found::Key.citation(), "the descriptor stored in the file");
         assert_eq!(
             Found::Key.subject("v.parquet"),
             "the key `r8` of `v.parquet`"
         );
         assert_eq!(Found::Key.label(), "");
-        assert_eq!(Found::Key.by(), "the column types in its key `r8`");
+        assert_eq!(Found::Key.by(), "the column types stored in the file");
         let q = QualifiedName::parse("lab::Visits").unwrap();
         let refused = |given, file, found| {
             let r = TypeRefused {

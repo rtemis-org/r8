@@ -168,7 +168,7 @@ pub(crate) struct Group {
 pub(crate) const GROUPS: [Group; 3] = [
     Group {
         heading: "Functions of many rows",
-        all: "It reads all rows, or those of each group of `by`.",
+        all: "One value of all rows, or of those of each group of `by`.",
         missing: Some(
             "If one value is missing, the result is `missing`. \
              `skip_missing = true` leaves the missing values out.",
@@ -177,13 +177,13 @@ pub(crate) const GROUPS: [Group; 3] = [
     },
     Group {
         heading: "Functions of each row",
-        all: "It gives one value for each row.",
+        all: "One value for each row.",
         missing: Some("Where it reads a missing value, it gives `missing`."),
         words: &OF_EACH_ROW,
     },
     Group {
         heading: "Functions of several columns",
-        all: "It stands for a column in a calculation, or for names in `select()` and `drop()`.",
+        all: "Columns, each for a calculation of its own, or their names in `select()` and `drop()`.",
         missing: None,
         words: &[EACH],
     },

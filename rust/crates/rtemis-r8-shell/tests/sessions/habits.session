@@ -43,12 +43,12 @@ r8> labs$crp
 A column must be written by its name alone, without `$`. [rule_syntax]
     labs$crp
         ^
-  Suggestion: give the table to a function and name the column there, such as `select(labs, ["crp"])`, or `filter(labs, crp > 10)`
+  Suggestion: give the table to a function and name the column there, such as `select(labs, [crp])`, or `filter(labs, crp > 10)`
 r8> labs[1, 2]
 A part of a table must be taken by a function, not in brackets. [token_unexpected]
     labs[1, 2]
         ^
-  Suggestion: write `filter(labs, crp > 10)` for some of its rows, or `select(labs, ["crp"])` for some of its columns
+  Suggestion: write `filter(labs, crp > 10)` for some of its rows, or `select(labs, [crp])` for some of its columns
 r8> labs %>% filter(crp > 1)
 `%>%` must be written `|>`. [rule_syntax]
     labs %>% filter(crp > 1)
@@ -326,7 +326,7 @@ r8> labs["crp"]
 A part of a table must be taken by a function, not in brackets. [token_unexpected]
     labs["crp"]
         ^
-  Suggestion: write `filter(labs, crp > 10)` for some of its rows, or `select(labs, ["crp"])` for some of its columns
+  Suggestion: write `filter(labs, crp > 10)` for some of its rows, or `select(labs, [crp])` for some of its columns
 r8> 5 %% 2
 `%%` must be written `%`. [rule_syntax]
     5 %% 2

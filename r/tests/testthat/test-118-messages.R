@@ -2176,13 +2176,13 @@ test_that("a message states what a value must be, and shows what was given", {
     Folds <- new_struct(
       "Folds",
       fields = list(train = type_vec(type_vec(type_integer()))),
-      rules = list(rule(all(train, all(.x, .x > 5))))
+      rules = list(rule(all(train, \(fold) all(fold, .x > 5))))
     )
     expect_identical(
       lines_of(Folds(train = list(c(6L, 7L), c(8L, 4L)))),
       c(
         "  rule 1: 1 value at `train[[2]][2]` [rule_violation]",
-        "    Expected: all(train, all(.x, .x > 5))",
+        "    Expected: all(train, \\(fold) all(fold, .x > 5))",
         "    Received: 4"
       )
     )

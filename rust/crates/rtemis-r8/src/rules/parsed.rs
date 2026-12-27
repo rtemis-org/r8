@@ -9,12 +9,18 @@
 //! the parser's kinds. A tree of r8's parser passes both checks, since the
 //! parser applies the same predicates.
 
-use crate::ir::{Double, FieldPath, Logic, Operator};
+use crate::ir::closure::{ELEMENT, takes_closure};
+use crate::ir::{Double, Element, FieldPath, Logic, Operator, Spelling};
 use crate::name::is_column_name;
-use crate::rules::fault::ExprPlace;
+use crate::rules::closures::{Closures, of_function};
+use crate::rules::compile::{element_misplaced, operand_counts};
+use crate::rules::fault::{ExprPlace, Fault};
 use crate::rules::parse_fault::{ParseFault, word_kind};
+use crate::rules::read::{ClosureFault, ReadFault};
 use crate::rules::session::{self, SessionValues};
-use rtemis_r8_parser::{MAX_EXPRESSION_DEPTH, ParseErrorKind, ParsedExpr, ParsedExprKind};
+use rtemis_r8_parser::{
+    MAX_EXPRESSION_DEPTH, ParseErrorKind, ParsedExpr, ParsedExprKind, SourceSpan, r8_function,
+};
 
 /// The IR's tree of `e`, an expression that `rtemis_r8_parser` has read,
 /// standing at `place`, with each `@name` replaced by its value in `values`,
@@ -43,48 +49,173 @@ fn convert(
     values: Option<&dyn SessionValues>,
     levels: u32,
 ) -> Result<Logic, Box<ParseFault>> {
-    let all = |items: &[ParsedExpr]| {
-        (items.iter())
-            .map(|x| convert(x, place, values, levels.saturating_sub(1)))
-            .collect::<Result<Box<[Logic]>, _>>()
+    let closures = Closures::default();
+    let mut reader = Reader {
+        place,
+        values,
+        closures,
     };
-    Ok(match e.kind() {
-        ParsedExprKind::Missing => Logic::Null,
-        ParsedExprKind::Bool(b) => Logic::Bool(*b),
-        ParsedExprKind::Integer(i) => Logic::Integer(*i),
-        ParsedExprKind::Double(x) => Logic::Double(
-            Double::constant(*x)
-                .map_err(|_| word_kind(&ParseErrorKind::DoubleNotFinite, e.span(), place))?,
-        ),
-        ParsedExprKind::String(s) => Logic::String(s.clone()),
-        ParsedExprKind::Array(items) => match values {
-            // A message shows the items as they are written.
-            None => Logic::Array(all(items)?),
-            Some(_) => Logic::array(all(items)?),
-        },
-        ParsedExprKind::Path(names) => {
-            let names: Vec<&str> = names.iter().map(|(n, _)| &**n).collect();
-            Logic::Path(FieldPath::new(&names).map_err(|_| {
-                let bad = names.iter().find(|n| !is_column_name(n));
-                let name = bad.copied().unwrap_or_default().into();
-                word_kind(&ParseErrorKind::PathNameInvalid { name }, e.span(), place)
-            })?)
-        }
-        ParsedExprKind::SessionValue(names) => {
-            let names: Vec<&str> = names.iter().map(|(n, _)| &**n).collect();
-            match values {
-                None => Logic::Path(FieldPath::session(names.into_iter())),
-                Some(values) => session::enter(&names, e.span(), values, levels)?,
+    reader.expr(e, levels)
+}
+
+/// What the conversion of a node reads beside the node.
+struct Reader<'a> {
+    place: ExprPlace,
+    values: Option<&'a dyn SessionValues>,
+    closures: Closures,
+}
+
+impl Reader<'_> {
+    fn expr(&mut self, e: &ParsedExpr, levels: u32) -> Result<Logic, Box<ParseFault>> {
+        let place = self.place;
+        Ok(match e.kind() {
+            ParsedExprKind::Missing => Logic::Null,
+            ParsedExprKind::Bool(b) => Logic::Bool(*b),
+            ParsedExprKind::Integer(i) => Logic::Integer(*i),
+            ParsedExprKind::Double(x) => Logic::Double(
+                Double::constant(*x)
+                    .map_err(|_| word_kind(&ParseErrorKind::DoubleNotFinite, e.span(), place))?,
+            ),
+            ParsedExprKind::String(s) => Logic::String(s.clone()),
+            ParsedExprKind::Array(items) => {
+                let items = self.all(items, levels)?;
+                match self.values {
+                    // A message shows the items as they are written.
+                    None => Logic::Array(items),
+                    Some(_) => Logic::array(items),
+                }
             }
+            ParsedExprKind::Path(names) => {
+                let names: Vec<&str> = names.iter().map(|(n, _)| &**n).collect();
+                FieldPath::new(&names).map(Logic::Path).map_err(|_| {
+                    let bad = names.iter().find(|n| !is_column_name(n));
+                    let name = bad.copied().unwrap_or_default().into();
+                    word_kind(&ParseErrorKind::PathNameInvalid { name }, e.span(), place)
+                })?
+            }
+            ParsedExprKind::SessionValue(names) => {
+                let names: Vec<&str> = names.iter().map(|(n, _)| &**n).collect();
+                match self.values {
+                    None => Logic::Path(FieldPath::session(names.into_iter())),
+                    Some(values) => session::enter(&names, e.span(), values, levels)?,
+                }
+            }
+            ParsedExprKind::Element(names) => {
+                let names: Vec<&str> = names.iter().map(|(n, _)| &**n).collect();
+                self.element(&names, e.span())?
+            }
+            ParsedExprKind::Closure { parameter, body } => {
+                if self.values.is_some() {
+                    return Err(closure_fault(ClosureFault::Misplaced, e.span()));
+                }
+                self.closures.enter(Some(&parameter.0));
+                let body = self.expr(body, levels.saturating_sub(1))?;
+                Logic::Closure(Box::new(self.closures.leave_unchecked(body)))
+            }
+            ParsedExprKind::Call { op, args } => {
+                let args = match (op, &**args) {
+                    (op, [of, condition]) if takes_closure(*op, 1) => {
+                        self.quantified(*op, of, condition, levels)?
+                    }
+                    // One operand has no condition, which the compiler refuses.
+                    (op, [_]) if takes_closure(*op, 1) => {
+                        self.closures.enter(None);
+                        let args = self.all(args, levels)?;
+                        self.closures.leave_unchecked(Logic::Null);
+                        args
+                    }
+                    (Operator::Each, args) if self.values.is_some() => {
+                        session::each_arguments(args, self.all(args, levels)?)?
+                    }
+                    (_, args) => self.all(args, levels)?,
+                };
+                crate::ir::build::call(*op, args.into_vec())
+            }
+        })
+    }
+
+    /// The operands `items` of a node of `levels` levels.
+    fn all(&mut self, items: &[ParsedExpr], levels: u32) -> Result<Box<[Logic]>, Box<ParseFault>> {
+        let levels = levels.saturating_sub(1);
+        items.iter().map(|x| self.expr(x, levels)).collect()
+    }
+
+    /// The element that `names` name, at `at`.
+    fn element(&self, names: &[&str], at: SourceSpan) -> Result<Logic, Box<ParseFault>> {
+        let found = match names {
+            [ELEMENT, members @ ..] => self.closures.unnamed(members),
+            names => self.closures.named(names),
+        };
+        match (found, self.values) {
+            (Ok(Some(x)), _) => Ok(x),
+            (Err(fault), _) => Err(refused(fault, at)),
+            // A message shows a part of a condition without the call around it.
+            (Ok(None), None) => {
+                let (first, members) = names.split_first().unwrap_or((&ELEMENT, &[]));
+                Element::new(0, members, Spelling::of(first))
+                    .map(|x| Logic::Element(Box::new(x)))
+                    .map_err(|fault| refused(fault, at))
+            }
+            (Ok(None), Some(_)) => Err(Box::new(ParseFault {
+                code: "rule_element",
+                at,
+                fault: Box::new(element_misplaced()),
+            })),
         }
-        ParsedExprKind::Call { op, args } => {
-            let read = all(args)?;
-            let args = match (op, values) {
-                (Operator::Each, Some(_)) => session::each_arguments(args, read)?,
-                _ => read,
-            };
-            crate::ir::build::call(*op, args.into_vec())
+    }
+
+    /// The operands of `op`, `all()` or `any()`, over the collection `of`.
+    fn quantified(
+        &mut self,
+        op: Operator,
+        of: &ParsedExpr,
+        condition: &ParsedExpr,
+        levels: u32,
+    ) -> Result<Box<[Logic]>, Box<ParseFault>> {
+        let levels = levels.saturating_sub(1);
+        let of = self.expr(of, levels)?;
+        // The bare name of a function is the function.
+        if let Some(function) = bare_function(condition) {
+            return Ok(Box::new([of, of_function(function)]));
         }
+        let (parameter, body) = match condition.kind() {
+            ParsedExprKind::Closure { parameter, body } => (Some(&*parameter.0), &**body),
+            _ => (None, condition),
+        };
+        self.closures.enter(parameter);
+        // The closure is a level of its own.
+        let body = self.expr(body, levels.saturating_sub(1))?;
+        let closure = match self.values {
+            None => Logic::Closure(Box::new(self.closures.leave_unchecked(body))),
+            Some(_) => (self.closures.leave(op, &of, body))
+                .map_err(|fault| closure_fault(fault, condition.span()))?,
+        };
+        Ok(Box::new([of, closure]))
+    }
+}
+
+/// The function that `condition`, the condition of `all()` or `any()`, names without a
+/// call, as `is_missing` in `any(x, is_missing)`.
+pub fn bare_function(condition: &ParsedExpr) -> Option<Operator> {
+    let ParsedExprKind::Path(names) = condition.kind() else {
+        return None;
+    };
+    let [(name, _)] = &**names else { return None };
+    let takes_one = |op: &Operator| operand_counts(*op).is_none_or(|n| n.contains(&1));
+    r8_function(name).filter(takes_one)
+}
+
+/// The refusal `fault` of the closure at `at`.
+fn closure_fault(fault: ClosureFault, at: SourceSpan) -> Box<ParseFault> {
+    refused(ReadFault::Closure(fault), at)
+}
+
+/// The refusal `fault` of the node at `at`.
+fn refused(fault: ReadFault, at: SourceSpan) -> Box<ParseFault> {
+    Box::new(ParseFault {
+        code: fault.code(),
+        at,
+        fault: Box::new(Fault::Read(fault)),
     })
 }
 
@@ -195,6 +326,8 @@ mod tests {
         "if a { b } else if c { d } else { e }",
         "max(if a { b } else { c }, 1)",
         "all(.x.v > 0)",
+        "all(v, .x.w > a)",
+        "all(v, |x| x.w > a) || any(v, |`a b`| `a b`)",
     ];
 
     /// The tree mirrors the IR at every position of each form of the text.
@@ -227,10 +360,12 @@ mod tests {
     /// back to the node.
     #[test]
     fn a_written_node_s_place_reads_back_to_the_node() {
-        for t in TEXTS
-            .iter()
-            .filter(|t| !t.contains("skip_missing") && !t.contains("each") && !t.contains("::"))
-        {
+        for t in TEXTS.iter().filter(|t| {
+            !t.contains("|x|")
+                && !t.contains("skip_missing")
+                && !t.contains("each")
+                && !t.contains("::")
+        }) {
             let e = parse(t).expect(t);
             let l = logic(&e, ExprPlace::Rule).expect(t);
             let mut all = Vec::new();

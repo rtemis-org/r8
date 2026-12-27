@@ -1549,7 +1549,7 @@ mod tests {
             .headline,
             "Read v.csv with the column types of v.csv.r8h: 3 rows × 3 columns."
         );
-        let by = Some("the column types in its key `r8`");
+        let by = Some("the column types stored in the file");
         assert_eq!(
             read_message(
                 "v.parquet",
@@ -1561,7 +1561,7 @@ mod tests {
                 &[]
             )
             .headline,
-            "Read v.parquet as t::Labs with the column types in its key `r8`: 3 rows × 3 columns."
+            "Read v.parquet as t::Labs with the column types stored in the file: 3 rows × 3 columns."
         );
     }
 

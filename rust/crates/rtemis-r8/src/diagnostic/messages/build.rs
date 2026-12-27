@@ -19,8 +19,8 @@ use crate::rules::read::{Kind, PathFound, ReadFault, TagFound};
 /// relation or of an argument of the wrong kind, with the argument it received
 /// (`pattern_invalid`, `zone_unknown`, `factor_levels_missing`,
 /// `not_character_type`, and `not_field_type`);
-/// `elementwise_condition_missing`, whose suggestion is a tree of the dialect
-/// that R's reader builds ([`crate::ir::build::function_call`]); and
+/// `elementwise_condition_missing` and `rule_closure`, whose suggestions are trees of
+/// the dialect that a host's reader builds; and
 /// `option_atomic`, whose fact is a field type.
 pub const KEYS: &[&str] = &[
     "number_invalid",
@@ -336,7 +336,7 @@ mod tests {
     }
 
     /// The keys are the codes of [`BuildError`] but the five that a host
-    /// words as another record, the one whose fact is a tree, and the one whose
+    /// words as another record, the two whose facts are trees, and the one whose
     /// fact is a field type, and the reader's codes among them.
     #[test]
     fn the_keys_are_the_codes_worded_by_the_core() {
@@ -347,6 +347,7 @@ mod tests {
             "not_character_type",
             "not_field_type",
             "elementwise_condition_missing",
+            "rule_closure",
             "option_atomic",
         ];
         let mut want: Vec<&str> = BuildError::CODES
@@ -358,7 +359,7 @@ mod tests {
         got.sort_unstable();
         assert_eq!(got, want);
         for c in crate::rules::READ_CODES {
-            assert!(KEYS.contains(&c), "`{c}`");
+            assert!(KEYS.contains(&c) || records.contains(&c), "`{c}`");
         }
     }
 }

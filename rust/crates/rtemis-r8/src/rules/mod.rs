@@ -32,6 +32,7 @@
 mod aggregate_na;
 pub mod calc;
 mod changed;
+mod closures;
 mod compile;
 pub mod correlation;
 mod date_format;
@@ -72,6 +73,7 @@ pub use aggregate_na::{
 };
 pub use rows_missing::{ChosenFor, MissingRows, RowsMissing, repeated as rows_missing_repeated};
 
+pub use closures::{Closures, of_function};
 pub(crate) use compile::declared_cell;
 pub use compile::{Cell, RowScope, RuleError, mixed_items, operand_counts};
 pub(crate) use declared::without_origin;
@@ -86,8 +88,8 @@ pub use guarantee::{Guarantees, KeptPart, KeptValues};
 pub(crate) use parallel::STATES;
 pub use parse::parse;
 pub use parse_fault::ParseFault;
-pub use parsed::from_parsed;
-pub use read::{INTEGER_MIN, READ_CODES, ReadFault, read};
+pub use parsed::{bare_function, from_parsed};
+pub use read::{ClosureFault, INTEGER_MIN, READ_CODES, ReadFault, read};
 pub use rows::{
     CallCause, Groups, NotChosen, OperandFault, RowError, RowRule, RowsNotEvaluated, TableNotRead,
     Tally, choose_rows, when_refusal,
@@ -124,8 +126,8 @@ pub(crate) fn is_within_depth(l: &crate::ir::Logic, levels: u32) -> bool {
             return false;
         };
         match l {
-            Logic::Array(a) | Logic::Call { args: a, .. } => a.iter().all(|x| fits(x, inner)),
-            _ => true,
+            Logic::Closure(c) => fits(c.body(), inner),
+            l => l.operands().iter().all(|x| fits(x, inner)),
         }
     }
     fits(l, levels)
@@ -214,7 +216,7 @@ fn collection_path(e: &Expr) -> Option<(Vec<Step>, Vec<crate::problem::Segment>)
     let Expr::Var { root, steps } = e else {
         return None;
     };
-    let steps = diagnose::rooted(*root, steps, None)?;
+    let steps = diagnose::rooted(*root, steps, &[])?;
     let segments = var_segments(&steps)?;
     Some((steps, segments))
 }
@@ -456,7 +458,7 @@ pub fn evaluate_computed_access<'a, A: Access<'a>>(
         of_guarantee: false,
     };
     let withheld = |mut e: Box<EvalError>| {
-        if diagnose::reads_sensitive(&expr, None, fields, lookup) {
+        if diagnose::reads_sensitive(&expr, &[], fields, lookup) {
             e.withhold();
         }
         e
@@ -570,60 +572,27 @@ pub fn rename(rule: &RuleDef, to: &dyn Fn(&str) -> Option<String>) -> Option<Rul
         return None;
     }
     Some(RuleDef {
-        invariant: renamed_logic(&rule.invariant, to, false),
-        when: rule.when.as_ref().map(|w| renamed_logic(w, to, false)),
+        invariant: renamed_logic(&rule.invariant, to),
+        when: rule.when.as_ref().map(|w| renamed_logic(w, to)),
         ..rule.clone()
     })
 }
 
-/// Whether the path `p` reads a field or a column of the rule's scope, where
-/// `in_condition` is whether `p` lies in the condition of an enclosing
-/// `all()` or `any()`: every path but one whose first name is `.x` within
-/// such a condition, where `.x` is the quantifier's element. Outside one, `.x`
-/// is the column of that name, as the compiler binds it.
-fn reads_scope(p: &crate::ir::FieldPath, in_condition: bool) -> bool {
-    !(in_condition && p.starts_at_element())
-}
-
-/// Whether the operand `i` of `op` lies in the condition of a quantifier,
-/// where `outer` is whether `op` does: the second operand of `all()` and
-/// `any()`, and each operand of an operation inside such a condition.
-fn in_condition(op: crate::ir::Operator, i: usize, outer: bool) -> bool {
-    use crate::ir::Operator;
-    outer || (matches!(op, Operator::All | Operator::Any) && i == 1)
-}
-
 /// The expression `logic` with each name that it reads as [`reads`] finds it
-/// under the name that `to` gives it: the first name of each path that reads
-/// the rule's scope.
+/// under the name that `to` gives it: the first name of each path.
 fn renamed_logic(
     logic: &crate::ir::Logic,
     to: &dyn Fn(&str) -> Option<String>,
-    in_quantifier: bool,
 ) -> crate::ir::Logic {
     use crate::ir::Logic;
     match logic {
-        Logic::Path(p) if reads_scope(p, in_quantifier) => match to(p.first()) {
+        Logic::Path(p) => match to(p.first()) {
             // A new name of a rename is a column name (`Name::column`), which
             // `with_first()` takes.
             Some(n) => p.with_first(&n).map_or_else(|_| logic.clone(), Logic::Path),
             None => logic.clone(),
         },
-        Logic::Call { op, args } => Logic::Call {
-            op: *op,
-            args: args
-                .iter()
-                .enumerate()
-                .map(|(i, a)| renamed_logic(a, to, in_condition(*op, i, in_quantifier)))
-                .collect(),
-        },
-        Logic::Array(items) => Logic::Array(
-            items
-                .iter()
-                .map(|a| renamed_logic(a, to, in_quantifier))
-                .collect(),
-        ),
-        _ => logic.clone(),
+        e => e.map_operands(&mut |x| renamed_logic(x, to)),
     }
 }
 
@@ -645,8 +614,9 @@ pub fn calls(logic: &crate::ir::Logic) -> Vec<crate::name::QualifiedName> {
         {
             out.push(f);
         }
-        if let Logic::Call { args, .. } | Logic::Array(args) = l {
-            args.iter().for_each(|x| walk(x, out));
+        match l {
+            Logic::Closure(c) => walk(c.body(), out),
+            l => l.operands().iter().for_each(|x| walk(x, out)),
         }
     }
     let mut out = Vec::new();
@@ -655,29 +625,22 @@ pub fn calls(logic: &crate::ir::Logic) -> Vec<crate::name::QualifiedName> {
 }
 
 /// The fields or columns an expression reads, by name, in the order the
-/// expression names them: the first name of each path that reads the rule's
-/// scope, `.x` included outside the condition of `all()` and `any()`, where
-/// it names a column, and left out inside it, where it is the element.
+/// expression names them: the first name of each path.
 pub fn reads(logic: &crate::ir::Logic) -> Vec<String> {
     use crate::ir::Logic;
-    fn walk(l: &Logic, in_quantifier: bool, out: &mut Vec<String>) {
+    fn walk(l: &Logic, out: &mut Vec<String>) {
         match l {
-            Logic::Path(p) if reads_scope(p, in_quantifier) => {
+            Logic::Path(p) => {
                 if !out.iter().any(|x| x == p.first()) {
                     out.push(p.first().to_string());
                 }
             }
-            Logic::Call { op, args, .. } => {
-                for (i, a) in args.iter().enumerate() {
-                    walk(a, in_condition(*op, i, in_quantifier), out);
-                }
-            }
-            Logic::Array(items) => items.iter().for_each(|x| walk(x, in_quantifier, out)),
-            _ => {}
+            Logic::Closure(c) => walk(c.body(), out),
+            l => l.operands().iter().for_each(|x| walk(x, out)),
         }
     }
     let mut out = Vec::new();
-    walk(logic, false, &mut out);
+    walk(logic, &mut out);
     out
 }
 
