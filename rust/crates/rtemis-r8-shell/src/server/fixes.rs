@@ -1,7 +1,7 @@
 //! The corrections of a document's errors, as edits that the editor offers.
 
+use crate::Failure;
 use gen_lsp_types::{CodeAction, CodeActionKind, CodeActionParams, TextEdit, WorkspaceEdit};
-use rtemis_r8_shell::Failure;
 
 use super::diagnostic;
 use super::document::Document;

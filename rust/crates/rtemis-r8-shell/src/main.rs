@@ -12,7 +12,6 @@ mod menu;
 mod prompt;
 mod question;
 mod scripts;
-mod server;
 mod system;
 mod table_server;
 
@@ -25,10 +24,21 @@ use rtemis_r8::text::{
     ColorDepth, Facts, HostKind, OutputType, Theme, determine, encode_ansi, encode_plain,
 };
 use rtemis_r8_lang::SourceSpan;
-use rtemis_r8_shell::{Failure, Session, Sink, Value, changed_script, fault_text, message_text};
+use rtemis_r8_shell::{
+    Failure, Session, Sink, Value, changed_script, fault_text, message_text, server,
+};
 use signal_hook::consts::{SIGINT, SIGTERM};
 
 use crate::interrupt::{Ended, guarded, listen};
+
+/// `run -> the place of its fault`: a [`server::Guard`] of the program.
+fn fault_of(run: &mut dyn FnMut()) -> Option<String> {
+    match guarded(run) {
+        Ended::Whole(()) => None,
+        Ended::Signal(_) => Some(String::new()),
+        Ended::Fault(place) => Some(place),
+    }
+}
 
 const USAGE: &str = "\
 Usage: r8 [OPTION] [FILE]
@@ -232,7 +242,7 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         [a] if a == "lsp" => {
-            return match server::serve() {
+            return match server::serve(fault_of) {
                 Ok(true) => ExitCode::SUCCESS,
                 Ok(false) => ExitCode::FAILURE,
                 Err(e) => {

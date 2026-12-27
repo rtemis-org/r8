@@ -1,9 +1,9 @@
 //! The colors of a text, as the semantic tokens of the protocol.
 
+use crate::{Highlight, highlight_tokens};
 use gen_lsp_types::{
     SemanticToken, SemanticTokenModifiers, SemanticTokenTypes, SemanticTokensLegend,
 };
-use rtemis_r8_shell::{Highlight, highlight_tokens};
 
 use super::document::Document;
 

@@ -85,6 +85,15 @@ type Step = File | Statement | Call | Removal | FileRemoval | Reset;
 type Reply = Exclude<Answer, { document: string }>;
 type Take = (document: OutputDocument, bytes?: ArrayBuffer) => void;
 
+/** A request, an answer, or a notification of the Language Server Protocol. */
+export type ServerMessage = {
+  id?: number | string;
+  method?: string;
+  params?: unknown;
+  result?: unknown;
+  error?: { code: number; message: string };
+};
+
 export type Options = {
   /** The script of the worker, with the module beside it. */
   worker?: URL;
@@ -319,6 +328,25 @@ export class Session {
   /** The function in whose parentheses a place stands, and its arguments. */
   callHelp(text: string, at: Place): Promise<CallHelpDocument> {
     return this.#queued(() => this.#document("call_help", text, at.line, at.character));
+  }
+
+  /**
+   * Gives r8's language server a message of an editor, one of the Language Server Protocol, and
+   * answers with the messages that the server sends for it. The server knows the texts that the
+   * editor opens, and the columns of the page's files, but no value of the session. It starts
+   * again with r8, as `Options.restarted` states, and the editor then opens its texts anew. The
+   * answer waits for the statements that run.
+   */
+  editor(message: ServerMessage): Promise<ServerMessage[]> {
+    return this.#queued(async () => {
+      const given: ServerMessage[] = [];
+      const text = JSON.stringify({ jsonrpc: "2.0", ...message });
+      const take = (document: unknown) => given.push(document as ServerMessage);
+      const reply = await this.#ask({ ask: "call", name: "editor", text }, take);
+      if (!("lost" in reply)) return given;
+      if (!this.#isClosed) await this.#restart();
+      throw new Error(reply.lost);
+    });
   }
 
   /**

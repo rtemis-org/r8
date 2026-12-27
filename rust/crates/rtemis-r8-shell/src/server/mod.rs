@@ -46,17 +46,19 @@ use gen_lsp_types::{
 };
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestId, Response};
 use rtemis_r8::diagnostic::Severity;
-use rtemis_r8_shell::{Failure, Session, message_text};
 use serde_json::json;
 
 use self::document::{CellsBefore, Document};
 use self::files::{Reads, path_of};
-use crate::fault_text;
-use crate::interrupt::{Ended, guarded};
+use crate::{Failure, Session, fault_text, message_text};
+
+/// `run -> the place of its fault`: runs a part of r8, and gives the place of the panic that
+/// ended it, or nothing where none did.
+pub type Guard = fn(run: &mut dyn FnMut()) -> Option<String>;
 
 /// Serves the editor at the standard input and output, until it ends the server or
 /// closes them, and gives whether it ended the server as the protocol states.
-pub fn serve() -> Result<bool, String> {
+pub fn serve(guard: Guard) -> Result<bool, String> {
     if io::stdin().is_terminal() {
         return Err(
             "`r8 lsp` serves code editors and must be started by one, not at a terminal.\n  \
@@ -65,7 +67,7 @@ pub fn serve() -> Result<bool, String> {
         );
     }
     let (connection, threads) = Connection::stdio();
-    let ended = Server::new(connection).run();
+    let ended = Server::new(connection, guard).run();
     // An editor that has gone leaves its thread at the input, which ends with r8.
     if ended {
         threads.join().map_err(|e| e.to_string())?;
@@ -73,9 +75,48 @@ pub fn serve() -> Result<bool, String> {
     Ok(ended)
 }
 
+/// The server of an editor in the same program, such as the page that holds r8: it takes one
+/// message at a time, and its answers are there when the call returns.
+pub struct Local {
+    server: Server,
+    editor: Connection,
+}
+
+impl Local {
+    pub fn new(guard: Guard) -> Local {
+        let (editor, connection) = Connection::memory();
+        let server = Server::new(connection, guard);
+        Local { server, editor }
+    }
+
+    /// Takes `message`, a message of the protocol as JSON, and gives `send` each message that
+    /// answers it. A text that is no message is refused with the reason.
+    pub fn take(&mut self, message: &str, send: &mut dyn FnMut(String)) -> Result<(), String> {
+        let message = serde_json::from_str(message).map_err(|e| e.to_string())?;
+        match message {
+            // The answer over a connection waits for the notification `exit`, which cannot
+            // come before this call returns.
+            Message::Request(r) if r.method == "shutdown" => {
+                self.server.send(Response::new_ok(r.id, ()));
+            }
+            message => {
+                self.server.step(message);
+                self.server.follow_files();
+            }
+        }
+        for answer in self.editor.receiver.try_iter() {
+            send(serde_json::to_string(&answer).map_err(|e| e.to_string())?);
+        }
+        Ok(())
+    }
+}
+
 /// The open documents of one editor.
 struct Server {
     connection: Connection,
+    guard: Guard,
+    /// Whether the editor has sent the request `initialize`.
+    is_ready: bool,
     /// The scripts, and the cells of the notebooks.
     documents: HashMap<Uri, Document>,
     /// The cells of each notebook, in its order.
@@ -95,9 +136,11 @@ struct Server {
 }
 
 impl Server {
-    fn new(connection: Connection) -> Server {
+    fn new(connection: Connection, guard: Guard) -> Server {
         Server {
             connection,
+            guard,
+            is_ready: false,
             documents: HashMap::new(),
             notebooks: HashMap::new(),
             session: Session::following(),
@@ -112,56 +155,75 @@ impl Server {
     /// Answers the messages until the editor ends the server, `true`, or closes the
     /// connection before, `false`.
     fn run(mut self) -> bool {
-        let mut is_ready = false;
         while let Some(message) = self.next() {
-            match message {
-                Message::Request(r) if r.method == "initialize" => {
-                    is_ready = true;
-                    self.take_options(&r);
-                    self.send(Response::new_ok(r.id, initialized()));
-                }
-                Message::Request(r) if !is_ready => {
-                    let told = "The first request must be `initialize`.".to_string();
-                    self.send(refused(r.id, ErrorCode::ServerNotInitialized, told));
-                }
-                Message::Request(r) if r.method == "shutdown" => {
-                    return self.connection.handle_shutdown(&r).is_ok();
-                }
-                Message::Request(r) => {
-                    let id = r.id.clone();
-                    let answer = match guarded(|| self.answer(r)) {
-                        Ended::Whole(answer) => answer,
-                        ended => refused(id, ErrorCode::InternalError, fault(ended)),
-                    };
-                    self.send(answer);
-                }
-                Message::Notification(n) if n.method == "exit" => return false,
-                Message::Notification(n) => match guarded(|| self.take(n)) {
-                    Ended::Whole(()) => {}
-                    ended => eprintln!("{}", fault(ended)),
-                },
-                // The answer to the one request that the server sends, without content.
-                Message::Response(_) => {}
+            if let Some(ended) = self.step(message) {
+                return ended;
             }
         }
         false
+    }
+
+    /// Answers one message, and gives how the editor ended the server where it did.
+    fn step(&mut self, message: Message) -> Option<bool> {
+        match message {
+            Message::Request(r) if r.method == "initialize" => {
+                self.is_ready = true;
+                self.take_options(&r);
+                self.send(Response::new_ok(r.id, initialized()));
+            }
+            Message::Request(r) if !self.is_ready => {
+                let told = "The first request must be `initialize`.".to_string();
+                self.send(refused(r.id, ErrorCode::ServerNotInitialized, told));
+            }
+            Message::Request(r) if r.method == "shutdown" => {
+                return Some(self.connection.handle_shutdown(&r).is_ok());
+            }
+            Message::Request(r) => {
+                let id = r.id.clone();
+                let (mut request, mut answer) = (Some(r), None);
+                let fault = (self.guard)(&mut || answer = request.take().map(|r| self.answer(r)));
+                let failed = || {
+                    let told = fault_text(&fault.unwrap_or_default(), false);
+                    refused(id, ErrorCode::InternalError, told)
+                };
+                let answer = answer.unwrap_or_else(failed);
+                self.send(answer);
+            }
+            Message::Notification(n) if n.method == "exit" => return Some(false),
+            Message::Notification(n) => {
+                let (guard, mut told) = (self.guard, Some(n));
+                if let Some(place) =
+                    guard(&mut || told.take().into_iter().for_each(|n| self.take(n)))
+                {
+                    eprintln!("{}", fault_text(&place, false));
+                }
+            }
+            // The answer to the one request that the server sends, without content.
+            Message::Response(_) => {}
+        }
+        None
     }
 
     /// The next message of the editor, `None` once it has gone. The errors of each
     /// document are sent again where the columns of a file have changed before it.
     fn next(&mut self) -> Option<Message> {
         loop {
-            let Some(reads) = self.reads.clone().filter(Reads::is_busy) else {
+            if !self.reads.as_ref().is_some_and(Reads::is_busy) {
                 return self.connection.receiver.recv().ok();
-            };
+            }
             match self.connection.receiver.recv_timeout(BUSY) {
                 Ok(message) => return Some(message),
                 Err(e) if !e.is_timeout() => return None,
                 Err(_) => {}
             }
-            if reads.take_change() {
-                self.follow_again();
-            }
+            self.follow_files();
+        }
+    }
+
+    /// Follows each document again where the columns of a file have changed.
+    fn follow_files(&mut self) {
+        if self.reads.as_ref().is_some_and(Reads::take_change) {
+            self.follow_again();
         }
     }
 
@@ -590,13 +652,4 @@ fn told(failure: Failure) -> String {
     let mut error = failure.error;
     error.detail = None;
     message_text(&error).replacen(&format!(" [{}]", error.code), "", 1)
-}
-
-/// The words of a call that a fault of r8 ended.
-fn fault<T>(ended: Ended<T>) -> String {
-    let place = match ended {
-        Ended::Fault(place) => place,
-        _ => String::new(),
-    };
-    fault_text(&place, false)
 }

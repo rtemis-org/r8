@@ -9,6 +9,7 @@ export type FunctionName =
   | "deduplicate"
   | "describe"
   | "drop"
+  | "editor"
   | "filter"
   | "hash"
   | "help"

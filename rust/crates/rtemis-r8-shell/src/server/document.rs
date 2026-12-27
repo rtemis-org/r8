@@ -1,10 +1,10 @@
 //! The text of an open document, its statements, and its places in the editor's
 //! count.
 
+use crate::{Command, Failure, Followed, Session};
 use gen_lsp_types::{Position, Range, TextDocumentContentChangeEvent as Change};
 use rtemis_r8::diagnostic::Severity;
 use rtemis_r8_lang::{Section, SourceSpan, StatementText, sections, statements};
-use rtemis_r8_shell::{Command, Failure, Followed, Session};
 
 /// An open document, a script or a cell of a notebook.
 pub struct Document {
