@@ -17,7 +17,7 @@ r8pairwise_cor(
 \arguments{
 \item{x}{An R8 table.}
 
-\item{columns}{Character: The columns of numbers, integers or doubles, each once, at
+\item{columns}{Character: Integer and double columns, each once, at
 most 1,000.}
 
 \item{...}{Must be empty. Marks the end of the positional parameters:
