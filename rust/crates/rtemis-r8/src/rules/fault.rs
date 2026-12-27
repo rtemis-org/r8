@@ -582,6 +582,16 @@ pub enum Fault {
         /// would repeat the sentence: set by [`Fault::required()`].
         is_whole: bool,
     },
+    /// A function that its place in the expression does not take. The sentence is
+    /// `what is not available place; hint`.
+    Unavailable {
+        /// The function, such as `map()`.
+        what: Phrase,
+        /// The place, such as `in a rule`.
+        place: &'static str,
+        /// How to write the expression instead.
+        hint: Phrase,
+    },
     /// A field read of a value whose type has none, such as `crp.unit` of a
     /// number.
     NoFields {
@@ -819,6 +829,9 @@ impl Fault {
                 }
                 out
             }
+            Fault::Unavailable { hint, .. } => {
+                format!("{}; {}", self.first_sentence(s), hint.text(s))
+            }
             Fault::NoFields { of, held, name } => format!(
                 "{} is {} and has no field {}",
                 of.text(s),
@@ -835,7 +848,8 @@ impl Fault {
     /// place of the lines Expected and Received. `None` for another fault.
     pub fn requirement(&self, s: &dyn Syntax) -> Option<String> {
         let Fault::Wrong { is_whole: true, .. } = self else {
-            return None;
+            let is_unavailable = matches!(self, Fault::Unavailable { .. });
+            return is_unavailable.then(|| self.first_sentence(s));
         };
         let mut bare = self.clone();
         if let Fault::Wrong { hint, .. } = &mut bare {
@@ -868,6 +882,9 @@ impl Fault {
                     *hint = None;
                 }
                 bare.sentence(s)
+            }
+            Fault::Unavailable { what, place, .. } => {
+                format!("{} is not available {place}", what.text(s))
             }
             Fault::NoFields { .. } => self.sentence(s),
             Fault::Read(r) => r.fault().first_sentence(s),
@@ -908,6 +925,7 @@ impl Fault {
                 format!("{what}: {}", listed(among, known, *total, s))
             }
             Fault::Wrong { expected, .. } => expected.text(s),
+            Fault::Unavailable { hint, .. } => hint.text(s),
             Fault::NoFields { .. } => "a struct, a table, or a map".to_string(),
             Fault::Read(r) => r.fault().expected(s),
             Fault::NoValue(_) => "an expression with a value".to_string(),
@@ -929,6 +947,7 @@ impl Fault {
             } => format!("`{name}`"),
             Fault::Unknown { name, .. } => s.name(name),
             Fault::Wrong { subject, found, .. } => found.as_ref().unwrap_or(subject).text(s),
+            Fault::Unavailable { what, .. } => what.text(s),
             Fault::NoFields { held, .. } => held.text(s),
             Fault::Read(r) => r.fault().received(s),
             Fault::NoValue(e) => e.sentence(s),
@@ -939,6 +958,7 @@ impl Fault {
     pub fn hint_text(&self, s: &dyn Syntax) -> Option<String> {
         match self {
             Fault::Wrong { hint, .. } => hint.as_ref().map(|h| h.text(s)),
+            Fault::Unavailable { hint, .. } => Some(hint.text(s)),
             Fault::Unknown { .. } | Fault::NoFields { .. } | Fault::NoValue(_) => None,
             Fault::Read(r) => r.fault().hint_text(s),
         }
@@ -953,9 +973,11 @@ impl Fault {
                 operator: name,
                 nearest,
             }) => nearest.as_deref().map(|n| (name.as_str(), n)),
-            Fault::Wrong { .. } | Fault::NoFields { .. } | Fault::Read(_) | Fault::NoValue(_) => {
-                None
-            }
+            Fault::Wrong { .. }
+            | Fault::Unavailable { .. }
+            | Fault::NoFields { .. }
+            | Fault::Read(_)
+            | Fault::NoValue(_) => None,
         }
     }
 

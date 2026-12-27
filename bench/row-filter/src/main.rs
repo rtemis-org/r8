@@ -14,7 +14,8 @@
 //! whose field `x` holds `items` doubles, `held` 100 others, and `folds` a hundredth
 //! as many arrays of 100: `items_literal`, a comparison of each item with a constant;
 //! `items_field`, one with the field `most`; `items_nested`, an `all()` over the items of
-//! each array; and `items_disjoint`, `disjoint()` of each array and `held`.
+//! each array; `items_disjoint`, `disjoint()` of each array and `held`; and `items_first`,
+//! an `any()` that its first item decides.
 
 use std::borrow::Cow;
 use std::hint::black_box;
@@ -253,6 +254,7 @@ fn quantifiers(items: usize, passes: usize, runs: usize) {
             ],
         ),
         ("items_disjoint", ["all(folds, disjoint(.x, held))"; 2]),
+        ("items_first", ["any(x, .x >= 0.0)"; 2]),
     ] {
         let invariant = (texts.iter())
             .find_map(|t| parse(t, ExprPlace::Rule, &NoSession).ok())

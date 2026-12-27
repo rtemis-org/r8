@@ -352,6 +352,7 @@ impl CompiledRule {
             collection,
             kind,
             condition,
+            ..
         } = &self.invariant
         else {
             return Ok((vec![Vec::new()], 1));

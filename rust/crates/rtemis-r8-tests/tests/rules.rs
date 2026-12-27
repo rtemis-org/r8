@@ -1140,7 +1140,7 @@ fn a_membership_without_an_answer_states_its_correction() {
     }
 }
 
-/// `map()` and `filter()` stand in a calculation over an array alone. The refusal shows the
+/// `map()` and `filter()` over an array are not available in a rule. The refusal shows the
 /// calculation in the condition of `any()` or `all()`, where that is one.
 #[test]
 fn map_and_filter_are_refused_with_the_test_of_the_items() {
@@ -1177,10 +1177,10 @@ fn map_and_filter_are_refused_with_the_test_of_the_items() {
         assert_eq!(refused[0].code, "rule_operator", "{written}");
         let message = refused[0].message(&Neutral);
         let hint = meant.map_or(
-            "; `any()` and `all()` test the items of an array in a rule".to_string(),
+            "; test the items of `x` with `any()` or `all()`, such as `all(x, .x < 1)`".to_string(),
             |m| format!("; to test the items, write `{m}`"),
         );
-        let place = " must stand in a calculation over an array, not in a rule";
+        let place = " is not available in a rule";
         let end = [place, &hint].concat();
         assert!(message.ends_with(&end), "{message}");
         assert!(meant.is_none_or(|m| compiled(m).is_ok()), "{written}");
