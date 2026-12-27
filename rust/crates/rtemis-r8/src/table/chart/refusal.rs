@@ -29,6 +29,8 @@ pub(crate) enum Why {
         /// Whether the argument takes dates and date-times as well as numbers.
         takes_times: bool,
     },
+    /// The column named does not say of each row whether the event happened.
+    NoEvent { column: String, held: ColumnKind },
     /// The column named holds a number below zero.
     Negative { column: String },
     /// The column named has more distinct values than a chart has groups.
@@ -56,6 +58,8 @@ pub(crate) enum Why {
         given: String,
         is_time: bool,
     },
+    /// The times to label are not numbers from 0 up; the argument, as the core writes it.
+    Landmarks { given: String },
     /// The chart has more points than a page draws.
     Points {
         points: u64,
@@ -95,6 +99,10 @@ impl Why {
                     false => "a column of numbers",
                 }
                 .to_string(),
+                format!("{}, {} column", s.name(column), held.noun()),
+            ),
+            Why::NoEvent { column, held } => (
+                "a column of logical values".to_string(),
                 format!("{}, {} column", s.name(column), held.noun()),
             ),
             Why::Negative { column } => (
@@ -146,6 +154,10 @@ impl Why {
                 .to_string(),
                 given.clone(),
             ),
+            Why::Landmarks { given } => (
+                "a number or a list of numbers, from 0 up".to_string(),
+                given.clone(),
+            ),
             Why::Points { points, of_rows } => {
                 let what = if *of_rows { "rows" } else { "points" };
                 (
@@ -176,8 +188,11 @@ impl Refusal for ChartRefusal {
     fn code(&self) -> String {
         match self.why {
             Why::Sensitive { .. } => "chart_column_sensitive",
-            Why::Kind { .. } => "chart_column_type",
-            Why::Negative { .. } | Why::Limits { .. } | Why::DensityOfTimes => "chart_option",
+            Why::Kind { .. } | Why::NoEvent { .. } => "chart_column_type",
+            Why::Negative { .. }
+            | Why::Limits { .. }
+            | Why::Landmarks { .. }
+            | Why::DensityOfTimes => "chart_option",
             Why::Groups { .. } => "chart_groups",
             Why::Rows { .. } => "chart_rows",
             Why::Excluded { .. } => "chart_arguments",
@@ -238,6 +253,21 @@ impl Refusal for ChartRefusal {
                 let words = format!("count the values of {name} with `distribution()`");
                 return vec![Suggestion::words(words)];
             }
+            Why::NoEvent { column, held } => {
+                // Code that holds a name in backticks stands without a pair around it.
+                let (name, mark) = match s.is_identifier(column) {
+                    true => (column.clone(), "`"),
+                    false => (s.name(column), ""),
+                };
+                let value = match held {
+                    ColumnKind::Integer | ColumnKind::Double => "1".to_string(),
+                    ColumnKind::Character | ColumnKind::Factor { .. } => s.string("yes"),
+                    _ => return Vec::new(),
+                };
+                return vec![Suggestion::words(format!(
+                    "calculate such a column first, as {mark}set({{is_event: {name} == {value}}}){mark} does where {value} stands for the event"
+                ))];
+            }
             Why::Kind { .. } | Why::Negative { .. } => return Vec::new(),
             Why::Groups {
                 is_number: true, ..
@@ -283,6 +313,7 @@ impl Refusal for ChartRefusal {
                 "write the limits as in `[\"2026-01-01\", \"2026-12-31\"]`"
             }
             Why::Limits { .. } => "write the limits as in `[0, 100]`",
+            Why::Landmarks { .. } => "write the times as in `[12, 24]`",
             Why::Points { .. } => "keep fewer rows with `filter()` before the chart",
             Why::NoPoints { rows: 0, .. } => return Vec::new(),
             Why::NoPoints { .. } => "name columns that have their values in the same rows",
@@ -318,7 +349,7 @@ impl PointsMissing {
         let (one, several) = match self.kind {
             ChartKind::Scatter => ("point", "points"),
             // "Of 8 values, whose value" would give one word two meanings.
-            ChartKind::Histogram | ChartKind::Bars => ("row", "rows"),
+            ChartKind::Histogram | ChartKind::Bars | ChartKind::Survival => ("row", "rows"),
         };
         let headline = format!(
             "The chart leaves out {} of {}, whose value of {} is {}.",

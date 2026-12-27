@@ -79,10 +79,11 @@ export const CHARTS = {
           { name: "control", time: [0, 2, 5], survival: [1, 0.7, 0.4], lower: [1, 0.5, 0.2], upper: [1, 0.9, 0.7] },
           { name: "treated", time: [0, 3, 6], survival: [1, 0.9, 0.8] },
         ],
+        risk: { time: [0, 2, 4, 6], counts: [[41, 38, 27, 0], [43, 42, 36, 19]] },
       },
-      config: { xlab: "Months", ylab: "Survival" },
+      config: { xlab: "Months", ylab: "Survival", risk_table: true },
     },
-    texts: ["control", "treated", "Months", "Survival"],
+    texts: ["control", "treated", "Months", "Survival", "At risk", "38", "19"],
   },
 };
 

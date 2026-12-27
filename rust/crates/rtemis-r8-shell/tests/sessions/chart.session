@@ -297,3 +297,79 @@ The shell has no function `geom_col`. [function_unknown]
     labs |> geom_col(site)
             ^^^^^^^^
   Suggestion: labs |> draw_bar(site)
+r8> trial = read_table("trial.csv")
+trial: 12 rows × 5 columns
+r8> trial |> draw_survival(months, died)
+The chart leaves out 1 of 12 rows, whose value of `months` is missing.
+survival of months, 11 rows
+r8> by_arm = trial |> draw_survival(months, died, group = arm, risk_table = true, landmarks = [12])
+The chart leaves out 1 of 12 rows, whose value of `months` is missing.
+by_arm: survival of months by arm, 11 rows
+r8> trial |> draw_survival(months, status)
+`event` must be a column of logical values, not `status`, an integer column. [chart_column_type]
+    trial |> draw_survival(months, status)
+                                   ^^^^^^
+    Expected: a column of logical values
+    Received: `status`, an integer column
+  Suggestion: calculate such a column first, as `set({is_event: status == 1})` does where 1 stands for the event
+r8> trial |> draw_survival(months, arm)
+`event` must be a column of logical values, not `arm`, a character column. [chart_column_type]
+    trial |> draw_survival(months, arm)
+                                   ^^^
+    Expected: a column of logical values
+    Received: `arm`, a character column
+  Suggestion: calculate such a column first, as `set({is_event: arm == "yes"})` does where "yes" stands for the event
+r8> trial |> set({is_event: status == 1}) |> draw_survival(months, is_event)
+The chart leaves out 1 of 12 rows, whose value of `months` is missing.
+survival of months, 11 rows
+r8> trial |> draw_survival(arm, died)
+`time` must be a column of numbers, not `arm`, a character column. [chart_column_type]
+    trial |> draw_survival(arm, died)
+                           ^^^
+    Expected: a column of numbers
+    Received: `arm`, a character column
+r8> trial |> set({before: months - 5}) |> draw_survival(before, died)
+`time` must be a column of numbers from 0 up, not `before`, which holds a negative number. [chart_option]
+    trial |> set({before: months - 5}) |> draw_survival(before, died)
+                                                        ^^^^^^
+    Expected: a column of numbers from 0 up
+    Received: `before`, which holds a negative number
+r8> trial |> draw_survival(months)
+`event` is not given, and `draw_survival()` takes no default for it. [call_argument_missing]
+    trial |> draw_survival(months)
+             ^^^^^^^^^^^^^
+    Expected: a name of a column
+    Received: none
+  Suggestion: write it as in `trial |> draw_survival(months, died)`
+r8> trial |> draw_survival(months, died, landmarks = -1)
+`landmarks` must be a number or a list of numbers, from 0 up, not -1. [chart_option]
+    trial |> draw_survival(months, died, landmarks = -1)
+                                                     ^^
+    Expected: a number or a list of numbers, from 0 up
+    Received: -1
+  Suggestion: write the times as in `[12, 24]`
+r8> trial |> survfit(months, died)
+The shell has no function `survfit`. [function_unknown]
+    trial |> survfit(months, died)
+             ^^^^^^^
+  Suggestion: write it as in `trial |> draw_survival(months, died)`
+r8> trial |> ggsurvplot()
+The shell has no function `ggsurvplot`. [function_unknown]
+    trial |> ggsurvplot()
+             ^^^^^^^^^^
+  Suggestion: write it as in `trial |> draw_survival(months, died)`
+r8> trial |> survplot(months, died)
+The shell has no function `survplot`. [function_unknown]
+    trial |> survplot(months, died)
+             ^^^^^^^^
+  Suggestion: write it as in `trial |> draw_survival(months, died)`
+r8> trial |> draw_survival(months, died, landmarks = 12)
+The chart leaves out 1 of 12 rows, whose value of `months` is missing.
+survival of months, 11 rows
+r8> trial |> draw_survival(months, died, landmarks = ["a"])
+`landmarks` must be a number or a list of numbers, from 0 up, not ["a"]. [chart_option]
+    trial |> draw_survival(months, died, landmarks = ["a"])
+                                                     ^^^^^
+    Expected: a number or a list of numbers, from 0 up
+    Received: ["a"]
+  Suggestion: write the times as in `[12, 24]`

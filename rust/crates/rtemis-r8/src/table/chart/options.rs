@@ -168,6 +168,64 @@ pub(super) static BARS: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
     of
 });
 
+/// The parameters of `draw_survival()`.
+pub(super) static SURVIVAL: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
+    let shown = |name, description: &str| {
+        let description = format!("{description} `true` if left out.");
+        option(name, Some(logical()), &description)
+    };
+    let mut of = vec![
+        parameter("data", None, "The table whose columns the chart draws."),
+        column(
+            "time",
+            "The column of numbers, none negative, that holds for each row the time of the event, or the last time at which it had not happened.",
+        ),
+        column(
+            "event",
+            "The column of logical values that says of each row whether the event happened at its time.",
+        ),
+        optional(column(
+            "group",
+            "A column whose values give the rows their groups, each with a curve of its own color.",
+        )),
+        shown(
+            "show_ci",
+            "Whether each curve has a band, the 95% confidence interval at each time.",
+        ),
+        shown(
+            "show_censors",
+            "Whether a curve has a mark at each time at which a row ends without the event.",
+        ),
+        shown(
+            "show_median",
+            "Whether to draw the time at which each curve falls to one half.",
+        ),
+        option(
+            "landmarks",
+            None,
+            "A time, or a list of them, at which each curve is labeled with its percent, such as `[12, 24]`.",
+        ),
+        flag(
+            "risk_table",
+            "Whether to write under the chart how many rows of each group reach a time without the event.",
+        ),
+        option(
+            "line_width",
+            Some(number(None, Some(0.0), None)),
+            "The width of the curves in pixels; 2 if left out.",
+        ),
+        option(
+            "ci_opacity",
+            Some(number(Some(0.0), None, Some(1.0))),
+            "The opacity of the bands, from 0 to 1; 0.15 if left out.",
+        ),
+        palette(),
+    ];
+    of.extend(labels("`Survival probability`"));
+    of.extend(legend());
+    of
+});
+
 /// The labels of the axes, that of the vertical one `y` if left out, and the title.
 fn labels(y: &str) -> [ParamDef; 3] {
     let ylab = format!("The label of the vertical axis; {y} if left out.");

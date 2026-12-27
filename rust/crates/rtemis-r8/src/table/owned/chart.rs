@@ -19,6 +19,7 @@ use crate::validate::{Options, RuleCache, check_argument_access};
 
 mod bars;
 mod histogram;
+mod survival;
 
 /// The most characters of a description that labels an axis. A longer one leaves the label
 /// to the column's name.
@@ -36,7 +37,7 @@ impl Table {
     /// column has; a sensitive column; a column of another kind than its parameter takes;
     /// two arguments that exclude each other; more points than [`MOST_POINTS`] or more
     /// groups than [`MOST_GROUPS`]; more categories than [`MOST_CATEGORIES`]; several rows
-    /// for one bar; and a table that gives no point.
+    /// for one bar; a column of events that are not logical; and a table that gives no point.
     pub fn draw(
         &self,
         kind: ChartKind,
@@ -53,6 +54,7 @@ impl Table {
                 ChartKind::Scatter => self.scatter(&call),
                 ChartKind::Histogram => self.histogram(&call),
                 ChartKind::Bars => self.bars(&call),
+                ChartKind::Survival => self.survival(&call),
             });
         drawn.map_err(|why| why.of_call(kind.qualified(), self))
     }
@@ -450,7 +452,7 @@ fn limits_of(l: &Literal, is_time: bool) -> Option<Literal> {
     is_ordered.then(|| Literal::List(limits.map(|x| Literal::Double(Double::value(x))).into()))
 }
 
-/// The value `l` as the refusal of limits writes it.
+/// The value `l` as the refusal of an option writes it.
 fn written(l: &Literal) -> String {
     match l {
         Literal::List(items) => {

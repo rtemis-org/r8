@@ -30,8 +30,8 @@ const OPTIONAL: &str = "optional";
 /// The longest name that shares its line with its explanation.
 const NAME_WIDTH: usize = 16;
 
-/// What a function does, and two calls of it over the tables `labs` and `sites`: for
-/// a function that takes a table, the regular call, then the call in a pipeline.
+/// What a function does, and two calls of it over the tables `labs`, `sites`, and
+/// `trial`: for a function that takes a table, the regular call, then the call in a pipeline.
 struct About {
     name: &'static str,
     does: &'static str,
@@ -67,7 +67,7 @@ impl About {
 }
 
 /// The functions, in the order in which a session uses them.
-const HELP: [About; 19] = [
+const HELP: [About; 20] = [
     about(
         "read_table",
         "reads a CSV, TSV, or Parquet file",
@@ -264,6 +264,19 @@ const HELP: [About; 19] = [
         &["labs |> draw_scatter(age, crp, group = site)"],
     ),
     about(
+        ChartKind::Survival.function(),
+        "draws the part of the rows that an event has not reached, by time",
+        [
+            "draw_survival(months, died, data = trial)",
+            "trial |> draw_survival(months, died)",
+        ],
+        "A chart, which the prompt shows in VS Code beside the script, and elsewhere in your browser. The curve is the Kaplan–Meier estimate, with its 95% confidence interval by the variance of Greenwood, on the scale of the logarithm. A row without a time or an event is left out, with a message.",
+    )
+    .more(
+        "A curve for each arm of a trial, and the patients at risk under them:",
+        &["trial |> draw_survival(months, died, group = arm, risk_table = true)"],
+    ),
+    about(
         "type_of",
         "gives the type of a value in one line",
         ["type_of(labs)", "labs |> type_of()"],
@@ -298,8 +311,8 @@ pub(crate) fn example(function: &str) -> Option<String> {
         return Some("remove(labs)".to_string());
     }
     let about = HELP.iter().find(|a| a.name == function)?;
-    if let Some(call) = about.examples[0].strip_suffix(", data = labs)") {
-        return Some(format!("labs |> {call})"));
+    if let Some((call, table)) = about.examples[0].split_once(", data = ") {
+        return Some(format!("{} |> {call})", table.trim_end_matches(')')));
     }
     let arguments = about.examples[0].strip_prefix(&format!("{function}(labs"))?;
     let arguments = arguments.strip_prefix(", ").unwrap_or(arguments);
@@ -1024,16 +1037,17 @@ mod tests {
         for topic in FUNCTIONS.into_iter().chain([""]).chain(words) {
             let text = session.help(topic).expect("a help").to_string();
             // `set()` and `join()` take ten arguments, `read_table()` fourteen,
-            // `draw_histogram()` sixteen, `draw_bar()` seventeen, and `draw_scatter()`
-            // twenty-eight; the overview lists every function and command.
+            // `draw_histogram()` sixteen, `draw_bar()` seventeen, `draw_survival()` more, and
+            // `draw_scatter()` twenty-eight; the overview lists every function and command.
             let most = match topic {
-                "" => 50,
+                "" => 52,
                 "read_table" => 65,
                 "join" => 46,
                 "set" => 51,
                 "draw_scatter" => 115,
                 "draw_bar" => 85,
                 "draw_histogram" => 80,
+                "draw_survival" => 80,
                 _ => 44,
             };
             assert!(
@@ -1162,7 +1176,8 @@ mod tests {
         for a in HELP.iter().filter(has_pipeline) {
             let [call, pipeline] = a.examples;
             let is_of_labs = call.starts_with(&format!("{}(labs", a.name));
-            assert!(is_of_labs || call.ends_with(", data = labs)"), "{call}");
+            let is_named = ["labs", "trial"].map(|t| call.ends_with(&format!(", data = {t})")));
+            assert!(is_of_labs || is_named.contains(&true), "{call}");
             let piped = example(a.name).expect("an example");
             // The second call of a writer writes the file of the first again.
             let piped = match a.name {
