@@ -3827,6 +3827,13 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         n: usize,
     ) -> Result<Block<'e, 'a>, RowsNotEvaluated> {
         use std::cmp::Ordering;
+        // Two lists of constants are compared whole, as a rule compares two arrays.
+        if let (Block::One(x @ Scalar::Array(_)), Block::One(y @ Scalar::Array(_))) = (a, b)
+            && matches!(op, Op::Eq | Op::Ne)
+        {
+            let holds = super::eval::scalar_eq(x, y) == (op == Op::Eq);
+            return Ok(Block::Bool(vec![u8::from(holds); n]));
+        }
         let ordered = |o: Ordering| match op {
             Op::Eq => o == Ordering::Equal,
             Op::Ne => o != Ordering::Equal,

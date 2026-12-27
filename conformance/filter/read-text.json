@@ -1099,6 +1099,111 @@
           }
         ]
       }
+    },
+    {
+      "id": "lists-equal",
+      "description": "Two lists of constants are compared whole.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 2,
+        "text": [
+          "a",
+          null
+        ],
+        "dose": [
+          null,
+          null
+        ],
+        "n": [
+          1.0,
+          2.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "and": [
+            {
+              "===": [
+                [
+                  1,
+                  2
+                ],
+                [
+                  1,
+                  2
+                ]
+              ]
+            },
+            {
+              "!==": [
+                [
+                  "a",
+                  "b"
+                ],
+                [
+                  "a",
+                  "c"
+                ]
+              ]
+            },
+            {
+              "!==": [
+                [
+                  1,
+                  2
+                ],
+                [
+                  1
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "id": "lists-of-other-lengths",
+      "description": "Two lists of other lengths are not equal.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 2,
+        "text": [
+          "a",
+          null
+        ],
+        "dose": [
+          null,
+          null
+        ],
+        "n": [
+          1.0,
+          2.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "===": [
+            [
+              "a",
+              "b"
+            ],
+            [
+              "a"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "rows": []
+      }
     }
   ]
 }

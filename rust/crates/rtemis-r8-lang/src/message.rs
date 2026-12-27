@@ -336,6 +336,12 @@ fn edit(e: &SyntaxError, text: &str, at: Range<usize>) -> Option<(Range<usize>, 
             let start = at.start;
             return Some((start..start + name.len(), nearest_function(name)?.into()));
         }
+        // `-x` is meant as a statement of its own, which no change of the line before gives.
+        K::OperatorAtStart { .. }
+            if held == "-" && !text[at.end..].starts_with(char::is_whitespace) =>
+        {
+            return None;
+        }
         // The operator ends the line before, unless a comment does.
         K::OperatorAtStart { .. } => {
             let before = text[..at.start].trim_end();

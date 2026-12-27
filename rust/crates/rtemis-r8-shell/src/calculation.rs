@@ -11,7 +11,7 @@ use rtemis_r8::Error;
 use rtemis_r8::ir::{Double, Logic, Operator};
 use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::rules::calc::NotComputed;
-use rtemis_r8::rules::{ExprPlace, ParseFault};
+use rtemis_r8::rules::{ExprPlace, Fault, ParseFault};
 use rtemis_r8::table::owned::{Assignment, OwnedColumn, Settings, TableError, Values};
 use rtemis_r8_lang::{ParsedExpr, SourceSpan, corrected};
 use rtemis_r8_parser::ParsedExprKind;
@@ -98,7 +98,7 @@ pub(crate) fn calculate(
         ty: None,
     };
     let (made, _) = (ROW.assign(&[column], &[], &Settings::default()))
-        .map_err(|why| not_computed(why, written, e.span()))?;
+        .map_err(|why| not_computed(why, written, e.span(), &logic))?;
     let column = &made.columns()[0];
     let kind = match column {
         OwnedColumn::Logical(_) => None,
@@ -202,8 +202,9 @@ pub(crate) fn needless_mark(e: &ParsedExpr, session: &Session, text: &str) -> Op
 }
 
 /// The refusal `why` of the calculation `written` at `at`, in the words of the
-/// core, without the row and the column in which it is computed.
-fn not_computed(error: Error, written: &str, at: SourceSpan) -> Refusal {
+/// core, without the row and the column in which it is computed. Where `logic` holds a list,
+/// the fault has no hint: the core's is a test of each element, which only a rule takes.
+fn not_computed(error: Error, written: &str, at: SourceSpan, logic: &Logic) -> Refusal {
     if let TableError::NotComputed { why, .. } = error.why() {
         match &**why {
             // The core words `missing` over the rows of a table, which has none here.
@@ -215,7 +216,12 @@ fn not_computed(error: Error, written: &str, at: SourceSpan) -> Refusal {
                 return refuse::compares_missing(at);
             }
             NotComputed::Rule { errors, .. } if !errors.is_empty() => {
-                let (code, fault) = (errors[0].code, errors[0].fault.clone());
+                let (code, mut fault) = (errors[0].code, errors[0].fault.clone());
+                if has_list(logic)
+                    && let Fault::Wrong { hint, .. } = &mut *fault
+                {
+                    *hint = None;
+                }
                 return Refusal::Fault(Box::new(ParseFault { code, at, fault }));
             }
             NotComputed::Row { error, .. } => return refuse::no_value(written, error.cause, at),
@@ -223,6 +229,14 @@ fn not_computed(error: Error, written: &str, at: SourceSpan) -> Refusal {
         }
     }
     refused(&error, at)
+}
+
+fn has_list(l: &Logic) -> bool {
+    match l {
+        Logic::Array(_) => true,
+        Logic::Call { args, .. } => args.iter().any(has_list),
+        _ => false,
+    }
 }
 
 /// The first cell of a column; `None` for one that no constant holds.
