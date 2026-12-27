@@ -1,0 +1,145 @@
+The rows of a table that are equal, and the correlations of its columns.
+
+r8> labs = read_table("labs.csv")
+labs: 8 rows × 5 columns
+r8> labs |> deduplicate(by = site)
+<raven table> 3 rows × 5 columns
+┌───┬───────────┬───────────┬────────────┬────────┬─────────┐
+│   │ id        │ site      │ visit      │    crp │     age │
+│   │ character │ character │ date       │ double │ integer │
+├───┼───────────┼───────────┼────────────┼────────┼─────────┤
+│ 1 │ p01       │ north     │ 2026-01-12 │    4.2 │      41 │
+│ 2 │ p02       │ south     │ 2026-01-13 │   18.5 │      63 │
+│ 3 │ p04       │ east      │ 2026-01-15 │   27.1 │      70 │
+└───┴───────────┴───────────┴────────────┴────────┴─────────┘
+r8> labs |> sort(crp, descending = crp) |> deduplicate(by = site) |> select([site, crp])
+<raven table> 3 rows × 2 columns
+┌───┬───────────┬────────┐
+│   │ site      │    crp │
+│   │ character │ double │
+├───┼───────────┼────────┤
+│ 1 │ north     │   33.4 │
+│ 2 │ east      │   27.1 │
+│ 3 │ south     │   18.5 │
+└───┴───────────┴────────┘
+r8> deduplicate(labs)
+<raven table> 8 rows × 5 columns
+┌───┬───────────┬───────────┬────────────┬───────────┬───────────┐
+│   │ id        │ site      │ visit      │       crp │       age │
+│   │ character │ character │ date       │    double │   integer │
+│   │           │           │            │ 1 missing │ 1 missing │
+├───┼───────────┼───────────┼────────────┼───────────┼───────────┤
+│ 1 │ p01       │ north     │ 2026-01-12 │       4.2 │        41 │
+│ 2 │ p02       │ south     │ 2026-01-13 │      18.5 │        63 │
+│ 3 │ p03       │ north     │ 2026-01-13 │   missing │        58 │
+│ 4 │ p04       │ east      │ 2026-01-15 │      27.1 │        70 │
+│ 5 │ p05       │ south     │ 2026-01-16 │       9.8 │   missing │
+│ 6 │ p06       │ north     │ 2026-01-19 │      33.4 │        66 │
+│ 7 │ p07       │ east      │ 2026-01-20 │       6.0 │        35 │
+│ 8 │ p08       │ south     │ 2026-01-21 │      12.7 │        52 │
+└───┴───────────┴───────────┴────────────┴───────────┴───────────┘
+r8> labs |> deduplicate(site)
+The argument `site` follows `x`, the last parameter of `deduplicate()` that takes an argument by position. [call_arguments_unmatched]
+    labs |> deduplicate(site)
+                        ^^^^
+    Expected: arguments of `x` by position or by name, and of `by` and `verbosity` by their full names
+    Received: the argument `site`
+  Suggestion: write `deduplicate(by = site)`
+r8> labs |> deduplicate(by = [])
+`by` must name at least one column, not none. [compared_columns]
+    labs |> deduplicate(by = [])
+                             ^^
+    Expected: at least one column
+    Received: none
+  Suggestion: leave `by` out to compare every column
+r8> labs |> deduplicate(by = sites)
+`sites` is not a column of the table. [unknown_column]
+    labs |> deduplicate(by = sites)
+                             ^^^^^
+    Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
+    Received: the name `sites`
+  Suggestion: use the column `site`, whose name is nearest
+r8> labs |> deduplicate(by = [site, site])
+`by` has an invalid value. [value_problems_argument]
+    labs |> deduplicate(by = [site, site])
+                             ^^^^^^^^^^^^
+  `by`: 1 value at `by` at position 2 [not_unique]
+    Expected: a value that no other element holds
+    Received: "site"
+r8> labs |> distinct(site)
+The shell has no function `distinct`. [function_unknown]
+    labs |> distinct(site)
+            ^^^^^^^^
+  Suggestion: labs |> deduplicate(by = site)
+r8> labs |> unique()
+The shell has no function `unique`. [function_unknown]
+    labs |> unique()
+            ^^^^^^
+  Suggestion: labs |> deduplicate()
+r8> drop_duplicates(labs, site)
+The shell has no function `drop_duplicates`. [function_unknown]
+    drop_duplicates(labs, site)
+    ^^^^^^^^^^^^^^^
+  Suggestion: deduplicate(labs, by = site)
+r8> labs |> pairwise_cor([age, crp])
+<raven table> 1 row × 4 columns
+┌───┬───────────┬───────────┬─────────────┬─────────┐
+│   │ column_x  │ column_y  │ correlation │  n_used │
+│   │ character │ character │      double │ integer │
+│   │           │           │   1 missing │         │
+├───┼───────────┼───────────┼─────────────┼─────────┤
+│ 1 │ age       │ crp       │     missing │       8 │
+└───┴───────────┴───────────┴─────────────┴─────────┘
+r8> labs |> pairwise_cor([age, crp], coefficient = "spearman", skip_missing = true)
+<raven table> 1 row × 4 columns
+┌───┬───────────┬───────────┬─────────────┬─────────┐
+│   │ column_x  │ column_y  │ correlation │  n_used │
+│   │ character │ character │      double │ integer │
+├───┼───────────┼───────────┼─────────────┼─────────┤
+│ 1 │ age       │ crp       │      0.8857 │       6 │
+└───┴───────────┴───────────┴─────────────┴─────────┘
+r8> labs |> pairwise_cor(each(base_type = "double"))
+`columns` must be a name of a column or a list of names. [argument_form]
+    labs |> pairwise_cor(each(base_type = "double"))
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write it as in `columns = crp`
+r8> labs |> pairwise_cor([age, site])
+`columns` must name columns of numbers, not `site`, a character column. [correlation_column_type]
+    labs |> pairwise_cor([age, site])
+                         ^^^^^^^^^^^
+    Expected: columns of numbers
+    Received: `site`, a character column
+  Suggestion: leave `site` out of `columns`
+r8> labs |> pairwise_cor([])
+`columns` must name at least two columns, not none. [correlation_columns]
+    labs |> pairwise_cor([])
+                         ^^
+    Expected: at least two columns
+    Received: none
+  Suggestion: name the columns of numbers to correlate
+r8> labs |> pairwise_cor()
+`columns` is not given, and `pairwise_cor()` takes no default for it. [call_argument_missing]
+    labs |> pairwise_cor()
+            ^^^^^^^^^^^^
+    Expected: a name of a column or a list of names
+    Received: none
+  Suggestion: write it as in `labs |> pairwise_cor([age, crp])`
+r8> labs |> pairwise_cor([age, crp], coefficient = "kendall")
+`coefficient` must be one of "pearson" or "spearman", not "kendall". [value_problems_argument]
+    labs |> pairwise_cor([age, crp], coefficient = "kendall")
+                                                   ^^^^^^^^^
+  `coefficient` [not_in_values]
+    Expected: one of "pearson" or "spearman"
+    Received: "kendall"
+r8> labs |> pairwise_cor([age, crp], method = "spearman", na_rm = true)
+2 arguments of the call match no parameter of `pairwise_cor()`. [call_arguments_unmatched]
+    labs |> pairwise_cor([age, crp], method = "spearman", na_rm = true)
+                                     ^^^^^^^^^^^^^^^^^^^
+    Expected: arguments of `x` and `columns` by position or by name, and of `coefficient`, `skip_missing`, `n_threads`, and `verbosity` by their full names
+    Received: the arguments `method = "spearman"` and `na_rm = true`
+  Suggestion: write `pairwise_cor([age, crp], coefficient = "spearman", skip_missing = true)`
+r8> labs |> correlate([age, crp])
+The shell has no function `correlate`. [function_unknown]
+    labs |> correlate([age, crp])
+            ^^^^^^^^^
+  Suggestion: labs |> pairwise_cor([age, crp])

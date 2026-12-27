@@ -25,11 +25,11 @@ use rtemis_r8::table::reshape::{Columns, RowOrder, Unpivot};
 use rtemis_r8::text::format_size;
 use rtemis_r8_io::{ReadTableOptions, WriteTableOptions, read_table, write_table};
 use rtemis_r8_shell::document::typed::{
-    ArrayPlace, CellsAsked, ColumnAsked, ColumnsAsked, FileAsked, NamesAsked, OrderAsked, SetAsked,
-    UnpivotAsked, WriteAsked, arrays_json, binding_json, cells_asked, columns_asked,
-    condition_asked, file_asked, hash_json, names_asked, new_names_asked, order_asked,
-    refusal_json, set_asked, table_columns_json, table_json, unpivot_asked, write_asked,
-    written_json,
+    ArrayPlace, CellsAsked, ColumnAsked, ColumnsAsked, FileAsked, NamesAsked, OrderAsked,
+    PairsAsked, SetAsked, UnpivotAsked, WriteAsked, arrays_json, binding_json, by_asked,
+    cells_asked, columns_asked, condition_asked, file_asked, hash_json, names_asked,
+    new_names_asked, order_asked, pairs_asked, refusal_json, set_asked, table_columns_json,
+    table_json, unpivot_asked, write_asked, written_json,
 };
 use rtemis_r8_shell::document::{End, OutputDocument, message_json};
 use rtemis_r8_shell::{Table, Value, call_fault_text, column_summaries, read_file};
@@ -170,6 +170,43 @@ impl Held {
             rows: Some(Rc::new(rows)),
         };
         Ok((held, Notes::default()))
+    }
+
+    /// The first of the rows that are equal by the columns `by`, by every column where they
+    /// are `None`, which share the columns.
+    fn deduplicate(&self, by: Option<&[String]>) -> Result<(Held, Notes), Refusal> {
+        let settings = Settings::default();
+        let names = by.map(strs);
+        let rows = match &self.rows {
+            None => self.table.rows_deduplicated(names.as_deref(), &settings)?,
+            Some(at) => {
+                let read = match by {
+                    Some(by) => self.read_at(at, by)?,
+                    None => self.whole_table()?,
+                };
+                let mut rows = read.rows_deduplicated(names.as_deref(), &settings)?;
+                rows.iter_mut().for_each(|r| *r = at[*r as usize]);
+                rows
+            }
+        };
+        let held = Held {
+            table: self.table.clone(),
+            rows: Some(Rc::new(rows)),
+        };
+        Ok((held, Notes::default()))
+    }
+
+    /// The correlation of each pair of the columns of `asked`, a row for each pair.
+    fn pairwise_cor(&self, asked: &PairsAsked) -> Result<(Held, Notes), Refusal> {
+        let coefficient = asked.coefficient.clone().map_err(Refusal::Text)?;
+        let columns = strs(&asked.columns);
+        let settings = Settings::default();
+        let of = |x: &Table| x.pairwise_cor(&columns, coefficient, asked.skip_missing, &settings);
+        let (made, notes) = match &self.rows {
+            None => of(&self.table)?,
+            Some(at) => of(&self.read_at(at, &asked.columns)?)?,
+        };
+        Ok((Held::whole(made), notes))
     }
 
     /// The table with the columns of `asked`, replaced or added: those of an expression, an
@@ -678,6 +715,16 @@ impl Host {
     /// `(summary, number) -> document`: the table of a row for each group.
     pub fn summarize(&mut self, asked: &str, number: usize) -> String {
         self.keep_of(number, |x| x.summarize(&columns_asked(asked)?))
+    }
+
+    /// `(columns, number) -> document`: the first of the rows that are equal by the columns.
+    pub fn deduplicate(&mut self, asked: &str, number: usize) -> String {
+        self.keep_of(number, |x| x.deduplicate(by_asked(asked).as_deref()))
+    }
+
+    /// `(columns, number) -> document`: the correlation of each pair of the columns.
+    pub fn pairwise_cor(&mut self, asked: &str, number: usize) -> String {
+        self.keep_of(number, |x| x.pairwise_cor(&pairs_asked(asked)))
     }
 
     /// `(names, number, take) -> document`: the cells of the columns, whose bytes `take` gets

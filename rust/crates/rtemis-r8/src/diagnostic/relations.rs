@@ -123,6 +123,17 @@ pub fn argument_missing(
     Some(super::Diagnostic::refusal(&relation, s))
 }
 
+/// `(function, argument) -> parameter`: the parameter of R8's function `function` that
+/// means what the argument `argument` means in other software: `method` of R's `cor()` and
+/// of pandas' `corr()` is the `coefficient` of `pairwise_cor()`.
+pub fn argument_elsewhere(function: &str, argument: &str) -> Option<&'static str> {
+    match (function, argument) {
+        ("R8::pairwise_cor", "method") => Some("coefficient"),
+        ("R8::pairwise_cor", "na.rm" | "na_rm") => Some("skip_missing"),
+        _ => None,
+    }
+}
+
 /// What fixes an argument that matches no parameter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Fix {
@@ -131,6 +142,9 @@ enum Fix {
     Full(String),
     /// The parameters that the argument's name begins, of which it names none.
     Prefix(Vec<String>),
+    /// The parameter that means what the argument means in other software
+    /// ([`argument_elsewhere()`]).
+    Elsewhere(String),
     /// The parameter whose name is nearest the argument's.
     Nearest(String),
     /// The inclusive bound `param` of a function whose bounds are inclusive,
@@ -201,6 +215,9 @@ fn unmatched_fixes(
             };
             if let Some(fix) = inclusive_fix(a, keyword) {
                 return fix;
+            }
+            if let Some(p) = argument_elsewhere(function, n) {
+                return Fix::Elsewhere(p.to_string());
             }
             let begun: Vec<&String> = free
                 .iter()
@@ -1992,6 +2009,7 @@ impl Refusal for Relation {
                             or_list(&names(&ps, s)),
                             if ps.len() == 2 { "both" } else { "all" }
                         ),
+                        Fix::Elsewhere(p) => format!("write `{p} = {}`", a.shown_text()),
                         Fix::Nearest(p) => format!(
                             "use the parameter {}, {}",
                             s.name(&p),

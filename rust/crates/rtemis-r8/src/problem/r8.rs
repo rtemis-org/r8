@@ -357,10 +357,12 @@ mod tests {
         use crate::rules::TypeLookup;
         let declarations = crate::registry::Registry::new().snapshot();
         let functions = [
+            "deduplicate",
             "drop",
             "join",
             "join_asof",
             "join_overlap",
+            "pairwise_cor",
             "pivot",
             "rename",
             "select",

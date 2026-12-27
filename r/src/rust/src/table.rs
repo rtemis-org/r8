@@ -36,6 +36,7 @@ use rtemis_r8::name_index::{NameIndex, NamesRead, declared_at};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::progress::tick_block;
 use rtemis_r8::rules::calc::ComputedType;
+use rtemis_r8::rules::key_cells::{KeyColumns, key_columns};
 use rtemis_r8::rules::{Chosen, ChosenFor, NotChosen, TableNotRead, TypeLookup, choose_rows};
 use rtemis_r8::settings::StringWrites;
 use rtemis_r8::table::assign::{AssignCall, GivenColumn, NotAssigned, Source, assign, dry_run};
@@ -66,12 +67,14 @@ use crate::rview::{
 mod cells;
 mod changes;
 mod column;
+mod deduplicate;
 mod each;
 mod filter;
 mod gather;
 mod join;
 mod list;
 mod map;
+mod pairwise_cor;
 mod pivot;
 mod rename;
 mod reshape;
@@ -79,10 +82,12 @@ mod set;
 mod sort;
 mod summarize;
 
+pub(crate) use deduplicate::DEDUPLICATE;
 pub(crate) use each::{DROP_EACH, DROP_LIST, SELECT_EACH, SELECT_LIST};
 pub(crate) use filter::FILTER;
 pub(crate) use join::{JOIN, JOIN_ASOF, JOIN_OVERLAP};
 pub(crate) use map::MAP_COLUMNS;
+pub(crate) use pairwise_cor::PAIRWISE_COR;
 pub(crate) use pivot::PIVOT;
 pub(crate) use rename::{CLEAN_NAMES, RENAME};
 pub(crate) use reshape::UNPIVOT;
@@ -4547,8 +4552,23 @@ fn grouping_budget<'f>(
     if keys.is_empty() {
         return Ok(None);
     }
+    call_budget(function).map(Some)
+}
+
+/// The cells of the columns at `at` of the table value `h`, by which its rows compare and
+/// its columns correlate; `Err` holds the refusal of a column that does not read.
+fn keys_at<'a>(h: &Held, at: &[u32]) -> std::result::Result<KeyColumns<'a, RView<'a>>, Robj> {
+    let names: Vec<_> = at.iter().map(|&k| h.name(k as usize)).collect();
+    let names: Vec<&str> = names.iter().map(|n| n.as_ref()).collect();
+    key_columns(RView::Whole(h.x), h.def(), &names)
+        .map_err(|e| not_computed_refusal(e.into(), &[], false, false))
+}
+
+/// The budget of a call of `function` under the setting `memory_limit`; `Err` holds the
+/// refusal of a source of the setting.
+fn call_budget(function: &str) -> std::result::Result<rtemis_r8::memory::Budget<'_>, Robj> {
     match crate::settings::memory_limit() {
-        Ok(Ok(limit)) => Ok(Some(rtemis_r8::memory::Budget::new(function, limit))),
+        Ok(Ok(limit)) => Ok(rtemis_r8::memory::Budget::new(function, limit)),
         Ok(Err(refused)) => Err(refused),
         Err(e) => Err(internal("the setting `memory_limit`", &e.to_string())),
     }

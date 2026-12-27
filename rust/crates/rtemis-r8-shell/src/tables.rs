@@ -5,6 +5,7 @@ use std::borrow::Cow;
 
 use rtemis_r8::Error;
 use rtemis_r8::ir::Logic;
+use rtemis_r8::table::correlation::Coefficient;
 use rtemis_r8::table::facts::{Fact, MARKED, Statement};
 use rtemis_r8::table::join::{How, Join, MustMatch, Relationship};
 use rtemis_r8::table::owned::{Assignment, Notes, Settings, Values};
@@ -49,6 +50,16 @@ pub(crate) fn run(name: &str, a: &Arguments) -> Option<Made> {
                 .collect();
             x().summarize(&entries, &a.strings("by"), &settings(a))
         }),
+        "deduplicate" => x().deduplicate(a.strings_given("by").as_deref(), &settings(a)),
+        "pairwise_cor" => {
+            let coefficient = a.string("coefficient").map(Coefficient::parse);
+            x().pairwise_cor(
+                &a.strings("columns"),
+                coefficient.and_then(Result::ok).unwrap_or_default(),
+                a.flag("skip_missing"),
+                &settings(a),
+            )
+        }
         "select" => x().select(&a.strings("columns"), &settings(a)),
         "drop" => x().drop(&a.strings("columns"), &settings(a)),
         "rename" => x().rename(&a.strings("from"), &a.strings("to"), &settings(a)),
@@ -270,6 +281,14 @@ pub(crate) mod tests {
             (
                 "labs |> rename([\"crp\"], [\"CRP\"]) |> select([CRP])",
                 "CRP: 4 12 20 8",
+            ),
+            (
+                "labs |> sort(crp) |> deduplicate(by = site)",
+                "site: b a; crp: 4 8; age: 40 missing",
+            ),
+            (
+                "labs |> pairwise_cor([crp, age], coefficient = \"spearman\", skip_missing = true)",
+                "column_x: crp; column_y: age; correlation: 1; n_used: 3",
             ),
         ] {
             assert_eq!(cells(text), expected, "{text}");

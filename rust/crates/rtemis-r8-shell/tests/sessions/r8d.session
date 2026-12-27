@@ -162,7 +162,7 @@ The argument `["site"]` follows `file`, the last parameter of `read()` that take
                      ^^^^^^^^
     Expected: arguments of `file` by position or by name, and of `columns` and `verbosity` by their full names
     Received: the argument `["site"]`
-  Suggestion: write `columns = ["site"]`: the parameters after `file` take their arguments by name
+  Suggestion: write `read("labs.r8d", columns = site)`
 r8> read("labs.r8d", format = "csv")
 `format` is not a parameter of `read()`. [call_arguments_unmatched]
     read("labs.r8d", format = "csv")
@@ -179,7 +179,7 @@ r8> readRDS("labs.rds")
 The shell has no function `readRDS`. [function_unknown]
     readRDS("labs.rds")
     ^^^^^^^
-  Suggestion: write one of `distribution`, `draw_bar`, `draw_histogram`, `draw_scatter`, `drop`, `filter`, `inspect`, `join`, `read`, `read_table`, `remove`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
+  Suggestion: write one of `deduplicate`, `distribution`, `draw_bar`, `draw_histogram`, `draw_scatter`, `drop`, `filter`, `inspect`, `join`, `pairwise_cor`, `read`, `read_table`, `remove`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
 r8> read_csv("labs.r8d")
 The shell has no function `read_csv`. [function_unknown]
     read_csv("labs.r8d")
@@ -204,9 +204,9 @@ r8> head(labs)
 The shell has no function `head`. [function_unknown]
     head(labs)
     ^^^^
-  Suggestion: write one of `distribution`, `draw_bar`, `draw_histogram`, `draw_scatter`, `drop`, `filter`, `inspect`, `join`, `read`, `read_table`, `remove`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
+  Suggestion: write one of `deduplicate`, `distribution`, `draw_bar`, `draw_histogram`, `draw_scatter`, `drop`, `filter`, `inspect`, `join`, `pairwise_cor`, `read`, `read_table`, `remove`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
 r8> labs |> head()
 The shell has no function `head`. [function_unknown]
     labs |> head()
             ^^^^
-  Suggestion: write one of `distribution`, `draw_bar`, `draw_histogram`, `draw_scatter`, `drop`, `filter`, `inspect`, `join`, `read`, `read_table`, `remove`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
+  Suggestion: write one of `deduplicate`, `distribution`, `draw_bar`, `draw_histogram`, `draw_scatter`, `drop`, `filter`, `inspect`, `join`, `pairwise_cor`, `read`, `read_table`, `remove`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, `write`, or `write_table`

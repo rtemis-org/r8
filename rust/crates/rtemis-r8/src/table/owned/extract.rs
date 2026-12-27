@@ -7,7 +7,7 @@ use super::assign::not_computed;
 use super::call::{Notes, Settings};
 use super::host::gathered;
 use super::results::{checked, table};
-use super::{ColumnNames, Error, OwnedColumn, OwnedView, Table, TableError};
+use super::{ColumnNames, Error, OwnedColumn, OwnedView, Table, TableError, Worded};
 use crate::access::{column_type, is_sensitive};
 use crate::diagnostic::tables::{IndexRefusal, Part};
 use crate::diagnostic::{Object, Received};
@@ -18,7 +18,7 @@ use crate::metadata::Distinct;
 use crate::name_index::NameIndex;
 use crate::rules::key_cells::key_columns;
 use crate::rules::{ChosenFor, NotChosen, choose_rows};
-use crate::table::distinct::first_rows;
+use crate::table::distinct::{first_rows, has_compared};
 use crate::table::extract::{ExtractCall, Extracted, Rows, extract, kept_columns, unique_columns};
 use crate::table::facts::suggest_unmarking;
 use crate::table::gather::{GatherColumn, GatherPositions};
@@ -259,8 +259,8 @@ impl Table {
     /// `NaN` alone, and `-0` equals `0`; texts are equal by their characters. A result of
     /// every row shares the columns.
     ///
-    /// The refusals: a name that no column has or that `by` repeats, and the
-    /// memory of the comparison and of the columns.
+    /// The refusals: a list of no column, a name that no column has or that `by`
+    /// repeats, and the memory of the comparison and of the columns.
     pub fn deduplicate(
         &self,
         by: Option<&[&str]>,
@@ -317,12 +317,18 @@ impl Table {
     fn rows_first(
         &self,
         columns: Option<&[&str]>,
-        argument: &str,
+        argument: &'static str,
         settings: &Settings,
     ) -> Result<(Vec<u32>, Option<MemoryShare>), TableError> {
         let every: Vec<&str>;
         let columns = match columns {
             Some(asked) => {
+                let function = match argument {
+                    "by" => ExtractCall::Deduplicate.function(),
+                    _ => "R8::n_distinct",
+                };
+                has_compared(asked.len(), argument, function)
+                    .map_err(|why| TableError::Worded(Worded::refusal(why)))?;
                 self.columns_at(asked, argument)?;
                 asked
             }

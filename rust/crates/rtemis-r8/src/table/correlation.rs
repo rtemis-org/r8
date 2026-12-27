@@ -8,12 +8,17 @@ use std::borrow::Cow;
 
 use crate::access::is_na_real;
 use crate::memory::{MemoryRefusal, bytes, try_collect, try_vec};
+use crate::problem::{Neutral, Syntax};
 use crate::rules::exact::{ExactSum, PairSums};
 
 use super::keys::{MISSING_KEY, NAN_KEY, double_key};
 use super::sort::try_sort_by_keys;
 
+pub mod pairwise;
 pub(crate) mod refusal;
+
+#[doc(hidden)]
+pub use refusal::ColumnsRefusal;
 
 /// The most columns whose pairs one call correlates.
 pub const MOST_COLUMNS: usize = 1_000;
@@ -36,6 +41,21 @@ pub enum Coefficient {
     /// The correlation of the ranks of the numbers, by Spearman, equal numbers having
     /// the mean of their ranks.
     Spearman,
+}
+
+impl Coefficient {
+    /// The coefficient of the name `name`, `"pearson"` or `"spearman"`, or the text of the
+    /// refusal of another.
+    pub fn parse(name: &str) -> Result<Coefficient, String> {
+        match name {
+            "pearson" => Ok(Coefficient::Pearson),
+            "spearman" => Ok(Coefficient::Spearman),
+            _ => Err(format!(
+                "`coefficient` must be \"pearson\" or \"spearman\", not {}.",
+                Neutral.string(name)
+            )),
+        }
+    }
 }
 
 /// `(keys, threads) -> ranks`: the place of each cell in ascending order from 1, by its

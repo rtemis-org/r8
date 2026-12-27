@@ -3,6 +3,7 @@
 //! has one name for each function.
 
 use rtemis_r8::chart::ChartKind;
+use rtemis_r8::diagnostic::relations::argument_elsewhere;
 use rtemis_r8::ir::{Operator, ParamDef};
 use rtemis_r8::rules::fault::{code, phrase_of};
 use rtemis_r8::rules::{Part, Phrase};
@@ -55,6 +56,8 @@ const fn join(argument: &'static str) -> Habit {
 }
 
 const LEFT_JOIN: Habit = function("join", "labs |> join(sites, by = site)");
+const DEDUPLICATE: Habit = function("deduplicate", "labs |> deduplicate(by = id)");
+const PAIRWISE_COR: Habit = function("pairwise_cor", "labs |> pairwise_cor([age, crp])");
 const SET: Habit = function("set", "labs |> set({double: crp * 2})");
 // The example sorts both ways, for a call whose order r8 does not read.
 const SORT: Habit = function("sort", "labs |> sort([site, crp], descending = crp)");
@@ -81,7 +84,7 @@ const TYPE_OF: Habit = function("type_of", "type_of(labs)");
 /// Names of functions of R, dplyr, data.table, pandas, and polars that have a
 /// counterpart in r8, in code-point order. A name near a function of r8, such as
 /// `summarise`, or with a word of one, such as `read_csv`, needs no row.
-const HABITS: [(&str, Habit); 59] = [
+const HABITS: [(&str, Habit); 63] = [
     ("View", Habit::View),
     ("agg", SUMMARIZE),
     ("aggregate", SUMMARIZE),
@@ -91,11 +94,14 @@ const HABITS: [(&str, Habit); 59] = [
     ("barplot", BARS),
     ("c", Habit::List),
     ("class", TYPE_OF),
+    ("correlate", PAIRWISE_COR),
     ("countplot", BARS),
     ("del", Habit::Remove),
     ("delete", Habit::Remove),
     ("desc", SORT),
     ("describe", DISTRIBUTION),
+    ("distinct", DEDUPLICATE),
+    ("drop_duplicates", DEDUPLICATE),
     ("dtypes", TYPES),
     ("exit", Habit::Quit),
     ("fread", READ),
@@ -137,6 +143,7 @@ const HABITS: [(&str, Habit); 59] = [
     ("to_csv", WRITE),
     ("transform", SET),
     ("typeof", TYPE_OF),
+    ("unique", DEDUPLICATE),
     ("value_counts", DISTRIBUTION),
     ("view", Habit::View),
     ("where", FILTER),
@@ -196,7 +203,7 @@ impl Session {
         piped: bool,
         text: &str,
     ) -> Option<String> {
-        let (params, ..) = self.declaration(function)?;
+        let (params, positional, _) = self.declaration(function)?;
         let mut arguments = c.arguments().iter().peekable();
         let mut out = Vec::new();
         if !piped && let Some(table) = arguments.next_if(|a| a.name().is_none()) {
@@ -209,7 +216,11 @@ impl Session {
         for a in arguments {
             // A name in backticks keeps them.
             let name = a.name().map(|n| part(n.span(), text));
-            match name.and_then(|n| params.iter().find(|p| p.name() == n)) {
+            let own = name.map(|n| {
+                let qualified = ["R8::", function].concat();
+                argument_elsewhere(&qualified, n).unwrap_or(n)
+            });
+            match own.and_then(|n| params.iter().find(|p| p.name() == n)) {
                 Some(p) => named.push(format!(
                     "{} = {}",
                     p.name(),
@@ -219,7 +230,12 @@ impl Session {
             }
         }
         if !taken.is_empty() {
-            out.push(gathered(second?, &taken, text, &mut down)?);
+            let second = second?;
+            let given = gathered(second, &taken, text, &mut down)?;
+            out.push(match positional.is_some_and(|n| n < 2) {
+                true => format!("{} = {given}", second.name()),
+                false => given,
+            });
         }
         out.append(&mut named);
         if !down.is_empty() {
@@ -496,6 +512,13 @@ mod tests {
                 "labs |> arrange(crp / 2)",
                 "labs |> sort([site, crp], descending = crp)",
             ),
+            // An argument that r8's function takes by name alone.
+            ("distinct(labs, site)", "deduplicate(labs, by = site)"),
+            (
+                "labs |> pairwise_cor([age, crp], method = \"spearman\")",
+                "pairwise_cor([age, crp], coefficient = \"spearman\")",
+            ),
+            ("labs |> correlate([age, crp])", "pairwise_cor([age, crp])"),
             ("labs |> sort(desc(crp))", "sort(crp, descending = crp)"),
             (
                 "labs |> group_by(site)",

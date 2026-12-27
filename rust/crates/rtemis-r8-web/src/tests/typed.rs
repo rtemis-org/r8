@@ -252,6 +252,54 @@ fn a_sort_keeps_positions_through_a_filter_and_another_sort() {
 }
 
 #[test]
+fn equal_rows_are_kept_once_in_the_order_of_a_sort() {
+    let (_labs, mut host, labs) = opened("deduplicate", 120);
+    let down = json!({"by": ["crp", "id"], "descending": ["crp"]}).to_string();
+    let sorted = number(&read(&host.sort(&down, labs)));
+    let by = r#"{"by": ["arm"]}"#;
+    let first = number(&read(&host.deduplicate(by, sorted)));
+    // The highest value of each arm.
+    let ids = json!(["p119", "p39", "p79"]);
+    assert_eq!(arrays(&host, first, &["id"]), [ids]);
+    let every = read(&host.deduplicate("{}", sorted));
+    assert_eq!(every["rows"], 120);
+    for (asked, code) in [
+        (r#"{"by": ["cpr"]}"#, "unknown_column"),
+        (r#"{"by": []}"#, "compared_columns"),
+    ] {
+        assert_eq!(refusal(&host.deduplicate(asked, sorted)), code);
+        assert_eq!(refusal(&host.deduplicate(asked, labs)), code);
+    }
+}
+
+#[test]
+fn the_correlations_of_a_filter_read_its_rows_alone() {
+    let (_labs, mut host, labs) = opened("pairwise_cor", 120);
+    let twice = json!({"columns": [["twice", {"*": [{"val": ["crp"]}, 2]}]], "by": []});
+    let made = number(&read(&set(&mut host, labs, &twice)));
+    let high = number(&read(&host.filter(&above("crp", 37.0).to_string(), made)));
+    let asked = json!({"columns": ["crp", "twice"], "coefficient": "spearman"}).to_string();
+    let pairs = number(&read(&host.pairwise_cor(&asked, high)));
+    let names = ["column_x", "column_y", "correlation", "n_used"];
+    let expected = [json!(["crp"]), json!(["twice"]), json!([1.0]), json!([9])];
+    assert_eq!(arrays(&host, pairs, &names), expected);
+    // The cells that are missing are left out where the page asks for it.
+    let asked = json!({"columns": ["crp", "twice"], "skip_missing": true}).to_string();
+    let pairs = number(&read(&host.pairwise_cor(&asked, made)));
+    assert!(arrays(&host, pairs, &["n_used"])[0][0].as_i64().unwrap() < 120);
+    let unknown = json!({"columns": ["crp", "twice"], "coefficient": "kendall"}).to_string();
+    assert_eq!(
+        refusal(&host.pairwise_cor(&unknown, made)),
+        "`coefficient` must be \"pearson\" or \"spearman\", not \"kendall\"."
+    );
+    let text = json!({"columns": ["crp", "id"]}).to_string();
+    for on in [made, high] {
+        let refused = refusal(&host.pairwise_cor(&text, on));
+        assert_eq!(refused, "correlation_column_type");
+    }
+}
+
+#[test]
 fn a_table_takes_columns_of_expressions_over_its_own_rows() {
     let (_labs, mut host, labs) = opened("set", 120);
     let crp = json!({"val": ["crp"]});
