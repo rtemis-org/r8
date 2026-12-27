@@ -112,7 +112,7 @@ In a notebook, a cell has the names of the cells above it, with their types and 
 
 ## The values of the session
 
-The tab r8 in the bar at the left lists the names of the session that runs in r8's terminal, each with its type and its size, or its value where it is a single one. A table opens to its columns with their types, 500 at a time, and the pointer on a column shows its unit and its description where the table states them. The tab shows no cell of a table. Remove from Session, in the menu of a name, removes the name and frees the memory of its value, by the statement `remove(labs)` in the terminal; an open tab of the table keeps its copy until it is closed. Where several terminals of r8 are open, it follows the one that was in front last.
+The tab r8 in the bar at the left lists the names of the session that runs in r8's terminal, each with its type and its size, or its value where it is a single one. A table opens to its columns with their types, 500 at a time, and the pointer on a column shows its unit and its description where the table states them. The tab shows no cell of a table. The trash icon at a name, and Remove from Session in its menu, remove the name and free the memory of its value, by the statement `remove(labs)` in the terminal, without a question; both are off while a statement runs; an open tab of the table keeps its copy until it is closed. Where several terminals of r8 are open, it follows the one that was in front last.
 
 ## The help of the functions
 

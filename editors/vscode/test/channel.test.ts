@@ -15,10 +15,14 @@ const hello = (secret: string) => text("r8/hello", { secret, version: "0.8.0", p
 
 test("an input typed by hand gives its names, and one that began before the window has no text", () => {
   const inputs = new Inputs();
+  assert.equal(inputs.isRunning, false);
   const statement = { state: "value", text: "1", messages: [], name: "a", position: 0, reads: [], lines: [0, 0] };
   inputs.take("r8/statement", { input: 4, ...statement } as never);
+  assert.equal(inputs.isRunning, true);
   inputs.take("r8/ready", { input: 4 });
+  assert.equal(inputs.isRunning, false);
   inputs.take("r8/input", { input: 5, text: "b = @a" } as never);
+  assert.equal(inputs.isRunning, true);
   const changed = inputs.take("r8/statement", { input: 5, ...statement, name: "b", reads: [0] } as never);
   assert.equal(inputs.take("r8/other", { input: 5 }), undefined);
   assert.deepEqual(inputs.all[0], { number: 4, statements: [statement], hasEnded: true });

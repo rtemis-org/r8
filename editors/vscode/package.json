@@ -131,7 +131,9 @@
       {
         "command": "r8.removeValue",
         "title": "Remove from Session",
-        "category": "r8"
+        "category": "r8",
+        "icon": "$(trash)",
+        "enablement": "r8.hasSession && !r8.isRunning"
       },
       {
         "command": "r8.showCharts",
@@ -237,6 +239,11 @@
         {
           "command": "r8.removeValue",
           "when": "view == r8.values && viewItem == value"
+        },
+        {
+          "command": "r8.removeValue",
+          "when": "view == r8.values && viewItem == value",
+          "group": "inline"
         }
       ],
       "editor/context": [
