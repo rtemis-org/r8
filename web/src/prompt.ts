@@ -13,6 +13,7 @@ import { bracketMatching, indentUnit } from "@codemirror/language";
 import { EditorState, RangeSet, StateEffect, StateField } from "@codemirror/state";
 import { drawSelection, EditorView, gutter, GutterMarker, keymap } from "@codemirror/view";
 import { codeTokens } from "./code.ts";
+import { insertKeys } from "./insert.ts";
 import { colorOf, look, marks, offset, rootOf, setMarks, steadyCursor } from "./look.ts";
 import type { Session } from "./session.ts";
 import { completeByTab } from "./tab.ts";
@@ -93,6 +94,7 @@ export class Prompt {
           keymap.of([
             { key: "Enter", run: () => this.#enter(), shift: insertNewlineAndIndent },
             { key: "Tab", run: completeByTab },
+            insertKeys,
             { key: "Backspace", run: () => this.#text === "?" && this.#show("") },
             { key: "Escape", run: ({ state }) => state.field(isHelp) && this.#show("") },
             { key: "ArrowUp", run: () => this.#turn(-1) },

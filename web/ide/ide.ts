@@ -140,6 +140,7 @@ async function start(): Promise<void> {
     parent: at("script"),
     text: draft() ?? SCRIPT,
     run: (part) => void run(part),
+    showHelp: (topic) => void openHelp(topic),
     changed: draft,
   });
   editor = made;
