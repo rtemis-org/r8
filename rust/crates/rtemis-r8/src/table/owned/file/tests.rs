@@ -200,7 +200,7 @@ fn of_cells(d: &Descriptor, x: &Table, docs: &Snapshot) -> Read {
     Table::from_descriptor(
         d,
         &names,
-        false,
+        DescribedPart::default(),
         x.rows(),
         columns,
         docs,

@@ -27,7 +27,7 @@ pub struct TableStart {
 /// whole is refused. A last line that `size` cuts is left out. The types of a CSV or TSV
 /// file without a descriptor are those of the lines that end within the start, so that a
 /// later cell can give a column another type, and an open factor holds no levels of the
-/// later cells. The refusals are those of [`read_table()`] that the start shows. How many
+/// later cells. The condition of [`ReadTableOptions::filter()`] is not read. The refusals are those of [`read_table()`] that the start shows. How many
 /// rows the file has is unknown: `table` has none.
 ///
 /// ```
@@ -49,6 +49,11 @@ pub fn read_table_start(
     size: usize,
 ) -> Result<TableStart, Error> {
     let label = path.as_ref().display().to_string();
+    // A condition changes no column, and the table has no row that it could leave out.
+    let options = &ReadTableOptions {
+        filter: None,
+        ..options.clone()
+    };
     let call = Call {
         path: path.as_ref(),
         label: &label,

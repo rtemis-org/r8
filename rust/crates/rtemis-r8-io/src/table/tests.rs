@@ -1070,3 +1070,232 @@ fn the_columns_that_do_not_read_are_listed() {
     let absent = unread_columns(dir.0.join("no.parquet"), &options()).unwrap_err();
     assert_eq!(absent.code(), "file_missing");
 }
+
+/// The condition of the text `text`.
+fn condition(text: &str) -> Logic {
+    use rtemis_r8::rules::{ExprPlace, NoSession, parse};
+    parse(text, ExprPlace::Filter, &NoSession).unwrap()
+}
+
+/// The text of the message of the rows whose condition is missing.
+#[cfg(feature = "parquet")]
+fn rows_missing(notes: &Notes) -> Option<String> {
+    let note = notes.rows_missing.as_ref()?;
+    Some(note.record(&Neutral).headline)
+}
+
+/// Twelve visits as a CSV file and, in groups of 4 rows, as a Parquet file.
+fn visits(dir: &Dir) -> Vec<PathBuf> {
+    let text = "id,age,site,seen,crp\n\
+                1,40,a,2024-01-01,0.5\n2,NA,b,2024-01-02,1.5\n3,41,a,2024-01-03,NA\n4,42,c,,2\n\
+                5,66,a,2024-02-01,3\n6,67,NA,2024-02-02,4\n7,68,b,2024-02-03,5\n8,69,b,2024-02-04,6\n\
+                9,50,c,2024-03-01,7\n10,NA,c,2024-03-02,8\n11,80,a,2024-03-03,9\n12,30,d,2024-03-04,10\n";
+    let csv = dir.file("visits.csv", text);
+    let mut paths = vec![csv.clone()];
+    #[cfg(feature = "parquet")]
+    {
+        let (x, _) = read(&csv, None, options()).unwrap();
+        paths.push(grouped(dir, "visits.parquet", &x, 4));
+    }
+    let _ = &mut paths;
+    paths
+}
+
+/// The table `x` as a Parquet file of groups of `of_group` rows, without a descriptor.
+#[cfg(feature = "parquet")]
+fn grouped(dir: &Dir, name: &str, x: &Table, of_group: usize) -> PathBuf {
+    use crate::parquet::{Column, TextCells, write_groups};
+    struct Texts<'a>(&'a rtemis_r8::table::owned::TextColumn);
+    impl TextCells for Texts<'_> {
+        fn text(&self, i: usize) -> Option<&str> {
+            self.0.get(i)
+        }
+    }
+    let texts: Vec<Option<Texts<'_>>> = (x.columns().iter())
+        .map(|c| match c {
+            OwnedColumn::Character(t) => Some(Texts(t)),
+            _ => None,
+        })
+        .collect();
+    let columns: Vec<Column<'_>> = (x.columns().iter().zip(&texts))
+        .map(|(c, t)| match (c, t) {
+            (_, Some(t)) => Column::Text(t),
+            (OwnedColumn::Integer(x), _) => Column::Integer(x),
+            (OwnedColumn::Double(x), _) => Column::Double(x),
+            (OwnedColumn::Date(x), _) => Column::Date(x),
+            other => panic!("a column of the tests: {:?}", other.0),
+        })
+        .collect();
+    let names: Vec<&str> = x.names().iter().collect();
+    let path = dir.0.join(name);
+    let file = std::fs::File::create(&path).unwrap();
+    write_groups(file, &names, &columns, x.rows(), &[], of_group).unwrap();
+    path
+}
+
+const CONDITIONS: [&str; 14] = [
+    "age > 65",
+    "age > 65 && site == \"b\"",
+    "age < 45 || crp > 8",
+    "age > 200",
+    "age > 0",
+    "id == 7",
+    "id in [1, 12]",
+    "site == \"d\"",
+    "seen >= \"2024-03-01\"",
+    "is_missing(age)",
+    "!is_missing(age) && !is_missing(crp)",
+    "crp > mean(crp, skip_missing = true)",
+    "crp / id > 0.7",
+    "true",
+];
+
+/// A read with a condition gives the table that a whole read and a filter give, of each
+/// format, with a choice of columns that need not hold those of the condition.
+#[test]
+fn a_read_with_a_condition_is_the_whole_read_filtered() {
+    let dir = Dir::new("condition");
+    let settings = Settings::default();
+    for path in visits(&dir) {
+        let (whole, _) = read(&path, None, options()).unwrap();
+        for text in CONDITIONS {
+            let at = format!("{}: {text}", path.display());
+            let (filtered, _) = whole.filter(&condition(text), &settings).unwrap();
+            let read_with = |o: ReadTableOptions| {
+                let read = read(&path, None, o.filter(condition(text)));
+                read.unwrap_or_else(|e| panic!("{at}: {e:#}")).0
+            };
+            assert_eq!(read_with(options()), filtered, "{at}");
+            let (some, _) = filtered.select(&["site", "id"], &settings).unwrap();
+            assert_eq!(read_with(options().columns(["site", "id"])), some, "{at}");
+        }
+    }
+}
+
+/// The types, the levels, and the original texts of a read with a condition are those of
+/// the whole file, however few rows stay.
+#[test]
+fn a_condition_leaves_the_types_of_the_whole_file() {
+    let dir = Dir::new("condition-types");
+    // The last row makes `v` a column of texts, and `w` one of doubles.
+    let text = "id,v,w,k\n1,10,1,a\n2,20,2,b\n3,x,2.5,a\n";
+    let path = dir.file("x.csv", text);
+    let settings = Settings::default();
+    let o = || {
+        options()
+            .na_strings_in("w", ["2"])
+            .keep_text_in(["w"])
+            .categoricals(Categoricals::new(5, 0))
+    };
+    let (whole, _) = read(&path, None, o()).unwrap();
+    for text in ["id == 1", "id > 5"] {
+        let (filtered, _) = whole.filter(&condition(text), &settings).unwrap();
+        let (x, _) = read(&path, None, o().filter(condition(text))).unwrap();
+        assert_eq!(x, filtered, "{text}");
+        assert_eq!(x.metadata(), filtered.metadata(), "{text}");
+    }
+}
+
+/// A cell that does not read refuses the read of its row alone, or of any row where the
+/// condition reads its column.
+#[test]
+fn a_cell_of_a_row_left_out_is_not_checked() {
+    let dir = Dir::new("condition-cells");
+    let path = dir.file("x.csv", "id,crp,site\n1,2,a\n2,low,b\n3,4,a\n");
+    let ty = labs(false);
+    let of = |text: &str| read(&path, Some(&ty), options().filter(condition(text)));
+    let (x, _) = of("site == \"a\"").unwrap();
+    assert_eq!(
+        (x.rows(), x.type_name().to_string()),
+        (2, "t::Labs".to_string())
+    );
+    let refused = of("site == \"b\"").unwrap_err();
+    assert_eq!(refused.code(), "cells_unread");
+    assert!(format!("{refused:#}").contains("row 2"), "{refused:#}");
+    assert_eq!(of("crp > 3").unwrap_err().code(), "cells_unread");
+}
+
+/// A condition that does not fit the file is refused as a filter of its table refuses it.
+#[test]
+fn a_condition_that_does_not_fit_the_file_is_refused() {
+    let dir = Dir::new("condition-refused");
+    for path in visits(&dir) {
+        let (whole, _) = read(&path, None, options()).unwrap();
+        for text in ["agee > 65", "site > 3", "id", "1 / (id - 5) > 0"] {
+            let by_filter = whole.filter(&condition(text), &Settings::default());
+            let by_filter = by_filter.unwrap_err();
+            let o = options().filter(condition(text));
+            let refused = read(&path, None, o.clone()).unwrap_err();
+            assert_eq!(refused.code(), by_filter.code(), "{text}");
+            assert_eq!(format!("{refused}"), format!("{by_filter}"), "{text}");
+            // The columns of the file are known where a choice leaves them out.
+            let refused = read(&path, None, o.columns(["seen"])).unwrap_err();
+            assert_eq!(refused.code(), by_filter.code(), "{text}");
+        }
+        let unknown = options().columns(["idd"]).filter(condition("id > 1"));
+        let unknown = read(&path, None, unknown).unwrap_err();
+        assert_eq!(unknown.code(), "unknown_column");
+    }
+}
+
+/// A group that the statistics exclude stays unread, also one that holds a missing cell:
+/// the table is that of the whole read, and the count of the rows whose condition is
+/// missing covers the rows that were read.
+#[cfg(feature = "parquet")]
+#[test]
+fn a_group_that_the_statistics_exclude_is_not_read() {
+    use parquet::file::reader::{FileReader, SerializedFileReader};
+    let dir = Dir::new("condition-groups");
+    let csv = "id,age\n1,40\n2,NA\n3,70\n4,NA\n";
+    let (x, _) = read(&dir.file("x.csv", csv), None, options()).unwrap();
+    let path = grouped(&dir, "x.parquet", &x, 2);
+    let rule = condition("age > 65");
+    let (whole, _) = read(&path, None, options()).unwrap();
+    let (filtered, by_filter) = whole.filter(&rule, &Settings::default()).unwrap();
+    let by_condition = || read(&path, None, options().filter(rule.clone()));
+    let (y, notes) = by_condition().unwrap();
+    assert_eq!((&y, y.rows()), (&filtered, 1));
+    let missing = "rows were left out because `age` is missing in them.";
+    assert_eq!(rows_missing(&by_filter), Some(format!("2 of 4 {missing}")));
+    let of_part = "1 of 2 rows was left out because `age` is missing in it.";
+    assert_eq!(rows_missing(&notes).as_deref(), Some(of_part));
+    // The first group is damaged, which a whole read alone meets.
+    let file = SerializedFileReader::new(std::fs::File::open(&path).unwrap()).unwrap();
+    let mut bytes = std::fs::read(&path).unwrap();
+    for column in file.metadata().row_group(0).columns() {
+        let (start, length) = column.byte_range();
+        bytes[start as usize..(start + length) as usize].fill(0xFF);
+    }
+    std::fs::write(&path, bytes).unwrap();
+    assert_eq!(by_condition().unwrap().0, filtered);
+    assert_eq!(
+        read(&path, None, options()).unwrap_err().code(),
+        "file_unreadable"
+    );
+}
+
+/// A file with a descriptor gives the rows of the table that it describes, with its type
+/// and its facts.
+#[test]
+fn a_condition_reads_a_described_file() {
+    let dir = Dir::new("condition-described");
+    let ty = labs(false);
+    let csv = dir.file("x.csv", "id,crp,site\nu,1,b\nv,2,a\nw,3,b\n");
+    let (x, _) = read(&csv, Some(&ty), options()).unwrap();
+    let settings = Settings::default();
+    let mut names = vec!["y.csv"];
+    if cfg!(feature = "parquet") {
+        names.push("y.parquet");
+    }
+    for name in names {
+        let path = dir.0.join(name);
+        write_table(&x, &path, &WriteTableOptions::default().descriptor(true)).unwrap();
+        let rule = condition("site == \"b\"");
+        let (whole, _) = read(&path, None, options()).unwrap();
+        let (filtered, _) = whole.filter(&rule, &settings).unwrap();
+        let (y, _) = read(&path, None, options().filter(rule)).unwrap();
+        assert_eq!(y, filtered, "{name}");
+        assert_eq!(y.type_name(), x.type_name(), "{name}");
+        assert_eq!(y.metadata(), filtered.metadata(), "{name}");
+    }
+}

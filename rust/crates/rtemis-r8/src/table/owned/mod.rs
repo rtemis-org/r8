@@ -89,6 +89,7 @@ pub use convert::ConvertOptions;
 pub use error::Error;
 #[doc(hidden)]
 pub use error::TableError;
+pub use file::DescribedPart;
 pub(crate) use file::file_column;
 pub use names::ColumnNames;
 pub use page::{Cells, PageColumn, PageOptions, TablePage};

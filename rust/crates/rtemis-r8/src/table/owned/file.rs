@@ -86,11 +86,13 @@ impl Table {
         taken.made.of_columns(0, columns).map_err(refused)
     }
 
-    /// `(descriptor, names, is_part, rows, columns, declarations, settings) -> (table,
+    /// `(descriptor, names, described, rows, columns, declarations, settings) -> (table,
     /// notes)`: the table that `d` describes, of the cells `columns` that a table file
     /// holds under `names`, each read as [`Descriptor::declared_columns()`] declares it.
-    /// With `is_part`, `names` are some of the columns described, and the result is what
-    /// [`super::Table::select()`] gives of the whole table, with its notes.
+    /// With [`DescribedPart::is_part`], `names` are some of the columns described, and the
+    /// result is what [`super::Table::select()`] gives of the whole table, with its notes.
+    /// With [`DescribedPart::rows_of`], `columns` hold some of its rows: the digests, each of a
+    /// whole column, are left unchecked, and the rules are checked over the rows given.
     ///
     /// The table has the type, the facts, and the rules of the descriptor, under the
     /// declarations of `docs` or the descriptor's own, as [`Table::from_file()`]
@@ -101,7 +103,7 @@ impl Table {
     pub fn from_descriptor(
         d: &Descriptor,
         names: &[&str],
-        is_part: bool,
+        described: DescribedPart,
         rows: usize,
         columns: Vec<OwnedColumn>,
         docs: &Snapshot,
@@ -110,9 +112,11 @@ impl Table {
         const READS: Option<&str> = Some("R8::read_table");
         let q = &d.contents().type_name;
         let refused = |why: TableError| why.of_named(READS, q, None);
+        let DescribedPart { is_part, rows_of } = described;
+        let rows_read = rows_of.unwrap_or(rows as u64);
         let shape = match is_part {
-            true => d.check_rows(rows as u64),
-            false => d.check_shape(names, rows as u64),
+            true => d.check_rows(rows_read),
+            false => d.check_shape(names, rows_read),
         };
         shape.map_err(|e| refused(e.into()))?;
         let asked = is_part.then_some(names);
@@ -129,13 +133,11 @@ impl Table {
         };
         let taken = taken.made;
         let made = taken.of_columns(rows, columns).map_err(refused)?;
-        d.check_cells(
-            OwnedView::new(&made),
-            taken.of.name(),
-            &taken.of,
-            settings.threads,
-        )
-        .map_err(|e| refused(e.into()))?;
+        if rows_of.is_none() {
+            let cells = OwnedView::new(&made);
+            d.check_cells(cells, taken.of.name(), &taken.of, settings.threads)
+                .map_err(|e| refused(e.into()))?;
+        }
         let notes = Notes {
             rules_dropped: taken.rules_dropped,
             type_changed: taken.type_changed,
@@ -143,6 +145,15 @@ impl Table {
         };
         Ok((made, notes.of(q)))
     }
+}
+
+/// What the cells given to [`Table::from_descriptor()`] are of the table described.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DescribedPart {
+    /// The columns are some of those described.
+    pub is_part: bool,
+    /// The number of rows of the file, where the cells are of some of its rows.
+    pub rows_of: Option<u64>,
 }
 
 /// The function that a refusal of a `.r8d` file names.
