@@ -57,6 +57,7 @@ export const colorOf: Record<CodeKind, Decoration> = {
   number: code("number"),
   string: code("string"),
   name: code("name"),
+  parameter: code("parameter"),
 };
 
 const color = (name: string, light: string, dark: string) => ({
@@ -178,4 +179,5 @@ export const look = EditorView.theme({
   ".r8-code-number": color("number", "#00757A", "#00BDC5"),
   ".r8-code-string": color("string", "#00784A", "#45BF82"),
   ".r8-code-name": color("name", "#9C5400", "#FDB808"),
+  ".r8-code-parameter": color("name", "#9C5400", "#FDB808"),
 });
