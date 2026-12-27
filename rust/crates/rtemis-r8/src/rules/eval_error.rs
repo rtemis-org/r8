@@ -170,7 +170,7 @@ pub enum Takes {
     /// An array, whose elements `length()` counts.
     Countable,
     /// An array whose elements are scalars or arrays of them, which
-    /// `n_unique()` compares; the value found is an element of the array.
+    /// `n_distinct()` compares; the value found is an element of the array.
     Elements,
 }
 

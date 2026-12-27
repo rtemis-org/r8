@@ -163,7 +163,7 @@
               "invariant": {
                 "===": [
                   {
-                    "n_unique": [
+                    "n_distinct": [
                       {
                         "val": [
                           "x",
@@ -333,7 +333,7 @@
               "invariant": {
                 "===": [
                   {
-                    "n_unique": [
+                    "n_distinct": [
                       {
                         "val": [
                           "x",
@@ -503,7 +503,7 @@
               "invariant": {
                 "===": [
                   {
-                    "n_unique": [
+                    "n_distinct": [
                       {
                         "val": [
                           "x",

@@ -66,7 +66,7 @@
 #' A violation of an invariant that is an `all()` reports each failing
 #' element's path. `length()`, `sum()`, `mean()`, `median()`, `min()`, `max()`,
 #' `sd()`, `var()`, `quantile(x, p)`, `non_decreasing()`, and `non_increasing()`
-#' read a whole vector, without copying it; `n_unique()`, `na_count()`,
+#' read a whole vector, without copying it; `n_distinct()`, `na_count()`,
 #' `first()`, and `last()` read its elements. Paired elements of two vectors are columns of a
 #' `type_table()`, whose `rules` apply to each row.
 #'
@@ -91,7 +91,7 @@
 #' `log2()`, `log1p()`, `exp()`, `floor()`, `ceiling()`, `trunc()`, `round()`,
 #' `as_integer()`, `as_double()`,
 #' `min()`, `max()`, `pmin()`, `pmax()`, `sum()`, `mean()`, `median()`,
-#' `quantile()`, `sd()`, `var()`, `n()`, `count()`, `na_count()`, `n_unique()`,
+#' `quantile()`, `sd()`, `var()`, `n()`, `count()`, `na_count()`, `n_distinct()`,
 #' `first()`, `last()`, `all()`, `any()`, `subset()`, `is_subsequence()`,
 #' `disjoint()`, `in_bounds()`, `non_decreasing()`, `non_increasing()`,
 #' `paste0()` or `concat()`, `c()` of constants, `NA`, and `val()`; in an
@@ -925,7 +925,7 @@ each_call <- function(s) {
 #' A number's kind follows R's arithmetic and is known before the expression runs:
 #'
 #' * Integer: an integer column, an integer constant (`1L`), `n()`, `count()`,
-#'   `n_unique()`, `na_count()`, `nchar()`, and `as_integer()`; and, of integers,
+#'   `n_distinct()`, `na_count()`, `nchar()`, and `as_integer()`; and, of integers,
 #'   `+`, `-`, `*`, `%%`, `abs()`, `sum()`, and a choice (`min()`, `max()`, `first()`,
 #'   `last()`, `pmin()`, `pmax()`, `if`, and `coalesce()`).
 #' * Double: a double operand, a double constant (`1`), `/`, `^`, a root, a
@@ -959,7 +959,7 @@ each_call <- function(s) {
 #' * `n()`: the number of rows.
 #' * `count(cond)`: the rows where `cond` is true.
 #' * `na_count(x)`: the missing cells of `x`.
-#' * `n_unique(x)`: the distinct values of `x`, the missing cells counted as one.
+#' * `n_distinct(x)`: the distinct values of `x`, the missing cells counted as one.
 #' * `sum()`: of integers an integer, and of doubles the exact sum, rounded once.
 #' * `mean()`: that sum over the count.
 #' * `median()`: the middle value, or the mean of the two middle ones.
@@ -976,7 +976,7 @@ each_call <- function(s) {
 #' * An aggregate over a missing cell is missing, and so are `first()` and
 #'   `last()` of a missing first or last cell.
 #' * `na.rm = TRUE` leaves the missing cells out, and `na_count()` takes none.
-#' * With no cell left, `sum()`, `n_unique()`, and `na_count()` are 0, and the
+#' * With no cell left, `sum()`, `n_distinct()`, and `na_count()` are 0, and the
 #'   others are missing, as are `sd()` and `var()` of one cell.
 #'
 #' @section Typed functions:

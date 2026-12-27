@@ -108,7 +108,7 @@ impl Refusal for ColumnsRefusal {
         let name = match self {
             ColumnsRefusal::NoOrder { .. } => "R8::rank",
             ColumnsRefusal::NoExtreme { .. } => "R8::rows_at_extremes",
-            _ => "R8::correlations",
+            _ => "R8::pairwise_cor",
         };
         Some(name.to_string())
     }

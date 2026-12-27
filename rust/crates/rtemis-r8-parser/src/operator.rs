@@ -168,9 +168,9 @@ operators! {
     /// `quantile`: the quantile of the cells of a column at a probability, by
     /// the linear interpolation of the order statistics (R's type 7).
     Quantile = "quantile",
-    /// `n_unique`: the number of distinct values of a column, its missing
+    /// `n_distinct`: the number of distinct values of a column, its missing
     /// cells one value.
-    NUnique = "n_unique",
+    NDistinct = "n_distinct",
     /// `na_count`: the number of missing cells of a column.
     NaCount = "na_count",
     /// `first`: the cell of the first row of a table, or of a group of its

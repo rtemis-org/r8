@@ -276,7 +276,7 @@ fn distinct_rows_are_the_first_of_each_combination_with_every_column() {
     let docs = visits();
     let x = table_of(&docs);
     let settings = Settings::default();
-    let distinct = |columns: Option<&[&str]>| x.distinct(columns, &settings).unwrap().0;
+    let distinct = |columns: Option<&[&str]>| x.deduplicate(columns, &settings).unwrap().0;
     for (columns, notes) in [
         (Some(&["w"][..]), &["a", "b", "d"][..]),
         // Two missing cells are one value.
@@ -288,7 +288,7 @@ fn distinct_rows_are_the_first_of_each_combination_with_every_column() {
         assert_eq!(notes_of(&made), notes);
         assert_eq!(made.type_name(), x.type_name());
         assert_eq!(
-            x.count_distinct(columns, &settings).unwrap(),
+            x.n_distinct(columns, &settings).unwrap(),
             notes.len() as u64
         );
     }
@@ -306,8 +306,8 @@ fn distinct_rows_refuse_a_name_of_no_column_and_memory_above_the_limit() {
     let docs = visits();
     let x = table_of(&docs);
     let refused = |columns: &[&str], settings: &Settings| {
-        let made = code(x.distinct(Some(columns), settings));
-        let counted = x.count_distinct(Some(columns), settings).unwrap_err();
+        let made = code(x.deduplicate(Some(columns), settings));
+        let counted = x.n_distinct(Some(columns), settings).unwrap_err();
         assert_eq!(counted.code(), made);
         made
     };

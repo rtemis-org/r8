@@ -85,7 +85,7 @@ fn one_by_one(table: &Value, n: usize, by: &[&str]) -> Vec<u32> {
 fn the_first_rows_are_those_of_a_comparison_of_every_cell_whatever_the_hash() {
     let (def, n) = (def(), BLOCK + 1200);
     let table = cells(n);
-    let budget = Budget::new("R8::distinct", MemoryLimit::Available);
+    let budget = Budget::new("R8::deduplicate", MemoryLimit::Available);
     let mut by: Vec<Vec<&str>> = NAMES.map(|k| vec![k]).to_vec();
     by.extend([
         vec!["s", "d"],
@@ -108,7 +108,7 @@ fn the_first_rows_are_those_of_a_comparison_of_every_cell_whatever_the_hash() {
 #[test]
 fn no_row_has_no_first_row_and_no_column_makes_every_row_alike() {
     let def = def();
-    let budget = Budget::new("R8::distinct", MemoryLimit::Available);
+    let budget = Budget::new("R8::deduplicate", MemoryLimit::Available);
     for (n, by, want) in [(0, &NAMES[..], &[][..]), (0, &[], &[]), (3, &[], &[0])] {
         let table = cells(n);
         let keys = key_columns(Json::new(&table), &def, by).unwrap();

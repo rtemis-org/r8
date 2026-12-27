@@ -224,9 +224,9 @@ const OF_MANY_ROWS: [Word; 14] = [
     )
     .missing("It always gives a number, and takes no `skip_missing`."),
     word(
-        "n_unique",
+        "n_distinct",
         "the number of different values",
-        "labs |> summarize({sites: n_unique(site)})",
+        "labs |> summarize({sites: n_distinct(site)})",
     )
     .missing("All missing values together count as one. `skip_missing = true` leaves them out."),
     word(
@@ -739,7 +739,7 @@ mod tests {
 n 3 patients integer 2 3 3
 count 1 high integer 4
 n_missing 3 unknown integer 0 1 0
-n_unique 1 sites integer 3
+n_distinct 1 sites integer 3
 sum 3 total double 33.1 37.6 41
 mean 3 mean_crp double 16.55 18.8 13.66667
 median 3 middle double 16.55 18.8 12.7
@@ -826,7 +826,7 @@ each 1 age_mean double 55
             ("sum(crp + missing, skip_missing = true)", "0"),
             ("first(crp)", "4.2"),
             ("last(age)", "52"),
-            ("n_unique(crp)", "8"),
+            ("n_distinct(crp)", "8"),
             ("contains(site, \"NOR\")", "false"),
             ("contains(site, if crp > 0 { \"\" } else { site })", "true"),
             ("contains(site, site)", "true"),
@@ -845,7 +845,7 @@ each 1 age_mean double 55
             ("concat(visit) == \"2026-01-12\"", "true"),
             ("parse_double(\" 1e3 \") == 1000", "true"),
             ("parse_date(concat(visit)) == visit", "true"),
-            ("n_unique(crp, skip_missing = true)", "7"),
+            ("n_distinct(crp, skip_missing = true)", "7"),
         ] {
             let text = printed(&format!(
                 "labs |> set({{v: {calculation}}}) |> inspect(head = 1)"

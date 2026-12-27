@@ -87,11 +87,11 @@ test_that("each() selects by base type, name, and pattern; arguments by AND, val
 
 test_that("a grouped call leaves its keys out, and refuses a key named", {
   x <- wards()
-  s <- r8summarize(x, calcs(n_unique(each())), by = "ward")
-  expect_false("ward_n_unique" %in% names(s))
-  expect_identical(names(s)[1:2], c("ward", "level_n_unique"))
+  s <- r8summarize(x, calcs(n_distinct(each())), by = "ward")
+  expect_false("ward_n_distinct" %in% names(s))
+  expect_identical(names(s)[1:2], c("ward", "level_n_distinct"))
   expect_identical(
-    entry_code(r8summarize(x, calcs(n_unique(each("ward"))), by = "ward")),
+    entry_code(r8summarize(x, calcs(n_distinct(each("ward"))), by = "ward")),
     "each_key"
   )
 })

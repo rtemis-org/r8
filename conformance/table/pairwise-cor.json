@@ -86,7 +86,7 @@
     {
       "id": "each-pair",
       "description": "Each pair of the columns has a row, in the order of the names given.",
-      "op": "correlations",
+      "op": "pairwise_cor",
       "type": "tab::Lab",
       "input": {
         "$length": 4,
@@ -133,12 +133,12 @@
           "type": "R8::Raven",
           "document": {
             "$length": 3,
-            "x": [
+            "column_x": [
               "crp",
               "crp",
               "age"
             ],
-            "y": [
+            "column_y": [
               "age",
               "one",
               "one"
@@ -148,19 +148,19 @@
               null,
               null
             ],
-            "rows": [
+            "n_used": [
               4,
               4,
               4
             ],
             "$columns": {
-              "x": {
+              "column_x": {
                 "kind": "option",
                 "inner": {
                   "kind": "character"
                 }
               },
-              "y": {
+              "column_y": {
                 "kind": "option",
                 "inner": {
                   "kind": "character"
@@ -174,7 +174,7 @@
                   "infinite": true
                 }
               },
-              "rows": {
+              "n_used": {
                 "kind": "option",
                 "inner": {
                   "kind": "integer"
@@ -182,20 +182,20 @@
               }
             },
             "$order": [
-              "x",
-              "y",
+              "column_x",
+              "column_y",
               "correlation",
-              "rows"
+              "n_used"
             ]
           },
-          "hash": "sha256:e41a19020177a3b466c9b84dbd57c974bdd06965adc3ae2d141c99fcfa11dcf0"
+          "hash": "sha256:d4768d08e30d6022f3b43cc0733f1ab851c78e1d13ea2eb06e74464d9cb490d8"
         }
       }
     },
     {
       "id": "a-missing-cell",
       "description": "A missing cell makes the correlation missing.",
-      "op": "correlations",
+      "op": "pairwise_cor",
       "type": "tab::Lab",
       "input": {
         "$length": 4,
@@ -241,26 +241,26 @@
           "type": "R8::Raven",
           "document": {
             "$length": 1,
-            "x": [
+            "column_x": [
               "age"
             ],
-            "y": [
+            "column_y": [
               "wbc"
             ],
             "correlation": [
               null
             ],
-            "rows": [
+            "n_used": [
               4
             ],
             "$columns": {
-              "x": {
+              "column_x": {
                 "kind": "option",
                 "inner": {
                   "kind": "character"
                 }
               },
-              "y": {
+              "column_y": {
                 "kind": "option",
                 "inner": {
                   "kind": "character"
@@ -274,7 +274,7 @@
                   "infinite": true
                 }
               },
-              "rows": {
+              "n_used": {
                 "kind": "option",
                 "inner": {
                   "kind": "integer"
@@ -282,20 +282,20 @@
               }
             },
             "$order": [
-              "x",
-              "y",
+              "column_x",
+              "column_y",
               "correlation",
-              "rows"
+              "n_used"
             ]
           },
-          "hash": "sha256:b7afad3deb1b9abbf89d3070d3d24e6fc863d77fd0aa2915949e0e834c459634"
+          "hash": "sha256:c14167df64b3245d0f686839ccec8d5b722f09c49949c36184bcbe18999d20b9"
         }
       }
     },
     {
       "id": "a-missing-cell-left-out",
       "description": "The row of the missing cell is left out of its pairs alone.",
-      "op": "correlations",
+      "op": "pairwise_cor",
       "type": "tab::Lab",
       "input": {
         "$length": 4,
@@ -343,12 +343,12 @@
           "type": "R8::Raven",
           "document": {
             "$length": 3,
-            "x": [
+            "column_x": [
               "age",
               "age",
               "wbc"
             ],
-            "y": [
+            "column_y": [
               "wbc",
               "crp",
               "crp"
@@ -358,19 +358,19 @@
               1.0,
               0.5
             ],
-            "rows": [
+            "n_used": [
               3,
               4,
               3
             ],
             "$columns": {
-              "x": {
+              "column_x": {
                 "kind": "option",
                 "inner": {
                   "kind": "character"
                 }
               },
-              "y": {
+              "column_y": {
                 "kind": "option",
                 "inner": {
                   "kind": "character"
@@ -384,7 +384,7 @@
                   "infinite": true
                 }
               },
-              "rows": {
+              "n_used": {
                 "kind": "option",
                 "inner": {
                   "kind": "integer"
@@ -392,20 +392,20 @@
               }
             },
             "$order": [
-              "x",
-              "y",
+              "column_x",
+              "column_y",
               "correlation",
-              "rows"
+              "n_used"
             ]
           },
-          "hash": "sha256:1b54369a9a3c41322c42279e58433ec9b67db8e88f3f262959dc523de8318337"
+          "hash": "sha256:2e9845c8e30cd8b67b15f52bacab6ea6db82a004a1a5e78d30742ee3a83df710"
         }
       }
     },
     {
       "id": "a-nan",
       "description": "A `NaN` makes the correlation `NaN`, and a missing cell beside it makes it missing.",
-      "op": "correlations",
+      "op": "pairwise_cor",
       "type": "tab::Lab",
       "input": {
         "$length": 4,
@@ -452,12 +452,12 @@
           "type": "R8::Raven",
           "document": {
             "$length": 3,
-            "x": [
+            "column_x": [
               "age",
               "age",
               "crp"
             ],
-            "y": [
+            "column_y": [
               "crp",
               "wbc",
               "wbc"
@@ -467,19 +467,19 @@
               null,
               null
             ],
-            "rows": [
+            "n_used": [
               4,
               4,
               4
             ],
             "$columns": {
-              "x": {
+              "column_x": {
                 "kind": "option",
                 "inner": {
                   "kind": "character"
                 }
               },
-              "y": {
+              "column_y": {
                 "kind": "option",
                 "inner": {
                   "kind": "character"
@@ -493,7 +493,7 @@
                   "infinite": true
                 }
               },
-              "rows": {
+              "n_used": {
                 "kind": "option",
                 "inner": {
                   "kind": "integer"
@@ -501,20 +501,20 @@
               }
             },
             "$order": [
-              "x",
-              "y",
+              "column_x",
+              "column_y",
               "correlation",
-              "rows"
+              "n_used"
             ]
           },
-          "hash": "sha256:bc4454b01f837ff38e44051ada59cf9d72e8e1462fce809811f18985aaa1593a"
+          "hash": "sha256:8cca8cb53b951ea8a981f62a3d456b2ddcadc440c351cad1aeb6715faa8340e9"
         }
       }
     },
     {
       "id": "a-nan-left-out",
       "description": "`skip_missing` leaves out a `NaN` too.",
-      "op": "correlations",
+      "op": "pairwise_cor",
       "type": "tab::Lab",
       "input": {
         "$length": 4,
@@ -561,26 +561,26 @@
           "type": "R8::Raven",
           "document": {
             "$length": 1,
-            "x": [
+            "column_x": [
               "age"
             ],
-            "y": [
+            "column_y": [
               "crp"
             ],
             "correlation": [
               1.0
             ],
-            "rows": [
+            "n_used": [
               3
             ],
             "$columns": {
-              "x": {
+              "column_x": {
                 "kind": "option",
                 "inner": {
                   "kind": "character"
                 }
               },
-              "y": {
+              "column_y": {
                 "kind": "option",
                 "inner": {
                   "kind": "character"
@@ -594,7 +594,7 @@
                   "infinite": true
                 }
               },
-              "rows": {
+              "n_used": {
                 "kind": "option",
                 "inner": {
                   "kind": "integer"
@@ -602,20 +602,20 @@
               }
             },
             "$order": [
-              "x",
-              "y",
+              "column_x",
+              "column_y",
               "correlation",
-              "rows"
+              "n_used"
             ]
           },
-          "hash": "sha256:920e793b735c68b12c4ba25dba8ada65e2f59e6098d437bbc32d7dcf6e5c6115"
+          "hash": "sha256:57e1879175abbb782fbca2aaf77a4d31ae02d8b98b4a4913ad991dee0ceb8ee7"
         }
       }
     },
     {
       "id": "one-row-left",
       "description": "One row has no correlation.",
-      "op": "correlations",
+      "op": "pairwise_cor",
       "type": "tab::Lab",
       "input": {
         "$length": 4,
@@ -662,26 +662,26 @@
           "type": "R8::Raven",
           "document": {
             "$length": 1,
-            "x": [
+            "column_x": [
               "age"
             ],
-            "y": [
+            "column_y": [
               "wbc"
             ],
             "correlation": [
               null
             ],
-            "rows": [
+            "n_used": [
               1
             ],
             "$columns": {
-              "x": {
+              "column_x": {
                 "kind": "option",
                 "inner": {
                   "kind": "character"
                 }
               },
-              "y": {
+              "column_y": {
                 "kind": "option",
                 "inner": {
                   "kind": "character"
@@ -695,7 +695,7 @@
                   "infinite": true
                 }
               },
-              "rows": {
+              "n_used": {
                 "kind": "option",
                 "inner": {
                   "kind": "integer"
@@ -703,20 +703,20 @@
               }
             },
             "$order": [
-              "x",
-              "y",
+              "column_x",
+              "column_y",
               "correlation",
-              "rows"
+              "n_used"
             ]
           },
-          "hash": "sha256:c443ff23896d991a578d477e5ccb8626619c82e619fa3abbe2df81415af9e2d0"
+          "hash": "sha256:04106550af9a2a9f4a5b7461cf21ac84794a6a9314c3bcd95ab9ae9d383a1847"
         }
       }
     },
     {
       "id": "by-ranks",
       "description": "The ranks rise with the numbers, whatever their distances.",
-      "op": "correlations",
+      "op": "pairwise_cor",
       "type": "tab::Lab",
       "input": {
         "$length": 4,
@@ -756,33 +756,33 @@
           "age",
           "crp"
         ],
-        "method": "spearman"
+        "coefficient": "spearman"
       },
       "expect": {
         "value": {
           "type": "R8::Raven",
           "document": {
             "$length": 1,
-            "x": [
+            "column_x": [
               "age"
             ],
-            "y": [
+            "column_y": [
               "crp"
             ],
             "correlation": [
               1.0
             ],
-            "rows": [
+            "n_used": [
               4
             ],
             "$columns": {
-              "x": {
+              "column_x": {
                 "kind": "option",
                 "inner": {
                   "kind": "character"
                 }
               },
-              "y": {
+              "column_y": {
                 "kind": "option",
                 "inner": {
                   "kind": "character"
@@ -796,7 +796,7 @@
                   "infinite": true
                 }
               },
-              "rows": {
+              "n_used": {
                 "kind": "option",
                 "inner": {
                   "kind": "integer"
@@ -804,20 +804,20 @@
               }
             },
             "$order": [
-              "x",
-              "y",
+              "column_x",
+              "column_y",
               "correlation",
-              "rows"
+              "n_used"
             ]
           },
-          "hash": "sha256:a02447b9007e4c79b681ed61f333ecc5de46baf52ad695c1b8707c567d98a808"
+          "hash": "sha256:c41e19c00c5f206c93c5a5df0709933821e1b4dfee608e171eeb46b349e72bae"
         }
       }
     },
     {
       "id": "an-infinite-number",
       "description": "An infinite number has no mean, so the correlation of the numbers is `NaN`.",
-      "op": "correlations",
+      "op": "pairwise_cor",
       "type": "tab::Lab",
       "input": {
         "$length": 4,
@@ -863,26 +863,26 @@
           "type": "R8::Raven",
           "document": {
             "$length": 1,
-            "x": [
+            "column_x": [
               "age"
             ],
-            "y": [
+            "column_y": [
               "crp"
             ],
             "correlation": [
               "NaN"
             ],
-            "rows": [
+            "n_used": [
               4
             ],
             "$columns": {
-              "x": {
+              "column_x": {
                 "kind": "option",
                 "inner": {
                   "kind": "character"
                 }
               },
-              "y": {
+              "column_y": {
                 "kind": "option",
                 "inner": {
                   "kind": "character"
@@ -896,7 +896,7 @@
                   "infinite": true
                 }
               },
-              "rows": {
+              "n_used": {
                 "kind": "option",
                 "inner": {
                   "kind": "integer"
@@ -904,20 +904,20 @@
               }
             },
             "$order": [
-              "x",
-              "y",
+              "column_x",
+              "column_y",
               "correlation",
-              "rows"
+              "n_used"
             ]
           },
-          "hash": "sha256:37311f52dece96db6fe775a1b8585e457daad6423a96af34277fc61f488ebcd6"
+          "hash": "sha256:f7b26df3ff4889bd4b37de0fd59ad0430800182881480c0257f2ab3a631ffbae"
         }
       }
     },
     {
       "id": "equal-numbers-by-ranks",
       "description": "Equal numbers have the mean of their ranks: 1.5, 1.5, 3.5, and 3.5 for both columns.",
-      "op": "correlations",
+      "op": "pairwise_cor",
       "type": "tab::Lab",
       "input": {
         "$length": 4,
@@ -957,33 +957,33 @@
           "age",
           "crp"
         ],
-        "method": "spearman"
+        "coefficient": "spearman"
       },
       "expect": {
         "value": {
           "type": "R8::Raven",
           "document": {
             "$length": 1,
-            "x": [
+            "column_x": [
               "age"
             ],
-            "y": [
+            "column_y": [
               "crp"
             ],
             "correlation": [
               -1.0
             ],
-            "rows": [
+            "n_used": [
               4
             ],
             "$columns": {
-              "x": {
+              "column_x": {
                 "kind": "option",
                 "inner": {
                   "kind": "character"
                 }
               },
-              "y": {
+              "column_y": {
                 "kind": "option",
                 "inner": {
                   "kind": "character"
@@ -997,7 +997,7 @@
                   "infinite": true
                 }
               },
-              "rows": {
+              "n_used": {
                 "kind": "option",
                 "inner": {
                   "kind": "integer"
@@ -1005,20 +1005,20 @@
               }
             },
             "$order": [
-              "x",
-              "y",
+              "column_x",
+              "column_y",
               "correlation",
-              "rows"
+              "n_used"
             ]
           },
-          "hash": "sha256:6bf030ee9399343dd22a6d7c45c14dd5ef369f712b58aefa5c01969325d0cce2"
+          "hash": "sha256:0c09144dfaa6c54f0bde6a2ae4416d1f1f40de6d2fb63999b32638fe4be70133"
         }
       }
     },
     {
       "id": "ranks-of-the-rows-left",
       "description": "The ranks are those of the rows that a pair reads.",
-      "op": "correlations",
+      "op": "pairwise_cor",
       "type": "tab::Lab",
       "input": {
         "$length": 4,
@@ -1058,7 +1058,7 @@
           "age",
           "wbc"
         ],
-        "method": "spearman",
+        "coefficient": "spearman",
         "skip_missing": true
       },
       "expect": {
@@ -1066,26 +1066,26 @@
           "type": "R8::Raven",
           "document": {
             "$length": 1,
-            "x": [
+            "column_x": [
               "age"
             ],
-            "y": [
+            "column_y": [
               "wbc"
             ],
             "correlation": [
               0.5
             ],
-            "rows": [
+            "n_used": [
               3
             ],
             "$columns": {
-              "x": {
+              "column_x": {
                 "kind": "option",
                 "inner": {
                   "kind": "character"
                 }
               },
-              "y": {
+              "column_y": {
                 "kind": "option",
                 "inner": {
                   "kind": "character"
@@ -1099,7 +1099,7 @@
                   "infinite": true
                 }
               },
-              "rows": {
+              "n_used": {
                 "kind": "option",
                 "inner": {
                   "kind": "integer"
@@ -1107,20 +1107,20 @@
               }
             },
             "$order": [
-              "x",
-              "y",
+              "column_x",
+              "column_y",
               "correlation",
-              "rows"
+              "n_used"
             ]
           },
-          "hash": "sha256:9deff4ec509f02a839629baac13a817ee9ed2b5d8ecee87b920d2639b53cd82f"
+          "hash": "sha256:b920254e7ff3a30d7d2fe76db3ec0ec010aedd4096a97db69f736453f26f6603"
         }
       }
     },
     {
       "id": "one-column",
       "description": "One column has no pair.",
-      "op": "correlations",
+      "op": "pairwise_cor",
       "type": "tab::Lab",
       "input": {
         "$length": 4,
@@ -1165,18 +1165,18 @@
           "type": "R8::Raven",
           "document": {
             "$length": 0,
-            "x": [],
-            "y": [],
+            "column_x": [],
+            "column_y": [],
             "correlation": [],
-            "rows": [],
+            "n_used": [],
             "$columns": {
-              "x": {
+              "column_x": {
                 "kind": "option",
                 "inner": {
                   "kind": "character"
                 }
               },
-              "y": {
+              "column_y": {
                 "kind": "option",
                 "inner": {
                   "kind": "character"
@@ -1190,7 +1190,7 @@
                   "infinite": true
                 }
               },
-              "rows": {
+              "n_used": {
                 "kind": "option",
                 "inner": {
                   "kind": "integer"
@@ -1198,20 +1198,20 @@
               }
             },
             "$order": [
-              "x",
-              "y",
+              "column_x",
+              "column_y",
               "correlation",
-              "rows"
+              "n_used"
             ]
           },
-          "hash": "sha256:8d925dfd006835f6f6b1d0a484d0125601184cbfb5c85f73c7626bfc8b8e6af1"
+          "hash": "sha256:d071a756ff4ca08a1506f326c5f66008a918f8b3873751cf1cedc6f43ecd1bfb"
         }
       }
     },
     {
       "id": "a-factor",
       "description": "A column that holds no numbers is refused.",
-      "op": "correlations",
+      "op": "pairwise_cor",
       "type": "tab::Lab",
       "input": {
         "$length": 4,
@@ -1252,7 +1252,7 @@
           "site"
         ],
         "syntax": "R",
-        "function": "R8::correlations",
+        "function": "R8::pairwise_cor",
         "arguments": {
           "columns": "columns"
         }
@@ -1272,7 +1272,7 @@
     {
       "id": "a-name-twice",
       "description": "A column given twice in `columns` is refused.",
-      "op": "correlations",
+      "op": "pairwise_cor",
       "type": "tab::Lab",
       "input": {
         "$length": 4,
@@ -1314,7 +1314,7 @@
           "age"
         ],
         "syntax": "R",
-        "function": "R8::correlations",
+        "function": "R8::pairwise_cor",
         "arguments": {
           "columns": "columns"
         }

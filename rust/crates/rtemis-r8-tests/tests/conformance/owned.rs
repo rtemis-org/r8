@@ -26,7 +26,7 @@ use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::rules::calc::{Naming, NotComputed, expand, selection, selection_of_items};
 use rtemis_r8::rules::each::{Expanded as Column, SelectItem};
-use rtemis_r8::table::correlation::CorrelationMethod;
+use rtemis_r8::table::correlation::Coefficient;
 use rtemis_r8::table::owned::{
     Assignment, Classes, ColumnDistribution, ColumnNames, ConvertOptions, Group, Notes,
     OwnedColumn, OwnedView, SampleGroups, Settings, Table, TableError, Values,
@@ -456,7 +456,8 @@ fn kept(op: &str, x: &Table, options: &Value) -> Result<(Table, Notes), Refused>
             None => None,
         },
         ("sort", _, _) => None,
-        ("distinct" | "correlations", _, _) => given.as_array().map(|_| strings(given)),
+        ("deduplicate", _, _) => (options.get("by")).map(strings),
+        ("pairwise_cor", _, _) => Some(strings(given)),
         (_, Some(each), _) => {
             let each = logic(each);
             let (at, _) = selection(OwnedView::new(x), x.table_type().def(), &each).unwrap();
@@ -506,17 +507,17 @@ fn kept(op: &str, x: &Table, options: &Value) -> Result<(Table, Notes), Refused>
             let down: Vec<&str> = down.iter().map(|n| &**n).collect();
             return x.sort(&by, &down, &settings).map_err(code);
         }
-        "correlations" => {
-            let method = match options["method"].as_str() {
-                Some("spearman") => CorrelationMethod::Spearman,
-                _ => CorrelationMethod::Pearson,
+        "pairwise_cor" => {
+            let coefficient = match options["coefficient"].as_str() {
+                Some("spearman") => Coefficient::Spearman,
+                _ => Coefficient::Pearson,
             };
             let skip_missing = options["skip_missing"] == true;
             return x
-                .correlations(&columns.unwrap(), method, skip_missing, &settings)
+                .pairwise_cor(&columns.unwrap(), coefficient, skip_missing, &settings)
                 .map_err(code);
         }
-        "distinct" => return x.distinct(columns.as_deref(), &settings).map_err(code),
+        "deduplicate" => return x.deduplicate(columns.as_deref(), &settings).map_err(code),
         "take" => serde_json::from_value(options["rows"].clone()).unwrap(),
         _ => {
             let rows = options.get("i");
@@ -875,7 +876,7 @@ fn run(
         }
     }
     match op {
-        "index" | "take" | "select" | "drop" | "sort" | "distinct" | "correlations" => {
+        "index" | "take" | "select" | "drop" | "sort" | "deduplicate" | "pairwise_cor" => {
             kept_differs(op, x, docs, case)
         }
         "rows_at_extremes" | "rows_sampled" => positions_differ(op, x, case),

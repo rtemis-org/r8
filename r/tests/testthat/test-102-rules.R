@@ -168,7 +168,7 @@ test_that("abs(), sum(), nchar(), and min() and max() of a vector evaluate", {
   })
 })
 
-test_that("sd(), quantile(), n_unique(), na_count(), first(), and last() of a vector evaluate", {
+test_that("sd(), quantile(), n_distinct(), na_count(), first(), and last() of a vector evaluate", {
   declare_in("rulesspread", {
     S <- new_struct(
       "S",
@@ -180,7 +180,7 @@ test_that("sd(), quantile(), n_unique(), na_count(), first(), and last() of a ve
       rules = list(
         rule(sd(p) <= 2, id = "SD"),
         rule(quantile(p, 0.9) <= 10, id = "Q90"),
-        rule(n_unique(s) == length(s), id = "DISTINCT"),
+        rule(n_distinct(s) == length(s), id = "DISTINCT"),
         rule(na_count(c) == 0, id = "COMPLETE"),
         rule(first(c) <= last(c), id = "ORDER")
       )

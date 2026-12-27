@@ -3555,7 +3555,7 @@
         "entries": [
           {
             "expr": {
-              "n_unique": [
+              "n_distinct": [
                 {
                   "each": [
                     "names",
@@ -3577,7 +3577,7 @@
         "errors": [
           {
             "code": "each_key",
-            "path": "/n_unique/0/each/1/0"
+            "path": "/n_distinct/0/each/1/0"
           }
         ]
       }
@@ -7300,7 +7300,7 @@
     },
     {
       "id": "spread-position-and-counts-by-a-factor",
-      "description": "`sd`, `var`, `quantile` (R's type 7), `n_unique`, `na_count`, `first`, and `last` by group: `sd` and `var` of one value are missing; `n_unique` counts the missing cells as one value, and `na_rm` leaves them out; without `na_rm`, a missing first or last cell is the value; `first` and `last` keep the operand's kind and unit.",
+      "description": "`sd`, `var`, `quantile` (R's type 7), `n_distinct`, `na_count`, `first`, and `last` by group: `sd` and `var` of one value are missing; `n_distinct` counts the missing cells as one value, and `na_rm` leaves them out; without `na_rm`, a missing first or last cell is the value; `first` and `last` keep the operand's kind and unit.",
       "op": "summarize",
       "type": "ns::Visits",
       "input": {
@@ -7417,7 +7417,7 @@
           {
             "name": "sexes",
             "expr": {
-              "n_unique": [{
+              "n_distinct": [{
                 "val": [
                   "sex"
                 ]
@@ -7427,7 +7427,7 @@
           {
             "name": "sbp_values",
             "expr": {
-              "n_unique": [{
+              "n_distinct": [{
                 "val": [
                   "sbp"
                 ]
@@ -7437,7 +7437,7 @@
           {
             "name": "sbp_values_rm",
             "expr": {
-              "n_unique": [{
+              "n_distinct": [{
                 "na_rm": [{
                   "val": [
                     "sbp"
@@ -7952,7 +7952,7 @@
     },
     {
       "id": "spread-position-and-counts-of-no-rows",
-      "description": "Of no rows: `sd`, `quantile`, `first`, and `last` are missing, of the operand's kind, and `n_unique` and `na_count` are 0.",
+      "description": "Of no rows: `sd`, `quantile`, `first`, and `last` are missing, of the operand's kind, and `n_distinct` and `na_count` are 0.",
       "op": "summarize",
       "type": "ns::Visits",
       "input": {
@@ -7993,7 +7993,7 @@
           {
             "name": "sexes",
             "expr": {
-              "n_unique": [{
+              "n_distinct": [{
                 "val": [
                   "sex"
                 ]
@@ -8179,7 +8179,7 @@
           {
             "name": "sexes",
             "expr": {
-              "n_unique": [{
+              "n_distinct": [{
                 "val": [
                   "sex"
                 ]
@@ -8710,7 +8710,7 @@
     },
     {
       "id": "n-unique-of-nan",
-      "description": "`NaN` is missing to `na_count` and `na_rm`, as to `is.na()`, and a distinct value apart from the missing cells to `n_unique`, as to `unique()`.",
+      "description": "`NaN` is missing to `na_count` and `na_rm`, as to `is.na()`, and a distinct value apart from the missing cells to `n_distinct`, as to `unique()`.",
       "op": "summarize",
       "type": "ns::Readings",
       "input": {
@@ -8733,7 +8733,7 @@
           {
             "name": "values",
             "expr": {
-              "n_unique": [{
+              "n_distinct": [{
                 "val": [
                   "k"
                 ]
@@ -8743,7 +8743,7 @@
           {
             "name": "present",
             "expr": {
-              "n_unique": [{
+              "n_distinct": [{
                 "na_rm": [{
                   "val": [
                     "k"

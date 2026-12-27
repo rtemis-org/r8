@@ -26,9 +26,9 @@ fn shown(x: &[f64]) -> Vec<Option<String>> {
         .collect()
 }
 
-fn of(x: &[f64], y: &[f64], method: CorrelationMethod, skip: bool) -> Correlation {
-    let [x, y] = [x, y].map(|x| Correlated::new(x.into(), method, 1).unwrap());
-    correlation(&x, &y, method, skip, 1).unwrap()
+fn of(x: &[f64], y: &[f64], coefficient: Coefficient, skip: bool) -> Correlation {
+    let [x, y] = [x, y].map(|x| Correlated::new(x.into(), coefficient, 1).unwrap());
+    correlation(&x, &y, coefficient, skip, 1).unwrap()
 }
 
 /// The Pearson correlation by its definition.
@@ -75,7 +75,7 @@ fn the_rank_of_a_cell_counts_the_cells_below_it_and_half_of_its_equals() {
 
 #[test]
 fn a_correlation_is_that_of_its_definition() {
-    use CorrelationMethod::{Pearson, Spearman};
+    use Coefficient::{Pearson, Spearman};
     for n in [2, 7, 8, 9, 1_000, 4_099] {
         let x = numbers(n, 1 << 20, 3);
         let noise = numbers(n, 1 << 20, 11);
@@ -103,21 +103,19 @@ fn a_correlation_is_that_of_its_definition() {
 #[test]
 fn numbers_near_the_limits_of_a_double_have_the_correlation_of_their_multiples() {
     let (x, y) = (numbers(500, 1_000, 5), numbers(500, 1_000, 9));
-    let want = of(&x, &y, CorrelationMethod::Pearson, false).value.unwrap();
+    let want = of(&x, &y, Coefficient::Pearson, false).value.unwrap();
     for by in [2f64.powi(1_013), 2f64.powi(-1_000) * 2f64.powi(-60), 1e-200] {
         let far: Vec<f64> = x.iter().map(|v| v * by).collect();
-        let found = of(&far, &y, CorrelationMethod::Pearson, false)
-            .value
-            .unwrap();
+        let found = of(&far, &y, Coefficient::Pearson, false).value.unwrap();
         assert!((found - want).abs() < 1e-12, "{by}: {found} and {want}");
     }
 }
 
 #[test]
 fn a_correlation_that_does_not_exist_is_missing() {
-    use CorrelationMethod::{Pearson, Spearman};
-    for method in [Pearson, Spearman] {
-        let missing = |x: &[f64], y: &[f64]| of(x, y, method, false).value.is_none();
+    use Coefficient::{Pearson, Spearman};
+    for coefficient in [Pearson, Spearman] {
+        let missing = |x: &[f64], y: &[f64]| of(x, y, coefficient, false).value.is_none();
         assert!(missing(&[], &[]));
         assert!(missing(&[1.0], &[2.0]));
         // 0.1 added 3 times and divided by 3 is another double than 0.1.
@@ -138,26 +136,26 @@ fn a_correlation_that_does_not_exist_is_missing() {
 
 #[test]
 fn a_missing_cell_leaves_its_row_out_where_the_call_skips_it() {
-    use CorrelationMethod::{Pearson, Spearman};
+    use Coefficient::{Pearson, Spearman};
     let x = [1.0, NA, 3.0, 4.0, 9.0, 5.0];
     let y = [2.0, 1.0, 5.0, f64::NAN, 4.0, 4.0];
     let rows = [0, 2, 4, 5];
     let kept = |x: &[f64]| rows.map(|i| x[i]);
-    for method in [Pearson, Spearman] {
+    for coefficient in [Pearson, Spearman] {
         // Missing comes before `NaN`.
         assert_eq!(
-            of(&x, &y, method, false),
+            of(&x, &y, coefficient, false),
             Correlation {
                 value: None,
                 rows: 6
             }
         );
-        let nan = of(&y, &y, method, false);
+        let nan = of(&y, &y, coefficient, false);
         assert!(nan.value.unwrap().is_nan());
-        let whole = of(&kept(&x), &kept(&y), method, false);
-        assert_eq!(of(&x, &y, method, true), whole);
+        let whole = of(&kept(&x), &kept(&y), coefficient, false);
+        assert_eq!(of(&x, &y, coefficient, true), whole);
         assert_eq!(whole.rows, 4);
-        let none = of(&[NA, 1.0], &[1.0, NA], method, true);
+        let none = of(&[NA, 1.0], &[1.0, NA], coefficient, true);
         assert_eq!(
             none,
             Correlation {

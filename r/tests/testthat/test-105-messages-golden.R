@@ -379,7 +379,7 @@ golden_recipes <- function() {
         rules = list(
           rule(sd(p) <= 2, id = "SD"),
           rule(quantile(p, 0.9) <= 10, id = "Q90"),
-          rule(n_unique(s) == length(s), id = "DISTINCT"),
+          rule(n_distinct(s) == length(s), id = "DISTINCT"),
           rule(na_count(c) == 0, id = "COMPLETE"),
           rule(first(c) <= last(c), id = "ORDER")
         )

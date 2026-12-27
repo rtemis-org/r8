@@ -1866,7 +1866,7 @@ mod tests {
         for w in ["median", "sd", "var", "quantile"] {
             assert_eq!(word_namespace(w), "stats");
         }
-        for w in ["sum", "mean", "is.na", "n_unique"] {
+        for w in ["sum", "mean", "is.na", "n_distinct"] {
             assert_eq!(word_namespace(w), "base");
         }
     }

@@ -558,7 +558,7 @@ operator_tags! {
     20 NonIncreasing, 21 NonDecreasing, 22 Floor, 23 Ceiling, 24 Round, 25 Nrow, 26 Ncol,
     27 Dim, 28 IsNull, 29 IsVariant, 30 Levels, 31 All, 32 Any, 33 If, 34 And, 35 Or, 36 Abs,
     37 Sum, 38 Nchar, 39 Mean, 40 Pmin, 41 Pmax, 42 Sqrt, 43 Log, 44 Exp, 45 IsNa, 46 Pow, 47 N,
-    48 Count, 49 Median, 50 NaRm, 51 Each, 52 Call, 53 Sd, 54 Variance, 55 Quantile, 56 NUnique,
+    48 Count, 49 Median, 50 NaRm, 51 Each, 52 Call, 53 Sd, 54 Variance, 55 Quantile, 56 NDistinct,
     57 NaCount, 58 First, 59 Last, 60 Log10, 61 Log2, 62 Log1p, 63 Sign, 64 Trunc, 65 IsFinite,
     66 Coalesce, 67 InBounds, 68 Disjoint, 69 AsInteger, 70 AsDouble, 71 FloorDiv,
     72 Colnames, 73 Rownames, 74 IsSubsequence,

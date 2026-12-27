@@ -2469,12 +2469,12 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
         Op::N | Op::Count => Err(Box::new(EvalError::Misplaced(Misplaced::Aggregate(
             op.operator(),
         )))),
-        Op::NUnique | Op::NaCount | Op::First | Op::Last => {
+        Op::NDistinct | Op::NaCount | Op::First | Op::Last => {
             let Scalar::Array(xs) = &a[0] else {
                 return Err(operand_error(op.operator(), Takes::Array, &a[0]));
             };
             match op {
-                Op::NUnique => Ok(Scalar::Num(distinct(xs, op.operator())? as f64)),
+                Op::NDistinct => Ok(Scalar::Num(distinct(xs, op.operator())? as f64)),
                 Op::NaCount => Ok(Scalar::Num(
                     xs.iter().filter(|x| missing_element(x)).count() as f64,
                 )),
@@ -2644,21 +2644,21 @@ mod tests {
         assert_eq!(size_of::<Failure>(), size_of::<usize>());
     }
 
-    /// `n_unique()` keys the elements of nested arrays as it keys an array's
+    /// `n_distinct()` keys the elements of nested arrays as it keys an array's
     /// own: `-0` is `0`, and a missing double is `null`; an element without a
     /// scalar reading is refused.
     #[test]
-    fn n_unique_keys_nested_arrays_and_refuses_an_element_without_a_reading() {
+    fn n_distinct_keys_nested_arrays_and_refuses_an_element_without_a_reading() {
         use super::{Scalar, distinct};
         use crate::ir::Operator;
         let nested = |x: Scalar| Scalar::Array(vec![x]);
         let na = f64::from_bits(0x7FF0_0000_0000_07A2);
         let xs = [nested(Scalar::Num(-0.0)), nested(Scalar::Num(0.0))];
-        assert_eq!(distinct(&xs, Operator::NUnique).ok(), Some(1));
+        assert_eq!(distinct(&xs, Operator::NDistinct).ok(), Some(1));
         let xs = [nested(Scalar::Num(na)), nested(Scalar::Null)];
-        assert_eq!(distinct(&xs, Operator::NUnique).ok(), Some(1));
+        assert_eq!(distinct(&xs, Operator::NDistinct).ok(), Some(1));
         let map = Scalar::Other(super::semi_map());
-        assert!(distinct(&[map.clone(), map], Operator::NUnique).is_err());
+        assert!(distinct(&[map.clone(), map], Operator::NDistinct).is_err());
     }
 
     /// A value of unknown type reads by its kind, and a problem of its form

@@ -4,7 +4,7 @@
 //!
 //! A cell that no row gives is missing where the call gives no `fill`, or,
 //! with aggregates, takes the entry's aggregate of no rows, which is missing
-//! for every entry but `n()`, `count()`, `sum()`, `n_unique()`, and
+//! for every entry but `n()`, `count()`, `sum()`, `n_distinct()`, and
 //! `na_count()`. A new column that holds such a cell stores the optional form
 //! of the type of its value column, or of its entry where the entry states a
 //! type that admits no missing cell. The message lists those columns, by

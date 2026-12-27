@@ -758,7 +758,8 @@ pub fn is_expression_function(name: &str) -> bool {
 /// `(the name of a function of another language, r8's function, the order of the
 /// arguments, the arguments of a call of the other one) -> r8's function and its
 /// arguments`: `grepl` of `("a", x)` gives `matches` and `(x, "a")`, and `contains`
-/// where the call states `fixed = TRUE`. No arguments where another one has a name,
+/// where the call states `fixed = TRUE`. An aggregate keeps `skip_missing = true`. No
+/// arguments where another one has a name,
 /// which r8's function may lack, and where a replacement has no translation
 /// ([`foreign_replacement()`]).
 fn translated(
@@ -773,10 +774,14 @@ fn translated(
         _ => false,
     };
     let mut op = op;
+    let mut skips: Option<SourceSpan> = None;
     let mut out = Vec::with_capacity(args.len());
     for a in args {
         match a.name.as_deref() {
             None => out.push(a.value.0),
+            Some(n) if na_rm_word(n).is_some() && is_na_rm_allowed(op) && is_true(&a.value.0) => {
+                skips = Some(a.at);
+            }
             Some("fixed") if op == Operator::Matches && is_true(&a.value.0) => {
                 op = Operator::Contains;
             }
@@ -817,6 +822,13 @@ fn translated(
             }
             None => out.clear(),
         }
+    }
+    if let Some(at) = skips.filter(|_| !out.is_empty()) {
+        let kind = ParsedExprKind::Call {
+            op: Operator::NaRm,
+            args: out.into(),
+        };
+        out = vec![ParsedExpr::new(kind, at)];
     }
     (op, out)
 }

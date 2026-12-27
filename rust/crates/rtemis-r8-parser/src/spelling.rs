@@ -88,7 +88,7 @@ pub fn is_r8_parentheses_required(
 
 /// Whether the aggregate `op` takes `na_rm`, which leaves out the missing
 /// cells of its operands: `sum`, `mean`, `median`, `min`, `max`, `count`,
-/// `sd`, `variance`, `quantile`, `n_unique`, `first`, and `last`.
+/// `sd`, `variance`, `quantile`, `n_distinct`, `first`, and `last`.
 pub fn is_na_rm_allowed(op: Operator) -> bool {
     matches!(
         op,
@@ -101,7 +101,7 @@ pub fn is_na_rm_allowed(op: Operator) -> bool {
             | Operator::Sd
             | Operator::Variance
             | Operator::Quantile
-            | Operator::NUnique
+            | Operator::NDistinct
             | Operator::First
             | Operator::Last
     )
@@ -153,7 +153,8 @@ pub enum ArgumentOrder {
 }
 
 /// The functions of R, its packages, Python, and SQL that search, trim, replace, extract, read,
-/// or join strings, count their characters, or change their case, in code-point order, each with
+/// or join strings, count their characters, or change their case, and those of Python that
+/// count distinct values, in code-point order, each with
 /// r8's function of the same task and the order of its arguments.
 const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
     use ArgumentOrder::{Other, Same, StringLast};
@@ -173,6 +174,8 @@ const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
         ("len_chars", O::Nchar, Same),
         ("lower", O::ToLowercase, Same),
         ("mdy", O::ParseDate, Other),
+        ("n_unique", O::NDistinct, Same),
+        ("nunique", O::NDistinct, Same),
         ("paste", O::Cat, Other),
         ("paste0", O::Cat, Same),
         ("regexp_extract", O::ExtractMatch, Other),
@@ -304,7 +307,7 @@ fn is_function(op: Operator) -> bool {
         | O::Sd
         | O::Variance
         | O::Quantile
-        | O::NUnique
+        | O::NDistinct
         | O::NaCount
         | O::First
         | O::Last

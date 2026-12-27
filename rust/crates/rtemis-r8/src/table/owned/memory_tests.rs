@@ -158,8 +158,8 @@ fn aggregates() -> Vec<Logic> {
         "max(at)",
         "median(r)",
         "sd(r + 1)",
-        "n_unique(s)",
-        "n_unique(r)",
+        "n_distinct(s)",
+        "n_distinct(r)",
         "last(s)",
         "n_missing(t1)",
     ]

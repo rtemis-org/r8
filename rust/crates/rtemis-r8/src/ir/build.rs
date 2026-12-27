@@ -1442,7 +1442,8 @@ pub fn has_counterpart(name: &str) -> bool {
 
 /// `(a function of R, its arguments with their names) -> the call of the dialect
 /// that does its task` ([`rtemis_r8_parser::foreign_function()`]): `grepl("a", x)`
-/// gives `matches(x, "a")`, and with `fixed = TRUE`, `contains(x, "a")`. `None`
+/// gives `matches(x, "a")`, and with `fixed = TRUE`, `contains(x, "a")`. An aggregate
+/// keeps `na.rm = TRUE`. `None`
 /// for another function, another count of arguments, and another argument that has
 /// a name.
 pub fn foreign_call(of: &str, args: Vec<(&str, Logic)>) -> Option<Logic> {
@@ -1451,9 +1452,11 @@ pub fn foreign_call(of: &str, args: Vec<(&str, Logic)>) -> Option<Logic> {
     use super::Operator as O;
     let (mut op, order) = rtemis_r8_parser::foreign_function(of)?;
     let mut operands = Vec::with_capacity(args.len());
+    let mut skips = false;
     for (name, x) in args {
         match (name, x) {
             ("", x) => operands.push(x),
+            ("na.rm", Logic::Bool(x)) if rtemis_r8_parser::is_na_rm_allowed(op) => skips = x,
             ("fixed", Logic::Bool(true)) if op == O::Matches => op = O::Contains,
             ("fixed", Logic::Bool(true)) if op == O::ReplaceMatches => op = O::Replace,
             ("group", x) if op == O::ExtractMatch && operands.len() == 2 => operands.push(x),
@@ -1482,7 +1485,11 @@ pub fn foreign_call(of: &str, args: Vec<(&str, Logic)>) -> Option<Logic> {
         _ => {}
     }
     let counts = crate::rules::operand_counts(op)?;
-    counts.contains(&operands.len()).then(|| call(op, operands))
+    let is_whole = counts.contains(&operands.len());
+    if skips {
+        operands = vec![call(O::NaRm, operands)];
+    }
+    is_whole.then(|| call(op, operands))
 }
 
 /// The refusal of R's call of `name`, no function of the dialect, with the

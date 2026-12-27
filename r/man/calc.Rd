@@ -68,7 +68,7 @@ several columns without \code{\link[=each]{each()}}, is refused: name it.
 A number's kind follows R's arithmetic and is known before the expression runs:
 \itemize{
 \item Integer: an integer column, an integer constant (\code{1L}), \code{n()}, \code{count()},
-\code{n_unique()}, \code{na_count()}, \code{nchar()}, and \code{as_integer()}; and, of integers,
+\code{n_distinct()}, \code{na_count()}, \code{nchar()}, and \code{as_integer()}; and, of integers,
 \code{+}, \code{-}, \code{*}, \code{\%\%}, \code{abs()}, \code{sum()}, and a choice (\code{min()}, \code{max()}, \code{first()},
 \code{last()}, \code{pmin()}, \code{pmax()}, \code{if}, and \code{coalesce()}).
 \item Double: a double operand, a double constant (\code{1}), \code{/}, \code{^}, a root, a
@@ -107,7 +107,7 @@ with \code{by}.
 \item \code{n()}: the number of rows.
 \item \code{count(cond)}: the rows where \code{cond} is true.
 \item \code{na_count(x)}: the missing cells of \code{x}.
-\item \code{n_unique(x)}: the distinct values of \code{x}, the missing cells counted as one.
+\item \code{n_distinct(x)}: the distinct values of \code{x}, the missing cells counted as one.
 \item \code{sum()}: of integers an integer, and of doubles the exact sum, rounded once.
 \item \code{mean()}: that sum over the count.
 \item \code{median()}: the middle value, or the mean of the two middle ones.
@@ -125,7 +125,7 @@ Missing cells:
 \item An aggregate over a missing cell is missing, and so are \code{first()} and
 \code{last()} of a missing first or last cell.
 \item \code{na.rm = TRUE} leaves the missing cells out, and \code{na_count()} takes none.
-\item With no cell left, \code{sum()}, \code{n_unique()}, and \code{na_count()} are 0, and the
+\item With no cell left, \code{sum()}, \code{n_distinct()}, and \code{na_count()} are 0, and the
 others are missing, as are \code{sd()} and \code{var()} of one cell.
 }
 }

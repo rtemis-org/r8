@@ -362,8 +362,8 @@ test_that("the aggregates of spread, position, and counts agree with R", {
       var = calc(var(weight)),
       q90 = calc(quantile(age, 0.9)),
       q50 = calc(quantile(sbp, probs = 0.5, na.rm = TRUE)),
-      values = calc(n_unique(sbp)),
-      present = calc(n_unique(sbp, na.rm = TRUE)),
+      values = calc(n_distinct(sbp)),
+      present = calc(n_distinct(sbp, na.rm = TRUE)),
       missing = calc(na_count(sbp)),
       first = calc(first(sbp)),
       last = calc(last(sbp, na.rm = TRUE)),
@@ -610,7 +610,7 @@ test_that("r8map() maps calc() over the columns that each() selects, under their
   expect_identical(names(all), c("ward", "age", "weight", "sbp"))
   refuses(r8map(x, calc(mean(age))), "entry_problems")
   refuses(
-    r8map(x, calc(n_unique(each("ward"))), by = "ward"),
+    r8map(x, calc(n_distinct(each("ward"))), by = "ward"),
     "entry_problems"
   )
 })

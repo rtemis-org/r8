@@ -29,7 +29,7 @@ const LANES: usize = 8;
 
 /// How the correlation of two columns is computed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum CorrelationMethod {
+pub enum Coefficient {
     /// The linear correlation of the numbers, by Pearson.
     #[default]
     Pearson,
@@ -92,18 +92,18 @@ enum Deviations {
 }
 
 impl<'a> Correlated<'a> {
-    /// `(cells, method, threads) -> column`: the numbers `cells`, prepared once for each
+    /// `(cells, coefficient, threads) -> column`: the numbers `cells`, prepared once for each
     /// correlation of the column.
     pub fn new(
         cells: Cow<'a, [f64]>,
-        method: CorrelationMethod,
+        coefficient: Coefficient,
         threads: usize,
     ) -> Result<Correlated<'a>, MemoryRefusal> {
         let has_missing = cells.iter().any(|&x| is_na_real(x));
         let has_nan = cells.iter().any(|&x| x.is_nan() && !is_na_real(x));
         let whole = match has_missing || has_nan {
             true => None,
-            false => Some(Deviations::of(&cells, method, threads)?),
+            false => Some(Deviations::of(&cells, coefficient, threads)?),
         };
         Ok(Correlated {
             cells,
@@ -131,22 +131,22 @@ pub(crate) fn rank_bytes(rows: u64) -> u64 {
 
 /// The bytes that one correlation takes beside its columns where a row is left out: the
 /// numbers kept of both columns, their deviations, and the ranks of one.
-pub(crate) fn pair_bytes(rows: u64, method: CorrelationMethod) -> u64 {
-    let ranks = match method {
-        CorrelationMethod::Pearson => 0,
-        CorrelationMethod::Spearman => RANK_WIDTH,
+pub(crate) fn pair_bytes(rows: u64, coefficient: Coefficient) -> u64 {
+    let ranks = match coefficient {
+        Coefficient::Pearson => 0,
+        Coefficient::Spearman => RANK_WIDTH,
     };
     bytes(rows, 4 * 8 + ranks)
 }
 
-/// `(x, y, method, skip_missing) -> correlation`: the correlation of two columns of the
+/// `(x, y, coefficient, skip_missing) -> correlation`: the correlation of two columns of the
 /// same rows. A missing cell makes it missing, and otherwise a `NaN` makes it `NaN`;
 /// with `skip_missing`, the rows where either column has one are left out before the
 /// ranks and the means are taken.
 pub fn correlation(
     x: &Correlated<'_>,
     y: &Correlated<'_>,
-    method: CorrelationMethod,
+    coefficient: Coefficient,
     skip_missing: bool,
     threads: usize,
 ) -> Result<Correlation, MemoryRefusal> {
@@ -177,8 +177,8 @@ pub fn correlation(
     for (i, (&a, &b)) in both().enumerate() {
         (kept[0][i], kept[1][i]) = (a, b);
     }
-    let a = Deviations::of(&kept[0], method, threads)?;
-    let b = Deviations::of(&kept[1], method, threads)?;
+    let a = Deviations::of(&kept[0], coefficient, threads)?;
+    let b = Deviations::of(&kept[1], coefficient, threads)?;
     let value = a.with(&b);
     Ok(Correlation { value, rows })
 }
@@ -187,12 +187,12 @@ impl Deviations {
     /// The deviations of `x`, which holds no `NaN`, or of its ranks.
     fn of(
         x: &[f64],
-        method: CorrelationMethod,
+        coefficient: Coefficient,
         threads: usize,
     ) -> Result<Deviations, MemoryRefusal> {
-        match method {
-            CorrelationMethod::Pearson => Deviations::of_numbers(x),
-            CorrelationMethod::Spearman => {
+        match coefficient {
+            Coefficient::Pearson => Deviations::of_numbers(x),
+            Coefficient::Spearman => {
                 let keys: Vec<u64> = try_collect(x.iter().map(|&v| double_key(v)), RANKS)?;
                 Deviations::of_numbers(&average_ranks(&keys, threads)?)
             }

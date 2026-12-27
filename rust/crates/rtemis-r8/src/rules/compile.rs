@@ -171,8 +171,8 @@ pub enum Op {
     Variance,
     /// `quantile(x, p)`: R's type 7.
     Quantile,
-    /// `n_unique(x)`: the distinct values, the missing cells one value.
-    NUnique,
+    /// `n_distinct(x)`: the distinct values, the missing cells one value.
+    NDistinct,
     /// `na_count(x)`: the missing cells.
     NaCount,
     /// `first(x)`: the cell of the first row.
@@ -276,7 +276,7 @@ impl Op {
             Op::Sd => O::Sd,
             Op::Variance => O::Variance,
             Op::Quantile => O::Quantile,
-            Op::NUnique => O::NUnique,
+            Op::NDistinct => O::NDistinct,
             Op::NaCount => O::NaCount,
             Op::First => O::First,
             Op::Last => O::Last,
@@ -966,7 +966,7 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         | O::Coalesce
         | O::InBounds
         | O::Disjoint => return None,
-        O::NUnique => (Op::NUnique, 1..=1),
+        O::NDistinct => (Op::NDistinct, 1..=1),
         O::NaCount => (Op::NaCount, 1..=1),
         O::First => (Op::First, 1..=1),
         O::Last => (Op::Last, 1..=1),
@@ -1893,7 +1893,7 @@ impl Compiler<'_> {
         let dates = many
             && matches!(parts[0].1, Ty::Date | Ty::Posixct | Ty::Civil)
             && parts.iter().all(|(_, t)| *t == parts[0].1);
-        let ty = if matches!(code, Op::NUnique | Op::NaCount) {
+        let ty = if matches!(code, Op::NDistinct | Op::NaCount) {
             if !matches!(
                 parts[0].1,
                 Ty::Bool
@@ -2582,7 +2582,7 @@ impl Compiler<'_> {
                 O::Sd => return self.aggregate(Op::Sd, op, args, aggregates, path),
                 O::Variance => return self.aggregate(Op::Variance, op, args, aggregates, path),
                 O::Quantile => return self.aggregate(Op::Quantile, op, args, aggregates, path),
-                O::NUnique => return self.aggregate(Op::NUnique, op, args, aggregates, path),
+                O::NDistinct => return self.aggregate(Op::NDistinct, op, args, aggregates, path),
                 O::NaCount => return self.aggregate(Op::NaCount, op, args, aggregates, path),
                 O::First => return self.aggregate(Op::First, op, args, aggregates, path),
                 O::Last => return self.aggregate(Op::Last, op, args, aggregates, path),
@@ -3376,7 +3376,7 @@ impl Compiler<'_> {
             Op::N | Op::Count => num,
             // Of a vector in a rule of a value: its elements, or a factor's
             // labels.
-            Op::NUnique | Op::NaCount | Op::First | Op::Last => {
+            Op::NDistinct | Op::NaCount | Op::First | Op::Last => {
                 let element = match &t[0] {
                     Ty::Array(e) => Some((**e).clone()),
                     Ty::Factor { .. } => Some(Ty::String),
@@ -3402,7 +3402,7 @@ impl Compiler<'_> {
                     Ty::Array(_) => "a vector of scalars",
                     _ => "a vector",
                 };
-                let element = element.filter(|e| code != Op::NUnique || !whole(e));
+                let element = element.filter(|e| code != Op::NDistinct || !whole(e));
                 match element {
                     None => {
                         self.error(
