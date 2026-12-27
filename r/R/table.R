@@ -1570,6 +1570,8 @@ OWN_FUNCTIONS <- c(
   join_overlap = "r8join_overlap",
   filter = "r8filter",
   sort = "r8sort",
+  deduplicate = "r8deduplicate",
+  pairwise_cor = "r8pairwise_cor",
   summarize = "r8summarize",
   set = "r8set",
   rename = "r8rename",
@@ -3782,6 +3784,105 @@ r8sort <- function(
   }
   rust()
 } # /R8::r8sort
+
+
+# %% r8deduplicate ----
+#' Keep the first of the rows that are equal
+#'
+#' `r8deduplicate(x)` keeps the first row of each combination of values of the columns of
+#' `x`, and `r8deduplicate(x, by = "id")` that of each value of `id`, with every column.
+#' The rows kept stay in the order they are in, so that a call of [r8sort()] before
+#' decides which row of each combination is the first.
+#'
+#' A missing value equals a missing value, `NaN` equals `NaN` alone, and `-0` equals `0`.
+#' Strings are equal by their characters, and numbers by their value.
+#'
+#' @param x An R8 table.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param by Optional Character: The columns whose values are compared, at least one;
+#'   `NULL` compares every column.
+#' @param verbosity Integer [0, Inf): 0 writes no message and signals none, and 1
+#'   a message where the comparison takes more than half of the memory limit.
+#'
+#' @return A value of the type of `x`.
+#'
+#' @seealso [r8filter()] and [r8sort()].
+#'
+#' @examples
+#' r <- Raven(id = c("a", "b", "a"), crp = c(4.2, 18.5, 27.1))
+#' r8deduplicate(r, by = "id")
+#'
+#' # The row of the highest value of each `id`
+#' r8deduplicate(r8sort(r, "crp", descending = "crp"), by = "id")
+#'
+#' @export
+r8deduplicate <- function(x, ..., by = NULL, verbosity = 1L) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
+  rust()
+} # /R8::r8deduplicate
+
+
+# %% r8pairwise_cor ----
+#' Correlate each pair of columns of a table
+#'
+#' A table with one row for each pair of `columns`, in the order of the names given: the
+#' first column with each one after it, then the second. The sums of a correlation are
+#' exact and rounded once, so the result is the same for any order of the rows and any
+#' number of threads.
+#'
+#' A correlation that reads a missing value is missing, and one that reads `NaN` and no
+#' missing value is `NaN`; with `skip_missing = TRUE`, each pair leaves out the rows where
+#' one of its two columns has either. A pair of fewer than two rows, or with a column whose
+#' numbers are all equal, has no correlation, which is missing. An infinite number makes a
+#' correlation by Pearson `NaN`, and has a rank for one by Spearman.
+#'
+#' @param x An R8 table.
+#' @param columns Character: Integer and double columns, each once, at
+#'   most 1,000.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param coefficient Character \{"pearson", "spearman"\}: `"pearson"` for the linear
+#'   correlation of the numbers, and `"spearman"` for that of their ranks, where equal
+#'   numbers have the mean of their ranks.
+#' @param skip_missing Logical: Whether each pair leaves out the rows where one of its
+#'   columns is missing or `NaN`.
+#' @param n_threads Optional Integer [1, Inf): The threads that the work in Rust may
+#'   use; `NULL` takes the setting `n_threads` ([r8setting()]), the option
+#'   `r8.n_threads` or the built-in count. A result is the same for any number
+#'   of threads.
+#' @param verbosity Integer [0, Inf): 0 writes no message and signals none, and 1
+#'   a message where the call takes more than half of the memory limit.
+#'
+#' @return A [Raven] with the columns `column_x` and `column_y`, the names of the two
+#'   columns; `correlation`, a double from -1 to 1; and `n_used`, the number of rows that
+#'   the correlation reads. Where one of `columns` is sensitive, so are `correlation` and
+#'   `n_used`.
+#'
+#' @examples
+#' r <- Raven(age = c(41, 63, 58, 70), crp = c(4.2, 18.5, NA, 27.1), wbc = c(5, 9, 7, 8))
+#' r8pairwise_cor(r, c("age", "crp", "wbc"), skip_missing = TRUE)
+#' r8pairwise_cor(r, c("age", "wbc"), coefficient = "spearman")
+#'
+#' @export
+r8pairwise_cor <- function(
+  x,
+  columns,
+  ...,
+  coefficient = "pearson",
+  skip_missing = FALSE,
+  n_threads = NULL,
+  verbosity = 1L
+) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
+  rust()
+} # /R8::r8pairwise_cor
 
 
 # %% r8columns ----

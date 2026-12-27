@@ -14,8 +14,9 @@
 #' - Make and read tables: [Raven()], [r8to_raven()], [r8to_data_frame()],
 #'   [r8columns()], [r8clean_names()], [r8check()].
 #' - Work on tables: [r8filter()], [r8select()], [r8drop()], [r8rename()],
-#'   [r8set()], [cells of a table][table_cells], [r8sort()], [r8summarize()],
-#'   [r8map()], [r8pivot()], [r8unpivot()], [r8join()], [r8join_asof()],
+#'   [r8set()], [cells of a table][table_cells], [r8sort()],
+#'   [r8deduplicate()], [r8summarize()], [r8pairwise_cor()], [r8map()],
+#'   [r8pivot()], [r8unpivot()], [r8join()], [r8join_asof()],
 #'   [r8join_overlap()].
 #' - Expressions over columns: [calc()], [calcs()], [each()], [val()],
 #'   [r8dry_run()], [r8explain()].

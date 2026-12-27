@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 115 files of 1583 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 115 files of 1587 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -39,7 +39,7 @@ What each feature does, in 115 files of 1583 tests. The runtime has its own test
 | `test-129-standard.R` | The standard traits: the text of a value (Display, Debug, and Print), order (PartialOrd), dimensions (Shape), and conversion (From). | 21 |
 | `test-130-functions.R` | Typed functions: new_function(), the check of arguments and results in the function's own frame, rules over parameters, and the declaration. | 41 |
 | `test-131-format.R` | How types, fields, rules, and the other objects of a declaration print. | 15 |
-| `test-132-text.R` | The text of values at the console: the layout of a value without a method of its own, colors, and the output types. | 17 |
+| `test-132-text.R` | The text of values at the console: the layout of a value without a method of its own, colors, and the output types. | 18 |
 | `test-133-integrate.R` | The text of values in documents and notebooks: knitr, repr, and pillar. | 6 |
 | `test-134-conformance.R` | The same behavior of a type with fields of every kind, stored by R and by Rust. | 1 |
 | `test-135-rds.R` | Files with a checksum: `r8write_rds()` and `r8read_rds()`. | 7 |
@@ -47,7 +47,7 @@ What each feature does, in 115 files of 1583 tests. The runtime has its own test
 | `test-137-table.R` | Tables: the declaration of a table, its values, the operations on their columns and rows, documents, and saved values. | 62 |
 | `test-138-filter.R` | Rules that choose the rows of tables: what is kept, what is refused, and rules as values. The conformance corpus has the semantics of each operator. | 25 |
 | `test-138-rules-against-r.R` | Each operator and function that rules and calc() share with R gives what R gives, over a fixed set of values; a line of `differs()` states each difference with its reason. | 6 |
-| `test-139-columns.R` | The functions on tables that change columns and order rows: r8set(), r8drop(), r8rename(), and r8sort(). | 32 |
+| `test-139-columns.R` | The functions on tables that change columns and order rows: r8set(), r8drop(), r8rename(), and r8sort(); and those that name columns alone: r8deduplicate() and r8pairwise_cor(). | 34 |
 | `test-140-check.R` | Checks: r8check() holds a table against a type, rules, or both and reports what it finds, and r8validate() requires. | 17 |
 | `test-141-generate.R` | The R declarations that R8 writes for types declared in Rust. | 16 |
 | `test-142-public.R` | The examples of the help pages and the test packages use R8's functions, and none of its internals. | 2 |
@@ -95,7 +95,7 @@ What each feature does, in 115 files of 1583 tests. The runtime has its own test
 | `test-181-join.R` | r8join(): the rows of two tables whose keys are equal, paired. The core decides the rows, the columns, the result's type, and the rules (`rtemis_r8::table::join`); the conformance corpus (`conformance/join/`) has the semantics of each kind and each refusal, which R runs below. These tests hold what R adds: the cells of R's vectors, the result's type, identity, and facts, the messages of the keys taken by default, of the rules, and of the column types, the dry run, the plan of a call and of a run, and base R's merge(). | 26 |
 | `test-182-unpivot.R` | r8unpivot(): the columns of a table stacked into one column, beside a column of their names. The core decides the rows, the columns, the result's type, and the rules (`rtemis_r8::table::reshape`); the conformance corpus (`conformance/reshape/`) has the semantics of each form of the call and each refusal, which R runs below. These tests hold what R adds: the cells of R's vectors of each kind, written on the call's threads and on R's thread, the forms of `columns`, the result's facts, and the messages of the column types and of the rules. | 22 |
 | `test-183-string-writes.R` | The setting `string_writes`: R8 writes the strings of a new character vector through `SET_STRING_ELT()`, or, where the session sets "direct", stores them into the vector's array. Every verb that writes strings gives the same result in both forms; a column whose source is an ALTREP vector is written through `SET_STRING_ELT()`; a result keeps its strings through collections after its inputs are gone. | 6 |
-| `test-184-wide.R` | Tables of more columns than a lookup scans: the table functions find columns through the hash of their names (`rtemis_r8::name_index`), and give the results and the refusals that a scan gives. | 5 |
+| `test-184-wide.R` | Tables of more columns than a lookup scans: the table functions find columns through the hash of their names (`rtemis_r8::name_index`), and give the results and the refusals that a scan gives. | 6 |
 | `test-185-pivot.R` | r8pivot(): the values of a column spread across new columns, one row for each group of the id columns. The core checks the call, places each row in its cell, computes the aggregates, and decides the result's columns, type, and rules (`rtemis_r8::table::reshape::pivot`); the conformance corpus (`conformance/reshape/pivot.json`) has the semantics of each form of the call and each refusal, which R runs below. These tests hold what R adds: the cells of R's vectors of each kind, `fill` in each storage, the aggregates with the typed functions that they call, the result's facts, the messages, and the dry run, the plan, and the benchmark of a call. | 22 |
 | `test-186-units.R` | The unit of a column that takes a column that a table's type declares: equal to the declared unit as a text, or absent, on every call that places a column under a declaration; and the place of a violated rule without an ID among the rules of the table, where a call checks the rules that read its columns alone. | 9 |
 | `test-187-stated-facts.R` | The unit, the description, and the `of` that r8set() states of columns: alone, with values in one call, and against the unit of an expression. | 11 |

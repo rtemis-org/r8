@@ -11,6 +11,7 @@ use std::hash::BuildHasher;
 
 use hashbrown::{DefaultHashBuilder, HashTable};
 
+use super::correlation::ColumnsRefusal;
 use super::keys::{KeyMap, MISSING_KEY, double_key, integer_key, level_key, logical_key};
 use super::sort::column_keys;
 use crate::access::Access;
@@ -30,6 +31,19 @@ const DISTINCT: &str = "the comparison of the rows";
 pub fn distinct_bytes(rows: u64) -> u64 {
     let index = hash_bytes(usize::try_from(rows).unwrap_or(usize::MAX), 4);
     bytes(rows, 8 + 4 + 4).saturating_add(index)
+}
+
+/// `(count, argument, function) -> ()`: the refusal of the argument `argument` of
+/// `function`, which names `count` columns to compare, where it names none.
+pub fn has_compared(
+    count: usize,
+    argument: &'static str,
+    function: &'static str,
+) -> Result<(), ColumnsRefusal> {
+    match count {
+        0 => Err(ColumnsRefusal::NoneCompared { argument, function }),
+        _ => Ok(()),
+    }
 }
 
 /// `(columns, budget) -> positions`: the first row of each combination of the cells of

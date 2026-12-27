@@ -1,35 +1,20 @@
 //! The ranks of the cells of a column, and the correlations of the columns of a table
 //! that the core owns.
 
-use std::borrow::Cow;
-
+use super::assign::not_computed;
 use super::extract::columns_at;
 use super::results::table;
-use super::{Error, Notes, OwnedColumn, Settings, Table, TableError, TextColumn, Worded};
-use crate::access::ColumnFacts;
-use crate::memory::{Budget, MemoryRefusal, bytes, try_collect, try_with_capacity};
-use crate::metadata::{ColumnKind, TableMetadata};
-use crate::progress;
-use crate::table::correlation::refusal::{ColumnsRefusal, pairs};
-use crate::table::correlation::{
-    Coefficient, Correlated, Correlation, MOST_COLUMNS, average_ranks, correlation, pair_bytes,
-    rank_bytes,
+use super::{
+    Error, Notes, OwnedColumn, OwnedView, Settings, Table, TableError, TextColumn, Worded,
 };
-use crate::table::gather::{CELLS_FOR_THREADS, beside_host};
+use crate::memory::{Budget, try_collect, try_with_capacity};
+use crate::metadata::TableMetadata;
+use crate::rules::key_cells::key_columns;
+#[cfg(doc)]
+use crate::table::correlation::MOST_COLUMNS;
+use crate::table::correlation::pairwise::{NoPairs, PAIRS, Pair, RESULT, pairwise, result_facts};
+use crate::table::correlation::{Coefficient, ColumnsRefusal, average_ranks, rank_bytes};
 use crate::table::keys::{MISSING_KEY, double_key, integer_key, level_key};
-
-/// The part of a call's memory that holds a column's cells as numbers.
-const NUMBERS: &str = "the numbers of the columns";
-
-/// The part of a call's memory that holds the result.
-const PAIRS: &str = "the pairs of columns";
-
-/// The cells that the threads read between two calls of the host's hook
-/// ([`progress::call()`]).
-const CELLS_BETWEEN: usize = 1 << 26;
-
-/// The columns of the result of [`Table::pairwise_cor()`].
-const RESULT: [&str; 4] = ["column_x", "column_y", "correlation", "n_used"];
 
 impl Table {
     /// `(table, column) -> ranks`: the place of each cell of the column in ascending
@@ -76,8 +61,8 @@ impl Table {
     ///
     /// Where a column of `columns` is sensitive, so are `correlation` and `n_used`.
     ///
-    /// The refusals: a name that no column has or that `columns` repeats; more than
-    /// [`MOST_COLUMNS`] columns; a column that holds no numbers; and the memory of the
+    /// The refusals: a name that no column has or that `columns` repeats; no column, or
+    /// more than [`MOST_COLUMNS`]; a column that holds no numbers; and the memory of the
     /// numbers and of the result.
     pub fn pairwise_cor(
         &self,
@@ -100,101 +85,38 @@ impl Table {
         skip_missing: bool,
         settings: &Settings,
     ) -> Result<(Table, Notes), TableError> {
-        let at = columns_at(self.names(), columns, "columns")?;
-        if at.len() > MOST_COLUMNS {
-            let columns = at.len() as u64;
-            return Err(refused(ColumnsRefusal::Count { columns }));
-        }
-        let is_number =
-            |c: &OwnedColumn| matches!(c, OwnedColumn::Integer(_) | OwnedColumn::Double(_));
-        if let Some(&i) = at.iter().find(|&&i| !is_number(&self.columns()[i])) {
-            return Err(refused(ColumnsRefusal::NotNumbers {
-                column: self.names().get(i).to_string(),
-                held: self.columns()[i].kind(),
-            }));
-        }
-
-        let (rows, count) = (self.rows(), at.len());
-        let threads = settings.threads.max(1);
+        columns_at(self.names(), columns, "columns")?;
+        let keys = key_columns(OwnedView::new(self), self.def(), columns);
+        let keys = keys.map_err(|why| not_computed(&[], &[], why.into(), false))?;
         let budget = Budget::new("R8::pairwise_cor", settings.memory_limit);
-        let integers = at
-            .iter()
-            .filter(|&&i| self.columns()[i].kind() == ColumnKind::Integer);
-        let numbers = bytes(rows as u64, 8).saturating_mul((count + integers.count()) as u64);
-        let of_pairs = pairs(count as u64);
-        // The names' codes, the correlation, the rows, and the pair with its answer.
-        let width = 3 * 4 + 8 + size_of::<Pair>() as u64;
-        let held = budget.holding(PAIRS, bytes(of_pairs, width));
-        let ranked = match coefficient {
-            Coefficient::Pearson => 0,
-            Coefficient::Spearman => rank_bytes(rows as u64),
-        };
-        let at_once = threads.min(count) as u64;
-        held.admit(
-            NUMBERS,
-            numbers.saturating_add(ranked.saturating_mul(at_once)),
-        )?;
-
-        let mut made: Vec<(usize, Option<Made<'_>>)> = at.iter().map(|&i| (i, None)).collect();
-        in_parts(&mut made, rows, threads, |(i, made)| {
-            let of = |cells| Correlated::new(cells, coefficient, 1);
-            *made = Some(numbers_of(&self.columns()[*i]).and_then(of));
-        });
-        let made = made.into_iter().map(|(_, c)| c.expect("a column read"));
-        let made: Vec<Correlated<'_>> = made.collect::<Result<_, _>>()?;
-        if skip_missing && !made.iter().all(Correlated::is_whole) {
-            let at_once = threads.min(of_pairs as usize) as u64;
-            let more = pair_bytes(rows as u64, coefficient).saturating_mul(at_once);
-            held.holding(NUMBERS, numbers)
-                .admit("the rows that each pair reads", more)?;
-        }
-
-        let mut found: Vec<Pair> = try_with_capacity(of_pairs as usize, PAIRS)?;
-        found.extend((0..count).flat_map(|x| (x + 1..count).map(move |y| (x, y, None))));
-        in_parts(&mut found, rows, threads, |(x, y, found)| {
-            *found = Some(correlation(
-                &made[*x],
-                &made[*y],
-                coefficient,
-                skip_missing,
-                1,
-            ));
-        });
-        let mut values: Vec<f64> = try_with_capacity(found.len(), PAIRS)?;
-        let mut read: Vec<i32> = try_with_capacity(found.len(), PAIRS)?;
-        for (_, _, of) in &mut found {
-            let of = of.take().expect("a pair read")?;
-            values.push(of.value.unwrap_or(MISSING));
-            read.push(of.rows as i32);
-        }
-        // The place of each name in `names`, from 1.
-        let names: Vec<&str> = at.iter().map(|&i| self.names().get(i)).collect();
+        let found = pairwise(&keys, coefficient, skip_missing, &budget, settings.threads);
+        let found = found.map_err(|why| match why {
+            NoPairs::Columns(why) => refused(why),
+            NoPairs::Memory(memory) => TableError::Memory(memory),
+        })?;
+        let values = try_collect(found.iter().map(|p| p.value()), PAIRS)?;
+        let read = try_collect(found.iter().map(|p| p.of.rows as i32), PAIRS)?;
+        // The place of each name in `columns`, from 1.
         let named = |of: &dyn Fn(&Pair) -> usize| -> Result<OwnedColumn, TableError> {
             let codes = try_collect(found.iter().map(|p| of(p) as i32 + 1), PAIRS)?;
-            let texts = TextColumn::from_dictionary(codes, &names);
+            let texts = TextColumn::from_dictionary(codes, columns);
             Ok(OwnedColumn::Character(texts.expect("a name for each code")))
         };
-        let columns = vec![
-            named(&|p| p.0)?,
-            named(&|p| p.1)?,
+        let made = vec![
+            named(&|p| p.x)?,
+            named(&|p| p.y)?,
             OwnedColumn::Double(values.into()),
             OwnedColumn::Integer(read.into()),
         ];
-        let sensitive = self.sensitive_columns();
-        let is_sensitive = names.iter().any(|n| sensitive.iter().any(|(s, _)| s == n));
         let mut metadata = TableMetadata::builder(RESULT.len());
-        for name in RESULT {
-            let facts = match is_sensitive && matches!(name, "correlation" | "n_used") {
-                true => ColumnFacts::SENSITIVE,
-                false => ColumnFacts::default(),
-            };
+        for facts in result_facts(&keys) {
             metadata.push(None, facts);
         }
         let made = table(
             None,
             found.len(),
             RESULT.into_iter(),
-            columns,
+            made,
             metadata.finish(),
         );
         let notes = Notes {
@@ -204,15 +126,6 @@ impl Table {
         Ok((made, notes))
     }
 }
-
-/// The missing double.
-const MISSING: f64 = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
-
-/// A column prepared for its correlations, or the refusal of its memory.
-type Made<'a> = Result<Correlated<'a>, MemoryRefusal>;
-
-/// The two columns of a pair, by their places among those named, and their correlation.
-type Pair = (usize, usize, Option<Result<Correlation, MemoryRefusal>>);
 
 /// Gives `f` the key of each cell of `column` in ascending order ([`crate::table::keys`]),
 /// and answers whether its kind has an order: numbers, dates, date-times, and a factor
@@ -243,41 +156,6 @@ pub(super) fn each_order_key(column: &OwnedColumn, f: impl FnMut(u64)) -> bool {
 /// The error of `why`.
 pub(super) fn refused(why: ColumnsRefusal) -> TableError {
     TableError::Worded(Worded::refusal(why))
-}
-
-/// The cells of `column`, integers or doubles, as doubles; doubles without a copy.
-fn numbers_of(column: &OwnedColumn) -> Result<Cow<'_, [f64]>, MemoryRefusal> {
-    let number = |&v: &i32| match v {
-        i32::MIN => MISSING,
-        v => v.into(),
-    };
-    Ok(match column {
-        OwnedColumn::Double(x) => Cow::Borrowed(&x[..]),
-        OwnedColumn::Integer(x) => Cow::Owned(try_collect(x.iter().map(number), NUMBERS)?),
-        _ => unreachable!("a column of numbers"),
-    })
-}
-
-/// Runs `work` on each of `jobs`, which reads columns of `rows` cells, on `threads`
-/// threads. The host's hook runs on the calling thread between parts of the jobs, where
-/// no other thread works, so that an interrupt waits for one part alone.
-fn in_parts<J: Send>(jobs: &mut [J], rows: usize, threads: usize, work: impl Fn(&mut J) + Sync) {
-    let size = (CELLS_BETWEEN / rows.max(1)).max(threads);
-    for part in jobs.chunks_mut(size) {
-        progress::call();
-        let cells = rows.saturating_mul(part.len());
-        let work = |jobs: &mut [J]| jobs.iter_mut().for_each(&work);
-        beside_host(
-            part,
-            cells,
-            false,
-            threads,
-            CELLS_FOR_THREADS,
-            work,
-            None,
-            || {},
-        );
-    }
 }
 
 #[cfg(test)]

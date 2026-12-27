@@ -767,6 +767,12 @@ one_line_of <- function(text, type_name) {
 # %% host_kind ----
 #' The kind of host R runs in, for the output type of print()
 #'
+#' Ark, the R kernel of Positron, attaches the environment `tools:positron` to
+#' the search path wherever it runs, also in a notebook and in the interactive
+#' window of VS Code. There standard output is no terminal and
+#' `.Platform$GUI` is not `"Positron"`, and the front end shows ANSI styles in
+#' 24-bit color.
+#'
 #' @return Character: `positron`, `rstudio`, `rstudio_color`,
 #'   `no_ansi_gui`, or `other`.
 #'
@@ -774,7 +780,7 @@ one_line_of <- function(text, type_name) {
 #' @noRd
 host_kind <- function() {
   gui <- .Platform[["GUI"]]
-  if (identical(gui, "Positron")) {
+  if (identical(gui, "Positron") || "tools:positron" %in% search()) {
     "positron"
   } else if (identical(gui, "RStudio")) {
     if (nzchar(Sys.getenv("RSTUDIO_CONSOLE_COLOR"))) {

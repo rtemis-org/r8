@@ -288,6 +288,40 @@ test_that("a Print impl returns text in the output type print() determines", {
   expect_identical(format(x)[[1L]], "<demo::GBMT>")
 })
 
+test_that("a table prints in 24-bit color under Ark, Positron's R kernel", {
+  # Ark attaches this environment; standard output is no terminal there.
+  under_ark <- function(code) {
+    attach(new.env(), name = "tools:positron", warn.conflicts = FALSE)
+    on.exit(detach("tools:positron", character.only = TRUE))
+    code
+  }
+  skip_if("tools:positron" %in% search(), "Ark runs the tests")
+  x <- Raven(a = 1:2)
+  with_opts(list(r8.output_type = NULL), {
+    with_env(c(NO_COLOR = "", R8_OUTPUT_TYPE = "", COLORTERM = ""), {
+      under_ark({
+        expect_identical(host_kind(), "positron")
+        expect_match(
+          capture.output(print(x)),
+          "\033[38;2;",
+          fixed = TRUE,
+          all = FALSE
+        )
+        # A message has the styles in an interactive session alone.
+        expect_identical(is.null(message_style()), !interactive())
+        # The variable and the option decide before the host.
+        with_env(c(NO_COLOR = "1"), {
+          expect_no_match(capture.output(print(x)), "\033", fixed = TRUE)
+        })
+        with_opts(list(r8.output_type = "plain"), {
+          expect_no_match(capture.output(print(x)), "\033", fixed = TRUE)
+        })
+      })
+      expect_identical(host_kind() == "positron", .Platform$GUI == "Positron")
+    })
+  })
+})
+
 test_that("r8theme() replaces the styles of the roles it names", {
   th <- r8theme(
     type_name = list(color = "#FF0000"),

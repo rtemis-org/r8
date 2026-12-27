@@ -160,7 +160,7 @@ The argument `3` follows `x`, the last parameter of `inspect()` that takes an ar
                   ^
     Expected: arguments of `x` by position or by name, and of `head` by their full names
     Received: the argument `3`
-  Suggestion: write `head = 3`: the parameters after `x` take their arguments by name
+  Suggestion: write `inspect(labs, head = 3)`
 r8> inspect(labs, head = -1)
 `head` must be an integer at least 0, not -1. [value_problems_argument]
     inspect(labs, head = -1)

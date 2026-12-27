@@ -2769,12 +2769,13 @@ r8_set_cells <- function(x, i, j, value, written) .Call(wrap__r8_set_cells, x, i
 #' @noRd
 r8_map_signature <- function(x, f, by, n_threads, args) .Call(wrap__r8_map_signature, x, f, by, n_threads, args)
 
-#' The name of the column at the position `i` among the columns `names`, for
-#' `x[[i]]` of a table, or the refusal of the position.
+#' The position `i` of a column among the columns `names`, checked, for `x[[i]]` of a
+#' table, or the refusal of the position. The names are read for the refusal alone, so
+#' that the time of a read is the same for a table of any number of columns.
 #'
 #' @param names Character: The names of the table's columns.
 #' @param i A number of length 1, a double or an integer.
-#' @return Character: the column's name, or a refusal (class `r8_refused`).
+#' @return Integer: the position, from 1, or a refusal (class `r8_refused`).
 #' @keywords internal
 #' @noRd
 r8_column_at <- function(names, i) .Call(wrap__r8_column_at, names, i)

@@ -390,15 +390,15 @@ fn an_unknown_function_names_those_that_the_shell_has() {
         ),
         (
             "labs = 0\nlabs |> dropna()",
-            "write one of `distribution`, `draw_bar`, `draw_histogram`, `draw_scatter`, `drop`,",
+            "write one of `deduplicate`, `distribution`, `draw_bar`, `draw_histogram`, `draw_scatter`, `drop`,",
         ),
         (
             "frame(1)",
-            "write one of `distribution`, `draw_bar`, `draw_histogram`, `draw_scatter`, `drop`, `filter`, `inspect`,",
+            "write one of `deduplicate`, `distribution`, `draw_bar`, `draw_histogram`, `draw_scatter`, `drop`, `filter`, `inspect`,",
         ),
         (
             "stats::scaled(1)",
-            "write one of `distribution`, `draw_bar`, `draw_histogram`, `draw_scatter`, `drop`, `filter`, `inspect`,",
+            "write one of `deduplicate`, `distribution`, `draw_bar`, `draw_histogram`, `draw_scatter`, `drop`, `filter`, `inspect`,",
         ),
     ] {
         let ran = run(&mut Session::new(), text).1;
@@ -464,9 +464,9 @@ fn a_text_is_read_whole_before_it_runs() {
 fn each_code_of_the_shell_is_reached() {
     for e in SHELL_ENTRIES {
         let reached = REFUSED.iter().any(|(_, code, ..)| *code == e.code);
-        // The tests of the warnings, and those of what a chart, a rank, an extreme, and a
-        // correlation refuse, are beside them.
-        let is_of_columns = ["chart_", "correlation_", "extreme_", "rank_"]
+        // The tests of the warnings, and those of what a chart, a rank, and an extreme
+        // refuse, are beside them.
+        let is_of_columns = ["chart_", "extreme_", "rank_"]
             .iter()
             .any(|of| e.code.starts_with(of));
         let is_warning = e.severity == Severity::Warning;

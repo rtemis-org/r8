@@ -62,7 +62,9 @@ a \code{Print} impl that writes with \code{cat()} reads; the option \code{r8.out
 the environment variable \code{R8_OUTPUT_TYPE}; then the session: \code{"plain"}
 where \code{NO_COLOR} is set or knitr runs, \code{"ansi"} in Positron, in RStudio
 with console color, and where standard output is a terminal, other than in
-R.app and Rgui, and \code{"plain"} otherwise.
+R.app and Rgui, and \code{"plain"} otherwise. A notebook and an interactive
+window of VS Code that run R through Ark, Positron's R kernel, count as
+Positron.
 \item \code{string_writes}, the form in which R8 writes the strings of a new
 character vector, \code{"api"}, each string through R's \code{SET_STRING_ELT()}, or
 \code{"direct"}, stores of their pointers into the vector's array: the option

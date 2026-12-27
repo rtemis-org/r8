@@ -477,6 +477,30 @@ mod exports {
         with(|h, send| send(h.summarize(&asked, table)));
     }
 
+    /// Keeps the first of the equal rows of the table `table`, and sends its number.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_deduplicate(asked: *const u8, length: usize, table: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.deduplicate(&asked, table)));
+    }
+
+    /// Keeps the table of the correlations of columns of the table `table`, and sends its number.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_pairwise_cor(asked: *const u8, length: usize, table: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.pairwise_cor(&asked, table)));
+    }
+
     /// Gives the page the bytes of columns of the table `table`, and sends their places.
     ///
     /// # Safety

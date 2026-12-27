@@ -220,3 +220,32 @@ test_that("rbind() of a declared type of 5,000 columns takes time that grows wit
   large <- bound(5000L)
   expect_lt(large, 24 * small)
 })
+
+test_that("x[[i]] takes the same time in a table of 5,000 columns as in one of 8", {
+  skip_on_cran()
+  skip_unless_installed_build()
+  small <- wide(8L)
+  large <- wide(4998L)
+  expect_identical(large[[5000L]], c(4998, 4999, 5000))
+  expect_identical(large[[5000]], large[["m4998"]])
+  refuses(large[[5001L]], "index_out_of_range")
+  marked <- r8set(large, sensitive = c(m4998 = TRUE))
+  refuses(marked[[5000L]], "column_sensitive")
+  expect_identical(marked[[4999L]], large[[4999L]])
+  # A copy of the names takes about 75 times as long in the wide table. Each time is
+  # the mean of as many reads as fill 0.2 s, longer than a step of any clock.
+  time <- function(x) {
+    min(replicate(3L, {
+      n <- 0
+      start <- proc.time()[["elapsed"]]
+      while ((took <- proc.time()[["elapsed"]] - start) < 0.2) {
+        for (k in 1:200) {
+          x[[2L]]
+        }
+        n <- n + 200
+      }
+      took / n
+    }))
+  }
+  expect_lt(time(large), 8 * time(small))
+})

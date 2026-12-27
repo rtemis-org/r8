@@ -6,9 +6,20 @@ use crate::message::group_digits;
 use crate::metadata::ColumnKind;
 use crate::problem::Syntax;
 
-/// The refusal of the columns that a call names.
+/// The refusal of the columns that a call names, each with the column or the argument
+/// that it refuses.
+#[allow(missing_docs)]
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum ColumnsRefusal {
+#[non_exhaustive]
+pub enum ColumnsRefusal {
+    /// No column to correlate.
+    NoColumns,
+    /// No column by which to compare the rows, given to the argument `argument` of
+    /// `function`, which compares every column without it.
+    NoneCompared {
+        argument: &'static str,
+        function: &'static str,
+    },
     /// A column to correlate holds no numbers.
     NotNumbers { column: String, held: ColumnKind },
     /// A column to rank has cells without an order.
@@ -28,6 +39,8 @@ impl Refusal for ColumnsRefusal {
     fn code(&self) -> String {
         match self {
             ColumnsRefusal::NotNumbers { .. } => "correlation_column_type",
+            ColumnsRefusal::NoColumns => "correlation_columns",
+            ColumnsRefusal::NoneCompared { .. } => "compared_columns",
             ColumnsRefusal::NoOrder { .. } => "rank_column_type",
             ColumnsRefusal::NoExtreme { .. } => "extreme_column_type",
             ColumnsRefusal::Count { .. } => "correlation_columns",
@@ -48,6 +61,8 @@ impl Refusal for ColumnsRefusal {
     fn expected(&self, _: &dyn Syntax) -> String {
         match self {
             ColumnsRefusal::NotNumbers { .. } => "columns of numbers".to_string(),
+            ColumnsRefusal::NoColumns => "at least two columns".to_string(),
+            ColumnsRefusal::NoneCompared { .. } => "at least one column".to_string(),
             ColumnsRefusal::NoOrder { .. } => {
                 "a column of numbers, dates, or date-times, or an ordered factor".to_string()
             }
@@ -62,6 +77,7 @@ impl Refusal for ColumnsRefusal {
 
     fn received(&self, s: &dyn Syntax) -> Received {
         let text = match self {
+            ColumnsRefusal::NoColumns | ColumnsRefusal::NoneCompared { .. } => "none".to_string(),
             ColumnsRefusal::NotNumbers { column, held }
             | ColumnsRefusal::NoOrder { column, held }
             | ColumnsRefusal::NoExtreme { column, held } => {
@@ -99,6 +115,10 @@ impl Refusal for ColumnsRefusal {
                     held.noun()
                 )
             }
+            ColumnsRefusal::NoColumns => "name the columns of numbers to correlate".to_string(),
+            ColumnsRefusal::NoneCompared { argument, .. } => {
+                format!("leave {} out to compare every column", s.name(argument))
+            }
             ColumnsRefusal::Count { .. } => "name fewer columns in `columns`".to_string(),
         };
         vec![Suggestion::words(words)]
@@ -106,6 +126,7 @@ impl Refusal for ColumnsRefusal {
 
     fn function(&self) -> Option<String> {
         let name = match self {
+            ColumnsRefusal::NoneCompared { function, .. } => function,
             ColumnsRefusal::NoOrder { .. } => "R8::rank",
             ColumnsRefusal::NoExtreme { .. } => "R8::rows_at_extremes",
             _ => "R8::pairwise_cor",
@@ -115,6 +136,7 @@ impl Refusal for ColumnsRefusal {
 
     fn argument(&self) -> Option<&str> {
         Some(match self {
+            ColumnsRefusal::NoneCompared { argument, .. } => argument,
             ColumnsRefusal::NoOrder { .. } => "column",
             _ => "columns",
         })
