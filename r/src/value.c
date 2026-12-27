@@ -674,12 +674,15 @@ static SEXP sensitive_of(SEXP id) {
   return held;
 }
 
+// Whether `x` has a sensitive field, or is a table with a sensitive column.
+int r8_has_sensitive(SEXP x) {
+  SEXP id = r8_value_id(x);
+  return id != R_NilValue && XLENGTH(sensitive_of(id)) > 1;
+}
+
 // Whether `x` is a table with a sensitive column. The class tells a table from another
 // value, since a table with the columns of its type alone has the identity of the type.
-int r8_has_sensitive_column(SEXP x) {
-  SEXP id = r8_value_id(x);
-  return id != R_NilValue && XLENGTH(sensitive_of(id)) > 1 && Rf_inherits(x, "r8_table");
-}
+int r8_has_sensitive_column(SEXP x) { return r8_has_sensitive(x) && Rf_inherits(x, "r8_table"); }
 
 // Refuses a read of the element `at` of `x`, from 0, where it is a sensitive field or a
 // sensitive column: a comparison of two numbers for a type without one, and a binary

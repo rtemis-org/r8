@@ -1118,8 +1118,7 @@ new_dgc <- function(i, p, x, dim, dimnames = NULL) {
 #' @rdname r8_value_fields
 #' @export
 as.list.r8_value <- function(x, ...) {
-  .Call(.r8_c_exit, x, "list")
-  .Call(.r8_c_fields, x, NULL)
+  .Call(.r8_c_fields, x, "list")
 } # /R8::as.list.r8_value
 
 

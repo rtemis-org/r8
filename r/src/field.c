@@ -283,7 +283,8 @@ SEXP r8_field_viewed(SEXP x) {
 // sensitive column of a table (value.c).
 void r8_check_read(SEXP x, R_xlen_t at);
 
-int r8_has_sensitive_column(SEXP x);
+int r8_has_sensitive(SEXP x);
+SEXP r8_c_exit(SEXP x, SEXP exit);
 
 // The field `name` of the value `x`, NULL for an absent one and for another name; a
 // sensitive field is refused, and a sensitive column of a table.
@@ -304,25 +305,33 @@ SEXP r8_c_get(SEXP x, SEXP name) {
   return R_NilValue;
 }
 
-// The fields of the value `x` at the positions `at`, or all of them for NULL, as a
-// named list; a sensitive field among them is refused. The columns of a table are given
-// with the sensitive ones among them: a function that gives them to the user calls
-// `r8_c_exit()` first.
+// The fields of the value `x` at the positions `at`, or all of them for NULL or a
+// string, as a named list; a sensitive field among them is refused. The columns of a
+// table are given with the sensitive ones among them, except for a string, the form in
+// which the call gives them to the user: `r8_c_exit()` refuses that table.
 SEXP r8_c_fields(SEXP x, SEXP at) {
   SEXP names = Rf_getAttrib(x, R_NamesSymbol);
-  if (TYPEOF(x) != VECSXP || (at != R_NilValue && TYPEOF(at) != INTSXP)) {
+  if (TYPEOF(x) != VECSXP || (at != R_NilValue && TYPEOF(at) != INTSXP && TYPEOF(at) != STRSXP)) {
     r8_fail_arguments(__func__);
   }
-  R_xlen_t n = at == R_NilValue ? XLENGTH(x) : XLENGTH(at);
-  const int is_marked_table = r8_has_sensitive_column(x);
+  const int is_whole = TYPEOF(at) != INTSXP;
+  R_xlen_t n = is_whole ? XLENGTH(x) : XLENGTH(at);
+  // One look at the identity for a value without a sensitive field.
+  int checks_fields = r8_has_sensitive(x);
+  if (checks_fields && Rf_inherits(x, "r8_table")) {
+    if (TYPEOF(at) == STRSXP) {
+      r8_c_exit(x, at);
+    }
+    checks_fields = 0;
+  }
   SEXP out = PROTECT(Rf_allocVector(VECSXP, n));
   SEXP to = PROTECT(Rf_allocVector(STRSXP, n));
   for (R_xlen_t i = 0; i < n; i++) {
-    R_xlen_t k = at == R_NilValue ? i : INTEGER_RO(at)[i] - 1;
+    R_xlen_t k = is_whole ? i : INTEGER_RO(at)[i] - 1;
     if (k < 0 || k >= XLENGTH(x)) {
       r8_fail_arguments(__func__);
     }
-    if (!is_marked_table) {
+    if (checks_fields) {
       r8_check_read(x, k);
     }
     SET_VECTOR_ELT(out, i, r8_field_out(VECTOR_ELT(x, k)));
