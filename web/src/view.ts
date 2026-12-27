@@ -80,9 +80,9 @@ function contentOf(given: OutputDocument, options: ViewOptions): Child[] | null 
     case "binding":
     case "message":
     case "error":
-    case "help":
       return [lines(given.lines, given.kind === "error" || given.severity === "error")];
     case "chart":
+    case "help":
       return [lines(given.lines, false)];
     case "ended":
       return given.lines ? [lines(given.lines, true)] : null;

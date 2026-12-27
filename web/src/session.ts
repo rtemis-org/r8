@@ -8,6 +8,7 @@ import type {
   EndedDocument,
   DistributionsDocument,
   HashDocument,
+  HelpDocument,
   IsCompleteDocument,
   LevelsDocument,
   OutputDocument,
@@ -318,8 +319,8 @@ export class Session {
   }
 
   /** The help of a topic, or of r8 for an empty one. */
-  help(topic: string): Promise<TextDocument> {
-    return this.#queued(() => this.#document<TextDocument>("help", topic));
+  help(topic: string): Promise<HelpDocument | TextDocument> {
+    return this.#queued(() => this.#document<HelpDocument | TextDocument>("help", topic));
   }
 
   complete(text: string, at: Place): Promise<CompletionsDocument> {

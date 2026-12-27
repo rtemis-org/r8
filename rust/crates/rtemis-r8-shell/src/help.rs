@@ -378,13 +378,13 @@ impl Session {
     pub fn help(&self, topic: &str) -> Result<HelpText, String> {
         let topic = name_of(topic);
         if topic.is_empty() {
-            return Ok(overview());
+            return Ok(overview().named("", "the functions of r8"));
         }
         if topic.eq_ignore_ascii_case(syntax::TOPIC) {
-            return Ok(forms());
+            return Ok(forms().named(syntax::TOPIC, syntax::PURPOSE));
         }
         if let Some(help) = self.function_help(topic) {
-            return Ok(help.text());
+            return Ok(help.text().named(help.function, &help.about));
         }
         let near = match habit(topic) {
             Some(Habit::Function { name, .. }) => vec![name],
@@ -641,6 +641,10 @@ pub enum HelpPart {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct HelpText {
+    /// What it explains, such as `filter`; empty for the overview.
+    pub topic: String,
+    /// The topic and what it does, in one line.
+    pub title: String,
     /// The lines, each in its parts.
     pub lines: Vec<HelpLine>,
 }
@@ -1039,6 +1043,12 @@ fn forms() -> HelpText {
 }
 
 impl HelpText {
+    fn named(mut self, topic: &str, about: &str) -> HelpText {
+        self.topic = topic.to_string();
+        self.title = [topic, about].join(if topic.is_empty() { "" } else { ": " });
+        self
+    }
+
     fn line(&mut self, line: HelpLine) {
         self.lines.push(line);
     }

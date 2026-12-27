@@ -345,10 +345,34 @@ fn completions_and_help_are_documents() {
     assert_eq!(found["closing"], "");
     let found = read(&host.complete("labels |> filt", 0, 14));
     assert_eq!(found["completions"][0]["closing"], ")", "{found}");
+    for (question, start) in [("?fil", 1), (":help fil", 6), (" ? fil", 3)] {
+        let found = read(&host.complete(question, 0, question.len()));
+        let found = &found["completions"][0];
+        assert_eq!(
+            (&found["text"], &found["closing"]),
+            (&json!("filter"), &json!(""))
+        );
+        assert_eq!(found["at"]["start"]["character"], start, "{question}");
+    }
+    assert_eq!(
+        read(&host.complete("?nosuch", 0, 7))["completions"],
+        json!([])
+    );
 
     let help = read(&host.help("filter"));
     assert_eq!(help["kind"], "help");
     assert_eq!(help["lines"][0][0], json!(["filter", "function"]));
+    for (question, topic) in [("?filter", "filter"), ("?Syntax", "syntax"), ("?", "")] {
+        let help = &run(&mut host, question)[0];
+        assert_eq!(
+            (&help["kind"], &help["topic"]),
+            (&json!("help"), &json!(topic))
+        );
+        assert!(
+            help["title"].as_str().is_some_and(|t| t.contains(topic)),
+            "{help}"
+        );
+    }
     let none = read(&host.help("nosuchtopic"));
     assert_eq!(
         (&none["kind"], &none["severity"]),

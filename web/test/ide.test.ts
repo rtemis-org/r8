@@ -38,6 +38,13 @@ for (const name of names) {
     const script = (of = {}) => page.locator("#script .cm-content", of);
     const prompt = () => page.locator("#prompt .cm-content");
     const shown = async (of: Locator) => (await of.innerText()).replaceAll("\u00a0", " ");
+    /** The script without the types that stand beside its lines. */
+    const source = () =>
+      script().evaluate((e) => {
+        const lines = [...e.querySelectorAll(".cm-line")].map((line) => line.cloneNode(true) as Element);
+        for (const line of lines) for (const type of line.querySelectorAll(".r8-type")) type.remove();
+        return lines.map((line) => line.textContent).join("\n");
+      });
     /** Writes `text` in place of the script. */
     const write = async (text: string) => {
       await script().click();
@@ -72,7 +79,7 @@ for (const name of names) {
       await page.locator("#results .r8-source", { hasText: /^labs$/ }).nth(1).waitFor();
       await ready();
       // The line of a chart shows it beside the console.
-      await page.locator("#results .r8-show-chart").click();
+      await page.locator("#results .r8-show").click();
       await page.locator("#charts canvas").first().waitFor();
       assert.ok(!(await page.locator("#values").isVisible()));
       assert.equal(await page.locator("#results .r8-table").count(), 3);
@@ -113,6 +120,60 @@ for (const name of names) {
       await page.locator("#results .r8-table tbody tr").first().waitFor();
       await ready();
       assert.equal(await page.locator("#results .r8-table tbody tr").count(), 1);
+    });
+
+    test("Tab in the script completes a name, and indents where none stands before the cursor", async () => {
+      const kept = await source();
+      const list = page.locator("#script .cm-tooltip-autocomplete");
+      const line = async (text: string) => {
+        for (let i = 0; i < 100 && (await source()).split("\n").at(-1) !== text; i++) await page.waitForTimeout(50);
+        assert.equal((await source()).split("\n").at(-1), text);
+      };
+      const READ = 'labs = read_table("labs.csv")\n';
+      // The list shows, and has taken no key yet.
+      await write(`${READ}labs |> `);
+      await page.keyboard.type("fil", { delay: 30 });
+      await list.waitFor();
+      await page.keyboard.press("Tab");
+      await line("labs |> filter()");
+      // The list is closed, after a part of a name and after a bracket.
+      for (const [text, done] of [["labs |> fil", "labs |> filter()"], ["labs |> filter(", null]] as const) {
+        await write(READ + text);
+        await page.keyboard.press("Escape");
+        await list.waitFor({ state: "detached" });
+        await page.keyboard.press("Tab");
+        await list.waitFor();
+        await page.waitForTimeout(150);
+        if (done) await page.keyboard.press("Tab");
+        else await page.keyboard.press("Escape");
+        await line(done ?? text);
+      }
+      // The start of a line, a space, and a selection.
+      await write("a = 1");
+      await page.keyboard.press("Home");
+      await page.keyboard.press("Tab");
+      await line("  a = 1");
+      await page.keyboard.press("Shift+Tab");
+      await line("a = 1");
+      await write("a = ");
+      await page.keyboard.press("Tab");
+      await line("  a = ");
+      await write("a = b");
+      await page.keyboard.press("Shift+Home");
+      await page.keyboard.press("Tab");
+      await line("  a = b");
+      assert.equal(await list.count(), 0);
+      await write(kept);
+    });
+
+    test("Tab at the prompt takes the completion of a list that just opened", async () => {
+      await prompt().click();
+      await page.keyboard.type("fil", { delay: 30 });
+      await page.locator("#prompt .cm-tooltip-autocomplete").waitFor();
+      await page.keyboard.press("Tab");
+      await page.locator("#prompt .cm-line", { hasText: /^filter\(\)$/ }).waitFor({ timeout: 5000 });
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("Delete");
     });
 
     test("the list of functions is narrowed by words, and leads to a page and back", async () => {
@@ -211,8 +272,46 @@ for (const name of names) {
       assert.equal(await shown(prompt()), "kk");
     });
 
+    test("a question mark at the empty prompt asks for help, and two keys go back", async () => {
+      const mark = (text: string) => page.locator("#prompt .r8-prompt", { hasText: text }).last().waitFor();
+      await prompt().click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("Delete");
+      for (const back of ["Backspace", "Escape"]) {
+        await page.keyboard.type("?");
+        await mark("help>");
+        await page.keyboard.press(back);
+        await mark("r8>");
+      }
+      await page.keyboard.type("?filt", { delay: 30 });
+      assert.equal(await shown(prompt()), "filt");
+      await page.locator("#prompt .cm-tooltip-autocomplete li", { hasText: "filter" }).first().waitFor();
+      await page.waitForTimeout(150);
+      await page.keyboard.press("Tab");
+      assert.equal(await shown(prompt()), "filter");
+      await page.keyboard.press("Enter");
+      await page.locator("#results .r8-source", { hasText: /^\?filter$/ }).waitFor();
+      await ready();
+      // The help shows beside the console, which has one line for it.
+      await page.locator("#help h1", { hasText: "filter" }).waitFor();
+      assert.equal(await page.locator("#results .r8-statement").last().locator(".r8-lines").count(), 1);
+      await page.locator("#tab-values").click();
+      await page.locator("#results .r8-show", { hasText: "filter: keeps the rows" }).click();
+      assert.ok(await page.locator("#help").isVisible());
+      await prompt().click();
+      // The question is a text of r8, which the arrows give.
+      await mark("r8>");
+      await page.keyboard.press("ArrowUp");
+      assert.equal(await shown(prompt()), "?filter");
+      // Within a text the mark is a character.
+      await page.keyboard.type("?");
+      assert.equal(await shown(prompt()), "?filter?");
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("Delete");
+    });
+
     test("each statement stands over what it gave, and the ones after a mistake leave", async () => {
-      const kept = (await shown(script())).replace(/\s+$/, "");
+      const kept = await source();
       await write("# One\nfirst_one = 1\n\nb = first_one + nosuch\nc = 3");
       await page.locator("#clear").click();
       await page.locator("#run").click();

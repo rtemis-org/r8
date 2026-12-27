@@ -89,11 +89,12 @@ async function start(): Promise<void> {
   const charts = new Results({ session, empty: "The charts of your statements show here.", chartsOnly: true });
   const shown = new Results({
     session,
-    empty: "Your statements and their results show here. Press Run to run the script, or write a statement below.",
+    empty: "Your statements and their results show here. Press Run to run the script, or write a line of r8 below.",
     showChart: (given) => {
       show("charts");
       charts.reveal(given);
     },
+    showHelp: (topic) => void openHelp(topic),
   });
   results = shown;
   const values = new Values({ session, show: (name) => void runText(async () => name) });
@@ -128,6 +129,7 @@ async function start(): Promise<void> {
       const takers = [shown.taking(text), charts.taking(text)];
       const take = (given: OutputDocument) => {
         if (given.kind === "chart") show("charts");
+        if (given.kind === "help") void openHelp(given.topic);
         for (const taker of takers) taker(given);
       };
       await session.run(text, take).finally(() => (stop.disabled = true));
