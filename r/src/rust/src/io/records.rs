@@ -346,6 +346,7 @@ fn io_record(key: &str, facts: List) -> List {
 ///   refusal, which `r8_raise()` raises.
 /// @keywords internal
 /// @noRd
+#[allow(clippy::too_many_arguments)]
 #[extendr]
 fn table_file_form(
     file: Robj,
