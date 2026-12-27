@@ -100,6 +100,13 @@ export const look = EditorView.theme({
     color: "var(--r8-tip-color, inherit)",
     font: "var(--r8-tip-font-size, 12px) / 1.5 var(--r8-tip-font, system-ui, sans-serif)",
   },
+  // Darker than in the script, for a tip on gray: 4.5 to 1 on #b7b7b7.
+  ".r8-tip": {
+    "--r8-function": "light-dark(#004A80, #69AAEA)",
+    "--r8-number": "light-dark(#004F53, #00BDC5)",
+    "--r8-string": "light-dark(#00502F, #45BF82)",
+    "--r8-keyword": "light-dark(#4B2E94, #A696EB)",
+  },
   ".r8-tip pre, .r8-tip code": { font: "1em / 1.5 var(--r8-font, ui-monospace, Menlo, Consolas, monospace)" },
   ".r8-tip pre": { margin: "0 0 0.5em", whiteSpace: "pre-wrap", paddingLeft: "2ch", textIndent: "-2ch" },
   ".r8-tip p, .r8-tip ul": { margin: "0", padding: "0", listStyle: "none" },
