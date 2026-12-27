@@ -27,6 +27,8 @@ export type PromptOptions = {
   run: (text: string) => boolean;
   /** Texts that ran before, the latest last, which the arrows give. */
   ran?: readonly string[];
+  /** Called with the text and the place of the cursor, in UTF-16 units, where one changed. */
+  changed?: (text: string, cursor: number) => void;
 };
 
 /** `r8>` beside the first line, and `>` beside each further one, as at r8's prompt. */
@@ -60,7 +62,7 @@ export class Prompt {
   #isColoring = false;
   #isGone = false;
 
-  constructor({ session, parent, run, ran = [] }: PromptOptions) {
+  constructor({ session, parent, run, ran = [], changed }: PromptOptions) {
     this.#session = session;
     this.#ran = [...ran];
     this.#shown = ran.length;
@@ -88,7 +90,12 @@ export class Prompt {
           closeBrackets(),
           indentUnit.of("  "),
           marks,
-          EditorView.updateListener.of((u) => void (u.docChanged && this.#color())),
+          EditorView.updateListener.of((u) => {
+            if (u.docChanged) void this.#color();
+            if (u.docChanged || u.selectionSet) {
+              changed?.(u.state.doc.toString(), u.state.selection.main.head);
+            }
+          }),
           EditorView.lineWrapping,
           EditorView.contentAttributes.of({ "aria-label": "Prompt", spellcheck: "false" }),
           look,
@@ -100,6 +107,11 @@ export class Prompt {
   destroy(): void {
     this.#isGone = true;
     this.view.destroy();
+  }
+
+  /** Empties the prompt. */
+  clear(): void {
+    this.#show("");
   }
 
   #show(insert: string): void {

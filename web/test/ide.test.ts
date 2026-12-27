@@ -179,6 +179,27 @@ for (const name of names) {
       assert.deepEqual(got, [[[null, "a = "], ["number", "1"]], b, [["comment", "# c"]]]);
     });
 
+    test("a prompt tells its page of each change of the text or of the cursor, and is emptied", async () => {
+      const got = await page.evaluate(async () => {
+        const [sessions, editors] = ["./session.js", "./editor.js"];
+        const { Session } = (await import(sessions)) as typeof import("../src/session.ts");
+        const { Prompt } = (await import(editors)) as typeof import("../src/editor.ts");
+        const session = await Session.start();
+        const parent = document.body.appendChild(document.createElement("div"));
+        const told: [string, number][] = [];
+        const changed = (text: string, cursor: number) => void told.push([text, cursor]);
+        const prompt = new Prompt({ session, parent, run: () => true, changed });
+        prompt.view.dispatch({ changes: { from: 0, insert: "mean(b)" }, selection: { anchor: 7 } });
+        prompt.view.dispatch({ selection: { anchor: 5 } });
+        prompt.clear();
+        prompt.destroy();
+        parent.remove();
+        session.close();
+        return told;
+      });
+      assert.deepEqual(got, [["mean(b)", 7], ["mean(b)", 5], ["", 0]]);
+    });
+
     test("a file that is dropped is read by the cell that the keys run, and a stop ends the read", async () => {
       await write("# %% One\na = 1\n# %% Two\n");
       await page.locator("#clear").click();
