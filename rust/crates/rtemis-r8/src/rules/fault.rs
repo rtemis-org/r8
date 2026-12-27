@@ -416,7 +416,7 @@ impl Part {
                 out.push_str(w);
             }
             Part::Op(op) => ticked(out, &super::text::operator_in(*op, s)),
-            Part::Expr(e) => ticked(out, &super::text::text_in(e, s)),
+            Part::Expr(e) => ticked(out, &super::text::shown_in(e, s)),
             Part::Example(x) => ticked(out, &x.text(s)),
             Part::Call(c) => ticked(out, &s.call(c)),
             Part::Token(t) => ticked(out, t),

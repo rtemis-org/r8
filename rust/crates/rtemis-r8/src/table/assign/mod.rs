@@ -968,6 +968,7 @@ fn calc_type_declared_problem(
     ValueError {
         code: "calc_type_declared",
         path: format!("/{name}"),
+        segments: vec![crate::problem::Segment::Column(name.to_string())],
         message: what.text(&crate::problem::Neutral),
         problem: Some(crate::problem::Problem::Typed(what)),
         ..Default::default()

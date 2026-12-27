@@ -38,6 +38,8 @@ whole = np.int64(60)
 saved = r8.rule("age > 50 || sbp > 140")
 named = r8.rule("age > 50", when="sbp > 140")
 nan, huge, big = float("nan"), 1e400, 2**40
+masked = np.ma.array([1, 2], mask=[False, True])
+moment = np.datetime64("2026-01-01")
 
 
 @pytest.mark.parametrize(
@@ -99,7 +101,10 @@ def test_every_text_takes_a_template_string() -> None:
         (t"age > {huge}", ["`{huge}` must hold one value"]),
         (t"age > {big}", ["-2,147,483,647 to 2,147,483,647"]),
         (t"age > {None}", ["`{None}` must hold one value", "not None"]),
-        (t"age in {[[1], 2]}", ["`{[[1], 2]}` must hold one value"]),
+        (t"age in {[[1], 2]}", ["a list that holds a list of 1 element"]),
+        (t"age in {[1, None]}", ["`{[1, None]}` must hold", "a list that holds None"]),
+        (t"age in {masked}", ["a list that holds an object of class `MaskedConstant`"]),
+        (t"day == {moment}", ["not an object of class `datetime64`"]),
         (t"{named}", ["`{named}` must hold a rule without `when`"]),
         (t"age > {limit} && sbp > @b", ['write `t"age > {limit} && sbp > {b}"`']),
         ("age > @limit", ['write `t"age > {limit}"`']),
@@ -126,3 +131,23 @@ def test_a_message_writes_the_constant(caplog: pytest.LogCaptureFixture) -> None
     with caplog.at_level(logging.INFO, logger="rtemis.r8"):
         joined.filter(t"age_y < {limit}")
     assert "`age_y < 60 || is_missing(age_y)`" in caplog.text
+
+
+def test_a_value_can_stand_twice() -> None:
+    assert r8.rule(t"age == {limit} || sbp > {limit}") == r8.rule(
+        "age == 60 || sbp > 60"
+    )
+
+
+def test_a_message_shortens_a_long_value(caplog: pytest.LogCaptureFixture) -> None:
+    x = visits()
+    sites, text = [f"site {i}" for i in range(100_000)], "north" * 20_000
+    y = x.set({"k": ["a", None, "b"]})
+    with caplog.at_level(logging.INFO, logger="rtemis.r8"):
+        y.filter(t"k in {sites}")
+        y.filter(t"k == {text}")
+    first, second = (r.getMessage() for r in caplog.records)
+    assert '`k in ["site 0", "site 1", "site 2", "site 3", "site 4", ...] ||' in first
+    assert len(first) < 600 and len(second) < 600
+    assert len(refused(x.filter, t"site in {text}")) < 600
+    assert len(refused(x.filter, t"age in {sites}")) < 600

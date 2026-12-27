@@ -42,7 +42,7 @@
 //! expression that the host's reader reads back to no rule.
 
 use crate::ir::{FieldPath, Logic, Operator};
-use crate::problem::{Neutral, Notation, Syntax};
+use crate::problem::{Neutral, Notation, SUGGESTED, Syntax};
 use crate::rules::spelling::{self, Form};
 use rtemis_r8_parser::named_argument;
 
@@ -56,12 +56,30 @@ pub fn text_in(e: &Logic, s: &dyn Syntax) -> String {
     Writer::new(s, false).write(e)
 }
 
-/// [`text_in`] with `written`, the text of `condition` as its user wrote it,
+/// The most display columns of a text within an expression that a message writes.
+const SHOWN_TEXT: usize = 100;
+
+/// The values that a message writes of a list of more than [`SUGGESTED`].
+const SHOWN_VALUES: usize = 5;
+
+/// [`text_in`] as a message shows it: a list of more than [`SUGGESTED`] values as its
+/// first five and `...`, and a text of more than 100 display columns cut to them, so
+/// that a value of a program, `@sites` or `{sites}`, keeps the message short.
+pub(crate) fn shown_in(e: &Logic, s: &dyn Syntax) -> String {
+    Writer {
+        short: true,
+        ..Writer::new(s, false)
+    }
+    .write(e)
+}
+
+/// [`shown_in`] with `written`, the text of `condition` as its user wrote it,
 /// in the place of each part of `e` that equals `condition`, in parentheses
 /// where the operator around it takes them.
 pub(crate) fn text_with(e: &Logic, condition: &Logic, written: &str, s: &dyn Syntax) -> String {
     Writer {
         written: Some((condition, written)),
+        short: true,
         ..Writer::new(s, false)
     }
     .write(e)
@@ -178,6 +196,8 @@ struct Writer<'s> {
     refused: std::cell::Cell<Option<(*const Logic, Unwritable)>>,
     /// An expression and its text as its user wrote it ([`text_with`]).
     written: Option<(&'s Logic, &'s str)>,
+    /// Whether a long list and a long text are cut ([`shown_in`]).
+    short: bool,
 }
 
 /// The precedence of R's comparisons, which take no comparison as an operand
@@ -348,6 +368,7 @@ impl Writer<'_> {
             source,
             refused: std::cell::Cell::new(None),
             written: None,
+            short: false,
         }
     }
 
@@ -520,9 +541,18 @@ impl Writer<'_> {
             }
             .to_string(),
             Logic::Integer(_) | Logic::Double(_) => self.number(e).unwrap_or_default(),
+            Logic::String(s) if self.short => {
+                self.s.string(&crate::message::cut_text(s, SHOWN_TEXT))
+            }
             Logic::String(s) => self.s.string(s),
             Logic::Array(items) => {
-                let parts: Vec<String> = items.iter().map(|x| self.write(x)).collect();
+                let cut = self.short && items.len() > SUGGESTED;
+                let shown = if cut { SHOWN_VALUES } else { items.len() };
+                let parts = items.iter().take(shown).map(|x| self.write(x));
+                let mut parts: Vec<String> = parts.collect();
+                if cut {
+                    parts.push("...".to_string());
+                }
                 match self.notation {
                     Notation::R8 => format!("[{}]", parts.join(", ")),
                     Notation::R => format!("c({})", parts.join(", ")),

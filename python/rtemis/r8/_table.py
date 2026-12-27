@@ -165,9 +165,17 @@ class Table(_core.TableValue, metaclass=TableMeta):
 
     def set(
         self,
-        values: Mapping[str, str | Template | Sequence[Any] | Buffer],
+        values: Mapping[str, str | Template | Sequence[Any] | Buffer] | None = None,
         *,
         by: str | Sequence[str] | None = None,
+        types: Mapping[str, Any] | None = None,
+        unit: Mapping[str, str | None] | None = None,
+        description: Mapping[str, str | None] | None = None,
+        of: Mapping[str, str | None] | None = None,
+        sensitive: Mapping[str, bool] | None = None,
+        unique: Mapping[str, bool] | None = None,
+        reorder_levels: bool = False,
+        convert_zones: bool = False,
         n_threads: int | None = None,
         memory_limit: float | None = None,
         verbosity: int = 1,
@@ -186,6 +194,22 @@ class Table(_core.TableValue, metaclass=TableMeta):
         its type, and its values are checked; a table takes another column where its class
         is `open`.
 
+        Of a column that the class does not declare, a dictionary by column states the type
+        and the facts::
+
+            x.set(types={"dose": r8.type_double()}, unit={"dose": "mg"})
+
+        `types` gives the type of a column of `values`, or converts a column of the table,
+        which keeps its facts; `reorder_levels` then puts the levels of a factor in the
+        order of the type, and `convert_zones` gives date-times its zone at the same
+        instants, each refused otherwise. `unit` is the unit, a UCUM code by convention,
+        `description` a text, and `of` the column whose original texts the column holds;
+        `None` removes each. `True` in `sensitive` marks a column, so that no print and no
+        message shows its values, and in `unique` one whose values are all distinct, which
+        every later table of it then checks; `False` removes the mark. A column that the class
+        declares has its type and its facts from the class, and a call that states them is
+        refused.
+
         `n_threads` is the number of threads that the work may use, `memory_limit` the
         bytes that the call may take, and `verbosity=0` silences the messages.
         """
@@ -194,6 +218,14 @@ class Table(_core.TableValue, metaclass=TableMeta):
             "set",
             values=values,
             by=by,
+            types=types,
+            unit=unit,
+            description=description,
+            of=of,
+            sensitive=sensitive,
+            unique=unique,
+            reorder_levels=reorder_levels,
+            convert_zones=convert_zones,
             n_threads=n_threads,
             memory_limit=memory_limit,
             verbosity=verbosity,

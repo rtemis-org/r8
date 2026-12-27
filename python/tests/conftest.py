@@ -12,6 +12,10 @@ numbers and the quoted names of its first line written `N`, `"x"`, and
 `conditions-without-code.tsv` does not list. The list only shrinks
 (`just check-host-wording` in r8), and it is empty at the release of 0.7.0.
 
+A message that ends without a suggestion, because the calls that the core suggests are of
+functions that Python lacks, is recorded by the core of a debug build. The session fails
+at its end with each one that `messages-without-suggestion.tsv` does not list.
+
 The session also writes the report of the runner of the conformance corpus
 (`test_corpus.py`): one line of JSON for each case, its suite, `id`, `op`, and
 `status`, `passed`, `failed`, or `skipped`, with the reason of a skip, to
@@ -28,8 +32,11 @@ from typing import Any
 
 import pytest
 
+from rtemis.r8 import _core
+
 MODULE = "rtemis.r8._core"
 LISTED = Path(__file__).with_name("conditions-without-code.tsv")
+UNSUGGESTED = Path(__file__).with_name("messages-without-suggestion.tsv")
 CODE = re.compile(r"[a-z][a-z0-9_]*")
 monitoring = sys.monitoring
 # A tool ID that Python assigns to no tool of its own.
@@ -102,11 +109,11 @@ def on_raise(code, offset, exception):
     found.setdefault(key, test["id"])
 
 
-def listed() -> set[str]:
-    """The keys that `conditions-without-code.tsv` lists."""
-    if not LISTED.exists():
+def listed(file: Path) -> set[str]:
+    """The keys that `file` lists, one on each line without a `#`."""
+    if not file.exists():
         return set()
-    lines = LISTED.read_text(encoding="utf-8").splitlines()
+    lines = file.read_text(encoding="utf-8").splitlines()
     return {x for x in lines if x and not x.startswith("#")}
 
 
@@ -175,7 +182,17 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
         REPORT.write_text("".join(lines), encoding="utf-8")
     monitoring.set_events(TOOL, 0)
     monitoring.free_tool_id(TOOL)
-    keys = sorted(set(found) - listed())
+    # A release build of the module records no message.
+    recorded = _core.messages_without_suggestion()
+    if new := sorted(set(recorded) - listed(UNSUGGESTED)):
+        lines = "\n".join(f"  {k}" for k in new)
+        sys.stderr.write(
+            f"\n{len(new)} messages of R8 whose suggestions Python cannot run, which "
+            "messages-without-suggestion.tsv does not list (code, and functions "
+            f"suggested):\n{lines}\n"
+        )
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+    keys = sorted(set(found) - listed(LISTED))
     if not keys:
         return
     lines = "\n".join(f"  {k}\n    in {found[k]}" for k in keys)

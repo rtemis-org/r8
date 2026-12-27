@@ -7,7 +7,8 @@
 //! above the setting `memory_limit`. Each is a record of the catalog's codes
 //! `unpivot_*`.
 
-use crate::diagnostic::call::{CallExpr, call, field_type, reference};
+use crate::diagnostic::bind::{one_class, retyped};
+use crate::diagnostic::call::{CallExpr, call, reference, type_text};
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
 use crate::ir::FieldType;
 use crate::ir::notation::notation;
@@ -117,6 +118,9 @@ pub enum UnpivotRefusal {
         /// Each kind and its columns, in the order of the first column of
         /// each.
         kinds: Vec<(ColumnKind, Vec<String>)>,
+        /// The stacked columns that the table's type declares, of which no call
+        /// states a type.
+        declared: Vec<String>,
         /// The type of the first column of doubles, which a conversion of the
         /// columns of integers takes, or of the first column where none holds
         /// doubles.
@@ -129,6 +133,9 @@ pub enum UnpivotRefusal {
         /// Each unit, `None` for none, and its columns, in the order of the
         /// first column of each.
         units: Vec<(Option<String>, Vec<String>)>,
+        /// The stacked columns that the table's type declares, of which no call
+        /// states a unit.
+        declared: Vec<String>,
     },
     /// Stacked date-times, or the date-times of an entry, of other zones.
     Zones {
@@ -139,6 +146,8 @@ pub enum UnpivotRefusal {
         zones: Vec<(Option<String>, Vec<String>)>,
         /// Whether the type of a column admits missing cells.
         missing: bool,
+        /// The stacked columns that the table's type declares.
+        declared: Vec<String>,
     },
     /// Stacked factors, or the factors of an entry, of other levels: of a type
     /// that states its levels, or ordered.
@@ -160,6 +169,8 @@ pub enum UnpivotRefusal {
         /// The type of the first column, which a conversion of the others
         /// takes where the factors are ordered.
         to: Box<FieldType>,
+        /// Whether the table's type declares one of the stacked columns.
+        declared: bool,
     },
     /// A result of more rows than a table holds.
     Rows {
@@ -404,7 +415,7 @@ impl Refusal for UnpivotRefusal {
                 columns_text(entry, s),
                 group_digits(kinds.len() as u64)
             ),
-            UnpivotRefusal::Units { entry, units } => format!(
+            UnpivotRefusal::Units { entry, units, .. } => format!(
                 "{} are of {} units.",
                 columns_text(entry, s),
                 group_digits(units.len() as u64)
@@ -607,17 +618,29 @@ impl Refusal for UnpivotRefusal {
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
         // A conversion of the columns `columns` of `x` to the type `t`, where
         // its call holds at most `SUGGESTED` values (`call::suggested()`), and
-        // in words where it holds more; with `convert_zones = TRUE` for a type
-        // of date-times.
-        let convert = |columns: &[String], t: &FieldType, gloss: String| {
-            field_type(t).map(|written| {
-                let zones = ColumnKind::of(t) == Some(ColumnKind::DateTime);
-                let types = CallExpr::record(columns.iter().map(|c| (c.clone(), written.clone())));
-                let mut args = vec![("x", reference("x")), ("types", types)];
-                if zones {
-                    args.push(("convert_zones", true.into()));
+        // in words where it holds more; with the argument `flag`, such as
+        // `convert_zones`, as `TRUE`. Where the table's type declares one of them,
+        // a host without ravens converts the table to a class.
+        let convert = |columns: &[String], t: &FieldType, flag: Option<&str>, gloss: String| {
+            let is_declared = match self {
+                UnpivotRefusal::Kinds { declared, .. } | UnpivotRefusal::Zones { declared, .. } => {
+                    columns.iter().any(|c| declared.contains(c))
                 }
-                let c = call("R8::to_raven", &args);
+                UnpivotRefusal::Levels { declared, .. } => *declared,
+                _ => false,
+            };
+            if !s.has("R8::to_raven") && is_declared {
+                let is_factor = matches!(ColumnKind::of(t), Some(ColumnKind::Factor { .. }));
+                let t = type_text(&t.split_missing().0, s);
+                let what = format!("{} the type `{t}`", names_text(columns, s));
+                return (!is_factor).then(|| one_class(&what, &s.name("x"), flag, s));
+            }
+            retyped(columns, t, flag, s).map(|c| {
+                let function = match &c {
+                    CallExpr::Call { function, .. } => function.clone(),
+                    _ => String::new(),
+                };
+                let flags: Vec<_> = flag.map(|f| (f, true.into())).into_iter().collect();
                 match crate::diagnostic::call::suggested(c) {
                     Some(c) => Suggestion::call(c, gloss),
                     None => Suggestion::words(format!(
@@ -630,7 +653,7 @@ impl Refusal for UnpivotRefusal {
                         names_text(columns, s),
                         s.name("x"),
                         crate::ir::notation::notation(t, s),
-                        s.call(&call("R8::to_raven", &args[2..]))
+                        s.call(&call(&function, &flags))
                     )),
                 }
             })
@@ -696,6 +719,7 @@ impl Refusal for UnpivotRefusal {
                 convert(
                     &of(ColumnKind::Integer),
                     to,
+                    None,
                     format!(
                         "converts the columns of integers to the type of {}, refusing a value that the type does not admit",
                         names_text(&doubles[..1], s)
@@ -710,7 +734,9 @@ impl Refusal for UnpivotRefusal {
                 s.name("columns"),
                 s.name("columns")
             ))],
-            UnpivotRefusal::Units { units, .. } => {
+            UnpivotRefusal::Units {
+                units, declared, ..
+            } => {
                 // The columns without a unit, where the others share one.
                 let stated: Vec<&String> = units.iter().filter_map(|(u, _)| u.as_ref()).collect();
                 let bare: Vec<String> = units
@@ -720,13 +746,26 @@ impl Refusal for UnpivotRefusal {
                     .collect();
                 match stated.as_slice() {
                     [unit] => {
+                        // No call states the unit of a column that a type declares.
+                        let mut x = reference("x");
+                        if bare.iter().any(|c| declared.contains(c)) {
+                            if !s.has("R8::to_raven") {
+                                let what = format!(
+                                    "{} the unit {}, where their cells are in it",
+                                    names_text(&bare, s),
+                                    s.lit(&Lit::Str((*unit).clone()))
+                                );
+                                return vec![one_class(&what, &s.name("x"), None, s)];
+                            }
+                            x = call("R8::to_raven", &[("x", x)]);
+                        }
                         let units =
                             CallExpr::record(bare.iter().map(|c| (c.clone(), CallExpr::from(*unit))));
                         vec![Suggestion::call(
                             call(
                                 "R8::set",
                                 &[
-                                    ("x", reference("x")),
+                                    ("x", x),
                                     ("unit", units),
                                 ],
                             ),
@@ -765,7 +804,7 @@ impl Refusal for UnpivotRefusal {
                 if *missing {
                     ty = FieldType::Option { inner: Box::new(ty) };
                 }
-                convert(&others, &ty, gloss).into_iter().collect()
+                convert(&others, &ty, Some("convert_zones"), gloss).into_iter().collect()
             }
             UnpivotRefusal::Levels {
                 ordered: false,
@@ -777,6 +816,7 @@ impl Refusal for UnpivotRefusal {
                     ordered: false,
                     missing: false,
                 },
+                None,
                 "gives the factors the open type, whose levels an unpivot combines in the order of the columns".to_string(),
             )
             .into_iter()
@@ -787,15 +827,27 @@ impl Refusal for UnpivotRefusal {
             UnpivotRefusal::Levels {
                 ordered: true,
                 columns,
+                levels,
                 to,
                 ..
             } => {
+                // No call decides the order of levels that the first column lacks.
+                let sorted = |all: &mut Vec<&str>| all.sort_unstable();
+                let mut found: Vec<&str> = levels.iter().map(String::as_str).collect();
+                let first = to.factor_parts().and_then(|(l, _)| l);
+                let mut first: Vec<&str> = first.unwrap_or_default().iter().map(|l| &**l).collect();
+                sorted(&mut found);
+                sorted(&mut first);
+                if found != first {
+                    return Vec::new();
+                }
                 let others: Vec<String> = columns.iter().skip(1).cloned().collect();
                 convert(
                     &others,
                     to,
+                    Some("reorder_levels"),
                     format!(
-                        "converts the other factors to the levels of {}, refusing a value outside them",
+                        "gives the other factors the order of the levels of {}",
                         s.name(&columns[0])
                     ),
                 )
@@ -908,6 +960,7 @@ mod tests {
             },
             UnpivotRefusal::Kinds {
                 entry: None,
+                declared: Vec::new(),
                 kinds: vec![
                     (ColumnKind::Integer, vec!["a".into()]),
                     (ColumnKind::Double, vec!["b".into()]),
@@ -916,6 +969,7 @@ mod tests {
             },
             UnpivotRefusal::Units {
                 entry: None,
+                declared: Vec::new(),
                 units: vec![
                     (Some("kg".into()), vec!["a".into()]),
                     (None, vec!["b".into()]),
@@ -923,6 +977,7 @@ mod tests {
             },
             UnpivotRefusal::Zones {
                 entry: Some("t".into()),
+                declared: Vec::new(),
                 zones: vec![
                     (Some("UTC".into()), vec!["a".into()]),
                     (None, vec!["b".into()]),
@@ -931,6 +986,7 @@ mod tests {
             },
             UnpivotRefusal::Levels {
                 entry: None,
+                declared: false,
                 column: "b".into(),
                 levels: vec!["x".into(), "y".into()],
                 sensitive: false,
@@ -988,6 +1044,7 @@ mod tests {
     fn a_refusal_of_other_kinds_names_the_columns_of_each_and_the_conversion() {
         let r = UnpivotRefusal::Kinds {
             entry: Some("sbp".into()),
+            declared: Vec::new(),
             kinds: vec![
                 (ColumnKind::Double, vec!["sbp_v1".into(), "sbp_v3".into()]),
                 (ColumnKind::Integer, vec!["sbp_v2".into()]),
@@ -1013,6 +1070,7 @@ mod tests {
         // holds for every integer.
         let r = UnpivotRefusal::Kinds {
             entry: None,
+            declared: Vec::new(),
             kinds: vec![
                 (ColumnKind::Integer, vec!["a".into()]),
                 (ColumnKind::Double, vec!["b".into()]),
@@ -1027,6 +1085,7 @@ mod tests {
         // A factor among doubles: no conversion holds for its labels.
         let r = UnpivotRefusal::Kinds {
             entry: None,
+            declared: Vec::new(),
             kinds: vec![
                 (ColumnKind::Double, vec!["sbp".into(), "dbp".into()]),
                 (ColumnKind::Factor { ordered: false }, vec!["sex".into()]),
@@ -1044,6 +1103,7 @@ mod tests {
         // The columns of an entry of a list: the entry of `columns`.
         let r = UnpivotRefusal::Kinds {
             entry: Some("sbp".into()),
+            declared: Vec::new(),
             kinds: vec![
                 (ColumnKind::Double, vec!["sbp".into(), "dbp".into()]),
                 (ColumnKind::Factor { ordered: false }, vec!["sex".into()]),
@@ -1082,6 +1142,7 @@ mod tests {
     fn the_levels_are_written_as_the_host_writes_a_string() {
         let r = UnpivotRefusal::Levels {
             entry: None,
+            declared: false,
             column: "r2".into(),
             levels: vec!["a\"b".into(), "c\\d".into()],
             sensitive: false,
@@ -1109,8 +1170,9 @@ mod tests {
         let texts = |n: usize| -> Vec<String> {
             UnpivotRefusal::Levels {
                 entry: None,
+                declared: false,
                 column: "b".into(),
-                levels: vec!["L1".into()],
+                levels: (1..=n).rev().map(|i| format!("L{i}")).collect(),
                 sensitive: false,
                 ordered: true,
                 columns: vec!["a".into(), "b".into()],
@@ -1129,7 +1191,7 @@ mod tests {
         assert_eq!(
             texts(60),
             [format!(
-                "convert the column `b` of `x` to {} with r8to_raven()",
+                "convert the column `b` of `x` to {} with r8to_raven(reorder_levels = TRUE)",
                 crate::ir::notation::notation(&factor(60), &crate::problem::RSyntax)
             )]
         );

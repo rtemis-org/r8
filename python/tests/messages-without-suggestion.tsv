@@ -1,0 +1,3 @@
+# The messages that end without a suggestion in Python, since each call that the core
+# suggests is of a function that Python lacks: one line for each, its code and the
+# functions, separated by a tab, as the check of `conftest.py` prints them.

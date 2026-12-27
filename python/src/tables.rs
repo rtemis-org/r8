@@ -25,7 +25,7 @@ use rtemis_r8::layout::declaration::type_text;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::{PythonSyntax, Segment, annotation};
 use rtemis_r8::rules::TypeLookup;
-use rtemis_r8::table::owned::{OwnedColumn, Table, TableError, TableType};
+use rtemis_r8::table::owned::{ConvertOptions, OwnedColumn, Table, TableError, TableType};
 use rtemis_r8::text::{Text, notebook_html};
 use rtemis_r8::validate::{Change, Options, RuleCache, ValueError, check_argument_access};
 use rtemis_r8::value::Cell;
@@ -239,7 +239,7 @@ fn undeclared_column(py: Python<'_>, d: &TableType, name: &str, n: Node) -> PyRe
         return Ok(n);
     };
     let own = own_type(&n).unwrap_or_else(|| with_na(FieldType::Logical, true));
-    let (made, _) = column_of(py, d, name, &n, own, rows)?;
+    let (made, _) = column_of(py, d, name, &n, own, rows, Options::default())?;
     Ok(Cell::column(made).map_or(n, Node::Held))
 }
 
@@ -252,6 +252,7 @@ fn column_of(
     n: &Node,
     ty: FieldType,
     rows: usize,
+    options: Options,
 ) -> PyResult<(OwnedColumn, Vec<Change>)> {
     let whole = FieldType::Vec {
         element: Box::new(ty),
@@ -260,7 +261,7 @@ fn column_of(
         unique: false,
     };
     let (v, cache) = (Arg::new(n), &mut RuleCache::default());
-    let found = check_argument_access(v, name, &whole, &d.snapshot(), cache, Options::default());
+    let found = check_argument_access(v, name, &whole, &d.snapshot(), cache, options);
     if !found.errors.is_empty() {
         return Err(refused_table(py, d, &found.errors));
     }
@@ -273,12 +274,15 @@ fn column_of(
 }
 
 /// The cells `x` that a call sets as the column `name` of the table `of`, with the
-/// changes of storage: of the type that the column has in the table's type or in the
-/// table, or of their own class.
+/// changes of storage: of the type that the column has in the table's type, of the type
+/// `stated` by the call, of the type that it has in the table, or of their own class. The
+/// changes in the cells are those that `options` admits.
 pub(crate) fn cells_of(
     of: &Table,
     name: &str,
     x: &Bound<'_, PyAny>,
+    stated: Option<&FieldType>,
+    options: &ConvertOptions,
 ) -> PyResult<(OwnedColumn, Vec<Change>)> {
     let (py, d) = (x.py(), of.table_type());
     let n = captured(d, name, x)?;
@@ -294,10 +298,18 @@ pub(crate) fn cells_of(
         let stored = of.metadata().stored_type(i).cloned();
         stored.or_else(|| of.columns()[i].kind().default_type())
     };
-    let ty = def.map(|c| c.ty.clone()).or_else(held);
+    let ty = def.map(|c| &c.ty).or(stated).cloned().or_else(held);
     let ty = ty.or_else(|| own_type(&n));
     let ty = ty.unwrap_or_else(|| with_na(FieldType::Logical, true));
-    column_of(py, d, name, &n, ty, length(&n).unwrap_or(0))
+    column_of(
+        py,
+        d,
+        name,
+        &n,
+        ty,
+        length(&n).unwrap_or(0),
+        options.of_check(),
+    )
 }
 
 /// Refuses the column `c` where Python does not build its type yet.

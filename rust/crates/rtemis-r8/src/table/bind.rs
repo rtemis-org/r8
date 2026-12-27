@@ -121,6 +121,7 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
                 k: k as u64 + 1,
                 type_name: q.to_string(),
                 first: first.to_string(),
+                fit: None,
                 received: received(k),
             }));
         }

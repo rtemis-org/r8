@@ -6,7 +6,7 @@ use crate::diagnostic::{Diagnostic, Kind, MISSING_VALUES, Severity, Suggestion};
 use crate::ir::{Logic, Operator};
 use crate::message::{group_digits, in_backticks, pluralize};
 use crate::problem::{Syntax, listed_names, or_list};
-use crate::rules::text::{text_in, text_with};
+use crate::rules::text::{shown_in, text_with};
 
 /// The rows where a condition is missing: their number, and each column that is
 /// missing in one of them, with the number of those rows. The columns are those
@@ -101,7 +101,7 @@ impl RowsMissing {
         };
         let text = |e: &Logic| match &self.written {
             Some(written) => text_with(e, &self.condition, written, s),
-            None => text_in(e, s),
+            None => shown_in(e, s),
         };
         // No cell explains the missing condition, so the message shows it.
         let because = if columns.is_empty() {

@@ -9,7 +9,7 @@
 //! ([`serialized_refusal`], [`serialized_from_facts`]); and a failure inside one
 //! of R8's own checks ([`Internal`]).
 
-use super::bind::{ColumnDiffers, rule_texts};
+use super::bind::{ColumnDiffers, Fit, rule_texts};
 use super::call::{CallExpr, call, field_type, hole, reference};
 use super::messages::{FactError, FactProblem, FactSource};
 use super::problems::{Item, detail, group};
@@ -1104,6 +1104,8 @@ pub enum TableRefusal {
         type_name: String,
         /// The first value's type.
         first: String,
+        /// How the two come to one type, for a host without ravens.
+        fit: Option<Fit>,
         /// The value, as the host describes it.
         received: Received,
     },
@@ -1446,6 +1448,15 @@ fn unit_repairs(
         Taking::Converted { .. } => column,
         Taking::Computed => return vec![expression_repair(unit, declared, s)],
     };
+    // The type of `x` states the unit of the column, which only a raven leaves behind.
+    if matches!(taking, Taking::Converted { declared: true }) && !s.has("R8::to_raven") {
+        return vec![Suggestion::words(format!(
+            "declare {} in {}, or make the table anew with the numbers of {} multiplied by {factor}",
+            s.name(column),
+            string_lit(unit, s),
+            s.name(column)
+        ))];
+    }
     let table = match taking {
         Taking::Converted { declared: true } => call("R8::to_raven", &[("x", reference("x"))]),
         _ => reference("x"),
@@ -1864,6 +1875,20 @@ impl Refusal for TableRefusal {
             }
             TableRefusal::UnitStated { unit, stated, .. } => {
                 vec![expression_repair(unit, stated, s)]
+            }
+            TableRefusal::BindType { fit, .. } if !s.has("R8::to_raven") => {
+                fit.iter().map(|f| f.repair(s)).collect()
+            }
+            TableRefusal::FactsOfDeclared { column, type_name } if !s.has("R8::to_raven") => {
+                vec![Suggestion::words(format!(
+                    "state the facts of {} in the declaration of `{type_name}`",
+                    s.name(column)
+                ))]
+            }
+            TableRefusal::BindRules { .. } if !s.has("R8::to_raven") => {
+                vec![Suggestion::words(
+                    "declare the rules in the class, and make each value anew by a call of the class with its columns, which leaves out its own rules",
+                )]
             }
             TableRefusal::BindType { .. } => vec![Suggestion::call(
                 call("R8::to_raven", &[("x", reference("x"))]),
@@ -3129,6 +3154,7 @@ mod tests {
                 k: 2,
                 type_name: "a::B".into(),
                 first: "a::A".into(),
+                fit: None,
                 received: r(),
             },
             TableRefusal::BindColumns {

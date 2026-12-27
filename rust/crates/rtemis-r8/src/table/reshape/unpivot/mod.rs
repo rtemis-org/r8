@@ -662,6 +662,15 @@ fn check<'a, A: Access<'a>>(
     for (g, (entry, group)) in groups.iter().enumerate() {
         let entry = entry.map(str::to_string);
         let keys = &cols.keys[g * k..(g + 1) * k];
+        // The columns that the type of the table declares, for a refusal.
+        let declared = || -> Vec<String> {
+            let is_declared = |n: &&&str| x_def.columns.iter().any(|c| c.name.as_str() == **n);
+            group
+                .iter()
+                .filter(is_declared)
+                .map(ToString::to_string)
+                .collect()
+        };
         // One kind.
         let mut kinds: Vec<(ColumnKind, &str)> = Vec::with_capacity(k);
         for c in keys {
@@ -680,6 +689,7 @@ fn check<'a, A: Access<'a>>(
                 .map_or(&keys[0].ty, |i| &keys[i].ty);
             return Err(UnpivotRefusal::Kinds {
                 entry,
+                declared: declared(),
                 kinds: parts(&kinds),
                 to: Box::new(to.clone()),
             });
@@ -696,6 +706,7 @@ fn check<'a, A: Access<'a>>(
         if !one_part(&units) {
             return Err(UnpivotRefusal::Units {
                 entry,
+                declared: declared(),
                 units: parts(&units),
             });
         }
@@ -725,6 +736,7 @@ fn check<'a, A: Access<'a>>(
             if !one_part(&zones) {
                 return Err(UnpivotRefusal::Zones {
                     entry,
+                    declared: declared(),
                     zones: parts(&zones),
                     missing: (keys.iter()).any(|c| matches!(c.ty, FieldType::Option { .. })),
                 });
@@ -752,6 +764,7 @@ fn check<'a, A: Access<'a>>(
                 if ordered || !open {
                     return Err(UnpivotRefusal::Levels {
                         entry,
+                        declared: !declared().is_empty(),
                         column: keys[j].name.clone(),
                         levels: all[j].clone(),
                         sensitive: keys[j].sensitive || keys[0].sensitive,

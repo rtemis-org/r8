@@ -101,7 +101,17 @@ fn value(x: &Bound<'_, PyAny>) -> PyResult<SessionValue> {
         Err(Refused::Python(e)) => return Err(e),
     };
     let constants = match &node {
-        Node::List(items) => items.iter().map(constant).collect(),
+        Node::List(items) => {
+            // The first item of another kind is what the refusal states.
+            let at = items
+                .iter()
+                .position(|n| matches!(constant(n), Err(Unfit::Kind)));
+            if let Some(i) = at {
+                let item = x.try_iter()?.nth(i).transpose()?;
+                return Ok(item.map_or_else(other, |x| SessionValue::OtherItem(received_of(&x))));
+            }
+            items.iter().map(constant).collect()
+        }
         Node::Array(a) if a.shape.len() == 1 => (0..a.len)
             .filter_map(|i| a.cell(i))
             .map(|n| constant(&n))

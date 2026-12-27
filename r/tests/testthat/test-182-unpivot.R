@@ -1176,3 +1176,44 @@ scenario(
     }
   }
 )
+
+# The value of the call that the message of the condition `e` suggests, for the
+# table `x`.
+suggested <- function(e, x) {
+  text <- sub(".*Suggestion: ", "", conditionMessage(e))
+  code <- sub("\\) (gives|states) .*", ")", text)
+  eval(str2lang(code), list(x = x), asNamespace("R8"))
+}
+
+test_that("the conversion that unpivot_levels suggests gives factors that unpivot", {
+  x <- Raven(
+    a = factor(c("lo", "hi"), levels = c("lo", "hi"), ordered = TRUE),
+    b = factor(c("hi", "lo"), levels = c("hi", "lo"), ordered = TRUE)
+  )
+  e <- expect_error(r8unpivot(x, c("a", "b")), class = "r8_error_unpivot_levels")
+  y <- suppressMessages(suggested(e, x))
+  expect_identical(levels(y$b), c("lo", "hi"))
+  expect_identical(as.character(y$b), c("hi", "lo"))
+  expect_identical(nrow(r8unpivot(y, c("a", "b"))), 4L)
+  # No call gives factors of other levels one order.
+  x <- Raven(
+    a = factor(c("lo", "hi"), levels = c("lo", "hi"), ordered = TRUE),
+    b = factor(c("hi", "top"), levels = c("hi", "top"), ordered = TRUE)
+  )
+  e <- expect_error(r8unpivot(x, c("a", "b")), class = "r8_error_unpivot_levels")
+  expect_no_match(conditionMessage(e), "Suggestion", fixed = TRUE)
+})
+
+test_that("the unit that unpivot_units suggests is stated for a declared column", {
+  Weights <- new_table_type(
+    "SuggestedWeights",
+    columns = list(
+      w1 = column(type_double(), unit = "kg"),
+      w2 = type_double()
+    )
+  )
+  x <- Weights(w1 = c(70, 80), w2 = c(71, 79))
+  e <- expect_error(r8unpivot(x, c("w1", "w2")), class = "r8_error_unpivot_units")
+  y <- suggested(e, x)
+  expect_identical(nrow(r8unpivot(y, c("w1", "w2"))), 4L)
+})

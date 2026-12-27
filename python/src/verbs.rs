@@ -21,8 +21,10 @@ use rtemis_r8::diagnostic::messages::class_statement::{
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, value_refusal};
 use rtemis_r8::ir::Logic;
 use rtemis_r8::memory::MemoryLimit;
-use rtemis_r8::problem::PythonSyntax;
+use rtemis_r8::metadata::ColumnKind;
+use rtemis_r8::problem::{PythonSyntax, Segment, Syntax};
 use rtemis_r8::rules::ExprPlace;
+use rtemis_r8::table::facts::{Fact, MARKED, Statement};
 use rtemis_r8::table::join::{
     AsOf, Bounds, How, Join, MustMatch, Ordered, Overlap, Relationship, SearchDirection,
 };
@@ -40,7 +42,7 @@ use crate::files;
 use crate::operations::{cells, distance, texts};
 use crate::tables::{TableValue, cells_of, not_found, table_declaration_of, table_instance};
 use crate::template::{GivenText, is_template};
-use crate::types::received_of;
+use crate::types::{declared_type, received_of};
 use crate::value::{self, invalid, raised};
 use crate::{argument_problem, exception};
 
@@ -91,6 +93,16 @@ fn checked<'a, 'py>(
         true => exception::<PyValueError>(x.py(), &code, text),
         false => exception::<PyTypeError>(x.py(), &code, text),
     })
+}
+
+/// The entry of the column `column` of the argument `argument`, a dictionary, as code:
+/// `types["dose"]`.
+fn entry_of(argument: &str, column: &str) -> String {
+    let path = [
+        Segment::Field(argument.to_string()),
+        Segment::Key(column.to_string(), None),
+    ];
+    PythonSyntax.path(&path).trim_matches('`').to_string()
 }
 
 /// The names `x`, given for the argument or the entry `name`: one string, or a list of
@@ -191,6 +203,69 @@ impl<'py> Arguments<'_, 'py> {
             Err(_) => Err(refused(&k, true)),
         };
         entries.iter().map(entry).collect()
+    }
+
+    /// `(argument, read) -> entries`: the entries of the argument `name`, a dictionary by
+    /// column, each as `read` gives it; none where the call leaves it out.
+    fn by_column<T>(
+        &self,
+        name: &str,
+        example: &str,
+        read: impl Fn(&str, &Bound<'py, PyAny>) -> PyResult<T>,
+    ) -> PyResult<Vec<(String, T)>> {
+        if self.given(name)?.is_none() {
+            return Ok(Vec::new());
+        }
+        let entries = self.entries(name, example)?.into_iter();
+        let entries = entries.map(|(column, x)| read(&column, &x).map(|x| (column, x)));
+        entries.collect()
+    }
+
+    /// The facts that `unit`, `description`, `of`, `sensitive`, and `unique` state of
+    /// columns, in that order: a text, which `None` removes, and a mark, which `False`
+    /// removes.
+    fn facts(&self) -> PyResult<Vec<Statement>> {
+        let texts = [
+            (Fact::Unit, r#"x.set(unit={"dose": "mg"})"#),
+            (
+                Fact::Description,
+                r#"x.set(description={"dose": "Daily dose"})"#,
+            ),
+            (Fact::Of, r#"x.set(of={"dose_text": "dose"})"#),
+        ];
+        let mut out = Vec::new();
+        for (fact, example) in texts {
+            let text = |column: &str, x: &Bound<'py, PyAny>| match x.is_none() {
+                true => Ok(None),
+                false => checked(&entry_of(fact.name(), column), "string", x)?
+                    .extract()
+                    .map(Some),
+            };
+            let stated = self.by_column(fact.name(), example, text)?;
+            out.extend((stated.into_iter()).map(|(column, text)| Statement { column, fact, text }));
+        }
+        for (fact, example) in [
+            (Fact::Sensitive, r#"x.set(sensitive={"dose": True})"#),
+            (Fact::Unique, r#"x.set(unique={"id": True})"#),
+        ] {
+            let mark = |column: &str, x: &Bound<'py, PyAny>| {
+                checked(&entry_of(fact.name(), column), "flag", x)?.extract()
+            };
+            let marks: Vec<(String, bool)> = self.by_column(fact.name(), example, mark)?;
+            out.extend((marks.into_iter()).map(|(column, on)| Statement {
+                column,
+                fact,
+                text: on.then(|| MARKED.to_string()),
+            }));
+        }
+        Ok(out)
+    }
+
+    /// What the call may change in the cells beside their storage.
+    fn options(&self) -> PyResult<ConvertOptions> {
+        Ok(ConvertOptions::default()
+            .with_reorder_levels(self.checked("reorder_levels")?.extract()?)
+            .with_convert_zones(self.checked("convert_zones")?.extract()?))
     }
 
     /// The settings of the call.
@@ -485,36 +560,56 @@ pub fn table_verb<'py>(
         "set" => {
             enum Given {
                 Cells(OwnedColumn),
+                Held,
                 Expr(Logic),
             }
+            let column_type = |column: &str, x: &Bound<'py, PyAny>| {
+                let ty = declared_type(x).filter(|t| ColumnKind::of(t).is_some());
+                ty.ok_or_else(|| wrong(&entry_of("types", column), Takes::ColumnType, x))
+            };
+            let (options, facts) = (a.options()?, a.facts()?);
+            let mut types = a.by_column(
+                "types",
+                r#"x.set(types={"dose": r8.type_double()})"#,
+                column_type,
+            )?;
             let (mut columns, mut changed) = (Vec::new(), Vec::new());
-            for (name, value) in a.entries("values", r#"x.set({"ratio": "a / b"})"#)? {
+            let given = |_: &str, x: &Bound<'py, PyAny>| Ok(x.clone());
+            for (name, value) in a.by_column("values", r#"x.set({"ratio": "a / b"})"#, given)? {
+                let at = types.iter().position(|(column, _)| *column == name);
+                let ty = at.map(|i| types.remove(i).1);
                 let is_text = value.is_instance_of::<PyString>() || is_template(&value)?;
                 let given = if is_text {
                     let place = ExprPlace::Calculation;
                     Given::Expr(expression(py, &name, GivenText::of(&value)?, place)?)
                 } else {
-                    let (cells, changes) = cells_of(x, &name, &value)?;
+                    let (cells, changes) = cells_of(x, &name, &value, ty.as_ref(), &options)?;
                     changed.extend(changes);
                     Given::Cells(cells)
                 };
-                columns.push((name, given));
+                columns.push((name, given, ty));
             }
+            // A type of a column that `values` does not give converts the table's.
+            let held = types.into_iter();
+            columns.extend(held.map(|(name, ty)| (name, Given::Held, Some(ty))));
             let by = a.names_or_none("by")?;
             let columns: Vec<_> = (columns.iter())
-                .map(|(column, given)| Assignment {
+                .map(|(column, given, ty)| Assignment {
                     column,
                     values: match given {
+                        Given::Held => Values::Held,
                         Given::Cells(c) => Values::Cells(c),
                         Given::Expr(e) => Values::Expr(e),
                     },
-                    ty: None,
+                    ty: ty.as_ref(),
                 })
                 .collect();
-            run(&|| x.assign(&columns, &texts(&by), settings)).map(|(made, mut notes)| {
-                notes.changes.splice(..0, changed);
-                (made, notes)
-            })
+            run(&|| x.assign_with_options(&columns, &facts, &texts(&by), &options, settings)).map(
+                |(made, mut notes)| {
+                    notes.changes.splice(..0, changed);
+                    (made, notes)
+                },
+            )
         }
         "summarize" => {
             let read = a.aggregates(r#"x.summarize({"n": "n()"})"#)?;
@@ -527,9 +622,7 @@ pub fn table_verb<'py>(
             let d =
                 table_declaration_of(&ty).ok_or_else(|| wrong("type", Takes::TableType, &ty))?;
             d.get().current(py)?;
-            let options = ConvertOptions::default()
-                .with_reorder_levels(a.checked("reorder_levels")?.extract()?)
-                .with_convert_zones(a.checked("convert_zones")?.extract()?);
+            let options = a.options()?;
             let to = registry().snapshot().table_type(d.get().type_name());
             let to = to.map_err(|e| failed(py, &e))?;
             run(&|| x.convert(&to, &options, settings))

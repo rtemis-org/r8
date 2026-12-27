@@ -1128,6 +1128,10 @@ impl Diagnostic {
         let runs = |x: &&Suggestion| x.call.as_ref().is_none_or(|c| s.runs(c));
         let shown: Vec<&Suggestion> = self.suggestions.iter().filter(runs).collect();
         let n = shown.len();
+        #[cfg(debug_assertions)]
+        if shown.is_empty() {
+            left_out::record(self);
+        }
         for (i, x) in shown.into_iter().enumerate() {
             let mut text = x.text(s).replace('\n', &format!("\n{:16}", ""));
             if i + 1 < n {
@@ -1154,6 +1158,40 @@ impl Diagnostic {
             )
             .collect::<Vec<_>>()
             .join("; ")
+    }
+}
+
+/// The messages of a debug build that end without a suggestion although their record has
+/// one, since the host runs none of its calls ([`Syntax::runs`]), for the tests of a host.
+#[cfg(debug_assertions)]
+#[doc(hidden)]
+pub mod left_out {
+    use std::collections::BTreeSet;
+    use std::sync::{Mutex, PoisonError};
+
+    use super::Diagnostic;
+    use super::call::CallExpr;
+
+    static FOUND: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+    pub(super) fn record(d: &Diagnostic) {
+        let function = |c: &CallExpr| match c {
+            CallExpr::Call { function, .. } => Some(function.clone()),
+            _ => None,
+        };
+        let calls = d.suggestions.iter().filter_map(|x| x.call.as_ref());
+        let calls: Vec<String> = calls.filter_map(function).collect();
+        if !calls.is_empty() {
+            let line = format!("{}\t{}", d.code, calls.join(", "));
+            let mut found = FOUND.lock().unwrap_or_else(PoisonError::into_inner);
+            found.insert(line);
+        }
+    }
+
+    /// Each message so far, one line: its code, a tab, and the functions of its calls.
+    pub fn messages() -> Vec<String> {
+        let found = FOUND.lock().unwrap_or_else(PoisonError::into_inner);
+        found.iter().cloned().collect()
     }
 }
 
