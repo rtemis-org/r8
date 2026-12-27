@@ -4,6 +4,7 @@
 - The refusal of a text that is none of the levels of a sensitive factor, as in `r8filter(x, rule(arm == "x"))`, states the number of the levels in place of the levels. R8 0.7.3 listed them.
 - The refusal of `r8unpivot()` of ordered factors (`unpivot_levels`) suggests `reorder_levels = TRUE` where the levels differ in their order alone, and no call where they differ otherwise. R8 0.7.3 suggested a call that was refused.
 - The refusal of `r8unpivot()` of a column without a unit (`unpivot_units`) suggests `r8set(r8to_raven(x), unit = )` where the type of the table declares the column. R8 0.7.3 suggested a call that was refused.
+- The refusal of a type that `r8set()` states for a declared column (`calc_type_declared`) names the column.
 - The messages of a read and of a write give the size of a table as its print does, `Wrote 150 rows × 5 columns to visits.csv (csv, 7.07 KiB).`
 - A refusal of an index or of a list of names states the position of the element, `at element 2`, only where the argument holds several.
 - `r8unpivot()` with entries in `columns` and no `labels` is refused with "`labels` must be given where `columns` names its value columns." R8 0.7.3 stated "where `columns` is a list."

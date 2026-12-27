@@ -526,6 +526,7 @@ test_that("calc(type = ) of a declared column is its declaration's type", {
   )
   expect_identical(codes(e), "calc_type_declared")
   expect_match(conditionMessage(e), "double [0, Inf)", fixed = TRUE)
+  expect_match(conditionMessage(e), "`a` [calc_type_declared]", fixed = TRUE)
   # The dry run refuses what the call refuses, of a computed column and of a
   # vector.
   for (dry in list(
