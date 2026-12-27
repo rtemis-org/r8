@@ -6,8 +6,8 @@ use std::sync::Arc;
 use super::placed::{BY_ROLE, Lacking};
 use super::{Call, text_of};
 use crate::ir::Literal;
-use crate::table::chart::refusal::Why;
-use crate::table::chart::{Chart, ChartColumn, Data, Parts, Role};
+use crate::table::chart::refusal::{At, Why};
+use crate::table::chart::{Chart, ChartColumn, Data, Parts, Role, is_number};
 use crate::table::owned::{Notes, OwnedColumn, Table, TableError};
 
 impl Table {
@@ -55,12 +55,17 @@ impl Table {
         let (bars, lengths): (Vec<_>, Vec<f64>) = match value.first() {
             Some(&i) => {
                 if let Some(at) = (0..rows.len()).map(bar).find(|at| count[at] > 1) {
-                    let mut by = vec![(call.name(of), categories.texts[at.0].clone())];
+                    let cell = |i: usize, text: &String| At {
+                        column: call.name(i),
+                        text: text.clone(),
+                        is_number: is_number(&self.columns()[i]),
+                    };
+                    let mut by = vec![cell(of, &categories.texts[at.0])];
                     if let (Some(&i), Some(g)) = (group.first(), &groups) {
-                        by.push((call.name(i), g.texts[at.1].clone()));
+                        by.push(cell(i, &g.texts[at.1]));
                     }
-                    let (rows, value) = (count[&at], call.name(i));
-                    return Err(call.refused("data", Why::Rows { rows, by, value }));
+                    let (rows, values) = (count[&at], vec![call.name(i)]);
+                    return Err(call.refused("data", Why::Rows { rows, by, values }));
                 }
                 let number = |row: usize| match &self.columns()[i] {
                     OwnedColumn::Integer(x) => f64::from(x[row]),
@@ -79,14 +84,7 @@ impl Table {
 
         let mut columns: Vec<ChartColumn> = Vec::new();
         let mut add = |name: String, cells: OwnedColumn, role: Role| {
-            let mut own = name;
-            while columns.iter().any(|c| c.name == own) {
-                own.push_str(" (label)");
-            }
-            let named = text_of(own.as_str());
-            let name = own;
-            columns.push(ChartColumn { name, cells, role });
-            named
+            text_of(ChartColumn::add(&mut columns, name, cells, role))
         };
         let points = bars.len() as u64;
         // The order of the rows is that of the categories, which a label states no other of.

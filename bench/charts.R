@@ -46,4 +46,10 @@ for (group in unique(curves[["group"]])) {
   }
 }
 
+# The part of the rows with the event at each time, in the order of their first rows.
+line <- rtemis.draw::draw_line(aml[["time"]], list(y = aml[["status"]]), aggregate = "mean")
+columns <- jsonlite::fromJSON(line[["x"]][["build"]][["data"]])[["columns"]]
+add("line", "all", "x", columns[[1L]])
+add("line", "all", "y", columns[["y"]])
+
 writeLines(lines, out)

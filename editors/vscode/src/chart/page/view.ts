@@ -6,7 +6,7 @@ import type { Box } from "../panes.ts";
 import { draw, type Look, type Request, requestOf } from "./draw.ts";
 import { editorLook, unknownText } from "./look.ts";
 
-const EMPTY = "A chart of draw_scatter(), draw_histogram(), draw_bar(), draw_boxplot(), or draw_survival() shows here.";
+const EMPTY = "A chart of draw_scatter(), draw_line(), draw_histogram(), draw_bar(), draw_boxplot(), or draw_survival() shows here.";
 
 /** The strokes of the icons in a box of 16 × 16. */
 const ICONS = {
