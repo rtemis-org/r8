@@ -72,7 +72,7 @@ pub(crate) fn reading(op: Operator, operands: &[ArrayShape]) -> Reading {
         // `max(x, 2)` is the largest of every item and 2, as it is of the cells of a table.
         O::Min | O::Max if operands.iter().any(|x| x.is_array()) => Reading::Summary(0),
         O::Cor => Reading::Summary(2),
-        O::N | O::Count | O::Each | O::Nrow | O::Ncol | O::Dim => Reading::Rows,
+        O::N | O::Count | O::RowNumber | O::Each | O::Nrow | O::Ncol | O::Dim => Reading::Rows,
         O::Levels | O::Colnames | O::Rownames | O::ColumnTypes => Reading::Rows,
         _ => Reading::Items,
     }
@@ -139,7 +139,7 @@ fn shape_at(e: &Logic, names: &[(&str, ArrayShape)], at: &str) -> Result<ArraySh
         let expected = "an array to leave out missing values";
         let fault = Fault::wrong(Shape::Operand, op, "must take", expected);
         let fault = fault.found("single values alone");
-        let fault = fault.hint_of(over_an_array(op, args));
+        let fault = fault.hint_of(leaving_out_missing(op, args));
         return Err(RuleError::new("rule_na_rm", at, fault));
     }
     let array_among = |n: usize| shapes.iter().take(n).position(|x| x.is_array());
@@ -155,7 +155,16 @@ fn shape_at(e: &Logic, names: &[(&str, ArrayShape)], at: &str) -> Result<ArraySh
                 ", and the items of an array with ",
                 Operator::Length
             ];
-            let fault = fault.hint_of(counts.then_some(hint));
+            let numbers = phrase![
+                "number the rows of a table with ",
+                op,
+                " in ",
+                Part::Function("R8::set")
+            ];
+            let fault = fault.hint_of(match op {
+                Operator::RowNumber => Some(numbers),
+                _ => counts.then_some(hint),
+            });
             Err(RuleError::new("rule_aggregate", at, fault))
         }
         Reading::Whole | Reading::Each => Ok(ArrayShape::Single),
@@ -335,19 +344,35 @@ pub(crate) fn of_single_values(
     (count > 1 && !shapes.iter().any(|x| x.is_array())).then_some(of)
 }
 
-/// `max([missing, 9], skip_missing = true)` for `op` of the constants of `args`, a call with
-/// `skip_missing`; `None` where an operand is no constant, which no array literal holds.
-fn over_an_array(op: Operator, args: &[Logic]) -> Option<Phrase> {
+/// The call that gives what `op` of the single values of `args`, a call with
+/// `skip_missing`, means: `max([missing, 9], skip_missing = true)` for constants, which an
+/// array literal holds, `max(coalesce(.x, 2), 2)` for one value and a constant, and
+/// `coalesce(max(a, b), a, b)` for two values. `None` for more values.
+fn leaving_out_missing(op: Operator, args: &[Logic]) -> Option<Phrase> {
     let [Logic::Call { args, .. }] = args else {
         return None;
     };
+    let call = crate::ir::build::call;
     let is_single = |x: &Logic| x.is_constant() && !matches!(x, Logic::Call { .. });
-    if !args.iter().all(is_single) || args.iter().all(|x| *x == Logic::Null) {
+    if !args.iter().all(is_single) {
+        let [a, b] = &**args else { return None };
+        let known = |x: &Logic, or: &Logic| call(Operator::Coalesce, vec![x.clone(), or.clone()]);
+        let made = match (is_single(a), is_single(b)) {
+            (_, true) if *b != Logic::Null => call(op, vec![known(a, b), b.clone()]),
+            (true, _) if *a != Logic::Null => call(op, vec![a.clone(), known(b, a)]),
+            (false, false) => {
+                let either = call(op, args.to_vec());
+                call(Operator::Coalesce, vec![either, a.clone(), b.clone()])
+            }
+            _ => return None,
+        };
+        return Some(phrase!["write ", expr(&made)]);
+    }
+    if args.iter().all(|x| *x == Logic::Null) {
         return None;
     }
-    let array = crate::ir::build::call(Operator::NaRm, vec![Logic::array(args.clone())]);
-    let call = crate::ir::build::call(op, vec![array]);
-    Some(phrase!["write ", expr(&call)])
+    let array = call(Operator::NaRm, vec![Logic::array(args.clone())]);
+    Some(phrase!["write ", expr(&call(op, vec![array]))])
 }
 
 /// `any(x > 1)` or `all(x > 1)`, `op` of the one operand `args`, as `op` takes it:

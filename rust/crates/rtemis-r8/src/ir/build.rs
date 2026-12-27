@@ -1599,6 +1599,7 @@ pub fn call(op: super::Operator, mut args: Vec<Logic>) -> Logic {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rules::ExprPlace;
 
     /// Each kind of [`ATOMIC_KINDS`] is the kind of an atomic type, and
     /// `optional()` of it is refused with the type's call and `na = TRUE`,
@@ -1789,7 +1790,7 @@ mod tests {
             }),
             BuildError::Rule(ReadFault::Path(PathFound::Empty)),
             BuildError::Rule(ReadFault::Whole(1 << 40)),
-            BuildError::Rule(ReadFault::Closure(ClosureFault::Misplaced)),
+            BuildError::Rule(ReadFault::Closure(ClosureFault::Misplaced(ExprPlace::Rule))),
         ];
         let codes: std::collections::HashSet<&str> = errors.iter().map(BuildError::code).collect();
         assert_eq!(codes.len(), errors.len(), "two conditions share a code");

@@ -280,10 +280,7 @@ An argument of this function must be given without a name; only `skip_missing = 
     labs |> set({place: rank(crp, descending = true)})
                                   ^^^^^^^^^^^^^^^^^
 r8> rank([3, 1, 2])
-`rank()` must read a column of a table. [statement_unsupported]
-    rank([3, 1, 2])
-    ^^^^^^^^^^^^^^^
-  Suggestion: write it in a function that takes a table, such as `labs |> set({place: rank(crp)})`
+[3.0, 1.0, 2.0]
 r8> labs |> set({top: max(rank(crp)), place: rank(crp) + 1}) |> select([top, place]) |> inspect(head = 2)
 <raven table> 8 rows × 2 columns
   top    double  missing missing ...
@@ -327,7 +324,7 @@ r8> labs |> set({nth: row_number(skip_missing = true)})
     labs |> set({nth: row_number(skip_missing = true)})
                                  ^^^^^^^^^^^^^^^^^^^
 r8> row_number()
-`row_number()` must read the rows of a table. [statement_unsupported]
+`row_number()` must read the rows of a table. [rule_aggregate]
     row_number()
     ^^^^^^^^^^^^
-  Suggestion: write it in a function that takes a table, such as `labs |> set({nth: row_number()})`
+  Suggestion: number the rows of a table with `row_number()` in `set()`

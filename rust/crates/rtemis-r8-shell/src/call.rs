@@ -14,14 +14,16 @@ use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, record};
 use rtemis_r8::diagnostic::relations::{Relation, Unmatched, unmatched_received};
 use rtemis_r8::diagnostic::{Diagnostic, Object, Suggestion};
 use rtemis_r8::ir::build::integer;
-use rtemis_r8::ir::{Double, FieldType, Literal, LiteralRef, Logic, Operator, Param, ParamDef};
+use rtemis_r8::ir::{
+    Double, FieldPath, FieldType, Literal, LiteralRef, Logic, Operator, Param, ParamDef,
+};
 use rtemis_r8::name::{
     Name, QualifiedName, is_identifier, is_one_edit, nearest, nearest_column, sharing_word,
 };
 use rtemis_r8::name_index::Found;
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::calc::NotComputed;
-use rtemis_r8::rules::{ExprPlace, TypeLookup, from_parsed, parse};
+use rtemis_r8::rules::{ExprPlace, TypeLookup, call_with_function, from_parsed, parse};
 use rtemis_r8::table::argument_missing;
 use rtemis_r8::table::join::How;
 use rtemis_r8::table::owned::{Assignment, OwnedColumn, Settings, TableError, Values};
@@ -30,6 +32,7 @@ use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
 use rtemis_r8_lang::{Call, SourceSpan, Statement, Value as Written, ValueKind, corrected};
 use rtemis_r8_parser::{ParsedExpr, ParsedExprKind, is_expression_function};
 
+use crate::arrays::function_written;
 use crate::calculation::{bare_names, over_rows, with_names, with_summaries};
 use crate::complete::bare;
 use crate::files;
@@ -158,11 +161,15 @@ fn selects_by_type(c: &Call, text: &str) -> bool {
     text[start as usize..end as usize].contains("base_type")
 }
 
+/// The name of the function that gives each item of an array, or each column of a table, to
+/// a function.
+pub(crate) const MAP: &str = "map";
+
 /// The name of the function that counts the cells of columns.
 pub(crate) const DISTRIBUTION: &str = "distribution";
 
 /// r8's functions that the shell has, in code-point order.
-pub(crate) const FUNCTIONS: [&str; 27] = [
+pub(crate) const FUNCTIONS: [&str; 28] = [
     "deduplicate",
     DISTRIBUTION,
     ChartKind::Bars.function(),
@@ -178,6 +185,7 @@ pub(crate) const FUNCTIONS: [&str; 27] = [
     "filter",
     "inspect",
     "join",
+    MAP,
     "pairwise_cor",
     "read",
     "read_table",
@@ -240,6 +248,24 @@ static OF_REMOVE: LazyLock<[ParamDef; 2]> = LazyLock::new(|| {
     ]
 });
 
+/// The parameters of `map()`: a table or an array, the function of each column or item, and
+/// those that `filter()` has too.
+static OF_MAP: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
+    let declarations = Registry::new().snapshot();
+    let filter = declarations
+        .function_of(&of_r8("filter"))
+        .expect("declared");
+    let shared = |p: &&ParamDef| matches!(p.name(), "n_threads" | "verbosity");
+    let x = Param {
+        dispatch: true,
+        ..parameter("x", "A table or an array.")
+    };
+    let f = parameter("f", "The function of a column of the table or of an item.");
+    let mut params = vec![ParamDef::Full(x), ParamDef::Full(f)];
+    params.extend(filter.params.iter().filter(shared).cloned());
+    params
+});
+
 /// The parameters of `distribution()`: a table and the names of its columns.
 static OF_DISTRIBUTION: LazyLock<[ParamDef; 2]> = LazyLock::new(|| {
     let x = Param {
@@ -252,6 +278,11 @@ static OF_DISTRIBUTION: LazyLock<[ParamDef; 2]> = LazyLock::new(|| {
     };
     [ParamDef::Full(x), ParamDef::Full(columns)]
 });
+
+/// The qualified name of r8's function `function`.
+fn of_r8(function: &str) -> QualifiedName {
+    QualifiedName::parse(&format!("R8::{function}")).expect("a name")
+}
 
 /// The parameter `name` of a function of the shell alone, which takes any value.
 fn parameter(name: &str, description: &str) -> Param {
@@ -381,6 +412,8 @@ pub(crate) enum Takes {
     /// Any value, a table among them.
     Value,
     Condition,
+    /// A function of one column.
+    Function,
     Entries,
     /// A list of strings for each column that a record names.
     Texts,
@@ -423,6 +456,7 @@ impl Takes {
             (None, "x" | DATA) => Takes::Table,
             (None, "names") => Takes::Value,
             (None, "rule") => Takes::Condition,
+            (None, "f") => Takes::Function,
             (None, "values" | "aggregates") => Takes::Entries,
             (None, "descriptor" | "xlim" | "ylim" | "value_limits" | "landmarks") => {
                 Takes::Constant
@@ -472,6 +506,10 @@ impl Takes {
             (Takes::Table, _) => ("a table, which `|>` can give", "labs |> filter(crp > 10)"),
             (Takes::Value, _) => ("a value, such as a table or a list", "type_of(labs)"),
             (Takes::Condition, _) => ("a condition on the columns", "filter(crp > 10)"),
+            (Takes::Function, _) => (
+                "a function of a column",
+                "labs |> select([age, crp]) |> map(mean)",
+            ),
             (Takes::Entries, "values") => (calculations, "set({log_crp: log(crp)})"),
             (Takes::Entries, _) => (calculations, "summarize({mean_crp: mean(crp)})"),
             (Takes::Texts, _) => (
@@ -541,6 +579,8 @@ impl Session {
             words(&mut note);
             run.sink.message(&note, run.at);
         }
+        // A quiet call has dropped its own.
+        run.tell_items_missing(false);
         Ok(value)
     }
 
@@ -569,6 +609,7 @@ impl Session {
             ("R8", "type_of") => return Some((&OF_ANY_VALUE[..1], None, None)),
             ("R8", "inspect") => return Some((&*OF_ANY_VALUE, Some(1), None)),
             ("R8", DISTRIBUTION) => return Some((&*OF_DISTRIBUTION, Some(2), None)),
+            ("R8", MAP) => return Some((&OF_MAP[..], Some(2), None)),
             ("R8", REMOVE) => return Some((&*OF_REMOVE, Some(1), None)),
             ("R8", "read") => return Some((&OF_FILE[0], Some(1), None)),
             ("R8", "write") => return Some((&OF_FILE[1], Some(2), None)),
@@ -667,6 +708,7 @@ impl Session {
         let at = c.name().span();
         let made = match c.name().name() {
             DISTRIBUTION => Some(distribution(&arguments, run.text)),
+            MAP => Some(self.map_columns(&arguments, run)),
             #[cfg(feature = "program")]
             "write" if drawn.is_some() => drawn.map(|chart| files::write_page(chart, &arguments)),
             name => match (ChartKind::of_function(name), &mut run.positions) {
@@ -781,6 +823,9 @@ impl Session {
             Some(0) => Vec::new(),
             _ => notes.diagnostics(SYNTAX),
         };
+        if arguments.integer("verbosity") == Some(0) {
+            run.items_missing.take();
+        }
         Ok((value, notes))
     }
 
@@ -1044,7 +1089,7 @@ impl Session {
             return Err(refused.renamed(near.map(str::to_string)));
         };
         let declarations = &*self.declarations;
-        let qualified = QualifiedName::parse(&format!("R8::{function}")).expect("a name");
+        let qualified = of_r8(function);
         let (params, positional, method) = self.declared(&qualified).expect("a declaration");
         let is_piped = piped.is_some();
         if ChartKind::of_function(function).is_some() {
@@ -1154,6 +1199,42 @@ impl Session {
         })
     }
 
+    /// The function of the call `c` of `map()` or `filter()` over an array, which `|>` gives
+    /// at `piped`, and the arguments after it.
+    pub(crate) fn of_array(
+        &self,
+        c: &Call,
+        piped: Option<SourceSpan>,
+        run: &mut Run<'_>,
+    ) -> Result<(Arguments, ParsedExpr), Refusal> {
+        let function = c.name().name();
+        let qualified = of_r8(function);
+        let (params, positional, _) = self.declared(&qualified).expect("declared");
+        let piped = piped.map(|at| (Value::Unknown, at));
+        let matched = matched(c, piped, params, positional, &qualified, run.text)?;
+        let example = match function {
+            MAP => "map([1, 4], sqrt)",
+            _ => "filter([1, 4], .x > 2)",
+        };
+        let wrong = |at| refuse::argument(params[1].name(), at, "a function of an item", example);
+        let (mut f, mut given) = (None, Vec::new());
+        for (i, (p, source)) in params.iter().zip(matched).enumerate() {
+            match (i, source) {
+                (1, Some((Source::Written(v), at))) => {
+                    f = Some(function_written(v, run.text)?.ok_or_else(|| wrong(at))?);
+                }
+                (2.., Some((source, at))) => {
+                    let value = self.argument(function, p, source, at, &[], run)?;
+                    given.push((p.name().to_string(), value, at));
+                }
+                _ => {}
+            }
+        }
+        let at = c.span();
+        let f = f.ok_or_else(|| wrong(c.name().span()))?;
+        Ok((Arguments { given, at }, f))
+    }
+
     /// The refusal of the first column of `x` whose name has a dot, such as
     /// `Sepal.Length`, and that the arguments `given` of `params` write as a bare name,
     /// which reads as the field `Length` of `Sepal`. No column has fields. The edit
@@ -1175,7 +1256,9 @@ impl Session {
             let Some((Source::Written(v), _)) = given else {
                 continue;
             };
-            if let Takes::Condition | Takes::Entries | Takes::Column { .. } = Takes::of(p) {
+            if let Takes::Condition | Takes::Function | Takes::Entries | Takes::Column { .. } =
+                Takes::of(p)
+            {
                 names_of_value(v, &mut names);
             }
         }
@@ -1337,7 +1420,13 @@ impl Session {
             _ => None,
         };
         let summarized = |l: Logic, at: SourceSpan| {
-            with_summaries(l, &run.text[at.start as usize..at.end as usize], at)
+            let left_out = &mut run.items_missing.borrow_mut();
+            with_summaries(
+                l,
+                &run.text[at.start as usize..at.end as usize],
+                at,
+                left_out,
+            )
         };
         let expression =
             |v: &Written, place| Some(read(v, place)?.and_then(|l| summarized(l, v.span())));
@@ -1387,10 +1476,22 @@ impl Session {
                 return Ok(Given::Condition(read.ok_or_else(form)??, text));
             }
             (
-                Takes::Condition | Takes::Entries | Takes::Texts | Takes::Facts | Takes::Marks,
+                Takes::Condition
+                | Takes::Function
+                | Takes::Entries
+                | Takes::Texts
+                | Takes::Facts
+                | Takes::Marks,
                 Source::Piped(_),
             ) => {
                 return Err(form());
+            }
+            (Takes::Function, Source::Written(v)) => {
+                let f = function_written(v, run.text)?.ok_or_else(form)?;
+                let x = FieldPath::new(&["x"]).map_or(Logic::Null, Logic::Path);
+                let place = ExprPlace::Calculation;
+                let read = call_with_function(Operator::Map, x, &f, place, self)?;
+                return Ok(Given::Condition(summarized(read, v.span())?, None));
             }
             (Takes::Entries, Source::Written(v)) => {
                 let ValueKind::Record(items) = v.kind() else {

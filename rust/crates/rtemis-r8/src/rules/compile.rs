@@ -955,14 +955,29 @@ fn units(x: &str, y: &str) -> Phrase {
     ]
 }
 
-/// The refusal of `.x` outside a closure.
-pub(crate) fn element_misplaced() -> Fault {
-    let expected = phrase![
-        "the element of an enclosing ",
-        Operator::All,
-        " or ",
-        Operator::Any,
-    ];
+/// The calls that take a function at `place`, after `before`.
+pub(crate) fn closure_calls(before: &'static str, place: ExprPlace) -> Phrase {
+    use Operator as O;
+    match place {
+        ExprPlace::Arrays => {
+            phrase![
+                before,
+                O::Map,
+                ", ",
+                O::Filter,
+                ", ",
+                O::Any,
+                ", or ",
+                O::All
+            ]
+        }
+        _ => phrase![before, O::All, " or ", O::Any],
+    }
+}
+
+/// The refusal of `.x` outside a closure at `place`.
+pub(crate) fn element_misplaced(place: ExprPlace) -> Fault {
+    let expected = closure_calls("the element of an enclosing ", place);
     Fault::wrong(Shape::Place, Part::Token(".x"), "must be", expected)
 }
 
@@ -1289,7 +1304,7 @@ impl Compiler<'_> {
             }
             // `quantifier()` compiles the body of its closure.
             Logic::Closure(_) => {
-                let fault = ReadFault::Closure(ClosureFault::Misplaced);
+                let fault = ReadFault::Closure(ClosureFault::Misplaced(self.place));
                 self.error(fault.code(), path, fault.fault())
             }
             Logic::Call { op, args, .. } => {
@@ -1709,7 +1724,7 @@ impl Compiler<'_> {
 
     /// The refusal of `.x` outside a closure.
     fn element_misplaced(&mut self, path: &str) -> (Expr, Ty) {
-        self.error("rule_element", path, element_misplaced())
+        self.error("rule_element", path, element_misplaced(self.place))
     }
 
     /// Binds the names of a path to a field and its static type. The first name `.x`
@@ -4159,7 +4174,7 @@ impl Compiler<'_> {
     /// the name that the function reads, with an example where its values are numbers.
     fn array_refused(&mut self, op: Operator, args: &[&Logic], path: &str) -> (Expr, Ty) {
         let of_columns = matches!(self.names, Names::Columns { .. });
-        let calculates = self.place == ExprPlace::Calculation;
+        let calculates = matches!(self.place, ExprPlace::Calculation | ExprPlace::Arrays);
         if let [of @ Logic::Path(_), Logic::Closure(f)] = args
             && of_columns
             && goes_by_row(f.body())
@@ -4254,7 +4269,7 @@ impl Compiler<'_> {
         let place = match self.place {
             ExprPlace::Rule => "in a rule",
             ExprPlace::Filter => "in the condition of a filter",
-            ExprPlace::Calculation => "in a column of a table",
+            ExprPlace::Calculation | ExprPlace::Arrays => "in a column of a table",
         };
         // A statement calls `map()` and `filter()` over a table too.
         let what = match (self.place, op) {

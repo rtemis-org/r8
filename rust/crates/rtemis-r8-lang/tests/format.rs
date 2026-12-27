@@ -6,6 +6,8 @@ use rtemis_r8_lang::{format, parse};
 
 /// Texts as typed, each with its layout.
 const LAID_OUT: &[(&str, &str)] = &[
+    ("any(x,|v|v>1)", "any(x, |v| v > 1)\n"),
+    ("map(x, | v | -v)", "map(x, |v| -v)\n"),
     ("", ""),
     ("\n \n", ""),
     ("# only  ", "# only\n"),

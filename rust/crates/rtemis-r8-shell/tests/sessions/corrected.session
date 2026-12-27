@@ -249,7 +249,7 @@ r8> labs |> dropna()
 The shell has no function `dropna`. [function_unknown]
     labs |> dropna()
             ^^^^^^
-  Suggestion: write one of `deduplicate`, `distribution`, `draw_bar`, `draw_boxplot`, `draw_density`, `draw_heatmap`, `draw_histogram`, `draw_line`, `draw_scatter`, `draw_survival`, `draw_violin`, `drop`, `filter`, `inspect`, `join`, `pairwise_cor`, `read`, `read_table`, `remove`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
+  Suggestion: write one of `deduplicate`, `distribution`, `draw_bar`, `draw_boxplot`, `draw_density`, `draw_heatmap`, `draw_histogram`, `draw_line`, `draw_scatter`, `draw_survival`, `draw_violin`, `drop`, `filter`, `inspect`, `join`, `map`, `pairwise_cor`, `read`, `read_table`, `remove`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
 r8> labs |> fitler()
 The shell has no function `fitler`. [function_unknown]
     labs |> fitler()
@@ -335,7 +335,7 @@ Each item must be read by the name that the function gives it, `v`, not `.x`. [r
     all([1, 2, 3], |v| .x > 0)
                        ^^
 r8> f = |v| v > 0
-A function of an item must be the condition of `all()` or `any()`. [rule_closure]
+A function of an item must be the second argument of `map()`, `filter()`, `any()`, or `all()`. [rule_closure]
     f = |v| v > 0
         ^^^^^^^^^
   Suggestion: give the call the values to test first, and then this function

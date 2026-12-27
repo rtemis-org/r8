@@ -5,11 +5,13 @@
 //! so that a calculation has one type and one value in both places: arithmetic goes item
 //! by item, and a summary gives one value.
 
+use std::borrow::Cow;
+
 use rtemis_r8::Error;
 use rtemis_r8::access::is_na_real;
 use rtemis_r8::ir::{Logic, Operator};
 use rtemis_r8::rules::calc::NotComputed;
-use rtemis_r8::rules::{ExprPlace, ParseFault, bare_function};
+use rtemis_r8::rules::{ExprPlace, ItemsMissing, ParseFault, bare_function};
 use rtemis_r8::table::owned::{ArrayValue, OwnedColumn, Settings, TableError};
 use rtemis_r8_lang::{ParsedExpr, SourceSpan, corrected};
 use rtemis_r8_parser::ParsedExprKind;
@@ -51,41 +53,75 @@ pub(crate) fn calculate(
     }
     let mut names = Vec::new();
     bare_names(e, &mut names);
-    if let Some((name, at)) = names.iter().find(|(n, _)| session.get(n).is_none()) {
-        return Err(match session.over_columns(e, run.at, text) {
-            Some(meant) => refuse::column_without_table(name, *at, meant.table, &meant.call),
-            None => refuse::unknown_name(name, *at, false, session),
-        });
-    }
-    let is_unknown = |(n, _): &(String, SourceSpan)| matches!(session.get(n), Some(Value::Unknown));
-    if names.iter().any(is_unknown) {
-        return Err(Refusal::NotKnown);
-    }
+    are_values(&names, Some(e), session, run)?;
+    let logic = session.logic(e, ExprPlace::Arrays)?;
+    let written = &text[e.span().start as usize..e.span().end as usize];
+    // An argument `verbosity = 0` leaves the items of the arguments before it to their call.
+    let before = run.items_missing.take();
+    let made = calculated(logic, names, written, e.span(), session, run);
+    run.tell_items_missing(false);
+    run.items_missing.replace(before);
+    made
+}
+
+/// Refuses the first of `names`, those that a calculation reads, that no value of a
+/// calculation has: the calculation is `e` where one expression writes it.
+pub(crate) fn are_values(
+    names: &[(String, SourceSpan)],
+    e: Option<&ParsedExpr>,
+    session: &Session,
+    run: &Run<'_>,
+) -> Result<(), Refusal> {
     if let Some((name, at)) =
         (names.iter()).find(|(n, _)| matches!(session.get(n), Some(Value::Table(_))))
     {
         return Err(refuse::table_in_calculation(name, *at));
+    }
+    if let Some((name, at)) = names.iter().find(|(n, _)| session.get(n).is_none()) {
+        return Err(
+            match e.and_then(|e| session.over_columns(e, run.at, run.text)) {
+                Some(meant) => refuse::column_without_table(name, *at, meant.table, &meant.call),
+                None => refuse::unknown_name(name, *at, false, session),
+            },
+        );
+    }
+    let is_unknown = |(n, _): &(String, SourceSpan)| matches!(session.get(n), Some(Value::Unknown));
+    if names.iter().any(is_unknown) {
+        return Err(Refusal::NotKnown);
     }
     let printed = |n: &str| session.get(n).and_then(Value::printed_kind);
     if let Some((name, at, found)) = (names.iter()).find_map(|(n, at)| Some((n, *at, printed(n)?)))
     {
         return Err(refuse::printed_in_calculation(name, found, at));
     }
-    let logic = session.logic(e, ExprPlace::Calculation)?;
+    Ok(())
+}
+
+/// The value of `logic`, which `written` writes at `at`, over the values of `names`. The
+/// items that a `filter()` leaves out are those of `run`.
+pub(crate) fn calculated(
+    logic: Logic,
+    names: Vec<(String, SourceSpan)>,
+    written: &str,
+    at: SourceSpan,
+    session: &Session,
+    run: &mut Run<'_>,
+) -> Result<Value, Refusal> {
     let logic = with_values(&logic, session);
-    let mut arrays: Vec<(&str, &ArrayValue)> = Vec::new();
+    let mut arrays: Vec<(&str, Cow<'_, ArrayValue>)> = Vec::new();
     for (name, _) in &names {
-        if let Some(Value::Typed(x)) = session.get(name)
+        if let Some(x) = session.get(name).and_then(typed)
             && !arrays.iter().any(|(n, _)| n == name)
         {
             arrays.push((name, x));
         }
     }
+    let arrays: Vec<_> = arrays.iter().map(|(n, x)| (*n, &**x)).collect();
     let made = match &logic {
         l if is_scalar(l) => Ok(Value::Constant(logic)),
         _ => {
-            let written = &text[e.span().start as usize..e.span().end as usize];
-            computed(&logic, &arrays, written, e.span())
+            let left_out = &mut run.items_missing.borrow_mut();
+            computed(&logic, &arrays, written, at, left_out)
         }
     };
     run.reads.extend(names.into_iter().map(|(n, _)| n.into()));
@@ -93,23 +129,30 @@ pub(crate) fn calculate(
 }
 
 /// `(expression, names, text, place) -> value`: the value of `logic`, written `written` at
-/// `at`, whose names are those of `names`.
+/// `at`, whose names are those of `names`. The items that a `filter()` leaves out join
+/// `left_out`.
 fn computed(
     logic: &Logic,
     names: &[(&str, &ArrayValue)],
     written: &str,
     at: SourceSpan,
+    left_out: &mut Vec<ItemsMissing>,
 ) -> Result<Value, Refusal> {
-    let (made, _) = ArrayValue::calculate(logic, names, &Settings::default())
+    let (made, missing) = ArrayValue::calculate(logic, names, &Settings::default())
         .map_err(|why| not_computed(why, written, at))?;
+    left_out.extend(missing);
     let cells = made.cells();
     if let OwnedColumn::Double(x) = cells
         && let Some(x) = x.iter().find(|x| !x.is_finite() && !is_na_real(**x))
     {
         return Err(refuse::not_finite(written, x.is_nan(), at));
     }
-    match (&made, cell(cells, 0)) {
-        (ArrayValue::Single(_), Some(x)) if x != Logic::Null => Ok(Value::Constant(x)),
+    let single = match &made {
+        ArrayValue::Single(x) => cell(x, 0),
+        ArrayValue::Array(_) => None,
+    };
+    match single {
+        Some(x) if x != Logic::Null => Ok(Value::Constant(x)),
         _ if is_held(cells) => Ok(Value::Typed(made)),
         _ => Err(refuse::not_saved(written, cells, at)),
     }
@@ -170,12 +213,17 @@ fn is_held(x: &OwnedColumn) -> bool {
 /// `(expression of a table, text, place) -> expression`: `l`, which `written` writes at
 /// `at`, with the value of each summary of an array in its place: `mean([1, 3])` in
 /// `age - mean(@reference)`. A summary of a column stays.
-pub(crate) fn with_summaries(l: Logic, written: &str, at: SourceSpan) -> Result<Logic, Refusal> {
+pub(crate) fn with_summaries(
+    l: Logic,
+    written: &str,
+    at: SourceSpan,
+    left_out: &mut Vec<ItemsMissing>,
+) -> Result<Logic, Refusal> {
     let Logic::Call { op, args } = l else {
         return Ok(l);
     };
     let made = args.into_vec().into_iter();
-    let made = made.map(|x| with_summaries(x, written, at));
+    let made = made.map(|x| with_summaries(x, written, at, left_out));
     let l = Logic::Call {
         op,
         args: made.collect::<Result<_, _>>()?,
@@ -197,7 +245,7 @@ pub(crate) fn with_summaries(l: Logic, written: &str, at: SourceSpan) -> Result<
     if has(&l, &of_columns) {
         return Ok(l);
     }
-    let made = computed(&l, &[], written, at)?;
+    let made = computed(&l, &[], written, at, left_out)?;
     Ok(made.constant().map_or(l, |x| x.into_owned()))
 }
 
@@ -232,13 +280,25 @@ fn has(l: &Logic, test: &dyn Fn(&Logic) -> bool) -> bool {
         }
 }
 
-/// `l` with the constant or the expression of a rule that a name holds in its place. The
-/// name of an array, and that of a missing value with a type, stays.
+/// `value -> value of a calculation`: a value that has a type, which a calculation reads by
+/// its name, so that a message names it.
+fn typed(x: &Value) -> Option<Cow<'_, ArrayValue>> {
+    match x {
+        Value::Typed(x) => Some(Cow::Borrowed(x)),
+        Value::Constant(l) if !matches!(l, Logic::Array(_)) => {
+            ArrayValue::of_literal(l).map(Cow::Owned)
+        }
+        _ => None,
+    }
+}
+
+/// `l` with the value without a type or the expression of a rule that a name holds in its
+/// place. The name of any other value stays.
 fn with_values(l: &Logic, session: &Session) -> Logic {
     match l {
         Logic::Path(path) => match session.get(&path.names().join(".")) {
             Some(Value::Rule(rule)) => rule.invariant.clone(),
-            Some(Value::Constant(value)) => value.clone(),
+            Some(x @ Value::Constant(value)) if typed(x).is_none() => value.clone(),
             _ => l.clone(),
         },
         l => l.map_operands(&mut |x| with_values(x, session)),

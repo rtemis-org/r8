@@ -6,7 +6,7 @@
 //! summary, and an operation over whole arrays, is computed first, over the length of its
 //! own operands, and enters the expression around it as one value.
 
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::sync::Arc;
 
 use super::builder::ColumnBuilder;
@@ -14,7 +14,7 @@ use super::error::TableError;
 use super::results::missing;
 use super::view::NamedViews;
 use super::{Assignment, Error, OwnedColumn, OwnedView, Settings, Table, Values};
-use crate::access::is_na_real;
+use crate::access::{Access, is_na_real};
 use crate::ir::{CLOSURE_BODY, Double, FieldDef, FieldPath, FieldType, Logic, Operator};
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::Name;
@@ -25,8 +25,8 @@ use crate::rules::shapes::{
     ArrayShape, Reading, of_single_values, operand_path, reading, shape_of,
 };
 use crate::rules::{
-    ComputedError, EvalError, Fault, RowError, RuleError, Scalar, Shape, evaluate_over_arrays,
-    mixed_items, text,
+    ComputedError, EvalError, Fault, ItemsMissing, RowError, RuleError, Scalar, Shape,
+    evaluate_over_arrays, mixed_items, text,
 };
 use crate::table::reshape::Aggregate;
 
@@ -73,8 +73,8 @@ impl ArrayValue {
     }
 
     /// `(expression, names, settings) -> (value, left out)`: the value of `e`, whose names
-    /// are those of `names`, and the number of items that `filter()` leaves out because
-    /// its condition is missing.
+    /// are those of `names`, and the items that each `filter()` leaves out because its
+    /// condition is missing, for the message of the host.
     ///
     /// An operation that gives a number, a text, or a date goes item by item; a summary
     /// gives one value, which for an empty array is missing, and 0 for `sum()`; `map()` gives
@@ -101,7 +101,7 @@ impl ArrayValue {
         e: &Logic,
         names: &[(&str, &ArrayValue)],
         settings: &Settings,
-    ) -> Result<(ArrayValue, usize), Error> {
+    ) -> Result<(ArrayValue, Vec<ItemsMissing>), Error> {
         ArrayValue::calculated(e, names, false, settings)
     }
 
@@ -112,7 +112,7 @@ impl ArrayValue {
         names: &[(&str, &ArrayValue)],
         withholds: bool,
         settings: &Settings,
-    ) -> Result<(ArrayValue, usize), Error> {
+    ) -> Result<(ArrayValue, Vec<ItemsMissing>), Error> {
         let shapes: Vec<_> = names.iter().map(|(n, x)| (*n, x.shape())).collect();
         if let Err(mut why) = shape_of(e, &shapes) {
             // The shapes state no type, so that a call that a suggestion shows can be
@@ -130,7 +130,7 @@ impl ArrayValue {
             }
             return Err(refused(e, why));
         }
-        let left_out = Cell::new(0);
+        let left_out = RefCell::default();
         let calculation = Calculation {
             names,
             shapes,
@@ -140,7 +140,7 @@ impl ArrayValue {
             left_out: &left_out,
         };
         let made = calculation.value(e, "")?;
-        Ok((made, left_out.get()))
+        Ok((made, left_out.into_inner()))
     }
 }
 
@@ -321,9 +321,8 @@ struct Calculation<'c> {
     /// The items of the functions around the expression, the nearest last: one item, or
     /// every item of an array where the body goes item by item.
     elements: Vec<ArrayValue>,
-    /// The number of the items that each `filter()` leaves out because its condition is
-    /// missing.
-    left_out: &'c Cell<usize>,
+    /// The items that each `filter()` leaves out because its condition is missing.
+    left_out: &'c RefCell<Vec<ItemsMissing>>,
 }
 
 impl Calculation<'_> {
@@ -634,7 +633,16 @@ impl Calculation<'_> {
             Operator::Filter => {
                 let kept = (0..n as u32).filter(|i| test.cells()[*i as usize] == 1);
                 let missing = test.cells().iter().filter(|x| **x == i32::MIN).count();
-                self.left_out.set(self.left_out.get() + missing);
+                if missing > 0 {
+                    let found = ItemsMissing {
+                        path: at.to_string(),
+                        condition: f.clone(),
+                        count: missing as u64,
+                        items: n as u64,
+                        missing: OwnedView::of_column(of).count_absent(n) as u64,
+                    };
+                    found.added_to(&mut self.left_out.borrow_mut());
+                }
                 Ok(ArrayValue::Array(of.take(&kept.collect::<Vec<_>>())?))
             }
             _ if holds(i32::from(decides)) => truth(Some(decides)),
@@ -672,9 +680,9 @@ impl Calculation<'_> {
                 ty => ty,
             };
             let item = missing(&ty, 1, "an item")?;
-            let left_out = self.left_out.get();
+            let left_out = self.left_out.borrow().clone();
             let made = value(ArrayValue::Single(item));
-            self.left_out.set(left_out);
+            *self.left_out.borrow_mut() = left_out;
             return made.and_then(|x| x.cells().take(&[])).map_err(|_| {
                 let known = "an item, so that the type of its values is known";
                 let of = phrase!["the array of ", Operator::Map];

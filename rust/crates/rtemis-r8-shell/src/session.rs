@@ -1,5 +1,6 @@
 //! The session: the values that names hold, and the run of a text.
 
+use std::cell::RefCell;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -9,7 +10,7 @@ use rtemis_r8::ir::{Logic, RuleDef};
 use rtemis_r8::name::{is_identifier, is_one_edit};
 use rtemis_r8::problem::{R8Syntax, Syntax};
 use rtemis_r8::registry::Registry;
-use rtemis_r8::rules::{ExprPlace, SessionValue, SessionValues, from_parsed};
+use rtemis_r8::rules::{ExprPlace, ItemsMissing, SessionValue, SessionValues, from_parsed};
 use rtemis_r8::table::owned::ArrayValue;
 use rtemis_r8_lang::{
     Correction, ParsedExpr, SourceSpan, Statement, StatementKind, SyntaxError, SyntaxErrorKind,
@@ -66,6 +67,9 @@ pub(crate) struct Run<'a> {
     /// Where a caller asks for them, the positions of the rows that the last `filter()`
     /// or `sort()` keeps, in place of a table of these rows.
     pub positions: Option<Vec<u32>>,
+    /// The items that a `filter()` over an array has left out, for the message of the call
+    /// or the calculation that reads them.
+    pub items_missing: RefCell<Vec<ItemsMissing>>,
 }
 
 impl<'a> Run<'a> {
@@ -81,6 +85,16 @@ impl<'a> Run<'a> {
             rows: None,
             is_table: false,
             positions: None,
+            items_missing: RefCell::default(),
+        }
+    }
+
+    /// Gives the messages of the items left out, and none where `is_quiet`.
+    pub fn tell_items_missing(&mut self, is_quiet: bool) {
+        for x in self.items_missing.take() {
+            if !is_quiet {
+                self.sink.message(&x.record(SYNTAX), self.at);
+            }
         }
     }
 }
@@ -429,6 +443,9 @@ impl Session {
         v: &rtemis_r8_lang::Value,
         run: &mut Run<'_>,
     ) -> Result<Value, Refusal> {
+        if let Some(made) = self.over_array(v, run) {
+            return made;
+        }
         match v.kind() {
             ValueKind::Expression(e) => self.expression(e, run),
             ValueKind::Rule(e) => Ok(Value::Rule(Box::new(RuleDef {

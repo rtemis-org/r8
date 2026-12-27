@@ -192,6 +192,9 @@ pub enum ExprPlace {
     Filter,
     /// A calculation: a calc of a table or a computed field.
     Calculation,
+    /// A calculation over arrays and single values, outside a table, where `map()` and
+    /// `filter()` take a function too.
+    Arrays,
 }
 
 /// The fault of an `if` of an even count of operands, which has no final
@@ -223,7 +226,7 @@ pub(crate) fn if_without_else(args: &[&Logic], place: ExprPlace) -> Fault {
     let last = match place {
         ExprPlace::Rule => Logic::Bool(true),
         ExprPlace::Filter => Logic::Bool(false),
-        ExprPlace::Calculation => Logic::Null,
+        ExprPlace::Calculation | ExprPlace::Arrays => Logic::Null,
     };
     let mut hint = vec![Part::Words("write ")];
     if let Some(one) = one {

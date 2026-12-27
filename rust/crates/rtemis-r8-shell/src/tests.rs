@@ -276,6 +276,12 @@ fn refused_again(typed: &str, at: SourceSpan, hint: &str, session: &Session) -> 
             format!("labs |> filter({piece})"),
             format!("{table} |> filter({piece})"),
             format!("labs |> summarize({{x: {piece}}})"),
+            // A function of an item, or a part of one.
+            format!("map([1, 2], {piece})"),
+            format!(
+                "{} |> map({piece})",
+                typed.rsplit_once(" |> ").map_or("", |(t, _)| t)
+            ),
             // A calculation of the strings `x`, which write numbers or dates here.
             format!("labs |> set({{x: concat(crp)}}) |> set({{y: {piece}}})"),
             format!("labs |> set({{x: concat(visit)}}) |> set({{y: {piece}}})"),

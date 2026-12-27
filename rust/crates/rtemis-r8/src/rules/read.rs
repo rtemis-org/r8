@@ -24,8 +24,10 @@
 use crate::ir::closure::takes_closure;
 use crate::ir::{Closure, Double, Element, FieldPath, Logic, Number, Operator, Spelling};
 use crate::rules::RuleError;
+use crate::rules::compile::closure_calls;
 use crate::rules::fault::{
-    Among, Doc, DocOperand, Example, Fault, Part, Phrase, Shape, count, expr, name, phrase,
+    Among, Doc, DocOperand, Example, ExprPlace, Fault, Part, Phrase, Shape, count, expr, name,
+    phrase,
 };
 use crate::tree::Tree;
 
@@ -160,7 +162,11 @@ fn member(key: &str, operand: &Tree, at: &mut String, r: &mut Reading) -> Logic 
             Ok(x) => Logic::Element(Box::new(x)),
             Err(fault) => refuse(r, at, fault),
         },
-        "closure" => refuse(r, at, ReadFault::Closure(ClosureFault::Misplaced)),
+        "closure" => refuse(
+            r,
+            at,
+            ReadFault::Closure(ClosureFault::Misplaced(ExprPlace::Rule)),
+        ),
         crate::semi_structured::INTEGER_TAG => match crate::semi_structured::tag_member(operand) {
             Some(i) => Logic::Integer(i),
             None => refuse(r, at, ReadFault::IntegerTag(TagFound::of(operand))),
@@ -408,8 +414,8 @@ pub enum ClosureFault {
         /// The name.
         name: String,
     },
-    /// A closure outside the condition of `all()` and `any()`.
-    Misplaced,
+    /// A closure at a place where no call takes a function, in an expression of the place.
+    Misplaced(ExprPlace),
     /// A function of a host that takes another count of arguments than one, or a
     /// default, in place of a closure.
     Parameters,
@@ -723,11 +729,14 @@ impl ClosureFault {
                 phrase!["the name that a ", key("closure"), " around it gives"],
             )
             .found(Part::Str(name.clone())),
-            ClosureFault::Misplaced => Fault::wrong(
+            ClosureFault::Misplaced(place) => Fault::wrong(
                 Shape::Place,
                 "a function of an item",
                 "must be",
-                quantifiers(),
+                match place {
+                    ExprPlace::Arrays => closure_calls("the second argument of ", *place),
+                    _ => quantifiers(),
+                },
             )
             .hint("give the call the values to test first, and then this function"),
             ClosureFault::Parameters => Fault::wrong(
