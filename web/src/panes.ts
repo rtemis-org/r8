@@ -263,8 +263,14 @@ export class Results {
     return made;
   }
 
+  /** Shows the end; in a pane of charts, the latest chart from its top, which can be higher than
+   * the pane. */
   #toEnd(): void {
-    this.element.scrollTop = this.element.scrollHeight;
+    const { element } = this;
+    const latest = this.#chartsOnly ? element.lastElementChild : null;
+    element.scrollTop = latest
+      ? element.scrollTop + latest.getBoundingClientRect().top - element.getBoundingClientRect().top
+      : element.scrollHeight;
   }
 
   async #draw(text: string, place: HTMLElement): Promise<void> {
