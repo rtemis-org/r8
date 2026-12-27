@@ -135,12 +135,7 @@ impl<'a> Csv<'a> {
                 kind: MalformedKind::Delimiter,
             });
         }
-        let mut body = Rows {
-            text,
-            at: 0,
-            line: 1,
-            delimiter: d,
-        };
+        let mut body = Rows::new(text, d);
         let mut cells = Vec::new();
         loop {
             if !body.next(&mut cells)? {
@@ -251,6 +246,16 @@ pub(crate) struct Rows<'a> {
 }
 
 impl<'a> Rows<'a> {
+    /// The rows of `text` from its start.
+    pub fn new(text: &'a str, delimiter: u8) -> Rows<'a> {
+        Rows {
+            text,
+            at: 0,
+            line: 1,
+            delimiter,
+        }
+    }
+
     /// The place in the text of the next row.
     pub fn at(&self) -> usize {
         self.at
@@ -333,12 +338,7 @@ impl<'a> Rows<'a> {
 /// The lines of `text` up to the last one that ends in it, where `text` is the start
 /// of a longer one, with the delimiter `delimiter`. A line end in quotes ends no line.
 pub(crate) fn whole_lines(text: &str, delimiter: u8) -> &str {
-    let mut rows = Rows {
-        text,
-        at: 0,
-        line: 1,
-        delimiter,
-    };
+    let mut rows = Rows::new(text, delimiter);
     let (mut cells, mut end) = (Vec::new(), 0);
     while let Ok(true) = rows.next(&mut cells) {
         if !text[..rows.at].ends_with(['\n', '\r']) {

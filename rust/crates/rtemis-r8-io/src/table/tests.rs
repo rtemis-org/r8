@@ -5,7 +5,7 @@ use rtemis_r8::ir::build;
 use rtemis_r8::ir::{ColumnDef, FieldDef, FieldType, TableDef, TypeDef};
 use rtemis_r8::memory::MemoryLimit;
 use rtemis_r8::name::{Name, QualifiedName};
-use rtemis_r8::problem::{Neutral, ValuesHidden};
+use rtemis_r8::problem::{Neutral, RSyntax, ValuesHidden};
 use rtemis_r8::registry::Registry;
 use rtemis_r8::table::owned::OwnedView;
 
@@ -221,6 +221,47 @@ fn a_refusal_withholds_the_texts_of_a_sensitive_column() {
             .render(&hidden)
             .contains("secret")
     );
+}
+
+/// The character between the cells is found and stated, and one that the call states is not
+/// searched.
+#[test]
+fn a_csv_file_is_read_by_the_delimiter_that_its_first_lines_show() {
+    let dir = Dir::new("delimiter");
+    let path = dir.file("labs.csv", "id;crp;note\na;0,3;\"b; c\"\nb;1,5;d\n");
+    let (made, notes) = read(&path, None, options()).unwrap();
+    assert_eq!(names(&made), ["id", "crp", "note"]);
+    let said = notes.diagnostics(&RSyntax);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert_eq!(said[0].code, "delimiter_found");
+    let line = "The cells are separated by semicolons (`delimiter = \";\"`).";
+    assert!(said[0].headline.ends_with(line), "{}", said[0].headline);
+    let stated = read(&path, None, options().delimiter(";")).unwrap();
+    assert_eq!(stated.0, made);
+    assert!(stated.1.is_empty());
+    let start = read_table_start(&path, &options(), 16).unwrap().table;
+    assert_eq!(names(&start), names(&made));
+
+    let two = dir.file("two.csv", "a,b;c\n1,5;2\n");
+    let refused = read(&two, None, options()).unwrap_err();
+    assert_eq!(refused.code(), "delimiter_unclear");
+    let text = refused.to_string();
+    for part in [
+        "line 1 has 2 cells between commas: \"a\", \"b;c\"",
+        "line 1 has 2 cells between semicolons: \"a,b\", \"c\"",
+        "delimiter = \",\"",
+        "delimiter = \";\"",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    assert_eq!(
+        names(&read(&two, None, options().delimiter(",")).unwrap().0),
+        ["a", "b;c"]
+    );
+    // A tab stands between the cells of a TSV file, and a comma between those that a
+    // descriptor describes.
+    let tsv = dir.file("a.tsv", "a;b\n1;2\n");
+    assert_eq!(names(&read(&tsv, None, options()).unwrap().0), ["a;b"]);
 }
 
 /// What a file is that is not read, each by its code.

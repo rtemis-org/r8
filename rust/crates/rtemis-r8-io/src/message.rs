@@ -11,6 +11,7 @@ use rtemis_r8::report::field_of_report;
 use rtemis_r8::rules::Shown;
 use rtemis_r8::text::escape_controls;
 
+use crate::first_lines::delimiters;
 use crate::format::Format;
 use crate::read::{
     ColumnSpec, ColumnsRead, Decision, Kind, Limits, Refusal, Refused, Replacement, Scalar,
@@ -68,6 +69,31 @@ pub fn texts_missing(
         ))],
         ..Progress::TextsMissing.record(headline, None)
     }
+}
+
+/// The line of a read that found `delimiter` between the cells of a CSV file
+/// ([`crate::delimiter_of()`]); `None` for a comma.
+///
+/// ```text
+/// The cells are separated by semicolons (`delimiter = ";"`).
+/// ```
+pub fn delimiter_line(delimiter: u8, s: &dyn Syntax) -> Option<String> {
+    let text = Logic::String(char::from(delimiter).to_string().into());
+    (delimiter != b',').then(|| {
+        format!(
+            "The cells are separated by {} (`delimiter = {}`).",
+            delimiters(delimiter),
+            s.call(&CallExpr::Expression(text))
+        )
+    })
+}
+
+/// The record `delimiter_found` of a read of the file `label`, whose line is that of
+/// [`delimiter_line()`]; `None` for a comma.
+pub fn delimiter_found(label: &str, delimiter: u8, s: &dyn Syntax) -> Option<Diagnostic> {
+    let line = delimiter_line(delimiter, s)?;
+    let headline = format!("`{}`: {line}", escape_controls(label));
+    Some(Progress::DelimiterFound.record(headline, None))
 }
 
 /// The lines of a read that inferred the kinds of columns of text, none where

@@ -330,6 +330,7 @@ r8> read_table("few.txt", format = "tsv") |> filter(site == "north")
 r8> few |> write_table("semicolons.csv", delimiter = ";")
 Wrote 4 rows × 3 columns to semicolons.csv (csv, 67 B).
 "semicolons.csv"
+r8> read_table("semicolons.csv") |> filter(site == "north")
 r8> read_table("semicolons.csv", delimiter = ";") |> filter(site == "north")
 <raven table> 2 rows × 3 columns
 ┌───┬───────────┬───────────┬───────────┐

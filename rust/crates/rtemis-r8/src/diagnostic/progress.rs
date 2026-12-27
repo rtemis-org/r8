@@ -25,6 +25,9 @@ pub enum Progress {
     TypesInferred,
     /// The texts of a file that were read as missing cells, `texts_missing`.
     TextsMissing,
+    /// The character between two cells that the first lines of a file show,
+    /// `delimiter_found`.
+    DelimiterFound,
     /// The start of a long map, `map_started`.
     MapStarted,
     /// The end of a long map, `map_completed`.
@@ -36,11 +39,12 @@ pub enum Progress {
 
 impl Progress {
     /// Every line, in the order of this enum.
-    pub const ALL: [Progress; 7] = [
+    pub const ALL: [Progress; 8] = [
         Progress::FileRead,
         Progress::FileWritten,
         Progress::TypesInferred,
         Progress::TextsMissing,
+        Progress::DelimiterFound,
         Progress::MapStarted,
         Progress::MapCompleted,
         Progress::MapCompletedRepeated,
@@ -53,6 +57,7 @@ impl Progress {
             Progress::FileWritten => "file_written",
             Progress::TypesInferred => "types_inferred",
             Progress::TextsMissing => "texts_missing",
+            Progress::DelimiterFound => "delimiter_found",
             Progress::MapStarted => "map_started",
             Progress::MapCompleted => "map_completed",
             Progress::MapCompletedRepeated => "map_completed_repeated",

@@ -667,6 +667,26 @@ test_that("the format is the name's, or the argument's", {
   refuses_file(r8read_table("no-such.csv"), "There is no file", "r8_file_error")
 })
 
+test_that("a CSV file is read by the delimiter that its first lines show", {
+  f <- file_of("id;crp", "a;0,3", "b;1,5")
+  line <- "The cells are separated by semicolons (`delimiter = \";\"`)."
+  expect_message(x <- r8read_table(f), line, fixed = TRUE)
+  expect_identical(as.list(x), list(id = c("a", "b"), crp = c("0,3", "1,5")))
+  expect_no_message(r8read_table(f, verbosity = 0L))
+  # A comma is not stated.
+  said <- capture_messages(r8read_table(file_of("id,crp", "a,0.3")))
+  expect_no_match(said, "separated", fixed = TRUE)
+
+  two <- file_of("a,b;c", "1,5;2")
+  refuses_file(r8read_table(two), "line 1 has 2", "r8_error_delimiter_unclear")
+  expect_identical(
+    as.list(r8read_table(two, delimiter = ";", verbosity = 0L)),
+    list("a,b" = "1,5", c = 2L)
+  )
+  Labs <- type_table(id = type_character(), crp = type_character())
+  expect_length(r8check_file(f, Labs)$problems$row, 0L)
+})
+
 test_that("a long read ends at a time limit", {
   skip_on_cran()
   f <- tempfile(fileext = ".csv")

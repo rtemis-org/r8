@@ -26,10 +26,11 @@ use crate::arguments::{InferTypes, NamedColumns, keep_text_refusal, recode_value
 use crate::descriptor::{
     DescribedCells, DescriptorChoice, DescriptorPlace, descriptor_place, refused_argument,
 };
+use crate::first_lines::delimiter_of;
 use crate::format::{Access, FileForm, FormArguments, Format, file_form};
 use crate::load::{NotLoaded, load_bytes};
 use crate::memory::{ReadMemory, Source};
-use crate::message::{UnreadRow, inference_lines, texts_missing, types_inferred};
+use crate::message::{UnreadRow, delimiter_found, inference_lines, texts_missing, types_inferred};
 use crate::outcome::Outcome;
 #[cfg(feature = "parquet")]
 use crate::parquet::{Parquet, ParquetError};
@@ -124,7 +125,8 @@ impl ReadTableOptions {
         self
     }
 
-    /// With the character between two cells of a CSV or TSV file.
+    /// With the character between two cells of a CSV or TSV file, in place of the one that
+    /// the first lines of a CSV file show and of the tab of a TSV file.
     pub fn delimiter(mut self, delimiter: impl Into<String>) -> Self {
         self.delimiter = Some(delimiter.into());
         self
@@ -266,7 +268,12 @@ impl ReadTableOptions {
 /// a descriptor it is what [`Table::select()`] gives of the whole table: a raven where the
 /// type requires a column left out.
 ///
-/// The notes state the texts `NA` of columns of texts and of factors that were read as
+/// The character between two cells of a CSV file is that of
+/// [`ReadTableOptions::delimiter()`], or the one that its first lines show
+/// ([`crate::delimiter_of()`]).
+///
+/// The notes state a character between the cells that is no comma and that no option
+/// states, the texts `NA` of columns of texts and of factors that were read as
 /// missing where the call does not name them, the types that samples of
 /// the cells decided ([`InferTypes::Smart`]), the descriptor that the read took, and a
 /// use of memory above half the limit.
@@ -278,7 +285,8 @@ impl ReadTableOptions {
 /// does not apply, as none that states how the cells read applies to a file with a
 /// descriptor (`descriptor_option`); a type other than the descriptor's
 /// (`descriptor_type`); a file other than the one that its descriptor describes
-/// (`descriptor_columns`, `descriptor_rows`, `descriptor_cells`); a header
+/// (`descriptor_columns`, `descriptor_rows`, `descriptor_cells`); more than one character
+/// that can stand between the cells (`delimiter_unclear`); a header
 /// with an unnamed or a repeated column; lines of another number of cells than the
 /// header (`lines_unequal`); cells that are not of their column's type
 /// (`cells_unread`), which `recode_in`, `na_strings_in`, and `limits` complete; the
@@ -364,6 +372,9 @@ struct Cells {
     specs: Vec<ColumnSpec>,
     read: ColumnsRead,
     described: Option<By>,
+    /// The byte between two cells that the first lines of the file show; `None` where the
+    /// format, the call, or a descriptor states it.
+    delimiter: Option<u8>,
 }
 
 /// The descriptor by which a file is read.
@@ -470,10 +481,28 @@ impl Call<'_> {
         })
     }
 
+    /// The byte between two cells of `text`, and whether its first lines show it: `stated`,
+    /// or that of a file with a descriptor, a comma.
+    fn delimiter(
+        &self,
+        stated: Option<u8>,
+        by: Option<&By>,
+        text: &str,
+        is_whole: bool,
+    ) -> Result<(u8, bool), Worded> {
+        match (stated, by) {
+            (Some(d), _) => Ok((d, false)),
+            (None, Some(_)) => Ok((b',', false)),
+            (None, None) => delimiter_of(text, self.label, is_whole)
+                .map(|d| (d, true))
+                .map_err(Worded::condition),
+        }
+    }
+
     /// The cells of a CSV or TSV file.
     fn delimited(
         &self,
-        delimiter: u8,
+        delimiter: Option<u8>,
         encoding: Encoding,
         by: Option<By>,
         options: &ReadOptions,
@@ -489,6 +518,7 @@ impl Call<'_> {
             std::borrow::Cow::Owned(t) => (bytes.len() + t.len()) as u64,
             std::borrow::Cow::Borrowed(_) => bytes.len() as u64,
         };
+        let (delimiter, is_found) = self.delimiter(delimiter, by.as_ref(), &decoded, true)?;
         let csv = Csv::new(&decoded, Options::default().delimiter(delimiter))
             .map_err(|e| self.unreadable(e, false))?;
         let csv = self.choose(csv)?;
@@ -499,7 +529,10 @@ impl Call<'_> {
             .map_err(|r| Worded::refusal(*r))?;
         let header = csv.columns().clone();
         match csv.read(&specs, &self.reading(Format::Csv, by.as_ref(), options)) {
-            Ok(read) => self.whole(header, specs, read, by),
+            Ok(read) => Ok(Cells {
+                delimiter: is_found.then_some(delimiter),
+                ..self.whole(header, specs, read, by)?
+            }),
             Err(e) => Err(self.failed(&header, specs, e, memory, rows, by.as_ref())),
         }
     }
@@ -800,6 +833,7 @@ impl Call<'_> {
             specs,
             read,
             described,
+            delimiter: None,
         })
     }
 
@@ -897,6 +931,7 @@ impl Call<'_> {
             header,
             specs,
             mut read,
+            delimiter,
             ..
         } = cells;
         let header = header.names().to_vec();
@@ -928,6 +963,13 @@ impl Call<'_> {
         let raven = Table::new(rows, names, columns, Arc::new(metadata.finish()))?;
         let mut notes = Notes::default();
         notes.memory_share = share.cloned();
+        if let Some(d) = delimiter.filter(|d| *d != b',') {
+            let label = self.label.to_string();
+            let said = move |s: &dyn Syntax| {
+                delimiter_found(&label, d, s).expect("a character other than a comma")
+            };
+            notes.worded.push(Worded::new(said));
+        }
         // The cells of texts and of factors that hold the default text, which a call
         // that names the text has asked for.
         let of_text = |k: usize| {

@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use rtemis_r8::diagnostic::call::CallExpr;
+use rtemis_r8::diagnostic::call::{CallExpr, call};
 use rtemis_r8::diagnostic::exits::{Exit, SensitiveExit};
 use rtemis_r8::diagnostic::messages::{FactError, FactProblem, FactSource, MessageRefusal};
 use rtemis_r8::diagnostic::{
@@ -16,6 +16,7 @@ use rtemis_r8::message::pluralize;
 use rtemis_r8::problem::{Lit, Syntax, action::HostAction, series};
 use rtemis_r8::r8d::descriptor_words;
 
+use crate::first_lines::{delimiters, split_line};
 use crate::format::Format;
 use crate::memory::Source;
 use crate::message::quote;
@@ -899,6 +900,14 @@ pub enum FileState {
         /// Why it does not decompress.
         why: String,
     },
+    /// A CSV file whose first line more than one character splits into cells
+    /// ([`crate::delimiter_of()`]).
+    DelimiterUnclear {
+        /// The file's name.
+        file: String,
+        /// Each character, with the cells that it gives the first line.
+        splits: Vec<(char, Vec<String>)>,
+    },
     /// A header with a column without a name.
     HeaderUnnamed {
         /// The file's name.
@@ -953,6 +962,7 @@ impl Condition for FileState {
             | FileState::ParquetLeftOut { .. }
             | FileState::Compressed { .. } => "file_unreadable",
             FileState::NotDecompressed { .. } => "file_not_decompressed",
+            FileState::DelimiterUnclear { .. } => "delimiter_unclear",
             FileState::HeaderUnnamed { .. } => "header_unnamed",
             FileState::HeaderRepeated { .. } => "header_repeated",
             FileState::TooManyRows { .. } => "file_too_many_rows",
@@ -980,6 +990,9 @@ impl Condition for FileState {
             }
             FileState::NotDecompressed { file, why } => {
                 format!("`{file}` does not decompress: {why}.")
+            }
+            FileState::DelimiterUnclear { file, .. } => {
+                format!("`{file}` was not read: more than one character can separate its cells.")
             }
             FileState::HeaderUnnamed { file, column } => {
                 format!("Column {column} of the header of `{file}` has no name.")
@@ -1020,8 +1033,25 @@ impl Condition for FileState {
             }
         }
     }
+    fn detail(&self, _: &dyn Syntax) -> Option<String> {
+        let FileState::DelimiterUnclear { splits, .. } = self else {
+            return None;
+        };
+        let lines = (splits.iter()).map(|(d, cells)| format!("  {}", split_line(*d, cells)));
+        Some(lines.collect::<Vec<_>>().join("\n"))
+    }
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
         match self {
+            FileState::DelimiterUnclear { file, splits } => (splits.iter())
+                .map(|(d, _)| {
+                    let read = [
+                        ("", CallExpr::from(&**file)),
+                        ("delimiter", CallExpr::from(&*d.to_string())),
+                    ];
+                    let does = format!("reads the cells between {}", delimiters(*d as u8));
+                    Suggestion::call(call("R8::read_table", &read), &does)
+                })
+                .collect(),
             FileState::Missing { file, .. } => {
                 Vec::from_iter(rtemis_r8::file::escaped_path_suggestion(file, s))
             }
@@ -1289,6 +1319,13 @@ mod tests {
                 why: "w".into(),
             },
             FileState::Compressed { file: "f".into() },
+            FileState::DelimiterUnclear {
+                file: "f".into(),
+                splits: vec![
+                    (',', vec!["1".into(), "5;2".into()]),
+                    (';', vec!["1,5".into(), "2".into()]),
+                ],
+            },
             FileState::HeaderUnnamed {
                 file: "f".into(),
                 column: 2,
@@ -1339,6 +1376,7 @@ mod tests {
                 | FileState::ParquetLeftOut { .. }
                 | FileState::Compressed { .. }
                 | FileState::NotDecompressed { .. }
+                | FileState::DelimiterUnclear { .. }
                 | FileState::HeaderUnnamed { .. }
                 | FileState::HeaderRepeated { .. }
                 | FileState::TooManyRows { .. }

@@ -87,6 +87,7 @@ impl Call<'_> {
                     false => whole_characters(&bytes, encoding),
                 };
                 let text = decode(bytes, encoding).map_err(|e| self.unreadable(e, true))?;
+                let (delimiter, _) = self.delimiter(delimiter, by.as_ref(), &text, is_whole)?;
                 let text = match is_whole {
                     true => &*text,
                     false => whole_lines(&text, delimiter),

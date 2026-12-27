@@ -166,7 +166,7 @@ run_read_case <- function(case) {
         o[["categorical_text_max_levels"]],
         o[["categorical_integer_max_levels"]],
         NULL,
-        o[["delimiter"]],
+        o[["delimiter"]] %||% ",",
         NULL,
         o[["time_zone"]],
         limit = 1000L,

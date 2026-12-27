@@ -955,6 +955,9 @@ fn left_out(function: &str, name: &str) -> Option<&'static str> {
         ("read_table", "keep_text_in") => "none are kept",
         ("read_table", "time_zone") => "such times have no zone",
         ("join", "suffix_y") => "a join with such a column is refused",
+        ("read_table", "delimiter") => {
+            "a tab for a TSV file, and that of a CSV file is found from its first lines"
+        }
         (_, "delimiter") => "that of the format",
         (_, "n_threads") => "r8 chooses how many",
         (_, "format") => "that of the file's name",

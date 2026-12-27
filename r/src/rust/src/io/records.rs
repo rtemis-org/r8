@@ -340,7 +340,7 @@ fn io_record(key: &str, facts: List) -> List {
 /// @param na_quoted Logical: Whether a quoted cell is read as an unquoted one.
 /// @param descriptor Logical: Whether a write writes a descriptor.
 /// @return List: `format`, and, of a CSV or TSV file, `delimiter`, an
-///   integer, and `encoding`; `argument` and `values`, where
+///   integer, or `NULL` where the read finds it, and `encoding`; `argument` and `values`, where
 ///   `format` or `encoding` is none of its names, `values`; or `record`, the
 ///   refusal, which `r8_raise()` raises.
 /// @keywords internal
@@ -395,7 +395,7 @@ fn table_file_form(
             encoding,
         }) => list!(
             format = format.name(),
-            delimiter = i32::from(delimiter),
+            delimiter = delimiter.map_or_else(|| Robj::from(()), |d| i32::from(d).into()),
             encoding = encoding.name()
         ),
         Err(r) => refused(&r),

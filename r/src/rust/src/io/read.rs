@@ -222,7 +222,9 @@ pub(super) fn memory_refusal(r: &MemoryRefused) -> Robj {
 /// need of R's vectors above the limit, are the refusal `read_memory` of a
 /// read of at most `rows` rows; the record of the message `memory_share` of
 /// the read's largest need above half the limit is `memory`. `of` holds the names of
-/// the columns of the file, and those that the read takes.
+/// the columns of the file, and those that the read takes; `found` is the line of the message that states
+/// what the read found of the file's form.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn outcome(
     of: &Header,
     specs: &[ColumnSpec],
@@ -231,6 +233,7 @@ pub(super) fn outcome(
     profile: bool,
     memory: &mut ReadMemory,
     rows: u64,
+    found: Option<String>,
 ) -> Result<Robj> {
     let header = of.names();
     let columns = header.len() as u64;
@@ -280,7 +283,7 @@ pub(super) fn outcome(
     let share = memory
         .share()
         .map(|m| crate::diagnostic::record_r(&m.record(&rtemis_r8::problem::RSyntax)));
-    read_to_list(of, specs, read, profile, share)
+    read_to_list(of, specs, read, profile, share, found)
 }
 
 /// The names of the columns that a read takes, `None` for `NULL`, every column.
@@ -293,7 +296,8 @@ pub(super) fn chosen(columns: &Robj) -> Option<Vec<String>> {
 /// @param path Character: The file, decompressed where it is a gzip stream.
 /// @param columns Optional character: The columns to read, by name, each once, in the
 ///   order of the result; `NULL` reads every column.
-/// @param delimiter Integer: The byte between two cells.
+/// @param delimiter Optional integer: The byte between two cells; `NULL` finds it from
+///   the first lines (`rtemis_r8_io::delimiter_of()`), and a line of `inference` states it.
 /// @param encoding Character: `"UTF-8"`, `"latin1"`, or `"windows-1252"`.
 /// @param declared List: What R's `declared_columns()` or `.descriptor_type()`
 ///   gives, or `NULL` for none.
@@ -334,7 +338,7 @@ pub(super) fn chosen(columns: &Robj) -> Option<Vec<String>> {
 fn read_delimited(
     path: &str,
     columns: Robj,
-    delimiter: i32,
+    delimiter: Option<i32>,
     encoding: &str,
     declared: Robj,
     infer_types: &str,
@@ -393,7 +397,17 @@ fn read_delimited(
             None => unsafe { std::str::from_utf8_unchecked(&held[borrowed]) },
         };
         let held_bytes = held.len() as u64 + owned.as_ref().map_or(0, |t| t.len() as u64);
-        let delimiter = u8::try_from(delimiter).unwrap_or(0);
+        let mut found = None;
+        let delimiter = match delimiter {
+            Some(d) => u8::try_from(d).unwrap_or(0),
+            None => match rtemis_r8_io::delimiter_of(text, label, true) {
+                Ok(d) => {
+                    found = rtemis_r8_io::message::delimiter_line(d, &rtemis_r8::problem::RSyntax);
+                    d
+                }
+                Err(state) => return Ok(state_refusal(&state)),
+            },
+        };
         let csv = match Csv::new(text, Options::default().delimiter(delimiter)) {
             Ok(c) => c,
             Err(e) => return Ok(unreadable(label, e.to_string(), false)),
@@ -432,7 +446,16 @@ fn read_delimited(
         drop(csv);
         drop(owned);
         drop(held);
-        outcome(&header, &specs, read, label, profile, &mut memory, rows)
+        outcome(
+            &header,
+            &specs,
+            read,
+            label,
+            profile,
+            &mut memory,
+            rows,
+            found,
+        )
     })
 }
 
@@ -567,6 +590,7 @@ fn read_vectors(
             profile,
             &mut memory,
             rows as u64,
+            None,
         )
     })
 }
@@ -574,7 +598,7 @@ fn read_vectors(
 /// What was read, as R's vectors; with `types`, the record of each column's type
 /// ([`ColumnsRead::column_type`], `rtemis_r8::record::encode_column_types()`), where
 /// `profile` is set, and `NULL` otherwise; and `memory`, the record of the
-/// message `memory_share`, or `NULL`. Each column of the read is freed once
+/// message `memory_share`, or `NULL`. `inference` begins with `found`. Each column of the read is freed once
 /// its vector is built, as `ColumnsRead::result_need()` counts.
 fn read_to_list(
     of_file: &Header,
@@ -582,6 +606,7 @@ fn read_to_list(
     mut read: ColumnsRead,
     profile: bool,
     memory: Option<List>,
+    found: Option<String>,
 ) -> Result<Robj> {
     let header = of_file.names();
     let row = |r: u64| r as i32 + 1;
@@ -603,7 +628,8 @@ fn read_to_list(
         }
     }
     read.withhold(specs, s.hidden);
-    let inference = rtemis_r8_io::message::inference_lines(header, &read, &s);
+    let mut inference = rtemis_r8_io::message::inference_lines(header, &read, &s);
+    inference.splice(..0, found);
     // The kinds of the columns whose texts a message states.
     let forms: Vec<Option<&str>> = read
         .columns

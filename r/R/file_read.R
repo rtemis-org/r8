@@ -260,7 +260,10 @@
 #' @param format Optional character \{"csv", "tsv", "parquet"\}: The format; `NULL`
 #'   takes it from the name of the file.
 #' @param delimiter Optional character: The character between two cells of a CSV or
-#'   TSV file; `NULL` takes it from the format.
+#'   TSV file. `NULL` is a tab for a TSV file, and finds that of a CSV file from its
+#'   first 100 lines: of a comma, a semicolon, a tab, and a vertical bar, the one that
+#'   gives every line the same number of cells. The message of the read states it where
+#'   it is not a comma, and a file that two of them fit is refused.
 #' @param encoding Optional character \{"UTF-8", "latin1", "windows-1252"\}: The
 #'   encoding of a CSV or TSV file; `NULL` is UTF-8. A file that begins with the mark
 #'   of UTF-16 is read as such.
@@ -610,7 +613,8 @@ read_by_descriptor <- function(
     categorical_text_max_levels = NULL,
     categorical_integer_max_levels = NULL,
     format = form[["format"]],
-    delimiter = NULL,
+    # What `r8write_table()` writes, so that the read searches for none.
+    delimiter = if (identical(form[["format"]], "csv")) ",",
     encoding = NULL,
     time_zone = NULL,
     limit = place[["limit"]],
@@ -1047,7 +1051,7 @@ check_recode <- function(x) {
 #' @param descriptor Logical: Whether a write writes a descriptor.
 #'
 #' @return List: `format`, and, of a CSV or TSV file, `delimiter`, an integer,
-#'   and `encoding`; signals `r8_argument_error`.
+#'   or `NULL` where the read finds it, and `encoding`; signals `r8_argument_error`.
 #'
 #' @keywords internal
 #' @noRd

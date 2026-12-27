@@ -18,6 +18,7 @@ pub mod arguments;
 mod csv;
 mod decode;
 pub mod descriptor;
+mod first_lines;
 pub mod format;
 mod header;
 mod load;
@@ -37,6 +38,7 @@ mod write;
 
 pub use csv::{Cell, Csv, Malformed, MalformedKind, Options};
 pub use decode::{Encoding, NotText, decode};
+pub use first_lines::delimiter_of;
 pub use header::Header;
 pub use load::{NotLoaded, load_bytes};
 pub use read::{
