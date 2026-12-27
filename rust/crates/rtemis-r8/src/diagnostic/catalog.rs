@@ -969,6 +969,7 @@ pub static SHELL_ENTRIES: &[Entry] = &[
     record("condition_impossible", Syntax, Severity::Warning),
     record("correlation_column_type", Argument, Severity::Error),
     record("correlation_columns", Argument, Severity::Error),
+    record("extreme_column_type", Argument, Severity::Error),
     record("function_unknown", Syntax, Severity::Error),
     record("item_repeated", Syntax, Severity::Warning),
     record("operands_equal", Syntax, Severity::Warning),

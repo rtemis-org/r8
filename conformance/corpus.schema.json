@@ -160,6 +160,7 @@
             "sort",
             "distinct",
             "correlations",
+            "rows_at_extremes",
             "declared_again"
           ]
         },
@@ -6246,6 +6247,99 @@
             },
             "expect": {
               "$ref": "#/$defs/table_expect"
+            }
+          }
+        },
+        {
+          "required": [
+            "input",
+            "expect",
+            "type"
+          ],
+          "properties": {
+            "op": {
+              "enum": [
+                "rows_at_extremes"
+              ]
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "$length"
+              ]
+            },
+            "options": {
+              "type": "object",
+              "required": [
+                "columns"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "columns": {
+                  "description": "The columns whose lowest and highest cells are found, by name.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "by": {
+                  "description": "The columns whose equal cells make a group, by name; absent: the table is one group.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "syntax": {
+                  "description": "The syntax in which the texts of the case are written: `R`, or `neutral`, which counts positions from 0.",
+                  "enum": [
+                    "R",
+                    "neutral"
+                  ]
+                },
+                "function": {
+                  "description": "The function, by its qualified name, whose call the texts name.",
+                  "type": "string"
+                },
+                "arguments": {
+                  "description": "The names that the texts write for the operation's parameters, by parameter.",
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "expect": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "rows"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "refused"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "refused": {
+                      "$ref": "#/$defs/condition"
+                    }
+                  }
+                }
+              ]
             }
           }
         },

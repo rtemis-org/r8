@@ -1,4 +1,4 @@
-//! What the ranks and the correlations of a table's columns refuse.
+//! What the ranks, the extremes, and the correlations of a table's columns refuse.
 
 use super::MOST_COLUMNS;
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
@@ -13,6 +13,8 @@ pub(crate) enum ColumnsRefusal {
     NotNumbers { column: String, held: ColumnKind },
     /// A column to rank has cells without an order.
     NoOrder { column: String, held: ColumnKind },
+    /// A column whose extremes are asked for has cells without an order.
+    NoExtreme { column: String, held: ColumnKind },
     /// More columns than one call correlates.
     Count { columns: u64 },
 }
@@ -27,6 +29,7 @@ impl Refusal for ColumnsRefusal {
         match self {
             ColumnsRefusal::NotNumbers { .. } => "correlation_column_type",
             ColumnsRefusal::NoOrder { .. } => "rank_column_type",
+            ColumnsRefusal::NoExtreme { .. } => "extreme_column_type",
             ColumnsRefusal::Count { .. } => "correlation_columns",
         }
         .to_string()
@@ -48,6 +51,9 @@ impl Refusal for ColumnsRefusal {
             ColumnsRefusal::NoOrder { .. } => {
                 "a column of numbers, dates, or date-times, or an ordered factor".to_string()
             }
+            ColumnsRefusal::NoExtreme { .. } => {
+                "columns of numbers, dates, or date-times, or ordered factors".to_string()
+            }
             ColumnsRefusal::Count { .. } => {
                 format!("at most {} columns", group_digits(MOST_COLUMNS as u64))
             }
@@ -57,7 +63,8 @@ impl Refusal for ColumnsRefusal {
     fn received(&self, s: &dyn Syntax) -> Received {
         let text = match self {
             ColumnsRefusal::NotNumbers { column, held }
-            | ColumnsRefusal::NoOrder { column, held } => {
+            | ColumnsRefusal::NoOrder { column, held }
+            | ColumnsRefusal::NoExtreme { column, held } => {
                 format!("{}, {} column", s.name(column), held.noun())
             }
             ColumnsRefusal::Count { columns } => format!(
@@ -74,13 +81,18 @@ impl Refusal for ColumnsRefusal {
 
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
         let words = match self {
-            ColumnsRefusal::NotNumbers { column, .. } => {
-                format!("leave {} out of `columns`", s.name(column))
-            }
             ColumnsRefusal::NoOrder {
                 held: ColumnKind::Factor { .. },
                 ..
+            }
+            | ColumnsRefusal::NoExtreme {
+                held: ColumnKind::Factor { .. },
+                ..
             } => "declare the factor as ordered, if its levels have an order".to_string(),
+            ColumnsRefusal::NotNumbers { column, .. }
+            | ColumnsRefusal::NoExtreme { column, .. } => {
+                format!("leave {} out of `columns`", s.name(column))
+            }
             ColumnsRefusal::NoOrder { held, .. } => {
                 format!(
                     "name another column, since {} column has no ranks",
@@ -95,6 +107,7 @@ impl Refusal for ColumnsRefusal {
     fn function(&self) -> Option<String> {
         let name = match self {
             ColumnsRefusal::NoOrder { .. } => "R8::rank",
+            ColumnsRefusal::NoExtreme { .. } => "R8::rows_at_extremes",
             _ => "R8::correlations",
         };
         Some(name.to_string())

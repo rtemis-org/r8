@@ -83,6 +83,7 @@
             "sort",
             "distinct",
             "correlations",
+            "rows_at_extremes",
             "rename",
             "bind",
             "convert",

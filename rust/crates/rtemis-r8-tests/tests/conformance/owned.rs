@@ -281,6 +281,22 @@ fn filtered(x: &Table, docs: &Snapshot, case: &Value) -> Option<String> {
     (!errors.is_empty()).then(|| format!("the result is invalid: {errors:?}"))
 }
 
+/// What differs from the case's `expect` in the rows that the core finds at the
+/// extremes of columns of `x`: their positions, or the refusal.
+fn extremes_differ(x: &Table, case: &Value) -> Option<String> {
+    let (options, expect) = (&case["options"], &case["expect"]);
+    let strings =
+        |of: &Value| -> Vec<String> { serde_json::from_value(of.clone()).unwrap_or_default() };
+    let (columns, by) = (strings(&options["columns"]), strings(&options["by"]));
+    let columns: Vec<&str> = columns.iter().map(|n| &**n).collect();
+    let by: Vec<&str> = by.iter().map(|n| &**n).collect();
+    match x.rows_at_extremes(&columns, &by, &Settings::default()) {
+        Ok(rows) => (expect["rows"] != serde_json::json!(rows))
+            .then(|| format!("the rows {rows:?}, expected {expect}")),
+        Err(e) => refused_differs(refused(e, options), expect),
+    }
+}
+
 /// The positions that the index `index` of a case asks for among `n` parts
 /// named `names`, or the code of its refusal: names, whole numbers of R's
 /// dialect, or a logical value for each part. A part is asked for once where
@@ -798,6 +814,7 @@ fn run(
         "index" | "take" | "select" | "drop" | "sort" | "distinct" | "correlations" => {
             kept_differs(op, x, docs, case)
         }
+        "rows_at_extremes" => extremes_differ(x, case),
         "canonical" => differs("json", canonical_access(v, ty, docs)),
         "hash" => differs("hash", hash()),
         "filter" => super::filter_of(v, def, docs, case).or_else(|| filtered(x, docs, case)),

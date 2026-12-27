@@ -50,33 +50,15 @@ impl Table {
         let at = columns_at(self.names(), &[column], "column")?[0];
         let budget = Budget::new("R8::rank", settings.memory_limit);
         budget.admit("the ranks of the cells", rank_bytes(self.rows() as u64))?;
-        let instant = |&t: &i64| match t {
-            i64::MIN => MISSING_KEY,
-            t => integer_key(t),
-        };
-        let integer = |&v: &i32| match v {
-            i32::MIN => MISSING_KEY,
-            v => integer_key(v.into()),
-        };
         let part = "the ranks of the cells";
-        let keys: Vec<u64> = match &self.columns()[at] {
-            OwnedColumn::Integer(x) | OwnedColumn::Date(x) => {
-                try_collect(x.iter().map(integer), part)?
-            }
-            OwnedColumn::Double(x) => try_collect(x.iter().map(|&v| double_key(v)), part)?,
-            OwnedColumn::DateTime(x) => try_collect(x.cells().iter().map(instant), part)?,
-            OwnedColumn::CivilDatetime(x) => try_collect(x.iter().map(instant), part)?,
-            OwnedColumn::Factor(x) if x.is_ordered() => {
-                let levels = x.levels().len();
-                try_collect(x.codes().iter().map(|&c| level_key(c, levels)), part)?
-            }
-            other => {
-                return Err(refused(ColumnsRefusal::NoOrder {
-                    column: column.to_string(),
-                    held: other.kind(),
-                }));
-            }
-        };
+        let mut keys: Vec<u64> = try_with_capacity(self.rows(), part)?;
+        let cells = &self.columns()[at];
+        if !each_order_key(cells, |key| keys.push(key)) {
+            return Err(refused(ColumnsRefusal::NoOrder {
+                column: column.to_string(),
+                held: cells.kind(),
+            }));
+        }
         let ranks = average_ranks(&keys, settings.threads)?;
         Ok(OwnedColumn::Double(ranks.into()))
     }
@@ -226,8 +208,34 @@ type Made<'a> = Result<Correlated<'a>, MemoryRefusal>;
 /// The two columns of a pair, by their places among those named, and their correlation.
 type Pair = (usize, usize, Option<Result<Correlation, MemoryRefusal>>);
 
+/// Gives `f` the key of each cell of `column` in ascending order ([`crate::table::keys`]),
+/// and answers whether its kind has an order: numbers, dates, date-times, and a factor
+/// whose levels are ordered. Of another kind, `f` gets nothing.
+pub(super) fn each_order_key(column: &OwnedColumn, f: impl FnMut(u64)) -> bool {
+    let instant = |&t: &i64| match t {
+        i64::MIN => MISSING_KEY,
+        t => integer_key(t),
+    };
+    let integer = |&v: &i32| match v {
+        i32::MIN => MISSING_KEY,
+        v => integer_key(v.into()),
+    };
+    match column {
+        OwnedColumn::Integer(x) | OwnedColumn::Date(x) => x.iter().map(integer).for_each(f),
+        OwnedColumn::Double(x) => x.iter().map(|&v| double_key(v)).for_each(f),
+        OwnedColumn::DateTime(x) => x.cells().iter().map(instant).for_each(f),
+        OwnedColumn::CivilDatetime(x) => x.iter().map(instant).for_each(f),
+        OwnedColumn::Factor(x) if x.is_ordered() => {
+            let levels = x.levels().len();
+            x.codes().iter().map(|&c| level_key(c, levels)).for_each(f);
+        }
+        _ => return false,
+    }
+    true
+}
+
 /// The error of `why`.
-fn refused(why: ColumnsRefusal) -> TableError {
+pub(super) fn refused(why: ColumnsRefusal) -> TableError {
     TableError::Worded(Worded::refusal(why))
 }
 

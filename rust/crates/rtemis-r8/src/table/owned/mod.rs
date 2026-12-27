@@ -42,6 +42,7 @@ mod declared;
 mod distribution;
 mod error;
 mod extract;
+mod extremes;
 mod file;
 mod host;
 mod join;
