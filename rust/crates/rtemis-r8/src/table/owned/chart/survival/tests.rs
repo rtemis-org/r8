@@ -1,9 +1,10 @@
 //! The estimates of survival curves, their document, and what the function refuses.
 
-use crate::access::ColumnFacts;
 use crate::ir::{Double, Literal};
 use crate::table::chart::{Chart, ChartKind, Curve, Data};
-use crate::table::owned::chart_tests::{doubles, factor, first_line, integers, said, table, text};
+use crate::table::owned::chart_tests::{
+    doubles, drawn_in_r, first_line, integers, remissions, said, table, text,
+};
 use crate::table::owned::{Error, LogicalColumn, Notes, OwnedColumn, Table};
 
 fn logicals(of: &[i32]) -> OwnedColumn {
@@ -22,28 +23,6 @@ fn curves(chart: &Chart) -> &[Curve] {
     }
 }
 
-/// The remissions of acute myelogenous leukemia of Miller (1981), the data set `aml` of R's
-/// package survival.
-fn remissions() -> Table {
-    let weeks = [
-        9, 13, 13, 18, 23, 28, 31, 34, 45, 48, 161, 5, 5, 8, 8, 12, 16, 23, 27, 30, 33, 43, 45,
-    ];
-    let relapsed = [
-        1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1,
-    ];
-    let arms: Vec<i32> = (0..23).map(|i| if i < 11 { 1 } else { 2 }).collect();
-    let unit = ColumnFacts {
-        unit: Some("wk".into()),
-        ..Default::default()
-    };
-    let columns = vec![
-        ("weeks", integers(&weeks)),
-        ("relapsed", logicals(&relapsed)),
-        ("arm", factor(&arms, &["maintained", "not maintained"])),
-    ];
-    table(columns, vec![unit])
-}
-
 /// The figures that `summary(survfit(Surv(time, status) ~ x, data = aml))` prints, to the
 /// digits that it prints.
 #[test]
@@ -54,7 +33,7 @@ fn the_estimate_and_its_band_are_those_of_survfit() {
     let [kept, other] = curves(&made) else {
         panic!("two curves")
     };
-    assert_eq!(kept.name.as_deref(), Some("maintained"));
+    assert_eq!(kept.name.as_deref(), Some("Maintained"));
     let expected = [
         (9.0, 11, 0.909, 0.7541, 1.0),
         (13.0, 10, 0.818, 0.6192, 1.0),
@@ -82,6 +61,34 @@ fn the_estimate_and_its_band_are_those_of_survfit() {
     for c in [kept, other] {
         assert!(c.time.windows(2).all(|t| t[0] < t[1]) && c.time[0] == 0.0);
         assert!(c.survival.windows(2).all(|s| s[0] >= s[1]));
+    }
+}
+
+/// The curves have the numbers of `draw_survfit()` of rtemis.draw.
+#[test]
+fn the_curves_are_those_of_rtemis_draw() {
+    let (made, _) = draw(&remissions(), &[("group", text("arm"))]).expect("a chart");
+    for c in curves(&made) {
+        let counts = |n: &[u64]| n.iter().map(|&n| Some(n as f64)).collect::<Vec<_>>();
+        let numbers = |x: &[f64]| x.iter().copied().map(Some).collect::<Vec<_>>();
+        for (quantity, found) in [
+            ("time", numbers(&c.time)),
+            ("survival", numbers(&c.survival)),
+            ("lower", c.band.iter().map(|b| b.map(|b| b.0)).collect()),
+            ("upper", c.band.iter().map(|b| b.map(|b| b.1)).collect()),
+            ("n_censor", counts(&c.n_censor)),
+            ("n_risk", counts(&c.n_risk)),
+        ] {
+            let expected = drawn_in_r("survival", c.name.as_deref().unwrap(), quantity);
+            assert_eq!(found.len(), expected.len(), "{quantity}");
+            for (a, b) in found.iter().zip(&expected) {
+                let is_near = match (a, b) {
+                    (Some(a), Some(b)) => (a - b).abs() < 1e-12,
+                    (a, b) => a == b,
+                };
+                assert!(is_near, "{quantity}: {a:?}, {b:?}");
+            }
+        }
     }
 }
 

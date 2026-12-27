@@ -18,7 +18,9 @@ use crate::table::chart::{
 use crate::validate::{Options, RuleCache, check_argument_access};
 
 mod bars;
+mod boxes;
 mod histogram;
+mod placed;
 mod survival;
 
 /// The most characters of a description that labels an axis. A longer one leaves the label
@@ -37,7 +39,7 @@ impl Table {
     /// column has; a sensitive column; a column of another kind than its parameter takes;
     /// two arguments that exclude each other; more points than [`MOST_POINTS`] or more
     /// groups than [`MOST_GROUPS`]; more categories than [`MOST_CATEGORIES`]; several rows
-    /// for one bar; a column of events that are not logical; and a table that gives no point.
+    /// for one bar; every value beside its box, above [`MOST_BOX_POINTS`]; a column of events that are not logical; and a table that gives no point.
     pub fn draw(
         &self,
         kind: ChartKind,
@@ -54,6 +56,7 @@ impl Table {
                 ChartKind::Scatter => self.scatter(&call),
                 ChartKind::Histogram => self.histogram(&call),
                 ChartKind::Bars => self.bars(&call),
+                ChartKind::Boxes => self.boxes(&call),
                 ChartKind::Survival => self.survival(&call),
             });
         drawn.map_err(|why| why.of_call(kind.qualified(), self))
@@ -413,6 +416,7 @@ impl Call<'_> {
                 kind: self.kind,
                 left_out,
                 of,
+                of_values: matches!(self.given("value"), Some(Literal::List(l)) if l.len() > 1),
                 columns,
                 is_infinite,
             };

@@ -67,7 +67,7 @@ impl About {
 }
 
 /// The functions, in the order in which a session uses them.
-const HELP: [About; 22] = [
+const HELP: [About; 23] = [
     about(
         "read_table",
         "reads a CSV, TSV, or Parquet file",
@@ -259,6 +259,22 @@ const HELP: [About; 22] = [
     .more(
         "Horizontal bars, the longest first:",
         &["labs |> draw_bar(site, horizontal = true, order = \"decreasing\")"],
+    ),
+    about(
+        ChartKind::Boxes.function(),
+        "draws the median and the quartiles of a column as boxes",
+        [
+            "draw_boxplot(crp, data = labs)",
+            "labs |> draw_boxplot(crp)",
+        ],
+        "A chart, which the prompt shows in VS Code beside the script, and elsewhere in your browser. A box holds the values from the lower to the upper quartile, those of `distribution()`, with a line at the median. Its whiskers end at the last value within 1.5 times the height of the box, and a value past them is a point. A row without a value or a category is left out, with a message.",
+    )
+    .more(
+        "Boxes from the highest median to the lowest, and one for each of several columns:",
+        &[
+            "labs |> draw_boxplot(crp, category = site, order = \"median\")",
+            "labs |> draw_boxplot([crp, age])",
+        ],
     ),
     about(
         ChartKind::Histogram.function(),
@@ -1071,15 +1087,16 @@ mod tests {
         for topic in FUNCTIONS.into_iter().chain([""]).chain(words) {
             let text = session.help(topic).expect("a help").to_string();
             // `set()` and `join()` take ten arguments, `read_table()` fourteen,
-            // `draw_histogram()` sixteen, `draw_bar()` seventeen, `draw_survival()` more, and
+            // `draw_histogram()` sixteen, `draw_bar()` seventeen, `draw_boxplot()` eighteen, `draw_survival()` more, and
             // `draw_scatter()` twenty-eight; the overview lists every function and command.
             let most = match topic {
-                "" => 54,
+                "" => 55,
                 "read_table" => 65,
                 "join" => 46,
                 "set" => 51,
                 "draw_scatter" => 115,
                 "draw_bar" => 85,
+                "draw_boxplot" => 90,
                 "draw_histogram" => 80,
                 "draw_survival" => 80,
                 _ => 44,

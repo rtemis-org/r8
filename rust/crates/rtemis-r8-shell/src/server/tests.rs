@@ -439,9 +439,9 @@ fn a_completion_takes_the_names_that_the_file_binds_before() {
             "labs |>\n  dr‸",
             &[
                 "  draw_bar($0)",
+                "  draw_boxplot($0)",
                 "  draw_histogram($0)",
                 "  draw_scatter($0)",
-                "  draw_survival($0)",
             ],
         ),
         (
