@@ -2318,6 +2318,45 @@ test_that("a raven's column of doubles admits Inf and NaN", {
     types = list(ratio = type_double(infinite = TRUE, nan = TRUE, na = TRUE))
   )
   expect_identical(r8hash(same), r8hash(plain))
+  # It converts the numbers of the other storage, a change that the type
+  # determines and no message states, and then stores nothing: the raven is the
+  # one made of the converted numbers, also in a file, beside a stored type.
+  at_least <- type_integer(min = 0L)
+  same_raven <- function(x, y) {
+    expect_type(x$x, typeof(y$x))
+    expect_true(r8equal(x, y))
+    expect_identical(r8hash(x), r8hash(y))
+  }
+  retyped <- function(given, type, made) {
+    x <- unconverted(r8to_raven(given, types = list(x = type, k = at_least)))
+    y <- r8to_raven(made, types = list(k = at_least))
+    same_raven(x, y)
+    file <- withr::local_tempfile(fileext = ".rds")
+    saveRDS(x, file)
+    same_raven(readRDS(file), y)
+    file <- withr::local_tempfile(fileext = ".r8d")
+    r8write(x, file, verbosity = 0L)
+    same_raven(r8read(file, verbosity = 0L), y)
+  }
+  integers <- data.frame(x = c(1L, NA), k = 1:2)
+  doubles <- data.frame(x = c(1, NA), k = 1:2)
+  widest <- type_double(infinite = TRUE, nan = TRUE, na = TRUE)
+  for (given in list(integers, r8to_raven(integers))) {
+    retyped(given, type_r_double(), doubles)
+    retyped(given, widest, doubles)
+  }
+  for (given in list(doubles, r8to_raven(doubles))) {
+    retyped(given, type_integer(na = TRUE), integers)
+  }
+  # A default of another kind than the cells is refused.
+  for (type in list(type_date(na = TRUE), type_posixct(na = TRUE))) {
+    for (x in list(1L, 1)) {
+      expect_error(
+        r8to_raven(Raven(x = x), types = list(x = type)),
+        class = "r8_error_value_problems"
+      )
+    }
+  }
   # A column of texts that R marks as ASCII is read from the marks; one with
   # another string is read string by string, so bytes that are no text are
   # refused, and Latin-1 is text.
