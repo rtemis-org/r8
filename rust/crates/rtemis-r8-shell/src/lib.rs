@@ -18,8 +18,6 @@
 mod block;
 mod calculation;
 mod call;
-// The tests alone call it.
-#[cfg_attr(not(test), expect(dead_code))]
 mod changes;
 mod columns;
 mod command;
@@ -69,6 +67,7 @@ pub use output::{
 };
 #[cfg(feature = "program")]
 pub use page::{chart_element, chart_page};
+pub use records::{ChangedScript, changed_script};
 pub use script::write_whole;
 pub use session::{Failure, Session};
 pub use value::{Table, Value};

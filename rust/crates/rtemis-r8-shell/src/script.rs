@@ -16,6 +16,7 @@ use rtemis_r8_parser::{Mode, Token, Tokens};
 use crate::block;
 use crate::files::{beside, expanded, nearest_file};
 use crate::log::{Entry, FileUse, Log, place_of};
+use crate::records::{ChangedScript, changed_script};
 use crate::refusal::unknown_name;
 use crate::session::SYNTAX;
 use crate::{Completion, Session, Sink, message_text};
@@ -334,8 +335,24 @@ impl Session {
     /// alone. Then binds its names here, and adds its statements to the log. The message
     /// states the names. The error is that of a file that is not read or of a statement
     /// that failed, after which this session is as it was.
-    pub fn run_file(&mut self, arguments: &str, sink: &mut dyn Sink) -> Result<String, String> {
-        let ScriptFile { label, text, .. } = ScriptFile::read(arguments, ":run")?;
+    ///
+    /// A file that differs from its record, which `:hash` makes, runs where `allow` admits it;
+    /// the error of `allow` is that of the run.
+    pub fn run_file(
+        &mut self,
+        arguments: &str,
+        sink: &mut dyn Sink,
+        allow: &mut dyn FnMut(&ChangedScript) -> Result<(), String>,
+    ) -> Result<String, String> {
+        let ScriptFile {
+            file,
+            label,
+            place,
+            text,
+        } = ScriptFile::read(arguments, ":run")?;
+        if let Some(changed) = changed_script(&file, &place, &text)? {
+            allow(&changed)?;
+        }
         // Some editors write a byte-order mark before the text.
         let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
         let mut own = Session::of_file();
@@ -497,6 +514,8 @@ fn has_comments(text: &str) -> bool {
 
 /// A script that a command reads.
 pub(crate) struct ScriptFile {
+    /// The path as the user wrote it.
+    pub file: String,
     /// The path as a message shows it.
     pub label: String,
     pub place: PathBuf,
@@ -525,12 +544,17 @@ impl ScriptFile {
                 near.unwrap_or_default()
             )
         })?;
-        Ok(ScriptFile { label, place, text })
+        Ok(ScriptFile {
+            file,
+            label,
+            place,
+            text,
+        })
     }
 }
 
 /// The path `file` as `:save` and `:run` read it.
-fn quoted(file: &str) -> String {
+pub(crate) fn quoted(file: &str) -> String {
     match file.contains(char::is_whitespace) || file.starts_with('"') {
         true => SYNTAX.string(file),
         false => file.to_string(),
@@ -667,7 +691,7 @@ pub(crate) mod tests {
             assert_eq!(rtemis_r8_lang::format(&text).as_deref(), Ok(&*text));
             let mut other = Session::new();
             other
-                .run_file(&file, &mut Transcript::default())
+                .run_file(&file, &mut Transcript::default(), &mut |_| Ok(()))
                 .expect("a run");
             assert_eq!(other.title(), None);
             let again = place.file(&format!("again-{name}"));
@@ -701,7 +725,7 @@ pub(crate) mod tests {
             let block = rtemis_r8_lang::format(&block).expect("a block");
             assert_eq!(text, format!("{block}\n# %% a\na = 1\n"));
         }
-        let ran = Session::new().run_file(&file, &mut Transcript::default());
+        let ran = Session::new().run_file(&file, &mut Transcript::default(), &mut |_| Ok(()));
         assert!(ran.is_ok(), "{ran:?}");
 
         // A title in its place, and the comments of a block.
@@ -735,7 +759,7 @@ pub(crate) mod tests {
         let mut session = Session::new();
         let mut run = |block: &str| {
             std::fs::write(&file, format!("metadata {{{block}}}\na = 1\n")).expect("a file");
-            session.run_file(&file, &mut Transcript::default())
+            session.run_file(&file, &mut Transcript::default(), &mut |_| Ok(()))
         };
         let told = run("tilte: \"Labs\"").expect_err("a refusal");
         assert!(told.contains("[unknown_field]"), "{told}");
@@ -872,7 +896,9 @@ pub(crate) mod tests {
         run(&mut session, "limit = 5\nhigh = 1");
         write("\u{feff}# %% cutoff\ncutoff = 10 # mg/L\n\nhigh = cutoff * 2\nhigh\n");
         let mut out = Transcript::default();
-        let message = session.run_file(&file, &mut out).expect("a run");
+        let message = session
+            .run_file(&file, &mut out, &mut |_| Ok(()))
+            .expect("a run");
         let names = "New: `cutoff`.\n  Replaced: `high`.";
         assert_eq!(message, format!("Ran 3 statements of {file}.\n  {names}"));
         assert!(out.text().ends_with("20\n"), "{}", out.text());
@@ -888,19 +914,23 @@ pub(crate) mod tests {
 
         // A failure leaves the session as it was.
         write("cutoff = 30\nlow = limit\n");
-        let refused = session.run_file(&file, &mut out).expect_err("a refusal");
+        let refused = session
+            .run_file(&file, &mut out, &mut |_| Ok(()))
+            .expect_err("a refusal");
         assert!(refused.contains("2 | low = limit"), "{refused}");
         assert!(refused.starts_with("`limit` has no value in "), "{refused}");
         assert_eq!(session.get("cutoff").map(|v| v.text()), Some("10".into()));
         assert_eq!(session.log().entries().len(), 5);
-        let refused = session.run_file(&place.file("claen.r8"), &mut out);
+        let refused = session.run_file(&place.file("claen.r8"), &mut out, &mut |_| Ok(()));
         let refused = path_text(refused.expect_err("a refusal"));
         assert!(
             refused.ends_with(&format!("write `:run {file}`")),
             "{refused}"
         );
         for wrong in ["", "a.r8 b.r8", "my script.r8"] {
-            let refused = session.run_file(wrong, &mut out).expect_err("a refusal");
+            let refused = session
+                .run_file(wrong, &mut out, &mut |_| Ok(()))
+                .expect_err("a refusal");
             assert!(
                 refused.starts_with("`:run` must be given one file"),
                 "{refused}"
@@ -921,7 +951,7 @@ pub(crate) mod tests {
             &format!("read_table(\"{labs}\") |> write_table(\"{copy}\")"),
         );
         std::fs::write(&file, format!("copy = read_table(\"{copy}\")\n")).expect("a file");
-        let ran = session.run_file(&file, &mut Transcript::default());
+        let ran = session.run_file(&file, &mut Transcript::default(), &mut |_| Ok(()));
         assert!(ran.is_ok(), "{ran:?}");
         assert_eq!(session.log().needed_by("copy"), Some(vec![0, 1]));
     }
