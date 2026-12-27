@@ -311,8 +311,8 @@ const HELP: [About; 24] = [
         "A chart, which the prompt shows in VS Code beside the script, and elsewhere in your browser. A row without a value in one of its columns is left out, with a message.",
     )
     .more(
-        "A color for each value of a column:",
-        &["labs |> draw_scatter(age, crp, group = site)"],
+        "A color for each value of a column, and for each a fitted line with its 95% confidence band:",
+        &["labs |> draw_scatter(age, crp, group = site, fit = \"glm\")"],
     ),
     about(
         ChartKind::Survival.function(),
@@ -1115,19 +1115,19 @@ mod tests {
             let text = session.help(topic).expect("a help").to_string();
             // `set()` and `join()` take ten arguments, `read_table()` fourteen,
             // `draw_histogram()` sixteen, `draw_bar()` seventeen, `draw_boxplot()` eighteen,
-            // `draw_survival()` more, and `draw_scatter()` twenty-eight; the overview lists
+            // `draw_survival()` more, and `draw_scatter()` thirty-five; the overview lists
             // every function and command.
             let most = match topic {
                 "" => 50,
                 "read_table" => 65,
                 "join" => 46,
                 "set" => 51,
-                "draw_scatter" => 115,
+                "draw_scatter" => 150,
                 "draw_bar" => 85,
                 "draw_boxplot" => 90,
                 "draw_line" => 85,
                 "draw_histogram" => 80,
-                "draw_survival" => 80,
+                "draw_survival" => 85,
                 _ => 44,
             };
             assert!(

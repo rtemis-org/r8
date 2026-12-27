@@ -70,10 +70,15 @@ r8> labs |> draw_scatter(age, crp, group = site, color = age)
     Received: given
   Suggestion: leave out `color` or `group`, since both color the points
 r8> labs |> draw_scatter(age, crp, fit = "gam")
-`fit` must be left out, since `draw_scatter()` draws no fitted line yet. [argument_form]
+`x` must be a column of at least 10 distinct values for a smooth curve, not `age`, which has 6. [chart_fit]
     labs |> draw_scatter(age, crp, fit = "gam")
-                                   ^^^
-  Suggestion: leave it out
+                         ^^^
+    Expected: a column of at least 10 distinct values for a smooth curve
+    Received: `age`, which has 6
+  Suggestion: write `fit = "glm"` for a straight line
+r8> labs |> draw_scatter(age, crp, fit = "glm")
+The chart leaves out 2 of 8 points, whose value of `age` or `crp` is missing.
+scatter of crp by age, 6 points
 r8> hidden = labs |> set(sensitive = {crp: true})
 hidden: 8 rows × 5 columns
 r8> hidden |> draw_scatter(age, crp)

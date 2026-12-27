@@ -19,10 +19,13 @@ use crate::validate::{Options, RuleCache, check_argument_access};
 
 mod bars;
 mod boxes;
+mod fits;
 mod histogram;
 mod lines;
 mod placed;
 mod survival;
+
+use fits::{OF_A_FIT, numbers};
 
 /// The most characters of a description that labels an axis. A longer one leaves the label
 /// to the column's name.
@@ -86,7 +89,11 @@ impl Table {
             return Err(TableError::Parts(why));
         };
         call.numbers("x", &[x], true)?;
-        call.numbers("y", &y, false)?;
+        let asked = call.asked_fit(x)?;
+        // A fit takes logical values too, as 0 and 1.
+        let is_event = |i: usize| asked.is_some() && matches!(cells(i), OwnedColumn::Logical(_));
+        let of_numbers: Vec<usize> = y.iter().copied().filter(|&i| !is_event(i)).collect();
+        call.numbers("y", &of_numbers, false)?;
         call.numbers("size", &size, false)?;
         call.numbers("color", &color, false)?;
         let exclusions = [
@@ -139,6 +146,10 @@ impl Table {
             return Err(call.without_points(shared.iter().chain(&y)));
         }
         call.check_groups("group", &group, &is_complete)?;
+        let fitted = asked
+            .as_ref()
+            .map(|asked| call.fitted(asked, x, &y, &group, &is_complete))
+            .transpose()?;
 
         let names = |at: &[usize]| at.iter().map(|&i| name(i)).collect::<Vec<_>>();
         let mut columns: Vec<ChartColumn> = Vec::new();
@@ -146,7 +157,10 @@ impl Table {
             if !columns.iter().any(|c| c.name == name(i)) {
                 columns.push(ChartColumn {
                     name: name(i),
-                    cells: cells(i).clone(),
+                    cells: match is_event(i) {
+                        true => OwnedColumn::Double(numbers(cells(i)).into()),
+                        false => cells(i).clone(),
+                    },
                     role: Role::Values,
                 });
             }
@@ -183,7 +197,15 @@ impl Table {
             }
         }
         config.extend(limited);
-        call.add_options(&mut config, &[]);
+        if let Some(asked) = &asked {
+            asked.add_options(call, &mut config);
+        }
+        let (mut curves, mut curveless) = (Vec::new(), None);
+        if let Some(of) = fitted {
+            (curves, curveless) = (of.curves, of.curveless);
+            config.extend(of.caption.map(|c| ("caption", text_of(c))));
+        }
+        call.add_options(&mut config, &[&["fit"][..], &OF_A_FIT].concat());
         if is_drawn.contains(&false) {
             let rows = (0..).zip(&is_drawn).filter(|(_, d)| **d);
             let rows: Vec<u32> = rows.map(|(i, _)| i).collect();
@@ -196,12 +218,18 @@ impl Table {
             kind,
             of: names(&y),
             by: vec![name(x)],
-            data: Data::Columns(columns),
+            data: Data::Columns {
+                columns,
+                fits: curves,
+            },
             config,
             points,
         }));
         let of = self.rows() as u64 * y.len() as u64;
-        let notes = call.left_out(of - points, of, names(&lacking), is_infinite);
+        let mut notes = call.left_out(of - points, of, names(&lacking), is_infinite);
+        if let Some(of) = curveless {
+            notes.worded.push(Worded::new(move |s| of.record(s)));
+        }
         Ok((chart, notes))
     }
 

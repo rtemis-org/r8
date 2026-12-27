@@ -19,11 +19,11 @@ use crate::message::pluralize;
 use crate::name::is_identifier;
 use crate::problem::{Neutral, Syntax, and_list};
 use crate::table::owned::OwnedColumn;
+use fit::Fit;
 
+pub(crate) mod fit;
 mod options;
 pub(crate) mod refusal;
-
-pub use options::FIT_OPTIONS;
 
 /// The most points of a chart. The page draws every point, and a million take it about
 /// ten seconds.
@@ -179,8 +179,11 @@ pub(crate) struct Parts {
 /// The data that a page draws.
 #[derive(Debug)]
 pub(crate) enum Data {
-    /// Columns with a cell for each row.
-    Columns(Vec<ChartColumn>),
+    /// Columns with a cell for each row, and the curves fitted to their points.
+    Columns {
+        columns: Vec<ChartColumn>,
+        fits: Vec<FitCurve>,
+    },
     /// The counts of the values between two edges, for each group of rows.
     Bins {
         /// The edges, ascending. A bin holds its lower one.
@@ -200,6 +203,17 @@ pub(crate) enum Data {
         curves: Vec<Curve>,
         risk: Option<Risk>,
     },
+}
+
+/// The curve fitted to the points of a column of values, and of a group of rows where each
+/// has its own.
+#[derive(Debug)]
+pub(crate) struct FitCurve {
+    pub y: String,
+    pub group: Option<String>,
+    pub fit: Fit,
+    /// Whether the family of the fit has a part of the variance that the curve explains.
+    pub has_rsq: bool,
 }
 
 /// A box, of one value at least.
@@ -294,7 +308,8 @@ impl Chart {
 
     /// `chart -> text`: the document that a page draws, as JSON:
     /// `{"type", "data", "config"}`. The data of a scatter, of lines, and of bars are
-    /// `{"columns", "levels", "types"}`, and those of a histogram
+    /// `{"columns", "levels", "types"}`, with the fitted curves in `"fits": [{"y", "group", "x",
+    /// "fitted", "lower", "upper", "rsq"}]`, and those of a histogram
     /// `{"edges", "samples": [{"name", "n", "counts"}]}`, with `types` where the edges are times.
     /// Those of a box plot are `{"variables", "levels", "cells": [{"variable", "level", "stats",
     /// "n", "range", "mean", "points": [{"value", "id", "index"}]}]}`, with the ends of the
@@ -316,7 +331,7 @@ impl Chart {
         w.string(chart.kind.name());
         w.key("data");
         match &chart.data {
-            Data::Columns(columns) => columns_of(columns, &mut w),
+            Data::Columns { columns, fits } => columns_of(columns, fits, &mut w),
             Data::Bins {
                 edges,
                 samples,
@@ -354,8 +369,9 @@ fn group_texts(column: &OwnedColumn) -> Vec<Cow<'_, str>> {
     texts
 }
 
-/// Writes the cells of `columns`, the order of their groups, and which hold times.
-fn columns_of(columns: &[ChartColumn], w: &mut Writer<String>) {
+/// Writes the cells of `columns`, the order of their groups, which hold times, and the curves
+/// fitted to their points.
+fn columns_of(columns: &[ChartColumn], fits: &[FitCurve], w: &mut Writer<String>) {
     w.begin_object();
     w.key("columns");
     w.begin_object();
@@ -392,6 +408,39 @@ fn columns_of(columns: &[ChartColumn], w: &mut Writer<String>) {
         }
     }
     w.end_object();
+    if !fits.is_empty() {
+        w.key("fits");
+        w.begin_array();
+        fits.iter().for_each(|f| fit_of(f, w));
+        w.end_array();
+    }
+    w.end_object();
+}
+
+/// Writes a fitted curve.
+fn fit_of(of: &FitCurve, w: &mut Writer<String>) {
+    let all = |x: &[f64], w: &mut Writer<String>| list(x.iter().copied().map(Some), w);
+    w.begin_object();
+    w.key("y");
+    w.string(&of.y);
+    if let Some(group) = &of.group {
+        w.key("group");
+        w.string(group);
+    }
+    w.key("x");
+    all(&of.fit.x, w);
+    w.key("fitted");
+    all(&of.fit.fitted, w);
+    if let Some((lower, upper)) = &of.fit.band {
+        w.key("lower");
+        all(lower, w);
+        w.key("upper");
+        all(upper, w);
+    }
+    if of.has_rsq {
+        w.key("rsq");
+        number(of.fit.rsq, w);
+    }
     w.end_object();
 }
 

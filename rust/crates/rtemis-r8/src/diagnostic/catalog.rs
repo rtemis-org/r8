@@ -966,6 +966,7 @@ pub static SHELL_ENTRIES: &[Entry] = &[
     record("chart_arguments", Argument, Severity::Error),
     record("chart_column_sensitive", Argument, Severity::Error),
     record("chart_column_type", Argument, Severity::Error),
+    record("chart_fit", Argument, Severity::Error),
     record("chart_groups", Argument, Severity::Error),
     record("chart_no_points", Argument, Severity::Error),
     record("chart_option", Argument, Severity::Error),

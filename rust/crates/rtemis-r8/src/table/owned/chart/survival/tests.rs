@@ -112,18 +112,25 @@ fn the_document_holds_the_curve_and_the_rows_at_risk() {
     );
     assert_eq!(
         rest.split_once(r#""n_censor""#).expect("counts").1,
-        r#":[0,1,1,0],"n_risk":[4,4,3,1]}],"risk":{"time":[0,1,2,3,4],"counts":[[4,4,3,1,1]]}},"config":{"xlab":"weeks","risk_table":true}}"#
+        r#":[0,1,1,0],"n_risk":[4,4,3,1]}],"risk":{"time":[0,1,2,3,4],"counts":[[4,4,3,1,1]]}},"config":{"xlab":"weeks","risk_table":true,"caption":"Pointwise 95% confidence band"}}"#
     );
     assert!(rest.starts_with("1,1,") && rest.contains(r#",null],"upper":[1,1,1,null]"#));
 }
 
 #[test]
 fn the_label_of_the_times_states_their_unit() {
-    let (made, _) = draw(&remissions(), &[]).expect("a chart");
-    assert!(
+    let shown = |options: &[(&str, Literal)]| {
+        let (made, _) = draw(&remissions(), options).expect("a chart");
         made.document()
-            .ends_with(r#""config":{"xlab":"weeks (wk)"}}"#)
-    );
+    };
+    let caption = r#""config":{"xlab":"weeks (wk)","caption":"Pointwise 95% confidence band"}}"#;
+    assert!(shown(&[]).ends_with(caption));
+    // Without a band, or by its switch, the chart has no caption.
+    for option in ["show_ci", "show_caption"] {
+        let made = shown(&[(option, Literal::Logical(false))]);
+        assert!(!made.contains("caption"), "{made}");
+    }
+    let (made, _) = draw(&remissions(), &[]).expect("a chart");
     assert_eq!(made.to_string(), "survival of weeks, 23 rows");
     let options = [
         ("xlab", text("Weeks")),
@@ -219,7 +226,7 @@ fn a_column_of_another_kind_and_a_time_below_zero_are_refused() {
     }
     let landmarks = |l: Literal| draw(&remissions(), &[("landmarks", l)]);
     let (made, _) = landmarks(Literal::Integer(12)).expect("a chart");
-    assert!(made.document().ends_with(r#""landmarks":[12]}}"#));
+    assert!(made.document().contains(r#""landmarks":[12],"#));
     let below = Literal::Double(Double::value(-1.0));
     let refused = first_line(&landmarks(below).expect_err("a refusal"));
     let line = "`landmarks` must be a number or a list of numbers, from 0 up, not -1.";
