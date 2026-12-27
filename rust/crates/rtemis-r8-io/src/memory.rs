@@ -6,14 +6,15 @@
 //! about to allocate:
 //!
 //! 1. Before the file is loaded: a delimited file's text, from the file's size,
-//!    or the size that a gzip stream decompresses to ([`crate::load_bytes()`]); a Parquet file's stored cells, from its metadata
-//!    (`crate::parquet::Parquet::stored_need()`, of the feature `parquet`).
+//!    or the size that a gzip stream decompresses to ([`crate::load_bytes()`]).
 //! 2. Before the columns are built, from an upper bound of the rows: a delimited
 //!    file's line ends ([`crate::Csv::rows_bound()`]), a Parquet file's rows.
-//!    The text or the stored cells, the columns, each at the width of its kind
-//!    and an inferred one at the widest ([`INFERRED`]), and the texts of the
-//!    cells: at most the file's text, or the exact bytes of a Parquet file's
-//!    stored texts ([`crate::Csv::need()`]).
+//!    The text, or the most stored cells of a Parquet file that the read holds at
+//!    once (`crate::parquet::Parquet::stored_need()`, of the feature `parquet`);
+//!    the columns, each at the width of its kind and an inferred one at the widest
+//!    ([`INFERRED`]); and the texts of the cells: at most the file's text
+//!    ([`crate::Csv::need()`]), or the exact bytes of a Parquet file's stored
+//!    texts, which are added as each column is read.
 //! 3. Before the host's vectors are built, with the text freed: the columns
 //!    that are read, each freed once its vector is built, and the vectors and
 //!    strings of the result in the host's layout ([`Layout`],

@@ -1,5 +1,6 @@
 //! The cells of a delimited text as the kinds of their columns.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
@@ -2134,179 +2135,187 @@ impl<'s> Reading<'s> {
     }
 }
 
-/// Adds the columns that were read to `out`, with their texts that do not read and
-/// those that were recoded.
+/// Adds the columns that were read to `out`, as [`finish_column()`] does each.
 fn finish(
     columns: Vec<Reading<'_>>,
     options: &ReadOptions,
     out: &mut ColumnsRead,
 ) -> Result<(), MemoryRefusal> {
+    let mut columns = columns.into_iter().enumerate();
+    columns.try_for_each(|(k, c)| finish_column(k, c, options, out))
+}
+
+/// Adds the column `k` that was read to `out`, with its texts that do not read and
+/// those that were recoded.
+fn finish_column(
+    k: usize,
+    c: Reading<'_>,
+    options: &ReadOptions,
+    out: &mut ColumnsRead,
+) -> Result<(), MemoryRefusal> {
     let categoricals = options.categoricals;
-    for (k, c) in columns.into_iter().enumerate() {
-        let mut of: Vec<Unread> = c
-            .unread
-            .into_iter()
-            .map(|(t, (cells, rows))| Unread {
+    let mut of: Vec<Unread> = c
+        .unread
+        .into_iter()
+        .map(|(t, (cells, rows))| Unread {
+            column: k,
+            text: Some(t),
+            cells,
+            rows,
+        })
+        .collect();
+    of.sort_by(|a, b| (&a.rows, &a.text).cmp(&(&b.rows, &b.text)));
+    out.unread.extend(of);
+    if c.more.0 > 0 {
+        out.unread.push(Unread {
+            column: k,
+            text: None,
+            cells: c.more.0,
+            rows: c.more.1,
+        });
+    }
+    out.unread_cells
+        .extend(c.unread_cells.into_iter().map(|(row, text)| UnreadCell {
+            column: k,
+            row,
+            text: Some(text),
+        }));
+    out.recoded.extend(
+        c.recoded
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(text, cells)| Recoded {
                 column: k,
-                text: Some(t),
+                text,
                 cells,
-                rows,
-            })
-            .collect();
-        of.sort_by(|a, b| (&a.rows, &a.text).cmp(&(&b.rows, &b.text)));
-        out.unread.extend(of);
-        if c.more.0 > 0 {
-            out.unread.push(Unread {
-                column: k,
-                text: None,
-                cells: c.more.0,
-                rows: c.more.1,
-            });
-        }
-        out.unread_cells
-            .extend(c.unread_cells.into_iter().map(|(row, text)| UnreadCell {
-                column: k,
-                row,
-                text: Some(text),
-            }));
-        out.recoded.extend(
-            c.recoded
-                .iter()
-                .copied()
-                .enumerate()
-                .map(|(text, cells)| Recoded {
-                    column: k,
-                    text,
-                    cells,
-                }),
-        );
-        let mut replaced: Vec<Replaced> = Vec::new();
-        let codes = c.spec.missing.iter().chain(&c.spec.missing_here);
-        for (t, &(cells, first_row)) in codes.zip(&c.codes) {
-            if cells > 0 && !replaced.iter().any(|r| r.text.as_ref() == Some(t)) {
-                replaced.push(Replaced {
-                    column: k,
-                    text: Some(t.clone()),
-                    value: None,
-                    cells,
-                    first_row,
-                    why: Replacement::Missing,
-                });
-            }
-        }
-        for (t, (cells, first_row)) in c.residues {
+            }),
+    );
+    let mut replaced: Vec<Replaced> = Vec::new();
+    let codes = c.spec.missing.iter().chain(&c.spec.missing_here);
+    for (t, &(cells, first_row)) in codes.zip(&c.codes) {
+        if cells > 0 && !replaced.iter().any(|r| r.text.as_ref() == Some(t)) {
             replaced.push(Replaced {
                 column: k,
-                text: Some(t),
+                text: Some(t.clone()),
                 value: None,
                 cells,
                 first_row,
-                why: Replacement::Residue,
+                why: Replacement::Missing,
             });
         }
-        for (t, (value, cells, first_row)) in c.limits {
+    }
+    for (t, (cells, first_row)) in c.residues {
+        replaced.push(Replaced {
+            column: k,
+            text: Some(t),
+            value: None,
+            cells,
+            first_row,
+            why: Replacement::Residue,
+        });
+    }
+    for (t, (value, cells, first_row)) in c.limits {
+        replaced.push(Replaced {
+            column: k,
+            text: Some(t),
+            value: Some(value),
+            cells,
+            first_row,
+            why: Replacement::Limit,
+        });
+    }
+    for (((t, v), &cells), &first_row) in c.spec.recode.iter().zip(&c.recoded).zip(&c.recoded_first)
+    {
+        if cells > 0 {
             replaced.push(Replaced {
                 column: k,
-                text: Some(t),
-                value: Some(value),
+                text: Some(t.clone()),
+                value: Some(v.clone()),
                 cells,
                 first_row,
-                why: Replacement::Limit,
+                why: Replacement::Recoded,
             });
         }
-        for (((t, v), &cells), &first_row) in
-            c.spec.recode.iter().zip(&c.recoded).zip(&c.recoded_first)
-        {
-            if cells > 0 {
-                replaced.push(Replaced {
-                    column: k,
-                    text: Some(t.clone()),
-                    value: Some(v.clone()),
-                    cells,
-                    first_row,
-                    why: Replacement::Recoded,
-                });
-            }
-        }
-        replaced.sort_by(|a, b| (a.first_row, &a.text).cmp(&(b.first_row, &b.text)));
-        out.replaced.extend(replaced);
-        let mut cells = c.cells;
-        // An undeclared column of instants that read a text without an offset
-        // states the zone it was read in.
-        if let ColumnBuilder::DateTime { zone, .. } = &mut cells {
-            let clock = c.zone.filter(|_| c.clocked && !c.spec.declared);
-            let stated = c.spec.zone.as_deref().or(clock.map(Zone::name));
-            *zone = stated.map(Into::into);
-        }
-        // `ColumnSpec::refused_argument()` holds the zone and the levels to
-        // what the column takes.
-        let mut cells = match cells.finish() {
-            Ok(cells) => cells,
-            Err(e) => match e.into() {
-                TableError::Memory(e) => return Err(e),
-                e => panic!("a zone and levels checked before the read: {e:?}"),
-            },
-        };
-        let mut factor = false;
-        if (c.spec.kind == Kind::Infer || c.decided.is_some())
-            && !c.kept
-            && let Some(categories) = categorical(&cells, categoricals)
-        {
-            cells = categories;
-            out.categoricals.push(k);
-            factor = true;
-        }
-        // A column of an open factor takes the distinct texts of its cells as
-        // its levels, in code-point order.
-        if let Kind::FactorOpen { ordered } = c.spec.kind
-            && let OwnedColumn::Character(x) = &cells
-        {
-            cells = factor_of_texts(x, ordered);
-        }
-        if options.profile {
-            let how = if c.spec.declared {
-                TypeBasis::Declared
-            } else if c.kept {
-                TypeBasis::Kept
-            } else {
-                let how = match c.decided {
-                    Some(_) if c.smart_again => TypeBasis::TextAgain,
-                    Some((_, _, identifiers)) if identifiers || c.marked => TypeBasis::Identifiers,
-                    Some((sampled, _, _)) if sampled < 10 => TypeBasis::FewCells,
-                    _ => TypeBasis::Inferred,
-                };
-                if factor && matches!(how, TypeBasis::Inferred | TypeBasis::FewCells) {
-                    TypeBasis::FewValues
-                } else {
-                    how
-                }
-            };
-            let (missing, distinct) = counts(&cells);
-            out.profiles.push(Profile {
-                type_basis: how,
-                missing,
-                distinct,
-                fits: (c.decided.is_some() && c.considered > 0)
-                    .then(|| c.fits as f64 / c.considered as f64),
-            });
-        }
-        if let Some((sampled, sample_fits, identifiers)) = c.decided {
-            out.decided.push(Decided {
-                column: k,
-                kind: Kind::of_column(&cells),
-                sampled,
-                sample_fits,
-                cells: c.considered,
-                fits: c.fits,
-                again: c.smart_again,
-                identifiers: identifiers || c.marked,
-            });
-        }
-        if let Some(texts) = c.texts {
-            out.texts.push((k, texts.finish()?));
-        }
-        out.columns.push(cells);
     }
+    replaced.sort_by(|a, b| (a.first_row, &a.text).cmp(&(b.first_row, &b.text)));
+    out.replaced.extend(replaced);
+    let mut cells = c.cells;
+    // An undeclared column of instants that read a text without an offset
+    // states the zone it was read in.
+    if let ColumnBuilder::DateTime { zone, .. } = &mut cells {
+        let clock = c.zone.filter(|_| c.clocked && !c.spec.declared);
+        let stated = c.spec.zone.as_deref().or(clock.map(Zone::name));
+        *zone = stated.map(Into::into);
+    }
+    // `ColumnSpec::refused_argument()` holds the zone and the levels to
+    // what the column takes.
+    let mut cells = match cells.finish() {
+        Ok(cells) => cells,
+        Err(e) => match e.into() {
+            TableError::Memory(e) => return Err(e),
+            e => panic!("a zone and levels checked before the read: {e:?}"),
+        },
+    };
+    let mut factor = false;
+    if (c.spec.kind == Kind::Infer || c.decided.is_some())
+        && !c.kept
+        && let Some(categories) = categorical(&cells, categoricals)
+    {
+        cells = categories;
+        out.categoricals.push(k);
+        factor = true;
+    }
+    // A column of an open factor takes the distinct texts of its cells as
+    // its levels, in code-point order.
+    if let Kind::FactorOpen { ordered } = c.spec.kind
+        && let OwnedColumn::Character(x) = &cells
+    {
+        cells = factor_of_texts(x, ordered);
+    }
+    if options.profile {
+        let how = if c.spec.declared {
+            TypeBasis::Declared
+        } else if c.kept {
+            TypeBasis::Kept
+        } else {
+            let how = match c.decided {
+                Some(_) if c.smart_again => TypeBasis::TextAgain,
+                Some((_, _, identifiers)) if identifiers || c.marked => TypeBasis::Identifiers,
+                Some((sampled, _, _)) if sampled < 10 => TypeBasis::FewCells,
+                _ => TypeBasis::Inferred,
+            };
+            if factor && matches!(how, TypeBasis::Inferred | TypeBasis::FewCells) {
+                TypeBasis::FewValues
+            } else {
+                how
+            }
+        };
+        let (missing, distinct) = counts(&cells);
+        out.profiles.push(Profile {
+            type_basis: how,
+            missing,
+            distinct,
+            fits: (c.decided.is_some() && c.considered > 0)
+                .then(|| c.fits as f64 / c.considered as f64),
+        });
+    }
+    if let Some((sampled, sample_fits, identifiers)) = c.decided {
+        out.decided.push(Decided {
+            column: k,
+            kind: Kind::of_column(&cells),
+            sampled,
+            sample_fits,
+            cells: c.considered,
+            fits: c.fits,
+            again: c.smart_again,
+            identifiers: identifiers || c.marked,
+        });
+    }
+    if let Some(texts) = c.texts {
+        out.texts.push((k, texts.finish()?));
+    }
+    out.columns.push(cells);
     Ok(())
 }
 
@@ -2465,120 +2474,157 @@ pub fn read_stored<'c, I>(
 where
     I: Iterator<Item = Stored<'c>>,
 {
-    read_stored_cells(specs, rows, cells, empty, options)?.whole()
+    let cells = &RefCell::new(cells);
+    let given = |column| {
+        Ok(GivenColumn {
+            column,
+            kind: empty(column),
+            cells,
+        })
+    };
+    read_stored_columns(specs, rows, given, options)
 }
 
-/// The stored cells that read, beside what the read states of the others.
-fn read_stored_cells<'c, I>(
-    specs: &[ColumnSpec],
-    rows: u64,
-    mut cells: impl FnMut(usize) -> I,
-    empty: impl Fn(usize) -> Kind,
-    options: &ReadOptions,
-) -> Result<ColumnsRead, ReadError>
+/// The stored cells of a column, as [`read_stored_columns()`] reads them.
+pub(crate) trait StoredColumn {
+    /// The kind of the column, which it has without a cell.
+    fn kind(&self) -> Kind;
+    /// The cells, the same each time.
+    fn cells(&self) -> impl Iterator<Item = Stored<'_>>;
+}
+
+/// A column of the caller of [`read_stored()`].
+struct GivenColumn<'f, F> {
+    column: usize,
+    kind: Kind,
+    cells: &'f RefCell<F>,
+}
+
+impl<'f, 'c: 'f, I, F> StoredColumn for GivenColumn<'f, F>
 where
     I: Iterator<Item = Stored<'c>>,
+    F: FnMut(usize) -> I,
 {
+    fn kind(&self) -> Kind {
+        self.kind.clone()
+    }
+
+    fn cells(&self) -> impl Iterator<Item = Stored<'_>> {
+        /// The cell for the time of a borrow of its column.
+        fn shorter<'s, 'c: 's>(cell: Stored<'c>) -> Stored<'s> {
+            cell
+        }
+        (self.cells.borrow_mut())(self.column).map(shorter)
+    }
+}
+
+/// [`read_stored()`] over the columns that `column` gives in order. A column is asked for
+/// once, and freed once its cells are read, before the next one is asked for.
+pub(crate) fn read_stored_columns<C: StoredColumn>(
+    specs: &[ColumnSpec],
+    rows: u64,
+    mut column: impl FnMut(usize) -> Result<C, ReadError>,
+    options: &ReadOptions,
+) -> Result<ColumnsRead, ReadError> {
     if let Some(r) = first_refusal(specs) {
         return Err(ReadError::Argument(r));
     }
-    // A column of `"smart"` whose stored cells are texts has the kind that samples
-    // of them decide; one of another stored type keeps its kind.
     let places = smart::sample_places(rows, options.every_cell);
-    let mut decisions: Vec<Option<(Kind, u64, u64, bool)>> = vec![None; specs.len()];
-    for (k, spec) in specs.iter().enumerate() {
-        if spec.kind != Kind::Smart {
-            continue;
-        }
-        if empty(k) != Kind::Text {
-            decisions[k] = Some((Kind::Infer, 0, 0, false));
-            continue;
-        }
-        // A column of stored texts is decided by its samples below.
-        let mut d = Decider::default();
-        for (row, s) in cells(k).enumerate() {
-            if let Stored::Text { text, .. } = &s
-                && smart::in_places(&places, row as u64)
-            {
-                d.add(spec, text, options.zone.as_ref());
-            }
-        }
-        let (kind, fits) = d.decision();
-        decisions[k] = Some((kind, d.sampled, fits, d.marked));
-    }
-    let specs = decided_specs(specs, &decisions);
-    if let Some(r) = decision_refusal(&specs, &decisions, |k| empty(k) != Kind::Text) {
-        return Err(ReadError::Argument(r));
-    }
-    // Each column reserved once for the rows.
-    let reserved = usize::try_from(rows).unwrap_or(usize::MAX);
-    let mut columns: Vec<Reading<'_>> = specs
-        .iter()
-        .map(|s| Reading::new(s, options, reserved))
-        .collect::<Result<_, _>>()?;
-    let mut inferred_texts = Vec::new();
-    for (k, c) in columns.iter_mut().enumerate() {
-        if let Some((_, sampled, fits, marked)) = decisions[k] {
-            c.set_decided(sampled, fits, marked);
-        }
-        // A column that no type declares keeps a stored kind other than text.
-        c.kept = !specs[k].declared && empty(k) != Kind::Text;
-        if specs[k].kind == Kind::Infer
-            && empty(k) == Kind::Text
-            && (specs[k].infer_texts || decisions[k].is_some())
-        {
-            if decisions[k].is_none() {
-                inferred_texts.push(k);
-            }
-            let mut pass = |c: &mut Reading<'_>| {
-                for (row, s) in cells(k).enumerate() {
-                    progress::tick();
-                    c.stored_cell(&s, row as u64, options.limit);
-                    if !c.active {
-                        break;
-                    }
-                }
-            };
-            pass(c);
-            // The stored kind, text, is the evidence of a column without a cell
-            // that is not missing.
-            if (c.again || !c.seen) && c.failed.is_none() {
-                c.restart_as_text();
-                c.active = c.failed.is_none();
-                pass(c);
-            }
-            if let Some(e) = c.failed.take() {
-                return Err(e.into());
-            }
-            continue;
-        }
-        c.infer(cells(k), &empty(k));
-        if let Some(e) = c.failed.take() {
-            return Err(e.into());
-        }
-        for (row, s) in cells(k).enumerate() {
-            progress::tick();
-            c.stored_cell(&s, row as u64, options.limit);
-        }
-        if c.smart_fails() {
-            c.restart_as_text();
-            c.smart_again = true;
-            for (row, s) in cells(k).enumerate() {
-                progress::tick();
-                c.stored_cell(&s, row as u64, options.limit);
-            }
-        }
-        if let Some(e) = c.failed.take() {
-            return Err(e.into());
-        }
-    }
     let mut out = ColumnsRead {
         rows,
-        inferred_texts,
         ..ColumnsRead::default()
     };
-    finish(columns, options, &mut out)?;
-    Ok(out)
+    for (k, spec) in specs.iter().enumerate() {
+        read_stored_column(spec, k, &column(k)?, &places, options, &mut out)?;
+    }
+    out.whole()
+}
+
+/// Adds the column `k` of `stored`, read as `spec` states, to `out`.
+fn read_stored_column(
+    spec: &ColumnSpec,
+    k: usize,
+    stored: &impl StoredColumn,
+    places: &Option<Vec<(u64, u64)>>,
+    options: &ReadOptions,
+    out: &mut ColumnsRead,
+) -> Result<(), ReadError> {
+    let kind = stored.kind();
+    // A column of `"smart"` whose stored cells are texts has the kind that samples
+    // of them decide; one of another stored type keeps its kind.
+    let decision = match spec.kind {
+        Kind::Smart if kind != Kind::Text => Some((Kind::Infer, 0, 0, false)),
+        Kind::Smart => {
+            let mut d = Decider::default();
+            for (row, s) in stored.cells().enumerate() {
+                if let Stored::Text { text, .. } = &s
+                    && smart::in_places(places, row as u64)
+                {
+                    d.add(spec, text, options.zone.as_ref());
+                }
+            }
+            let (kind, fits) = d.decision();
+            Some((kind, d.sampled, fits, d.marked))
+        }
+        _ => None,
+    };
+    let (spec, decision) = (std::slice::from_ref(spec), [decision]);
+    let specs = decided_specs(spec, &decision);
+    if let Some(r) = decision_refusal(&specs, &decision, |_| kind != Kind::Text) {
+        return Err(ReadError::Argument(Refusal {
+            column: Some(k),
+            ..r
+        }));
+    }
+    let (spec, [decision]) = (&specs[0], decision);
+    // The column reserved once for the rows.
+    let mut c = Reading::new(
+        spec,
+        options,
+        usize::try_from(out.rows).unwrap_or(usize::MAX),
+    )?;
+    if let Some((_, sampled, fits, marked)) = decision {
+        c.set_decided(sampled, fits, marked);
+    }
+    // A column that no type declares keeps a stored kind other than text.
+    c.kept = !spec.declared && kind != Kind::Text;
+    let pass = |c: &mut Reading<'_>, stops: bool| {
+        for (row, s) in stored.cells().enumerate() {
+            progress::tick();
+            c.stored_cell(&s, row as u64, options.limit);
+            if stops && !c.active {
+                break;
+            }
+        }
+    };
+    if spec.kind == Kind::Infer && kind == Kind::Text && (spec.infer_texts || decision.is_some()) {
+        if decision.is_none() {
+            out.inferred_texts.push(k);
+        }
+        pass(&mut c, true);
+        // The stored kind, text, is the evidence of a column without a cell
+        // that is not missing.
+        if (c.again || !c.seen) && c.failed.is_none() {
+            c.restart_as_text();
+            c.active = c.failed.is_none();
+            pass(&mut c, true);
+        }
+    } else {
+        c.infer(stored.cells(), &kind);
+        if c.failed.is_none() {
+            pass(&mut c, false);
+        }
+        if c.smart_fails() && c.failed.is_none() {
+            c.restart_as_text();
+            c.smart_again = true;
+            pass(&mut c, false);
+        }
+    }
+    if let Some(e) = c.failed.take() {
+        return Err(e.into());
+    }
+    finish_column(k, c, options, out)?;
+    Ok(())
 }
 
 /// The specs with each kind that the samples decided in place of [`Kind::Smart`].
