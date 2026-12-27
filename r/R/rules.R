@@ -136,10 +136,11 @@
 #' `%B` its whole one, `%d` the day in one or two digits, and `%%` a percent sign. A format gives
 #' the year, the month, and the day once each. In `"%Y%m%d"`, without a text between them, the
 #' month and the day take two digits. A string that is not such a date is an error of its row.
-#' `parse_logical(x)` reads `"TRUE"`, `"True"`, and `"true"`, and their opposites, with or without
-#' spaces around them. `parse_logical(x, true_strings = "yes", false_strings = c("no", "none"))`
-#' reads the strings of the call in their place, exactly in their case, and a call gives both
-#' lists or none. Every other string is an error of its row, where `x == "yes"` gives `FALSE`.
+#' `parse_logical(x)` reads `"TRUE"`, `"True"`, `"true"`, `"FALSE"`, `"False"`, and `"false"`,
+#' also with spaces around them.
+#' `parse_logical(x, true_strings = "yes", false_strings = c("no", "none"))` reads the strings of
+#' the call in their place, exactly in their case, and a call gives both lists or none. Every other
+#' string is an error of its row, where `x == "yes"` gives `FALSE`.
 #' These seven stand in a filter and in [calc()], and a rule of a type refuses them.
 #' `paste0()`, or `concat()`, joins strings, numbers, and dates, without anything between them.
 #'
