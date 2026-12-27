@@ -1,7 +1,7 @@
 /** The page of the IDE: a script, what its statements give, the values, and the help. */
 
 import type { OutputDocument, Range } from "../src/documents.ts";
-import { type Part, ScriptEditor } from "../src/editor.ts";
+import { type Part, Prompt, ScriptEditor } from "../src/editor.ts";
 import { Session } from "../src/session.ts";
 import { drawDocument, styleRoles } from "../src/view.ts";
 import { labs, SCRIPT } from "./example.ts";
@@ -228,15 +228,16 @@ async function start(): Promise<void> {
     isBusy = false;
     buttons.run.disabled = buttons.cell.disabled = false;
   };
-  const run = (part: Part) =>
+  const runText = (given: () => Promise<string>) =>
     busy("Running", async () => {
-      const { text } = await made.take(part);
+      const text = await given();
       if (text.trim() === "") return;
       show("results");
       if (tables.length + drawn.length === 0) results.querySelector(".empty")?.remove();
       stop.disabled = false;
       await session.run(text, taking(session, text)).finally(() => (stop.disabled = true));
     });
+  const run = (part: Part) => runText(async () => (await made.take(part)).text);
   const made = new ScriptEditor({
     session,
     parent: at("script"),
@@ -245,6 +246,15 @@ async function start(): Promise<void> {
     changed: draft,
   });
   editor = made;
+  new Prompt({
+    session,
+    parent: at("prompt"),
+    run: (text) => {
+      if (isBusy) return false;
+      void runText(async () => text);
+      return true;
+    },
+  });
 
   buttons.run.onclick = () => run("script");
   buttons.cell.onclick = () => run("cell");

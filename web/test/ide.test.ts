@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { type Browser, type Page, chromium, firefox, webkit } from "playwright-core";
+import { type Browser, type Locator, type Page, chromium, firefox, webkit } from "playwright-core";
 import { serve } from "../serve.ts";
 
 const BUILT = resolve(import.meta.dirname, "../../target/web");
@@ -35,9 +35,12 @@ for (const name of names) {
     });
 
     const ready = () => page.locator("#state", { hasText: /^Ready$/ }).waitFor();
+    const script = (of = {}) => page.locator("#script .cm-content", of);
+    const prompt = () => page.locator("#prompt .cm-content");
+    const shown = async (of: Locator) => (await of.innerText()).replaceAll("\u00a0", " ");
     /** Writes `text` in place of the script. */
     const write = async (text: string) => {
-      await page.locator(".cm-content").click();
+      await script().click();
       await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.press("Delete");
       await page.keyboard.insertText(text);
@@ -72,7 +75,7 @@ for (const name of names) {
       await fault.hover();
       await page.locator(".cm-diagnosticAction").click();
       await fault.waitFor({ state: "detached" });
-      const text = (await page.locator(".cm-content").innerText()).replaceAll("\u00a0", " ");
+      const text = await shown(script());
       assert.match(text, /filter\(crp > 5\)/);
     });
 
@@ -84,14 +87,14 @@ for (const name of names) {
       await page.keyboard.press("Enter");
       await page.keyboard.type("id == \"p007\"");
       await page.locator("#clear").click();
-      await page.locator(".cm-content").focus();
+      await script().focus();
       await page.keyboard.press("F1");
       await page.locator("#help h1", { hasText: "filter" }).waitFor();
       await page.locator("#help a", { hasText: "All functions" }).click();
       await page.locator("#help h1", { hasText: "All functions" }).waitFor();
-      await page.locator(".cm-content").focus();
+      await script().focus();
       await page.locator("#tab-results").click();
-      await page.locator(".cm-content").focus();
+      await script().focus();
       await page.keyboard.press("ControlOrMeta+Enter");
       await page.locator("#results .r8-table tbody tr").first().waitFor();
       await ready();
@@ -102,13 +105,50 @@ for (const name of names) {
       const buffer = Buffer.from("a,<img src=x onerror=alert(1)>\n1,2\n");
       await page.locator("#open").setInputFiles({ name: "My Data-1.csv", mimeType: "text/csv", buffer });
       await ready();
-      const text = (await page.locator(".cm-content").innerText()).replaceAll("\u00a0", " ");
+      const text = await shown(script());
       assert.match(text, /my_data_1 = read_table\("My Data-1\.csv"\)/);
       await page.locator("#run").click();
       await ready();
       await page.locator("#tab-values").click();
       await page.locator("#values", { hasText: "my_data_1" }).waitFor();
       assert.equal(await page.locator("img[src]").count(), 0);
+    });
+
+    test("the prompt completes a name of the script, goes on in an open line, and gives earlier texts", async () => {
+      await prompt().click();
+      await page.keyboard.type("my_da", { delay: 30 });
+      const offered = page.locator("#prompt .cm-tooltip-autocomplete");
+      await offered.waitFor();
+      await page.waitForTimeout(150);
+      await page.keyboard.press("Tab");
+      assert.equal(await shown(prompt()), "my_data_1");
+      await page.keyboard.type(" |> summarize(");
+      await page.keyboard.press("Delete");
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Enter");
+      await page.locator("#prompt .cm-line").nth(1).waitFor();
+      await page.keyboard.type("{rows: n()})");
+      await page.keyboard.press("Escape");
+      await page.locator("#tab-results").click();
+      await page.locator("#clear").click();
+      await prompt().focus();
+      await page.keyboard.press("Enter");
+      await page.locator("#results .r8-table tbody tr").first().waitFor();
+      await ready();
+      assert.equal((await shown(prompt())).trim(), "");
+      await page.keyboard.type("a = 40 + 2");
+      await page.keyboard.press("Enter");
+      await page.locator("#results", { hasText: "a = 40 + 2" }).waitFor();
+      await ready();
+      await page.keyboard.type("new");
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("ArrowUp");
+      assert.equal(await shown(prompt()), "a = 40 + 2");
+      await page.keyboard.press("ArrowUp");
+      assert.match(await shown(prompt()), /^my_data_1 \|> summarize\(\n/);
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("ArrowDown");
+      assert.equal(await shown(prompt()), "new");
     });
 
     test("a file that is dropped is read by the cell that the keys run, and a stop ends the read", async () => {
@@ -121,9 +161,9 @@ for (const name of names) {
         const event = new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true });
         document.querySelector("#results")?.dispatchEvent(event);
       });
-      await page.locator(".cm-content", { hasText: 'long = read_table("long.csv")' }).waitFor();
+      await script({ hasText: 'long = read_table("long.csv")' }).waitFor();
       await ready();
-      await page.locator(".cm-content").focus();
+      await script().focus();
       await page.keyboard.press("ControlOrMeta+End");
       await page.keyboard.press("ArrowUp");
       await page.keyboard.press("Shift+Enter");
@@ -145,7 +185,7 @@ for (const name of names) {
     test("the script stays where the page loads again", async () => {
       await page.reload();
       await ready();
-      assert.match(await page.locator(".cm-content").innerText(), /long/);
+      assert.match(await script().innerText(), /long/);
     });
 
     test("the page asks no other server, and reports no error", () => {

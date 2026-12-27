@@ -91,14 +91,24 @@ button.main:not(:disabled) {
 }
 main {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template: "script side" minmax(0, 1fr) "prompt side" auto / minmax(0, 1fr) minmax(0, 1fr);
   min-height: 0;
 }
 #script {
+  grid-area: script;
   min-height: 0;
   border-right: 1px solid var(--r8-line);
 }
+#prompt {
+  grid-area: prompt;
+  max-height: 30dvh;
+  padding: 0.3rem 0.8rem;
+  overflow: auto;
+  border: solid var(--r8-line);
+  border-width: 1px 1px 0 0;
+}
 #side {
+  grid-area: side;
   display: grid;
   grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
   min-height: 0;
@@ -187,11 +197,12 @@ body > footer {
 }
 @media (max-width: 800px) {
   main {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template: "script" minmax(0, 1fr) "prompt" auto "side" minmax(0, 1fr) / minmax(0, 1fr);
   }
   #script {
     border: 0;
-    border-bottom: 1px solid var(--r8-line);
+  }
+  #prompt {
+    border-width: 1px 0;
   }
 }
