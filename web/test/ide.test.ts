@@ -107,6 +107,38 @@ for (const name of names) {
       assert.equal(await page.locator("#results .r8-table tbody tr").count(), 1);
     });
 
+    test("the list of functions is narrowed by words, and leads to a page and back", async () => {
+      const help = page.locator("#help");
+      const names = async () => (await help.locator("p:visible a").allInnerTexts()).join(" ");
+      const field = help.getByLabel("Find a function");
+      await page.locator("#tab-help").click();
+      if ((await field.count()) === 0) await help.locator("a", { hasText: "All functions" }).click();
+      await field.waitFor();
+      const all = await names();
+      // The head of a list, which has no group, begins where the text under it does.
+      const left = (of: Locator) => of.evaluate((e) => e.getBoundingClientRect().left);
+      const first = help.locator("header > :visible").first();
+      assert.equal(await left(first), await left(help.locator("h1")));
+
+      await field.fill("Rows CONDITION");
+      assert.equal(await names(), "filter count");
+      assert.equal(await help.locator("h2:visible").count(), 2);
+      await field.fill("zzz");
+      assert.equal(await names(), "");
+      await help.getByText("No function matches \u201czzz\u201d.").waitFor();
+      await field.fill("rows condition");
+      await field.press("Enter");
+      await help.locator("h1", { hasText: "filter" }).waitFor();
+      assert.equal(await field.count(), 0);
+
+      await help.getByRole("button", { name: "Back" }).click();
+      assert.equal(await field.inputValue(), "rows condition");
+      assert.equal(await names(), "filter count");
+      await field.fill("");
+      assert.equal(await names(), all);
+      assert.equal(await help.getByText("No function matches").count(), 0);
+    });
+
     test("a file that is opened gets the statement that reads it", async () => {
       const buffer = Buffer.from("a,<img src=x onerror=alert(1)>\n1,2\n");
       await page.locator("#open").setInputFiles({ name: "My Data-1.csv", mimeType: "text/csv", buffer });

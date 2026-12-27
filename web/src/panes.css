@@ -79,6 +79,30 @@
   gap: 0 1rem;
   color: var(--r8-muted);
 }
+.r8-help header > :empty {
+  display: none;
+}
+.r8-back {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--r8-accent);
+  font: inherit;
+  cursor: pointer;
+}
+.r8-find input {
+  box-sizing: border-box;
+  width: min(100%, 24rem);
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--r8-line);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.r8-find p:empty {
+  display: none;
+}
 .r8-help h1 {
   margin: 0.8rem 0;
   font-size: 1.15rem;
