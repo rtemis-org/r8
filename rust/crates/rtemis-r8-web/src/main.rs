@@ -83,7 +83,7 @@ mod exports {
     }
 
     /// Sends the names of the files that a text of statements reads whole, or that the
-    /// asked read of `r8_open()` does (`is_open` 1), with a NUL between two.
+    /// asked read of `r8_open()` does (`is_open` 1), with a NUL after each.
     ///
     /// # Safety
     ///
@@ -96,7 +96,8 @@ mod exports {
             0 => files_of_text(&text),
             _ => files_of_open(&text),
         };
-        send(&files.join("\0"));
+        let ended = files.iter().flat_map(|file| file.chars().chain(['\0']));
+        send(&ended.collect::<String>());
     }
 
     /// Sends `rows` rows from `first_row` and `columns` columns from `first_column` of the

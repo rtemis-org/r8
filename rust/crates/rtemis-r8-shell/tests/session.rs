@@ -459,17 +459,20 @@ fn a_read_that_fails_at_a_later_column_leaves_no_part() {
     let file = std::env::temp_dir().join(format!("r8-part-{}.parquet", std::process::id()));
     let path = file.to_str().expect("a path").replace('\\', "/");
     let mut session = Session::new();
-    let text = format!(
-        "t = [{{id: 1, crp: 2.5}}, {{id: 2, crp: 8.25}}]\nt |> write_table(\"{path}\", verbosity = 0)"
-    );
+    let source = file.with_extension("csv");
+    let rows: String = (0..2_000).map(|i| format!("{i},{}.25\n", i * 7)).collect();
+    std::fs::write(&source, format!("id,crp\n{rows}")).expect("a file");
+    let csv = source.to_str().expect("a path").replace('\\', "/");
+    let text = format!("t = read_table(\"{csv}\")\nt |> write_table(\"{path}\", verbosity = 0)");
     run(&mut session, &text).1.expect("a file");
+    std::fs::remove_file(&source).expect("the file");
     let mut bytes = std::fs::read(&file).expect("the file");
-    // The bytes of the last cell of `crp`, which the file stores after `id`.
-    let cell = 8.25f64.to_le_bytes();
-    let at = bytes.windows(8).position(|w| w == cell);
-    println!("{at:?} of {}", bytes.len());
-    let at = at.expect("the cell");
-    bytes[at - 40..at + 8].fill(0xFF);
+    // The cells of `crp` stand after those of `id` and before the footer, whose length is
+    // in the last eight bytes.
+    let end = bytes.len() - 8;
+    let footer: [u8; 4] = bytes[end..end + 4].try_into().expect("four bytes");
+    let cells = end - u32::from_le_bytes(footer) as usize;
+    bytes[cells * 3 / 4..cells * 4 / 5].fill(0xFF);
     std::fs::write(&file, bytes).expect("a file");
     let ids = run(
         &mut session,
