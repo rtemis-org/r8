@@ -464,3 +464,49 @@ fn a_pipeline_has_a_form_of_calls() {
         assert_eq!(v.call_form(text), calls);
     }
 }
+
+/// Two texts are the same statement where their trees differ in places alone.
+#[test]
+fn a_statement_is_the_same_wherever_it_stands() {
+    let is_same = |a: &str, b: &str| {
+        let [a, b] = [a, b].map(|text| parse(text).expect(text));
+        a.statements()[0].is_same(&b.statements()[0])
+    };
+    let texts = [
+        "namespace trial",
+        "metadata {title: \"a\"}",
+        "metadata {title: \"b\"}",
+        "x = 10",
+        "x = 10.0",
+        "y = 10",
+        "10",
+        "x = \"10\"",
+        "x = missing",
+        "x = nothing",
+        "x = a.b",
+        "x = @a.b",
+        "x = [1, 2]",
+        "x = [2, 1]",
+        "x = f(a)",
+        "x = g(a)",
+        "x = f(a = a)",
+        "x = f(a, 1)",
+        "x = trial::f(a)",
+        "x = a |> f()",
+        "x = a |> f() |> g()",
+        "x = f({n: 1})",
+        "x = f({m: 1})",
+        "f(x, rule { a > 1 })",
+        "f(x, rule { a >= 1 })",
+        "f(x, rule { a > 1 && b })",
+        "x = mean(a)",
+        "x = mean(a, skip_missing = true)",
+    ];
+    for (i, a) in texts.iter().enumerate() {
+        for (j, b) in texts.iter().enumerate() {
+            assert_eq!(is_same(a, b), i == j, "{a} and {b}");
+        }
+        let moved = format!("\n# a comment\n   {a} # another\n");
+        assert!(is_same(a, &moved), "{moved}");
+    }
+}

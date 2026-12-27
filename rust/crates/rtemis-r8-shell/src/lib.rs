@@ -18,6 +18,9 @@
 mod block;
 mod calculation;
 mod call;
+// The tests alone call it.
+#[cfg_attr(not(test), expect(dead_code))]
+mod changes;
 mod columns;
 mod command;
 mod complete;
