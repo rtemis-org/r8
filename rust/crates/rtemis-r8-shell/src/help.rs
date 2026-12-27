@@ -296,7 +296,7 @@ const HELP: [About; 24] = [
         ChartKind::Lines.function(),
         "draws a line through the values of a column",
         ["draw_line(visit, crp, group = site, data = labs)", "labs |> draw_line(visit, crp, group = site)"],
-        "A chart, which the prompt shows in VS Code beside the script, and elsewhere in your browser. A line joins its rows from the lowest `x` to the highest. A row without a value of `y` leaves a gap in the line, and a row without an `x` or a group is left out, each with a message. A line has one row for each `x`, so rows of several patients or sites need `group`, or a summary first.",
+        "A chart, which the prompt shows in VS Code beside the script, and elsewhere in your browser. A line joins its rows from the lowest `x` to the highest. A row without a value of `y` leaves a gap in the line, and a row without an `x` or a group is left out, each with a message. A line has one row for each `x`, so rows of several patients or sites need `group`, or a summary first. When the clocks go back in autumn, a time such as 01:30 comes twice on that night, and the line has a point for each.",
     )
     .more(
         "One line of the means that `summarize()` gives first:",

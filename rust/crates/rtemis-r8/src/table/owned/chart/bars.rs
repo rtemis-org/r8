@@ -6,8 +6,8 @@ use std::sync::Arc;
 use super::placed::{BY_ROLE, Lacking};
 use super::{Call, text_of};
 use crate::ir::Literal;
-use crate::table::chart::refusal::Why;
-use crate::table::chart::{Chart, ChartColumn, Data, Parts, Role};
+use crate::table::chart::refusal::{At, Why};
+use crate::table::chart::{Chart, ChartColumn, Data, Parts, Role, is_number};
 use crate::table::owned::{Notes, OwnedColumn, Table, TableError};
 
 impl Table {
@@ -55,9 +55,14 @@ impl Table {
         let (bars, lengths): (Vec<_>, Vec<f64>) = match value.first() {
             Some(&i) => {
                 if let Some(at) = (0..rows.len()).map(bar).find(|at| count[at] > 1) {
-                    let mut by = vec![(call.name(of), categories.texts[at.0].clone())];
+                    let cell = |i: usize, text: &String| At {
+                        column: call.name(i),
+                        text: text.clone(),
+                        is_number: is_number(&self.columns()[i]),
+                    };
+                    let mut by = vec![cell(of, &categories.texts[at.0])];
                     if let (Some(&i), Some(g)) = (group.first(), &groups) {
-                        by.push((call.name(i), g.texts[at.1].clone()));
+                        by.push(cell(i, &g.texts[at.1]));
                     }
                     let (rows, values) = (count[&at], vec![call.name(i)]);
                     return Err(call.refused("data", Why::Rows { rows, by, values }));

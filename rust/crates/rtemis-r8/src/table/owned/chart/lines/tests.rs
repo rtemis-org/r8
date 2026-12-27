@@ -134,24 +134,41 @@ fn an_axis_of_times_is_in_milliseconds() {
     );
 }
 
-/// 2026-11-01 05:30 and 06:30 in UTC are both 01:30 in New York, whose clock is set back
-/// between them.
+/// The hour from 05:00 in UTC on 2026-11-01 and the next are both 01:00 to 02:00 in New York,
+/// whose clock is set back between them.
 #[test]
-fn two_instants_of_one_reading_are_one_place() {
-    let first = 1_793_511_000_000_000;
-    let at = [first, first + 3_600_000_000];
-    let zone = Some("America/New_York".into());
-    let at = DateTimeColumn::new(at.to_vec().into(), zone).expect("date-times");
-    let of = table(
-        vec![
-            ("at", OwnedColumn::DateTime(at)),
-            ("crp", doubles(&[1.0, 2.0])),
-        ],
-        vec![],
+fn an_hour_that_a_clock_shows_twice_is_two_hours() {
+    const HOUR: i64 = 3_600_000_000;
+    let first = 1_793_509_200_000_000;
+    let of = |at: Vec<i64>| {
+        let crp: Vec<f64> = (0..at.len()).map(|i| i as f64).collect();
+        let zone = Some("America/New_York".into());
+        let at = DateTimeColumn::new(at.into(), zone).expect("date-times");
+        let columns = vec![("at", OwnedColumn::DateTime(at)), ("crp", doubles(&crp))];
+        table(columns, vec![])
+    };
+    // An hourly series from 00:00, its rows out of order.
+    let hourly = of([3, 0, 2, 1].map(|h| first + (h - 1) * HOUR).to_vec());
+    let (made, said) = document(&hourly, "at", &["crp"], &[]);
+    let midnight = 1_793_491_200_000_i64;
+    let shown = format!(
+        r#""at":[{midnight},{},{}.001,{}],"crp":[1,3,2,0]"#,
+        midnight + 3_600_000,
+        midnight + 3_600_000,
+        midnight + 7_200_000
     );
+    assert!(made.contains(&shown), "{made}, {shown}");
+    assert!(said.is_empty());
+    // The second hour goes back to its own readings.
+    let quarters = of([0, 2, 4, 6].map(|q| first + q * HOUR / 4).to_vec());
+    let (made, _) = document(&quarters, "at", &["crp"], &[]);
+    let (hour, half) = (midnight + 3_600_000, midnight + 5_400_000);
+    let shown = format!(r#""at":[{hour},{half},{hour}.001,{half}.001]"#);
+    assert!(made.contains(&shown), "{made}, {shown}");
+    // One instant is one place.
     assert_eq!(
-        refused(&of, "at", &["crp"], &[]),
-        r#"`data` must be a table with one row for each point of a line, not 2 rows where `at` is "2026-11-01 01:30:00"."#
+        refused(&of(vec![first + HOUR; 2]), "at", &["crp"], &[]),
+        r#"`data` must be a table with one row for each point of a line, not 2 rows where `at` is "2026-11-01 01:00:00"."#
     );
 }
 
@@ -160,8 +177,8 @@ fn two_rows_at_one_place_of_a_line_are_refused_with_their_summary() {
     let e = refusal(&visits(), "day", &["crp", "ldh"], &[]);
     let of = format!("{e:#}");
     assert!(
-        of.contains(r#"one row for each point of a line, not 2 rows where `day` is "1"."#)
-            && of.contains(r#"`summarize({crp: mean(crp), ldh: mean(ldh)}, by = "day")`"#),
+        of.contains(r#"one row for each point of a line, not 2 rows where `day` is 1."#)
+            && of.contains(r#"`summarize(calcs(crp = mean(crp), ldh = mean(ldh)), by = "day")`"#),
         "{of}"
     );
     // Zero and negative zero are one place.

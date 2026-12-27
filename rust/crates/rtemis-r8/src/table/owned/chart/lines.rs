@@ -1,15 +1,15 @@
 //! The lines of columns of numbers along a column of numbers, times, or categories.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::placed::Lacking;
 use super::{Call, complete, text_of};
 use crate::ir::Literal;
-use crate::table::chart::refusal::{Excluded, GapsMissing, Why};
+use crate::table::chart::refusal::{At, Excluded, GapsMissing, Why};
 use crate::table::chart::{
     Chart, ChartColumn, Data, MOST_POINTS, Parts, Role, cell_text, each_number, is_number, is_time,
-    text,
+    reading, text,
 };
 use crate::table::owned::extract::taken;
 use crate::table::owned::{Notes, OwnedColumn, Table, TableError, Worded};
@@ -20,8 +20,9 @@ impl Table {
     /// the levels of a factor, or else of their first rows. A row without a value breaks its
     /// line, and one without a place on the axis or a group is left out.
     ///
-    /// Two rows of a line at one place are refused. Two instants of a clock set back have
-    /// one reading, which is one place.
+    /// Two rows of a line at one place are refused. Date-times are ordered and compared by
+    /// their instants, so that the hour that a clock set back shows twice is two hours, each
+    /// drawn at its reading.
     pub(super) fn lines(&self, call: &Call) -> Result<(Chart, Notes), TableError> {
         let (x, y) = (call.bound("x")?, call.bound("y")?);
         let group = call.bound("group")?;
@@ -89,14 +90,14 @@ impl Table {
         order.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
         let is_one = |a: &(f64, usize, u32), b: &(f64, usize, u32)| (a.0, a.1) == (b.0, b.1);
         if let Some(several) = order.chunk_by(is_one).find(|of| of.len() > 1) {
-            let mut by: Vec<(String, String)> = Vec::new();
-            for &i in group.iter().chain(&[x]) {
-                let text = cell_text(cells(i), several[0].2 as usize);
-                by.push((call.name(i), text.unwrap_or_default()));
-            }
+            let at = |&i: &usize| At {
+                column: call.name(i),
+                text: cell_text(cells(i), several[0].2 as usize).unwrap_or_default(),
+                is_number: is_number(cells(i)),
+            };
             let why = Why::Rows {
                 rows: several.len() as u64,
-                by,
+                by: group.iter().chain(&[x]).map(at).collect(),
                 values: y.iter().map(|&i| call.name(i)).collect(),
             };
             return Err(call.refused("data", why));
@@ -114,7 +115,10 @@ impl Table {
         }
         bound.extend(group.iter().map(|&i| (i, Role::Group)));
         let rows: Vec<u32> = order.iter().map(|at| at.2).collect();
-        let kept = taken(bound.iter().map(|&(i, _)| cells(i)), &rows, 1)?;
+        let mut kept = taken(bound.iter().map(|&(i, _)| cells(i)), &rows, 1)?;
+        if let Some(apart) = readings_apart(&kept[0]) {
+            kept[0] = apart;
+        }
         let mut columns: Vec<ChartColumn> = Vec::new();
         let mut names = Vec::new();
         for (&(i, role), cells) in bound.iter().zip(kept) {
@@ -163,11 +167,51 @@ impl Table {
     }
 }
 
+/// `column -> column`: the readings of the ascending instants of `column`, where a clock set
+/// back shows one reading at two of them; `None` where each instant has a reading of its own.
+///
+/// A line of the page has one point for each reading, so the later instant stands one
+/// microsecond after the reading, or after the last reading that is taken.
+fn readings_apart(column: &OwnedColumn) -> Option<OwnedColumn> {
+    let OwnedColumn::DateTime(x) = column else {
+        return None;
+    };
+    let read = reading(x.zone());
+    let mut shown: Vec<i64> = x.cells().iter().map(|&c| read(c)).collect();
+    if shown.is_sorted()
+        && shown
+            .windows(2)
+            .zip(x.cells().windows(2))
+            .all(|(r, c)| (r[0] == r[1]) == (c[0] == c[1]))
+    {
+        return None;
+    }
+    let mut taken = HashSet::new();
+    let mut last = None;
+    for (at, &instant) in shown.iter_mut().zip(x.cells().iter()) {
+        // The rows of several lines at one instant stand at one place.
+        *at = match last {
+            Some((earlier, place)) if earlier == instant => place,
+            _ => {
+                while !taken.insert(*at) {
+                    *at += 1;
+                }
+                *at
+            }
+        };
+        last = Some((instant, *at));
+    }
+    Some(OwnedColumn::CivilDatetime(shown.into()))
+}
+
 /// `column -> numbers`: the place of each row along the axis of `column`: its number, its
-/// time in milliseconds, or the position of its category. A missing cell has a place that no
-/// chart reads.
+/// instant in microseconds, or the position of its category. A missing cell has a place that
+/// no chart reads.
 fn places(column: &OwnedColumn) -> Vec<f64> {
     let mut of: Vec<f64> = Vec::with_capacity(column.len());
+    if let OwnedColumn::DateTime(x) = column {
+        return x.cells().iter().map(|&instant| instant as f64).collect();
+    }
     // Zero and negative zero are one place.
     if each_number(column, |x| of.push(x.map_or(f64::NAN, |x| x + 0.0))) {
         return of;

@@ -1,6 +1,7 @@
 //! What a chart refuses, and what it says of the points that it leaves out.
 
 use super::{ChartKind, MOST_BOX_POINTS, MOST_POINTS};
+use crate::diagnostic::call::{CallExpr, call, reference};
 use crate::diagnostic::{
     Diagnostic, MISSING_VALUES, Object, PairKind, Received, Refusal, Severity, Suggestion,
 };
@@ -44,8 +45,8 @@ pub(crate) enum Why {
     Rows {
         /// The rows of the first such bar or point.
         rows: u64,
-        /// The columns that tell the bars or the points apart, each with its text in those rows.
-        by: Vec<(String, String)>,
+        /// The columns that tell the bars or the points apart, each with its cell in those rows.
+        by: Vec<At>,
         /// The columns of the values.
         values: Vec<String>,
     },
@@ -71,6 +72,15 @@ pub(crate) enum Why {
     },
     /// No row has a value in each column.
     NoPoints { rows: u64, columns: Vec<String> },
+}
+
+/// The cell that several rows have in one column.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct At {
+    pub column: String,
+    pub text: String,
+    /// Whether the cell is a number, which a message writes without quotes.
+    pub is_number: bool,
 }
 
 /// What excludes an argument.
@@ -126,8 +136,12 @@ impl Why {
                 format!("{}, which has more", s.name(column)),
             ),
             Why::Rows { rows, by, .. } => {
-                let of = |(column, text): &(String, String)| {
-                    format!("{} is {}", s.name(column), s.string(text))
+                let of = |at: &At| {
+                    let cell = match at.is_number {
+                        true => at.text.clone(),
+                        false => s.string(&at.text),
+                    };
+                    format!("{} is {cell}", s.name(&at.column))
                 };
                 let of: Vec<String> = by.iter().map(of).collect();
                 (
@@ -308,34 +322,29 @@ impl Refusal for ChartRefusal {
             }
             // The mean of the values of each, as the most frequent chart draws it.
             Why::Rows { by, values, .. } => {
-                let names: Vec<String> = by.iter().map(|(column, _)| s.string(column)).collect();
-                let by = match &names[..] {
-                    [one] => one.clone(),
-                    some => format!("[{}]", some.join(", ")),
+                let mean = |v: &String| call("mean", &[("", reference(v))]);
+                let means: Vec<(&str, CallExpr)> = values.iter().map(|v| (&**v, mean(v))).collect();
+                let mut columns: Vec<CallExpr> = by.iter().map(|at| (&at.column).into()).collect();
+                let columns = match columns.len() {
+                    1 => columns.remove(0),
+                    _ => CallExpr::Vector(columns),
                 };
+                let summary = s.call(&call(
+                    "R8::summarize",
+                    &[("", call("R8::calcs", &means)), ("by", columns)],
+                ));
                 // Code that holds a name in backticks stands without a pair around it.
-                let mark = match values.iter().all(|v| s.is_identifier(v)) {
-                    true => "`",
-                    false => "",
-                };
-                let mean = |v: &String| {
-                    let name = match s.is_identifier(v) {
-                        true => v.clone(),
-                        false => s.name(v),
-                    };
-                    format!("{name}: mean({name})")
-                };
-                let means = values.iter().map(mean).collect::<Vec<_>>().join(", ");
+                let mark = if summary.contains('`') { "" } else { "`" };
                 let each = each(self.kind);
                 let mut of = Vec::new();
                 // The rows of several lines, of which the call names no column.
-                if self.kind == ChartKind::Lines && names.len() == 1 {
+                if self.kind == ChartKind::Lines && by.len() == 1 {
                     of.push(Suggestion::words(
                         "name the column that tells the lines apart, such as the patient, in `group`",
                     ));
                 }
                 of.push(Suggestion::words(format!(
-                    "calculate one value for each {each} first, such as {mark}summarize({{{means}}}, by = {by}){mark}"
+                    "calculate one value for each {each} first, such as {mark}{summary}{mark}"
                 )));
                 return of;
             }

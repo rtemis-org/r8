@@ -223,7 +223,7 @@ r8> labs |> draw_bar(site, crp)
     ^^^^
     Expected: a table with one row for each bar
     Received: 3 rows where `site` is "north"
-  Suggestion: calculate one value for each bar first, such as `summarize({crp: mean(crp)}, by = "site")`
+  Suggestion: calculate one value for each bar first, such as `summarize({crp: mean(crp)}, by = site)`
 r8> labs = labs |> rename("crp", "crp level")
 labs: 8 rows × 5 columns, in place of its earlier value
 r8> labs |> draw_bar(site, `crp level`)
@@ -232,7 +232,7 @@ r8> labs |> draw_bar(site, `crp level`)
     ^^^^
     Expected: a table with one row for each bar
     Received: 3 rows where `site` is "north"
-  Suggestion: calculate one value for each bar first, such as summarize({`crp level`: mean(`crp level`)}, by = "site")
+  Suggestion: calculate one value for each bar first, such as summarize({`crp level`: mean(`crp level`)}, by = site)
 r8> labs |> summarize({`crp level`: mean(`crp level`)}, by = site) |> draw_bar(site, `crp level`)
 The chart leaves out 1 of 3 rows, whose value of `crp level` is missing.
 bar chart of `crp level` by site, 2 bars
@@ -423,7 +423,7 @@ r8> labs |> draw_line(visit, crp)
     Expected: a table with one row for each point of a line
     Received: 2 rows where `visit` is "2026-01-13"
   Suggestion: name the column that tells the lines apart, such as the patient, in `group`;
-              calculate one value for each point of a line first, such as `summarize({crp: mean(crp)}, by = "visit")`
+              calculate one value for each point of a line first, such as `summarize({crp: mean(crp)}, by = visit)`
 r8> means = labs |> summarize({crp: mean(crp), age: mean(age)}, by = [site, visit])
 means: 8 rows × 4 columns
 r8> means |> draw_line(visit, [crp, age], group = site, points = true)
