@@ -542,20 +542,22 @@ impl Decoder<'_> {
         at.sort_by_key(|&i| read[i].place(def.columns.len()));
         let names: Vec<&str> = at.iter().map(|&i| read[i].name).collect();
         let mut b = rtemis_r8::metadata::TableMetadata::builder(at.len());
-        for &i in &at {
-            match listed[i].take() {
-                None => b.push(None, Default::default()),
-                Some(ty) => b.push(
-                    Some(ty),
-                    read[i].column_facts().map_err(|f| fail(f.message()))?,
-                ),
-            }
+        let mut marks = vec![false; at.len()];
+        for (&i, mark) in at.iter().zip(&mut marks) {
+            let Some(ty) = listed[i].take() else {
+                b.push(None, Default::default());
+                continue;
+            };
+            let (facts, unique) = read[i].column_facts().map_err(|f| fail(f.message()))?;
+            b.push(Some(ty), facts);
+            *mark = unique;
         }
         let df: Robj = List::from_values(at.iter().map(|&i| cols[i].clone())).into();
         let rows = u64::try_from(table_len(v)).unwrap_or(0);
         // The table's own rules, as `$rules` lists them.
         let rules = rtemis_r8::access::document_rules(v).map_err(|f| fail(f.message()))?;
-        let meta = b.finish().with_rules(rules);
+        // The core has checked the cells of the marked columns.
+        let meta = b.finish().with_rules(rules).with_unique(|i| marks[i]);
         unsafe { crate::table::value(name, df.get(), &names, meta, self.lookup, rows) }
     }
 

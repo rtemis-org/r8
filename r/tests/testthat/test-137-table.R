@@ -2438,6 +2438,15 @@ test_that("r8set() marks a column of a raven as unique, checks it, and removes t
   refuses(r8set(v, unique = c(id = FALSE)), "facts_of_declared")
   expect_match(paste(format(S), collapse = " "), "unique", fixed = TRUE)
 
+  # A document keeps the mark, and a read checks it.
+  text <- r8to_json(y)
+  back <- r8from_json(Raven, text)
+  expect_identical(marks(back), c("id", "code"))
+  expect_identical(back, y)
+  broken <- sub('"id":[1,2,3]', '"id":[1,2,2]', text, fixed = TRUE)
+  expect_false(identical(broken, text))
+  refuses(r8from_json(Raven, broken), "value_problems")
+
   # A row, a cell, and a bind that repeat a value are refused with the way out.
   way <- ", unique = c(\"id\" = FALSE)) removes the mark"
   written <- y

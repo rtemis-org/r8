@@ -505,7 +505,7 @@ impl Eq<'_> {
                 let of = |v: A| -> Vec<_> {
                     crate::access::extra_columns(&t.columns, t.open, v)
                         .into_iter()
-                        .map(|(k, _, f)| (k, f.unit))
+                        .map(|c| (c.name, c.facts.unit))
                         .collect()
                 };
                 of(a) == of(b) && self.table(&t.columns, t.open, a, b)

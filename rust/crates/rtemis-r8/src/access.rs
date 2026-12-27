@@ -1807,6 +1807,8 @@ pub struct TypedColumn<'a, A> {
     pub declared: bool,
     /// Whether the column is sensitive ([`is_sensitive()`]).
     pub sensitive: bool,
+    /// Whether the table's metadata marks the column `unique`.
+    pub unique: bool,
     /// The effective type ([`column_type`]).
     pub ty: FieldType,
     /// The facts.
@@ -1853,6 +1855,7 @@ pub fn typed_columns<'a, A: Access<'a>, C: crate::ir::Column>(
             cells: *cells,
             declared: declared.is_some(),
             sensitive: is_sensitive(declared, &meta, i),
+            unique: meta.is_unique(i),
             ty: ty.into_owned(),
             facts: meta.facts(i).cloned().unwrap_or_default(),
         });
@@ -1861,17 +1864,15 @@ pub fn typed_columns<'a, A: Access<'a>, C: crate::ir::Column>(
 }
 
 /// The extra columns of a table, those that its type does not declare, in the
-/// order of the value, each with its effective type and its facts.
+/// order of the value.
 pub fn extra_columns<'a, A: Access<'a>, C: crate::ir::Column>(
     columns: &[C],
     open: bool,
     v: A,
-) -> Vec<(Cow<'a, str>, FieldType, ColumnFacts)> {
-    typed_columns(columns, open, v)
-        .into_iter()
-        .filter(|c| !c.declared)
-        .map(|c| (c.name, c.ty, c.facts))
-        .collect()
+) -> Vec<TypedColumn<'a, A>> {
+    let mut extra = typed_columns(columns, open, v);
+    extra.retain(|c| !c.declared);
+    extra
 }
 
 /// The exponent field of a double, all ones for an infinity and a `NaN`.
@@ -2435,9 +2436,10 @@ impl<'a, N: Node<'a>> DocumentColumn<'a, N> {
         self.listed_type()?.ok_or_else(|| needs_type(self.name))
     }
 
-    /// The column's facts in `"$facts"`. An error, at the facts, is a member
-    /// that names no fact or holds no string.
-    pub fn column_facts(&self) -> Read<ColumnFacts> {
+    /// The column's facts in `"$facts"`, and whether they mark it `unique`, for
+    /// the check of its cells. An error, at the facts, is a member that names
+    /// no fact, a text that is no string, or a mark that is not `true`.
+    pub fn column_facts(&self) -> Read<(ColumnFacts, bool)> {
         column_facts(self.name, self.facts)
     }
 }
@@ -2543,15 +2545,20 @@ fn listed_type<'a, N: Node<'a>>(name: &str, listed: Option<N>) -> Read<Option<Fi
 }
 
 /// The facts `of` that a table document holds for its column `name` in
-/// `"$facts"`. An error, at the facts, is a member that names no fact or
-/// holds no string.
-fn column_facts<'a, N: Node<'a>>(name: &str, of: Option<N>) -> Read<ColumnFacts> {
-    let Some(of) = of else {
-        return Ok(ColumnFacts::default());
-    };
-    let mut facts = ColumnFacts::default();
-    for (k, v) in of.entries().unwrap_or_default() {
+/// `"$facts"`, and whether they mark it `unique`, as
+/// [`DocumentColumn::column_facts()`] gives them.
+fn column_facts<'a, N: Node<'a>>(name: &str, of: Option<N>) -> Read<(ColumnFacts, bool)> {
+    let (mut facts, mut unique) = (ColumnFacts::default(), false);
+    for (k, v) in of.and_then(Node::entries).unwrap_or_default() {
         let fact = match k {
+            "unique" if v.as_bool() == Some(true) => {
+                unique = true;
+                continue;
+            }
+            "unique" => {
+                return Err(Form::new("column_facts", "`unique` must be `true`")
+                    .at(format!("/$facts/{}/{k}", esc(name))));
+            }
             "unit" => &mut facts.unit,
             "description" => &mut facts.description,
             "of" => &mut facts.of,
@@ -2560,7 +2567,7 @@ fn column_facts<'a, N: Node<'a>>(name: &str, of: Option<N>) -> Read<ColumnFacts>
                 return Err(Form::new(
                     "column_facts",
                     format!(
-                        "a fact of a column must be `unit`, `description`, `of`, or `source_name`, not `{k}`"
+                        "a fact of a column must be `unit`, `description`, `of`, `source_name`, or `unique`, not `{k}`"
                     ),
                 )
                 .at(format!("/$facts/{}", esc(name))));
@@ -2574,7 +2581,7 @@ fn column_facts<'a, N: Node<'a>>(name: &str, of: Option<N>) -> Read<ColumnFacts>
             }
         };
     }
-    Ok(facts)
+    Ok((facts, unique))
 }
 
 impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
@@ -3083,7 +3090,8 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
 
     /// The metadata of a document's table: each extra column's type from
     /// `"$columns"`, stored where it differs from the default of its kind,
-    /// each column's facts from `"$facts"`, and the table's own rules from
+    /// each column's facts and its mark `unique` from `"$facts"`, whose cells the
+    /// check of the table reads, and the table's own rules from
     /// `"$rules"`. A declared column stores no type:
     /// the cells of a declared `type_factor_open()` column state its levels,
     /// `{"levels", "codes"}`.
@@ -3101,9 +3109,10 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
             .unwrap_or_default();
         let index = NameIndex::new(listed.len());
         let mut b = TableMetadata::builder(table.columns.len());
+        let mut marks = Vec::with_capacity(table.columns.len());
         for (name, cells) in &table.columns {
             let of = index.find(name, |j| listed[j].0).first();
-            let facts = column_facts(name, of.map(|j| listed[j].1))?;
+            let (facts, unique) = column_facts(name, of.map(|j| listed[j].1))?;
             // A listed type that fails its checks stores nothing, and the
             // column's kind (`column_kind()`) reports it.
             let ty = match cells {
@@ -3111,8 +3120,9 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
                 _ => None,
             };
             b.push(ty, facts);
+            marks.push(unique);
         }
-        let meta = b.finish();
+        let meta = b.finish().with_unique(|i| marks[i]);
         let rules = self.val().map(document_rules).transpose()?;
         Ok(Cow::Owned(meta.with_rules(rules.unwrap_or_default())))
     }
@@ -3375,7 +3385,7 @@ mod tests {
         let read = document_columns(&doc, &declared);
         let x3 = read.iter().find(|c| c.name == "x3").expect("x3");
         assert_eq!(
-            x3.column_facts().expect("facts").unit.as_deref(),
+            x3.column_facts().expect("facts").0.unit.as_deref(),
             Some("mg")
         );
         assert_eq!(

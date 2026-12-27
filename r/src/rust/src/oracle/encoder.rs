@@ -897,14 +897,14 @@ impl Encoder<'_> {
                 let v = crate::rview::RView::Whole(unsafe { x.get() });
                 let extras = rtemis_r8::access::extra_columns(&t.columns, t.open, v);
                 if extras.len() > 1 {
-                    let order: Vec<&str> = extras.iter().map(|(k, _, _)| k.as_ref()).collect();
+                    let order: Vec<&str> = extras.iter().map(|c| c.name.as_ref()).collect();
                     m.insert("$order".into(), Value::from(order));
                 }
                 let facts: Map<String, Value> = extras
                     .iter()
-                    .filter_map(|(k, _, f)| {
-                        rtemis_r8::canonical::facts_object(f)
-                            .map(|o| (k.to_string(), Value::Object(o)))
+                    .filter_map(|c| {
+                        rtemis_r8::canonical::facts_object(&c.facts, c.unique)
+                            .map(|o| (c.name.to_string(), Value::Object(o)))
                     })
                     .collect();
                 if !facts.is_empty() {
