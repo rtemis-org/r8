@@ -24,6 +24,8 @@ export type PromptOptions = {
   parent: Element;
   /** Runs a text; `false` where the page cannot run it yet, and the text then stays. */
   run: (text: string) => boolean;
+  /** Texts that ran before, the latest last, which the arrows give. */
+  ran?: readonly string[];
 };
 
 /** `r8>` beside the first line, and `>` beside each further one, as at r8's prompt. */
@@ -48,15 +50,17 @@ export class Prompt {
   readonly #session: Session;
   readonly #run: (text: string) => boolean;
   /** The texts that ran, the latest last. */
-  readonly #ran: string[] = [];
+  readonly #ran: string[];
   /** The place among them of the text that the prompt shows, their count for a new text. */
-  #shown = 0;
+  #shown: number;
   /** The new text, while the prompt shows an earlier one. */
   #draft = "";
   #isAsking = false;
 
-  constructor({ session, parent, run }: PromptOptions) {
+  constructor({ session, parent, run, ran = [] }: PromptOptions) {
     this.#session = session;
+    this.#ran = [...ran];
+    this.#shown = ran.length;
     this.#run = run;
     const root = rootOf(parent);
     this.view = new EditorView({
