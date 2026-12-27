@@ -57,6 +57,7 @@ export class Prompt {
   /** The new text, while the prompt shows an earlier one. */
   #draft = "";
   #isAsking = false;
+  #isColoring = false;
   #isGone = false;
 
   constructor({ session, parent, run, ran = [] }: PromptOptions) {
@@ -110,16 +111,24 @@ export class Prompt {
     });
   }
 
-  /** Gives the text its colors, unless a later text has come. */
+  /** Gives the text its colors. One question waits for its answer, and then the latest text is
+   * asked about, so that the texts between them ask nothing. */
   async #color(): Promise<void> {
-    const { state } = this.view;
-    const tokens = await codeTokens(this.#session, state.doc.toString()).catch(() => []);
-    if (this.#isGone || !state.doc.eq(this.view.state.doc)) return;
-    const colors = tokens.map(({ line, character, length, kind }) => {
-      const from = offset(state, { line, character });
-      return colorOf[kind].range(from, from + length);
-    });
-    this.view.dispatch({ effects: setMarks.of(RangeSet.of(colors, true)) });
+    if (this.#isColoring) return;
+    this.#isColoring = true;
+    let isLatest = false;
+    while (!isLatest && !this.#isGone) {
+      const { state } = this.view;
+      const tokens = await codeTokens(this.#session, state.doc.toString()).catch(() => []);
+      isLatest = state.doc.eq(this.view.state.doc);
+      if (!isLatest || this.#isGone) continue;
+      const colors = tokens.map(({ line, character, length, kind }) => {
+        const from = offset(state, { line, character });
+        return colorOf[kind].range(from, from + length);
+      });
+      this.view.dispatch({ effects: setMarks.of(RangeSet.of(colors, true)) });
+    }
+    this.#isColoring = false;
   }
 
   #enter(): boolean {

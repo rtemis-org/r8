@@ -26,16 +26,18 @@ export function tokensOf(data: number[]): CodeToken[] {
 
 /** The server's code for a request before `initialize`, as after a restart of r8. */
 const NOT_READY = -32002;
-const TEXT = { uri: "file:///files/prompt.r8" };
+/** The texts asked about, each of which has an address of its own: two answers can overlap. */
+let count = 0;
 
 /** The colored parts of `text`, a code of its own beside the scripts of an editor. */
 export async function codeTokens(session: Session, text: string): Promise<CodeToken[]> {
   const tell = (method: string, params: object) => session.editor({ method, params } as ServerMessage);
+  const textDocument = { uri: `file:///files/code-${(count += 1)}.r8` };
   const ask = async () => {
-    await tell("textDocument/didOpen", { textDocument: { ...TEXT, languageId: "r8", version: 1, text } });
+    await tell("textDocument/didOpen", { textDocument: { ...textDocument, languageId: "r8", version: 1, text } });
     const method = "textDocument/semanticTokens/full";
-    const given = await session.editor({ id: "colors", method, params: { textDocument: TEXT } } as ServerMessage);
-    await tell("textDocument/didClose", { textDocument: TEXT });
+    const given = await session.editor({ id: "colors", method, params: { textDocument } } as ServerMessage);
+    await tell("textDocument/didClose", { textDocument });
     return given.find((m) => m.id === "colors") as
       | { result?: { data?: number[] } | null; error?: { code: number } }
       | undefined;

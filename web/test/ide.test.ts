@@ -152,6 +152,27 @@ for (const name of names) {
       assert.equal(await shown(prompt()), "new");
     });
 
+    test("the last of several texts typed fast has its colors, and two codes asked at once have theirs", async () => {
+      await prompt().click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("Delete");
+      const text = 'x = labs |> filter(crp > 12345 && site == "north")';
+      await page.keyboard.type(text);
+      await page.locator("#prompt .r8-code-number", { hasText: /^12345$/ }).waitFor({ timeout: 5000 });
+      await page.locator("#prompt .r8-code-string", { hasText: /^"north"$/ }).waitFor({ timeout: 5000 });
+      const got = await page.evaluate(async () => {
+        const [sessions, editors] = ["./session.js", "./editor.js"];
+        const { Session } = (await import(sessions)) as typeof import("../src/session.ts");
+        const { codeParts } = (await import(editors)) as typeof import("../src/editor.ts");
+        const session = await Session.start();
+        const parts = await Promise.all(["a = 1", "b = 2\nmean(b)", "# c"].map((t) => codeParts(session, t)));
+        session.close();
+        return parts;
+      });
+      const b = [[null, "b = "], ["number", "2"], [null, "\n"], ["function", "mean"], [null, "(b)"]];
+      assert.deepEqual(got, [[[null, "a = "], ["number", "1"]], b, [["comment", "# c"]]]);
+    });
+
     test("a file that is dropped is read by the cell that the keys run, and a stop ends the read", async () => {
       await write("# %% One\na = 1\n# %% Two\n");
       await page.locator("#clear").click();
