@@ -129,6 +129,9 @@ pub enum UnpivotRefusal {
         /// Each unit, `None` for none, and its columns, in the order of the
         /// first column of each.
         units: Vec<(Option<String>, Vec<String>)>,
+        /// The stacked columns that the table's type declares, of which no call
+        /// states a unit.
+        declared: Vec<String>,
     },
     /// Stacked date-times, or the date-times of an entry, of other zones.
     Zones {
@@ -404,7 +407,7 @@ impl Refusal for UnpivotRefusal {
                 columns_text(entry, s),
                 group_digits(kinds.len() as u64)
             ),
-            UnpivotRefusal::Units { entry, units } => format!(
+            UnpivotRefusal::Units { entry, units, .. } => format!(
                 "{} are of {} units.",
                 columns_text(entry, s),
                 group_digits(units.len() as u64)
@@ -708,7 +711,9 @@ impl Refusal for UnpivotRefusal {
                 s.name("columns"),
                 s.name("columns")
             ))],
-            UnpivotRefusal::Units { units, .. } => {
+            UnpivotRefusal::Units {
+                units, declared, ..
+            } => {
                 // The columns without a unit, where the others share one.
                 let stated: Vec<&String> = units.iter().filter_map(|(u, _)| u.as_ref()).collect();
                 let bare: Vec<String> = units
@@ -718,13 +723,18 @@ impl Refusal for UnpivotRefusal {
                     .collect();
                 match stated.as_slice() {
                     [unit] => {
+                        // No call states the unit of a column that a type declares.
+                        let mut x = reference("x");
+                        if bare.iter().any(|c| declared.contains(c)) {
+                            x = call("R8::to_raven", &[("x", x)]);
+                        }
                         let units =
                             CallExpr::record(bare.iter().map(|c| (c.clone(), CallExpr::from(*unit))));
                         vec![Suggestion::call(
                             call(
                                 "R8::set",
                                 &[
-                                    ("x", reference("x")),
+                                    ("x", x),
                                     ("unit", units),
                                 ],
                             ),
@@ -927,6 +937,7 @@ mod tests {
             },
             UnpivotRefusal::Units {
                 entry: None,
+                declared: Vec::new(),
                 units: vec![
                     (Some("kg".into()), vec!["a".into()]),
                     (None, vec!["b".into()]),

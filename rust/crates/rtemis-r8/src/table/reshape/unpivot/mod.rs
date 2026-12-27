@@ -662,6 +662,15 @@ fn check<'a, A: Access<'a>>(
     for (g, (entry, group)) in groups.iter().enumerate() {
         let entry = entry.map(str::to_string);
         let keys = &cols.keys[g * k..(g + 1) * k];
+        // The columns that the type of the table declares, for a refusal.
+        let declared = || -> Vec<String> {
+            let is_declared = |n: &&&str| x_def.columns.iter().any(|c| c.name.as_str() == **n);
+            group
+                .iter()
+                .filter(is_declared)
+                .map(ToString::to_string)
+                .collect()
+        };
         // One kind.
         let mut kinds: Vec<(ColumnKind, &str)> = Vec::with_capacity(k);
         for c in keys {
@@ -696,6 +705,7 @@ fn check<'a, A: Access<'a>>(
         if !one_part(&units) {
             return Err(UnpivotRefusal::Units {
                 entry,
+                declared: declared(),
                 units: parts(&units),
             });
         }

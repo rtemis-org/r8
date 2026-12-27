@@ -1203,3 +1203,17 @@ test_that("the conversion that unpivot_levels suggests gives factors that unpivo
   e <- expect_error(r8unpivot(x, c("a", "b")), class = "r8_error_unpivot_levels")
   expect_no_match(conditionMessage(e), "Suggestion", fixed = TRUE)
 })
+
+test_that("the unit that unpivot_units suggests is stated for a declared column", {
+  Weights <- new_table_type(
+    "SuggestedWeights",
+    columns = list(
+      w1 = column(type_double(), unit = "kg"),
+      w2 = type_double()
+    )
+  )
+  x <- Weights(w1 = c(70, 80), w2 = c(71, 79))
+  e <- expect_error(r8unpivot(x, c("w1", "w2")), class = "r8_error_unpivot_units")
+  y <- suggested(e, x)
+  expect_identical(nrow(r8unpivot(y, c("w1", "w2"))), 4L)
+})
