@@ -27,16 +27,18 @@ import {
   WidgetType,
 } from "@codemirror/view";
 import type { OutputDocument, Range } from "./documents.ts";
-import { tokensOf } from "./code.ts";
+import { codeParts, tokensOf } from "./code.ts";
 import { insertKeys } from "./insert.ts";
 import { colorOf, look, marks, offset, rootOf, setMarks, steadyCursor } from "./look.ts";
 import type { ServerMessage, Session } from "./session.ts";
+import { type Outcome, suggest, type Suggestion, suggestions } from "./suggestion.ts";
 import { tabInScript } from "./tab.ts";
 import { tips } from "./tip.ts";
 
 export { type CodeKind, codeParts } from "./code.ts";
 export { interruptByKey, type InterruptOptions } from "./interrupt.ts";
 export { Prompt, type PromptOptions } from "./prompt.ts";
+export type { Outcome, Suggestion } from "./suggestion.ts";
 
 /** What a run takes: the statement at the cursor, its cell, or the whole script. */
 export type Part = "statement" | "cell" | "script";
@@ -62,6 +64,21 @@ export type HelpPage = { name?: string; html: string };
 /** A part of a script that a run takes, with its first line, from 0. `ran` takes the documents of
  * the run, whose tables the script then shows with their rows beside its lines. */
 export type Taken = { text: string; line: number; ran: (given: OutputDocument) => void };
+
+/** What r8 tells of a script without a run. Lines count from 1. */
+export type Checked = {
+  faults: { line: number; is_error: boolean; message: string }[];
+  statements: {
+    from_line: number;
+    to_line: number;
+    name: string | null;
+    /** `null` where only a run gives it. */
+    type: string | null;
+    /** The first 100 columns of a table, and the number of all. */
+    columns?: { name: string; type: string }[];
+    n_columns?: number;
+  }[];
+};
 
 /** The time that a question to the server waits for the statements that run. */
 const PATIENCE = 24 * 60 * 60 * 1000;
@@ -162,6 +179,7 @@ export class ScriptEditor {
           indentUnit.of("  "),
           marks,
           steadyCursor,
+          suggestions,
           this.#client.plugin(this.#uri, "r8"),
           search({ top: true }),
           tips({ session, showHelp }),
@@ -266,6 +284,23 @@ export class ScriptEditor {
     const plugin = LSPPlugin.get(this.view);
     const position = plugin?.toPosition(this.view.state.selection.main.head);
     return this.#ask("r8/help", { textDocument: { uri: this.#uri }, position });
+  }
+
+  /** The faults and the types of `text` as they would stand in the place of the script, which
+   * stays as it is and does not run. No cell and no level of a factor is in the answer. */
+  check(text = this.text): Promise<Checked> {
+    return this.#ask("r8/check", { textDocument: { uri: this.#uri, languageId: "r8", version: 0, text } });
+  }
+
+  /** Shows `suggestion` in the script, which changes once the user accepts it. One suggestion
+   * waits at a time. Gives what becomes of it. */
+  async suggest(suggestion: Suggestion): Promise<{ decided: Promise<Outcome> } | null> {
+    const { doc } = this.view.state;
+    const parts = suggestion.text ? await codeParts(this.#session, suggestion.text) : [];
+    // The user typed while r8 answered.
+    if (this.#isClosed || !doc.eq(this.view.state.doc)) return null;
+    const decided = new Promise<Outcome>((resolve) => suggest(this.view, suggestion, parts, resolve));
+    return { decided };
   }
 
   destroy(): void {
