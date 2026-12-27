@@ -27,8 +27,11 @@ export type Files = {
 /** The reader of a worker, which the library of a page's types leaves out. */
 declare const FileReaderSync: new () => { readAsArrayBuffer(content: Blob): ArrayBuffer };
 
-/** A file read where it is, and the copy of it that a call holds. */
-type Placed = { content: Blob; copy?: Uint8Array<ArrayBuffer> };
+/**
+ * A file read where it is, its first and last bytes as the page gave it, and the copy of it
+ * that a call holds. A file that had changed by then has no first and last bytes.
+ */
+type Placed = { content: Blob; ends?: Uint8Array[]; copy?: Uint8Array<ArrayBuffer> };
 
 const placed = new WeakMap<Node, Placed>();
 
@@ -47,6 +50,9 @@ const KEPT = 128;
  */
 const PART = 8 << 20;
 
+/** The bytes at each end of a file that tell whether it changed. */
+const END = 64 << 10;
+
 /** Emscripten's code of a file that changed after it was opened, `ESTALE`. */
 const ESTALE = 72;
 
@@ -57,20 +63,35 @@ export const readsInPlace = typeof FileReaderSync !== "undefined";
  * Puts `content` into `folder` under `name`, of which r8 reads the parts it asks for and
  * writes none: another file can take the name. A read fails with `ESTALE` where the file
  * behind `content` changed after the page took it.
+ *
+ * Chromium refuses to read a file that changed. WebKit compares its time in whole seconds,
+ * and Firefox gives the bytes that the file has, fewer than asked where it became shorter.
+ * So a read of fewer bytes than asked is refused, and the first read after each opening
+ * compares both ends of the file. A change between them that keeps the size is read as it
+ * stands, as r8 reads a file outside the browser.
  */
 export function place(files: Files, folder: string, name: string, content: Blob): void {
   const { size } = content;
   const node = files.createFile(folder, name, {}, true, false);
   const reader = new FileReaderSync();
   const bytes = (start: number, end: number): Uint8Array<ArrayBuffer> => {
+    let read: ArrayBuffer | undefined;
     try {
-      return new Uint8Array(reader.readAsArrayBuffer(content.slice(start, end)));
-    } catch {
-      throw new files.ErrnoError(ESTALE);
-    }
+      read = reader.readAsArrayBuffer(content.slice(start, end));
+    } catch {}
+    if (read?.byteLength !== end - start) throw new files.ErrnoError(ESTALE);
+    return new Uint8Array(read);
   };
   const file: Placed = { content };
+  try {
+    file.ends = endsOf(size, bytes);
+  } catch {}
   placed.set(node, file);
+  let isCompared = false;
+  const compare = (): void => {
+    if (!isCompared && !hasEnds(file, bytes)) throw new files.ErrnoError(ESTALE);
+    isCompared = true;
+  };
   // Where the last small read of the disk ended, and the bytes that it took.
   let after = -1;
   let taken = BLOCK;
@@ -102,8 +123,12 @@ export function place(files: Files, folder: string, name: string, content: Blob)
     read(_, into, at, length, from) {
       const end = Math.min(from + length, size);
       if (from >= end) return 0;
-      if (file.copy) into.set(file.copy.subarray(from, end), at);
-      else if (end - from < BLOCK) {
+      if (file.copy) {
+        into.set(file.copy.subarray(from, end), at);
+        return end - from;
+      }
+      compare();
+      if (end - from < BLOCK) {
         for (let next = from; next < end; ) {
           const first = next - (next % BLOCK);
           const part = block(first).subarray(next - first, end - first);
@@ -121,7 +146,9 @@ export function place(files: Files, folder: string, name: string, content: Blob)
     dup: () => void handles++,
     close() {
       handles -= 1;
-      if (handles === 0) blocks.clear();
+      if (handles > 0) return;
+      blocks.clear();
+      isCompared = false;
     },
   };
 }
@@ -139,12 +166,27 @@ export async function copyDuring(files: Files, paths: Iterable<string>, call: ()
       copied.add(file);
       // A file that changed gives no copy, and the read of r8 states it.
       const copy = await file.content.arrayBuffer().catch(() => undefined);
-      if (copy) file.copy = new Uint8Array(copy);
+      if (copy?.byteLength !== file.content.size) continue;
+      const whole = new Uint8Array(copy);
+      if (hasEnds(file, (start, end) => whole.subarray(start, end))) file.copy = whole;
     }
     call();
   } finally {
     for (const file of copied) file.copy = undefined;
   }
+}
+
+type Bytes = (start: number, end: number) => Uint8Array;
+
+/** The first and the last bytes of a file of `size` bytes, which `bytes` reads. */
+function endsOf(size: number, bytes: Bytes): Uint8Array[] {
+  return [bytes(0, Math.min(END, size)), bytes(Math.max(0, size - END), size)];
+}
+
+/** Whether `bytes` gives the ends that `file` had as the page gave it. */
+function hasEnds({ content, ends }: Placed, bytes: Bytes): boolean {
+  if (!ends) return false;
+  return endsOf(content.size, bytes).every((end, i) => end.every((byte, at) => byte === ends[i]?.[at]));
 }
 
 function placedAt(files: Files, path: string): Placed | undefined {

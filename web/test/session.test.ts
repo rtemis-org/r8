@@ -71,7 +71,7 @@ for (const name of names) {
         page = await browser.newPage();
         page.on("request", (r) => asked.push(r.url()));
         page.on("pageerror", (e) => errors.push(String(e)));
-        page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+        page.on("console", (m) => m.type() === "error" && errors.push(`${m.text()} ${m.location().url}`));
       });
       after(async () => {
         await browser?.close();
@@ -259,7 +259,7 @@ for (const name of names) {
               () => "",
               (error: Error) => error.message,
             );
-            return { why, goesOn: r8.told((await r8.run("1 + 1"))[0]) };
+            return { why, goesOn: (await r8.run("1 + 1")).map(r8.told).join("") };
           });
           assert.match(refused.why, /`labs\.csv` does not read: it may have changed or moved .* choose it again/);
           assert.match(refused.goesOn, /2/);
@@ -889,8 +889,9 @@ for (const name of names) {
       test("the page asks no other server, and reports no error", () => {
         const other = asked.filter((u) => !u.startsWith(served.address) && !u.startsWith("blob:"));
         assert.deepEqual(other, []);
-        // WebKit reports the read that is refused, of the file that changed.
-        const others = errors.filter((e) => !e.includes("WebKitBlobResource"));
+        // WebKit reports the read that is refused, of the file that changed, on Linux without its address.
+        const refused = /WebKitBlobResource|blob:|^Failed to load resource\s*$/;
+        const others = errors.filter((e) => name !== "webkit" || !refused.test(e));
         assert.deepEqual(others, []);
       });
     });

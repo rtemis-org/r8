@@ -5,9 +5,10 @@ import { beforeEach, test } from "node:test";
 import { type Files, copyDuring, place } from "../src/place.ts";
 
 const SIZE = 3 << 20;
-const content = new Uint8Array(SIZE).map((_, i) => i % 251);
+const END = 64 << 10;
+let content = new Uint8Array(SIZE).map((_, i) => i % 251);
 
-/** The bytes of each read of the disk, and the number of copies. */
+/** The bytes of each read of the disk but those that compare its ends, and the number of copies. */
 let reads: number[] = [];
 let copies = 0;
 
@@ -17,7 +18,7 @@ type Part = { start: number; end: number };
 Object.assign(globalThis, {
   FileReaderSync: class {
     readAsArrayBuffer({ start, end }: Part): ArrayBuffer {
-      reads.push(end - start);
+      if (end - start !== END) reads.push(end - start);
       return content.slice(start, end).buffer;
     }
   },
@@ -48,6 +49,7 @@ function read(from: number, length: number): void {
 }
 
 beforeEach(() => {
+  content = new Uint8Array(SIZE).map((_, i) => i % 251);
   const blob = {
     size: SIZE,
     slice: (start: number, end: number) => ({ start, end }),
@@ -90,4 +92,26 @@ test("a call that fails leaves no copy", async () => {
   assert.equal(reads.length, 0);
   read(0, 8);
   assert.equal(reads.length, 1);
+});
+
+test("a file that changed is refused where the browser reads it as it stands", async () => {
+  const changes: [string, () => void][] = [
+    ["shorter", () => void (content = content.slice(0, 100))],
+    ["another start", () => void (content[5] = 255)],
+    ["another end", () => void (content[SIZE - 5] = 255)],
+  ];
+  const node = files.nodes.get("/files/a") as Node;
+  for (const [what, change] of changes) {
+    const { stream_ops: at } = node;
+    at.open?.({ node });
+    read(0, 8);
+    at.close?.({ node });
+    const kept = content.slice();
+    change();
+    at.open?.({ node });
+    assert.throws(() => read(SIZE / 2, 8), Error, what);
+    await copyDuring(files, ["/files/a"], () => assert.throws(() => read(0, SIZE), Error, what));
+    at.close?.({ node });
+    content = kept;
+  }
 });
