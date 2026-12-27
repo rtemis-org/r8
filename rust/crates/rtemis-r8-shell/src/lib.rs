@@ -47,6 +47,7 @@ mod select;
 pub mod server;
 mod session;
 mod suggest;
+mod syntax;
 mod tables;
 #[cfg(test)]
 mod tests;

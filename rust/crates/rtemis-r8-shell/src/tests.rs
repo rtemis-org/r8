@@ -417,9 +417,11 @@ fn on_one_line(text: &str) -> String {
 fn the_examples_are_formatted() {
     for example in examples() {
         assert_eq!(on_one_line(&format(example).expect(example)), example);
-        let s = &rtemis_r8_lang::statements(example)[0];
-        let warnings = Session::following().follow(s, example).warnings;
-        assert!(warnings.is_empty(), "{example}");
+        // The head of a cell holds no statement.
+        for s in &rtemis_r8_lang::statements(example) {
+            let warnings = Session::following().follow(s, example).warnings;
+            assert!(warnings.is_empty(), "{example}");
+        }
     }
     let page = include_str!("../../../../editors/vscode/README.md");
     let mut scripts = page.split("```\n").filter(|t| t.starts_with("# %%"));
