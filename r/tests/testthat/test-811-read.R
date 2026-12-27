@@ -683,7 +683,9 @@ test_that("a CSV file is read by the delimiter that its first lines show", {
     as.list(r8read_table(two, delimiter = ";", verbosity = 0L)),
     list("a,b" = "1,5", c = 2L)
   )
-  Labs <- type_table(id = type_character(), crp = type_character())
+  Labs <- type_table(
+    columns = list(id = type_character(), crp = type_character())
+  )
   expect_length(r8check_file(f, Labs)$problems$row, 0L)
 })
 
@@ -702,7 +704,13 @@ test_that("a first line that looks like a row is refused with both calls", {
   # A column that the call names is in the first line.
   chosen <- r8read_table(f, columns = "p01", verbosity = 0L)
   expect_identical(as.list(chosen), list(p01 = "p02"))
-  Row <- type_table(x_1 = type_character(), x_2 = type_integer(), x_3 = type_double())
+  Row <- type_table(
+    columns = list(
+      x_1 = type_character(),
+      x_2 = type_integer(),
+      x_3 = type_double()
+    )
+  )
   expect_length(r8check_file(f, Row, header = FALSE)$problems$row, 0L)
   expect_error(r8read_table(f, header = NA), class = "r8_argument_error")
   expect_error(r8read_table(f, header = "yes"), class = "r8_argument_error")
@@ -720,18 +728,28 @@ test_that("the message of a read states a file of one line and the forms left as
     fixed = TRUE
   )
   expect_identical(nrow(x), 0L)
+  # The calls that the message states, run as it writes them.
+  calls_in <- function(said) {
+    said <- gsub("\\s+", " ", paste(said, collapse = " "))
+    calls <- regmatches(said, gregexpr("`r8set\\([^`]*`", said))[[1L]]
+    parse(text = gsub("`", "", calls, fixed = TRUE), keep.source = FALSE)
+  }
   f <- file_of("id;crp;visit", "a;0,3;13/02/2024", "b;1,5;01/02/2024")
   said <- capture_messages(x <- r8read_table(f))
   expect_match(said, "holds numbers with a decimal comma", fixed = TRUE)
   expect_match(said, "holds dates written as day/month/year", fixed = TRUE)
-  # The calls that the message states.
-  numbers <- calcs(crp = parse_double(replace(crp, ",", ".")))
-  expect_identical(r8set(x, numbers, verbosity = 0L)$crp, c(0.3, 1.5))
-  dates <- calcs(visit = parse_date(visit, date_format = "%d/%m/%Y"))
-  expect_identical(
-    r8set(x, dates, verbosity = 0L)$visit,
-    as.Date(c("2024-02-13", "2024-02-01"))
-  )
+  calls <- calls_in(said)
+  expect_length(calls, 2L)
+  expect_identical(eval(calls[[1L]])$crp, c(0.3, 1.5))
+  dates <- as.Date(c("2024-02-13", "2024-02-01"))
+  expect_identical(eval(calls[[2L]])$visit, dates)
+  # A missing cell, which the type that the call states admits.
+  f <- file_of("id;crp;visit", "a;0,3;13/02/2024", "b;NA;NA")
+  calls <- calls_in(capture_messages(x <- r8read_table(f)))
+  expect_length(calls, 2L)
+  expect_identical(eval(calls[[1L]])$crp, c(0.3, NA))
+  dates <- as.Date(c("2024-02-13", NA))
+  expect_identical(eval(calls[[2L]])$visit, dates)
 })
 
 test_that("a long read ends at a time limit", {

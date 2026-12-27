@@ -6,7 +6,7 @@ use std::sync::Arc;
 use rtemis_r8::diagnostic::catalog::{SHELL_ENTRIES, of_code};
 use rtemis_r8::diagnostic::{Kind, Severity};
 use rtemis_r8::ir::{ColumnDef, FieldDef, FieldType, TableDef, TypeDef};
-use rtemis_r8::metadata::TableMetadata;
+use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::r8d::describe;
 use rtemis_r8::registry::Registry;
@@ -456,6 +456,37 @@ fn a_file_with_a_descriptor_gives_its_table() {
         "{three}"
     );
     assert!(changed.contains("holds other cells than"), "{changed}");
+}
+
+/// The calls that a read states for texts of numbers with a decimal comma and of dates run
+/// as the message writes them, also where a column has a missing cell.
+#[test]
+fn the_calls_for_the_forms_left_as_text_run() {
+    let file = std::env::temp_dir().join(format!("r8-forms-{}.csv", std::process::id()));
+    let path = file.to_str().expect("a path").replace('\\', "/");
+    let text = "id;crp;crp_new;visit\na;0,3;1;13/02/2024\nb;NA;2;NA\n";
+    std::fs::write(&file, text).expect("a file");
+    let mut session = Session::new();
+    let (out, ran) = run(&mut session, &format!("x = read_table(\"{path}\")"));
+    std::fs::remove_file(&file).expect("the file");
+    ran.expect("a table");
+    let calls: Vec<&str> = (out.split('`').filter(|t| t.starts_with("set(x"))).collect();
+    assert_eq!(calls.len(), 2, "{out}");
+    for (call, column, kind) in [
+        (calls[0], "crp_new2", ColumnKind::Double),
+        (calls[1], "visit_new", ColumnKind::Date),
+    ] {
+        let (_, ran) = run(&mut session, &format!("y = {call}"));
+        if let Err(e) = ran {
+            panic!("{call}: {}", message_text(&e.error));
+        }
+        let Some(Value::Table(y)) = session.get("y") else {
+            panic!("a table")
+        };
+        let at = y.names().iter().position(|n| n == column);
+        let made = &y.columns()[at.expect("the new column")];
+        assert_eq!(made.kind(), kind, "{call}");
+    }
 }
 
 /// A read that fails after some of its columns are built binds nothing, and an earlier

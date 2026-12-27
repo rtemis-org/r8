@@ -12,7 +12,7 @@ use crate::diagnostic::{Diagnostic, Refusal, Suggestion};
 use crate::ir::TypeDef;
 use crate::memory::{MemoryRefusal, refusal_of};
 use crate::name::{QualifiedName, nearest};
-use crate::problem::{Neutral, Problem, Segment, Syntax};
+use crate::problem::{Neutral, Problem, Segment, Syntax, free_name};
 use crate::r8d::R8dError;
 use crate::registry::{Outcome, RegistryError};
 use crate::rules::calc::NotComputed;
@@ -77,8 +77,7 @@ struct Refused {
 }
 
 /// A name that `x` does not have for each computed column of `errors` whose type is
-/// another than that of the column of `x` which it replaces: `age_new`, then
-/// `age_new2`, and so on.
+/// another than that of the column of `x` which it replaces ([`free_name()`]).
 fn new_names(errors: &[ValueError], x: &Table) -> Vec<String> {
     let replaced = errors
         .iter()
@@ -86,14 +85,8 @@ fn new_names(errors: &[ValueError], x: &Table) -> Vec<String> {
             (Some(Problem::ColumnType { .. }), [Segment::Column(name)]) => Some(name),
             _ => None,
         });
-    let free = |name: &String| {
-        let first = format!("{name}_new");
-        let numbered = (2..).map(|i| format!("{first}{i}"));
-        let mut names = std::iter::once(first.clone()).chain(numbered);
-        let free = names.find(|n| !x.names().iter().any(|held| held == n));
-        free.unwrap_or(first)
-    };
-    replaced.map(free).collect()
+    let is_held = |n: &str| x.names().iter().any(|held| held == n);
+    replaced.map(|name| free_name(name, is_held)).collect()
 }
 
 impl Error {

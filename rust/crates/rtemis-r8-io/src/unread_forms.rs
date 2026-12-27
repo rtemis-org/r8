@@ -2,10 +2,10 @@
 //! converts, since it does not state its value alone.
 
 use rtemis_r8::diagnostic::Diagnostic;
-use rtemis_r8::diagnostic::call::{CallExpr, call};
+use rtemis_r8::diagnostic::call::{CallExpr, call, whole_type};
 use rtemis_r8::diagnostic::progress::Progress;
-use rtemis_r8::ir::{Logic, Operator, build};
-use rtemis_r8::problem::{Syntax, and_list, listed_names};
+use rtemis_r8::ir::{FieldType, Logic, Operator, build};
+use rtemis_r8::problem::{Syntax, and_list, free_name, listed_names};
 use rtemis_r8::table::owned::{OwnedColumn, TextColumn};
 
 use crate::message::of_file;
@@ -31,6 +31,10 @@ enum Form {
 pub struct UnreadForm {
     form: Form,
     columns: Vec<String>,
+    /// Whether the first column has a missing cell.
+    has_missing: bool,
+    /// A name that the file does not hold for a new column made from the first one.
+    new_name: String,
 }
 
 /// `(header, specs, read) -> forms`: the columns that a read infers as text, and whose every
@@ -60,6 +64,8 @@ pub fn unread_forms(
             None => forms.push(UnreadForm {
                 form,
                 columns: vec![header[k].clone()],
+                has_missing: texts.iter().any(|t| t.is_none()),
+                new_name: free_name(&header[k], |n| header.iter().any(|h| h == n)),
             }),
         }
     }
@@ -74,11 +80,13 @@ pub fn read_as_text(label: &str, line: &str) -> Diagnostic {
 
 impl UnreadForm {
     /// What the read left as text, and the call that converts it, of the first column where
-    /// there are several.
+    /// there are several. The call states the type of the new values, with `na = TRUE` where
+    /// the column has a missing cell, since a column keeps its type otherwise. A host without
+    /// `calc()` states no type, and its call adds a column under a free name.
     ///
     /// ```text
     /// The column `crp` holds numbers with a decimal comma, and was read as text.
-    /// `r8set(x, values = calcs(crp = parse_double(replace(crp, ",", "."))))` gives the numbers.
+    /// `r8set(x, values = list(crp = calc(parse_double(replace(crp, ",", ".")), type = type_double())))` gives the numbers.
     /// ```
     pub fn sentence(&self, s: &dyn Syntax) -> String {
         let is_one = self.columns.len() == 1;
@@ -123,8 +131,21 @@ impl UnreadForm {
         let column = &self.columns[0];
         let path = || build::path(&[column]).ok();
         let string = |t: String| Logic::String(t.into());
-        let set = |value: Logic| {
-            let values = call("calcs", &[(column, CallExpr::Expression(value))]);
+        let set = |value: Logic, ty: FieldType| {
+            let value = CallExpr::Expression(value);
+            let ty = match self.has_missing {
+                true => FieldType::Option {
+                    inner: Box::new(ty),
+                },
+                false => ty,
+            };
+            let values = match whole_type(&ty).filter(|_| s.has("R8::calc")) {
+                Some(ty) => {
+                    let typed = call("R8::calc", &[("", value), ("type", ty)]);
+                    call("list", &[(column, typed)])
+                }
+                None => call("calcs", &[(&self.new_name, value)]),
+            };
             let x = CallExpr::Reference("x".to_string());
             s.call(&call("R8::set", &[("x", x), ("values", values)]))
         };
@@ -137,7 +158,10 @@ impl UnreadForm {
                 let points = vec![path()?, string(",".into()), string(".".into())];
                 let points = build::call(Operator::Replace, points);
                 let value = build::call(Operator::ParseDouble, vec![points]);
-                format!("`{}` gives the numbers{of}.", set(value))
+                format!(
+                    "`{}` gives the numbers{of}.",
+                    set(value, FieldType::Double(Default::default()))
+                )
             }
             Form::Date {
                 between,
@@ -148,7 +172,7 @@ impl UnreadForm {
                 let month = format!("%m{between}%d{between}%Y");
                 let first = if day_first { &day } else { &month };
                 let value = vec![path()?, string(first.clone())];
-                let call = set(build::call(Operator::ParseDate, value));
+                let call = set(build::call(Operator::ParseDate, value), FieldType::Date);
                 match day_first && month_first {
                     true => {
                         let month = s.call(&CallExpr::from(&month));
@@ -219,19 +243,24 @@ fn date(t: &str) -> Option<(char, bool, bool)> {
 
 #[cfg(test)]
 mod tests {
-    use rtemis_r8::problem::RSyntax;
+    use rtemis_r8::problem::{R8Syntax, RSyntax};
 
     use super::*;
     use crate::{Csv, Options, ReadOptions};
 
     /// The sentences of the text `text`, cut at semicolons.
     fn said(text: &str, kind: Kind) -> Vec<String> {
+        said_in(text, kind, &RSyntax)
+    }
+
+    /// [`said()`] in the syntax `s`.
+    fn said_in(text: &str, kind: Kind, s: &dyn Syntax) -> Vec<String> {
         let csv = Csv::new(text, Options::default().delimiter(b';')).unwrap();
         let spec = ColumnSpec::new(kind).declared(false).missing(["", "NA"]);
         let specs = vec![spec; csv.header().len()];
         let read = csv.read(&specs, &ReadOptions::default()).unwrap();
         let forms = unread_forms(csv.header(), &specs, &read);
-        forms.iter().map(|f| f.sentence(&RSyntax)).collect()
+        forms.iter().map(|f| f.sentence(s)).collect()
     }
 
     #[test]
@@ -240,8 +269,17 @@ mod tests {
             said("id;crp\na;0,3\nb;NA\nc;-12,50\n", Kind::Infer),
             [
                 "The column `crp` holds numbers with a decimal comma, and was read as text. \
-              `r8set(x, values = calcs(crp = parse_double(replace(crp, \",\", \".\"))))` gives the numbers."
+              `r8set(x, values = list(crp = calc(parse_double(replace(crp, \",\", \".\")), \
+              type = type_double(na = TRUE))))` gives the numbers."
             ]
+        );
+        // r8's text states no type of a calculation: a new column, under a free name.
+        let of_r8 = said_in("crp;crp_new\n0,3;1\n", Kind::Infer, &R8Syntax);
+        assert!(
+            of_r8[0].contains(
+                "`set(x, values = {crp_new2: parse_double(replace(crp, \",\", \".\"))})` gives"
+            ),
+            "{of_r8:?}"
         );
         let two = said("crp;dose\n0,3;1,5\n", Kind::Infer);
         assert!(
@@ -265,15 +303,15 @@ mod tests {
             both,
             [
                 "The column `visit` holds dates written as day/month/year or month/day/year, and was \
-              read as text. `r8set(x, values = calcs(visit = parse_date(visit, date_format = \
-              \"%d/%m/%Y\")))` gives the dates with the day first, and `date_format = \
+              read as text. `r8set(x, values = list(visit = calc(parse_date(visit, date_format = \
+              \"%d/%m/%Y\"), type = type_date())))` gives the dates with the day first, and `date_format = \
               \"%m/%d/%Y\"` those with the month first."
             ]
         );
         let day = of("01.02.2024\n31.12.2024");
         assert!(day[0].contains("day.month.year, and"), "{day:?}");
         assert!(
-            day[0].contains("\"%d.%m.%Y\")))` gives the dates."),
+            day[0].contains("\"%d.%m.%Y\"), type = type_date())))` gives the dates."),
             "{day:?}"
         );
         let month = of("01/02/2024\n12/31/2024");
