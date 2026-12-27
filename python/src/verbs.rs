@@ -24,6 +24,7 @@ use rtemis_r8::memory::MemoryLimit;
 use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::problem::{PythonSyntax, Segment, Syntax};
 use rtemis_r8::rules::ExprPlace;
+use rtemis_r8::table::correlation::Coefficient;
 use rtemis_r8::table::facts::{Fact, MARKED, Statement};
 use rtemis_r8::table::join::{
     AsOf, Bounds, How, Join, MustMatch, Ordered, Overlap, Relationship, SearchDirection,
@@ -60,7 +61,12 @@ fn key(name: &str) -> &'static str {
         "search_direction" => "search_direction",
         "bounds" => "bounds",
         "row_order" => "row_order",
-        "drop_missing" | "allow_exact_matches" | "reorder_levels" | "convert_zones" => "flag",
+        "coefficient" => "coefficient",
+        "drop_missing"
+        | "skip_missing"
+        | "allow_exact_matches"
+        | "reorder_levels"
+        | "convert_zones" => "flag",
         "names_from" | "names_to" | "values_to" | "separator" | "suffix_y" => "string",
         "asof" | "asof_y" | "point" | "point_y" => "string",
         "verbosity" | "max_columns" => "count",
@@ -632,6 +638,16 @@ pub fn table_verb<'py>(
         "sort" => {
             let (by, descending) = (a.names("by")?, a.names_or_none("descending")?);
             run(&|| x.sort(&texts(&by), &texts(&descending), settings))
+        }
+        "deduplicate" => {
+            let by = a.names_given("by")?;
+            run(&|| x.deduplicate(by.as_deref().map(texts).as_deref(), settings))
+        }
+        "pairwise_cor" => {
+            let columns = a.names("columns")?;
+            let coefficient = a.word("coefficient", |w| Coefficient::parse(w).ok())?;
+            let skip_missing = a.checked("skip_missing")?.extract()?;
+            run(&|| x.pairwise_cor(&texts(&columns), coefficient, skip_missing, settings))
         }
         "rename" => {
             if let Ok(pairs) = a.given("from")?.cast::<PyDict>() {

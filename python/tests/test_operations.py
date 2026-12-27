@@ -95,7 +95,7 @@ def test_index(case: Case) -> None:
         compare(case, d, lambda: t.index(rows, columns))
 
 
-@of("take", "select", "drop", "sort", "rename", "convert")
+@of("take", "select", "drop", "sort", "rename", "convert", "deduplicate")
 def test_one_table(case: Case) -> None:
     d, op, o = Declarations(case.documents), case.body["op"], case.body["options"]
     t = table(case, d, case.body["type"], case.body["input"])
@@ -107,6 +107,7 @@ def test_one_table(case: Case) -> None:
         "drop": lambda: t.drop(columns),
         "sort": lambda: t.sort(o["by"], descending=o.get("descending", [])),
         "rename": lambda: t.rename(o["from"], o["to"]),
+        "deduplicate": lambda: t.deduplicate(o.get("by")),
         "convert": lambda: t.convert(
             o["to"],
             reorder_levels=o.get("reorder_levels", False),
@@ -114,6 +115,16 @@ def test_one_table(case: Case) -> None:
         ),
     }
     compare(case, d, runs[op])
+
+
+@of("pairwise_cor")
+def test_pairwise_cor(case: Case) -> None:
+    d, o = Declarations(case.documents), case.body["options"]
+    t = table(case, d, case.body["type"], case.body["input"])
+    # The other options word the refusal in R's syntax.
+    names = {"coefficient", "skip_missing"} & o.keys()
+    options = {k: o[k] for k in names}
+    compare(case, d, lambda: t.pairwise_cor(o["columns"], **options))
 
 
 @of("bind")

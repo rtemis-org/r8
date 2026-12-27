@@ -553,6 +553,72 @@ class Table(_core.TableValue, metaclass=TableMeta):
             verbosity=verbosity,
         )
 
+    def deduplicate(
+        self,
+        *,
+        by: str | Sequence[str] | None = None,
+        memory_limit: float | None = None,
+        verbosity: int = 1,
+    ) -> Self:
+        """The first row of each combination of values of the columns `by`, by default of
+        every column::
+
+            visits.deduplicate(by="patient")
+
+        The rows keep their order and every column, so that `sort()` before the call
+        decides which row is the first. A missing value equals a missing value, and `NaN`
+        equals `NaN` alone. `memory_limit` is the number of bytes that the call may take,
+        and `verbosity=0` silences the messages.
+        """
+        return _core.table_verb(
+            self,
+            "deduplicate",
+            by=by,
+            memory_limit=memory_limit,
+            verbosity=verbosity,
+        )
+
+    def pairwise_cor(
+        self,
+        columns: str | Sequence[str],
+        *,
+        coefficient: Literal["pearson", "spearman"] = "pearson",
+        skip_missing: bool = False,
+        n_threads: int | None = None,
+        memory_limit: float | None = None,
+        verbosity: int = 1,
+    ) -> Table:
+        """The correlation of each pair of `columns`, which hold numbers, one row for each
+        pair::
+
+            labs.pairwise_cor(["age", "crp", "wbc"], coefficient="spearman")
+
+        The result is of the type `R8::Raven`, with the names `column_x` and `column_y`,
+        the `correlation`, from -1 to 1, and `n_used`, the number of rows that it reads.
+        `coefficient` is `"pearson"`, the linear correlation of the numbers, or
+        `"spearman"`, that of their ranks, where equal numbers have the mean of their
+        ranks.
+
+        A missing value in a pair makes its correlation missing, and otherwise a `NaN`
+        makes it `NaN`; `skip_missing=True` leaves out the rows where one of the two
+        columns has either. The correlation of fewer than two rows, or of a column whose
+        numbers are all equal, is missing. Where a column is sensitive, so are
+        `correlation` and `n_used`.
+
+        `n_threads` is the number of threads that the work may use, `memory_limit` the
+        bytes that the call may take, and `verbosity=0` silences the messages.
+        """
+        return _core.table_verb(
+            self,
+            "pairwise_cor",
+            columns=columns,
+            coefficient=coefficient,
+            skip_missing=skip_missing,
+            n_threads=n_threads,
+            memory_limit=memory_limit,
+            verbosity=verbosity,
+        )
+
     def rename(
         self,
         from_: str | Sequence[str],

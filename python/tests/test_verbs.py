@@ -110,6 +110,67 @@ def test_sort_orders_the_rows() -> None:
     assert list(x.sort(["bmi", "id"], n_threads=2)["id"]) == ["a", "c", "b"]
 
 
+def test_deduplicate_keeps_the_first_row_of_each_combination() -> None:
+    x = r8.bind([labs(), labs().set({"age": "age + 1"})])
+    first = x.deduplicate(by="id")
+    assert_type(labs().deduplicate(by="id"), Labs)
+    assert type(first) is Labs and list(first["age"]) == [40.0, 71.5, 66.0]
+    last = x.sort("age", descending="age").deduplicate(by=["id"])
+    assert list(last["age"]) == [72.5, 67.0, 41.0]
+    assert x.deduplicate().rows == 6 and r8.bind([x, x]).deduplicate().rows == 6
+    # A missing value equals a missing value.
+    assert x.deduplicate(by="bmi", memory_limit=1e6).rows == 3
+
+
+def test_deduplicate_refuses_columns_that_it_cannot_compare() -> None:
+    x = labs()
+    text = raised(r8.ColumnNotFoundError, x.deduplicate, by="idd")
+    assert "`idd` is not a column" in text
+    text = raised(r8.ValidationError, x.deduplicate, by=[])
+    assert text.startswith("`by` must name at least one column")
+    raised(r8.ValidationError, x.deduplicate, by=["id", "id"])
+    raised(TypeError, x.deduplicate, by=3)
+    raised(MemoryError, x.deduplicate, memory_limit=1)
+
+
+def test_pairwise_cor_gives_a_row_for_each_pair(messages: list[str]) -> None:
+    x = labs().set({"twice": "age * 2", "rank": [1, 3, 2]})
+    messages.clear()
+    made = x.pairwise_cor(["age", "twice", "rank"])
+    assert_type(made, r8.Table)
+    assert made.names == ["column_x", "column_y", "correlation", "n_used"]
+    assert list(made["column_x"]) == ["age", "age", "twice"]
+    assert list(made["column_y"]) == ["twice", "rank", "rank"]
+    assert made["correlation"][0] == 1.0 and 0.9 < made["correlation"][1] < 1.0
+    ranks = x.pairwise_cor(["age", "rank"], coefficient="spearman", n_threads=2)
+    assert list(ranks["correlation"]) == [1.0]
+    left = x.pairwise_cor(["age", "bmi"], skip_missing=True)
+    assert list(left["n_used"]) == [2] and messages == []
+
+
+def test_the_correlation_of_a_sensitive_column_is_sensitive() -> None:
+    made = labs().pairwise_cor(["age", "crp"])
+    assert repr(made).count("<sensitive>") == 2
+
+
+def test_pairwise_cor_refuses_other_columns_and_other_words() -> None:
+    x = labs()
+    text = raised(r8.ValidationError, x.pairwise_cor, ["age", "id"])
+    assert text.startswith("`columns` must name columns of numbers, not `id`")
+    assert "at least two columns" in raised(r8.ValidationError, x.pairwise_cor, [])
+    raised(r8.ColumnNotFoundError, x.pairwise_cor, ["age", "bim"])
+    text = raised(ValueError, x.pairwise_cor, ["age", "bmi"], coefficient="kendall")
+    assert "pearson" in text and "spearman" in text and "kendall" in text
+    raised(TypeError, x.pairwise_cor, ["age", "bmi"], skip_missing="yes")
+
+
+def test_n_distinct_counts_the_values_of_a_calculation() -> None:
+    x = r8.bind([labs(), labs()])
+    assert list(x.summarize({"n": "n_distinct(id)"})["n"]) == [3]
+    each = x.set({"ids": "n_distinct(id)"}, by="age")
+    assert list(each["ids"]) == [1] * 6
+
+
 def test_rename_takes_one_name_or_lists() -> None:
     x = labs()
     assert_type(x.rename("bmi", "body mass"), Labs)

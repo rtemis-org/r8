@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 /// The keys of the declared types, in the order of [`field_type`].
-pub const KEYS: [&str; 28] = [
+pub const KEYS: [&str; 29] = [
     "flag",
     "bound",
     "integer_bound",
@@ -50,6 +50,7 @@ pub const KEYS: [&str; 28] = [
     "math",
     "table_style",
     "string_writes",
+    "coefficient",
     "setting",
 ];
 
@@ -154,7 +155,8 @@ fn strings(unique: bool) -> FieldType {
 ///   which R's binding writes strings: `"api"` or `"direct"`
 ///   ([`crate::settings::StringWrites`]);
 /// - the options of the table operations `how`, `relationship`, `must_match`,
-///   `search_direction`, and `bounds`, of a join, and `row_order`, of an unpivot,
+///   `search_direction`, and `bounds`, of a join, `row_order`, of an unpivot, and
+///   `coefficient`, of the correlations of columns,
 ///   each with the names of its enum of [`crate::table`];
 /// - `setting`, the key of one of R8's settings ([`crate::settings::KEYS`]).
 pub fn field_type(key: &str) -> Option<FieldType> {
@@ -208,6 +210,7 @@ pub fn field_type(key: &str) -> Option<FieldType> {
         "search_direction" => one_of(&["backward", "forward"]),
         "bounds" => one_of(&["[]", "[)", "(]", "()"]),
         "row_order" => one_of(&["row_major", "column_major"]),
+        "coefficient" => one_of(&["pearson", "spearman"]),
         "string_writes" => one_of(&["api", "direct"]),
         "setting" => one_of(&crate::settings::KEYS),
         _ => return None,
