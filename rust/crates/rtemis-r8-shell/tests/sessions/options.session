@@ -4,7 +4,7 @@ r8> labs = read_table("labs.csv")
 labs: 8 rows × 5 columns
 r8> clinics = read_table("clinics.csv")
 clinics: 3 rows × 2 columns
-r8> few = labs |> filter(age > 55) |> select(["id", "site", "crp"])
+r8> few = labs |> filter(age > 55) |> select([id, site, crp])
 1 of 8 rows was left out because `age` is missing in it.
   Suggestion: keep it with the condition `age > 55 || is_missing(age)`;
               leave it out without this message with the condition `age > 55 && !is_missing(age)`
@@ -21,7 +21,7 @@ r8> few
 │ 3 │ p04       │ east      │      27.1 │
 │ 4 │ p06       │ north     │      33.4 │
 └───┴───────────┴───────────┴───────────┘
-r8> few |> join(clinics, by = "site", by_y = "clinic")
+r8> few |> join(clinics, by = site, by_y = clinic)
 <raven table> 4 rows × 4 columns
 ┌───┬───────────┬───────────┬───────────┬───────────┐
 │   │ id        │ site      │       crp │ country   │
@@ -33,7 +33,7 @@ r8> few |> join(clinics, by = "site", by_y = "clinic")
 │ 3 │ p04       │ east      │      27.1 │ LV        │
 │ 4 │ p06       │ north     │      33.4 │ NO        │
 └───┴───────────┴───────────┴───────────┴───────────┘
-r8> few |> join(clinics, by = "site", by_y = "clinic", how = "inner")
+r8> few |> join(clinics, by = site, by_y = clinic, how = "inner")
 <raven table> 3 rows × 4 columns
 ┌───┬───────────┬───────────┬───────────┬───────────┐
 │   │ id        │ site      │       crp │ country   │
@@ -44,7 +44,7 @@ r8> few |> join(clinics, by = "site", by_y = "clinic", how = "inner")
 │ 2 │ p04       │ east      │      27.1 │ LV        │
 │ 3 │ p06       │ north     │      33.4 │ NO        │
 └───┴───────────┴───────────┴───────────┴───────────┘
-r8> few |> join(clinics, by = "site", by_y = "clinic", how = "right")
+r8> few |> join(clinics, by = site, by_y = clinic, how = "right")
 <raven table> 4 rows × 4 columns
 ┌───┬───────────┬───────────┬───────────┬───────────┐
 │   │ id        │ site      │       crp │ country   │
@@ -56,7 +56,7 @@ r8> few |> join(clinics, by = "site", by_y = "clinic", how = "right")
 │ 3 │ p06       │ north     │      33.4 │ NO        │
 │ 4 │ missing   │ west      │   missing │ IE        │
 └───┴───────────┴───────────┴───────────┴───────────┘
-r8> few |> join(clinics, by = "site", by_y = "clinic", how = "full")
+r8> few |> join(clinics, by = site, by_y = clinic, how = "full")
 <raven table> 5 rows × 4 columns
 ┌───┬───────────┬───────────┬───────────┬───────────┐
 │   │ id        │ site      │       crp │ country   │
@@ -69,7 +69,7 @@ r8> few |> join(clinics, by = "site", by_y = "clinic", how = "full")
 │ 4 │ p06       │ north     │      33.4 │ NO        │
 │ 5 │ missing   │ west      │   missing │ IE        │
 └───┴───────────┴───────────┴───────────┴───────────┘
-r8> few |> join(clinics, by = "site", by_y = "clinic", how = "semi")
+r8> few |> join(clinics, by = site, by_y = clinic, how = "semi")
 <raven table> 3 rows × 3 columns
 ┌───┬───────────┬───────────┬───────────┐
 │   │ id        │ site      │       crp │
@@ -80,7 +80,7 @@ r8> few |> join(clinics, by = "site", by_y = "clinic", how = "semi")
 │ 2 │ p04       │ east      │      27.1 │
 │ 3 │ p06       │ north     │      33.4 │
 └───┴───────────┴───────────┴───────────┘
-r8> few |> join(clinics, by = "site", by_y = "clinic", how = "anti")
+r8> few |> join(clinics, by = site, by_y = clinic, how = "anti")
 <raven table> 1 row × 3 columns
 ┌───┬───────────┬───────────┬────────┐
 │   │ id        │ site      │    crp │
@@ -88,33 +88,33 @@ r8> few |> join(clinics, by = "site", by_y = "clinic", how = "anti")
 ├───┼───────────┼───────────┼────────┤
 │ 1 │ p02       │ south     │   18.5 │
 └───┴───────────┴───────────┴────────┘
-r8> few |> join(clinics, by = "site", by_y = "clinic", must_match = "x")
+r8> few |> join(clinics, by = site, by_y = clinic, must_match = "x")
 1 row of `x` matches no row of `y`. [join_must_match]
-    few |> join(clinics, by = "site", by_y = "clinic", must_match = "x")
-                                                                    ^^^
+    few |> join(clinics, by = site, by_y = clinic, must_match = "x")
+                                                                ^^^
     Expected: every row of `x` matching a row of `y`, as `must_match` = "x" states
     Received: `site` = "south" in row 1
-  Suggestion: join(few, y = clinics, by = "site", by_y = "clinic", how = "anti") gives the rows of `x` that match no row of `y`
-r8> few |> join(clinics, by = "site")
+  Suggestion: join(few, y = clinics, by = site, by_y = clinic, how = "anti") gives the rows of `x` that match no row of `y`
+r8> few |> join(clinics, by = site)
 `by` names `site`, which is not a column of `y`, the table that is joined. [join_key_unknown]
-    few |> join(clinics, by = "site")
-                              ^^^^^^
+    few |> join(clinics, by = site)
+                              ^^^^
     Expected: the name of a column of `y`
     Received: site
   Suggestion: name the key of `y` in `by_y`, where its name differs from the one in `by`
 r8> # Two tables with a column of one name beside the key.
 r8> later = few |> set({crp: crp / 2})
 later: 4 rows × 3 columns
-r8> few |> join(later, by = ["id", "site"])
+r8> few |> join(later, by = [id, site])
 `y`, the table that is joined, has 1 column besides its keys with a name that `x` also has. [join_names]
-    few |> join(later, by = ["id", "site"])
+    few |> join(later, by = [id, site])
            ^^^^
     Expected: columns of `y` besides its keys with names that `x` does not have, or `suffix_y`
     Received: `crp`
-  Suggestion: join(few, y = later, by = ["id", "site"], suffix_y = "_y") appends `_y` to those names of `y`;
-              drop(later, columns = "crp") leaves those columns out of `y`;
+  Suggestion: join(few, y = later, by = [id, site], suffix_y = "_y") appends `_y` to those names of `y`;
+              drop(later, columns = crp) leaves those columns out of `y`;
               name in `by` each column of both tables that is a key
-r8> few |> join(later, by = ["id", "site"], suffix_y = "_later")
+r8> few |> join(later, by = [id, site], suffix_y = "_later")
 <raven table> 4 rows × 4 columns
 ┌───┬───────────┬───────────┬───────────┬───────────┐
 │   │ id        │ site      │       crp │ crp_later │
@@ -126,13 +126,13 @@ r8> few |> join(later, by = ["id", "site"], suffix_y = "_later")
 │ 3 │ p04       │ east      │      27.1 │     13.55 │
 │ 4 │ p06       │ north     │      33.4 │     16.70 │
 └───┴───────────┴───────────┴───────────┴───────────┘
-r8> few |> join(later, by = ["id", "site"], suffix_y = "")
+r8> few |> join(later, by = [id, site], suffix_y = "")
 With `suffix_y` = "", the result holds the name `crp` twice. [join_suffix_names]
-    few |> join(later, by = ["id", "site"], suffix_y = "")
-                                                       ^^
+    few |> join(later, by = [id, site], suffix_y = "")
+                                                   ^^
     Expected: a suffix after which every column of the result has a name of its own
     Received: `crp`
-r8> labs |> select(["site", "age", "id"]) |> sort(["site", "age"], descending = "age")
+r8> labs |> select([site, age, id]) |> sort([site, age], descending = age)
 <raven table> 8 rows × 3 columns
 ┌───┬───────────┬───────────┬───────────┐
 │   │ site      │       age │ id        │
@@ -148,10 +148,10 @@ r8> labs |> select(["site", "age", "id"]) |> sort(["site", "age"], descending = 
 │ 7 │ south     │        52 │ p08       │
 │ 8 │ south     │   missing │ p05       │
 └───┴───────────┴───────────┴───────────┘
-r8> labs |> sort("site", descending = "age")
+r8> labs |> sort(site, descending = age)
 `descending` names `age`, which `by` does not. [descending_not_in_by]
-    labs |> sort("site", descending = "age")
-                                      ^^^^^
+    labs |> sort(site, descending = age)
+                                    ^^^
     Expected: columns of `by`: `site`
     Received: the text "age"
 r8> labs |> sort([])
@@ -170,7 +170,7 @@ r8> labs |> sort([])
 │ 7 │ p07       │ east      │ 2026-01-20 │       6.0 │        35 │
 │ 8 │ p08       │ south     │ 2026-01-21 │      12.7 │        52 │
 └───┴───────────┴───────────┴────────────┴───────────┴───────────┘
-r8> labs |> set({is_old: age > 60}) |> summarize({n: n(), mean_crp: mean(crp, skip_missing = true)}, by = ["site", "is_old"])
+r8> labs |> set({is_old: age > 60}) |> summarize({n: n(), mean_crp: mean(crp, skip_missing = true)}, by = [site, is_old])
 <raven table> 7 rows × 4 columns
 ┌───┬───────────┬───────────┬─────────┬──────────┐
 │   │ site      │ is_old    │       n │ mean_crp │
@@ -185,7 +185,7 @@ r8> labs |> set({is_old: age > 60}) |> summarize({n: n(), mean_crp: mean(crp, sk
 │ 6 │ south     │ true      │       1 │     18.5 │
 │ 7 │ south     │ missing   │       1 │      9.8 │
 └───┴───────────┴───────────┴─────────┴──────────┘
-r8> labs |> summarize({mean_crp: mean(crp)}, by = "site")
+r8> labs |> summarize({mean_crp: mean(crp)}, by = site)
 <raven table> 3 rows × 2 columns
 ┌───┬───────────┬───────────┐
 │   │ site      │  mean_crp │
@@ -196,14 +196,14 @@ r8> labs |> summarize({mean_crp: mean(crp)}, by = "site")
 │ 2 │ north     │   missing │
 │ 3 │ south     │     13.67 │
 └───┴───────────┴───────────┘
-r8> labs |> summarize({n: n()}, by = "sites")
+r8> labs |> summarize({n: n()}, by = sites)
 `sites` is not a column of the table. [unknown_column]
-    labs |> summarize({n: n()}, by = "sites")
-                                     ^^^^^^^
+    labs |> summarize({n: n()}, by = sites)
+                                     ^^^^^
     Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
     Received: the text "sites"
   Suggestion: use the column `site`, whose name is nearest
-r8> labs |> summarize({n: n()}, by = "site")
+r8> labs |> summarize({n: n()}, by = site)
 <raven table> 3 rows × 2 columns
 ┌───┬───────────┬─────────┐
 │   │ site      │       n │
@@ -213,7 +213,7 @@ r8> labs |> summarize({n: n()}, by = "site")
 │ 2 │ north     │       3 │
 │ 3 │ south     │       3 │
 └───┴───────────┴─────────┘
-r8> labs |> set({share: crp / sum(crp, skip_missing = true)}) |> select(["id", "share"]) |> filter(share > 0.2)
+r8> labs |> set({share: crp / sum(crp, skip_missing = true)}) |> select([id, share]) |> filter(share > 0.2)
 1 of 8 rows was left out because `share` is missing in it.
   Suggestion: keep it with the condition `share > 0.2 || is_missing(share)`;
               leave it out without this message with the condition `share > 0.2 && !is_missing(share)`
@@ -226,7 +226,7 @@ r8> labs |> set({share: crp / sum(crp, skip_missing = true)}) |> select(["id", "
 │ 2 │ p06       │ 0.2990 │
 └───┴───────────┴────────┘
 r8> # A column keeps its type, and stores a number of the other kind that loses nothing.
-r8> labs |> set({age: 1.0}) |> select(["id", "age"]) |> filter(id == "p01")
+r8> labs |> set({age: 1.0}) |> select([id, age]) |> filter(id == "p01")
 Converted 1 column of the table.
   `age`: 8 whole doubles stored as integers [stored_as_integer]
 <raven table> 1 row × 2 columns
@@ -236,7 +236,7 @@ Converted 1 column of the table.
 ├───┼───────────┼─────────┤
 │ 1 │ p01       │       1 │
 └───┴───────────┴─────────┘
-r8> labs |> set({crp: age}) |> select(["id", "crp"]) |> filter(id == "p01")
+r8> labs |> set({crp: age}) |> select([id, crp]) |> filter(id == "p01")
 Converted 1 column of the table.
   `crp`: 8 integers stored as doubles [stored_as_double]
 <raven table> 1 row × 2 columns
@@ -258,23 +258,23 @@ r8> labs |> set({crp: null})
 `null` must be written `missing`. [rule_syntax]
     labs |> set({crp: null})
                       ^^^^
-r8> labs |> set({crp: missing}) |> select(["id", "crp"])
+r8> labs |> set({crp: missing}) |> select([id, crp])
 The table has 1 invalid column. [value_problems]
-    labs |> set({crp: missing}) |> select(["id", "crp"])
+    labs |> set({crp: missing}) |> select([id, crp])
             ^^^
   `crp` [column_type_changed]
     Expected: double [-Inf, Inf] or NaN, the column's type
     Received: a logical computed by the expression
   Suggestion: give the result a new name, such as `crp_new`, since a column keeps its type
-r8> labs |> set({age: "old"}) |> select(["id", "age"]) |> filter(id == "p01")
+r8> labs |> set({age: "old"}) |> select([id, age]) |> filter(id == "p01")
 The table has 1 invalid column. [value_problems]
-    labs |> set({age: "old"}) |> select(["id", "age"]) |> filter(id == "p01")
+    labs |> set({age: "old"}) |> select([id, age]) |> filter(id == "p01")
             ^^^
   `age` [column_type_changed]
     Expected: integer, the column's type
     Received: a character computed by the expression
   Suggestion: give the result a new name, such as `age_new`, since a column keeps its type
-r8> labs |> filter(crp > 10, n_threads = 2, verbosity = 0) |> select("id")
+r8> labs |> filter(crp > 10, n_threads = 2, verbosity = 0) |> select(id)
 <raven table> 4 rows × 1 column
 ┌───┬───────────┐
 │   │ id        │
@@ -364,22 +364,22 @@ r8> labs |> rename(["id", "crp"], ["patient"])
                                   ^^^^^^^^^^^
     Expected: 2 names, one for each column of `from`
     Received: 1 name
-r8> labs |> drop(["id", "site", "visit", "crp", "age"])
+r8> labs |> drop([id, site, visit, crp, age])
 <raven table> 8 rows × 0 columns
-r8> labs |> select(["crp", "crp"])
+r8> labs |> select([crp, crp])
 `columns` asks for column `crp` twice. [index_repeated]
-    labs |> select(["crp", "crp"])
-                   ^^^^^^^^^^^^^^
+    labs |> select([crp, crp])
+                   ^^^^^^^^^^
     Expected: each column once
     Received: the text "crp", at element 2
-r8> labs |> select("crpp")
+r8> labs |> select(crpp)
 `crpp` is not a column of the table. [unknown_column]
-    labs |> select("crpp")
-                   ^^^^^^
+    labs |> select(crpp)
+                   ^^^^
     Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
     Received: the text "crpp"
   Suggestion: use the column `crp`, whose name is nearest
-r8> labs |> filter(starts_with(id, "p0") && site != "north") |> select(["id", "site"])
+r8> labs |> filter(starts_with(id, "p0") && site != "north") |> select([id, site])
 <raven table> 5 rows × 2 columns
 ┌───┬───────────┬───────────┐
 │   │ id        │ site      │
@@ -399,10 +399,10 @@ r8> labs |> filter(crp > "10")
 `crp > "10"` must compare two numbers, two dates, or two date-times: `crp` is a number, and `"10"` is a string. [expression_problems]
     labs |> filter(crp > "10")
                    ^^^^^^^^^^
-r8> labs |> drop("crp", "age")
-`drop()` must take its columns as one list, not `"age"` apart. [call_arguments_unmatched]
-    labs |> drop("crp", "age")
-                        ^^^^^
+r8> labs |> drop(crp, age)
+`drop()` must take its columns as one list, not `age` apart. [call_arguments_unmatched]
+    labs |> drop(crp, age)
+                      ^^^
     Expected: one list of the names of columns
-    Received: the argument `"age"`
-  Suggestion: write `drop(["crp", "age"])`
+    Received: the argument `age`
+  Suggestion: write `drop([crp, age])`

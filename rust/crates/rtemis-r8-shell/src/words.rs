@@ -207,7 +207,7 @@ const OF_MANY_ROWS: [Word; 14] = [
     word(
         "n",
         "the number of rows",
-        "labs |> summarize({patients: n()}, by = \"site\")",
+        "labs |> summarize({patients: n()}, by = site)",
     )
     .note("It takes no argument.")
 .missing("It counts the rows with missing values too."),
@@ -220,7 +220,7 @@ const OF_MANY_ROWS: [Word; 14] = [
     word(
         "n_missing",
         "the number of missing values",
-        "labs |> summarize({unknown: n_missing(crp)}, by = \"site\")",
+        "labs |> summarize({unknown: n_missing(crp)}, by = site)",
     )
     .missing("It always gives a number, and takes no `skip_missing`."),
     word(
@@ -232,18 +232,18 @@ const OF_MANY_ROWS: [Word; 14] = [
     word(
         "sum",
         "the sum of the numbers",
-        "labs |> summarize({total: sum(crp, skip_missing = true)}, by = \"site\")",
+        "labs |> summarize({total: sum(crp, skip_missing = true)}, by = site)",
     )
     .note("If `skip_missing = true` leaves no value, the sum is 0."),
     word(
         "mean",
         "the mean of the numbers",
-        "labs |> summarize({mean_crp: mean(crp, skip_missing = true)}, by = \"site\")",
+        "labs |> summarize({mean_crp: mean(crp, skip_missing = true)}, by = site)",
     ),
     word(
         "median",
         "the number in the middle, when they are sorted",
-        "labs |> summarize({middle: median(crp, skip_missing = true)}, by = \"site\")",
+        "labs |> summarize({middle: median(crp, skip_missing = true)}, by = site)",
     )
     .note("Of an even count, it is the mean of the two in the middle."),
     word(
@@ -259,37 +259,37 @@ const OF_MANY_ROWS: [Word; 14] = [
     word(
         "sd",
         "the standard deviation of the numbers",
-        "labs |> summarize({spread: sd(crp, skip_missing = true)}, by = \"site\")",
+        "labs |> summarize({spread: sd(crp, skip_missing = true)}, by = site)",
     )
     .note("It divides by the count minus 1, so one number alone gives `missing`."),
     word(
         "variance",
         "the variance of the numbers",
-        "labs |> summarize({spread: variance(crp, skip_missing = true)}, by = \"site\")",
+        "labs |> summarize({spread: variance(crp, skip_missing = true)}, by = site)",
     )
     .note("It divides by the count minus 1, so one number alone gives `missing`."),
     word(
         "min",
         "the smallest number, or the earliest date",
-        "labs |> summarize({first_visit: min(visit)}, by = \"site\")",
+        "labs |> summarize({first_visit: min(visit)}, by = site)",
     )
     .note("Of several columns, it is the smallest of all their values. For each row, write `pmin()`."),
     word(
         "max",
         "the largest number, or the latest date",
-        "labs |> summarize({last_visit: max(visit)}, by = \"site\")",
+        "labs |> summarize({last_visit: max(visit)}, by = site)",
     )
     .note("Of several columns, it is the largest of all their values. For each row, write `pmax()`."),
     word(
         "first",
         "the value in the first row",
-        "labs |> sort(\"visit\") |> summarize({crp: first(crp)}, by = \"site\")",
+        "labs |> sort(visit) |> summarize({crp: first(crp)}, by = site)",
     )
     .missing("If that value is missing, so is the result. `skip_missing = true` takes the first one that is not."),
     word(
         "last",
         "the value in the last row",
-        "labs |> sort(\"visit\") |> summarize({crp: last(crp)}, by = \"site\")",
+        "labs |> sort(visit) |> summarize({crp: last(crp)}, by = site)",
     )
     .missing("If that value is missing, so is the result. `skip_missing = true` takes the last one that is not."),
 ];
@@ -565,7 +565,7 @@ const OF_EACH_ROW: [Word; 36] = [
 const EACH: Word = word(
     "each",
     "the columns that it selects, with one result for each",
-    "labs |> summarize({mean(each(\"crp\", \"age\"), skip_missing = true)})",
+    "labs |> summarize({mean(each(crp, age), skip_missing = true)})",
 )
 .note(
     "Without arguments it selects every column; with a type and a beginning, those that have both.",

@@ -229,8 +229,8 @@ mod tests {
             "crp = 1",
             "keys = [\"id\"]",
             &labs(),
-            "high = labs |> filter(crp > 10) |> select(\"id\")",
-            "join(labs, high, by = keys) |> filter(crp > @crp)",
+            "high = labs |> filter(crp > 10) |> select(id)",
+            "join(labs, high, by = @keys) |> filter(crp > @crp)",
             "labs",
         ]);
         let expected = [&[][..], &[], &[], &[2], &[0, 1, 2, 3], &[2]];

@@ -10,7 +10,7 @@
 //! cutoff = 10.0
 //! by_site = labs |>
 //!   filter(crp >= @cutoff) |>
-//!   sort(by = ["crp"])
+//!   sort(by = [crp])
 //! ```
 //!
 //! A statement ends at the end of its line, unless a bracket is open or the

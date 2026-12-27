@@ -194,16 +194,16 @@ const REFUSED: &[(&str, &str, &str, &str)] = &[
         "cutoff |> filter(crp > 1, x = cutoff)",
         "argument_repeated",
         "x = cutoff",
-        "The argument `x` must be given once.",
+        "The argument `x` must be given once, by its place or by its name.",
     ),
     (
-        "cutoff |> sort([\"crp\"], desc = [\"crp\"])",
+        "cutoff |> sort([crp], desc = [\"crp\"])",
         "call_arguments_unmatched",
         "desc = [\"crp\"]",
         "",
     ),
     (
-        "cutoff |> sort([\"crp\"], n_threads = 0)",
+        "cutoff |> sort([crp], n_threads = 0)",
         "value_problems_argument",
         "0",
         "",
@@ -322,14 +322,11 @@ fn a_refused_calculation_says_what_to_write() {
 fn a_refused_list_of_names_is_written_as_one() {
     for (text, suggestion) in [
         (
-            "sort([\"mean_crp\"], descending = true)",
-            "descending = \"mean_crp\"",
+            "sort([mean_crp], descending = true)",
+            "descending = mean_crp",
         ),
-        (
-            "sort([\"a\", \"b\"], descending = true)",
-            "descending = \"crp\"",
-        ),
-        ("sort(1)", "by = \"crp\""),
+        ("sort([a, b], descending = true)", "descending = crp"),
+        ("sort(1)", "by = site"),
     ] {
         let mut session = Session::new();
         run(&mut session, "labs = 0\nkeys = [\"a\"]")
@@ -342,50 +339,17 @@ fn a_refused_list_of_names_is_written_as_one() {
             "{shown}"
         );
         assert!(
-            shown.ends_with(&format!("Suggestion: write `{suggestion}`")),
+            shown.contains(&format!("Suggestion: write it as in `{suggestion}`")),
             "{shown}"
         );
     }
 }
 
-/// Names of columns without quotes are named in the refusal, which writes them right.
-#[test]
-fn a_column_without_quotes_is_named() {
-    for (text, headline, right) in [
-        (
-            "sort(site)",
-            "The column name `site` must be in double quotes.",
-            "\"site\"",
-        ),
-        (
-            "select([site, \"id\", crp])",
-            "The column names `site` and `crp` must be in double quotes.",
-            "[\"site\", \"id\", \"crp\"]",
-        ),
-        (
-            "select([site, crp, id])",
-            "The column names `site`, `crp`, and `id` must be in double quotes.",
-            "[\"site\", \"crp\", \"id\"]",
-        ),
-    ] {
-        let mut session = Session::new();
-        run(&mut session, "labs = 0").1.expect("a session");
-        let ran = run(&mut session, &format!("labs |> {text}")).1;
-        let error = ran.expect_err(text).error;
-        assert_eq!(error.headline, headline);
-        let shown = message_text(&error);
-        let suggestion = format!("Suggestion: write `{right}`");
-        assert!(shown.ends_with(&suggestion), "{shown}");
-    }
-}
-
-/// An argument given twice is answered by the call that gives it once, and a value that is
-/// no list of names by what the argument takes.
+/// An argument given twice is answered by the call that gives it once.
 #[test]
 fn a_refusal_shows_each_call_that_may_be_meant() {
     for (text, suggestion) in [
-        ("labs |> sort(labs)", "write `by = \"crp\"`"),
-        ("labs |> sort(keys, by = [\"a\"])", "write `sort(keys)`"),
+        ("labs |> sort(keys, by = [a])", "write `sort(keys)`"),
         (
             "labs |> filter(x = keys, rule = crp > 1)",
             "write `filter(rule = crp > 1)`",
@@ -530,7 +494,6 @@ fn a_column_with_a_dot_is_refused_with_its_right_form() {
     );
     run(&mut session, &read).1.expect("a table");
     let backticks = "must be in backticks, since it has a dot.";
-    let list = "must be in double quotes.";
     for (text, headline, right) in [
         (
             "iris |> filter(Sepal.Length > 7.5)",
@@ -550,7 +513,7 @@ fn a_column_with_a_dot_is_refused_with_its_right_form() {
         (
             "iris |> summarize({m: mean(Sepal.Length)}, by = site)",
             backticks,
-            "iris |> summarize({m: mean(`Sepal.Length`)}, by = \"site\")",
+            "iris |> summarize({m: mean(`Sepal.Length`)}, by = site)",
         ),
         (
             "iris |> draw_scatter(Sepal.Length, crp.max)",
@@ -564,18 +527,18 @@ fn a_column_with_a_dot_is_refused_with_its_right_form() {
         ),
         (
             "iris |> select(Sepal.Length)",
-            list,
-            "iris |> select(\"Sepal.Length\")",
+            backticks,
+            "iris |> select(`Sepal.Length`)",
         ),
         (
             "iris |> select([Sepal.Length, site])",
-            list,
-            "iris |> select([\"Sepal.Length\", \"site\"])",
+            backticks,
+            "iris |> select([`Sepal.Length`, site])",
         ),
         (
             "iris |> sort(by = Sepal.Length)",
-            list,
-            "iris |> sort(by = \"Sepal.Length\")",
+            backticks,
+            "iris |> sort(by = `Sepal.Length`)",
         ),
     ] {
         let failure = run(&mut session, text).1.expect_err(text);
@@ -588,10 +551,7 @@ fn a_column_with_a_dot_is_refused_with_its_right_form() {
         let (from, to) = (c.at.start as usize, c.at.end as usize);
         assert_eq!([&text[..from], &c.new, &text[to..]].concat(), right);
         let shown = message_text(&failure.error);
-        match headline == list {
-            true => assert!(shown.contains("\"Sepal.Length\""), "{shown}"),
-            false => assert!(shown.contains(right), "{shown}"),
-        }
+        assert!(shown.contains(right), "{shown}");
         run(&mut session, right).1.expect(right);
     }
     // A name with a dot that is no column.
@@ -621,17 +581,14 @@ fn a_count_of_rows_and_a_longer_name_have_their_edits() {
             "labs |> summarize({n: n()})",
         ),
         (
-            "labs |> summarize({n: count() + 1}, by = \"site\")",
-            "labs |> summarize({n: n() + 1}, by = \"site\")",
+            "labs |> summarize({n: count() + 1}, by = site)",
+            "labs |> summarize({n: n() + 1}, by = site)",
         ),
         (
             "labs |> filter(bill_length > 5)",
             "labs |> filter(bill_len > 5)",
         ),
-        (
-            "labs |> select(\"bill_length\")",
-            "labs |> select(\"bill_len\")",
-        ),
+        ("labs |> select(bill_length)", "labs |> select(bill_len)"),
     ] {
         let failure = run(&mut session, text).1.expect_err(text);
         let c = failure.correction.as_ref().expect(text);
@@ -669,7 +626,7 @@ fn a_join_says_that_a_sensitive_key_makes_a_raven() {
     session.give("x", Value::Table(x.unwrap().0));
     session.give("y", Value::Table(raven));
     let text = "secret = set(y, sensitive = {site: true})\n\
-                x |> join(secret, by = \"site\", how = \"inner\")";
+                x |> join(secret, by = site, how = \"inner\")";
     let (out, ran) = run(&mut session, text);
     assert!(ran.is_ok());
     let why = "The result is a raven: the key `site` is sensitive in `y`, and `t::Visits` does not declare it as sensitive.";

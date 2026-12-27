@@ -238,11 +238,10 @@ mod tests {
     #[test]
     fn layout_and_comments_are_no_change() {
         let before = "metadata {title: \"a\", goal: \"b\"}\n# %% one\nx = f(a, b = [1, 2])\n\
-                      labs |> filter(crp > 1) |> sort(\"crp\")\n";
+                      labs |> filter(crp > 1) |> sort(crp)\n";
         let now = "# why\nmetadata {\n  goal: \"b\", # c\n  title: \"a\",\n}\n\nx = f(\n  a,\n  \
-                   b = [1, 2], # d\n)\n# Two ----\nlabs |>\n  filter((crp > 1)) |>\n  sort('crp')\n";
-        let now = now.replace('\'', "\"");
-        let changed = changes(before, &now).expect("two scripts");
+                   b = [1, 2], # d\n)\n# Two ----\nlabs |>\n  filter((crp > 1)) |>\n  sort(crp)\n";
+        let changed = changes(before, now).expect("two scripts");
         assert!(changed.is_empty(), "{changed:?}");
     }
 

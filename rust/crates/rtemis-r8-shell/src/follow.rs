@@ -331,7 +331,7 @@ mod tests {
             "labs |> filter(crp > @n)",
             "labs |> select(n)",
             "labs |> set({a: crp * @n}, unit = {a: n})",
-            "labs |> join(labs, by = \"id\") |> type_of()",
+            "labs |> join(labs, by = id) |> type_of()",
             "m = n * 2\n[1, m]",
             "write_table(labs, n)",
             "labs |> filter(no_column > 1)",
@@ -403,22 +403,16 @@ mod tests {
                 "labs |> filter(n_beds > 1)",
                 "expression_problems: n_beds -> `n beds`",
             ),
-            (
-                "labs |> sort(\"crpp\")",
-                "unknown_column: \"crpp\" -> \"crp\"",
-            ),
+            ("labs |> sort(crpp)", "unknown_column: crpp -> crp"),
             (
                 "labs |> set({twice: crp * 2}) |> filter(twce > 5)",
                 "expression_problems: twce -> twice",
             ),
             (
-                "labs |> summarize({m: mean(crp)}, by = \"idd\")",
-                "unknown_column: \"idd\" -> \"id\"",
+                "labs |> summarize({m: mean(crp)}, by = idd)",
+                "unknown_column: idd -> id",
             ),
-            (
-                "labs |> join(sites, by = \"nam\")",
-                "join_key_unknown: \"nam\"",
-            ),
+            ("labs |> join(sites, by = nam)", "join_key_unknown: nam"),
             // The types are those of the first lines.
             ("late |> filter(n == \"x\")", ""),
             ("late |> filter(n == \"x\" && m > 1)", ""),
@@ -428,11 +422,11 @@ mod tests {
             ),
             ("late |> set({m: n == \"x\"}) |> filter(mm)", ""),
             (
-                "late |> select(each(base_type = \"integer\")) |> sort(\"n\")",
+                "late |> select(each(base_type = \"integer\")) |> sort(n)",
                 "",
             ),
             (
-                "late |> select(each(base_type = \"character\")) |> sort(\"n\")",
+                "late |> select(each(base_type = \"character\")) |> sort(n)",
                 "",
             ),
             // What is not read, or is refused by a run alone, has no columns.
@@ -456,7 +450,10 @@ mod tests {
         assert_eq!(at("read_table(\"l"), ["\"labs.csv\"", "\"late.csv\""]);
         assert_eq!(at("read_table(\"mo"), ["\"more/"]);
         assert_eq!(at("read_table(\"//host/"), [""; 0]);
-        assert_eq!(at("read_table(\"labs.csv\") |> sort(\"n"), ["\"n beds\""]);
+        assert_eq!(
+            at("read_table(\"labs.csv\") |> sort(n"),
+            ["`n beds`", "n_threads = "]
+        );
     }
 
     /// A type of the first cells stays marked through names and steps.
@@ -465,8 +462,8 @@ mod tests {
         let folder = Arc::new(Folder::new("steps"));
         let mut session = Session::following().with_files(folder);
         let text = "labs = read_table(\"labs.csv\")\nsites = read_table(\"sites.csv\")\nlate = read_table(\"late.csv\")\n\
-                    labs |> join(sites |> select(\"id\"), by = \"id\") |> set({m: crp * 2})\n\
-                    labs |> select(\"id\")\nall = late |> sort(\"n\")\nall |> filter(m > 1)\ntype_of(all)";
+                    labs |> join(sites |> select(id), by = id) |> set({m: crp * 2})\n\
+                    labs |> select(id)\nall = late |> sort(n)\nall |> filter(m > 1)\ntype_of(all)";
         let shown = |f: Followed| format!("{} {:?}", f.type_line(), f.guessed);
         let statements = statements(text);
         let found: Vec<_> = (statements.iter())
@@ -494,7 +491,7 @@ mod tests {
 
     /// A selection of columns by their types.
     const BY_TYPE: &str =
-        "labs |> summarize({N: n(), mean(each(base_type = \"double\"))}, by = \"site\")";
+        "labs |> summarize({N: n(), mean(each(base_type = \"double\"))}, by = site)";
 
     /// A selection by type of a file that the start holds whole has its columns, and one
     /// of a larger file is a table of unknown columns.
@@ -521,7 +518,7 @@ mod tests {
                 "table, ? rows × ? columns",
             ),
             (
-                [late, "late |> ", numbers, " |> sort(\"n\")"].concat(),
+                [late, "late |> ", numbers, " |> sort(n)"].concat(),
                 "table, ? rows × ? columns",
             ),
             (
@@ -533,7 +530,7 @@ mod tests {
                 "type",
             ),
             (
-                [late, "x = late |> ", numbers, "\nx |> sort(\"n\")"].concat(),
+                [late, "x = late |> ", numbers, "\nx |> sort(n)"].concat(),
                 "",
             ),
         ] {
@@ -552,18 +549,15 @@ mod tests {
         assert!(session.run(&read, &mut Transcript::default()).is_ok());
         let typed = session.without_rows(100);
         for (text, expected) in [
-            (
-                "labs |> select([\"id\", \"crp\"])",
-                "table, 8 rows × 2 columns",
-            ),
+            ("labs |> select([id, crp])", "table, 8 rows × 2 columns"),
             ("labs", "table, 8 rows × 5 columns"),
-            ("sort(labs, by)", "table, 8 rows × 5 columns"),
+            ("sort(labs, @by)", "table, 8 rows × 5 columns"),
             (
-                "labs |> filter(crp > 1) |> sort(\"id\")",
+                "labs |> filter(crp > 1) |> sort(id)",
                 "table, ? rows × 5 columns",
             ),
             (
-                "labs |> join(labs, by = \"id\", suffix_y = \"_y\")",
+                "labs |> join(labs, by = id, suffix_y = \"_y\")",
                 "table, ? rows × 9 columns",
             ),
             (
@@ -615,10 +609,10 @@ mod tests {
             ("quantile(crp, ‸", "quantile", "p"),
             ("coalesce(crp, 1.0, ‸", "coalesce", "values"),
             ("n(‸", "n", ""),
-            ("labs |> select(each(\"crp\", ‸", "each", "names"),
+            ("labs |> select(each(crp, ‸", "each", "names"),
             ("labs |> select(each(starts_with = ‸", "each", "starts_with"),
             ("labs |> sort([\"a\", ‸])", "sort", "by"),
-            ("labs |> sort(\"a\", descending = ‸)", "sort", "descending"),
+            ("labs |> sort(a, descending = ‸)", "sort", "descending"),
             ("labs |> filter(crp > 1, ‸)", "filter", ""),
             ("join(labs |> filter(a), ‸", "join", "y"),
         ] {

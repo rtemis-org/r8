@@ -4,7 +4,7 @@ r8> labs = read_table("labs.csv")
 labs: 8 rows × 5 columns
 r8> sites = read_table("sites.csv")
 sites: 3 rows × 3 columns
-r8> labs |> filter(visit >= "2026-01-16") |> select(["id", "visit"])
+r8> labs |> filter(visit >= "2026-01-16") |> select([id, visit])
 <raven table> 4 rows × 2 columns
 ┌───┬───────────┬────────────┐
 │   │ id        │ visit      │
@@ -15,7 +15,7 @@ r8> labs |> filter(visit >= "2026-01-16") |> select(["id", "visit"])
 │ 3 │ p07       │ 2026-01-20 │
 │ 4 │ p08       │ 2026-01-21 │
 └───┴───────────┴────────────┘
-r8> labs |> summarize({n: n(), first: min(visit), last: max(visit)}, by = "site")
+r8> labs |> summarize({n: n(), first: min(visit), last: max(visit)}, by = site)
 <raven table> 3 rows × 4 columns
 ┌───┬───────────┬─────────┬────────────┬────────────┐
 │   │ site      │       n │ first      │ last       │
@@ -34,9 +34,9 @@ r8> labs |> filter(site in ["north", "east"] && !is_missing(crp)) |> summarize({
 │ 1 │    4.2 │   33.4 │
 └───┴────────┴────────┘
 r8> # Each value beside the mean of its site.
-r8> from_mean = labs |> set({diff: crp - mean(crp, skip_missing = true)}, by = "site")
+r8> from_mean = labs |> set({diff: crp - mean(crp, skip_missing = true)}, by = site)
 from_mean: 8 rows × 6 columns
-r8> from_mean |> select(["id", "diff"])
+r8> from_mean |> select([id, diff])
 <raven table> 8 rows × 2 columns
 ┌───┬───────────┬───────────┐
 │   │ id        │      diff │
@@ -61,17 +61,17 @@ r8> labs |> filter(crp > 1000)
 │ id        │ site      │ visit │    crp │     age │
 │ character │ character │ date  │ double │ integer │
 └───────────┴───────────┴───────┴────────┴─────────┘
-r8> sites |> join(labs, by = "site")
+r8> sites |> join(labs, by = site)
 3 keys of `x` match more than one row of `y`. [join_relationship]
-    sites |> join(labs, by = "site")
+    sites |> join(labs, by = site)
              ^^^^
     Expected: each row of `x` matching at most one row of `y`, as `relationship` = "many_to_one" states
     Received: `site` = "north", first in row 1 of `x`, matches rows 1, 3, and 6 of `y`
-  Suggestion: join(sites, y = labs, by = "site", relationship = "many_to_many") admits rows of `x` that match several rows of `y`;
+  Suggestion: join(sites, y = labs, by = site, relationship = "many_to_many") admits rows of `x` that match several rows of `y`;
               add to `by` another column that both tables have, such as a date, so that each row matches only one
-r8> seen = sites |> join(labs, by = "site", how = "inner", relationship = "one_to_many")
+r8> seen = sites |> join(labs, by = site, how = "inner", relationship = "one_to_many")
 seen: 8 rows × 7 columns
-r8> seen |> select(["city", "id"]) |> sort("id")
+r8> seen |> select([city, id]) |> sort(id)
 <raven table> 8 rows × 2 columns
 ┌───┬───────────┬───────────┐
 │   │ city      │ id        │
@@ -86,7 +86,7 @@ r8> seen |> select(["city", "id"]) |> sort("id")
 │ 7 │ Riga      │ p07       │
 │ 8 │ Rome      │ p08       │
 └───┴───────────┴───────────┘
-r8> labs |> sort("crp") |> select("crp")
+r8> labs |> sort(crp) |> select(crp)
 <raven table> 8 rows × 1 column
 ┌───┬───────────┐
 │   │       crp │
@@ -102,7 +102,7 @@ r8> labs |> sort("crp") |> select("crp")
 │ 7 │      33.4 │
 │ 8 │   missing │
 └───┴───────────┘
-r8> labs |> summarize({n(), mean(crp)}, by = "site")
+r8> labs |> summarize({n(), mean(crp)}, by = site)
 <raven table> 3 rows × 3 columns
 ┌───┬───────────┬─────────┬───────────┐
 │   │ site      │       n │  crp_mean │
@@ -121,7 +121,7 @@ r8> labs |> summarize({n: n(), mean(each(base_type = "double"), skip_missing = t
 ├───┼─────────┼──────────┤
 │ 1 │       8 │    15.96 │
 └───┴─────────┴──────────┘
-r8> labs |> set({log(crp)}) |> select(["id", "crp_log"])
+r8> labs |> set({log(crp)}) |> select([id, crp_log])
 <raven table> 8 rows × 2 columns
 ┌───┬───────────┬───────────┐
 │   │ id        │   crp_log │
@@ -175,10 +175,10 @@ r8> labs |> summarize({mean(crp), mean(crp)})
     labs |> summarize({mean(crp), mean(crp)})
                                   ^^^^^^^^^
   Suggestion: write `new_name: mean(crp)`, with a name that says what it holds
-r8> labs |> summarize({sum(crp)}, by = "crp_sum")
+r8> labs |> summarize({sum(crp)}, by = crp_sum)
 An entry must have a name that no column of `by` has, not `crp_sum`. [expression_problems]
-    labs |> summarize({sum(crp)}, by = "crp_sum")
-                       ^^^^^^^^
+    labs |> summarize({sum(crp)}, by = crp_sum)
+                                       ^^^^^^^
 r8> labs |> summarize({mean(site)})
 `site_mean` cannot be computed: `site` must be a number, not a string. [expression_problems]
     labs |> summarize({mean(site)})
@@ -204,16 +204,13 @@ An entry without a name must be a call of one function, not `if crp > 10 { "high
 r8> keys = "site"
 keys: "site"
 r8> labs |> summarize({n: n()}, by = keys)
-<raven table> 3 rows × 2 columns
-┌───┬───────────┬─────────┐
-│   │ site      │       n │
-│   │ character │ integer │
-├───┼───────────┼─────────┤
-│ 1 │ east      │       2 │
-│ 2 │ north     │       3 │
-│ 3 │ south     │       3 │
-└───┴───────────┴─────────┘
-r8> labs |> filter(crp > 20) |> select("id")
+`keys` is not a column of the table. [unknown_column]
+    labs |> summarize({n: n()}, by = keys)
+                                     ^^^^
+    Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
+    Received: the text "keys"
+  Suggestion: write `summarize({n: n()}, by = @keys)` for the value that you named `keys`
+r8> labs |> filter(crp > 20) |> select(id)
 1 of 8 rows was left out because `crp` is missing in it.
   Suggestion: keep it with the condition `crp > 20 || is_missing(crp)`;
               leave it out without this message with the condition `crp > 20 && !is_missing(crp)`
@@ -229,12 +226,54 @@ r8> labs |> summarize({n: n()}, by = 1)
 `by` must be a name of a column or a list of names, not `1`. [argument_form]
     labs |> summarize({n: n()}, by = 1)
                                      ^
-  Suggestion: write `by = "crp"`
-r8> labs |> summarize({mean(each(exclude = crp))})
-`exclude` of `each()` must be a string or a list of strings, not `crp`. [rule_syntax]
-    labs |> summarize({mean(each(exclude = crp))})
-                                 ^^^^^^^^^^^^^
-  Suggestion: write `"crp"`
+  Suggestion: write it as in `by = site`
+r8> labs |> summarize({n_missing(each(exclude = [id, site, visit]))})
+<raven table> 1 row × 2 columns
+┌───┬───────────────┬───────────────┐
+│   │ crp_n_missing │ age_n_missing │
+│   │       integer │       integer │
+├───┼───────────────┼───────────────┤
+│ 1 │             1 │             1 │
+└───┴───────────────┴───────────────┘
+r8> labs |> summarize({n_missing(each(crp, "age"))}, by = "site")
+<raven table> 3 rows × 3 columns
+┌───┬───────────┬───────────────┬───────────────┐
+│   │ site      │ crp_n_missing │ age_n_missing │
+│   │ character │       integer │       integer │
+├───┼───────────┼───────────────┼───────────────┤
+│ 1 │ east      │             0 │             0 │
+│ 2 │ north     │             1 │             0 │
+│ 3 │ south     │             0 │             1 │
+└───┴───────────┴───────────────┴───────────────┘
+r8> labs |> summarize({n: n()}, by = ["site"])
+<raven table> 3 rows × 2 columns
+┌───┬───────────┬─────────┐
+│   │ site      │       n │
+│   │ character │ integer │
+├───┼───────────┼─────────┤
+│ 1 │ east      │       2 │
+│ 2 │ north     │       3 │
+│ 3 │ south     │       3 │
+└───┴───────────┴─────────┘
+r8> labs |> summarize({n: n()}, by = @keys)
+<raven table> 3 rows × 2 columns
+┌───┬───────────┬─────────┐
+│   │ site      │       n │
+│   │ character │ integer │
+├───┼───────────┼─────────┤
+│ 1 │ east      │       2 │
+│ 2 │ north     │       3 │
+│ 3 │ south     │       3 │
+└───┴───────────┴─────────┘
+r8> labs |> summarize({mean(each(exclude = 1))})
+`exclude` of `each()` must be the name of a column or a list of names, not `1`. [rule_syntax]
+    labs |> summarize({mean(each(exclude = 1))})
+                                 ^^^^^^^^^^^
+r8> labs |> sort(crp, descending = true)
+`descending` must be a name of a column or a list of names, not `true`. [argument_form]
+    labs |> sort(crp, descending = true)
+                                   ^^^^
+  Suggestion: write it as in `descending = crp`, where `descending` lists the columns that go from high to low
 r8> labs |> filter(crp > 20, verbosity = 0) |> select(["id", each(base_type = "double")])
 <raven table> 2 rows × 2 columns
 ┌───┬───────────┬────────┐
@@ -253,7 +292,7 @@ r8> labs |> filter(crp > 20, verbosity = 0) |> drop(each(starts_with = ["v", "a"
 │ 1 │ p04       │ east      │   27.1 │
 │ 2 │ p06       │ north     │   33.4 │
 └───┴───────────┴───────────┴────────┘
-r8> labs |> filter(crp > 20, verbosity = 0) |> select([each(base_type = "integer"), "crp", keys, each()])
+r8> labs |> filter(crp > 20, verbosity = 0) |> select([each(base_type = "integer"), "crp", @keys, each()])
 <raven table> 2 rows × 5 columns
 ┌───┬─────────┬────────┬───────────┬───────────┬────────────┐
 │   │     age │    crp │ site      │ id        │ visit      │
@@ -262,13 +301,29 @@ r8> labs |> filter(crp > 20, verbosity = 0) |> select([each(base_type = "integer
 │ 1 │      70 │   27.1 │ east      │ p04       │ 2026-01-15 │
 │ 2 │      66 │   33.4 │ north     │ p06       │ 2026-01-19 │
 └───┴─────────┴────────┴───────────┴───────────┴────────────┘
+r8> labs |> filter(crp > 20, verbosity = 0) |> select([each(base_type = "integer"), crp, keys, each()])
+`keys` is not a column of the table. [unknown_column]
+    labs |> filter(crp > 20, verbosity = 0) |> select([each(base_type = "integer"), crp, keys, each()])
+                                                                                         ^^^^
+    Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
+    Received: the text "keys", at element 3
+  Suggestion: write `@keys` for the value that you named `keys`
 r8> labs |> select([id, each(base_type = "double")])
-`columns` at position 1 must be the name of one column or an each(), not `id`. [not_select_item]
-    labs |> select([id, each(base_type = "double")])
-                    ^^
-    Expected: the name of one column, or an each(), such as each(base_type = "double")
-    Received: `id`
-  Suggestion: columns = ["id", each(base_type = "double")] selects these columns
+<raven table> 8 rows × 2 columns
+┌───┬───────────┬───────────┐
+│   │ id        │       crp │
+│   │ character │    double │
+│   │           │ 1 missing │
+├───┼───────────┼───────────┤
+│ 1 │ p01       │       4.2 │
+│ 2 │ p02       │      18.5 │
+│ 3 │ p03       │   missing │
+│ 4 │ p04       │      27.1 │
+│ 5 │ p05       │       9.8 │
+│ 6 │ p06       │      33.4 │
+│ 7 │ p07       │       6.0 │
+│ 8 │ p08       │      12.7 │
+└───┴───────────┴───────────┘
 r8> labs |> select(["id", 3, each()])
 `columns` at position 2 must be the name of one column or an each(), not `3`. [not_select_item]
     labs |> select(["id", 3, each()])
@@ -281,16 +336,16 @@ r8> labs |> select([["id", "crp"], each()])
                     ^^^^^^^^^^^^^
     Expected: the name of one column, or an each(), such as each(base_type = "double")
     Received: `["id", "crp"]`
-  Suggestion: columns = ["id", "crp", each()] selects these columns
+  Suggestion: columns = [id, crp, each()] selects these columns
 r8> pair = ["id", "site"]
 pair: 2 values
 r8> labs |> select([pair, each(base_type = "double")])
-`columns` at position 1 must be the name of one column or an each(), not `pair`. [not_select_item]
+`pair` is not a column of the table. [unknown_column]
     labs |> select([pair, each(base_type = "double")])
                     ^^^^
-    Expected: the name of one column, or an each(), such as each(base_type = "double")
-    Received: `pair`
-  Suggestion: columns = ["id", "site", each(base_type = "double")] selects these columns
+    Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
+    Received: the text "pair", at element 1
+  Suggestion: write `@pair` for the value that you named `pair`
 r8> labs |> select(["idd", each(base_type = "double")])
 `idd` is not a column of the table. [unknown_column]
     labs |> select(["idd", each(base_type = "double")])
@@ -326,15 +381,16 @@ r8> labs |> drop(["id", "id", each()])
 r8> labs |> drop(each())
 <raven table> 8 rows × 0 columns
 r8> labs |> select([crp > 1, each()])
-`crp` must name a value that the session holds. [session_value_unknown]
+`columns` at position 1 must be the name of one column or an each(), not `crp > 1`. [not_select_item]
     labs |> select([crp > 1, each()])
-                    ^^^
-  Suggestion: give the name a value on a line before this one
+                    ^^^^^^^
+    Expected: the name of one column, or an each(), such as each(base_type = "double")
+    Received: `crp > 1`
 r8> labs |> sort(["id", each()])
 `by` must be a name of a column or a list of names. [argument_form]
     labs |> sort(["id", each()])
                  ^^^^^^^^^^^^^^
-  Suggestion: write `by = "crp"`
+  Suggestion: write it as in `by = site`
 r8> 3 |> select(each())
 The value before `|>` must be a table, not `3`. [argument_form]
     3 |> select(each())

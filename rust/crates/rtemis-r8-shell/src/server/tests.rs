@@ -275,10 +275,10 @@ fn a_fix_writes_the_corrected_line_in_its_place() {
         ("(labs |> nrow())", "|>", "labs |> nrow()", "labs |> nrow()"),
         ("my.table = 5", "my.table", "my_table = 5", "my_table = 5"),
         (
-            "labs = $\nlabs.drop(\"id\")",
+            "labs = $\nlabs.drop(id)",
             "drop",
-            "labs |> drop(\"id\")",
-            "labs = $\nlabs |> drop(\"id\")",
+            "labs |> drop(id)",
+            "labs = $\nlabs |> drop(id)",
         ),
         (
             "filter(labs, col(\"crp\") > 10)",
@@ -499,13 +499,13 @@ fn the_help_stands_beside_a_function_and_in_its_call() {
         assert!(help.contains(part), "{help}");
     }
     assert_eq!((start, end), (8, 14));
-    let (help, start, end) = hover("labs |> sort(\"crp\", descen‸ding = \"crp\")").expect("a help");
+    let (help, start, end) = hover("labs |> sort(crp, descen‸ding = \"crp\")").expect("a help");
     assert_eq!(
         help,
         "- `descending`: the columns of `by` to order from high to low: \
          a name of a column or a list of names\n"
     );
-    assert_eq!((start, end), (20, 30));
+    assert_eq!((start, end), (18, 28));
     let (help, ..) = shown("read_‸table(\"labs.csv\")", true).expect("a help");
     assert!(
         help.contains("[All 14 arguments](command:r8.openHelp?"),
@@ -565,7 +565,7 @@ fn the_help_stands_beside_a_function_and_in_its_call() {
     ] {
         assert_eq!(hover(text), None, "{text}");
     }
-    let (d, at) = marked("labs |> sort(\"crp\", descending = ‸");
+    let (d, at) = marked("labs |> sort(crp, descending = ‸");
     let help = writing::call_help(&d, at).expect("a call");
     let of = &help.signatures[0];
     assert!(of.label.starts_with("sort(by, descending"), "{}", of.label);
@@ -767,7 +767,7 @@ fn the_columns_of_a_file_arrive_beside_the_answers() {
     assert_eq!(editor.errors(), none(3));
     is_told(&editor);
     // A pipeline of several lines has one type, at its end, and that of `type_of()` is `type`.
-    let text = "labs = read_table(\"labs.csv\")\nlabs |> # é\n  sort(\"id\") |> select(\"id\") |>\n  \
+    let text = "labs = read_table(\"labs.csv\")\nlabs |> # é\n  sort(id) |> select(id) |>\n  \
                 set({m: 1})\ntype_of(labs)\n";
     editor.change(4, text);
     let end = Position {

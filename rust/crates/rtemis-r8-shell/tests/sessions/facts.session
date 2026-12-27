@@ -1,6 +1,6 @@
 The facts of columns: a unit, a description, and the column that a text was read into.
 
-r8> labs = read_table("labs.csv", verbosity = 0) |> select(["id", "crp"])
+r8> labs = read_table("labs.csv", verbosity = 0) |> select([id, crp])
 labs: 8 rows × 2 columns
 r8> labs = set(labs, unit = {crp: "mg/L"}, description = {crp: "C-reactive protein"})
 labs: 8 rows × 2 columns, in place of its earlier value
@@ -97,7 +97,7 @@ r8> labs |> set(unit = {crp: mg/L})
     labs |> set(unit = {crp: mg/L})
                        ^^^^^^^^^^^
   Suggestion: write `unit = {crp: "mg/L"}`
-r8> labs |> set(unit = {crp: scale}) |> select("crp") |> filter(crp > 60)
+r8> labs |> set(unit = {crp: scale}) |> select(crp) |> filter(crp > 60)
 1 of 8 rows was left out because `crp` is missing in it.
   Suggestion: keep it with the condition `crp > 60 || is_missing(crp)`;
               leave it out without this message with the condition `crp > 60 && !is_missing(crp)`
@@ -163,7 +163,7 @@ The sensitive columns `crp` and `half` must be left out of a file that other pro
                 ^^^^
     Expected: a table without sensitive columns
     Received: a raven of 8 rows and 3 columns
-  Suggestion: drop(kept, columns = ["crp", "half"]) gives a table that can be written;
+  Suggestion: drop(kept, columns = [crp, half]) gives a table that can be written;
               set(kept, sensitive = {crp: false, half: false}) gives a table that can be written with every column
 r8> write_table(set(kept, sensitive = {crp: false, half: false}), "kept.csv")
 Wrote 8 rows × 3 columns to kept.csv (csv, 106 B).
@@ -210,9 +210,9 @@ r8> set(hidden, sensitive = {crp: false}) |> filter(crp > 30, verbosity = 0)
 │ 3 │ p06       │   66.8 │ <sensitive> │
 └───┴───────────┴────────┴─────────────┘
 set(x, sensitive = {crp_text: false}) shows the values of `crp_text`
-r8> secret = set(labs, sensitive = {id: true}) |> select("id")
+r8> secret = set(labs, sensitive = {id: true}) |> select(id)
 secret: 8 rows × 1 column
-r8> labs |> join(secret, by = "id", how = "inner") |> filter(crp > 30, verbosity = 0)
+r8> labs |> join(secret, by = id, how = "inner") |> filter(crp > 30, verbosity = 0)
 <raven table> 3 rows × 2 columns
 ┌───┬─────────────┬────────┐
 │   │ id          │    crp │
