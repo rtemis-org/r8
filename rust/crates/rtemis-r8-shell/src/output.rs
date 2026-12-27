@@ -1,5 +1,7 @@
 //! What a session gives its host: values and messages.
 
+use std::path::Path;
+
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::{Diagnostic, Severity};
 use rtemis_r8::problem::{Syntax, and_list};
@@ -23,6 +25,14 @@ pub trait Sink {
     /// Another message of a statement that runs. The error that ends a text is
     /// the [`crate::Failure`] of [`crate::Session::run`].
     fn message(&mut self, message: &Diagnostic, at: SourceSpan);
+
+    /// The statements that follow are those of `text`, which the file at the absolute path
+    /// `path` holds without a byte-order mark. They are until [`crate::Session::run_file`]
+    /// returns, also where one of them fails; a sink that takes other statements afterwards
+    /// forgets the file then.
+    fn script(&mut self, path: &Path, text: &str) {
+        let _ = (path, text);
+    }
 
     /// The statement ran whole, after its outputs. Its entry is the last one in the log of
     /// `session`, which holds the value of its name.

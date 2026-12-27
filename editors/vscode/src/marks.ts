@@ -40,8 +40,9 @@ type Session = {
   source?: Sent;
 };
 
-/** A statement that drew a chart, in the text `uri`, which the number `id` tells from others. */
-type Drawer = { uri: string; first: number; last: number; id: number };
+/** A statement that drew a chart, in the text `uri`, which the number `id` tells from others.
+ * `text` is the statement as it drew last. */
+type Drawer = { uri: string; first: number; last: number; text: string; id: number };
 
 /** What stands at the end of the line `line`. */
 export type Shown = {
@@ -106,20 +107,36 @@ export class Marks<T> {
    * the text that `terminal` runs. It is the same for each run of the statement, in any
    * terminal, after edits of the text and after a reset. A statement has none where it was
    * typed in the terminal. */
-  drawer(terminal: T, lines: Statement["lines"]): string | undefined {
+  drawer(terminal: T, lines: Statement["lines"], text: string): string | undefined {
     const { source } = this.#sessionOf(terminal);
     const [first, last] = lines?.map((line) => source?.at[line]) ?? [];
     if (source === undefined || first === undefined || last === undefined) {
       return undefined;
     }
     const { uri } = source;
-    let found = this.#drawers.find((d) => d.uri === uri && d.first <= last && first <= d.last);
+    const found = this.#drawers.find((d) => d.uri === uri && d.first <= last && first <= d.last);
+    return this.#draws(found, { uri, first, last, text });
+  }
+
+  /** What tells the statement `text` at the lines `lines` of the file `uri`, which `:run`
+   * reads, from others. A file can change where no editor shows it, so that another
+   * statement stands at the lines of an earlier one: only the same text at the same lines
+   * is the same statement. */
+  drawerOfFile(uri: string, [first, last]: [number, number], text: string): string {
+    const isSame = (d: Drawer) => d.uri === uri && d.first === first && d.last === last && d.text === text;
+    const found = this.#drawers.find(isSame);
+    // No two statements stand at one line.
+    this.#drawers = this.#drawers.filter((d) => d === found || d.uri !== uri || d.last < first || last < d.first);
+    return this.#draws(found, { uri, first, last, text });
+  }
+
+  /** The number of the statement `found`, which stands at `place`, or of a new one there. */
+  #draws(found: Drawer | undefined, place: Omit<Drawer, "id">): string {
+    const drawer = Object.assign(found ?? { id: ++this.#drawerCount }, place);
     if (found === undefined) {
-      found = { uri, first, last, id: ++this.#drawerCount };
-      this.#drawers.push(found);
+      this.#drawers.push(drawer);
     }
-    Object.assign(found, { first, last });
-    return String(found.id);
+    return String(drawer.id);
   }
 
   /** Moves what stands in `uri` through its edits, after which it has these lines. */

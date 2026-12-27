@@ -9,6 +9,7 @@
 use std::cell::RefCell;
 use std::io::{self, BufReader, Read, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, SyncSender, channel, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -265,9 +266,16 @@ impl Channel {
     }
 
     /// Gives the editor `chart` to draw under `title`, or opens it in the browser where no
-    /// editor listens; `lines` are those of the statement in the input. Gives what the prompt
-    /// says under the line of the chart.
-    fn draw(&mut self, chart: &Chart, title: &str, lines: Option<Json>) -> Option<String> {
+    /// editor listens. The statement stands at the lines `lines` of the input, or in the file
+    /// `script`, given by its path and the lines there. Gives what the prompt says under the
+    /// line of the chart.
+    fn draw(
+        &mut self,
+        chart: &Chart,
+        title: &str,
+        lines: Option<Json>,
+        script: Option<Json>,
+    ) -> Option<String> {
         if self.queue.is_none() {
             return self.pages.show(chart);
         }
@@ -285,6 +293,7 @@ impl Channel {
             json!({
                 "input": input,
                 "lines": lines,
+                "script": script,
                 "title": title,
                 "document": document,
             })
@@ -409,7 +418,9 @@ impl Sink for Told<'_> {
         }
         let title = &self.text[at.start as usize..at.end as usize];
         if let Value::Chart(chart) = value
-            && let Some(told) = self.channel.draw(chart, title, Some(lines(self.text, at)))
+            && let Some(told) = self
+                .channel
+                .draw(chart, title, Some(lines(self.text, at)), None)
         {
             print_message(told);
         }
@@ -434,13 +445,17 @@ impl Sink for Told<'_> {
 pub struct Ran<'a> {
     pub terminal: Terminal,
     pub channel: &'a mut Channel,
+    /// The path and the text of the file, once it is read.
+    pub script: Option<(PathBuf, String)>,
 }
 
 impl Sink for Ran<'_> {
     fn value(&mut self, value: &Value, at: SourceSpan) {
         self.terminal.value(value, at);
-        if let Value::Chart(chart) = value
-            && let Some(told) = self.channel.draw(chart, &chart.to_string(), None)
+        if let (Value::Chart(chart), Some((path, text))) = (value, &self.script)
+            && let title = &text[at.start as usize..at.end as usize]
+            && let script = json!({"path": path.display().to_string(), "lines": lines(text, at)})
+            && let Some(told) = self.channel.draw(chart, title, None, Some(script))
         {
             print_message(told);
         }
@@ -452,6 +467,10 @@ impl Sink for Ran<'_> {
 
     fn message(&mut self, message: &Diagnostic, at: SourceSpan) {
         self.terminal.message(message, at);
+    }
+
+    fn script(&mut self, path: &Path, text: &str) {
+        self.script = Some((path.to_path_buf(), text.to_string()));
     }
 }
 
@@ -985,13 +1004,35 @@ mod tests {
         let chart = &told[chart.expect("a chart")];
         assert_eq!(chart["input"], 2);
         assert_eq!(
-            (&chart["lines"], &chart["title"]),
-            (&json!([1, 1]), &json!(call))
+            (&chart["lines"], &chart["script"], &chart["title"]),
+            (&json!([1, 1]), &Json::Null, &json!(call))
         );
         let document: Json =
             serde_json::from_str(chart["document"].as_str().expect("a text")).expect("a document");
         assert_eq!(document["type"], "scatter");
         assert_eq!(document["data"]["columns"]["age"], json!([40, 52]));
+        // A chart of a file that fails after it, and then one of the prompt.
+        let script = editor.folder.join("draw.r8");
+        let drawn = "labs |>\n  draw_scatter(age, crp)";
+        let read = format!("labs = read_table({:?})", file.display().to_string());
+        std::fs::write(&script, format!("\u{feff}{read}\n\n{drawn}\nnowhere\n")).expect("a file");
+        editor.enter(&format!(":run \"{}\"", script.display()));
+        editor.enter(call);
+        let mut charts = std::iter::repeat_with(|| next(&mut stream))
+            .filter(|(method, _)| method == "r8/chart")
+            .map(|(_, told)| told);
+        let of_file = charts.next().expect("the chart of the file");
+        let place = json!({"path": script, "lines": [2, 3]});
+        assert_eq!(
+            (&of_file["lines"], &of_file["script"], &of_file["title"]),
+            (&Json::Null, &place, &json!(drawn))
+        );
+        let of_prompt = charts.next().expect("the chart of the prompt");
+        assert_eq!(
+            (&of_prompt["lines"], &of_prompt["script"]),
+            (&json!([0, 0]), &Json::Null)
+        );
+        drop(charts);
         close(stream);
     }
 

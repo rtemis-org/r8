@@ -22,6 +22,9 @@ export type Statement = {
 export type Drawn = {
   input: number;
   lines: [number, number] | null;
+  /** The file that `:run` reads, and the lines of the statement in it, from 0. */
+  script?: { path: string; lines: [number, number] } | null;
+  /** The text of the statement. */
   title?: string;
   document: string;
 };

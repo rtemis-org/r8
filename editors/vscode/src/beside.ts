@@ -1,6 +1,7 @@
 // What stands beside the last line of each statement: the type of what it gives before it
 // runs, and its result once it has run, both at one place.
 
+import { normalize } from "node:path";
 import * as vscode from "vscode";
 import { InlayHintRefreshRequest, type LanguageClient, type Middleware } from "vscode-languageclient/node";
 import type { Channel } from "./channel.ts";
@@ -83,10 +84,14 @@ export class Besides implements vscode.Disposable {
     this.#marks.send(terminal, text, document.uri.toString(), isWhole ? line : undefined);
   }
 
-  /** What tells the statement that draws a chart in `terminal`, at the lines `lines` of its
-   * input, from other statements of scripts. */
-  drawer(terminal: vscode.Terminal, lines: Drawn["lines"]): string | undefined {
-    return this.#marks.drawer(terminal, lines);
+  /** What tells the statement in `terminal` that drew a chart from other statements of
+   * scripts. */
+  drawer(terminal: vscode.Terminal, { lines, script, title = "" }: Drawn): string | undefined {
+    if (script) {
+      const uri = vscode.Uri.file(normalize(script.path)).toString();
+      return this.#marks.drawerOfFile(uri, script.lines, title);
+    }
+    return this.#marks.drawer(terminal, lines, title);
   }
 
   /** Forgets the texts that wait for `terminal`, which do not run. */
