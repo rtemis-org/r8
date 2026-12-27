@@ -336,6 +336,15 @@ test_that("a table column keeps its zone, and rbind() refuses another", {
   )) {
     e <- expect_error(do.call(rbind, pair), class = "r8_error_bind_column")
     expect_match(conditionMessage(e), "zone", fixed = TRUE)
+    bound <- do.call(
+      rbind,
+      lapply(pair, \(x) suppressMessages(suggested(e, x)))
+    )
+    expect_identical(attr(bound$t, "tzone"), attr(pair[[1L]]$t, "tzone"))
+    expect_identical(
+      as.numeric(bound$t),
+      unlist(lapply(pair, \(x) as.numeric(x$t)))
+    )
   }
   # An unset zone is one zone, written "" or left absent.
   empty <- r8to_raven(data.frame(t = .POSIXct(1, tz = "")))

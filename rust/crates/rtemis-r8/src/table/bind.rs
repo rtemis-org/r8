@@ -87,6 +87,7 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
             column: names[i].as_ref().to_string(),
             differs: Box::new(differs),
             sensitive: sensitive(i),
+            declared: declared(names[i].as_ref()).is_some(),
         })
     };
     let owned = |k: usize, i: usize| type_of(k, i).map(Cow::into_owned);
@@ -417,6 +418,7 @@ mod tests {
             column,
             differs,
             sensitive,
+            ..
         }) = refused
         else {
             panic!("a refusal of a column: {refused:?}");

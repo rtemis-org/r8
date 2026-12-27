@@ -79,7 +79,10 @@ fn kind(n: &Node) -> Shown {
             return Shown::Class(x.value_type().name().name.to_string());
         }
         Node::Held(_) => return Shown::Class("Vec".into()),
-        Node::Other(class) => return Shown::Class(class.clone()),
+        Node::Other(class, None) => return Shown::Class(class.clone()),
+        Node::Other(class, Some(cells)) => {
+            return Shown::Cells(Box::new([class.clone(), cells.clone()]));
+        }
     })
 }
 
@@ -170,7 +173,7 @@ impl<'a> JsonNode<'a> for Ref<'a> {
             Node::Bytes(_) => "bytes",
             Node::List(_) | Node::Array(_) => "an array",
             Node::Dict(_) => "an object",
-            Node::Surrogate | Node::Held(_) | Node::Other(_) => "an object of another class",
+            Node::Surrogate | Node::Held(_) | Node::Other(..) => "an object of another class",
         })
     }
     fn f64_slice(self) -> Option<&'a [f64]> {

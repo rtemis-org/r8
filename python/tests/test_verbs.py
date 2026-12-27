@@ -3,6 +3,7 @@
 import datetime
 import inspect
 import logging
+import zoneinfo
 from collections.abc import Iterator
 from typing import Any, assert_type
 
@@ -414,6 +415,74 @@ def test_the_calls_that_a_refusal_suggests_run() -> None:
     # No call gives factors of other levels one order.
     other = x.set(types={"a": lo_hi, "b": r8.type_factor(["hi", "top"], ordered=True)})
     assert "Suggestion" not in raised(r8.ValidationError, other.unpivot, ["a", "b"])
+
+
+def test_the_calls_that_a_refused_bind_suggests_give_tables_that_bind() -> None:
+    def table(**columns: Any) -> r8.Table:
+        make: Any = Labs
+        return make(
+            id=["a", "b", "c"], age=[40.0, 71.5, 66.0], crp=[1.0] * 3, **columns
+        )
+
+    def at(zone: str) -> r8.Table:
+        when = datetime.datetime(2026, 1, 1, 12, tzinfo=zoneinfo.ZoneInfo(zone))
+        return table(w=[when] * 3)
+
+    whole, part = table(v=[1, 2, 3]), table(v=[1.5, 2.5, 3.5])
+    bounded = part.set(types={"v": r8.type_double(min=0.0)})
+    for pair in [
+        (whole, part),
+        (part, whole),
+        (bounded, part),
+        (whole, bounded),
+        (at("UTC"), at("Europe/Athens")),
+    ]:
+        text = raised(r8.ValidationError, r8.bind, pair)
+        assert r8.bind([suggested(text, x) for x in pair]).rows == 6, text
+    # No call makes one type of texts and numbers.
+    text = raised(r8.ValidationError, r8.bind, [whole, table(v=["a", "b", "c"])])
+    assert "Suggestion" not in text
+
+
+def test_texts_for_an_open_factor_name_the_call_that_states_the_levels() -> None:
+    x = labs().set({"site": '"a"'})
+    for ordered in (False, True):
+        openly = {"site": r8.type_factor_open(ordered=ordered)}
+        text = raised(r8.ValidationError, x.set, types=openly)
+        assert "Received: a character vector" in text
+        code = text.split("Suggestion: ")[1].split(" makes")[0]
+        levels = eval(code.replace("...", '["a", "b"]'), {"r8": r8, "x": x})
+        assert "open" in repr(levels.set(types=openly))
+    # Numbers are no levels.
+    text = raised(r8.ValidationError, x.set, types={"age": r8.type_factor_open()})
+    assert "Suggestion" not in text
+
+
+def test_an_array_of_datetime64_is_refused_with_the_list_to_give() -> None:
+    make: Any = Labs
+    given = {"id": ["a", "b"], "age": [1.0, 2.0], "crp": [1.0, 2.0]}
+    x = make(**given)
+    for unit, of, last in [
+        ("D", "dates", datetime.date(2026, 1, 2)),
+        ("s", "date-times", datetime.datetime(2026, 1, 2)),
+        ("ns", "date-times, without the digits", datetime.datetime(2026, 1, 2)),
+    ]:
+        for texts in (["2026-01-01", "2026-01-02"], ["NaT", "2026-01-02"]):
+            w = np.array(texts, dtype=f"datetime64[{unit}]")
+            one = raised(r8.ValidationError, make, **given, w=w)
+            two = raised(r8.ValidationError, x.set, {"w": w})
+            for text in (one, two):
+                assert f"a `ndarray` of `datetime64[{unit}]`" in text
+                assert f"gives a list of its {of}" in text
+            code = one.split("Suggestion: `")[1].split("`")[0]
+            assert make(**given, w=eval(code, {"w": w}))["w"][1] == last
+
+
+def test_no_object_is_refused_in_the_words_of_the_json_form() -> None:
+    make: Any = Labs
+    for w in [np.ones(1, complex), 3.0, "a", {"a": 1}, object(), None, labs()]:
+        text = raised(r8.ValidationError, make, id=["a"], age=[1.0], crp=[1.0], w=w)
+        assert "$" not in text and "`w`" in text
 
 
 class Amounts(r8.Table, namespace="verbs_two", open=True):
