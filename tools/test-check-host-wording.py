@@ -126,6 +126,18 @@ def main() -> int:
         if got != want:
             print(f"test-check-host-wording: the line {line!r} gives {got}, not {want}")
             failed += 1
+    # A `raise` of Python that passes on the error being handled words nothing.
+    raises = [
+        ('    raise ValueError("")', True),
+        ("    raise error from None", True),
+        ("    raise", False),
+        ("    raise  ", False),
+    ]
+    for line, want in raises:
+        got = bool(guard.RAISE["python"].search(line))
+        if got != want:
+            print(f"test-check-host-wording: the line {line!r} gives {got}, not {want}")
+            failed += 1
     return 1 if failed else 0
 
 

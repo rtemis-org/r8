@@ -14,11 +14,13 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use rtemis_r8::Error;
 use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::call::CallExpr;
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::diagnostic::messages::class_statement::{
     ColumnsNotDict, RenamePairs, TablesNotList,
 };
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, value_refusal};
+use rtemis_r8::diagnostic::relations::{NamedArgument, arguments_unmatched};
 use rtemis_r8::ir::Logic;
 use rtemis_r8::memory::MemoryLimit;
 use rtemis_r8::metadata::ColumnKind;
@@ -526,6 +528,55 @@ fn unpivot(x: &Table, a: &Arguments<'_, '_>, settings: &Settings) -> PyResult<Do
         };
         x.unpivot(&call, settings)
     }))
+}
+
+/// The value `x` of an argument as a call writes it: a text, a number, a logical value,
+/// `None`, or a list of texts. A column has the values of a table and is none of them.
+fn literal(x: &Bound<'_, PyAny>) -> Option<CallExpr> {
+    if x.is_none() {
+        Some(CallExpr::Nothing)
+    } else if x.is_instance_of::<PyBool>() {
+        x.extract().ok().map(CallExpr::Logical)
+    } else if x.is_instance_of::<PyInt>() {
+        x.extract().ok().map(CallExpr::Integer)
+    } else if x.is_instance_of::<PyFloat>() {
+        x.extract().ok().map(CallExpr::Double)
+    } else if x.is_instance_of::<PyString>() {
+        x.extract().ok().map(CallExpr::Text)
+    } else {
+        let texts: Vec<String> = x.cast::<PyList>().ok()?.extract().ok()?;
+        Some(CallExpr::Vector(
+            texts.into_iter().map(CallExpr::Text).collect(),
+        ))
+    }
+}
+
+/// `(function, parameters, keyword, named) -> TypeError`: the refusal of a call of
+/// `function` whose arguments `named` have names that it does not take. `parameters` are
+/// its parameters by position or by name, and `keyword` those by name alone.
+#[pyfunction]
+pub fn refuse_arguments(
+    py: Python<'_>,
+    function: &str,
+    parameters: Vec<String>,
+    keyword: Vec<String>,
+    named: Vec<(String, Bound<'_, PyAny>)>,
+) -> PyResult<()> {
+    let named = named.into_iter().map(|(name, x)| {
+        Ok(NamedArgument {
+            name,
+            value: literal(&x),
+            class: x.get_type().name()?.to_string(),
+        })
+    });
+    let named = named.collect::<PyResult<Vec<_>>>()?;
+    let relation = arguments_unmatched(function, parameters, keyword, named, &PythonSyntax);
+    let d = Diagnostic::refusal(&relation, &PythonSyntax);
+    Err(exception::<PyTypeError>(
+        py,
+        &d.code,
+        d.render(&PythonSyntax),
+    ))
 }
 
 /// The table that the method `verb` of the table `x` makes with the arguments

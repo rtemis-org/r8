@@ -55,6 +55,41 @@ pub(super) fn factor(codes: &[i32], levels: &[&str]) -> OwnedColumn {
     OwnedColumn::Factor(made.expect("a factor"))
 }
 
+/// The numbers that rtemis.draw draws of the data set `aml`, those of `quantity` for the
+/// group `group` of the chart `chart`, `None` for a missing one: `bench/charts.R` writes them.
+pub(super) fn drawn_in_r(chart: &str, group: &str, quantity: &str) -> Vec<Option<f64>> {
+    let of = [chart, group, quantity];
+    let mut lines = include_str!("chart/rtemis_draw.tsv").lines();
+    let line = lines.find(|l| l.split('\t').take(3).eq(of));
+    let values = line.expect("a line of the chart").split('\t').skip(3);
+    values
+        .map(|v| (v != "missing").then(|| v.parse().expect("a number")))
+        .collect()
+}
+
+/// The remissions of acute myelogenous leukemia of Miller (1981), the data set `aml` of R's
+/// package survival.
+pub(super) fn remissions() -> Table {
+    let weeks = [
+        9, 13, 13, 18, 23, 28, 31, 34, 45, 48, 161, 5, 5, 8, 8, 12, 16, 23, 27, 30, 33, 43, 45,
+    ];
+    let relapsed = [
+        1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1,
+    ];
+    let arms: Vec<i32> = (0..23).map(|i| if i < 11 { 1 } else { 2 }).collect();
+    let unit = ColumnFacts {
+        unit: Some("wk".into()),
+        ..Default::default()
+    };
+    let relapsed = LogicalColumn::new(relapsed.to_vec().into()).expect("logical values");
+    let columns = vec![
+        ("weeks", integers(&weeks)),
+        ("relapsed", OwnedColumn::Logical(relapsed)),
+        ("arm", factor(&arms, &["Maintained", "Nonmaintained"])),
+    ];
+    table(columns, vec![unit])
+}
+
 pub(super) fn labs() -> Table {
     let unit = ColumnFacts {
         unit: Some("mg/L".into()),
@@ -76,7 +111,7 @@ pub(super) fn text(s: &str) -> Literal {
     Literal::Character(s.into())
 }
 
-fn list(of: &[&str]) -> Literal {
+pub(super) fn list(of: &[&str]) -> Literal {
     Literal::List(of.iter().map(|s| text(s)).collect())
 }
 

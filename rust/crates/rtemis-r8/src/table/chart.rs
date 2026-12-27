@@ -33,6 +33,8 @@ pub const MOST_GROUPS: usize = 100;
 /// The most categories of a chart of bars. The page zooms into as many, and draws no
 /// readable label for more.
 pub const MOST_CATEGORIES: usize = 1000;
+/// The most points beside the boxes of a box plot.
+pub const MOST_BOX_POINTS: u64 = 10_000;
 /// The milliseconds of a day.
 const DAY: f64 = 86_400_000.0;
 
@@ -46,16 +48,19 @@ pub enum ChartKind {
     Histogram,
     /// Bars of a number for each category, or of the count of its rows.
     Bars,
+    /// A box of the quartiles of numbers for each category.
+    Boxes,
     /// Curves of the part of the rows that an event has not reached, by time.
     Survival,
 }
 
 impl ChartKind {
     /// Every kind.
-    pub const ALL: [ChartKind; 4] = [
+    pub const ALL: [ChartKind; 5] = [
         ChartKind::Scatter,
         ChartKind::Histogram,
         ChartKind::Bars,
+        ChartKind::Boxes,
         ChartKind::Survival,
     ];
 
@@ -70,6 +75,7 @@ impl ChartKind {
             ChartKind::Scatter => "draw_scatter",
             ChartKind::Histogram => "draw_histogram",
             ChartKind::Bars => "draw_bar",
+            ChartKind::Boxes => "draw_boxplot",
             ChartKind::Survival => "draw_survival",
         }
     }
@@ -80,6 +86,7 @@ impl ChartKind {
             ChartKind::Scatter => "R8::draw_scatter",
             ChartKind::Histogram => "R8::draw_histogram",
             ChartKind::Bars => "R8::draw_bar",
+            ChartKind::Boxes => "R8::draw_boxplot",
             ChartKind::Survival => "R8::draw_survival",
         }
     }
@@ -90,6 +97,7 @@ impl ChartKind {
             ChartKind::Scatter => "scatter",
             ChartKind::Histogram => "histogram",
             ChartKind::Bars => "bar",
+            ChartKind::Boxes => "boxplot",
             ChartKind::Survival => "survival",
         }
     }
@@ -100,6 +108,7 @@ impl ChartKind {
             ChartKind::Scatter => ("point", "points"),
             ChartKind::Histogram => ("value", "values"),
             ChartKind::Bars => ("bar", "bars"),
+            ChartKind::Boxes => ("value", "values"),
             ChartKind::Survival => ("row", "rows"),
         }
     }
@@ -111,6 +120,7 @@ impl ChartKind {
             ChartKind::Scatter => &options::SCATTER,
             ChartKind::Histogram => &options::HISTOGRAM,
             ChartKind::Bars => &options::BARS,
+            ChartKind::Boxes => &options::BOXES,
             ChartKind::Survival => &options::SURVIVAL,
         }
     }
@@ -121,6 +131,7 @@ impl ChartKind {
             ChartKind::Scatter => 3,
             ChartKind::Histogram => 2,
             ChartKind::Bars => 3,
+            ChartKind::Boxes => 3,
             ChartKind::Survival => 3,
         }
     }
@@ -130,7 +141,8 @@ impl ChartKind {
 /// columns.
 ///
 /// `{}` writes one line, such as `scatter of crp by age, 1,204 points`,
-/// `histogram of crp by site, 1,204 values`, `bar chart of rows by site and sex, 6 bars`, or
+/// `histogram of crp by site, 1,204 values`, `bar chart of rows by site and sex, 6 bars`,
+/// `box plot of crp by site, 1,204 values`, or
 /// `survival of months by arm, 240 rows`.
 ///
 /// [`Table::draw()`]: crate::table::owned::Table::draw
@@ -168,11 +180,33 @@ pub(crate) enum Data {
         /// The column whose values are times, with the edges in milliseconds.
         time: Option<String>,
     },
+    /// The boxes of the values of each name along the axis, and of each level beside it.
+    Boxes {
+        names: Vec<String>,
+        levels: Option<Vec<String>>,
+        cells: Vec<BoxCell>,
+    },
     /// The survival curve of each group of rows.
     Curves {
         curves: Vec<Curve>,
         risk: Option<Risk>,
     },
+}
+
+/// A box, of one value at least.
+#[derive(Debug)]
+pub(crate) struct BoxCell {
+    /// The position of its name along the axis, and that of its level.
+    pub name: usize,
+    pub level: usize,
+    /// The end of the lower whisker, the quartiles, and the end of the upper whisker.
+    pub stats: [f64; 5],
+    /// The number of its values, the least and the greatest, and the mean.
+    pub n: u64,
+    pub range: (f64, f64),
+    pub mean: f64,
+    /// The values that have a point of their own, each with its row in the table, from 0.
+    pub points: Vec<(u32, f64)>,
 }
 
 /// The survival curve of a group of rows, or of every row, which has no name. The vectors
@@ -226,7 +260,7 @@ pub(crate) enum Role {
 
 impl Chart {
     /// `chart -> number`: the points or the bars that it draws, the values that the bars
-    /// of a histogram count, or the rows that survival curves estimate.
+    /// of a histogram count or a box plot draws, or the rows that survival curves estimate.
     pub fn points(&self) -> u64 {
         self.0.points
     }
@@ -235,6 +269,9 @@ impl Chart {
     /// `{"type", "data", "config"}`. The data of a scatter are
     /// `{"columns", "levels", "types"}`, and those of a histogram
     /// `{"edges", "samples": [{"name", "n", "counts"}]}`, with `types` where the edges are times.
+    /// Those of a box plot are `{"variables", "levels", "cells": [{"variable", "level", "stats",
+    /// "n", "range", "mean", "points": [{"value", "id", "index"}]}]}`, with the ends of the
+    /// whiskers and the quartiles in `stats`, and the row of a point, from 1, in `id`.
     /// Those of survival curves are `{"curves": [{"name", "time", "survival", "lower", "upper",
     /// "n_censor", "n_risk"}]}`, with `"risk": {"time", "counts"}` for the table under them.
     ///
@@ -258,6 +295,11 @@ impl Chart {
                 samples,
                 time,
             } => bins(edges, samples, time.as_deref(), &mut w),
+            Data::Boxes {
+                names,
+                levels,
+                cells,
+            } => boxes(names, levels.as_deref(), cells, &mut w),
             Data::Curves { curves, risk } => curves_of(curves, risk.as_ref(), &mut w),
         }
         w.key("config");
@@ -368,6 +410,58 @@ fn list(numbers: impl IntoIterator<Item = Option<f64>>, w: &mut Writer<String>) 
     w.end_array();
 }
 
+/// Writes the names along the axis, the levels, and the boxes.
+fn boxes(names: &[String], levels: Option<&[String]>, cells: &[BoxCell], w: &mut Writer<String>) {
+    let texts = |of: &[String], w: &mut Writer<String>| {
+        w.begin_array();
+        of.iter().for_each(|t| w.string(t));
+        w.end_array();
+    };
+    w.begin_object();
+    w.key("variables");
+    texts(names, w);
+    if let Some(levels) = levels {
+        w.key("levels");
+        texts(levels, w);
+    }
+    w.key("cells");
+    w.begin_array();
+    for c in cells {
+        w.begin_object();
+        w.key("variable");
+        w.string(&names[c.name]);
+        if let Some(levels) = levels {
+            w.key("level");
+            w.string(&levels[c.level]);
+        }
+        w.key("stats");
+        list(c.stats.map(Some), w);
+        w.key("n");
+        w.number(c.n as f64);
+        w.key("range");
+        list([Some(c.range.0), Some(c.range.1)], w);
+        w.key("mean");
+        number(Some(c.mean), w);
+        w.key("points");
+        w.begin_array();
+        for &(row, value) in &c.points {
+            let row = u64::from(row) + 1;
+            w.begin_object();
+            w.key("value");
+            number(Some(value), w);
+            w.key("id");
+            w.string(&row.to_string());
+            w.key("index");
+            w.number(row as f64);
+            w.end_object();
+        }
+        w.end_array();
+        w.end_object();
+    }
+    w.end_array();
+    w.end_object();
+}
+
 /// Writes survival curves and the table under them.
 fn curves_of(curves: &[Curve], risk: Option<&Risk>, w: &mut Writer<String>) {
     let whole = |n: &u64| Some(*n as f64);
@@ -422,6 +516,7 @@ impl fmt::Display for Chart {
         let names = |of: &[String]| and_list(&of.iter().map(name).collect::<Vec<_>>());
         let kind = match chart.kind {
             ChartKind::Bars => "bar chart",
+            ChartKind::Boxes => "box plot",
             kind => kind.name(),
         };
         match &chart.of[..] {

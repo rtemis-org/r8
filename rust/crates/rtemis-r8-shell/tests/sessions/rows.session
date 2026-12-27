@@ -214,3 +214,10 @@ r8> labs |> summarize({r: cor(age, crp, site)})
 `r` cannot be computed: `coefficient` of `cor()` must be "pearson" or "spearman", not `site`. [expression_problems]
     labs |> summarize({r: cor(age, crp, site)})
                           ^^^^^^^^^^^^^^^^^^^
+r8> labs |> pairwise_cor([age, crp], method = "spearman", use = "complete.obs")
+2 arguments of the call match no parameter of `pairwise_cor()`. [call_arguments_unmatched]
+    labs |> pairwise_cor([age, crp], method = "spearman", use = "complete.obs")
+                                     ^^^^^^^^^^^^^^^^^^^
+    Expected: arguments of `x` and `columns` by position or by name, and of `coefficient`, `skip_missing`, `n_threads`, and `verbosity` by their full names
+    Received: the arguments `method = "spearman"` and `use = "complete.obs"`
+  Suggestion: write `pairwise_cor([age, crp], coefficient = "spearman", skip_missing = true)`

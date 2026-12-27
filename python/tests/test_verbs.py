@@ -1,6 +1,7 @@
 """The methods of a table that make a table of another."""
 
 import datetime
+import inspect
 import logging
 from collections.abc import Iterator
 from typing import Any, assert_type
@@ -164,7 +165,9 @@ def test_pairwise_cor_refuses_other_columns_and_other_words() -> None:
     raised(TypeError, x.pairwise_cor, ["age", "bmi"], skip_missing="yes")
     # The arguments of `pandas.DataFrame.corr()`.
     text = raised(TypeError, x.pairwise_cor, ["age", "bmi"], method="spearman")
-    assert "write `coefficient = 'spearman'`" in text
+    assert 'write `coefficient="spearman"`' in text
+    text = raised(TypeError, x.pairwise_cor, ["age", "bmi"], use="complete.obs")
+    assert "write `skip_missing=True`" in text
 
 
 def test_cor_gives_one_correlation_for_each_group() -> None:
@@ -187,6 +190,42 @@ def test_cor_gives_one_correlation_for_each_group() -> None:
         assert f"write `{written}`" in raised(
             r8.ValidationError, x.summarize, {"r": text}
         )
+
+
+def test_an_unknown_argument_is_refused_with_the_parameter_to_use() -> None:
+    x = labs()
+    text = raised(TypeError, x.pairwise_cor, ["age", "bmi"], method="spearman")
+    assert '`coefficient="spearman"`' in text
+    text = raised(TypeError, x.join, x, on=["id", "age"], unmatched="keep")
+    assert '`by=["id", "age"]`' in text
+    assert '`by="id"`' in raised(TypeError, x.deduplicate, subset="id")
+    assert "`skip_missing=True`" in raised(TypeError, x.pairwise_cor, [], skip_mis=True)
+    text = raised(TypeError, x.select, "id", verbosty=0)
+    assert "use the parameter `verbosity`" in text
+    text = raised(TypeError, x.filter, "age > 1", other=x)
+    assert "<Labs>" in text and "40" not in text and "`self`" not in text
+    assert "<Vec>" in raised(TypeError, x.sort, "id", other=x["id"])
+    for value, shown in {None: "None", 0.5: "0.5", 2: "2", "é": '"é"'}.items():
+        assert f"`other={shown}`" in raised(TypeError, x.sort, "id", other=value)
+    assert "<list>" in raised(TypeError, x.sort, "id", other=["a"] * 6)
+    raised(TypeError, r8.bind, [x], colums="id")
+    raised(TypeError, r8.convert, x, Labs, strict=True)
+
+
+def test_other_errors_of_a_call_pass_as_they_are() -> None:
+    x = labs()
+    call: Any = x.select
+    with pytest.raises(TypeError, match="missing 1 required positional argument"):
+        call(verbosity=0)
+    with pytest.raises(TypeError, match="positional argument"):
+        call("id", "age")
+    raised(TypeError, x.deduplicate, by=3)
+    assert list(inspect.signature(r8.Table.select).parameters) == [
+        "self",
+        "columns",
+        "verbosity",
+    ]
+    assert r8.Table.select.__doc__
 
 
 def test_n_distinct_counts_the_values_of_a_calculation() -> None:

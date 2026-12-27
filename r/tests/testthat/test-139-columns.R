@@ -1120,6 +1120,16 @@ test_that("r8pairwise_cor() gives R's correlation of each pair of columns", {
     'write `coefficient = "spearman"`',
     fixed = TRUE
   )
+  expect_error(
+    r8pairwise_cor(x, names, use = "complete.obs"),
+    "write `skip_missing = TRUE`",
+    fixed = TRUE
+  )
+  expect_error(
+    r8pairwise_cor(x, names, use = "everything"),
+    "leave `use` out",
+    fixed = TRUE
+  )
   refuses(
     r8pairwise_cor(x, names, coefficient = "kendall"),
     "value_problems_argument"
