@@ -741,6 +741,95 @@
       }
     },
     {
+      "id": "among-the-rows-given",
+      "description": "The rows given alone are read, in any order.",
+      "op": "rows_at_extremes",
+      "type": "tab::Series",
+      "input": {
+        "$length": 8,
+        "x": [
+          5.0,
+          null,
+          1.0,
+          9.0,
+          1.0,
+          9.0,
+          "NaN",
+          3.0
+        ],
+        "n": [
+          null,
+          7,
+          7,
+          7,
+          2,
+          8,
+          0,
+          null
+        ],
+        "day": [
+          "2026-01-02",
+          "2026-01-01",
+          null,
+          "2026-03-01",
+          "2026-03-01",
+          "2025-12-31",
+          "2026-01-01",
+          "2026-01-05"
+        ],
+        "grade": [
+          "mid",
+          "low",
+          null,
+          "high",
+          "low",
+          "high",
+          "mid",
+          "mid"
+        ],
+        "site": [
+          "b",
+          "b",
+          "b",
+          "a",
+          "a",
+          "a",
+          "b",
+          null
+        ],
+        "half": [
+          1,
+          1,
+          1,
+          1,
+          2,
+          2,
+          2,
+          2
+        ]
+      },
+      "options": {
+        "columns": [
+          "x"
+        ],
+        "by": [
+          "site"
+        ],
+        "among": [
+          7,
+          0,
+          4
+        ]
+      },
+      "expect": {
+        "rows": [
+          0,
+          4,
+          7
+        ]
+      }
+    },
+    {
       "id": "a-factor-without-an-order",
       "description": "A factor whose levels have no order is refused.",
       "op": "rows_at_extremes",

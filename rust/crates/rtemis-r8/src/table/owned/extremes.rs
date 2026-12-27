@@ -50,10 +50,12 @@ impl Extremes {
 }
 
 impl Table {
-    /// `(table, columns, by) -> positions`: the rows in which one of `columns` has its
+    /// `(table, columns, by, among) -> positions`: the rows in which one of `columns` has its
     /// lowest or its highest cell among the rows of a group, by their positions from 0, in
     /// order and each once. The rows with equal cells in the columns `by` are a group,
-    /// and without `by` the table is one. [`Table::take()`] gives the rows.
+    /// and without `by` the table is one. `among` holds the positions of the rows that are
+    /// read, such as those that a filter keeps, and is `None` for every row.
+    /// [`Table::take()`] gives the rows.
     ///
     /// Of several rows with the same extreme cell, the first is given. A missing cell and
     /// `NaN` are neither lowest nor highest, so a group whose cells are all one of these
@@ -61,15 +63,16 @@ impl Table {
     /// date-times have an order, and an ordered factor has that of its levels.
     ///
     /// The refusals: a name that no column has or that an argument repeats; a column of
-    /// logicals or texts, or a factor without an order, in `columns`; and the memory of
-    /// the groups.
+    /// logicals or texts, or a factor without an order, in `columns`; a position of
+    /// `among` that the table lacks; and the memory of the groups.
     pub fn rows_at_extremes(
         &self,
         columns: &[&str],
         by: &[&str],
+        among: Option<&[u32]>,
         settings: &Settings,
     ) -> Result<Vec<u32>, Error> {
-        self.at_extremes(columns, by, settings)
+        self.at_extremes(columns, by, among, settings)
             .map_err(|why| why.of_call(FUNCTION, self))
     }
 
@@ -78,6 +81,7 @@ impl Table {
         &self,
         columns: &[&str],
         by: &[&str],
+        among: Option<&[u32]>,
         settings: &Settings,
     ) -> Result<Vec<u32>, TableError> {
         let at = columns_at(self.names(), columns, "columns")?;
@@ -91,16 +95,23 @@ impl Table {
                 }));
             }
         }
+        self.has_rows(among.unwrap_or_default(), "among")?;
         let rows = self.rows();
         let budget = Budget::new(FUNCTION, settings.memory_limit);
-        // A mark for each row, and at most as many positions.
-        let budget = budget.holding(PICKED, bytes(rows as u64, 1 + 4));
+        // Two marks for each row, and at most as many positions.
+        let budget = budget.holding(PICKED, bytes(rows as u64, 2 + 4));
         let groups = grouped(self, &keys, by, settings, &budget)?;
         let count = groups.as_ref().map_or(1, |g| g.count);
         budget
             .holding(GROUPING, bytes(rows as u64, 4))
             .admit(EXTREMES, bytes(count as u64, size_of::<Extremes>() as u64))?;
 
+        let mut is_among: Vec<bool> = Vec::new();
+        if let Some(among) = among {
+            is_among = try_vec(rows, false, PICKED)?;
+            among.iter().for_each(|&row| is_among[row as usize] = true);
+        }
+        let is_read = |row: u32| among.is_none() || is_among[row as usize];
         let mut is_picked = try_vec(rows, false, PICKED)?;
         let mut of_groups: Vec<Extremes> = try_vec(count, Extremes::NONE, EXTREMES)?;
         for &i in &at {
@@ -112,13 +123,17 @@ impl Table {
                     let mut rows = groups.ids.iter().zip(0u32..);
                     each_order_key(cells, |key| {
                         let (&g, row) = rows.next().expect("a group for each row");
-                        of_groups[g as usize].add(key, row);
+                        if is_read(row) {
+                            of_groups[g as usize].add(key, row);
+                        }
                     });
                 }
                 None => {
                     let (mut of, mut row) = (Extremes::NONE, 0);
                     each_order_key(cells, |key| {
-                        of.add(key, row);
+                        if is_read(row) {
+                            of.add(key, row);
+                        }
                         row += 1;
                     });
                     of_groups[0] = of;

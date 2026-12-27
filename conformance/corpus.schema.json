@@ -161,6 +161,7 @@
             "distinct",
             "correlations",
             "rows_at_extremes",
+            "rows_sampled",
             "declared_again"
           ]
         },
@@ -6287,6 +6288,124 @@
                   "type": "array",
                   "items": {
                     "type": "string"
+                  }
+                },
+                "among": {
+                  "description": "The rows that are read, by position from 0; absent: every row.",
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "syntax": {
+                  "description": "The syntax in which the texts of the case are written: `R`, or `neutral`, which counts positions from 0.",
+                  "enum": [
+                    "R",
+                    "neutral"
+                  ]
+                },
+                "function": {
+                  "description": "The function, by its qualified name, whose call the texts name.",
+                  "type": "string"
+                },
+                "arguments": {
+                  "description": "The names that the texts write for the operation's parameters, by parameter.",
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "expect": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "rows"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "refused"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "refused": {
+                      "$ref": "#/$defs/condition"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "required": [
+            "input",
+            "expect",
+            "type"
+          ],
+          "properties": {
+            "op": {
+              "enum": [
+                "rows_sampled"
+              ]
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "$length"
+              ]
+            },
+            "options": {
+              "type": "object",
+              "required": [
+                "n",
+                "seed"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "n": {
+                  "description": "The most rows of the sample.",
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "seed": {
+                  "description": "The seed of the scores of the rows.",
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "at_least": {
+                  "description": "The least number of rows of each group; absent: 0.",
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "by": {
+                  "description": "The columns whose equal cells make a group, by name; absent: the table is one group.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "among": {
+                  "description": "The rows that are read, by position from 0; absent: every row.",
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0
                   }
                 },
                 "syntax": {

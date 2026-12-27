@@ -57,6 +57,7 @@ mod records;
 mod rename;
 mod reshape;
 mod results;
+mod sample;
 #[cfg(test)]
 mod sensitive_tests;
 mod summarize;
@@ -88,6 +89,7 @@ pub use error::TableError;
 pub(crate) use file::file_column;
 pub use names::ColumnNames;
 pub use page::{Cells, PageColumn, PageOptions, TablePage};
+pub use sample::SampleGroups;
 pub use table::Table;
 pub use text::{TextBuilder, TextColumn};
 pub use view::OwnedView;

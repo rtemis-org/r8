@@ -28,8 +28,8 @@ use rtemis_r8::rules::calc::{Naming, NotComputed, expand, selection, selection_o
 use rtemis_r8::rules::each::{Expanded as Column, SelectItem};
 use rtemis_r8::table::correlation::CorrelationMethod;
 use rtemis_r8::table::owned::{
-    Assignment, ColumnNames, ConvertOptions, Notes, OwnedColumn, OwnedView, Settings, Table,
-    TableError, Values,
+    Assignment, ColumnNames, ConvertOptions, Notes, OwnedColumn, OwnedView, SampleGroups, Settings,
+    Table, TableError, Values,
 };
 use rtemis_r8::table::reshape::Aggregate;
 use rtemis_r8::validate::{
@@ -281,16 +281,27 @@ fn filtered(x: &Table, docs: &Snapshot, case: &Value) -> Option<String> {
     (!errors.is_empty()).then(|| format!("the result is invalid: {errors:?}"))
 }
 
-/// What differs from the case's `expect` in the rows that the core finds at the
-/// extremes of columns of `x`: their positions, or the refusal.
-fn extremes_differ(x: &Table, case: &Value) -> Option<String> {
+/// What differs from the case's `expect` in the rows that `op` finds in `x`, those at the
+/// extremes of columns or those of a sample: their positions, or the refusal.
+fn positions_differ(op: &str, x: &Table, case: &Value) -> Option<String> {
     let (options, expect) = (&case["options"], &case["expect"]);
     let strings =
         |of: &Value| -> Vec<String> { serde_json::from_value(of.clone()).unwrap_or_default() };
     let (columns, by) = (strings(&options["columns"]), strings(&options["by"]));
     let columns: Vec<&str> = columns.iter().map(|n| &**n).collect();
     let by: Vec<&str> = by.iter().map(|n| &**n).collect();
-    match x.rows_at_extremes(&columns, &by, &Settings::default()) {
+    let among: Option<Vec<u32>> = serde_json::from_value(options["among"].clone()).unwrap();
+    let (among, settings) = (among.as_deref(), Settings::default());
+    let number = |of: &str| options[of].as_u64().unwrap_or(0);
+    let made = match op {
+        "rows_sampled" => {
+            let (n, at_least) = (number("n") as usize, number("at_least") as usize);
+            let groups = (!by.is_empty()).then_some(SampleGroups { by: &by, at_least });
+            x.rows_sampled(n, number("seed"), among, groups, &settings)
+        }
+        _ => x.rows_at_extremes(&columns, &by, among, &settings),
+    };
+    match made {
         Ok(rows) => (expect["rows"] != serde_json::json!(rows))
             .then(|| format!("the rows {rows:?}, expected {expect}")),
         Err(e) => refused_differs(refused(e, options), expect),
@@ -814,7 +825,7 @@ fn run(
         "index" | "take" | "select" | "drop" | "sort" | "distinct" | "correlations" => {
             kept_differs(op, x, docs, case)
         }
-        "rows_at_extremes" => extremes_differ(x, case),
+        "rows_at_extremes" | "rows_sampled" => positions_differ(op, x, case),
         "canonical" => differs("json", canonical_access(v, ty, docs)),
         "hash" => differs("hash", hash()),
         "filter" => super::filter_of(v, def, docs, case).or_else(|| filtered(x, docs, case)),

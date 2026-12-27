@@ -10,7 +10,7 @@ use crate::table::owned::{
 const NA: f64 = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
 
 fn rows(x: &Table, columns: &[&str], by: &[&str]) -> Vec<u32> {
-    let rows = x.rows_at_extremes(columns, by, &Settings::default());
+    let rows = x.rows_at_extremes(columns, by, None, &Settings::default());
     rows.unwrap_or_else(|e| panic!("{e:#}"))
 }
 
@@ -40,6 +40,21 @@ fn the_first_of_equal_extremes_is_given_once() {
     assert_eq!(rows(&of, &["x", "n"], &[]), [2, 3, 5, 6]);
     assert_eq!(rows(&of, &["n", "x"], &[]), [2, 3, 5, 6]);
     assert!(rows(&of, &[], &["site"]).is_empty());
+}
+
+#[test]
+fn only_the_rows_given_are_read() {
+    let of = labs();
+    let among = |rows: &[u32], by: &[&str]| {
+        of.rows_at_extremes(&["x"], by, Some(rows), &Settings::default())
+            .unwrap()
+    };
+    // The cells 5, 1, and 3 of the rows 0, 4, and 7, in any order.
+    assert_eq!(among(&[7, 0, 4], &[]), [0, 4]);
+    assert_eq!(among(&[7, 0, 4, 0], &["site"]), [0, 4, 7]);
+    assert!(among(&[], &["site"]).is_empty());
+    let outside = of.rows_at_extremes(&["x"], &[], Some(&[8]), &Settings::default());
+    assert_eq!(said(outside).0, "index_out_of_range");
 }
 
 #[test]
@@ -142,18 +157,22 @@ fn each_kind_with_an_order_has_extremes_and_another_is_refused() {
         ("seen", "a logical"),
     ] {
         assert_eq!(
-            said(of.rows_at_extremes(&["day", name], &[], &settings)),
+            said(of.rows_at_extremes(&["day", name], &[], None, &settings)),
             (
                 "extreme_column_type".to_string(),
                 format!("{must}, not `{name}`, {held} column.")
             )
         );
     }
-    let code = |columns: &[&str], by: &[&str]| said(of.rows_at_extremes(columns, by, &settings)).0;
+    let code =
+        |columns: &[&str], by: &[&str]| said(of.rows_at_extremes(columns, by, None, &settings)).0;
     assert_eq!(code(&["dayy"], &[]), "unknown_column");
     assert_eq!(code(&["day"], &["sit"]), "unknown_column");
     assert_eq!(code(&["day", "day"], &[]), "index_repeated");
     let small = settings.with_memory_limit(MemoryLimit::Bytes(8));
-    assert!(of.rows_at_extremes(&["day"], &[], &small).is_err());
-    assert!(of.rows_at_extremes(&["day"], &["site"], &small).is_err());
+    assert!(of.rows_at_extremes(&["day"], &[], None, &small).is_err());
+    assert!(
+        of.rows_at_extremes(&["day"], &["site"], None, &small)
+            .is_err()
+    );
 }

@@ -84,6 +84,7 @@
             "distinct",
             "correlations",
             "rows_at_extremes",
+            "rows_sampled",
             "rename",
             "bind",
             "convert",

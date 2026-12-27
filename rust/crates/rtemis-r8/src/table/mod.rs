@@ -39,6 +39,8 @@
 //! - [`list`]: the shape of a list given as the columns of a table, the input
 //!   of `r8convert(x, Raven)` of a named list, R8's impl of `From` of a list
 //!   for `R8::Raven`.
+//! - `row_scores`: an order of rows by a seed and their positions, which a sample
+//!   takes;
 //! - [`summary`]: the result of a summary of the groups of a table's rows,
 //!   its key columns and its computed columns, each with its type and its
 //!   facts, the result of `r8summarize()` and `r8map()`;
@@ -74,6 +76,7 @@ pub mod owned;
 pub mod part;
 pub mod rename;
 pub mod reshape;
+mod row_scores;
 pub mod sets;
 pub mod sort;
 pub mod summary;
