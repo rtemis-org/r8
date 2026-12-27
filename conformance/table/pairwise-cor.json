@@ -1328,6 +1328,49 @@
           "suggestions": []
         }
       }
+    },
+    {
+      "id": "no-column",
+      "description": "A list of no column is refused.",
+      "op": "pairwise_cor",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 1,
+        "age": [
+          1
+        ],
+        "crp": [
+          2.0
+        ],
+        "wbc": [
+          1.0
+        ],
+        "one": [
+          7
+        ],
+        "site": [
+          "a"
+        ]
+      },
+      "options": {
+        "columns": [],
+        "syntax": "R",
+        "function": "R8::pairwise_cor",
+        "arguments": {
+          "columns": "columns"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "correlation_columns",
+          "headline": "`columns` must name at least two columns, not none.",
+          "expected": "at least two columns",
+          "received": "none",
+          "suggestions": [
+            "name the columns of numbers to correlate"
+          ]
+        }
+      }
     }
   ]
 }

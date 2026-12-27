@@ -840,7 +840,7 @@ mod tests {
             at("labs |>\n  dr‸"),
             ["draw_bar(", "draw_histogram(", "draw_scatter(", "drop("]
         );
-        assert_eq!(at("labs |> ‸").len(), 16);
+        assert_eq!(at("labs |> ‸").len(), 18);
         assert_eq!(at("labs ‸"), [""; 0]);
         assert_eq!(at("labs |> filter(crp > 1‸"), [""; 0]);
         assert_eq!(at("labs # l‸"), [""; 0]);

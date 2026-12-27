@@ -38,7 +38,9 @@ reference:
   - r8set
   - table_cells
   - r8sort
+  - r8deduplicate
   - r8summarize
+  - r8pairwise_cor
   - r8map
   - r8pivot
   - r8unpivot

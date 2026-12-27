@@ -1613,6 +1613,58 @@
           "suggestions": []
         }
       }
+    },
+    {
+      "id": "no-column",
+      "description": "A list of no column is refused.",
+      "op": "deduplicate",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 1,
+        "id": [
+          1
+        ],
+        "n": [
+          3
+        ],
+        "sbp": [
+          0.0
+        ],
+        "ward": [
+          "é"
+        ],
+        "grade": [
+          "mid"
+        ],
+        "seen": [
+          true
+        ],
+        "day": [
+          "2026-01-02"
+        ],
+        "at": [
+          "2026-01-02T00:00:00.000001Z"
+        ]
+      },
+      "options": {
+        "by": [],
+        "syntax": "R",
+        "function": "R8::deduplicate",
+        "arguments": {
+          "by": "by"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "compared_columns",
+          "headline": "`by` must name at least one column, not none.",
+          "expected": "at least one column",
+          "received": "none",
+          "suggestions": [
+            "leave `by` out to compare every column"
+          ]
+        }
+      }
     }
   ]
 }

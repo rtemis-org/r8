@@ -320,6 +320,7 @@ fn distinct_rows_refuse_a_name_of_no_column_and_memory_above_the_limit() {
         refused(&["w", "w"], &settings),
         code(x.select(&["w", "w"], &settings))
     );
+    assert_eq!(refused(&[], &settings), "compared_columns");
     let small = settings.with_memory_limit(MemoryLimit::Bytes(8));
     assert_eq!(refused(&["w"], &small), "table_memory");
 }

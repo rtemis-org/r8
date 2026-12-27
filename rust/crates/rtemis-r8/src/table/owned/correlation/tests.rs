@@ -10,7 +10,7 @@ use crate::table::owned::{
 
 use Coefficient::{Pearson, Spearman};
 
-const NA: f64 = super::MISSING;
+const NA: f64 = crate::table::correlation::pairwise::MISSING;
 
 /// The rows of `x`: the two names, the correlation, and the rows read. A missing
 /// correlation is `None`.
@@ -172,6 +172,8 @@ fn a_correlation_refuses_what_it_does_not_read() {
         )
     );
     assert_eq!(of(&["age", "agee"]).0, "unknown_column");
+    let none = "`columns` must name at least two columns, not none.";
+    assert_eq!(of(&[]).1, none);
     let count = MOST_COLUMNS + 1;
     let names: Vec<String> = (0..count).map(|i| format!("c{i}")).collect();
     let cells = integers(&[1, 2]);

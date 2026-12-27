@@ -10,6 +10,7 @@ use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::problem::R8Syntax;
 use rtemis_r8::rules::read;
 use rtemis_r8::semi_structured::untyped;
+use rtemis_r8::table::correlation::Coefficient;
 use rtemis_r8::tree::Tree;
 use serde_json::{Value as Json, json};
 
@@ -91,6 +92,17 @@ pub struct OrderAsked {
     pub descending: Vec<String>,
 }
 
+/// The pairs of columns that a page correlates.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PairsAsked {
+    /// The columns of numbers.
+    pub columns: Vec<String>,
+    /// The coefficient, or the refusal of its name.
+    pub coefficient: Result<Coefficient, String>,
+    /// Whether each pair leaves out the rows where one of its columns is missing or `NaN`.
+    pub skip_missing: bool,
+}
+
 /// The cells of a column in the bytes that go to a page beside the document. Each range
 /// counts the bytes from the first one.
 #[derive(Debug, Clone, PartialEq)]
@@ -159,6 +171,25 @@ pub fn order_asked(asked: &str) -> OrderAsked {
     OrderAsked {
         by: texts(&of["by"]),
         descending: texts(&of["descending"]),
+    }
+}
+
+/// `{"by": [name, ...]} -> columns`: the columns whose cells are compared, `None` for every
+/// column.
+pub fn by_asked(asked: &str) -> Option<Vec<String>> {
+    let by = &members(asked)["by"];
+    by.is_array().then(|| texts(by))
+}
+
+/// `{"columns": [name, ...], "coefficient": name, "skip_missing": flag} -> pairs`, by
+/// Pearson and with every row where the call states no other.
+pub fn pairs_asked(asked: &str) -> PairsAsked {
+    let of = members(asked);
+    let coefficient = of["coefficient"].as_str().map(Coefficient::parse);
+    PairsAsked {
+        columns: texts(&of["columns"]),
+        coefficient: coefficient.unwrap_or(Ok(Coefficient::default())),
+        skip_missing: of["skip_missing"].as_bool().unwrap_or(false),
     }
 }
 

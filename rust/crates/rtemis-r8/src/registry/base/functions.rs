@@ -376,7 +376,7 @@ fn by_groups(description: &'static str) -> Arg {
         .columns_of("x")
 }
 
-/// `filter`, `sort`, and `summarize`.
+/// `filter`, `sort`, `deduplicate`, `summarize`, and `pairwise_cor`.
 fn rows(own: &mut Own) {
     let filter = params(
         [
@@ -423,6 +423,20 @@ fn rows(own: &mut Own) {
         sort,
         ResultRule::OfX,
     );
+    let deduplicate = params(
+        [table("x")],
+        [
+            by_groups("The columns whose cells are compared; `NULL` compares every column."),
+            verbosity().described("0 writes no message; 1 the memory that the comparison takes, where it is above half of the limit."),
+        ],
+    );
+    put(
+        own,
+        "deduplicate",
+        "The first row of each combination of values of a table's columns.",
+        deduplicate,
+        ResultRule::OfX,
+    );
     let summarize = params(
         [
             table("x"),
@@ -439,6 +453,27 @@ fn rows(own: &mut Own) {
         "summarize",
         "One row for each group of a table's rows by its keys, of the keys and the entries' summaries.",
         summarize,
+        ResultRule::Declared,
+    );
+    let pairwise_cor = params(
+        [
+            table("x"),
+            typed("columns", distinct())
+                .described("The columns of numbers to correlate, by name, each once.")
+                .columns_of("x"),
+        ],
+        [
+            choice("coefficient", ["pearson", "spearman"]).described("The correlation of the numbers by Pearson, or that of their ranks by Spearman."),
+            flag("skip_missing", false).described("Whether each pair leaves out the rows where one of its columns is missing or `NaN`."),
+            n_threads(),
+            verbosity().described("0 writes no message; 1 the memory that the correlations take, where it is above half of the limit."),
+        ],
+    );
+    put(
+        own,
+        "pairwise_cor",
+        "The correlation of each pair of columns of a table, one row for each pair.",
+        pairwise_cor,
         ResultRule::Declared,
     );
 }

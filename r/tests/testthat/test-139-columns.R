@@ -3,7 +3,8 @@
 # 2026- EDG rtemis.org
 
 # The functions on tables that change columns and order rows: r8set(), r8drop(),
-# r8rename(), and r8sort().
+# r8rename(), and r8sort(); and those that name columns alone: r8deduplicate()
+# and r8pairwise_cor().
 
 refuses <- function(expr, code) {
   expect_error(expr, class = paste0("r8_error_", code))
@@ -1042,6 +1043,86 @@ test_that("r8sort() orders the rows, NaN and then missing cells last", {
     "value_problems_argument"
   )
   refuses(r8sort(x, 2L), "value_problems_argument")
+})
+
+test_that("r8deduplicate() keeps the first row of each combination of values", {
+  x <- Raven(
+    row = 1:5,
+    id = c("a", NA, "a", NA, "b"),
+    crp = c(0, NaN, -0, NA, NA),
+    t = as.POSIXct("2026-01-02", tz = "UTC") + c(0, 1, 0, 1, 1)
+  )
+  kept <- function(...) r8deduplicate(x, ...)$row
+  expect_identical(kept(), 1:5)
+  expect_identical(kept(by = "id"), c(1L, 2L, 5L))
+  expect_identical(kept(by = "crp"), c(1L, 2L, 4L))
+  expect_identical(kept(by = c("id", "t")), c(1L, 2L, 5L))
+  expect_identical(kept(by = c("t", "crp")), c(1L, 2L, 4L))
+  expect_identical(r8deduplicate(x), x)
+  expect_identical(nrow(r8deduplicate(x[integer(), ], by = "id")), 0L)
+  # One text in two encodings is one value.
+  e <- Raven(s = c("\u00e9", iconv("\u00e9", "UTF-8", "latin1"), "e"))
+  expect_identical(nrow(r8deduplicate(e)), 2L)
+  # A type of its own stays.
+  Visit <- new_table_type("Visit", columns = list(id = type_character()))
+  v <- Visit(id = c("a", "a", "b"))
+  expect_identical(r8deduplicate(v), Visit(id = c("a", "b")))
+  refuses(r8deduplicate(x, by = "z"), "unknown_column")
+  refuses(r8deduplicate(x, by = character()), "compared_columns")
+  refuses(r8deduplicate(x, "id"), "call_arguments_unmatched")
+  with_opts(
+    list(r8.memory_limit = 8),
+    refuses(r8deduplicate(x, by = "id"), "table_memory")
+  )
+})
+
+test_that("r8pairwise_cor() gives R's correlation of each pair of columns", {
+  set.seed(1)
+  d <- data.frame(a = rnorm(50), b = 50:1, c = round(rnorm(50), 1), s = "a")
+  d$c[c(3, 9)] <- NA
+  x <- r8to_raven(d)
+  names <- c("a", "b", "c")
+  for (coefficient in c("pearson", "spearman")) {
+    made <- r8pairwise_cor(
+      x,
+      names,
+      coefficient = coefficient,
+      skip_missing = TRUE
+    )
+    expect_identical(made$column_x, c("a", "a", "b"))
+    expect_identical(made$column_y, c("b", "c", "c"))
+    expect_identical(made$n_used, c(50L, 48L, 48L))
+    expected <- mapply(
+      function(i, j) {
+        cor(d[[i]], d[[j]], use = "complete.obs", method = coefficient)
+      },
+      made$column_x,
+      made$column_y,
+      USE.NAMES = FALSE
+    )
+    expect_equal(made$correlation, expected)
+  }
+  every <- r8pairwise_cor(x, names)
+  expect_identical(is.na(every$correlation), c(FALSE, TRUE, TRUE))
+  expect_identical(every$n_used, c(50L, 50L, 50L))
+  expect_identical(r8pairwise_cor(x, names, n_threads = 1L), every)
+  marked <- r8set(x, sensitive = c(a = TRUE))
+  expect_identical(
+    r8columns(r8pairwise_cor(marked, names))$sensitive,
+    c(FALSE, FALSE, TRUE, TRUE)
+  )
+  refuses(r8pairwise_cor(x, c("a", "s")), "correlation_column_type")
+  refuses(r8pairwise_cor(x, character()), "correlation_columns")
+  refuses(r8pairwise_cor(x, c("a", "z")), "unknown_column")
+  expect_error(
+    r8pairwise_cor(x, names, method = "spearman"),
+    'write `coefficient = "spearman"`',
+    fixed = TRUE
+  )
+  refuses(
+    r8pairwise_cor(x, names, coefficient = "kendall"),
+    "value_problems_argument"
+  )
 })
 
 # The order of R's `order()`, in which `NaN` and `NA` tie, with `NaN` before

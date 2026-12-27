@@ -67,7 +67,7 @@ impl About {
 }
 
 /// The functions, in the order in which a session uses them.
-const HELP: [About; 19] = [
+const HELP: [About; 21] = [
     about(
         "read_table",
         "reads a CSV, TSV, or Parquet file",
@@ -188,6 +188,32 @@ const HELP: [About; 19] = [
         &[
             "labs |> summarize({n(), mean(age)}, by = site)",
             "labs |> summarize({mean(each(base_type = \"double\"))})",
+        ],
+    ),
+    about(
+        "deduplicate",
+        "keeps the first of the rows that are equal",
+        ["deduplicate(labs, by = id)", "labs |> deduplicate(by = id)"],
+        "A table with the same columns and the rows that are kept, in their order. Rows are equal where every column, or every one that `by` names, has the same value. Missing values are equal to each other.",
+    )
+    .more(
+        "The highest value of each patient, by an order first:",
+        &["labs |> sort(crp, descending = crp) |> deduplicate(by = id)"],
+    ),
+    about(
+        "pairwise_cor",
+        "gives a table of correlations, one row for each pair of columns",
+        [
+            "pairwise_cor(labs, [age, crp])",
+            "labs |> pairwise_cor([age, crp])",
+        ],
+        "A table with the names of the two columns, `column_x` and `column_y`, their `correlation`, from -1 to 1, and `n_used`, the number of rows that it reads. Where a column has a missing value, the correlation is missing unless `skip_missing` is `true`. A column whose numbers are all equal has no correlation, which is missing.",
+    )
+    .more(
+        "By the ranks, and without the rows where a value is missing:",
+        &[
+            "labs |> pairwise_cor([age, crp], coefficient = \"spearman\")",
+            "labs |> pairwise_cor([age, crp], skip_missing = true)",
         ],
     ),
     about(
@@ -741,7 +767,7 @@ fn left_out(function: &str, name: &str) -> Option<&'static str> {
     Some(match (function, name) {
         ("join", "by") => "the names that both tables have",
         ("set" | "summarize", "by") => "all rows are one group",
-        ("read" | crate::call::DISTRIBUTION, "columns") => "every column",
+        ("read" | crate::call::DISTRIBUTION, "columns") | ("deduplicate", "by") => "every column",
         ("read_table", "categorical_text_max_levels" | "categorical_integer_max_levels") => {
             "no such column is read as a factor"
         }
@@ -792,6 +818,14 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         }
         ("sort", "by") => "the columns to order by, the most important first",
         ("sort", "descending") => "the columns of `by` to order from high to low",
+        ("deduplicate", "by") => "the columns to compare",
+        ("pairwise_cor", "columns") => "the columns of numbers to correlate",
+        ("pairwise_cor", "coefficient") => {
+            "`\"pearson\"` for the correlation of the values, `\"spearman\"` for that of their ranks"
+        }
+        ("pairwise_cor", "skip_missing") => {
+            "whether each pair leaves out the rows where one of its columns is missing or `NaN`"
+        }
         ("summarize", "aggregates") => "the columns to compute",
         ("join", "y") => "the table to match with",
         ("join", "by") => "the keys",
@@ -1027,7 +1061,7 @@ mod tests {
             // `draw_histogram()` sixteen, `draw_bar()` seventeen, and `draw_scatter()`
             // twenty-eight; the overview lists every function and command.
             let most = match topic {
-                "" => 50,
+                "" => 52,
                 "read_table" => 65,
                 "join" => 46,
                 "set" => 51,
