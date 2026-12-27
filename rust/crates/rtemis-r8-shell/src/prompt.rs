@@ -1091,8 +1091,10 @@ mod tests {
             };
             found.into_iter().map(line).collect()
         };
+        let topics = Session::new().help_topics("").len();
+        assert!(topics > 0);
         for text in ["?", "? ", "??", ":help", ":help ", "help(", "help(\""] {
-            assert_eq!(lines(text).len(), 25, "{text}");
+            assert_eq!(lines(text).len(), topics, "{text}");
         }
         for (text, expected) in [
             ("?fil", "?filter"),
