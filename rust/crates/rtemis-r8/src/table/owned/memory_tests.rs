@@ -4,7 +4,8 @@
 //!
 //! A block of a fixed size needs no refusal, and no test here refuses one: the content
 //! hash reads blocks of 65,536 cells, the comparison of two tables blocks of 4,096, and
-//! the writer and the reader of a `.r8d` file stages of 256 KiB.
+//! the writer and the reader of a `.r8d` file stages of 256 KiB, below the blocks that the
+//! tests of a file refuse.
 
 use std::sync::Arc;
 
@@ -16,6 +17,8 @@ use crate::ir::Logic;
 use crate::memory::MemoryLimit;
 use crate::metadata::TableMetadata;
 use crate::peak::refusing;
+use crate::r8d::Reader;
+use crate::registry::Registry;
 use crate::rules::{ExprPlace, NoSession, parse};
 use crate::table::join::{AsOf, How, Join, Ordered, Relationship, SearchDirection};
 use crate::table::reshape::pivot::MAX_COLUMNS;
@@ -78,8 +81,18 @@ fn settings() -> Settings {
 /// until it gives a result: each call before is refused for its memory, in the
 /// words of the call of `function`. Returns the refusals.
 fn refused<T>(what: &str, function: &str, f: impl Fn() -> Result<T, Error>) -> usize {
+    refused_from(N, what, function, f)
+}
+
+/// [`refused()`], where a large block has at least `least` bytes.
+fn refused_from<T>(
+    least: usize,
+    what: &str,
+    function: &str,
+    f: impl Fn() -> Result<T, Error>,
+) -> usize {
     for given in 0..500 {
-        match refusing(N, given, &f) {
+        match refusing(least, given, &f) {
             Ok(_) => return given,
             Err(e) => {
                 assert!(e.is_out_of_memory(), "{what}, {given}: {e}");
@@ -320,4 +333,36 @@ fn an_as_of_join_that_the_allocator_refuses_is_refused() {
         }
         assert!(join().is_ok());
     }
+}
+
+/// A read and a write of a file are refused at each block above the stage of 256 KiB. A
+/// refused write leaves the earlier file as it is and no file beside it.
+#[test]
+fn a_file_that_the_allocator_refuses_is_refused() {
+    const BLOCK: usize = (1 << 18) + 1;
+    let dir = std::env::temp_dir().join(format!("r8-memory-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("x.r8d");
+    every_kind(3).write_file(&path, false).unwrap();
+    let earlier = std::fs::read(&path).unwrap();
+    let x = table();
+    let writes = refused_from(BLOCK, "write", "write()", || {
+        let written = x.write_file(&path, true);
+        if written.is_err() {
+            assert_eq!(std::fs::read(&path).unwrap(), earlier);
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        }
+        written
+    });
+    // The codes, the texts, and their codes by text are blocks of their own.
+    assert!(writes > 3, "{writes} refusals");
+    let reads = refused_from(BLOCK, "read", "read()", || {
+        let mut file = Reader::open(std::fs::File::open(&path).unwrap()).unwrap();
+        Table::from_file(&mut file, None, &Registry::new().snapshot())
+    });
+    assert!(reads > x.columns().len(), "{reads} refusals");
+    let mut file = Reader::open(std::fs::File::open(&path).unwrap()).unwrap();
+    let (y, _) = Table::from_file(&mut file, None, &Registry::new().snapshot()).unwrap();
+    assert_eq!(x, y);
+    std::fs::remove_dir_all(&dir).unwrap();
 }

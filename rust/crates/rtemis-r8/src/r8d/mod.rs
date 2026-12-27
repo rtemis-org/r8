@@ -71,6 +71,7 @@ use std::fmt;
 use std::io::{self, Read};
 
 use crate::ir::{Column as ColumnDecl, FieldType, TypeDef};
+use crate::memory::MemoryRefusal;
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::QualifiedName;
 use crate::name_index::{NameIndex, declared_at, find_at};
@@ -217,6 +218,14 @@ pub enum R8dError {
     /// descriptor as the host names it, such as `` `visits.csv.r8h` ``, empty
     /// where the host names it in no other way, and what differs.
     Differs(String, Differ),
+    /// The allocator refused memory that a read or a write needs (`table_memory`).
+    Memory(MemoryRefusal),
+}
+
+impl From<MemoryRefusal> for R8dError {
+    fn from(refused: MemoryRefusal) -> Self {
+        R8dError::Memory(refused)
+    }
 }
 
 impl From<crate::access::Form> for R8dError {
@@ -309,6 +318,7 @@ impl R8dError {
                 Suggestion::words("write the value with each such field absent"),
             ],
             R8dError::Differs(..) => vec![descriptor::read_without_descriptor()],
+            R8dError::Memory(m) => m.suggestion(s).into_iter().collect(),
             _ => Vec::new(),
         }
     }
@@ -340,6 +350,7 @@ impl R8dError {
             R8dError::Differs(_, Differ::Rows { .. }) => "descriptor_rows",
             R8dError::Differs(_, Differ::Columns { .. }) => "descriptor_columns",
             R8dError::Differs(_, Differ::Cells(_)) => "descriptor_cells",
+            R8dError::Memory(_) => "table_memory",
         }
     }
 
@@ -432,6 +443,11 @@ impl R8dError {
                 };
                 differ.text(file, &d, s)
             }
+            R8dError::Memory(MemoryRefusal::Failed { bytes, .. }) => format!(
+                "The call with {file} ran out of memory: it needed at least {} more.",
+                crate::text::format_size(*bytes)
+            ),
+            R8dError::Memory(m) => m.headline(&format!("The call with {file}"), None, s),
         }
     }
 

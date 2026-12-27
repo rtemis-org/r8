@@ -462,6 +462,7 @@ impl Refusal for CallMemory<'_> {
         let rows = |n| rows_text(n, s);
         self.memory
             .detail(|| self.rows.map(rows).unwrap_or_default())
+            .filter(|line| !line.is_empty())
     }
 
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {

@@ -453,7 +453,10 @@ impl From<Redeclared> for TableError {
 
 impl From<R8dError> for TableError {
     fn from(refused: R8dError) -> Self {
-        TableError::File(Box::new(refused))
+        match refused {
+            R8dError::Memory(refused) => TableError::Memory(refused),
+            refused => TableError::File(Box::new(refused)),
+        }
     }
 }
 

@@ -16,6 +16,7 @@ use crate::access::{
 };
 use crate::file::{Replacement, WriteError, page_stem, table_format};
 use crate::ir::{Column as ColumnDecl, FieldDef, FieldType, TypeDef};
+use crate::memory::{MemoryRefusal, hash_bytes, try_push, try_room, try_vec, try_with_capacity};
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::QualifiedName;
 use crate::name_index::{NameIndex, declared_at};
@@ -914,7 +915,7 @@ impl<'l, S: Write> Describe<'l, S> {
         v: A,
     ) -> Result<(), R8dError> {
         let n = v.map(value, ordered).map_err(|e| self.host(e))?;
-        let mut entries: Vec<(Cow<'a, str>, A)> = Vec::with_capacity(n);
+        let mut entries: Vec<(Cow<'a, str>, A)> = try_with_capacity(n, CELLS)?;
         let mut failed: Option<HostForm> = None;
         v.each_entry(|_, e| match e {
             Ok(e) => entries.push(e),
@@ -938,7 +939,8 @@ impl<'l, S: Write> Describe<'l, S> {
                 .windows(2)
                 .all(|w| w[0].0.as_bytes() <= w[1].0.as_bytes());
         if !host_order {
-            entries.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
+            // The keys are distinct, and an unstable sort allocates nothing.
+            entries.sort_unstable_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
         }
         self.desc.len(entries.len());
         self.w.begin();
@@ -1042,7 +1044,7 @@ impl<'l, S: Write> Describe<'l, S> {
         let host = |e: HostForm| host_form_error(&place, e);
         match buffer {
             Buffer::Logical => {
-                let mut out = Vec::with_capacity(n);
+                let mut out = try_with_capacity(n, CELLS)?;
                 for (_, x) in entries {
                     out.push(if crate::access::absent_at(*x, value) {
                         2
@@ -1053,7 +1055,7 @@ impl<'l, S: Write> Describe<'l, S> {
                 self.w.logicals(&out)?;
             }
             Buffer::Int32 => {
-                let mut out = Vec::with_capacity(n);
+                let mut out = try_with_capacity(n, CELLS)?;
                 for (_, x) in entries {
                     out.push(if crate::access::absent_at(*x, value) {
                         MISSING_CODE
@@ -1074,7 +1076,7 @@ impl<'l, S: Write> Describe<'l, S> {
             }
             Buffer::Float64 => {
                 let na = f64::from_bits(NA_REAL);
-                let mut out = Vec::with_capacity(n);
+                let mut out = try_with_capacity(n, CELLS)?;
                 for (_, x) in entries {
                     out.push(if crate::access::absent_at(*x, value) {
                         na
@@ -1089,7 +1091,7 @@ impl<'l, S: Write> Describe<'l, S> {
                 self.w.f64s(&out)?;
             }
             Buffer::Int64 => {
-                let mut out = Vec::with_capacity(n);
+                let mut out = try_with_capacity(n, CELLS)?;
                 for (i, (_, x)) in entries.iter().enumerate() {
                     out.push(if crate::access::absent_at(*x, value) {
                         i64::MIN
@@ -1104,9 +1106,8 @@ impl<'l, S: Write> Describe<'l, S> {
                 self.w.i64s(&out)?;
             }
             Buffer::Texts => {
-                let mut codes = Vec::with_capacity(n);
-                let mut dictionary: Vec<Cow<'a, str>> = Vec::new();
-                let mut by_text: HashMap<Cow<'a, str>, i32> = HashMap::new();
+                let mut codes = try_with_capacity(n, CELLS)?;
+                let mut dictionary = Dictionary::default();
                 for (_, x) in entries {
                     if crate::access::absent_at(*x, value) {
                         codes.push(MISSING_CODE);
@@ -1119,18 +1120,12 @@ impl<'l, S: Write> Describe<'l, S> {
                             format!("{place} holds a text with the character NUL"),
                         ));
                     }
-                    let c = match by_text.get(t.as_ref()) {
+                    codes.push(match dictionary.by_text.get(t.as_ref()) {
                         Some(&c) => c,
-                        None => {
-                            dictionary.push(t.clone());
-                            let c = dictionary.len() as i32;
-                            by_text.insert(t, c);
-                            c
-                        }
-                    };
-                    codes.push(c);
+                        None => dictionary.enter(t)?,
+                    });
                 }
-                self.w.dictionary(&dictionary)?;
+                self.w.dictionary(&dictionary.entries)?;
                 self.w.i32s(&codes)?;
             }
             Buffer::Levels | Buffer::Bytes | Buffer::Names => {
@@ -1241,7 +1236,7 @@ impl<'l, S: Write> Describe<'l, S> {
                     }
                     self.desc.u8(1);
                     let mut failed: Option<R8dError> = None;
-                    let mut texts: Vec<Cow<'a, str>> = Vec::with_capacity(names.len);
+                    let mut texts: Vec<Cow<'a, str>> = try_with_capacity(names.len, CELLS)?;
                     names.seq.each_character_in(0, names.len, |_, r| match r {
                         Ok(Some(t)) if !t.contains('\0') => texts.push(t),
                         Ok(_) => {
@@ -1288,7 +1283,7 @@ impl<'l, S: Write> Describe<'l, S> {
         self.desc.u64(s.shape[1]);
         self.desc.len(s.len);
         for ix in [&s.indices, &s.indptr] {
-            let mut out = Vec::with_capacity(ix.len());
+            let mut out = try_with_capacity(ix.len(), CELLS)?;
             let mut bad = false;
             ix.each_in(0, ix.len(), |_, x| match i32::try_from(x) {
                 Ok(x) => out.push(x),
@@ -1580,8 +1575,9 @@ pub(super) fn write_cells<'a, A: Access<'a>, S: Write>(
             if let Some(e) = f.problems.into_iter().next() {
                 return Err(host_form_error(place, e));
             }
-            check_levels(&f.levels)
-                .map_err(|why| value_error("r8d_value", format!("{place} {why}")))?;
+            check_levels(&f.levels, |why| {
+                value_error("r8d_value", format!("{place} {why}"))
+            })?;
             w.dictionary(&f.levels)?;
             write_codes(w, place, &f.codes, n, f.levels.len(), &[])?;
         }
@@ -1810,6 +1806,29 @@ fn write_codes<'a, A: Access<'a>, S: Write>(
     Ok(())
 }
 
+/// The part of a write that a refusal of memory names.
+const CELLS: &str = "the cells of the file";
+
+/// The texts of a vector, each once, in the order of first use.
+#[derive(Default)]
+struct Dictionary<'a> {
+    entries: Vec<Cow<'a, str>>,
+    /// The code of each text, from 1.
+    by_text: HashMap<Cow<'a, str>, i32>,
+}
+
+impl<'a> Dictionary<'a> {
+    /// The code of `text`, which enters the dictionary: the refusal of the
+    /// memory where the allocator refuses it.
+    fn enter(&mut self, text: Cow<'a, str>) -> Result<i32, MemoryRefusal> {
+        try_push(&mut self.entries, text.clone(), CELLS)?;
+        try_room(&mut self.by_text, CELLS)?;
+        let c = self.entries.len() as i32;
+        self.by_text.insert(text, c);
+        Ok(c)
+    }
+}
+
 /// Writes a vector of text: the dictionary of its texts in the order of
 /// first use, then a code for each cell.
 fn write_texts<'a, A: Access<'a>, S: Write>(
@@ -1818,27 +1837,19 @@ fn write_texts<'a, A: Access<'a>, S: Write>(
     cells: A,
     n: usize,
 ) -> Result<(), R8dError> {
-    let mut codes = vec![MISSING_CODE; n];
-    let mut entries: Vec<Cow<'a, str>> = Vec::new();
-    let mut by_text: HashMap<Cow<'a, str>, i32> = HashMap::new();
-    let mut failed: Option<R8dError> = None;
-    let mut enter = |text: Cow<'a, str>,
-                     entries: &mut Vec<Cow<'a, str>>,
-                     failed: &mut Option<R8dError>|
-     -> i32 {
-        if let Some(&c) = by_text.get(text.as_ref()) {
-            return c;
+    let mut codes = try_vec(n, MISSING_CODE, CELLS)?;
+    let mut dictionary = Dictionary::default();
+    let mut enter = |text: Cow<'a, str>| -> Result<i32, R8dError> {
+        if let Some(&c) = dictionary.by_text.get(text.as_ref()) {
+            return Ok(c);
         }
         if text.contains('\0') {
-            failed.get_or_insert(value_error(
+            return Err(value_error(
                 "r8d_value",
                 format!("{place} holds a text with the character NUL"),
             ));
         }
-        entries.push(text.clone());
-        let c = entries.len() as i32;
-        by_text.insert(text, c);
-        c
+        Ok(dictionary.enter(text)?)
     };
     let mut keys = vec![0usize; n.min(STAGE / 8)];
     if n > 0 && cells.text_keys(0, &mut keys[..0]) {
@@ -1860,7 +1871,8 @@ fn write_texts<'a, A: Access<'a>, S: Write>(
                             Ok(t) => t,
                             Err(e) => return Err(host_form_error(place, e)),
                         };
-                        let c = enter(text, &mut entries, &mut failed);
+                        let c = enter(text)?;
+                        try_room(&mut by_key, CELLS)?;
                         by_key.insert(key, c);
                         c
                     }
@@ -1869,18 +1881,27 @@ fn write_texts<'a, A: Access<'a>, S: Write>(
             start = end;
         }
     } else {
-        cells.each_character_in(0, n, |i, r| match r {
-            Ok(Some(t)) => codes[i] = enter(t, &mut entries, &mut failed),
-            Ok(None) => {}
-            Err(e) => {
-                failed.get_or_insert(host_form_error(place, e));
+        // The walk has no early end: the cells after the first failure are skipped.
+        let mut failed: Option<R8dError> = None;
+        cells.each_character_in(0, n, |i, r| {
+            if failed.is_some() {
+                return;
+            }
+            let code = match r {
+                Ok(Some(t)) => enter(t),
+                Ok(None) => return,
+                Err(e) => Err(host_form_error(place, e)),
+            };
+            match code {
+                Ok(c) => codes[i] = c,
+                Err(e) => failed = Some(e),
             }
         });
+        if let Some(e) = failed {
+            return Err(e);
+        }
     }
-    if let Some(e) = failed {
-        return Err(e);
-    }
-    w.dictionary(&entries)?;
+    w.dictionary(&dictionary.entries)?;
     w.i32s(&codes)
 }
 
@@ -1925,21 +1946,36 @@ fn write_positions<'a, A: Access<'a>, S: Write>(
     Ok(())
 }
 
-/// Why the levels of an open factor cannot be written or read: none, a
-/// level twice, or a level that holds NUL. The sentence quotes no level, which
-/// is content of the value.
-pub(super) fn check_levels<T: AsRef<str>>(levels: &[T]) -> Result<(), String> {
+/// An empty set with room for `n` texts: the refusal of the memory where the
+/// allocator refuses it.
+pub(super) fn try_seen<'t>(n: usize) -> Result<HashSet<&'t str>, MemoryRefusal> {
+    let mut seen = HashSet::new();
+    seen.try_reserve(n).map_err(|_| MemoryRefusal::Failed {
+        part: "the texts of the file",
+        bytes: hash_bytes(n, std::mem::size_of::<&str>() as u64),
+    })?;
+    Ok(seen)
+}
+
+/// Whether the levels of an open factor can be written or read: at least one,
+/// each once, and none that holds NUL; `bad` gives the error of the sentence
+/// that states what is broken. The sentence quotes no level, which is content
+/// of the value.
+pub(super) fn check_levels<T: AsRef<str>>(
+    levels: &[T],
+    bad: impl Fn(String) -> R8dError,
+) -> Result<(), R8dError> {
     if levels.is_empty() {
-        return Err("is a factor of no levels".to_string());
+        return Err(bad("is a factor of no levels".to_string()));
     }
-    let mut seen = HashSet::with_capacity(levels.len());
+    let mut seen = try_seen(levels.len())?;
     for l in levels {
         let l = l.as_ref();
         if l.contains('\0') {
-            return Err("holds a level with the character NUL".to_string());
+            return Err(bad("holds a level with the character NUL".to_string()));
         }
         if !seen.insert(l) {
-            return Err("holds a level twice".to_string());
+            return Err(bad("holds a level twice".to_string()));
         }
     }
     Ok(())
@@ -2145,6 +2181,49 @@ mod tests {
         let root = file_of(e, "t::E", &docs);
         with_footer(&root, |f| assert!(f.ends_with(b"\x00\x04abcd")));
         assert_eq!(open(&root).unwrap().ancestors, []);
+    }
+
+    /// The write of a map is refused at each block that grows with its entries,
+    /// those above the stage, by a record that names the file.
+    #[test]
+    fn a_map_that_the_allocator_refuses_is_refused() {
+        use crate::ir::{Double, Literal, LiteralRef};
+        for kind in ["character", "integer", "double"] {
+            let docs = docs(&format!(
+                r#"{{"kind": "struct", "name": "M", "description": "", "version": 1,
+                "fields": [{{"name": "x", "description": "",
+                "type": {{"kind": "btree_map", "value": {{"kind": "{kind}"}}}}}}]}}"#
+            ));
+            // In the reverse order of the keys, which the write sorts.
+            let entries = (0..1 << 17).rev().map(|i| {
+                let text: Box<str> = format!("{i:06}").into();
+                let value = match kind {
+                    "character" => Literal::Character(text.clone()),
+                    "integer" => Literal::Integer(i),
+                    _ => Literal::Double(Double::value(f64::from(i))),
+                };
+                (text, value)
+            });
+            let entries = Literal::Map(entries.collect());
+            let v = Literal::Record([(Box::from("x"), entries)].into_iter().collect());
+            let q = QualifiedName::parse("t::M").unwrap();
+            let write = |given| {
+                crate::peak::refusing(STAGE + 1, given, || {
+                    write(std::io::sink(), LiteralRef::new(&v), &q, &docs)
+                })
+            };
+            let mut given = 0;
+            while let Err(e) = write(given) {
+                let d = crate::r8d::FileRefused::at(&e, "m.r8d").record(&crate::problem::Neutral);
+                assert_eq!(d.code, "table_memory");
+                let start = "The call with `m.r8d` ran out of memory: it needed at least ";
+                assert!(d.headline.starts_with(start), "{}", d.headline);
+                assert_eq!(d.suggestions.len(), 1);
+                given += 1;
+            }
+            // The entries and their cells, at least.
+            assert!(given >= 2, "{kind}: {given}");
+        }
     }
 
     /// A `type_btree_map()` writes its entries in the order of their keys'

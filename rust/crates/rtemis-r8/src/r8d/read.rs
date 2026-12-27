@@ -3,18 +3,18 @@
 //! and gives the host each vector's cells ([`Cells`]), which it reads into
 //! its own memory once.
 
-use std::collections::HashSet;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
-use super::write::{Plain, check_levels};
+use super::write::{Plain, check_levels, try_seen};
 use super::{
     Buffer, Contents, Form, HEAD, MAGIC, R8dError, STAGE, Slot, Step, TRAILER, column_place,
     decode_footer, footer_error, place_of, read_up_to, unwrap_option,
 };
 use crate::access::MISSING_CODE;
 use crate::ir::FieldType;
+use crate::memory::{MemoryRefusal, try_with_capacity, try_zeros};
 use crate::record::{Crc32c, FORMAT, R};
 
 /// A source of a file's bytes.
@@ -164,7 +164,7 @@ impl<S: Read + Seek> Reader<S> {
             return Err(R8dError::Truncated);
         };
         source.seek(SeekFrom::Start(footer_at))?;
-        let mut bytes = vec![0u8; footer_len as usize];
+        let mut bytes = try_zeros(footer_len as usize, "the footer of the file")?;
         source.read_exact(&mut bytes)?;
         if crate::record::crc32c(&bytes) != footer_crc {
             return Err(R8dError::Checksum(None));
@@ -301,7 +301,20 @@ struct Pass<'r> {
 }
 
 impl Pass<'_> {
-    /// The next `n` bytes, in the stage.
+    /// The next `n` bytes, in memory of their own: the prefix of a buffer, whose
+    /// length follows from the texts that it holds.
+    fn prefix(&mut self, n: usize) -> Result<Vec<u8>, R8dError> {
+        if n as u64 > self.left {
+            return Err(R8dError::Truncated);
+        }
+        let mut bytes = try_zeros(n, TEXTS)?;
+        self.source.read_exact(&mut bytes)?;
+        self.crc.update(&bytes);
+        self.left -= n as u64;
+        Ok(bytes)
+    }
+
+    /// The next `n` bytes, at most [`STAGE`], in the stage.
     fn take(&mut self, n: usize) -> Result<&[u8], R8dError> {
         if n as u64 > self.left {
             return Err(R8dError::Truncated);
@@ -363,14 +376,33 @@ impl Pass<'_> {
     }
 }
 
-/// A dictionary, read from a buffer's prefix.
-fn read_dictionary(bytes: &[u8]) -> Result<Vec<String>, String> {
+/// The part of a read that a refusal of memory names: the texts of a buffer.
+const TEXTS: &str = "the texts of the file";
+
+/// A copy of `s`, whose memory the allocator may refuse.
+fn try_text(s: &str) -> Result<String, MemoryRefusal> {
+    let mut bytes = try_with_capacity(s.len(), TEXTS)?;
+    bytes.extend_from_slice(s.as_bytes());
+    Ok(String::from_utf8(bytes).expect("the bytes of a text"))
+}
+
+/// A dictionary, read from a buffer's prefix; `bad` gives the error of a form
+/// that is broken.
+fn read_dictionary(
+    bytes: &[u8],
+    bad: impl Fn(String) -> R8dError,
+) -> Result<Vec<String>, R8dError> {
     let mut r = R { b: bytes, depth: 0 };
-    let entries = r
-        .seq(1, |r| Ok(r.str()?.to_string()))
-        .map_err(|e| format!("holds a dictionary that does not decode: {e}"))?;
+    let undecoded = |e| bad(format!("holds a dictionary that does not decode: {e}"));
+    let n = r.len(1).map_err(undecoded)?;
+    let mut entries = try_with_capacity(n, TEXTS)?;
+    for _ in 0..n {
+        entries.push(try_text(r.str().map_err(undecoded)?)?);
+    }
     if !r.b.is_empty() {
-        return Err("holds bytes between its dictionary and its codes".to_string());
+        return Err(bad(
+            "holds bytes between its dictionary and its codes".to_string()
+        ));
     }
     Ok(entries)
 }
@@ -449,7 +481,7 @@ impl<'c> Cells<'c> {
             left: slot.len,
             crc: Crc32c::new(),
         };
-        let prefix = pass.take((slot.len - cells) as usize)?.to_vec();
+        let prefix = pass.prefix((slot.len - cells) as usize)?;
         Ok((pass, prefix, slot.crc))
     }
 
@@ -672,10 +704,10 @@ impl<'c> Cells<'c> {
         };
         let (mut pass, prefix, crc) = Self::pass(src, stage, slot, 4 * codes.len() as u64)?;
         let bad = |why: String| R8dError::Cells(place.text(), why);
-        let entries = read_dictionary(&prefix).map_err(bad)?;
+        let entries = read_dictionary(&prefix, bad)?;
         let n = entries.len() as i64;
         if texts {
-            let mut seen = HashSet::with_capacity(entries.len());
+            let mut seen = try_seen(entries.len())?;
             for e in &entries {
                 no_nul(e, "a text").map_err(bad)?;
                 if !seen.insert(e.as_str()) {
@@ -683,7 +715,7 @@ impl<'c> Cells<'c> {
                 }
             }
         } else {
-            check_levels(&entries).map_err(bad)?;
+            check_levels(&entries, bad)?;
         }
         let mut next = 1i64;
         pass.cells(
@@ -749,13 +781,13 @@ impl<'c> Cells<'c> {
             b: &bytes,
             depth: 0,
         };
-        let mut out = Vec::with_capacity(n);
+        let mut out = try_with_capacity(n, TEXTS)?;
         for _ in 0..n {
             let s = r
                 .str()
                 .map_err(|e| bad(format!("holds names that do not decode: {e}")))?;
             no_nul(s, "a name").map_err(bad)?;
-            out.push(s.to_string());
+            out.push(try_text(s)?);
         }
         if !r.b.is_empty() {
             return Err(bad(format!("holds bytes after its {n} names")));
