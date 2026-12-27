@@ -1050,14 +1050,20 @@ pub(crate) fn not_saved(written: &str, column: &OwnedColumn, at: SourceSpan) -> 
     result(written, expected, None, Some(&hint), at)
 }
 
-/// The calculation `written`, whose missing result, `kind`, a name, a list, or an
-/// argument would keep.
-pub(crate) fn missing_result(written: &str, kind: &str, at: SourceSpan) -> Refusal {
-    let found = ("a value that can be saved", Some("a missing one"));
-    let why = format!("    A saved `missing` would lose that it is {kind}.");
-    let hint =
-        "save a value that is not missing, or write the calculation in the call that uses it";
-    result(written, found, Some(why), Some(hint), at)
+/// The array `items` of no value, or of missing values alone, that the name `name` takes:
+/// an array has the type of its values.
+pub(crate) fn no_type(name: &str, items: &[Logic], at: SourceSpan) -> Refusal {
+    let expected = "an array with at least one value that is not missing";
+    let found = Part::Expr(Box::new(Logic::Array(items.into())));
+    let refusal = found_as(
+        must(UNSUPPORTED, at, code(name), "must be", expected),
+        found,
+    );
+    if !items.is_empty() {
+        return refusal;
+    }
+    let hint = "write an empty array in the call that takes it, as in ";
+    hinted(refusal, write_as_in(hint, "labs |> sort([])"))
 }
 
 /// An item of a list that is no constant.
@@ -1072,11 +1078,11 @@ pub(crate) fn not_an_item(at: SourceSpan) -> Refusal {
 }
 
 /// An item of an array that has another type than the first one.
-pub(crate) fn mixed_items(at: SourceSpan, fault: Fault) -> Refusal {
+pub(crate) fn mixed_items(at: SourceSpan, fault: Box<Fault>) -> Refusal {
     Refusal::Fault(Box::new(ParseFault {
         code: "rule_type",
         at,
-        fault: Box::new(fault),
+        fault,
     }))
 }
 

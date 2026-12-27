@@ -114,7 +114,7 @@ impl Session {
                 // `select([keys, each()])`, where `keys` holds names.
                 if let SelectItem::Name(n) = read[at]
                     && error.suggestions.is_empty()
-                    && let Some(Value::Constant(_)) = self.get(n)
+                    && self.get(n).is_some_and(Value::is_constant)
                 {
                     error.suggestions = vec![refuse::for_the_value(&["@", n].concat(), n)];
                 }

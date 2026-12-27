@@ -7,7 +7,7 @@ use rtemis_r8::diagnostic::relations::{argument_elsewhere, skips_missing_elsewhe
 use rtemis_r8::ir::{Operator, ParamDef};
 use rtemis_r8::rules::fault::{code, phrase_of};
 use rtemis_r8::rules::{Part, Phrase};
-use rtemis_r8_lang::{Call, SourceSpan, StatementKind, Value as Written, ValueKind};
+use rtemis_r8_lang::{Argument, Call, SourceSpan, StatementKind, Value as Written, ValueKind};
 use rtemis_r8_parser::ParsedExprKind;
 
 use crate::call::Takes;
@@ -33,6 +33,8 @@ pub(crate) enum Habit {
     View,
     /// The function `remove()`, whose arguments are names.
     Remove,
+    /// The function `read_table()`, since r8 makes no table from values.
+    Table,
     /// Nothing: r8's functions need no loading.
     Loading,
     /// The command `:quit` of the prompt.
@@ -105,7 +107,8 @@ const TYPE_OF: Habit = function("type_of", "type_of(labs)");
 /// Names of functions of R, dplyr, data.table, pandas, and polars that have a
 /// counterpart in r8, in code-point order. A name near a function of r8, such as
 /// `summarise`, or with a word of one, such as `read_csv`, needs no row.
-const HABITS: [(&str, Habit); 77] = [
+const HABITS: [(&str, Habit); 80] = [
+    ("DataFrame", Habit::Table),
     ("View", Habit::View),
     ("agg", SUMMARIZE),
     ("aggregate", SUMMARIZE),
@@ -121,6 +124,7 @@ const HABITS: [(&str, Habit); 77] = [
     ("correlate", PAIRWISE_COR),
     ("correlation", PAIRWISE_COR),
     ("countplot", BARS),
+    ("data_frame", Habit::Table),
     ("del", Habit::Remove),
     ("delete", Habit::Remove),
     ("density", DENSITY),
@@ -174,6 +178,7 @@ const HABITS: [(&str, Habit); 77] = [
     ("survplot", SURVIVAL),
     ("table", DISTRIBUTION),
     ("tabulate", DISTRIBUTION),
+    ("tibble", Habit::Table),
     ("to_csv", WRITE),
     ("transform", SET),
     ("typeof", TYPE_OF),
@@ -223,6 +228,16 @@ pub(crate) fn leaving(is_of_file: bool) -> Phrase {
 pub(crate) fn habit(name: &str) -> Option<Habit> {
     let at = HABITS.binary_search_by_key(&name, |(n, _)| n).ok()?;
     Some(HABITS[at].1)
+}
+
+/// `(call, whether a pipeline gives its input) -> bool`: whether `c`, a call of `table()`,
+/// gives the values of a table's columns, as `table({site: ["a", "b"]})` does. R's
+/// `table(site)` counts the values of a column.
+pub(crate) fn makes_table(c: &Call, piped: bool) -> bool {
+    let gives_values = |a: &Argument| {
+        a.name().is_some() || matches!(a.value().kind(), ValueKind::Record(_) | ValueKind::List(_))
+    };
+    c.name().name() == "table" && !piped && c.arguments().first().is_some_and(gives_values)
 }
 
 impl Session {

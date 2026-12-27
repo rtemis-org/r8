@@ -1,14 +1,17 @@
 //! The values that a session holds.
 
+use std::borrow::Cow;
+
+use rtemis_r8::access::is_na_real;
 use rtemis_r8::chart::Chart;
 use rtemis_r8::diagnostic::{Object, Received};
 use rtemis_r8::ir::build::constant_type;
 use rtemis_r8::ir::notation::{held_notation, list_notation};
-use rtemis_r8::ir::{Literal, LiteralRef, Logic, RuleDef};
+use rtemis_r8::ir::{Double, Literal, LiteralRef, Logic, RuleDef};
 use rtemis_r8::layout::{LayoutOptions, display_width, layout_items};
 use rtemis_r8::message::{cut_text, pluralize};
-use rtemis_r8::rules::SessionValue;
 use rtemis_r8::rules::text::text;
+use rtemis_r8::rules::{Fault, Part, SessionValue, mixed_items};
 use rtemis_r8::text::{Role, Text, encode_plain, span_text};
 
 use crate::complete::{bare, columns_of};
@@ -17,16 +20,20 @@ use crate::session::{SYNTAX, Session};
 /// The rows up to which a print shows a table whole.
 const ROWS: usize = 20;
 
-use rtemis_r8::table::owned::Distributions;
 /// A table, as the core holds it.
 pub use rtemis_r8::table::owned::Table;
+use rtemis_r8::table::owned::{ArrayValue, Distributions, OwnedColumn};
 
 /// A value that a statement gives, and that a name of a session holds.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum Value {
-    /// A constant, or a list of constants, as an expression holds it.
+    /// One constant, as an expression holds it, or the list of constants of an argument.
+    /// `missing`, `[]`, and `[missing]` state no type, and stand here as well.
     Constant(Logic),
+    /// An array, whose items have one type, or one missing value with its type, as
+    /// `missing + 1` gives it. A clone shares the items.
+    Typed(ArrayValue),
     /// A rule.
     Rule(Box<RuleDef>),
     /// A table. A clone shares its columns.
@@ -52,6 +59,7 @@ impl Value {
     pub fn text(&self) -> String {
         match self {
             Value::Constant(l) => text(l),
+            Value::Typed(x) => text(&logic(x, usize::MAX)),
             Value::Rule(r) => format!("rule {{ {} }}", text(&r.invariant)),
             Value::Table(_) | Value::Structure(..) | Value::Distributions(..) => {
                 encode_plain(&self.layout(80))
@@ -97,6 +105,7 @@ impl Value {
             Value::Constant(Logic::Array(items)) => {
                 pluralize(items.len() as u64, "value", "values")
             }
+            Value::Typed(ArrayValue::Array(x)) => pluralize(x.len() as u64, "value", "values"),
             Value::Table(t) => extent(t),
             Value::Structure(..) | Value::Distributions(..) => type_of(self),
             _ => self.text(),
@@ -152,6 +161,7 @@ impl Value {
     pub(crate) fn in_expression(&self) -> SessionValue {
         match self {
             Value::Constant(l) => SessionValue::Constant(l.clone()),
+            Value::Typed(x) => SessionValue::Constant(logic(x, usize::MAX)),
             Value::Rule(r) => SessionValue::Rule(r.clone()),
             Value::Unknown => SessionValue::Constant(Logic::Null),
             Value::Table(t) => SessionValue::Other(Received {
@@ -165,6 +175,109 @@ impl Value {
                 })
             }
         }
+    }
+}
+
+impl Value {
+    /// `value -> constant`: the constant, or the list of constants, as an expression and
+    /// an argument read it; `None` for a value of another kind. A missing value states no
+    /// type there.
+    pub(crate) fn constant(&self) -> Option<Cow<'_, Logic>> {
+        Some(match self {
+            Value::Constant(l) => Cow::Borrowed(l),
+            Value::Typed(x) => Cow::Owned(logic(x, usize::MAX)),
+            _ => return None,
+        })
+    }
+
+    /// The value with an array or a missing value as [`Value::constant()`] gives it.
+    pub(crate) fn into_constant(self) -> Value {
+        match self {
+            Value::Typed(x) => Value::Constant(logic(&x, usize::MAX)),
+            value => value,
+        }
+    }
+
+    /// Whether [`Value::constant()`] gives one.
+    pub(crate) fn is_constant(&self) -> bool {
+        matches!(self, Value::Constant(_) | Value::Typed(_))
+    }
+
+    /// `items -> array`: the value of a list of the text, whose items are one constant
+    /// each. An array of whole numbers and doubles is one of doubles, and a missing item
+    /// takes the type of the others. A list in which no item states a type stays a
+    /// constant. The refusal of an item that has another type than the first one, by its
+    /// position.
+    pub(crate) fn of_items(items: &[Value]) -> Result<Value, (usize, Box<Fault>)> {
+        let constant = |x: &Value| x.constant().map_or(Logic::Null, Cow::into_owned);
+        let mut typed: Vec<Logic> = items.iter().map(constant).collect();
+        // A missing item with a type enters the check, and the choice of the array's
+        // type, by a value of its type after the last item.
+        let mut positions: Vec<usize> = (0..items.len()).collect();
+        for (i, item) in items.iter().enumerate() {
+            if let Value::Typed(x) = item {
+                typed.push(of_type(x.cells()));
+                positions.push(i);
+            }
+        }
+        if let Some((at, mut fault)) = mixed_items(&typed) {
+            typed.truncate(items.len());
+            if let Fault::Wrong { subject, .. } = &mut fault {
+                let written = subject.0.iter_mut().find_map(|p| match p {
+                    Part::Expr(e) => Some(e),
+                    _ => None,
+                });
+                written
+                    .into_iter()
+                    .for_each(|e| **e = Logic::Array(std::mem::take(&mut typed).into()));
+            }
+            return Err((positions[at], Box::new(fault)));
+        }
+        let made = Logic::array(typed.into());
+        Ok(match ArrayValue::of_literal(&made) {
+            Some(x) => {
+                let items = x.cells().slice(0..items.len());
+                Value::Typed(ArrayValue::Array(items))
+            }
+            None => Value::Constant(made),
+        })
+    }
+}
+
+/// The value `x`, an array by its first `count` items, as an expression holds it. Every
+/// item of an array of the shell is one that a constant holds.
+fn logic(x: &ArrayValue, count: usize) -> Logic {
+    let cell = |x: &OwnedColumn, i: usize| cell(x, i).unwrap_or_else(|| unreachable!());
+    match x {
+        ArrayValue::Single(x) => cell(x, 0),
+        ArrayValue::Array(x) => Logic::Array((0..count.min(x.len())).map(|i| cell(x, i)).collect()),
+    }
+}
+
+/// `(column, position) -> constant`: the cell `i` of `x`; `None` for one that no constant
+/// holds, such as an infinite double or a date.
+pub(crate) fn cell(x: &OwnedColumn, i: usize) -> Option<Logic> {
+    let integer = |x: i32| (x != i32::MIN).then_some(x);
+    Some(match x {
+        OwnedColumn::Logical(x) => {
+            integer(x.cells()[i]).map_or(Logic::Null, |b| Logic::Bool(b != 0))
+        }
+        OwnedColumn::Integer(x) => integer(x[i]).map_or(Logic::Null, Logic::Integer),
+        OwnedColumn::Double(x) if is_na_real(x[i]) => Logic::Null,
+        OwnedColumn::Double(x) => Logic::Double(Double::constant(x[i]).ok()?),
+        OwnedColumn::Character(x) => x.get(i).map_or(Logic::Null, |s| Logic::String(s.into())),
+        // No expression of constants gives a date, a date-time, or a factor.
+        _ => return None,
+    })
+}
+
+/// A constant of the type of `x`.
+fn of_type(x: &OwnedColumn) -> Logic {
+    match x {
+        OwnedColumn::Logical(_) => Logic::Bool(false),
+        OwnedColumn::Integer(_) => Logic::Integer(0),
+        OwnedColumn::Double(_) => Logic::Double(Double::value(0.0)),
+        _ => Logic::String("".into()),
     }
 }
 
@@ -210,13 +323,16 @@ pub(crate) fn type_of(x: &Value) -> String {
         Value::Chart(_) => "chart".to_string(),
         Value::Unknown => String::new(),
         Value::Constant(Logic::Null) => "missing".to_string(),
+        Value::Typed(x) => {
+            let kind = kind_of(&of_type(x.cells())).unwrap_or_default();
+            match x {
+                ArrayValue::Single(_) => kind,
+                ArrayValue::Array(_) => list_notation(&[kind]),
+            }
+        }
         Value::Constant(l) => match l {
             Logic::Array(items) if items.is_empty() => "empty list".to_string(),
-            // Every item that is not missing has one kind.
-            Logic::Array(items) => {
-                let kind = items.iter().find_map(kind_of);
-                list_notation(&[kind.unwrap_or_else(|| "missing".to_string())])
-            }
+            Logic::Array(_) => list_notation(&["missing".to_string()]),
             l => kind_of(l).unwrap_or_else(|| "missing".to_string()),
         },
     }
@@ -231,9 +347,17 @@ fn structure(x: &Value, head: usize, width: usize) -> Text {
         .head(head)
         .width(width)
         .syntax(SYNTAX);
+    let shown;
     let (items, length) = match x {
         Value::Table(t) => return t.layout(&options),
         Value::Constant(Logic::Array(items)) => (&items[..], Some(items.len()).filter(|n| *n > 0)),
+        Value::Typed(x) => {
+            shown = logic(x, head);
+            match &shown {
+                Logic::Array(items) => (&items[..], Some(x.cells().len())),
+                one => (std::slice::from_ref(one), None),
+            }
+        }
         Value::Constant(l) if *l != Logic::Null => (std::slice::from_ref(l), None),
         Value::Rule(r) => (std::slice::from_ref(&r.invariant), None),
         _ => (&[][..], None),
@@ -291,7 +415,7 @@ mod tests {
             "labs = read_table(\"{place}/labs.csv\")\n\
              cutoff = 9\n\
              sites = [\"north\", \"east\"]\n\
-             gone = []\n\
+             gone = missing + 1.5\n\
              note = \"a\\tb\\u{{1b}}[1m\"\n\
              kind = type_of(labs)\n\
              shape = inspect(labs)\n\
@@ -304,7 +428,7 @@ mod tests {
             "labs    table, 8 rows × 5 columns\n\
              cutoff  double, 10.5\n\
              sites   list of character, 2 values\n\
-             gone    empty list\n\
+             gone    double, missing\n\
              note    character, \"a\\tb\\u{1b}[1m\"\n\
              kind    type, table\n\
              shape   structure\n"

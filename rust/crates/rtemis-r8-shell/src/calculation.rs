@@ -5,14 +5,15 @@
 //! without columns, so that a calculation gives one kind and one value in both
 //! places.
 
+use std::borrow::Cow;
 use std::sync::{Arc, LazyLock};
 
 use rtemis_r8::Error;
-use rtemis_r8::ir::{Double, Logic, Operator};
+use rtemis_r8::ir::{Logic, Operator};
 use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::rules::calc::NotComputed;
 use rtemis_r8::rules::{ExprPlace, Fault, ParseFault, bare_function};
-use rtemis_r8::table::owned::{Assignment, OwnedColumn, Settings, TableError, Values};
+use rtemis_r8::table::owned::{ArrayValue, Assignment, OwnedColumn, Settings, TableError, Values};
 use rtemis_r8_lang::{ParsedExpr, SourceSpan, corrected};
 use rtemis_r8_parser::ParsedExprKind;
 
@@ -20,7 +21,7 @@ use crate::complete::bare;
 use crate::refusal::{self as refuse, Refusal};
 use crate::session::{Run, Session};
 use crate::tables::refused;
-use crate::value::{Table, Value, is_scalar};
+use crate::value::{Table, Value, cell, is_scalar};
 
 /// The table of one row and no column.
 static ROW: LazyLock<Table> = LazyLock::new(|| {
@@ -29,19 +30,17 @@ static ROW: LazyLock<Table> = LazyLock::new(|| {
     Table::new(1, names, Vec::new(), metadata).expect("a table without columns")
 });
 
-/// `(expression, session, run) -> constant`: the value of `e`, an expression of the
+/// `(expression, session, run) -> value`: the value of `e`, an expression of the
 /// text of `run`, which takes the names that `e` reads. The refusals: a name that the
 /// session does not hold, or holds a table or a type under; a function that reads a
-/// column or a list; an expression without a value, or whose value no constant
-/// holds, an infinite double; and, where the value is `kept` under a name, in a
-/// list, or as an argument, a missing number or string, since a constant holds a
-/// missing value without its kind. `missing` itself states no kind.
+/// column or a list; and an expression without a value, or whose value no constant
+/// holds, an infinite double. A missing result keeps its type, and `missing` itself
+/// states none.
 pub(crate) fn calculate(
     e: &ParsedExpr,
     session: &Session,
     run: &mut Run<'_>,
-    kept: bool,
-) -> Result<Logic, Refusal> {
+) -> Result<Value, Refusal> {
     let text = run.text;
     // R's `subset(labs, crp > 10)`, a function of lists in r8.
     if let ParsedExprKind::Call {
@@ -86,7 +85,7 @@ pub(crate) fn calculate(
     let logic = session.logic(e, ExprPlace::Calculation)?;
     let logic = with_values(&logic, session);
     if is_scalar(&logic) {
-        return Ok(logic);
+        return Ok(Value::Constant(logic));
     }
     if let Some((op, at)) = reads_many(e) {
         return Err(refuse::reads_many(op, at));
@@ -100,23 +99,11 @@ pub(crate) fn calculate(
     let (made, _) = (ROW.assign(&[column], &[], &Settings::default()))
         .map_err(|why| not_computed(why, written, e.span(), &logic))?;
     let column = &made.columns()[0];
-    let kind = match column {
-        OwnedColumn::Logical(_) => None,
-        OwnedColumn::Character(_) => Some("a string"),
-        _ => Some("a number"),
-    };
-    match (constant(column), kind) {
-        (Some(Logic::Null), Some(kind)) if kept => {
-            Err(refuse::missing_result(written, kind, e.span()))
-        }
-        (Some(value), _) => Ok(value),
-        (None, _) if !matches!(column, OwnedColumn::Double(_)) => {
-            Err(refuse::not_saved(written, column, e.span()))
-        }
-        (None, _) => {
-            let nan = matches!(column, OwnedColumn::Double(x) if x[0].is_nan());
-            Err(refuse::not_finite(written, nan, e.span()))
-        }
+    match (cell(column, 0), column) {
+        (Some(Logic::Null), _) => Ok(Value::Typed(ArrayValue::Single(column.clone()))),
+        (Some(value), _) => Ok(Value::Constant(value)),
+        (None, OwnedColumn::Double(x)) => Err(refuse::not_finite(written, x[0].is_nan(), e.span())),
+        (None, _) => Err(refuse::not_saved(written, column, e.span())),
     }
 }
 
@@ -172,9 +159,10 @@ impl Session {
 fn with_values(l: &Logic, session: &Session) -> Logic {
     match l {
         Logic::Path(path) => match session.get(&path.names().join(".")) {
-            Some(Value::Constant(value)) => value.clone(),
             Some(Value::Rule(rule)) => rule.invariant.clone(),
-            _ => l.clone(),
+            held => held
+                .and_then(Value::constant)
+                .map_or_else(|| l.clone(), Cow::into_owned),
         },
         l => l.map_operands(&mut |x| with_values(x, session)),
     }
@@ -239,22 +227,6 @@ fn has_list(l: &Logic) -> bool {
         Logic::Closure(c) => has_list(c.body()),
         _ => false,
     }
-}
-
-/// The first cell of a column; `None` for one that no constant holds.
-pub(crate) fn constant(column: &OwnedColumn) -> Option<Logic> {
-    let integer = |x: i32| (x != i32::MIN).then_some(x);
-    Some(match column {
-        OwnedColumn::Logical(x) => {
-            integer(x.cells()[0]).map_or(Logic::Null, |b| Logic::Bool(b != 0))
-        }
-        OwnedColumn::Integer(x) => integer(x[0]).map_or(Logic::Null, Logic::Integer),
-        OwnedColumn::Double(x) if rtemis_r8::access::is_na_real(x[0]) => Logic::Null,
-        OwnedColumn::Double(x) => Logic::Double(Double::constant(x[0]).ok()?),
-        OwnedColumn::Character(x) => x.get(0).map_or(Logic::Null, |s| Logic::String(s.into())),
-        // No expression of constants gives a date, a date-time, or a factor.
-        _ => return None,
-    })
 }
 
 /// The first `all()` or `any()` of `e` whose condition reads a column, with the

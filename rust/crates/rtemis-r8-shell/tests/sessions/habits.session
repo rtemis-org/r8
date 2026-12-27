@@ -702,3 +702,28 @@ r8> labs
     labs
     ^^^^
   Suggestion: give the name a value again
+r8> table({site: ["A", "B"]})
+The shell has no function `table`. [function_unknown]
+    table({site: ["A", "B"]})
+    ^^^^^
+  Suggestion: r8 makes no table from values yet; read one from a file, as in `labs = read_table("labs.csv")`
+r8> sites = table(site = ["A", "B"])
+The shell has no function `table`. [function_unknown]
+    sites = table(site = ["A", "B"])
+            ^^^^^
+  Suggestion: r8 makes no table from values yet; read one from a file, as in `labs = read_table("labs.csv")`
+r8> data_frame({site: ["A", "B"]})
+The shell has no function `data_frame`. [function_unknown]
+    data_frame({site: ["A", "B"]})
+    ^^^^^^^^^^
+  Suggestion: r8 makes no table from values yet; read one from a file, as in `labs = read_table("labs.csv")`
+r8> tibble(site = ["A", "B"])
+The shell has no function `tibble`. [function_unknown]
+    tibble(site = ["A", "B"])
+    ^^^^^^
+  Suggestion: r8 makes no table from values yet; read one from a file, as in `labs = read_table("labs.csv")`
+r8> DataFrame({site: ["A", "B"]})
+The shell has no function `DataFrame`. [function_unknown]
+    DataFrame({site: ["A", "B"]})
+    ^^^^^^^^^
+  Suggestion: r8 makes no table from values yet; read one from a file, as in `labs = read_table("labs.csv")`

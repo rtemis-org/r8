@@ -9,7 +9,8 @@ use rtemis_r8::ir::{Logic, RuleDef};
 use rtemis_r8::name::{is_identifier, is_one_edit};
 use rtemis_r8::problem::{R8Syntax, Syntax};
 use rtemis_r8::registry::Registry;
-use rtemis_r8::rules::{ExprPlace, SessionValue, SessionValues, from_parsed, mixed_items};
+use rtemis_r8::rules::{ExprPlace, SessionValue, SessionValues, from_parsed};
+use rtemis_r8::table::owned::ArrayValue;
 use rtemis_r8_lang::{
     Correction, ParsedExpr, SourceSpan, Statement, StatementKind, SyntaxError, SyntaxErrorKind,
     ValueKind, corrected, parse,
@@ -318,12 +319,11 @@ impl Session {
                     }
                     return Ok(());
                 }
-                // A calculation at the prompt prints `missing`, which no name keeps.
-                let value = self.printed(v, run)?;
+                let value = self.any_value(v, run)?;
                 run.sink.value(&value, run.at);
             }
             StatementKind::Binding { name, value } => {
-                let value = self.any_value(value, run)?;
+                let value = self.bound(name.name(), value, run)?;
                 let bound = Bound {
                     name: name.name(),
                     value: &value,
@@ -338,15 +338,17 @@ impl Session {
         Ok(())
     }
 
-    /// The value of `v`, which a statement prints.
-    pub(crate) fn printed(
+    /// The value of `v`, which the name `name` takes. An array in which no item states a
+    /// type is refused.
+    pub(crate) fn bound(
         &self,
+        name: &str,
         v: &rtemis_r8_lang::Value,
         run: &mut Run<'_>,
     ) -> Result<Value, Refusal> {
-        match v.kind() {
-            ValueKind::Expression(e) => self.expression(e, run, false),
-            _ => self.any_value(v, run),
+        match self.any_value(v, run)? {
+            Value::Constant(Logic::Array(items)) => Err(refuse::no_type(name, &items, v.span())),
+            value => Ok(value),
         }
     }
 
@@ -408,7 +410,7 @@ impl Session {
     }
 
     /// The value of `v`, a part of the text that stands in a list or as an argument
-    /// that takes a constant.
+    /// that takes a constant: an array as its list of constants.
     pub(crate) fn value(
         &self,
         v: &rtemis_r8_lang::Value,
@@ -416,7 +418,7 @@ impl Session {
     ) -> Result<Value, Refusal> {
         match self.any_value(v, run)? {
             Value::Unknown => Err(Refusal::NotKnown),
-            value => Ok(value),
+            value => Ok(value.into_constant()),
         }
     }
 
@@ -428,7 +430,7 @@ impl Session {
         run: &mut Run<'_>,
     ) -> Result<Value, Refusal> {
         match v.kind() {
-            ValueKind::Expression(e) => self.expression(e, run, true),
+            ValueKind::Expression(e) => self.expression(e, run),
             ValueKind::Rule(e) => Ok(Value::Rule(Box::new(RuleDef {
                 id: None,
                 invariant: self.logic(e, ExprPlace::Rule)?,
@@ -437,15 +439,15 @@ impl Session {
                 inherited_from: None,
             }))),
             ValueKind::List(items) => {
-                let item = |v: &rtemis_r8_lang::Value| match self.value(v, run)? {
-                    Value::Constant(l) if is_scalar(&l) => Ok(l),
+                let item = |v: &rtemis_r8_lang::Value| match self.any_value(v, run)? {
+                    Value::Unknown => Err(Refusal::NotKnown),
+                    value @ Value::Typed(ArrayValue::Single(_)) => Ok(value),
+                    Value::Constant(l) if is_scalar(&l) => Ok(Value::Constant(l)),
                     _ => Err(refuse::not_an_item(v.span())),
                 };
-                let made = items.iter().map(item).collect::<Result<Box<[_]>, _>>()?;
-                if let Some((at, fault)) = mixed_items(&made) {
-                    return Err(refuse::mixed_items(items[at].span(), fault));
-                }
-                Ok(Value::Constant(Logic::array(made)))
+                let made = items.iter().map(item).collect::<Result<Vec<_>, _>>()?;
+                Value::of_items(&made)
+                    .map_err(|(at, fault)| refuse::mixed_items(items[at].span(), fault))
             }
             ValueKind::Call(c) => self.call(c, None, run),
             ValueKind::Pipeline { input, calls } => {
@@ -462,9 +464,8 @@ impl Session {
     }
 
     /// The value of the expression `e`, where no call reads columns: that of the name
-    /// `labs`, or that of a calculation; `kept` states that a name, a list, or an argument
-    /// takes the value. A name with the mark `@` is refused.
-    fn expression(&self, e: &ParsedExpr, run: &mut Run<'_>, kept: bool) -> Result<Value, Refusal> {
+    /// `labs`, or that of a calculation. A name with the mark `@` is refused.
+    fn expression(&self, e: &ParsedExpr, run: &mut Run<'_>) -> Result<Value, Refusal> {
         if let Some(refused) = needless_mark(e, self, run.text) {
             return Err(refused);
         }
@@ -489,7 +490,7 @@ impl Session {
                 self,
             ));
         }
-        calculate(e, self, run, kept).map(Value::Constant)
+        calculate(e, self, run)
     }
 }
 

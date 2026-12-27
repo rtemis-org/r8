@@ -247,7 +247,7 @@ impl Session {
             }) = open.last()
             {
                 let begins = text[*from..start].trim().is_empty();
-                let held = self.held(|v| matches!(v, Value::Constant(_)));
+                let held = self.held(Value::is_constant);
                 return (!in_string).then(|| if begins { f.go_on(held) } else { held });
             }
             let mut found = self.held(|_| true);

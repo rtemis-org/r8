@@ -185,3 +185,66 @@ r8> s + 1
 `s` must be a number or a string, not a structure. [statement_unsupported]
     s + 1
     ^
+r8> doses = [1, 2, 4]
+doses: 3 values
+r8> doses
+[1, 2, 4]
+r8> type_of(doses)
+list of integer
+r8> inspect(doses, head = 2)
+list of integer (3 values)  1 2 ...
+r8> shares = [1, 2, 0.5, missing]
+shares: 4 values
+r8> shares
+[1.0, 2.0, 0.5, missing]
+r8> type_of(shares)
+list of double
+r8> later = missing + 1
+later: missing
+r8> later
+missing
+r8> type_of(later)
+double
+r8> inspect(later)
+double  missing
+r8> type_of([later, 2.5])
+list of double
+r8> type_of([later, missing])
+list of double
+r8> name = to_uppercase(missing)
+name: missing
+r8> type_of(name)
+character
+r8> [1, name]
+The items of `[1, missing]` must have one type, not a number and a string. [rule_type]
+    [1, name]
+        ^^^^
+r8> [name, 1]
+The items of `[missing, 1]` must have one type, not a number and a string. [rule_type]
+    [name, 1]
+     ^^^^
+r8> empty = []
+`empty` must be an array with at least one value that is not missing, not `[]`. [statement_unsupported]
+    empty = []
+            ^^
+  Suggestion: write an empty array in the call that takes it, as in `labs |> sort([])`
+r8> empty = [missing]
+`empty` must be an array with at least one value that is not missing, not `[missing]`. [statement_unsupported]
+    empty = [missing]
+            ^^^^^^^^^
+r8> labs |> filter(crp in @doses) |> select(id)
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp in @doses || is_missing(crp in @doses)`;
+              leave it out without this message with the condition `crp in @doses && !is_missing(crp in @doses)`
+<raven table> 0 rows × 1 column
+┌───────────┐
+│ id        │
+│ character │
+└───────────┘
+r8> doses |> type_of()
+list of integer
+r8> doses[1]
+`doses[1]` was not read, since r8 does not take one value out of a list by its position yet. [token_unexpected]
+    doses[1]
+         ^
+  Suggestion: write `1`, the first value of `doses`
