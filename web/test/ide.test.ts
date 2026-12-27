@@ -88,12 +88,17 @@ for (const name of names) {
     test("a name is completed, and the keys run the statement and open its help", async () => {
       await write('labs = read_table("labs.csv")\nlabs |> ');
       await page.keyboard.type("fil", { delay: 30 });
-      await page.locator(".cm-tooltip-autocomplete").waitFor();
+      const chosen = page.locator('.cm-tooltip-autocomplete [aria-selected="true"]');
+      await chosen.filter({ hasText: "filter" }).waitFor();
+      // The editor takes no key for a list in its first 75 ms, and tells of no end of that time.
       await page.waitForTimeout(150);
       await page.keyboard.press("Enter");
+      await page.locator("#script .cm-line", { hasText: "labs |> filter()" }).waitFor();
       await page.keyboard.type("id == \"p007\"");
       await page.locator("#clear").click();
       await script().focus();
+      // The help is that of the function at the cursor, which stays where the text was typed.
+      await page.locator("#script .cm-activeLine", { hasText: 'filter(id == "p007")' }).waitFor();
       await page.keyboard.press("F1");
       await page.locator("#help h1", { hasText: "filter" }).waitFor();
       await page.locator("#help a", { hasText: "All functions" }).click();
