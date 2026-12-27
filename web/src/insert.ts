@@ -2,7 +2,7 @@
 
 import type { KeyBinding } from "@codemirror/view";
 
-const IS_MAC = /Mac|iP(hone|ad|od)/.test(navigator.platform);
+export const IS_MAC = /Mac|iP(hone|ad|od)/.test(navigator.platform);
 
 /** The text before and after the cursor for each key, by its code: 2 and 3, and M. The character
  * of the key is another one, as Option with M gives "µ" on macOS. */

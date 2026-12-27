@@ -24,7 +24,7 @@ use rtemis_r8_shell::{Command, HelpText, Session, Sink, Value, call_fault_text, 
 
 pub use given::GiveBytes;
 use guard::{Ended, guarded};
-pub use rtemis_r8_shell::document::role_styles_json;
+pub use rtemis_r8_shell::document::{banner_json, role_styles_json};
 use typed::Held;
 pub use typed::TakeBytes;
 

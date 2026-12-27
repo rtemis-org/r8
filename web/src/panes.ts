@@ -1,11 +1,14 @@
 /** The panes beside a script: what its statements gave, the values, and the help. */
 
-import type { ChartDocument, OutputDocument } from "./documents.ts";
+import type { BannerDocument, ChartDocument, OutputDocument } from "./documents.ts";
 import type { HelpPage } from "./editor.ts";
 import type { Session } from "./session.ts";
 import { drawDocument } from "./view.ts";
 
 type Charts = { add(element: HTMLElement, document: string): void; remove(element: HTMLElement): void };
+
+/** The time in milliseconds after which a statement that still runs shows its time. */
+const LONG = 500;
 
 /** The columns that a table of the values lists. */
 const COLUMNS = 200;
@@ -24,6 +27,35 @@ function element(name: string, className = "", ...children: (Node | string)[]): 
   made.className = className;
   made.append(...children);
   return made;
+}
+
+/** `milliseconds -> text`: a time that passed, such as `3 s` or `2 min 5 s`. */
+function elapsed(milliseconds: number): string {
+  const seconds = Math.floor(milliseconds / 1000);
+  if (seconds < 1) return `${(milliseconds / 1000).toFixed(1)} s`;
+  const minutes = Math.floor(seconds / 60);
+  return minutes > 0 ? `${minutes} min ${seconds % 60} s` : `${seconds} s`;
+}
+
+/**
+ * Times a statement that starts now. Once it runs long, `place` gets a line with a ring that
+ * turns and the time that passed; the function that this one gives takes the line away. A
+ * screen reader says once that the statement runs, and not each second.
+ */
+export function timeStatement(place: (line: HTMLElement) => void): () => void {
+  const from = performance.now();
+  const time = element("span", "r8-elapsed");
+  const ring = element("span", "r8-ring");
+  for (const part of [time, ring]) part.setAttribute("aria-hidden", "true");
+  const line = element("div", "r8-progress", ring, time, element("span", "r8-spoken", "Running"));
+  const timer = setInterval(() => {
+    time.textContent = elapsed(performance.now() - from);
+    if (!line.isConnected) place(line);
+  }, LONG);
+  return () => {
+    clearInterval(timer);
+    line.remove();
+  };
 }
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -70,6 +102,8 @@ export class Results {
   readonly #places = new Map<OutputDocument, HTMLElement>();
   /** The statement of each chart, in a pane of charts. */
   readonly #sources = new Map<OutputDocument, string>();
+  /** Ends the line of the statement that runs. */
+  #endProgress = () => {};
   /** The chart that took the place of an earlier one of the same statement. */
   readonly #newer = new WeakMap<OutputDocument, OutputDocument>();
 
@@ -85,7 +119,8 @@ export class Results {
   /**
    * Takes the documents of a run of `text`, in their order. The statements that wait stand
    * under the one that runs, until the run ends. In a pane of charts, the chart of a statement
-   * takes the place of the ones that an earlier run of the same text gave.
+   * takes the place of the ones that an earlier run of the same text gave. A statement that
+   * runs long has a line with its time, until it ends or the page calls `idle()`.
    */
   taking(text: string): (given: OutputDocument) => void {
     const lines = text.split("\n");
@@ -106,23 +141,44 @@ export class Results {
         source = lines.slice(start.line, end.line + 1).join("\n");
         wait("");
         statement = this.#chartsOnly ? undefined : begin();
+        this.idle();
+        if (statement) {
+          this.#endProgress = timeStatement((line) => {
+            statement?.append(line);
+            this.#toEnd();
+          });
+        }
         wait(lines.slice(end.line + 1).join("\n"));
       } else if (!this.#chartsOnly || given.kind === "chart") {
         const made = this.#drawn(given);
+        // `clear()` takes out the statement that runs, whose further outputs start another.
+        if (statement && !this.element.contains(statement)) statement = undefined;
         // A command, and a text with a mistake of syntax, start no statement.
         if (made && !statement) wait("");
-        if (made) (statement ??= begin()).append(made);
+        if (made) {
+          statement ??= begin();
+          const line = statement.querySelector(":scope > .r8-progress");
+          if (line) line.before(made);
+          else statement.append(made);
+        }
         if (made && this.#chartsOnly) {
           this.#sources.set(given, source);
           for (const [chart, of] of earlier) if (of === source) this.#replace(chart, given);
         }
       }
       if (given.kind === "ended") {
+        this.idle();
         statement = undefined;
         if (given.state !== "value") wait("");
       }
       this.#toEnd();
     };
+  }
+
+  /** Ends the line with the time of a statement. A page calls it where a run fails. */
+  idle(): void {
+    this.#endProgress();
+    this.#endProgress = () => {};
   }
 
   /** Takes out `chart`, in whose place `newer` stands. */
@@ -152,6 +208,13 @@ export class Results {
       link("Show the help", () => help(given.topic), element("pre", "r8-lines", given.title));
     }
     return made;
+  }
+
+  /** Shows the start of r8, from `Session.banner()`, until `clear()`. */
+  banner(given: BannerDocument): void {
+    const made = drawDocument(given);
+    if (made) this.#add(made);
+    this.#toEnd();
   }
 
   /** Shows a line that no statement gave. */

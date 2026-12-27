@@ -35,6 +35,7 @@ import { tabInScript } from "./tab.ts";
 import { tips } from "./tip.ts";
 
 export { type CodeKind, codeParts } from "./code.ts";
+export { interruptByKey, type InterruptOptions } from "./interrupt.ts";
 export { Prompt, type PromptOptions } from "./prompt.ts";
 
 /** What a run takes: the statement at the cursor, its cell, or the whole script. */

@@ -7,6 +7,8 @@
   --r8-muted: light-dark(#6b7280, #969ca6);
   --r8-font: ui-monospace, Menlo, Consolas, monospace;
   --r8-accent: light-dark(#006bb9, #69aaea);
+  --r8-busy-first: #b3cfe8;
+  --r8-busy-last: #7364f2;
   background: var(--r8-background);
   color: light-dark(#1c1f24, #e4e6ea);
   font: 14px/1.5 system-ui, sans-serif;

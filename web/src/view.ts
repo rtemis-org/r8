@@ -1,6 +1,7 @@
 /** Draws the documents of a session as elements of a page. */
 
 import type {
+  BannerDocument,
   OutputDocument,
   PageColumn,
   RoleStylesDocument,
@@ -35,7 +36,7 @@ export type ViewOptions = {
  * whose cells and heads have `r8-number` in a column of numbers, and `r8-row` for the number
  * of a row; `r8-about` holds the type of a column under its name, `r8-plot` the plot of its
  * distribution, and `r8-turns` the buttons, `r8-turn`. `r8-lines` holds lines of text, with
- * `r8-error` for an error. A part of a line, a type, and a missing cell have the class of
+ * `r8-error` for an error, and `r8-banner` the `r8-logo` with its lines. A part of a line, a type, and a missing cell have the class of
  * their role, such as `r8-role-column_name` and `r8-role-missing`, which `styleRoles()`
  * gives its color.
  */
@@ -84,6 +85,8 @@ function contentOf(given: OutputDocument, options: ViewOptions): Child[] | null 
     case "chart":
     case "help":
       return [lines(given.lines, false)];
+    case "banner":
+      return [banner(given)];
     case "ended":
       return given.lines ? [lines(given.lines, true)] : null;
     case "values":
@@ -114,6 +117,14 @@ function lines(of: Span[][], isError: boolean): HTMLElement {
     return made;
   });
   return element("pre", isError ? "r8-lines r8-error r8-role-error_code" : "r8-lines", ...children);
+}
+
+/** The logo with its text beside it, which stands alone in a narrow place. */
+function banner({ logo, colors, lines: text }: BannerDocument): HTMLElement {
+  const drawn = element("pre", "r8-logo", logo.join("\n"));
+  drawn.setAttribute("aria-hidden", "true");
+  drawn.style.backgroundImage = `linear-gradient(90deg, ${colors.join(", ")})`;
+  return element("div", "r8-banner", drawn, lines(text, false));
 }
 
 /** The message of an answer without an entry, or its entries. */

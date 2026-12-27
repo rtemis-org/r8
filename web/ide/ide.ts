@@ -1,7 +1,7 @@
 /** The page of the IDE: a script, what its statements give, the values, and the help. */
 
-import { type Part, Prompt, ScriptEditor, type Taken } from "../src/editor.ts";
-import type { OutputDocument } from "../src/documents.ts";
+import { interruptByKey, type Part, Prompt, ScriptEditor, type Taken } from "../src/editor.ts";
+import type { BannerDocument, OutputDocument } from "../src/documents.ts";
 import { Help, readingOf, Results, Values } from "../src/panes.ts";
 import { Session } from "../src/session.ts";
 import { styleRoles } from "../src/view.ts";
@@ -80,11 +80,13 @@ function draft(text?: string): string | null {
 async function start(): Promise<void> {
   let editor: ScriptEditor | undefined;
   let results: Results | undefined;
+  let banner: BannerDocument | undefined;
   const session = await Session.start({
     restoring: () => tell("r8 started again and is running your statements again. Press Stop to skip the rest"),
     restarted: (dropped) => {
       const what = "The session lacks the statements and files below, and their names have no value. Run them again";
       const left = dropped.length ? ` ${what}:\n${dropped.join("\n")}` : "";
+      if (banner) results?.banner(banner);
       results?.note(`r8 started again.${left}`);
       editor?.restarted();
     },
@@ -102,6 +104,8 @@ async function start(): Promise<void> {
     showHelp: (topic) => void openHelp(topic),
   });
   results = shown;
+  banner = await session.banner();
+  shown.banner(banner);
   const values = new Values({ session, show: (name) => void runText(name) });
   const help = new Help({ ask: (topic) => made.help(topic) });
   at("results").append(shown.element);
@@ -135,7 +139,10 @@ async function start(): Promise<void> {
       if (given.kind === "help") void openHelp(given.topic);
       for (const taker of takers) taker(given);
     };
-    await session.run(text, take).finally(() => (stop.disabled = true));
+    await session.run(text, take).finally(() => {
+      shown.idle();
+      stop.disabled = true;
+    });
   };
   const runText = (text: string) => busy("Running", () => runNow({ text }));
   const run = (part: Part) => busy("Running", async () => runNow(await made.take(part)));
@@ -156,6 +163,12 @@ async function start(): Promise<void> {
       void runText(text);
       return true;
     },
+  });
+  interruptByKey(document.body, {
+    prompt,
+    script: made.view,
+    isRunning: () => !stop.disabled,
+    stop: () => session.stop(),
   });
   at("console").onclick = (event) => focusPrompt(event, prompt);
 

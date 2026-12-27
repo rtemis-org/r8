@@ -27,7 +27,7 @@
 18	host:r/src:wording
 19	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-26: a bare name is a saved value outside a calculation on a table
 1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
-1115	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-27: the section "See also" of a function's help
+1113	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-27: the section "See also" of a function's help
 0	host:rust/crates/rtemis-r8-web/src:codes
 0	host:rust/crates/rtemis-r8-web/src:descriptions
 0	host:rust/crates/rtemis-r8-web/src:raises
@@ -128,7 +128,7 @@
 2	r/src/rust_stored.c
 3	r/src/value.c
 12	r/src/view.c
-13	rust/crates/rtemis-r8-shell/src/banner.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
+11	rust/crates/rtemis-r8-shell/src/banner.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 17	rust/crates/rtemis-r8-shell/src/browser.rs  # raised 2026-12-26: the chart in the browser and in a page
 8	rust/crates/rtemis-r8-shell/src/calculation.rs  # raised 2026-12-26: a bare name is a saved value outside a calculation on a table
 80	rust/crates/rtemis-r8-shell/src/call.rs  # raised 2026-12-27: the refusal of a wrong `of` in set()

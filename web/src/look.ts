@@ -69,6 +69,7 @@ export const look = EditorView.theme({
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": {
     font: "var(--r8-font-size, 13px) / 1.6 var(--r8-font, ui-monospace, Menlo, Consolas, monospace)",
+    fontFeatureSettings: "var(--r8-font-features, normal)",
   },
   ".cm-content": { caretColor: "currentColor" },
   ".cm-cursor": { borderLeftColor: "currentColor" },
@@ -121,7 +122,10 @@ export const look = EditorView.theme({
     "--r8-string": "light-dark(#00502F, #45BF82)",
     "--r8-keyword": "light-dark(#4B2E94, #A696EB)",
   },
-  ".r8-tip pre, .r8-tip code": { font: "1em / 1.5 var(--r8-font, ui-monospace, Menlo, Consolas, monospace)" },
+  ".r8-tip pre, .r8-tip code": {
+    font: "1em / 1.5 var(--r8-font, ui-monospace, Menlo, Consolas, monospace)",
+    fontFeatureSettings: "var(--r8-font-features, normal)",
+  },
   ".r8-tip pre": { margin: "0 0 0.5em", whiteSpace: "pre-wrap", paddingLeft: "2ch", textIndent: "-2ch" },
   ".r8-tip p, .r8-tip ul": { margin: "0", padding: "0", listStyle: "none" },
   ".r8-tip button": {
@@ -136,6 +140,7 @@ export const look = EditorView.theme({
   },
   ".cm-tooltip.cm-tooltip-autocomplete > ul": {
     fontFamily: "var(--r8-font, ui-monospace, Menlo, Consolas, monospace)",
+    fontFeatureSettings: "var(--r8-font-features, normal)",
   },
   ".cm-tooltip-autocomplete > ul > li[aria-selected]": {
     background: "color-mix(in srgb, currentColor 12%, transparent)",
