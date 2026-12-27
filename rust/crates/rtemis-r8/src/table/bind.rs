@@ -418,6 +418,7 @@ mod tests {
             column,
             differs,
             sensitive,
+            ..
         }) = refused
         else {
             panic!("a refusal of a column: {refused:?}");
