@@ -49,6 +49,8 @@ OPERATIONS = {
     "select",
     "drop",
     "sort",
+    "deduplicate",
+    "pairwise_cor",
     "rename",
     "bind",
     "convert",
