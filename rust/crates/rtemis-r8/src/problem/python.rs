@@ -219,9 +219,12 @@ impl Syntax for PythonSyntax {
     fn in_zone(&self, t: &str, zone: Option<&str>) -> Option<String> {
         let zone = match zone {
             Some(z) => format!("ZoneInfo({})", python_string(z)),
-            None => "timezone.utc".to_string(),
+            None => self.unset_zone()?.to_string(),
         };
         Some(format!("{t}.astimezone({zone})"))
+    }
+    fn unset_zone(&self) -> Option<&'static str> {
+        Some("timezone.utc")
     }
     fn action(&self, a: &action::HostAction) -> Option<String> {
         use action::HostAction as A;
@@ -558,6 +561,7 @@ pub(super) fn form_noun(kind: ValueKind) -> Option<Cow<'static, str>> {
         ValueKind::Vec => "a sequence",
         ValueKind::Map { .. } => "a dictionary",
         ValueKind::DenseItems => "an array of the type's items",
+        ValueKind::Cells => "a sequence of `bool`, `int`, `float`, `str`, `date`, or `datetime`",
         ValueKind::DenseDims(n) => return Some(dims_noun(n)),
         ValueKind::Position
         | ValueKind::ZoneAttribute

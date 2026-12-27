@@ -962,15 +962,15 @@ fn zone_hint(
     let of = QualifiedName::parse(&context.label).ok();
     let table = match of.and_then(|q| lookup.find(&q)) {
         Some(TypeDef::Table(_)) => format!(
-            "; `{}` in `{}` and `{}` does so for the date-times of a table",
-            s.argument("convert_zones", &CallExpr::Logical(true)),
+            "; a table's method `{}` and `{}` convert its date-times with `{}`",
             s.function("R8::set"),
             s.function("R8::convert"),
+            s.argument("convert_zones", &CallExpr::Logical(true)),
         ),
         _ => String::new(),
     };
     Some(Suggestion::words(format!(
-        "`{code}` gives a date-time `t` that zone, at the same instant{table}"
+        "for a date-time `t`, `{code}` gives the same instant in that zone{table}"
     )))
 }
 

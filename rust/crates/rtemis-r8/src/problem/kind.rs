@@ -77,6 +77,8 @@ pub enum ValueKind {
     Record,
     /// A value of any kind, not a missing one.
     Value,
+    /// Cells of the kinds that a column holds.
+    Cells,
     /// A map of a declaration's extensions, by name.
     Extensions,
 }
@@ -157,6 +159,7 @@ impl ValueKind {
             ValueKind::Table => "a table",
             ValueKind::Record => "a record",
             ValueKind::Value => "a value",
+            ValueKind::Cells => "cells of one kind of column",
             ValueKind::Extensions => "a named list of extensions",
         })
     }
@@ -215,6 +218,7 @@ fn json_noun(kind: ValueKind) -> Option<Cow<'static, str>> {
         | ValueKind::DenseItems
         | ValueKind::DenseDims(_)
         | ValueKind::Value
+        | ValueKind::Cells
         | ValueKind::Extensions => return None,
     }))
 }
@@ -259,7 +263,7 @@ mod tests {
     use super::*;
 
     /// Every kind, with one count of dimensions.
-    const ALL: [ValueKind; 33] = [
+    const ALL: [ValueKind; 34] = [
         ValueKind::Logical,
         ValueKind::Integer,
         ValueKind::Position,
@@ -300,6 +304,7 @@ mod tests {
         ValueKind::Table,
         ValueKind::Record,
         ValueKind::Value,
+        ValueKind::Cells,
         ValueKind::Extensions,
     ];
 
@@ -324,6 +329,7 @@ mod tests {
                 ValueKind::DenseDims(1),
                 ValueKind::DenseDims(3),
                 ValueKind::Record,
+                ValueKind::Cells,
                 ValueKind::Extensions,
             ]
         );
@@ -372,6 +378,7 @@ mod tests {
                 ValueKind::DenseDims(1),
                 ValueKind::DenseDims(3),
                 ValueKind::Value,
+                ValueKind::Cells,
                 ValueKind::Extensions,
             ]
         );

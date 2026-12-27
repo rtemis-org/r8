@@ -646,14 +646,18 @@ pub(crate) fn neutral_string(t: &str) -> String {
 
 /// A date-time of the zone `zone` in the syntax `s`, the noun of
 /// [`Shown::Zone`] and of [`Problem::Zone`]: "a date-time in the zone
-/// \"UTC\"", or "a date-time whose zone is unset" for `None`.
+/// \"UTC\"", or "a date-time whose zone is unset" for `None`, with the host's own
+/// zone of such a date-time ([`Syntax::unset_zone`]).
 pub(crate) fn zone_found(zone: Option<&str>, s: &dyn Syntax) -> String {
     match zone {
         Some(z) => format!(
             "a date-time in the zone {}",
             s.lit(&Lit::Str(z.to_string()))
         ),
-        None => "a date-time whose zone is unset".to_string(),
+        None => match s.unset_zone() {
+            Some(z) => format!("a date-time in `{z}`, an unset zone"),
+            None => "a date-time whose zone is unset".to_string(),
+        },
     }
 }
 
@@ -664,7 +668,10 @@ pub(crate) fn found_phrase(x: &Shown, s: &dyn Syntax) -> String {
     let lit = |t: &str| s.lit(&Lit::Str(t.to_string()));
     let zone = |z: &Option<String>| match z {
         Some(z) => format!("the zone {}", lit(z)),
-        None => "an unset zone".to_string(),
+        None => match s.unset_zone() {
+            Some(z) => format!("`{z}`, an unset zone"),
+            None => "an unset zone".to_string(),
+        },
     };
     match x {
         Shown::Zone(z) => zone_found(z.as_deref(), s),
@@ -1092,6 +1099,11 @@ pub trait Syntax: std::fmt::Debug {
     fn in_zone(&self, _t: &str, _zone: Option<&str>) -> Option<String> {
         None
     }
+    /// The zone object of the host whose date-times have an unset zone, as Python's
+    /// `timezone.utc`; `None` for a host without one.
+    fn unset_zone(&self) -> Option<&'static str> {
+        None
+    }
     /// The type of a vector of `items`, the notation of its elements' type.
     fn vector_of(&self, items: &str) -> String {
         format!("vector of {items}")
@@ -1191,6 +1203,7 @@ impl Syntax for ValuesHidden<'_> {
         has(qualified: &str) -> bool;
         vector_of(items: &str) -> String;
         in_zone(t: &str, zone: Option<&str>) -> Option<String>;
+        unset_zone() -> Option<&'static str>;
         missing_value() -> &'static str;
         missing_word() -> &'static str;
         logical_noun() -> &'static str;

@@ -86,6 +86,28 @@ fn kind(n: &Node) -> Shown {
     })
 }
 
+/// `cells -> (the kinds of a column's cells, what was given)`: the refusal of a list whose
+/// first cell that is not `None` has no kind of a column; `None` for a list of `None` alone
+/// and for another object.
+pub(crate) fn without_kind(n: &Node) -> Option<Form> {
+    let Node::List(items) = n else {
+        return None;
+    };
+    let class = match items.iter().find(|n| !matches!(n, Node::None))? {
+        Node::Bytes(_) => "bytes".to_string(),
+        Node::List(_) => "list".to_string(),
+        Node::Dict(_) => "dict".to_string(),
+        Node::Other(class, _) => class.clone(),
+        x => match kind(x) {
+            Shown::Class(class) => class,
+            _ => "ndarray".to_string(),
+        },
+    };
+    let found = Shown::Cells(Box::new(["list".to_string(), class]));
+    let python = Some(ValueForm::Python);
+    Some(Form::mismatch_shown(ValueKind::Cells, python, found))
+}
+
 impl<'a> JsonNode<'a> for Ref<'a> {
     fn is_null(self) -> bool {
         self.read(|n| matches!(n, Node::None))

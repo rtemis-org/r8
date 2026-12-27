@@ -38,6 +38,7 @@ use crate::given::{Arg, Columns};
 use crate::operations::{own_type, unknown_column};
 use crate::table::{Column, Items};
 use crate::value::{held_class, invalid, raised, report, undeclared};
+use crate::view::without_kind;
 use crate::{argument_problem, coded, exception};
 
 /// The declaration of a class of `r8.Table`: the table type, and the keyword by which a
@@ -232,6 +233,19 @@ fn length(n: &Node) -> Option<usize> {
     }
 }
 
+/// The type of the cells `n` of the column `name` by their own class ([`own_type()`]):
+/// logicals where each is `None`. Cells of a class that no column holds are refused.
+fn type_of_cells(py: Python<'_>, d: &TableType, name: &str, n: &Node) -> PyResult<FieldType> {
+    if let Some(ty) = own_type(n) {
+        return Ok(ty);
+    }
+    let Some(f) = without_kind(n) else {
+        return Ok(with_na(FieldType::Logical, true));
+    };
+    let path = vec![Segment::Field(name.into())];
+    Err(refused_table(py, d, &[ValueError::of_form(f, path)]))
+}
+
 /// The cells `n` of the column `name`, which the open type `d` does not declare, stored
 /// as their own class: logicals where no cell states one.
 fn undeclared_column(py: Python<'_>, d: &TableType, name: &str, n: Node) -> PyResult<Node> {
@@ -239,7 +253,7 @@ fn undeclared_column(py: Python<'_>, d: &TableType, name: &str, n: Node) -> PyRe
         return Ok(n);
     }
     let rows = length(&n).unwrap_or(0);
-    let own = own_type(&n).unwrap_or_else(|| with_na(FieldType::Logical, true));
+    let own = type_of_cells(py, d, name, &n)?;
     let (made, _) = column_of(py, d, name, &n, own, rows, Options::default())?;
     Ok(Cell::column(made).map_or(n, Node::Held))
 }
@@ -300,8 +314,7 @@ pub(crate) fn cells_of(
         stored.or_else(|| of.columns()[i].kind().default_type())
     };
     let ty = def.map(|c| &c.ty).or(stated).cloned().or_else(held);
-    let ty = ty.or_else(|| own_type(&n));
-    let ty = ty.unwrap_or_else(|| with_na(FieldType::Logical, true));
+    let ty = ty.map_or_else(|| type_of_cells(py, d, name, &n), Ok)?;
     column_of(
         py,
         d,
