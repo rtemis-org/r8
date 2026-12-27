@@ -13,7 +13,7 @@ cutoff: 12.5, in place of its earlier value
 r8> limits = [cutoff, 20, 1 + 1]
 limits: 3 values
 r8> limits
-[12.5, 20, 2]
+[12.5, 20.0, 2.0]
 r8> 12 in limits
 false
 r8> missing + 1
