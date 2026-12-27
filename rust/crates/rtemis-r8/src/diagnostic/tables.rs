@@ -323,6 +323,9 @@ pub struct ExpressionNoValue {
     pub cause: Undefined,
     /// Whether the expression has no value over no rows.
     pub no_rows: bool,
+    /// The expression that gives a missing value in those places, as the host writes it,
+    /// where one comparison states the fault.
+    pub guarded: Option<String>,
 }
 
 impl ExpressionNoValue {
@@ -460,6 +463,12 @@ impl Refusal for ExpressionNoValue {
             }
             _ => {}
         }
+        if let Some(guarded) = self.guarded.as_ref().filter(|_| !self.no_rows) {
+            out.push(Suggestion::words(format!(
+                "to give a missing value in place of {}, write `{guarded}`",
+                self.cause.text()
+            )));
+        }
         out
     }
 }
@@ -483,6 +492,8 @@ pub enum CalcRefusal {
         count: u64,
         /// Why the first has none.
         cause: Undefined,
+        /// [`ExpressionNoValue::guarded`].
+        guarded: Option<String>,
     },
 }
 
@@ -509,8 +520,10 @@ pub fn calc_refusal(
             at,
             error,
             first_row,
+            guarded,
         } => {
             return CalcRefusal::NoValue {
+                guarded: guarded.map(|e| crate::rules::text::text_in(&e, s)),
                 column: names[at].clone(),
                 row: first_row.unwrap_or(error.row),
                 count: error.count as u64,
@@ -3256,6 +3269,7 @@ mod tests {
                 count: 1,
                 cause: Undefined::NegativeRoot,
                 no_rows: false,
+                guarded: None,
             },
             s,
         ));
@@ -3473,13 +3487,15 @@ mod tests {
             count: 5,
             cause: Undefined::DivisionByZero,
             no_rows: false,
+            guarded: Some("if (n == 0L) NA else x / n".into()),
         };
         let d = Diagnostic::refusal(&r, &RSyntax);
         assert_eq!(
             d.render(&RSyntax),
             "`ratio` has no value in 5 rows. [expression_no_value]\n    \
              Expected: a value in every row\n    \
-             Received: division by zero in row 3, and in 4 other rows"
+             Received: division by zero in row 3, and in 4 other rows\n  \
+             Suggestion: to give a missing value in place of division by zero, write `if (n == 0L) NA else x / n`"
         );
     }
 
@@ -3495,6 +3511,7 @@ mod tests {
                 count: 5,
                 cause,
                 no_rows: false,
+                guarded: None,
             };
             Diagnostic::refusal(&r, s).render(s)
         };
@@ -3533,6 +3550,7 @@ mod tests {
             count: 1,
             cause: Undefined::DivisionByZero,
             no_rows: true,
+            guarded: None,
         };
         let d = Diagnostic::refusal(&r, &RSyntax);
         assert_eq!(
@@ -3665,6 +3683,7 @@ mod tests {
                 cause: Undefined::DivisionByZero,
             },
             first_row: Some(4),
+            guarded: None,
         };
         assert_eq!(
             calc_refusal(row, &names, &RSyntax),
@@ -3673,6 +3692,7 @@ mod tests {
                 row: 4,
                 count: 3,
                 cause: Undefined::DivisionByZero,
+                guarded: None,
             }
         );
     }

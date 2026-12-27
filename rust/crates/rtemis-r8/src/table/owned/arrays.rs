@@ -582,6 +582,7 @@ impl Calculation<'_> {
                             at: 0,
                             error,
                             first_row,
+                            guarded: None,
                         },
                     )
                 }

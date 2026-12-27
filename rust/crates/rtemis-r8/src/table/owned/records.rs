@@ -194,6 +194,7 @@ impl TableError {
                     row,
                     count,
                     cause,
+                    guarded,
                 } => {
                     let group = group.map(|g| group_text(g, s));
                     let no_value = ExpressionNoValue {
@@ -203,6 +204,7 @@ impl TableError {
                         count,
                         cause,
                         no_rows: *no_rows,
+                        guarded,
                     };
                     Diagnostic::refusal(&no_value, s)
                 }
@@ -217,6 +219,8 @@ impl TableError {
                         count: e.count as u64,
                         cause: e.cause,
                         no_rows: false,
+                        // The word of a condition is the user's answer for such a row.
+                        guarded: None,
                     };
                     Diagnostic::refusal(&no_value, s)
                 }

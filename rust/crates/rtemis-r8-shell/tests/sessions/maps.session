@@ -98,6 +98,7 @@ r8> .x + 1
 `.x` must be the element of an enclosing `map()`, `filter()`, `any()`, or `all()`. [rule_element]
     .x + 1
     ^^
+  Suggestion: write it in such a function, as in `map([1, 4], .x + 1)`
 r8> labs = read_table("labs.csv")
 labs: 8 rows × 5 columns
 r8> map(labs, mean)
@@ -217,10 +218,10 @@ r8> labs |> set({a: .x + 1})
     labs |> set({a: .x + 1})
                     ^^
 r8> filter(crp > 1)
-`crp` must name a value that the session holds. [session_value_unknown]
+The table of `filter()` must be given before `|>` or as the first argument. [argument_form]
     filter(crp > 1)
-           ^^^
-  Suggestion: give the name a value on a line before this one
+    ^^^^^^
+  Suggestion: write `labs |> filter(crp > 1)` or `filter(labs, crp > 1)`
 r8> map(nope, sqrt)
 `nope` must name a value that the session holds. [session_value_unknown]
     map(nope, sqrt)

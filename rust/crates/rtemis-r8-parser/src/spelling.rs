@@ -156,9 +156,9 @@ pub enum ArgumentOrder {
 
 /// The functions of R, its packages, Python, and SQL that search, trim, replace, extract,
 /// read, or join strings, count their characters, or change their case, those that count
-/// distinct values, summarize a column, or correlate two, and those of R that choose one
-/// of two values, in code-point order, each with r8's function of the same task and the
-/// order of its arguments.
+/// distinct values, summarize a column, or correlate two, those of R that choose one of
+/// two values, and those of SQL that calculate with numbers, in code-point order, each
+/// with r8's function of the same task and the order of its arguments.
 const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
     use ArgumentOrder::{Other, Same, StringLast};
     use Operator as O;
@@ -169,6 +169,7 @@ const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
         ("as_date", O::ParseDate, Same),
         ("average", O::Mean, Same),
         ("avg", O::Mean, Same),
+        ("ceil", O::Ceiling, Same),
         ("concat_ws", O::Cat, Other),
         ("corr", O::Cor, Same),
         ("correlation", O::Cor, Same),
@@ -177,17 +178,24 @@ const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
         ("endswith", O::EndsWith, Same),
         ("fifelse", O::If, Same),
         ("float", O::ParseDouble, Same),
+        ("greatest", O::Pmax, Same),
         ("grepl", O::Matches, StringLast),
         ("gsub", O::ReplaceMatches, StringLast),
         ("if_else", O::If, Same),
         ("ifelse", O::If, Same),
+        ("ifnull", O::Coalesce, Same),
+        ("least", O::Pmin, Same),
         ("len_chars", O::Nchar, Same),
+        ("ln", O::Log, Same),
         ("lower", O::ToLowercase, Same),
         ("mdy", O::ParseDate, Other),
         ("n_unique", O::NDistinct, Same),
         ("nunique", O::NDistinct, Same),
+        ("nvl", O::Coalesce, Same),
         ("paste", O::Cat, Other),
         ("paste0", O::Cat, Same),
+        ("pow", O::Pow, Same),
+        ("power", O::Pow, Same),
         ("regexp_extract", O::ExtractMatch, Other),
         ("regexp_matches", O::Matches, Same),
         ("regexp_replace", O::ReplaceMatches, Other),
@@ -197,6 +205,7 @@ const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
         ("startswith", O::StartsWith, Same),
         ("std", O::Sd, Same),
         ("stddev", O::Sd, Same),
+        ("stddev_samp", O::Sd, Same),
         ("stdev", O::Sd, Same),
         ("str_c", O::Cat, Same),
         ("str_contains", O::Contains, Same),
@@ -223,6 +232,7 @@ const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
         ("trimws", O::Trim, Same),
         ("upper", O::ToUppercase, Same),
         ("var", O::Variance, Same),
+        ("var_samp", O::Variance, Same),
         ("ymd", O::ParseDate, Other),
     ]
 };
@@ -235,8 +245,12 @@ pub fn is_without_counterpart(name: &str) -> bool {
 
 /// `the name of a function of another language -> the operator that does its
 /// task, and the order of its arguments`: `grepl` gives `matches` and
-/// [`ArgumentOrder::StringLast`].
+/// [`ArgumentOrder::StringLast`]. A name in capital letters alone, as SQL writes `LN`, is
+/// that of the same name in small letters.
 pub fn foreign_function(name: &str) -> Option<(Operator, ArgumentOrder)> {
+    let is_capitals = !name.bytes().any(|b| b.is_ascii_lowercase());
+    let small = is_capitals.then(|| name.to_ascii_lowercase());
+    let name = small.as_deref().unwrap_or(name);
     let at = FOREIGN.binary_search_by_key(&name, |f| f.0).ok()?;
     Some((FOREIGN[at].1, FOREIGN[at].2))
 }
@@ -498,10 +512,14 @@ mod tests {
             assert_eq!(foreign_function(name), Some((*op, *order)));
             assert_eq!((r8_function(name), renamed_function(name)), (None, None));
             // `if` is written with braces, as no function is.
+            let is_infix = r8_spelling(*op, Form::Infix).is_some();
             let written = r8_spelling(*op, Form::Function).is_some() || *op == Operator::If;
+            let written = written || is_infix;
             assert!(written, "{name}");
         }
         assert_eq!(foreign_function("matches"), None);
+        assert_eq!(foreign_function("LN"), foreign_function("ln"));
+        assert_eq!(foreign_function("Ln"), None);
     }
 
     /// An operator in r8's text: its operator, its form, and its spelling.

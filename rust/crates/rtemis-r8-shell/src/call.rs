@@ -36,7 +36,7 @@ use crate::arrays::function_written;
 use crate::calculation::{bare_names, over_rows, with_names, with_summaries};
 use crate::complete::bare;
 use crate::files;
-use crate::habits::{Habit, all_left_out, habit, is_descending, leaving, makes_table};
+use crate::habits::{Habit, all_left_out, gathered, habit, is_descending, leaving, makes_table};
 use crate::help::first_example;
 use crate::known::{FileRead, KnownFiles};
 use crate::log::{FileUse, place_of};
@@ -1101,6 +1101,9 @@ impl Session {
                 return Err(self.without_table(c, function, run.text));
             }
         }
+        if !is_piped && let Some(refused) = self.table_left_out(c, function, params, run) {
+            return Err(refused);
+        }
         let columns = self.columns_of(c, piped.as_ref().map(|(v, _)| v));
         let mut given = matched(c, piped, params, positional, &qualified, run.text).map_err(
             |mut refused| {
@@ -1292,6 +1295,97 @@ impl Session {
             format!("{} |> {}", of(v.span()), without(text, c.span(), v.span()))
         });
         refuse::chart_without_table(function, c.name().span(), call)
+    }
+
+    /// The refusal of the call `c` of `function` whose first argument is meant for the
+    /// second parameter: `set({a: 1})`, `select(crp)`, and `filter(crp > 1)`.
+    fn table_left_out(
+        &self,
+        c: &Call,
+        function: &str,
+        params: &[ParamDef],
+        run: &Run<'_>,
+    ) -> Option<Refusal> {
+        let [x, second, ..] = params else {
+            return None;
+        };
+        let is_named = |p: &ParamDef| {
+            let mut names = c.arguments().iter().filter_map(|a| a.name());
+            names.any(|n| n.name() == p.name())
+        };
+        if !matches!(Takes::of(x), Takes::Table) || is_named(x) {
+            return None;
+        }
+        let is_table = |n: &&str| matches!(self.get(n), Some(Value::Table(_)));
+        let mut tables = self.names().filter(is_table);
+        let (table, others) = (tables.next(), tables.count());
+        let columns = match table.and_then(|n| self.get(n)) {
+            Some(Value::Table(x)) => x.names().iter().map(str::to_string).collect(),
+            _ => Vec::new(),
+        };
+        let unnamed = c.arguments().iter().filter(|a| a.name().is_none());
+        let unnamed: Vec<&Written> = unnamed.map(|a| a.value()).collect();
+        let first = *unnamed.first()?;
+        let is_alone = unnamed.len() == 1 && is_required(second) && !is_named(second);
+        let is_meant = match first.kind() {
+            ValueKind::Record(_) | ValueKind::List(_) => true,
+            ValueKind::Expression(e) => match e.kind() {
+                // A name near one of the session is a table with a mistake in its name.
+                ParsedExprKind::Path(names) => {
+                    let name = &*names[0].0;
+                    let is_column = columns.iter().any(|c| c == name);
+                    self.get(name).is_none()
+                        && (is_column || (is_alone && nearest(name, self.names()).is_none()))
+                }
+                // `write(3, "x.r8d")` gives a value that is no table.
+                _ => {
+                    let mut names = Vec::new();
+                    bare_names(e, &mut names);
+                    !names.is_empty()
+                }
+            },
+            _ => false,
+        };
+        // A column is no condition unless it is logical: `filter(crp)`.
+        let is_name = |v: &&Written| {
+            matches!(v.kind(), ValueKind::Expression(e)
+                if matches!(e.kind(), ParsedExprKind::Path(_)))
+        };
+        let is_column_alone =
+            matches!(Takes::of(second), Takes::Condition) && unnamed.iter().any(is_name);
+        if !is_meant || is_column_alone {
+            return None;
+        }
+        let call = match function {
+            "rename" => renamed(c, &columns, true, run.text),
+            // `select(crp, age)` and `filter(crp > 1, age > 50)` give the one argument as
+            // several.
+            _ if unnamed.len() > 1
+                && matches!(
+                    Takes::of(second),
+                    Takes::Condition | Takes::Column { many: true }
+                ) =>
+            {
+                let given: Vec<_> = unnamed.iter().map(|v| (None, *v)).collect();
+                let one = gathered(second, &given, run.text, &mut Vec::new())?;
+                let all = join(first.span(), unnamed[unnamed.len() - 1].span());
+                let before = &run.text[c.span().start as usize..all.start as usize];
+                let after = &run.text[all.end as usize..c.span().end as usize];
+                Some([before, &one, after].concat())
+            }
+            _ => None,
+        };
+        let (start, end) = (c.span().start as usize, c.span().end as usize);
+        let call = call.unwrap_or_else(|| run.text[start..end].to_string());
+        let table_name = table.map_or("labs".into(), bare);
+        let arguments = &call[call.find('(')? + 1..];
+        let calls = [
+            format!("{table_name} |> {call}"),
+            format!("{function}({table_name}, {arguments}"),
+        ];
+        let is_held = table.is_some() && others == 0;
+        let at = c.name().span();
+        Some(refuse::without_table(function, at, &calls, is_held))
     }
 
     /// The names of columns that `v` gives for the parameter `name`: one, or a list of

@@ -755,6 +755,7 @@ fn record_without_function(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic
                     cause: rtemis_r8::rules::Undefined::from_name(&cause)
                         .ok_or_else(|| FactError::new(key, "cause", FactProblem::Unknown))?,
                     no_rows: f.flag("no_rows")?,
+                    guarded: f.optional_text("guarded")?,
                 },
                 &s,
             ));

@@ -1954,6 +1954,7 @@ fn chosen_by(
                     count: e.count as u64,
                     cause: e.cause,
                     no_rows: false,
+                    guarded: None,
                 },
                 &s,
             ),
@@ -4000,8 +4001,9 @@ pub(crate) fn group_shown(x: SEXP, by: &[&str], row: usize) -> Option<String> {
 /// (`rtemis_r8::diagnostic::tables::calc_refusal()`): a record, or, for an
 /// expression without a value in some rows, `no_value`, the facts from which R
 /// raises it with the keys of a group (`calc_refused()`): `column`,
-/// `first_row` from 1, `count`, `cause`, `groups`, and `no_rows`, whether the
-/// computation is over no rows (the aggregate of no rows of a pivot's cells).
+/// `first_row` from 1, `count`, `cause`, `groups`, `no_rows`, whether the
+/// computation is over no rows (the aggregate of no rows of a pivot's cells), and
+/// `guarded`, the expression that gives a missing value there, or `NULL`.
 fn not_computed_refusal(
     e: rtemis_r8::rules::calc::NotComputed,
     names: &[String],
@@ -4016,6 +4018,7 @@ fn not_computed_refusal(
             row,
             count,
             cause,
+            guarded,
         } => {
             let mut r: Robj = list!(
                 message = cause.text(),
@@ -4025,7 +4028,8 @@ fn not_computed_refusal(
                     count = count as i32,
                     cause = cause.name(),
                     groups = summary,
-                    no_rows = no_rows
+                    no_rows = no_rows,
+                    guarded = guarded
                 )
             )
             .into();

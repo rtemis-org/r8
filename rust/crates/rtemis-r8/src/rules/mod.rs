@@ -45,6 +45,7 @@ pub(crate) mod exact;
 mod extremes;
 pub mod fault;
 mod guarantee;
+mod guarded;
 mod items_missing;
 mod kernel;
 pub mod key_cells;

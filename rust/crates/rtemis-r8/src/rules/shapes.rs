@@ -8,7 +8,7 @@
 //! true; inside a function of an item, the item is one value.
 
 use super::RuleError;
-use super::fault::{Fault, Part, Phrase, Shape, expr, phrase};
+use super::fault::{Example, Fault, Part, Phrase, Shape, expr, phrase};
 use super::read::{ClosureFault, ReadFault};
 use crate::ir::{CLOSURE_BODY, Closure, Element, Logic, Operator, Spelling};
 use crate::message::pluralize;
@@ -158,8 +158,8 @@ fn shape_at(e: &Logic, names: &[(&str, ArrayShape)], at: &str) -> Result<ArraySh
             let numbers = phrase![
                 "number the rows of a table with ",
                 op,
-                " in ",
-                Part::Function("R8::set")
+                ", as in ",
+                Example::RowNumber
             ];
             let fault = fault.hint_of(match op {
                 Operator::RowNumber => Some(numbers),

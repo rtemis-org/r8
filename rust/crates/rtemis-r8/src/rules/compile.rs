@@ -978,7 +978,15 @@ pub(crate) fn closure_calls(before: &'static str, place: ExprPlace) -> Phrase {
 /// The refusal of `.x` outside a closure at `place`.
 pub(crate) fn element_misplaced(place: ExprPlace) -> Fault {
     let expected = closure_calls("the element of an enclosing ", place);
-    Fault::wrong(Shape::Place, Part::Token(".x"), "must be", expected)
+    let fault = Fault::wrong(Shape::Place, Part::Token(".x"), "must be", expected);
+    if place != ExprPlace::Arrays {
+        return fault;
+    }
+    let items = Logic::Array([1, 4].map(Logic::Integer).into());
+    let sum = vec![Logic::element(), Logic::Integer(1)];
+    let sum = crate::ir::build::call(Operator::Add, sum);
+    let map = Logic::quantifier(Operator::Map, items, sum);
+    fault.hint(phrase!["write it in such a function, as in ", expr(&map)])
 }
 
 /// The role of a rule's condition `when` in a message.

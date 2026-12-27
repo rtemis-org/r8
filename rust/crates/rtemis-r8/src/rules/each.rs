@@ -37,7 +37,7 @@ use super::{Among, Fault, RuleError, Shape};
 use crate::diagnostic::Received;
 use crate::diagnostic::relations::{MapNeed, Relation};
 use crate::index::IndexFault;
-use crate::ir::{FieldPath, FieldType, FunctionDef, Logic, Operator, ReturnType};
+use crate::ir::{Closure, FieldPath, FieldType, FunctionDef, Logic, Operator, ReturnType};
 use crate::metadata::ColumnKind;
 use crate::name_index::NameIndex;
 
@@ -615,6 +615,9 @@ fn expand_entry(
     naming: Naming,
     out: &mut Expansion,
 ) -> Result<(), Vec<RuleError>> {
+    if let Some(refused) = map_of_columns(at, entry, columns, by, naming) {
+        return Err(vec![refused]);
+    }
     let mut calls: Vec<(&Logic, String)> = Vec::new();
     each_calls(entry.expr, String::new(), &mut calls);
     // The distinct calls, in the order written.
@@ -765,6 +768,78 @@ fn expand_entry(
             }),
     );
     Ok(())
+}
+
+/// The `each()` of the columns over which `e` maps, and its function: `each(crp, age)` and
+/// `.x * 2` of `map(each(crp, age), .x * 2)` and of `map([crp, age], .x * 2)`. `None` for
+/// another expression.
+fn mapped_columns(e: &Logic) -> Option<(Logic, &Closure)> {
+    let Logic::Call {
+        op: Operator::Map,
+        args,
+    } = e
+    else {
+        return None;
+    };
+    let [of, Logic::Closure(f)] = &args[..] else {
+        return None;
+    };
+    let each = match of {
+        Logic::Call {
+            op: Operator::Each, ..
+        } => of.clone(),
+        Logic::Array(items) if !items.is_empty() => {
+            let column = |x: &Logic| match x {
+                Logic::Path(p) if p.names().len() == 1 => Some(Logic::String(p.names()[0].clone())),
+                _ => None,
+            };
+            let names = items.iter().map(column).collect::<Option<Box<[_]>>>()?;
+            let names = vec![Logic::String("names".into()), Logic::Array(names)];
+            crate::ir::build::call(Operator::Each, names)
+        }
+        _ => return None,
+    };
+    Some((each, f))
+}
+
+/// Whether the entry `e` maps over columns, which [`expand`] refuses with a suggestion
+/// that needs the table's columns.
+pub(super) fn maps_columns(e: &Logic) -> bool {
+    mapped_columns(e).is_some()
+}
+
+/// The refusal of the entry `map(each(crp, age), |v| v - mean(v))` or
+/// `map([crp, age], .x * 2)`, a function of several columns, whose hint is the same
+/// calculation of `each()`: `each(crp, age) - mean(each(crp, age))`. `None` for another
+/// expression, and where that calculation computes no columns.
+fn map_of_columns(
+    at: usize,
+    entry: &Entry<'_>,
+    columns: &[Column],
+    by: &[&str],
+    naming: Naming,
+) -> Option<RuleError> {
+    let (each, f) = mapped_columns(entry.expr)?;
+    let e = f.body().with_element(&each).filter(holds_each)?;
+    let expands = |name: Option<&str>| {
+        let entry = Entry {
+            expr: &e,
+            name,
+            ..*entry
+        };
+        expand_entry(at, &entry, columns, by, naming, &mut Expansion::default()).is_ok()
+    };
+    let mut hint = phrase!["to calculate for each column, write ", expr(&e)];
+    if !expands(entry.name) {
+        if !expands(Some("new_name")) {
+            return None;
+        }
+        hint.0.push(Part::Words(", with a name for the entry"));
+    }
+    let what = phrase![Operator::Map, " over an array"];
+    let place = "in a column of a table";
+    let fault = Fault::Unavailable { what, place, hint };
+    Some(RuleError::new("rule_operator", "", fault))
 }
 
 /// The names of the columns of an entry: `selected` holds the columns of its
@@ -1416,6 +1491,7 @@ fn plural(n: usize, one: &'static str, many: &'static str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rules::{ExprPlace, NoSession};
     use serde_json::json;
 
     fn logic(v: serde_json::Value) -> Logic {
@@ -1446,6 +1522,35 @@ mod tests {
             name: None,
             expr,
             names: None,
+        }
+    }
+
+    /// A map over columns suggests the calculation of `each()`, where that computes a
+    /// column for each of them.
+    #[test]
+    fn a_map_over_columns_suggests_the_calculation_of_each() {
+        let hint = |text: &str| {
+            let e = crate::rules::parse(text, ExprPlace::Calculation, &NoSession).unwrap();
+            let expanded = expand(&[entry(&e)], &table(), &["g"], Naming::Entries);
+            expanded.map_or_else(
+                |(_, errors)| format!("{:?}", errors[0].fault),
+                |_| "".into(),
+            )
+        };
+        for text in [
+            "map([alpha, beta], sqrt)",
+            "map(each(alpha, beta), |v| v - mean(v))",
+        ] {
+            assert!(
+                hint(text).contains("to calculate for each column"),
+                "{text}"
+            );
+        }
+        for text in ["map([alpha, gamma], sqrt)", "map([1, 4], .x + 1)"] {
+            assert!(
+                !hint(text).contains("to calculate for each column"),
+                "{text}"
+            );
         }
     }
 

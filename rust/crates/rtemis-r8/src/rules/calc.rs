@@ -363,6 +363,9 @@ pub enum NotComputed {
         error: RowError,
         /// For a summary with keys, the first row of the group, from 0.
         first_row: Option<usize>,
+        /// The expression that gives a missing value there, where one comparison states
+        /// the fault: `if n == 0 { missing } else { x / n }` for `x / n`.
+        guarded: Option<Box<Logic>>,
     },
     /// A call of a typed function in expression `at` is an error.
     Call {
@@ -1989,7 +1992,8 @@ pub fn expand<'a, A: Access<'a>>(
     entries: &[Entry<'_>],
     naming: Naming,
 ) -> Result<Expansion, NotComputed> {
-    if !entries.iter().any(|e| holds_each(e.expr)) {
+    let reads_columns = |e: &Entry<'_>| holds_each(e.expr) || super::each::maps_columns(e.expr);
+    if !entries.iter().any(reads_columns) {
         return super::each::expand(entries, &[], by, naming)
             .map_err(|(at, errors)| NotComputed::Entry { at, errors });
     }
@@ -2632,6 +2636,7 @@ pub fn compute_grouped_into<'a, 't, A: Access<'a>>(
                             at,
                             error,
                             first_row,
+                            guarded: None,
                         }
                     }
                     RowsNotEvaluated::Call {
@@ -2730,6 +2735,7 @@ pub fn compute_grouped_into<'a, 't, A: Access<'a>>(
                         at,
                         error,
                         first_row,
+                        guarded: None,
                     });
                 }
                 columns.push(Computed {
@@ -2748,6 +2754,15 @@ pub fn compute_grouped_into<'a, 't, A: Access<'a>>(
             })
         },
     );
+    let result = result.map_err(|mut e| {
+        if let NotComputed::Row {
+            at, error, guarded, ..
+        } = &mut e
+        {
+            *guarded = super::guarded::guarded(exprs[*at], error.cause).map(Box::new);
+        }
+        e
+    });
     if let Some(t) = trace {
         t.plan = Some(match timer {
             Some(mut tm) => {

@@ -281,6 +281,37 @@ pub(crate) fn chart_without_table(function: &str, at: SourceSpan, call: Option<S
     )
 }
 
+/// The call of `function` without its table; `calls` are the same call with a table before
+/// `|>` and with it as the first argument, and `held`, whether that is the one table of
+/// the session.
+pub(crate) fn without_table(
+    function: &str,
+    at: SourceSpan,
+    [piped, first]: &[String; 2],
+    held: bool,
+) -> Refusal {
+    let refusal = must(
+        ARGUMENT,
+        at,
+        phrase([Part::Words("The table of "), code(&format!("{function}()"))]),
+        "must be",
+        phrase([
+            Part::Words("given before "),
+            code("|>"),
+            Part::Words(" or as the first argument"),
+        ]),
+    );
+    hinted(
+        refusal,
+        phrase([
+            Part::Words(if held { "write " } else { "write it as in " }),
+            code(piped),
+            Part::Words(" or "),
+            code(first),
+        ]),
+    )
+}
+
 /// The keys of a sort in `desc()` or after `-`, which r8 writes as the call `call`.
 pub(crate) fn descending(name: &str, at: SourceSpan, call: &str) -> Refusal {
     let refusal = must(

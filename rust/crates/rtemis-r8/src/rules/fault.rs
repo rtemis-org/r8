@@ -80,6 +80,8 @@ pub enum Example {
     MedianEach,
     /// The entry `ratio = calc(a / b)`.
     Ratio,
+    /// `r8set(labs, list(nth = calc(row_number())))`.
+    RowNumber,
     /// `x %% y`.
     FloorMod,
     /// `a && b`.
@@ -163,6 +165,12 @@ impl Example {
                     )],
                 ),
             ),
+            Example::RowNumber => {
+                let nth = CallExpr::Expression(op(Operator::RowNumber, vec![]));
+                let nth = CallExpr::record([("nth", call("R8::calc", &[("", nth)]))]);
+                let labs = CallExpr::Expression(var("labs"));
+                s.call(&call("R8::set", &[("", labs), ("", nth)]))
+            }
             Example::FloorMod => rule(&op(Operator::FloorMod, vec![var("x"), var("y")])),
             Example::And => rule(&op(Operator::And, vec![var("a"), var("b")])),
             Example::SessionValue => match s.notation() {

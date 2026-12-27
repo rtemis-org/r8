@@ -327,4 +327,4 @@ r8> row_number()
 `row_number()` must read the rows of a table. [rule_aggregate]
     row_number()
     ^^^^^^^^^^^^
-  Suggestion: number the rows of a table with `row_number()` in `set()`
+  Suggestion: number the rows of a table with `row_number()`, as in `set(labs, {nth: row_number()})`

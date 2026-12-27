@@ -64,6 +64,17 @@ fn steps(v: &Written) -> Option<(&Written, Vec<Step<'_>>)> {
     }
 }
 
+/// Whether `v` is written as a function of an item: `.x > 1`, `|v| v > 1`, or `is_missing`.
+fn is_function(v: &Written) -> bool {
+    fn reads_item(e: &ParsedExpr) -> bool {
+        matches!(e.kind(), ParsedExprKind::Element(_)) || e.operands().iter().any(reads_item)
+    }
+    matches!(v.kind(), ValueKind::Expression(e)
+        if matches!(e.kind(), ParsedExprKind::Closure { .. })
+            || bare_function(e).is_some()
+            || reads_item(e))
+}
+
 /// The function that `v`, an argument of `text`, writes; `None` where `v` is a form that
 /// is no expression.
 pub(crate) fn function_written(v: &Written, text: &str) -> Result<Option<ParsedExpr>, Refusal> {
@@ -103,12 +114,16 @@ impl Session {
                     Some(Value::Typed(_) | Value::Constant(_)) => steps[0].op == Operator::Map,
                     _ => false,
                 },
-                // `filter(crp > 1)` is a call over rows that lacks its table.
+                // `filter(crp > 1, age > 50)` is a call over rows that lacks its table.
                 _ => {
                     let first = &steps[0];
+                    let mut names = Vec::new();
+                    bare_names(e, &mut names);
+                    let is_held = |(n, _): &(String, SourceSpan)| self.get(n).is_some();
                     first.op == Operator::Map
                         || first.input.is_some()
-                        || first.call.arguments().len() > 1
+                        || matches!(first.call.arguments(), [_, f, ..]
+                            if names.iter().all(is_held) || is_function(f.value()))
                 }
             },
             ValueKind::List(_) => true,
