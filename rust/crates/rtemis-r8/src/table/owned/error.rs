@@ -74,6 +74,14 @@ struct Refused {
     /// A name that the table does not have for each column whose new values are of
     /// another type than its own.
     new_names: Vec<String>,
+    /// The arguments of a chart that give it where each takes the column of the other.
+    swap: Option<Swap>,
+}
+
+/// Two arguments of a chart, and the column that each takes from the other.
+pub(super) struct Swap {
+    pub arguments: [String; 2],
+    pub columns: [String; 2],
 }
 
 /// A name that `x` does not have for each computed column of `errors` whose type is
@@ -110,7 +118,29 @@ impl Error {
                 ))
             }));
         }
+        if let Some(Swap { arguments, columns }) = &r.swap {
+            let [one, other] = [0, 1].map(|i| (s.name(&columns[i]), s.name(&arguments[i])));
+            d.suggestions = vec![Suggestion::words(format!(
+                "give {} as {} and {} as {}",
+                one.0, one.1, other.0, other.1
+            ))];
+        }
         d
+    }
+
+    /// The error with the arguments of a chart that `swap` states.
+    pub(super) fn with_swap(mut self, swap: Option<Swap>) -> Error {
+        self.0.swap = swap;
+        self
+    }
+
+    /// `error -> two arguments`: the arguments of a chart that give it where each takes the
+    /// column of the other, for a call that is refused for the kind of a column. The message
+    /// suggests the exchange.
+    #[doc(hidden)]
+    pub fn swapped_arguments(&self) -> Option<[&str; 2]> {
+        let swap = self.0.swap.as_ref()?;
+        Some([&swap.arguments[0], &swap.arguments[1]])
     }
 
     /// `error -> bool`: whether the memory of the result refuses the call: its limit,
@@ -375,6 +405,7 @@ impl TableError {
             rows: None,
             group: None,
             new_names: Vec::new(),
+            swap: None,
         }))
     }
 
