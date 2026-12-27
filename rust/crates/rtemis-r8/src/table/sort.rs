@@ -308,12 +308,14 @@ pub fn order_rows<'a, A: Access<'a>>(
 
 /// Whether the texts of a column are mostly distinct, which decides how a sort by it
 /// alone orders its rows: by the texts themselves ([`order_of_texts()`]), or by their
-/// ranks ([`text_keys()`]), which put each distinct text into a map once. The map stays
-/// in the processor's cache where few texts repeat over the rows, and most of its reads
-/// miss the cache where it holds most of the cells.
+/// ranks ([`text_keys()`]), which put each distinct text into a map once. The map takes
+/// less time than the texts until about as many texts are in use as the column has cells.
 ///
-/// The texts of [`SAMPLES`] blocks at equal distances stand for the column: at least
-/// three quarters of their cells with a text are distinct. A column of fewer rows than
+/// The texts of [`SAMPLES`] blocks at equal distances stand for the column. They repeat no
+/// more often than where each cell takes one of as many texts as the column has cells with
+/// a text: `s` cells of `n` then hold about `s² / 2n` repeats. The share of distinct
+/// texts in the sample does not decide: 16,384 cells that take one of 50,000 texts are
+/// 85 % distinct, and the map then takes a third of the time. A column of fewer rows than
 /// four times the sample goes by its ranks, and so does one whose sample the allocator
 /// refuses. The choice changes no order.
 fn are_mostly_distinct<'t>(
@@ -335,7 +337,9 @@ fn are_mostly_distinct<'t>(
             seen.insert(text);
         }
     }
-    present > 0 && 4 * seen.len() >= 3 * present
+    // `s² / 2n`, where the column has `n = rows · s / sample` cells with a text.
+    let repeats = (present - seen.len()) as u64;
+    present > 0 && repeats * 2 * rows as u64 <= (present * SAMPLES * BLOCK) as u64
 }
 
 /// The blocks of a column of texts that stand for it ([`are_mostly_distinct()`]).
@@ -1182,7 +1186,7 @@ mod tests {
     }
 
     #[test]
-    fn the_share_of_distinct_texts_of_a_sample_decides() {
+    fn the_repeats_of_a_sample_decide() {
         let rows = 4 * SAMPLES * BLOCK;
         let of = |rows: usize, f: &dyn Fn(usize) -> Option<usize>| {
             are_mostly_distinct(rows, |lo, hi| {
@@ -1196,6 +1200,17 @@ mod tests {
         assert!(!of(rows, &|_| None));
         // Missing cells do not count as repeats.
         assert!(of(rows, &|i| (i % 5 == 0).then_some(i)));
+        // Each cell takes one of `count` texts, of which a sample repeats few.
+        let one_of = |count: u64| {
+            move |i: usize| {
+                let mixed = (i as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                let mixed = (mixed ^ (mixed >> 29)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                Some(((mixed ^ (mixed >> 32)) % count) as usize)
+            }
+        };
+        for (count, is_direct) in [(50_000, false), (300_000, false), (100_000_000, true)] {
+            assert_eq!(of(1_000_000, &one_of(count)), is_direct, "{count}");
+        }
         // The first rows alone would mislead.
         assert!(!of(rows, &|i| Some(if i < 4096 { i } else { 1 })));
     }
