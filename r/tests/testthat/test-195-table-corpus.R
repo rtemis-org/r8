@@ -193,7 +193,9 @@ test_that("R's functions give the tables and the refusals of the corpus", {
       "bind.json",
       "columns.json",
       "convert.json",
+      "correlations.json",
       "declared-again.json",
+      "distinct.json",
       "index.json",
       "rename.json",
       "schema.json",
@@ -203,8 +205,15 @@ test_that("R's functions give the tables and the refusals of the corpus", {
     )
   )
   ran <- 0L
-  # The rows of `R8::Columns` are the next test's.
-  for (file in setdiff(names(suites), c("columns.json", "schema.json"))) {
+  # The rows of `R8::Columns` are the next test's, and the core alone has the
+  # operations `correlations` and `distinct`.
+  others <- c(
+    "columns.json",
+    "correlations.json",
+    "distinct.json",
+    "schema.json"
+  )
+  for (file in setdiff(names(suites), others)) {
     suite <- suites[[file]]
     versions <- list()
     integers <- list()
