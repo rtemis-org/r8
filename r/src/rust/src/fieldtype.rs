@@ -23,9 +23,7 @@ use rtemis_r8::ir::{FieldType, Logic, Operator};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::spelling::{SPELLINGS, r_operator};
-use rtemis_r8::rules::{
-    ClosureFault, Closures, ExprPlace, ReadFault, of_function, operand_counts,
-};
+use rtemis_r8::rules::{ClosureFault, Closures, ExprPlace, ReadFault, of_function, operand_counts};
 
 use crate::rview::{attr_string, inherits, is_null, sexptype, string_elt, sym_r8_name, xlen};
 
