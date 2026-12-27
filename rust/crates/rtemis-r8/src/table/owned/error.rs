@@ -17,7 +17,7 @@ use crate::r8d::R8dError;
 use crate::registry::{Outcome, RegistryError};
 use crate::rules::calc::NotComputed;
 use crate::rules::key_cells::group_cells;
-use crate::rules::{NotChosen, RuleError, Shown, TypeLookup};
+use crate::rules::{NotChosen, RowError, RuleError, Shown, TypeLookup};
 use crate::table::assign::WriteRefusal;
 use crate::table::facts::StatementFault;
 use crate::table::join::JoinRefusal;
@@ -145,6 +145,27 @@ impl Error {
                 matches!(&**why, NotComputed::Rule { errors, .. } if unknown(errors))
             }
             _ => false,
+        }
+    }
+
+    /// `error -> rows`: the rows in which a condition, or an expression of a column computed
+    /// for each row, has no value: the first, from 0, their number, and why the first has
+    /// none. `None` for any other error, that of an expression of groups included.
+    pub fn rows_without_value(&self) -> Option<&RowError> {
+        match &self.0.why {
+            TableError::NotChosen(why) => match &**why {
+                NotChosen::Row(rows) => Some(rows),
+                _ => None,
+            },
+            TableError::NotComputed { why, groups, .. }
+                if groups.is_empty() && self.0.function == Some(super::assign::FUNCTION) =>
+            {
+                match &**why {
+                    NotComputed::Row { error, .. } => Some(error),
+                    _ => None,
+                }
+            }
+            _ => None,
         }
     }
 

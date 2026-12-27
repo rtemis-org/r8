@@ -470,11 +470,14 @@ for (const name of names) {
         const { codeParts } = (await import(editors)) as typeof import("../src/editor.ts");
         const session = await Session.start();
         const parts = await Promise.all(["a = 1", "b = 2\nmean(b)", "# c"].map((t) => codeParts(session, t)));
+        const taken = await codeParts(session, "map(b, |x| x + 1)");
         session.close();
-        return parts;
+        return { parts, taken };
       });
       const b = [[null, "b = "], ["number", "2"], [null, "\n"], ["function", "mean"], [null, "(b)"]];
-      assert.deepEqual(got, [[[null, "a = "], ["number", "1"]], b, [["comment", "# c"]]]);
+      assert.deepEqual(got.parts, [[[null, "a = "], ["number", "1"]], b, [["comment", "# c"]]]);
+      const taken = got.taken.filter(([kind]) => kind === "parameter");
+      assert.deepEqual(taken, [["parameter", "x"], ["parameter", "x"]]);
     });
 
     test("a prompt tells its page of each change of the text or of the cursor, and is emptied", async () => {

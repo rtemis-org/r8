@@ -16,7 +16,7 @@ use rtemis_r8::ir::Logic;
 use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::problem::{R8Syntax, Syntax};
 use rtemis_r8::rules::calc::{Entry, Naming, expand};
-use rtemis_r8::rules::reads;
+use rtemis_r8::rules::{RowError, reads};
 use rtemis_r8::table::owned::{
     Aggregate, ArrowValues, Assignment, ColumnNames, Error, Notes, OwnedColumn, OwnedView,
     PageOptions, SampleGroups, Settings, TablePage, Values,
@@ -62,13 +62,19 @@ pub struct Held {
 enum Refusal {
     /// The core's refusal.
     Core(Box<Diagnostic>),
+    /// The core's refusal of an expression without a value in some rows.
+    NoValue(Box<Diagnostic>, RowError),
     /// A sentence of this crate.
     Text(String),
 }
 
 impl From<Error> for Refusal {
     fn from(e: Error) -> Refusal {
-        Refusal::Core(Box::new(e.diagnostic(&R8Syntax)))
+        let refusal = Box::new(e.diagnostic(&R8Syntax));
+        match e.rows_without_value() {
+            Some(rows) => Refusal::NoValue(refusal, rows.clone()),
+            None => Refusal::Core(refusal),
+        }
     }
 }
 
@@ -81,7 +87,8 @@ impl From<Box<Diagnostic>> for Refusal {
 impl Refusal {
     fn json(&self) -> String {
         match self {
-            Refusal::Core(d) => refusal_json(d),
+            Refusal::Core(d) => refusal_json(d, None),
+            Refusal::NoValue(d, rows) => refusal_json(d, Some(rows)),
             Refusal::Text(text) => message_json(text, Severity::Error),
         }
     }

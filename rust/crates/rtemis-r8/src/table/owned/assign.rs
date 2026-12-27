@@ -24,7 +24,7 @@ use crate::table::part::{Numbers, check_part, sensitive_refusal, units_refusal};
 use crate::table::text_marks::TextMarks;
 
 /// The qualified name of the function of an assignment.
-const FUNCTION: &str = "R8::set";
+pub(super) const FUNCTION: &str = "R8::set";
 
 /// A column that a call gives a table ([`Table::assign()`]).
 #[derive(Debug, Clone, Copy)]

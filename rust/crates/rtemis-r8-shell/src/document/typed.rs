@@ -8,7 +8,7 @@ use rtemis_r8::diagnostic::tables::expression_problems;
 use rtemis_r8::ir::{FieldType, Logic};
 use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::problem::R8Syntax;
-use rtemis_r8::rules::read;
+use rtemis_r8::rules::{RowError, read};
 use rtemis_r8::semi_structured::untyped;
 use rtemis_r8::table::correlation::Coefficient;
 use rtemis_r8::table::owned::{
@@ -499,9 +499,15 @@ pub fn names_asked(asked: &str) -> Vec<String> {
     texts(&members(asked))
 }
 
-/// `refusal -> document`: an error that belongs to no text.
-pub fn refusal_json(refusal: &Diagnostic) -> String {
-    message("error", refusal).to_string()
+/// `(refusal, rows) -> document`: an error that belongs to no text, and the rows in which an
+/// expression has no value: why the first has none, its number, from 1, and their count.
+pub fn refusal_json(refusal: &Diagnostic, no_value: Option<&RowError>) -> String {
+    let mut of = message("error", refusal);
+    if let Some(rows) = no_value {
+        let (reason, first) = (rows.cause.text(), rows.row + 1);
+        of["no_value"] = json!({"reason": reason, "first_row": first, "rows": rows.count});
+    }
+    of.to_string()
 }
 
 /// `(number, rows, columns, messages) -> document`: the table that the host keeps under
