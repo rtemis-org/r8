@@ -25,6 +25,7 @@
 
 mod access;
 mod arc_slice;
+mod arrays;
 mod arrow;
 mod assign;
 mod bind;
@@ -77,6 +78,7 @@ mod worded;
 mod write;
 
 pub use arc_slice::ArcSlice;
+pub use arrays::ArrayValue;
 pub use arrow::{ArrowBuffers, ArrowValues, GivenBuffers, GivenValues};
 pub use assign::{Assignment, Values};
 pub use builder::ColumnBuilder;

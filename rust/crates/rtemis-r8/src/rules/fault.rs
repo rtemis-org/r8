@@ -594,6 +594,8 @@ pub enum Fault {
     },
     /// A form of a document of a rule that the reader refuses.
     Read(ReadFault),
+    /// An expression over arrays that gives no value, with the error of its evaluation.
+    NoValue(Box<super::EvalError>),
 }
 
 impl Fault {
@@ -824,6 +826,7 @@ impl Fault {
                 s.name(name)
             ),
             Fault::Read(r) => r.fault().sentence(s),
+            Fault::NoValue(e) => e.sentence(s),
         }
     }
 
@@ -868,6 +871,7 @@ impl Fault {
             }
             Fault::NoFields { .. } => self.sentence(s),
             Fault::Read(r) => r.fault().first_sentence(s),
+            Fault::NoValue(e) => e.sentence(s),
         }
     }
 
@@ -906,6 +910,7 @@ impl Fault {
             Fault::Wrong { expected, .. } => expected.text(s),
             Fault::NoFields { .. } => "a struct, a table, or a map".to_string(),
             Fault::Read(r) => r.fault().expected(s),
+            Fault::NoValue(_) => "an expression with a value".to_string(),
         }
     }
 
@@ -926,6 +931,7 @@ impl Fault {
             Fault::Wrong { subject, found, .. } => found.as_ref().unwrap_or(subject).text(s),
             Fault::NoFields { held, .. } => held.text(s),
             Fault::Read(r) => r.fault().received(s),
+            Fault::NoValue(e) => e.sentence(s),
         }
     }
 
@@ -933,7 +939,7 @@ impl Fault {
     pub fn hint_text(&self, s: &dyn Syntax) -> Option<String> {
         match self {
             Fault::Wrong { hint, .. } => hint.as_ref().map(|h| h.text(s)),
-            Fault::Unknown { .. } | Fault::NoFields { .. } => None,
+            Fault::Unknown { .. } | Fault::NoFields { .. } | Fault::NoValue(_) => None,
             Fault::Read(r) => r.fault().hint_text(s),
         }
     }
@@ -947,7 +953,9 @@ impl Fault {
                 operator: name,
                 nearest,
             }) => nearest.as_deref().map(|n| (name.as_str(), n)),
-            Fault::Wrong { .. } | Fault::NoFields { .. } | Fault::Read(_) => None,
+            Fault::Wrong { .. } | Fault::NoFields { .. } | Fault::Read(_) | Fault::NoValue(_) => {
+                None
+            }
         }
     }
 
