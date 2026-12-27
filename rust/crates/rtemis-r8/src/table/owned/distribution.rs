@@ -11,9 +11,9 @@ use crate::table::gather::{CELLS_FOR_THREADS, beside_host};
 impl Table {
     /// `(table, columns, settings) -> distributions`: the counts of the
     /// cells of `columns`, or of every column where it is `None`, in bins of numbers and
-    /// dates or by level, over every row, and the statistics of numbers. Up to four columns named print as a chart each,
-    /// and more, or every column, as a line each. The columns past the first 128 lines
-    /// are not counted.
+    /// dates or by level, over every row, and the statistics of numbers. Up to four
+    /// columns named print as a chart each, and more, or every column, as a line each. The
+    /// columns past the first 128 lines are not counted.
     ///
     /// Of a sensitive column the result holds the number of missing cells alone, and the
     /// print shows `<sensitive>` in place of the other counts. The refusal is that of a name that no column has or
