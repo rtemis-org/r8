@@ -30,6 +30,7 @@
 //! ([`each`]).
 
 mod aggregate_na;
+mod blocks;
 pub mod calc;
 mod changed;
 mod closures;
@@ -72,6 +73,7 @@ use crate::access::{Access, absent_at};
 pub use aggregate_na::{
     AggregateNa, AggregatesNa, Chosen, RowsNote, repeated as aggregate_na_repeated,
 };
+pub use blocks::CellBounds;
 pub use rows_missing::{ChosenFor, MissingRows, RowsMissing, repeated as rows_missing_repeated};
 
 pub use closures::{Closures, of_function};
@@ -96,7 +98,7 @@ pub use rows::{
     CallCause, Groups, NotChosen, OperandFault, RowError, RowRule, RowsNotEvaluated, TableNotRead,
     Tally, choose_rows, when_refusal,
 };
-pub(crate) use rows::{Held, KEPT};
+pub(crate) use rows::{Held, KEPT, row_rule};
 pub use session::{NoSession, SessionValue, SessionValues};
 pub use sought::sought_name;
 pub(crate) use ty::dollar_type;

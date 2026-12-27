@@ -17,7 +17,7 @@ use crate::memory::{Budget, MemoryLimit, MemoryRefusal, MemoryShare};
 use crate::metadata::Distinct;
 use crate::name_index::NameIndex;
 use crate::rules::key_cells::key_columns;
-use crate::rules::{ChosenFor, NotChosen, choose_rows};
+use crate::rules::{CellBounds, ChosenFor, NotChosen, choose_rows, row_rule};
 use crate::table::distinct::{first_rows, has_compared};
 use crate::table::extract::{ExtractCall, Extracted, Rows, extract, kept_columns, unique_columns};
 use crate::table::facts::suggest_unmarking;
@@ -139,6 +139,29 @@ impl Table {
             ExtractCall::Filter.function(),
             self.rows_chosen(rule, settings),
         )
+    }
+
+    /// `(table, rule, blocks, bounds) -> blocks`: for each of `blocks` blocks of rows,
+    /// whether [`Table::filter()`] can keep a row of it, by the bounds that `bounds` gives
+    /// of the cells of a block in a column that the rule reads. `None` where the rule reads
+    /// every row: it holds an aggregate, or an operation that can refuse a row. The table
+    /// gives the columns and their types, and none of its cells is read. The refusal is that
+    /// of a rule that does not fit the columns.
+    pub fn blocks_where(
+        &self,
+        rule: &Logic,
+        blocks: usize,
+        bounds: impl Fn(usize, &str) -> CellBounds,
+    ) -> Result<Option<Vec<bool>>, Error> {
+        let made = row_rule(OwnedView::new(self), self.def(), rule, self.table_type());
+        let can_hold = made.map(|rule| {
+            let block = |k| rule.can_hold_in(&|column| bounds(k, column));
+            let decided = rule.is_decided_by_row();
+            decided.then(|| (0..blocks).map(block).collect())
+        });
+        let can_hold = can_hold.map_err(|why| TableError::NotChosen(Box::new(why)));
+        let function = ExtractCall::Filter.function();
+        can_hold.map_err(|why| why.of_call(function, self))
     }
 
     /// The result of [`Table::rows_where()`].

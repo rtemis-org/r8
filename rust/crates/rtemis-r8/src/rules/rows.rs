@@ -214,6 +214,11 @@ impl RowRule {
         })
     }
 
+    /// The compiled condition.
+    pub(super) fn rows(&self) -> &Rows {
+        &self.rows
+    }
+
     /// The path of a row's problem, relative to the table: the cell of the
     /// first column that the rule reads, or the row alone, a record of the
     /// table's values.
@@ -815,6 +820,21 @@ pub fn choose_rows<'a, A: Access<'a>>(
             e => NotChosen::Table(TableNotRead::Rows(e)),
         })?
         .map_err(NotChosen::Row)
+}
+
+/// `condition` compiled against the columns of a valid value of the table `def`, as
+/// [`choose_rows()`] compiles it.
+pub(crate) fn row_rule<'a, A: Access<'a>>(
+    table: A,
+    def: &TableDef,
+    condition: &Logic,
+    lookup: &dyn TypeLookup,
+) -> Result<RowRule, NotChosen> {
+    let unread = |f: crate::access::Form| NotChosen::Table(f.into());
+    let t = table.table(&def.columns, def.open).map_err(unread)?;
+    let meta = table.table_metadata(&def.columns, &t).map_err(unread)?;
+    let held = Held::new(&def.columns, table, &t, &meta);
+    RowRule::filter(condition, &held, lookup).map_err(NotChosen::Rule)
 }
 
 /// The states of the cells of a block; `None` where each has a value.
