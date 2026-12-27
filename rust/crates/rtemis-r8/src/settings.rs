@@ -181,7 +181,7 @@ pub static SETTINGS: [Setting; 8] = [
         builtin: None,
         last: (
             "the session",
-            "\"plain\" where `NO_COLOR` is set or knitr runs, \"ansi\" in Positron, in RStudio with console color, and where standard output is a terminal, other than in R.app and Rgui, and \"plain\" otherwise",
+            "\"plain\" where `NO_COLOR` is set or knitr runs, \"ansi\" in Positron and under its R kernel Ark, in RStudio with console color, and where standard output is a terminal, other than in R.app and Rgui, and \"plain\" otherwise",
         ),
         r_sources: &[
             Source::RunningPrint,
