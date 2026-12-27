@@ -2338,8 +2338,11 @@ subset.r8_table <- function(x, ...) {
 #' refused: rows taken twice, such as `x[c(1, 1), ]`, a value written to a cell, and
 #' `rbind()` of tables that share a value. `unique = c(id = FALSE)` removes the mark. A
 #' call of `r8set()` that gives the column new values, or converts it, removes the mark
-#' too and says so, unless it states `unique` again. The mark of a column that the type
-#' of `x` declares is that of its declaration, `column(unique = )`.
+#' too and says so, unless it states `unique` again, while [r8to_raven()] and
+#' [r8set_types()], which change the type alone, keep the mark and check the column. The
+#' mark of a column that the type of `x` declares is that of its declaration,
+#' `column(unique = )`: a raven made from the table keeps it, and [r8convert()] to a type
+#' that declares the column without it says so (`convert_replaced`).
 #'
 #' @section Values of a group:
 #' An aggregate, such as `mean(weight)` or `n()`, is computed over all rows, and
@@ -3570,7 +3573,9 @@ drop_list <- function(
 #' lacks, is checked against that declaration and the rules that read it. It
 #' takes the declared unit where it has none, and is refused where its unit
 #' differs (`unit_differs`). Integers become doubles, whole doubles integers, and
-#' texts the levels of a factor, as in a write of the column, with a message.
+#' texts the levels of a factor, as in a write of the column, with a message. Another
+#' message (`convert_replaced`) lists what the declaration replaces of the column: a
+#' bound of its type, a description, and the mark `unique`, as [r8convert()] states them.
 #'
 #' @param x An R8 table.
 #' @param from Character: The columns to rename, each named once.
@@ -3580,8 +3585,8 @@ drop_list <- function(
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
 #' @param verbosity Integer [0, Inf): 0 writes no message. 1 writes one message
-#'   that summarizes the conversions of the columns that take a declared name, and
-#'   2 and above lists each conversion.
+#'   that summarizes the conversions of the columns that take a declared name and one of
+#'   what their declarations replace, and 2 and above lists each conversion.
 #'
 #' @return A table of the type of `x`.
 #'

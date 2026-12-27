@@ -414,6 +414,7 @@ r8read_table <- function(
       raven_error(res, read[["columns"]], file)
     }
     out <- keep_type_rules(out, r8rules(type), verbosity)
+    out <- unique_as_declared(out, columns, verbosity)
   }
   if (!is.null(read[["of"]])) {
     out <- r8set(out, of = read[["of"]])

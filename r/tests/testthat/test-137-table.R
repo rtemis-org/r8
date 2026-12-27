@@ -833,7 +833,11 @@ test_that("rbind() binds values of one table", {
   refuses(rbind(U(id = c(m - 1L, m)), U(id = m)), "value_problems")
   expect_identical(rbind(U(id = -m), U(id = m))$id, c(-m, m))
   refuses(U(id = 1:2)[c(1, 1), ], "value_problems")
-  expect_identical(r8to_raven(U(id = 1:2))[c(1, 1), ]$id, c(1L, 1L))
+  # A raven keeps the mark until r8set() removes it.
+  r <- r8to_raven(U(id = 1:2))
+  refuses(r[c(1, 1), ], "value_problems")
+  r <- r8set(r, unique = c(id = FALSE))
+  expect_identical(r[c(1, 1), ]$id, c(1L, 1L))
 })
 
 test_that("rbind() compares levels by their texts, in any encoding", {

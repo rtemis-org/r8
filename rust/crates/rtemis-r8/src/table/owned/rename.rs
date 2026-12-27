@@ -21,7 +21,8 @@ impl Table {
     /// declared place, is checked once against its declaration and the type's rules
     /// that read it, and is stored as declared: integers as doubles, whole doubles as
     /// integers, texts as the levels of a factor, and missing logicals as missing
-    /// cells. The notes hold those changes.
+    /// cells. The notes hold those changes, and what its declaration replaces: its type, its
+    /// facts, and its marks.
     ///
     /// The refusals: a name of `from` that is no column or repeats; the names of
     /// `to`, the rename of a declared column, and a column in another unit than the
@@ -89,7 +90,10 @@ impl Table {
         })?;
         let mut names: Vec<&str> = names.iter().collect();
         let mut columns = x.columns().to_vec();
-        let mut notes = Notes::default();
+        let mut notes = Notes {
+            replaced: Some(renamed.replaced).filter(|r| !r.is_empty()),
+            ..Notes::default()
+        };
         for (&i, &name) in at.iter().zip(to) {
             names[i as usize] = name;
         }

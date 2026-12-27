@@ -429,8 +429,9 @@ report_text <- function(x) {
 #'   `optional`, whether cells
 #'   may be missing, `required`, whether a table has the column, the list
 #'   `levels`, `ordered`, whether a factor is ordered, `zone`, the `tzone` of a
-#'   date-time column: its stated zone, or `""` for an unset or an open zone, and
-#'   `sensitive`, whether the type withholds the column's values;
+#'   date-time column: its stated zone, or `""` for an unset or an open zone,
+#'   `sensitive`, whether the type withholds the column's values, and `unique`,
+#'   whether no two present cells of the column hold one value;
 #'   `types`, the field types by name; `facts`, the facts that the type states of
 #'   its columns, by name, each a list of `unit`, `description`, and `sensitive`,
 #'   `TRUE`, where the column states them, as [.tabular_facts()] gives a table's; and `open`,

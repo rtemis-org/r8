@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 115 files of 1579 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 115 files of 1580 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -102,7 +102,7 @@ What each feature does, in 115 files of 1579 tests. The runtime has its own test
 | `test-188-absent-columns.R` | A rule of a table type may read an optional column, and holds for a table without that column. A raven has no type of a column that it lacks, so each of its rules reads columns that it has: an operation that gives a raven of such a table leaves the rule, and a message of the class `r8_rules` names it. The raven keeps the other rules and the types of the columns. | 11 |
 | `test-189-defaults-given.R` | A constructor's call checks the fields that it gives. A field left to its default holds the object of the constructor's formal, the declared default, which the construction keeps unread; the faults of the defaults in the state of the registry are found when the type is compiled and reported in their place, and a rule that reads only fields left to their defaults reports the outcome over the defaults found then. | 3 |
 | `test-190-changes.R` | A change of a value's fields checks the fields changed, with paths from the value's root and the value of a `sensitive` field withheld, and runs the rules that read a field changed; the other fields are those of the valid value changed. | 2 |
-| `test-191-convert-tables.R` | A conversion of a table to a declared table type: the type decides the columns that it declares, and the result keeps the types and the facts of the other columns and the rules of the table; one message lists what the declaration replaces. | 7 |
+| `test-191-convert-tables.R` | A conversion of a table to a declared table type: the type decides the columns that it declares, and the result keeps the types and the facts of the other columns and the rules of the table; one message lists what the declaration replaces. | 8 |
 | `test-192-rules-of.R` | `r8rules()` gives the rules of a declaration or of a value as a list of `rule()` values named by their IDs, which another declaration takes as its own. The rules of an enum belong to its variants. | 8 |
 | `test-193-paths.R` | A problem's path is the R expression that reads the element at fault: `[` for an element of an atomic vector, `[[` for an element of a list and for the value at a key of a map, which reads the element of a named vector and of a named list alike. | 3 |
 | `test-194-positions.R` | A field of `type_position()` holds positions from 1 in R and from 0 in R8's records, so one value has one JSON form, one file, and one hash in every language. The rules `in_bounds()` and `disjoint()` bound positions; a rule that compares a position with a number is refused at declaration. | 16 |

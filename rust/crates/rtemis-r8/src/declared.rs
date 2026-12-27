@@ -32,6 +32,8 @@ pub struct DeclaredColumn<'a> {
     pub zone: Option<&'a str>,
     /// Whether R8's messages withhold the column's values.
     pub sensitive: bool,
+    /// Whether no two present cells of the column hold one value.
+    pub unique: bool,
     /// The unit.
     pub unit: Option<&'a str>,
     /// The description, `None` for an empty one.
@@ -57,6 +59,7 @@ impl<'a> DeclaredColumn<'a> {
             levels: Vec::new(),
             zone: None,
             sensitive: false,
+            unique: false,
             unit: None,
             description: None,
         };
@@ -103,6 +106,7 @@ pub fn of_columns(columns: &[ColumnDef]) -> impl Iterator<Item = DeclaredColumn<
         Some(DeclaredColumn {
             required: c.required,
             sensitive: c.sensitive,
+            unique: c.unique,
             unit: c.unit.as_deref().filter(|u| !u.is_empty()),
             description: Some(&*c.description).filter(|d| !d.is_empty()),
             ..DeclaredColumn::new(c.name.as_str(), &c.ty)?

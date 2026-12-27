@@ -57,11 +57,11 @@ test_that("a conversion keeps the columns and the rules that the type does not d
     paste0(
       "`",
       q,
-      "` replaces what the table states of 1 column and 1 rule. [convert_replaced]\n",
-      "  `sbp`: double [0, 300] by double; the description, \"Systolic\", by \"Systolic pressure\"\n",
-      "  rule `ADULT` of the table is held as `ADULT_2`, since `",
+      "` changes 1 column and 1 rule of the table. [convert_replaced]\n",
+      "  `sbp`: the type double [0, 300] becomes double; the description \"Systolic\" becomes \"Systolic pressure\"\n",
+      "  rule `ADULT` of the table is renamed `ADULT_2`, since `",
       q,
-      "` declares another rule `ADULT`\n"
+      "` has its own rule `ADULT`\n"
     )
   )
   about <- r8columns(y)
@@ -222,7 +222,7 @@ test_that("a rule that the type declares with another description is held by the
   m <- expect_message(y <- r8convert(x, P), class = "r8_types")
   expect_match(
     conditionMessage(m),
-    "rule `BP`: the description, \"Diastolic is lower.\", by \"dbp is below sbp.\"",
+    "rule `BP`: the description \"Diastolic is lower.\" becomes \"dbp is below sbp.\"",
     fixed = TRUE
   )
   expect_identical(names(r8rules(y)), c("BP", "ADULT"))
@@ -267,7 +267,7 @@ scenario(
     m <- expect_message(y <- r8convert(x, Study), class = "r8_types")
     expect_match(
       conditionMessage(m),
-      "`sbp`: double [0, 300] by double",
+      "`sbp`: the type double [0, 300] becomes double",
       fixed = TRUE
     )
     expect_identical(r8columns(y)$unit, c(NA, "mg"))
@@ -276,3 +276,92 @@ scenario(
     command_end()
   }
 )
+
+test_that("a raven of a table keeps the unique columns of its type, and a conversion states a mark that goes", {
+  refuses <- function(expr) {
+    expect_error(expr, class = "r8_error_value_problems")
+  }
+  marks <- function(x) {
+    about <- r8columns(x)
+    about$name[about$unique]
+  }
+  Visits <- declare_in("tbkeep", {
+    new_table_type(
+      "Visits",
+      open = TRUE,
+      columns = list(
+        id = column(type_character(), unique = TRUE),
+        dose = type_double(),
+        code = column(type_integer(), required = FALSE)
+      )
+    )
+  })
+  Plain <- declare_in("tbkeep", {
+    new_table_type(
+      "Plain",
+      open = TRUE,
+      columns = list(id = type_character())
+    )
+  })
+  x <- Visits(id = c("1", "2", "03"), dose = c(1, 2, 3), key = c(7L, 8L, 9L))
+  x <- r8set(x, unique = c(key = TRUE))
+  expect_identical(marks(x), c("id", "key"))
+  # The message of a selection that leaves the type is tested elsewhere.
+  ravens <- suppressMessages(list(
+    r8to_raven(x),
+    x[c("id", "key")],
+    r8drop(x, "dose")
+  ))
+  for (y in ravens) {
+    expect_identical(value_type(y), "R8::Raven")
+    expect_identical(marks(y), c("id", "key"))
+    e <- refuses(y[c(1, 1), ])
+    expect_match(conditionMessage(e), "unique = c(", fixed = TRUE)
+  }
+
+  # A conversion of the cells of a unique column checks them, and one of another does not.
+  y <- r8to_raven(x)
+  as_number <- list(id = type_integer())
+  expect_identical(marks(r8set_types(y, types = as_number)), c("id", "key"))
+  expect_identical(marks(r8set_types(x, types = as_number)), c("id", "key"))
+  twice <- Visits(id = c("1", "01"), dose = c(1, 2))
+  refuses(r8set_types(twice, types = as_number))
+  expect_identical(
+    marks(r8to_raven(x, types = list(key = type_integer(min = 0)))),
+    c("id", "key")
+  )
+
+  # The type declares `id` and not `key`.
+  m <- expect_message(
+    z <- r8convert(x, Plain),
+    class = "r8_info_convert_replaced"
+  )
+  expect_match(
+    conditionMessage(m),
+    paste0(
+      "  `id`: the mark `unique` is removed, since `",
+      value_type(z),
+      "` declares the column without it"
+    ),
+    fixed = TRUE
+  )
+  expect_identical(marks(z), "key")
+  m <- expect_message(
+    z <- r8rename(x, from = "key", to = "code"),
+    class = "r8_info_convert_replaced"
+  )
+  expect_match(conditionMessage(m), "`code`: the mark `unique`", fixed = TRUE)
+  expect_identical(marks(z), "id")
+  expect_silent(r8rename(x, from = "key", to = "code", verbosity = 0L))
+
+  # The columns that a call declares.
+  types <- list(id = column(type_integer(), unique = TRUE))
+  raw <- data.frame(id = c("1", "2"), dose = c(1, 2))
+  expect_identical(marks(r8set_types(raw, types = types)), "id")
+  raw$id <- c("1", "01")
+  refuses(r8set_types(raw, types = types))
+  file <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c("id,dose", "1,2", "2,2"), file)
+  type <- type_table(columns = c(types, list(dose = type_double())))
+  expect_identical(marks(r8read_table(file, type = type, verbosity = 0L)), "id")
+})

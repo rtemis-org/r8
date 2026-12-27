@@ -71,7 +71,7 @@ types, the units, the descriptions, and the rules.
 
 The type decides the columns that it declares. The result keeps everything
 else of \code{x}, a raven or a value of another table type: the types, the units,
-and the descriptions of the other columns, and the rules of \code{x}. A rule of \code{x}
+the descriptions, and the marks of the other columns, and the rules of \code{x}. A rule of \code{x}
 that the type declares is held once, by the type. A rule whose ID another rule
 of the type has takes a number, such as \code{BP_2}. A rule that reads a column that
 \code{x} lacks is dropped, which a message states (\code{rules_dropped}).
@@ -80,7 +80,8 @@ One message, of the condition class \code{r8_types}, lists what the declaration
 replaces (\code{convert_replaced}): a bound, a set of values, a pattern, or the
 absence of missing cells that the column states in \code{x} and the type does not
 declare; a unit that the type does not declare; a description, an \code{of}, or a
-source name that it declares otherwise or not at all; and each rule that takes
+source name that it declares otherwise or not at all; the mark \code{unique} of a column
+that it declares without \code{unique = TRUE}; and each rule that takes
 another ID or another description. A column without a unit takes the declared
 one, and a column of another unit is refused (\code{unit_differs}). A sensitive
 column that \code{type} declares without \code{sensitive = TRUE} is refused

@@ -160,8 +160,11 @@ missing values may repeat. The call checks the column and refuses a value that r
 refused: rows taken twice, such as \code{x[c(1, 1), ]}, a value written to a cell, and
 \code{rbind()} of tables that share a value. \code{unique = c(id = FALSE)} removes the mark. A
 call of \code{r8set()} that gives the column new values, or converts it, removes the mark
-too and says so, unless it states \code{unique} again. The mark of a column that the type
-of \code{x} declares is that of its declaration, \code{column(unique = )}.
+too and says so, unless it states \code{unique} again, while \code{\link[=r8to_raven]{r8to_raven()}} and
+\code{\link[=r8set_types]{r8set_types()}}, which change the type alone, keep the mark and check the column. The
+mark of a column that the type of \code{x} declares is that of its declaration,
+\code{column(unique = )}: a raven made from the table keeps it, and \code{\link[=r8convert]{r8convert()}} to a type
+that declares the column without it says so (\code{convert_replaced}).
 }
 
 \section{Values of a group}{

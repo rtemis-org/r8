@@ -124,7 +124,7 @@ column form one contiguous range of its value column, written as one copy.
 
 The result is a \link{Raven} of the repeated columns, the names column, and the
 value columns, in this order. The repeated columns keep their types,
-units, and descriptions; a raven's column holds no \code{unique}. The result
+units, and descriptions, without the mark \code{unique}. The result
 keeps the rules of \code{x} that read the repeated columns alone, and one
 message names the rules that it leaves (\code{rules_dropped}, of the condition
 class \code{r8_rules}). The rows of the result are the same for any number of

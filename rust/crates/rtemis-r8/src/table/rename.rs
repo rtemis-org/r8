@@ -21,6 +21,7 @@
 use hashbrown::{HashMap, HashSet};
 use std::borrow::Cow;
 
+use super::convert::{Replaced, ReplacedColumn};
 use crate::access::ColumnFacts;
 use crate::access::is_column_name;
 use crate::diagnostic::relations::{ColumnOf, Relation, declared_repairs};
@@ -57,6 +58,9 @@ pub struct Renamed {
     /// name a renamed column under its new name, and the table's own rules
     /// reading each renamed column by its new name.
     pub meta: TableMetadata,
+    /// What the declarations of the names that columns take replace in those
+    /// columns, for the message of the call.
+    pub replaced: Replaced,
 }
 
 /// A rename that the call or the values of `x` refuse.
@@ -245,6 +249,13 @@ pub fn rename<'n>(
     to: &[Option<&str>],
     check: impl FnOnce(&Part, &[&str]) -> Vec<ValueError>,
 ) -> Result<Renamed, RenameRefusal> {
+    let replaced = |columns| Replaced {
+        function: "R8::rename",
+        type_name: type_name.to_string(),
+        columns,
+        descriptions: Vec::new(),
+        renumbered: Vec::new(),
+    };
     if to.len() != from.len() {
         return Err(RenameRefusal::Count {
             from: from.len() as u64,
@@ -275,6 +286,7 @@ pub fn rename<'n>(
             None => Ok(Renamed {
                 columns: None,
                 meta: meta.clone(),
+                replaced: replaced(Vec::new()),
             }),
         };
     }
@@ -398,7 +410,25 @@ pub fn rename<'n>(
     } else {
         meta
     };
-    Ok(Renamed { columns, meta })
+    // What the declaration of a name states otherwise than the column that takes it.
+    let taking = renamed.iter().filter(|(_, t)| taken.contains(t));
+    let found = taking.filter_map(|&(k, t)| {
+        let found = declared.find(t, |j| def.columns[j].name.as_str());
+        let facts = of.facts(k).map_or_else(Cow::default, Cow::Borrowed);
+        let marks = (of.is_sensitive(k), of.is_unique(k));
+        ReplacedColumn::of(
+            of.stored_type(k),
+            &facts,
+            marks,
+            &def.columns[found.first()?],
+        )
+    });
+    let replaced = replaced(found.collect());
+    Ok(Renamed {
+        columns,
+        meta,
+        replaced,
+    })
 }
 
 /// The clean names of the columns of a table value, as [`clean_names()`]
@@ -473,6 +503,7 @@ pub fn clean_names<'n>(
         .collect();
     let name_at = |k: usize| Cow::Borrowed(names[k]);
     let mut r = rename(def, type_name, meta, position, &name_at, &from, &to, check)?;
+    r.replaced.function = "R8::clean_names";
     if keep_names {
         let declared = NameIndex::new(def.columns.len());
         let at = |j: usize| r.columns.as_ref().map_or(j, |order| order[j]);

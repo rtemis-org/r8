@@ -137,8 +137,10 @@ r8partial_cmp <- NULL
 #' other arguments.
 #'
 #' An R8 table of a declared type keeps the types, the units, and the descriptions
-#' of its columns, and the rules of the type become the raven's own. `types` and
-#' `rules` then change them. A rule that reads an optional column that
+#' of its columns and their marks `sensitive` and `unique`, and the rules of the type
+#' become the raven's own. `types` and `rules` then change them; a unique column that
+#' `types` converts keeps its mark and is checked for a value that two rows hold, while
+#' [r8set()] removes the mark of a column that it converts. A rule that reads an optional column that
 #' the table lacks is dropped, which a message states (`rules_dropped`).
 #'
 #' A column of any other value takes the type of its R vector, which is optional. A
@@ -272,7 +274,7 @@ From <- function(source) {
 #' @section Tables of R8:
 #' The type decides the columns that it declares. The result keeps everything
 #' else of `x`, a raven or a value of another table type: the types, the units,
-#' and the descriptions of the other columns, and the rules of `x`. A rule of `x`
+#' the descriptions, and the marks of the other columns, and the rules of `x`. A rule of `x`
 #' that the type declares is held once, by the type. A rule whose ID another rule
 #' of the type has takes a number, such as `BP_2`. A rule that reads a column that
 #' `x` lacks is dropped, which a message states (`rules_dropped`).
@@ -281,7 +283,8 @@ From <- function(source) {
 #' replaces (`convert_replaced`): a bound, a set of values, a pattern, or the
 #' absence of missing cells that the column states in `x` and the type does not
 #' declare; a unit that the type does not declare; a description, an `of`, or a
-#' source name that it declares otherwise or not at all; and each rule that takes
+#' source name that it declares otherwise or not at all; the mark `unique` of a column
+#' that it declares without `unique = TRUE`; and each rule that takes
 #' another ID or another description. A column without a unit takes the declared
 #' one, and a column of another unit is refused (`unit_differs`). A sensitive
 #' column that `type` declares without `sensitive = TRUE` is refused
