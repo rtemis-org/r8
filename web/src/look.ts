@@ -9,9 +9,18 @@ import type { Place } from "./documents.ts";
  * The root of an editor within `parent`. In a shadow root the editor takes its style by a
  * sheet, which a page's security policy allows without `unsafe-inline`, and no rule of the page
  * reaches it.
+ *
+ * A key that types a character stays within the root. Outside of it the event names `parent`
+ * and no field of text, so a page with a shortcut on that character would take the key.
  */
 export function rootOf(parent: Element): ShadowRoot {
-  return parent.shadowRoot ?? parent.attachShadow({ mode: "open" });
+  if (parent.shadowRoot) return parent.shadowRoot;
+  const root = parent.attachShadow({ mode: "open" });
+  root.addEventListener("keydown", (event) => {
+    const { key, ctrlKey, metaKey } = event as KeyboardEvent;
+    if (key.length === 1 && !ctrlKey && !metaKey) event.stopPropagation();
+  });
+  return root;
 }
 
 export function offset(state: EditorState, { line, character }: Place): number {

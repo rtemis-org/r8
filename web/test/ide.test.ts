@@ -160,6 +160,12 @@ for (const name of names) {
       await page.keyboard.type(text);
       await page.locator("#prompt .r8-code-number", { hasText: /^12345$/ }).waitFor({ timeout: 5000 });
       await page.locator("#prompt .r8-code-string", { hasText: /^"north"$/ }).waitFor({ timeout: 5000 });
+      // A shortcut of the page on a character takes no key of an editor.
+      await page.evaluate(() => {
+        document.addEventListener("keydown", (e) => e.key === "~" && e.preventDefault());
+      });
+      await page.keyboard.type(" # ~1");
+      assert.match(await shown(prompt()), /# ~1$/);
       const got = await page.evaluate(async () => {
         const [sessions, editors] = ["./session.js", "./editor.js"];
         const { Session } = (await import(sessions)) as typeof import("../src/session.ts");
