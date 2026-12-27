@@ -1070,6 +1070,20 @@ impl<'a> Positions<'a> {
     }
 }
 
+/// What [`Access::test_texts()`] writes for a missing item.
+pub const MISSING_ANSWER: u8 = 2;
+
+/// A comparison of a string with a constant, byte by byte.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextTest<'t> {
+    /// The string is the constant.
+    Equals(&'t str),
+    /// The string begins with the constant.
+    StartsWith(&'t str),
+    /// The string ends with the constant.
+    EndsWith(&'t str),
+}
+
 /// A read-only view of a value in one host form.
 pub trait Access<'a>: Copy + 'a {
     /// The value is absent: an omitted member or `null` in JSON; `NULL`, or
@@ -1239,6 +1253,17 @@ pub trait Access<'a>: Copy + 'a {
     /// `i32::MIN` where it is missing. `None` where the host holds no codes.
     fn text_codes(self) -> Option<(&'a [i32], Vec<&'a str>)> {
         None
+    }
+
+    /// Writes the answer of `test` for each string of a sequence from item `start`
+    /// into `out`, where the host compares its strings without making a [`Cow`] of
+    /// each: 1 where the string passes, 0 where it does not, and
+    /// [`MISSING_ANSWER`] where the item is missing, which passes no test and
+    /// fails none. An empty string is present. `out` ends within the
+    /// sequence. `false` where the host has no such comparison, and `out` may
+    /// then hold any value; the caller reads the strings one by one.
+    fn test_texts(self, _start: usize, _test: TextTest<'_>, _out: &mut [u8]) -> bool {
+        false
     }
 
     /// Writes a key of each string of a sequence from item `start` into `out`,

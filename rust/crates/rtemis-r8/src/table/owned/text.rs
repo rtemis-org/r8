@@ -11,7 +11,7 @@ use std::sync::Arc;
 use super::text_cells::WALK;
 use super::{Error, TableError};
 use crate::abi::NA_INTEGER;
-use crate::access::count_where;
+use crate::access::{MISSING_ANSWER, TextTest, count_where};
 use crate::memory::{MemoryRefusal, try_collect, try_with_capacity, try_zeros};
 use crate::message::group_digits;
 use crate::progress::tick_block;
@@ -58,6 +58,21 @@ struct Needed {
 /// The bytes of a pool of `texts` texts of `bytes` bytes.
 fn pool_bytes(texts: usize, bytes: u64) -> u64 {
     (texts as u64 + 1) * 8 + bytes
+}
+
+/// Writes whether `f` holds for the start and the end of each text of `offsets`.
+#[inline]
+fn answer(offsets: &[u64], out: &mut [u8], f: impl Fn(usize, usize) -> bool) {
+    for (to, w) in out.iter_mut().zip(offsets.windows(2)) {
+        *to = u8::from(f(w[0] as usize, w[1] as usize));
+    }
+}
+
+/// Whether the bytes are those of `t`, of one length. The first byte decides most
+/// texts without a call of the comparison of memory.
+#[inline]
+fn same(x: &[u8], t: &[u8]) -> bool {
+    x.first() == t.first() && x == t
 }
 
 /// The start and the end of the text of each cell in the bytes of the storage,
@@ -397,6 +412,54 @@ impl TextColumn {
     ) -> impl ExactSizeIterator<Item = Option<&str>> {
         self.bounds(range)
             .map(|w| w.map(|(start, end)| &self.owner.bytes[start as usize..end as usize]))
+    }
+
+    /// Writes the answers of `test` for the cells from `from` into `out`, as
+    /// [`crate::access::Access::test_texts()`] states them; `false` for a column of
+    /// codes. The lengths are compared first, so a text that is too short
+    /// for the constant is not read.
+    ///
+    /// # Panics
+    ///
+    /// Panics where `out` ends beyond the column.
+    pub(super) fn test_in(&self, from: usize, test: TextTest<'_>, out: &mut [u8]) -> bool {
+        let range = from..from + out.len();
+        assert!(range.end <= self.len, "{range:?} of {} cells", self.len);
+        if self.codes.is_some() {
+            return false;
+        }
+        let (x, first) = (&*self.owner, self.start + from);
+        let offsets = &x.offsets[first..=first + out.len()];
+        let bytes = x.bytes.as_bytes();
+        // The constant is whole UTF-8, so equal bytes are equal characters.
+        match test {
+            TextTest::Equals(t) => {
+                let t = t.as_bytes();
+                answer(offsets, out, |a, b| {
+                    b - a == t.len() && same(&bytes[a..b], t)
+                });
+            }
+            TextTest::StartsWith(t) => {
+                let t = t.as_bytes();
+                answer(offsets, out, |a, b| {
+                    b - a >= t.len() && same(&bytes[a..a + t.len()], t)
+                });
+            }
+            TextTest::EndsWith(t) => {
+                let t = t.as_bytes();
+                answer(offsets, out, |a, b| {
+                    b - a >= t.len() && same(&bytes[b - t.len()..b], t)
+                });
+            }
+        }
+        if !x.validity.is_empty() {
+            for (i, to) in out.iter_mut().enumerate() {
+                if !x.is_present(first + i) {
+                    *to = MISSING_ANSWER;
+                }
+            }
+        }
+        true
     }
 
     /// The number of bytes of each text in order, `None` for a missing cell,
@@ -1101,6 +1164,51 @@ mod tests {
             }
             assert!(!x.any_nul());
         }
+    }
+
+    /// The answers in place are those of the texts read one by one, over a slice from
+    /// each position, of a column that has missing cells and of one that has none.
+    #[test]
+    fn a_test_in_place_answers_as_the_texts_do() {
+        let texts = [
+            "",
+            "a",
+            "é",
+            "治",
+            "治験",
+            "験",
+            "🙂b",
+            "b",
+            "xyz",
+            "xyz longer than each",
+        ];
+        let whole: TextColumn = cells().into_iter().flatten().map(Some).collect();
+        let [some_missing, coded] = both(cells());
+        assert!(whole.owner.validity.is_empty() && !some_missing.owner.validity.is_empty());
+        for x in [whole, some_missing] {
+            for start in 0..=x.len() {
+                let part = x.slice(start..x.len());
+                for t in texts {
+                    type Test<'t> = (TextTest<'t>, fn(&str, &str) -> bool);
+                    let tests: [Test<'_>; 3] = [
+                        (TextTest::Equals(t), |x, t| x == t),
+                        (TextTest::StartsWith(t), |x, t| x.starts_with(t)),
+                        (TextTest::EndsWith(t), |x, t| x.ends_with(t)),
+                    ];
+                    for (test, holds) in tests {
+                        let of = |x: Option<&str>| x.map_or(MISSING_ANSWER, |x| holds(x, t).into());
+                        let want: Vec<u8> = part.iter().map(of).collect();
+                        let from = part.len() / 2;
+                        for from in [0, from] {
+                            let mut out = vec![9; part.len() - from];
+                            assert!(part.test_in(from, test, &mut out));
+                            assert_eq!(out, want[from..], "{test:?} from {start} and {from}");
+                        }
+                    }
+                }
+            }
+        }
+        assert!(!coded.test_in(0, TextTest::Equals("a"), &mut [0]));
     }
 
     #[test]

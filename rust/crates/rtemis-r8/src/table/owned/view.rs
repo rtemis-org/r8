@@ -8,8 +8,8 @@ use super::table::inner;
 use super::{OwnedColumn, Table};
 use crate::access::{
     self, Access, Codes, ColumnsByName, Dense, Dimnames, Factor, Form, HostZone, Indices,
-    MISSING_CODE, Names, Read, SemiNode, Sparse, Storage, Unnamed, count_where, integer_of_double,
-    is_na_real,
+    MISSING_CODE, Names, Read, SemiNode, Sparse, Storage, TextTest, Unnamed, count_where,
+    integer_of_double, is_na_real,
 };
 use crate::ir::{Column, EnumDef, FieldDef, FieldType, Literal};
 use crate::metadata::{ColumnKind, TableMetadata};
@@ -531,6 +531,14 @@ impl<'a> Access<'a> for OwnedView<'a> {
         match self.column_at()? {
             OwnedColumn::Character(x) => Some((x.codes()?, x.texts().flatten().collect())),
             _ => None,
+        }
+    }
+
+    /// `false` for a column of codes, whose cells have keys.
+    fn test_texts(self, start: usize, test: TextTest<'_>, out: &mut [u8]) -> bool {
+        match self.column_at() {
+            Some(OwnedColumn::Character(x)) => x.test_in(start, test, out),
+            _ => false,
         }
     }
 

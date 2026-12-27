@@ -40,7 +40,7 @@ use super::parallel::{self, Cells, Part, STATES};
 use super::rows_missing::MissingRows;
 use super::sums::SumBatch;
 use super::{Shown, TypeLookup};
-use crate::access::{Access, Factor, Read, Table, is_na_real};
+use crate::access::{Access, Factor, MISSING_ANSWER, Read, Table, TextTest, is_na_real};
 use crate::canonical::{civil_datetime_text, date_text, datetime_text};
 use crate::emit::number_text;
 use crate::ir::{FieldType, Logic, RuleDef, TableDef};
@@ -109,6 +109,7 @@ pub(super) const fn logical_of_state(s: u8) -> u8 {
     s + 1
 }
 pub(super) const NA: u8 = logical_of_state(MISSING);
+const _: () = assert!(NA == MISSING_ANSWER, "a host answers as a block does");
 
 /// A missing number: R's missing double, a `NaN` of its own bits.
 pub(super) const NA_NUMBER: f64 = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
@@ -3411,8 +3412,12 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge => {
                 if let ([Expr::Cell(k), Expr::Lit(Scalar::Str(t))], Op::Eq | Op::Ne)
                 | ([Expr::Lit(Scalar::Str(t)), Expr::Cell(k)], Op::Eq | Op::Ne) = (args, op)
-                    && let Some(x) = self.by_key(e, *k, lo, hi, |x| (x == t) == (op == Op::Eq))
+                    && let Some(mut x) =
+                        self.each_text(e, (*k, lo, hi), Some(TextTest::Equals(t)), |x| x == t)
                 {
+                    if op == Op::Ne {
+                        x.iter_mut().for_each(|v| *v ^= u8::from(*v < NA));
+                    }
                     return Ok(Block::Bool(x));
                 }
                 self.compare(e, op, &one(0)?, &one(1)?, n)
@@ -3426,6 +3431,12 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 {
                     return Ok(Block::Bool(x));
                 }
+                if let [Expr::Cell(k), Expr::Lit(Scalar::Array(xs))] = args {
+                    let set = Set::of(xs);
+                    if let Some(x) = self.in_place(*k, lo, hi, |x| set.text(x)) {
+                        return Ok(Block::Bool(x));
+                    }
+                }
                 let needle = one(0)?;
                 match &args[1] {
                     Expr::Lit(Scalar::Array(xs)) => self.member(e, &needle, xs, n),
@@ -3435,9 +3446,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             Op::Nchar | Op::ParseDouble => {
                 let (x, states) = match op {
                     Op::Nchar => {
-                        self.number_of_text(e, &one(0)?, n, |t| Ok(t.chars().count() as f64))?
+                        self.number_of_text(e, &args[0], lo, hi, |t| Ok(t.chars().count() as f64))?
                     }
-                    _ => self.number_of_text(e, &one(0)?, n, super::read_text::double)?,
+                    _ => self.number_of_text(e, &args[0], lo, hi, super::read_text::double)?,
                 };
                 Ok(Block::Number(Numbers::Own(x), states))
             }
@@ -3447,7 +3458,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     _ => None,
                 };
                 let day = |t: &str| super::read_text::date(t, format).map(f64::from);
-                let (days, states) = self.number_of_text(e, &one(0)?, n, day)?;
+                let (days, states) = self.number_of_text(e, &args[0], lo, hi, day)?;
                 let days = days.into_iter().map(|day| day as i64).collect();
                 Ok(Block::Time(days, states, Instant::Date))
             }
@@ -3466,7 +3477,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             }
             Op::Contains | Op::StartsWith | Op::EndsWith | Op::Matches => {
                 if let [Expr::Cell(k), Expr::Lit(Scalar::Sought(sought))] = args
-                    && let Some(x) = self.by_key(e, *k, lo, hi, |t| sought.is_in(t))
+                    && let Some(x) =
+                        self.each_text(e, (*k, lo, hi), sought.test(), |t| sought.is_in(t))
                 {
                     return Ok(Block::Bool(x));
                 }
@@ -3641,17 +3653,19 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         }
     }
 
-    /// The number that `f` gives for each string of the block `x`, or its error, with the
+    /// The number that `f` gives for each string of `arg`, or its error, with the
     /// state of each row. The
     /// levels of a factor are read once for the evaluation.
     fn number_of_text<'e>(
         &'e self,
         e: &Expr,
-        x: &Block<'e, 'a>,
-        n: usize,
+        arg: &'e Expr,
+        lo: usize,
+        hi: usize,
         f: impl Fn(&str) -> Result<f64, Undefined>,
     ) -> Result<(Vec<f64>, States), RowsNotEvaluated> {
         let of = |t: &str| f(t).map_or_else(|cause| (f64::NAN, state_of_cause(cause)), |v| (v, 0));
+        let n = hi - lo;
         let mut out = vec![f64::NAN; n];
         let mut states: States = None;
         let mut put = |i: usize, (v, state): (f64, u8)| {
@@ -3660,6 +3674,21 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 states.get_or_insert_with(|| vec![0; n])[i] = state;
             }
         };
+        if let Expr::Cell(k) = arg
+            && let Column::Character(a) = &self.columns[*k]
+        {
+            a.each_character_in(lo, hi, |i, r| {
+                put(
+                    i - lo,
+                    match r {
+                        Ok(Some(t)) => of(&t),
+                        _ => (f64::NAN, MISSING),
+                    },
+                );
+            });
+            return Ok((out, states));
+        }
+        let x = &self.block(arg, lo, hi)?;
         if let Block::Label(codes, levels) = x {
             let mut held = self.numbers_of_levels.borrow_mut();
             let read = match held.entry(std::ptr::from_ref(e) as usize) {
@@ -3773,6 +3802,52 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     .unwrap_or(NA)
             })
             .collect())
+    }
+
+    /// What the strings of the column `k` in the rows `lo..hi` are under `f`, and under
+    /// `test`, the same comparison where it is one: by the host's keys, by its own
+    /// comparison, or from each string in place. `None` for a column of another kind.
+    fn each_text(
+        &self,
+        e: &Expr,
+        (k, lo, hi): (usize, usize, usize),
+        test: Option<TextTest<'_>>,
+        f: impl Fn(&str) -> bool,
+    ) -> Option<Vec<u8>> {
+        let Column::Character(a) = &self.columns[k] else {
+            return None;
+        };
+        if let Some(x) = self.by_key(e, k, lo, hi, &f) {
+            return Some(x);
+        }
+        if let Some(test) = test {
+            let mut out = vec![0; hi - lo];
+            if a.test_texts(lo, test, &mut out) {
+                return Some(out);
+            }
+        }
+        self.in_place(k, lo, hi, f)
+    }
+
+    /// What the strings of the column `k` are under `f`, each read where the host holds
+    /// it, without a list of the block's strings; `None` for a column of another kind.
+    fn in_place(
+        &self,
+        k: usize,
+        lo: usize,
+        hi: usize,
+        f: impl Fn(&str) -> bool,
+    ) -> Option<Vec<u8>> {
+        let Column::Character(a) = &self.columns[k] else {
+            return None;
+        };
+        let mut out = vec![NA; hi - lo];
+        a.each_character_in(lo, hi, |i, r| {
+            if let Ok(Some(t)) = r {
+                out[i - lo] = u8::from(f(&t));
+            }
+        });
+        Some(out)
     }
 
     /// What the strings of the column `k` are under `f`, for a host that has
