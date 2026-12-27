@@ -272,6 +272,37 @@ for (const name of names) {
       assert.equal(await shown(prompt()), "kk");
     });
 
+    test("a question mark at the empty prompt asks for help, and two keys go back", async () => {
+      const mark = (text: string) => page.locator("#prompt .r8-prompt", { hasText: text }).last().waitFor();
+      await prompt().click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("Delete");
+      for (const back of ["Backspace", "Escape"]) {
+        await page.keyboard.type("?");
+        await mark("help>");
+        await page.keyboard.press(back);
+        await mark("r8>");
+      }
+      await page.keyboard.type("?filt", { delay: 30 });
+      assert.equal(await shown(prompt()), "filt");
+      await page.locator("#prompt .cm-tooltip-autocomplete li", { hasText: "filter" }).first().waitFor();
+      await page.waitForTimeout(150);
+      await page.keyboard.press("Tab");
+      assert.equal(await shown(prompt()), "filter");
+      await page.keyboard.press("Enter");
+      await page.locator("#results .r8-source", { hasText: /^\?filter$/ }).waitFor();
+      await ready();
+      // The question is a text of r8, which the arrows give.
+      await mark("r8>");
+      await page.keyboard.press("ArrowUp");
+      assert.equal(await shown(prompt()), "?filter");
+      // Within a text the mark is a character.
+      await page.keyboard.type("?");
+      assert.equal(await shown(prompt()), "?filter?");
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("Delete");
+    });
+
     test("each statement stands over what it gave, and the ones after a mistake leave", async () => {
       const kept = await source();
       await write("# One\nfirst_one = 1\n\nb = first_one + nosuch\nc = 3");

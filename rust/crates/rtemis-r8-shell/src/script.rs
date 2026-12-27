@@ -19,7 +19,7 @@ use crate::log::{Entry, FileUse, Log, place_of};
 use crate::records::{ChangedScript, changed_script};
 use crate::refusal::unknown_name;
 use crate::session::SYNTAX;
-use crate::{Completion, Session, Sink, message_text};
+use crate::{Command, Completion, Session, Sink, message_text};
 
 /// The files that a session saved, each with the text that it wrote and the positions in the
 /// log of the statements in it. A copy shares them.
@@ -406,10 +406,25 @@ impl Session {
         Ok(message)
     }
 
-    /// What the text `before` the cursor, the command `:run`, `:hash`, or `:save`, can go on with;
-    /// `None` for another text.
+    /// What the text `before` the cursor, a question for help or the command `:run`, `:hash`, or
+    /// `:save`, can go on with; `None` for another text.
     pub(crate) fn after_command(&self, before: &str) -> Option<Vec<Completion>> {
         let line = before.trim_start();
+        if let Some(Command::Help { topic, .. }) = Command::of(line) {
+            let at = SourceSpan {
+                start: (before.trim_end().len() - topic.len()) as u32,
+                end: before.len() as u32,
+            };
+            // A topic stands apart from `:help`.
+            let lead = if line == ":help" { " " } else { "" };
+            let completion = |(name, about): (&str, String)| Completion {
+                text: [lead, name].concat(),
+                at,
+                about,
+            };
+            let topics = self.help_topics(topic).into_iter();
+            return Some(topics.map(completion).collect());
+        }
         let (typed, texts) = if let Some(typed) =
             (line.strip_prefix(":run ")).or_else(|| line.strip_prefix(":hash "))
         {

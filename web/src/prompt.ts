@@ -10,7 +10,7 @@ import {
 } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, insertNewlineAndIndent } from "@codemirror/commands";
 import { bracketMatching, indentUnit } from "@codemirror/language";
-import { EditorState, RangeSet } from "@codemirror/state";
+import { EditorState, RangeSet, StateEffect, StateField } from "@codemirror/state";
 import { drawSelection, EditorView, gutter, GutterMarker, keymap } from "@codemirror/view";
 import { codeTokens } from "./code.ts";
 import { colorOf, look, marks, offset, rootOf, setMarks, steadyCursor } from "./look.ts";
@@ -30,7 +30,8 @@ export type PromptOptions = {
   changed?: (text: string, cursor: number) => void;
 };
 
-/** `r8>` beside the first line, and `>` beside each further one, as at r8's prompt. */
+/** What stands beside a line: `r8>` beside the first one and `>` beside each further one, or
+ * `help>` beside a question for help, as at r8's prompt. */
 class Mark extends GutterMarker {
   readonly #text: string;
 
@@ -40,13 +41,29 @@ class Mark extends GutterMarker {
   }
 
   override toDOM(): Node {
-    return document.createTextNode(this.#text);
+    const mark = document.createElement("span");
+    mark.className = this === HELP ? "r8-help-mark" : "";
+    mark.textContent = this.#text;
+    return mark;
   }
 }
 const FIRST = new Mark("r8>");
 const FURTHER = new Mark(">");
+const HELP = new Mark("help>");
 
-/** A prompt over a session. Enter runs a whole text, and goes on in a new line of an open one. */
+const setHelp = StateEffect.define<boolean>();
+/** Whether the text is the topic of a question for help, which begins with `?` at r8's prompt. */
+const isHelp = StateField.define<boolean>({
+  create: () => false,
+  update: (was, { effects }) => effects.find((e) => e.is(setHelp))?.value ?? was,
+});
+
+/**
+ * A prompt over a session. Enter runs a whole text, and goes on in a new line of an open one.
+ *
+ * `?` at an empty prompt asks for help: the text is then a topic, which Enter runs as `?topic`.
+ * Backspace at an empty topic, and Escape, go back to r8.
+ */
 export class Prompt {
   readonly view: EditorView;
   readonly #session: Session;
@@ -76,13 +93,25 @@ export class Prompt {
           keymap.of([
             { key: "Enter", run: () => this.#enter(), shift: insertNewlineAndIndent },
             { key: "Tab", run: completeByTab },
+            { key: "Backspace", run: () => this.#text === "?" && this.#show("") },
+            { key: "Escape", run: ({ state }) => state.field(isHelp) && this.#show("") },
             { key: "ArrowUp", run: () => this.#turn(-1) },
             { key: "ArrowDown", run: () => this.#turn(1) },
             ...closeBracketsKeymap,
             ...defaultKeymap,
             ...historyKeymap,
           ]),
-          gutter({ class: "r8-prompt", lineMarker: (_, line) => (line.from === 0 ? FIRST : FURTHER) }),
+          isHelp,
+          EditorView.inputHandler.of((view, _from, _to, text) => {
+            if (text !== "?" || this.#text !== "") return false;
+            view.dispatch({ effects: setHelp.of(true) });
+            return true;
+          }),
+          gutter({
+            class: "r8-prompt",
+            lineMarker: ({ state }, { from }) => (from > 0 ? FURTHER : state.field(isHelp) ? HELP : FIRST),
+            lineMarkerChange: ({ startState, state }) => startState.field(isHelp) !== state.field(isHelp),
+          }),
           history(),
           drawSelection(),
           bracketMatching(),
@@ -93,7 +122,7 @@ export class Prompt {
           EditorView.updateListener.of((u) => {
             if (u.docChanged) void this.#color();
             if (u.docChanged || u.selectionSet) {
-              changed?.(u.state.doc.toString(), u.state.selection.main.head);
+              changed?.(this.#text, u.state.selection.main.head + this.#lead.length);
             }
           }),
           EditorView.lineWrapping,
@@ -114,13 +143,26 @@ export class Prompt {
     this.#show("");
   }
 
-  #show(insert: string): void {
+  /** The mark of a question for help, which stands beside the text and not within it. */
+  get #lead(): "?" | "" {
+    return this.view.state.field(isHelp) ? "?" : "";
+  }
+
+  /** The text that Enter runs. */
+  get #text(): string {
+    return this.#lead + this.view.state.doc.toString();
+  }
+
+  /** Puts `insert` in place of the text, as a text of r8. */
+  #show(insert: string): true {
     const { length } = this.view.state.doc;
     this.view.dispatch({
+      effects: setHelp.of(false),
       changes: { from: 0, to: length, insert },
       selection: { anchor: insert.length },
       scrollIntoView: true,
     });
+    return true;
   }
 
   /** Gives the text its colors. One question waits for its answer, and then the latest text is
@@ -145,7 +187,7 @@ export class Prompt {
 
   #enter(): boolean {
     const { state } = this.view;
-    const text = state.doc.toString();
+    const text = this.#text;
     if (text.trim() === "" || this.#isAsking) return true;
     this.#isAsking = true;
     const answered = this.#session.isComplete(text).then((isWhole) => {
@@ -167,7 +209,7 @@ export class Prompt {
     const line = doc.lineAt(selection.main.head).number;
     const next = this.#shown + by;
     if (line !== (by < 0 ? 1 : doc.lines) || next < 0 || next > this.#ran.length) return false;
-    if (this.#shown === this.#ran.length) this.#draft = doc.toString();
+    if (this.#shown === this.#ran.length) this.#draft = this.#text;
     this.#shown = next;
     this.#show(this.#ran[next] ?? this.#draft);
     return true;
@@ -176,8 +218,9 @@ export class Prompt {
   async #complete({ state, pos, explicit }: CompletionContext): Promise<CompletionResult | null> {
     if (!explicit && !/[\p{L}\p{N}_:]$/u.test(state.sliceDoc(Math.max(0, pos - 2), pos))) return null;
     const line = state.doc.lineAt(pos);
-    const at = { line: line.number - 1, character: pos - line.from };
-    const { completions } = await this.#session.complete(state.doc.toString(), at);
+    const lead = this.#lead;
+    const at = { line: line.number - 1, character: pos - line.from + lead.length };
+    const { completions } = await this.#session.complete(lead + state.doc.toString(), at);
     const [first] = completions;
     if (!first) return null;
     const options = completions.map(({ text, closing, about }): Completion => {
@@ -189,6 +232,7 @@ export class Prompt {
         });
       return { label: text, apply, ...(about ? { info: about } : {}) };
     });
-    return { from: offset(state, first.at.start), options, filter: false };
+    const { line: of, character } = first.at.start;
+    return { from: offset(state, { line: of, character: character - lead.length }), options, filter: false };
   }
 }
