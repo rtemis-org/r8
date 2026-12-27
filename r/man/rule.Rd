@@ -67,7 +67,9 @@ tests \code{NaN}. \code{is.null()} of a field whose missing value is \code{NA}, 
 \section{Rows}{
 
 A rule of a \code{\link[=new_table_type]{new_table_type()}} or a \code{\link[=type_table]{type_table()}} reads the cells of one row by the
-names of the columns; the cell of a factor is its label. A rule also chooses the
+names of the columns; the cell of a factor is its label. The cells of an ordered
+factor compare by the order of its levels, with a level, as in \code{stage > "II"}, or with
+another factor of the same levels. A rule also chooses the
 rows of a table (\code{\link[=r8filter]{r8filter()}}), and then the aggregates of \code{\link[=calc]{calc()}} read whole
 columns. \code{pmin()} and \code{pmax()} are of the cells of a row.
 }
@@ -126,12 +128,13 @@ same as \code{&&} and \code{||}), \code{\%in\%}, \code{if}, \code{is.na()}, \cod
 \code{log2()}, \code{log1p()}, \code{exp()}, \code{floor()}, \code{ceiling()}, \code{trunc()}, \code{round()},
 \code{as_integer()}, \code{as_double()},
 \code{min()}, \code{max()}, \code{pmin()}, \code{pmax()}, \code{sum()}, \code{mean()}, \code{median()},
-\code{quantile()}, \code{sd()}, \code{var()}, \code{cor()}, \code{rank()}, \code{n()}, \code{count()}, \code{na_count()}, \code{n_distinct()},
+\code{quantile()}, \code{sd()}, \code{var()}, \code{cor()}, \code{rank()}, \code{row_number()}, \code{n()}, \code{count()},
+\code{na_count()}, \code{n_distinct()},
 \code{first()}, \code{last()}, \code{all()}, \code{any()}, \code{subset()}, \code{is_subsequence()},
 \code{disjoint()}, \code{in_bounds()}, \code{non_decreasing()}, \code{non_increasing()},
 \code{paste0()} or \code{concat()}, \code{c()} of constants, \code{NA}, and \code{val()}; in an
 expression of \code{\link[=calc]{calc()}}, \code{\link[=each]{each()}}. \code{na.rm = TRUE} in an aggregate other than \code{n()},
-\code{na_count()}, and \code{rank()}
+\code{na_count()}, \code{rank()}, and \code{row_number()}
 leaves out the missing cells of a table's column.
 
 \code{contains(x, part)}, \code{starts_with(x, prefix)}, and \code{ends_with(x, suffix)} search the strings
