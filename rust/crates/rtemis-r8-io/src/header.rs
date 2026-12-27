@@ -5,7 +5,7 @@ use rtemis_r8::diagnostic::{Object, Received};
 use rtemis_r8::index::by_name;
 
 /// The names of the columns of a file, in its order, and the columns that a read takes:
-/// every one, or those of [`Header::choose()`].
+/// every one, or those that `choose()` names.
 #[derive(Debug, Clone, Default)]
 pub struct Header {
     of_file: Vec<String>,

@@ -737,7 +737,7 @@ const FIRST_COLUMNS: usize = 3;
 /// the first ten, each with its form, and counts the others.
 ///
 /// The first suggestion is the call that reads the other columns by their names, or the
-/// first [`FIRST_COLUMNS`] of more than ten. A host that has code for it gets a second
+/// first `FIRST_COLUMNS` of more than ten. A host that has code for it gets a second
 /// one, which reads through Arrow every column whose Arrow type has an r8 kind and sets
 /// their types (`HostAction::ParquetReadExcept`), where that reads more columns than the
 /// call: those of INT96 and FLOAT16, and those that the call does not name. A read whose
