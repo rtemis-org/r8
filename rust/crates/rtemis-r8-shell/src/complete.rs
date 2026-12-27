@@ -150,9 +150,10 @@ impl Session {
     /// `cursor`, in the order in which a menu shows it: functions, the columns of
     /// the table that the call at the cursor takes, the names of the session, the
     /// arguments of the call, the values of an argument that takes a few, the files of a
-    /// directory, and the fields of the block `metadata`. A name also completes a word that has other underscores,
-    /// after the names that begin with the word: `typeo` gives `type_of(`. The steps of a pipeline before the cursor run over
-    /// tables without rows, and read and write no file.
+    /// directory, and the fields of the block `metadata`. After the names that begin with the
+    /// word come those that do so without their underscores, `type_of(` for `typeo`, and
+    /// those of which a later word does, `read_table(` for `tab`. The steps of a pipeline
+    /// before the cursor run over tables without rows, and read and write no file.
     ///
     /// The commands `:run` and `:save` of the prompt complete too, the first with the
     /// scripts of a directory and the second with the names after its file.
@@ -189,11 +190,11 @@ impl Session {
         }
         let mut matching: Vec<_> = found
             .into_iter()
-            .filter_map(|f| Some((!begins_as(&f.0, typed)?, f)))
+            .filter_map(|f| Some((fit(&f.0, typed)?, f)))
             .collect();
         // The sort keeps the order of the texts of each kind.
-        matching.sort_by_key(|(is_near, _)| *is_near);
-        let completion = |(_, (text, about)): (bool, (String, String))| {
+        matching.sort_by_key(|(fit, _)| *fit);
+        let completion = |(_, (text, about)): (Fit, (String, String))| {
             let goes_on = text.starts_with('"') && !text.ends_with('"');
             let end = cursor + usize::from(is_closed && !goes_on);
             let at = SourceSpan {
@@ -555,17 +556,33 @@ impl Session {
     }
 }
 
-/// Whether the completion `text` begins with `typed`, but for a bracket and a quote
-/// before its name: `true`, or `false` where it does so without the underscores of
-/// both; `None` for another text.
-pub(crate) fn begins_as(text: &str, typed: &str) -> Option<bool> {
+/// How a completion fits the word typed, from the nearest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Fit {
+    /// The name begins with the word.
+    Start,
+    /// The name begins with the word where the underscores of both are left out.
+    Letters,
+    /// A word of the name after an underscore begins with the word: `tab` of `read_table`.
+    Word,
+}
+
+/// How the completion `text` fits `typed`, but for a bracket and a quote before its name;
+/// `None` where it does not.
+pub(crate) fn fit(text: &str, typed: &str) -> Option<Fit> {
     let name = text.trim_start_matches(['[', '"', '`']);
     if name.starts_with(typed) {
-        return Some(true);
+        return Some(Fit::Start);
     }
     let letters = |s: &str| s.replace('_', "");
-    let typed = letters(typed);
-    (!typed.is_empty() && letters(name).starts_with(&typed)).then_some(false)
+    let all = letters(typed);
+    if !all.is_empty() && letters(name).starts_with(&all) {
+        return Some(Fit::Letters);
+    }
+    // The value of an argument, after its name, is no part of the name.
+    let name = name.split(" = ").next()?;
+    let mut words = name.match_indices('_').map(|(i, _)| &name[i + 1..]);
+    words.any(|w| w.starts_with(typed)).then_some(Fit::Word)
 }
 
 /// Where the name with a dot begins whose last part begins at the byte `start` of `text`,
@@ -815,7 +832,10 @@ mod tests {
     fn a_statement_and_a_step_take_a_function() {
         assert_eq!(at("la‸"), ["labs"]);
         assert_eq!(at("x = r‸"), ["read(", "read_table(", "remove(", "rename("]);
-        assert_eq!(at("labs |> s‸"), ["select(", "set(", "sort(", "summarize("]);
+        assert_eq!(
+            at("labs |> s‸"),
+            ["select(", "set(", "sort(", "summarize(", "draw_scatter("]
+        );
         assert_eq!(
             at("labs |>\n  dr‸"),
             ["draw_bar(", "draw_histogram(", "draw_scatter(", "drop("]
@@ -889,6 +909,19 @@ mod tests {
         let of = "labs |> set({l_x: crp, lx_y: crp}) |>";
         assert_eq!(at(&format!("{of} filter(lx‸")), ["lx_y", "l_x"]);
         assert_eq!(at(&format!("{of} drop([lxy‸])")), ["lx_y"]);
+    }
+
+    /// The start of a later word of a name completes to the name, after the names that begin
+    /// with it.
+    #[test]
+    fn a_later_word_completes_to_its_name() {
+        let with = |typed: &str| at(&format!("labs |> summarize({{{typed}‸"));
+        assert_eq!(with("upper"), ["to_uppercase("]);
+        assert_eq!(with("dist"), ["n_distinct("]);
+        assert_eq!(at("labs |> tab‸"), ["write_table("]);
+        assert_eq!(at("tab‸"), ["read_table(", "write_table("]);
+        assert_eq!(at("join(labs, sites, match‸"), ["must_match = "]);
+        assert_eq!(at("join(labs, sites, atch‸"), [""; 0]);
     }
 
     /// A column whose name has a dot takes its backticks, and its quotes in a list of
