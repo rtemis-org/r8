@@ -875,7 +875,7 @@ impl BodyFault {
                     parameters: positional.clone(),
                     keyword: free.clone(),
                     given: Vec::new(),
-                    received: unmatched_received(&arguments),
+                    received: unmatched_received(&arguments, s),
                     arguments,
                 };
                 let headline = relation.headline(s);
