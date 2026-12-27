@@ -474,6 +474,55 @@ impl<const W: usize> BiasedSums<W> {
     }
 }
 
+/// The sum of numbers of a known largest magnitude, added `W` side by side in a
+/// [`BiasedSums`] of one power of 2, in parts of at most [`LaneSums::PART`] additions, so
+/// that the bound on the error stays far below the last bit of the sum.
+pub(crate) struct LaneSums<const W: usize> {
+    bias: Bias,
+    total: PairSum,
+}
+
+impl<const W: usize> LaneSums<W> {
+    /// The most additions to each column of a part.
+    pub const PART: usize = 1 << 13;
+
+    /// The sum of no numbers, for `n` of a magnitude of at most `most`.
+    pub fn new(most: f64, n: usize) -> LaneSums<W> {
+        LaneSums {
+            bias: Bias::new(most, n.div_ceil(W).min(Self::PART)),
+            total: PairSum::default(),
+        }
+    }
+
+    /// The sums of a part, of no numbers.
+    #[inline]
+    pub fn part(&self) -> BiasedSums<W> {
+        BiasedSums::new(&[self.bias; W])
+    }
+
+    /// Adds the numbers of `part`, of `adds` additions to each column. `hi - 1.5σ` of a
+    /// column is exact, and `lo` errs by at most the bound of [`BiasedSums::value()`].
+    pub fn take(&mut self, part: &BiasedSums<W>, adds: usize) {
+        debug_assert!(adds <= self.bias.rows, "{adds} additions");
+        let sigma = self.bias.sigma;
+        for c in 0..W {
+            self.total.add(part.hi[c] - 1.5 * sigma);
+            self.total.add(part.lo[c]);
+        }
+        let m = adds as f64;
+        self.total.err += W as f64 * m * m * sigma * 2f64.powi(-105);
+    }
+
+    /// The exact sum, rounded once, ties to even; `None` where the bound does not decide
+    /// the rounding.
+    pub fn value(&self) -> Option<f64> {
+        match self.bias.exact_only {
+            true => None,
+            false => self.total.value(),
+        }
+    }
+}
+
 /// The power of 2 of a column of [`BiasedSums`], and the bounds of its cells.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Bias {

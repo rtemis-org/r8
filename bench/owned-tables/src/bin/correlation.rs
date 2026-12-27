@@ -1,8 +1,8 @@
 //! The correlations of columns of doubles beside their means, and beside a correlation
 //! whose sums are rounded at each addition.
 //!
-//! `correlation <rows> <rounds> <threads>` prints the milliseconds of each round, one
-//! line for each case, separated by tabs. The correlations of the two kinds of sums
+//! `correlation <rows> <rounds> <threads> [text]` prints the milliseconds of each round,
+//! one line for each case whose name holds `text`, separated by tabs. The correlations of the two kinds of sums
 //! agree within 1e-9, or the program stops.
 //!
 //! The core's sums, those of its means included, are exact and rounded once. The
@@ -18,6 +18,10 @@
 //! `y`, whose missing cells have none, over every row and within each of those groups.
 //! Equal cells have the mean of their places in both, polars' method `Average`. A
 //! core without `rank()` runs those of polars alone.
+//!
+//! The cases of codes correlate a column of numbers with a balanced code of two groups,
+//! each of half of the rows: 1 and -1, and 0.5 and -0.5, whose sum is 0, and 0 and 1 as
+//! doubles and as integers.
 
 use std::hint::black_box;
 use std::sync::Arc;
@@ -82,6 +86,7 @@ fn rounded(x: &[f64], y: &[f64]) -> f64 {
 fn main() {
     let args: Vec<usize> = std::env::args()
         .skip(1)
+        .take(3)
         .map(|a| a.parse().expect("a whole number"))
         .collect();
     let [rows, rounds, threads] = args[..] else {
@@ -138,6 +143,25 @@ fn main() {
             Box::new(|| correlations(&every, Pearson, true)),
         ),
     ];
+    let code = |of: [f64; 2]| -> Vec<f64> { (0..rows).map(|i| of[i % 2]).collect() };
+    let coded = [
+        ("1 and -1", OwnedColumn::Double(code([1.0, -1.0]).into())),
+        ("0.5 and -0.5", OwnedColumn::Double(code([0.5, -0.5]).into())),
+        ("0 and 1, doubles", OwnedColumn::Double(code([0.0, 1.0]).into())),
+        (
+            "0 and 1, integers",
+            OwnedColumn::Integer((0..rows).map(|i| (i % 2) as i32).collect::<Vec<_>>().into()),
+        ),
+    ];
+    let coded = coded.map(|(name, codes)| {
+        let table = Table::new(
+            rows,
+            Arc::new(["code", "y"].into_iter().collect::<ColumnNames>()),
+            vec![codes, OwnedColumn::Double(columns[0].clone().into())],
+            Arc::new(TableMetadata::empty(2)),
+        );
+        (name, table.expect("a table"))
+    });
     // The two columns, one with missing cells, and the key of the groups.
     // The missing cells, at the rows 7, 107, 207, and so on, fall into every group.
     let key: Vec<i32> = (0..rows).map(|i| ((i + i / 100) % GROUPS) as i32).collect();
@@ -165,7 +189,19 @@ fn main() {
         ],
     )
     .expect("a frame");
+    let of_codes = parse("cor(code, y)", ExprPlace::Calculation, &NoSession).ok();
     let mut cases = cases;
+    for (name, table) in &coded {
+        let settings = &settings;
+        let Some(expr) = &of_codes else {
+            continue;
+        };
+        let run = move || {
+            let entry = Aggregate { name: "r", expr, ty: None };
+            first(&table.summarize(&[entry], &[], settings).expect("cor()").0, 0)
+        };
+        cases.push((format!("cor(), pearson, code {name}"), Box::new(run)));
+    }
     for (coefficient, by) in [
         ("pearson", false),
         ("pearson", true),
@@ -232,7 +268,8 @@ fn main() {
         }
         cases.push((format!("rank(), {of}, polars"), Box::new(polars)));
     }
-    for (name, run) in &cases {
+    let text = std::env::args().nth(4).unwrap_or_default();
+    for (name, run) in cases.iter().filter(|(name, _)| name.contains(&text)) {
         // The first round warms the caches and is not printed.
         let ms: Vec<String> = (0..=rounds)
             .map(|_| {
