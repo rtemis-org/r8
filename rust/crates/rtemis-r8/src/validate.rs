@@ -3174,8 +3174,15 @@ impl<'l> Validator<'l, '_> {
             }
         };
         let problems = f.problems;
-        for e in problems {
-            self.form(e, path);
+        for mut e in problems {
+            // The problem of one label of a list is at that element.
+            match e.suffix.strip_prefix('/').and_then(|i| i.parse().ok()) {
+                Some(i) => {
+                    e.suffix.clear();
+                    self.form(e, &P::Arr(path, i));
+                }
+                None => self.form(e, path),
+            }
         }
         // A factor has at least one level: a value of `type_factor_open()`
         // with none is refused, as a declaration of `type_factor()` with none
