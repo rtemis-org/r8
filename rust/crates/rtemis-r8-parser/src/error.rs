@@ -283,6 +283,18 @@ pub enum ParseErrorKind {
         /// The arguments of the call to write, the one with a name last.
         args: Vec<ParsedExpr>,
     },
+    /// An argument by the name that it has in another language, such as the `method` and
+    /// the `use` of R's `cor()`.
+    ArgumentRenamed {
+        /// The function.
+        op: Operator,
+        /// The argument's name in the other language.
+        name: &'static str,
+        /// The name of the argument that does its task.
+        to: &'static str,
+        /// The arguments of the call to write, the one with a name last.
+        args: Vec<ParsedExpr>,
+    },
     /// An argument by a name that the function does not take.
     ArgumentNameNotAllowed {
         /// The argument's name.
@@ -420,6 +432,7 @@ impl ParseErrorKind {
             | K::PrefixPlus
             | K::ArgumentNameNotAllowed { .. }
             | K::ArgumentNameRequired { .. }
+            | K::ArgumentRenamed { .. }
             | K::InfixRequired { .. }
             | K::EachPositionalAfterKey
             | K::EachNameNotString
@@ -522,8 +535,11 @@ mod tests {
             ("abs(x, skip_missing = true)", |k| matches!(k, K::NaRmNotAllowed { op: Operator::Abs, .. }), "abs(x)"),
             ("sum(x, skip_missing = false)", |k| matches!(k, K::NaRmNotTrue { op: Operator::Sum, operands, .. } if operands.len() == 1), "sum(x)"),
             ("cor(x, y, \"spearman\")", |k| matches!(k, K::ArgumentNameRequired { op: Operator::Cor, name: "coefficient", args } if args.len() == 3), "cor(x, y, coefficient = \"spearman\")"),
-            ("cor(x, y, method = \"spearman\")", |k| matches!(k, K::ArgumentNameRequired { op: Operator::Cor, args, .. } if args.len() == 3), "cor(x, y, coefficient = \"spearman\")"),
-            ("cor(x, y, use = \"complete.obs\")", |k| matches!(k, K::ArgumentNameNotAllowed { is_aggregate: true, .. }), "cor(x, y, skip_missing = true)"),
+            ("cor(x, y, method = \"spearman\")", |k| matches!(k, K::ArgumentRenamed { name: "method", to: "coefficient", args, .. } if args.len() == 3), "cor(x, y, coefficient = \"spearman\")"),
+            ("cor(x, y, method = \"spearman\", skip_missing = true)", |k| matches!(k, K::ArgumentRenamed { name: "method", args, .. } if args.len() == 1), "cor(x, y, coefficient = \"spearman\", skip_missing = true)"),
+            ("cor(x, y, use = \"everything\")", |k| matches!(k, K::ArgumentRenamed { name: "use", args, .. } if args.len() == 2), "cor(x, y)"),
+            ("corr(x, y, use = \"pairwise\")", |k| matches!(k, K::FunctionRenamed { op: Operator::Cor, args, .. } if args.len() == 1), "cor(x, y, skip_missing = true)"),
+            ("cor(x, y, use = \"complete.obs\")", |k| matches!(k, K::ArgumentRenamed { name: "use", to: "skip_missing", args, .. } if args.len() == 1), "cor(x, y, skip_missing = true)"),
             ("cor(x, y, coefficient = \"spearman\", na_rm = true)", |k| matches!(k, K::NaRmRenamed { op: Operator::Cor, operands, .. } if operands.len() == 3), "cor(x, y, coefficient = \"spearman\", skip_missing = true)"),
             ("cor(x, y, skip_missing = false)", |k| matches!(k, K::NaRmNotTrue { op: Operator::Cor, operands, .. } if operands.len() == 2), "cor(x, y)"),
             ("cor(x, skip_missing = true, y)", |k| matches!(k, K::NaRmNotLast { op: Operator::Cor }), "cor(x, y, skip_missing = true)"),

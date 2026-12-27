@@ -601,7 +601,23 @@ impl Message for BuildError {
                     .is_some_and(crate::rules::spelling::is_na_rm_allowed);
                 let is_named = crate::rules::spelling::r_operator(function)
                     .is_some_and(|op| is_named_argument(op, argument));
-                if is_named {
+                // The arguments of R's own `cor()` that a rule writes otherwise.
+                let of_r = match (function.as_str(), argument.as_str()) {
+                    ("cor", "method") => Some(
+                        "`method` of `cor()` must be written `coefficient`, as in `cor(x, y, coefficient = \"spearman\")`.",
+                    ),
+                    ("cor", "use") => Some(
+                        "`use` of `cor()` must be written `na.rm`: `cor(x, y, na.rm = TRUE)` leaves out the rows where `x` or `y` is missing.",
+                    ),
+                    _ => None,
+                };
+                if let Some(text) = of_r {
+                    text.to_string()
+                } else if function == "cor" && !is_named {
+                    format!(
+                        "`{argument}` must be left out of `cor()`, whose arguments by name are `coefficient` and `na.rm`."
+                    )
+                } else if is_named {
                     let arguments = match argument.as_str() {
                         "date_format" => "date_format = \"%d/%m/%Y\"",
                         "coefficient" => "y, coefficient = \"spearman\"",
@@ -1464,6 +1480,9 @@ pub fn foreign_call(of: &str, args: Vec<(&str, Logic)>) -> Option<Logic> {
             ("format", x) if op == O::ParseDate && operands.len() == 1 => operands.push(x),
             ("method" | "coefficient", x) if op == O::Cor && operands.len() == 2 => {
                 operands.push(x);
+            }
+            ("use", Logic::String(rows)) if op == O::Cor => {
+                skips |= rtemis_r8_parser::is_of_complete_rows(&rows);
             }
             _ => return None,
         }

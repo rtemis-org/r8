@@ -1804,3 +1804,64 @@ scenario(
     )
   }
 )
+
+test_that("cor() gives R's correlation of two columns in each group", {
+  given <- data.frame(
+    g = rep(c("a", "b"), each = 6L),
+    x = c(1, 4, 2, 8, 5, 7, 3, 3, 9, 1, NA, 6),
+    y = c(2, 3, 9, 7, 6, 8, 5, 1, 4, NA, 2, 7),
+    same = 1
+  )
+  r <- r8to_raven(given)
+  for (coefficient in c("pearson", "spearman")) {
+    made <- r8summarize(
+      r,
+      calcs(
+        kept = cor(x, y, coefficient = val(coefficient)),
+        left = cor(x, y, coefficient = val(coefficient), na.rm = TRUE)
+      ),
+      by = "g"
+    )
+    of <- function(use) {
+      unname(vapply(
+        split(given, given$g),
+        function(d) cor(d$x, d$y, use = use, method = coefficient),
+        numeric(1)
+      ))
+    }
+    expect_equal(made$kept, of("everything"), tolerance = 1e-14)
+    expect_equal(made$left, of("complete.obs"), tolerance = 1e-14)
+  }
+  expect_identical(r8summarize(r, list(z = calc(cor(x, same))))$z, NA_real_)
+  expect_identical(
+    calc(cor(x, y, coefficient = "pearson")),
+    calc(cor(x, y))
+  )
+})
+
+test_that("cor() refuses the arguments of R's cor(), and names its own", {
+  for (e in list(
+    list(
+      quote(calc(cor(x, y, method = "spearman"))),
+      "`method` of `cor()` must be written `coefficient`"
+    ),
+    list(
+      quote(calc(cor(x, y, use = "complete.obs"))),
+      "`use` of `cor()` must be written `na.rm`"
+    ),
+    list(
+      quote(calc(cor(x, y, exact = TRUE))),
+      "`exact` must be left out of `cor()`"
+    ),
+    list(
+      quote(calc(cor(x, y, "spearman"))),
+      "`coefficient` of `cor()` must be given by its name"
+    ),
+    list(
+      quote(calc(corr(x, y, use = "pairwise", method = "spearman"))),
+      'cor(x, y, coefficient = "spearman", na.rm = TRUE)'
+    )
+  )) {
+    expect_error(eval(e[[1L]]), e[[2L]], fixed = TRUE)
+  }
+})

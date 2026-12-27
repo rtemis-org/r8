@@ -2117,9 +2117,9 @@ impl Compiler<'_> {
         if let Some(third) = parts.get(2) {
             let at = format!("{path}/2");
             let of = (op, "coefficient", &*at);
-            if let Some(name) = self.text_constant(third, args[2], of, true)
-                && Coefficient::parse(name).is_err()
-            {
+            let is_named =
+                matches!(&third.0, Expr::Lit(Scalar::Str(x)) if Coefficient::parse(x).is_ok());
+            if !is_named {
                 let [pearson, spearman] = ["pearson", "spearman"].map(|x| Part::Str((*x).into()));
                 let expected = phrase![pearson, " or ", spearman];
                 self.argument(of, expected, expr(args[2]), None);

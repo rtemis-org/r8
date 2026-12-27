@@ -88,7 +88,7 @@ const TYPE_OF: Habit = function("type_of", "type_of(labs)");
 /// Names of functions of R, dplyr, data.table, pandas, and polars that have a
 /// counterpart in r8, in code-point order. A name near a function of r8, such as
 /// `summarise`, or with a word of one, such as `read_csv`, needs no row.
-const HABITS: [(&str, Habit); 66] = [
+const HABITS: [(&str, Habit); 69] = [
     ("View", Habit::View),
     ("agg", SUMMARIZE),
     ("aggregate", SUMMARIZE),
@@ -98,7 +98,10 @@ const HABITS: [(&str, Habit); 66] = [
     ("barplot", BARS),
     ("c", Habit::List),
     ("class", TYPE_OF),
+    ("cor", PAIRWISE_COR),
+    ("corr", PAIRWISE_COR),
     ("correlate", PAIRWISE_COR),
+    ("correlation", PAIRWISE_COR),
     ("countplot", BARS),
     ("del", Habit::Remove),
     ("delete", Habit::Remove),
@@ -526,6 +529,11 @@ mod tests {
                 "pairwise_cor([age, crp], coefficient = \"spearman\")",
             ),
             ("labs |> correlate([age, crp])", "pairwise_cor([age, crp])"),
+            ("labs |> corr([age, crp])", "pairwise_cor([age, crp])"),
+            (
+                "labs |> correlation([age, crp], method = \"spearman\")",
+                "pairwise_cor([age, crp], coefficient = \"spearman\")",
+            ),
             ("labs |> sort(desc(crp))", "sort(crp, descending = crp)"),
             (
                 "labs |> group_by(site)",

@@ -162,6 +162,31 @@ def test_pairwise_cor_refuses_other_columns_and_other_words() -> None:
     text = raised(ValueError, x.pairwise_cor, ["age", "bmi"], coefficient="kendall")
     assert "pearson" in text and "spearman" in text and "kendall" in text
     raised(TypeError, x.pairwise_cor, ["age", "bmi"], skip_missing="yes")
+    # The arguments of `pandas.DataFrame.corr()`.
+    text = raised(TypeError, x.pairwise_cor, ["age", "bmi"], method="spearman")
+    assert "write `coefficient = 'spearman'`" in text
+
+
+def test_cor_gives_one_correlation_for_each_group() -> None:
+    x = r8.bind([labs(), labs()])
+    made = x.summarize({"r": "cor(age, bmi, skip_missing = true)"})
+    left = x.pairwise_cor(["age", "bmi"], skip_missing=True)
+    assert made["r"][0] == left["correlation"][0]
+    kept = x.summarize({"r": "cor(age, bmi)"})
+    assert kept.filter("is_missing(r)").rows == 1
+    ranks = x.summarize({"r": 'cor(age, age, coefficient = "spearman")'})
+    assert list(ranks["r"]) == [1.0]
+    for text, written in [
+        (
+            'cor(age, bmi, method = "spearman")',
+            'cor(age, bmi, coefficient = "spearman")',
+        ),
+        ('cor(age, bmi, use = "complete.obs")', "cor(age, bmi, skip_missing = true)"),
+        ("corr(age, bmi)", "cor(age, bmi)"),
+    ]:
+        assert f"write `{written}`" in raised(
+            r8.ValidationError, x.summarize, {"r": text}
+        )
 
 
 def test_n_distinct_counts_the_values_of_a_calculation() -> None:
