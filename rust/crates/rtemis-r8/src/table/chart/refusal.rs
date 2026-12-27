@@ -11,6 +11,11 @@ use crate::message::{group_digits, pluralize};
 use crate::metadata::ColumnKind;
 use crate::problem::{Syntax, and_list, listed_names, or_list};
 
+/// The code of a column of another kind than its argument takes.
+pub(crate) const COLUMN_TYPE: &str = "chart_column_type";
+/// The code of a table that gives no point.
+pub(crate) const NO_POINTS: &str = "chart_no_points";
+
 /// The refusal of a call that draws a chart.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ChartRefusal {
@@ -384,7 +389,7 @@ impl Refusal for ChartRefusal {
     fn code(&self) -> String {
         match self.why {
             Why::Sensitive { .. } => "chart_column_sensitive",
-            Why::Kind { .. } | Why::NoEvent { .. } => "chart_column_type",
+            Why::Kind { .. } | Why::NoEvent { .. } => COLUMN_TYPE,
             Why::Negative { .. }
             | Why::Limits { .. }
             | Why::Landmarks { .. }
@@ -397,7 +402,7 @@ impl Refusal for ChartRefusal {
             Why::Excluded { .. } | Why::Asymmetric { .. } => "chart_arguments",
             Why::Points { .. } => "chart_points",
             Why::Fit { .. } => "chart_fit",
-            Why::NoPoints { .. } => "chart_no_points",
+            Why::NoPoints { .. } => NO_POINTS,
         }
         .to_string()
     }

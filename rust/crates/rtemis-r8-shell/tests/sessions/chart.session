@@ -390,6 +390,26 @@ r8> labs |> draw_boxplot(site)
                          ^^^^
     Expected: a column of numbers
     Received: `site`, a character column
+r8> labs |> draw_boxplot(site, crp)
+`value` must be a column of numbers, not `site`, a character column. [chart_column_type]
+    labs |> draw_boxplot(site, crp)
+                         ^^^^
+    Expected: a column of numbers
+    Received: `site`, a character column
+  Suggestion: labs |> draw_boxplot(crp, site)
+r8> labs |> draw_bar(value = site, category = crp)
+`value` must be a column of numbers, not `site`, a character column. [chart_column_type]
+    labs |> draw_bar(value = site, category = crp)
+                             ^^^^
+    Expected: a column of numbers
+    Received: `site`, a character column
+r8> trial |> draw_survival(died, months)
+`time` must be a column of numbers, not `died`, a logical column. [chart_column_type]
+    trial |> draw_survival(died, months)
+                           ^^^^
+    Expected: a column of numbers
+    Received: `died`, a logical column
+  Suggestion: trial |> draw_survival(months, died)
 r8> labs |> draw_boxplot([crp, age], category = site)
 `category` must be left out where `value` names several columns. [chart_arguments]
     labs |> draw_boxplot([crp, age], category = site)

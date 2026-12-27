@@ -29,7 +29,9 @@ use rtemis_r8::table::join::How;
 use rtemis_r8::table::owned::{Assignment, OwnedColumn, Settings, TableError, Values};
 use rtemis_r8::table::reshape::pivot::Aggregate;
 use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
-use rtemis_r8_lang::{Call, SourceSpan, Statement, Value as Written, ValueKind, corrected};
+use rtemis_r8_lang::{
+    Call, Correction, SourceSpan, Statement, Value as Written, ValueKind, corrected,
+};
 use rtemis_r8_parser::{ParsedExpr, ParsedExprKind, is_expression_function};
 
 use crate::arrays::function_written;
@@ -64,6 +66,12 @@ fn is_of_names(error: &Diagnostic) -> bool {
         }
         code => lacks(code),
     }
+}
+
+/// Whether the names of the columns decide `error`, or their types, where the types are
+/// known.
+fn is_of_columns(error: &Diagnostic, are_types_known: bool) -> bool {
+    is_of_names(error) || are_types_known && matches!(&*error.code, "chart_column_type")
 }
 
 /// States the column that `error` refuses as a name where `written`, the names at its
@@ -124,6 +132,24 @@ fn chart(kind: ChartKind, a: &Arguments) -> tables::Made {
     });
     let (made, notes) = a.table(DATA).draw(kind, &options.collect::<Vec<_>>())?;
     Ok((Value::Chart(made), notes))
+}
+
+/// The edit of `text` that puts the name at each of two places in the other, without the
+/// brackets of a list of one, which not every argument takes.
+fn exchanged(places: [Option<SourceSpan>; 2], text: &str) -> Option<Correction> {
+    let [Some(one), Some(other)] = places else {
+        return None;
+    };
+    let (first, second) = match one.start < other.start {
+        true => (one, other),
+        false => (other, one),
+    };
+    let part = |from: u32, to: u32| &text[from as usize..to as usize];
+    let name = |at: SourceSpan| part(at.start, at.end).trim_matches(['[', ']', ' ']);
+    let new: String = [name(second), part(first.end, second.start), name(first)]
+        .into_iter()
+        .collect();
+    corrected(text, first.start as usize..second.end as usize, &new)
 }
 
 /// The example of the help of `function`, where it draws a chart.
@@ -808,7 +834,9 @@ impl Session {
                 }
             }
             match refused {
-                Refusal::Record { error, .. } if self.follows && !is_of_names(&error) => {
+                Refusal::Record { error, .. }
+                    if self.follows && !is_of_columns(&error, run.guessed.is_empty()) =>
+                {
                     Refusal::NotKnown
                 }
                 Refusal::Record { mut error, at } => {
@@ -818,9 +846,15 @@ impl Session {
                     let of_rows = of_rows.and_then(|at| {
                         corrected(run.text, at.start as usize..at.end as usize, "n()")
                     });
+                    let swapped = (why.swapped_arguments())
+                        .and_then(|of| exchanged(of.map(|name| arguments.place(name)), run.text));
+                    // The corrected line says more than the words of the core.
+                    if let Some(c) = swapped.as_ref().filter(|c| !c.line.contains('\n')) {
+                        error.suggestions = vec![Suggestion::words(&c.line)];
+                    }
                     Refusal::Record { error, at }
                         .renamed(near)
-                        .corrected_by(of_rows)
+                        .corrected_by(of_rows.or(swapped))
                 }
                 refused => refused,
             }

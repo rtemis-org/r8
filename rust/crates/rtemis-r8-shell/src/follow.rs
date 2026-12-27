@@ -456,6 +456,56 @@ mod tests {
         );
     }
 
+    /// The check of a script refuses a column of the wrong kind in every chart, as a run
+    /// does, where the types of the columns are known.
+    #[test]
+    fn a_chart_of_a_column_of_another_kind_is_an_error_where_its_type_is_known() {
+        let folder = Arc::new(Folder::new("charts"));
+        let read = "labs = read_table(\"labs.csv\")\nlate = read_table(\"late.csv\")\n";
+        for (line, expected) in [
+            ("labs |> draw_boxplot(crp, id)", ""),
+            ("labs |> draw_boxplot(id, crp)", "id -> crp, id"),
+            ("labs |> draw_violin(id, crp)", "id -> crp, id"),
+            ("labs |> draw_bar(crp, id)", "id -> id, crp"),
+            (
+                "labs |> draw_bar(value = id, category = crp)",
+                "id -> crp, category = id",
+            ),
+            (
+                "labs |> draw_boxplot([id], group = crp, title = \"a\")",
+                "[id] -> crp, group = id",
+            ),
+            (
+                "labs |> draw_histogram(id, group = crp)",
+                "id -> crp, group = id",
+            ),
+            ("labs |> draw_histogram(id)", "id"),
+            ("labs |> draw_density(id)", "id"),
+            ("labs |> draw_scatter(id, crp)", "id"),
+            ("labs |> draw_line(crp, id)", "id -> id, crp"),
+            ("labs |> draw_heatmap(id, id, id)", "id"),
+            ("labs |> draw_survival(id, crp)", "id"),
+            ("labs |> draw_survival(crp, id)", "id"),
+            (
+                "labs |> set({up: crp > 1}) |> draw_survival(up, crp)",
+                "up -> crp, up",
+            ),
+            // The types are those of the first lines, or are unknown.
+            ("late |> set({s: \"a\"}) |> draw_boxplot(s)", ""),
+            ("read(\"no.r8d\") |> draw_boxplot(id, crp)", ""),
+            // A run alone knows the rows.
+            ("labs |> filter(crp > 9) |> draw_boxplot(crp)", ""),
+        ] {
+            let session = Session::following().with_files(folder.clone());
+            let found = failures_in(session, &[read, line].concat()).join("; ");
+            let expected = match expected {
+                "" => String::new(),
+                e => format!("chart_column_type: {e}"),
+            };
+            assert_eq!(found, expected, "{line}");
+        }
+    }
+
     /// A type of the first cells stays marked through names and steps.
     #[test]
     fn the_types_and_the_guessed_ones_are_known() {
