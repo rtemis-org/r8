@@ -281,6 +281,37 @@ pub(crate) fn chart_without_table(function: &str, at: SourceSpan, call: Option<S
     )
 }
 
+/// The call of `function` without its table; `calls` are the same call with a table before
+/// `|>` and with it as the first argument, and `held`, whether that is the one table of
+/// the session.
+pub(crate) fn without_table(
+    function: &str,
+    at: SourceSpan,
+    [piped, first]: &[String; 2],
+    held: bool,
+) -> Refusal {
+    let refusal = must(
+        ARGUMENT,
+        at,
+        phrase([Part::Words("The table of "), code(&format!("{function}()"))]),
+        "must be",
+        phrase([
+            Part::Words("given before "),
+            code("|>"),
+            Part::Words(" or as the first argument"),
+        ]),
+    );
+    hinted(
+        refusal,
+        phrase([
+            Part::Words(if held { "write " } else { "write it as in " }),
+            code(piped),
+            Part::Words(" or "),
+            code(first),
+        ]),
+    )
+}
+
 /// The keys of a sort in `desc()` or after `-`, which r8 writes as the call `call`.
 pub(crate) fn descending(name: &str, at: SourceSpan, call: &str) -> Refusal {
     let refusal = must(
@@ -926,53 +957,6 @@ pub(crate) fn needless_mark(
     let line = corrected.as_ref().map(|c| c.line.clone());
     let written = line.filter(|l| l.contains(meant));
     hinted(refusal, write(written.as_deref().unwrap_or(meant))).corrected_by(corrected)
-}
-
-/// The function `op`, which reads a column of a table or a list whole, in a
-/// calculation outside a table.
-pub(crate) fn reads_many(op: Operator, at: SourceSpan) -> Refusal {
-    if matches!(op, Operator::Length | Operator::All | Operator::Any) {
-        let why =
-            "left out, since r8 calculates with single values and with columns, not with a list";
-        let refusal = must(UNSUPPORTED, at, Part::Op(op), "must be", why);
-        let hint = [
-            Part::Words("write its value, such as "),
-            code("2"),
-            Part::Words(" for the length of a list of 2 values"),
-        ];
-        return hinted(refusal, phrase(hint));
-    }
-    // The call reads one column by the function of the user.
-    let one_column = (rtemis_r8_parser::r8_spelling(op, rtemis_r8_parser::Form::Function))
-        .filter(|_| rtemis_r8::rules::operand_counts(op).is_none_or(|n| n.contains(&1)))
-        .unwrap_or("mean");
-    let (reads, call) = match op {
-        Operator::N => ("the rows of a table", "labs |> summarize({n: n()})".into()),
-        Operator::RowNumber => (
-            "the rows of a table",
-            "labs |> set({nth: row_number()})".into(),
-        ),
-        Operator::Cor => (
-            "columns of a table",
-            "labs |> summarize({r: cor(age, crp)})".into(),
-        ),
-        Operator::Rank => (
-            "a column of a table",
-            "labs |> set({place: rank(crp)})".into(),
-        ),
-        _ => (
-            "a column of a table",
-            format!("labs |> summarize({{{one_column}_crp: {one_column}(crp)}})"),
-        ),
-    };
-    let refusal = must(UNSUPPORTED, at, Part::Op(op), "must read", reads);
-    hinted(
-        refusal,
-        phrase([
-            Part::Words("write it in a function that takes a table, such as "),
-            code(&call),
-        ]),
-    )
 }
 
 /// The calculation that the text writes as `written`, whose result is `found` in place of `expected`, with

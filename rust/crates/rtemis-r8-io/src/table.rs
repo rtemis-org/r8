@@ -16,8 +16,9 @@ use rtemis_r8::diagnostic::{Diagnostic, Object, Received};
 use rtemis_r8::ir::Logic;
 use rtemis_r8::memory::MemoryShare;
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
-use rtemis_r8::problem::{Syntax, hides_content};
+use rtemis_r8::problem::{Neutral, Syntax, hides_content};
 use rtemis_r8::r8d::{self, Descriptor, Differ, FileRefused, Found, R8dError, TypeRefused};
+use rtemis_r8::rules;
 use rtemis_r8::table::owned::{
     ColumnBuilder, ColumnNames, ConvertOptions, DescribedPart, Notes, OwnedColumn, Settings, Table,
     TableError, TableType, Worded,
@@ -27,6 +28,7 @@ use crate::arguments::{InferTypes, NamedColumns, keep_text_refusal, recode_value
 use crate::descriptor::{
     DescribedCells, DescriptorChoice, DescriptorPlace, descriptor_place, refused_argument,
 };
+use crate::first_lines::{StatedForm, TextForm, text_form};
 use crate::format::{Access, FileForm, FormArguments, Format, file_form};
 use crate::load::{NotLoaded, load_bytes};
 use crate::memory::{ReadMemory, Source};
@@ -37,12 +39,12 @@ use crate::parquet::{Parquet, ParquetError};
 #[cfg(feature = "parquet")]
 use crate::records::ColumnsUnread;
 use crate::records::{
-    FileState, IoRefusal, UnreadColumn, factor_without_levels, header_state, number, read_refusal,
-    text,
+    FileState, IoRefusal, UnreadColumn, factor_without_levels, header_state, logical, number,
+    read_refusal, text,
 };
 use crate::{
-    Categoricals, ColumnSpec, ColumnsRead, Csv, Encoding, Header, Limits, Options, Placed,
-    ReadError, ReadOptions, Replacement, Scalar, Zone, decode,
+    Categoricals, ColumnSpec, ColumnsRead, Csv, Encoding, Header, Limits, Placed, ReadError,
+    ReadOptions, Replacement, Scalar, Zone, decode, read_as_text, unread_forms,
 };
 
 mod filtered;
@@ -71,6 +73,7 @@ pub struct ReadTableOptions {
     columns: Option<Vec<String>>,
     filter: Option<Logic>,
     format: Option<Format>,
+    header: Option<bool>,
     delimiter: Option<String>,
     encoding: Option<Encoding>,
     infer_types: Option<InferTypes>,
@@ -99,6 +102,7 @@ impl Default for ReadTableOptions {
             columns: None,
             filter: None,
             format: None,
+            header: None,
             delimiter: None,
             encoding: None,
             infer_types: None,
@@ -145,7 +149,16 @@ impl ReadTableOptions {
         self
     }
 
-    /// With the character between two cells of a CSV or TSV file.
+    /// With whether the first line of a CSV or TSV file holds the names of the columns, in
+    /// place of what the first lines show ([`crate::text_form()`]). Without them every line is
+    /// a row, and the columns are `x_1`, `x_2`, and so on.
+    pub fn header(mut self, header: bool) -> Self {
+        self.header = Some(header);
+        self
+    }
+
+    /// With the character between two cells of a CSV or TSV file, in place of the one that
+    /// the first lines of a CSV file show and of the tab of a TSV file.
     pub fn delimiter(mut self, delimiter: impl Into<String>) -> Self {
         self.delimiter = Some(delimiter.into());
         self
@@ -259,6 +272,7 @@ impl ReadTableOptions {
                 self.categoricals.integer > 0,
             ),
             ("keep_text_in", !self.keep_text_in.is_empty()),
+            ("header", self.header.is_some()),
             ("delimiter", self.delimiter.is_some()),
             ("encoding", self.encoding.is_some()),
             ("time_zone", self.time_zone.is_some()),
@@ -287,7 +301,15 @@ impl ReadTableOptions {
 /// a descriptor it is what [`Table::select()`] gives of the whole table: a raven where the
 /// type requires a column left out.
 ///
-/// The notes state the texts `NA` of columns of texts and of factors that were read as
+/// The character between two cells of a CSV file is that of
+/// [`ReadTableOptions::delimiter()`], or the one that its first lines show
+/// ([`crate::text_form()`]). The first line of a CSV or TSV file holds the names of the
+/// columns, or a row under [`ReadTableOptions::header()`] `false`; a file whose first line
+/// looks like a row is refused where the call does not state which it is.
+///
+/// The notes state a character between the cells that is no comma and that no option
+/// states, a file of one line, columns read as text whose every cell is a number with a
+/// decimal comma or a date such as `31/12/2024` ([`crate::unread_forms()`]), the texts `NA` of columns of texts and of factors that were read as
 /// missing where the call does not name them, the types that samples of
 /// the cells decided ([`InferTypes::Smart`]), the descriptor that the read took, and a
 /// use of memory above half the limit.
@@ -299,7 +321,9 @@ impl ReadTableOptions {
 /// does not apply, as none that states how the cells read applies to a file with a
 /// descriptor (`descriptor_option`); a type other than the descriptor's
 /// (`descriptor_type`); a file other than the one that its descriptor describes
-/// (`descriptor_columns`, `descriptor_rows`, `descriptor_cells`); a header
+/// (`descriptor_columns`, `descriptor_rows`, `descriptor_cells`); more than one character
+/// that can stand between the cells (`delimiter_unclear`); a first line that looks like a
+/// row (`header_unclear`); a header
 /// with an unnamed or a repeated column; lines of another number of cells than the
 /// header (`lines_unequal`); cells that are not of their column's type
 /// (`cells_unread`), which `recode_in`, `na_strings_in`, and `limits` complete; the
@@ -394,6 +418,8 @@ struct Cells {
     described: Option<By>,
     /// What the condition of the read left out, where it has one.
     filtered: Option<KeptRows>,
+    /// The form of the text of a CSV or TSV file.
+    form: Option<TextForm>,
 }
 
 /// The descriptor by which a file is read.
@@ -415,6 +441,7 @@ impl Call<'_> {
         let o = self.options;
         let given = FormArguments {
             format: o.format,
+            header: o.header,
             delimiter: o.delimiter.as_deref(),
             encoding: o.encoding,
             na_quoted: o.na_quoted,
@@ -423,6 +450,7 @@ impl Call<'_> {
         let received = |argument: &str| match argument {
             "delimiter" => text(o.delimiter.as_deref().unwrap_or_default()),
             "encoding" => text(o.encoding.unwrap_or_default().name()),
+            "header" => logical(o.header.unwrap_or_default()),
             _ => text(self.label),
         };
         let form = file_form(self.label, Access::Read, given, &received)
@@ -464,10 +492,11 @@ impl Call<'_> {
                 format,
                 delimiter,
                 encoding,
-                ..
+                header,
             } => {
                 let by = self.beside(format, choice).map_err(of)?;
-                self.delimited(delimiter, encoding, by, &read_options, (memory, settings))
+                let form = (delimiter, header);
+                self.delimited(form, encoding, by, &read_options, (memory, settings))
             }
             FileForm::Parquet => {
                 let by = self.beside(Format::Parquet, choice).map_err(of)?;
@@ -501,10 +530,39 @@ impl Call<'_> {
         })
     }
 
+    /// The form of `text` ([`text_form()`]), of which the call states `delimiter` and
+    /// `header`; that of a file with a descriptor, which a write writes, has a comma and the
+    /// names of the columns.
+    fn text_form(
+        &self,
+        (delimiter, header): (Option<u8>, Option<bool>),
+        by: Option<&By>,
+        text: &str,
+        is_whole: bool,
+    ) -> Result<TextForm, Worded> {
+        let o = self.options;
+        let declared = self.ty.map_or(&[][..], |t| &t.def().columns);
+        let of_filter = o.filter.as_ref().map_or_else(Vec::new, rules::reads);
+        let named = (o.columns.iter().flatten())
+            .chain(&of_filter)
+            .chain(o.na_strings_in.iter().map(|(c, _)| c))
+            .chain(o.recode_in.iter().map(|(c, _)| c))
+            .chain(&o.keep_text_in);
+        let stated = StatedForm {
+            delimiter: delimiter.or(by.map(|_| b',')),
+            header: header.or(by.map(|_| true)),
+            names: (of_columns(declared).map(|c| c.name))
+                .chain(named.map(String::as_str))
+                .collect(),
+            missing: o.na_strings.iter().flatten().map(String::as_str).collect(),
+        };
+        text_form(text, self.label, &stated, is_whole).map_err(Worded::condition)
+    }
+
     /// The cells of a CSV or TSV file.
     fn delimited(
         &self,
-        delimiter: u8,
+        stated: (Option<u8>, Option<bool>),
         encoding: Encoding,
         by: Option<By>,
         options: &ReadOptions,
@@ -521,12 +579,18 @@ impl Call<'_> {
             std::borrow::Cow::Owned(t) => (bytes.len() + t.len()) as u64,
             std::borrow::Cow::Borrowed(_) => bytes.len() as u64,
         };
-        let csv = Csv::new(&decoded, Options::default().delimiter(delimiter))
-            .map_err(|e| of(self.unreadable(e, false)))?;
+        let form = self
+            .text_form(stated, by.as_ref(), &decoded, true)
+            .map_err(of)?;
+        let csv = Csv::new(&decoded, form.options()).map_err(|e| of(self.unreadable(e, false)))?;
         let csv = self.choose(csv).map_err(of)?;
         let options = self.reading(Format::Csv, by.as_ref(), options);
         let text = Text { csv: &csv, held };
-        self.read(&text, csv.columns(), by, &options, (memory, settings))
+        let cells = self.read(&text, csv.columns(), by, &options, (memory, settings))?;
+        Ok(Cells {
+            form: Some(form),
+            ..cells
+        })
     }
 
     /// The text with the columns that the options name, and those of the condition.
@@ -666,6 +730,7 @@ impl Call<'_> {
             "infer_types" => text(o.infer_types.unwrap_or(InferTypes::Strict).name()),
             "delimiter" => text(o.delimiter.as_deref().unwrap_or_default()),
             "encoding" => text(o.encoding.unwrap_or_default().name()),
+            "header" => logical(o.header.unwrap_or_default()),
             "categorical_text_max_levels" => number(o.categoricals.text as f64),
             "categorical_integer_max_levels" => number(o.categoricals.integer as f64),
             "time_zone" => text(o.time_zone.as_deref().unwrap_or_default()),
@@ -907,14 +972,29 @@ impl Call<'_> {
             specs,
             mut read,
             filtered,
+            form,
             ..
         } = cells;
         let header = header.names().to_vec();
+        let unread = form.map_or(Vec::new(), |_| unread_forms(&header, &specs, &read));
         let raven = table_of(&header, &specs, &mut read)?;
         let mut notes = Notes::default();
         notes.memory_share = share.cloned();
+        let label = self.label;
         if let Some(filtered) = filtered {
-            filtered.add_to(&mut notes, self.label, false);
+            filtered.add_to(&mut notes, label, false);
+        }
+        if let Some(form) = form {
+            for k in 0..form.records(label, &Neutral).len() {
+                let label = label.to_string();
+                let said = move |s: &dyn Syntax| form.records(&label, s).swap_remove(k);
+                notes.worded.push(Worded::new(said));
+            }
+        }
+        for form in unread {
+            let label = label.to_string();
+            let said = move |s: &dyn Syntax| read_as_text(&label, &form.sentence(s));
+            notes.worded.push(Worded::new(said));
         }
         // The cells of texts and of factors that hold the default text, which a call
         // that names the text has asked for.

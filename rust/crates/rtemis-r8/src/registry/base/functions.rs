@@ -484,7 +484,7 @@ fn given(name: &'static str, description: &'static str) -> Arg {
     bare(name).or_null().described(description)
 }
 
-/// `set`, `rename`, and `clean_names`.
+/// `set`, `rename`, `set_levels`, `rename_levels`, and `clean_names`.
 fn columns(own: &mut Own) {
     let set = params(
         [
@@ -531,6 +531,49 @@ fn columns(own: &mut Own) {
         "rename",
         "A table with columns under new names.",
         rename,
+        ResultRule::Declared,
+    );
+    let of_levels = || {
+        [
+            table("x"),
+            typed("column", string())
+                .described("The column, by name.")
+                .columns_of("x"),
+        ]
+    };
+    let [x, column] = of_levels();
+    let set_levels = params(
+        [
+            x,
+            column,
+            typed("levels", strings())
+                .or_null()
+                .described("The levels of the column, in their order, among them every level or text that a cell holds."),
+        ],
+        [verbosity().described("0 signals no message; 1 the levels that the call removes, which no cell holds.")],
+    );
+    put(
+        own,
+        "set_levels",
+        "A table with a column of exactly the given levels, in their order.",
+        set_levels,
+        ResultRule::Declared,
+    );
+    let [x, column] = of_levels();
+    let rename_levels = params(
+        [
+            x,
+            column,
+            typed("from", strings()).described("The levels to rename, each once."),
+            typed("to", strings()).described("The new names, one for each level in `from`; levels of one new name become one level."),
+        ],
+        [verbosity().described("0 signals no message.")],
+    );
+    put(
+        own,
+        "rename_levels",
+        "A table with levels of a column under new names.",
+        rename_levels,
         ResultRule::Declared,
     );
     let styles = [
@@ -790,8 +833,10 @@ fn files(own: &mut Own) {
             .or_null()
             .described("The format; `NULL` takes it from the name of the file.")
     };
-    let delimiter = || {
-        typed("delimiter", string()).or_null().described("The character between two cells of a CSV or TSV file; `NULL` takes it from the format.")
+    let delimiter = |description: &'static str| {
+        typed("delimiter", string())
+            .or_null()
+            .described(description)
     };
     let read_table = params(
         [file("The file. A CSV or TSV file whose name ends in `.gz` is decompressed.")],
@@ -811,7 +856,8 @@ fn files(own: &mut Own) {
             max_levels("categorical_integer_max_levels", "The most levels of an inferred column of integer codes that is read as a factor."),
             typed("keep_text_in", strings()).or_null().described("The columns whose original texts are kept, each in a column `<name>.text`."),
             format(),
-            delimiter(),
+            typed("header", logical()).or_null().described("Whether the first line of a CSV or TSV file holds the names of the columns; `NULL` takes it for them, and refuses a line that looks like data. `FALSE` reads it as a row and names the columns `x_1`, `x_2`, and so on."),
+            delimiter("The character between two cells of a CSV or TSV file; `NULL` is a tab for a TSV file, and finds that of a CSV file from its first lines."),
             one_of("encoding", ["UTF-8", "latin1", "windows-1252"])
                 .or_null()
                 .described("The encoding of a CSV or TSV file; `NULL` is UTF-8."),
@@ -834,7 +880,7 @@ fn files(own: &mut Own) {
         [tabular("x"), file("The file.")],
         [
             format(),
-            delimiter(),
+            delimiter("The character between two cells of a CSV or TSV file; `NULL` takes it from the format."),
             flag("descriptor", false)
                 .described("Whether the write writes the table's descriptor."),
             flag("overwrite", false)

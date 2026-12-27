@@ -165,3 +165,157 @@ fn a_missing_cell_leaves_its_row_out_where_the_call_skips_it() {
         );
     }
 }
+
+/// The correlation by the deviations of copies of the rows where both cells are numbers.
+fn by_copies(x: &[f64], y: &[f64], coefficient: Coefficient) -> Option<f64> {
+    let kept: Vec<(f64, f64)> = (x.iter().copied().zip(y.iter().copied()))
+        .filter(|(a, b)| !a.is_nan() && !b.is_nan())
+        .collect();
+    let (x, y): (Vec<f64>, Vec<f64>) = kept.into_iter().unzip();
+    let whole = |x: &[f64]| Deviations::of(x, coefficient, 1).unwrap();
+    whole(&x).with(&whole(&y))
+}
+
+/// `x` with a missing cell and a `NaN` in some rows.
+fn with_gaps(x: &[f64], every: usize) -> Vec<f64> {
+    let cell = |(i, &v): (usize, &f64)| match i % every {
+        3 => NA,
+        6 => f64::NAN,
+        _ => v,
+    };
+    x.iter().enumerate().map(cell).collect()
+}
+
+/// Asserts that both coefficients of `x` and `y` are those of copies, bit for bit.
+fn assert_as_by_copies(x: &[f64], y: &[f64], case: &str) {
+    for coefficient in [Coefficient::Pearson, Coefficient::Spearman] {
+        let found = correlation_of(x, y, coefficient, true, 1).unwrap();
+        let want = by_copies(x, y, coefficient);
+        assert_eq!(
+            found.value.map(f64::to_bits),
+            want.map(f64::to_bits),
+            "{case}, {coefficient:?}: {found:?} and {want:?}"
+        );
+        let rows = (x.iter().zip(y)).filter(|(a, b)| !a.is_nan() && !b.is_nan());
+        assert_eq!(found.rows, rows.count(), "{case}");
+        let prepared = of(x, y, coefficient, true);
+        assert_eq!(
+            prepared.value.map(f64::to_bits),
+            found.value.map(f64::to_bits)
+        );
+    }
+}
+
+#[test]
+fn the_passes_give_each_bit_of_the_deviations() {
+    let part = 8 << 13;
+    let lengths = [
+        0,
+        1,
+        2,
+        7,
+        63,
+        64,
+        65,
+        66,
+        511,
+        512,
+        513,
+        part - 1,
+        part,
+        part + 1,
+    ];
+    let mut decided = 0;
+    for n in lengths {
+        let (a, b) = (numbers(n, 1 << 40, 3), numbers(n, 1 << 40, 11));
+        let mixed: Vec<f64> = a.iter().zip(&b).map(|(a, b)| (a - 0.7 * b) / 3e9).collect();
+        // Numbers whose deviations are in their last bits, and those with a mean of 0.
+        let near: Vec<f64> = a.iter().map(|v| 1.0 + v * 2f64.powi(-90)).collect();
+        let signs: Vec<f64> = (0..n).map(|i| [1.0, -1.0, -1.0, 1.0][i % 4]).collect();
+        let turns: Vec<f64> = (0..n).map(|i| [1.0, 1.0, -1.0, -1.0][i % 4]).collect();
+        let equal = vec![0.1; n];
+        for (case, x, y) in [
+            ("spread", &a, &mixed),
+            ("independent", &a, &b),
+            ("near", &near, &mixed),
+            ("signs", &signs, &turns),
+            ("a mean of 0", &signs, &mixed),
+            ("equal", &equal, &mixed),
+            ("itself", &mixed, &mixed),
+        ] {
+            // The ranks of many rows take long without optimization.
+            if n > 1_000 && !["spread", "signs"].contains(&case) {
+                continue;
+            }
+            assert_as_by_copies(x, y, &format!("{case}, {n}"));
+            for every in [7, 100] {
+                let (x_gaps, y_gaps) = (with_gaps(x, every), with_gaps(y, every + 1));
+                assert_as_by_copies(x, &y_gaps, &format!("{case}, {n}, gaps in y"));
+                assert_as_by_copies(&x_gaps, &y_gaps, &format!("{case}, {n}, gaps in both"));
+                let both = passes::both(&x_gaps, &y_gaps);
+                decided += usize::from(passes::pearson(&x_gaps, &y_gaps, &both).is_some());
+            }
+        }
+    }
+    // The passes decide most of the cases, so that the test reads their result.
+    assert!(decided > 40, "{decided}");
+}
+
+#[test]
+fn the_passes_give_each_bit_at_every_magnitude() {
+    let (a, b) = (numbers(700, 1 << 40, 5), numbers(700, 1 << 40, 9));
+    for power in [
+        -1_070, -1_022, -700, -440, -380, -340, -300, 0, 250, 300, 340, 900, 983,
+    ] {
+        // The exact power, by two factors that are normal doubles.
+        let by = |v: &f64| v * 2f64.powi(power / 2) * 2f64.powi(power - power / 2);
+        let far: Vec<f64> = a.iter().map(by).collect();
+        assert_as_by_copies(&far, &b, &format!("2^{power}"));
+        assert_as_by_copies(&with_gaps(&b, 9), &far, &format!("2^{power}, gaps"));
+        // A few numbers of that magnitude among others, around a mean of 0 and another.
+        for other in [0.0, 1.0] {
+            let cell = |i: usize| match i {
+                0..2 => [far[0], -far[0]][i],
+                _ => [other, -1.0, 1.0, other][i % 4],
+            };
+            let few: Vec<f64> = (0..700).map(cell).collect();
+            assert_as_by_copies(&few, &b, &format!("a few of 2^{power}, {other}"));
+            assert_as_by_copies(&few, &few, &format!("a few of 2^{power}, itself"));
+        }
+    }
+}
+
+#[test]
+fn an_infinity_and_a_gap_among_many_rows_have_the_answers_of_a_few() {
+    let (a, b) = (numbers(700, 1 << 40, 5), numbers(700, 1 << 40, 9));
+    let equal = vec![2.0; 700];
+    for infinity in [f64::INFINITY, f64::NEG_INFINITY] {
+        let mut x = a.clone();
+        x[99] = infinity;
+        assert_as_by_copies(&x, &b, "an infinity");
+        assert_as_by_copies(&x, &with_gaps(&b, 9), "an infinity and gaps");
+        assert_as_by_copies(&x, &equal, "an infinity and equal numbers");
+        assert_as_by_copies(&vec![infinity; 700], &b, "infinities alone");
+        // An infinity in a row that is left out.
+        let mut y = b.clone();
+        y[99] = NA;
+        assert_as_by_copies(&x, &y, "an infinity left out");
+        let found = correlation_of(&x, &y, Coefficient::Pearson, true, 1).unwrap();
+        assert!(found.value.unwrap().is_finite());
+    }
+    // Without `skip_missing`, a missing cell comes before a `NaN`.
+    for coefficient in [Coefficient::Pearson, Coefficient::Spearman] {
+        let of = |x: &[f64]| correlation_of(x, &b, coefficient, false, 1).unwrap();
+        let mut x = a.clone();
+        x[600] = f64::NAN;
+        assert!(of(&x).value.unwrap().is_nan());
+        x[601] = NA;
+        assert_eq!(
+            of(&x),
+            Correlation {
+                value: None,
+                rows: 700
+            }
+        );
+    }
+}

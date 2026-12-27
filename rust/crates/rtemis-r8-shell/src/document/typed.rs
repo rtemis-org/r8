@@ -8,7 +8,7 @@ use rtemis_r8::diagnostic::tables::expression_problems;
 use rtemis_r8::ir::{FieldType, Logic};
 use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::problem::R8Syntax;
-use rtemis_r8::rules::read;
+use rtemis_r8::rules::{RowError, read};
 use rtemis_r8::semi_structured::untyped;
 use rtemis_r8::table::correlation::Coefficient;
 use rtemis_r8::table::owned::{
@@ -352,6 +352,38 @@ pub fn new_names_asked(asked: &str) -> NamesAsked {
     }
 }
 
+/// The levels that a page sets or renames.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RelevelAsked {
+    /// The column.
+    pub column: String,
+    /// What the call does.
+    pub change: LevelsChange,
+}
+
+/// What a call of a page does to the levels of a column.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LevelsChange {
+    /// The levels that the column has after the call.
+    Set(Vec<String>),
+    /// New names of levels.
+    Rename(NamesAsked),
+}
+
+/// `{"column": name, "levels": [text, ...]}`, or `from` and `to` in place of `levels`, `->
+/// levels`.
+pub fn relevel_asked(asked: &str) -> RelevelAsked {
+    let of = members(asked);
+    let change = match of.get("levels") {
+        Some(levels) => LevelsChange::Set(texts(levels)),
+        None => LevelsChange::Rename(new_names_asked(asked)),
+    };
+    RelevelAsked {
+        column: of["column"].as_str().unwrap_or_default().to_string(),
+        change,
+    }
+}
+
 /// The cells that a page writes into rows of a table.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CellsAsked {
@@ -472,9 +504,15 @@ pub fn names_asked(asked: &str) -> Vec<String> {
     texts(&members(asked))
 }
 
-/// `refusal -> document`: an error that belongs to no text.
-pub fn refusal_json(refusal: &Diagnostic) -> String {
-    message("error", refusal).to_string()
+/// `(refusal, rows) -> document`: an error that belongs to no text, and the rows in which an
+/// expression has no value: why the first has none, its number, from 1, and their count.
+pub fn refusal_json(refusal: &Diagnostic, no_value: Option<&RowError>) -> String {
+    let mut of = message("error", refusal);
+    if let Some(rows) = no_value {
+        let (reason, first) = (rows.cause.text(), rows.row + 1);
+        of["no_value"] = json!({"reason": reason, "first_row": first, "rows": rows.count});
+    }
+    of.to_string()
 }
 
 /// `(number, rows, columns, messages) -> document`: the table that the host keeps under

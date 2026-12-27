@@ -3,14 +3,18 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use super::error::Swap;
 use super::extract::{columns_at, taken};
 use super::{Error, Notes, OwnedColumn, Table, TableError, Worded};
 use crate::access::{is_sensitive, valid_date};
 use crate::canonical::date_days;
 use crate::civil;
-use crate::ir::{Double, FieldDef, Literal, LiteralRef};
+use crate::ir::{Double, FieldDef, Literal, LiteralRef, ParamDef};
 use crate::name_index::{NameIndex, find_at};
-use crate::table::chart::refusal::{ChartRefusal, Excluded, PointsMissing, Why};
+use crate::problem::Neutral;
+use crate::table::chart::refusal::{
+    COLUMN_TYPE, ChartRefusal, Excluded, NO_POINTS, PointsMissing, Why,
+};
 use crate::table::chart::{
     Chart, ChartColumn, ChartKind, Data, MOST_CATEGORIES, MOST_GROUPS, MOST_POINTS, MOST_SIDE,
     Parts, Role, is_number, is_time, milliseconds, text,
@@ -54,24 +58,99 @@ impl Table {
         kind: ChartKind,
         arguments: &[(&str, Literal)],
     ) -> Result<(Chart, Notes), Error> {
+        self.drawn(kind, arguments).map_err(|why| {
+            let swap = self.swap(kind, arguments, &why);
+            why.of_call(kind.qualified(), self).with_swap(swap)
+        })
+    }
+
+    /// The chart that [`Table::draw()`] gives, or why there is none.
+    fn drawn(
+        &self,
+        kind: ChartKind,
+        arguments: &[(&str, Literal)],
+    ) -> Result<(Chart, Notes), TableError> {
+        self.check_options(kind, arguments)?;
         let call = Call {
             table: self,
             kind,
             arguments,
         };
-        let drawn = self
-            .check_options(kind, arguments)
-            .and_then(|()| match kind {
-                ChartKind::Scatter => self.scatter(&call),
-                ChartKind::Lines => self.lines(&call),
-                ChartKind::Histogram => self.histogram(&call),
-                ChartKind::Density => self.density(&call),
-                ChartKind::Bars => self.bars(&call),
-                ChartKind::Boxes | ChartKind::Violins => self.boxes(&call),
-                ChartKind::Heatmap => self.heatmap(&call),
-                ChartKind::Survival => self.survival(&call),
-            });
-        drawn.map_err(|why| why.of_call(kind.qualified(), self))
+        match kind {
+            ChartKind::Scatter => self.scatter(&call),
+            ChartKind::Lines => self.lines(&call),
+            ChartKind::Histogram => self.histogram(&call),
+            ChartKind::Density => self.density(&call),
+            ChartKind::Bars => self.bars(&call),
+            ChartKind::Boxes | ChartKind::Violins => self.boxes(&call),
+            ChartKind::Heatmap => self.heatmap(&call),
+            ChartKind::Survival => self.survival(&call),
+        }
+    }
+
+    /// The two arguments that give the chart where each takes the column of the other, for
+    /// a call that `why` refuses for the kind of a column. `None` where no two do, or
+    /// several.
+    ///
+    /// A table without rows has no point to draw, and its columns decide alone.
+    fn swap(
+        &self,
+        kind: ChartKind,
+        arguments: &[(&str, Literal)],
+        why: &TableError,
+    ) -> Option<Swap> {
+        let TableError::Worded(why) = why else {
+            return None;
+        };
+        let why = why.diagnostic(&Neutral);
+        if why.code != COLUMN_TYPE {
+            return None;
+        }
+        let refused = why.argument?;
+        let of = arguments.iter().position(|(n, _)| **n == *refused)?;
+        let column = one_name(&arguments[of].1)?;
+        let is_logical = || {
+            let i = self.names().iter().position(|n| n == column);
+            i.is_some_and(|i| matches!(self.columns()[i], OwnedColumn::Logical(_)))
+        };
+        // `group` takes the place of `color`, and `fit` draws logical values.
+        if kind == ChartKind::Scatter && (refused == "color" || refused == "y" && is_logical()) {
+            return None;
+        }
+        let takes_column = |name: &str| {
+            kind.parameters().iter().any(|p| {
+                matches!(p, ParamDef::Full(p) if p.columns_of.is_some()) && p.name() == name
+            })
+        };
+        let mut found = None;
+        for (at, (name, value)) in arguments.iter().enumerate() {
+            let Some(other) = one_name(value).filter(|o| at != of && *o != column) else {
+                continue;
+            };
+            if !takes_column(name) {
+                continue;
+            }
+            let mut swapped = arguments.to_vec();
+            swapped[of].1 = named_as(&arguments[of].1, other);
+            swapped[at].1 = named_as(value, column);
+            let is_drawn = match self.drawn(kind, &swapped) {
+                Ok(_) => true,
+                Err(TableError::Worded(why)) => {
+                    self.rows() == 0 && why.diagnostic(&Neutral).code == NO_POINTS
+                }
+                Err(_) => false,
+            };
+            if is_drawn {
+                let swap = Swap {
+                    arguments: [refused.to_string(), name.to_string()],
+                    columns: [other.to_string(), column.to_string()],
+                };
+                if found.replace(swap).is_some() {
+                    return None;
+                }
+            }
+        }
+        found
     }
 
     /// The chart of points that `call` states.
@@ -301,6 +380,24 @@ impl Table {
             Some(of) => format!("{label} ({of})"),
             None => label.to_string(),
         }
+    }
+}
+
+/// The one column that the value of an argument names.
+fn one_name(value: &Literal) -> Option<&str> {
+    match value {
+        Literal::Character(one) => Some(one),
+        Literal::List(items) if items.len() == 1 => as_text(&items[0]),
+        _ => None,
+    }
+}
+
+/// The name `column` in the form of `value`, a text or a list of one.
+fn named_as(value: &Literal, column: &str) -> Literal {
+    let name = text_of(column.to_string());
+    match value {
+        Literal::List(_) => Literal::List([name].into_iter().collect()),
+        _ => name,
     }
 }
 

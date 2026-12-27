@@ -1728,7 +1728,10 @@ parquet_close <- function(file) invisible(.Call(wrap__parquet_close, file))
 #' @param path Character: The file, decompressed where it is a gzip stream.
 #' @param columns Optional character: The columns to read, by name, each once, in the
 #'   order of the result; `NULL` reads every column.
-#' @param delimiter Integer: The byte between two cells.
+#' @param delimiter Optional integer: The byte between two cells; `NULL` finds it from
+#'   the first lines (`rtemis_r8_io::text_form()`), and a line of `inference` states it.
+#' @param header Optional logical: Whether the first line holds the names of the columns;
+#'   `NULL` decides it from the first lines, and refuses one that looks like a row.
 #' @param encoding Character: `"UTF-8"`, `"latin1"`, or `"windows-1252"`.
 #' @param declared List: What R's `declared_columns()` or `.descriptor_type()`
 #'   gives, or `NULL` for none.
@@ -1764,7 +1767,7 @@ parquet_close <- function(file) invisible(.Call(wrap__parquet_close, file))
 #'   (`rtemis_r8_io::memory`).
 #' @keywords internal
 #' @noRd
-read_delimited <- function(path, columns, delimiter, encoding, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, na_quoted, memory_limit, caller) .Call(wrap__read_delimited, path, columns, delimiter, encoding, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, na_quoted, memory_limit, caller)
+read_delimited <- function(path, columns, delimiter, header, encoding, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, na_quoted, memory_limit, caller) .Call(wrap__read_delimited, path, columns, delimiter, header, encoding, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, na_quoted, memory_limit, caller)
 
 #' Reads the vectors of a table in memory as the columns of a file: a character
 #' vector as texts, which an undeclared column reads by the grammar of a file's
@@ -1837,15 +1840,16 @@ io_record <- function(key, facts) .Call(wrap__io_record, key, facts)
 #' @param file Character: The file's name.
 #' @param write Logical: Whether the call writes the file.
 #' @param format,delimiter,encoding The arguments, any object.
+#' @param header Optional logical: Whether the first line holds the names of the columns.
 #' @param na_quoted Logical: Whether a quoted cell is read as an unquoted one.
 #' @param descriptor Logical: Whether a write writes a descriptor.
 #' @return List: `format`, and, of a CSV or TSV file, `delimiter`, an
-#'   integer, and `encoding`; `argument` and `values`, where
+#'   integer, or `NULL` where the read finds it, and `encoding`; `argument` and `values`, where
 #'   `format` or `encoding` is none of its names, `values`; or `record`, the
 #'   refusal, which `r8_raise()` raises.
 #' @keywords internal
 #' @noRd
-table_file_form <- function(file, write, format, delimiter, encoding, na_quoted, descriptor) .Call(wrap__table_file_form, file, write, format, delimiter, encoding, na_quoted, descriptor)
+table_file_form <- function(file, write, format, delimiter, encoding, header, na_quoted, descriptor) .Call(wrap__table_file_form, file, write, format, delimiter, encoding, header, na_quoted, descriptor)
 
 #' Where a read of a table file looks for its descriptor, and how a read by
 #' it takes the cells (`rtemis_r8_io::descriptor::descriptor_place()`,

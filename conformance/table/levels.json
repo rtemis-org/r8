@@ -1,0 +1,768 @@
+{
+  "$corpus": 1,
+  "description": "`set_levels` and `rename_levels`: the levels of a categorical column, stated and renamed by name, with the cells, the facts, and the type that hold; the message of a removed level; and each refusal.",
+  "ir": [
+    {
+      "$ir": 1,
+      "namespace": "tab",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Trial",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "arm",
+              "type": {
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ]
+              },
+              "description": ""
+            },
+            {
+              "name": "site",
+              "type": {
+                "kind": "factor_open"
+              },
+              "description": ""
+            },
+            {
+              "name": "ward",
+              "type": {
+                "kind": "factor_open",
+                "missing": true
+              },
+              "description": "",
+              "sensitive": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "$ir": 1,
+      "namespace": "R8",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Raven",
+          "description": "A table of any columns.",
+          "version": 1,
+          "columns": [],
+          "open": true
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "texts-take-the-levels",
+      "description": "A column of texts holds the levels that the call states, in their order; a cell without a value stays without one, and a level that no cell holds is a level.",
+      "op": "set_levels",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 4,
+        "arm": [
+          "P",
+          null,
+          "H",
+          "P"
+        ],
+        "$columns": {
+          "arm": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        }
+      },
+      "options": {
+        "column": "arm",
+        "levels": [
+          "P",
+          "L",
+          "H"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 4,
+            "arm": [
+              "P",
+              null,
+              "H",
+              "P"
+            ],
+            "$columns": {
+              "arm": {
+                "kind": "factor",
+                "levels": [
+                  "P",
+                  "L",
+                  "H"
+                ],
+                "missing": true
+              }
+            }
+          },
+          "hash": "sha256:d83a2d75e68ce89bfac3c9512beb2f778565d17ac1c618693d42f8310f5798b8"
+        }
+      }
+    },
+    {
+      "id": "a-new-order",
+      "description": "The levels take the order of the call, and each cell and the facts of the column stay.",
+      "op": "set_levels",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 4,
+        "arm": [
+          "P",
+          null,
+          "H",
+          "P"
+        ],
+        "$columns": {
+          "arm": {
+            "kind": "factor",
+            "levels": [
+              "P",
+              "H"
+            ],
+            "missing": true
+          }
+        },
+        "$facts": {
+          "arm": {
+            "description": "The arm."
+          }
+        }
+      },
+      "options": {
+        "column": "arm",
+        "levels": [
+          "H",
+          "P"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 4,
+            "arm": [
+              "P",
+              null,
+              "H",
+              "P"
+            ],
+            "$columns": {
+              "arm": {
+                "kind": "factor",
+                "levels": [
+                  "H",
+                  "P"
+                ],
+                "missing": true
+              }
+            },
+            "$facts": {
+              "arm": {
+                "description": "The arm."
+              }
+            }
+          },
+          "hash": "sha256:a8ee52c5e5b80c05855c8f87ce3dcccc33d021fc41c04fb5e060fb88c1a7618a"
+        }
+      }
+    },
+    {
+      "id": "a-level-without-cells-is-removed",
+      "description": "A level that no cell holds and the call leaves out is removed, and a message names it.",
+      "op": "set_levels",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 2,
+        "arm": [
+          "P",
+          "H"
+        ],
+        "$columns": {
+          "arm": {
+            "kind": "factor",
+            "levels": [
+              "P",
+              "L",
+              "H"
+            ]
+          }
+        }
+      },
+      "options": {
+        "column": "arm",
+        "levels": [
+          "P",
+          "H"
+        ],
+        "syntax": "R"
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 2,
+            "arm": [
+              "P",
+              "H"
+            ],
+            "$columns": {
+              "arm": {
+                "kind": "factor",
+                "levels": [
+                  "P",
+                  "H"
+                ]
+              }
+            }
+          },
+          "hash": "sha256:1bce8af0d4bf61fc65decbfa35c8cdf7330fc36332f3dc1785fb457f595e0bca"
+        },
+        "messages": [
+          {
+            "code": "levels_removed",
+            "headline": "Level \"L\" of column `arm` was removed, since no cell holds it.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-level-with-cells-is-left-out",
+      "description": "A level that cells hold cannot be left out: the refusal counts its cells.",
+      "op": "set_levels",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 4,
+        "arm": [
+          "P",
+          null,
+          "H",
+          "P"
+        ],
+        "$columns": {
+          "arm": {
+            "kind": "factor",
+            "levels": [
+              "P",
+              "H"
+            ],
+            "missing": true
+          }
+        }
+      },
+      "options": {
+        "column": "arm",
+        "levels": [
+          "H"
+        ],
+        "syntax": "R"
+      },
+      "expect": {
+        "refused": {
+          "code": "levels_held",
+          "headline": "`levels` must hold every level in the cells of column `arm`, but it lacks \"P\" (2 cells).",
+          "suggestions": [
+            "r8set_levels(x, column = \"arm\", levels = c(\"H\", \"P\")) keeps every level",
+            "merge a level into another one first with r8rename_levels()"
+          ]
+        }
+      }
+    },
+    {
+      "id": "a-sensitive-column",
+      "description": "The refusal over a sensitive column names no level.",
+      "op": "set_levels",
+      "type": "tab::Trial",
+      "input": {
+        "$length": 4,
+        "id": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "arm": [
+          "a",
+          "b",
+          "a",
+          "b"
+        ],
+        "site": {
+          "levels": [
+            "n",
+            "s"
+          ],
+          "codes": [
+            1,
+            2,
+            2,
+            1
+          ]
+        },
+        "ward": {
+          "levels": [
+            "P",
+            "H"
+          ],
+          "codes": [
+            1,
+            null,
+            2,
+            1
+          ]
+        }
+      },
+      "options": {
+        "column": "ward",
+        "levels": [
+          "H"
+        ],
+        "syntax": "R"
+      },
+      "expect": {
+        "refused": {
+          "code": "levels_held",
+          "headline": "`levels` must hold every level in the cells of column `ward`, but it lacks 1 level, which 2 cells hold.",
+          "suggestions": [
+            "merge a level into another one first with r8rename_levels()"
+          ]
+        }
+      }
+    },
+    {
+      "id": "levels-not-stated",
+      "description": "A call without levels is refused with the texts of the column in the call that states them.",
+      "op": "set_levels",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 4,
+        "arm": [
+          "P",
+          null,
+          "H",
+          "P"
+        ],
+        "$columns": {
+          "arm": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        }
+      },
+      "options": {
+        "column": "arm",
+        "syntax": "R"
+      },
+      "expect": {
+        "refused": {
+          "code": "levels_not_stated",
+          "headline": "`levels` must list the levels of column `arm`, in their order.",
+          "suggestions": [
+            "r8set_levels(x, column = \"arm\", levels = c(\"H\", \"P\")) makes each text a level, in the order that you write"
+          ]
+        }
+      }
+    },
+    {
+      "id": "two-levels-of-one-name",
+      "description": "Levels of one new name are one level, at the place of the first of them.",
+      "op": "rename_levels",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 4,
+        "arm": [
+          "P",
+          null,
+          "H",
+          "pbo"
+        ],
+        "$columns": {
+          "arm": {
+            "kind": "factor",
+            "levels": [
+              "P",
+              "H",
+              "pbo"
+            ],
+            "missing": true
+          }
+        },
+        "$facts": {
+          "arm": {
+            "description": "The arm."
+          }
+        }
+      },
+      "options": {
+        "column": "arm",
+        "from": [
+          "pbo",
+          "P"
+        ],
+        "to": [
+          "placebo",
+          "placebo"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 4,
+            "arm": [
+              "placebo",
+              null,
+              "H",
+              "placebo"
+            ],
+            "$columns": {
+              "arm": {
+                "kind": "factor",
+                "levels": [
+                  "placebo",
+                  "H"
+                ],
+                "missing": true
+              }
+            },
+            "$facts": {
+              "arm": {
+                "description": "The arm."
+              }
+            }
+          },
+          "hash": "sha256:65fdb2691816a044432bb19e38a584a1de867ae692f59f415215379bdda8a646"
+        }
+      }
+    },
+    {
+      "id": "two-levels-exchange-their-names",
+      "description": "The new names are taken at once.",
+      "op": "rename_levels",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 3,
+        "arm": [
+          "P",
+          "H",
+          "H"
+        ],
+        "$columns": {
+          "arm": {
+            "kind": "factor",
+            "levels": [
+              "P",
+              "H"
+            ]
+          }
+        }
+      },
+      "options": {
+        "column": "arm",
+        "from": [
+          "P",
+          "H"
+        ],
+        "to": [
+          "H",
+          "P"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 3,
+            "arm": [
+              "H",
+              "P",
+              "P"
+            ],
+            "$columns": {
+              "arm": {
+                "kind": "factor",
+                "levels": [
+                  "H",
+                  "P"
+                ]
+              }
+            }
+          },
+          "hash": "sha256:1dc604c398ea557b1015b91b63f5b7122a8050bde0b9b281c2270fed73a06713"
+        }
+      }
+    },
+    {
+      "id": "the-name-of-another-level",
+      "description": "A new name that another level has is refused, with the call that merges the two.",
+      "op": "rename_levels",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 2,
+        "arm": [
+          "P",
+          "pbo"
+        ],
+        "$columns": {
+          "arm": {
+            "kind": "factor",
+            "levels": [
+              "P",
+              "pbo"
+            ]
+          }
+        }
+      },
+      "options": {
+        "column": "arm",
+        "from": [
+          "pbo"
+        ],
+        "to": [
+          "P"
+        ],
+        "syntax": "R"
+      },
+      "expect": {
+        "refused": {
+          "code": "levels_taken",
+          "headline": "`to` must give a new name, but column `arm` already has the level \"P\".",
+          "suggestions": [
+            "r8rename_levels(x, column = \"arm\", from = c(\"pbo\", \"P\"), to = c(\"P\", \"P\")) merges the two levels"
+          ]
+        }
+      }
+    },
+    {
+      "id": "a-name-that-is-no-level",
+      "description": "A name of `from` that is no level is refused.",
+      "op": "rename_levels",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 2,
+        "arm": [
+          "placebo",
+          "high"
+        ],
+        "$columns": {
+          "arm": {
+            "kind": "factor",
+            "levels": [
+              "placebo",
+              "high"
+            ]
+          }
+        }
+      },
+      "options": {
+        "column": "arm",
+        "from": [
+          "placbo"
+        ],
+        "to": [
+          "P"
+        ],
+        "syntax": "R"
+      },
+      "expect": {
+        "refused": {
+          "code": "levels_unknown",
+          "headline": "`from` must name levels of column `arm`, which has no level \"placbo\".",
+          "suggestions": [
+            "use the level \"placebo\""
+          ]
+        }
+      }
+    },
+    {
+      "id": "a-column-of-any-levels-of-a-type",
+      "description": "A column that its type declares without its levels takes new names, and the table stays a value of the type.",
+      "op": "rename_levels",
+      "type": "tab::Trial",
+      "input": {
+        "$length": 4,
+        "id": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "arm": [
+          "a",
+          "b",
+          "a",
+          "b"
+        ],
+        "site": {
+          "levels": [
+            "n",
+            "s"
+          ],
+          "codes": [
+            1,
+            2,
+            2,
+            1
+          ]
+        },
+        "ward": {
+          "levels": [
+            "P",
+            "H"
+          ],
+          "codes": [
+            1,
+            null,
+            2,
+            1
+          ]
+        }
+      },
+      "options": {
+        "column": "site",
+        "from": [
+          "n"
+        ],
+        "to": [
+          "north"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Trial",
+          "document": {
+            "$length": 4,
+            "id": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "arm": [
+              "a",
+              "b",
+              "a",
+              "b"
+            ],
+            "site": {
+              "levels": [
+                "north",
+                "s"
+              ],
+              "codes": [
+                1,
+                2,
+                2,
+                1
+              ]
+            },
+            "ward": {
+              "levels": [
+                "P",
+                "H"
+              ],
+              "codes": [
+                1,
+                null,
+                2,
+                1
+              ]
+            }
+          },
+          "hash": "sha256:0b3ebfbe0288025de444d3bd000506b63a1af5ad009e5c3337cbe11bc593c6da"
+        }
+      }
+    },
+    {
+      "id": "a-column-of-declared-levels",
+      "description": "The levels that a type declares are part of the type, so the rename is refused.",
+      "op": "rename_levels",
+      "type": "tab::Trial",
+      "input": {
+        "$length": 4,
+        "id": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "arm": [
+          "a",
+          "b",
+          "a",
+          "b"
+        ],
+        "site": {
+          "levels": [
+            "n",
+            "s"
+          ],
+          "codes": [
+            1,
+            2,
+            2,
+            1
+          ]
+        },
+        "ward": {
+          "levels": [
+            "P",
+            "H"
+          ],
+          "codes": [
+            1,
+            null,
+            2,
+            1
+          ]
+        }
+      },
+      "options": {
+        "column": "arm",
+        "from": [
+          "a"
+        ],
+        "to": [
+          "A"
+        ],
+        "syntax": "R"
+      },
+      "expect": {
+        "refused": {
+          "code": "levels_declared",
+          "headline": "Column `arm` is declared by `tab::Trial`, so its levels are part of the type.",
+          "suggestions": [
+            "r8to_raven(x) gives a raven, a table without a declared type, whose levels can change",
+            "declare a type with the levels that you want and convert to it with r8convert()"
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -667,6 +667,91 @@ test_that("the format is the name's, or the argument's", {
   refuses_file(r8read_table("no-such.csv"), "There is no file", "r8_file_error")
 })
 
+test_that("a CSV file is read by the delimiter that its first lines show", {
+  f <- file_of("id;crp", "a;0,3", "b;1,5")
+  line <- "The cells are separated by semicolons (`delimiter = \";\"`)."
+  expect_message(x <- r8read_table(f), line, fixed = TRUE)
+  expect_identical(as.list(x), list(id = c("a", "b"), crp = c("0,3", "1,5")))
+  expect_no_message(r8read_table(f, verbosity = 0L))
+  # A comma is not stated.
+  said <- capture_messages(r8read_table(file_of("id,crp", "a,0.3")))
+  expect_no_match(said, "separated", fixed = TRUE)
+
+  two <- file_of("a,b;c", "1,5;2")
+  refuses_file(r8read_table(two), "line 1 has 2", "r8_error_delimiter_unclear")
+  expect_identical(
+    as.list(r8read_table(two, delimiter = ";", verbosity = 0L)),
+    list("a,b" = "1,5", c = 2L)
+  )
+  Labs <- type_table(
+    columns = list(id = type_character(), crp = type_character())
+  )
+  expect_length(r8check_file(f, Labs)$problems$row, 0L)
+})
+
+test_that("a first line that looks like a row is refused with both calls", {
+  f <- file_of("p01,63,0.3", "p02,41,1.5")
+  line <- "looks like data, not like the names of the columns."
+  refuses_file(r8read_table(f), line, "r8_error_header_unclear")
+  refuses_file(r8read_table(f), "line 2: p02,41,1.5", "r8_file_error")
+  x <- r8read_table(f, header = FALSE, verbosity = 0L)
+  expect_identical(
+    as.list(x),
+    list(x_1 = c("p01", "p02"), x_2 = c(63L, 41L), x_3 = c(0.3, 1.5))
+  )
+  named <- r8read_table(f, header = TRUE, verbosity = 0L)
+  expect_named(as.list(named), c("p01", "63", "0.3"))
+  # A column that the call names is in the first line.
+  chosen <- r8read_table(f, columns = "p01", verbosity = 0L)
+  expect_identical(as.list(chosen), list(p01 = "p02"))
+  Row <- type_table(
+    columns = list(
+      x_1 = type_character(),
+      x_2 = type_integer(),
+      x_3 = type_double()
+    )
+  )
+  expect_length(r8check_file(f, Row, header = FALSE)$problems$row, 0L)
+  expect_error(r8read_table(f, header = NA), class = "r8_argument_error")
+  expect_error(r8read_table(f, header = "yes"), class = "r8_argument_error")
+  expect_error(
+    r8read_table("x.parquet", header = TRUE),
+    "`header` is an argument of a CSV or TSV file",
+    fixed = TRUE
+  )
+})
+
+test_that("the message of a read states a file of one line and the forms left as text", {
+  expect_message(
+    x <- r8read_table(file_of("id,crp")),
+    "The file has one line, which was read as the names of the columns",
+    fixed = TRUE
+  )
+  expect_identical(nrow(x), 0L)
+  # The calls that the message states, run as it writes them.
+  calls_in <- function(said) {
+    said <- gsub("\\s+", " ", paste(said, collapse = " "))
+    calls <- regmatches(said, gregexpr("`r8set\\([^`]*`", said))[[1L]]
+    parse(text = gsub("`", "", calls, fixed = TRUE), keep.source = FALSE)
+  }
+  f <- file_of("id;crp;visit", "a;0,3;13/02/2024", "b;1,5;01/02/2024")
+  said <- capture_messages(x <- r8read_table(f))
+  expect_match(said, "holds numbers with a decimal comma", fixed = TRUE)
+  expect_match(said, "holds dates written as day/month/year", fixed = TRUE)
+  calls <- calls_in(said)
+  expect_length(calls, 2L)
+  expect_identical(eval(calls[[1L]])$crp, c(0.3, 1.5))
+  dates <- as.Date(c("2024-02-13", "2024-02-01"))
+  expect_identical(eval(calls[[2L]])$visit, dates)
+  # A missing cell, which the type that the call states admits.
+  f <- file_of("id;crp;visit", "a;0,3;13/02/2024", "b;NA;NA")
+  calls <- calls_in(capture_messages(x <- r8read_table(f)))
+  expect_length(calls, 2L)
+  expect_identical(eval(calls[[1L]])$crp, c(0.3, NA))
+  dates <- as.Date(c("2024-02-13", NA))
+  expect_identical(eval(calls[[2L]])$visit, dates)
+})
+
 test_that("a long read ends at a time limit", {
   skip_on_cran()
   f <- tempfile(fileext = ".csv")

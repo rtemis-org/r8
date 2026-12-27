@@ -55,6 +55,17 @@ pub struct Correlation {
     pub rows: usize,
 }
 
+impl Correlation {
+    /// The correlation of `rows` rows of which one holds a missing cell or, where none does,
+    /// a `NaN`.
+    fn without(is_missing: bool, rows: usize) -> Correlation {
+        Correlation {
+            value: (!is_missing).then_some(f64::NAN),
+            rows,
+        }
+    }
+}
+
 /// A column of numbers, prepared for its correlations with others.
 pub struct Correlated<'a> {
     cells: Cow<'a, [f64]>,
@@ -134,37 +145,83 @@ pub fn correlation(
     skip_missing: bool,
     threads: usize,
 ) -> Result<Correlation, MemoryRefusal> {
-    let rows = x.cells.len();
     if let (Some(a), Some(b)) = (&x.whole, &y.whole) {
-        let value = a.with(b);
+        let (value, rows) = (a.with(b), x.cells.len());
         return Ok(Correlation { value, rows });
     }
     if !skip_missing {
-        let value = match x.has_missing || y.has_missing {
-            true => None,
-            false => Some(f64::NAN),
-        };
-        debug_assert!(value.is_none() || x.has_nan || y.has_nan);
-        return Ok(Correlation { value, rows });
+        let is_missing = x.has_missing || y.has_missing;
+        debug_assert!(is_missing || x.has_nan || y.has_nan);
+        return Ok(Correlation::without(is_missing, x.cells.len()));
     }
-    let both = || {
-        x.cells
-            .iter()
-            .zip(&*y.cells)
-            .filter(|(a, b)| !a.is_nan() && !b.is_nan())
+    correlation_of(&x.cells, &y.cells, coefficient, skip_missing, threads)
+}
+
+/// `(x, y, coefficient, skip_missing) -> correlation`: [`correlation()`] of two columns that no
+/// other correlation reads, which prepares neither.
+pub fn correlation_of(
+    x: &[f64],
+    y: &[f64],
+    coefficient: Coefficient,
+    skip_missing: bool,
+    threads: usize,
+) -> Result<Correlation, MemoryRefusal> {
+    let both = passes::both(x, y);
+    let is_whole = both.rows == x.len();
+    if !is_whole && !skip_missing {
+        let is_missing = x.iter().chain(y).any(|&v| is_na_real(v));
+        return Ok(Correlation::without(is_missing, x.len()));
+    }
+    let rows = both.rows;
+    let value = match coefficient {
+        Coefficient::Pearson => pearson(x, y, &both)?,
+        Coefficient::Spearman => {
+            let ranks = |x: &[f64]| {
+                let keys: Vec<u64> = try_collect(x.iter().map(|&v| double_key(v)), RANKS)?;
+                average_ranks(&keys, threads)
+            };
+            let (x, y) = match is_whole {
+                true => (ranks(x)?, ranks(y)?),
+                false => {
+                    let [x, y] = kept(x, y, rows)?;
+                    (ranks(&x)?, ranks(&y)?)
+                }
+            };
+            pearson(&x, &y, &passes::both(&x, &y))?
+        }
     };
-    let rows = both().count();
+    Ok(Correlation { value, rows })
+}
+
+/// The cells of the `rows` rows where both columns hold a number.
+fn kept(x: &[f64], y: &[f64], rows: usize) -> Result<[Vec<f64>; 2], MemoryRefusal> {
     let mut kept = [
         try_vec(rows, 0.0, DEVIATIONS)?,
         try_vec(rows, 0.0, DEVIATIONS)?,
     ];
-    for (i, (&a, &b)) in both().enumerate() {
+    let both = (x.iter().zip(y)).filter(|(a, b)| !a.is_nan() && !b.is_nan());
+    for (i, (&a, &b)) in both.enumerate() {
         (kept[0][i], kept[1][i]) = (a, b);
     }
-    let a = Deviations::of(&kept[0], coefficient, threads)?;
-    let b = Deviations::of(&kept[1], coefficient, threads)?;
-    let value = a.with(&b);
-    Ok(Correlation { value, rows })
+    Ok(kept)
+}
+
+/// The Pearson correlation of the rows of `both`: by the passes over the cells, or, where
+/// they leave it, by the deviations of the rows' cells.
+fn pearson(x: &[f64], y: &[f64], both: &passes::Both) -> Result<Option<f64>, MemoryRefusal> {
+    match passes::pearson(x, y, both) {
+        Some(value) => Ok(value),
+        None if both.rows == x.len() => by_deviations(x, y),
+        None => {
+            let [x, y] = kept(x, y, both.rows)?;
+            by_deviations(&x, &y)
+        }
+    }
+}
+
+/// The Pearson correlation of two columns of numbers by their deviations.
+fn by_deviations(x: &[f64], y: &[f64]) -> Result<Option<f64>, MemoryRefusal> {
+    Ok(Deviations::of_numbers(x)?.with(&Deviations::of_numbers(y)?))
 }
 
 impl Deviations {
@@ -247,5 +304,6 @@ fn sum(n: usize, f: impl Fn(usize) -> f64) -> f64 {
     })
 }
 
+mod passes;
 #[cfg(test)]
 mod tests;

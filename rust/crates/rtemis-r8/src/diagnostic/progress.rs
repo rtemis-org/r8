@@ -27,6 +27,13 @@ pub enum Progress {
     TextsMissing,
     /// The rows of a file that the condition of a read kept, `rows_read`.
     RowsRead,
+    /// The character between two cells that the first lines of a file show,
+    /// `delimiter_found`.
+    DelimiterFound,
+    /// A file whose one line holds the names of the columns, `header_only`.
+    HeaderOnly,
+    /// A column of numbers or of dates in a form that a read leaves as text, `read_as_text`.
+    ReadAsText,
     /// The start of a long map, `map_started`.
     MapStarted,
     /// The end of a long map, `map_completed`.
@@ -38,12 +45,15 @@ pub enum Progress {
 
 impl Progress {
     /// Every line, in the order of this enum.
-    pub const ALL: [Progress; 8] = [
+    pub const ALL: [Progress; 11] = [
         Progress::FileRead,
         Progress::FileWritten,
         Progress::TypesInferred,
         Progress::TextsMissing,
         Progress::RowsRead,
+        Progress::DelimiterFound,
+        Progress::HeaderOnly,
+        Progress::ReadAsText,
         Progress::MapStarted,
         Progress::MapCompleted,
         Progress::MapCompletedRepeated,
@@ -57,6 +67,9 @@ impl Progress {
             Progress::TypesInferred => "types_inferred",
             Progress::TextsMissing => "texts_missing",
             Progress::RowsRead => "rows_read",
+            Progress::DelimiterFound => "delimiter_found",
+            Progress::HeaderOnly => "header_only",
+            Progress::ReadAsText => "read_as_text",
             Progress::MapStarted => "map_started",
             Progress::MapCompleted => "map_completed",
             Progress::MapCompletedRepeated => "map_completed_repeated",

@@ -67,6 +67,7 @@ export type Asks = {
       | "set"
       | "select"
       | "drop"
+      | "relevel"
       | "rename"
       | "rows_at_extremes"
       | "sample"
@@ -312,6 +313,23 @@ export class Table {
   /** The table with each column of `from` under the name at its place in `to`. */
   rename(from: string[], to: string[]): Promise<Table> {
     return this.#asks.make("rename", { from, to }, this);
+  }
+
+  /**
+   * The table whose column `column`, of texts or categorical, has exactly the levels `levels`, in
+   * their order. A level that a cell of the table holds and `levels` lacks is refused with the
+   * number of its cells, and one that no cell holds is removed, which `messages` states.
+   */
+  setLevels(column: string, levels: string[]): Promise<Table> {
+    return this.#asks.make("relevel", { column, levels }, this);
+  }
+
+  /**
+   * The table with each level of `from` of the categorical column `column` under the name at its
+   * place in `to`. Levels of one new name become one level, at the earliest of their places.
+   */
+  renameLevels(column: string, from: string[], to: string[]): Promise<Table> {
+    return this.#asks.make("relevel", { column, from, to }, this);
   }
 
   /**

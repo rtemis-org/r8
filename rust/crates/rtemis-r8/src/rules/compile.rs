@@ -18,6 +18,7 @@ use super::fault::{
 };
 use super::guarantee::{KeptPart, reads_arguments_alone};
 use super::read::{ClosureFault, ReadFault};
+use super::read_text::LogicalStrings;
 use super::rewrite::{ReferenceFault, Replacement, Rewrite, group_of, matches_empty};
 use super::shapes::{ArrayShape, Reading, reading};
 use super::ty::{Members, Ty, TypeLookup, VariantFields, members};
@@ -227,6 +228,14 @@ pub enum Op {
     /// `parse_date(x, date_format = )`: the date that the string `x` writes, whose format
     /// is a compiled constant ([`Scalar::DateFormat`]).
     ParseDate,
+    /// `parse_logical(x, true_strings = , false_strings = )`: the logical that the string `x`
+    /// writes, whose strings are one compiled constant ([`Scalar::LogicalStrings`]).
+    ParseLogical,
+    /// `parse_instant(x, time_zone = )`: the instant that the string `x` writes, whose zone
+    /// is a compiled constant ([`Scalar::Zone`]).
+    ParseInstant,
+    /// `parse_civil_datetime(x)`: the civil date-time that the string `x` writes.
+    ParseCivilDatetime,
     /// `cor(x, y, coefficient = )`: the correlation of two columns over the rows of a
     /// group. Its third operand is the constant `"spearman"`, or absent for Pearson's.
     Cor,
@@ -253,7 +262,8 @@ impl Op {
             Op::Replace | Op::ReplaceMatches | Op::ExtractMatch | Op::ExtractPart => false,
             Op::Div | Op::FloorMod | Op::FloorDiv | Op::AsInteger => true,
             Op::Sqrt | Op::Log | Op::Log10 | Op::Log2 | Op::Log1p | Op::Pow => true,
-            Op::ParseDouble | Op::ParseDate => true,
+            Op::ParseDouble | Op::ParseDate | Op::ParseLogical => true,
+            Op::ParseInstant | Op::ParseCivilDatetime => true,
             // Of an empty array, or of one without an order.
             Op::Min | Op::Max | Op::Sum | Op::Mean | Op::Median | Op::Sd | Op::Variance => true,
             Op::Quantile | Op::NDistinct | Op::NaCount | Op::First | Op::Last => true,
@@ -340,6 +350,9 @@ impl Op {
             Op::ExtractPart => O::ExtractPart,
             Op::ParseDouble => O::ParseDouble,
             Op::ParseDate => O::ParseDate,
+            Op::ParseLogical => O::ParseLogical,
+            Op::ParseInstant => O::ParseInstant,
+            Op::ParseCivilDatetime => O::ParseCivilDatetime,
             Op::Cor => O::Cor,
             Op::Rank => O::Rank,
             Op::RowNumber => O::RowNumber,
@@ -797,7 +810,11 @@ fn type_of_constant(x: &Scalar) -> Ty {
         Scalar::Array(xs) => Ty::Array(Box::new(xs.first().map_or(Ty::Any, type_of_constant))),
         Scalar::Types(_) => Ty::ColumnTypes,
         Scalar::Other(t) => t.clone(),
-        Scalar::Sought(_) | Scalar::Rewrite(_) | Scalar::DateFormat(_) => Ty::String,
+        Scalar::Sought(_)
+        | Scalar::Rewrite(_)
+        | Scalar::DateFormat(_)
+        | Scalar::LogicalStrings(_)
+        | Scalar::Zone(_) => Ty::String,
     }
 }
 
@@ -955,15 +972,38 @@ fn units(x: &str, y: &str) -> Phrase {
     ]
 }
 
-/// The refusal of `.x` outside a closure.
-pub(crate) fn element_misplaced() -> Fault {
-    let expected = phrase![
-        "the element of an enclosing ",
-        Operator::All,
-        " or ",
-        Operator::Any,
-    ];
-    Fault::wrong(Shape::Place, Part::Token(".x"), "must be", expected)
+/// The calls that take a function at `place`, after `before`.
+pub(crate) fn closure_calls(before: &'static str, place: ExprPlace) -> Phrase {
+    use Operator as O;
+    match place {
+        ExprPlace::Arrays => {
+            phrase![
+                before,
+                O::Map,
+                ", ",
+                O::Filter,
+                ", ",
+                O::Any,
+                ", or ",
+                O::All
+            ]
+        }
+        _ => phrase![before, O::All, " or ", O::Any],
+    }
+}
+
+/// The refusal of `.x` outside a closure at `place`.
+pub(crate) fn element_misplaced(place: ExprPlace) -> Fault {
+    let expected = closure_calls("the element of an enclosing ", place);
+    let fault = Fault::wrong(Shape::Place, Part::Token(".x"), "must be", expected);
+    if place != ExprPlace::Arrays {
+        return fault;
+    }
+    let items = Logic::Array([1, 4].map(Logic::Integer).into());
+    let sum = vec![Logic::element(), Logic::Integer(1)];
+    let sum = crate::ir::build::call(Operator::Add, sum);
+    let map = Logic::quantifier(Operator::Map, items, sum);
+    fault.hint(phrase!["write it in such a function, as in ", expr(&map)])
 }
 
 /// The role of a rule's condition `when` in a message.
@@ -1126,6 +1166,9 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         O::ExtractPart => (Op::ExtractPart, 3..=3),
         O::ParseDouble => (Op::ParseDouble, 1..=1),
         O::ParseDate => (Op::ParseDate, 1..=2),
+        O::ParseLogical => (Op::ParseLogical, 1..=3),
+        O::ParseInstant => (Op::ParseInstant, 1..=2),
+        O::ParseCivilDatetime => (Op::ParseCivilDatetime, 1..=1),
         O::IsNa
         | O::IsNan
         | O::LooseEq
@@ -1289,7 +1332,7 @@ impl Compiler<'_> {
             }
             // `quantifier()` compiles the body of its closure.
             Logic::Closure(_) => {
-                let fault = ReadFault::Closure(ClosureFault::Misplaced);
+                let fault = ReadFault::Closure(ClosureFault::Misplaced(self.place));
                 self.error(fault.code(), path, fault.fault())
             }
             Logic::Call { op, args, .. } => {
@@ -1709,7 +1752,7 @@ impl Compiler<'_> {
 
     /// The refusal of `.x` outside a closure.
     fn element_misplaced(&mut self, path: &str) -> (Expr, Ty) {
-        self.error("rule_element", path, element_misplaced())
+        self.error("rule_element", path, element_misplaced(self.place))
     }
 
     /// Binds the names of a path to a field and its static type. The first name `.x`
@@ -3374,7 +3417,13 @@ impl Compiler<'_> {
             | Operator::ExtractPart => {
                 return self.rewrite(op, args, path);
             }
-            Operator::ParseDouble | Operator::ParseDate => return self.parse_text(op, args, path),
+            Operator::ParseDouble
+            | Operator::ParseDate
+            | Operator::ParseLogical
+            | Operator::ParseInstant
+            | Operator::ParseCivilDatetime => {
+                return self.parse_text(op, args, path);
+            }
             Operator::InBounds => return self.in_bounds(args, path),
             Operator::Disjoint => return self.disjoint(args, path),
             Operator::If => {
@@ -3728,6 +3777,9 @@ impl Compiler<'_> {
             // `parse_text()` checks the operands.
             Op::ParseDouble => PARSED,
             Op::ParseDate => Ty::Date,
+            Op::ParseLogical => Ty::Bool,
+            Op::ParseInstant => Ty::Posixct,
+            Op::ParseCivilDatetime => Ty::Civil,
             Op::Cat => {
                 for (i, x) in t.iter().enumerate() {
                     if !matches!(
@@ -4159,7 +4211,7 @@ impl Compiler<'_> {
     /// the name that the function reads, with an example where its values are numbers.
     fn array_refused(&mut self, op: Operator, args: &[&Logic], path: &str) -> (Expr, Ty) {
         let of_columns = matches!(self.names, Names::Columns { .. });
-        let calculates = self.place == ExprPlace::Calculation;
+        let calculates = matches!(self.place, ExprPlace::Calculation | ExprPlace::Arrays);
         if let [of @ Logic::Path(_), Logic::Closure(f)] = args
             && of_columns
             && goes_by_row(f.body())
@@ -4254,7 +4306,7 @@ impl Compiler<'_> {
         let place = match self.place {
             ExprPlace::Rule => "in a rule",
             ExprPlace::Filter => "in the condition of a filter",
-            ExprPlace::Calculation => "in a column of a table",
+            ExprPlace::Calculation | ExprPlace::Arrays => "in a column of a table",
         };
         // A statement calls `map()` and `filter()` over a table too.
         let what = match (self.place, op) {
@@ -4311,18 +4363,39 @@ impl Compiler<'_> {
             (Operator::ParseDate, Ty::Date) => {
                 Some(phrase![expr(written), " is a date; use it without ", op])
             }
+            (Operator::ParseInstant, Ty::Posixct) => Some(phrase![
+                expr(written),
+                " is a date-time; use it without ",
+                op
+            ]),
+            (Operator::ParseCivilDatetime, Ty::Civil) => Some(phrase![
+                expr(written),
+                " is a civil date-time; use it without ",
+                op
+            ]),
+            (Operator::ParseLogical, Ty::Bool) => {
+                Some(phrase![expr(written), " is a logical; use it without ", op])
+            }
+            (Operator::ParseLogical, Ty::Number { .. }) => {
+                let one = vec![written.clone(), Logic::Integer(1)];
+                let test = crate::ir::build::call(Operator::StrictEq, one);
+                Some(phrase!["to read 1 as true, write ", expr(&test)])
+            }
             _ => None,
         };
         self.error("rule_type", &format!("{path}/0"), fault.hint_of(hint));
         false
     }
 
-    /// `parse_double()` and `parse_date()`, whose string is read at each row, and whose
-    /// format of a date is compiled.
+    /// `parse_double()` and the other functions named `parse_*()`, whose string is read at
+    /// each row, and whose format of a date, strings of a logical, and zone are compiled.
     fn parse_text(&mut self, op: Operator, args: &[&Logic], path: &str) -> (Expr, Ty) {
         let (code, _) = eager_operator(op).expect("a function of a string");
         let ty = match op {
             Operator::ParseDate => Ty::Date,
+            Operator::ParseLogical => Ty::Bool,
+            Operator::ParseInstant => Ty::Posixct,
+            Operator::ParseCivilDatetime => Ty::Civil,
             _ => PARSED,
         };
         let refused = (Expr::Lit(Scalar::Null), ty.clone());
@@ -4336,12 +4409,110 @@ impl Compiler<'_> {
         }
         let mut operands = vec![x];
         if args.len() > 1 {
-            let Some(format) = self.date_format(args, path) else {
+            let constant = match op {
+                Operator::ParseLogical => {
+                    let strings = self.logical_strings(args, path);
+                    strings.map(|x| Scalar::LogicalStrings(Arc::new(x)))
+                }
+                Operator::ParseInstant => {
+                    let zone = self.zone_constant(args, path);
+                    zone.map(|x| Scalar::Zone(Arc::new(x)))
+                }
+                _ => {
+                    let format = self.date_format(args, path);
+                    format.map(|x| Scalar::DateFormat(Arc::new(x)))
+                }
+            };
+            let Some(constant) = constant else {
                 return refused;
             };
-            operands.push(Expr::Lit(Scalar::DateFormat(Arc::new(format))));
+            operands.push(Expr::Lit(constant));
         }
         (Expr::Op(code, operands), ty)
+    }
+
+    /// `time_zone` of `parse_instant()`, the second of its arguments: a name of the bundled
+    /// IANA database.
+    fn zone_constant(&mut self, args: &[&Logic], path: &str) -> Option<crate::civil::Zone> {
+        let of = (Operator::ParseInstant, "time_zone", &*format!("{path}/1"));
+        let before = self.errors.len();
+        let written = self.compile(args[1], of.2);
+        if self.errors.len() > before {
+            return None;
+        }
+        let text = self.text_constant(&written, args[1], of, true)?;
+        crate::civil::Zone::from_name(text).ok().or_else(|| {
+            let near = crate::zone::nearest(text);
+            let hint = near.map(|z| phrase!["write ", expr(&Logic::String(z.into()))]);
+            let expected = "the name of a time zone, such as \"Europe/Oslo\" or \"UTC\"";
+            self.argument(of, expected, expr(args[1]), hint);
+            None
+        })
+    }
+
+    /// `true_strings` and `false_strings` of `parse_logical()`, the second and the third of
+    /// its arguments: each one string or a list of them, and none in both.
+    fn logical_strings(&mut self, args: &[&Logic], path: &str) -> Option<LogicalStrings> {
+        let op = Operator::ParseLogical;
+        let string = |text: &str| Logic::String(text.into());
+        let mut lists: Vec<Vec<String>> = Vec::with_capacity(2);
+        for (i, argument) in ["true_strings", "false_strings"].into_iter().enumerate() {
+            let at = format!("{path}/{}", i + 1);
+            let written = args.get(i + 1).copied().unwrap_or(&Logic::Null);
+            if *written == Logic::Null {
+                let given = |x: Option<&&Logic>, other: &str| match x {
+                    Some(x) if **x != Logic::Null => (**x).clone(),
+                    _ => Logic::Array([string(other)].into()),
+                };
+                let whole = vec![
+                    args[0].clone(),
+                    given(args.get(1), "yes"),
+                    given(args.get(2), "no"),
+                ];
+                let whole = expr(&crate::ir::build::call(op, whole));
+                let subject = phrase![name(argument), " of ", op];
+                let other = ["false_strings", "true_strings"][i];
+                let expected = phrase!["given together with ", name(other)];
+                let fault = Fault::wrong(Shape::Operand, subject, "must be", expected);
+                self.error("rule_type", &at, fault.hint(phrase!["write ", whole]));
+                return None;
+            }
+            let before = self.errors.len();
+            let (x, t) = self.compile(written, &at);
+            if self.errors.len() > before {
+                return None;
+            }
+            let texts: Option<Vec<String>> = match &x {
+                Expr::Lit(Scalar::Str(x)) => Some(vec![x.to_string()]),
+                Expr::Lit(Scalar::Array(xs)) if !xs.is_empty() => {
+                    let text = |x: &Scalar| match x {
+                        Scalar::Str(x) => Some(x.to_string()),
+                        _ => None,
+                    };
+                    xs.iter().map(text).collect()
+                }
+                _ => None,
+            };
+            let Some(texts) = texts else {
+                let found = match written {
+                    Logic::Array(_) => phrase![expr(written)],
+                    _ => phrase![&t],
+                };
+                let expected = "a string, or a list of one string or more";
+                self.argument((op, argument, &at), expected, found, None);
+                return None;
+            };
+            lists.push(texts);
+        }
+        match LogicalStrings::new(&lists[0], &lists[1]) {
+            Ok(x) => Some(x),
+            Err(both) => {
+                let of = (op, "false_strings", &*format!("{path}/2"));
+                let expected = phrase!["strings that are not in ", name("true_strings")];
+                self.argument(of, expected, expr(&string(&both)), None);
+                None
+            }
+        }
     }
 
     /// `date_format` of `parse_date()`, the second of its arguments.

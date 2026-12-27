@@ -121,7 +121,7 @@ same as \code{&&} and \code{||}), \code{\%in\%}, \code{if}, \code{is.na()}, \cod
 \code{is.finite()}, \code{coalesce()}, \code{length()}, \code{nchar()} or \code{n_chars()},
 \code{contains()}, \code{starts_with()}, \code{ends_with()}, \code{matches()},
 \code{trim()}, \code{to_lowercase()}, \code{to_uppercase()}, \code{replace()}, \code{replace_matches()},
-\code{extract_match()}, \code{extract_part()}, \code{parse_double()}, \code{parse_date()},
+\code{extract_match()}, \code{extract_part()}, \code{parse_double()}, \code{parse_date()}, \code{parse_logical()},
 \code{nrow()}, \code{ncol()},
 \code{dim()}, \code{colnames()}, \code{rownames()}, \code{column_types()}, \code{levels()},
 \code{abs()}, \code{sign()}, \code{sqrt()}, \code{log()}, \code{log10()},
@@ -167,7 +167,12 @@ the year in four digits, \verb{\%m} the month in one or two, \verb{\%b} its shor
 \verb{\%B} its whole one, \verb{\%d} the day in one or two digits, and \code{\%\%} a percent sign. A format gives
 the year, the month, and the day once each. In \code{"\%Y\%m\%d"}, without a text between them, the
 month and the day take two digits. A string that is not such a date is an error of its row.
-These six stand in a filter and in \code{\link[=calc]{calc()}}, and a rule of a type refuses them.
+\code{parse_logical(x)} reads \code{"TRUE"}, \code{"True"}, \code{"true"}, \code{"FALSE"}, \code{"False"}, and \code{"false"},
+also with spaces around them.
+\code{parse_logical(x, true_strings = "yes", false_strings = c("no", "none"))} reads the strings of
+the call in their place, exactly in their case, and a call gives both lists or none. Every other
+string is an error of its row, where \code{x == "yes"} gives \code{FALSE}.
+These seven stand in a filter and in \code{\link[=calc]{calc()}}, and a rule of a type refuses them.
 \code{paste0()}, or \code{concat()}, joins strings, numbers, and dates, without anything between them.
 
 Rules follow the strict semantics of R8's rule language, which is the

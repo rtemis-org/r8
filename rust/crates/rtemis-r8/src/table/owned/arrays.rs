@@ -6,7 +6,7 @@
 //! summary, and an operation over whole arrays, is computed first, over the length of its
 //! own operands, and enters the expression around it as one value.
 
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::sync::Arc;
 
 use super::builder::ColumnBuilder;
@@ -14,15 +14,19 @@ use super::error::TableError;
 use super::results::missing;
 use super::view::NamedViews;
 use super::{Assignment, Error, OwnedColumn, OwnedView, Settings, Table, Values};
-use crate::access::is_na_real;
+use crate::access::{Access, is_na_real};
 use crate::ir::{CLOSURE_BODY, Double, FieldDef, FieldPath, FieldType, Logic, Operator};
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::Name;
+use crate::problem::pointer_token;
 use crate::rules::calc::NotComputed;
 use crate::rules::fault::{Part, expr, phrase};
-use crate::rules::shapes::{ArrayShape, Reading, operand_path, reading, shape_of};
+use crate::rules::shapes::{
+    ArrayShape, Reading, of_single_values, operand_path, reading, shape_of,
+};
 use crate::rules::{
-    ComputedError, EvalError, Fault, RowError, RuleError, Scalar, Shape, evaluate_over_arrays, text,
+    ComputedError, EvalError, Fault, ItemsMissing, RowError, RuleError, Scalar, Shape,
+    evaluate_over_arrays, mixed_items, text,
 };
 use crate::table::reshape::Aggregate;
 
@@ -69,8 +73,8 @@ impl ArrayValue {
     }
 
     /// `(expression, names, settings) -> (value, left out)`: the value of `e`, whose names
-    /// are those of `names`, and the number of items that `filter()` leaves out because
-    /// its condition is missing.
+    /// are those of `names`, and the items that each `filter()` leaves out because its
+    /// condition is missing, for the message of the host.
     ///
     /// An operation that gives a number, a text, or a date goes item by item; a summary
     /// gives one value, which for an empty array is missing, and 0 for `sum()`; `map()` gives
@@ -97,7 +101,7 @@ impl ArrayValue {
         e: &Logic,
         names: &[(&str, &ArrayValue)],
         settings: &Settings,
-    ) -> Result<(ArrayValue, usize), Error> {
+    ) -> Result<(ArrayValue, Vec<ItemsMissing>), Error> {
         ArrayValue::calculated(e, names, false, settings)
     }
 
@@ -108,10 +112,25 @@ impl ArrayValue {
         names: &[(&str, &ArrayValue)],
         withholds: bool,
         settings: &Settings,
-    ) -> Result<(ArrayValue, usize), Error> {
+    ) -> Result<(ArrayValue, Vec<ItemsMissing>), Error> {
         let shapes: Vec<_> = names.iter().map(|(n, x)| (*n, x.shape())).collect();
-        shape_of(e, &shapes).map_err(|why| refused(e, why))?;
-        let left_out = Cell::new(0);
+        if let Err(mut why) = shape_of(e, &shapes) {
+            // The shapes state no type, so that a call that a suggestion shows can be
+            // refused itself, as `any(x, .x > 1)` over strings is.
+            if let Fault::Wrong { hint, .. } = &mut *why.fault {
+                hint.take_if(|h| {
+                    h.0.iter().any(|part| match part {
+                        Part::Expr(x) if !x.reads_element(0) => {
+                            shape_of(x, &shapes).is_err()
+                                || ArrayValue::calculated(x, names, withholds, settings).is_err()
+                        }
+                        _ => false,
+                    })
+                });
+            }
+            return Err(refused(e, why));
+        }
+        let left_out = RefCell::default();
         let calculation = Calculation {
             names,
             shapes,
@@ -121,7 +140,7 @@ impl ArrayValue {
             left_out: &left_out,
         };
         let made = calculation.value(e, "")?;
-        Ok((made, left_out.get()))
+        Ok((made, left_out.into_inner()))
     }
 }
 
@@ -158,6 +177,29 @@ fn of_range(e: Error, end: &str, at: &str) -> Error {
             if let Some(rest) = e.path.strip_prefix(end) {
                 e.path = operand_path(at, Operator::Range, 0) + rest;
             }
+        }
+    }
+    why.into()
+}
+
+/// The refusal `why` of `e` with the operations of each path as `e` writes them: `max()`
+/// of single values is computed by `pmax()`.
+fn as_written(why: Error, e: &Logic) -> Error {
+    let mut why = TableError::from(why);
+    if let TableError::NotComputed { why, .. } = &mut why
+        && let NotComputed::Rule { errors, .. } = &mut **why
+    {
+        for error in errors {
+            let mut parts: Vec<String> = error.path.split('/').map(str::to_string).collect();
+            let mut of = Some(e);
+            for pair in parts[1..].chunks_mut(2) {
+                let (Some(Logic::Call { op, args }), [name, i]) = (of, pair) else {
+                    break;
+                };
+                *name = pointer_token(op.as_str()).to_string();
+                of = i.parse().ok().and_then(|i: usize| args.get(i));
+            }
+            error.path = parts.join("/");
         }
     }
     why.into()
@@ -279,9 +321,8 @@ struct Calculation<'c> {
     /// The items of the functions around the expression, the nearest last: one item, or
     /// every item of an array where the body goes item by item.
     elements: Vec<ArrayValue>,
-    /// The number of the items that each `filter()` leaves out because its condition is
-    /// missing.
-    left_out: &'c Cell<usize>,
+    /// The items that each `filter()` leaves out because its condition is missing.
+    left_out: &'c RefCell<Vec<ItemsMissing>>,
 }
 
 impl Calculation<'_> {
@@ -300,8 +341,16 @@ impl Calculation<'_> {
         let Logic::Call { op, args } = e else {
             return Reading::Items;
         };
+        let shapes = self.shapes_of(args);
+        match of_single_values(*op, args, &shapes) {
+            Some(_) => Reading::Items,
+            None => reading(*op, &shapes),
+        }
+    }
+
+    fn shapes_of(&self, args: &[Logic]) -> Vec<ArrayShape> {
         let shape = |x| shape_of(x, &self.shapes).unwrap_or(ArrayShape::Single);
-        reading(*op, &args.iter().map(shape).collect::<Vec<_>>())
+        args.iter().map(shape).collect()
     }
 
     /// The value that `e`, a name or the item of a function, reads.
@@ -323,7 +372,10 @@ impl Calculation<'_> {
         if let Some(x) = ArrayValue::of_literal(e) {
             return Ok(x);
         }
-        if let Logic::Array(_) = e {
+        if let Logic::Array(items) = e {
+            if let Some((_, fault)) = mixed_items(items) {
+                return Err(refused(e, RuleError::new("rule_type", at, fault)));
+            }
             let an_item = "an item that is not missing, so that its type is known";
             let fault = Fault::wrong(Shape::Form, expr(e), "must have", an_item);
             return Err(refused(e, RuleError::new("rule_array_literal", at, fault)));
@@ -360,7 +412,8 @@ impl Calculation<'_> {
                 _ => self.part(x, &operand_path(at, *op, i), operands)?,
             });
         }
-        Ok(crate::ir::build::call(*op, made))
+        let of = of_single_values(*op, args, &self.shapes_of(args));
+        Ok(crate::ir::build::call(of.unwrap_or(*op), made))
     }
 
     /// The array `x`, which `e` reads, as an array literal, where constants hold it.
@@ -403,7 +456,7 @@ impl Calculation<'_> {
             ty: None,
         };
         let made = operands.table()?.assign(&[values], &[], self.settings);
-        let (made, _) = made.map_err(|e| below(e, at))?;
+        let (made, _) = made.map_err(|why| below(as_written(why, e), at))?;
         let cells = made.columns().last().cloned();
         let cells = cells.expect("the column that the assignment adds");
         Ok(match is_array {
@@ -508,7 +561,13 @@ impl Calculation<'_> {
                 let fault = fault.found(Part::Cause(x.kind()));
                 Err(refused(e, RuleError::new("rule_type", at, fault)))
             }
-            Err(ComputedError::Compile(errors)) => {
+            Err(ComputedError::Compile(mut errors)) => {
+                // The hints of a comparison are those of a rule over the fields of a value.
+                for why in &mut errors {
+                    if let Fault::Wrong { hint, .. } = &mut *why.fault {
+                        *hint = None;
+                    }
+                }
                 let why = not_computed(e, NotComputed::Rule { at: 0, errors });
                 Err(below(why, at))
             }
@@ -523,6 +582,7 @@ impl Calculation<'_> {
                             at: 0,
                             error,
                             first_row,
+                            guarded: None,
                         },
                     )
                 }
@@ -574,7 +634,16 @@ impl Calculation<'_> {
             Operator::Filter => {
                 let kept = (0..n as u32).filter(|i| test.cells()[*i as usize] == 1);
                 let missing = test.cells().iter().filter(|x| **x == i32::MIN).count();
-                self.left_out.set(self.left_out.get() + missing);
+                if missing > 0 {
+                    let found = ItemsMissing {
+                        path: at.to_string(),
+                        condition: f.clone(),
+                        count: missing as u64,
+                        items: n as u64,
+                        missing: OwnedView::of_column(of).count_absent(n) as u64,
+                    };
+                    found.added_to(&mut self.left_out.borrow_mut());
+                }
                 Ok(ArrayValue::Array(of.take(&kept.collect::<Vec<_>>())?))
             }
             _ if holds(i32::from(decides)) => truth(Some(decides)),
@@ -612,9 +681,9 @@ impl Calculation<'_> {
                 ty => ty,
             };
             let item = missing(&ty, 1, "an item")?;
-            let left_out = self.left_out.get();
+            let left_out = self.left_out.borrow().clone();
             let made = value(ArrayValue::Single(item));
-            self.left_out.set(left_out);
+            *self.left_out.borrow_mut() = left_out;
             return made.and_then(|x| x.cells().take(&[])).map_err(|_| {
                 let known = "an item, so that the type of its values is known";
                 let of = phrase!["the array of ", Operator::Map];
@@ -640,7 +709,8 @@ impl Calculation<'_> {
             return !matches!(e, Logic::Array(_)) || !e.reads_element(0);
         };
         let by_item = match (self.reading_of_one(e), op) {
-            (Reading::Items, O::Replace | O::ReplaceMatches | O::ParseDate) => 1,
+            (Reading::Items, O::Replace | O::ReplaceMatches) => 1,
+            (Reading::Items, O::ParseDate | O::ParseLogical | O::ParseInstant) => 1,
             (Reading::Items, O::ExtractMatch | O::ExtractPart) => 1,
             (Reading::Items, _) => args.len(),
             (Reading::Test(n), _) => n,

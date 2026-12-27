@@ -140,6 +140,9 @@ pub(crate) fn cell_options(mut options: ReadTableOptions, a: &Arguments) -> Read
     if let Some(f) = a.string("format").and_then(Format::from_name) {
         options = options.format(f);
     }
+    if let Some(h) = a.logical("header") {
+        options = options.header(h);
+    }
     if let Some(d) = a.string("delimiter") {
         options = options.delimiter(d);
     }

@@ -59,7 +59,7 @@ fn comparisons<'a>(e: &'a ParsedExpr, out: &mut Vec<(&'a ParsedExpr, &'a ParsedE
     }
 }
 
-/// The column, the operator, and the constants of `age > 65`, `65 < age`, and
+/// The column or the item, the operator, and the constants of `age > 65`, `65 < age`, and
 /// `site in ["A", "B"]`. Texts are compared by `==`, `!=`, and `in` alone, since the
 /// order of the texts of a column depends on its type. A text that begins with a digit can
 /// be a date, which two texts can write.
@@ -71,7 +71,12 @@ fn compared(e: &ParsedExpr) -> Option<(&ParsedExpr, Operator, &[ParsedExpr])> {
     let [a, b] = &**args else {
         return None;
     };
-    let is_column = |e: &ParsedExpr| matches!(e.kind(), ParsedExprKind::Path(_));
+    let is_column = |e: &ParsedExpr| {
+        matches!(
+            e.kind(),
+            ParsedExprKind::Path(_) | ParsedExprKind::Element(_)
+        )
+    };
     let (column, op, constants) = match op {
         O::In if is_column(a) => (a, O::In, b.operands()),
         op if is_comparison(*op) && is_column(a) => (a, *op, std::slice::from_ref(b)),

@@ -94,8 +94,8 @@ impl RowsKept {
         for (word, bits) in self.words.iter().enumerate() {
             let count = u64::from(bits.count_ones());
             if left < count {
-                let rows = (0..64).filter(|bit| bits >> bit & 1 == 1);
-                let bit = rows.skip(left as usize).next().unwrap_or(0);
+                let mut rows = (0..64).filter(|bit| bits >> bit & 1 == 1);
+                let bit = rows.nth(left as usize).unwrap_or(0);
                 return word as u64 * 64 + bit;
             }
             left -= count;

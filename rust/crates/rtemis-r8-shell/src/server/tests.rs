@@ -10,6 +10,8 @@ use gen_lsp_types::{
     TextDocumentItem, VersionedTextDocumentIdentifier,
 };
 
+use serde_json::Value as Json;
+
 use super::*;
 
 /// Runs `run`, whose panic ends the test.
@@ -215,6 +217,9 @@ fn every_token_has_its_color_also_beside_an_error() {
     assert_eq!(block, r#"{"data":[0,0,8,2,0,0,17,1,3,0,1,11,1,3,0]}"#);
     let called = of("labs |> head(5)");
     assert_eq!(called, r#"{"data":[0,8,4,1,0,0,5,1,3,0]}"#);
+    // The name of an item, where it is given and where it is read.
+    let named = of("any(x, |v| v)");
+    assert_eq!(named, r#"{"data":[0,0,3,1,0,0,8,1,6,0,0,3,1,6,0]}"#);
 }
 
 /// The request for the fixes of `text` at `mark`, for `only` these kinds.
@@ -442,8 +447,11 @@ fn completed(text: &str) -> Vec<String> {
 fn a_completion_takes_the_names_that_the_file_binds_before() {
     let read = "labs = read_table(\"labs.csv\")\nlow = $\n";
     for (line, expected) in [
-        ("la‸", &["labs"][..]),
-        ("x = l‸", &["x = labs", "x = low", "x = draw_line($0)"]),
+        ("la‸", &["labs", "last($0)"][..]),
+        (
+            "x = l‸",
+            &["x = labs", "x = low", "x = last($0)", "x = length($0)"],
+        ),
         ("filter(l‸)", &["filter(labs)", "filter(low)"]),
         ("labs |> fil‸", &["labs |> filter($0)"]),
         ("labs |> fil‸(crp > 1)", &["labs |> filter(crp > 1)"]),
@@ -486,7 +494,7 @@ fn a_completion_takes_the_names_that_the_file_binds_before() {
     let detail = list.items[0].detail.as_deref();
     let about = "The date of the last change, such as \"2026-12-26\".";
     assert_eq!(detail, Some(about));
-    assert_eq!(completed("é = 1\n日😀 # \"\nlow = 1\nlo‸"), ["low"]);
+    assert_eq!(completed("é = 1\n日😀 # \"\nlow = 1\nlo‸")[..1], ["low"]);
 }
 
 #[test]
@@ -520,7 +528,7 @@ fn the_help_stands_beside_a_function_and_in_its_call() {
     assert_eq!((start, end), (18, 28));
     let (help, ..) = shown("read_‸table(\"labs.csv\")", true).expect("a help");
     assert!(
-        help.contains("[All 16 arguments](command:r8.openHelp?"),
+        help.contains("[All 17 arguments](command:r8.openHelp?"),
         "{help}"
     );
     assert!(help.contains("<td align=\"right\">"), "{help}");
@@ -1041,8 +1049,84 @@ fn a_mistake_that_runs_is_a_warning() {
 fn the_list_of_functions_begins_with_the_forms() {
     let page = super::help::list(crate::Session::new().function_helps());
     let (_, rest) = page.split_once("<section>").expect("a section");
-    let (forms, functions) = rest.split_once("</section>").expect("its end");
-    assert_eq!(forms.matches("<tr>").count(), 8);
+    let (forms, functions) = rest.rsplit_once("</section>").expect("its end");
+    let count = crate::syntax::FORMS.len() + crate::syntax::DIFFERENCES.len();
+    assert_eq!(forms.matches("<tr>").count(), count);
     assert!(!forms.contains("<h2>") && !forms.contains("<p>"), "{forms}");
     assert!(functions.contains("<h2>Functions</h2>"));
+}
+
+/// `r8/check` gives the faults and the types of a text beside the open documents, and no cell of a
+/// file, no level of a factor, and nothing of a sensitive column but its name and type.
+#[test]
+fn a_check_gives_faults_and_types_and_no_value() {
+    let folder = std::env::temp_dir().join(format!("r8-check-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let path = |name: &str| crate::tests::path_text(folder.join(name));
+    std::fs::write(
+        folder.join("cells.csv"),
+        "id,arm,ward\n".to_string() + &"mark1,mark2,mark3\nmark4,mark5,mark6\n".repeat(9),
+    )
+    .expect("a file");
+    let write = format!(
+        "read_table(\"{}\", categorical_text_max_levels = 9) |> set(sensitive = {{ward: true}}) \
+         |> write(\"{}\")",
+        path("cells.csv"),
+        path("types.r8d")
+    );
+    let ran = crate::Session::new().run(&write, &mut crate::Transcript::default());
+    ran.unwrap_or_else(|f| panic!("{write}: {}", f.error.headline));
+
+    let mut local = Local::new(unguarded);
+    let mut ask = |message: Json| {
+        let mut told = Vec::new();
+        let taken = local.take(&message.to_string(), &mut |m| told.push(m));
+        taken.expect("a message");
+        told.join("\n")
+    };
+    ask(
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "capabilities": {}, "initializationOptions": {"readColumns": true}}}),
+    );
+    let text = format!(
+        "cells = read_table(\"{}\")\ntypes = read(\"{}\")\n\
+         types |> filter(arm == \"other\" && ward == \"other\")\n\
+         types |> filter(ward == 1)\ntypes |> filter(armm == \"other\")\n\
+         types |> set({{ward: \"other\"}}) |>\n  summarize({{n: n()}}, by = arm)\n\
+         cells |> set({{arm: ward + 1}})\ntypes |> mutate({{a: 1}})",
+        path("cells.csv"),
+        path("types.r8d")
+    );
+    let check = json!({"jsonrpc": "2.0", "id": 2, "method": "r8/check", "params": {
+        "textDocument": {"uri": "file:///a.r8", "languageId": "r8", "version": 0, "text": text}}});
+    let mut told = ask(check.clone());
+    // The files are read beside the answers.
+    for _ in 0..200 {
+        if told.contains("armm") && told.contains("? rows × 3 columns") {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+        told = ask(check.clone());
+    }
+    std::fs::remove_dir_all(&folder).expect("the folder");
+    assert!(!told.contains("mark"), "{told}");
+    let answer: Json = serde_json::from_str(&told).expect("one answer");
+    let answer = &answer["result"];
+    let faults = answer["faults"].as_array().expect("the faults");
+    let lines: Vec<_> = faults.iter().map(|f| f["line"].as_u64()).collect();
+    assert_eq!(lines, [Some(5), Some(9)], "{answer}");
+    let message = faults[1]["message"].as_str().expect("a message");
+    assert!(
+        message.contains("Suggestion: types |> set({a: 1})"),
+        "{message}"
+    );
+    let types = &answer["statements"][1];
+    assert_eq!(types["name"], "types");
+    assert_eq!(types["n_columns"], 3);
+    let arm = json!({"name": "arm", "type": "factor (2 levels)"});
+    assert_eq!(types["columns"][1], arm, "{types}");
+    let summary = &answer["statements"][5];
+    assert_eq!([&summary["from_line"], &summary["to_line"]], [6, 7]);
+    // The text is no open document, whose names the prompt would complete.
+    assert!(local.script_names().is_empty());
 }

@@ -536,6 +536,15 @@ impl Numbers {
     }
 }
 
+/// The type of the cells of a column that are not missing, for a column declared as the
+/// option of a type; the type itself for another.
+pub(crate) fn without_option(ty: &crate::ir::FieldType) -> &crate::ir::FieldType {
+    match ty {
+        crate::ir::FieldType::Option { inner } => inner,
+        ty => ty,
+    }
+}
+
 /// The problem of a computed column named `name` of the type `computed` that
 /// replaces a column of the type `held`, where the two differ in kind, such
 /// as a double that replaces an integer: a replaced column keeps its type, and
@@ -543,8 +552,10 @@ impl Numbers {
 /// The kind of a computed column is static, so `numbers`, where its numbers come
 /// from, decides whether the column stores them, and their values do not: a
 /// double column stores integers of the rows and constants that mark no kind, and
-/// an integer column stores whole constants that mark no kind. The levels of
-/// either type are withheld where the column is `sensitive`. `None` where the
+/// an integer column stores whole constants that mark no kind. A column whose type
+/// states its levels stores each computed text as the level that it names, and the check
+/// of its cells refuses another text; a column of any levels takes no text. The levels
+/// of either type are withheld where the column is `sensitive`. `None` where the
 /// kinds are the same or the column stores the numbers.
 pub fn computed_type_problem(
     name: &str,
@@ -558,7 +569,11 @@ pub fn computed_type_problem(
     if a.is_none() || b.is_none() || a == b {
         return None;
     }
+    let states_levels = matches!(without_option(held), crate::ir::FieldType::Factor { .. });
     match (a, b, numbers) {
+        (Some(ColumnKind::Factor { .. }), Some(ColumnKind::Character), _) if states_levels => {
+            return None;
+        }
         (Some(ColumnKind::Double), Some(ColumnKind::Integer), Numbers::Data | Numbers::Whole)
         | (Some(ColumnKind::Integer), Some(ColumnKind::Double), Numbers::Whole) => return None,
         _ => {}

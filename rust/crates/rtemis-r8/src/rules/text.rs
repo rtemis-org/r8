@@ -46,7 +46,7 @@ use crate::ir::logic::RESULT;
 use crate::ir::{Closure, Element, FieldPath, Logic, Operator, Spelling};
 use crate::problem::{Neutral, Notation, SUGGESTED, Syntax};
 use crate::rules::spelling::{self, Form};
-use rtemis_r8_parser::named_argument;
+use rtemis_r8_parser::named_arguments;
 
 /// The text of `e` in the host-neutral syntax.
 pub fn text(e: &Logic) -> String {
@@ -588,13 +588,13 @@ impl Writer<'_> {
         t
     }
 
-    /// The arguments `args` of a call of `op`, the one that every call names after its name.
+    /// The arguments `args` of a call of `op`, those that every call names after their names.
     fn arguments(&self, op: Operator, args: &[Logic]) -> Vec<String> {
         let mut parts: Vec<String> = args.iter().map(|x| self.write(x)).collect();
-        if let Some((name, before)) = named_argument(op)
-            && let Some(own) = parts.get_mut(before)
-        {
-            *own = format!("{name} = {own}");
+        if let Some((names, before)) = named_arguments(op) {
+            for (name, own) in names.iter().zip(parts.iter_mut().skip(before)) {
+                *own = format!("{name} = {own}");
+            }
         }
         parts
     }
@@ -689,9 +689,9 @@ impl Writer<'_> {
                         Some(n) => format!("-({n})"),
                         None => format!("-{}", self.operand(&args[0], *op, Form::Prefix, false)),
                     },
-                    // `group`, `date_format`, and `coefficient` have their names in every
+                    // `group`, `date_format`, and the like have their names in every
                     // notation.
-                    (op, _) if named_argument(*op).is_some() => {
+                    (op, _) if named_arguments(*op).is_some() => {
                         let name = self.s.spelling(*op, Form::Function).unwrap_or_default();
                         format!("{name}({})", self.arguments(*op, args).join(", "))
                     }

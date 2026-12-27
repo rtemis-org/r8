@@ -29,7 +29,7 @@ use super::compile::{
     ArgValue, CallArg, Cell, Expr, Op, RowScope, Rows, RuleError, compile_rows, declared_cell,
     has_value_of_each_row,
 };
-use super::correlation::{Coefficient, Correlated, correlation};
+use super::correlation::{Coefficient, correlation_of};
 use super::diagnose::{Diagnosis, ValueRead, is_comparison, reads_any, shown_scalar};
 use super::eval::{
     INTEGER_MAX, Scalar, extreme, floor_div, floored_mod, median, one_or, power_of,
@@ -45,6 +45,7 @@ use super::sums::SumBatch;
 use super::{Shown, TypeLookup};
 use crate::access::{Access, Factor, MISSING_ANSWER, Read, Table, TextTest, is_na_real};
 use crate::canonical::{civil_datetime_text, date_text, datetime_text};
+use crate::civil::Zone;
 use crate::emit::number_text;
 use crate::ir::{FieldType, Logic, RuleDef, TableDef};
 use crate::math::{cube, fourth_power, is_beyond_exact_products};
@@ -90,7 +91,7 @@ const EXACT_STATES: usize = 1 << 16;
 pub(super) const MISSING: u8 = 1;
 /// The cause of each state of a cell without a value: none for a cell with a
 /// value and for a missing one, and the cause of each error.
-pub(super) const CAUSES: [Option<Undefined>; 11] = [
+pub(super) const CAUSES: [Option<Undefined>; 17] = [
     None,
     None,
     Some(Undefined::DivisionByZero),
@@ -102,6 +103,12 @@ pub(super) const CAUSES: [Option<Undefined>; 11] = [
     Some(Undefined::NotNumber),
     Some(Undefined::EmptyText),
     Some(Undefined::NotDate),
+    Some(Undefined::NotLogical),
+    Some(Undefined::NotDateTime),
+    Some(Undefined::LacksOffset),
+    Some(Undefined::HasOffset),
+    Some(Undefined::SkippedReading),
+    Some(Undefined::RepeatedReading),
 ];
 const ZERO_STATE: u8 = 2;
 const ROOT_STATE: u8 = 3;
@@ -3234,13 +3241,18 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     }
 
     /// `cor()` of the operands `x`, `y`, and the name of a coefficient other than
-    /// Pearson's, over the rows of each group or of the table ([`correlation()`]). A
+    /// Pearson's, over the rows of each group or of the table ([`correlation_of()`]). A
     /// correlation that does not exist, of fewer than two rows or of equal numbers, is
     /// missing.
     fn correlation(&self, operands: &[Expr], skip: bool) -> Result<Aggregated, RowsNotEvaluated> {
         let g = self.group_count();
         let mut states: Vec<u8> = try_zeros(g, STATES)?;
-        let mut read = |e: &Expr| -> Result<Vec<f64>, RowsNotEvaluated> {
+        let mut read = |e: &Expr| -> Result<Cow<'_, [f64]>, RowsNotEvaluated> {
+            if let Expr::Cell(k) = e
+                && let Some(x) = self.doubles(*k)
+            {
+                return Ok(Cow::Borrowed(&x[..self.rows]));
+            }
             let mut out = try_with_capacity(self.rows, STATES)?;
             for lo in (0..self.rows).step_by(BLOCK) {
                 crate::progress::tick_block();
@@ -3260,7 +3272,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     });
                 }
             }
-            Ok(out)
+            Ok(Cow::Owned(out))
         };
         self.over_groups.set(false);
         let (x, y) = (read(&operands[0])?, read(&operands[1])?);
@@ -3269,8 +3281,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             _ => Coefficient::default(),
         };
         let of = |x: &[f64], y: &[f64], threads: usize| -> Result<f64, MemoryRefusal> {
-            let of = |x| Correlated::new(Cow::Borrowed(x), coefficient, threads);
-            let made = correlation(&of(x)?, &of(y)?, coefficient, skip, threads)?;
+            let made = correlation_of(x, y, coefficient, skip, threads)?;
             Ok(made.value.unwrap_or(NA_NUMBER))
         };
         let mut values = match self.groups.as_deref() {
@@ -3773,6 +3784,35 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 let (days, states) = self.number_of_text(e, &args[0], lo, hi, day)?;
                 let days = days.into_iter().map(|day| day as i64).collect();
                 Ok(Block::Time(days, states, Instant::Date))
+            }
+            Op::ParseInstant | Op::ParseCivilDatetime => {
+                let zone = match args.get(1) {
+                    Some(Expr::Lit(Scalar::Zone(zone))) => Some(&**zone),
+                    _ => None,
+                };
+                let (read, instant): (fn(&str, Option<&Zone>) -> _, _) = match op {
+                    Op::ParseInstant => (super::read_text::instant, Instant::DateTime),
+                    _ => (|t, _| super::read_text::civil(t), Instant::Civil),
+                };
+                // A double holds every microsecond of the range of a date-time.
+                let micros = |t: &str| read(t, zone).map(|m: i64| m as f64);
+                let (times, states) = self.number_of_text(e, &args[0], lo, hi, micros)?;
+                let times = times.into_iter().map(|t| t as i64).collect();
+                Ok(Block::Time(times, states, instant))
+            }
+            Op::ParseLogical => {
+                let words = match args.get(1) {
+                    Some(Expr::Lit(Scalar::LogicalStrings(words))) => Some(&**words),
+                    _ => None,
+                };
+                let read = |t: &str| super::read_text::logical(t, words).map(f64::from);
+                let (read, states) = self.number_of_text(e, &args[0], lo, hi, read)?;
+                let state = |i: usize| states.as_ref().map_or(0, |s| s[i]);
+                let of = |(i, x): (usize, f64)| match state(i) {
+                    0 => u8::from(x == 1.0),
+                    s => logical_of_state(s),
+                };
+                Ok(Block::Bool(read.into_iter().enumerate().map(of).collect()))
             }
             Op::Trim | Op::ToLowercase | Op::ToUppercase => {
                 self.changed(e, Change::Of(op), one(0)?, None, n)

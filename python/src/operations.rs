@@ -419,6 +419,34 @@ impl Table {
         })
     }
 
+    /// The table whose categorical or text column `column` has the levels `levels`, in
+    /// order.
+    #[pyo3(signature = (column, levels = None))]
+    fn set_levels<'py>(
+        &self,
+        py: Python<'py>,
+        column: &str,
+        levels: Option<Vec<String>>,
+    ) -> PyResult<Made<'py>> {
+        self.made(py, |x| {
+            let levels = levels.as_deref().map(texts);
+            x.set_levels(column, levels.as_deref(), &Settings::default())
+        })
+    }
+
+    /// The table whose levels `old` of the column `column` are named `new`, pairwise.
+    fn rename_levels<'py>(
+        &self,
+        py: Python<'py>,
+        column: &str,
+        old: Vec<String>,
+        new: Vec<String>,
+    ) -> PyResult<Made<'py>> {
+        self.made(py, |x| {
+            x.rename_levels(column, &texts(&old), &texts(&new), &Settings::default())
+        })
+    }
+
     /// The table as one of the type `type`; `reorder_levels` puts the levels of a
     /// factor in the declared order, and `convert_zones` gives date-times the
     /// declared zone at the same instants, each refused otherwise.

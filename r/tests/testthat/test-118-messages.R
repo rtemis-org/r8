@@ -1715,7 +1715,9 @@ test_that("an index, an expression, and an altered object name what is at fault"
     paste0(
       "`bmi` has no value in 1 row. [expression_no_value]\n",
       "    Expected: a value in every row\n",
-      "    Received: division by zero in row 2"
+      "    Received: division by zero in row 2\n",
+      "  Suggestion: to give a missing value in place of division by zero, ",
+      "write `if (height == 0L) NA else weight / height`"
     )
   )
   # In a summary, the group is named by its keys.

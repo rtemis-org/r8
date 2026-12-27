@@ -6,12 +6,12 @@ use super::results::table;
 use super::{Error, Settings, Table};
 use crate::access::ColumnFacts;
 use crate::diagnostic::call::{CallExpr, call, expression};
-use crate::ir::{Closure, FieldPath, Logic, Operator, build};
+use crate::ir::{Closure, Element, FieldPath, Logic, Operator, Spelling, build};
 use crate::metadata::TableMetadata;
 use crate::rules::calc::NotComputed;
-use crate::rules::fault::{Part, Phrase, code, expr, names, phrase};
+use crate::rules::fault::{Part, Phrase, expr, names, phrase};
 use crate::rules::shapes::{ArrayShape, shape_of};
-use crate::rules::{Among, Fault, RuleError, Shape};
+use crate::rules::{Among, Fault, ItemsMissing, RuleError, Shape};
 
 /// The function, by its qualified name.
 const MAP: &str = "R8::map";
@@ -21,8 +21,9 @@ const NAMED: usize = 3;
 
 impl Table {
     /// `(table, function, settings) -> (table, left out)`: a column for each column of the
-    /// table, of its name, that holds the value of `function` for it, and the number of
-    /// cells that a `filter()` in the function leaves out because its condition is missing.
+    /// table, of its name, that holds the value of `function` for it, and the
+    /// cells that each `filter()` in the function leaves out because its condition is
+    /// missing.
     ///
     /// The element of `function` is a column, an array, and every other name in it is a
     /// column of the table. The result has the rows of the function's value: one row for
@@ -57,8 +58,21 @@ impl Table {
         &self,
         function: &Closure,
         settings: &Settings,
-    ) -> Result<(Table, usize), Error> {
+    ) -> Result<(Table, Vec<ItemsMissing>), Error> {
+        let element = Element::new(0, &[] as &[&str], function.written().clone());
         let made = self.mapped(function.body(), function.written().name(), settings);
+        let made = made.map(|(t, mut left_out)| {
+            // The conditions name the element, which stands for each column.
+            if let Ok(element) = element {
+                let element = Logic::Element(Box::new(element));
+                for (x, column) in &mut left_out {
+                    x.condition = x.condition.replaced(column, &element);
+                }
+            }
+            let mut all = Vec::new();
+            left_out.into_iter().for_each(|(x, _)| x.added_to(&mut all));
+            (t, all)
+        });
         made.map_err(|why| TableError::from(why).of_call(MAP, self))
     }
 
@@ -67,7 +81,7 @@ impl Table {
         f: &Logic,
         element: &str,
         settings: &Settings,
-    ) -> Result<(Table, usize), Error> {
+    ) -> Result<(Table, Vec<(ItemsMissing, Logic)>), Error> {
         let rows = self.mapped_rows(f, element)?;
         let sensitive = self.sensitive_places();
         let is_sensitive = |i: usize| sensitive.binary_search(&i).is_ok();
@@ -79,20 +93,21 @@ impl Table {
         let read: Vec<_> = (read.iter())
             .map(|(name, i)| (&**name, ArrayValue::Array(self.columns()[*i].clone())))
             .collect();
-        let mut left_out = 0;
+        let mut left_out = Vec::new();
         let mut columns = Vec::with_capacity(self.columns().len());
         let mut metadata = TableMetadata::builder(self.columns().len());
         let mut refused = Vec::new();
         for (i, (name, x)) in self.names().iter().zip(self.columns()).enumerate() {
-            let column = path(name).and_then(|of| f.with_element(&of));
-            let e = column.expect("a function whose shape is checked");
+            let of = path(name).expect("the name of a column");
+            let e = f.with_element(&of);
+            let e = e.expect("a function whose shape is checked");
             let x = ArrayValue::Array(x.clone());
             let mut values = vec![(name, &x)];
             values.extend(read.iter().map(|(n, x)| (*n, x)));
             let sensitive = reads_sensitive || is_sensitive(i);
             match ArrayValue::calculated(&e, &values, sensitive, settings) {
                 Ok((made, n)) if refused.is_empty() => {
-                    left_out += n;
+                    left_out.extend(n.into_iter().map(|x| (x, of.clone())));
                     let made = made.into_cells();
                     let facts = ColumnFacts {
                         sensitive,
@@ -182,9 +197,21 @@ impl Table {
         let Fault::Wrong { hint: Some(h), .. } = *why.fault else {
             return None;
         };
-        let mut hint = phrase!["name the column with ", code(&format!("|{own}|")), "; "];
-        hint.0.extend(h.0);
-        Some(hint)
+        // Each call that the hint shows stands in the function, `|col| any(col, .x > 2)`.
+        let (of, spelling) = (path(&own)?, Spelling::of(&own));
+        let element = Element::new(0, &[] as &[&str], spelling.clone()).ok()?;
+        let element = Logic::Element(Box::new(element));
+        let named = |part| match part {
+            Part::Expr(x) => {
+                let body = x.replaced(&of, &element);
+                expr(&Logic::Closure(Box::new(Closure::new(
+                    spelling.clone(),
+                    body,
+                ))))
+            }
+            part => part,
+        };
+        Some(Phrase(h.0.into_iter().map(named).collect()))
     }
 
     /// The one refusal of the columns `refused`, each at its place with why the function

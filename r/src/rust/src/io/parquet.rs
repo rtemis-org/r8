@@ -112,7 +112,9 @@ fn read_parquet(
                     }) => {
                         return Ok(parquet_refusal(e, label));
                     }
-                    Err(e) => return not_kept(e, &header, &specs, label, &mut memory, rows),
+                    Err(e) => {
+                        return not_kept(e, &header, &specs, label, &mut memory, rows, None);
+                    }
                 }
             }
         };
@@ -143,6 +145,7 @@ fn read_parquet(
             &mut memory,
             rows,
             of_rows,
+            None,
         )
     })
 }

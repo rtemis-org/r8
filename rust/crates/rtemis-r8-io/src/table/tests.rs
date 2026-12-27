@@ -5,7 +5,7 @@ use rtemis_r8::ir::build;
 use rtemis_r8::ir::{ColumnDef, FieldDef, FieldType, TableDef, TypeDef};
 use rtemis_r8::memory::MemoryLimit;
 use rtemis_r8::name::{Name, QualifiedName};
-use rtemis_r8::problem::{Neutral, ValuesHidden};
+use rtemis_r8::problem::{Neutral, RSyntax, ValuesHidden};
 use rtemis_r8::registry::Registry;
 use rtemis_r8::table::owned::OwnedView;
 
@@ -228,6 +228,47 @@ fn a_refusal_withholds_the_texts_of_a_sensitive_column() {
             .render(&hidden)
             .contains("secret")
     );
+}
+
+/// The character between the cells is found and stated, and one that the call states is not
+/// searched.
+#[test]
+fn a_csv_file_is_read_by_the_delimiter_that_its_first_lines_show() {
+    let dir = Dir::new("delimiter");
+    let path = dir.file("labs.csv", "id;crp;note\na;0,3;\"b; c\"\nb;1,5;d\n");
+    let (made, notes) = read(&path, None, options()).unwrap();
+    assert_eq!(names(&made), ["id", "crp", "note"]);
+    let said = notes.diagnostics(&RSyntax);
+    assert_eq!(said[0].code, "delimiter_found");
+    let line = "The cells are separated by semicolons (`delimiter = \";\"`).";
+    assert!(said[0].headline.ends_with(line), "{}", said[0].headline);
+    let stated = read(&path, None, options().delimiter(";")).unwrap();
+    assert_eq!(stated.0, made);
+    let stated = stated.1.diagnostics(&RSyntax);
+    assert!(stated.iter().all(|d| d.code != "delimiter_found"));
+    let start = read_table_start(&path, &options(), 16).unwrap().table;
+    assert_eq!(names(&start), names(&made));
+
+    let two = dir.file("two.csv", "a,b;c\n1,5;2\n");
+    let refused = read(&two, None, options()).unwrap_err();
+    let refused = refused.diagnostic(&RSyntax);
+    assert_eq!(refused.code, "delimiter_unclear");
+    assert_eq!(
+        refused.detail.as_deref(),
+        Some(
+            "  line 1 has 2 cells between commas: \"a\", \"b;c\"\n  \
+             line 1 has 2 cells between semicolons: \"a,b\", \"c\""
+        )
+    );
+    assert_eq!(refused.suggestions.len(), 2);
+    assert_eq!(
+        names(&read(&two, None, options().delimiter(",")).unwrap().0),
+        ["a", "b;c"]
+    );
+    // A tab stands between the cells of a TSV file, and a comma between those that a
+    // descriptor describes.
+    let tsv = dir.file("a.tsv", "a;b\n1;2\n");
+    assert_eq!(names(&read(&tsv, None, options()).unwrap().0), ["a;b"]);
 }
 
 /// What a file is that is not read, each by its code.
@@ -1092,7 +1133,6 @@ fn condition(text: &str) -> Logic {
 }
 
 /// The text of the message of the rows whose condition is missing.
-#[cfg(feature = "parquet")]
 fn rows_missing(notes: &Notes) -> Option<String> {
     let note = notes.rows_missing.as_ref()?;
     Some(note.record(&Neutral).headline)
@@ -1359,4 +1399,46 @@ fn a_condition_reads_a_described_file() {
         assert_eq!(y.type_name(), x.type_name(), "{name}");
         assert_eq!(y.metadata(), filtered.metadata(), "{name}");
     }
+}
+
+/// A first line that looks like a row is refused with both calls, which read the file.
+#[test]
+fn a_first_line_that_looks_like_a_row_needs_the_header_stated() {
+    let dir = Dir::new("header");
+    let path = dir.file("visits.csv", "p01,63\np02,41\n");
+    let refused = read(&path, None, options())
+        .unwrap_err()
+        .diagnostic(&RSyntax);
+    assert_eq!(refused.code, "header_unclear");
+    let detail = refused.detail.unwrap_or_default();
+    assert_eq!(detail, "  line 1: p01,63\n  line 2: p02,41");
+    assert_eq!(refused.suggestions.len(), 2);
+    let (rows, notes) = read(&path, None, options().header(false)).unwrap();
+    assert_eq!((names(&rows), rows.rows()), (vec!["x_1", "x_2"], 2));
+    assert!(notes.is_empty());
+    let (row, _) = read(&path, None, options().header(true)).unwrap();
+    assert_eq!((names(&row), row.rows()), (vec!["p01", "63"], 1));
+    // The columns that the call names are those of the first line.
+    let (chosen, _) = read(&path, None, options().columns(["63"])).unwrap();
+    assert_eq!(chosen.rows(), 1);
+    // The start of the file is refused as the whole is.
+    assert!(read_table_start(&path, &options(), 14).is_err());
+    let start = read_table_start(&path, &options().header(false), 14).unwrap();
+    assert_eq!(names(&start.table), ["x_1", "x_2"]);
+}
+
+/// The notes state a file of one line and the columns whose form a read leaves as text.
+#[test]
+fn the_notes_state_what_a_read_leaves() {
+    let dir = Dir::new("left");
+    let codes = |name: &str, text: &str| {
+        let (_, notes) = read(&dir.file(name, text), None, options()).unwrap();
+        let said = notes.diagnostics(&RSyntax);
+        said.into_iter().map(|d| d.code).collect::<Vec<_>>()
+    };
+    assert_eq!(codes("one.csv", "id,crp\n"), ["header_only"]);
+    assert_eq!(
+        codes("left.csv", "id;crp;visit\na;0,3;31/12/2024\n"),
+        ["delimiter_found", "read_as_text", "read_as_text"]
+    );
 }

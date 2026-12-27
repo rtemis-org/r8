@@ -15,6 +15,7 @@
 //! assert_eq!(out.text(), "cutoff: 10\n10\n");
 //! ```
 
+mod arrays;
 #[cfg(feature = "documents")]
 mod banner;
 mod block;
@@ -39,6 +40,7 @@ mod methods;
 mod output;
 #[cfg(feature = "program")]
 mod page;
+mod parameters;
 mod possible;
 mod records;
 mod refusal;

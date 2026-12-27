@@ -10,15 +10,17 @@ use rtemis_r8::name::{QualifiedName, is_identifier};
 use rtemis_r8::problem::Notation;
 use rtemis_r8::rules::each::{ARGUMENTS, ArgumentTakes};
 use rtemis_r8::rules::operand_counts;
-use rtemis_r8::table::owned::OwnedColumn;
+use rtemis_r8::table::owned::{ArrayValue, OwnedColumn};
 use rtemis_r8_lang::{SourceSpan, StatementKind, parse};
 use rtemis_r8_parser::{
-    Form, Mode, Operator, Token, Tokens, is_expression_function, is_na_rm_allowed, r8_spelling,
+    Form, Mode, Operator, Token, Tokens, is_expression_function, is_na_rm_allowed, r8_function,
+    r8_spelling,
 };
 
 use crate::Transcript;
-use crate::call::{FUNCTIONS, Takes, first_position};
+use crate::call::{FUNCTIONS, MAP, Takes, first_position};
 use crate::help::FunctionHelp;
+use crate::parameters::{Parameters, ends_value};
 use crate::remove::REMOVE;
 use crate::session::{Run, SYNTAX, Session};
 use crate::value::{Table, Value};
@@ -48,6 +50,24 @@ struct Open {
     pipe: Option<usize>,
 }
 
+/// What a menu says of the item that a function reads.
+const ITEM: &str = "the item that the function reads";
+
+/// The functions around the end of `text`; `None` where it has a token that r8 lacks.
+fn parameters(text: &str) -> Option<Parameters> {
+    let mut tokens = Tokens::new(text, Mode::Statements).ok()?;
+    let mut found = Parameters::default();
+    let mut before = Token::LineEnd;
+    loop {
+        let (token, _) = tokens.next();
+        if matches!(token, Token::End) {
+            return Some(found);
+        }
+        found.read(&before, &token);
+        before = token;
+    }
+}
+
 enum Within {
     /// The statement, a list, or parentheses in a calculation.
     Value,
@@ -69,6 +89,18 @@ struct OpenFunction {
     operands: usize,
     /// Whether the call has an argument with a name, after which no other comes.
     is_named: bool,
+}
+
+impl Within {
+    /// Whether the argument at the cursor is a function of an item: the second one of
+    /// `any()`, `all()`, `map()`, and `filter()`. A condition of `filter()` over a table
+    /// reads columns.
+    fn takes_function(&self) -> bool {
+        match self {
+            Within::Function(f) => ["any", "all"].contains(&&*f.name) && f.operands == 1,
+            _ => false,
+        }
+    }
 }
 
 impl OpenFunction {
@@ -230,13 +262,26 @@ impl Session {
             return Some(steps.map(|f| function(f)).collect());
         }
         // An operator, and no value, follows a value.
-        let is_value = match &last {
-            Token::Name(_) | Token::Number(..) | Token::String(_) | Token::QuotedName(_) => true,
-            t => [")", "]", "}", ".", "::"].iter().any(|p| t.is(p)),
-        };
-        if is_value {
+        if ends_value(&last) {
             return None;
         }
+        // The name of a parameter is the user's own.
+        let parameters = parameters(&text[..start])?;
+        if parameters.is_naming() {
+            return None;
+        }
+        let named: Vec<&str> = parameters.names().rev().collect();
+        // The items that the functions at the cursor read, the innermost first; `depth` is
+        // the number of the functions, of which one at most has no name.
+        let items = |depth: usize| -> Found {
+            let unnamed = (depth > named.len()).then(|| ".x".to_string());
+            let names = unnamed.into_iter().chain(named.iter().map(|n| bare(n)));
+            names.map(|n| (n, ITEM.to_string())).collect()
+        };
+        let depth = open.iter().filter(|o| o.of.takes_function()).count();
+        let begins_function = open
+            .last()
+            .is_some_and(|o| o.of.takes_function() && text[o.start..start].trim().is_empty());
         let place = open.iter().rposition(|o| matches!(o.of, Within::Call(_)));
         let Some(place) = place else {
             // `mean([1, missing], skip_missing = true)`, a calculation without a table.
@@ -247,12 +292,22 @@ impl Session {
             }) = open.last()
             {
                 let begins = text[*from..start].trim().is_empty();
-                let held = self.held(Value::is_constant);
-                return (!in_string).then(|| if begins { f.go_on(held) } else { held });
+                let mut found = self.over_values(items(depth), typed);
+                if begins_function {
+                    found = as_functions(found);
+                }
+                return (!in_string).then(|| if begins { f.go_on(found) } else { found });
+            }
+            if open.len() > 1 {
+                let is_value = open.last().is_some_and(|o| matches!(o.of, Within::Value));
+                return (!in_string && is_value).then(|| self.over_values(items(depth), typed));
             }
             let mut found = self.held(|_| true);
             found.extend(FUNCTIONS.iter().map(|f| function(f)));
-            return (!in_string && open.len() == 1).then_some(found);
+            if !typed.is_empty() {
+                found.extend(functions(true));
+            }
+            return (!in_string).then_some(found);
         };
         let Within::Call(call) = &open[place].of else {
             return None;
@@ -272,7 +327,22 @@ impl Session {
                 held.retain(|(n, _)| !call.before.iter().any(|(_, given)| given.trim() == n));
                 held
             }
-            Some(p) => self.of_parameter(call, params, p, inside, begins, typed),
+            Some(p) if !in_string && self.is_function(call, params, p) => {
+                let found = self.over_values(items(depth + 1), typed);
+                match begins || begins_function {
+                    true => as_functions(found),
+                    false => found,
+                }
+            }
+            // The columns of the table, after the items of a function in the condition.
+            Some(p) => {
+                let mut found = if in_string { Vec::new() } else { items(depth) };
+                found.extend(self.of_parameter(call, params, p, inside, begins, typed));
+                match begins_function {
+                    true => as_functions(found),
+                    false => found,
+                }
+            }
             None => Vec::new(),
         };
         if let Some(Open {
@@ -330,6 +400,31 @@ impl Session {
         Some((call.function, call.piped.is_some(), active))
     }
 
+    /// What a calculation over values of the session takes at the cursor: `items`, the
+    /// arrays and single values of the session, and the functions, which wait for the first
+    /// letter.
+    fn over_values(&self, items: Found, typed: &str) -> Found {
+        let mut found = items;
+        found.extend(self.held(Value::is_constant));
+        if !typed.is_empty() {
+            found.extend(functions(true));
+        }
+        found
+    }
+
+    /// Whether the argument `p` of `call` is a function whose bare names are values of the
+    /// session: that of `map()`, and that of `filter()` over an array.
+    fn is_function(&self, call: &OpenCall, params: &[ParamDef], p: &ParamDef) -> bool {
+        match Takes::of(p) {
+            Takes::Function => true,
+            Takes::Condition => call
+                .given(params, "x")
+                .and_then(|t| self.value_of(t))
+                .is_some_and(|v| v.is_constant()),
+            _ => false,
+        }
+    }
+
     /// What the parameter `p` of `call` takes at the cursor: `inside` is the first
     /// bracket that is open in its argument, and `typed` the word at the cursor.
     fn of_parameter(
@@ -360,13 +455,18 @@ impl Session {
             }
             // The functions are many: they wait for the first letter.
             if !typed.is_empty() {
-                found.extend(functions());
+                found.extend(functions(false));
             }
             found
         };
         match (Takes::of(p), inside) {
             (Takes::Table, None) if begins && !in_string => {
-                self.held(|v| matches!(v, Value::Table(_) | Value::Unknown))
+                let takes_array = ["filter", MAP].contains(&&*call.function);
+                self.held(|v| match v {
+                    Value::Table(_) | Value::Unknown => true,
+                    Value::Typed(x) => takes_array && matches!(x, ArrayValue::Array(_)),
+                    _ => false,
+                })
             }
             (Takes::Value, None) if begins && !in_string => self.held(|_| true),
             (Takes::Condition, _) if !in_string => calculation(),
@@ -384,7 +484,7 @@ impl Session {
                     *name = format!("{}: ", bare(name));
                 }
                 if !typed.is_empty() {
-                    found.extend(functions());
+                    found.extend(functions(false));
                 }
                 found
             }
@@ -541,6 +641,15 @@ impl Session {
     /// The table that `text` gives, without its rows: a name, a call, or a
     /// pipeline that reads and writes no file, but as a followed text knows one.
     fn table_of(&self, text: &str) -> Option<Table> {
+        match self.value_of(text)? {
+            Value::Table(t) => Some(t),
+            _ => None,
+        }
+    }
+
+    /// The value that `text` gives, a table without its rows, as
+    /// [`Session::table_of()`] reads it.
+    fn value_of(&self, text: &str) -> Option<Value> {
         let mut words = text.split(|c: char| !c.is_alphanumeric() && c != '_');
         if !self.follows
             && words.any(|w| matches!(w, "read" | "read_table" | "write" | "write_table"))
@@ -562,10 +671,7 @@ impl Session {
         }
         let sink = &mut Transcript::default();
         let mut run = Run::new(text, s.span(), sink);
-        match empty.value(v, &mut run) {
-            Ok(Value::Table(t)) => Some(t),
-            _ => None,
-        }
+        empty.value(v, &mut run).ok()
     }
 }
 
@@ -793,18 +899,41 @@ pub(crate) fn open_word(text: &str) -> Option<(FunctionHelp, Option<usize>)> {
     None
 }
 
-/// The functions of a calculation, and `each()`.
-fn functions() -> Found {
+/// The functions of a calculation over values of the session where `of_values`, and
+/// otherwise of one over a table.
+fn functions(of_values: bool) -> Found {
     let names = Operator::ALL.iter();
     let names = names.filter_map(|op| r8_spelling(*op, Form::Function));
-    // `map()`, `filter()`, and `range()` stand in no calculation over a table.
-    let names = names.filter(|f| is_expression_function(f) && *f != "range");
-    let names = names.chain([EACH]);
+    // `range()` gives two values, and a calculation over a table has no place for them;
+    // `row_number()`, `rownames()`, and `each()` read a table.
+    let is_of_table = |f: &str| ["row_number", "rownames"].contains(&f);
+    let names = names.filter(|f| is_expression_function(f));
+    let names = names.filter(|f| {
+        if of_values {
+            !is_of_table(f)
+        } else {
+            *f != "range"
+        }
+    });
+    let names = names.chain((!of_values).then_some(EACH));
     let about = |f| words::word_of(f).map_or(String::new(), |(_, w)| w.gives.replace('`', ""));
     let mut names: Vec<_> = names.map(|f| (format!("{f}("), about(f))).collect();
     names.sort();
     names.dedup();
     names
+}
+
+/// `found`, in the place of a function of an item, where the name of a function that takes
+/// one operand stands alone: `sqrt`.
+fn as_functions(mut found: Found) -> Found {
+    for (text, _) in &mut found {
+        let op = text.strip_suffix('(').and_then(r8_function);
+        let takes_one = |op| operand_counts(op).is_none_or(|n| n.contains(&1));
+        if op.is_some_and(takes_one) {
+            text.pop();
+        }
+    }
+    found
 }
 
 /// The values of the parameter `p` of `function` where it takes a few, and the files where it
@@ -833,7 +962,8 @@ mod tests {
         let read = format!(
             "labs = read_table(\"{place}/labs.csv\")
              sites = read_table(\"{place}/sites.csv\") |> rename([\"beds\"], [\"n beds\"])
-             cutoff = 10"
+             cutoff = 10
+             doses = [1.5, missing, 4]"
         );
         let read = session.run(&read, &mut Transcript::default());
         read.unwrap_or_else(|f| panic!("{}", f.error.headline));
@@ -845,13 +975,28 @@ mod tests {
 
     #[test]
     fn a_statement_and_a_step_take_a_function() {
-        assert_eq!(at("la‸"), ["labs"]);
-        assert_eq!(at("x = r‸"), ["read(", "read_table(", "remove(", "rename("]);
+        assert_eq!(at("la‸"), ["labs", "last("]);
+        assert_eq!(
+            at("x = r‸"),
+            [
+                "read(",
+                "read_table(",
+                "remove(",
+                "rename(",
+                "rename_levels(",
+                "range(",
+                "rank(",
+                "replace(",
+                "replace_matches(",
+                "round("
+            ]
+        );
         assert_eq!(
             at("labs |> s‸"),
             [
                 "select(",
                 "set(",
+                "set_levels(",
                 "sort(",
                 "summarize(",
                 "draw_scatter(",
@@ -873,7 +1018,7 @@ mod tests {
                 "drop("
             ]
         );
-        assert_eq!(at("labs |> ‸").len(), 24);
+        assert_eq!(at("labs |> ‸").len(), 27);
         assert_eq!(at("labs ‸"), [""; 0]);
         assert_eq!(at("labs |> filter(crp > 1‸"), [""; 0]);
         assert_eq!(at("labs # l‸"), [""; 0]);
@@ -882,7 +1027,10 @@ mod tests {
     /// `type_of()` takes any value, and the functions of tables take a table.
     #[test]
     fn an_argument_of_any_value_takes_every_name() {
-        assert_eq!(at("type_of(‸"), ["labs", "sites", "cutoff", "x = "]);
+        assert_eq!(
+            at("type_of(‸"),
+            ["labs", "sites", "cutoff", "doses", "x = "]
+        );
         assert_eq!(
             at("drop(‸"),
             ["labs", "sites", "x = ", "columns = ", "verbosity = "]
@@ -984,6 +1132,34 @@ mod tests {
         }
     }
 
+    /// A calculation over values of the session takes them, and the functions of
+    /// calculations, `range()` among them. A function of an item takes `.x` or its own name.
+    #[test]
+    fn a_calculation_outside_a_table_takes_values_and_items() {
+        assert_eq!(at("ran‸"), ["range(", "rank("]);
+        assert_eq!(at("y = (dos‸"), ["doses"]);
+        assert_eq!(at("mean(dos‸"), ["doses"]);
+        assert_eq!(at("doses |> filter(‸")[..3], [".x", "cutoff", "doses"]);
+        assert_eq!(at("map(‸")[..3], ["labs", "sites", "doses"]);
+        assert_eq!(at("map(doses, sq‸"), ["sqrt"]);
+        assert_eq!(at("map(doses, 1 + sq‸"), ["sqrt("]);
+        assert_eq!(at("map(labs, ran‸"), ["range", "rank"]);
+        assert_eq!(at("map(doses, |dose‸"), [""; 0]);
+        assert_eq!(at("map(doses, |dose| dos‸"), ["dose", "doses"]);
+        assert_eq!(at("map(doses, |a| ‸")[..2], ["a", "cutoff"]);
+        assert_eq!(
+            at("map(doses, |a| any(doses, ‸")[..3],
+            [".x", "a", "cutoff"]
+        );
+        assert_eq!(at("any(doses, is_miss‸"), ["is_missing"]);
+        assert_eq!(at("labs |> filter(any(‸")[..2], ["id", "site"]);
+        assert_eq!(at("labs |> filter(any(crp, ‸")[..2], [".x", "id"]);
+        assert_eq!(
+            at("labs |> filter(any(crp, |v| v‸ > 1))"),
+            ["visit", "variance(", "is_variant("]
+        );
+    }
+
     /// The columns are those that the steps before the cursor give.
     #[test]
     fn a_calculation_takes_the_columns_of_its_own_table() {
@@ -1021,7 +1197,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            at("labs |> join(sites |> filter(city == \"Oslo\"), by = [site]) |> filter(ci‸"),
+            at("labs |> join(sites |> filter(city == \"Oslo\"), by = [site]) |> filter(cit‸"),
             ["city"]
         );
         assert_eq!(at("labs |> set({log_crp: log(cr‸"), ["crp"]);
@@ -1030,7 +1206,10 @@ mod tests {
         assert_eq!(at("labs |> summarize({n(), medi‸"), ["median("]);
         assert_eq!(at("labs |> summarize({n(), median(cr‸"), ["crp"]);
         assert_eq!(at("labs |> summarize({m: mean(ag‸"), ["age"]);
-        assert_eq!(at("labs |> filter(crp > @‸"), ["labs", "sites", "cutoff"]);
+        assert_eq!(
+            at("labs |> filter(crp > @‸"),
+            ["labs", "sites", "cutoff", "doses"]
+        );
         assert_eq!(at("labs |> filter(crp ‸"), [""; 0]);
         assert_eq!(at("nothing_here |> filter(cr‸"), [""; 0]);
     }

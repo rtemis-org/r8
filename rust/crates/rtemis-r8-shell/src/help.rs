@@ -7,7 +7,7 @@ use rtemis_r8::problem::series;
 
 use rtemis_r8::chart::ChartKind;
 
-use crate::call::{DATA, FUNCTIONS, Takes, is_required};
+use crate::call::{DATA, FUNCTIONS, MAP, Takes, is_required};
 use crate::complete::fit;
 use crate::files;
 use crate::habits::{Habit, habit};
@@ -68,7 +68,7 @@ impl About {
 }
 
 /// The functions, in the order in which a session uses them.
-const HELP: [About; 27] = [
+const HELP: [About; 30] = [
     about(
         "read_table",
         "reads a CSV, TSV, or Parquet file",
@@ -118,6 +118,23 @@ const HELP: [About; 27] = [
         "keeps the rows where a condition is true",
         ["filter(labs, crp > 10)", "labs |> filter(crp > 10)"],
         "A table with the same columns and the rows where the condition is true, in their order. A row where the condition is missing is left out, with a message.",
+    )
+    .more(
+        "Over an array, it keeps the items for which a function of the item `.x` is true:",
+        &["filter([1, 4, 9], .x > 2)"],
+    ),
+    about(
+        "map",
+        "gives each column of a table, or each item of an array, to a function",
+        [
+            "labs |> select([age, crp]) |> map(mean)",
+            "map([1.0, 4.0, 9.0], sqrt)",
+        ],
+        "Of a table, a table with the same columns and the values that the function gives for each: one row for `mean`, two for `range`, and every row for `|v| v - mean(v)`. Of an array, an array of the same length.",
+    )
+    .more(
+        "The item is `.x`, or has the name that the function gives it:",
+        &["map([1, 4, 9], .x * 2)", "map([1, 4, 9], |v| v * 2)"],
     ),
     about(
         "select",
@@ -153,6 +170,24 @@ const HELP: [About; 27] = [
             "labs |> rename([\"id\", \"crp\"], [\"patient\", \"crp_mg_l\"])",
         ],
         "A table with the same rows and columns, under the new names.",
+    ),
+    about(
+        "set_levels",
+        "gives a column its categories, the levels, in an order",
+        [
+            "set_levels(labs, site, [\"south\", \"north\", \"east\"])",
+            "labs |> set_levels(site, [\"south\", \"north\", \"east\"])",
+        ],
+        "A table whose column is categorical, with exactly these levels. Each cell keeps its text. A level that a cell holds must be in the list, and one that no cell holds is removed, with a message.",
+    ),
+    about(
+        "rename_levels",
+        "gives categories of a column, its levels, new names",
+        [
+            "rename_levels(labs, site, [\"north\"], [\"Oslo\"])",
+            "labs |> rename_levels(site, [\"north\"], [\"Oslo\"])",
+        ],
+        "A table with the same rows, whose cells have the new names. The column must be categorical, as `set_levels()` makes one of texts. Levels of one new name become one level.",
     ),
     about(
         "set",
@@ -405,6 +440,9 @@ pub(crate) fn example(function: &str) -> Option<String> {
         return Some("remove(labs)".to_string());
     }
     let about = HELP.iter().find(|a| a.name == function)?;
+    if function == MAP {
+        return Some(about.examples[0].to_string());
+    }
     if let Some((call, table)) = about.examples[0].split_once(", data = ") {
         return Some(format!("{} |> {call})", table.trim_end_matches(')')));
     }
@@ -419,11 +457,14 @@ const SEE_ALSO: &[(&str, &str)] = &[
     ("read", "write"),
     ("read_table", "write_table"),
     ("write", "write_table"),
+    ("filter", "map"),
     ("filter", "select"),
     ("filter", "sort"),
     ("select", "drop"),
     ("select", "rename"),
     ("set", "rename"),
+    ("set_levels", "rename_levels"),
+    ("set_levels", "set"),
     ("set", "summarize"),
     ("summarize", "distribution"),
     ("summarize", "draw_bar"),
@@ -472,6 +513,9 @@ const SEE_ALSO: &[(&str, &str)] = &[
     ("replace", "replace_matches"),
     ("to_lowercase", "to_uppercase"),
     ("parse_double", "parse_date"),
+    ("parse_double", "parse_logical"),
+    ("parse_date", "parse_instant"),
+    ("parse_instant", "parse_civil_datetime"),
     ("parse_double", "as_double"),
     ("as_integer", "as_double"),
     ("is_finite", "is_nan"),
@@ -497,15 +541,25 @@ fn see_also(function: &str) -> Vec<(&'static str, String)> {
 
 impl Session {
     /// The help of the function `topic`, one of a calculation such as `mean` too, or that
-    /// of the prompt where `topic` is empty, or how a statement is written for `syntax`, laid
-    /// out for a terminal; the error is the sentence of a topic without help and its suggestion.
+    /// of the prompt where `topic` is empty, how a statement is written for `syntax`, or what
+    /// differs from dplyr and polars for `differences`, laid out for a terminal; the error is the
+    /// sentence of a topic without help and its suggestion.
     pub fn help(&self, topic: &str) -> Result<HelpText, String> {
         let topic = name_of(topic);
         if topic.is_empty() {
             return Ok(overview().named("", "the functions of r8"));
         }
         if topic.eq_ignore_ascii_case(syntax::TOPIC) {
-            return Ok(forms().named(syntax::TOPIC, syntax::PURPOSE));
+            let mut forms = forms("How to write a statement of r8:", &syntax::FORMS);
+            forms.blank();
+            forms.paragraph(vec![space(2)], syntax::SCRIPT_MEANS);
+            forms.code(vec![space(4)], &syntax::SCRIPT);
+            return Ok(forms.named(syntax::TOPIC, syntax::PURPOSE));
+        }
+        if topic.eq_ignore_ascii_case(syntax::DIFFERENCES_TOPIC) {
+            let heading = "What dplyr and polars write, and what r8 has in its place:";
+            let differences = forms(heading, &syntax::DIFFERENCES);
+            return Ok(differences.named(syntax::DIFFERENCES_TOPIC, syntax::DIFFERENCES_PURPOSE));
         }
         if let Some(help) = self.function_help(topic) {
             return Ok(help.text().named(help.function, &help.about));
@@ -529,13 +583,18 @@ impl Session {
         ))
     }
 
-    /// `typed -> topics`: the functions with a help that `typed` completes to, and `syntax`, each
-    /// with what it does. Those of a calculation, which are many, wait for the first letter.
+    /// `typed -> topics`: the functions with a help that `typed` completes to, `syntax`, and
+    /// `differences`, each with what it does. Those of a calculation, which are many, wait for
+    /// the first letter.
     pub fn help_topics(&self, typed: &str) -> Vec<(&'static str, String)> {
         let words = words::words().filter(|_| !typed.is_empty());
         let words = words.map(|w| (w.name, w.gives.replace('`', "")));
         let topics = FUNCTIONS.map(|f| (f, purpose(f).to_string()));
-        let forms = [(syntax::TOPIC, syntax::PURPOSE.to_string())];
+        let forms = [
+            (syntax::TOPIC, syntax::PURPOSE),
+            (syntax::DIFFERENCES_TOPIC, syntax::DIFFERENCES_PURPOSE),
+        ];
+        let forms = forms.map(|(topic, purpose)| (topic, purpose.to_string()));
         let mut found: Vec<_> = (topics.into_iter().chain(forms).chain(words))
             .filter_map(|topic| Some((fit(topic.0, typed)?, topic)))
             .collect();
@@ -959,6 +1018,8 @@ fn left_out(function: &str, name: &str) -> Option<&'static str> {
         ("read_table", "keep_text_in") => "none are kept",
         ("read_table", "time_zone") => "such times have no zone",
         ("join", "suffix_y") => "a join with such a column is refused",
+        ("read_table", "header") => "it does, and a line that looks like data is refused",
+        ("read_table", "delimiter") => "a tab for a TSV file, and found in a CSV file",
         (_, "delimiter") => "that of the format",
         (_, "n_threads") => "r8 chooses how many",
         (_, "format") => "that of the file's name",
@@ -983,6 +1044,7 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         ("read" | "read_table", "file") => "the file to read",
         (_, "file") => "the file to write",
         ("filter", "rule") => "the rows to keep",
+        ("map", "f") => "the function of each column or item",
         ("select", "columns") => "the columns to keep",
         ("drop", "columns") => "the columns to leave out",
         ("read" | "read_table", "columns") => "the columns to read",
@@ -990,6 +1052,10 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         (crate::call::DISTRIBUTION, "columns") => "the columns to count",
         ("rename", "from") => "the columns to rename",
         ("rename", "to") => "their new names, in the same order",
+        ("set_levels" | "rename_levels", "column") => "the column",
+        ("set_levels", "levels") => "its levels, in the order that you want",
+        ("rename_levels", "from") => "the levels to rename",
+        ("rename_levels", "to") => "their new names, in the same order",
         ("set", "values") => "the columns to add or to replace",
         ("set" | "summarize", "by") => "the groups",
         ("set", "unit" | "description") => "a text for each column; `{crp: missing}` removes it",
@@ -1048,6 +1114,9 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         }
         ("read_table", "encoding") => "the encoding of the file",
         (_, "format") => "the format of the file",
+        ("read_table", "header") => {
+            "whether the first line holds the names of the columns; `false` names them `x_1`, `x_2`, and so on"
+        }
         (_, "delimiter") => "the character between two cells",
         (_, "n_threads") => "the most threads that the work takes",
         (_, "verbosity") => "`0` silences the messages",
@@ -1153,6 +1222,7 @@ fn overview() -> HelpText {
         "On a table, `filter(crp > @limit)` reads the column `crp` and the value `limit`.",
         "A cell without a value is `missing`, and `is_missing(crp)` tests for it.",
         "`:help mean` explains a calculation's function, and `:help syntax` how to write.",
+        "`:help differences` gives r8's form of what dplyr and polars write.",
     ] {
         out.line(vec![(HelpPart::Plain, text.into())]);
     }
@@ -1164,13 +1234,13 @@ fn overview() -> HelpText {
     out
 }
 
-/// The forms of a statement, each with its meaning and, under that, an example.
-fn forms() -> HelpText {
+/// The `forms` under `heading`, each with its meaning and, under that, an example.
+fn forms(heading: &str, forms: &[syntax::Syntax]) -> HelpText {
     let mut out = HelpText::default();
-    out.heading("How to write a statement of r8:");
-    let widest = syntax::FORMS.iter().map(|f| f.form.len()).max();
+    out.heading(heading);
+    let widest = forms.iter().map(|f| f.form.len()).max();
     let widest = widest.unwrap_or(0);
-    for f in &syntax::FORMS {
+    for f in forms {
         out.blank();
         out.entry((HelpPart::Strong, f.form), widest, f.means);
         out.code(vec![space(widest + 4)], &[f.example]);
@@ -1283,7 +1353,8 @@ pub(crate) fn examples() -> Vec<&'static str> {
         let more = a.more.map_or(&[][..], |(_, c)| c);
         a.examples.iter().chain(more).copied()
     });
-    let forms = syntax::FORMS.iter().map(|f| f.example);
+    let forms = syntax::FORMS.iter().chain(&syntax::DIFFERENCES);
+    let forms = forms.map(|f| f.example).chain(syntax::SCRIPT);
     let (first, others) = (functions.clone().take(1), functions.skip(1));
     first.chain(forms).chain(others).collect()
 }
@@ -1300,15 +1371,20 @@ mod tests {
         assert_eq!(names, FUNCTIONS);
         let session = Session::new();
         let words = words::words().map(|w| w.name);
-        for topic in FUNCTIONS.into_iter().chain(["", "syntax"]).chain(words) {
+        for topic in FUNCTIONS
+            .into_iter()
+            .chain(["", "syntax", "differences"])
+            .chain(words)
+        {
             let text = session.help(topic).expect("a help").to_string();
-            // `set()` and `join()` take ten arguments, `read_table()` sixteen,
-            // `draw_histogram()` as many, `draw_bar()` seventeen, `draw_boxplot()` eighteen,
+            // `set()` and `join()` take ten arguments, `draw_histogram()` sixteen,
+            // `read_table()` and `draw_bar()` seventeen, `draw_boxplot()` eighteen,
             // `draw_survival()` more, and `draw_scatter()` thirty-five; the overview lists
             // every function and command.
             let most = match topic {
-                "" => 53,
-                "read_table" => 76,
+                "" => 55,
+                "differences" => 72,
+                "read_table" => 82,
                 "join" => 46,
                 "set" => 51,
                 "draw_scatter" => 152,
@@ -1393,7 +1469,7 @@ mod tests {
                 .filter(move |(part, _)| *part == of);
             parts.map(|(_, text)| &**text).collect::<Vec<_>>()
         };
-        let functions = ["filter", "filter", "select", "sort"];
+        let functions = ["filter", "filter", "map", "select", "sort"];
         assert_eq!(parts(HelpPart::Function), functions);
         assert_eq!(
             parts(HelpPart::Strong),
@@ -1403,10 +1479,7 @@ mod tests {
             parts(HelpPart::Argument),
             ["x", "rule", "n_threads", "verbosity"].repeat(2)
         );
-        assert_eq!(
-            parts(HelpPart::Code(Highlight::Function)),
-            ["filter", "filter"]
-        );
+        assert_eq!(parts(HelpPart::Code(Highlight::Function)), ["filter"; 3]);
         assert_eq!(session.help("\"filter\""), session.help("filter()"));
     }
 
@@ -1475,7 +1548,8 @@ mod tests {
 
     #[test]
     fn a_function_of_a_table_shows_its_call_then_the_pipeline() {
-        let has_pipeline = |a: &&About| !a.name.starts_with("read") && a.name != REMOVE;
+        let has_pipeline =
+            |a: &&About| !a.name.starts_with("read") && ![REMOVE, MAP].contains(&a.name);
         for a in HELP.iter().filter(has_pipeline) {
             let [call, pipeline] = a.examples;
             let is_of_labs = call.starts_with(&format!("{}(labs", a.name));
@@ -1501,6 +1575,11 @@ mod tests {
             assert!(text.contains(f.form) && text.contains(f.example), "{text}");
         }
         assert_eq!(session.help_topics("synt")[0].0, "syntax");
+        let text = session.help("differences").expect("a help").to_string();
+        for d in &syntax::DIFFERENCES {
+            assert!(text.contains(d.form), "{text}");
+        }
+        assert_eq!(session.help_topics("diff")[0].0, "differences");
     }
 
     #[test]

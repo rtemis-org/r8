@@ -953,6 +953,18 @@ pub(crate) fn listed_qualified(names: &[String]) -> Vec<String> {
     listed(names, |n| format!("`{n}`"))
 }
 
+/// `(name, is_held) -> name`: a name that the table does not hold for a column made from its
+/// column `name`: `age_new`, then `age_new2`, and so on.
+#[doc(hidden)]
+pub fn free_name(name: &str, is_held: impl Fn(&str) -> bool) -> String {
+    let first = format!("{name}_new");
+    let mut numbered = (2..).map(|i: u64| format!("{first}{i}"));
+    match is_held(&first) {
+        true => numbered.find(|n| !is_held(n)).unwrap_or(first),
+        false => first,
+    }
+}
+
 fn listed(names: &[String], write: impl Fn(&String) -> String) -> Vec<String> {
     let mut items: Vec<String> = names.iter().take(LISTED_NAMES).map(write).collect();
     if names.len() > LISTED_NAMES {

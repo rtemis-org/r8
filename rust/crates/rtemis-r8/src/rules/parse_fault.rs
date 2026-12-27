@@ -470,22 +470,32 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
             .hint(phrase!["write ", Part::Expr(Box::new(written))])
         }
         K::ArgumentNameNotAllowed {
+            only: [],
+            is_aggregate: false,
+            ..
+        } => must(
+            phrase!["the arguments of this function"],
+            "must be",
+            phrase!["given without a name"],
+        ),
+        K::ArgumentNameNotAllowed {
             only, is_aggregate, ..
         } => {
             let skips = Part::Token("skip_missing = true");
             let mut expected = phrase!["given without a name; only "];
-            expected.0.extend(match only {
-                Some(only) if *is_aggregate => vec![
-                    Part::Token(only),
-                    " and ".into(),
-                    skips,
-                    " have one, and they come last".into(),
-                ],
-                only => vec![
-                    only.map_or(skips, Part::Token),
-                    " has one, and it comes last".into(),
-                ],
-            });
+            let named = only.iter().map(|x| Part::Token(x));
+            let named: Vec<Part> = named.chain(is_aggregate.then_some(skips)).collect();
+            let end = match named.len() {
+                1 => " has one, and it comes last",
+                _ => " have one, and they come last",
+            };
+            for (i, x) in named.into_iter().enumerate() {
+                if i > 0 {
+                    expected.0.push(" and ".into());
+                }
+                expected.0.push(x);
+            }
+            expected.0.push(end.into());
             must("an argument of this function", "must be", expected)
         }
         K::InfixRequired { op, args } => {

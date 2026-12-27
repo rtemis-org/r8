@@ -2,7 +2,7 @@
 //! editor's own colors where it takes HTML inside Markdown, and in Markdown alone
 //! elsewhere.
 
-use crate::syntax::FORMS;
+use crate::syntax::{DIFFERENCES, FORMS, SCRIPT, SCRIPT_MEANS, Syntax};
 use crate::{ArgumentHelp, FunctionHelp, HelpPart, Highlight, code_parts, highlight_tokens};
 use rtemis_r8::ir::FieldDef;
 use rtemis_r8::script;
@@ -86,20 +86,29 @@ fn listed(functions: &[(&str, String)]) -> String {
 }
 
 /// The page that lists every function of `helps` under its group, each with a link to its help,
-/// after the forms of a statement. These stand in a section without a heading or a paragraph, the
-/// elements that a page narrows by the words of a search.
+/// after the forms of a statement, a script, and what differs from dplyr and polars. These stand in sections
+/// without a heading or a paragraph, the elements that a page narrows by the words of a search.
 pub fn list(helps: impl Iterator<Item = FunctionHelp>) -> String {
-    let forms = FORMS.iter().map(|f| {
-        let [form, example] = [f.form, f.example].map(|t| code(&r8(t)));
+    let table = |heading: &str, forms: &[Syntax]| {
+        let row = |f: &Syntax| {
+            let [form, example] = [f.form, f.example].map(|t| code(&r8(t)));
+            format!(
+                "<tr><td>{form}</td><td>{}<br>{example}</td></tr>",
+                text(f.means)
+            )
+        };
+        let rows: String = forms.iter().map(row).collect();
         format!(
-            "<tr><td>{form}</td><td>{}<br>{example}</td></tr>",
-            text(f.means)
+            "\n<section><strong>{heading}</strong><table><tbody>{rows}</tbody></table></section>"
         )
-    });
-    let mut body = format!(
-        "<h1>All functions</h1>\n<section><strong>Syntax</strong><table><tbody>{}</tbody></table></section>",
-        forms.collect::<String>()
+    };
+    let mut body = ["<h1>All functions</h1>", &table("Syntax", &FORMS)].concat();
+    body += &format!(
+        "\n<section><strong>A script</strong><div>{}</div>{}</section>",
+        text(SCRIPT_MEANS),
+        block(&SCRIPT)
     );
+    body += &table("For users of dplyr and polars", &DIFFERENCES);
     let mut group = "";
     for help in helps {
         if group != help.group {
@@ -266,7 +275,7 @@ fn highlighted(part: Highlight, text: &str) -> String {
         Highlight::Function => colored(FUNCTION, &html),
         Highlight::String => colored(STRING, &html),
         Highlight::Number | Highlight::Constant => colored(NUMBER, &html),
-        Highlight::SessionValue => colored(ARGUMENT, &html),
+        Highlight::SessionValue | Highlight::Parameter => colored(ARGUMENT, &html),
         _ => html,
     }
 }

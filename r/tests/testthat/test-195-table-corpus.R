@@ -3,9 +3,10 @@
 # 2026- EDG rtemis.org
 
 # R's functions `x[i, j]`, `r8select()`, `r8drop()`, `r8sort()`, `r8rename()`,
-# `rbind()`, and `r8convert()` give the result tables, the refusals, and the
-# messages of the cases of `index`, `take`, `select`, `drop`, `sort`, `rename`,
-# `bind`, `convert`, and `declared_again` of the conformance corpus.
+# `r8set_levels()`, `r8rename_levels()`, `rbind()`, and `r8convert()` give the
+# result tables, the refusals, and the messages of the cases of `index`, `take`,
+# `select`, `drop`, `sort`, `rename`, `set_levels`, `rename_levels`, `bind`,
+# `convert`, and `declared_again` of the conformance corpus.
 #
 # A result table is checked in four layers: its hash against the reference
 # hash, its document against the expected document with the members of each
@@ -179,6 +180,8 @@ test_that("R's functions give the tables and the refusals of the corpus", {
       "drop",
       "sort",
       "rename",
+      "set_levels",
+      "rename_levels",
       "bind",
       "convert",
       "declared_again"
@@ -197,6 +200,7 @@ test_that("R's functions give the tables and the refusals of the corpus", {
       "deduplicate.json",
       "distributions.json",
       "index.json",
+      "levels.json",
       "pairwise-cor.json",
       "rename.json",
       "rows-at-extremes.json",
@@ -345,6 +349,19 @@ test_that("R's functions give the tables and the refusals of the corpus", {
           from <- as.character(unlist(o[["from"]]))
           to <- as.character(unlist(o[["to"]]))
           function() r8rename(x, from, to)
+        },
+        set_levels = {
+          x <- value_of(case[["type"]], case[["input"]], tagged)
+          levels <- if (!is.null(o[["levels"]])) {
+            as.character(unlist(o[["levels"]]))
+          }
+          function() r8set_levels(x, o[["column"]], levels)
+        },
+        rename_levels = {
+          x <- value_of(case[["type"]], case[["input"]], tagged)
+          from <- as.character(unlist(o[["from"]]))
+          to <- as.character(unlist(o[["to"]]))
+          function() r8rename_levels(x, o[["column"]], from, to)
         },
         bind = {
           tables <- lapply(case[["input"]], function(t) {

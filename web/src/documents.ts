@@ -79,6 +79,11 @@ export type TextDocument = {
   /** The place of an error in the text that ran. */
   at?: Range;
   correction?: { at: Range; new: string } | null;
+  /**
+   * The rows in which an expression of a typed function has no value: why the first of them
+   * has none, such as "a text that is not a number", its number, from 1, and their count.
+   */
+  no_value?: { reason: string; first_row: number; rows: number };
   /** The session started over, by `:reset`: `reads` counts the statements after it from 0. */
   is_reset?: true;
 };

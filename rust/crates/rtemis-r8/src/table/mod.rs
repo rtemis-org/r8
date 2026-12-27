@@ -29,6 +29,8 @@
 //!   conversion of `r8convert()`;
 //! - [`rename`]: new names for columns of a table value, the rename of
 //!   `r8rename()` and `r8clean_names()`;
+//! - [`levels`]: the calls that set or rename the levels of a categorical column by name,
+//!   `r8set_levels()` and `r8rename_levels()`;
 //! - [`part`]: what a call checks of the columns that it changes, beside their
 //!   cells: their units against their declarations, and the places of the rules
 //!   that read them;
@@ -71,6 +73,7 @@ pub mod host_form;
 mod input;
 pub mod join;
 pub mod keys;
+pub mod levels;
 pub mod list;
 pub mod owned;
 pub mod part;

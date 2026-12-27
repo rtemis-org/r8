@@ -12,15 +12,16 @@ use crate::diagnostic::{Diagnostic, Refusal, Suggestion};
 use crate::ir::TypeDef;
 use crate::memory::{MemoryRefusal, refusal_of};
 use crate::name::{QualifiedName, nearest};
-use crate::problem::{Neutral, Problem, Segment, Syntax};
+use crate::problem::{Neutral, Problem, Segment, Syntax, free_name};
 use crate::r8d::R8dError;
 use crate::registry::{Outcome, RegistryError};
 use crate::rules::calc::NotComputed;
 use crate::rules::key_cells::group_cells;
-use crate::rules::{NotChosen, RuleError, Shown, TypeLookup};
+use crate::rules::{NotChosen, RowError, RuleError, Shown, TypeLookup};
 use crate::table::assign::WriteRefusal;
 use crate::table::facts::StatementFault;
 use crate::table::join::JoinRefusal;
+use crate::table::levels::LevelsRefusal;
 use crate::table::rename::RenameRefusal;
 use crate::table::reshape::{PivotRefusal, UnpivotRefusal};
 use crate::table_type::{Redeclared, TableType};
@@ -73,11 +74,18 @@ struct Refused {
     /// A name that the table does not have for each column whose new values are of
     /// another type than its own.
     new_names: Vec<String>,
+    /// The arguments of a chart that give it where each takes the column of the other.
+    swap: Option<Swap>,
+}
+
+/// Two arguments of a chart, and the column that each takes from the other.
+pub(super) struct Swap {
+    pub arguments: [String; 2],
+    pub columns: [String; 2],
 }
 
 /// A name that `x` does not have for each computed column of `errors` whose type is
-/// another than that of the column of `x` which it replaces: `age_new`, then
-/// `age_new2`, and so on.
+/// another than that of the column of `x` which it replaces ([`free_name()`]).
 fn new_names(errors: &[ValueError], x: &Table) -> Vec<String> {
     let replaced = errors
         .iter()
@@ -85,14 +93,8 @@ fn new_names(errors: &[ValueError], x: &Table) -> Vec<String> {
             (Some(Problem::ColumnType { .. }), [Segment::Column(name)]) => Some(name),
             _ => None,
         });
-    let free = |name: &String| {
-        let first = format!("{name}_new");
-        let numbered = (2..).map(|i| format!("{first}{i}"));
-        let mut names = std::iter::once(first.clone()).chain(numbered);
-        let free = names.find(|n| !x.names().iter().any(|held| held == n));
-        free.unwrap_or(first)
-    };
-    replaced.map(free).collect()
+    let is_held = |n: &str| x.names().iter().any(|held| held == n);
+    replaced.map(|name| free_name(name, is_held)).collect()
 }
 
 impl Error {
@@ -116,7 +118,29 @@ impl Error {
                 ))
             }));
         }
+        if let Some(Swap { arguments, columns }) = &r.swap {
+            let [one, other] = [0, 1].map(|i| (s.name(&columns[i]), s.name(&arguments[i])));
+            d.suggestions = vec![Suggestion::words(format!(
+                "give {} as {} and {} as {}",
+                one.0, one.1, other.0, other.1
+            ))];
+        }
         d
+    }
+
+    /// The error with the arguments of a chart that `swap` states.
+    pub(super) fn with_swap(mut self, swap: Option<Swap>) -> Error {
+        self.0.swap = swap;
+        self
+    }
+
+    /// `error -> two arguments`: the arguments of a chart that give it where each takes the
+    /// column of the other, for a call that is refused for the kind of a column. The message
+    /// suggests the exchange.
+    #[doc(hidden)]
+    pub fn swapped_arguments(&self) -> Option<[&str; 2]> {
+        let swap = self.0.swap.as_ref()?;
+        Some([&swap.arguments[0], &swap.arguments[1]])
     }
 
     /// `error -> bool`: whether the memory of the result refuses the call: its limit,
@@ -168,6 +192,27 @@ impl Error {
             _ => {}
         }
         self
+    }
+
+    /// `error -> rows`: the rows in which a condition, or an expression of a column computed
+    /// for each row, has no value: the first, from 0, their number, and why the first has
+    /// none. `None` for any other error, that of an expression of groups included.
+    pub fn rows_without_value(&self) -> Option<&RowError> {
+        match &self.0.why {
+            TableError::NotChosen(why) => match &**why {
+                NotChosen::Row(rows) => Some(rows),
+                _ => None,
+            },
+            TableError::NotComputed { why, groups, .. }
+                if groups.is_empty() && self.0.function == Some(super::assign::FUNCTION) =>
+            {
+                match &**why {
+                    NotComputed::Row { error, .. } => Some(error),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
     }
 
     /// The sentence of the parts that disagree.
@@ -257,6 +302,8 @@ pub enum TableError {
     Write(Box<WriteRefusal>),
     /// A rename of the columns that the call names, or to its new names.
     Rename(Box<RenameRefusal>),
+    /// The levels that a call sets or renames.
+    Levels(Box<LevelsRefusal>),
     /// The refusal of the tables of an operation.
     Refused(Box<TableRefusal>),
     /// Expressions that compute no columns, which
@@ -395,6 +442,7 @@ impl TableError {
             rows: None,
             group: None,
             new_names: Vec::new(),
+            swap: None,
         }))
     }
 
@@ -409,6 +457,7 @@ impl TableError {
             TableError::Index(r) => r.code().into(),
             TableError::Write(r) => r.diagnostic(&Neutral).code.into(),
             TableError::Rename(r) => r.code().into(),
+            TableError::Levels(r) => r.code().into(),
             TableError::Refused(r) => r.code().into(),
             TableError::NotComputed { columns, why, .. } => {
                 match calc_refusal((**why).clone(), columns, &Neutral) {

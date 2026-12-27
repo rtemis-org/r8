@@ -167,6 +167,30 @@ fn a_filter_keeps_positions_and_every_function_reads_its_rows() {
 }
 
 #[test]
+fn a_refusal_states_the_rows_in_which_an_expression_has_no_value() {
+    let (_labs, mut host, labs) = opened("no-value", 5);
+    let number = json!({"parse_double": [{"val": ["id"]}]});
+    let all = json!({"reason": "a text that is not a number", "first_row": 1, "rows": 5});
+    let set = json!({"columns": [["n", number]]}).to_string();
+    let refused = read(&host.set(&set, labs, &mut |_, _| panic!("no array")));
+    assert_eq!(refused["code"], "expression_no_value");
+    assert_eq!(refused["no_value"], all);
+    let above = json!({">": [number, 1]}).to_string();
+    assert_eq!(read(&host.filter(&above, labs))["no_value"], all);
+
+    // A summary has no value in a group, and an unknown column belongs to no row.
+    let mean = json!({"columns": [["n", {"mean": [number]}]], "by": []}).to_string();
+    let refused = read(&host.summarize(&mean, labs));
+    assert_eq!(refused["severity"], "error");
+    assert_eq!(refused["no_value"], json!(null));
+    let unknown = read(&host.filter(&self::above("cpr", 1.0).to_string(), labs));
+    assert_eq!(
+        (&unknown["severity"], &unknown["no_value"]),
+        (&json!("error"), &json!(null))
+    );
+}
+
+#[test]
 fn a_summary_by_a_selection_reads_the_rows_of_the_filter() {
     let (_labs, mut host, labs) = opened("each", 120);
     let high = number(&read(&host.filter(&above("crp", 35.0).to_string(), labs)));
@@ -653,6 +677,24 @@ fn columns_are_chosen_dropped_and_renamed_over_the_rows_of_a_filter() {
     ] {
         assert!(!refusal(&refused).is_empty());
     }
+}
+
+/// The levels are those of the rows of a filter, whose other cells hold no level.
+#[test]
+fn the_levels_of_a_column_are_set_and_renamed_over_the_rows_of_a_filter() {
+    let (_labs, mut host, labs) = opened("relevel", 120);
+    let set = |levels: &[&str]| json!({"column": "id", "levels": levels}).to_string();
+    let two = json!({"in": [{"val": ["id"]}, ["p1", "p3"]]}).to_string();
+    let some = number(&read(&host.filter(&two, labs)));
+    let made = read(&host.relevel(&set(&["p3", "p1", "p0"]), some));
+    assert_eq!(made["rows"], 2);
+    let made = number(&made);
+    let to = json!({"column": "id", "from": ["p1", "p3"], "to": ["a", "a"]}).to_string();
+    let merged = number(&read(&host.relevel(&to, made)));
+    let less = read(&host.relevel(&set(&["a"]), merged));
+    assert!(less.to_string().contains("levels_removed"), "{less}");
+    assert_eq!(refusal(&host.relevel(&set(&["p1"]), labs)), "levels_held");
+    assert_eq!(refusal(&host.relevel(&to, labs)), "levels_column_type");
 }
 
 #[test]

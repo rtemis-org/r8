@@ -11,6 +11,7 @@ use rtemis_r8::report::field_of_report;
 use rtemis_r8::rules::Shown;
 use rtemis_r8::text::escape_controls;
 
+use crate::first_lines::delimiters;
 use crate::format::Format;
 use crate::read::{
     ColumnSpec, ColumnsRead, Decision, Kind, Limits, Refusal, Refused, Replacement, Scalar,
@@ -111,6 +112,34 @@ pub fn rows_read(label: &str, rows: RowsOfFile) -> Diagnostic {
     }
     lines.push("To check every cell, read the file without `filter`.".to_string());
     Progress::RowsRead.record_with(headline, &lines)
+}
+
+/// The line of a read that found `delimiter` between the cells of a CSV file
+/// ([`crate::text_form()`]).
+///
+/// ```text
+/// The cells are separated by semicolons (`delimiter = ";"`).
+/// ```
+pub(crate) fn delimiter_line(delimiter: u8, s: &dyn Syntax) -> String {
+    let text = Logic::String(char::from(delimiter).to_string().into());
+    format!(
+        "The cells are separated by {} (`delimiter = {}`).",
+        delimiters(delimiter),
+        s.call(&CallExpr::Expression(text))
+    )
+}
+
+/// The line of a read of a file of one line, which holds the names of the columns.
+pub(crate) fn header_only_line(s: &dyn Syntax) -> String {
+    format!(
+        "The file has one line, which was read as the names of the columns, so the table has no row. `header = {}` reads the line as a row.",
+        s.call(&CallExpr::Logical(false))
+    )
+}
+
+/// The sentence `line` about the file `label`.
+pub(crate) fn of_file(label: &str, line: &str) -> String {
+    format!("`{}`: {line}", escape_controls(label))
 }
 
 /// The lines of a read that inferred the kinds of columns of text, none where

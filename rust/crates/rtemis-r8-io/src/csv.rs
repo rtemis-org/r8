@@ -20,9 +20,18 @@ pub struct Options {
     /// The character between two cells, an ASCII character other than a quote and
     /// the ends of a line.
     pub delimiter: u8,
+    /// Whether the first line holds the names of the columns, as it does by default; without
+    /// it every line is a row, and the columns are `x_1`, `x_2`, and so on.
+    pub header: bool,
 }
 
 impl Options {
+    /// With `header`.
+    pub fn header(mut self, header: bool) -> Self {
+        self.header = header;
+        self
+    }
+
     /// With `delimiter`.
     pub fn delimiter(mut self, delimiter: u8) -> Self {
         self.delimiter = delimiter;
@@ -32,7 +41,10 @@ impl Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { delimiter: b',' }
+        Options {
+            delimiter: b',',
+            header: true,
+        }
     }
 }
 
@@ -110,7 +122,7 @@ impl fmt::Display for Malformed {
 
 impl std::error::Error for Malformed {}
 
-/// A delimited text with a header.
+/// A delimited text with the names of its columns.
 #[derive(Debug, Clone)]
 pub struct Csv<'a> {
     header: Header,
@@ -127,7 +139,8 @@ pub(crate) fn separates(d: u8) -> bool {
 }
 
 impl<'a> Csv<'a> {
-    /// The text, whose first line that is not empty is the header.
+    /// The text, whose first line that is not empty is the header, or the first row where
+    /// `options` states no header.
     pub fn new(text: &'a str, options: Options) -> Result<Csv<'a>, Malformed> {
         let d = options.delimiter;
         if !separates(d) {
@@ -136,13 +149,9 @@ impl<'a> Csv<'a> {
                 kind: MalformedKind::Delimiter,
             });
         }
-        let mut body = Rows {
-            text,
-            at: 0,
-            line: 1,
-            delimiter: d,
-        };
+        let mut body = Rows::new(text, d);
         let mut cells = Vec::new();
+        let mut first = body.clone();
         loop {
             if !body.next(&mut cells)? {
                 return Err(Malformed {
@@ -153,10 +162,15 @@ impl<'a> Csv<'a> {
             if cells.len() != 1 || !cells[0].is_empty() {
                 break;
             }
+            first = body.clone();
         }
+        let names = match options.header {
+            true => cells.iter().map(|c| c.text().into_owned()).collect(),
+            false => (1..=cells.len()).map(|k| format!("x_{k}")).collect(),
+        };
         Ok(Csv {
-            header: Header::new(cells.iter().map(|c| c.text().into_owned()).collect()),
-            body,
+            header: Header::new(names),
+            body: if options.header { body } else { first },
             bound: std::cell::OnceCell::new(),
         })
     }
@@ -273,6 +287,16 @@ pub(crate) struct Rows<'a> {
 }
 
 impl<'a> Rows<'a> {
+    /// The rows of `text` from its start.
+    pub fn new(text: &'a str, delimiter: u8) -> Rows<'a> {
+        Rows {
+            text,
+            at: 0,
+            line: 1,
+            delimiter,
+        }
+    }
+
     /// The place in the text of the next row.
     pub fn at(&self) -> usize {
         self.at
@@ -355,12 +379,7 @@ impl<'a> Rows<'a> {
 /// The lines of `text` up to the last one that ends in it, where `text` is the start
 /// of a longer one, with the delimiter `delimiter`. A line end in quotes ends no line.
 pub(crate) fn whole_lines(text: &str, delimiter: u8) -> &str {
-    let mut rows = Rows {
-        text,
-        at: 0,
-        line: 1,
-        delimiter,
-    };
+    let mut rows = Rows::new(text, delimiter);
     let (mut cells, mut end) = (Vec::new(), 0);
     while let Ok(true) = rows.next(&mut cells) {
         if !text[..rows.at].ends_with(['\n', '\r']) {

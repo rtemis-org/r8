@@ -23,7 +23,7 @@ use rtemis_r8::ir::{FieldType, Logic, Operator};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::spelling::{SPELLINGS, r_operator};
-use rtemis_r8::rules::{ClosureFault, Closures, ReadFault, of_function, operand_counts};
+use rtemis_r8::rules::{ClosureFault, Closures, ExprPlace, ReadFault, of_function, operand_counts};
 
 use crate::rview::{attr_string, inherits, is_null, sexptype, string_elt, sym_r8_name, xlen};
 
@@ -1702,7 +1702,7 @@ fn expression(x: SEXP, within: &mut Closures) -> Built<Logic> {
             _ => Err(BuildError::VariantName),
         },
         "[[" | "[" => Err(BuildError::RuleIndex { expr: deparse(x) }),
-        "function" => Err(closure_refused(ClosureFault::Misplaced)),
+        "function" => Err(closure_refused(ClosureFault::Misplaced(ExprPlace::Rule))),
         // A typed function that `calc()` found, and the arguments that it
         // matched, by parameter: `.r8_call("ns::f", x = expr, trim = 0.2)`.
         ".r8_call" => {
@@ -1805,7 +1805,7 @@ fn expression(x: SEXP, within: &mut Closures) -> Built<Logic> {
                 }
                 let mut skip = false;
                 let mut na_rm_given = false;
-                let mut named = None;
+                let mut named: Vec<(usize, Logic)> = Vec::new();
                 for (v, n) in a.iter().zip(&names) {
                     match n.as_str() {
                         "" => operands.push(expression(*v, within)?),
@@ -1822,10 +1822,13 @@ fn expression(x: SEXP, within: &mut Closures) -> Built<Logic> {
                                 value.as_ref(),
                             )?;
                         }
-                        n if build::is_named_argument(op, n) && named.is_none() => {
-                            named = Some(expression(*v, within)?)
-                        }
                         other => {
+                            if let Some(at) = build::named_argument_place(op, other)
+                                && named.iter().all(|x| x.0 != at)
+                            {
+                                named.push((at, expression(*v, within)?));
+                                continue;
+                            }
                             return Err(BuildError::RuleArgument {
                                 rule_function: rule_function.clone(),
                                 argument: other.to_string(),
@@ -1836,7 +1839,7 @@ fn expression(x: SEXP, within: &mut Closures) -> Built<Logic> {
                 if let Some(e) = build::argument_without_name(&rule_function, op, operands.len()) {
                     return Err(e);
                 }
-                operands.extend(named);
+                operands.extend(build::named_operands(named, op));
                 if skip {
                     operands = vec![build::call(Operator::NaRm, operands)];
                 }

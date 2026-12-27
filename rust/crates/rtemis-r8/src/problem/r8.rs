@@ -188,11 +188,12 @@ fn translated(e: &CallExpr) -> CallExpr {
 
 /// The parameters of R8's functions on tables that take names of columns, which r8's text
 /// writes bare: `by = site`. `from` of `rename()` takes strings.
-const COLUMNS: [&str; 13] = [
+const COLUMNS: [&str; 14] = [
     "asof",
     "asof_y",
     "by",
     "by_y",
+    "column",
     "columns",
     "descending",
     "endpoints",
@@ -365,8 +366,10 @@ mod tests {
             "pairwise_cor",
             "pivot",
             "rename",
+            "rename_levels",
             "select",
             "set",
+            "set_levels",
             "sort",
             "summarize",
             "unpivot",

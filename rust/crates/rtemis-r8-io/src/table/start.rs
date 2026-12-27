@@ -27,8 +27,9 @@ pub struct TableStart {
 /// whole is refused. A last line that `size` cuts is left out. The types of a CSV or TSV
 /// file without a descriptor are those of the lines that end within the start, so that a
 /// later cell can give a column another type, and an open factor holds no levels of the
-/// later cells. The condition of [`ReadTableOptions::filter()`] is not read. The refusals are those of [`read_table()`] that the start shows. How many
-/// rows the file has is unknown: `table` has none.
+/// later cells. The condition of [`ReadTableOptions::filter()`] is not read. The refusals
+/// are those of [`read_table()`] that the start shows. How many rows the file has is
+/// unknown: `table` has none.
 ///
 /// ```
 /// use rtemis_r8_io::{ReadTableOptions, read_table_start};
@@ -82,7 +83,7 @@ impl Call<'_> {
                 format,
                 delimiter,
                 encoding,
-                ..
+                header,
             } => {
                 let by = self.beside(format, self.choice())?;
                 let (bytes, is_whole) = load_start(self.path, size)
@@ -92,12 +93,12 @@ impl Call<'_> {
                     false => whole_characters(&bytes, encoding),
                 };
                 let text = decode(bytes, encoding).map_err(|e| self.unreadable(e, true))?;
+                let form = self.text_form((delimiter, header), by.as_ref(), &text, is_whole)?;
                 let text = match is_whole {
                     true => &*text,
-                    false => whole_lines(&text, delimiter),
+                    false => whole_lines(&text, form.delimiter),
                 };
-                let csv = Csv::new(text, Options::default().delimiter(delimiter))
-                    .map_err(|e| self.unreadable(e, false))?;
+                let csv = Csv::new(text, form.options()).map_err(|e| self.unreadable(e, false))?;
                 let csv = self.choose(csv)?;
                 let specs = self.specs(csv.columns(), by.as_ref())?;
                 if by.is_some() {
@@ -155,6 +156,7 @@ impl Call<'_> {
             read,
             described,
             filtered: None,
+            form: None,
         })
     }
 }

@@ -63,6 +63,15 @@ pub(crate) fn run(name: &str, a: &Arguments) -> Option<Made> {
         "select" => x().select(&a.strings("columns"), &settings(a)),
         "drop" => x().drop(&a.strings("columns"), &settings(a)),
         "rename" => x().rename(&a.strings("from"), &a.strings("to"), &settings(a)),
+        "set_levels" => {
+            let levels = a.strings_given("levels");
+            let column = a.string("column").unwrap_or_default();
+            x().set_levels(column, levels.as_deref(), &settings(a))
+        }
+        "rename_levels" => {
+            let column = a.string("column").unwrap_or_default();
+            x().rename_levels(column, &a.strings("from"), &a.strings("to"), &settings(a))
+        }
         "join" => join(x(), a),
         _ => return None,
     };

@@ -303,9 +303,9 @@ pub enum ParseErrorKind {
     ArgumentNameNotAllowed {
         /// The argument's name.
         name: Box<str>,
-        /// The argument of the function that has a name, `None` for `skip_missing`.
-        only: Option<&'static str>,
-        /// Whether the function takes `skip_missing` beside the argument `only`.
+        /// The arguments of the function that have a name, `skip_missing` left out.
+        only: &'static [&'static str],
+        /// Whether the function takes `skip_missing`.
         is_aggregate: bool,
     },
     /// A variadic operator called as a function of two operands, which the

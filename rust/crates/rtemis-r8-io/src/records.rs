@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use rtemis_r8::diagnostic::call::CallExpr;
+use rtemis_r8::diagnostic::call::{CallExpr, call};
 use rtemis_r8::diagnostic::exits::{Exit, SensitiveExit};
 use rtemis_r8::diagnostic::messages::{FactError, FactProblem, FactSource, MessageRefusal};
 use rtemis_r8::diagnostic::{
@@ -16,6 +16,7 @@ use rtemis_r8::message::pluralize;
 use rtemis_r8::problem::{Lit, Syntax, action::HostAction, series};
 use rtemis_r8::r8d::descriptor_words;
 
+use crate::first_lines::{delimiters, split_line};
 use crate::format::Format;
 use crate::memory::Source;
 use crate::message::quote;
@@ -37,6 +38,15 @@ pub fn number(v: f64) -> Received {
         length: Some(1),
         text: Some(crate::number_text(v)),
         ..Received::of(Object::Number)
+    }
+}
+
+/// The description of the logical `b`, as a host describes one.
+pub fn logical(b: bool) -> Received {
+    Received {
+        length: Some(1),
+        text: Some(b.to_string()),
+        ..Received::of(Object::Logical)
     }
 }
 
@@ -899,6 +909,24 @@ pub enum FileState {
         /// Why it does not decompress.
         why: String,
     },
+    /// A CSV file whose first line more than one character splits into cells
+    /// ([`crate::text_form()`]).
+    DelimiterUnclear {
+        /// The file's name.
+        file: String,
+        /// Each character, with the cells that it gives the first line.
+        splits: Vec<(char, Vec<String>)>,
+    },
+    /// A CSV or TSV file whose first line looks like a row of the table, and not like the
+    /// names of its columns ([`crate::text_form()`]).
+    HeaderUnclear {
+        /// The file's name.
+        file: String,
+        /// The cells of the first line.
+        columns: u64,
+        /// The first line and the one below it, each with its number, cut to 60 characters.
+        lines: Vec<(u64, String)>,
+    },
     /// A header with a column without a name.
     HeaderUnnamed {
         /// The file's name.
@@ -953,6 +981,8 @@ impl Condition for FileState {
             | FileState::ParquetLeftOut { .. }
             | FileState::Compressed { .. } => "file_unreadable",
             FileState::NotDecompressed { .. } => "file_not_decompressed",
+            FileState::DelimiterUnclear { .. } => "delimiter_unclear",
+            FileState::HeaderUnclear { .. } => "header_unclear",
             FileState::HeaderUnnamed { .. } => "header_unnamed",
             FileState::HeaderRepeated { .. } => "header_repeated",
             FileState::TooManyRows { .. } => "file_too_many_rows",
@@ -980,6 +1010,14 @@ impl Condition for FileState {
             }
             FileState::NotDecompressed { file, why } => {
                 format!("`{file}` does not decompress: {why}.")
+            }
+            FileState::DelimiterUnclear { file, .. } => {
+                format!("`{file}` was not read: more than one character can separate its cells.")
+            }
+            FileState::HeaderUnclear { file, .. } => {
+                format!(
+                    "The first line of `{file}` looks like data, not like the names of the columns."
+                )
             }
             FileState::HeaderUnnamed { file, column } => {
                 format!("Column {column} of the header of `{file}` has no name.")
@@ -1020,8 +1058,60 @@ impl Condition for FileState {
             }
         }
     }
+    fn detail(&self, _: &dyn Syntax) -> Option<String> {
+        let lines: Vec<String> = match self {
+            FileState::DelimiterUnclear { splits, .. } => (splits.iter())
+                .map(|(d, cells)| format!("  {}", split_line(*d, cells)))
+                .collect(),
+            FileState::HeaderUnclear { lines, .. } => (lines.iter())
+                .map(|(n, line)| format!("  line {n}: {line}"))
+                .collect(),
+            _ => return None,
+        };
+        Some(lines.join("\n"))
+    }
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
         match self {
+            FileState::DelimiterUnclear { file, splits } => (splits.iter())
+                .map(|(d, _)| {
+                    let read = [
+                        ("", CallExpr::from(&**file)),
+                        ("delimiter", CallExpr::from(&*d.to_string())),
+                    ];
+                    let does = format!("reads the cells between {}", delimiters(*d as u8));
+                    Suggestion::call(call("R8::read_table", &read), &does)
+                })
+                .collect(),
+            FileState::HeaderUnclear {
+                file,
+                columns,
+                lines,
+            } => {
+                let first = lines.first().map_or(1, |(n, _)| *n);
+                let names = match columns {
+                    1 => "column `x_1`",
+                    2 => "columns `x_1` and `x_2`",
+                    _ => "columns `x_1`, `x_2`, and so on",
+                };
+                let read = |header: bool, does: String| {
+                    let given = [
+                        ("", CallExpr::from(&**file)),
+                        ("header", CallExpr::Logical(header)),
+                    ];
+                    Suggestion::call(call("R8::read_table", &given), &does)
+                };
+                let of_names = match columns {
+                    1 => "the name of the column",
+                    _ => "the names of the columns",
+                };
+                vec![
+                    read(
+                        false,
+                        format!("reads line {first} as a row, and names the {names}"),
+                    ),
+                    read(true, format!("reads line {first} as {of_names}")),
+                ]
+            }
             FileState::Missing { file, .. } => {
                 Vec::from_iter(rtemis_r8::file::escaped_path_suggestion(file, s))
             }
@@ -1289,6 +1379,18 @@ mod tests {
                 why: "w".into(),
             },
             FileState::Compressed { file: "f".into() },
+            FileState::DelimiterUnclear {
+                file: "f".into(),
+                splits: vec![
+                    (',', vec!["1".into(), "5;2".into()]),
+                    (';', vec!["1,5".into(), "2".into()]),
+                ],
+            },
+            FileState::HeaderUnclear {
+                file: "f".into(),
+                columns: 2,
+                lines: vec![(1, "a,5".into()), (2, "b,4".into())],
+            },
             FileState::HeaderUnnamed {
                 file: "f".into(),
                 column: 2,
@@ -1339,6 +1441,8 @@ mod tests {
                 | FileState::ParquetLeftOut { .. }
                 | FileState::Compressed { .. }
                 | FileState::NotDecompressed { .. }
+                | FileState::DelimiterUnclear { .. }
+                | FileState::HeaderUnclear { .. }
                 | FileState::HeaderUnnamed { .. }
                 | FileState::HeaderRepeated { .. }
                 | FileState::TooManyRows { .. }

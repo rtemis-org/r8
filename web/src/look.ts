@@ -57,6 +57,7 @@ export const colorOf: Record<CodeKind, Decoration> = {
   number: code("number"),
   string: code("string"),
   name: code("name"),
+  parameter: code("parameter"),
 };
 
 const color = (name: string, light: string, dark: string) => ({
@@ -146,6 +147,31 @@ export const look = EditorView.theme({
     background: "color-mix(in srgb, currentColor 12%, transparent)",
     color: "inherit",
   },
+  ".r8-replaced": {
+    background: "light-dark(rgb(200 40 40 / 14%), rgb(255 90 90 / 22%))",
+    textDecoration: "line-through",
+  },
+  ".r8-suggestion": {
+    margin: "0.25em 0 0.5em",
+    padding: "0.4em 0.75em",
+    borderLeft: "3px solid light-dark(#00784A, #45BF82)",
+    background: "light-dark(rgb(0 120 74 / 8%), rgb(69 191 130 / 12%))",
+  },
+  ".r8-suggestion pre": { margin: "0", font: "inherit", whiteSpace: "pre-wrap" },
+  ".r8-suggestion p": {
+    margin: "0.4em 0",
+    font: "var(--r8-tip-font-size, 12px) / 1.5 var(--r8-tip-font, system-ui, sans-serif)",
+  },
+  ".r8-suggestion button": {
+    marginRight: "0.5em",
+    padding: "0.15em 0.75em",
+    border: "1px solid var(--r8-line, light-dark(#bbb, #555))",
+    borderRadius: "4px",
+    background: "var(--r8-background, Canvas)",
+    color: "inherit",
+    font: "var(--r8-tip-font-size, 12px) / 1.5 var(--r8-tip-font, system-ui, sans-serif)",
+    cursor: "pointer",
+  },
   ".r8-type": { marginLeft: "1.5em", ...color("muted", "#8a8a8a", "#7a7a7a") },
   ".r8-code-comment": color("muted", "#767676", "#8f8f8f"),
   ".r8-code-function": color("function", "#006BB9", "#69AAEA"),
@@ -153,4 +179,5 @@ export const look = EditorView.theme({
   ".r8-code-number": color("number", "#00757A", "#00BDC5"),
   ".r8-code-string": color("string", "#00784A", "#45BF82"),
   ".r8-code-name": color("name", "#9C5400", "#FDB808"),
+  ".r8-code-parameter": color("name", "#9C5400", "#FDB808"),
 });

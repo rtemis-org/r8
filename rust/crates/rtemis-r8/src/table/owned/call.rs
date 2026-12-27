@@ -13,6 +13,7 @@ use crate::table::convert::Replaced;
 use crate::table::facts_dropped::FactsDropped;
 use crate::table::join::types::JoinTypes;
 use crate::table::join::{DefaultKeys, MissingEndpoints, SortMemory};
+use crate::table::levels::LevelsRemoved;
 use crate::table::reshape::pivot::{PivotByDefault, PivotTypes};
 use crate::table::reshape::unpivot::{UniqueNotKept, UnpivotTypes};
 use crate::table::text_marks::TextMarks;
@@ -101,6 +102,8 @@ pub struct Notes {
     /// What the declaration of a type replaces in the table that a call converts
     /// to it, for `convert_replaced`.
     pub replaced: Option<Replaced>,
+    /// The levels that a call removes, for `levels_removed`.
+    pub levels_removed: Option<LevelsRemoved>,
     /// What differs between the two declarations of an update, which
     /// [`Notes::diagnostics()`] leaves out: [`Updated::record()`] words it for a user
     /// who asks for it.

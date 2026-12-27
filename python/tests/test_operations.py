@@ -83,6 +83,7 @@ def test_index(case: Case) -> None:
     i, j = options.get("i"), options.get("j")
     t = table(case, d, case.body["type"], case.body["input"])
     rows = None if i is None else positions(i, None, t.rows)
+    columns: list[str] = []
     if j is not None and all(isinstance(n, str) for n in j):
         columns = j
     elif j is not None:
@@ -95,7 +96,17 @@ def test_index(case: Case) -> None:
         compare(case, d, lambda: t.index(rows, columns))
 
 
-@of("take", "select", "drop", "sort", "rename", "convert", "deduplicate")
+@of(
+    "take",
+    "select",
+    "drop",
+    "sort",
+    "rename",
+    "set_levels",
+    "rename_levels",
+    "convert",
+    "deduplicate",
+)
 def test_one_table(case: Case) -> None:
     d, op, o = Declarations(case.documents), case.body["op"], case.body["options"]
     t = table(case, d, case.body["type"], case.body["input"])
@@ -107,6 +118,8 @@ def test_one_table(case: Case) -> None:
         "drop": lambda: t.drop(columns),
         "sort": lambda: t.sort(o["by"], descending=o.get("descending", [])),
         "rename": lambda: t.rename(o["from"], o["to"]),
+        "set_levels": lambda: t.set_levels(o["column"], o.get("levels")),
+        "rename_levels": lambda: t.rename_levels(o["column"], o["from"], o["to"]),
         "deduplicate": lambda: t.deduplicate(o.get("by")),
         "convert": lambda: t.convert(
             o["to"],
@@ -247,11 +260,16 @@ def test_summarize(case: Case) -> None:
 @of("assign")
 def test_assign(case: Case) -> None:
     # A case describes the columns, not their cells: one row, each column of `x`
-    # with a positive number and each given one with a negative number or a date.
+    # with a positive number and each given one with a negative number or a date;
+    # a categorical column holds its first level, and a computed text is its last.
     d, name = Declarations(case.documents), case.body["type"]
     listed, given = case.body["input"]["columns"], case.body["input"]["given"]
     fixed = {c["name"] for c in case.types[name]["columns"]}
-    x: dict[str, Any] = {c["name"]: [i + 1.0] for i, c in enumerate(listed)}
+    levels = {c["name"]: c["type"].get("levels") for c in listed if "type" in c}
+    x: dict[str, Any] = {
+        c["name"]: levels[c["name"]][:1] if levels.get(c["name"]) else [i + 1.0]
+        for i, c in enumerate(listed)
+    }
     of_x = list(x.values())
     types = {c["name"]: c["type"] for c in listed if c["name"] not in fixed}
     if types:
@@ -260,7 +278,10 @@ def test_assign(case: Case) -> None:
     calls, cells = [], []
     for j, g in enumerate(given):
         stated = g.get("stated_type")
-        cells.append([date(2026, 1, j + 1) if stated else -(j + 1.0)])
+        if g.get("computed_type") == TEXT:
+            cells.append(levels[g["name"]][-1:])
+        else:
+            cells.append([date(2026, 1, j + 1) if stated else -(j + 1.0)])
         calls.append((g["name"], cells[-1], stated))
     expect = case.body["expect"]
     if "errors" in expect:
@@ -278,7 +299,8 @@ def test_assign(case: Case) -> None:
         assert column == (given[j] if i is None else listed[i])["name"]
         assert list(made.column(column)) == (cells[j] if i is None else of_x[i])
         if expect["types"][at] is not None:
-            assert held["$columns"][column]["kind"] == expect["types"][at]
+            kind = expect["types"][at].split(" ")[0]
+            assert held["$columns"][column]["kind"] == kind
     assert len(made.names) == len(expect["columns"])
 
 

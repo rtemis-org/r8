@@ -459,3 +459,127 @@ fn each_parameter_is_declared_whole() {
         }
     }
 }
+
+/// A column of the wrong kind is refused before a row is read, and the message suggests the
+/// exchange of two columns where exactly one gives the chart.
+#[test]
+fn an_exchange_of_two_columns_is_suggested_where_one_alone_draws() {
+    let rows = table(
+        vec![
+            ("age", integers(&[1, 2])),
+            ("crp", doubles(&[1.5, 2.5])),
+            ("site", texts(&[Some("a"), Some("b")])),
+            ("arm", texts(&[Some("x"), Some("y")])),
+            // One group with two values, which a density needs.
+            ("sex", texts(&[Some("f"), Some("f")])),
+            (
+                "died",
+                OwnedColumn::Logical(LogicalColumn::new(vec![1, 0].into()).unwrap()),
+            ),
+        ],
+        vec![],
+    );
+    use ChartKind::*;
+    let swapped = "give `crp` as `value` and `arm` as `category`";
+    type Case<'a> = (ChartKind, &'a [(&'a str, &'a str)], &'a [&'a str]);
+    let cases: [Case; 18] = [
+        (Boxes, &[("value", "arm"), ("category", "crp")], &[swapped]),
+        (
+            Violins,
+            &[("value", "arm"), ("category", "crp")],
+            &[swapped],
+        ),
+        (Bars, &[("category", "crp"), ("value", "arm")], &[swapped]),
+        (Boxes, &[("value", "arm"), ("category", "site")], &[]),
+        (Boxes, &[("value", "arm")], &[]),
+        // Two exchanges draw.
+        (
+            Boxes,
+            &[("value", "arm"), ("category", "crp"), ("group", "age")],
+            &[],
+        ),
+        (
+            Histogram,
+            &[("x", "arm"), ("group", "crp")],
+            &["give `crp` as `x` and `arm` as `group`"],
+        ),
+        (
+            Density,
+            &[("x", "sex"), ("group", "crp")],
+            &["give `crp` as `x` and `sex` as `group`"],
+        ),
+        (
+            Lines,
+            &[("x", "site"), ("y", "arm"), ("group", "crp")],
+            &["give `crp` as `y` and `arm` as `group`"],
+        ),
+        (Lines, &[("x", "arm"), ("y", "site")], &[]),
+        (
+            Heatmap,
+            &[("x", "crp"), ("y", "site"), ("value", "arm")],
+            &["give `crp` as `value` and `arm` as `x`"],
+        ),
+        (
+            Heatmap,
+            &[("x", "arm"), ("y", "arm"), ("value", "site")],
+            &[],
+        ),
+        (
+            Survival,
+            &[("time", "died"), ("event", "crp")],
+            &["give `crp` as `time` and `died` as `event`"],
+        ),
+        (Survival, &[("time", "arm"), ("event", "died")], &[]),
+        (Scatter, &[("x", "site"), ("y", "crp")], &[]),
+        (
+            Scatter,
+            &[
+                ("x", "age"),
+                ("y", "crp"),
+                ("size", "arm"),
+                ("hover", "age"),
+            ],
+            &["give `age` as `size` and `arm` as `hover`"],
+        ),
+        // The horizontal axis of lines takes categories too, so that two exchanges draw.
+        (Lines, &[("x", "age"), ("y", "arm"), ("group", "crp")], &[]),
+        // `group` takes such a column.
+        (
+            Scatter,
+            &[
+                ("x", "age"),
+                ("y", "crp"),
+                ("color", "arm"),
+                ("hover", "crp"),
+            ],
+            &["write `group` in place of `color` for a column that is not of numbers"],
+        ),
+    ];
+    for of in [&rows, &rows.slice(0..0)] {
+        for (kind, columns, expected) in &cases {
+            let takes_list = |n: &str| match kind {
+                Boxes | Violins => n == "value",
+                Lines | Scatter => n == "y",
+                _ => false,
+            };
+            let value = |n: &str, c: &str| match takes_list(n) {
+                true => list(&[c]),
+                false => text(c),
+            };
+            let arguments: Vec<_> = columns.iter().map(|(n, c)| (*n, value(n, c))).collect();
+            let e = of.draw(*kind, &arguments).expect_err("a refusal");
+            assert_eq!(e.code(), "chart_column_type", "{kind:?} {columns:?}");
+            let said = e.diagnostic(&Neutral).suggestions;
+            let said: Vec<_> = said.iter().map(|s| s.text(&Neutral)).collect();
+            assert_eq!(said, *expected, "{kind:?} {columns:?}");
+            let is_exchange = expected.iter().any(|s| s.starts_with("give"));
+            assert_eq!(e.swapped_arguments().is_some(), is_exchange);
+        }
+    }
+    // A list of several names is not exchanged.
+    let in_list = |of: &[&str]| {
+        let e = rows.draw(Boxes, &[("value", list(of)), ("category", text("crp"))]);
+        e.expect_err("a refusal").swapped_arguments().is_some()
+    };
+    assert!(in_list(&["arm"]) && !in_list(&["arm", "site"]));
+}
