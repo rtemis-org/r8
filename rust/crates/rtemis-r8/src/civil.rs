@@ -115,7 +115,7 @@ pub fn parse(text: &str) -> Option<i64> {
 
 /// A zone of the bundled IANA database, resolved once for the conversions of
 /// many values.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Zone {
     tz: jiff::tz::TimeZone,
     name: Box<str>,

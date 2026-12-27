@@ -339,7 +339,7 @@ impl ExpressionNoValue {
 /// that gives a missing value for the texts that the user names, and one for every text
 /// that holds another character than those of a number, or has another form than a date
 /// without a format; and before them, a date's format. For a text that is no logical, the
-/// strings of the call and the first calculation.
+/// strings of the call and the first calculation. For a date-time, the call that reads it.
 fn missing_for_unread(cause: Undefined, s: &dyn Syntax) -> Vec<Suggestion> {
     use crate::ir::Operator as O;
     use crate::ir::build::call;
@@ -371,6 +371,46 @@ fn missing_for_unread(cause: Undefined, s: &dyn Syntax) -> Vec<Suggestion> {
             )),
             suggestion("texts that you name", choice, ""),
         ];
+    }
+    let read = |op: O| written(&call(op, vec![x()]));
+    let civil = || {
+        let civil = read(O::ParseCivilDatetime);
+        Suggestion::words(format!(
+            "to read clock times without a zone, write `{civil}`"
+        ))
+    };
+    match cause {
+        Undefined::NotDateTime => {
+            let of = Logic::Array(["NA", "unknown"].map(text).into());
+            let choice = vec![call(O::In, vec![x(), of]), Logic::Null, x()];
+            let date = read(O::ParseDate);
+            return vec![
+                Suggestion::words(format!("to read dates without a time, write `{date}`")),
+                suggestion("texts that you name", choice, " in place of `x`"),
+            ];
+        }
+        Undefined::LacksOffset => {
+            let zoned = written(&call(O::ParseInstant, vec![x(), text("Europe/Oslo")]));
+            return vec![
+                Suggestion::words(format!(
+                    "state the time zone of the clock times, as in `{zoned}`"
+                )),
+                civil(),
+            ];
+        }
+        Undefined::HasOffset => {
+            let instant = read(O::ParseInstant);
+            return vec![Suggestion::words(format!(
+                "to read the instant that the offset gives, write `{instant}`"
+            ))];
+        }
+        Undefined::SkippedReading | Undefined::RepeatedReading => {
+            return vec![
+                Suggestion::words("write the offset in the text, as in \"2026-10-25 02:30+02:00\""),
+                civil(),
+            ];
+        }
+        _ => {}
     }
     let is_date = cause == Undefined::NotDate;
     let (read, named, form, others) = match is_date {
@@ -475,6 +515,11 @@ impl Refusal for ExpressionNoValue {
             Undefined::NotNumber
             | Undefined::NotDate
             | Undefined::NotLogical
+            | Undefined::NotDateTime
+            | Undefined::LacksOffset
+            | Undefined::HasOffset
+            | Undefined::SkippedReading
+            | Undefined::RepeatedReading
             | Undefined::EmptyText => {
                 out.extend(missing_for_unread(self.cause, s));
             }
@@ -3543,6 +3588,41 @@ mod tests {
              Suggestion: to read other texts than `true` and `false`, state them, as in `parse_logical(x, true_strings = \"yes\", false_strings = \"no\")`;\n              \
              to give a missing value for texts that you name, write `if (x %in% c(\"NA\", \"unknown\")) NA else parse_logical(x)`"
         );
+        for (cause, received, suggestion) in [
+            (
+                Undefined::NotDateTime,
+                "a text that does not read as a date and a time",
+                "to read dates without a time, write `parse_date(x)`;\n              \
+                 to give a missing value for texts that you name, write `if x in [\"NA\", \"unknown\"] { missing } else { x }` in place of `x`",
+            ),
+            (
+                Undefined::LacksOffset,
+                "a date-time without an offset from UTC",
+                "state the time zone of the clock times, as in `parse_instant(x, time_zone = \"Europe/Oslo\")`;\n              \
+                 to read clock times without a zone, write `parse_civil_datetime(x)`",
+            ),
+            (
+                Undefined::HasOffset,
+                "a date-time with an offset from UTC",
+                "to read the instant that the offset gives, write `parse_instant(x)`",
+            ),
+            (
+                Undefined::RepeatedReading,
+                "a clock time that the time zone has twice",
+                "write the offset in the text, as in \"2026-10-25 02:30+02:00\";\n              \
+                 to read clock times without a zone, write `parse_civil_datetime(x)`",
+            ),
+        ] {
+            assert_eq!(
+                record(cause, &R8Syntax),
+                format!(
+                    "`crp` has no value in 5 rows. [expression_no_value]\n    \
+                     Expected: a value in every row\n    \
+                     Received: {received} in row 3, and in 4 other rows\n  \
+                     Suggestion: {suggestion}"
+                )
+            );
+        }
         assert_eq!(
             record(Undefined::EmptyText, &R8Syntax),
             "`crp` has no value in 5 rows. [expression_no_value]\n    \

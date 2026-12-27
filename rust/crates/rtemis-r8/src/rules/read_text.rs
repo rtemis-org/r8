@@ -1,10 +1,11 @@
-//! The values that `parse_double()`, `parse_date()`, and `parse_logical()` read from a
+//! The values that `parse_double()` and the other functions named `parse_*()` read from a
 //! string, by the grammar of a declared column of a file ([`crate::cell_text`]), by a format
-//! of dates, or by the strings that a call states for true and false.
+//! of dates, by the strings that a call states for true and false, or in the zone of a call.
 
 use super::date_format::DateFormat;
 use super::eval_error::Undefined;
 use crate::cell_text;
+use crate::civil::{Refusal, Zone};
 
 /// The number that `text` writes, without the spaces around it: `+5`, `007`, `1e3`,
 /// `NaN`, and `-Inf` are numbers. A decimal comma, a unit, and a whole number that a
@@ -59,6 +60,32 @@ pub(super) fn logical(text: &str, of: Option<&LogicalStrings>) -> Result<bool, U
     read.ok_or_else(|| cause(text, Undefined::NotLogical))
 }
 
+/// The instant that `text` writes, without the spaces around it, in microseconds since
+/// 1970-01-01T00:00:00Z: by its offset, and without one as a clock of `zone` reads.
+pub(super) fn instant(text: &str, zone: Option<&Zone>) -> Result<i64, Undefined> {
+    let t = cell_text::trim(text);
+    if let Some(m) = cell_text::datetime(t) {
+        return Ok(m);
+    }
+    let clock = crate::civil::parse(t).ok_or_else(|| cause(text, Undefined::NotDateTime))?;
+    let zone = zone.ok_or(Undefined::LacksOffset)?;
+    zone.instant(clock).map_err(|why| match why {
+        Refusal::Skipped { .. } => Undefined::SkippedReading,
+        Refusal::Repeated { .. } => Undefined::RepeatedReading,
+        Refusal::UnknownZone | Refusal::OutOfRange => Undefined::NotDateTime,
+    })
+}
+
+/// The civil date-time that `text` writes, without the spaces around it, in microseconds
+/// since the civil reading 1970-01-01T00:00:00.
+pub(super) fn civil(text: &str) -> Result<i64, Undefined> {
+    let t = cell_text::trim(text);
+    crate::civil::parse(t).ok_or_else(|| match cell_text::datetime(t) {
+        Some(_) => Undefined::HasOffset,
+        None => cause(text, Undefined::NotDateTime),
+    })
+}
+
 /// Why `text` does not read: it is empty or holds white space alone, or `other`.
 fn cause(text: &str, other: Undefined) -> Undefined {
     match text.trim().is_empty() {
@@ -92,6 +119,38 @@ mod tests {
             assert_eq!(double(text), Err(Undefined::EmptyText), "{text:?}");
             assert_eq!(date(text, None), Err(Undefined::EmptyText), "{text:?}");
             assert_eq!(logical(text, None), Err(Undefined::EmptyText), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_date_time_reads_by_its_offset_or_in_the_zone_of_the_call() {
+        const HOUR: i64 = 3_600_000_000;
+        let oslo = Zone::from_name("Europe/Oslo").expect("a zone");
+        for (text, zone, hours) in [
+            ("1970-01-01T10:00Z", None, 10),
+            (" 1970-01-01 10:00:00+02:00", None, 8),
+            ("1970-01-01 10:00", Some(&oslo), 9),
+            ("1970-01-01 10:00Z", Some(&oslo), 10),
+        ] {
+            assert_eq!(instant(text, zone), Ok(hours * HOUR), "{text}");
+        }
+        for (text, zone, why) in [
+            ("1970-01-01 10:00", None, Undefined::LacksOffset),
+            ("2026-03-29 02:30", Some(&oslo), Undefined::SkippedReading),
+            ("2026-10-25 02:30", Some(&oslo), Undefined::RepeatedReading),
+            ("1970-01-01", Some(&oslo), Undefined::NotDateTime),
+            ("1/2/2026 10:00", None, Undefined::NotDateTime),
+            (" ", None, Undefined::EmptyText),
+        ] {
+            assert_eq!(instant(text, zone), Err(why), "{text}");
+        }
+        assert_eq!(civil(" 1970-01-01T10:00 "), Ok(10 * HOUR));
+        for (text, why) in [
+            ("1970-01-01T10:00Z", Undefined::HasOffset),
+            ("1970-01-01", Undefined::NotDateTime),
+            ("", Undefined::EmptyText),
+        ] {
+            assert_eq!(civil(text), Err(why), "{text}");
         }
     }
 

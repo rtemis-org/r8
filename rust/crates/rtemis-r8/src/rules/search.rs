@@ -122,7 +122,8 @@ impl Hash for Key<'_> {
             | Scalar::Sought(_)
             | Scalar::Rewrite(_)
             | Scalar::DateFormat(_)
-            | Scalar::LogicalStrings(_) => h.write_u8(0),
+            | Scalar::LogicalStrings(_)
+            | Scalar::Zone(_) => h.write_u8(0),
             Scalar::Bool(b) => (1u8, b).hash(h),
             // One `NaN`, and one zero.
             Scalar::Num(x) if x.is_nan() => (2u8, f64::NAN.to_bits()).hash(h),

@@ -465,6 +465,8 @@ const SEE_ALSO: &[(&str, &str)] = &[
     ("to_lowercase", "to_uppercase"),
     ("parse_double", "parse_date"),
     ("parse_double", "parse_logical"),
+    ("parse_date", "parse_instant"),
+    ("parse_instant", "parse_civil_datetime"),
     ("parse_double", "as_double"),
     ("as_integer", "as_double"),
     ("is_finite", "is_nan"),

@@ -1016,6 +1016,9 @@ fn translated(
             Some("format" | "date_format") if op == Operator::ParseDate && out.len() == 1 => {
                 out.push(a.value.0);
             }
+            Some("tz" | "time_zone") if op == Operator::ParseInstant && out.len() == 1 => {
+                out.push(a.value.0);
+            }
             Some("method" | "coefficient") if op == Operator::Cor && out.len() == 2 => {
                 out.push(a.value.0);
             }

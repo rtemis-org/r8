@@ -52,6 +52,7 @@ use crate::canonical::{
     civil_datetime_micros, civil_datetime_text, date_days, date_text, datetime_micros,
     datetime_text,
 };
+use crate::civil::Zone;
 use crate::emit::number_text;
 use crate::ir::{ColumnDef, FieldDef, FieldType, Operator, TableDef, TypeDef, VariantKind};
 use crate::math::{cube, fourth_power, has_exact_products};
@@ -107,6 +108,8 @@ pub enum Scalar {
     DateFormat(Arc<DateFormat>),
     /// The strings that `parse_logical()` reads, its second operand alone.
     LogicalStrings(Arc<LogicalStrings>),
+    /// The zone of `parse_instant()`, its second operand alone.
+    Zone(Arc<Zone>),
 }
 
 /// The type of a column, as `column_types()` gives it. Two are equal where the
@@ -147,7 +150,8 @@ impl Scalar {
             Scalar::Sought(_)
             | Scalar::Rewrite(_)
             | Scalar::DateFormat(_)
-            | Scalar::LogicalStrings(_) => "a string".to_string(),
+            | Scalar::LogicalStrings(_)
+            | Scalar::Zone(_) => "a string".to_string(),
         }
     }
 
@@ -2539,6 +2543,17 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
             )),
             (Scalar::Str(s), _) => Ok(Scalar::Date(super::read_text::date(s, None)?.into())),
             (other, _) => Err(operand_error(op.operator(), Takes::String, other)),
+        },
+        Op::ParseInstant => match (&a[0], a.get(1)) {
+            (Scalar::Str(s), Some(Scalar::Zone(zone))) => {
+                Ok(Scalar::DateTime(super::read_text::instant(s, Some(zone))?))
+            }
+            (Scalar::Str(s), _) => Ok(Scalar::DateTime(super::read_text::instant(s, None)?)),
+            (other, _) => Err(operand_error(op.operator(), Takes::String, other)),
+        },
+        Op::ParseCivilDatetime => match &a[0] {
+            Scalar::Str(s) => Ok(Scalar::Civil(super::read_text::civil(s)?)),
+            other => Err(operand_error(op.operator(), Takes::String, other)),
         },
         Op::ParseLogical => match (&a[0], a.get(1)) {
             (Scalar::Str(s), Some(Scalar::LogicalStrings(words))) => {

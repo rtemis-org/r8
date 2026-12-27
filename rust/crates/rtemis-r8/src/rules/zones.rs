@@ -5,7 +5,8 @@
 //! The zone is that of the operands that can supply the expression's value:
 //! a date-time column, the values of `if` (not its conditions), the operands
 //! of `min()`, `max()`, `first()`, and `last()`, and a call of a typed
-//! function, by its declared return type. A condition, a comparison, a literal, and a grouping key
+//! function, by its declared return type; and `parse_instant()` supplies the zone of its
+//! argument `time_zone`, unset without one. A condition, a comparison, a literal, and a grouping key
 //! supply none. A column of `type_posixct_open()` supplies the zone that its
 //! value's host form holds. Operands of one zone give the expression that
 //! zone, and an expression whose operands supply none is unset.
@@ -24,10 +25,10 @@
 //! where they supply two.
 
 use super::compile::{Cell, Expr, Op};
-use super::eval::unwrap_option;
+use super::eval::{Scalar, unwrap_option};
 use super::fault::{Fault, Part, Phrase, Shape, name, phrase, typed};
 use crate::diagnostic::call::{CallExpr, call, reference};
-use crate::ir::FieldType;
+use crate::ir::{FieldType, Operator};
 use crate::name::QualifiedName;
 
 /// The zone of date-times: a name of the IANA database bundled in the crate,
@@ -111,6 +112,8 @@ enum Source {
     Column(Box<str>),
     /// A call of a typed function.
     Call(QualifiedName),
+    /// `parse_instant()`.
+    Parsed,
 }
 
 /// The zone of the date-times that `e` gives, from the column types of
@@ -174,6 +177,13 @@ fn collect_supplies(
             returns: Some(s),
             ..
         } => add(s.clone(), Source::Call(function.clone())),
+        Expr::Op(Op::ParseInstant, xs) => {
+            let zone = match xs.get(1) {
+                Some(Expr::Lit(Scalar::Zone(zone))) => Some(zone.name().into()),
+                _ => None,
+            };
+            add(Supply::One(zone), Source::Parsed);
+        }
         // The values of `if` are at the odd places and the last; the
         // conditions, at the even places before the last, supply none.
         Expr::If(parts) => {
@@ -202,6 +212,7 @@ fn operand((s, from): &(Supply, Source)) -> Part {
     let who = match from {
         Source::Column(n) => name(&**n),
         Source::Call(q) => typed(q),
+        Source::Parsed => Operator::ParseInstant.into(),
     };
     Part::Group(match s {
         Supply::One(Some(z)) => vec![who, " in the zone ".into(), Part::Str(z.to_string())],

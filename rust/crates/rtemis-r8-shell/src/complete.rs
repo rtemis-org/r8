@@ -1014,7 +1014,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            at("labs |> join(sites |> filter(city == \"Oslo\"), by = [site]) |> filter(ci‸"),
+            at("labs |> join(sites |> filter(city == \"Oslo\"), by = [site]) |> filter(cit‸"),
             ["city"]
         );
         assert_eq!(at("labs |> set({log_crp: log(cr‸"), ["crp"]);

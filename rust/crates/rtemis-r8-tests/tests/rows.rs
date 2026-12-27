@@ -513,7 +513,13 @@ fn a_text_reads_as_the_cell_that_it_writes() {
         let chosen = choose(json!({"===": [read, {"val": [name]}]})).unwrap();
         assert_eq!(chosen.rows, present(name), "{read}");
     }
-    for op in ["parse_double", "parse_date", "parse_logical"] {
+    for op in [
+        "parse_double",
+        "parse_date",
+        "parse_logical",
+        "parse_instant",
+        "parse_civil_datetime",
+    ] {
         let refused = choose(json!({"is_na": [{op: [{"val": ["s"]}]}]})).unwrap_err();
         let texts = present("s");
         assert_eq!(

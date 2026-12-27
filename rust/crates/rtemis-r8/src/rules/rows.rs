@@ -45,6 +45,7 @@ use super::sums::SumBatch;
 use super::{Shown, TypeLookup};
 use crate::access::{Access, Factor, MISSING_ANSWER, Read, Table, TextTest, is_na_real};
 use crate::canonical::{civil_datetime_text, date_text, datetime_text};
+use crate::civil::Zone;
 use crate::emit::number_text;
 use crate::ir::{FieldType, Logic, RuleDef, TableDef};
 use crate::math::{cube, fourth_power, is_beyond_exact_products};
@@ -90,7 +91,7 @@ const EXACT_STATES: usize = 1 << 16;
 pub(super) const MISSING: u8 = 1;
 /// The cause of each state of a cell without a value: none for a cell with a
 /// value and for a missing one, and the cause of each error.
-pub(super) const CAUSES: [Option<Undefined>; 12] = [
+pub(super) const CAUSES: [Option<Undefined>; 17] = [
     None,
     None,
     Some(Undefined::DivisionByZero),
@@ -103,6 +104,11 @@ pub(super) const CAUSES: [Option<Undefined>; 12] = [
     Some(Undefined::EmptyText),
     Some(Undefined::NotDate),
     Some(Undefined::NotLogical),
+    Some(Undefined::NotDateTime),
+    Some(Undefined::LacksOffset),
+    Some(Undefined::HasOffset),
+    Some(Undefined::SkippedReading),
+    Some(Undefined::RepeatedReading),
 ];
 const ZERO_STATE: u8 = 2;
 const ROOT_STATE: u8 = 3;
@@ -3754,6 +3760,21 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 let (days, states) = self.number_of_text(e, &args[0], lo, hi, day)?;
                 let days = days.into_iter().map(|day| day as i64).collect();
                 Ok(Block::Time(days, states, Instant::Date))
+            }
+            Op::ParseInstant | Op::ParseCivilDatetime => {
+                let zone = match args.get(1) {
+                    Some(Expr::Lit(Scalar::Zone(zone))) => Some(&**zone),
+                    _ => None,
+                };
+                let (read, instant): (fn(&str, Option<&Zone>) -> _, _) = match op {
+                    Op::ParseInstant => (super::read_text::instant, Instant::DateTime),
+                    _ => (|t, _| super::read_text::civil(t), Instant::Civil),
+                };
+                // A double holds every microsecond of the range of a date-time.
+                let micros = |t: &str| read(t, zone).map(|m: i64| m as f64);
+                let (times, states) = self.number_of_text(e, &args[0], lo, hi, micros)?;
+                let times = times.into_iter().map(|t| t as i64).collect();
+                Ok(Block::Time(times, states, instant))
             }
             Op::ParseLogical => {
                 let words = match args.get(1) {

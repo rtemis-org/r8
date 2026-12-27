@@ -231,6 +231,11 @@ pub enum Op {
     /// `parse_logical(x, true_strings = , false_strings = )`: the logical that the string `x`
     /// writes, whose strings are one compiled constant ([`Scalar::LogicalStrings`]).
     ParseLogical,
+    /// `parse_instant(x, time_zone = )`: the instant that the string `x` writes, whose zone
+    /// is a compiled constant ([`Scalar::Zone`]).
+    ParseInstant,
+    /// `parse_civil_datetime(x)`: the civil date-time that the string `x` writes.
+    ParseCivilDatetime,
     /// `cor(x, y, coefficient = )`: the correlation of two columns over the rows of a
     /// group. Its third operand is the constant `"spearman"`, or absent for Pearson's.
     Cor,
@@ -258,6 +263,7 @@ impl Op {
             Op::Div | Op::FloorMod | Op::FloorDiv | Op::AsInteger => true,
             Op::Sqrt | Op::Log | Op::Log10 | Op::Log2 | Op::Log1p | Op::Pow => true,
             Op::ParseDouble | Op::ParseDate | Op::ParseLogical => true,
+            Op::ParseInstant | Op::ParseCivilDatetime => true,
             // Of an empty array, or of one without an order.
             Op::Min | Op::Max | Op::Sum | Op::Mean | Op::Median | Op::Sd | Op::Variance => true,
             Op::Quantile | Op::NDistinct | Op::NaCount | Op::First | Op::Last => true,
@@ -345,6 +351,8 @@ impl Op {
             Op::ParseDouble => O::ParseDouble,
             Op::ParseDate => O::ParseDate,
             Op::ParseLogical => O::ParseLogical,
+            Op::ParseInstant => O::ParseInstant,
+            Op::ParseCivilDatetime => O::ParseCivilDatetime,
             Op::Cor => O::Cor,
             Op::Rank => O::Rank,
             Op::RowNumber => O::RowNumber,
@@ -805,7 +813,8 @@ fn type_of_constant(x: &Scalar) -> Ty {
         Scalar::Sought(_)
         | Scalar::Rewrite(_)
         | Scalar::DateFormat(_)
-        | Scalar::LogicalStrings(_) => Ty::String,
+        | Scalar::LogicalStrings(_)
+        | Scalar::Zone(_) => Ty::String,
     }
 }
 
@@ -1135,6 +1144,8 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         O::ParseDouble => (Op::ParseDouble, 1..=1),
         O::ParseDate => (Op::ParseDate, 1..=2),
         O::ParseLogical => (Op::ParseLogical, 1..=3),
+        O::ParseInstant => (Op::ParseInstant, 1..=2),
+        O::ParseCivilDatetime => (Op::ParseCivilDatetime, 1..=1),
         O::IsNa
         | O::IsNan
         | O::LooseEq
@@ -3383,7 +3394,11 @@ impl Compiler<'_> {
             | Operator::ExtractPart => {
                 return self.rewrite(op, args, path);
             }
-            Operator::ParseDouble | Operator::ParseDate | Operator::ParseLogical => {
+            Operator::ParseDouble
+            | Operator::ParseDate
+            | Operator::ParseLogical
+            | Operator::ParseInstant
+            | Operator::ParseCivilDatetime => {
                 return self.parse_text(op, args, path);
             }
             Operator::InBounds => return self.in_bounds(args, path),
@@ -3740,6 +3755,8 @@ impl Compiler<'_> {
             Op::ParseDouble => PARSED,
             Op::ParseDate => Ty::Date,
             Op::ParseLogical => Ty::Bool,
+            Op::ParseInstant => Ty::Posixct,
+            Op::ParseCivilDatetime => Ty::Civil,
             Op::Cat => {
                 for (i, x) in t.iter().enumerate() {
                     if !matches!(
@@ -4323,6 +4340,16 @@ impl Compiler<'_> {
             (Operator::ParseDate, Ty::Date) => {
                 Some(phrase![expr(written), " is a date; use it without ", op])
             }
+            (Operator::ParseInstant, Ty::Posixct) => Some(phrase![
+                expr(written),
+                " is a date-time; use it without ",
+                op
+            ]),
+            (Operator::ParseCivilDatetime, Ty::Civil) => Some(phrase![
+                expr(written),
+                " is a civil date-time; use it without ",
+                op
+            ]),
             (Operator::ParseLogical, Ty::Bool) => {
                 Some(phrase![expr(written), " is a logical; use it without ", op])
             }
@@ -4337,13 +4364,15 @@ impl Compiler<'_> {
         false
     }
 
-    /// `parse_double()`, `parse_date()`, and `parse_logical()`, whose string is read at each
-    /// row, and whose format of a date and strings of a logical are compiled.
+    /// `parse_double()` and the other functions named `parse_*()`, whose string is read at
+    /// each row, and whose format of a date, strings of a logical, and zone are compiled.
     fn parse_text(&mut self, op: Operator, args: &[&Logic], path: &str) -> (Expr, Ty) {
         let (code, _) = eager_operator(op).expect("a function of a string");
         let ty = match op {
             Operator::ParseDate => Ty::Date,
             Operator::ParseLogical => Ty::Bool,
+            Operator::ParseInstant => Ty::Posixct,
+            Operator::ParseCivilDatetime => Ty::Civil,
             _ => PARSED,
         };
         let refused = (Expr::Lit(Scalar::Null), ty.clone());
@@ -4362,6 +4391,10 @@ impl Compiler<'_> {
                     let strings = self.logical_strings(args, path);
                     strings.map(|x| Scalar::LogicalStrings(Arc::new(x)))
                 }
+                Operator::ParseInstant => {
+                    let zone = self.zone_constant(args, path);
+                    zone.map(|x| Scalar::Zone(Arc::new(x)))
+                }
                 _ => {
                     let format = self.date_format(args, path);
                     format.map(|x| Scalar::DateFormat(Arc::new(x)))
@@ -4373,6 +4406,25 @@ impl Compiler<'_> {
             operands.push(Expr::Lit(constant));
         }
         (Expr::Op(code, operands), ty)
+    }
+
+    /// `time_zone` of `parse_instant()`, the second of its arguments: a name of the bundled
+    /// IANA database.
+    fn zone_constant(&mut self, args: &[&Logic], path: &str) -> Option<crate::civil::Zone> {
+        let of = (Operator::ParseInstant, "time_zone", &*format!("{path}/1"));
+        let before = self.errors.len();
+        let written = self.compile(args[1], of.2);
+        if self.errors.len() > before {
+            return None;
+        }
+        let text = self.text_constant(&written, args[1], of, true)?;
+        crate::civil::Zone::from_name(text).ok().or_else(|| {
+            let near = crate::zone::nearest(text);
+            let hint = near.map(|z| phrase!["write ", expr(&Logic::String(z.into()))]);
+            let expected = "the name of a time zone, such as \"Europe/Oslo\" or \"UTC\"";
+            self.argument(of, expected, expr(args[1]), hint);
+            None
+        })
     }
 
     /// `true_strings` and `false_strings` of `parse_logical()`, the second and the third of

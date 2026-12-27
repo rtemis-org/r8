@@ -788,7 +788,8 @@ pub(super) fn shown_scalar(s: Scalar) -> Shown {
         Scalar::Sought(_)
         | Scalar::Rewrite(_)
         | Scalar::DateFormat(_)
-        | Scalar::LogicalStrings(_) => Shown::Other,
+        | Scalar::LogicalStrings(_)
+        | Scalar::Zone(_) => Shown::Other,
     }
 }
 

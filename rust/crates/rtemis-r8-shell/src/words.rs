@@ -321,7 +321,7 @@ const OF_MANY_ROWS: [Word; 17] = [
     .missing("If that value is missing, so is the result. `skip_missing = true` takes the last one that is not."),
 ];
 
-const OF_EACH_ROW: [Word; 37] = [
+const OF_EACH_ROW: [Word; 39] = [
     word(
         "is_missing",
         "whether the value is missing",
@@ -556,6 +556,22 @@ const OF_EACH_ROW: [Word; 37] = [
         ("x", "the strings to read"),
         ("date_format", "the form of a date; `%b` is `Jan`, and `%B` is `January`"),
     ]),
+    word(
+        "parse_instant",
+        "the date-time that the string writes",
+        "labs |> set({seen: parse_instant(concat(visit, \"T08:30Z\"))})",
+    )
+    .note("It reads `2026-01-31 10:00Z` and `2026-01-31T10:00:00+02:00`. Another string is an error.")
+    .arguments(&[
+        ("x", "the strings to read"),
+        ("time_zone", "the zone of the times without an offset, `\"Europe/Oslo\"`"),
+    ]),
+    word(
+        "parse_civil_datetime",
+        "the date and clock time that the string writes",
+        "labs |> set({seen: parse_civil_datetime(concat(visit, \" 08:30\"))})",
+    )
+    .note("It reads `2026-01-31 10:00`, and seconds. Another string is an error, also with an offset."),
     word(
         "parse_logical",
         "true or false, as the string writes it",
@@ -825,6 +841,8 @@ extract_match 8 number character "01" "02" "03" "04" "05" "06" "07" "08"
 extract_part 8 ending character "rth" "uth" "rth" missing "uth" "rth" missing "uth"
 parse_double 8 number double 1 2 3 4 5 6 7 8
 parse_date 8 day date 2026-01-12 2026-01-13 2026-01-13 2026-01-15 2026-01-16 ...
+parse_instant 8 seen POSIXct (zone unset) 2026-01-12 08:30:00Z 2026-01-13 08:30:00Z ...
+parse_civil_datetime 8 seen civil_datetime 2026-01-12 08:30:00 2026-01-13 08:30:00 ...
 parse_logical 8 high logical false true missing true false true false true
 concat 8 key character "north-p01" "south-p02" "north-p03" "east-p04" ...
 as_integer 8 rounded integer 4 18 missing 27 10 33 6 13
@@ -894,6 +912,18 @@ each 1 age_mean double 55
             ("concat(visit) == \"2026-01-12\"", "true"),
             ("parse_double(\" 1e3 \") == 1000", "true"),
             ("parse_date(concat(visit)) == visit", "true"),
+            (
+                "parse_instant(\" 2026-01-31 12:00+02:00\") == parse_instant(\"2026-01-31T10:00Z\")",
+                "true",
+            ),
+            (
+                "parse_instant(\"2026-01-31 11:00\", time_zone = \"Europe/Oslo\") == parse_instant(\"2026-01-31 10:00Z\")",
+                "true",
+            ),
+            (
+                "parse_civil_datetime(\"2026-01-31T10:00\") == parse_civil_datetime(\"2026-01-31 10:00:00\")",
+                "true",
+            ),
             ("parse_logical(\" True \")", "true"),
             (
                 "parse_logical(\"N\", false_strings = \"N\", true_strings = [\"Y\", \"J\"])",
@@ -935,6 +965,15 @@ each 1 age_mean double 55
             "parse_date(site, date_format = \"dd/mm/yyyy\")",
             "parse_date(site, \"%d/%m/%Y\")",
             "parse_date(visit)",
+            "parse_instant(site)",
+            "parse_instant(visit)",
+            "parse_instant(concat(visit, \" 10:00\"))",
+            "parse_instant(site, \"Europe/Oslo\")",
+            "parse_instant(site, time_zone = \"europe/oslo\")",
+            "parse_instant(site, time_zone = \"+02:00\")",
+            "parse_instant(site, time_zone = site)",
+            "parse_civil_datetime(concat(visit, \"T10:00Z\"))",
+            "parse_civil_datetime(visit)",
             "parse_logical(site)",
             "parse_logical(crp)",
             "parse_logical(crp > 10)",

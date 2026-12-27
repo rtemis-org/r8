@@ -37,6 +37,16 @@ pub enum Undefined {
     NotDate,
     /// `parse_logical` of a text that is none of the strings that the call reads.
     NotLogical,
+    /// `parse_instant` or `parse_civil_datetime` of a text that is no date-time.
+    NotDateTime,
+    /// `parse_instant` without a zone, of a date-time without an offset.
+    LacksOffset,
+    /// `parse_civil_datetime` of a date-time with an offset.
+    HasOffset,
+    /// `parse_instant` of a clock reading that the zone of the call skips.
+    SkippedReading,
+    /// `parse_instant` of a clock reading that the zone of the call has twice.
+    RepeatedReading,
     /// A text to read that is empty or holds white space alone.
     EmptyText,
 }
@@ -54,6 +64,11 @@ impl Undefined {
             Undefined::NotNumber => "not_number",
             Undefined::NotDate => "not_date",
             Undefined::NotLogical => "not_logical",
+            Undefined::NotDateTime => "not_datetime",
+            Undefined::LacksOffset => "lacks_offset",
+            Undefined::HasOffset => "has_offset",
+            Undefined::SkippedReading => "skipped_reading",
+            Undefined::RepeatedReading => "repeated_reading",
             Undefined::EmptyText => "empty_text",
         }
     }
@@ -70,6 +85,11 @@ impl Undefined {
             Undefined::NotNumber,
             Undefined::NotDate,
             Undefined::NotLogical,
+            Undefined::NotDateTime,
+            Undefined::LacksOffset,
+            Undefined::HasOffset,
+            Undefined::SkippedReading,
+            Undefined::RepeatedReading,
             Undefined::EmptyText,
         ]
         .into_iter()
@@ -91,6 +111,11 @@ impl Undefined {
             Undefined::NotNumber => "a text that is not a number",
             Undefined::NotDate => "a text that does not read as a date",
             Undefined::NotLogical => "a text that does not read as true or false",
+            Undefined::NotDateTime => "a text that does not read as a date and a time",
+            Undefined::LacksOffset => "a date-time without an offset from UTC",
+            Undefined::HasOffset => "a date-time with an offset from UTC",
+            Undefined::SkippedReading => "a clock time that the time zone skips",
+            Undefined::RepeatedReading => "a clock time that the time zone has twice",
             Undefined::EmptyText => "an empty text",
         }
     }
@@ -107,6 +132,18 @@ impl Undefined {
             Undefined::NotLogical => Some(
                 "a text that is one of `true_strings` or `false_strings`, or `true` or `false` without them",
             ),
+            Undefined::NotDateTime => {
+                Some("a text that is a date and a time, such as \"2026-01-31 10:00\"")
+            }
+            Undefined::LacksOffset => {
+                Some("a date-time with its offset, such as \"2026-01-31 10:00Z\"")
+            }
+            Undefined::HasOffset => {
+                Some("a date-time without an offset, such as \"2026-01-31 10:00\"")
+            }
+            Undefined::SkippedReading | Undefined::RepeatedReading => {
+                Some("a clock time that the time zone has once")
+            }
             Undefined::EmptyText => Some("a text that is not empty"),
             _ => None,
         }

@@ -621,6 +621,7 @@ impl Message for BuildError {
                     let arguments = match argument.as_str() {
                         "date_format" => "date_format = \"%d/%m/%Y\"",
                         "coefficient" => "y, coefficient = \"spearman\"",
+                        "time_zone" => "time_zone = \"Europe/Oslo\"",
                         "true_strings" | "false_strings" => {
                             "true_strings = \"yes\", false_strings = \"no\""
                         }
@@ -1464,6 +1465,7 @@ pub fn foreign_call(of: &str, args: Vec<(&str, Logic)>) -> Option<Logic> {
             ("fixed", Logic::Bool(true)) if op == O::ReplaceMatches => op = O::Replace,
             ("group", x) if op == O::ExtractMatch && operands.len() == 2 => operands.push(x),
             ("format", x) if op == O::ParseDate && operands.len() == 1 => operands.push(x),
+            ("tz", x) if op == O::ParseInstant && operands.len() == 1 => operands.push(x),
             ("method" | "coefficient", x) if op == O::Cor && operands.len() == 2 => {
                 operands.push(x);
             }
@@ -1535,7 +1537,8 @@ pub fn unknown_function(
 
 /// The place of the argument `name` among those that every call of `op` writes by their
 /// names, after the others: `group` of `extract_match()`, `date_format` of `parse_date()`,
-/// `true_strings` and `false_strings` of `parse_logical()`, and `coefficient` of `cor()`.
+/// `true_strings` and `false_strings` of `parse_logical()`, `time_zone` of
+/// `parse_instant()`, and `coefficient` of `cor()`.
 /// `None` for another argument.
 pub fn named_argument_place(op: super::Operator, name: &str) -> Option<usize> {
     let (names, _) = rtemis_r8_parser::named_arguments(op)?;

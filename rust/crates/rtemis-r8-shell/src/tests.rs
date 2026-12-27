@@ -276,14 +276,17 @@ fn refused_again(typed: &str, at: SourceSpan, hint: &str, session: &Session) -> 
             format!("labs |> filter({piece})"),
             format!("{table} |> filter({piece})"),
             format!("labs |> summarize({{x: {piece}}})"),
-            // A calculation of the strings `x`, which write numbers, dates, or logicals here,
-            // or of those of a column.
+            // A calculation of the strings `x`, which write numbers, dates, date-times,
+            // or logicals here, or of those of a column.
             format!("labs |> set({{x: concat(crp)}}) |> set({{y: {piece}}})"),
             format!("labs |> set({{x: concat(visit)}}) |> set({{y: {piece}}})"),
             format!("labs |> set({{x: \"31/1/2026\"}}) |> set({{y: {piece}}})"),
+            format!("labs |> set({{x: \"2026-01-31 10:00\"}}) |> set({{y: {piece}}})"),
+            format!("labs |> set({{x: \"2026-01-31 10:00Z\"}}) |> set({{y: {piece}}})"),
             format!("labs |> set({{x: \"yes\"}}) |> set({{y: {piece}}})"),
             format!("labs |> set({{x: \"true\"}}) |> set({{y: {piece}}})"),
             format!("labs |> set({{site: \"north\"}}) |> set({{y: {piece}}})"),
+            format!("labs |> set({{site: \"2026-01-31 10:00\"}}) |> set({{y: {piece}}})"),
             format!("labs |> set({{site: \"true\"}}) |> set({{y: {piece}}})"),
         ];
         if !lines.iter().any(|l| l != typed && runs(l)) {
