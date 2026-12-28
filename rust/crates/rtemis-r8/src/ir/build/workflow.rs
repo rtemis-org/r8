@@ -189,7 +189,13 @@ pub fn workflow<'a, V: Access<'a>>(
             ReturnType::SelfType(_) => None,
         });
     let rules = spec.rules.map_err(one)?;
-    let read = read_body(&spec.body, &built.params, lookup)?;
+    let text_of = |c: &ConstantSpec<V>| match c {
+        ConstantSpec::Value { value, .. } if !value.is_absent() => {
+            value.character().ok().map(|t| t.into_owned())
+        }
+        _ => None,
+    };
+    let read = read_body(&spec.body, &built.params, lookup, &text_of)?;
     let mut c = Constants {
         lookup,
         observed,

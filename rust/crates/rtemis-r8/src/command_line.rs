@@ -11,6 +11,7 @@
 //! `../`, or `~/`.
 
 mod lex;
+mod message;
 #[cfg(test)]
 mod tests;
 
@@ -25,6 +26,7 @@ use crate::name::Name;
 use crate::problem::Syntax;
 use crate::workflow_text::program_text;
 use lex::{Sign, Token, Word, tokens};
+pub(crate) use message::answer;
 
 /// The step that a line becomes.
 #[derive(Debug, Clone, PartialEq)]

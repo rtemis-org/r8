@@ -252,3 +252,14 @@ fn a_variable_has_one_text() {
         )
     );
 }
+
+#[test]
+fn a_line_for_the_system_shell_is_answered_with_its_call() {
+    let system = |form| refused(call("system", Found::System, vec![("", form)])).2;
+    let of = system(text("sort ids.txt > s.txt"));
+    let call = "`program(\"sort\", list(ids), stdout = output_file(\"s.txt\"))`";
+    assert!(of.contains(call), "{of}");
+    // Another constant has the general answer.
+    let of = system(Form::Constant(number(1.0)));
+    assert!(of.contains("name the program"), "{of}");
+}

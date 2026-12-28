@@ -1,5 +1,5 @@
 use super::*;
-use crate::problem::R8Syntax;
+use crate::problem::{R8Syntax, RSyntax};
 
 fn of(line: &str) -> CommandLine {
     read(line).unwrap_or_else(|e| panic!("{line}: {e:?}"))
@@ -250,4 +250,40 @@ fn the_step_of_a_line_has_no_fault() {
     ] {
         assert_eq!(of(line).program.faults(), [], "{line}");
     }
+}
+
+#[test]
+fn the_answer_gives_the_call_and_what_to_look_at() {
+    let of = |line| answer(line, &RSyntax).unwrap_or_default();
+    assert_eq!(
+        of("sort ../ids > s.txt 2> log"),
+        "write `program(\"sort\", list(ids), stdout = output_file(\"s.txt\"))` in its place. Add to the parameters of the workflow `ids = arg(type_directory())` for `../ids`; a word that names no file is a text, as `\"../ids\"`. `2>` is left out, since the error output of each program is kept apart from its result"
+    );
+    // Each note stands once, however many parameters and pipes there are.
+    let all = of("a x.fa | b y.fa | c -o out/z.fa");
+    for part in ["secondary_files", "`exit 0`", "`out/z.fa`", "`-o`"] {
+        assert_eq!(all.matches(part).count(), 1, "{part}: {all}");
+    }
+    assert!(of("fastqc 1").contains("in place of `...`"));
+    let two = of("a 1 > b.txt && c");
+    assert!(
+        two.ends_with(
+            "the first one as `program(\"a\", c(\"1\"), stdout = output_file(\"b.txt\"))`"
+        ),
+        "{two}"
+    );
+    for (line, fix) in [
+        ("a -db $DB", "`$DB` is"),
+        ("a > o.log 2>&1", "delete it"),
+        ("a |& b", "write `|`"),
+        ("a *.bam", "`files = arg(type_vec(type_file()))`"),
+        ("./run.py x", "write `python3 ./run.py`"),
+        ("/usr/bin/bwa x", "write `bwa`"),
+        ("a --ref=ref.fa", "as `--ref ref.fa`"),
+        ("module load bwa; bwa", "before you start R"),
+        ("for i in 1 2; do a; done", "in a script"),
+    ] {
+        assert!(of(line).contains(fix), "{}", of(line));
+    }
+    assert_eq!(of(" # a remark"), "");
 }
