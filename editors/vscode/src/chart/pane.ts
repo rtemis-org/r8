@@ -202,9 +202,12 @@ html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
 body { background: var(--vscode-${place}-background); }
 #panes { position: relative; height: 100%; }
 .pane { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; border: 1px solid transparent; outline: none; overflow: hidden; }
-.pane.active { border-color: var(--vscode-focusBorder); }
 .pane:focus-visible { border-color: var(--vscode-focusBorder); }
 header { display: flex; align-items: center; min-height: 24px; padding: 0 4px 0 11px; color: var(--vscode-descriptionForeground); }
+/* Among several panes, the active one alone shows its buttons. Another shows them under the
+ * pointer and the focus, and a closed lock always. */
+.active header { color: var(--vscode-foreground); outline: 1px solid var(--vscode-contrastActiveBorder, transparent); outline-offset: -1px; }
+.inactive header:not(:hover, :focus-within) button:not([aria-pressed="true"]) { opacity: 0; }
 .place { flex: 1; min-width: 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button { padding: 2px; border: 0; border-radius: 4px; color: var(--vscode-icon-foreground); background: none; cursor: pointer; }
 button:disabled { opacity: 0.4; cursor: default; }
