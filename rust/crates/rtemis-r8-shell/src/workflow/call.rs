@@ -15,7 +15,7 @@ use rtemis_r8::ir::notation::notation;
 use rtemis_r8::ir::{FieldType, FileCall, Literal, LiteralRef, ParamDef};
 use rtemis_r8::table::owned::OwnedView;
 use rtemis_r8::validate::{Options, RuleCache, ValueError, check_argument_access};
-use rtemis_r8::value::{Cell, Refused, Within};
+use rtemis_r8::value::{Cell, OwnedList, Refused, Within};
 use rtemis_r8_lang::{Call, SourceSpan, Value as Written, ValueKind};
 
 use super::DeclaredWorkflow;
@@ -121,7 +121,8 @@ impl Session {
         Ok(cells)
     }
 
-    /// The argument `v` of the text.
+    /// The argument `v` of the text. The items of a list of files are calls, each of which
+    /// gives its file.
     fn written_cell(
         &self,
         v: &Written,
@@ -129,6 +130,21 @@ impl Session {
         run: &mut Run<'_>,
         told: &mut Conversions,
     ) -> Result<Cell, Refusal> {
+        if let (ValueKind::List(items), FieldType::Vec { element, .. }) =
+            (v.kind(), required(of.ty))
+            && matches!(
+                **element,
+                FieldType::File { .. } | FieldType::Directory { .. }
+            )
+        {
+            let item = |v: &Written| {
+                let (ty, at) = (&**element, v.span());
+                self.written_cell(v, Place { ty, at, ..of }, run, told)
+            };
+            let items = items.iter().map(item).collect::<Result<_, _>>()?;
+            let items = OwnedList::new(items).map_err(|e| refused(Refused::from(e), of, self))?;
+            return self.checked(OwnedView::of(&Cell::List(Arc::new(items))), of, told);
+        }
         let value = self.any_value(v, run)?;
         self.cell(&value, of, told)
     }
@@ -277,4 +293,160 @@ pub(crate) fn folder_of(script: Option<&Path>) -> Arc<Path> {
     let folder = script.and_then(Path::parent);
     let folder = std::path::absolute(folder.unwrap_or(Path::new("."))).unwrap_or_default();
     folder.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use rtemis_r8_lang::{StatementKind, parse, statements};
+
+    use super::*;
+    use crate::Transcript;
+
+    const FILES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions/files");
+
+    /// A session that ran a script of the folder of the test files, which declares `align()`.
+    fn declared() -> Session {
+        let mut session = Session::new();
+        session.set_script(&Path::new(FILES).join("align.r8"));
+        let text = "workflow align(reads: Array<File>, report: File(format = \"csv\") = \
+                    File(\"labs.csv\"), n: integer(min = 1) = 4, cutoff: double = 0.5, \
+                    index: optional(File) = missing) -> File {\n\
+                    program(\"a\", [reads, report, n, cutoff], stdout = output_file(\"a\"))\n}";
+        let ran = session.run(text, &mut Transcript::default());
+        ran.unwrap_or_else(|f| panic!("{}", f.error.headline));
+        session
+    }
+
+    /// The arguments of the call `text` with the messages, or the part at fault and the
+    /// headline. `<files>` stands for the folder of the test files.
+    fn given(text: &str) -> Result<(Vec<Cell>, String), (String, String)> {
+        let session = declared();
+        let text = &text.replace("<files>", &crate::tests::path_text(FILES));
+        let script = parse(text).expect("script");
+        let s = &script.statements()[0];
+        let StatementKind::Value(v) = s.kind() else {
+            panic!("{text}")
+        };
+        let ValueKind::Call(c) = v.kind() else {
+            panic!("{text}")
+        };
+        let mut sink = Transcript::default();
+        let mut run = Run::new(text, s.span(), &mut sink);
+        let w = session.workflow("align").expect("workflow");
+        let cells = session.workflow_arguments(w, c, None, &mut run);
+        match cells {
+            Ok(cells) => Ok((cells, sink.text())),
+            Err(refused) => {
+                let failure = refused.failure(text);
+                let at = failure.at.start as usize..failure.at.end as usize;
+                Err((text[at].to_string(), failure.error.headline))
+            }
+        }
+    }
+
+    fn basename(x: &Cell) -> &str {
+        match x {
+            Cell::File(x) => &x.contents().basename,
+            x => panic!("{x:?}"),
+        }
+    }
+
+    #[test]
+    fn an_argument_has_the_type_of_its_parameter() {
+        let call = "align([File(\"<files>/low.csv\"), File(\"<files>/codes.csv\")], cutoff = 2)";
+        let (cells, said) = given(call).unwrap_or_else(|e| panic!("{e:?}"));
+        let [
+            Cell::List(reads),
+            report,
+            Cell::Integer(4),
+            Cell::Double(cutoff),
+            Cell::Absent,
+        ] = &cells[..]
+        else {
+            panic!("{cells:?}")
+        };
+        let names: Vec<_> = reads.items().iter().map(basename).collect();
+        assert_eq!(names, ["low.csv", "codes.csv"]);
+        assert_eq!((basename(report), *cutoff), ("labs.csv", 2.0));
+        assert_eq!(said, "");
+        let none =
+            given("align([], n = nothing, index = File(\"<files>/low.csv\"))").expect("arguments");
+        assert_eq!(basename(&none.0[4]), "low.csv");
+        assert!(matches!(none.0[2], Cell::Integer(4)));
+        let left_out = given("align([], index = missing)").expect("arguments");
+        assert!(matches!(left_out.0[4], Cell::Absent));
+    }
+
+    /// A whole double given for an integer is stored as one, with a message.
+    #[test]
+    fn a_change_of_storage_is_told() {
+        let (cells, said) = given("align([], n = 2.0)").expect("arguments");
+        assert!(matches!(cells[2], Cell::Integer(2)), "{cells:?}");
+        assert!(said.contains("align()") && said.contains("`n`"), "{said}");
+    }
+
+    #[test]
+    fn a_refusal_stands_at_its_argument() {
+        for (call, at, says) in [
+            ("align()", "align", "reads"),
+            ("align([], n = 0)", "0", "`n`"),
+            ("align([], n = \"a\")", "\"a\"", "`n`"),
+            ("align([], m = 1)", "m = 1", "`m`"),
+            ("align([], report = \"a.csv\")", "\"a.csv\"", "`report`"),
+            ("align(3)", "3", "`list of file`, not an integer"),
+            (
+                "align(File(\"<files>/low.csv\"))",
+                "File(\"<files>/low.csv\")",
+                "not a file",
+            ),
+            ("align([], report = 3)", "3", "not an integer"),
+            (
+                "align([], report = missing)",
+                "missing",
+                "not a missing value",
+            ),
+            ("align([], report = align)", "align", "a workflow"),
+            ("align([\"a.fq\"])", "\"a.fq\"", "not a string"),
+            (
+                "align([], report = File(\"<files>/factors.parquet\"))",
+                "File(\"<files>/factors.parquet\")",
+                "`report`",
+            ),
+        ] {
+            let (found, headline) = given(call).expect_err(call);
+            let at = at.replace("<files>", &crate::tests::path_text(FILES));
+            assert_eq!(found, at, "{call}: {headline}");
+            assert!(headline.contains(says), "{call}: {headline}");
+        }
+    }
+
+    /// The default of a file is read from the folder of the script, whatever the working
+    /// folder is.
+    #[test]
+    fn a_default_without_its_file_is_refused_with_what_to_do() {
+        let mut session = declared();
+        session.set_script(Path::new("/nowhere/align.r8"));
+        let text = "workflow plot(script: File = File(\"plot.R\")) -> File {\n\
+                    program(\"a\", [script], stdout = output_file(\"a\"))\n}\nplot()";
+        let failure = session.run(text, &mut Transcript::default());
+        let error = failure.expect_err("no file").error;
+        assert!(error.headline.contains("plot.R"), "{}", error.headline);
+        let says = format!("{:?}", error.suggestions);
+        assert!(says.contains("the default file of `script`"), "{says}");
+    }
+
+    /// A text that is followed starts and reads nothing, and refuses a wrong argument.
+    #[test]
+    fn a_followed_call_checks_what_it_knows() {
+        let mut session = Session::following();
+        let text = "workflow sorted(reads: File, n: integer = 1) -> File {\n\
+                    program(\"a\", [reads, n], stdout = output_file(\"a\"))\n}\n\
+                    x = sorted(File(\"nothing.fq\"))\n\
+                    y = File(\"nothing.fq\") |> sorted(n = \"a\")";
+        let found = statements(text);
+        let codes = found.iter().map(|s| session.follow(s, text).failure);
+        let codes: Vec<_> = codes.map(|f| f.map(|f| f.at)).collect();
+        assert!(matches!(codes[..], [None, None, Some(_)]), "{codes:?}");
+        assert!(matches!(session.get("x"), Some(Value::Unknown)));
+    }
 }
