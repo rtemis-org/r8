@@ -40,6 +40,7 @@ use rtemis_r8::value::{Cell, OwnedValue, Refused as Unmade, ValueType, Within};
 use crate::capture::{Node, Refused, as_shown, capture_held};
 use crate::categorical::column_object;
 use crate::declare::{Declaration, declaration_of, declined_record, registry, unbuilt_error};
+use crate::file_value::{Directory, File};
 use crate::given::{Arg, Call, Slot};
 use crate::missing::missing;
 use crate::objects::{date, datetime, instant};
@@ -192,6 +193,8 @@ fn same_form(n: &Node, ty: &FieldType) -> Option<Cell> {
         (Node::Float(x), FieldType::Double(_)) => Cell::double(*x),
         (Node::Str(x), FieldType::Character(_)) => Cell::Text((&**x).into()),
         (Node::Held(x), FieldType::Named { .. } | FieldType::Vec { .. }) => x.clone(),
+        (Node::Held(x @ Cell::File(_)), FieldType::File { .. })
+        | (Node::Held(x @ Cell::Directory(_)), FieldType::Directory { .. }) => x.clone(),
         (Node::Held(x), ty) if ty.factor_parts().is_some() => x.clone(),
         _ => return None,
     })
@@ -411,7 +414,7 @@ fn class_of(py: Python<'_>, ty: &ValueType, at: usize) -> PyResult<Py<PyType>> {
 }
 
 /// The Python object of the cell of a field: `None` for an absent one, a `Vec` for a
-/// vector, a `Categorical` or an `Ordinal` for a factor, and an object of its class for a value of a struct or of an enum and for a
+/// vector, a `Categorical` or an `Ordinal` for a factor, a `File` or a `Directory`, and an object of its class for a value of a struct or of an enum and for a
 /// table. The caller refuses a missing value, and a field of a type that Python does not
 /// build.
 pub fn object<'py>(py: Python<'py>, x: &Cell) -> PyResult<Bound<'py, PyAny>> {
@@ -436,6 +439,8 @@ pub fn object<'py>(py: Python<'py>, x: &Cell) -> PyResult<Bound<'py, PyAny>> {
         }
         Cell::Value(x) => instance(py, x),
         Cell::Table(x) => table_instance(py, (**x).clone()),
+        Cell::File(x) => File::of(x.clone()).into_bound_py_any(py),
+        Cell::Directory(x) => Directory::of(x.clone()).into_bound_py_any(py),
         _ => unreachable!(),
     }
 }

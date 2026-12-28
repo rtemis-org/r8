@@ -206,8 +206,14 @@ impl ChangedScript {
 
     /// The message of a run that the user declined.
     pub fn nothing_ran(&self) -> String {
-        format!("r8 ran no statement of {}.", shown(&self.file))
+        nothing_ran(Some(&self.file))
     }
+}
+
+/// The message that no statement of the script `file`, or of the standard input, ran.
+pub(crate) fn nothing_ran(file: Option<&str>) -> String {
+    let file = file.map_or("the standard input".into(), shown);
+    format!("r8 ran no statement of {file}.")
 }
 
 /// The lines of one change under `place`, such as "Line 3".

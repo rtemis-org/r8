@@ -25,12 +25,14 @@ from typing import (
 )
 
 from rtemis.r8 import _core, _types
-from rtemis.r8._core import Categorical, Ordinal, Rule, Vec
+from rtemis.r8._core import Categorical, Directory, File, Ordinal, Rule, Vec
 
 _NAMES = {
     Vec: "r8.Vec",
     Categorical: "r8.Categorical",
     Ordinal: "r8.Ordinal",
+    File: "r8.File",
+    Directory: "r8.Directory",
     datetime.date: "datetime.date",
     datetime.datetime: "datetime.datetime",
 }

@@ -18,6 +18,7 @@ use rtemis_r8::value::workflow_run::{RecordedResult, RecordedValue, StepRecord, 
 use rtemis_r8_io::{SessionHashes, read_file};
 use rtemis_r8_run::{
     PrepareError, PreparedRun, RunFolder, StepFault, StepIdentity, StepPlan, WorkflowCall, prepare,
+    requested,
 };
 
 /// `sorted` reads the parameter `reads`; `called` reads `sorted`, unless `quick`.
@@ -98,6 +99,7 @@ impl Folder {
             directory: &self.path,
             environment: own.map(|(n, x)| (n.into(), x.into())).collect(),
             docs: self.docs.clone(),
+            rerun_all: false,
             zone: None,
         }
     }
@@ -126,6 +128,8 @@ impl Folder {
             ended: None,
             elapsed: None,
             programs: Vec::new(),
+            changed_programs: Vec::new(),
+            rerun_reason: None,
             inputs: Vec::new(),
             written: Vec::new(),
             results: vec![RecordedResult {
@@ -247,7 +251,12 @@ fn the_request_lists_each_program_that_the_run_can_start() {
     let asked = |quick| {
         let request = folder.prepare(quick).expect("a plan").request();
         let steps = request.workflows[0].steps.iter();
-        let of = |s: &RequestedStep| (s.step.to_string(), s.programs[0].path.clone());
+        let of = |s: &RequestedStep| {
+            (
+                s.step.to_string(),
+                s.programs[0].file.clone().expect("a file").path,
+            )
+        };
         steps.map(of).collect::<Vec<_>>()
     };
     let file = |name: &str| {
@@ -266,4 +275,30 @@ fn the_request_lists_each_program_that_the_run_can_start() {
     let first = runs(&folder.prepare(false).expect("a plan"), 0);
     folder.complete("sorted", first, "sorted reads");
     assert_eq!(asked(false), both);
+}
+
+#[test]
+fn a_question_before_the_call_lists_both_sides_of_a_condition() {
+    let folder = Folder::new("before");
+    let asked = || {
+        let call = WorkflowCall {
+            arguments: Vec::new(),
+            ..folder.call(true)
+        };
+        requested(&call, &mut SessionHashes::default(), &mut |_| {})
+    };
+    // The run that is prepared with the arguments asks about the same files.
+    let before = asked().expect("the programs");
+    assert_eq!(before.steps.len(), 2);
+    let run = folder.prepare(false).expect("a plan").request();
+    assert_eq!(run.workflows, [before]);
+
+    // `call` starts only where the condition does not hold, and `sort_reads` always does.
+    fs::remove_file(folder.path.join("bin/call")).expect("the program");
+    let steps = asked().expect("the programs").steps;
+    assert!(steps[0].programs[0].file.is_some() && steps[1].programs[0].file.is_none());
+    fs::remove_file(folder.path.join("bin/sort_reads")).expect("the program");
+    let error = asked().expect_err("a missing program");
+    assert_eq!(error.step.as_str(), "sorted");
+    assert_eq!(error.diagnostic(&R8Syntax).code, "program_missing");
 }

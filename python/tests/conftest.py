@@ -25,6 +25,7 @@ fails where either fails, and is skipped where both skip.
 """
 
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -123,6 +124,12 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     monitoring.register_callback(TOOL, monitoring.events.C_RAISE, on_c_raise)
     monitoring.register_callback(TOOL, monitoring.events.RAISE, on_raise)
     monitoring.set_events(TOOL, monitoring.events.CALL | monitoring.events.RAISE)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def data_folder(tmp_path_factory: pytest.TempPathFactory) -> None:
+    """Keeps the hashes of files in a folder of the tests, not in the user's own."""
+    os.environ["R8_DATA_DIR"] = str(tmp_path_factory.mktemp("data"))
 
 
 @pytest.fixture(autouse=True)

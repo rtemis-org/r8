@@ -20,6 +20,7 @@ use crate::ir::{
     EnumDef, FieldDef, FieldType, Literal, StructDef, TypeDef, VariantDef, VariantKind,
 };
 use crate::name::{Name, QualifiedName};
+use crate::problem::{Syntax, and_list};
 use crate::r8d;
 use crate::table::owned::{Error, OwnedColumn, OwnedView};
 use crate::validate::Options;
@@ -513,7 +514,8 @@ choice! {
         Completed,
         /// The results are those of an earlier run with the same inputs.
         Reused,
-        /// A person or an agent kept the results that the record held.
+        /// The results are those of an earlier run whose program was another version, and the
+        /// user kept them.
         Kept,
         /// A program failed, or a result did not pass its check.
         Failed,
@@ -581,6 +583,35 @@ choice! {
 }
 
 choice! {
+    /// Why a step ran although an earlier run of the workflow with the same arguments had
+    /// completed it. Where several of these hold, it is the first of them.
+    RerunReason {
+        /// Programs of the step changed.
+        Program {
+            /// Their names.
+            names: Names,
+        },
+        /// Inputs of the step changed.
+        Input {
+            /// The names of the parameters and of the steps.
+            names: Names,
+        },
+        /// Variables of the language or of the library paths changed.
+        Variable {
+            /// Their names.
+            names: Names,
+        },
+        /// The step calls its programs in another way, or takes other results from them.
+        Call {
+            /// The names of the programs.
+            names: Names,
+        },
+        /// A file of the earlier result has gone or changed.
+        Result,
+    }
+}
+
+choice! {
     /// How a program ended.
     ProgramExit {
         /// By itself.
@@ -629,6 +660,20 @@ structure! {
         /// The name of the file in the step's folder that holds what the program wrote to
         /// its standard error.
         errors: String,
+    }
+}
+
+structure! {
+    /// A program that is another version than the one that gave the kept result of a step.
+    ProgramChange {
+        /// The name by which the step calls the program.
+        name: String,
+        /// The absolute path of the program's file.
+        path: String,
+        /// The SHA-256 of the file that gave the kept result.
+        before: String,
+        /// The SHA-256 of the file as it was at the start of the run.
+        now: String,
     }
 }
 
@@ -737,6 +782,12 @@ structure! {
         elapsed: Option<f64> = with_na(seconds(), true),
         /// The programs, in the order of the pipe.
         programs: Vec<ProgramRecord>,
+        /// The programs that had changed since they gave the kept result of the step. The step
+        /// ran again for them, or its state is `Kept` and it took that result.
+        changed_programs: Vec<ProgramChange>,
+        /// Why the step ran again; absent for a step that did not run, and where no earlier run
+        /// of the workflow with the same arguments had completed it.
+        rerun_reason: Option<RerunReason>,
         /// The arguments of the step.
         inputs: Vec<RecordedArgument>,
         /// The files of the results, as the programs left them.
@@ -823,6 +874,32 @@ structure! {
     }
 }
 
+impl RerunReason {
+    /// `(reason, syntax) -> text`: the reason as a host shows it beside the step's name, such as
+    /// "its input `sorted` changed".
+    pub fn text(&self, s: &dyn Syntax) -> String {
+        let listed = |names: &Names| {
+            let names: Vec<String> = names.0.iter().map(|n| s.name(n)).collect();
+            and_list(&names)
+        };
+        let of = |one: &str, several: &str, names: &Names| {
+            let what = if names.0.len() == 1 { one } else { several };
+            format!("{what} {} changed", listed(names))
+        };
+        match self {
+            RerunReason::Program { names } => of("its program", "its programs", names),
+            RerunReason::Input { names } => of("its input", "its inputs", names),
+            RerunReason::Variable { names } => of(
+                "the environment variable",
+                "the environment variables",
+                names,
+            ),
+            RerunReason::Call { names } => format!("its call of {} changed", listed(names)),
+            RerunReason::Result => "a file of its earlier result is gone or changed".into(),
+        }
+    }
+}
+
 impl RecordedValue {
     /// `(value, whether sensitive) -> recorded value`: a variable of the environment as a
     /// record holds it, which withholds the value of a sensitive parameter. Every record
@@ -844,7 +921,9 @@ pub(crate) fn declarations() -> Vec<TypeDef> {
         StepStatus::declaration(),
         RecordedValue::declaration(),
         ProgramExit::declaration(),
+        RerunReason::declaration(),
         ProgramRecord::declaration(),
+        ProgramChange::declaration(),
         RecordedArgument::declaration(),
         RecordedResult::declaration(),
         WrittenFile::declaration(),

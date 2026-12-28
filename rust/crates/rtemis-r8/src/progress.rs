@@ -251,6 +251,57 @@ pub fn read_text(path: &str, read: u64, size: Option<u64>, seconds: f64) -> Stri
     }
 }
 
+/// The line of a read of the contents of a file or of a directory, which a host shows for a
+/// long read alone.
+pub struct ReadLine<'p> {
+    path: &'p str,
+    size: Option<u64>,
+    read: u64,
+    start: Instant,
+    /// The time of the last line; `None` before the first.
+    shown: Option<Instant>,
+}
+
+impl<'p> ReadLine<'p> {
+    /// The time from the start of a read before which no line shows it.
+    pub const QUIET: Duration = Duration::from_millis(500);
+
+    /// The least time between two lines of a read.
+    const GAP: Duration = Duration::from_millis(100);
+
+    /// `(path, size, start) -> line`: the line of a read of `path` that begins at `start`, of
+    /// `size` bytes where they are known before the read.
+    pub fn new(path: &'p str, size: Option<u64>, start: Instant) -> ReadLine<'p> {
+        ReadLine {
+            path,
+            size,
+            read: 0,
+            start,
+            shown: None,
+        }
+    }
+
+    /// `(bytes, now) -> text`: counts `bytes` more, read by the time `now`, and gives the
+    /// text of the line ([`read_text()`]) where one is due.
+    pub fn add(&mut self, bytes: u64, now: Instant) -> Option<String> {
+        self.read += bytes;
+        let time = now.duration_since(self.start);
+        let is_due = match self.shown {
+            None => time >= Self::QUIET,
+            Some(last) => now.duration_since(last) >= Self::GAP,
+        };
+        is_due.then(|| {
+            self.shown = Some(now);
+            read_text(self.path, self.read, self.size, time.as_secs_f64())
+        })
+    }
+
+    /// Whether the host has shown a line, which it takes away at the end of the read.
+    pub fn is_shown(&self) -> bool {
+        self.shown.is_some()
+    }
+}
+
 /// A level as the line shows it: its label, or none where the line is
 /// shortened, and its steps, `37/100`.
 struct Shown<'a> {

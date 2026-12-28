@@ -539,6 +539,7 @@ pub static ENTRIES: &[Entry] = &[
     record("progress_hook_failed", Called, Severity::Error),
     record("condition_missing", Value, Severity::Error),
     record("programs_not_allowed", Operation, Severity::Error),
+    record("programs_changed", Operation, Severity::Error),
     record("file_exists", File, Severity::Error),
     record("file_not_written", File, Severity::Error),
     // The codes of `r8d::R8dError`, of a `.r8d` file and of its descriptor.
@@ -828,6 +829,7 @@ pub static ENTRIES: &[Entry] = &[
     record("rows_read", Progress, Severity::Info),
     record("delimiter_found", Progress, Severity::Info),
     record("header_only", Progress, Severity::Info),
+    record("answer_not_kept", Operation, Severity::Info),
     record("read_as_text", Progress, Severity::Info),
     record("levels_of_file", Progress, Severity::Info),
     record("format_from_name", Progress, Severity::Info),

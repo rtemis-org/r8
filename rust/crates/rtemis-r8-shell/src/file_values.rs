@@ -3,15 +3,14 @@
 
 use std::path::Path;
 use std::sync::{Arc, LazyLock, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::build::{self, BuildError};
 use rtemis_r8::ir::{CharacterType, FieldType, Literal, Param, ParamDef};
-use rtemis_r8::progress::read_text;
-use rtemis_r8::value::secondary_name;
+use rtemis_r8::progress::ReadLine;
 use rtemis_r8_io::records::FileState;
-use rtemis_r8_io::{read_directory, read_file};
+use rtemis_r8_io::{read_directory, read_file, read_size};
 use rtemis_r8_lang::SourceSpan;
 
 use crate::call::{Arguments, parameter};
@@ -58,57 +57,28 @@ pub(crate) fn parameters(function: &str) -> &'static [ParamDef] {
     }
 }
 
-/// The time from the start of a read before which no line shows it.
-const QUIET: Duration = Duration::from_millis(500);
-
-/// The least time between two lines of a read.
-const GAP: Duration = Duration::from_millis(100);
-
-/// The line of a read. A read that ends, by Ctrl-C as well, takes its line away.
-struct ReadLine<'r> {
+/// The line of a read in the terminal. A read that ends, by Ctrl-C as well, takes its line
+/// away.
+struct ShownLine<'r> {
     sink: &'r mut dyn Sink,
-    path: &'r str,
-    /// The bytes to read, where they are known before the read.
-    size: Option<u64>,
-    read: u64,
-    start: Instant,
-    /// The time of the last line; `None` before the first.
-    shown: Option<Instant>,
+    line: ReadLine<'r>,
 }
 
-impl ReadLine<'_> {
+impl ShownLine<'_> {
     /// Counts `bytes` more, read by the time `now`, and shows a line where one is due.
     fn add(&mut self, bytes: u64, now: Instant) {
-        self.read += bytes;
-        let time = now.duration_since(self.start);
-        let is_due = match self.shown {
-            None => time >= QUIET,
-            Some(last) => now.duration_since(last) >= GAP,
-        };
-        if is_due {
-            self.shown = Some(now);
-            let line = read_text(self.path, self.read, self.size, time.as_secs_f64());
+        if let Some(line) = self.line.add(bytes, now) {
             self.sink.progress(&line);
         }
     }
 }
 
-impl Drop for ReadLine<'_> {
+impl Drop for ShownLine<'_> {
     fn drop(&mut self) {
-        if self.shown.is_some() {
+        if self.line.is_shown() {
             self.sink.progress("");
         }
     }
-}
-
-/// The bytes of the file `path` and of the files beside it with the endings `beside`;
-/// `None` where one of them has no size, which the read then refuses.
-fn size_of(path: &Path, beside: &[Box<str>]) -> Option<u64> {
-    let name = path.file_name()?.to_str()?;
-    let beside = beside.iter();
-    let beside = beside.map(|ending| path.with_file_name(secondary_name(name, ending)));
-    let paths = std::iter::once(path.to_path_buf()).chain(beside);
-    paths.map(|p| Some(p.metadata().ok()?.len())).sum()
 }
 
 impl Session {
@@ -151,15 +121,10 @@ impl Session {
         let path = &*expanded(written);
         // A read that Ctrl-C ends has kept whole files alone.
         let mut hashes = (self.hashes.lock()).unwrap_or_else(PoisonError::into_inner);
-        let mut line = ReadLine {
+        let size = (function == FILE).then(|| read_size(path, folder, endings));
+        let mut line = ShownLine {
             sink: &mut *run.sink,
-            path: written,
-            size: (function == FILE)
-                .then(|| size_of(&folder.join(path), endings))
-                .flatten(),
-            read: 0,
-            start: Instant::now(),
-            shown: None,
+            line: ReadLine::new(written, size.flatten(), Instant::now()),
         };
         let report = &mut |bytes| line.add(bytes, Instant::now());
         if function == DIRECTORY {
@@ -190,20 +155,13 @@ fn refused(state: &FileState, written: &str, at: &dyn Fn(&str) -> SourceSpan) ->
         let is_directory = Path::new(&*expanded(&near)).is_dir();
         (is_directory == (function == DIRECTORY)).then(|| call(function, &near))
     };
-    let write = match state {
-        FileState::Missing {
-            directory: true, ..
-        } => Some(call(DIRECTORY, written)),
-        FileState::NoDirectory { is_file: true, .. } => Some(call(FILE, written)),
-        FileState::Missing { .. } => near(FILE),
-        FileState::NoDirectory { .. } => near(DIRECTORY),
+    let written_so = |text: String| Suggestion::words(refuse::write(&text).text(SYNTAX));
+    let other = state.other_call(written, SYNTAX);
+    error.suggestions.extend(other.or_else(|| match state {
+        FileState::Missing { .. } => near(FILE).map(written_so),
+        FileState::NoDirectory { .. } => near(DIRECTORY).map(written_so),
         _ => None,
-    };
-    if let Some(write) = write {
-        error
-            .suggestions
-            .push(Suggestion::words(refuse::write(&write).text(SYNTAX)));
-    }
+    }));
     let argument = match state {
         FileState::SecondaryMissing { .. } => "secondary_files",
         _ => "path",
@@ -220,6 +178,7 @@ mod tests {
     use crate::Transcript;
     use crate::script::tests::Directory as Folder;
     use rtemis_r8_lang::statements;
+    use std::time::Duration;
 
     /// The lines that a read shows, in order.
     #[derive(Default)]
@@ -244,13 +203,9 @@ mod tests {
     fn lines(times: &[u64]) -> Vec<String> {
         let mut sink = Lines::default();
         let start = Instant::now();
-        let mut line = ReadLine {
+        let mut line = ShownLine {
             sink: &mut sink,
-            path: "s1.bam",
-            size: Some(100 * MIB),
-            read: 0,
-            start,
-            shown: None,
+            line: ReadLine::new("s1.bam", Some(100 * MIB), start),
         };
         for t in times {
             line.add(10 * MIB, start + Duration::from_millis(*t));
@@ -282,15 +237,12 @@ mod tests {
     fn a_read_that_is_stopped_takes_its_line_away() {
         let mut sink = Lines::default();
         let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let mut line = ReadLine {
+            let start = Instant::now();
+            let mut line = ShownLine {
                 sink: &mut sink,
-                path: "s1.bam",
-                size: None,
-                read: 0,
-                start: Instant::now(),
-                shown: None,
+                line: ReadLine::new("s1.bam", None, start),
             };
-            line.add(MIB, line.start + QUIET);
+            line.add(MIB, start + ReadLine::QUIET);
             std::panic::resume_unwind(Box::new(()));
         }));
         assert!(stopped.is_err());
