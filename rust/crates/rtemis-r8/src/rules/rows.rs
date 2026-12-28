@@ -2583,6 +2583,11 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             });
         }
         if matches!(op, Op::First | Op::Last | Op::NDistinct | Op::NaCount) {
+            if let (Op::NDistinct, Expr::Cell(k)) = (op, &operands[0])
+                && let Some(counted) = self.distinct_texts(*k, skip)?
+            {
+                return Ok(counted);
+            }
             return self.cell_aggregate(op, &operands[0], skip);
         }
         if op == Op::Cor {
@@ -2857,6 +2862,105 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             values: Values::Numbers(values),
             states,
         })
+    }
+
+    /// `n_distinct()` of the column `k` of each group or of the table, as
+    /// [`Self::cell_aggregate()`] counts it. Where the host has a key of each cell, and
+    /// the keys repeat, the text of a key is read and hashed once. `None` for a column of
+    /// another kind than text, and for one with a cell that has no reading.
+    fn distinct_texts(&self, k: usize, skip: bool) -> Result<Option<Aggregated>, RowsNotEvaluated> {
+        let Column::Character(cells) = &self.columns[k] else {
+            return Ok(None);
+        };
+        let g = self.group_count();
+        let mut counts: Vec<u64> = try_zeros(g, STATES)?;
+        let mut missing: Vec<bool> = try_zeros(g, STATES)?;
+        // The place of each key and of each text among the distinct texts, and the
+        // pairs of a group and a place.
+        let mut of_key: hashbrown::HashMap<usize, u32> = hashbrown::HashMap::new();
+        let mut of_text: hashbrown::HashMap<Cow<'a, str>, u32> = hashbrown::HashMap::new();
+        let mut seen: HashSet<(u32, u32)> = HashSet::new();
+        let mut keys = vec![0usize; BLOCK];
+        let mut is_keyed = self.rows > 0 && cells.text_keys(0, &mut keys[..1]);
+        // The place of the text of each cell of a block.
+        let mut places: Vec<u32> = Vec::with_capacity(BLOCK);
+        self.over_groups.set(false);
+        for lo in (0..self.rows).step_by(BLOCK) {
+            crate::progress::tick_block();
+            let hi = (lo + BLOCK).min(self.rows);
+            let (n, texts) = (hi - lo, of_text.len());
+            of_text
+                .try_reserve(n)
+                .map_err(|_| no_room::<(Cow<'_, str>, u32)>(texts, n))?;
+            let mut place = |text: Cow<'a, str>| {
+                let next = of_text.len() as u32;
+                *of_text.entry(text).or_insert(next)
+            };
+            let mut is_read = true;
+            places.clear();
+            // Where most cells have a key of their own, the keys save no text.
+            is_keyed &= lo < 8 * BLOCK || of_key.len() < lo / 2;
+            if is_keyed {
+                let keys = &mut keys[..n];
+                if !cells.text_keys(lo, keys) {
+                    return Ok(None);
+                }
+                of_key
+                    .try_reserve(n)
+                    .map_err(|_| no_room::<(usize, u32)>(of_key.len(), n))?;
+                let mut read = |i: usize| {
+                    self.text_at(k, lo + i).map_or_else(
+                        || {
+                            is_read = false;
+                            u32::MAX
+                        },
+                        &mut place,
+                    )
+                };
+                for (i, &key) in keys.iter().enumerate() {
+                    places.push(match key {
+                        0 => u32::MAX,
+                        _ => *of_key.entry(key).or_insert_with(|| read(i)),
+                    });
+                }
+            } else {
+                cells.each_character_in(lo, hi, |_, text| {
+                    places.push(match text {
+                        Ok(text) => text.map_or(u32::MAX, &mut place),
+                        Err(_) => {
+                            is_read = false;
+                            u32::MAX
+                        }
+                    });
+                });
+            }
+            if !is_read {
+                return Ok(None);
+            }
+            match &self.groups {
+                None => missing[0] |= places.contains(&u32::MAX),
+                Some(groups) => {
+                    seen.try_reserve(n)
+                        .map_err(|_| no_room::<(u32, u32)>(seen.len(), n))?;
+                    for (&group, &place) in groups.ids[lo..hi].iter().zip(&places) {
+                        if place == u32::MAX {
+                            missing[group as usize] = true;
+                        } else if seen.insert((group, place)) {
+                            counts[group as usize] += 1;
+                        }
+                    }
+                }
+            }
+        }
+        if self.groups.is_none() {
+            counts[0] = of_text.len() as u64;
+        }
+        let counts = counts.iter().zip(&missing);
+        let values = counts.map(|(&n, &missing)| (n + u64::from(missing && !skip)) as f64);
+        Ok(Some(Aggregated {
+            values: Values::Numbers(try_collect(values, STATES)?),
+            states: try_zeros(g, STATES)?,
+        }))
     }
 
     /// `first()`, `last()`, `n_distinct()`, and `na_count()` of the cells of
