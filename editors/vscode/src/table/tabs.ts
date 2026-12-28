@@ -4,7 +4,9 @@
 import * as vscode from "vscode";
 import type { Channel } from "../channel.ts";
 import { nameAt, nameOf } from "../text.ts";
-import type { Condition, FromPage, Page, RoleStyles, Shown, ToPage } from "./messages.ts";
+import { answer } from "./answer.ts";
+import { pageOf } from "./html.ts";
+import type { FromPage, Shown, ToPage } from "./messages.ts";
 
 const VIEW = "r8.table";
 
@@ -131,22 +133,8 @@ class Tables implements vscode.Disposable {
       this.#fill(open, shown);
       return;
     }
-    const place = { viewColumn: vscode.ViewColumn.Active, preserveFocus: true };
-    const panel = vscode.window.createWebviewPanel(VIEW, shown.text, place, {
-      enableScripts: true,
-      localResourceRoots: [this.#folder],
-      // A tab in the background keeps its place in the table.
-      retainContextWhenHidden: true,
-    });
-    const tab: Tab = { panel, terminal, shown };
-    this.#tabs.add(tab);
     let setting: vscode.Disposable | undefined;
-    panel.onDidDispose(() => {
-      setting?.dispose();
-      this.#tabs.delete(tab);
-      this.#release(terminal, tab.shown.output);
-    });
-    panel.webview.onDidReceiveMessage(async (message: FromPage) => {
+    const panel = openTab(this.#folder, shown.text, vscode.ViewColumn.Active, async (message) => {
       if ("ready" in message) {
         setting ??= followSetting(panel.webview);
         void panel.webview.postMessage({ show: tab.shown } satisfies ToPage);
@@ -156,11 +144,17 @@ class Tables implements vscode.Disposable {
         await this.#write(message.write);
         return;
       }
-      await answer(panel.webview, message, tab.shown.output, ENDED, (method, params) =>
+      await answer((told) => void panel.webview.postMessage(told), message, tab.shown.output, ENDED, (method, params) =>
         this.#channel.ask(terminal, method, params),
       );
     });
-    panel.webview.html = html(this.#folder, panel.webview);
+    const tab: Tab = { panel, terminal, shown };
+    this.#tabs.add(tab);
+    panel.onDidDispose(() => {
+      setting?.dispose();
+      this.#tabs.delete(tab);
+      this.#release(terminal, tab.shown.output);
+    });
   }
 
   #fill(tab: Tab, shown: Shown): void {
@@ -169,6 +163,25 @@ class Tables implements vscode.Disposable {
     void tab.panel.webview.postMessage({ show: shown } satisfies ToPage);
     this.#release(tab.terminal, output);
   }
+}
+
+/** Opens a tab of a table with the title `title` in `column`, and leaves the cursor where it
+ * is. `take` hears the page. */
+export function openTab(
+  folder: vscode.Uri,
+  title: string,
+  column: vscode.ViewColumn,
+  take: (message: FromPage) => Promise<void>,
+): vscode.WebviewPanel {
+  const panel = vscode.window.createWebviewPanel(VIEW, title, { viewColumn: column, preserveFocus: true }, {
+    enableScripts: true,
+    localResourceRoots: [folder],
+    // A tab in the background keeps its place in the table.
+    retainContextWhenHidden: true,
+  });
+  panel.webview.onDidReceiveMessage(take);
+  panel.webview.html = html(folder, panel.webview);
+  return panel;
 }
 
 /** Tells `page` whether the headers show the distribution of each column, by the setting, and
@@ -187,35 +200,6 @@ export function followSetting(page: vscode.Webview): vscode.Disposable {
   });
 }
 
-/** Asks r8, by `ask`, for what the page of the table `output` asks for by `message`, and gives
- * it to the page, or `ended` where r8 cannot arrange the rows since it has ended. */
-export async function answer(
-  page: vscode.Webview,
-  message: FromPage,
-  output: number,
-  ended: string,
-  ask: <T>(method: string, params: object) => Promise<T | undefined>,
-): Promise<void> {
-  if ("arrange" in message) {
-    // The rows come later, by a notification.
-    if ((await ask("r8/arrange", { output, ...message.arrange })) === undefined) {
-      const arranged = { ...message.arrange, rows: null, total: 0, message: ended, statement: null };
-      void page.postMessage({ arranged } satisfies ToPage);
-    }
-  } else if ("styles" in message) {
-    const styles = await ask<RoleStyles>("r8/role_styles", {});
-    if (styles !== undefined) {
-      void page.postMessage({ styles } satisfies ToPage);
-    }
-  } else if ("condition" in message) {
-    const condition = (await ask<Condition>("r8/condition", { output, ...message.condition })) ?? null;
-    void page.postMessage({ condition, number: message.number } satisfies ToPage);
-  } else if ("ask" in message) {
-    const found = (await ask<Page>("r8/page", message.ask)) ?? null;
-    void page.postMessage({ page: found, id: message.id } satisfies ToPage);
-  }
-}
-
 /** Whether two tabs would show one table: two texts of one name, or one text. */
 function isOne(a: string, b: string): boolean {
   return (nameOf(a) ?? a) === (nameOf(b) ?? b);
@@ -225,96 +209,9 @@ function isOne(a: string, b: string): boolean {
  * `folder` alone. */
 export function html(folder: vscode.Uri, webview: vscode.Webview): string {
   const script = webview.asWebviewUri(vscode.Uri.joinPath(folder, "table.js"));
-  const source = webview.cspSource;
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${source}; style-src 'unsafe-inline'">
-<title>Table</title>
-<style id="roles"></style>
-<style>
-html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
-body { display: flex; flex-direction: column; background: var(--vscode-editor-background); color: var(--vscode-editor-foreground); font: var(--vscode-editor-font-size) var(--vscode-editor-font-family); font-variant-ligatures: none; }
-#sample { position: absolute; visibility: hidden; }
-#band { flex: none; padding: 4px 0; background: var(--vscode-editorWidget-background); border-bottom: 1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border)); }
-#title { padding: 4px 12px; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
-/* The title, the field, and a text take a third of the tab at most, and a low tab keeps a line
- * of the text. */
-#note, #message { max-height: max(1.4em, 33vh - 7em); padding: 2px 12px 4px; overflow: auto; white-space: pre-wrap; }
-#note { color: var(--vscode-descriptionForeground); }
-#note:empty, #message:empty { display: none; }
-#bar { display: flex; align-items: center; gap: 1ch; padding: 2px 12px 4px; }
-#field { position: relative; flex: 0 1 60ch; min-width: 10ch; color: var(--vscode-input-foreground); }
-/* The text of the field is drawn by the layer over it, in its colors. */
-#filter { box-sizing: border-box; width: 100%; padding: 2px 6px; font: inherit; color: transparent; caret-color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); }
-#filter::selection { color: transparent; background: var(--vscode-editor-selectionBackground); }
-#layer { position: absolute; inset: 3px 7px; overflow: hidden; pointer-events: none; white-space: pre; }
-#colors { width: max-content; }
-/* The colors of the terminal, where r8's prompt has the same ones. */
-.code-function { color: var(--vscode-terminal-ansiBlue); }
-.code-string { color: var(--vscode-terminal-ansiGreen); }
-.code-number, .code-constant { color: var(--vscode-terminal-ansiCyan); }
-.code-word { color: var(--vscode-terminal-ansiMagenta); }
-.code-session_value, .code-parameter { color: var(--vscode-terminal-ansiYellow); }
-.code-unknown, .code-error { color: var(--vscode-terminal-ansiRed); }
-.code-error { text-decoration: underline; }
-.code-comment { color: var(--vscode-descriptionForeground); }
-#completions { position: absolute; z-index: 3; top: 100%; min-width: 24ch; max-width: 90vw; max-height: min(20em, 50vh); overflow: auto; color: var(--vscode-editorSuggestWidget-foreground); background: var(--vscode-editorSuggestWidget-background); border: 1px solid var(--vscode-editorSuggestWidget-border, var(--vscode-panel-border)); }
-#completions [role="option"] { display: flex; justify-content: space-between; gap: 3ch; padding: 1px 6px; white-space: pre; cursor: pointer; }
-#completions [role="option"]:hover { background: var(--vscode-list-hoverBackground); }
-#completions [aria-selected="true"], #completions [aria-selected="true"] .muted { color: var(--vscode-editorSuggestWidget-selectedForeground); background: var(--vscode-editorSuggestWidget-selectedBackground); }
-#filter::placeholder { color: var(--vscode-input-placeholderForeground); }
-#refusal { padding: 8px 12px; overflow: auto; white-space: pre-wrap; }
-body:not(.refused) > #refusal, .refused > :not(#refusal), .empty > #band { display: none; }
-#why { margin-bottom: 12px; }
-#write, #open-text { padding: 2px 10px; font: inherit; white-space: nowrap; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-button-border, transparent); }
-#write:enabled, #open-text { cursor: pointer; }
-#write:enabled:hover, #open-text:hover { background: var(--vscode-button-secondaryHoverBackground); }
-#write:disabled { opacity: 0.5; }
-#filter:focus-visible, #write:focus-visible, #open-text:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
-#filter[aria-invalid="true"] { border-color: var(--vscode-errorForeground); outline-color: var(--vscode-errorForeground); }
-#count { white-space: pre; }
-#grid { flex: 1; margin-top: 10px; min-height: 0; overflow: auto; outline: none; }
-#sight { position: sticky; top: 0; left: 0; overflow: hidden; }
-.line, .cell, .corner, .row-number { position: absolute; top: 0; box-sizing: border-box; }
-.line { height: var(--row); line-height: var(--row); }
-.header, .corner { z-index: 1; background: var(--vscode-editor-background); }
-.header .cell { cursor: pointer; }
-.header { border: solid var(--vscode-panel-border); border-width: 1px 0; }
-.cell { height: 100%; padding: 0 1ch; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
-.cell > div { overflow: hidden; text-overflow: ellipsis; }
-.number { text-align: right; }
-.name { font-weight: bold; }
-/* The blocks of the two lines overlap, so the element is translucent and its color is not. */
-.plot { position: absolute; bottom: 4px; left: 1ch; right: 1ch; line-height: 1; white-space: pre; opacity: 0.7; }
-.muted, .row-number { color: color-mix(in srgb, var(--vscode-editor-foreground) 70%, transparent); }
-.row-number { padding-right: 1ch; height: 100%; text-align: right; background: var(--vscode-editor-background); }
-.corner { height: 100%; }
-.line:not(.header):hover { background: var(--vscode-list-hoverBackground); }
-#chosen { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
-</style>
-</head>
-<body class="empty">
-<div id="sample" aria-hidden="true">${"0".repeat(100)}</div>
-<div id="refusal"><div id="why" role="status"></div><button id="open-text" type="button">Open as Text</button></div>
-<div id="band">
-<div id="title"></div>
-<div id="note" role="status"></div>
-<div id="bar">
-<label for="filter">Filter</label>
-<div id="field">
-<input id="filter" type="text" placeholder="age >= 18" spellcheck="false" autocomplete="off" aria-describedby="message" role="combobox" aria-autocomplete="list" aria-controls="completions" aria-expanded="false">
-<div id="layer" aria-hidden="true"><div id="colors"></div></div>
-<div id="completions" role="listbox" aria-label="Completions" hidden></div>
-</div>
-<button id="write" type="button" disabled title="Adds this filter and this order to the script as a statement, below the statement at the cursor. Nothing runs.">Write into Script</button>
-<span id="count" role="status"></span>
-</div>
-<div id="message" role="status"></div>
-</div>
-<div id="grid" role="grid" tabindex="0" aria-activedescendant="chosen"><div id="space"><div id="sight"></div></div></div>
-<script src="${script}"></script>
-</body>
-</html>`;
+  const policy = `default-src 'none'; script-src ${webview.cspSource}; style-src 'unsafe-inline'`;
+  return pageOf({
+    head: `<meta http-equiv="Content-Security-Policy" content="${policy}">`,
+    script: `<script src="${script}"></script>`,
+  });
 }

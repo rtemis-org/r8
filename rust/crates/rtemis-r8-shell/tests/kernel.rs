@@ -400,10 +400,7 @@ fn a_command_runs_as_a_cell() {
             ":distributions yes",
             "`:distributions` must be followed by `on` or `off`, not `yes`.",
         ),
-        (
-            ":view a",
-            "`:view` must be run in a terminal of VS Code, not in a notebook.",
-        ),
+        (":view a", "`:view` must be given a table, not `1`."),
         (
             ":reset",
             "`:reset` must be run in r8 at a terminal, not in a notebook.",
@@ -502,6 +499,194 @@ fn a_cell_that_is_written_gets_completions_and_help() {
             (format!("{kind}_reply"), &reply)
         );
     }
+}
+
+impl Kernel {
+    /// Sends a message of the comm `id`.
+    fn say(&mut self, kind: &str, id: &str, data: Json) {
+        let content = json!({"comm_id": id, "target_name": "r8.table", "data": data});
+        self.ask(kind, content);
+    }
+
+    /// What the kernel tells the comm `id` next: the kind of the message, and its data.
+    fn heard(&mut self, id: &str) -> (String, Json) {
+        loop {
+            let (told, parent) = self.iopub.message();
+            if told.content["comm_id"] == id {
+                assert_eq!(parent, json!({}));
+                return (told.kind, told.content["data"].clone());
+            }
+        }
+    }
+
+    /// The answer to a question of the comm `id`.
+    fn answer(&mut self, id: &str, method: &str, params: Json) -> Json {
+        let asked = json!({"id": method, "method": method, "params": params});
+        self.say("comm_msg", id, asked);
+        let (_, told) = self.heard(id);
+        assert_eq!(told["id"], method);
+        told["result"].clone()
+    }
+
+    /// The answer to a question that stands in place of a cell.
+    fn question(&mut self, method: &str, params: Json) -> Json {
+        let code = format!(":viewer {}", json!({"method": method, "params": params}));
+        let id = self.cell(&code);
+        let outputs = self.outputs(&id);
+        assert_eq!(self.shell.message().0.content["status"], "ok");
+        assert_eq!((outputs.len(), &*outputs[0].0), (1, "display_data"));
+        outputs[0].1["data"]["application/json"].clone()
+    }
+}
+
+/// The metadata of the last output of a cell.
+fn metadata(kernel: &mut Kernel, code: &str) -> Json {
+    let (mut outputs, _) = kernel.run(code);
+    outputs.pop().expect("an output").1["metadata"].clone()
+}
+
+const LABS: &str = "labs = read_table(\"labs.csv\") |> set(sensitive = {id: true})";
+
+fn with_labs(of: &str) -> Kernel {
+    let mut kernel = Kernel::new(of);
+    let csv = "id,crp\nsecret1,1.5\nsecret2,\nsecret3,9.5\n";
+    std::fs::write(kernel.folder.join("labs.csv"), csv).expect("a file");
+    kernel.run(LABS);
+    kernel
+}
+
+/// A page of the first rows, and the order that puts the highest `crp` first.
+fn page_and_order() -> (Json, Json) {
+    let page = json!({"rows": [0, 10], "columns": [0, 2], "decimals": []});
+    let by = json!([{"name": "crp", "descending": true}]);
+    (
+        page,
+        json!({"request": 1, "condition": "crp > 1", "by": by}),
+    )
+}
+
+/// A viewer of JupyterLab opens the table of a name, pages through it, and orders it.
+#[test]
+fn a_viewer_shows_a_table_over_a_comm() {
+    let mut kernel = with_labs("viewer");
+    assert_eq!(
+        metadata(&mut kernel, "labs"),
+        json!({"r8": {"table": "labs"}})
+    );
+    assert_eq!(metadata(&mut kernel, "labs |> select(crp)"), json!({}));
+    kernel.say("comm_open", "a", json!({"name": "labs"}));
+    let (_, told) = kernel.heard("a");
+    assert_eq!(told["opened"]["text"], "labs");
+    let (page, order) = page_and_order();
+    let shown = kernel.answer("a", "r8/page", page.clone());
+    assert_eq!(shown["output"], told["opened"]["output"]);
+    let text = shown.to_string();
+    assert!(text.contains("9.5") && !text.contains("secret"), "{text}");
+    let asked = kernel.answer("a", "r8/arrange", order);
+    assert_eq!(asked["request"], 1);
+    let (_, told) = kernel.heard("a");
+    assert_eq!(
+        (&told["arranged"]["rows"], &told["arranged"]["total"]),
+        (&json!(2), &json!(3))
+    );
+    // The viewer keeps its table where the name takes another value, and no other one opens.
+    kernel.run("labs = 1");
+    let shown = kernel.answer("a", "r8/page", page.clone());
+    assert!(shown.to_string().contains("9.5"), "{shown}");
+    kernel.say("comm_open", "b", json!({"name": "labs"}));
+    let (kind, told) = kernel.heard("b");
+    let message = told["message"].as_str().expect("a message");
+    assert_eq!(kind, "comm_close");
+    assert!(
+        message.starts_with("The session does not hold a table `labs`."),
+        "{message}"
+    );
+    kernel.say("comm_close", "a", json!({}));
+    kernel.say(
+        "comm_msg",
+        "a",
+        json!({"id": 1, "method": "r8/page", "params": page}),
+    );
+    assert_eq!(kernel.heard("a").0, "comm_close");
+}
+
+/// The table of `:view` waits for its viewer, and a second one of the same text takes the
+/// place of the first.
+#[test]
+fn a_command_gives_a_table_to_a_viewer() {
+    let mut kernel = with_labs("view");
+    let code = ":view labs |> filter(crp > 2)";
+    let first = metadata(&mut kernel, code)["r8"]["view"].clone();
+    kernel.say("comm_open", "a", json!({"output": first}));
+    let opened = json!({"output": first, "text": "labs |> filter(crp > 2)"});
+    assert_eq!(
+        kernel.heard("a"),
+        ("comm_msg".into(), json!({"opened": opened}))
+    );
+    let id = kernel.cell(code);
+    assert_eq!(kernel.heard("a").0, "comm_close");
+    kernel.shell.message();
+    kernel.say("comm_open", "b", json!({"output": first}));
+    let (kind, told) = kernel.heard("b");
+    let message = told["message"].as_str().expect("a message");
+    assert_eq!(kind, "comm_close", "{id}");
+    assert!(
+        message.starts_with("The session does not hold this table."),
+        "{message}"
+    );
+    kernel.say("comm_open", "c", json!({"name": "none"}));
+    assert_eq!(kernel.heard("c").0, "comm_close");
+}
+
+/// VS Code's extension asks by texts in place of cells, which take no number.
+#[test]
+fn a_question_in_place_of_a_cell_is_answered() {
+    let mut kernel = with_labs("question");
+    let gone = kernel.question("r8/open", json!({"name": "none"}));
+    assert!(gone["message"].is_string(), "{gone}");
+    let opened = kernel.question("r8/open", json!({"name": "labs"}));
+    assert_eq!(opened["text"], "labs");
+    let (mut page, mut order) = page_and_order();
+    page["output"] = opened["output"].clone();
+    order["output"] = opened["output"].clone();
+    let found = kernel.question("r8/arrange", order);
+    assert_eq!((&found["rows"], &found["request"]), (&json!(2), &json!(1)));
+    page["request"] = json!(1);
+    let text = kernel.question("r8/page", page.clone()).to_string();
+    assert!(
+        text.find("9.5") < text.find("1.5") && !text.contains("secret"),
+        "{text}"
+    );
+    kernel.question("r8/close", json!({"output": opened["output"]}));
+    assert_eq!(kernel.question("r8/page", page), Json::Null);
+    assert_eq!(kernel.run("1").1["execution_count"], 2);
+}
+
+/// A page comes while a cell runs, which the user would else wait for.
+#[test]
+fn a_viewer_is_answered_while_a_cell_runs() {
+    let mut kernel = with_labs("busy");
+    let rows: String = (0..400_000).map(|i| format!("p{i},{}\n", i % 40)).collect();
+    std::fs::write(kernel.folder.join("long.csv"), format!("id,crp\n{rows}")).expect("a file");
+    kernel.say("comm_open", "a", json!({"name": "labs"}));
+    kernel.heard("a");
+    let cell = kernel.cell(&"read_table(\"long.csv\")\n".repeat(20));
+    while kernel.iopub.message().0.kind != "execute_input" {}
+    let (page, _) = page_and_order();
+    kernel.say(
+        "comm_msg",
+        "a",
+        json!({"id": 1, "method": "r8/page", "params": page}),
+    );
+    let mut has_ended = false;
+    loop {
+        let (told, parent) = kernel.iopub.message();
+        has_ended |= parent["msg_id"] == cell && told.content["execution_state"] == "idle";
+        if told.content["comm_id"] == "a" {
+            break;
+        }
+    }
+    assert!(!has_ended, "the page came after the cell");
 }
 
 /// A request to stop ends the statement that runs, and one between two cells does nothing.

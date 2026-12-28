@@ -1,6 +1,8 @@
 //! The cells of a notebook: each runs in the session of the kernel, and its values and
 //! messages go to the front ends as they come.
 
+use std::path::Path;
+
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::text::notebook_html;
 use rtemis_r8_lang::SourceSpan;
@@ -12,6 +14,7 @@ use serde_json::{Value as Json, json};
 use super::charts::Charts;
 use super::front::{Asked, Front};
 use super::help;
+use super::tables::Tables;
 use crate::interrupt::{self, Ended, guarded, or_else};
 
 /// The characters of a line of `:values`.
@@ -41,6 +44,10 @@ impl Cells {
         cells
     }
 
+    pub fn session(&self) -> &Session {
+        &self.session
+    }
+
     /// The reply to a request that asks about the text of a cell; `None` for every other
     /// request, and where r8 itself fails.
     pub fn answer(&self, asked: &Asked) -> Option<Json> {
@@ -48,9 +55,10 @@ impl Cells {
         or_else(None, || help::answer(&self.session, &of.kind, &of.content))
     }
 
-    /// `(front, asked) -> (reply, is_last)`: runs a cell, whose outputs `front` gets, and
-    /// gives its reply, and whether the cells after it are left out.
-    pub fn run(&mut self, front: &Front, asked: &Asked) -> (Json, bool) {
+    /// `(front, tables, asked) -> (reply, is_last)`: runs a cell, whose outputs `front` gets,
+    /// and gives its reply, and whether the cells after it are left out. `tables` keeps the
+    /// table of the command `:view`.
+    pub fn run(&mut self, front: &Front, tables: &Tables, asked: &Asked) -> (Json, bool) {
         self.charts.begin(&asked.request.metadata);
         if asked.is_left_out {
             // With a number, a front end would show the cell as one that ran.
@@ -63,6 +71,8 @@ impl Cells {
         }
         let mut outputs = Outputs {
             front,
+            tables,
+            code: Some(code),
             asked,
             count: self.count,
             is_silent,
@@ -146,6 +156,12 @@ fn cell(session: &mut Session, code: &str, outputs: &mut Outputs) -> Result<(), 
             Err(changed.refusal_in_notebook())
         }),
         Command::Hash(file) => session.hash_file(file),
+        Command::View(text) => {
+            let table = session.view(text, outputs).map_err(refused)?;
+            let output = outputs.tables.keep(text.trim(), table.clone());
+            outputs.result(&Value::Table(table), json!({"view": output}));
+            return Ok(());
+        }
         other => Err(other.at_terminal_text("in a notebook")),
     };
     // Front ends paint the standard error as a failure.
@@ -156,7 +172,10 @@ fn cell(session: &mut Session, code: &str, outputs: &mut Outputs) -> Result<(), 
 /// The front ends, which take the outputs of a cell.
 struct Outputs<'a> {
     front: &'a Front,
+    tables: &'a Tables,
     asked: &'a Asked,
+    /// The text of the cell; `None` while a file runs, whose statements stand elsewhere.
+    code: Option<&'a str>,
     count: u64,
     /// Whether the front end asked for no output.
     is_silent: bool,
@@ -177,11 +196,9 @@ impl Outputs<'_> {
         let text = text.trim_end_matches('\n').to_string() + "\n";
         self.publish("stream", json!({"name": name, "text": text}));
     }
-}
 
-/// The line of a binding is the prompt's alone.
-impl Sink for Outputs<'_> {
-    fn value(&mut self, value: &Value, _: SourceSpan) {
+    /// Sends a value, whose output says `of_table` to the front ends that have a viewer.
+    fn result(&mut self, value: &Value, of_table: Json) {
         // A chart that no front end shows would keep the script of the next one.
         if self.is_silent {
             return;
@@ -194,10 +211,36 @@ impl Sink for Outputs<'_> {
                 "text/html": notebook_html(&value.layout_with(WIDTH, self.plots)),
             }),
         };
+        let metadata = match of_table {
+            Json::Null => json!({}),
+            of_table => json!({"r8": of_table}),
+        };
         self.publish(
             "execute_result",
-            json!({"data": data, "metadata": {}, "execution_count": self.count}),
+            json!({"data": data, "metadata": metadata, "execution_count": self.count}),
         );
+    }
+}
+
+/// The line of a binding is the prompt's alone.
+impl Sink for Outputs<'_> {
+    /// The output of a table that a name holds states the name, by which a viewer opens it.
+    fn value(&mut self, value: &Value, at: SourceSpan) {
+        let text = |code: &str| {
+            code.get(at.start as usize..at.end as usize)
+                .map(str::to_string)
+        };
+        let is_name = |t: &String| t.chars().all(|c| c.is_alphanumeric() || c == '_');
+        let name = self.code.and_then(text).filter(is_name);
+        let of_table = match (value, name) {
+            (Value::Table(_), Some(name)) => json!({"table": name}),
+            _ => Json::Null,
+        };
+        self.result(value, of_table);
+    }
+
+    fn script(&mut self, _: &Path, _: &str) {
+        self.code = None;
     }
 
     fn binding(&mut self, _: &Diagnostic, _: SourceSpan) {}

@@ -163,13 +163,15 @@ Usage: r8 kernel install
 
 `r8 kernel install` lets JupyterLab, VS Code, and Quarto start r8 for a
 notebook. It writes a file into your folder of Jupyter's kernels, and says
-where. Run it again after you move r8 to another folder.
+where. It also adds to JupyterLab the viewer that opens a table in a tab. Run
+it again after you move r8 to another folder, and after you update r8.
 
 Jupyter itself runs `r8 kernel FILE`, with a file that it writes, when you
 open a notebook.
 
 To take r8 out of Jupyter, run `jupyter kernelspec remove r8`, or delete the
-folder of the file that `r8 kernel install` names.";
+folder of the file that `r8 kernel install` names. Delete the folder of the
+viewer, which it names too.";
 
 /// Prints `text` and a line break on standard output. A reader that closes the
 /// pipe, such as `head`, ends no session.

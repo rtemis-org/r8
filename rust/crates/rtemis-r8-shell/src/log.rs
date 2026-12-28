@@ -137,14 +137,21 @@ impl Log {
     /// positions. A later one of the same name before the reader would have been the one
     /// read, so none stands between them.
     pub fn needed_by(&self, name: &str) -> Option<Vec<usize>> {
+        Some(self.needed_from(self.binds(name)?, |_| true))
+    }
+
+    /// The entry at `at` and those before it whose values it needs, of which `follows` tells
+    /// whether to take one, in their order.
+    pub(crate) fn needed_from(&self, at: usize, follows: impl Fn(&Entry) -> bool) -> Vec<usize> {
         let mut needed = vec![false; self.0.len()];
-        let mut left = vec![self.binds(name)?];
+        let mut left = vec![at];
         while let Some(at) = left.pop() {
             if !std::mem::replace(&mut needed[at], true) {
-                left.extend(&self.0[at].reads);
+                let reads = self.0[at].reads.iter();
+                left.extend(reads.filter(|r| follows(&self.0[**r])));
             }
         }
-        Some((0..needed.len()).filter(|i| needed[*i]).collect())
+        (0..needed.len()).filter(|i| needed[*i]).collect()
     }
 }
 

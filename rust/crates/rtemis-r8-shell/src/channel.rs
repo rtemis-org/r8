@@ -264,28 +264,36 @@ impl Channel {
         self.is_open()
     }
 
-    /// Gives the editor `chart` to draw under `title`, or opens it in the browser where no
-    /// editor listens. The statement stands at the lines `lines` of the input, or in the file
-    /// `script`, given by its path and the lines there. Gives what the prompt says under the
-    /// line of the chart.
+    /// Gives the editor `chart` to draw under `title`, the text of the statement that ended
+    /// last in `session`, with the code that draws it again, or opens the chart in the browser
+    /// where no editor listens. The statement stands at the lines `lines` of the input, or in
+    /// the file `script`, given by its path and the lines there. Prints what there is to say
+    /// under the line of the chart.
     fn draw(
         &mut self,
         chart: &Chart,
+        session: &Session,
         title: &str,
         lines: Option<Json>,
         script: Option<Json>,
-    ) -> Option<String> {
+    ) {
         if self.queue.is_none() {
-            return self.pages.show(chart);
+            if let Some(told) = self.pages.show(chart) {
+                print_message(told);
+            }
+            return;
         }
+        let log = session.log();
+        let code = log.code_of(log.entries().len() - 1);
         let document = chart.document();
         // A message holds the document as a string, in which each quote takes two bytes.
         let quotes = document
             .bytes()
             .filter(|b| matches!(b, b'"' | b'\\'))
             .count();
-        if document.len() + quotes + title.len() * 2 > MOST_BYTES - 1024 {
-            return Some(TOO_LONG.to_string());
+        if document.len() + quotes + (title.len() + code.len()) * 2 > MOST_BYTES - 1024 {
+            print_message(TOO_LONG.to_string());
+            return;
         }
         let input = self.input;
         self.send("r8/chart", || {
@@ -294,10 +302,10 @@ impl Channel {
                 "lines": lines,
                 "script": script,
                 "title": title,
+                "code": code,
                 "document": document,
             })
         });
-        None
     }
 
     /// Waits for the last messages, for [`LAST_WAIT`] at most.
@@ -407,6 +415,8 @@ pub struct Told<'a> {
     pub channel: &'a mut Channel,
     /// The text that runs.
     pub text: &'a str,
+    /// The chart of the statement that runs, which is drawn once the log holds the statement.
+    pub drawn: Option<Chart>,
 }
 
 impl Sink for Told<'_> {
@@ -415,13 +425,8 @@ impl Sink for Told<'_> {
         if self.channel.queue.is_some() {
             self.channel.line = line_of(value);
         }
-        let title = &self.text[at.start as usize..at.end as usize];
-        if let Value::Chart(chart) = value
-            && let Some(told) = self
-                .channel
-                .draw(chart, title, Some(lines(self.text, at)), None)
-        {
-            print_message(told);
+        if let Value::Chart(chart) = value {
+            self.drawn = Some(chart.clone());
         }
     }
 
@@ -451,6 +456,11 @@ impl Sink for Told<'_> {
     }
 
     fn ended(&mut self, session: &Session, at: SourceSpan) {
+        if let Some(chart) = self.drawn.take() {
+            let title = &self.text[at.start as usize..at.end as usize];
+            let lines = Some(lines(self.text, at));
+            self.channel.draw(&chart, session, title, lines, None);
+        }
         self.channel.gave(session, self.text, at);
     }
 }
@@ -462,17 +472,15 @@ pub struct Ran<'a> {
     pub channel: &'a mut Channel,
     /// The path and the text of the file, once it is read.
     pub script: Option<(PathBuf, String)>,
+    /// The chart of the statement that runs, which is drawn once the log holds the statement.
+    pub drawn: Option<Chart>,
 }
 
 impl Sink for Ran<'_> {
     fn value(&mut self, value: &Value, at: SourceSpan) {
         self.terminal.value(value, at);
-        if let (Value::Chart(chart), Some((path, text))) = (value, &self.script)
-            && let title = &text[at.start as usize..at.end as usize]
-            && let script = json!({"path": path.display().to_string(), "lines": lines(text, at)})
-            && let Some(told) = self.channel.draw(chart, title, None, Some(script))
-        {
-            print_message(told);
+        if let Value::Chart(chart) = value {
+            self.drawn = Some(chart.clone());
         }
     }
 
@@ -502,6 +510,15 @@ impl Sink for Ran<'_> {
 
     fn script(&mut self, path: &Path, text: &str) {
         self.script = Some((path.to_path_buf(), text.to_string()));
+    }
+
+    fn ended(&mut self, session: &Session, at: SourceSpan) {
+        if let (Some(chart), Some((path, text))) = (self.drawn.take(), &self.script) {
+            let title = &text[at.start as usize..at.end as usize];
+            let script = json!({"path": path.display().to_string(), "lines": lines(text, at)});
+            self.channel
+                .draw(&chart, session, title, None, Some(script));
+        }
     }
 }
 
@@ -1023,8 +1040,8 @@ mod tests {
         let file = editor.folder.join("labs.csv");
         std::fs::write(&file, "age,crp\n40,1.5\n52,2.5\n").expect("a file");
         let read = format!("labs = read_table({:?})", file.display().to_string());
-        let read = editor.session.run(&read, &mut Transcript::default());
-        read.expect("a table");
+        let ran = editor.session.run(&read, &mut Transcript::default());
+        ran.expect("a table");
         let call = "labs |> draw_scatter(age, crp)";
         for text in [&format!("a = {call}"), &format!("1\n{call}")] {
             editor.enter(text);
@@ -1038,6 +1055,7 @@ mod tests {
             (&chart["lines"], &chart["script"], &chart["title"]),
             (&json!([1, 1]), &Json::Null, &json!(call))
         );
+        assert_eq!(chart["code"], json!(format!("{read}\n{call}\n")));
         let document: Json =
             serde_json::from_str(chart["document"].as_str().expect("a text")).expect("a document");
         assert_eq!(document["type"], "scatter");
@@ -1058,6 +1076,7 @@ mod tests {
             (&of_file["lines"], &of_file["script"], &of_file["title"]),
             (&Json::Null, &place, &json!(drawn))
         );
+        assert_eq!(of_file["code"], json!(format!("{read}\n{drawn}\n")));
         let of_prompt = charts.next().expect("the chart of the prompt");
         assert_eq!(
             (&of_prompt["lines"], &of_prompt["script"]),

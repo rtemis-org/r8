@@ -23,7 +23,7 @@ check:
 
 # Needs the packages that `just check` installs. With `--check`, the recipe writes nothing, and
 # fails where the shell holds another script than the sources give.
-# Build the script of a notebook's charts for the shell
+# Build the scripts of a notebook's charts and tables for the shell
 notebook *args:
     node notebook.ts {{args}}
 

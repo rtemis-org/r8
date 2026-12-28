@@ -1,8 +1,8 @@
-// One pane of the page: its title, its buttons, and one chart in the editor's colors.
+// One pane of the page: its buttons, one chart in the editor's colors, and the chart's code.
 
 import type { Act, Format, Shown } from "../messages.ts";
 import { faultText } from "../notebook/cells.ts";
-import type { Box } from "../panes.ts";
+import { type Box, SIDES } from "../panes.ts";
 import { draw, type Look, type Request, requestOf } from "./draw.ts";
 import { editorLook, unknownText } from "./look.ts";
 
@@ -10,8 +10,14 @@ const EMPTY = "A chart of r8, such as one of draw_scatter(), shows here.";
 
 /** The strokes of the icons in a box of 16 × 16. */
 const ICONS = {
+  code: "M5.5 4.5l-3.5 3.5l3.5 3.5M10.5 4.5l3.5 3.5l-3.5 3.5",
+  copy: "M5.5 5.5h8v8h-8zM10.5 5.5v-3h-8v8h3",
+  copied: "M3 8.5l3.2 3.2l6.8-7.2",
   close: "M4 4l8 8M12 4l-8 8",
   locked: "M3.5 7.5h9v6h-9zM5.5 7.5v-2a2.5 2.5 0 0 1 5 0v2",
+  // A pane whose new half takes the arrow.
+  below: "M2.5 2.5h11v11h-11zM2.5 6.5h11M8 7.5v4M6.2 9.8l1.8 1.8l1.8-1.8",
+  right: "M2.5 2.5h11v11h-11zM6.5 2.5v11M7.5 8h4M9.8 6.2l1.8 1.8l-1.8 1.8",
   unlocked: "M3.5 7.5h9v6h-9zM5.5 7.5v-3a2.5 2.5 0 0 1 4.8-1",
 };
 
@@ -28,7 +34,12 @@ function made<K extends keyof HTMLElementTagNameMap>(tag: K, name: string, paren
 export class PaneView {
   readonly #tell: (act: Act) => void;
   readonly #root: HTMLElement;
-  readonly #title: HTMLElement;
+  readonly #place: HTMLElement;
+  readonly #show: HTMLButtonElement;
+  readonly #code: HTMLElement;
+  readonly #statements: HTMLElement;
+  readonly #copy: HTMLButtonElement;
+  readonly #sends: HTMLButtonElement[];
   readonly #lock: HTMLButtonElement;
   readonly #close: HTMLButtonElement;
   readonly #text: HTMLElement;
@@ -43,13 +54,31 @@ export class PaneView {
     this.#root = made("section", "pane", parent);
     this.#root.tabIndex = 0;
     const header = made("header", "", this.#root);
-    this.#title = made("div", "title", header);
+    this.#place = made("div", "place", header);
+    this.#show = made("button", "", header);
+    this.#show.type = "button";
+    icon(this.#show, "code", "Show Code");
+    this.#show.addEventListener("click", () => this.#open(this.#code.hidden !== false));
+    this.#sends = SIDES.map((side) => this.#button(header, () => ({ send: pane, side })));
     this.#lock = this.#button(header, () => ({ lock: pane, isLocked: !this.#isLocked }));
     this.#close = this.#button(header, () => ({ close: pane }));
     this.#text = made("div", "text", this.#root);
     this.#text.setAttribute("role", "status");
     this.#surface = made("div", "chart", this.#root);
     this.#surface.setAttribute("role", "img");
+    this.#code = made("div", "code", this.#root);
+    this.#statements = made("pre", "", this.#code);
+    this.#statements.tabIndex = 0;
+    this.#copy = this.#button(this.#code, () => ({ copy: pane }));
+    icon(this.#copy, "copy", "Copy Code");
+    this.#copy.addEventListener("click", () => icon(this.#copy, "copied", "Copied"));
+    this.#root.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !this.#code.hidden) {
+        this.#open(false);
+        this.#show.focus();
+      }
+    });
+    this.#open(false);
     // A button acts on its own pane, which need not be the active one.
     const activate = ({ target }: Event) => {
       if (!(target instanceof Element && target.closest("button"))) {
@@ -68,17 +97,28 @@ export class PaneView {
 
   /** Shows the pane as `shown` states it, the `at`-th of `count` panes. */
   show(shown: Shown, isActive: boolean, at: number, count: number): void {
-    const { title, place, isLocked, document: text } = shown;
+    const { title, code, place, isLocked, sides, document: text } = shown;
     if (text !== undefined) {
       this.#take(text);
+      this.#open(false);
+    }
+    this.#show.hidden = code === undefined;
+    // The same text is not written again, since the user may have selected a part of it.
+    if (this.#statements.textContent !== (code ?? "")) {
+      this.#statements.textContent = code ?? "";
     }
     this.#isLocked = isLocked;
-    this.#title.textContent = [place, title].filter(Boolean).join(" · ");
-    this.#title.title = title ?? "";
+    this.#place.textContent = place ?? "";
     this.#root.classList.toggle("active", isActive && count > 1);
     this.#root.setAttribute("aria-current", String(isActive));
     this.#root.setAttribute("aria-label", `Pane ${at} of ${count}`);
     this.#surface.setAttribute("aria-label", title === undefined ? "Chart" : `Chart: ${title}`);
+    SIDES.forEach((side, i) => {
+      const button = this.#sends[i] as HTMLButtonElement;
+      icon(button, side, side === "below" ? "Move Chart to New Pane Below" : "Move Chart to New Pane at Right");
+      button.hidden = this.#request === undefined;
+      button.disabled = !sides.includes(side);
+    });
     icon(this.#lock, isLocked ? "locked" : "unlocked", isLocked ? "Unlock Chart" : "Lock Chart");
     this.#lock.setAttribute("aria-pressed", String(isLocked));
     this.#lock.hidden = this.#request === undefined && !isLocked;
@@ -139,6 +179,13 @@ export class PaneView {
     this.#drawn?.chart.dispose();
     this.#drawn = undefined;
     this.#root.remove();
+  }
+
+  /** Shows the code over the chart, or the chart alone. */
+  #open(isOpen: boolean): void {
+    this.#code.hidden = !isOpen;
+    this.#show.setAttribute("aria-expanded", String(isOpen));
+    icon(this.#copy, "copy", "Copy Code");
   }
 
   #button(parent: HTMLElement, act: () => Act): HTMLButtonElement {

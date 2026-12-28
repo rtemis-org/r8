@@ -15,6 +15,7 @@ import { type Help, registerHelp } from "./help/view.ts";
 import { LONGEST, Queue } from "./queue.ts";
 import { faultOfVersion, runnable, sent } from "./text.ts";
 import { registerFiles } from "./table/file.ts";
+import { registerNotebooks } from "./table/notebook.ts";
 import { registerTables } from "./table/tabs.ts";
 import { registerTitles } from "./titles.ts";
 import { registerValues } from "./values/view.ts";
@@ -77,9 +78,10 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
   const show = registerCharts(context);
-  channel = registerChannel(context, (terminal, drawn) =>
-    show({ document: drawn.document, title: drawn.title, statement: besides?.drawer(terminal, drawn) }),
-  );
+  channel = registerChannel(context, (terminal, drawn) => {
+    const { document, title, code } = drawn;
+    return show({ document, title, code, statement: besides?.drawer(terminal, drawn) });
+  });
   context.subscriptions.push(
     channel.onDidStand((terminal) => queue.release(terminal)),
     channel.onDidChange(({ terminal, input }) => {
@@ -94,6 +96,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(besides);
   registerValues(context, channel, (terminal, statement) => queue.send(terminal, sent(statement)));
   registerTables(context, channel, writeStatement);
+  registerNotebooks(context);
   registerTitles(context, channel);
   registerFiles(context, findRunnable);
   const follow = (editor?: vscode.TextEditor) => {

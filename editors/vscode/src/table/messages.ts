@@ -84,8 +84,9 @@ export type Page = {
 };
 
 /** A table to show, and a sentence on it, such as that its name has a new one. That of a file
- * has the statement `reads`, with which a script reads it. */
-export type Shown = { output: number; text: string; note: string; reads?: string };
+ * has the statement `reads`, with which a script reads it, and that of a notebook is
+ * `ofNotebook`. */
+export type Shown = { output: number; text: string; note: string; reads?: string; ofNotebook?: true };
 
 /** A column that the rows are sorted by. */
 export type Order = { name: string; descending: boolean };

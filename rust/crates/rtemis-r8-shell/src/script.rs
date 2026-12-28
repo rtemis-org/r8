@@ -53,7 +53,72 @@ struct Script {
     moved: usize,
 }
 
+impl Entry {
+    /// The statement with each path as `written` gives it, where it gives one, and the number
+    /// of those; the error is a file whose path the call takes from a name or a calculation,
+    /// which no text can take the place of.
+    fn with_paths(
+        &self,
+        written: impl Fn(&FileUse) -> Option<String>,
+    ) -> Result<(String, usize), &FileUse> {
+        let mut text = self.text().to_string();
+        let mut moved = 0;
+        let mut files: Vec<&FileUse> = self.files().iter().collect();
+        files.sort_by_key(|f| std::cmp::Reverse(f.at.start));
+        for f in files {
+            let Some(path) = written(f) else { continue };
+            let at = f.at.start as usize..f.at.end as usize;
+            if !is_string(&text[at.clone()]) {
+                return Err(f);
+            }
+            text.replace_range(at, &SYNTAX.string(&path));
+            moved += 1;
+        }
+        Ok((text, moved))
+    }
+}
+
 impl Log {
+    /// The statement at `at` after those that make the values it reads, each on lines of its
+    /// own: a script that gives the same value in a new session, from any directory, as long
+    /// as the files that it reads stay as they are. So a relative path is written whole, from
+    /// `~` in the user's home directory, and a comment names the directory of a path that the
+    /// call takes from a name. The statement that wrote a file is left out, since the file is
+    /// there, and a second write would be refused; a comment above the read says so.
+    pub fn code_of(&self, at: usize) -> String {
+        let whole = |f: &FileUse| {
+            let path = expanded(&f.path);
+            let is_relative = !Path::new(&*path).is_absolute();
+            is_relative.then(|| below_home(&whole_of(&f.from, &path)))
+        };
+        // A statement that binds no name gives another one nothing but a file.
+        let is_kept = |e: &Entry| e.name().is_some();
+        let needed = self.needed_from(at, is_kept);
+        let statements = needed.into_iter().map(|i| {
+            let e = &self.entries()[i];
+            let left_out = match e.reads().iter().all(|r| is_kept(&self.entries()[*r])) {
+                true => "",
+                false => {
+                    "# The next line reads a file that an earlier statement wrote. That statement is \
+                     left out, since the file is there.\n"
+                }
+            };
+            let text = e.with_paths(whole).map_or_else(
+                |f| {
+                    let from = shown(&below_home(&f.from)).to_string();
+                    format!(
+                        "# The path in the next line starts at {from}. Start r8 in that folder to run \
+                         this code.\n{}\n",
+                        e.text()
+                    )
+                },
+                |(text, _)| text + "\n",
+            );
+            format!("{left_out}{text}")
+        });
+        statements.collect()
+    }
+
     /// The statements as the command `:log` prints them: each after its number, from 1,
     /// and before the numbers of those that it reads. An empty log gives a sentence that
     /// says so.
@@ -87,29 +152,23 @@ impl Log {
         };
         for i in positions {
             let e = &self.entries()[*i];
-            let mut text = e.text().to_string();
-            let mut files: Vec<&FileUse> = e.files().iter().collect();
-            files.sort_by_key(|f| std::cmp::Reverse(f.at.start));
-            for f in files {
+            let seen = |f: &FileUse| {
                 let path = expanded(&f.path);
-                if f.from == now || Path::new(&*path).is_absolute() {
-                    continue;
-                }
-                let at = f.at.start as usize..f.at.end as usize;
-                if !is_string(&text[at.clone()]) {
-                    let first = e.text().lines().next().unwrap_or_default();
-                    return Err(format!(
-                        "The directory has changed since statement {}, `{}`, ran, and `:save` \
-                         can correct only a path that is written in the call.\n  Suggestion: go \
-                         back with `; cd {}`, then save",
-                        i + 1,
-                        shown(first),
-                        f.from.display()
-                    ));
-                }
-                text.replace_range(at, &SYNTAX.string(&seen_from(now, &f.from, &path)));
-                out.moved += 1;
-            }
+                let is_there = f.from == now || Path::new(&*path).is_absolute();
+                (!is_there).then(|| seen_from(now, &f.from, &path))
+            };
+            let (text, moved) = e.with_paths(seen).map_err(|f| {
+                let first = e.text().lines().next().unwrap_or_default();
+                format!(
+                    "The directory has changed since statement {}, `{}`, ran, and `:save` can \
+                     correct only a path that is written in the call.\n  Suggestion: go back \
+                     with `; cd {}`, then save",
+                    i + 1,
+                    shown(first),
+                    f.from.display()
+                )
+            })?;
+            out.moved += moved;
             if !out.text.is_empty() {
                 out.text.push('\n');
             }
@@ -155,10 +214,9 @@ fn is_string(text: &str) -> bool {
     matches!(tokens.next().0, Token::String(_)) && matches!(tokens.next().0, Token::End)
 }
 
-/// `path`, which is relative to the directory `from`, as seen from the directory `now`.
-/// Both directories are whole and without links, so that `..` leaves each of their parts.
-/// The directory `now` itself is `.`.
-fn seen_from(now: &Path, from: &Path, path: &str) -> String {
+/// `path`, which is relative to the directory `from`, from the root of the disk. The directory
+/// is whole and without links, so that `..` leaves each of its parts.
+fn whole_of(from: &Path, path: &str) -> PathBuf {
     let mut whole = from.to_path_buf();
     let mut rest = Path::new(path).components().peekable();
     while let Some(c) = rest.next_if(|c| matches!(c, Component::ParentDir | Component::CurDir)) {
@@ -167,6 +225,31 @@ fn seen_from(now: &Path, from: &Path, path: &str) -> String {
         }
     }
     whole.extend(rest);
+    whole
+}
+
+/// The whole path `path`, with `~` for the user's home directory.
+fn below_home(path: &Path) -> String {
+    let home = std::env::home_dir().filter(|h| h.parent().is_some());
+    // The directory of a session has its links followed.
+    let homes = home.iter().cloned().chain(home.as_ref().map(place_of));
+    let below = homes.into_iter().find_map(|h| path.strip_prefix(h).ok());
+    match below {
+        Some(below) => {
+            let parts = below.components().map(|c| c.as_os_str().to_string_lossy());
+            std::iter::once("~".into())
+                .chain(parts)
+                .collect::<Vec<_>>()
+                .join("/")
+        }
+        None => path.to_string_lossy().into_owned(),
+    }
+}
+
+/// `path`, which is relative to the directory `from`, as seen from the directory `now`.
+/// Both directories are whole and without links. The directory `now` itself is `.`.
+fn seen_from(now: &Path, from: &Path, path: &str) -> String {
+    let whole = whole_of(from, path);
     let shared = now.components().zip(whole.components());
     let shared = shared.take_while(|(a, b)| a == b).count();
     // Two drives of Windows share no part.
@@ -604,7 +687,10 @@ pub fn write_whole(place: &Path, text: &str, overwrite: bool) -> Result<(), Writ
 pub(crate) mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::{file_and_rest, seen_from};
+    use rtemis_r8_lang::SourceSpan;
+
+    use super::{below_home, file_and_rest, seen_from};
+    use crate::log::{FileUse, Log, place_of};
     use crate::tests::path_text;
     use crate::{Session, Transcript};
 
@@ -1031,6 +1117,68 @@ pub(crate) mod tests {
         ] {
             assert_eq!(seen_from(Path::new(now), Path::new(from), path), seen);
         }
+    }
+
+    /// The code holds what the last statement needs, and draws the same from any directory.
+    #[test]
+    fn the_code_of_a_statement_runs_in_a_new_session_from_any_directory() {
+        let directory = Directory::new("code");
+        let from = place_of(&directory.0);
+        std::fs::write(from.join("labs.csv"), "age,crp\n40,1.5\n52,2.5\n").expect("a file");
+        let used = |text: &str, path: &str, is_written| {
+            let start = text.find(path).expect("a path") as u32;
+            let end = start + path.len() as u32;
+            vec![FileUse {
+                path: "labs.csv".into(),
+                from: from.clone(),
+                place: from.join("labs.csv"),
+                at: SourceSpan { start, end },
+                is_written,
+                is_replaced: false,
+            }]
+        };
+        let mut log = Log::default();
+        let mut add = |text: &str, name, reads: &str, files| {
+            log.add(text, name, &[reads.into()], files);
+        };
+        add("cutoff = 41", Some("cutoff"), "", vec![]);
+        add("other = 1", Some("other"), "", vec![]);
+        let write = "[1] |> write_table(\"labs.csv\")";
+        add(write, None, "other", used(write, "\"labs.csv\"", true));
+        let read = "labs = read_table(\"labs.csv\")";
+        add(read, Some("labs"), "", used(read, "\"labs.csv\"", false));
+        let draw = "labs |>\n  filter(age < @cutoff) |> draw_scatter(age, crp)";
+        add(&format!("p = {draw}"), Some("p"), "labs", vec![]);
+        add("p", None, "p", vec![]);
+        let named = "of_name = read_table(path)";
+        add(named, Some("of_name"), "", used(named, "path", false));
+
+        let code = log.code_of(5);
+        let place = below_home(&from.join("labs.csv"));
+        let expected = "cutoff = 41\n# The next line reads a file that an earlier statement wrote. \
+                        That statement is left out, since the file is there.\nlabs = \
+                        read_table(\"labs.csv\")\np = ";
+        let expected = format!("{expected}{draw}\np\n").replace("labs.csv", &place);
+        assert_eq!(code.replace("\\\\", "\\"), expected);
+        run(&mut Session::new(), &code);
+        let of_name = log.code_of(6);
+        let (_, of_name) = of_name.split_once('\n').expect("the comment on the write");
+        let (comment, statement) = of_name.split_once('\n').expect("two lines");
+        assert!(
+            comment.starts_with("# The path in the next line starts at ")
+                && comment.contains("code-"),
+            "{comment}"
+        );
+        assert_eq!(statement, format!("{named}\n"));
+    }
+
+    #[test]
+    fn a_path_in_the_home_directory_starts_with_a_tilde() {
+        let home = std::env::home_dir().expect("a home");
+        assert_eq!(below_home(&home.join("study/labs.csv")), "~/study/labs.csv");
+        assert_eq!(below_home(&home), "~");
+        let beside = home.with_extension("other");
+        assert_eq!(below_home(&beside), beside.to_string_lossy());
     }
 
     #[test]

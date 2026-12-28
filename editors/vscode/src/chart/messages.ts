@@ -1,6 +1,6 @@
 // What the extension and the page of the charts tell each other.
 
-import type { Layout, Size } from "./panes.ts";
+import type { Layout, Side, Size } from "./panes.ts";
 
 /** The formats of a saved chart. */
 export type Format = "svg" | "png";
@@ -10,8 +10,11 @@ export type Format = "svg" | "png";
 export type Shown = {
   pane: number;
   title?: string;
+  code?: string;
   place?: string;
   isLocked: boolean;
+  /** The sides at which a new pane fits. */
+  sides: Side[];
   /** The chart to draw, or `null` for none. A message lacks it where the page draws it already. */
   document?: string | null;
 };
@@ -27,6 +30,8 @@ export type Act =
   | { activate: number }
   | { lock: number; isLocked: boolean }
   | { close: number }
+  | { send: number; side: Side }
+  | { copy: number }
   | { move: number; share: number };
 
 /** The page listens; or the size of its view; or an act of the user; or the chart in the format

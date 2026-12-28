@@ -73,6 +73,7 @@ r8 starts in a trusted workspace alone. In any other one, its scripts have no co
 | Show Charts | | opens the view of charts |
 | Previous Chart, Next Chart | the arrows of the view | shows the chart before or after the shown one in the active pane |
 | Split Charts Below, Split Charts Right | the split buttons of the view | adds an empty pane and makes it active |
+| Move Chart to New Pane Below, Move Chart to New Pane at Right | the arrows of a pane | moves the shown chart to a new pane beside its own |
 | Lock Chart, Unlock Chart | the lock of a pane | keeps the pane's chart when another statement draws |
 | Close Chart Pane | the cross of a pane | closes the pane with its charts |
 | Save Chart | the save button of the view | writes the chart of the active pane as an SVG or a PNG image |
@@ -145,9 +146,9 @@ When the file changes on the disk, the tab reads it again and keeps the filter a
 
 ## Charts
 
-Charts appear in the view Charts at the right of the window, below Help, in the colors of the editor. The two views share the height at first. Each collapses at its title and takes the height that its edge is dragged to, and one opens without closing the other. An editor that keeps that place for itself, such as Cursor, shows them in a tab beside the script. A view that is moved elsewhere in the window stays there, and the command View: Reset View Locations puts it back. A saved chart has a white background.
+Charts appear in the view Charts at the right of the window, below Help, in the colors of the editor. The two views share the height at first. Each collapses at its title and takes the height that its edge is dragged to, and one opens without closing the other. An editor that keeps that place for itself, such as Cursor, shows them in a tab beside the script. A view that is moved elsewhere in the window stays there, and the command View: Reset View Locations puts it back. The button `</>` of a pane shows the code of its chart, the statement that drew it after those that its values come from, and copies it. The code draws the same chart in a new session, from any folder: it writes the path of each file whole, from `~` in your home folder. A saved chart has a white background.
 
-The view holds several charts at once: the split buttons divide the active pane, down to 200 × 150 pixels for each part, and the border between two panes moves by the pointer or by the arrow keys. A click makes a pane active, and its border shows it. A new chart goes to the active pane, or, where that pane is locked, to the unlocked one that was active last. Where every pane is locked, the active one is split. A statement of a script that runs again draws in the pane that shows its chart, also in a locked one. So does a statement of a file that `:run` reads, as long as its text and its lines are the same. The charts of a statement typed in the terminal go to the active pane each time.
+The view holds several charts at once: the split buttons divide the active pane, down to 200 × 150 pixels for each part, and the border between two panes moves by the pointer or by the arrow keys. A click makes a pane active, and its border shows it. A new chart goes to the active pane, or, where that pane is locked, to the unlocked one that was active last. Where every pane is locked, the active one is split. The arrows of a pane move its chart, with its lock, to a new pane: the pane shows the chart before it, and takes the next one, so that the two stand beside each other. A statement of a script that runs again draws in the pane that shows its chart, also in a locked one. So does a statement of a file that `:run` reads, as long as its text and its lines are the same. The charts of a statement typed in the terminal go to the active pane each time.
 
 Each pane keeps its last 30 charts, and all panes together fewer where the data exceed 200 MB. After a reload of the window, the view has one empty pane.
 
@@ -156,6 +157,8 @@ Each pane keeps its last 30 charts, and all panes together fewer where the data 
 `r8 kernel install` in a terminal lets VS Code, JupyterLab, and Quarto run notebooks of r8. In VS Code a notebook also needs the extension Jupyter, and "r8" is then in the list of its kernels. The cells of a notebook run in one session of their own, apart from r8's terminal, and Shift+Enter and Ctrl+Enter run a cell. A name that an earlier cell gives has its completions, its help, and its checks in the cells below.
 
 A chart stands under its cell, and so does a table, with a plot of each column in its header after `:distributions on`. The saved notebook holds what its outputs show: the first 20 rows and 20 columns of a table, and the values of the columns that a chart draws. The first chart of a notebook adds about 600 KB, the script that draws the charts in JupyterLab and Quarto. The cells of a sensitive column are in neither. A chart that JupyterLab does not draw, since the notebook is not trusted, says so in its place, and a new run draws it.
+
+**Open viewer** under the cell of a table opens the table in a tab beside the notebook, where it scrolls over all of its rows and is filtered and sorted as in the tab of a script. `:view labs |> filter(age > 60)` in a cell opens a tab too. **New Cell** writes the filter and the order into a new cell. The first tab asks whether r8 can use the notebook's kernel. While a cell runs, the tab waits, and says so. JupyterLab and Notebook 7 have the same viewer after `r8 kernel install`, with the button over the table, and their tabs also answer while a cell runs.
 
 ## Settings
 
