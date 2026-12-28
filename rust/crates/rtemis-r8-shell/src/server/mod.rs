@@ -434,7 +434,13 @@ impl Server {
                         let html = help::list(self.session.function_helps());
                         return Response::new_ok(id, json!({"html": html}));
                     }
-                    (Some(name), _) => name.as_str().and_then(|n| self.session.function_help(n)),
+                    (Some(name), _) => {
+                        let name = name.as_str().unwrap_or_default();
+                        if let Some((name, html)) = help::topic(name) {
+                            return Response::new_ok(id, json!({"name": name, "html": html}));
+                        }
+                        self.session.function_help(name)
+                    }
                     _ => match r.extract(HELP) {
                         Ok((_, p)) => {
                             let p: TextDocumentPositionParams = p;

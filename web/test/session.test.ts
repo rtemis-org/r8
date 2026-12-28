@@ -581,12 +581,20 @@ for (const name of names) {
           const [column] = small?.page ?? [];
           const many = small && column && { ...small, page: [{ ...column, missing: 14500 }] };
           const missing = many && drawDocument(many)?.querySelector("thead .r8-role-missing");
+          // A `Table` is no output: a page of it names none that `release()` could take.
+          const all = await session.open("n.csv");
+          const part = await all.page({ first: 0, count: 5 }, { first: 0, count: 1 });
+          const ofTable = drawDocument(part, { turn: (...of) => session.page(...of) });
           return {
             firsts,
             buttons: whole?.querySelectorAll("button").length,
             missing: missing?.textContent,
+            named: "output" in part,
+            ofTable: ["tbody tr", "button"].map((of) => ofTable?.querySelectorAll(of).length),
           };
         });
+        assert.equal(got?.named, false);
+        assert.deepEqual(got?.ofTable, [5, 0]);
         assert.deepEqual(got?.firsts, [["1", "1"], ["51", "51"], ["101", "101"], ["51", "51"]]);
         assert.equal(got?.buttons, 0);
         assert.equal(got?.missing, "14,500 missing");

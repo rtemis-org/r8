@@ -851,6 +851,19 @@ fn an_editor_on_the_page_has_the_language_server() {
     assert!(told.contains("The table has no column `crpp`."), "{told}");
     let help = tell("r8/help", Some(3), json!({"function": "filter"}));
     assert_eq!(help[0]["result"]["name"], "filter");
+    // A topic that is no function has a page of its own, as `?syntax` at the prompt.
+    for (topic, holds) in [("syntax", "A script"), ("differences", "na.rm")] {
+        let help = tell("r8/help", Some(3), json!({"function": topic}));
+        let result = &help[0]["result"];
+        assert_eq!(result["name"], topic);
+        let html = result["html"].as_str().expect("a page");
+        assert!(
+            html.contains(holds) && !html.contains("All functions</h1>"),
+            "{html}"
+        );
+    }
+    let none = tell("r8/help", Some(3), json!({"function": "syntaxes"}));
+    assert_eq!(none[0]["result"], Json::Null);
     let ended = tell("shutdown", Some(4), Json::Null);
     assert_eq!((ended.len(), &ended[0]["result"]), (1, &Json::Null));
 }

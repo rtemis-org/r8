@@ -2,7 +2,7 @@
 //! editor's own colors where it takes HTML inside Markdown, and in Markdown alone
 //! elsewhere.
 
-use crate::syntax::{DIFFERENCES, FORMS, SCRIPT, SCRIPT_MEANS, Syntax};
+use crate::syntax::{self, DIFFERENCES, FORMS, SCRIPT, SCRIPT_MEANS, Syntax};
 use crate::{ArgumentHelp, FunctionHelp, HelpPart, Highlight, code_parts, highlight_tokens};
 use rtemis_r8::ir::FieldDef;
 use rtemis_r8::script;
@@ -57,7 +57,7 @@ pub fn function_in_html(help: &FunctionHelp) -> String {
 
 /// The whole `help` in HTML, for a page of its own.
 pub fn page(help: &FunctionHelp) -> String {
-    let mut body = format!("<h1>{}</h1>\n", head(help));
+    let mut body = title(&head(help));
     let arguments = match help.arguments.is_empty() {
         true => String::new(),
         false => table(help.arguments.iter(), ""),
@@ -89,26 +89,7 @@ fn listed(functions: &[(&str, String)]) -> String {
 /// after the forms of a statement, a script, and what differs from dplyr and polars. These stand in sections
 /// without a heading or a paragraph, the elements that a page narrows by the words of a search.
 pub fn list(helps: impl Iterator<Item = FunctionHelp>) -> String {
-    let table = |heading: &str, forms: &[Syntax]| {
-        let row = |f: &Syntax| {
-            let [form, example] = [f.form, f.example].map(|t| code(&r8(t)));
-            format!(
-                "<tr><td>{form}</td><td>{}<br>{example}</td></tr>",
-                text(f.means)
-            )
-        };
-        let rows: String = forms.iter().map(row).collect();
-        format!(
-            "\n<section><strong>{heading}</strong><table><tbody>{rows}</tbody></table></section>"
-        )
-    };
-    let mut body = ["<h1>All functions</h1>", &table("Syntax", &FORMS)].concat();
-    body += &format!(
-        "\n<section><strong>A script</strong><div>{}</div>{}</section>",
-        text(SCRIPT_MEANS),
-        block(&SCRIPT)
-    );
-    body += &table("For users of dplyr and polars", &DIFFERENCES);
+    let mut body = title("All functions") + &syntax_sections() + &differences_section();
     let mut group = "";
     for help in helps {
         if group != help.group {
@@ -118,6 +99,56 @@ pub fn list(helps: impl Iterator<Item = FunctionHelp>) -> String {
         body += &listed(&[(help.function, help.about)]);
     }
     framed("", &body)
+}
+
+/// The page of a topic that is no function, by its name in any case: how a statement is written
+/// for `syntax`, and what differs from dplyr and polars for `differences`; `None` for another name.
+pub fn topic(name: &str) -> Option<(&'static str, String)> {
+    let topics = [
+        (
+            syntax::TOPIC,
+            syntax::PURPOSE,
+            syntax_sections as fn() -> String,
+        ),
+        (
+            syntax::DIFFERENCES_TOPIC,
+            syntax::DIFFERENCES_PURPOSE,
+            differences_section,
+        ),
+    ];
+    let is_asked = |(topic, ..): &(&str, _, _)| name.eq_ignore_ascii_case(topic);
+    let (name, purpose, sections) = topics.into_iter().find(is_asked)?;
+    Some((
+        name,
+        framed("", &(title(&named(name, purpose)) + &sections())),
+    ))
+}
+
+/// The forms of a statement, and a script.
+fn syntax_sections() -> String {
+    let script = format!(
+        "\n<section><strong>A script</strong><div>{}</div>{}</section>",
+        text(SCRIPT_MEANS),
+        block(&SCRIPT)
+    );
+    section("Syntax", &FORMS) + &script
+}
+
+fn differences_section() -> String {
+    section("For users of dplyr and polars", &DIFFERENCES)
+}
+
+/// Each of `forms` in a row under `heading`: its code, what it means, and its example.
+fn section(heading: &str, forms: &[Syntax]) -> String {
+    let row = |f: &Syntax| {
+        let [form, example] = [f.form, f.example].map(|t| code(&r8(t)));
+        format!(
+            "<tr><td>{form}</td><td>{}<br>{example}</td></tr>",
+            text(f.means)
+        )
+    };
+    let rows: String = forms.iter().map(row).collect();
+    format!("\n<section><strong>{heading}</strong><table><tbody>{rows}</tbody></table></section>")
 }
 
 /// `body` between the head of a page, with the `group` of its function, and the foot: the version
@@ -139,8 +170,17 @@ fn link(function: &str, html: &str) -> String {
 
 /// The function and what it does.
 fn head(help: &FunctionHelp) -> String {
-    let name = colored(FUNCTION, help.function);
-    format!("<strong>{name}</strong>&nbsp; {}", text(&help.about))
+    named(&colored(FUNCTION, help.function), &help.about)
+}
+
+/// The HTML `name` before what it does.
+fn named(name: &str, about: &str) -> String {
+    format!("<strong>{name}</strong>&nbsp; {}", text(about))
+}
+
+/// The heading of a page.
+fn title(html: &str) -> String {
+    format!("<h1>{html}</h1>\n")
 }
 
 /// The call with its arguments and their defaults, those of `shown` alone where it is
