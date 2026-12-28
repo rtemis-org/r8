@@ -46,7 +46,9 @@ mod write;
 pub use csv::{Cell, Csv, Malformed, MalformedKind, Options};
 pub use decode::{Encoding, NotText, decode};
 pub use factors::{FactorNote, StatedLevels, factor_records, factor_sentences};
-pub use file::read_file;
+pub use file::{
+    KeptContents, KeptHashes, SessionHashes, check_directory, check_file, read_directory, read_file,
+};
 pub use first_lines::{StatedForm, TextForm, text_form};
 pub use header::Header;
 pub use load::{NotLoaded, load_bytes};

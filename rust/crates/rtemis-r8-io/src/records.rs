@@ -936,6 +936,18 @@ pub enum FileState {
         /// The ending that the call gives for it.
         ending: String,
     },
+    /// A path that is no directory, where one is read.
+    NoDirectory {
+        /// The path.
+        path: String,
+        /// Whether the path names a file.
+        is_file: bool,
+    },
+    /// A file or a directory with other contents than its value states.
+    Changed {
+        /// The path.
+        path: String,
+    },
     /// A file that does not read, with the reader's reason.
     Unreadable {
         /// The file's name.
@@ -1031,6 +1043,8 @@ impl Condition for FileState {
     fn code(&self) -> String {
         match self {
             FileState::Missing { .. } | FileState::SecondaryMissing { .. } => "file_missing",
+            FileState::NoDirectory { .. } => "directory_missing",
+            FileState::Changed { .. } => "file_changed",
             FileState::Unreadable { .. }
             | FileState::ParquetLeftOut { .. }
             | FileState::Compressed { .. } => "file_unreadable",
@@ -1057,6 +1071,13 @@ impl Condition for FileState {
             }
             FileState::SecondaryMissing { file, of, ending } => {
                 format!("There is no file `{file}`, the secondary file `{ending}` of `{of}`.")
+            }
+            FileState::NoDirectory { path, is_file } => match is_file {
+                true => format!("`{path}` is a file, not a directory."),
+                false => format!("There is no directory `{path}`."),
+            },
+            FileState::Changed { path } => {
+                format!("The contents of `{path}` are not those that were read before.")
             }
             FileState::Unreadable { file, why, .. } => format!("`{file}` does not read: {why}."),
             FileState::ParquetLeftOut { file } => {
@@ -1164,13 +1185,16 @@ impl Condition for FileState {
                     read(true, format!("reads line {first} as {of_names}")),
                 ]
             }
-            FileState::Missing { file, .. } => {
+            FileState::Missing { file, .. } | FileState::NoDirectory { path: file, .. } => {
                 Vec::from_iter(rtemis_r8::file::escaped_path_suggestion(file, s))
             }
             FileState::SecondaryMissing { ending, .. } => vec![Suggestion::words(format!(
                 "make the file, or leave {} out of `secondary_files`",
                 s.string(ending)
             ))],
+            FileState::Changed { .. } => vec![Suggestion::words(
+                "read it again to use the contents that it has, or put back those that were read",
+            )],
             FileState::Compressed { .. } => vec![Suggestion::words(
                 "decompress the file, such as with gunzip, and read the file that it gives",
             )],
@@ -1425,6 +1449,11 @@ mod tests {
             received: r(),
         });
         let states = vec![
+            FileState::Changed { path: "c".into() },
+            FileState::NoDirectory {
+                path: "d".into(),
+                is_file: false,
+            },
             FileState::SecondaryMissing {
                 file: "f.bai".into(),
                 of: "f".into(),
@@ -1505,6 +1534,8 @@ mod tests {
             match x {
                 FileState::Missing { .. }
                 | FileState::SecondaryMissing { .. }
+                | FileState::NoDirectory { .. }
+                | FileState::Changed { .. }
                 | FileState::Unreadable { .. }
                 | FileState::ParquetLeftOut { .. }
                 | FileState::Compressed { .. }
