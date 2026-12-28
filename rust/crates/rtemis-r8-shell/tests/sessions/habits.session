@@ -637,6 +637,16 @@ The shell has no function `q`. [function_unknown]
     q()
     ^
   Suggestion: leave r8 with `:quit`, or Ctrl-D
+r8> system("samtools sort reads.bam")
+The shell has no function `system`. [function_unknown]
+    system("samtools sort reads.bam")
+    ^^^^^^
+  Suggestion: at the prompt in a terminal, write `;samtools sort reads.bam` to run one command; to keep the files that a program writes, start it as a step of a workflow, as in `workflow sorted(text: File) -> File { program("sort", [text], stdout = output_file("sorted.txt")) }`
+r8> system2("ls", "data")
+The shell has no function `system2`. [function_unknown]
+    system2("ls", "data")
+    ^^^^^^^
+  Suggestion: at the prompt in a terminal, write `;ls` to run one command; to keep the files that a program writes, start it as a step of a workflow, as in `workflow sorted(text: File) -> File { program("sort", [text], stdout = output_file("sorted.txt")) }`
 r8> exit = 1
 exit: 1
 r8> exit

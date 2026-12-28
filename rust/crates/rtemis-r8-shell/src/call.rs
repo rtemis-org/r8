@@ -39,7 +39,9 @@ use crate::calculation::{bare_names, over_rows, with_names, with_summaries};
 use crate::complete::bare;
 use crate::file_values::{self, DIRECTORY, FILE, makes_file};
 use crate::files;
-use crate::habits::{Habit, all_left_out, gathered, habit, is_descending, leaving, makes_table};
+use crate::habits::{
+    Habit, all_left_out, gathered, habit, is_descending, leaving, makes_table, starting,
+};
 use crate::help::first_example;
 use crate::known::{FileRead, KnownFiles};
 use crate::log::{FileUse, place_of};
@@ -1112,6 +1114,16 @@ impl Session {
             }
             Habit::Remove => self.removal_of(c, None, run).unwrap_or_else(example),
             Habit::Quit => leaving(self.is_of_file),
+            Habit::System => {
+                let line = c.arguments().first().and_then(|a| match a.value().kind() {
+                    ValueKind::Expression(e) => match e.kind() {
+                        ParsedExprKind::String(line) => Some(&**line),
+                        _ => None,
+                    },
+                    _ => None,
+                });
+                starting(line.filter(|_| c.arguments().len() == 1), self.is_of_file)
+            }
             Habit::Table => refuse::write_as_in(
                 "r8 makes no table from values yet; read one from a file, as in ",
                 "labs = read_table(\"labs.csv\")",
