@@ -79,7 +79,7 @@ r8> above
 │ 3 │ p06       │ north     │ 2026-01-19 │   33.4 │      66 │
 └───┴───────────┴───────────┴────────────┴────────┴─────────┘
 r8> read_table("labs.csv") |> write_table("by_visit.parquet", descriptor = true)
-Wrote 8 rows × 5 columns to by_visit.parquet (parquet, 1.53 KiB), with its descriptor stored in the file.
+Wrote 8 rows × 5 columns to by_visit.parquet (parquet, 1.52 KiB), with its descriptor stored in the file.
 "by_visit.parquet"
 r8> east = read_table("by_visit.parquet", filter = site == "east")
 `by_visit.parquet`: `filter` kept 2 of 8 rows.

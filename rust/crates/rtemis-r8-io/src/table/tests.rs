@@ -610,6 +610,57 @@ fn a_table_written_with_its_descriptor_reads_as_itself() {
     }
 }
 
+/// Equal tables give equal bytes, whether they were computed on one thread or on many, read
+/// from a file, or written before, so that a digest of a file states its table. A Parquet
+/// file names its writer without the version.
+#[test]
+fn equal_tables_give_equal_bytes() {
+    let dir = Dir::new("bytes");
+    let rows = 150_000_u64;
+    let cells = (0..rows).map(|i| {
+        let x = i * 7919 % rows;
+        let crp = match x % 11 {
+            0 => String::new(),
+            _ => format!("{}.25", x % 5000),
+        };
+        format!("p{x},{crp},{}\n", ["b", "a", ""][(x % 3) as usize])
+    });
+    let text = ["id,crp,site\n".to_string()].into_iter().chain(cells);
+    let path = dir.file("cells.csv", text.collect::<String>());
+    let made = |threads: usize| {
+        let settings = Settings::default().with_threads(threads);
+        let read = read_table(&path, Some(&labs(false)), &options(), &settings);
+        let sorted = read.unwrap().0.sort(&["site", "crp", "id"], &[], &settings);
+        sorted.unwrap().0
+    };
+    let (one, many) = (made(1), made(8));
+    let mut names = vec!["x.csv", "x.tsv"];
+    if cfg!(feature = "parquet") {
+        names.push("x.parquet");
+    }
+    for name in names {
+        for is_described in [false, true] {
+            let path = dir.0.join(name);
+            let bytes = |x: &Table| {
+                let o = WriteTableOptions::default().overwrite(true);
+                write_table(x, &path, &o.descriptor(is_described)).unwrap();
+                let beside = std::fs::read(path_beside(path.to_str().unwrap())).ok();
+                (std::fs::read(&path).unwrap(), beside)
+            };
+            let own = bytes(&one);
+            assert!(own == bytes(&many), "{name}");
+            if is_described {
+                let (again, _) = read(&path, None, options()).unwrap();
+                assert!(own == bytes(&again), "{name}");
+            }
+            if name == "x.parquet" && !is_described {
+                let holds = |text: &str| own.0.windows(text.len()).any(|w| w == text.as_bytes());
+                assert!(holds("rtemis-r8-io") && !holds("rtemis-r8-io "));
+            }
+        }
+    }
+}
+
 /// A write with a descriptor replaces neither file without the call's word, takes the
 /// format's own delimiter, and writes no cells where the descriptor has no place.
 #[test]
