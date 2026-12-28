@@ -1,6 +1,7 @@
 //! The refusals of a workflow's body ([`super::body`]): what a line holds,
 //! with its code and its sentence.
 
+use crate::command_line::answer;
 use crate::diagnostic::call::{CallExpr, assign, call, elided, short_name, source, suggested};
 use crate::diagnostic::call::{member, typed_function, variable};
 use crate::diagnostic::messages::named_argument;
@@ -85,8 +86,8 @@ pub(crate) enum NoStep {
     OutputFile,
     /// `output_directory()`.
     OutputDirectory,
-    /// `system()`.
-    System,
+    /// `system()`, with the line that it gives where that is a constant.
+    System(Option<String>),
     /// A table type.
     TableType,
     /// An enum, by the code of its first variant with a constructor, or `None`
@@ -699,12 +700,12 @@ impl NoStep {
                 },
                 format!("give it to a program, as `{}`", s.call(&example_program())),
             ),
-            NoStep::System => (
+            NoStep::System(line) => (
                 "which gives a line to the system shell",
-                format!(
+                line.as_deref().and_then(|l| answer(l, s)).unwrap_or_else(|| format!(
                     "name the program, give each of its arguments as an item of the list, and name the file that it writes: `{}`",
                     s.call(&example_program())
-                ),
+                )),
             ),
             NoStep::TableType => (
                 "which is a table type",
@@ -907,7 +908,7 @@ impl BodyFault {
                     format!("{} of {map} in {at} must be a typed function", s.name("f"))
                 } else if matches!(
                     why,
-                    NoStep::OutputFile | NoStep::OutputDirectory | NoStep::System
+                    NoStep::OutputFile | NoStep::OutputDirectory | NoStep::System(_)
                 ) {
                     format!("{at} must call a typed function or a program")
                 } else {

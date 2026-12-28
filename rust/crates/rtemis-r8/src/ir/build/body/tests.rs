@@ -130,7 +130,12 @@ pub(in crate::ir::build) fn refusals(
     lines: &[Line<i32>],
     s: &dyn Syntax,
 ) -> Vec<(&'static str, String, String)> {
-    match read_body(&Body::new(lines.to_vec()), &["file".into()], &both()) {
+    match read_body(
+        &Body::new(lines.to_vec()),
+        &["file".into()],
+        &both(),
+        &|_| None,
+    ) {
         Ok(_) => Vec::new(),
         Err(e) => (e.into_iter())
             .map(|e| (e.code, e.path.clone(), e.message_in(s)))
@@ -693,7 +698,7 @@ fn a_body_gives_its_steps() {
     ];
     let (params, docs) = (["file".into()], both());
     let body = Body::new(lines.to_vec());
-    let steps = read_body(&body, &params, &docs).unwrap();
+    let steps = read_body(&body, &params, &docs, &|_| None).unwrap();
     let names: Vec<&str> = steps.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, ["raw", "asked", "more", "cleaned", "mapped"]);
     let call = |callee, args: Vec<(&str, A<'static, i32>)>| {

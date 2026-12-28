@@ -27,7 +27,7 @@ pub(crate) mod logic;
 mod lower;
 pub mod notation;
 mod number;
-mod program;
+pub(crate) mod program;
 mod references;
 pub mod source;
 mod tagged;

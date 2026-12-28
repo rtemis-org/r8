@@ -51,7 +51,7 @@ type Read = (i32, Vec<String>);
 fn read(form: F) -> (Option<String>, Vec<Read>, i32) {
     let body = Body::new(step(form));
     let params = ["file".into()];
-    let steps = read_body(&body, &params, &NoLookup).unwrap();
+    let steps = read_body(&body, &params, &NoLookup, &|_| None).unwrap();
     let ReadValue::Always(ReadAction::Program(p)) = &steps[0].value else {
         panic!("a program");
     };
@@ -193,7 +193,7 @@ fn several(items: Vec<(&str, F, &str)>) -> F {
 fn several_results_have_names() {
     let body = Body::new(step(several(vec![("r1", bam(), ""), ("r2", bam(), "")])));
     let params = ["file".into()];
-    let steps = read_body(&body, &params, &NoLookup).unwrap();
+    let steps = read_body(&body, &params, &NoLookup, &|_| None).unwrap();
     let ReadValue::Always(ReadAction::Program(p)) = &steps[0].value else {
         panic!("a program");
     };
@@ -296,7 +296,7 @@ fn a_program_gets_variables() {
     let form = sort(vec![("env", env, ""), ("pass_env", pass, ""), result()]);
     let body = Body::new(step(form));
     let params = ["file".into()];
-    let steps = read_body(&body, &params, &NoLookup).unwrap();
+    let steps = read_body(&body, &params, &NoLookup, &|_| None).unwrap();
     let ReadValue::Always(ReadAction::Program(p)) = &steps[0].value else {
         panic!("a program");
     };

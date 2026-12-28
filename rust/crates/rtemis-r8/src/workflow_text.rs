@@ -316,6 +316,70 @@ fn output_call(o: &Output) -> CallExpr {
     call("R8::output_file", &args)
 }
 
+/// `reads |> program("p") |> program("q", result = ...)`, or, where the host
+/// has no such pipe, `program("q", stdin = program("p", stdin = reads), ...)`.
+pub(crate) fn program_text(program: &ProgramStep, s: &dyn Syntax) -> String {
+    let pipes = s.pipes_programs();
+    let mut before = program.stdin.as_ref().map(|p| source(&path_text(p, s)));
+    let mut parts: Vec<String> = Vec::new();
+    if pipes {
+        parts.extend(before.take().map(|p| s.call_line(&p)));
+    }
+    for (i, c) in program.commands.iter().enumerate() {
+        let last = i + 1 == program.commands.len();
+        let result = last.then_some(&program.result);
+        let call = command(c, before.take(), result, s);
+        if pipes {
+            parts.push(s.call_line(&call));
+        } else {
+            before = Some(call);
+        }
+    }
+    parts.extend(before.map(|call| s.call_line(&call)));
+    parts.join(" |> ")
+}
+
+/// The call of `program()` that starts `c`, which reads `stdin`, with the
+/// `result` of the step where `c` is its last program.
+fn command(
+    c: &Command,
+    stdin: Option<CallExpr>,
+    result: Option<&ProgramResult>,
+    s: &dyn Syntax,
+) -> CallExpr {
+    let text = |t: &str| CallExpr::Text(t.to_string());
+    let value = |a: &ProgramArgument| match a {
+        ProgramArgument::Text(t) => text(t),
+        ProgramArgument::Source(p) => source(&path_text(p, s)),
+    };
+    let mut args = vec![("", text(&c.program))];
+    if !c.args.is_empty() {
+        args.push(("", CallExpr::Vector(c.args.iter().map(value).collect())));
+    }
+    args.extend(stdin.map(|x| ("stdin", x)));
+    args.extend(result.map(|r| match r {
+        ProgramResult::Written(o) => ("result", output_call(o)),
+        ProgramResult::Printed(o) => ("stdout", output_call(o)),
+        ProgramResult::Several(outputs) => {
+            let named = outputs.iter().map(|(l, o)| (l.as_str(), output_call(o)));
+            ("result", CallExpr::record(named))
+        }
+    }));
+    if !c.env.is_empty() {
+        let env = c.env.iter().map(|(name, a)| (&**name, value(a)));
+        args.push(("env", CallExpr::record(env)));
+    }
+    if !c.pass_env.is_empty() {
+        let names = c.pass_env.iter().map(|n| text(n)).collect();
+        args.push(("pass_env", CallExpr::Vector(names)));
+    }
+    call("R8::program", &args)
+}
+
+fn path_text(p: &FieldPath, s: &dyn Syntax) -> String {
+    text_in(&Logic::Path(p.clone()), s)
+}
+
 /// What the steps read so far give.
 struct Known<'a> {
     facts: Facts<'a>,
@@ -339,7 +403,7 @@ struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     fn path(&self, p: &FieldPath) -> String {
-        text_in(&Logic::Path(p.clone()), self.s)
+        path_text(p, self.s)
     }
 
     fn read(&self, p: &FieldPath) -> Read {
@@ -591,7 +655,7 @@ impl<'a> Reader<'a> {
             add(&mut reads, self.read(p));
         }
         Source {
-            text: vec![Span::new(self.program_text(program), Role::Plain)],
+            text: vec![Span::new(program_text(program, self.s), Role::Plain)],
             question: false,
             inputs,
             rules: Vec::new(),
@@ -600,66 +664,6 @@ impl<'a> Reader<'a> {
             map: None,
             unheld: false,
         }
-    }
-
-    /// `reads |> program("p") |> program("q", result = ...)`, or, where the host
-    /// has no such pipe, `program("q", stdin = program("p", stdin = reads), ...)`.
-    fn program_text(&self, program: &ProgramStep) -> String {
-        let pipes = self.s.pipes_programs();
-        let mut before = program.stdin.as_ref().map(|p| source(&self.path(p)));
-        let mut parts: Vec<String> = Vec::new();
-        if pipes {
-            parts.extend(before.take().map(|p| self.s.call_line(&p)));
-        }
-        for (i, c) in program.commands.iter().enumerate() {
-            let last = i + 1 == program.commands.len();
-            let result = last.then_some(&program.result);
-            let call = self.command(c, before.take(), result);
-            if pipes {
-                parts.push(self.s.call_line(&call));
-            } else {
-                before = Some(call);
-            }
-        }
-        parts.extend(before.map(|call| self.s.call_line(&call)));
-        parts.join(" |> ")
-    }
-
-    /// The call of `program()` that starts `c`, which reads `stdin`, with the
-    /// `result` of the step where `c` is its last program.
-    fn command(
-        &self,
-        c: &Command,
-        stdin: Option<CallExpr>,
-        result: Option<&ProgramResult>,
-    ) -> CallExpr {
-        let text = |t: &str| CallExpr::Text(t.to_string());
-        let value = |a: &ProgramArgument| match a {
-            ProgramArgument::Text(t) => text(t),
-            ProgramArgument::Source(p) => source(&self.path(p)),
-        };
-        let mut args = vec![("", text(&c.program))];
-        if !c.args.is_empty() {
-            args.push(("", CallExpr::Vector(c.args.iter().map(value).collect())));
-        }
-        args.extend(stdin.map(|x| ("stdin", x)));
-        args.extend(result.map(|r| match r {
-            ProgramResult::Written(o) => ("result", output_call(o)),
-            ProgramResult::Printed(o) => ("stdout", output_call(o)),
-            ProgramResult::Several(outputs) => {
-                let named = outputs.iter().map(|(l, o)| (l.as_str(), output_call(o)));
-                ("result", CallExpr::record(named))
-            }
-        }));
-        if !c.env.is_empty() {
-            let env = c.env.iter().map(|(name, a)| (&**name, value(a)));
-            args.push(("env", CallExpr::record(env)));
-        }
-        if !c.pass_env.is_empty() {
-            let names = c.pass_env.iter().map(|n| text(n)).collect();
-            args.push(("pass_env", CallExpr::Vector(names)));
-        }
-        call("R8::program", &args)
     }
 
     fn branch(&self, b: &Branch, known: &Known<'a>) -> Source {

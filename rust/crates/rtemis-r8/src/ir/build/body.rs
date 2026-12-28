@@ -477,7 +477,7 @@ fn target<'a>(found: &Found, lookup: &'a dyn TypeLookup) -> Result<Target<'a>, N
         Found::Program => Err(NoStep::Program),
         Found::OutputFile => Err(NoStep::OutputFile),
         Found::OutputDirectory => Err(NoStep::OutputDirectory),
-        Found::System => Err(NoStep::System),
+        Found::System => Err(NoStep::System(None)),
         Found::Workflow(_) => Err(NoStep::Workflow),
         Found::Plain(params) => Err(NoStep::Plain(params.clone())),
         Found::Object => Err(NoStep::NoFunction),
@@ -634,22 +634,27 @@ struct Reader<'a, C> {
     lines: &'a [Line<C>],
     params: Vec<&'a str>,
     lookup: &'a dyn TypeLookup,
+    /// The text that a constant is.
+    text_of: &'a dyn Fn(&C) -> Option<String>,
     faults: Faults,
 }
 
-/// `(body, parameters, lookup) -> steps, or refusals`: the steps of the body
+/// `(body, parameters, lookup, text_of) -> steps, or refusals`: the steps of the body
 /// `body` of a workflow of the parameters `params`, against the declarations
 /// of `lookup`; or every refusal of the first phase that has one, at paths of
 /// the workflow's declaration.
+/// `text_of` gives the text of a constant that is one, for the refusal of `system()`.
 pub(crate) fn read_body<'a, C>(
     body: &'a Body<C>,
     params: &'a [ParamDef],
     lookup: &'a dyn TypeLookup,
+    text_of: &'a dyn Fn(&C) -> Option<String>,
 ) -> Result<Vec<ReadStep<'a, C>>, Vec<DeclError>> {
     let mut r = Reader {
         lines: &body.0,
         params: params.iter().map(ParamDef::name).collect(),
         lookup,
+        text_of,
         faults: Faults::default(),
     };
     r.forms();
@@ -740,11 +745,17 @@ impl<'a, C> Reader<'a, C> {
             // Its refusal gives the call to write, whatever its arguments are
             // and also where the line has no name.
             Found::System => {
+                let of_line =
+                    |a: &&GivenArgument<C>| a.name.as_deref().is_none_or(|n| n == "command");
+                let text = args.iter().find(of_line).and_then(|a| match &a.form {
+                    Form::Constant(c) => (self.text_of)(c),
+                    _ => None,
+                });
                 let fault = Fault::Callee {
                     at: self.at(i),
                     function: Written::Host("system".to_string()),
                     mapped: false,
-                    why: NoStep::System,
+                    why: NoStep::System(text),
                 };
                 self.faults.push(&format!("{path}/callee"), fault);
             }
