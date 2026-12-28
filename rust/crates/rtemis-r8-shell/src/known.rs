@@ -10,8 +10,9 @@ use rtemis_r8_io::descriptor::path_beside;
 use rtemis_r8_io::{ReadTableOptions, read_table_start};
 
 use crate::call::Arguments;
-use crate::files::{self, cell_options, expanded};
+use crate::files::{self, expanded};
 use crate::value::Table;
+use rtemis_r8_run::tables::{TableArguments, cell_options};
 
 /// The files that a followed text names, as far as the host knows them. A host that reads
 /// them beside its answers gives `None` for what it has not read yet.

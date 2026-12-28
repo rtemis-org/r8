@@ -15,6 +15,7 @@ use rtemis_r8_io::{
     CopyRefusal, CopyStep, read_directory, read_file, read_size, write_directory, write_file,
 };
 use rtemis_r8_lang::SourceSpan;
+use rtemis_r8_run::tables::TableArguments;
 
 use crate::call::{Arguments, parameter};
 use crate::files::{expanded, nearest_file};

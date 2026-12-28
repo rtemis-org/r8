@@ -11,6 +11,10 @@
 //! and the steps whose results an earlier run holds. [`requested()`] gives the programs of a
 //! workflow before a script has the arguments of its call.
 //!
+//! A step that calls one of r8's functions of tables, such as `filter()`, is computed here, over
+//! the core's tables and the readers of `rtemis-r8-io`, for every host. [`tables`] gives the
+//! same functions to a host for a call outside a workflow.
+//!
 //! [`PreparedRun::start()`] runs those steps in a thread of its own, whose events the host
 //! takes by [`Run::next()`] or [`run_to_end()`].
 //!
@@ -22,10 +26,11 @@
 //!
 //! [`ConsentStore`] keeps the programs that the user has allowed at each place.
 //!
-//! The crate starts processes, makes those folders, keeps those answers, and decides nothing
-//! else. Which programs a step calls, whether they may start, and what a record holds of
+//! The crate starts processes, computes those tables, makes those folders, keeps those answers,
+//! and decides nothing else. Which programs a step calls, whether they may start, and what a record holds of
 //! them, its caller decides. A failure is typed, with its facts, and `rtemis-r8` words it.
 
+mod calls;
 mod consent;
 mod environment;
 mod find;
@@ -47,6 +52,7 @@ mod signals;
 mod step;
 #[cfg(unix)]
 mod system;
+pub mod tables;
 mod values;
 #[cfg(unix)]
 mod workflow;

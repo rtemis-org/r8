@@ -14,18 +14,19 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::consent::OnCodeChange;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::identity::{workflow_digest, workflow_hash, workflow_preimage};
-use rtemis_r8::ir::{Action, WorkflowDef};
+use rtemis_r8::ir::{Action, Branch, Step, StepCall, StepValue, WorkflowDef};
 use rtemis_r8::name::Name;
 use rtemis_r8::problem::{Neutral, Syntax};
 use rtemis_r8::progress;
 use rtemis_r8::r8d::R8dError;
-use rtemis_r8::table::owned::Error;
+use rtemis_r8::rules;
+use rtemis_r8::table::owned::{Error, Notes};
 use rtemis_r8::value::workflow_run::{
     ByName, RecordedResult, RerunReason, RunConsent, RunFailure, RunMachine, RunStatus, StepRecord,
     StepStatus, WorkflowRun,
@@ -34,6 +35,7 @@ use rtemis_r8::value::{Cell, Refused};
 use rtemis_r8_io::KeptHashes;
 use rtemis_r8_io::records::FileState;
 
+use crate::calls::{action_reads, sources, table_function, table_of};
 use crate::environment::Environment;
 use crate::folder::RunFolder;
 use crate::prepare::{
@@ -45,15 +47,16 @@ use crate::rerun::{RerunStep, earlier_run, rerun_reason};
 use crate::run::Stop;
 use crate::signals::{self, SignalHold};
 use crate::step::{
-    LOOK, StepFailure, StepJob, StepRunner, blank, now, recorded, recorded_arguments, run_arguments,
+    LOOK, StepFailure, StepJob, StepRunner, blank, now, recorded, recorded_arguments,
+    recorded_sources, run_arguments,
 };
-use crate::values::{Given, Side, Values};
+use crate::values::{Given, Held, Side, Values};
 
 /// What a run states as it goes on.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Event {
-    /// A step starts its programs.
+    /// A step starts its programs or calls its function.
     StepStarted {
         /// The step.
         step: Name,
@@ -63,8 +66,18 @@ pub enum Event {
         /// completed it. [`RerunReason::text()`] words it.
         reason: Option<RerunReason>,
     },
-    /// A step has ended: it ran, its results are those of an earlier run, or a condition left
-    /// it out.
+    /// The function that a step calls states what it did beside its table, which
+    /// [`Notes::diagnostics()`] words.
+    StepNoted {
+        /// The step.
+        step: Name,
+        /// The facts.
+        notes: Box<Notes>,
+    },
+    /// A step has ended: it ran, its results are those of an earlier run, a condition left it
+    /// out, or no step that ran reads the table of the function that it calls. A step that calls
+    /// a function ends once a step that runs reads its table, so that steps can end in another
+    /// order than they stand in.
     StepEnded(Box<StepRecord>),
     /// The run has ended. No event follows.
     Ended(Box<RunEnd>),
@@ -161,6 +174,15 @@ impl RunError {
             code: x.code,
             message: x.headline,
         }
+    }
+
+    /// Writes this end of its step into the step's record.
+    fn end(&self, record: &mut StepRecord) {
+        record.status = match self.is_stop() {
+            true => StepStatus::Aborted,
+            false => StepStatus::Failed,
+        };
+        record.failure = Some(self.recorded());
     }
 
     fn is_stop(&self) -> bool {
@@ -464,73 +486,230 @@ impl Work {
             let earlier = earlier.get_or_init(read).as_ref();
             rerun_reason(step, &started, earlier, &self.runs, &self.docs)
         };
-        let mut last = RunValue::Absent;
-        let mut error = None;
-        for (position, step) in self.def.steps.iter().enumerate() {
-            let run = self.folder.name();
-            if error.is_some() {
-                (self.record.steps).push(blank(run, &step.name, StepStatus::Pending));
-                continue;
-            }
-            let events = &self.events;
-            let start = |reason| {
-                let step = step.name.clone();
-                let _ = events.send(Event::StepStarted {
-                    step,
-                    position,
-                    reason,
-                });
-            };
-            let (record, end) = plan.run_step(&runner, position, step, &names, &why, &start);
-            match end {
-                Ok(given) => {
-                    last = match given {
-                        Given::One(x) => RunValue::One(x),
-                        Given::Several(x) => RunValue::Several(x),
-                        Given::Absent | Given::Later => RunValue::Absent,
-                    }
+        let events = &self.events;
+        let tell = |event| {
+            let _ = events.send(event);
+        };
+        let steps = &self.def.steps;
+        let pending = |s: &Step| blank(self.folder.name(), &s.name, StepStatus::Pending);
+        let mut records: Vec<StepRecord> = steps.iter().map(pending).collect();
+        let mut run = || {
+            for (position, step) in steps.iter().enumerate() {
+                // What the condition reads first, since it decides what else the step reads.
+                let reads = condition_reads(&step.value);
+                plan.compute_steps(&runner, steps, &names, reads, &mut records, &tell)?;
+                let reads = plan.values.reads_now(&step.value, &*call.docs);
+                plan.compute_steps(&runner, steps, &names, reads, &mut records, &tell)?;
+                let start = |reason| {
+                    tell(Event::StepStarted {
+                        step: step.name.clone(),
+                        position,
+                        reason,
+                    });
+                };
+                let (record, end) = plan.run_step(&runner, position, step, &names, &why, &start);
+                // A step that a later one may still have computed has not ended.
+                if record.status != StepStatus::NotComputed {
+                    tell(Event::StepEnded(Box::new(record.clone())));
                 }
-                Err(e) => error = Some(e),
+                records[position] = record;
+                end?;
             }
-            let _ = events.send(Event::StepEnded(Box::new(record.clone())));
-            self.record.steps.push(record);
+            // The value of the run, and each table that no step reads, whose call may be
+            // refused.
+            let read: HashSet<String> = steps
+                .iter()
+                .flat_map(|s| declared_reads(&s.value))
+                .collect();
+            let last = steps.last().map(|s| s.name.to_string());
+            let unread = names.iter().filter(|n| !read.contains(**n));
+            let wanted = unread.map(ToString::to_string).chain(last).collect();
+            plan.compute_steps(&runner, steps, &names, wanted, &mut records, &tell)
+        };
+        let end = run();
+        for record in &mut records {
+            if record.status == StepStatus::NotComputed {
+                match end.is_ok() {
+                    true => tell(Event::StepEnded(Box::new(record.clone()))),
+                    false => record.status = StepStatus::Pending,
+                }
+            }
         }
-        error.map_or(Ok(last), Err)
+        self.record.steps = records;
+        end.map(|()| match plan.values.last() {
+            Some(Given::One(x)) => RunValue::One(x.clone()),
+            Some(Given::Several(x)) => RunValue::Several(x.clone()),
+            Some(Given::Absent | Given::Later) | None => RunValue::Absent,
+        })
     }
 }
 
+/// The parameters and the steps that the condition of `value` reads, by their names.
+fn condition_reads(value: &StepValue) -> HashSet<String> {
+    match value {
+        StepValue::If { condition, .. } => rules::reads(condition).into_iter().collect(),
+        StepValue::Always(_) => HashSet::new(),
+    }
+}
+
+/// The parameters and the steps that `value` reads, on both sides of an `if`, by their names.
+fn declared_reads(value: &StepValue) -> HashSet<String> {
+    let mut out = condition_reads(value);
+    let branches = match value {
+        StepValue::Always(action) => return action_reads(action),
+        StepValue::If {
+            then, otherwise, ..
+        } => std::iter::once(then).chain(otherwise),
+    };
+    for branch in branches {
+        match branch {
+            Branch::Action(action) => out.extend(action_reads(action)),
+            Branch::Earlier(path) => drop(out.insert(path.first().to_string())),
+        }
+    }
+    out
+}
+
 impl<'a> Preparing<'_, 'a> {
-    /// `(step, start) -> (record, value)`: the value of a step whose inputs are known: that of
+    /// `(steps, names, records) -> nothing`: computes the steps of `wanted` that call a function
+    /// and are not computed yet, each after those that it reads. The record of each goes into
+    /// `records`, and its events to `tell`.
+    fn compute_steps(
+        &mut self,
+        runner: &StepRunner<'_>,
+        steps: &'a [Step],
+        names: &HashSet<&str>,
+        mut wanted: HashSet<String>,
+        records: &mut [StepRecord],
+        tell: &dyn Fn(Event),
+    ) -> Result<(), RunError> {
+        let mut due = Vec::new();
+        for (position, step) in steps.iter().enumerate().rev() {
+            if records[position].status == StepStatus::NotComputed
+                && wanted.contains(step.name.as_str())
+            {
+                let call = self.call_of(step);
+                wanted.extend(sources(call).map(|(_, path)| path.first().to_string()));
+                due.push((position, step, call));
+            }
+        }
+        for (position, step, call) in due.into_iter().rev() {
+            tell(Event::StepStarted {
+                step: step.name.clone(),
+                position,
+                reason: None,
+            });
+            let started = Instant::now();
+            let mut record = StepRecord {
+                started: Some(now()),
+                machine: Some(runner.machine.clone()),
+                ..blank(runner.folder.name(), &step.name, StepStatus::Completed)
+            };
+            let end = self.compute(runner, &step.name, call, names, &mut record, tell);
+            record.elapsed = Some(started.elapsed().as_secs_f64());
+            record.ended = Some(now());
+            match &end {
+                Ok(held) => {
+                    let name = step.name.to_string();
+                    let source = [name.as_str().into()];
+                    let value = recorded(&held.given, held.sensitive, &source, names);
+                    let result = |(value, hash)| RecordedResult { name, value, hash };
+                    record.results.extend(value.map(result));
+                }
+                Err(e) => e.end(&mut record),
+            }
+            tell(Event::StepEnded(Box::new(record.clone())));
+            records[position] = record;
+            self.values.set(&step.name, end?);
+        }
+        Ok(())
+    }
+
+    /// The call of a step that calls a function.
+    fn call_of(&self, step: &'a Step) -> &'a StepCall {
+        let side = self.values.side(&step.value, &*self.call.docs);
+        let Ok(Side::Action(Action::Call(call))) = side else {
+            unreachable!("the plan calls the function of this side");
+        };
+        call
+    }
+
+    /// The table that the function of `call` gives, whose arguments go into `record`. It is
+    /// sensitive where a value that the call reads is, or a column of its own.
+    fn compute(
+        &mut self,
+        runner: &StepRunner<'_>,
+        name: &Name,
+        call: &StepCall,
+        steps: &HashSet<&str>,
+        record: &mut StepRecord,
+        tell: &dyn Fn(Event),
+    ) -> Result<Held, RunError> {
+        let of_step = |failure| RunError::Step {
+            step: name.clone(),
+            failure,
+        };
+        let paths = || sources(call).map(|(_, path)| path);
+        record.inputs = recorded_sources(paths(), &self.values, steps);
+        let stopped = || of_step(StepFailure::Stopped);
+        if (runner.is_stopped)() {
+            return Err(stopped());
+        }
+        let checked = until_halt(|| self.check_call(call)).ok_or_else(stopped)?;
+        checked.map_err(|fault| refused(name, fault))?;
+        let made = until_halt(|| table_of(call, &self.values, runner.docs)).ok_or_else(stopped)?;
+        let (table, notes) = made.map_err(|error| {
+            let name = table_function(&call.callee).expect("a function that the plan takes");
+            of_step(StepFailure::Function { name, error })
+        })?;
+        // A file that changed while it was read gives a table of neither contents.
+        let checked = until_halt(|| self.check_call(call)).ok_or_else(stopped)?;
+        checked.map_err(|fault| match fault {
+            StepFault::File(state) => match *state {
+                FileState::Changed { path } => of_step(StepFailure::InputChanged {
+                    path: path.into(),
+                    is_started: true,
+                }),
+                state => refused(name, state.into()),
+            },
+            fault => refused(name, fault),
+        })?;
+        if notes != Notes::default() {
+            tell(Event::StepNoted {
+                step: name.clone(),
+                notes: Box::new(notes),
+            });
+        }
+        let is_sensitive = |path| self.values.read(path).sensitive;
+        Ok(Held {
+            sensitive: paths().any(is_sensitive) || !table.sensitive_columns().is_empty(),
+            given: Given::One(Cell::Table(Arc::new(table))),
+            ty: None,
+        })
+    }
+
+    /// `(step, start) -> (record, end)`: gives a step whose inputs are known its value: that of
     /// an earlier run, that of an earlier step, or that of its programs, before which `start`
-    /// is called with the reason that `why` gives.
+    /// is called with the reason that `why` gives. A step that calls a function waits for
+    /// [`Preparing::compute_steps()`].
     fn run_step(
         &mut self,
         runner: &StepRunner<'_>,
         position: usize,
-        step: &'a rtemis_r8::ir::Step,
+        step: &'a Step,
         steps: &HashSet<&str>,
         why: &dyn Fn(&RerunStep<'_>) -> Option<RerunReason>,
         start: &dyn Fn(Option<RerunReason>),
-    ) -> (StepRecord, Result<Given, RunError>) {
+    ) -> (StepRecord, Result<(), RunError>) {
         let run = runner.folder.name();
         let name = &step.name;
         let failed = |mut record: StepRecord, error: RunError| {
-            record.status = match error.is_stop() {
-                true => StepStatus::Aborted,
-                false => StepStatus::Failed,
-            };
-            record.failure = Some(error.recorded());
+            error.end(&mut record);
             (record, Err(error))
         };
         let of_step = |failure| RunError::Step {
             step: name.clone(),
             failure,
-        };
-        let of_plan = |fault: StepFault| {
-            RunError::Plan(PrepareError {
-                step: name.clone(),
-                fault,
-            })
         };
         let new = |status| blank(run.clone(), name, status);
         let planned = match (runner.is_stopped)() {
@@ -539,11 +718,7 @@ impl<'a> Preparing<'_, 'a> {
         };
         let (mut held, programs, plan) = match planned {
             Some(Ok(x)) => x,
-            Some(Err(StepFault::File(state))) if matches!(*state, FileState::Changed { .. }) => {
-                let error = of_step(StepFailure::of_input(*state));
-                return failed(new(StepStatus::Failed), error);
-            }
-            Some(Err(fault)) => return failed(new(StepStatus::Failed), of_plan(fault)),
+            Some(Err(fault)) => return failed(new(StepStatus::Failed), refused(name, fault)),
             None => return failed(new(StepStatus::Aborted), of_step(StepFailure::Stopped)),
         };
         let (plan, changed) = match plan {
@@ -558,6 +733,10 @@ impl<'a> Preparing<'_, 'a> {
             plan => (plan, Vec::new()),
         };
         let mut record = match plan {
+            StepPlan::Compute => {
+                self.values.set(name, held);
+                return (new(StepStatus::NotComputed), Ok(()));
+            }
             StepPlan::NoProgram => {
                 let value = recorded(&held.given, held.sensitive, &[name.as_str().into()], steps);
                 let mut record = new(match held.given {
@@ -602,7 +781,7 @@ impl<'a> Preparing<'_, 'a> {
                 let call = match self.values.call(step) {
                     Ok(call) => call.expect("each step before this one has a value"),
                     Err(path) => {
-                        let error = of_plan(StepFault::Absent(path));
+                        let error = refused(name, StepFault::Absent(path));
                         return failed(new(StepStatus::Failed), error);
                     }
                 };
@@ -646,9 +825,20 @@ impl<'a> Preparing<'_, 'a> {
         if record.ended.is_none() {
             record.ended = Some(now());
         }
-        let given = held.given.clone();
         self.values.set(name, held);
-        (record, Ok(given))
+        (record, Ok(()))
+    }
+}
+
+/// The error of the step `name` that `fault` keeps from its value.
+fn refused(name: &Name, fault: StepFault) -> RunError {
+    let step = name.clone();
+    match fault {
+        StepFault::File(state) if matches!(*state, FileState::Changed { .. }) => RunError::Step {
+            step,
+            failure: StepFailure::of_input(*state),
+        },
+        fault => RunError::Plan(PrepareError { step, fault }),
     }
 }
 

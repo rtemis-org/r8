@@ -4,7 +4,6 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use rtemis_r8::access::is_na_real;
 use rtemis_r8::chart::Chart;
 use rtemis_r8::diagnostic::{Object, Received};
 use rtemis_r8::ir::build::{self, constant_type};
@@ -17,6 +16,7 @@ use rtemis_r8::rules::{Fault, NoLookup, Part, SessionValue, mixed_items};
 use rtemis_r8::table::view::{self, extent};
 use rtemis_r8::text::{Role, Text, encode_plain, span_text};
 use rtemis_r8::value::{Cell, OwnedDirectory, OwnedFile};
+use rtemis_r8_run::tables::constant_of_cell;
 
 use crate::complete::{bare, columns_of};
 use crate::session::{SYNTAX, Session};
@@ -282,28 +282,11 @@ impl Value {
 /// The value `x`, an array by its first `count` items, as an expression holds it. Every
 /// item of an array of the shell is one that a constant holds.
 fn logic(x: &ArrayValue, count: usize) -> Logic {
-    let cell = |x: &OwnedColumn, i: usize| cell(x, i).unwrap_or_else(|| unreachable!());
+    let cell = |x: &OwnedColumn, i: usize| constant_of_cell(x, i).unwrap_or_else(|| unreachable!());
     match x {
         ArrayValue::Single(x) => cell(x, 0),
         ArrayValue::Array(x) => Logic::Array((0..count.min(x.len())).map(|i| cell(x, i)).collect()),
     }
-}
-
-/// `(column, position) -> constant`: the cell `i` of `x`; `None` for one that no constant
-/// holds, such as an infinite double or a date.
-pub(crate) fn cell(x: &OwnedColumn, i: usize) -> Option<Logic> {
-    let integer = |x: i32| (x != i32::MIN).then_some(x);
-    Some(match x {
-        OwnedColumn::Logical(x) => {
-            integer(x.cells()[i]).map_or(Logic::Null, |b| Logic::Bool(b != 0))
-        }
-        OwnedColumn::Integer(x) => integer(x[i]).map_or(Logic::Null, Logic::Integer),
-        OwnedColumn::Double(x) if is_na_real(x[i]) => Logic::Null,
-        OwnedColumn::Double(x) => Logic::Double(Double::constant(x[i]).ok()?),
-        OwnedColumn::Character(x) => x.get(i).map_or(Logic::Null, |s| Logic::String(s.into())),
-        // No expression of constants gives a date, a date-time, or a factor.
-        _ => return None,
-    })
 }
 
 /// A constant of the type of `x`.

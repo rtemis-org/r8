@@ -150,6 +150,11 @@ impl Session {
                             shown: start,
                         });
                     }
+                    Event::StepNoted { notes, .. } => {
+                        for message in notes.diagnostics(SYNTAX) {
+                            sink.message(&message, place);
+                        }
+                    }
                     Event::StepEnded(record) => {
                         *running = None;
                         sink.progress("");
@@ -195,12 +200,13 @@ impl Session {
     }
 }
 
-/// The value of a run. A step calls programs, whose results are files and directories, and the
-/// declaration refuses a last step of several results.
+/// The value of a run. A step calls programs, whose results are files and directories, or a
+/// function of tables, and the declaration refuses a last step of several results.
 fn value_of(value: RunValue) -> Value {
     match value {
         RunValue::One(Cell::File(x)) => Value::File(x),
         RunValue::One(Cell::Directory(x)) => Value::Directory(x),
+        RunValue::One(Cell::Table(x)) => Value::Table(Arc::unwrap_or_clone(x)),
         RunValue::Absent => Value::Constant(Logic::Null),
         value => unreachable!("{value:?}"),
     }
@@ -209,6 +215,11 @@ fn value_of(value: RunValue) -> Value {
 #[cfg(test)]
 mod tests {
     use std::fs;
+
+    use rtemis_r8::ir::{StepValue, WorkflowDef};
+    use rtemis_r8::registry::Registry;
+    use rtemis_r8::value::workflow_run::{Recorded, RecordedValue, StepStatus, WorkflowRun};
+    use rtemis_r8_run::{PrepareError, RunError};
 
     use super::*;
     use crate::script::tests::Directory as Folder;
@@ -276,6 +287,22 @@ mod tests {
 
     fn ran(session: &mut Session, text: &str, sink: &mut Answers) -> Result<(), Box<Failure>> {
         session.run(text, sink)
+    }
+
+    /// The record of the one run of the workflow `name` in `place`.
+    fn record(place: &Folder, name: &str) -> WorkflowRun {
+        let found = fs::read_dir(place.file("r8_runs")).expect("runs").flatten();
+        let mut found = found
+            .map(|x| x.path())
+            .filter(|p| p.join("run.r8d").is_file());
+        let run = found.find(|p| p.to_string_lossy().contains(&format!("-{name}-")));
+        let path = run.expect("a run").join("run.r8d");
+        let mut file = rtemis_r8::r8d::open_file(&path).expect("a file");
+        let read = Cell::from_file(&mut file, &Registry::new().snapshot());
+        let Ok((Cell::Value(x), _)) = read else {
+            panic!("a record")
+        };
+        WorkflowRun::of(&x).expect("a record of a run")
     }
 
     /// The names of the runs in the folder of `place`.
@@ -390,6 +417,231 @@ mod tests {
         assert!(session.get("x").is_none());
         let held = format!("{:?}", session.hashes);
         assert!(held.contains("/sleep"), "{held}");
+    }
+
+    /// A session whose script is in `place`, beside the file `a.csv` of the text `csv`, that ran
+    /// `text`, in which `@a` stands for the file.
+    fn ran_in(
+        place: &Folder,
+        csv: &str,
+        text: &str,
+    ) -> (Session, Answers, Result<(), Box<Failure>>) {
+        fs::write(place.file("a.csv"), csv).expect("a file");
+        fs::write(place.file("w.r8"), "").expect("a file");
+        let mut session = Session::new();
+        session.set_script(Path::new(&place.file("w.r8")));
+        let mut sink = Answers {
+            is_allowed: true,
+            ..Answers::default()
+        };
+        let text = text.replace("@a", &format!("File({:?})", place.file("a.csv")));
+        let end = ran(&mut session, &text, &mut sink);
+        (session, sink, end)
+    }
+
+    /// The end of a run of `def`, a definition that r8's text does not write, with `arguments`.
+    fn ran_as(
+        session: &Session,
+        place: &Folder,
+        def: &WorkflowDef,
+        arguments: Vec<Cell>,
+    ) -> Result<rtemis_r8_run::RunEnd, PrepareError> {
+        let runs = PathBuf::from(place.file("own"));
+        let call = WorkflowCall {
+            name: rtemis_r8::name::QualifiedName::parse("global::own").expect("a name"),
+            def,
+            arguments,
+            script: None,
+            runs: &runs,
+            directory: Path::new("/"),
+            environment: Vec::new(),
+            docs: Arc::clone(&session.declarations),
+            zone: None,
+            rerun_all: false,
+        };
+        let mut hashes = SessionHashes::default();
+        let prepared = prepare(call, &mut hashes, &mut |_| {})?;
+        let started = prepared.start(None, None, Box::new(hashes)).expect("a run");
+        Ok(*run_to_end(started, &mut |_| {}, &mut || false))
+    }
+
+    const LAST: &str = "program(\"cat\", [a], stdout = output_file(\"out.csv\"))";
+
+    /// A step that calls a function of tables gives the table of the call outside a workflow,
+    /// also with a value of a parameter. The summary of an array in a condition has its value,
+    /// and the messages of each call are told.
+    #[test]
+    fn a_step_gives_the_table_of_its_function() {
+        let place = Folder::new("workflow-tables");
+        let csv = "site,crp,note\na,4,x\nb,12,NA\na,20,y\nb,NA,z\n";
+        let steps = [
+            "labs = read_table(a, delimiter = mark)",
+            "high = labs |> filter(crp > mean([2, 8]))",
+            "all = join(high, labs, suffix_y = \"_y\", by = site, relationship = \"many_to_many\")",
+            "sites = all |> summarize({n: n(), top: max(crp_y, skip_missing = true)}, by = site)",
+            "marked = sites |> set({half: top / 2}, unit = {half: \"mg/L\"})",
+            "few = marked |> select([site, each(base_type = \"double\")])",
+        ]
+        .join("\n");
+        let text = format!(
+            "workflow by_site(a: File, mark: string) -> File {{\n{steps}\n{LAST}\n}}\n\
+             x = by_site(@a, \",\")"
+        );
+        let (mut session, sink, end) = ran_in(&place, csv, &text);
+        end.unwrap_or_else(|f| panic!("{:?}", f.error));
+        let said = sink.told.text();
+        for line in [
+            "Step 1 of 7, `labs`: completed in ",
+            "Step 6 of 7, `few`: completed in ",
+        ] {
+            assert!(said.contains(line), "{said}");
+        }
+        let outside = steps.replace("mark)", "\",\")");
+        let outside = outside.replace("(a,", &format!("({:?},", place.file("a.csv")));
+        let mut own = Transcript::default();
+        (session.run(&outside, &mut own)).unwrap_or_else(|f| panic!("{:?}", f.error));
+        let of_filter = "1 of 4 rows was left out";
+        assert!(own.text().contains(of_filter), "{}", own.text());
+        assert!(said.contains(of_filter), "{said}");
+
+        // The workflow without its last step gives the table of the one before.
+        let mut def = session
+            .workflow("by_site")
+            .expect("declared")
+            .held
+            .def()
+            .clone();
+        def.steps.pop();
+        def.return_type = None;
+        let Some(Value::File(a)) = session.get("x") else {
+            panic!("a file")
+        };
+        let arguments = vec![Cell::File(a.clone()), Cell::Text(",".into())];
+        let end = ran_as(&session, &place, &def, arguments).expect("a plan");
+        let Value::Table(made) = value_of(end.result.expect("a value")) else {
+            panic!("a table")
+        };
+        assert_eq!((made.rows(), made.columns().len()), (2, 2));
+        let Some(Value::Table(same)) = session.get("few") else {
+            panic!("a table")
+        };
+        assert_eq!(&made, same);
+    }
+
+    /// The table of a step is computed once a step that runs reads it. Where an `if` leaves its
+    /// reader out it is not computed, and one that no step reads is computed at the end.
+    #[test]
+    fn a_table_that_no_step_needs_is_not_computed() {
+        let place = Folder::new("workflow-pull");
+        let text = format!(
+            "workflow pulled(a: File, is_all: logical) -> File {{\n\
+             labs = read_table(a)\n\
+             high = filter(labs, crp > 5)\n\
+             chosen = if is_all {{ labs }} else {{ high }}\n\
+             ordered = sort(chosen, crp)\n\
+             {LAST}\n}}\nx = pulled(@a, is_all = true)\n\
+             x = pulled(@a, is_all = false)"
+        );
+        let (_, sink, end) = ran_in(&place, "crp\n4\n12\n", &text);
+        end.unwrap_or_else(|f| panic!("{:?}", f.error));
+        let said = sink.told.text();
+        let line = "Step 2 of 5, `high`: not computed, since no other step that ran uses it.";
+        assert_eq!(said.matches(line).count(), 1, "{said}");
+        assert_eq!(
+            said.matches("`ordered`: completed in ").count(),
+            2,
+            "{said}"
+        );
+        // The program reads no table, and the last table is computed after it.
+        let at = |line: &str| said.find(line).unwrap_or_else(|| panic!("{said}"));
+        assert!(at("`result`: completed in ") < at("`ordered`: completed in "));
+    }
+
+    /// The record of a step states what it read and the extent of its table. The table of a
+    /// sensitive column stays sensitive once the column is dropped, and the record holds
+    /// neither its extent nor that of a table made from it.
+    #[test]
+    fn a_table_made_from_a_sensitive_one_is_withheld() {
+        let place = Folder::new("workflow-sensitive");
+        let text = format!(
+            "workflow marked(a: File) -> File {{\n\
+             labs = read_table(a)\n\
+             own = set(labs, sensitive = {{id: true}})\n\
+             open = drop(own, id)\n\
+             ordered = sort(open, crp)\n\
+             {LAST}\n}}\nx = marked(@a)"
+        );
+        let (_, _, end) = ran_in(&place, "id,crp\n1,4\n2,12\n", &text);
+        end.unwrap_or_else(|f| panic!("{:?}", f.error));
+        let steps = &record(&place, "marked").steps[..4];
+        let values: Vec<_> = steps.iter().map(|s| s.results[0].value.clone()).collect();
+        let withheld = RecordedValue::Withheld;
+        let extent = RecordedValue::Described {
+            kind: "a table of 2 rows and 2 columns".into(),
+        };
+        let expected = [extent, withheld.clone(), withheld.clone(), withheld.clone()];
+        assert_eq!(values, expected);
+        assert!(steps.iter().all(|s| s.results[0].hash.is_none()));
+        let input = |i: usize| (&*steps[i].inputs[0].name, &steps[i].inputs[0].value);
+        assert!(matches!(input(0), ("a", RecordedValue::File { .. })));
+        assert_eq!(input(3), ("open", &withheld));
+    }
+
+    /// The refusal of a function ends the run with the function's own words and the step. A
+    /// table that no step reads is refused as well, and a step that reads the refused one has
+    /// not started.
+    #[test]
+    fn a_refused_function_ends_the_run_at_its_step() {
+        let place = Folder::new("workflow-refused");
+        let text = format!(
+            "workflow wrong(a: File) -> File {{\n\
+             labs = read_table(a)\n\
+             high = filter(labs, crpp > 5)\n\
+             ordered = sort(high, crp)\n\
+             {LAST}\n}}\nx = wrong(@a)"
+        );
+        let (_, _, end) = ran_in(&place, "crp\n4\n", &text);
+        let failed = end.expect_err("no column");
+        assert_eq!(failed.error.headline, "The table has no column `crpp`.");
+        let detail = failed.error.detail.as_deref().unwrap_or_default();
+        assert!(
+            detail.contains("The step `high` calls `filter()`."),
+            "{detail}"
+        );
+        let record = record(&place, "wrong");
+        let states: Vec<_> = record.steps.iter().map(|s| s.status.clone()).collect();
+        use StepStatus::{Completed, Failed, Pending};
+        assert_eq!(states, [Completed, Failed, Pending, Completed]);
+        let recorded = record.steps[1].failure.as_ref().map(|f| &*f.message);
+        assert_eq!(recorded, Some(&*failed.error.headline));
+    }
+
+    /// A step that reads the table of an `if` without an `else`, which another host writes, is
+    /// refused before the run where the condition does not hold.
+    #[test]
+    fn a_function_without_its_table_is_refused() {
+        let place = Folder::new("workflow-without");
+        let text = format!(
+            "workflow part(a: File, is_read: logical) -> File {{\n\
+             labs = read_table(a)\n\
+             part = if is_read {{ labs }} else {{ labs }}\n\
+             ordered = sort(part, crp)\n\
+             {LAST}\n}}\nx = part(@a, is_read = true)"
+        );
+        let (session, _, end) = ran_in(&place, "crp\n4\n", &text);
+        end.unwrap_or_else(|f| panic!("{:?}", f.error));
+        let mut def = (session.workflow("part").expect("declared").held.def()).clone();
+        let StepValue::If { otherwise, .. } = &mut def.steps[1].value else {
+            panic!("a condition")
+        };
+        *otherwise = None;
+        let Some(Value::File(a)) = session.get("x") else {
+            panic!("a file")
+        };
+        let arguments = vec![Cell::File(a.clone()), Cell::Logical(false)];
+        let error = ran_as(&session, &place, &def, arguments).expect_err("no table");
+        let error = RunError::Plan(error).diagnostic(SYNTAX);
+        assert_eq!(error.code, "step_value_absent", "{error:?}");
     }
 
     /// `:rerun-all` holds for its statement alone, whose text the log keeps.

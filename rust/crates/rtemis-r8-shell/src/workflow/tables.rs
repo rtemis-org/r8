@@ -8,6 +8,7 @@
 use rtemis_r8::ir::CalcDef;
 use rtemis_r8::ir::build::UnheldConstant;
 use rtemis_r8_lang::Entry;
+use rtemis_r8_run::tables::TABLE_FUNCTIONS;
 
 use super::*;
 use crate::arrays::expression_of;
@@ -16,27 +17,10 @@ use crate::call::{Takes, first_position, of_r8};
 use crate::files;
 use crate::select::each_of;
 
-/// r8's functions that a step can call: those that give a table from tables or a file.
-const OF_TABLES: [&str; 13] = [
-    "deduplicate",
-    "drop",
-    "filter",
-    "join",
-    "pairwise_cor",
-    "read_table",
-    "rename",
-    "rename_levels",
-    "select",
-    "set",
-    "set_levels",
-    "sort",
-    "summarize",
-];
-
 /// `(function, session) -> what it names`: that of the name of r8's function `function` in the
 /// body of a workflow.
 pub(super) fn found(function: &str, session: &Session) -> Found {
-    if !OF_TABLES.contains(&function) {
+    if !TABLE_FUNCTIONS.contains(&function) {
         return Found::HostFunction;
     }
     let name = of_r8(function);
@@ -62,7 +46,7 @@ pub(super) fn rule(invariant: Logic) -> RuleDef {
 }
 
 impl<'a> Walk<'a, '_> {
-    /// The arguments `written` of a call of `function`, one of [`OF_TABLES`], whose first
+    /// The arguments `written` of a call of `function`, one of [`TABLE_FUNCTIONS`], whose first
     /// parameter takes the value before `|>` where `is_piped` holds.
     pub(super) fn arguments_of_table(
         &self,
@@ -138,15 +122,12 @@ impl<'a> Walk<'a, '_> {
                     .iter()
                     .map(item)
                     .collect::<Result<Vec<_>, Refusal>>()?;
-                Ok(match self.list(items) {
-                    Form::List(items, None) => Form::List(self.lists_of_one(items), None),
-                    whole => whole,
-                })
+                Ok(self.names_of_columns(items))
             }
             (Takes::Column { many }, _) => match self.column(name, *many, v)? {
                 // One name is the list of it, so that both spellings are one declaration.
                 form @ Form::Constant(ConstantSpec::Value { .. }) if *many => {
-                    Ok(self.list(vec![self.item(None, form, v)]))
+                    Ok(self.names_of_columns(vec![self.item(None, form, v)]))
                 }
                 form => Ok(form),
             },
@@ -184,6 +165,16 @@ impl<'a> Walk<'a, '_> {
             name: name.map(str::to_string),
             form,
             text: self.written(v.span()),
+        }
+    }
+
+    /// The list of `items`, each a name of a column or an `each()`: one constant where each is a
+    /// name, so that a parameter without a type takes them as an array of strings.
+    fn names_of_columns(&self, items: Vec<GivenArgument<Constant<'a>>>) -> Form<Constant<'a>> {
+        match self.list(items) {
+            Form::List(items, None) => Form::List(self.lists_of_one(items), None),
+            Form::List(items, Some(whole)) if !items.is_empty() => Form::Constant(whole),
+            list => list,
         }
     }
 

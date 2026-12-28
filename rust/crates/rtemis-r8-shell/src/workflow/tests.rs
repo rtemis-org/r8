@@ -51,10 +51,16 @@ fn shown(f: &Form<Constant<'_>>) -> String {
             Some(Literal::Character(t)) => format!("{t:?}"),
             Some(Literal::Integer(i)) => format!("{i}L"),
             Some(Literal::Double(x)) => format!("{x:?}"),
-            Some(Literal::List(items)) => match &**items {
-                [Literal::Character(one)] => format!("[{one:?}]"),
-                items => format!("{items:?}"),
-            },
+            Some(Literal::List(items)) => {
+                let string = |l: &Literal| match l {
+                    Literal::Character(t) => format!("{t:?}"),
+                    other => format!("{other:?}"),
+                };
+                format!(
+                    "[{}]",
+                    items.iter().map(string).collect::<Vec<_>>().join(", ")
+                )
+            }
             other => format!("{other:?}"),
         },
         Form::Constant(ConstantSpec::Null) => "nothing".to_string(),

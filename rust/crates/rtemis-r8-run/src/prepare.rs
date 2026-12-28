@@ -19,7 +19,8 @@ use rtemis_r8::identity::step::{
     CommandParts, InputContent, PlacedInput, StepParts, programs_hash, step_key,
 };
 use rtemis_r8::ir::{
-    Action, Branch, Command, FieldPath, ProgramResult, ProgramStep, StepValue, WorkflowDef,
+    Action, Branch, Command, FieldPath, ProgramResult, ProgramStep, StepCall as FunctionCall,
+    StepValue, WorkflowDef,
 };
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::Syntax;
@@ -28,6 +29,7 @@ use rtemis_r8::value::workflow_run::{ProgramChange, RecordedValue, StepRecord, S
 use rtemis_r8_io::records::FileState;
 use rtemis_r8_io::{KeptHashes, check_directory, check_file, read_file};
 
+use crate::calls::{absent_source, sources, table_function};
 use crate::environment::{Environment, UnsetVariable, is_language, is_library_path};
 use crate::find::{NotFound, find};
 use crate::folder::{kept_step, kept_steps};
@@ -93,6 +95,9 @@ pub enum StepPlan {
     /// made. The answer of the user decides whether the run takes its results
     /// ([`OnCodeChange`]).
     Changed(StepIdentity, Box<ChangedStep>),
+    /// It calls one of r8's functions of tables, once a step that runs reads the table, or at
+    /// the end of the run where no step reads it.
+    Compute,
     /// It starts nothing: an `if` gives the value of an earlier step, or none.
     NoProgram,
     /// The condition of its `if` reads a step that runs before it.
@@ -166,8 +171,11 @@ pub enum StepFault {
     Condition(ConditionFault),
     /// A program gets a value that is absent.
     Absent(FieldPath),
-    /// The step calls a function or asks a question, which this runner does not do.
-    Unsupported,
+    /// The step calls the function of this qualified name, which is none of r8's functions of
+    /// tables ([`crate::tables::TABLE_FUNCTIONS`]).
+    Function(String),
+    /// The step asks a question, which this runner does not do.
+    Question,
 }
 
 impl FoundProgram {
@@ -258,7 +266,8 @@ impl PrepareError {
                 StepCause::ConditionWithoutValue(e)
             }
             StepFault::Absent(path) => StepCause::ValueAbsent(path),
-            StepFault::Unsupported => StepCause::Unsupported,
+            StepFault::Function(function) => StepCause::FunctionUnsupported(function),
+            StepFault::Question => StepCause::Question,
         };
         let step = self.step.as_str();
         Diagnostic::condition(&StepError { step, cause }, s)
@@ -295,8 +304,8 @@ pub fn prepare<'a>(
             cell => Given::One(cell.clone()),
         };
         let ty = param.ty().cloned();
-        // A field can be `sensitive`; a parameter has no such mark.
-        let sensitive = false;
+        // A field or a column can be `sensitive`; a parameter has no such mark.
+        let sensitive = matches!(cell, Cell::Table(x) if !x.sensitive_columns().is_empty());
         values.add(
             name,
             Held {
@@ -398,6 +407,10 @@ impl<'a> Preparing<'_, 'a> {
     ) -> Result<(Held, Commands<'a>, StepPlan), StepFault> {
         let side = self.values.side(value, &*self.call.docs);
         Ok(match side.map_err(StepFault::Condition)? {
+            Side::Action(Action::Call(call)) => {
+                self.check_call(call)?;
+                (Held::undecided(), Vec::new(), StepPlan::Compute)
+            }
             Side::Action(action) => {
                 let step = programs_of(action)?;
                 let programs = self.find_programs(step)?;
@@ -409,18 +422,17 @@ impl<'a> Preparing<'_, 'a> {
             Side::Undecided(branches) => {
                 let mut programs = Vec::new();
                 for branch in branches {
-                    if let Branch::Action(action) = branch {
-                        let step = programs_of(action)?;
-                        programs.extend(self.find_programs(step)?);
-                        self.check_inputs(step)?;
+                    match branch {
+                        Branch::Action(Action::Call(call)) => self.check_call(call)?,
+                        Branch::Action(action) => {
+                            let step = programs_of(action)?;
+                            programs.extend(self.find_programs(step)?);
+                            self.check_inputs(step)?;
+                        }
+                        Branch::Earlier(_) => {}
                     }
                 }
-                let held = Held {
-                    given: Given::Later,
-                    ty: None,
-                    sensitive: false,
-                };
-                (held, programs, StepPlan::Undecided)
+                (Held::undecided(), programs, StepPlan::Undecided)
             }
         })
     }
@@ -428,6 +440,9 @@ impl<'a> Preparing<'_, 'a> {
     /// The programs that a step of the value `value` can start.
     fn requested(&mut self, value: &'a StepValue) -> Result<Vec<RequestedProgram>, StepFault> {
         let branches = match value {
+            StepValue::Always(Action::Call(call)) => {
+                return is_table_function(call).map(|()| Vec::new());
+            }
             StepValue::Always(action) => {
                 let found = self.find_programs(programs_of(action)?)?;
                 let requested = found.into_iter().map(|(command, at)| RequestedProgram {
@@ -572,6 +587,23 @@ impl<'a> Preparing<'_, 'a> {
         Ok(())
     }
 
+    /// Checks that a run calls the function of `call`, that each argument which must have a
+    /// value has one, and that the drive holds each file that it reads.
+    pub fn check_call(&mut self, call: &FunctionCall) -> Result<(), StepFault> {
+        is_table_function(call)?;
+        if let Some(path) = absent_source(call, &self.values, &self.call.docs) {
+            return Err(StepFault::Absent(path.clone()));
+        }
+        for (_, path) in sources(call) {
+            if let Given::One(cell) = self.values.read(path).given {
+                for input in InputValue::of(&cell) {
+                    self.check(&input)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn check(&mut self, input: &InputValue) -> Result<(), FileState> {
         match input {
             InputValue::File(x) => check_file(x, self.hashes, self.report),
@@ -610,11 +642,21 @@ impl<'a> Preparing<'_, 'a> {
     }
 }
 
-/// The programs of an action.
+/// The programs of an action that calls no function.
 fn programs_of(action: &Action) -> Result<&ProgramStep, StepFault> {
     match action {
         Action::Program(step) => Ok(step),
-        Action::Call(_) | Action::Question(_) => Err(StepFault::Unsupported),
+        Action::Call(_) | Action::Question(_) => Err(StepFault::Question),
+    }
+}
+
+/// The refusal of a call of any function but r8's functions of tables.
+fn is_table_function(call: &FunctionCall) -> Result<(), StepFault> {
+    match table_function(&call.callee) {
+        Some(_) => Ok(()),
+        None => Err(StepFault::Function(
+            call.callee.qualified_name().to_string(),
+        )),
     }
 }
 

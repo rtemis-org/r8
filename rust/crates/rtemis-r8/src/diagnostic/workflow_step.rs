@@ -57,7 +57,11 @@ pub enum StepCause<'a> {
     ConditionWithoutValue(&'a ComputedError),
     /// A program gets a value that the run does not have: `step_value_absent`.
     ValueAbsent(&'a FieldPath),
-    /// The step calls a function or asks a question: `step_unsupported`.
+    /// The step calls this function, which no run calls: `step_unsupported`.
+    FunctionUnsupported(&'a str),
+    /// The step asks a question, which no run does: `step_unsupported`.
+    Question,
+    /// The step needs what no run does: `step_unsupported`.
     Unsupported,
     /// The run was stopped while the step ran: `step_stopped`.
     Stopped,
@@ -138,7 +142,9 @@ impl Condition for StepError<'_> {
             | StepCause::ConditionNotLogical(_)
             | StepCause::ConditionWithoutValue(_) => "step_condition_undecided",
             StepCause::ValueAbsent(_) => "step_value_absent",
-            StepCause::Unsupported => "step_unsupported",
+            StepCause::FunctionUnsupported(_) | StepCause::Question | StepCause::Unsupported => {
+                "step_unsupported"
+            }
             StepCause::Stopped => "step_stopped",
             StepCause::ProgramFailed { .. } => "program_failed",
             StepCause::ProgramChanged(_) => "program_changed",
@@ -191,8 +197,18 @@ impl Condition for StepError<'_> {
                 "The {step} reads `{}`, which has no value in this run.",
                 path_text(path, s)
             ),
+            StepCause::FunctionUnsupported(function) => format!(
+                "The {step} cannot call `{}` in a run, which calls only r8's functions of tables, such as `filter()`.",
+                s.function(function)
+            ),
+            StepCause::Question => {
+                let question = s.function("question");
+                format!(
+                    "The {step} calls `{question}`, and a running workflow cannot ask for an answer."
+                )
+            }
             StepCause::Unsupported => format!(
-                "The {step} cannot run: a step can start command line programs, and not call a function or ask a question."
+                "The {step} cannot run: a step can start command line programs or call one of r8's functions of tables, such as `filter()`."
             ),
             StepCause::Stopped => format!("The {step} was stopped before it completed."),
             StepCause::ProgramFailed {
@@ -333,6 +349,13 @@ impl Condition for StepError<'_> {
                 let given = held_back.suggestion(program, s);
                 return std::iter::once(read).chain(given).collect();
             }
+            StepCause::FunctionUnsupported(function) => format!(
+                "call `{}` outside the workflow, and give the workflow a file of its result",
+                s.function(function)
+            ),
+            StepCause::Question => {
+                "give the workflow a parameter for the answer, use it in place of the step, and give its value in the call".into()
+            }
             StepCause::ProgramChanged(_) => "run the workflow again to use the new program".into(),
             StepCause::InputChanged {
                 is_started: false, ..
@@ -423,6 +446,8 @@ pub enum StepEnd<'a> {
     },
     /// Its condition does not hold.
     Skipped,
+    /// It calls a function whose value no step that ran reads.
+    NotComputed,
 }
 
 /// `(step, end, number, steps) -> message`: how the step `number` of `steps`, from 1, ended:
@@ -451,9 +476,21 @@ pub fn step_ended(step: &str, end: StepEnd<'_>, number: usize, steps: usize) -> 
             )
         }
         StepEnd::Skipped => "skipped, since its condition does not hold".into(),
+        StepEnd::NotComputed => "not computed, since no other step that ran uses it".into(),
     };
     let text = format!("{}: {end}.", step_text(step, number, steps));
     told("step_ended", text)
+}
+
+/// `(step, function, error) -> error`: the error of r8's function `function` as that of the
+/// step `step` that called it, which a line after the headline names.
+pub fn step_function_failed(step: &str, function: &str, mut error: Diagnostic) -> Diagnostic {
+    let line = format!("  The step `{step}` calls `{function}()`.");
+    error.detail = Some(match error.detail {
+        Some(detail) => format!("{line}\n{detail}"),
+        None => line,
+    });
+    error
 }
 
 /// `(step, reason, number, steps) -> message`: why a step starts its programs although
@@ -567,6 +604,8 @@ mod tests {
             StepCause::ConditionNotLogical("a number"),
             StepCause::ConditionWithoutValue(&compile),
             StepCause::ValueAbsent(&reads),
+            StepCause::FunctionUnsupported("stats::fit"),
+            StepCause::Question,
             StepCause::Unsupported,
             StepCause::Stopped,
             failed(ProgramEnd::Code(1), "[sort] no such file\n[sort] ended"),
@@ -637,6 +676,10 @@ mod tests {
                 StepEnd::Skipped,
                 "skipped, since its condition does not hold",
             ),
+            (
+                StepEnd::NotComputed,
+                "not computed, since no other step that ran uses it",
+            ),
         ] {
             assert_eq!(text(end), says(words));
         }
@@ -677,7 +720,11 @@ The condition of the step `sorted` could not be evaluated. [step_condition_undec
   `reeds` is not a field in scope
 The step `sorted` reads `trimmed.r1`, which has no value in this run. [step_value_absent]
   Suggestion: give `trimmed` a value in every run, or start the step only where `trimmed` has one
-The step `sorted` cannot run: a step can start command line programs, and not call a function or ask a question. [step_unsupported]
+The step `sorted` cannot call `fit()` in a run, which calls only r8's functions of tables, such as `filter()`. [step_unsupported]
+  Suggestion: call `fit()` outside the workflow, and give the workflow a file of its result
+The step `sorted` calls `question()`, and a running workflow cannot ask for an answer. [step_unsupported]
+  Suggestion: give the workflow a parameter for the answer, use it in place of the step, and give its value in the call
+The step `sorted` cannot run: a step can start command line programs or call one of r8's functions of tables, such as `filter()`. [step_unsupported]
 The step `sorted` was stopped before it completed. [step_stopped]
 The program `samtools` of the step `sorted` failed with exit code 1. [program_failed]
   [sort] no such file

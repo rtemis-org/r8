@@ -1,0 +1,347 @@
+//! The steps of a workflow that call one of r8's functions of tables: what each reads, and its
+//! computation over the core's tables.
+
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use rtemis_r8::Error;
+use rtemis_r8::compiled::Snapshot;
+use rtemis_r8::diagnostic::tables::select_items_problem;
+use rtemis_r8::ir::{
+    Action, Argument, Callee, Constant, Double, FieldPath, FieldType, Literal, Logic, ParamDef,
+    StepCall,
+};
+use rtemis_r8::rules::ItemsMissing;
+use rtemis_r8::rules::TypeLookup;
+use rtemis_r8::rules::calc::selection_of_items;
+use rtemis_r8::rules::each::SelectItem;
+use rtemis_r8::table::owned::{ArrayValue, Notes, OwnedView, Settings, Table, Worded};
+use rtemis_r8::value::Cell;
+
+use crate::tables::{
+    Entries, MadeTable, TABLE_FUNCTIONS, TableArguments, compute, constant_of_cell, read_cells,
+    with_summaries,
+};
+use crate::values::{Given, Values};
+
+/// The name of the function of tables that `callee` is; `None` for any other function.
+pub(crate) fn table_function(callee: &Callee) -> Option<&'static str> {
+    let (Callee::Function(q) | Callee::Generic(q)) = callee else {
+        return None;
+    };
+    let is_own = q.namespace.as_str() == "R8";
+    let mut all = TABLE_FUNCTIONS.into_iter().filter(|_| is_own);
+    all.find(|f| *f == q.name.as_str())
+}
+
+/// The arguments of `call` that read a parameter or a step, each its name and what it reads.
+pub(crate) fn sources(call: &StepCall) -> impl Iterator<Item = (&str, &FieldPath)> {
+    call.args
+        .iter()
+        .filter_map(|(name, argument)| match argument {
+            Argument::Source(path) => Some((&**name, path)),
+            _ => None,
+        })
+}
+
+/// The parameters and the steps that `action` reads, by their names.
+pub(crate) fn action_reads(action: &Action) -> HashSet<String> {
+    let of = |path: &FieldPath| path.first().to_string();
+    match action {
+        Action::Program(p) => p.sources().into_iter().map(|(.., path)| of(path)).collect(),
+        Action::Call(call) => sources(call).map(|(_, path)| of(path)).collect(),
+        Action::Question(q) => q.show.iter().map(of).collect(),
+    }
+}
+
+/// The first parameter or step without a value that `call` gives a parameter which must have
+/// one. Any other argument without a value counts as left out.
+pub(crate) fn absent_source<'c>(
+    call: &'c StepCall,
+    values: &Values,
+    docs: &Snapshot,
+) -> Option<&'c FieldPath> {
+    let params = parameters(call, docs);
+    let is_absent = |(name, path): &(&str, &FieldPath)| {
+        let p = params.iter().find(|p| p.name() == *name);
+        let is_optional = matches!(p, Some(ParamDef::Full(d)) if d.default.is_some());
+        !is_optional && matches!(values.read(path).given, Given::Absent | Given::Several(_))
+    };
+    sources(call).find(is_absent).map(|(_, path)| path)
+}
+
+/// The declared parameters of the function that `call` calls.
+pub(crate) fn parameters<'d>(call: &StepCall, docs: &'d Snapshot) -> &'d [ParamDef] {
+    let name = call.callee.qualified_name();
+    let found = match &call.callee {
+        Callee::Generic(_) => (docs.trait_of(name))
+            .and_then(|t| t.methods.first())
+            .map(|m| &*m.params),
+        _ => docs.function_of(name).map(|f| &*f.params),
+    };
+    found.unwrap_or_default()
+}
+
+/// `(call, values, declarations) -> (table, messages)`: the table that the function of `call`
+/// gives, each of whose sources has a value or is absent.
+pub(crate) fn table_of(call: &StepCall, values: &Values, docs: &Snapshot) -> MadeTable {
+    let name = table_function(&call.callee).expect("a function that the plan takes");
+    let mut items_missing = Vec::new();
+    let a = StepArguments::of(name, call, values, docs, &mut items_missing)?;
+    let made = match name {
+        "read_table" => read_cells(a.string("file").expect("a file"), None, &a),
+        name => compute(name, &a).expect("a function of tables"),
+    };
+    let (table, mut notes) = made?;
+    if a.integer("verbosity") == Some(0) {
+        return Ok((table, Notes::default()));
+    }
+    notes.items_missing.extend(items_missing);
+    Ok((table, notes))
+}
+
+/// An argument as the functions of tables read it.
+enum Read {
+    Table(Arc<Table>),
+    Literal(Literal),
+    Condition(Logic),
+    Entries(Vec<(Option<Box<str>>, Logic)>),
+}
+
+/// The arguments of a step's call, each with whether the call writes it.
+struct StepArguments(Vec<(Box<str>, Read, bool)>);
+
+impl StepArguments {
+    fn of(
+        function: &str,
+        call: &StepCall,
+        values: &Values,
+        docs: &Snapshot,
+        items_missing: &mut Vec<ItemsMissing>,
+    ) -> Result<StepArguments, Error> {
+        let params = parameters(call, docs);
+        let mut out = StepArguments(Vec::with_capacity(params.len()));
+        for p in params {
+            let given = call.args.iter().find(|(n, _)| **n == *p.name());
+            let read = match given.map(|(_, a)| a) {
+                Some(Argument::Source(path)) => match values.read(path).given {
+                    Given::One(cell) => Some(of_cell(&cell, p.ty())),
+                    _ => None,
+                },
+                Some(Argument::Constant(c)) => {
+                    Some(out.of_constant(function, p, c, items_missing)?)
+                }
+                Some(Argument::Function(_) | Argument::Named(_)) => {
+                    unreachable!("`{function}` calls no function")
+                }
+                None => None,
+            };
+            let is_written = read.is_some();
+            let default = || match p {
+                ParamDef::Full(d) => d.default.as_deref().filter(|l| **l != Literal::Null),
+                _ => None,
+            };
+            if let Some(read) = read.or_else(|| Some(Read::Literal(default()?.clone()))) {
+                out.0.push((p.name().into(), read, is_written));
+            }
+        }
+        Ok(out)
+    }
+
+    /// The constant `c` of the parameter `p`, whose table is read before it.
+    fn of_constant(
+        &self,
+        function: &str,
+        p: &ParamDef,
+        c: &Constant,
+        items_missing: &mut Vec<ItemsMissing>,
+    ) -> Result<Read, Error> {
+        let mut computed = |l: &Logic| with_values(l, items_missing);
+        Ok(match c {
+            Constant::Value { value, .. } => match value {
+                Literal::Map(entries) | Literal::Record(entries) => {
+                    let entry = |(n, x): &(Box<str>, Literal)| Some((Some(n.clone()), logic(x)?));
+                    Read::Entries(entries.iter().filter_map(entry).collect())
+                }
+                value => Read::Literal(as_list(value.clone(), p.ty())),
+            },
+            Constant::Rule(r) => Read::Condition(computed(&r.invariant)?),
+            Constant::Calc(c) => Read::Entries(vec![(None, computed(&c.expr)?)]),
+            Constant::Each(_) => {
+                self.selected(function, std::slice::from_ref(&(None, c.clone())))?
+            }
+            Constant::List(items) if items.iter().any(|(_, c)| matches!(c, Constant::Each(_))) => {
+                self.selected(function, items)?
+            }
+            Constant::List(items) => {
+                let mut entries = Vec::with_capacity(items.len());
+                for (name, item) in items {
+                    let x = match item {
+                        Constant::Calc(c) => Some(computed(&c.expr)?),
+                        Constant::Value { value, .. } => logic(value),
+                        _ => None,
+                    };
+                    entries.extend(x.map(|x| (name.clone(), x)));
+                }
+                Read::Entries(entries)
+            }
+            Constant::Type(_) => unreachable!("`{function}` takes no type"),
+        })
+    }
+
+    /// The names of the columns that `items`, names and calls of `each()`, select in the table.
+    fn selected(
+        &self,
+        function: &str,
+        items: &[(Option<Box<str>>, Constant)],
+    ) -> Result<Read, Error> {
+        enum Item {
+            Name(Box<str>),
+            Each(Logic),
+        }
+        fn names(x: &Literal, out: &mut Vec<Item>) {
+            match x {
+                Literal::Character(n) => out.push(Item::Name(n.clone())),
+                Literal::List(items) => items.iter().for_each(|x| names(x, out)),
+                _ => {}
+            }
+        }
+        fn of(items: &[Item]) -> Vec<SelectItem<'_>> {
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                out.push(match item {
+                    Item::Name(n) => SelectItem::Name(n),
+                    Item::Each(e) => SelectItem::Each(e),
+                });
+            }
+            out
+        }
+        let mut read = Vec::with_capacity(items.len());
+        for (_, item) in items {
+            match item {
+                Constant::Each(e) => read.push(Item::Each(e.clone())),
+                Constant::Value { value, .. } => names(value, &mut read),
+                _ => {}
+            }
+        }
+        let x = self.table("x");
+        let found = selection_of_items(OwnedView::new(x), x.table_type().def(), &of(&read));
+        match found.expect("a table of the core reads") {
+            Ok((positions, _)) => {
+                let name = |i: usize| Literal::Character(x.names().get(i).into());
+                Ok(Read::Literal(Literal::List(
+                    positions.into_iter().map(name).collect(),
+                )))
+            }
+            Err(fault) => {
+                let columns: Vec<_> = x.names().iter().map(ToString::to_string).collect();
+                let word =
+                    Worded::new(move |s| select_items_problem(&fault, &of(&read), &columns, s));
+                Err(word.error(match function {
+                    "drop" => "R8::drop",
+                    "pairwise_cor" => "R8::pairwise_cor",
+                    _ => "R8::select",
+                }))
+            }
+        }
+    }
+
+    fn get(&self, name: &str) -> Option<&Read> {
+        let found = self.0.iter().find(|(n, ..)| **n == *name);
+        found.map(|(_, x, _)| x)
+    }
+}
+
+impl TableArguments for StepArguments {
+    fn table(&self, name: &str) -> &Table {
+        match self.get(name) {
+            Some(Read::Table(x)) => x,
+            _ => unreachable!("`{name}` is a table"),
+        }
+    }
+
+    fn is_written(&self, name: &str) -> bool {
+        self.0.iter().any(|(n, _, is)| *is && **n == *name)
+    }
+
+    fn literal(&self, name: &str) -> Option<&Literal> {
+        match self.get(name)? {
+            Read::Literal(l) => Some(l),
+            _ => None,
+        }
+    }
+
+    fn condition(&self, name: &str) -> Option<(&Logic, Option<&str>)> {
+        match self.get(name)? {
+            Read::Condition(l) => Some((l, None)),
+            _ => None,
+        }
+    }
+
+    fn entries(&self, name: &str) -> &Entries {
+        match self.get(name) {
+            Some(Read::Entries(items)) => items,
+            _ => &[],
+        }
+    }
+}
+
+/// `l` with the value of each summary of an array in its place.
+fn with_values(l: &Logic, items_missing: &mut Vec<ItemsMissing>) -> Result<Logic, Error> {
+    with_summaries(l.clone(), &mut |l| {
+        let (made, missing) = ArrayValue::calculate(l, &[], &Settings::default())?;
+        items_missing.extend(missing);
+        Ok(match &made {
+            ArrayValue::Single(x) => constant_of_cell(x, 0),
+            ArrayValue::Array(_) => None,
+        })
+    })
+}
+
+/// The value `cell` of a parameter or of a step as an argument of the type `ty`: a file is its
+/// path.
+fn of_cell(cell: &Cell, ty: Option<&FieldType>) -> Read {
+    match cell {
+        Cell::Table(x) => Read::Table(x.clone()),
+        cell => Read::Literal(as_list(literal(cell), ty)),
+    }
+}
+
+/// One string that a list of them takes is the list of it.
+fn as_list(l: Literal, ty: Option<&FieldType>) -> Literal {
+    match (&l, ty) {
+        (Literal::Character(_), Some(FieldType::Vec { .. })) => Literal::List([l].into()),
+        _ => l,
+    }
+}
+
+/// The constant of a cell of the types that a parameter of these functions takes.
+fn literal(cell: &Cell) -> Literal {
+    match cell {
+        Cell::Logical(x) => Literal::Logical(*x),
+        Cell::Integer(x) => Literal::Integer(*x),
+        Cell::Double(x) => Double::constant(*x).map_or(Literal::Null, Literal::Double),
+        Cell::Text(x) => Literal::Character(x.as_ref().into()),
+        Cell::File(x) => Literal::Character(x.path().unwrap_or(&x.contents().basename).into()),
+        Cell::Column(x) => Literal::List(
+            (0..x.len())
+                .map(|i| literal(&Cell::item_of(x, i)))
+                .collect(),
+        ),
+        Cell::List(x) => Literal::List(x.items().iter().map(literal).collect()),
+        _ => Literal::Null,
+    }
+}
+
+/// The constant `l` in an expression; `None` for one that no expression holds.
+fn logic(l: &Literal) -> Option<Logic> {
+    Some(match l {
+        Literal::Null => Logic::Null,
+        Literal::Logical(x) => Logic::Bool(*x),
+        Literal::Integer(x) => Logic::Integer(*x),
+        Literal::Double(x) => Logic::Double(*x),
+        Literal::Character(x) => Logic::String(x.as_ref().into()),
+        Literal::List(items) => Logic::Array(items.iter().map(logic).collect::<Option<_>>()?),
+        _ => return None,
+    })
+}

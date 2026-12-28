@@ -1,79 +1,30 @@
-//! The functions of tables: each call of the core's operation, and the record
-//! of its refusal.
-
-use std::borrow::Cow;
+//! The functions of tables as a statement calls them: the functions of `rtemis-r8-run`, those
+//! that read and write files by their paths, and the record of a refusal.
 
 use rtemis_r8::Error;
-use rtemis_r8::ir::Logic;
-use rtemis_r8::table::correlation::Coefficient;
-use rtemis_r8::table::facts::{Fact, MARKED, Statement};
-use rtemis_r8::table::join::{How, Join, MustMatch, Relationship};
-use rtemis_r8::table::owned::{Assignment, Notes, Settings, Values};
-use rtemis_r8::table::reshape::pivot::Aggregate;
+use rtemis_r8::table::owned::Notes;
 use rtemis_r8_lang::SourceSpan;
+pub(crate) use rtemis_r8_run::tables::settings;
+use rtemis_r8_run::tables::{self, TableArguments, as_written};
 
 use crate::call::Arguments;
 use crate::files;
 use crate::refusal::Refusal;
 use crate::session::SYNTAX;
-use crate::value::{Table, Value};
+use crate::value::Value;
 
 /// What a function gives.
 pub(crate) type Made = Result<(Value, Notes), Error>;
 
-/// What an operation gives.
-type MadeTable = Result<(Table, Notes), Error>;
-
 /// The result of the function `name` of `a`; `None` for a function that this
 /// version does not run.
 pub(crate) fn run(name: &str, a: &Arguments) -> Option<Made> {
-    let x = || a.table("x");
     let made = match name {
         "read" => return Some(files::read(a)),
         "write" => return Some(files::write(a)),
         "read_table" => return Some(files::read_cells(a)),
         "write_table" => return Some(files::write_cells(a)),
-        "filter" => {
-            let (rule, written) = a.condition("rule");
-            let made = x().filter(rule, &settings(a));
-            made.map(|(t, notes)| (t, as_written(notes, written)))
-        }
-        "set" => set(x(), a),
-        "sort" => x().sort(&a.strings("by"), &a.strings("descending"), &settings(a)),
-        "summarize" => named(x(), a, "aggregates", "R8::summarize").and_then(|entries| {
-            let entries: Vec<_> = (entries.iter())
-                .map(|(name, expr)| Aggregate {
-                    name,
-                    expr,
-                    ty: None,
-                })
-                .collect();
-            x().summarize(&entries, &a.strings("by"), &settings(a))
-        }),
-        "deduplicate" => x().deduplicate(a.strings_given("by").as_deref(), &settings(a)),
-        "pairwise_cor" => {
-            let coefficient = a.string("coefficient").map(Coefficient::parse);
-            x().pairwise_cor(
-                &a.strings("columns"),
-                coefficient.and_then(Result::ok).unwrap_or_default(),
-                a.flag("skip_missing"),
-                &settings(a),
-            )
-        }
-        "select" => x().select(&a.strings("columns"), &settings(a)),
-        "drop" => x().drop(&a.strings("columns"), &settings(a)),
-        "rename" => x().rename(&a.strings("from"), &a.strings("to"), &settings(a)),
-        "set_levels" => {
-            let levels = a.strings_given("levels");
-            let column = a.string("column").unwrap_or_default();
-            x().set_levels(column, levels.as_deref(), &settings(a))
-        }
-        "rename_levels" => {
-            let column = a.string("column").unwrap_or_default();
-            x().rename_levels(column, &a.strings("from"), &a.strings("to"), &settings(a))
-        }
-        "join" => join(x(), a),
-        _ => return None,
+        name => tables::compute(name, a)?,
     };
     Some(made.map(|(t, notes)| (Value::Table(t), notes)))
 }
@@ -85,7 +36,7 @@ pub(crate) fn positions(name: &str, a: &Arguments, found: &mut Vec<u32>) -> Opti
     let (x, settings) = (a.table("x"), settings(a));
     let made = match name {
         "filter" => {
-            let (rule, written) = a.condition("rule");
+            let (rule, written) = a.condition("rule").expect("declared");
             let made = x.rows_where(rule, &settings);
             made.map(|(rows, notes)| (rows, as_written(notes, written)))
         }
@@ -98,102 +49,6 @@ pub(crate) fn positions(name: &str, a: &Arguments, found: &mut Vec<u32>) -> Opti
         *found = rows;
         (Value::Table(x.clone()), notes)
     }))
-}
-
-/// `notes` with the condition as the call wrote it.
-pub(crate) fn as_written(mut notes: Notes, written: Option<&str>) -> Notes {
-    let missing = notes.rows_missing.take();
-    notes.rows_missing = missing.map(|n| n.with_written(written.map(str::to_string)));
-    notes
-}
-
-/// The join of `x` and the call's `y`. The declaration has checked each word.
-fn join(x: &Table, a: &Arguments) -> MadeTable {
-    let (by, by_y) = (a.strings_given("by"), a.strings_given("by_y"));
-    let settings = settings(a);
-    let mut call = Join::default();
-    call.by = by.as_deref();
-    call.by_y = by_y.as_deref();
-    call.suffix_y = a.string("suffix_y");
-    if let Some(how) = a.string("how").and_then(How::parse) {
-        call = call.how(how);
-    }
-    if let Some(r) = a.string("relationship").and_then(Relationship::parse) {
-        call = call.relationship(r);
-    }
-    if let Some(m) = a.string("must_match").and_then(MustMatch::parse) {
-        call = call.must_match(m);
-    }
-    x.join(a.table("y"), &call, &settings)
-}
-
-/// The settings of a call: the threads that it names, and the built-in values.
-pub(crate) fn settings(a: &Arguments) -> Settings {
-    let mut settings = Settings::default();
-    if let Some(n) = a.integer("n_threads") {
-        settings.threads = usize::try_from(n).map_or(1, |n| n.max(1));
-    }
-    // At 0 the core counts no row for a message.
-    match a.integer("verbosity") {
-        Some(n) => settings.with_verbosity(u32::try_from(n).unwrap_or(0)),
-        None => settings,
-    }
-}
-
-/// `x` with the columns of the call's record, and the facts that the call states.
-fn set(x: &Table, a: &Arguments) -> MadeTable {
-    let columns = named(x, a, "values", "R8::set")?;
-    let columns: Vec<_> = columns
-        .iter()
-        .map(|(column, expr)| Assignment {
-            column,
-            values: Values::Expr(expr),
-            ty: None,
-        })
-        .collect();
-    let facts = [
-        Fact::Unit,
-        Fact::Description,
-        Fact::Of,
-        Fact::Sensitive,
-        Fact::Unique,
-    ];
-    let statements = facts.into_iter().flat_map(|fact| {
-        let entries = a.entries(fact.name()).iter();
-        entries.filter_map(move |(column, text)| {
-            Some(Statement {
-                column: column.as_ref()?.to_string(),
-                fact,
-                text: match text {
-                    Logic::String(text) => Some(text.to_string()),
-                    Logic::Bool(true) => Some(MARKED.to_string()),
-                    _ => None,
-                },
-            })
-        })
-    });
-    let statements: Vec<_> = statements.collect();
-    x.assign_with_facts(&columns, &statements, &a.strings("by"), &settings(a))
-}
-
-/// The calculations of the parameter `parameter`, each with the name that the call
-/// writes or that the core gives it.
-fn named<'a>(
-    x: &Table,
-    a: &'a Arguments,
-    parameter: &str,
-    function: &'static str,
-) -> Result<Vec<(Cow<'a, str>, &'a Logic)>, Error> {
-    let by = a.strings("by");
-    let entries = a.entries(parameter).iter();
-    let entries = entries.map(|(name, expr)| {
-        let name = match name {
-            Some(name) => Cow::Borrowed(&**name),
-            None => Cow::Owned(x.calculation_name(expr, &by, function)?),
-        };
-        Ok((name, expr))
-    });
-    entries.collect()
 }
 
 /// The refusal `error` of an operation called at `at`.
@@ -209,7 +64,7 @@ pub(crate) mod tests {
     use std::sync::Arc;
 
     use rtemis_r8::metadata::TableMetadata;
-    use rtemis_r8::table::owned::{ArcSlice, OwnedColumn};
+    use rtemis_r8::table::owned::{ArcSlice, OwnedColumn, Table};
 
     use super::*;
     use crate::{Failure, Session, Transcript, Value, message_text};
@@ -348,7 +203,7 @@ pub(crate) mod tests {
             };
             let cells = t.columns().last().expect("the column `x`");
             assert_eq!(
-                crate::value::cell(cells, 0).as_ref(),
+                tables::constant_of_cell(cells, 0).as_ref(),
                 x.constant().as_deref(),
                 "{text}"
             );
