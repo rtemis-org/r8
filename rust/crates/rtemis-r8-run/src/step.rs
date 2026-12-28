@@ -11,18 +11,21 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::workflow_step::{ProgramEnd, StepCause, StepError};
-use rtemis_r8::ir::{FieldType, Output, ProgramResult, ProgramStep};
+use rtemis_r8::hash::SensitiveMode;
+use rtemis_r8::ir::{FieldType, Output, ProgramResult, ProgramStep, WorkflowDef};
 use rtemis_r8::name::Name;
 use rtemis_r8::problem::{Neutral, Syntax};
-use rtemis_r8::table::owned::OwnedView;
+use rtemis_r8::table::owned::{OwnedView, Settings};
 use rtemis_r8::validate::{Options, ValueError, check_argument_access};
 use rtemis_r8::value::workflow_run::{
     ByName, Moment, Names, RecordedArgument, RecordedResult, RecordedValue, RunFailure, RunMachine,
-    StepRecord, StepStatus,
+    StepRecord, StepStatus, not_written,
 };
 use rtemis_r8::value::{Cell, Refused, secondary_name};
 use rtemis_r8_io::records::FileState;
-use rtemis_r8_io::{KeptHashes, read_directory, read_file};
+use rtemis_r8_io::{
+    KeptHashes, SessionHashes, check_directory, check_file, read_directory, read_file,
+};
 
 use crate::environment::{Environment, UnsetVariable};
 use crate::folder::{RunFolder, StepFolder};
@@ -32,6 +35,7 @@ use crate::record::Called;
 use crate::results::{DriveError, ResultFiles};
 use crate::run::{Exit, Pipeline, Program, StartError, Stop, run};
 use crate::values::{ArgumentValue, Given, InputValue, StepCall, Values};
+use crate::workflow::until_halt;
 
 /// The time between two looks at the request to stop.
 pub(crate) const LOOK: Duration = Duration::from_millis(20);
@@ -77,8 +81,16 @@ pub enum StepFailure {
         /// The file that holds what it printed as its errors.
         errors: PathBuf,
     },
-    /// A file of the user that the step reads changed while the programs ran.
-    InputChanged(PathBuf),
+    /// A file that the step reads changed.
+    InputChanged {
+        /// The path of the file, or of the directory that holds it.
+        path: PathBuf,
+        /// Whether the programs had started. Otherwise its contents differ from those that the
+        /// plan of the run read, and none has started.
+        is_started: bool,
+    },
+    /// A file that the step reads has gone or does not read, so that no program started.
+    Input(Box<FileState>),
     /// The programs did not write this result, or it does not read.
     Result {
         /// The path of the result.
@@ -142,7 +154,11 @@ impl StepFailure {
                     errors,
                 }
             }
-            StepFailure::InputChanged(path) => StepCause::InputChanged(path),
+            StepFailure::InputChanged { path, is_started } => StepCause::InputChanged {
+                path,
+                is_started: *is_started,
+            },
+            StepFailure::Input(state) => return Diagnostic::condition(&**state, s),
             StepFailure::Result { path, state } => match &**state {
                 FileState::Missing { .. } | FileState::NoDirectory { .. } => {
                     StepCause::ResultMissing(path)
@@ -155,6 +171,27 @@ impl StepFailure {
         };
         let step = step.as_str();
         Diagnostic::condition(&StepError { step, cause }, s)
+    }
+
+    /// The failure of a step one of whose inputs reads `state` before its programs start.
+    pub(crate) fn of_input(state: FileState) -> StepFailure {
+        match state {
+            FileState::Changed { path } => StepFailure::InputChanged {
+                path: path.into(),
+                is_started: false,
+            },
+            state => StepFailure::Input(Box::new(state)),
+        }
+    }
+
+    /// Writes this end of the step `step` into its record.
+    fn end(&self, record: &mut StepRecord, step: &Name) {
+        record.ended = Some(now());
+        record.status = match self {
+            StepFailure::Stopped => StepStatus::Aborted,
+            _ => StepStatus::Failed,
+        };
+        record.failure = Some(self.recorded(step));
     }
 
     /// The failure as a record holds it.
@@ -273,28 +310,128 @@ pub(crate) fn recorded_arguments(
         }
         seen.push(name.clone());
         let held = values.read(source);
-        let value = match held.given {
-            _ if held.sensitive => RecordedValue::Withheld,
-            Given::One(Cell::Text(x)) => RecordedValue::Text {
-                value: Some(x.to_string()),
-            },
-            Given::One(Cell::Integer(x)) => RecordedValue::Number {
-                value: Some(x.into()),
-            },
-            Given::One(Cell::Double(x)) => RecordedValue::Number { value: Some(x) },
-            // The standard input, which has no place.
-            Given::One(Cell::File(x)) => {
-                file_value(&InputValue::File(x), source.names(), false, steps)
-            }
-            _ => continue,
-        };
+        // The standard input is a file without a place.
+        let value = recorded(&held.given, held.sensitive, source.names(), steps);
+        out.extend(value.map(|(value, _)| RecordedArgument {
+            name,
+            value,
+            place: None,
+        }));
+    }
+    out
+}
+
+/// `(value, whether sensitive, what it was read by, steps) -> (recorded value, hash)`: a text,
+/// a number, a logical, a file, or a directory as a record holds it, with the content hash of
+/// the last two; `None` for any other value.
+pub(crate) fn recorded(
+    given: &Given,
+    is_sensitive: bool,
+    source: &[Box<str>],
+    steps: &HashSet<&str>,
+) -> Option<(RecordedValue, Option<String>)> {
+    let Given::One(cell) = given else {
+        return None;
+    };
+    if is_sensitive {
+        return Some((RecordedValue::Withheld, None));
+    }
+    let value = match cell {
+        Cell::Text(x) => RecordedValue::Text {
+            value: Some(x.to_string()),
+        },
+        Cell::Integer(x) => RecordedValue::Number {
+            value: Some(f64::from(*x)),
+        },
+        Cell::Double(x) => RecordedValue::Number { value: Some(*x) },
+        Cell::Logical(x) => RecordedValue::Logical { value: Some(*x) },
+        Cell::File(_) | Cell::Directory(_) => {
+            let input = InputValue::of(cell).pop()?;
+            let hash = input.digest().to_string();
+            return Some((file_value(&input, source, false, steps), Some(hash)));
+        }
+        _ => return None,
+    };
+    Some((value, None))
+}
+
+/// `(workflow, arguments, folder of the run) -> arguments`: the arguments of a run as its
+/// record holds them: one for each item of a list and for each field of a struct, by its path
+/// as `sample.reads`. A table goes into a `.r8d` file of its own, `arguments/<name>.r8d`, and
+/// is withheld where one of its columns is `sensitive`. An absent argument has no entry, and
+/// one of any other type, such as a date, has none either.
+pub(crate) fn run_arguments(
+    def: &WorkflowDef,
+    arguments: &[Cell],
+    folder: &Path,
+) -> Result<Vec<RecordedArgument>, Refused> {
+    let mut out = Vec::new();
+    for (param, cell) in def.params.iter().zip(arguments) {
+        let name = param.name().to_string();
+        run_argument(name, cell, false, folder, &mut out)?;
+    }
+    Ok(out)
+}
+
+fn run_argument(
+    name: String,
+    cell: &Cell,
+    is_sensitive: bool,
+    folder: &Path,
+    out: &mut Vec<RecordedArgument>,
+) -> Result<(), Refused> {
+    let mut add = |name: String, value| {
         out.push(RecordedArgument {
             name,
             value,
             place: None,
         });
+    };
+    match cell {
+        Cell::Omitted | Cell::Absent | Cell::Missing => {}
+        _ if is_sensitive => add(name, RecordedValue::Withheld),
+        Cell::List(x) => {
+            for item in x.items() {
+                run_argument(name.clone(), item, false, folder, out)?;
+            }
+        }
+        Cell::Value(x) => {
+            for (field, cell) in x.field_defs().iter().zip(x.cells()) {
+                let name = format!("{name}.{}", field.name.as_str());
+                run_argument(name, cell, field.sensitive, folder, out)?;
+            }
+        }
+        Cell::Table(x) => {
+            let settings = Settings::default();
+            let value = match x.content_hash(SensitiveMode::Refuse, &settings) {
+                Err(_) => RecordedValue::Withheld,
+                Ok(hash) => {
+                    let folder = folder.join("arguments");
+                    std::fs::create_dir_all(&folder).map_err(|e| not_written(&folder, &e))?;
+                    let path = folder.join(format!("{name}.r8d"));
+                    x.write_file(&path, false).map_err(Refused::Failed)?;
+                    let text = path.to_string_lossy();
+                    let mut hashes = SessionHashes::default();
+                    let read = read_file(&text, Path::new(""), &[], &mut hashes, &mut |_| {});
+                    let gone = || std::io::Error::from(io::ErrorKind::NotFound);
+                    let (file, _) = read.map_err(|_| not_written(&path, &gone()))?;
+                    RecordedValue::Stored {
+                        value: Arc::new(file),
+                        hash,
+                    }
+                }
+            };
+            add(name, value);
+        }
+        cell => {
+            let given = Given::One(cell.clone());
+            let value = recorded(&given, false, &[name.as_str().into()], &HashSet::new());
+            if let Some((value, _)) = value {
+                add(name, value);
+            }
+        }
     }
-    out
+    Ok(())
 }
 
 fn file_value(
@@ -338,12 +475,7 @@ impl StepRunner<'_> {
         record.machine = Some(self.machine.clone());
         let end = self.attempt(job, &mut record, hashes);
         if let Err(failure) = &end {
-            record.ended = Some(now());
-            record.status = match failure {
-                StepFailure::Stopped => StepStatus::Aborted,
-                _ => StepStatus::Failed,
-            };
-            record.failure = Some(failure.recorded(job.name));
+            failure.end(&mut record, job.name);
         }
         (record, end)
     }
@@ -358,10 +490,17 @@ impl StepRunner<'_> {
         let folder = folder.map_err(StepFailure::Folder)?;
         record.folder = Some(folder.name());
         for program in &job.programs {
-            self.check_program(program, hashes)?;
+            let checked = until_halt(|| self.check_program(program, hashes));
+            checked.unwrap_or(Err(StepFailure::Stopped))?;
         }
         let inputs: Vec<Input<'_>> = job.call.inputs.iter().map(InputValue::as_input).collect();
-        let linked = folder.link_inputs(&inputs).map_err(StepFailure::Inputs)?;
+        let mut linked = folder.link_inputs(&inputs).map_err(StepFailure::Inputs)?;
+        if let Some(file) = &job.call.stdin {
+            linked.watch(file).map_err(StepFailure::Inputs)?;
+        }
+        // After the facts are taken, so that no change escapes both.
+        let checked = until_halt(|| self.check_inputs(job.call, hashes));
+        checked.unwrap_or(Err(StepFailure::Stopped))?;
         let pipeline = self.pipeline(job, &folder, &linked.places)?;
         let outcome = run(&pipeline, self.stop).map_err(StepFailure::Start)?;
         record.elapsed = Some(outcome.elapsed.as_secs_f64());
@@ -403,20 +542,40 @@ impl StepRunner<'_> {
                 },
             })
         } else {
-            let changed = linked.changed().map(Path::to_path_buf);
-            changed.map(StepFailure::InputChanged)
+            linked.changed().map(|path| StepFailure::InputChanged {
+                path: path.to_path_buf(),
+                is_started: true,
+            })
         };
-        if let Some(failure) = failure {
-            record.status = match failure {
-                StepFailure::Stopped => StepStatus::Aborted,
-                _ => StepStatus::Failed,
-            };
-            record.failure = Some(failure.recorded(job.name));
-            // The failure of the step stands before one of its record.
+        let results = match failure {
+            Some(failure) => Err(failure),
+            None => until_halt(|| self.results(job, &folder, record, hashes))
+                .unwrap_or(Err(StepFailure::Stopped)),
+        };
+        if let Err(failure) = &results {
+            failure.end(record, job.name);
+            // Also in place of the file that states the end of the programs alone. The failure
+            // of the step stands before one of its record.
             let _ = folder.write_exits(record, self.docs);
-            return Err(failure);
         }
-        self.results(job, &folder, record, hashes)
+        results
+    }
+
+    /// Refuses an input whose contents are other than those that the key of the step holds.
+    fn check_inputs(
+        &self,
+        call: &StepCall<'_>,
+        hashes: &mut dyn KeptHashes,
+    ) -> Result<(), StepFailure> {
+        let stdin = call.stdin.iter().cloned().map(InputValue::File);
+        for input in call.inputs.iter().cloned().chain(stdin) {
+            let checked = match &input {
+                InputValue::File(x) => check_file(x, hashes, &mut |_| {}),
+                InputValue::Directory(x) => check_directory(x, hashes, &mut |_| {}),
+            };
+            checked.map_err(StepFailure::of_input)?;
+        }
+        Ok(())
     }
 
     /// Refuses a program whose file is another than that of the plan.

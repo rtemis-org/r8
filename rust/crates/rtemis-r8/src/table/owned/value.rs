@@ -86,7 +86,7 @@ impl Table {
 
 impl Error {
     /// The refusal `error` of the write of the `.r8d` file `path`.
-    pub(crate) fn not_written(error: R8dError, path: &Path) -> Error {
+    pub fn not_written(error: R8dError, path: &Path) -> Error {
         let file = format!("`{}`", path.display());
         let word = Worded::new(move |s| {
             let (error, file) = (&error, file.clone());

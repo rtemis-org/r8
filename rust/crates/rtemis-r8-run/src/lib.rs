@@ -10,6 +10,9 @@
 //! [`prepare()`] gives the plan of a run before anything starts: the programs of each step,
 //! and the steps whose results an earlier run holds.
 //!
+//! [`PreparedRun::start()`] runs those steps in a thread of its own, whose events the host
+//! takes by [`Run::next()`] or [`run_to_end()`].
+//!
 //! [`Outcome::records()`], [`this_machine()`], and [`this_process()`] give the parts of a
 //! run's record that the system states, and [`process_state()`] whether the process of a
 //! record still runs.
@@ -18,7 +21,7 @@
 //!
 //! The crate starts processes, makes those folders, keeps those answers, and decides nothing
 //! else. Which programs a step calls, whether they may start, and what a record holds of
-//! them, its caller decides. A failure is typed, with its facts and without words.
+//! them, its caller decides. A failure is typed, with its facts, and `rtemis-r8` words it.
 
 mod consent;
 mod environment;
@@ -36,11 +39,12 @@ mod signals;
 #[path = "signals_none.rs"]
 mod signals;
 #[cfg(unix)]
-#[cfg_attr(not(test), expect(dead_code))]
 mod step;
 #[cfg(unix)]
 mod system;
 mod values;
+#[cfg(unix)]
+mod workflow;
 
 pub use consent::ConsentStore;
 pub use environment::{Environment, UnsetVariable, is_language, is_library_path};
@@ -59,3 +63,5 @@ pub use signals::SignalHold;
 #[cfg(unix)]
 pub use step::StepFailure;
 pub use values::ConditionFault;
+#[cfg(unix)]
+pub use workflow::{Event, Run, RunEnd, RunError, RunValue, StartFault, StartRefused, run_to_end};

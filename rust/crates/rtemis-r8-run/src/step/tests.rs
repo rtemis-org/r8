@@ -1,10 +1,13 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
+use rtemis_r8::access::ColumnFacts;
 use rtemis_r8::ir::{Action, IrDocument, StepValue, WorkflowDef};
+use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::NoLookup;
-use rtemis_r8::value::workflow_run::Arguments;
+use rtemis_r8::table::owned::{OwnedColumn, Table};
+use rtemis_r8::value::workflow_run::{Arguments, ProgramExit, Recorded};
 use rtemis_r8_io::SessionHashes;
 
 use super::*;
@@ -222,7 +225,9 @@ fn a_step_that_fails_keeps_how_its_programs_ended() {
 fn a_program_that_writes_into_an_input_fails_the_step() {
     let folder = Folder::new("input", r#"echo c >> "$1"; echo > out.txt"#, WRITTEN);
     let (record, failure) = folder.fails();
-    assert!(matches!(failure, StepFailure::InputChanged(p) if p.ends_with("a.txt")));
+    assert!(
+        matches!(failure, StepFailure::InputChanged { path, is_started: true } if path.ends_with("a.txt"))
+    );
     let kept: StepRecord =
         read_record(&folder.at(&record, "exits.r8d"), &folder.docs).expect("the record of the end");
     let failure = kept.failure.expect("a failure");
@@ -271,4 +276,77 @@ fn the_last_lines_of_a_progress_bar_are_its_last_states() {
     assert_eq!(lines.len(), LAST_LINES);
     assert_eq!(lines[0], "99991 reads");
     assert_eq!(lines[9], format!("{}…", "x".repeat(200)));
+}
+
+#[test]
+fn a_result_of_another_format_fails_the_step_and_its_record_says_so() {
+    let bam = WRITTEN.replace("\"txt\"", "\"bam\"");
+    let folder = Folder::new("format", "echo text > out.txt", &bam);
+    let (record, _) = folder.fails();
+    let kept: StepRecord =
+        read_record(&folder.at(&record, "exits.r8d"), &folder.docs).expect("the record of the end");
+    assert_eq!(kept.status, StepStatus::Failed);
+    assert_eq!(kept.programs[0].exit, ProgramExit::Code { code: 0 });
+    assert!(kept.failure.is_some() && !kept.written.is_empty());
+}
+
+#[test]
+fn an_input_that_changed_since_its_key_starts_no_program() {
+    let folder = Folder::new("begun", "echo > out.txt", WRITTEN);
+    let change = || fs::write(folder.path.join("a.txt"), "c\n").expect("a file");
+    let (record, end) = folder.run(&Stop::default(), change);
+    assert!(record.programs.is_empty());
+    let Err(StepFailure::InputChanged { path, is_started }) = end else {
+        panic!("{end:?}");
+    };
+    assert!(path.ends_with("a.txt") && !is_started);
+}
+
+#[test]
+fn the_arguments_of_a_run_are_recorded_by_their_parts() {
+    let folder = Folder::new("arguments", "true", WRITTEN);
+    let record = |name: &str, cell: Cell, is_sensitive| {
+        let mut out = Vec::new();
+        run_argument(name.into(), &cell, is_sensitive, &folder.path, &mut out).expect("a record");
+        out.into_iter()
+            .map(|a| (a.name, a.value))
+            .collect::<Vec<_>>()
+    };
+    let text = |x: &str| RecordedValue::of_variable(x, false);
+    let machine = RunMachine {
+        host: "node1".into(),
+        system: "Linux".into(),
+        processor: "arm64".into(),
+        memory: 8.0,
+    };
+    let machine = Cell::Value(machine.value(&folder.docs).expect("a value"));
+    let fields = record("on", machine, false);
+    assert_eq!(fields[0], ("on.host".into(), text("node1")));
+    assert_eq!(fields[3].1, RecordedValue::Number { value: Some(8.0) });
+    let withheld = record("key", Cell::Text("s3cret".into()), true);
+    assert_eq!(withheld, [("key".into(), RecordedValue::Withheld)]);
+    assert!(record("none", Cell::Absent, true).is_empty());
+    // A table stands in a file of its own, unless one of its columns is sensitive.
+    let table = |sensitive| {
+        let mut metadata = TableMetadata::builder(1);
+        let mut facts = ColumnFacts::default();
+        facts.sensitive = sensitive;
+        metadata.push(None, facts);
+        let names = Arc::new(["id"].into_iter().collect());
+        let ids = OwnedColumn::Integer(vec![1, 2].into());
+        let table = Table::new(2, names, vec![ids], Arc::new(metadata.finish()));
+        Cell::Table(Arc::new(table.expect("a table")))
+    };
+    assert_eq!(
+        record("ids", table(true), false)[0].1,
+        RecordedValue::Withheld
+    );
+    assert!(!folder.path.join("arguments").exists());
+    let stored = record("ids", table(false), false);
+    let RecordedValue::Stored { value, .. } = &stored[0].1 else {
+        panic!("{stored:?}");
+    };
+    let path = folder.path.join("arguments/ids.r8d");
+    assert_eq!(value.path(), path.to_str());
+    assert!(path.exists());
 }
