@@ -729,7 +729,7 @@ impl NoStep {
                 "give the name of a function declared with new_function()".to_string(),
             ),
             NoStep::HostFunction => (
-                "which is a function of r8, and a step can start programs alone",
+                "which is a function of r8, and a step can only start programs",
                 "call it outside the workflow, on a file that the workflow gives".to_string(),
             ),
             NoStep::NotMapped => (

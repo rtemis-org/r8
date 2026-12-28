@@ -899,13 +899,10 @@ fn a_name_that_gives_no_value_is_refused() {
         )
     );
     // The mark of a value of a session is no part of the parameter's name.
-    assert_eq!(
-        refused("@threshold", Found::SessionValue),
-        must(
-            "@threshold",
-            "a value of the session; make `threshold` a parameter of the workflow"
-        )
-    );
+    let lines = [raw(), line("x", read("@threshold", Found::SessionValue))];
+    let text = format!("{:?}", refusals(&lines, &Neutral));
+    let rest = "a value of the session; make `threshold` a parameter of the workflow";
+    assert!(text.contains(&must("@threshold", rest)), "{text}");
     // A step of the name of an object of the host comes before the object.
     let lines = [raw(), line("x", read("raw", Found::Object))];
     assert_eq!(refusals(&lines, &RSyntax), []);

@@ -265,7 +265,7 @@ fn the_system_shell_is_refused_with_a_program() {
     let text = one(&step(table), "workflow_callee", callee);
     assert_eq!(
         text,
-        "step `x` must call `program()`, not `read_table()`, which is a function of r8, and a step can start programs alone; call it outside the workflow, on a file that the workflow gives"
+        "step `x` must call `program()`, not `read_table()`, which is a function of r8, and a step can only start programs; call it outside the workflow, on a file that the workflow gives"
     );
     let text = one(&step(bam()), "workflow_callee", callee);
     assert!(

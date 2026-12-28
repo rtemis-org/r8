@@ -76,7 +76,7 @@ Step `result` must call a typed function or a program, not `system()`, which giv
 r8> workflow high(text: File) -> File {
   >   text |> read_table()
   > }
-Step `result` must call `program()`, not `read_table()`, which is a function of r8, and a step can start programs alone; call it outside the workflow, on a file that the workflow gives. [declaration_failed]
+Step `result` must call `program()`, not `read_table()`, which is a function of r8, and a step can only start programs; call it outside the workflow, on a file that the workflow gives. [declaration_failed]
     2 |   text |> read_table()
       |           ^^^^^^^^^^
 r8> workflow high(text: File) -> File {

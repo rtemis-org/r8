@@ -82,7 +82,7 @@ pub(crate) fn declare(w: &Workflow, text: &str, session: &Session) -> Result<Dec
     };
     let built = rtemis_r8::ir::build::workflow(spec, Observed::R8, &*session.declarations)
         .map_err(|problems| refused(w, &problems))?;
-    let own = |name| Name::new(name).expect("a name");
+    let own = |name| Name::new(name).expect("name");
     let name = QualifiedName::new(own(NAMESPACE), built.decl.name.clone());
     let digest = workflow_digest(&built.decl);
     let registry = Registry::of_snapshot(own("r8"), Arc::clone(&session.declarations));
@@ -98,7 +98,7 @@ pub(crate) fn declare(w: &Workflow, text: &str, session: &Session) -> Result<Dec
     let workflow = HeldWorkflow::of(&registry, &name, Some(&digest), None);
     Ok(Declared {
         declarations: registry.snapshot(),
-        workflow: workflow.expect("the workflow that the registry took"),
+        workflow: workflow.expect("workflow"),
     })
 }
 
@@ -118,7 +118,7 @@ fn declared_type(ty: &ParsedType, session: &Session) -> Result<FieldType, Refusa
         },
         None => match e {
             TypeFault::Text(f) => Refusal::Fault(f),
-            TypeFault::Limit { .. } => unreachable!("a limit has a record"),
+            TypeFault::Limit { .. } => unreachable!("limit"),
         },
     })
 }
@@ -126,7 +126,7 @@ fn declared_type(ty: &ParsedType, session: &Session) -> Result<FieldType, Refusa
 /// The refusal of `w` for `problems`, one at least: the sentence of the first, at its place.
 fn refused(w: &Workflow, problems: &[DeclError]) -> Refusal {
     let name = [NAMESPACE, "::", w.name().name()].concat();
-    let mut error = declaration_refusal(&name, problems, None, SYNTAX).expect("a problem");
+    let mut error = declaration_refusal(&name, problems, None, SYNTAX).expect("problem");
     let first = &problems[0];
     if first.own_record(SYNTAX).is_none() {
         let message = first.message_in(SYNTAX);
