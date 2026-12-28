@@ -7,7 +7,7 @@ r8> workflow align(reads: File(format = "fastq"), threads: integer(min = 1) = 4)
 align: workflow, 2 steps
 r8> align
 <r8 workflow global::align>
-align(reads, threads)
+align(reads, threads = 4)
   reads    fastq file
   threads  integer [1, Inf)
   -> sam file, from step result
@@ -76,7 +76,7 @@ r8> workflow sorted(reads: File, threads: integer = 4) -> File {
 sorted: workflow, 1 step
 r8> sorted
 <r8 workflow global::sorted>
-sorted(reads, threads)
+sorted(reads, threads = 4)
   reads    file
   threads  integer
   -> file, from step result

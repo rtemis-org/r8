@@ -9,7 +9,7 @@ use rtemis_r8::chart::Chart;
 use rtemis_r8::diagnostic::{Object, Received};
 use rtemis_r8::ir::build::{self, constant_type};
 use rtemis_r8::ir::notation::{held_notation, list_notation};
-use rtemis_r8::ir::{Double, Literal, LiteralRef, Logic, RuleDef};
+use rtemis_r8::ir::{Double, Literal, LiteralRef, Logic, ParamDef, RuleDef};
 use rtemis_r8::layout::{LayoutOptions, display_width, layout_field, layout_items};
 use rtemis_r8::message::{cut_text, pluralize};
 use rtemis_r8::rules::text::text;
@@ -20,6 +20,7 @@ use rtemis_r8::workflow_text::HeldWorkflow;
 
 use crate::complete::{bare, columns_of};
 use crate::session::{SYNTAX, Session};
+use crate::workflow::default_text;
 
 /// The rows up to which a print shows a table whole.
 const ROWS: usize = 20;
@@ -109,7 +110,7 @@ impl Value {
             Value::File(_) | Value::Directory(_) => {
                 file_layout(self, &LayoutOptions::default().width(width).syntax(SYNTAX))
             }
-            Value::Workflow(w) => w.text(&HashMap::new(), true, SYNTAX, width),
+            Value::Workflow(w) => w.text(&defaults(w), true, SYNTAX, width),
             Value::Unknown => Text::default(),
             _ => span_text(&self.text(), Role::Scalar),
         }
@@ -333,6 +334,15 @@ impl Session {
         };
         self.bindings().map(line).collect()
     }
+}
+
+/// The default of each parameter of `w` that has one, by name.
+fn defaults(w: &HeldWorkflow) -> HashMap<String, String> {
+    let default = |p: &ParamDef| match p {
+        ParamDef::Full(d) => Some((d.name.clone(), default_text(d)?)),
+        ParamDef::Name(_) => None,
+    };
+    w.def().params.iter().filter_map(default).collect()
 }
 
 /// The notation of the type of the constant `l`; `None` for `missing`, which states
