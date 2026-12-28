@@ -14,9 +14,7 @@ use rtemis_r8::problem::R8Syntax;
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::NoLookup;
 use rtemis_r8::value::Cell;
-use rtemis_r8::value::workflow_run::{
-    ByName, Names, RecordedResult, RecordedValue, StepRecord, StepStatus,
-};
+use rtemis_r8::value::workflow_run::{RecordedResult, RecordedValue, StepRecord, StepStatus};
 use rtemis_r8_io::{SessionHashes, read_file};
 use rtemis_r8_run::{
     PrepareError, PreparedRun, RunFolder, StepFault, StepIdentity, StepPlan, WorkflowCall, prepare,
@@ -127,8 +125,6 @@ impl Folder {
             ended: None,
             elapsed: None,
             programs: Vec::new(),
-            env: ByName::default(),
-            pass_env: Names::default(),
             inputs: Vec::new(),
             written: Vec::new(),
             results: vec![RecordedResult {
@@ -137,6 +133,7 @@ impl Folder {
                 hash: None,
             }],
             machine: None,
+            failure: None,
         };
         folder.complete(&record, &self.docs).expect("a record");
         let (key, programs) = (identity.key.hex(), identity.programs.hex());

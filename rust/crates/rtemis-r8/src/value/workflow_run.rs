@@ -602,6 +602,10 @@ structure! {
         hash: String,
         /// The arguments, in order; a missing one holds the value of a sensitive parameter.
         arguments: Arguments,
+        /// The variables that the step sets for the program.
+        env: ByName<RecordedValue>,
+        /// The names of the user's variables that the step hands to the program.
+        pass_env: Names,
         /// How the program ended.
         exit: ProgramExit,
         /// The CPU time of the program and of the processes that it waited for, in seconds.
@@ -692,6 +696,16 @@ structure! {
 }
 
 structure! {
+    /// The error that ended a run or a step.
+    RunFailure {
+        /// The code of the error.
+        code: String,
+        /// The message of the error.
+        message: String,
+    }
+}
+
+structure! {
     /// The record of a step of a run.
     StepRecord {
         /// The name of the run.
@@ -716,10 +730,6 @@ structure! {
         elapsed: Option<f64> = with_na(seconds(), true),
         /// The programs, in the order of the pipe.
         programs: Vec<ProgramRecord>,
-        /// The variables that the step sets for its programs.
-        env: ByName<RecordedValue>,
-        /// The names of the user's variables that the step hands to its programs.
-        pass_env: Names,
         /// The arguments of the step.
         inputs: Vec<RecordedArgument>,
         /// The files of the results, as the programs left them.
@@ -728,6 +738,8 @@ structure! {
         results: Vec<RecordedResult>,
         /// The machine on which the step ran.
         machine: Option<RunMachine>,
+        /// The error that ended the step.
+        failure: Option<RunFailure>,
     }
 }
 
@@ -763,16 +775,6 @@ structure! {
         id: i32 = valid(integer(Some(1.0), None, None, false)),
         /// When the process started, which tells it from a later process of the same ID.
         started: Moment,
-    }
-}
-
-structure! {
-    /// The error that ended a run.
-    RunFailure {
-        /// The code of the error.
-        code: String,
-        /// The message of the error.
-        message: String,
     }
 }
 
@@ -841,11 +843,11 @@ pub(crate) fn declarations() -> Vec<TypeDef> {
         WrittenFile::declaration(),
         StepPointer::declaration(),
         RunMachine::declaration(),
+        RunFailure::declaration(),
         StepRecord::declaration(),
         ConsentSource::declaration(),
         RunConsent::declaration(),
         RunProcess::declaration(),
-        RunFailure::declaration(),
         WorkflowRun::declaration(),
     ]
 }

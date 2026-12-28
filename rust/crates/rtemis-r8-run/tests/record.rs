@@ -6,7 +6,9 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use rtemis_r8::identity::Digest;
-use rtemis_r8::value::workflow_run::{Moment, ProgramExit, RunProcess};
+use rtemis_r8::value::workflow_run::{
+    ByName, Moment, Names, ProgramExit, RecordedValue, RunProcess,
+};
 use rtemis_r8_run::{
     Called, Ended, Exit, Outcome, ProcessState, Program, process_state, this_machine, this_process,
 };
@@ -38,16 +40,23 @@ fn the_records_of_programs_hold_their_ends_and_no_sensitive_argument() {
         program("head", &[], "errors-2.txt"),
     );
     let digest = Digest::of(b"cat");
+    let threads = RecordedValue::of_variable("4", false);
+    let env = ByName(vec![("OMP_NUM_THREADS".into(), threads)]);
+    let passed = Names(vec!["LICENSE".into()]);
     let called = [
         Called {
             program: &cat,
             digest,
             sensitive: &[1],
+            env: &env,
+            pass_env: &Names::default(),
         },
         Called {
             program: &head,
             digest,
             sensitive: &[],
+            env: &ByName::default(),
+            pass_env: &passed,
         },
     ];
     let outcome = Outcome {
@@ -65,6 +74,12 @@ fn the_records_of_programs_hold_their_ends_and_no_sensitive_argument() {
     assert_eq!((first.cpu_time, first.waited), (1.5, 0.25));
     assert_eq!(first.peak_memory, 8e9);
     assert_eq!(first.errors, "errors-1.txt");
+    // Each program states what it got.
+    assert_eq!((&first.env, &first.pass_env), (&env, &Names::default()));
+    assert_eq!(
+        (&records[1].env, &records[1].pass_env),
+        (&ByName::default(), &passed)
+    );
     assert_eq!([first.cut_short, records[1].cut_short], [true, false]);
     assert_eq!(records[1].exit, ProgramExit::Code { code: 0 });
     assert_eq!(ProgramExit::from(Exit::Stopped), ProgramExit::Stopped);

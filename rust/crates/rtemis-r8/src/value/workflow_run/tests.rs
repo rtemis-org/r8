@@ -56,6 +56,14 @@ fn program(exit: ProgramExit) -> ProgramRecord {
         path: "/opt/bin/samtools".into(),
         hash: Digest::of(b"samtools").to_string(),
         arguments: Arguments(vec![Some("sort".into()), None, Some(String::new())]),
+        env: ByName(vec![
+            (
+                "OMP_NUM_THREADS".into(),
+                RecordedValue::of_variable("4", false),
+            ),
+            ("LICENSE".into(), RecordedValue::of_variable("s3cret", true)),
+        ]),
+        pass_env: Names(vec!["HF_TOKEN".into()]),
         exit,
         cpu_time: 1.5,
         peak_memory: 8e9,
@@ -103,14 +111,6 @@ fn a_step(folder: &Path) -> StepRecord {
             program(ProgramExit::Signal { signal: 13 }),
             program(ProgramExit::Stopped),
         ],
-        env: ByName(vec![
-            (
-                "OMP_NUM_THREADS".into(),
-                RecordedValue::of_variable("4", false),
-            ),
-            ("LICENSE".into(), RecordedValue::of_variable("s3cret", true)),
-        ]),
-        pass_env: Names(vec!["HF_TOKEN".into()]),
         inputs: vec![
             input("reads", Some("../inputs/1/a.bam"), from_step),
             input(
@@ -156,6 +156,10 @@ fn a_step(folder: &Path) -> StepRecord {
             system: "Linux 6.8".into(),
             processor: "x86_64".into(),
             memory: 549_755_813_888.0,
+        }),
+        failure: Some(RunFailure {
+            code: "program_failed".into(),
+            message: "The program failed.".into(),
         }),
     }
 }
