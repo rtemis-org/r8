@@ -2,9 +2,11 @@
 //! and what the text holds, the line with a mark under the place, and the
 //! corrected line, or how to write the text instead.
 
+use std::borrow::Cow;
 use std::ops::Range;
 
 use rtemis_r8::diagnostic::{Condition, Diagnostic, Severity, StateKind, Suggestion};
+use rtemis_r8::ir::is_secret_variable;
 use rtemis_r8::layout::display_width;
 use rtemis_r8::name::{is_one_edit, nearest};
 use rtemis_r8::problem::Syntax;
@@ -224,9 +226,12 @@ pub fn marked(text: &str, at: SourceSpan) -> String {
     let (number, column) = line_column(text, start as u32);
     let line = text.lines().nth(number - 1).unwrap_or("");
     let before: String = line.chars().take(column - 1).collect();
-    let pad = " ".repeat(display_width(&shown(&before)));
     let rest = &text[start..(at.end as usize).clamp(start, text.len())];
-    let width = rest.lines().next().map_or(0, |l| display_width(&shown(l)));
+    let until = [&before, rest.lines().next().unwrap_or("")].concat();
+    let shown = |l: &str| shown(&without_secrets(l, text));
+    let pad = display_width(&shown(&before));
+    let width = display_width(&shown(&until)).saturating_sub(pad);
+    let pad = " ".repeat(pad);
     let line = shown(line);
     let mark = "^".repeat(width.max(1));
     let (label, under) = if text.contains('\n') {
@@ -237,6 +242,52 @@ pub fn marked(text: &str, at: SourceSpan) -> String {
         Default::default()
     };
     format!("    {label}{line}\n    {under}{pad}{mark}")
+}
+
+/// `(line, text) -> line`: the line of `text` with `"..."` in place of each value that it gives
+/// a variable of a program whose name says that it holds a secret ([`is_secret_variable()`]).
+fn without_secrets<'a>(line: &'a str, text: &str) -> Cow<'a, str> {
+    if !(text.contains("program(") && text.contains("env")) {
+        return line.into();
+    }
+    let mut out = String::new();
+    let mut rest = line;
+    while let Some(colon) = rest.find(':') {
+        let (before, after) = rest.split_at(colon + 1);
+        out += before;
+        rest = after;
+        let name = before[..colon].trim_end().trim_end_matches('`');
+        let start = name.rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_'));
+        let value = after.trim_start();
+        let first = value.chars().next();
+        if !is_secret_variable(&name[start.map_or(0, |i| i + 1)..])
+            || !first.is_some_and(|c| matches!(c, '"' | '\'' | '-') || c.is_ascii_digit())
+        {
+            continue;
+        }
+        let quote = first.filter(|c| matches!(c, '"' | '\''));
+        let mut is_escaped = false;
+        let ends = |c: char| match quote {
+            Some(_) if is_escaped => {
+                is_escaped = false;
+                false
+            }
+            Some(q) => {
+                is_escaped = c == '\\';
+                c == q
+            }
+            None => matches!(c, ',' | '}'),
+        };
+        let within = &value[quote.map_or(0, char::len_utf8)..];
+        let end = within
+            .find(ends)
+            .map(|i| i + quote.map_or(0, char::len_utf8));
+        out += &after[..after.len() - value.len()];
+        out += "\"...\"";
+        rest = end.map_or("", |i| &within[i..]);
+    }
+    out += rest;
+    out.into()
 }
 
 /// One edit that corrects a refused text.
@@ -268,7 +319,7 @@ pub fn corrected(text: &str, at: Range<usize>, new: &str) -> Option<Correction> 
             end: at.end as u32,
         },
         new: new.to_string(),
-        line: shown(whole[first..last].trim()),
+        line: shown(&without_secrets(whole[first..last].trim(), &whole)),
     })
 }
 

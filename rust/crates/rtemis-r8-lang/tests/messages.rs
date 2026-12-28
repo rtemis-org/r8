@@ -196,3 +196,29 @@ fn a_name_in_backticks_names_its_two_escapes() {
     assert!(tab.starts_with("A name in backticks must hold no tab, no line break,"));
     assert!(!tab.contains("Suggestion"), "{tab}");
 }
+
+/// The marked line and the corrected line show no value of a variable that holds a secret.
+#[test]
+fn a_secret_is_left_out_of_the_shown_line() {
+    use rtemis_r8_lang::{SourceSpan, marked};
+    let text = r#"w = program("p", env = {A: "x", HF_TOKEN: "s3\"cret", N: 1}, b)"#;
+    let start = text.find("b)").expect("a place") as u32;
+    let at = SourceSpan {
+        start,
+        end: start + 1,
+    };
+    let shown = marked(text, at);
+    let line = r#"    w = program("p", env = {A: "x", HF_TOKEN: "...", N: 1}, b)"#;
+    let mark = format!("{}^", " ".repeat(line.find("b)").expect("a place")));
+    assert_eq!(shown, format!("{line}\n{mark}"));
+    for value in ["\"s3cret", "'s3cret'", "\"s3cret\""] {
+        let text = format!("program(\"p\", env = {{API_KEY: {value}, A 1}})");
+        let error = parse(&text).expect_err("an error");
+        let shown = format!("{:?}", error.record(&text, &Neutral));
+        assert!(!shown.contains("s3cret"), "{shown}");
+    }
+    // A name, and the value of another variable, stay.
+    let text = "program(\"p\", env = {TOKEN: token, MAX_TOKENS: 5})";
+    let shown = marked(text, SourceSpan { start: 0, end: 7 });
+    assert!(shown.contains("{TOKEN: token, MAX_TOKENS: 5}"), "{shown}");
+}

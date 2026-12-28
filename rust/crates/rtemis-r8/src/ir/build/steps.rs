@@ -17,7 +17,8 @@ use crate::ir::check::{DeclError, value_type_problems, workflow_constant_error};
 use crate::ir::fit::{Connection, connection, items};
 use crate::ir::{
     Action, Argument, Branch, CalcDef, Callee, Constant, FieldPath, FieldType, IrDocument,
-    LiteralRef, Output, ProgramInput, StepCall, StepValue, WorkflowDef,
+    LiteralRef, Output, ProgramFault, ProgramInput, StepCall, StepValue, WorkflowDef,
+    is_secret_variable,
 };
 use crate::name::Name;
 use crate::name::QualifiedName;
@@ -211,6 +212,7 @@ impl<'a> Steps<'a> {
                 for (at, input, p) in program.sources() {
                     let path = format!("{path}{at}");
                     if self.fields(i, p, &path) {
+                        self.secret(i, &input, p, &path);
                         self.program_input(i, input, p, &path);
                     }
                 }
@@ -293,6 +295,23 @@ impl<'a> Steps<'a> {
                 item,
             };
             self.faults.push(path, fault);
+        }
+    }
+
+    /// Refuses the value of a `sensitive` field for a variable of a program, whose value the
+    /// record of the run holds.
+    fn secret(&mut self, i: usize, input: &ProgramInput, p: &FieldPath, path: &str) {
+        let ProgramInput::Variable(name) = input else {
+            return;
+        };
+        let is_sensitive = self.facts.source(p).sides.iter().any(|s| s.sensitive);
+        if is_sensitive && !is_secret_variable(name) {
+            let (name, at) = (name.to_string(), self.at(i));
+            let why = ProgramFault::Secret {
+                name,
+                sensitive: true,
+            };
+            self.faults.push(path, Fault::Program { at, why });
         }
     }
 

@@ -79,7 +79,8 @@ pub use lower::{
 pub use number::{EXACT_DOUBLE, Number};
 pub(crate) use program::ProgramFault;
 pub use program::{
-    Command, Output, ProgramArgument, ProgramInput, ProgramResult, ProgramStep, number_text,
+    Command, Output, ProgramArgument, ProgramInput, ProgramResult, ProgramStep, is_secret_variable,
+    number_text,
 };
 pub use references::Reference;
 pub use tags::check_tags;
