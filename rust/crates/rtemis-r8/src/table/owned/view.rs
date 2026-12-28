@@ -503,7 +503,7 @@ impl<'a> Access<'a> for OwnedView<'a> {
         self.column_at()
             .filter(admits)
             .map(OwnedColumn::len)
-            .ok_or_else(|| self.mismatch(ValueKind::Vec))
+            .ok_or_else(|| self.mismatch(kind.map_or(ValueKind::Vec, ValueKind::Column)))
     }
 
     fn item(self, i: usize) -> Self {

@@ -633,6 +633,17 @@ def test_a_conversion_to_another_declared_unit_names_both_ways() -> None:
     assert 'declare `n` in "kg", or make the table' in text
 
 
+def test_set_names_the_kind_of_column_that_the_type_wants() -> None:
+    x = labs()
+    for ty, noun in [
+        (r8.type_character(), "a character vector"),
+        (r8.type_logical(), "a logical vector"),
+        (r8.type_date(), "a date vector"),
+    ]:
+        text = raised(r8.ValidationError, x.set, {"z": x["age"]}, types={"z": ty})
+        assert f"Expected: {noun}\n    Received: a double vector" in text
+
+
 def test_set_refuses_what_is_no_column() -> None:
     x = labs()
     assert '`x.set({"ratio"' in raised(TypeError, x.set, ["age"])
