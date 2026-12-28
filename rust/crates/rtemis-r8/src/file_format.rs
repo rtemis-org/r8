@@ -10,6 +10,11 @@ use crate::ir::files::{format_of_name, known_format};
 /// or decompressed.
 pub const HEAD: usize = 1 << 16;
 
+/// The version of the list of formats, which a kept hash states beside its format
+/// ([`crate::kept_hashes::KeptHash`]). A change of the formats that [`format_of()`] finds
+/// raises it, so that a file whose format was found by another list is read again.
+pub const FORMATS: u8 = 1;
+
 /// A format that the first bytes of a file state. [`FileFormat::Gz`] is a gzip stream of
 /// any contents, and [`FileFormat::Zip`] a ZIP archive of any.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -31,7 +36,8 @@ pub enum FileFormat {
 }
 
 impl FileFormat {
-    /// Every format. A `.r8d` file holds a format by its position here, from 1.
+    /// Every format. A `.r8d` file and a kept hash hold a format by its position here,
+    /// from 1.
     pub const ALL: [FileFormat; 13] = [
         FileFormat::Bam,
         FileFormat::Bcf,

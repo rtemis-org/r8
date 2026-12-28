@@ -60,7 +60,8 @@ fn a_file_is_found_from_the_home_directory() {
     std::fs::write(directory.join("s2.txt"), "ACGTA").expect("a file");
     let mut r8 = Command::new(env!("CARGO_BIN_EXE_r8"));
     r8.current_dir(&directory)
-        .env("HOME", directory.join("home"));
+        .env("HOME", directory.join("home"))
+        .env("R8_DATA_DIR", directory.join("data"));
     let lines = "File(\"~/runs/s1.txt\")\nDirectory(\"~/runs\")\nFile(\"s2.txt\")\n";
     let out = given(&mut r8, lines);
     assert_eq!(

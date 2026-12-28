@@ -31,9 +31,10 @@ declare const FileReaderSync: new () => { readAsArrayBuffer(content: Blob): Arra
 
 /**
  * A file read where it is, its first and last bytes as the page gave it, and the copy of it
- * that a call holds. A file that had changed by then has no first and last bytes.
+ * that a call holds, read from its start up to `copyRead`. A file that had changed by then
+ * has no first and last bytes.
  */
-type Placed = { content: Blob; ends?: Uint8Array[]; copy?: Uint8Array<ArrayBuffer> };
+type Placed = { content: Blob; ends?: Uint8Array[]; copy?: Uint8Array<ArrayBuffer>; copyRead: number };
 
 const placed = new WeakMap<Node, Placed>();
 
@@ -94,7 +95,7 @@ export function place(files: Files, folder: string, name: string, content: Blob)
     if (read?.byteLength !== end - start) throw new files.ErrnoError(ESTALE);
     return new Uint8Array(read);
   };
-  const file: Placed = { content };
+  const file: Placed = { content, copyRead: 0 };
   try {
     file.ends = endsOf(size, bytes);
   } catch {}
@@ -140,6 +141,8 @@ export function place(files: Files, folder: string, name: string, content: Blob)
       if (from >= end) return 0;
       if (file.copy) {
         into.set(file.copy.subarray(from, end), at);
+        if (from <= file.copyRead) file.copyRead = Math.max(end, file.copyRead);
+        if (file.copyRead === size) dropCopy(file);
         return end - from;
       }
       compare();
@@ -170,7 +173,10 @@ export function place(files: Files, folder: string, name: string, content: Blob)
 
 /**
  * Runs `call`, which reads the files at `paths` whole, while each of them that is read
- * where it is has a copy in memory. The copies go as the call ends, however it ends.
+ * where it is has a copy in memory. A copy goes once every byte of it is read from the first
+ * to the last, as r8 reads a CSV file, whose text it then holds itself: a later read takes the
+ * file from the disk. A Parquet file, which is read from its end and then by columns, keeps
+ * its copy. The other copies go as the call ends, however it ends.
  */
 export async function copyDuring(files: Files, paths: Iterable<string>, call: () => void): Promise<void> {
   const copied = new Set<Placed>();
@@ -180,15 +186,36 @@ export async function copyDuring(files: Files, paths: Iterable<string>, call: ()
       if (!file || copied.has(file)) continue;
       copied.add(file);
       // A file that changed gives no copy, and the read of r8 states it.
-      const copy = await file.content.arrayBuffer().catch(() => undefined);
-      if (copy?.byteLength !== file.content.size) continue;
-      const whole = new Uint8Array(copy);
-      if (hasEnds(file, (start, end) => whole.subarray(start, end))) file.copy = whole;
+      const whole = await wholeOf(file.content).catch(() => undefined);
+      if (whole && hasEnds(file, (start, end) => whole.subarray(start, end))) file.copy = whole;
     }
     call();
   } finally {
-    for (const file of copied) file.copy = undefined;
+    for (const file of copied) dropCopy(file);
   }
+}
+
+/**
+ * The bytes of `content`, or `undefined` where the file has another size. The memory is one
+ * that a transfer frees: Chromium holds that of `Blob.arrayBuffer()` until a collection.
+ */
+async function wholeOf(content: Blob): Promise<Uint8Array<ArrayBuffer> | undefined> {
+  const whole = new Uint8Array(content.size);
+  let end = 0;
+  for (const reader = content.stream().getReader(); ; ) {
+    const { done, value } = await reader.read();
+    if (done) return end === whole.length ? whole : undefined;
+    // A longer file ends the copy, since the part does not fit.
+    whole.set(value, end);
+    end += value.length;
+  }
+}
+
+/** Gives the memory of a copy back at once: a collection waits for the call to end. */
+function dropCopy(file: Placed): void {
+  file.copy?.buffer.transfer?.(0);
+  file.copy = undefined;
+  file.copyRead = 0;
 }
 
 type Bytes = (start: number, end: number) => Uint8Array;

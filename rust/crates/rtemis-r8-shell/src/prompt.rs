@@ -17,6 +17,7 @@ use reedline::{
     default_emacs_keybindings,
 };
 use rtemis_r8::text::escape_controls;
+use rtemis_r8_io::UserHashes;
 use rtemis_r8_shell::{
     Command, HelpPart, HelpText, Highlight, Session, editing, no_editor_text,
     server::files::Reads as Files, stopped_text,
@@ -239,6 +240,7 @@ pub fn prompt(quiet: bool) {
 /// alone.
 fn read_edited(channel: &mut Channel) -> io::Result<()> {
     let mut session = Session::new();
+    session.keep_hashes(Box::new(UserHashes::of_user()));
     let mut system = System::default();
     let mode = Arc::new(Mode::default());
     let mut editor = Reedline::create()
@@ -297,6 +299,7 @@ fn read_edited(channel: &mut Channel) -> io::Result<()> {
 /// Reads line by line from the standard input, which the question of [`ask()`] reads as well.
 fn read_plain(channel: &mut Channel) {
     let mut session = Session::new();
+    session.keep_hashes(Box::new(UserHashes::of_user()));
     let mut system = System::default();
     let mut text = String::new();
     loop {

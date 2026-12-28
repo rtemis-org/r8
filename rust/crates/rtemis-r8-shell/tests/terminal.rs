@@ -45,6 +45,8 @@ impl Screen {
             false => script.args(["-qec", &line, "/dev/null"]),
         };
         script.env("TERM", term).current_dir(directory);
+        // The tests leave the user's own data alone.
+        script.env("R8_DATA_DIR", directory.join("data"));
         let pipes = script.stdin(Stdio::piped()).stdout(Stdio::piped());
         let mut child = pipes.spawn().expect("the program script");
         let mut out = child.stdout.take().expect("a pipe");

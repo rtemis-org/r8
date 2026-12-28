@@ -242,6 +242,50 @@ fn a_sort_orders_by_each_column_in_its_direction() {
     assert_eq!(code(sort(&["w"], &["id"])), "descending_not_in_by");
 }
 
+/// A long column of texts orders as a stable sort by code points does, in both directions,
+/// as texts and as codes in which two codes name one text: texts that end within eight
+/// bytes, and longer ones. The first and the last cell are missing.
+#[test]
+fn a_long_column_of_texts_and_of_codes_orders_by_code_points() {
+    use crate::table::owned::TextColumn;
+
+    let rows = 70_000;
+    for end in ["", " of the visit"] {
+        let mut pool: Vec<String> = (0..40_000).map(|k| format!("é{k}{end}")).collect();
+        pool.push(pool[7].clone());
+        pool.push(String::new());
+        let codes: Vec<i32> = (0..rows)
+            .map(|i| match i {
+                0 | 69_999 => i32::MIN,
+                _ => (i * 7_919 % pool.len()) as i32 + 1,
+            })
+            .collect();
+        let cells: Vec<Option<&str>> = (codes.iter())
+            .map(|&c| (c > 0).then(|| &*pool[c as usize - 1]))
+            .collect();
+        let columns = vec![
+            OwnedColumn::Character(cells.iter().copied().collect()),
+            OwnedColumn::Character(TextColumn::from_dictionary(codes, &pool).unwrap()),
+        ];
+        let names = Arc::new(ColumnNames::from_iter(["texts", "codes"]));
+        let meta = Arc::new(TableMetadata::empty(2));
+        let x = made("R8::Raven", &snapshot([]), rows, names, columns, meta).unwrap();
+        for is_down in [false, true] {
+            let mut expected: Vec<u32> = (0..rows as u32).collect();
+            expected.sort_by(|&a, &b| {
+                let (a, b) = (cells[a as usize], cells[b as usize]);
+                let order = if is_down { b.cmp(&a) } else { a.cmp(&b) };
+                a.is_none().cmp(&b.is_none()).then(order)
+            });
+            for name in ["texts", "codes"] {
+                let down = if is_down { &[name][..] } else { &[] };
+                let made = x.row_order(&[name], down, &Settings::default()).unwrap();
+                assert!(made == expected, "{name}{end}, descending: {is_down}");
+            }
+        }
+    }
+}
+
 /// The positions of a filter and of a sort are those of the rows that both give, with the
 /// same notes and refusals.
 #[test]

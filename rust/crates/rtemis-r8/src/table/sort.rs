@@ -290,14 +290,12 @@ pub fn order_rows<'a, A: Access<'a>>(
 ) -> Result<Vec<u32>, MemoryRefusal> {
     if let [key] = &columns.keys[..]
         && matches!(ColumnKind::of(&key.ty), Some(ColumnKind::Character))
-        && columns.rows > 0
-        && !columns.text_keys(0, 0, &mut [])
     {
         let texts = |lo, hi| match columns.cells(0, lo, hi) {
             KeyCells::Texts(x) => x,
             _ => vec![None; hi - lo],
         };
-        if are_mostly_distinct(columns.rows, texts) {
+        if go_by_texts(columns.rows, texts) {
             return order_of_texts(columns.rows, texts, descending[0], threads);
         }
     }
@@ -306,22 +304,22 @@ pub fn order_rows<'a, A: Access<'a>>(
     })
 }
 
-/// Whether the texts of a column are mostly distinct, which decides how a sort by it
-/// alone orders its rows: by the texts themselves ([`order_of_texts()`]), or by their
-/// ranks ([`text_keys()`]), which put each distinct text into a map once. The map takes
-/// less time than the texts until about as many texts are in use as the column has cells.
+/// Whether a sort by a column of texts alone orders its rows by the texts themselves
+/// ([`order_of_texts()`]), or by their ranks ([`text_keys()`]), which find the place of
+/// each cell's text in a map.
 ///
-/// The texts of [`SAMPLES`] blocks at equal distances stand for the column. They repeat no
-/// more often than where each cell takes one of as many texts as the column has cells with
-/// a text: `s` cells of `n` then hold about `s² / 2n` repeats. The share of distinct
-/// texts in the sample does not decide: 16,384 cells that take one of 50,000 texts are
-/// 85 % distinct, and the map then takes a third of the time. A column of fewer rows than
-/// four times the sample goes by its ranks, and so does one whose sample the allocator
-/// refuses. The choice changes no order.
-fn are_mostly_distinct<'t>(
-    rows: usize,
-    texts: impl Fn(usize, usize) -> Vec<Option<Cow<'t, str>>>,
-) -> bool {
+/// The map takes less time where few texts repeat over the column. With more texts it
+/// takes longer than the first bytes of each text, which alone order texts that end
+/// within them. The rows of longer texts that repeat are compared too, so that the map
+/// takes less time for those until about as many texts are in use as the column has cells.
+///
+/// The texts of [`SAMPLES`] blocks at equal distances stand for the column. The first
+/// bytes decide where at least half of the sample's texts are distinct. Longer texts
+/// repeat no more often than where each cell takes one of as many texts as the column has
+/// cells with a text: `s` cells of `n` then hold about `s² / 2n` repeats. A column of
+/// fewer rows than four times the sample goes by its ranks, and so does one whose sample
+/// the allocator refuses. The choice changes no order.
+fn go_by_texts<'t>(rows: usize, texts: impl Fn(usize, usize) -> Vec<Option<Cow<'t, str>>>) -> bool {
     if rows < 4 * SAMPLES * BLOCK {
         return false;
     }
@@ -337,12 +335,35 @@ fn are_mostly_distinct<'t>(
             seen.insert(text);
         }
     }
+    let distinct = seen.len();
+    if present == 0 || 2 * distinct < present {
+        return false;
+    }
     // `s² / 2n`, where the column has `n = rows · s / sample` cells with a text.
-    let repeats = (present - seen.len()) as u64;
-    present > 0 && repeats * 2 * rows as u64 <= (present * SAMPLES * BLOCK) as u64
+    let repeats = (present - distinct) as u64;
+    if repeats * 2 * rows as u64 <= (present * SAMPLES * BLOCK) as u64 {
+        return true;
+    }
+    let common = shared_start(seen.iter().map(|t| t.as_bytes()));
+    seen.iter().all(|t| ends_in_head(&t.as_bytes()[common..]))
 }
 
-/// The blocks of a column of texts that stand for it ([`are_mostly_distinct()`]).
+/// The number of bytes with which every one of `texts` begins; 0 of none.
+fn shared_start<'t>(mut texts: impl Iterator<Item = &'t [u8]>) -> usize {
+    let first = texts.next().unwrap_or_default();
+    texts.fold(first.len(), |common, text| {
+        let both = first[..common].iter().zip(text);
+        both.take_while(|(a, b)| a == b).count()
+    })
+}
+
+/// Whether the first eight bytes of `rest`, with zero bytes after its end, stand for it
+/// alone. The end of a text whose last byte is zero does not show in them.
+fn ends_in_head(rest: &[u8]) -> bool {
+    rest.len() <= 8 && rest.last() != Some(&0)
+}
+
+/// The blocks of a column of texts that stand for it ([`go_by_texts()`]).
 const SAMPLES: usize = 16;
 
 /// The positions of `rows` rows in the order of their texts, which `texts(lo, hi)` gives
@@ -352,7 +373,8 @@ const SAMPLES: usize = 16;
 ///
 /// The rows are ordered by the eight bytes that follow the prefix that every text
 /// shares, read as one number, and the texts of one number are then compared whole: a
-/// text of fewer bytes has the number of the same text followed by zero bytes.
+/// text of fewer bytes has the number of the same text followed by zero bytes. Where the
+/// number stands for the whole of each text ([`ends_in_head()`]), nothing is compared.
 fn order_of_texts<'t>(
     rows: usize,
     texts: impl Fn(usize, usize) -> Vec<Option<Cow<'t, str>>>,
@@ -373,14 +395,11 @@ fn order_of_texts<'t>(
             cells.push(text);
         }
     }
-    let text = |row: u32| cells[row as usize].as_deref().unwrap_or_default();
-    let first = at.first().map_or("", |&row| text(row)).as_bytes();
-    let common = at.iter().fold(first.len(), |common, &row| {
-        let both = first[..common].iter().zip(text(row).as_bytes());
-        both.take_while(|(a, b)| a == b).count()
-    });
+    let common = shared_start(cells.iter().flatten().map(|t| t.as_bytes()));
+    let mut are_whole = true;
     let head = |cell: &Option<Cow<'t, str>>| {
         let rest = cell.as_ref().map_or(&[][..], |t| &t.as_bytes()[common..]);
+        are_whole = are_whole && ends_in_head(rest);
         let mut head = [0u8; 8];
         let n = rest.len().min(8);
         head[..n].copy_from_slice(&rest[..n]);
@@ -388,10 +407,18 @@ fn order_of_texts<'t>(
         if descending { !head } else { head }
     };
     let heads: Vec<u64> = try_collect(cells.iter().map(head), ORDER)?;
+    // The texts take more room than the numbers, and the order by these needs none of them.
+    if are_whole {
+        cells = Vec::new();
+    }
     progress::call();
     try_sort_by_keys(&mut at, &heads, threads, ORDER)?;
     progress::call();
-    for run in at.chunk_by_mut(|&a, &b| heads[a as usize] == heads[b as usize]) {
+    let text = |row: u32| cells[row as usize].as_deref().unwrap_or_default();
+    let same_head = |&a: &u32, &b: &u32| heads[a as usize] == heads[b as usize];
+    // The order by the numbers leaves the rows of one number as they are.
+    let compared = if are_whole { &mut [] } else { &mut at[..] };
+    for run in compared.chunk_by_mut(same_head) {
         if run.len() > 1 {
             tick_block();
             // The row decides last, in place of a stable sort, which allocates.
@@ -1137,16 +1164,27 @@ mod tests {
 
     /// The order by the texts themselves is the order by their ranks, in both directions
     /// and on any number of threads: over texts with and without a shared prefix, that
-    /// share their first eight bytes, that are shorter, that hold or end with U+0000, that
+    /// share their first eight bytes, that end within them, that hold or end with U+0000, that
     /// repeat, and that are missing.
     #[test]
     fn texts_order_by_themselves_as_by_their_ranks() {
-        let shapes: [&dyn Fn(u64) -> String; 6] = [
+        let shapes: [&dyn Fn(u64) -> String; 9] = [
             &|r| format!("n{r}"),
             &|r| format!("a shared start {}", r % 5000),
             &|r| format!("{}same8byt{}", ["", "x"][r as usize % 2], r % 3000),
             &|r| ["", "a", "a\0", "a\0\0", "a\0b", "ab", "\0"][r as usize % 7].to_string(),
             &|r| format!("a\0{}", "\0".repeat(r as usize % 12)),
+            // Texts that end within eight bytes after the shared ones, and a character of
+            // two bytes at the eighth byte.
+            &|r| format!("note {}", r % 3000),
+            &|r| ["", "a", "ab", "é", "12345678", "1234567"][r as usize % 6].to_string(),
+            &|r| {
+                format!(
+                    "{}{}",
+                    ["1234567", "123456"][r as usize % 2],
+                    ["é", "è"][r as usize % 3 % 2]
+                )
+            },
             &|r| char::from_u32(0x61 + (r % 0x9000) as u32).map_or("z".into(), String::from),
         ];
         let mut s = 0x2545_f491_4f6c_dd1du64;
@@ -1188,12 +1226,13 @@ mod tests {
     #[test]
     fn the_repeats_of_a_sample_decide() {
         let rows = 4 * SAMPLES * BLOCK;
-        let of = |rows: usize, f: &dyn Fn(usize) -> Option<usize>| {
-            are_mostly_distinct(rows, |lo, hi| {
-                let text = |i| f(i).map(|k| Cow::Owned(k.to_string()));
+        let ending = |end: &'static str, rows: usize, f: &dyn Fn(usize) -> Option<usize>| {
+            go_by_texts(rows, |lo, hi| {
+                let text = |i| f(i).map(|k| Cow::Owned(format!("{end}{k}{end}")));
                 (lo..hi).map(text).collect()
             })
         };
+        let of = |rows, f: &dyn Fn(usize) -> Option<usize>| ending(" of nine bytes", rows, f);
         assert!(of(rows, &|i| Some(i)));
         assert!(!of(rows - 1, &|i| Some(i)));
         assert!(!of(rows, &|i| Some(i % 20)));
@@ -1211,6 +1250,12 @@ mod tests {
         for (count, is_direct) in [(50_000, false), (300_000, false), (100_000_000, true)] {
             assert_eq!(of(1_000_000, &one_of(count)), is_direct, "{count}");
         }
+        // Texts that end within their first eight bytes go by them from the texts of which
+        // half of the sample is distinct.
+        for (count, is_direct) in [(40, false), (5_000, false), (50_000, true)] {
+            assert_eq!(ending("", 1_000_000, &one_of(count)), is_direct, "{count}");
+        }
+        assert!(!ending("\0", 1_000_000, &one_of(50_000)));
         // The first rows alone would mislead.
         assert!(!of(rows, &|i| Some(if i < 4096 { i } else { 1 })));
     }
