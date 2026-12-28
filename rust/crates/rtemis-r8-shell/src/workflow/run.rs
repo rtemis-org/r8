@@ -375,6 +375,10 @@ mod tests {
         let text = format!("{text}x = slow(\"a\")");
         let failed = ran(&mut session, &text, &mut sink).expect_err("a failure");
         assert_eq!(failed.error.code, "program_failed");
+        let detail = failed.error.detail.as_deref().unwrap_or_default();
+        let line = "To try the step in a terminal:\n    cd ";
+        assert!(detail.contains(line), "{detail}");
+        assert!(detail.ends_with("/work\n    sleep a > s"), "{detail}");
         let at = failed.at.start as usize..failed.at.end as usize;
         assert_eq!(&text[at], "slow(\"a\")");
         sink.stops = true;

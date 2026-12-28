@@ -28,7 +28,8 @@ use crate::problem::Syntax;
 use crate::workflow_text::program_text;
 use lex::{Sign, Token, Word, tokens};
 pub(crate) use message::answer;
-pub use shell::{ShellCommand, shell_line};
+pub(crate) use shell::WITHHELD;
+pub use shell::{ShellCommand, TerminalLine, shell_line};
 
 /// The step that a line becomes.
 #[derive(Debug, Clone, PartialEq)]
