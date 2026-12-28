@@ -499,7 +499,10 @@ export class Session {
         // The answer of `page` to a lost output names a statement, which a table has not.
         if (at === undefined) await this.#answer({ name: "table_columns", numbers: [0, 0, 0] });
         const numbers = [at ?? 0, ...range];
-        return (await this.#answer<TableDocument>({ name: "page", numbers })).document;
+        // The number of the answer is the worker's, which could name an output of the session.
+        const { document } = await this.#answer<TableDocument>({ name: "page", numbers });
+        const { output: _, ...page } = document;
+        return page;
       }),
     make: (name, asked, table, bytes) =>
       this.#queued(() => {

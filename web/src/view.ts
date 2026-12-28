@@ -10,6 +10,9 @@ import type {
   TextDocument,
 } from "./documents.ts";
 
+/** A page of the table of an output, or of a `Table`, which is none. */
+type TablePage = TableDocument | Omit<TableDocument, "output">;
+
 /** `count` rows or columns from the first one, which counts from 0. */
 export type Part = { first: number; count: number };
 
@@ -40,7 +43,10 @@ export type ViewOptions = {
  * their role, such as `r8-role-column_name` and `r8-role-missing`, which `styleRoles()`
  * gives its color.
  */
-export function drawDocument(given: OutputDocument, options: ViewOptions = {}): HTMLElement | null {
+export function drawDocument(
+  given: OutputDocument | TablePage,
+  options: ViewOptions = {},
+): HTMLElement | null {
   const content = contentOf(given, options);
   return content && element("div", "r8-document", ...content);
 }
@@ -73,7 +79,7 @@ const declarations = (css: string) =>
 
 type Child = Node | string;
 
-function contentOf(given: OutputDocument, options: ViewOptions): Child[] | null {
+function contentOf(given: OutputDocument | TablePage, options: ViewOptions): Child[] | null {
   switch (given.kind) {
     case "table":
       return table(given, options);
@@ -132,7 +138,7 @@ const plain = (message: string | null, entries: string[]) =>
   element("pre", "r8-lines", message ?? entries.join("\n"));
 
 /** The header of a table, its page, its rules, and the buttons that turn it. */
-function table(t: TableDocument, options: ViewOptions): Child[] {
+function table(t: TablePage, options: ViewOptions): Child[] {
   const { rows = 50 } = options;
   const heads = t.page.map((c) => head(c, t.missing_word));
   // A page of sensitive columns alone holds no cells, and its rows have their numbers.
@@ -154,7 +160,7 @@ function table(t: TableDocument, options: ViewOptions): Child[] {
     element("div", "r8-header", ...spans(t.header)),
     element("div", "r8-scroll", drawn),
     ...(t.rules.length > 0 ? [lines(t.rules, false)] : []),
-    ...(options.turn && !isWhole ? [turns(t, count, options.turn, options)] : []),
+    ...("output" in t && options.turn && !isWhole ? [turns(t, count, options.turn, options)] : []),
   ];
 }
 

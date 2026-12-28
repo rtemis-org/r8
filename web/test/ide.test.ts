@@ -431,6 +431,17 @@ for (const name of names) {
       assert.equal(await shown(prompt()), "?filter?");
       await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.press("Delete");
+      // A topic that is no function has a page of its own.
+      for (const topic of ["syntax", "differences"]) {
+        await page.keyboard.type(`?${topic}`, { delay: 30 });
+        await page.locator("#prompt .cm-tooltip-autocomplete li", { hasText: topic }).first().waitFor();
+        await page.waitForTimeout(150);
+        await page.keyboard.press("Tab");
+        await page.keyboard.press("Enter");
+        await page.locator("#help h1", { hasText: topic }).waitFor();
+        await ready();
+        await prompt().click();
+      }
     });
 
     test("each statement stands over what it gave, and the ones after a mistake leave", async () => {
