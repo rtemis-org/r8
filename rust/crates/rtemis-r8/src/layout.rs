@@ -2179,6 +2179,18 @@ fn described<'a, A: Access<'a>>(ft: &FieldType, x: A, options: &LayoutOptions) -
                 ..d.items(vec![words.cell(x.basename.to_string())], 1)
             }
         }
+        FieldType::Directory { .. } => {
+            let d = Described::of("directory", Role::TypeOther, String::new());
+            let Ok(x) = x.directory(ft) else {
+                return d;
+            };
+            let (n, size) = x.files();
+            let files = crate::message::pluralize(n, "file", "files");
+            Described {
+                note: format!("({files}, {})", crate::text::format_size(size)),
+                ..d.items(vec![words.cell(x.basename().to_string())], 1)
+            }
+        }
         FieldType::HostClass { class, .. } => {
             Described::of(class.clone(), Role::TypeOther, String::new())
         }

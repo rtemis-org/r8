@@ -188,7 +188,7 @@ pub(crate) fn format_of_name(name: &str) -> Option<String> {
 /// file `name`: `s1.bam.bai` for `.bai` beside `s1.bam`, and `genome.dict` for
 /// `^.dict` beside `genome.fa`. Each `^` removes the last ending of the name,
 /// and a name without one stays whole.
-pub(crate) fn secondary_name(name: &str, ending: &str) -> String {
+pub fn secondary_name(name: &str, ending: &str) -> String {
     let added = ending.trim_start_matches('^');
     let mut stem = name;
     for _ in 0..ending.len() - added.len() {
@@ -270,8 +270,8 @@ pub(crate) fn sorted(mut items: Box<[Box<str>]>) -> Box<[Box<str>]> {
     items
 }
 
-/// The refusal of a value of the type `ty` of a file or a directory in a form
-/// that holds none, such as a JSON document.
+/// The refusal of a value of the type `ty` of a file or a directory in a host
+/// that has no class for one.
 pub fn no_value(ty: &FieldType) -> Form {
     let what = match ty {
         FieldType::Directory { .. } => "directory",

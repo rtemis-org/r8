@@ -5,7 +5,7 @@
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::write::{Plain, check_levels, try_seen};
 use super::{
@@ -100,6 +100,7 @@ pub struct Reader<S: Read + Seek> {
     source: S,
     contents: Contents,
     stage: Vec<u8>,
+    folder: Option<PathBuf>,
 }
 
 impl<S: Read + Seek> Reader<S> {
@@ -174,6 +175,7 @@ impl<S: Read + Seek> Reader<S> {
             source,
             contents,
             stage: Vec::new(),
+            folder: None,
         })
     }
 
@@ -211,7 +213,15 @@ impl<S: Read + Seek> Reader<S> {
     /// Builds the value that the file holds with `b`, walking the
     /// description by its type ([`super::Build`]).
     pub fn build<B: super::Build>(&mut self, b: &mut B) -> Result<B::Value, R8dError> {
-        super::walk::build(&self.contents, &mut self.source, &mut self.stage, b)
+        let folder = self.folder.as_deref();
+        super::walk::build(&self.contents, &mut self.source, &mut self.stage, folder, b)
+    }
+
+    /// Sets the absolute path of the folder of the `.r8d` file, from which a relative path
+    /// of a file or a directory counts ([`super::write_beside()`]). Without it, such a value
+    /// has no path. [`open_file()`] sets it.
+    pub fn set_folder(&mut self, folder: &Path) {
+        self.folder = Some(folder.to_path_buf());
     }
 }
 
@@ -220,7 +230,11 @@ pub fn open_file(path: &Path) -> Result<Reader<impl Read + Seek + use<>>, R8dErr
     if !path.is_file() {
         return Err(R8dError::NotFile(path.is_dir()));
     }
-    Reader::open(Ahead::new(File::open(path)?))
+    let mut reader = Reader::open(Ahead::new(File::open(path)?))?;
+    if let Some(folder) = std::path::absolute(path)?.parent() {
+        reader.set_folder(folder);
+    }
+    Ok(reader)
 }
 
 /// Where a vector of a file lies, as a refusal names it.

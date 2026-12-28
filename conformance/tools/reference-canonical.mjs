@@ -2,7 +2,7 @@
 // An independent implementation of R8's canonical JSON form, the identity of
 // declarations (the tagged binary form of the IR and its hashes), the plan
 // hash (R8PH), and the content hash (R8V2, with the digests R8C2, R8T2, R8M2,
-// and R8S2), written from the specification in
+// R8S2, and R8F1), written from the specification in
 // rust/crates/rtemis-r8/src/canonical.rs, rust/crates/rtemis-r8/src/identity.rs,
 // rust/crates/rtemis-r8/src/identity/workflow.rs,
 // rust/crates/rtemis-r8/src/identity/reached.rs,
@@ -165,6 +165,22 @@ function sparseDigest(element, v) {
   return digest(out.done());
 }
 
+// The 32 bytes of a digest written `sha256:<hex>`.
+const digestBytes = (text) => Buffer.from(text.slice("sha256:".length), "hex");
+
+// R8F1: the entries of a directory, by their paths in the normalization form C.
+function directoryDigest(v) {
+  const out = new Bytes();
+  const entries = Object.entries(v.entries).map(([k, x]) => [k.normalize("NFC"), x]);
+  entries.sort((a, b) => byUtf8(a[0], b[0]));
+  out.ascii("R8F1"); out.u64(entries.length);
+  for (const [path, x] of entries) {
+    out.str(path);
+    if (x.kind === "file") { out.u8(0); out.raw(digestBytes(x.digest)); } else out.u8(1);
+  }
+  return digest(out.done());
+}
+
 // The default type of each kind of column inside `option`, which a column
 // does not store: a factor's type states its levels and has none.
 const KIND_DEFAULT = {
@@ -254,6 +270,11 @@ function normalizer(find) {
       case "btree_map": return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, val(t.value, x)]));
       case "index_map": return v.map((p) => ({ name: p.name, value: val(t.value, p.value) }));
       case "named": return named(t.name, v);
+      case "file": {
+        const { path: _, ...own } = v;
+        return { ...own, format: v.format ?? null, secondary_files: v.secondary_files ?? {} };
+      }
+      case "directory": { const { path: _, ...own } = v; return own; }
       default: return v;
     }
   };
@@ -333,6 +354,13 @@ function hashWriter(find) {
       case "matrix": case "array": out.u8(14); out.raw(denseDigest(t.element, v)); return;
       case "matrix_of": out.u8(14); out.raw(denseDigest(find(t.of).fields[0].type, v)); return;
       case "sparse_matrix": out.u8(15); out.raw(sparseDigest(t.element, v)); return;
+      case "file": {
+        const beside = v.secondary_files ?? {}, endings = Object.keys(beside).sort(byUtf8);
+        out.u8(22); out.u8(0); out.raw(digestBytes(v.digest)); out.u32(endings.length);
+        endings.forEach((e) => { out.str(e); out.raw(digestBytes(beside[e].digest)); });
+        return;
+      }
+      case "directory": out.u8(23); out.u8(0); out.raw(directoryDigest(v)); return;
       case "table": table(t.columns, v, false); return;
       case "table_of": table(find(t.of).fields, v, false); return;
       case "named": named(t.name, v); return;
@@ -482,6 +510,11 @@ class Form extends Bytes {
       case "named": this.u8(25); return this.str(t.name);
       case "dyn": this.u8(26); return this.str(t.trait);
       case "subtype": this.u8(27); return this.str(t.of);
+      case "file":
+        this.u8(28); this.flag(t.format !== undefined);
+        if (t.format !== undefined) this.str(t.format);
+        return this.strs(t.secondary_files ?? []);
+      case "directory": this.u8(29); this.u8(0); return this.strs(t.must_contain ?? []);
     }
     throw new Error(`no reference form of the field type ${t.kind}`);
   }

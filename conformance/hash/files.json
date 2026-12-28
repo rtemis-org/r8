@@ -1,0 +1,331 @@
+{
+  "$corpus": 1,
+  "description": "The hash of files and directories, tags 22 and 23, by their contents.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "files",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "T",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "f",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "file",
+                "format": "bam"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "d",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "directory",
+                "must_contain": [
+                  "quant.sf"
+                ]
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "fs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "file"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "r",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "file",
+                "format": "fastq.gz",
+                "secondary_files": [
+                  ".md5"
+                ]
+              }
+            },
+            "description": ""
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "files",
+      "description": "A file and a file with a secondary file.",
+      "op": "hash",
+      "type": "files::T",
+      "input": {
+        "f": {
+          "basename": "s1.bam",
+          "size": 5,
+          "digest": "sha256:3566cf23ecb6f832d67d1439e0cb3d05eb7f4ad702c6f478aa96f19812f18e8c",
+          "format": "bam",
+          "secondary_files": {}
+        },
+        "d": null,
+        "fs": [],
+        "r": {
+          "basename": "r1.fq.gz",
+          "size": 5,
+          "digest": "sha256:db95d33cd46875a6c3a168dfe2777c00ac39f6cbab1ad785a246bea434817335",
+          "format": "gz",
+          "secondary_files": {
+            ".md5": {
+              "basename": "r1.fq.gz.md5",
+              "size": 3,
+              "digest": "sha256:3ebff31b62c0637c54d4ffa990d5c100ea359994b35f4b342ff49797542148cd"
+            }
+          }
+        }
+      },
+      "expect": {
+        "hash": "sha256:32f3fb267a116650a69c836b657f1caaa00c991c947f6d80718a8f3d653cbc09"
+      }
+    },
+    {
+      "id": "a-renamed-file",
+      "description": "The name and the path of a file are no part of the hash.",
+      "op": "hash",
+      "type": "files::T",
+      "input": {
+        "f": {
+          "basename": "s2.bam",
+          "size": 5,
+          "digest": "sha256:3566cf23ecb6f832d67d1439e0cb3d05eb7f4ad702c6f478aa96f19812f18e8c",
+          "format": "bam",
+          "secondary_files": {},
+          "path": "/data/s2.bam"
+        },
+        "d": null,
+        "fs": [],
+        "r": {
+          "basename": "r1.fq.gz",
+          "size": 5,
+          "digest": "sha256:db95d33cd46875a6c3a168dfe2777c00ac39f6cbab1ad785a246bea434817335",
+          "format": "gz",
+          "secondary_files": {
+            ".md5": {
+              "basename": "r1.fq.gz.md5",
+              "size": 3,
+              "digest": "sha256:3ebff31b62c0637c54d4ffa990d5c100ea359994b35f4b342ff49797542148cd"
+            }
+          }
+        }
+      },
+      "expect": {
+        "hash": "sha256:32f3fb267a116650a69c836b657f1caaa00c991c947f6d80718a8f3d653cbc09"
+      }
+    },
+    {
+      "id": "other-contents",
+      "description": "Other contents of the secondary file.",
+      "op": "hash",
+      "type": "files::T",
+      "input": {
+        "f": {
+          "basename": "s1.bam",
+          "size": 5,
+          "digest": "sha256:3566cf23ecb6f832d67d1439e0cb3d05eb7f4ad702c6f478aa96f19812f18e8c",
+          "format": "bam",
+          "secondary_files": {}
+        },
+        "d": null,
+        "fs": [],
+        "r": {
+          "basename": "r1.fq.gz",
+          "size": 5,
+          "digest": "sha256:db95d33cd46875a6c3a168dfe2777c00ac39f6cbab1ad785a246bea434817335",
+          "format": "gz",
+          "secondary_files": {
+            ".md5": {
+              "basename": "r1.fq.gz.md5",
+              "size": 5,
+              "digest": "sha256:d9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffa"
+            }
+          }
+        }
+      },
+      "expect": {
+        "hash": "sha256:95ef0e396ff8dcf62102134a927597408e5f80b1ae8a8bd82468bf0f8a70dfab"
+      }
+    },
+    {
+      "id": "a-directory",
+      "description": "A directory with a directory in it.",
+      "op": "hash",
+      "type": "files::T",
+      "input": {
+        "f": null,
+        "d": {
+          "basename": "run",
+          "digest": "sha256:81d90628b1ff3b799eebe8efb18eeeb8354eb6e807e362c61ae586f354289f51",
+          "entries": {
+            "logs": {
+              "kind": "directory"
+            },
+            "logs/run.txt": {
+              "kind": "file",
+              "size": 4,
+              "digest": "sha256:a4c3ed04a95a3da14a9d235c83d868bed7c0f45cf7f3faa751ee8f50598d2211"
+            },
+            "quant.sf": {
+              "kind": "file",
+              "size": 1,
+              "digest": "sha256:8e35c2cd3bf6641bdb0e2050b76932cbb2e6034a0ddacc1d9bea82a6ba57f7cf"
+            }
+          }
+        },
+        "fs": [],
+        "r": null
+      },
+      "expect": {
+        "hash": "sha256:97598ae3f130c357de847497925a74ae5bb022e3840a2525f56533ed9a137637"
+      }
+    },
+    {
+      "id": "a-renamed-directory",
+      "description": "The name of the directory is no part of the hash.",
+      "op": "hash",
+      "type": "files::T",
+      "input": {
+        "f": null,
+        "d": {
+          "basename": "run2",
+          "digest": "sha256:81d90628b1ff3b799eebe8efb18eeeb8354eb6e807e362c61ae586f354289f51",
+          "entries": {
+            "logs": {
+              "kind": "directory"
+            },
+            "logs/run.txt": {
+              "kind": "file",
+              "size": 4,
+              "digest": "sha256:a4c3ed04a95a3da14a9d235c83d868bed7c0f45cf7f3faa751ee8f50598d2211"
+            },
+            "quant.sf": {
+              "kind": "file",
+              "size": 1,
+              "digest": "sha256:8e35c2cd3bf6641bdb0e2050b76932cbb2e6034a0ddacc1d9bea82a6ba57f7cf"
+            }
+          },
+          "path": "/data/run2"
+        },
+        "fs": [],
+        "r": null
+      },
+      "expect": {
+        "hash": "sha256:97598ae3f130c357de847497925a74ae5bb022e3840a2525f56533ed9a137637"
+      }
+    },
+    {
+      "id": "an-empty-directory-in-it",
+      "description": "An empty directory is an entry.",
+      "op": "hash",
+      "type": "files::T",
+      "input": {
+        "f": null,
+        "d": {
+          "basename": "run",
+          "digest": "sha256:8225d539b3e8d22f27519cd5a1c422721569ee73438adb6a08928d02d8b6fd95",
+          "entries": {
+            "logs": {
+              "kind": "directory"
+            },
+            "logs/run.txt": {
+              "kind": "file",
+              "size": 4,
+              "digest": "sha256:a4c3ed04a95a3da14a9d235c83d868bed7c0f45cf7f3faa751ee8f50598d2211"
+            },
+            "quant.sf": {
+              "kind": "file",
+              "size": 1,
+              "digest": "sha256:8e35c2cd3bf6641bdb0e2050b76932cbb2e6034a0ddacc1d9bea82a6ba57f7cf"
+            },
+            "empty": {
+              "kind": "directory"
+            }
+          }
+        },
+        "fs": [],
+        "r": null
+      },
+      "expect": {
+        "hash": "sha256:f88f7becd98a99ac5d9924f787026fbe68d1cddef025c460ac6ee08e5e1eb356"
+      }
+    },
+    {
+      "id": "a-composed-name",
+      "description": "A name with an accent, in the normalization form C of Unicode.",
+      "op": "hash",
+      "type": "files::T",
+      "input": {
+        "f": null,
+        "d": {
+          "basename": "run",
+          "digest": "sha256:74013528c388d31f21f32a9da02a0c871abe2e87bed9fc7170f8db65f1f16770",
+          "entries": {
+            "café": {
+              "kind": "file",
+              "size": 1,
+              "digest": "sha256:ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
+            },
+            "quant.sf": {
+              "kind": "file",
+              "size": 1,
+              "digest": "sha256:8e35c2cd3bf6641bdb0e2050b76932cbb2e6034a0ddacc1d9bea82a6ba57f7cf"
+            }
+          }
+        },
+        "fs": [],
+        "r": null
+      },
+      "expect": {
+        "hash": "sha256:33909d2bad961f7c5e9118818fb986be13665dda4e8abd0928582c3ea9dab3ca"
+      }
+    },
+    {
+      "id": "a-decomposed-name",
+      "description": "The same name in the form D, with the hash of the case `a-composed-name`.",
+      "op": "hash",
+      "type": "files::T",
+      "input": {
+        "f": null,
+        "d": {
+          "basename": "run",
+          "digest": "sha256:74013528c388d31f21f32a9da02a0c871abe2e87bed9fc7170f8db65f1f16770",
+          "entries": {
+            "quant.sf": {
+              "kind": "file",
+              "size": 1,
+              "digest": "sha256:8e35c2cd3bf6641bdb0e2050b76932cbb2e6034a0ddacc1d9bea82a6ba57f7cf"
+            },
+            "café": {
+              "kind": "file",
+              "size": 1,
+              "digest": "sha256:ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
+            }
+          }
+        },
+        "fs": [],
+        "r": null
+      },
+      "expect": {
+        "hash": "sha256:33909d2bad961f7c5e9118818fb986be13665dda4e8abd0928582c3ea9dab3ca"
+      }
+    }
+  ]
+}

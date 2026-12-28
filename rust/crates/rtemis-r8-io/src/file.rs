@@ -7,7 +7,7 @@ use std::time::SystemTime;
 
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::progress::Progress;
-use rtemis_r8::file_format::{HEAD, format_of, is_bgzf};
+use rtemis_r8::file_format::{FileFormat, HEAD, format_of, is_bgzf};
 use rtemis_r8::identity::Digester;
 use rtemis_r8::progress;
 use rtemis_r8::value::{FileContents, OwnedFile, secondary_name};
@@ -103,7 +103,7 @@ pub fn read_file(
         }
         beside.push((ending.clone(), contents));
     }
-    let file = OwnedFile::new(contents, Some(whole.into()), format.map(Into::into), beside)
+    let file = OwnedFile::new(contents, Some(whole.into()), format, beside)
         .expect("the endings that `build::file()` admits");
     messages.extend(file.format_differs());
     Ok((file, messages))
@@ -116,7 +116,7 @@ fn contents(
     label: &str,
     basename: &str,
     report: &mut dyn FnMut(u64),
-) -> Result<(FileContents, Option<&'static str>, Facts), FileState> {
+) -> Result<(FileContents, Option<FileFormat>, Facts), FileState> {
     let stated = |path: &Path| match std::fs::metadata(path) {
         Ok(x) if x.is_file() => Ok(Facts::of(&x)),
         // The open of a pipe waits for a writer, so it is refused before.

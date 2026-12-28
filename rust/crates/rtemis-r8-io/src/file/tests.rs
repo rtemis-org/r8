@@ -59,7 +59,7 @@ fn a_file_is_read_with_the_files_beside_it() {
 
     let (x, messages) = dir.read("s1.bam", &[".bai", "^.txt"]).unwrap();
     assert_eq!(messages, []);
-    assert_eq!(x.format(), Some("bam"));
+    assert_eq!(x.format(), FileFormat::of_name("bam"));
     assert_eq!(x.path(), dir.0.join("s1.bam").to_str());
     let contents = |name: &str, bytes: &[u8]| FileContents {
         basename: name.into(),
@@ -99,12 +99,15 @@ fn a_message_states_a_name_of_another_format_and_an_older_index() {
     dir.write("s1.vcf", &bgzf(b"BAM\x01"), 0);
     dir.write("s1.vcf.bai", b"BAI\x01", 60);
     let (x, messages) = dir.read("s1.vcf", &[".bai"]).unwrap();
-    assert_eq!(x.format(), Some("bam"));
+    assert_eq!(x.format(), FileFormat::of_name("bam"));
     let codes: Vec<&str> = messages.iter().map(|d| &*d.code).collect();
     assert_eq!(codes, ["secondary_file_older", "format_differs"]);
     // The bytes before the cut of a damaged block still state the format.
     dir.write("s2.bam", &bgzf(b"BAM\x01")[..24], 0);
-    assert_eq!(dir.read("s2.bam", &[]).unwrap().0.format(), Some("bam"));
+    assert_eq!(
+        dir.read("s2.bam", &[]).unwrap().0.format(),
+        FileFormat::of_name("bam")
+    );
 }
 
 /// Each refusal states the whole path.
@@ -218,5 +221,8 @@ fn a_build_without_gzip_refuses_bgzf() {
         "file_unreadable"
     );
     dir.write("a.csv.gz", b"\x1F\x8B\x08\0\0\0", 0);
-    assert_eq!(dir.read("a.csv.gz", &[]).unwrap().0.format(), Some("gz"));
+    assert_eq!(
+        dir.read("a.csv.gz", &[]).unwrap().0.format(),
+        FileFormat::of_name("gz")
+    );
 }

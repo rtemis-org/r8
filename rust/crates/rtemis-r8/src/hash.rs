@@ -36,6 +36,7 @@
 //! | 20 | civil date-time | `i64` microseconds since the civil reading 1970-01-01T00:00:00 |
 //! | 21 | position | `i32`, from 0, in every host |
 //! | 22 | a file | flags (`u8`), the SHA-256 of the contents, then a `u32` count and, for each secondary file in the order of the UTF-8 bytes of its ending, the ending (string) and the SHA-256 of its contents; bit 0 of the flags states that the name of each file (string) stands before its SHA-256 ([`HashOptions::file_names`]) |
+//! | 23 | a directory | flags (`u8`), then its digest, `R8F1` ([`crate::value::OwnedDirectory::digest()`]); bit 0 of the flags states that the directory's name (string) stands before it |
 //!
 //! # Runs of cells
 //!
@@ -114,6 +115,7 @@ const CONCRETE: u8 = 19;
 const CIVIL_DATETIME: u8 = 20;
 const POSITION: u8 = 21;
 const FILE: u8 = 22;
+const DIRECTORY: u8 = 23;
 
 /// The bit of the flags of a file that states that its names follow.
 const FILE_NAMES: u8 = 1;
@@ -1115,6 +1117,28 @@ impl V2<'_, '_> {
         }
     }
 
+    fn directory(&mut self, x: &crate::file_value::OwnedDirectory) {
+        self.s.u8(DIRECTORY);
+        self.s.u8(if self.file_names { FILE_NAMES } else { 0 });
+        if self.file_names {
+            self.s.str(x.basename());
+        }
+        self.s.put(x.digest().bytes());
+    }
+
+    /// A file or a directory. A function of its own, so that the frame of each level of a
+    /// nested value holds none of it.
+    #[inline(never)]
+    fn files<'a, A: Access<'a>>(&mut self, ft: &FieldType, v: A) {
+        let is_read = match ft {
+            FieldType::File { .. } => v.file(ft).map(|x| self.file(&x)),
+            _ => v.directory(ft).map(|x| self.directory(&x)),
+        };
+        if is_read.is_err() {
+            self.s.u8(ABSENT);
+        }
+    }
+
     fn value<'a, A: Access<'a>>(&mut self, ft: &FieldType, v: A) {
         crate::progress::tick();
         if !self.sensitive.is_empty() {
@@ -1219,12 +1243,7 @@ impl V2<'_, '_> {
                 self.s.u8(SEMI_STRUCTURED);
                 self.semi_structured(v);
             }
-            FieldType::File { .. } => match v.file(ft) {
-                Ok(x) => self.file(&x),
-                Err(_) => self.s.u8(ABSENT),
-            },
-            // No value is held.
-            FieldType::Directory { .. } => self.s.u8(ABSENT),
+            FieldType::File { .. } | FieldType::Directory { .. } => self.files(ft, v),
             FieldType::HostClass { .. } => unreachable!("written above"),
             FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => {
                 self.s.u8(ARRAY);

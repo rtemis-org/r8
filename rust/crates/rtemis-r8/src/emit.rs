@@ -19,6 +19,7 @@ use serde_json::Value;
 
 use crate::access::{Access, Dimnames, Indices, MISSING_CODE, SemiNode, Table, base64_encode};
 use crate::canonical::{civil_datetime_text, date_text, datetime_text};
+use crate::file_value::document;
 use crate::ir::{Column, FieldDef, FieldType, TableDef, TypeDef, VariantKind};
 use crate::metadata::TableMetadata;
 use crate::name::QualifiedName;
@@ -511,6 +512,8 @@ pub struct Emitter<'l, S: Sink> {
     /// ([`Access::is_omitted`]), in place of its default or `null`: the form
     /// of the arguments of a call document, whose reader gives the default.
     pub skip_omitted: bool,
+    /// Writes the path of each file and each directory, which can hold the name of a user.
+    pub paths: bool,
     /// The sensitive content of what is written.
     pub sensitive: Sensitive,
 }
@@ -540,6 +543,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
             w: sink,
             contained: BTreeMap::new(),
             skip_omitted: false,
+            paths: false,
             sensitive: Sensitive::default(),
         }
     }
@@ -616,10 +620,9 @@ impl<'l, S: Sink> Emitter<'l, S> {
                 self.w.end_array();
             }
             FieldType::SemiStructured => self.semi_structured(v),
-            // No value of either is held.
-            FieldType::HostClass { .. } | FieldType::File { .. } | FieldType::Directory { .. } => {
-                self.w.null()
-            }
+            FieldType::File { .. } | FieldType::Directory { .. } => self.files(ft, v),
+            // No value is held.
+            FieldType::HostClass { .. } => self.w.null(),
             FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => {
                 self.dense(element, v)
             }
@@ -664,6 +667,20 @@ impl<'l, S: Sink> Emitter<'l, S> {
                     Err(_) => self.w.null(),
                 }
             }
+        }
+    }
+
+    /// A file or a directory. A function of its own, so that the frame of each level of a
+    /// nested value holds none of it.
+    #[inline(never)]
+    fn files<'a, A: Access<'a>>(&mut self, ft: &FieldType, v: A) {
+        let (w, paths) = (&mut self.w, self.paths);
+        let is_read = match ft {
+            FieldType::File { .. } => v.file(ft).map(|x| document::write_file(w, &x, paths)),
+            _ => (v.directory(ft)).map(|x| document::write_directory(w, &x, paths)),
+        };
+        if is_read.is_err() {
+            self.w.null();
         }
     }
 

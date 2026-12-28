@@ -215,7 +215,8 @@ pub fn civil_datetime_micros(s: &str) -> i64 {
 // -------------------------------------------------------------- public API
 
 /// The normalized JSON form of a valid value: the envelope removed, absent
-/// fields given their defaults or `null`.
+/// fields given their defaults or `null`, and the path of a file or a directory kept,
+/// which the canonical text leaves out.
 pub fn normalize(
     value: &Value,
     ty: &QualifiedName,
@@ -226,6 +227,7 @@ pub fn normalize(
         return Err(errors);
     }
     let mut e = Emitter::new(lookup, String::new(), false);
+    e.paths = true;
     e.named_type(ty, Json::new(value), None);
     Ok(serde_json::from_str(&e.w.out).expect("the emitter writes JSON"))
 }
@@ -385,21 +387,37 @@ pub fn document_with<'a, A: Access<'a>>(
     declarations: bool,
     hash: HashOf<'_>,
 ) -> String {
-    written_document(value, ty, lookup, declarations, hash).0
+    let holds = JsonContent {
+        declarations,
+        ..JsonContent::default()
+    };
+    written_document(value, ty, lookup, holds, hash).0
+}
+
+/// What a document holds beside the plain content of a value.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct JsonContent {
+    /// The declarations of the value's types, as IR documents.
+    pub declarations: bool,
+    /// The content of the sensitive fields, which are otherwise refused.
+    pub sensitive: bool,
+    /// The path of each file and each directory. It can hold the name of a user, and a
+    /// document without it gives a value without one.
+    pub paths: bool,
 }
 
 /// [`document_with`], or the sensitive content that a document withholds: that of a
-/// `sensitive` field at any depth, unless `sensitive` allows it, and the cells of a
+/// `sensitive` field at any depth, unless `holds` allows it, and the cells of a
 /// sensitive column always, which leave R8 in its binary records alone.
 pub fn document_unless_sensitive<'a, A: Access<'a>>(
     value: A,
     ty: &QualifiedName,
     lookup: &dyn TypeLookup,
-    (declarations, sensitive): (bool, bool),
+    holds: JsonContent,
     hash: HashOf<'_>,
 ) -> Result<String, Sensitive> {
-    let (text, found) = written_document(value, ty, lookup, declarations, hash);
-    match found.is_withheld(sensitive) {
+    let (text, found) = written_document(value, ty, lookup, holds, hash);
+    match found.is_withheld(holds.sensitive) {
         true => Err(found),
         false => Ok(text),
     }
@@ -410,11 +428,12 @@ fn written_document<'a, A: Access<'a>>(
     value: A,
     ty: &QualifiedName,
     lookup: &dyn TypeLookup,
-    declarations: bool,
+    holds: JsonContent,
     hash: HashOf<'_>,
 ) -> (String, Sensitive) {
     // The body first, which collects the contained types.
     let mut e = Emitter::new(lookup, String::new(), false);
+    e.paths = holds.paths;
     e.named_type(ty, value, None);
     let (body, sensitive) = (e.w.out, e.sensitive);
     let mut w = Writer::new(String::new(), false);
@@ -440,7 +459,7 @@ fn written_document<'a, A: Access<'a>>(
         w.string(&hash(&q).to_string());
     }
     w.end_object();
-    if declarations {
+    if holds.declarations {
         w.key("$ir");
         let writer = crate::ir::json::lenient_writer(lookup);
         let ir: Vec<Value> = (ir_documents(names(), lookup).iter())
@@ -907,12 +926,14 @@ pub fn read_document_with(
     // nothing. Any other value is normalized through the emitter's text, one
     // tree at a time: the source is freed before the normalized text is read.
     let mut same = Emitter::with_sink(lookup, SameSink::new(&value));
+    same.paths = true;
     same.named_type(ty, Json::new(&value), None);
     let (is_same, contained) = (same.w.same(), std::mem::take(&mut same.contained));
     let (normalized, contained) = if is_same {
         (value, contained)
     } else {
         let mut e = Emitter::new(lookup, String::new(), false);
+        e.paths = true;
         e.named_type(ty, Json::new(&value), None);
         drop(value);
         let normalized: Value = serde_json::from_str(&e.w.out).expect("the emitter writes JSON");

@@ -1,17 +1,23 @@
-//! The value of a file: what it holds of the contents, which are read once, when
-//! the value is made.
+//! The values of a file and of a directory: what each holds of the contents, which are
+//! read once, when the value is made.
 
 use std::hash::{Hash, Hasher};
 
 use crate::access::Form;
 use crate::diagnostic::Diagnostic;
 use crate::diagnostic::progress::Progress;
-use crate::file_format::{can_hold, is_read_from_contents, name_has_format, named_format};
+use crate::file_format::{FileFormat, can_hold, name_has_format, named_format};
 use crate::identity::Digest;
 use crate::ir::FieldType;
-use crate::ir::files::{FileFault, SECONDARY_FILES, list_faults};
+use crate::ir::files::{FileFault, SECONDARY_FILES, list_faults, secondary_name};
 use crate::problem::Problem;
 use crate::rules::Shown;
+
+mod directory;
+pub(crate) mod document;
+
+pub(crate) use directory::is_entry_path;
+pub use directory::{DirectoryEntry, DirectoryFault, OwnedDirectory};
 
 /// The name of a file and what identifies its contents.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,7 +40,7 @@ pub struct FileContents {
 pub struct OwnedFile {
     contents: FileContents,
     path: Option<Box<str>>,
-    format: Option<Box<str>>,
+    format: Option<FileFormat>,
     secondary_files: Box<[(Box<str>, FileContents)]>,
 }
 
@@ -63,7 +69,7 @@ impl OwnedFile {
     pub fn new(
         contents: FileContents,
         path: Option<Box<str>>,
-        format: Option<Box<str>>,
+        format: Option<FileFormat>,
         mut secondary_files: Vec<(Box<str>, FileContents)>,
     ) -> Result<OwnedFile, FileFault> {
         secondary_files.sort_by(|a, b| a.0.cmp(&b.0));
@@ -84,14 +90,14 @@ impl OwnedFile {
         &self.contents
     }
 
-    /// The absolute path; `None` for a value read from a document.
+    /// The absolute path; `None` for a value of another machine.
     pub fn path(&self) -> Option<&str> {
         self.path.as_deref()
     }
 
     /// The format that the first bytes state; `None` where they state none.
-    pub fn format(&self) -> Option<&str> {
-        self.format.as_deref()
+    pub fn format(&self) -> Option<FileFormat> {
+        self.format
     }
 
     /// The files beside it, each with its ending, in the order of the endings' bytes.
@@ -158,22 +164,22 @@ impl OwnedFile {
 
     /// Why the file is not of the format `wanted`, as a clause on its name.
     fn other_format(&self, wanted: &str) -> Option<String> {
-        let found = self.format();
-        if found == Some(wanted) {
+        let (found, own) = (self.format(), FileFormat::of_name(wanted));
+        if own.is_some() && found == own {
             return None;
         }
-        let by_contents = is_read_from_contents(wanted);
+        let by_contents = own.is_some();
         match found {
-            Some("gz") if wanted == "vcf.gz" => Some(
+            Some(FileFormat::Gz) if own == Some(FileFormat::VcfGz) => Some(
                 "which is not a VCF file compressed with `bgzip`, a program of HTSlib".to_string(),
             ),
             Some(f) if by_contents || !can_hold(f, wanted) => {
-                Some(format!("whose contents are in the format `{f}`"))
+                Some(format!("whose contents are in the format `{}`", f.name()))
             }
             None if by_contents => {
                 Some(format!("whose contents are not those of a `{wanted}` file"))
             }
-            _ if wanted.ends_with(".gz") && found != Some("gz") => {
+            _ if wanted.ends_with(".gz") && found != Some(FileFormat::Gz) => {
                 Some("which is not compressed with gzip".to_string())
             }
             _ if name_has_format(&self.contents.basename, wanted) => None,
@@ -192,7 +198,7 @@ impl OwnedFile {
         else {
             return None;
         };
-        if self.format() == Some(&**wanted) || self.fault(ty).is_some() {
+        if FileFormat::of_name(wanted).is_some() || self.fault(ty).is_some() {
             return None;
         }
         let text = format!(
@@ -210,7 +216,8 @@ impl OwnedFile {
         if self.format() == Some(named) {
             return None;
         }
-        let text = match self.format() {
+        let named = named.name();
+        let text = match self.format().map(FileFormat::name) {
             Some(f) => format!(
                 "The contents of `{basename}` are in the format `{f}`, not `{named}` as its name says; r8 takes the file as `{f}`."
             ),
@@ -240,18 +247,17 @@ pub(crate) fn not_a_file(ty: &FieldType, path: Option<&str>, found: Shown) -> Fo
     Form::type_mismatch(Problem::File(Box::new(expected)), Some(found))
 }
 
-/// `(name, ending) -> name`: the name of the secondary file `ending` of the file `name`:
-/// `s1.bam.bai` for `.bai` beside `s1.bam`, and `genome.dict` for `^.dict` beside
-/// `genome.fa`. Each `^` removes the last ending of the name, and a name without one
-/// stays whole.
-pub fn secondary_name(name: &str, ending: &str) -> String {
-    let added = ending.trim_start_matches('^');
-    let mut stem = name;
-    for _ in 0..ending.len() - added.len() {
-        // The point that begins the name of a hidden file starts no ending.
-        stem = (stem.rfind('.').filter(|&at| at > 0)).map_or(stem, |at| &stem[..at]);
-    }
-    format!("{stem}{added}")
+/// Whether `text` is the name of a file or a directory without a folder.
+pub(crate) fn is_basename(text: &str) -> bool {
+    !text.contains('/') && is_entry_path(text)
+}
+
+/// Whether `path` is absolute on the system of any host: from `/`, or on Windows from a
+/// drive (`C:\`) or a share (`\\`).
+pub(crate) fn is_absolute(path: &str) -> bool {
+    let is_drive =
+        matches!(path.as_bytes(), [d, b':', b'/' | b'\\', ..] if d.is_ascii_alphabetic());
+    (is_drive || path.starts_with('/') || path.starts_with(r"\\")) && !path.contains('\0')
 }
 
 /// What a value of a type of a file must be.
@@ -277,19 +283,21 @@ pub enum FileProblem {
     },
     /// A file of the format.
     Format(Box<str>),
+    /// A directory that holds each of these paths, which it lacks.
+    Entries(Vec<String>),
 }
 
 impl FileProblem {
     /// The value required, as a noun phrase. `is_hidden` leaves out the names, which the
     /// value gives.
     pub(crate) fn noun(&self, is_hidden: bool) -> String {
-        let quoted = |names: Vec<String>| {
+        let listed = |names: &[String]| {
             let names: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
+            crate::problem::and_list(&names)
+        };
+        let quoted = |names: Vec<String>| {
             let files = if names.len() == 1 { "file" } else { "files" };
-            format!(
-                "a file with its secondary {files} {}",
-                crate::problem::and_list(&names)
-            )
+            format!("a file with its secondary {files} {}", listed(&names))
         };
         match self {
             FileProblem::Value {
@@ -301,6 +309,7 @@ impl FileProblem {
             }
             FileProblem::SecondaryFiles { names, .. } => quoted(names.clone()),
             FileProblem::Format(format) => format!("a file in the format `{format}`"),
+            FileProblem::Entries(paths) => format!("a directory that contains {}", listed(paths)),
         }
     }
 
@@ -316,7 +325,8 @@ impl FileProblem {
                 *names = endings.iter().map(|e| e.to_string()).collect();
                 path.clear();
             }
-            FileProblem::Format(_) => {}
+            // The type states the format and the paths.
+            FileProblem::Format(_) | FileProblem::Entries(_) => {}
         }
     }
 
@@ -375,7 +385,7 @@ mod tests {
         OwnedFile::new(
             contents(name, "a"),
             path,
-            format.map(Into::into),
+            format.map(|f| FileFormat::of_name(f).unwrap()),
             beside.collect(),
         )
         .unwrap()
@@ -384,19 +394,6 @@ mod tests {
     fn ty(format: Option<&str>, beside: &[&str]) -> FieldType {
         let beside: Vec<String> = beside.iter().map(|e| e.to_string()).collect();
         crate::ir::build::file(format, beside).unwrap()
-    }
-
-    #[test]
-    fn a_secondary_file_has_the_name_of_its_ending() {
-        for (name, ending, beside) in [
-            ("s1.bam", ".bai", "s1.bam.bai"),
-            ("genome.fa", "^.dict", "genome.dict"),
-            ("genome.fa.gz", "^^.dict", "genome.dict"),
-            ("genome", "^.dict", "genome.dict"),
-            (".genome", "^.dict", ".genome.dict"),
-        ] {
-            assert_eq!(secondary_name(name, ending), beside);
-        }
     }
 
     #[test]
