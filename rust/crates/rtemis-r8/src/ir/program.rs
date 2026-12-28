@@ -80,6 +80,55 @@ pub struct Output {
     pub ty: FieldType,
 }
 
+/// What of a program reads a parameter or an earlier step.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProgramInput {
+    /// The standard input of the first program.
+    Stdin,
+    /// An argument.
+    Argument,
+    /// The environment variable of this name.
+    Variable(Box<str>),
+}
+
+impl ProgramInput {
+    /// Whether it takes a value of the type `ty`: a file for the standard
+    /// input; a text or a number for a variable; and for an argument one of
+    /// these, a directory, or a list of files as well. A missing value is none
+    /// of them, so that no option is taken.
+    pub(crate) fn takes(&self, ty: &FieldType) -> bool {
+        use FieldType as T;
+        let is_text = matches!(ty, T::Character(_) | T::Integer(_) | T::Double(_));
+        match self {
+            ProgramInput::Stdin => matches!(ty, T::File { .. }),
+            ProgramInput::Variable(_) => is_text,
+            ProgramInput::Argument => match ty {
+                T::File { .. } | T::Directory { .. } => true,
+                T::Vec { element, .. } => matches!(**element, T::File { .. }),
+                _ => is_text,
+            },
+        }
+    }
+
+    /// `(step, syntax) -> requirement`: what it must be.
+    pub(crate) fn requirement(&self, at: &str, s: &dyn Syntax) -> String {
+        match self {
+            ProgramInput::Stdin => format!(
+                "{} of `{}` in {at} must be a file",
+                s.name("stdin"),
+                s.call(&call("R8::program", &[]))
+            ),
+            ProgramInput::Argument => format!(
+                "each argument of a program in {at} must be a text, a number, a file, a directory, or a list of files"
+            ),
+            ProgramInput::Variable(name) => format!(
+                "the variable {} of a program in {at} must be a text or a number",
+                s.name(name)
+            ),
+        }
+    }
+}
+
 impl ProgramStep {
     /// The byte that states which further members the step holds, in its form
     /// and in its record. It is 0, and a reader refuses every other value, so
@@ -87,17 +136,21 @@ impl ProgramStep {
     pub const FLAGS: u8 = 0;
 
     /// The parameters and the earlier steps that the step reads, each with the
-    /// place of the path below the step.
-    pub fn sources(&self) -> Vec<(String, &FieldPath)> {
-        let mut out: Vec<(String, &FieldPath)> =
-            (self.stdin.iter()).map(|p| ("/stdin".into(), p)).collect();
+    /// place of the path below the step and what reads it.
+    pub fn sources(&self) -> Vec<(String, ProgramInput, &FieldPath)> {
+        let stdin = self.stdin.iter();
+        let mut out: Vec<_> = stdin
+            .map(|p| ("/stdin".to_string(), ProgramInput::Stdin, p))
+            .collect();
         for (i, c) in self.commands.iter().enumerate() {
-            let args = c.args.iter().enumerate().map(|(j, a)| ("args", j, a));
-            let env = (c.env.iter().enumerate()).map(|(j, (_, a))| ("env", j, a));
-            for (member, j, a) in args.chain(env) {
+            let args =
+                (c.args.iter().enumerate()).map(|(j, a)| ("args", j, ProgramInput::Argument, a));
+            let env = (c.env.iter().enumerate())
+                .map(|(j, (name, a))| ("env", j, ProgramInput::Variable(name.clone()), a));
+            for (member, j, input, a) in args.chain(env) {
                 if let ProgramArgument::Source(p) = a {
                     let at = place_of_argument(member, j);
-                    out.push((format!("/commands/{i}{at}/path"), p));
+                    out.push((format!("/commands/{i}{at}/path"), input, p));
                 }
             }
         }
@@ -397,7 +450,7 @@ impl NoArgument {
         let text = |t: &str| string_literal(s, t);
         let (found, fix) = match self {
             NoArgument::Joined => (
-                "an expression that joins several",
+                "an expression that joins several values",
                 "give an option and its value as two arguments; where the program takes only the two joined, start it in a script that joins them".to_string(),
             ),
             NoArgument::Several => (
@@ -495,8 +548,9 @@ impl ProgramFault {
                 )
             }
             F::OutputType { printed: true } => format!(
-                "what a program of {at} prints must be kept in one file, not in a directory or a file with {}; leave them out",
-                s.name("secondary_files")
+                "what a program of {at} prints must be kept in one file, not in a directory or a file with {0}; use {1} without {0}",
+                s.name("secondary_files"),
+                word("R8::output_file")
             ),
             F::OutputType { printed: false } => {
                 format!("a result of {at} must be a file or a directory")

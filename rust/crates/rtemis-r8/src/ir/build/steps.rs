@@ -17,8 +17,9 @@ use crate::ir::check::{DeclError, value_type_problems, workflow_constant_error};
 use crate::ir::fit::{Connection, connection, items};
 use crate::ir::{
     Action, Argument, Branch, CalcDef, Callee, Constant, FieldPath, FieldType, IrDocument,
-    LiteralRef, StepCall, StepValue, WorkflowDef,
+    LiteralRef, Output, ProgramInput, StepCall, StepValue, WorkflowDef,
 };
+use crate::name::Name;
 use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
 use crate::validate::{RuleCache, validate_field_access};
@@ -207,8 +208,11 @@ impl<'a> Steps<'a> {
                 return;
             }
             Action::Program(program) => {
-                for (at, p) in program.sources() {
-                    self.fields(i, p, &format!("{path}{at}"));
+                for (at, input, p) in program.sources() {
+                    let path = format!("{path}{at}");
+                    if self.fields(i, p, &path) {
+                        self.program_input(i, input, p, &path);
+                    }
                 }
                 return;
             }
@@ -292,12 +296,61 @@ impl<'a> Steps<'a> {
         }
     }
 
-    /// Refuses the first name of `p` after a parameter or a step that is no field
-    /// and no column of the value before it; whether each is one, or may be.
+    /// Refuses the value of `p` where its type is none that `input` takes.
+    fn program_input(&mut self, i: usize, input: ProgramInput, p: &'a FieldPath, path: &str) {
+        let never = |side: &Side<'a>| side.ty.as_ref().is_some_and(|t| !input.takes(t));
+        if let Some(given) = self.misfit(Some(i), p, never) {
+            let (at, given) = (self.at(i), Box::new(given));
+            self.faults
+                .push(path, Fault::ProgramInput { at, input, given });
+        }
+    }
+
+    /// The results by name that the value of `p` is, for the step `reader` or
+    /// the workflow's result, by the sides that [`Steps::misfit`] refuses.
+    fn results(&self, reader: Option<usize>, p: &FieldPath) -> Option<&'a [(Name, Output)]> {
+        let sides = self.facts.source(p).sides;
+        let all = sides.iter().all(|s| s.results.is_some());
+        let conditional =
+            reader.is_some_and(|i| matches!(self.def.steps[i].value, StepValue::If { .. }));
+        (sides.iter().find_map(|s| s.results)).filter(|_| all || !conditional)
+    }
+
+    /// Refuses the results `outputs` of the step that `p` names, of which the
+    /// step `reader`, or the workflow's result, reads `name` or the whole.
+    fn no_result(
+        &mut self,
+        reader: Option<usize>,
+        p: &FieldPath,
+        outputs: &[(Name, Output)],
+        name: Option<&str>,
+        path: &str,
+    ) {
+        let fault = Fault::Results {
+            at: reader.map(|i| self.at(i)),
+            step: p.first().to_string(),
+            name: name.map(String::from),
+            names: outputs.iter().map(|(l, _)| l.to_string()).collect(),
+        };
+        self.faults.push(path, fault);
+    }
+
+    /// Refuses the first name of `p` after a parameter or a step that is no
+    /// field, no column, and no result of the value before it, and several
+    /// results read as one value; whether neither is so, or may be.
     fn fields(&mut self, i: usize, p: &'a FieldPath, path: &str) -> bool {
-        for n in 1..p.names().len() {
-            let name = p.names()[n].to_string();
+        for n in 1..=p.names().len() {
             let of = p.first_names(n);
+            let next = p.names().get(n).map(|n| &**n);
+            if let Some(outputs) = self.results(Some(i), &of)
+                && !(outputs.iter()).any(|(label, _)| Some(label.as_str()) == next)
+            {
+                self.no_result(Some(i), p, outputs, next, path);
+                return false;
+            }
+            let Some(name) = next.map(str::to_string) else {
+                break;
+            };
             let lacks = |s: &Side<'a>| self.facts.without(s, &name).is_some();
             let Some(given) = self.misfit(Some(i), &of, lacks) else {
                 continue;
@@ -327,8 +380,16 @@ impl<'a> Steps<'a> {
         }
     }
 
-    /// Refuses a last step whose value never satisfies the `return_type`.
+    /// Refuses a last step of several results, and one whose value never
+    /// satisfies the `return_type`.
     fn result(&mut self, path: &str) {
+        let last = self.def.steps.last().map(|s| s.name.as_str());
+        if let Some(own) = last.and_then(|n| FieldPath::new(&[n]).ok())
+            && let Some(outputs) = self.results(None, &own)
+        {
+            let path = format!("{path}/steps/{}", self.def.steps.len() - 1);
+            return self.no_result(None, &own, outputs, None, &path);
+        }
         let (Some(want), Some(last)) = (&self.def.return_type, self.def.steps.last()) else {
             return;
         };
@@ -442,7 +503,7 @@ impl<'a> Steps<'a> {
                 for (below, o) in program.outputs() {
                     self.ty(i, &o.ty, &format!("{path}{below}/type"));
                 }
-                for (below, p) in program.sources() {
+                for (below, _, p) in program.sources() {
                     self.source(i, p, &format!("{path}{below}"));
                 }
             }

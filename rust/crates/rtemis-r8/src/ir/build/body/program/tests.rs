@@ -109,7 +109,7 @@ fn an_argument_is_one_value() {
     };
     let must = "each argument of a program in step `x` must be one text, one number, one file, or one directory, not ";
     let joined = format!(
-        "{must}an expression that joins several; give an option and its value as two arguments; where the program takes only the two joined, start it in a script that joins them"
+        "{must}an expression that joins several values; give an option and its value as two arguments; where the program takes only the two joined, start it in a script that joins them"
     );
     assert_eq!(
         with_item("", call("paste0", Found::Plain(vec![]), vec![])),
@@ -313,7 +313,7 @@ fn a_program_gets_variables() {
     let plus = Form::Other(OtherForm::Operator("+".into()));
     assert_eq!(
         fault(of("env", list(vec![("A", plus, "a + b")])), value),
-        "the variable `A` of a program in step `x` must be one text or one number, not an expression that joins several; write the text itself, or give a parameter that holds it"
+        "the variable `A` of a program in step `x` must be one text or one number, not an expression that joins several values; write the text itself, or give a parameter that holds it"
     );
     let text = one(
         &step(of("env", Form::Constant(4))),

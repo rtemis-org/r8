@@ -536,7 +536,7 @@ impl<'a> Reader<'a> {
         let names = (program.commands.iter())
             .map(|c| self.word("R8::program", &string_literal(self.s, &c.program)));
         let mut reads = Vec::new();
-        for (_, p) in program.sources() {
+        for (_, _, p) in program.sources() {
             add(&mut reads, self.read(p));
         }
         Source {

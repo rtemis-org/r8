@@ -8,7 +8,7 @@ use crate::diagnostic::relations::{Relation, Unmatched, unmatched_received};
 use crate::diagnostic::{Received, Refusal};
 use crate::ir::decl_error::name_sentence;
 use crate::ir::program::example_program;
-use crate::ir::{FieldType, ProgramFault};
+use crate::ir::{FieldType, ProgramFault, ProgramInput};
 use crate::name::{Name, NameError, QualifiedName, nearest, nearest_clause};
 use crate::problem::{Syntax, and_list, listed_names, or_list};
 use crate::rules::TypeLookup;
@@ -485,6 +485,21 @@ pub(crate) enum BodyFault {
         names: Vec<String>,
         is_table: bool,
     },
+    /// A value for `input` of a program whose type is none that it takes.
+    ProgramInput {
+        at: Place,
+        input: ProgramInput,
+        given: Box<Given>,
+    },
+    /// The results `names` of `step`, of which the step `at` reads `name`,
+    /// which is none of them, or the whole; without `at`, the workflow's own
+    /// result.
+    Results {
+        at: Option<Place>,
+        step: String,
+        name: Option<String>,
+        names: Vec<String>,
+    },
     /// A constant for `param` of `function` that no declaration holds.
     Constant {
         at: Place,
@@ -807,8 +822,9 @@ impl BodyFault {
             | B::ItemUnnamed { .. }
             | B::Columns { .. }
             | B::TypeUndeclared { .. } => "workflow_argument",
-            B::Source { .. } | B::Field { .. } => "workflow_source",
-            B::Mismatch { .. } => "workflow_type_mismatch",
+            B::Results { at: None, .. } => "workflow_result",
+            B::Source { .. } | B::Field { .. } | B::Results { .. } => "workflow_source",
+            B::Mismatch { .. } | B::ProgramInput { .. } => "workflow_type_mismatch",
             B::Result { .. } => "workflow_result",
             B::ListHolds { .. }
             | B::Constant { .. }
@@ -1095,6 +1111,61 @@ impl BodyFault {
                     type_words(takes, s),
                     given.fix(takes, s)
                 )
+            }
+            B::ProgramInput { at, input, given } => {
+                let fix = match &given.ty {
+                    FieldType::Option { .. } => {
+                        "a program takes no missing value, so give a value that is never missing"
+                    }
+                    _ => "give another value, or add a step that converts it",
+                };
+                format!(
+                    "{}, not {}, which {}; {fix}",
+                    input.requirement(&at.text(s), s),
+                    type_words(&given.ty, s),
+                    given.giver(s)
+                )
+            }
+            B::Results {
+                at,
+                step,
+                name,
+                names,
+            } => {
+                let first = names.first().map_or("name", String::as_str);
+                let one = s.call(&member(variable(step), first));
+                let results = and_list(&listed_names(names, s));
+                let shown = s.name(step);
+                match (at, name) {
+                    (None, _) => {
+                        let field = |n: &String| (n.clone(), member(variable(step), n));
+                        let code = CallExpr::Call {
+                            function: "Results".to_string(),
+                            arguments: names.iter().map(field).collect(),
+                        };
+                        let such = short(s.call_line(&code))
+                            .map_or(String::new(), |c| format!(", such as `{c}`"));
+                        format!(
+                            "the workflow must give one value, not the results {results} of its last step, {shown}; declare a struct with a field for each result, and add a last step that makes a value of it{such}, or give one directory, with {}",
+                            called("R8::output_directory", s)
+                        )
+                    }
+                    (Some(at), None) => format!(
+                        "{} must read one result of step {shown}, such as `{one}`, not the whole step, which gives {results}",
+                        at.text(s)
+                    ),
+                    (Some(at), Some(name)) => {
+                        let near = nearest(name, names.iter().map(String::as_str))
+                            .map_or(String::new(), |n| {
+                                format!("; use {}, {}", s.name(n), nearest_clause(name, n))
+                            });
+                        format!(
+                            "{} must read a result that step {shown} has, not {}: {shown} gives {results}{near}",
+                            at.text(s),
+                            s.name(name)
+                        )
+                    }
+                }
             }
             B::Result { takes, given } => {
                 let returns = s.name("return_type");
