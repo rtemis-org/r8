@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 117 files of 1625 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 117 files of 1620 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -85,7 +85,7 @@ What each feature does, in 117 files of 1625 tests. The runtime has its own test
 | `test-171-r8d.R` | The R8 data file, `.r8d`, of a table: `r8write()` and `r8read()`. | 15 |
 | `test-172-r8d-corpus.R` | The cases of the operation `r8d_read` of the conformance corpus (`conformance/r8d/read.json`), which the crate's tests run too: the bytes of a file, read by `r8read()`, refused with the case's code, or read as a value of the case's type, which writes again and reads back identical, and of a table, of the case's rows and cells. The types of the corpus are not registered, so each value has the declarations that its file holds. A source package has no corpus, so the test skips outside the repository. | 1 |
 | `test-173-r8d-values.R` | The R8 data file, `.r8d`, of a value of a struct or an enum: `r8write()` and `r8read()` of every field type. | 14 |
-| `test-174-descriptor.R` | A table's descriptor, for a package that writes and reads the cells of a table in a file of another form: `.descriptor()`, `.descriptor_type()`, and `.descriptor_value()`, and the record of a large key, which the writer raises by `.raise_record()`. Then the cases of the operations `descriptor_write` and `descriptor_read` of the conformance corpus (`conformance/r8d/descriptor.json`), which the crate's tests run too. A source package has no corpus, so those tests skip outside the repository. | 9 |
+| `test-174-descriptor.R` | A table's descriptor, which `r8write_table()` writes (`.descriptor()`), and the record of a large key, which it raises by `r8_raise()`. Then the cases of the operation `descriptor_write` of the conformance corpus (`conformance/r8d/descriptor.json`), which the crate's tests run too. A source package has no corpus, so that test skips outside the repository. | 3 |
 | `test-175-each.R` | Columns selected by `each()`, the names of the columns that an entry computes, `calcs()`, and the refusals of `r8summarize()`, `r8set()`, and `r8map()` over entries. The core resolves each selection; the conformance corpus (`conformance/summarize/summarize.json`) has the cases of every host. | 21 |
 | `test-176-shared-names.R` | The names that R8 shares with other packages: none of base R or of a recommended package, read from each package's NAMESPACE file without loading it, and each name of the section "Names shared with other packages" of `?R8` an export of R8. | 3 |
 | `test-177-missing-values.R` | The missing value of an atomic type with `na = TRUE`: R's typed `NA`, which R's logical `NA` gives for every atomic type, at one value, in a vector, and in a column, on every path that a value enters and leaves by. | 17 |
@@ -120,7 +120,7 @@ What each feature does, in 117 files of 1625 tests. The runtime has its own test
 | `test-817-texts.R` | The original texts of the cells that did not read as written: `keep_text_in`. | 7 |
 | `test-818-calls.R` | An error of a function of table files names the user's call of the function that refused, and the calls that a message writes read back with R's parser. | 3 |
 | `test-819-civil.R` | Date-times without an offset: civil date-times without `time_zone`, and the instants at which the clocks of its zone show them with it. | 5 |
-| `test-820-descriptor.R` | A table's descriptor: `r8write_table(descriptor = TRUE)` writes it under the key `r8` of a Parquet file and beside a CSV or TSV file, as `<file>.r8h`, and `r8read_table()` reads the value it describes, identical to the value written; cells other than those it describes, and an option of a read of the cells, are refused. | 12 |
+| `test-820-descriptor.R` | A table's descriptor: `r8write_table(descriptor = TRUE)` writes it under the key `r8` of a Parquet file and beside a CSV or TSV file, as `<file>.r8h`, and `r8read_table()` reads the value it describes, identical to the value written; cells other than those it describes, and an option of a read of the cells, are refused. | 13 |
 | `test-821-keyword-parameters.R` | Keyword-only parameters of the functions of table files. `test-180-keyword-parameters.R` checks every export of R8. | 1 |
 | `test-822-memory.R` | The memory of a read: each read states the memory it needs, from the file's size and metadata, from the rows that the line ends bound, and from the vectors of the result, and is refused with `read_memory` above the setting `memory_limit`; above half of it, the read signals `memory_share`. | 3 |
 | `test-823-read-filter.R` | `r8read_table(filter = )` reads the rows of a file where a rule is true: the value that r8filter() gives of the whole table, of a CSV and of a Parquet file. | 11 |
