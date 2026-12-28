@@ -1,6 +1,7 @@
 //! The types of what R8's functions give: the changes of a dry run, the record
 //! of an error, the reports of a check and of a file, the columns of a table,
-//! the settings, and the styles of text.
+//! the settings, the styles of text, and the record of a workflow run, which
+//! [`crate::value::workflow_run`] declares.
 
 use std::collections::BTreeMap;
 
@@ -23,6 +24,9 @@ pub(super) fn declare(own: &mut Own) {
     diagnostic(own);
     changes(own);
     settings(own);
+    for def in crate::value::workflow_run::declarations() {
+        own.put_type(def);
+    }
 }
 
 fn text() -> FieldType {
