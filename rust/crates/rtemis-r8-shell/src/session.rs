@@ -27,6 +27,7 @@ use rtemis_r8_parser::{
 use crate::block::Block;
 use crate::calculation::{calculate, marked_names, needless_mark};
 use crate::call::FUNCTIONS;
+use crate::command::RERUN_ALL;
 use crate::highlight::{Highlight, highlight_tokens};
 use crate::known::KnownFiles;
 use crate::log::{FileUse, Log};
@@ -138,6 +139,9 @@ pub struct Session {
     pub(crate) is_of_file: bool,
     /// The file whose statements the session runs, by its absolute path.
     pub(crate) script: Option<PathBuf>,
+    /// Whether the text that runs asked for each step of its workflows again
+    /// ([`Session::rerun_all()`]).
+    pub(crate) is_rerun: bool,
     /// The names that the script beside the session binds, each with its first line there,
     /// from 1 ([`Session::set_script_names()`]).
     pub(crate) script_names: Vec<(Box<str>, usize)>,
@@ -210,6 +214,7 @@ impl Session {
             removed: Vec::new(),
             is_of_file: false,
             script: None,
+            is_rerun: false,
             script_names: Vec::new(),
             plots: false,
             title: None,
@@ -336,6 +341,20 @@ impl Session {
     /// so a text with a syntax error runs none. A statement that fails binds no
     /// name and ends the run; the statements before it stay as they ran.
     pub fn run(&mut self, text: &str, sink: &mut dyn Sink) -> Result<(), Box<Failure>> {
+        self.is_rerun = false;
+        self.statements(text, sink)
+    }
+
+    /// Runs the statement of `text`, a command [`crate::Command::RerunAll`], as
+    /// [`Session::run()`] does, and each step of its workflows runs again. The places that
+    /// `sink` gets are those in `text`.
+    pub fn rerun_all(&mut self, text: &str, sink: &mut dyn Sink) -> Result<(), Box<Failure>> {
+        let blank = " ".repeat(RERUN_ALL.len());
+        self.is_rerun = true;
+        self.statements(&text.replacen(RERUN_ALL, &blank, 1), sink)
+    }
+
+    fn statements(&mut self, text: &str, sink: &mut dyn Sink) -> Result<(), Box<Failure>> {
         let script = parse(text).map_err(|e| Box::new(self.syntax_failure(&e, text)))?;
         for s in script.statements() {
             let at = s.span();

@@ -202,6 +202,66 @@ sorted(File("reads.r8"))
     std::fs::remove_dir_all(&directory).expect("the directory");
 }
 
+/// A later run takes the result of an equal step. Where the program has changed, r8 needs an
+/// answer or an option, and `--rerun-all` asks nothing.
+#[cfg(unix)]
+#[test]
+fn a_script_runs_a_step_again_by_an_option() {
+    use std::os::unix::fs::PermissionsExt;
+    let directory = std::env::temp_dir().join(format!("r8-again-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let tool = directory.join("r8made");
+    let write_tool = |word: &str| {
+        std::fs::write(&tool, format!("#!/bin/sh\necho {word}\n")).expect("a program");
+        let mode = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(&tool, mode).expect("a program");
+    };
+    let script = "1\nworkflow made() -> File { program(\"r8made\", [], stdout = output_file(\"s.txt\")) }\nmade()\n";
+    std::fs::write(directory.join("a.r8"), script).expect("a file");
+    let run = |options: &[&str]| {
+        let mut r8 = Command::new(env!("CARGO_BIN_EXE_r8"));
+        r8.arg("--allow-programs").args(options).arg("a.r8");
+        r8.current_dir(&directory);
+        r8.env("R8_DATA_DIR", directory.join("data"));
+        r8.env("PATH", format!("{}:/usr/bin:/bin", directory.display()));
+        let ran = given(&mut r8, "");
+        (ran.status.code(), text(&ran.stderr).to_string())
+    };
+    let is_reused = |told: &str| told.contains("not started again, since r8 has its result");
+    write_tool("one");
+    assert!(run(&[]).1.contains("completed in "));
+    let (code, told) = run(&[]);
+    assert!(code == Some(0) && is_reused(&told), "{told}");
+    let (code, told) = run(&["--rerun-all"]);
+    assert!(code == Some(0) && !is_reused(&told), "{told}");
+
+    write_tool("two");
+    let (code, told) = run(&[]);
+    assert_eq!(code, Some(2), "{told}");
+    assert!(told.contains("[programs_changed]"), "{told}");
+    assert!(told.contains("`r8 --on-code-change=rerun a.r8`"), "{told}");
+    let (code, told) = run(&["--on-code-change=keep"]);
+    assert_eq!(code, Some(0), "{told}");
+    let kept = "not started again, although its program `r8made` changed; its result is from";
+    assert!(told.contains(kept), "{told}");
+    let (code, told) = run(&["--on-code-change=rerun"]);
+    assert_eq!(code, Some(0), "{told}");
+    assert!(told.contains("runs again, since its program "), "{told}");
+    assert!(is_reused(&run(&[]).1));
+
+    std::fs::remove_dir_all(&directory).expect("the directory");
+    for wrong in [
+        &["--on-code-change=no", "a.r8"][..],
+        &["--on-code-change", "keep", "a.r8"],
+        &["--rerun-all", "lint", "a.r8"],
+    ] {
+        assert!(
+            text(&r8(wrong, "").stderr).starts_with("Usage: "),
+            "{wrong:?}"
+        );
+    }
+}
+
 fn text(bytes: &[u8]) -> &str {
     std::str::from_utf8(bytes).expect("UTF-8")
 }

@@ -10,19 +10,23 @@ use crate::session::SYNTAX;
 use crate::{FunctionHelp, HelpText, Session};
 
 /// The commands that begin with `:`.
-const COMMANDS: [&str; 11] = [
+const COMMANDS: [&str; 12] = [
     ":help",
     ":values",
     ":view",
     ":log",
     ":save",
     ":run",
+    RERUN_ALL,
     ":hash",
     ":title",
     ":reset",
     ":distributions",
     ":quit",
 ];
+
+/// The command before a statement whose workflows run each step again.
+pub(crate) const RERUN_ALL: &str = ":rerun-all";
 
 /// A command, which is no statement.
 ///
@@ -52,6 +56,9 @@ pub enum Command<'a> {
     Save(&'a str),
     /// `:run clean.r8`: runs the statements of a file.
     Run(&'a str),
+    /// `:rerun-all bam = align(reads)`: runs the statement, and each step of its workflows
+    /// again, by [`Session::rerun_all()`].
+    RerunAll(&'a str),
     /// `:hash clean.r8`: records a file as it is.
     Hash(&'a str),
     /// `:title Cleaning of the labs`: the title of the session, which [`Session::set_title()`]
@@ -92,6 +99,7 @@ impl<'a> Command<'a> {
             ":view" => Command::View(arguments),
             ":save" => Command::Save(arguments),
             ":run" => Command::Run(arguments),
+            RERUN_ALL => Command::RerunAll(arguments),
             ":hash" => Command::Hash(arguments),
             ":distributions" => Command::Distributions(arguments),
             ":title" => Command::Title(arguments),
@@ -128,6 +136,12 @@ impl<'a> Command<'a> {
                 ))
             }
             Command::Unknown(text) => Err(unknown(text)),
+            Command::RerunAll(text) if text.is_empty() || Command::of(text).is_some() => {
+                Err(format!(
+                    "`{RERUN_ALL}` must stand before a statement.\n  \
+                     Suggestion: write `{RERUN_ALL} x = f(a)`, where `f` is a workflow"
+                ))
+            }
             _ => return None,
         })
     }
@@ -157,6 +171,7 @@ impl Command<'_> {
             Command::Log => ":log",
             Command::Save(_) => ":save",
             Command::Run(_) => ":run",
+            Command::RerunAll(_) => RERUN_ALL,
             Command::Hash(_) => ":hash",
             Command::Title(_) => ":title",
             Command::Distributions(_) => ":distributions",
@@ -182,7 +197,8 @@ fn unknown(text: &str) -> String {
         // The topic, the table, the name of the file, the title, or the state stands after
         // these.
         Some(
-            near @ (":help" | ":run" | ":hash" | ":save" | ":title" | ":view" | ":distributions"),
+            near @ (":help" | ":run" | RERUN_ALL | ":hash" | ":save" | ":title" | ":view"
+            | ":distributions"),
         ) => {
             format!("write `{}`", text.replacen(name, near, 1))
         }
@@ -245,6 +261,7 @@ mod tests {
             (":run", Some(Command::Run(""))),
             (":run\ta.r8", Some(Command::Run("a.r8"))),
             (":hash a.r8", Some(Command::Hash("a.r8"))),
+            (":rerun-all x = f(a)", Some(Command::RerunAll("x = f(a)"))),
             (":distributions", Some(Command::Distributions(""))),
             (":distributions on", Some(Command::Distributions("on"))),
             (":quit", Some(Command::Quit)),
@@ -286,7 +303,7 @@ mod tests {
             ),
             (
                 ":plot",
-                "write `:help`, `:values`, `:view`, `:log`, `:save`, `:run`, `:hash`, `:title`, `:reset`, `:distributions`, or `:quit`",
+                "write `:help`, `:values`, `:view`, `:log`, `:save`, `:run`, `:rerun-all`, `:hash`, `:title`, `:reset`, `:distributions`, or `:quit`",
             ),
         ] {
             let command = Command::of(text).expect(text);

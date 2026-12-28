@@ -1,5 +1,7 @@
 use std::fs;
 
+use rtemis_r8::consent::ChangedProgram;
+
 use super::*;
 use crate::{Output, Transcript, Value as Held};
 
@@ -9,6 +11,7 @@ struct Asked {
     answer: Option<bool>,
     questions: Vec<String>,
     told: Transcript,
+    on_change: Option<ChangeAnswer>,
 }
 
 impl Sink for Asked {
@@ -24,6 +27,10 @@ impl Sink for Asked {
     fn ask(&mut self, text: &str) -> Option<bool> {
         self.questions.push(text.into());
         self.answer
+    }
+    fn ask_change(&mut self, text: &str) -> ChangeAnswer {
+        self.questions.push(text.into());
+        self.on_change.unwrap_or(ChangeAnswer::NoTerminal)
     }
 }
 
@@ -142,7 +149,7 @@ fn a_script_asks_once_and_keeps_a_yes() {
                 ended.starts_with(
                     "`sorted` starts 1 program that you have not allowed. [programs_not_allowed]\n"
                 ) && ended.ends_with(
-                    "run it once in a terminal, where r8 asks whether it may start them; or allow them for this run alone with `r8 --allow-programs reads.r8`"
+                    "run this code once in a terminal, where r8 asks whether it may start them; or allow them for this run alone with `r8 --allow-programs reads.r8`"
                 ),
                 "{ended}"
             ),
@@ -279,4 +286,51 @@ fn the_place_is_the_script_or_the_folder_of_the_session() {
         here.display()
     );
     assert!(told.ends_with(&hint), "{told}");
+}
+
+/// A changed program is asked about once for the run, unless an option answers.
+#[test]
+fn a_changed_program_needs_an_answer() {
+    let name = |text| rtemis_r8::name::Name::new(text).expect("a name");
+    let of = QualifiedName {
+        namespace: name("session"),
+        name: name("align"),
+    };
+    let digest = |text: &str| rtemis_r8::identity::Digest::of(text.as_bytes());
+    let mut request = ConsentRequest::default();
+    let mut session = Session::new();
+    let ask = |session: &Session, request: &ConsentRequest, on_change| {
+        let mut sink = Asked {
+            on_change,
+            ..Asked::default()
+        };
+        let answer = session.on_code_change(request, &of, &mut sink);
+        let answer = answer.map_err(|e| message_text(&e));
+        (answer, sink.questions.len())
+    };
+    assert_eq!(ask(&session, &request, None), (Ok(None), 0));
+    request.changed = vec![ChangedProgram {
+        workflow: of.clone(),
+        step: name("sorted"),
+        program: "samtools".into(),
+        path: "/opt/samtools".into(),
+        before: digest("a").to_string(),
+        now: digest("b").to_string(),
+        run: "r-1".into(),
+        elapsed: Some(720.0),
+    }];
+    let keep = Some(OnCodeChange::Keep);
+    let given = keep.map(ChangeAnswer::Given);
+    assert_eq!(ask(&session, &request, given), (Ok(keep), 1));
+    let (ended, _) = ask(&session, &request, Some(ChangeAnswer::Ended));
+    assert_eq!(
+        ended.expect_err("no answer"),
+        "You chose neither `rerun` nor `keep`, so r8 did not start `align`. [programs_changed]\n  \
+         Suggestion: to run `align`, call it again, and answer `rerun` or `keep` when r8 asks"
+    );
+    let (refused, _) = ask(&session, &request, None);
+    let refused = refused.expect_err("no terminal");
+    assert!(refused.contains("write `:rerun-all` before"), "{refused}");
+    session.programs.options.on_code_change = keep;
+    assert_eq!(ask(&session, &request, None), (Ok(keep), 0));
 }

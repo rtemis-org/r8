@@ -9,10 +9,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
-use rtemis_r8::consent::{OnCodeChange, programs_declined};
+use rtemis_r8::consent::programs_declined;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::workflow_step::{StepCause, StepError};
-use rtemis_r8::diagnostic::workflow_step::{run_folder, step_ended, step_running_text};
+use rtemis_r8::diagnostic::workflow_step::{run_folder, step_ended, step_rerun, step_running_text};
 use rtemis_r8::ir::Logic;
 use rtemis_r8::name::Name;
 use rtemis_r8::progress::ReadLine;
@@ -84,7 +84,7 @@ impl Session {
             environment: std::env::vars_os().collect(),
             docs: Arc::clone(&self.declarations),
             zone: user_zone(),
-            rerun_all: false,
+            rerun_all: self.programs.options.rerun_all || self.is_rerun,
         };
         let prepared = prepare(call, &mut **hashes, report);
         drop(line);
@@ -97,10 +97,11 @@ impl Session {
             NotStarted::Refused(error) => refused(*error),
         })?;
 
+        let on_code_change = self.on_code_change(&request, &name, &mut *run.sink);
+        let on_code_change = on_code_change.map_err(|error| refused(*error))?;
+
         // The run takes the hashes, and gives them back at its end.
         let lent = std::mem::replace(&mut *hashes, Box::new(SessionHashes::default()));
-        // A step whose program has changed since its kept result runs again.
-        let on_code_change = Some(OnCodeChange::Rerun);
         let started = match prepared.start(consent, on_code_change, lent) {
             Ok(started) => started,
             Err(e) => {
@@ -130,7 +131,17 @@ impl Session {
             &mut |event| {
                 let (sink, running) = &mut *told.borrow_mut();
                 match event {
-                    Event::StepStarted { step, position, .. } => {
+                    Event::StepStarted {
+                        step,
+                        position,
+                        reason,
+                    } => {
+                        if let Some(reason) = &reason {
+                            let reason = reason.text(SYNTAX);
+                            let number = position + 1;
+                            let message = step_rerun(step.as_str(), &reason, number, steps);
+                            sink.message(&message, place);
+                        }
                         let start = Instant::now();
                         *running = Some(Running {
                             step: step.clone(),
@@ -316,7 +327,9 @@ mod tests {
         ran(&mut session, &text, &mut sink).unwrap_or_else(|f| panic!("{}", f.error.headline));
         let said = sink.told.text();
         for line in [
-            &*format!("Step 1 of 3, `sorted`: r8 used the result of run `{run}` again.\n"),
+            &*format!(
+                "Step 1 of 3, `sorted`: not started again, since r8 has its result from the earlier run `{run}`.\n"
+            ),
             "Step 3 of 3, `result`: completed.\n",
             "s.txt",
         ] {
@@ -373,6 +386,35 @@ mod tests {
         assert!(session.get("x").is_none());
         let held = format!("{:?}", session.hashes);
         assert!(held.contains("/sleep"), "{held}");
+    }
+
+    /// `:rerun-all` holds for its statement alone, whose text the log keeps.
+    #[test]
+    fn a_statement_runs_each_step_again_on_request() {
+        let place = Folder::new("workflow-rerun");
+        let mut session = session(&place);
+        let mut say = |text: &str| {
+            let mut sink = Answers {
+                is_allowed: true,
+                ..Answers::default()
+            };
+            let ran = match text.starts_with(':') {
+                true => session.rerun_all(text, &mut sink),
+                false => session.run(text, &mut sink),
+            };
+            ran.unwrap_or_else(|f| panic!("{}", f.error.headline));
+            sink.told.text().matches("not started again").count()
+        };
+        let call = format!(
+            "x = ordered(File({:?}), is_first = true)",
+            place.file("a.csv")
+        );
+        assert_eq!(say(&call), 0);
+        assert_eq!(say(&call), 2);
+        assert_eq!(say(&format!(":rerun-all {call}")), 0);
+        assert_eq!(say(&call), 2);
+        let entries = session.log().entries();
+        assert!(entries.iter().skip(1).all(|e| e.text() == call));
     }
 
     /// A workflow that a file declares runs at the prompt after `:run`.

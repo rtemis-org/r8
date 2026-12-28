@@ -1,12 +1,13 @@
-//! The questions at a terminal: before a run of a script that differs from its record, and
-//! before the start of programs that the user has not allowed.
+//! The questions at a terminal: before a run of a script that differs from its record, before
+//! the start of programs that the user has not allowed, and before a run whose programs have
+//! changed since their kept results.
 
 use std::borrow::Cow;
 use std::io::{self, IsTerminal, Write};
 
 use reedline::{Prompt, PromptEditMode, PromptHistorySearch, Reedline, Signal};
-use rtemis_r8::consent;
-use rtemis_r8_shell::ChangedScript;
+use rtemis_r8::consent::{self, OnCodeChange};
+use rtemis_r8_shell::{ChangeAnswer, ChangedScript};
 
 use crate::interrupt::while_waiting;
 use crate::print_message;
@@ -47,6 +48,21 @@ pub fn start(text: &str) -> bool {
             Some("yes") => return true,
             Some("no") | None => return false,
             Some(_) => print_message("The answer must be `yes` or `no`."),
+        }
+    }
+}
+
+/// `text -> answer`: shows `text`, which lists changed programs, and asks whether their steps
+/// run again. Ctrl-C and the end of the input end the question.
+pub fn change(text: &str) -> ChangeAnswer {
+    print_message(text);
+    loop {
+        let Some(answer) = answer(OnCodeChange::QUESTION) else {
+            return ChangeAnswer::Ended;
+        };
+        match OnCodeChange::of(answer.trim()) {
+            Some(answer) => return ChangeAnswer::Given(answer),
+            None => print_message(OnCodeChange::NEITHER),
         }
     }
 }

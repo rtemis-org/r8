@@ -1146,3 +1146,64 @@ fn a_script_asks_before_it_starts_programs() {
     screen.child.wait().expect("an end");
     std::fs::remove_dir_all(&directory).expect("the directory");
 }
+
+/// A changed program waits for `rerun` or `keep` at the call, and Ctrl-C and the end of the
+/// input start nothing. `:rerun-all` asks nothing.
+#[test]
+fn a_changed_program_asks_whether_its_steps_run_again() {
+    use std::os::unix::fs::PermissionsExt;
+    let directory = std::env::temp_dir().join(format!("r8-changed-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let tool = directory.join("r8made");
+    let write_tool = |word: &str| {
+        std::fs::write(&tool, format!("#!/bin/sh\necho {word}\n")).expect("a program");
+        let mode = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(&tool, mode).expect("a program");
+    };
+    let place = directory.display();
+    let question = "Run the steps again, or keep their results for this run? `rerun` or `keep`: ";
+    let neither = "You chose neither `rerun` nor `keep`, so r8 did not start `made`.";
+    for (term, enter, end) in [("dumb", "\n", "\u{4}"), ("xterm", "\r", "\u{3}")] {
+        write_tool(&format!("{term} one"));
+        let before = format!("export R8_DATA_DIR='{place}/{term}' PATH=\"{place}:$PATH\"; ");
+        let mut screen = Screen::after(&before, term, "-q", &directory, 100);
+        screen.wait_for("r8> ");
+        let mut told = |line: &str, waited: &[&str]| {
+            screen.press(&format!("{line}{enter}"));
+            for text in waited {
+                screen.wait_for(text);
+            }
+        };
+        let workflow =
+            "workflow made() -> File { program(\"r8made\", [], stdout = output_file(\"s.txt\")) }";
+        told(workflow, &["r8> "]);
+        told(":rerun-all made()", &["Start them? `yes` or `no`: "]);
+        told("yes", &["completed in ", "r8> "]);
+        write_tool(&format!("{term} two"));
+        told("made()", &[question]);
+        told("yes", &["The answer must be `rerun` or `keep`.", question]);
+        told(end, &[neither, "r8> "]);
+        told("made()", &[question]);
+        told(
+            "keep",
+            &[
+                "not started again, although its program `r8made` changed",
+                "r8> ",
+            ],
+        );
+        // `keep` holds for its run alone.
+        told("made()", &[question]);
+        told(
+            "rerun",
+            &["runs again, since its program ", "completed in ", "r8> "],
+        );
+        told(
+            "made()",
+            &["not started again, since r8 has its result", "r8> "],
+        );
+        write_tool(&format!("{term} three"));
+        told(":rerun-all made()", &["completed in ", "r8> "]);
+        drop(screen);
+    }
+    std::fs::remove_dir_all(&directory).expect("the directory");
+}

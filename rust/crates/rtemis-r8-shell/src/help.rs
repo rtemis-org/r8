@@ -1216,14 +1216,18 @@ fn written(l: &Literal) -> String {
 }
 
 /// The commands and the keys of the prompt, each with what it does.
-const COMMANDS: [(&str, &str); 11] = [
+const COMMANDS: [(&str, &str); 12] = [
     (
         ":values, :view",
         "list the values, and show a table in a tab of VS Code",
     ),
     (
-        ":log, :save, :run",
-        "list the statements that ran, write them to a file, and run those of a file",
+        ":log, :save",
+        "list the statements that ran, and write them to a file",
+    ),
+    (
+        ":run, :rerun-all",
+        "run a file, and a statement with each step of its workflows",
     ),
     (
         ":hash, :title",
