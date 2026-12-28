@@ -337,7 +337,7 @@ fn a_summary_describes_its_keys_and_its_computed_columns() {
             from: Some("sbp"),
             ty: ColumnKind::Double.default_type().unwrap(),
             stated: true,
-            unit: Some("mm[Hg]".into()),
+            unit: Some("mmHg".into()),
             sensitive: false,
         },
     ];
@@ -386,7 +386,7 @@ fn a_summary_describes_its_keys_and_its_computed_columns() {
             ("sbp_mean", Some("sbp"), TypeOrigin::Stated)
         ]
     );
-    assert_eq!(c[1].facts.unit.as_deref(), Some("mm[Hg]"));
+    assert_eq!(c[1].facts.unit.as_deref(), Some("mmHg"));
     assert_eq!(c[0].facts, Default::default());
 }
 

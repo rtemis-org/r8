@@ -409,11 +409,11 @@ def test_a_declared_column_keeps_its_type(messages: list[str]) -> None:
 def test_set_states_the_types_and_the_facts_of_columns() -> None:
     x = labs().set({"n": [1, 2, 3]})
     made = x.set(types={"n": r8.type_double()}, unit={"n": "mg"})
-    assert list(made["n"]) == [1.0, 2.0, 3.0] and "[mg]" in repr(made)
+    assert list(made["n"]) == [1.0, 2.0, 3.0] and " mg " in repr(made)
     # A conversion keeps the facts, and `None` removes one.
     again = made.set(types={"n": r8.type_double(min=0)})
-    assert "[mg]" in repr(again)
-    assert "[mg]" not in repr(again.set(unit={"n": None}))
+    assert " mg " in repr(again)
+    assert " mg " not in repr(again.set(unit={"n": None}))
     # The type of given cells, and of a calculation.
     typed = {"a": r8.type_double(), "b": r8.type_double()}
     both = x.set({"a": [1, 2, 3], "b": "n * 2"}, types=typed)

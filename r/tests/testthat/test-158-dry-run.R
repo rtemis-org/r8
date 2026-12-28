@@ -423,7 +423,7 @@ test_that("the print of a set in a box draws the grid of a table", {
 })
 
 test_that("the print of a set states each fact that changes", {
-  rr <- r8set(Raven(sbp = c(120, 135)), unit = c(sbp = "mm[Hg]"))
+  rr <- r8set(Raven(sbp = c(120, 135)), unit = c(sbp = "mmHg"))
   expect_identical(
     printed(r8dry_run(r8set(rr, list(sbp = calc(sbp / 10))))),
     c(
@@ -432,7 +432,7 @@ test_that("the print of a set states each fact that changes", {
       "columns: 1 replaced",
       "  column  change    type",
       "  sbp     replaced  double",
-      "unit of sbp: \"mm[Hg]\" -> none"
+      "unit of sbp: \"mmHg\" -> none"
     )
   )
 })

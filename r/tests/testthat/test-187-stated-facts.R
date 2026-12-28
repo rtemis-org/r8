@@ -237,13 +237,13 @@ test_that("a call that states facts keeps the checks and messages of its values"
     rules = list(rule(dbp < sbp))
   )
   refuses(
-    r8set(bp, list(dbp = c(130, 140)), unit = c(dbp = "mm[Hg]")),
+    r8set(bp, list(dbp = c(130, 140)), unit = c(dbp = "mmHg")),
     "value_problems"
   )
-  s <- r8set(bp, list(dbp = c(70, 75)), unit = c(dbp = "mm[Hg]"))
+  s <- r8set(bp, list(dbp = c(70, 75)), unit = c(dbp = "mmHg"))
   expect_length(r8rules(s), 1L)
-  expect_length(r8rules(r8set(bp, unit = c(dbp = "mm[Hg]"))), 1L)
-  expect_identical(stated(s, "dbp")[[1L]], "mm[Hg]")
+  expect_length(r8rules(r8set(bp, unit = c(dbp = "mmHg"))), 1L)
+  expect_identical(stated(s, "dbp")[[1L]], "mmHg")
   V <- declare_in("stated2", {
     new_table_type("V", columns = list(n = type_integer()), open = TRUE)
   })

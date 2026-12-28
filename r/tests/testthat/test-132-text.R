@@ -617,7 +617,7 @@ test_that("r8inspect() of a declared table shows units, descriptions, and the ty
       "<inspect1::Visit table> 3 rows x 2 columns",
       "  id  integer      1 2 3",
       "    description: Visit number",
-      "  w   double [kg]  70 80 90",
+      "  w   double (kg)  70 80 90",
       "rule: w < 500"
     )
   )
@@ -629,7 +629,7 @@ test_that("r8inspect() of a declared table shows units, descriptions, and the ty
       "  data  inspect1::Visit  3 rows \u00d7 2 columns",
       "    id  integer      1 2 3",
       "      description: Visit number",
-      "    w   double [kg]  70 80 90",
+      "    w   double (kg)  70 80 90",
       "  n     integer          3"
     )
   )

@@ -2,7 +2,7 @@
 //! messages go to the front ends as they come.
 
 use rtemis_r8::diagnostic::Diagnostic;
-use rtemis_r8::problem::R8Syntax;
+use rtemis_r8::text::notebook_html;
 use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_shell::{Command, Session, Sink, Value, fault_text, message_text, stopped_text};
 use serde_json::{Value as Json, json};
@@ -182,12 +182,12 @@ impl Sink for Outputs<'_> {
             return;
         }
         let data = match value {
-            Value::Table(t) => json!({
-                "text/plain": value.text(),
-                "text/html": t.notebook_html(&R8Syntax, self.plots),
-            }),
             Value::Chart(chart) => self.charts.data(chart, &self.asked.request.metadata),
-            _ => json!({"text/plain": value.text()}),
+            // The colors of the prompt.
+            _ => json!({
+                "text/plain": value.text(),
+                "text/html": notebook_html(&value.layout_with(WIDTH, self.plots)),
+            }),
         };
         self.publish(
             "execute_result",

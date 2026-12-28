@@ -408,6 +408,7 @@ fn column(c: &PageColumn) -> Json {
         "name": c.name,
         "type": c.ty,
         "role": c.role.name(),
+        "unit": c.unit,
         "qualifier": c.qualifier,
         "description": c.description,
         "missing": c.missing,

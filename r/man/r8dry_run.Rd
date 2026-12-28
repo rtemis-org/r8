@@ -128,7 +128,7 @@ every column.
 r <- Raven(`Age (years)` = c(40, 52), sex = c("f", "m"), sbp = c(120, 135))
 r8dry_run(r8clean_names(r))
 r8dry_run(r8set(r, calcs(high = sbp > 130, sbp = sbp / 10)))
-r8dry_run(r8set(r, unit = c(sbp = "mm[Hg]")))
+r8dry_run(r8set(r, unit = c(sbp = "mmHg")))
 r8dry_run(r8summarize(r, calcs(n = n(), mean(each(base_type = "double"))), by = "sex"))
 visits <- Raven(patient_id = c(1L, 1L, 2L, 4L), sbp = c(120, 135, 118, 141))
 patients <- Raven(patient_id = 1:3, age = c(40L, 52L, 61L))

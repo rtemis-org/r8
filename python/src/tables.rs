@@ -509,10 +509,11 @@ impl TableValue {
         Ok(table_as_shown(&self.0).layout(&options).to_string())
     }
 
-    /// The first rows and columns of the table, which Jupyter shows. The cells of a
-    /// sensitive column are withheld.
+    /// The box of `repr()` in 80 characters, which Jupyter shows. The cells of a sensitive
+    /// column are withheld.
     fn _repr_html_(&self) -> String {
-        table_as_shown(&self.0).notebook_html(&PythonSyntax, false)
+        let options = LayoutOptions::default().syntax(&PythonSyntax);
+        notebook_html(&table_as_shown(&self.0).layout(&options))
     }
 
     /// Another object is not equal to a table, by Python's own `==`.

@@ -76,7 +76,7 @@ fn numbers_print_their_bins_and_the_cells_that_are_no_number() {
     let x = vec![1.0, 2.0, 2.0, 7.5, f64::NAN, -f64::INFINITY];
     let x = OwnedColumn::Double(ArcSlice::from(x));
     let lines = printed("crp", &x, Some("mg/L"), &options(50, &RSyntax));
-    assert_eq!(lines[0], "crp [mg/L]  double, 6 rows");
+    assert_eq!(lines[0], "crp (mg/L)  double, 6 rows");
     assert_eq!(lines[1], "mean 3.12, sd 2.95, median 2.00,");
     assert_eq!(lines[2], "quartiles 1.75 and 3.38, of 4 finite values");
     assert_eq!(lines[4].trim_start().split("  ").next(), Some("0 to <2"));
@@ -255,7 +255,7 @@ fn every_column_prints_as_a_line() {
             "id          character        0  300 distinct values",
             "site        character        0  north 40.0%, east 20.0%, south 20.0%, 1 more",
             "age         integer          0  20 ████████████ 79  49.50 (17.35)",
-            "crp [mg/L]  double          30   0 █▃▃▃▃ ▃ ▃    45  15.83 (13.26)",
+            "crp (mg/L)  double          30   0 █▃▃▃▃ ▃ ▃    45  15.83 (13.26)",
             "dose        double           3  <sensitive>",
             "first bin's start, plot, last bin's end, mean (sd); % of the rows not missing",
             "distribution(labs, \"site\") draws one column.",

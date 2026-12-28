@@ -28,6 +28,7 @@ use crate::table::join::{How, Join, Relationship};
 use crate::table::reshape::pivot::{MAX_COLUMNS, Pivot};
 use crate::table::reshape::unpivot::Unpivot;
 use crate::table::reshape::{Columns, RowOrder};
+use crate::text::notebook_html;
 use crate::validate::{Options, RuleCache, check_access};
 
 /// A column `name` of doubles, `sensitive` where `sensitive`.
@@ -823,13 +824,14 @@ fn a_conversion_and_a_pivot_withhold_the_levels_of_a_raven() {
 
 /// The levels of a sensitive factor are withheld where a condition or an expression
 /// compares it with a text that is none of them, where the host hides values, and in the
-/// page of a notebook.
+/// box of a notebook.
 #[test]
 fn a_comparison_withholds_the_levels_of_a_raven() {
     let s = Settings::default();
     for sensitive in [false, true] {
         let x = arms(["zq1", "zq2"], sensitive);
-        let html = x.notebook_html(&R8Syntax, true);
+        let shown = x.layout(&LayoutOptions::default().distributions(true));
+        let html = notebook_html(&shown);
         assert_eq!(html.contains("zq"), !sensitive, "{html}");
         for condition in [r#"arm == "b""#, r#""b" != arm"#, r#"arm in ["zq1", "b"]"#] {
             let condition = expr(condition);

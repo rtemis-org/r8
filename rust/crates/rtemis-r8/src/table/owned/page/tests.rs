@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use super::super::chart_tests::table;
 use super::super::test_support::{every_kind, made, snapshot};
 use super::super::{ColumnNames, FactorColumn, Settings};
 use super::*;
@@ -9,9 +10,6 @@ use crate::layout::TableStyle;
 use crate::metadata::TableMetadata;
 use crate::name::Name;
 use crate::problem::{R8Syntax, RSyntax};
-use crate::rules::fault::ExprPlace;
-use crate::rules::parse::parse;
-use crate::rules::session::NoSession;
 
 fn options() -> PageOptions {
     PageOptions::default().syntax(&R8Syntax).base(1)
@@ -102,8 +100,6 @@ fn a_range_beyond_the_table_is_cut() {
     );
     let empty = raven(Vec::new(), &[]).page(0..10, 0..10, &options());
     assert_eq!((empty.rows, empty.page.len()), (0, 0));
-    let html = empty.html(&Theme::rtemis(), HtmlStyle::Classes);
-    assert!(!html.contains("<table"), "{html}");
 }
 
 /// A missing cell differs from the texts that read like one, and the words are the host's.
@@ -187,11 +183,8 @@ fn a_sensitive_column_has_no_cells() {
         let page = t.page(0..2, 0..3, &options().exact(true));
         assert!(page.page[1..].iter().all(|c| c.cells == Cells::Withheld));
         assert_eq!(shown(&page, 0), ["1", "2"]);
-        let html = page.html(&Theme::rtemis(), HtmlStyle::Inline);
-        assert!(html.contains("&lt;sensitive&gt;"), "{html}");
-        for text in [html, format!("{page:?}")] {
-            assert!(!text.contains("700") && !text.contains("zq"), "{text}");
-        }
+        let text = format!("{page:?}");
+        assert!(!text.contains("700") && !text.contains("zq"), "{text}");
     }
 }
 
@@ -334,49 +327,33 @@ fn a_column_that_is_no_double_or_is_sensitive_states_no_decimals() {
     assert_eq!(decimals, [None, Some(Decimals::Same(1)), None]);
 }
 
-/// The HTML escapes the texts of the data, aligns numbers at the right, and counts what
-/// it leaves out.
+/// The unit stands apart from the zone or the count of levels, and no brackets are in it.
 #[test]
-fn a_page_as_html() {
+fn a_page_states_the_unit_beside_the_qualifier() {
+    let levels: Vec<Box<str>> = vec!["low".into(), "high".into()];
+    let arm = FactorColumn::new(vec![1, 2].into(), levels.into(), false).unwrap();
     let columns = vec![
-        ("<b>", texts(&[Some("<script>"), None, Some("a&b")])),
-        ("n", OwnedColumn::Integer(vec![1, 2, 3].into())),
-        ("m", OwnedColumn::Integer(vec![1, 2, 3].into())),
+        ("crp", OwnedColumn::Double(vec![1.5, 2.0].into())),
+        ("arm", OwnedColumn::Factor(arm)),
     ];
-    let t = raven(columns, &[]);
-    let rule = parse("n > 0", ExprPlace::Rule, &NoSession).unwrap();
-    let rule = crate::ir::build::rule(rule, None, None, None).unwrap();
-    let meta = (**t.metadata()).clone().with_rules(vec![rule]);
-    let names = t.names().clone();
-    let t = Table::new(3, names, t.columns().to_vec(), Arc::new(meta)).unwrap();
-    let html = t
-        .page(0..2, 0..2, &options())
-        .html(&Theme::rtemis(), HtmlStyle::Classes);
-    let expected = concat!(
-        "<div class=\"r8\"><div><span class=\"r8-bracket\">&lt;</span>",
-        "<span class=\"r8-type_name\">raven</span><span class=\"r8-muted\"> table</span>",
-        "<span class=\"r8-bracket\">&gt;</span>",
-        "<span class=\"r8-summary\"> 3 rows × 3 columns</span></div>",
-        "<table class=\"dataframe\"><thead><tr><th></th>",
-        "<th style=\"text-align:left\"><span class=\"r8-column_name\">&lt;b&gt;</span></th>",
-        "<th style=\"text-align:right\"><span class=\"r8-column_name\">n</span></th></tr>",
-        "<tr><th></th>",
-        "<th style=\"text-align:left\"><span class=\"r8-type_string\">character</span></th>",
-        "<th style=\"text-align:right\"><span class=\"r8-type_integer\">integer</span></th></tr>",
-        "<tr><th></th>",
-        "<th style=\"text-align:left\"><span class=\"r8-missing\">1 missing</span></th>",
-        "<th style=\"text-align:right\"></th></tr></thead><tbody>",
-        "<tr><th><span class=\"r8-muted\">1</span></th>",
-        "<td style=\"text-align:left\">&lt;script&gt;</td>",
-        "<td style=\"text-align:right\">1</td></tr>",
-        "<tr><th><span class=\"r8-muted\">2</span></th>",
-        "<td style=\"text-align:left\"><span class=\"r8-missing\">missing</span></td>",
-        "<td style=\"text-align:right\">2</td></tr></tbody></table>",
-        "<div><span class=\"r8-muted\">1 row not shown</span></div>",
-        "<div><span class=\"r8-muted\">1 column not shown</span></div>",
-        "<div><span class=\"r8-muted\">rule: n &gt; 0</span></div></div>",
+    let of = |unit: &str| ColumnFacts {
+        unit: Some(unit.into()),
+        ..Default::default()
+    };
+    let t = table(columns, vec![of("mg/L"), of("dose")]);
+    let page = t.page(0..2, 0..2, &options());
+    let stated: Vec<_> = (page.page.iter())
+        .map(|c| (c.unit.as_deref(), c.qualifier.as_deref()))
+        .collect();
+    assert_eq!(
+        stated,
+        [(Some("mg/L"), None), (Some("dose"), Some("2 levels"))]
     );
-    assert_eq!(html, expected);
+    let grid = t.layout(&LayoutOptions::default()).to_string();
+    assert!(
+        grid.contains(" mg/L ") && grid.contains(" dose, 2 levels "),
+        "{grid}"
+    );
 }
 
 /// A plot is that of the whole column whatever the rows of the page, a sensitive column is
@@ -403,20 +380,6 @@ fn an_option_gives_the_plot_of_each_column() {
             .iter()
             .all(|c| c.plot.is_none())
     );
-    let html = t.notebook_html(&R8Syntax, true);
-    assert!(html.contains("line-height:1"), "{html}");
-    // Each line is an element, whose spaces a program that writes the page anew keeps.
-    let space = "\u{a0}".repeat(12);
-    let (first, last) = (
-        format!(
-            "<div><span class=\"r8-type_integer\" style=\"color:var(--r8-type_integer,#008C92)\">██{space}\u{a0}\u{a0}</span></div>"
-        ),
-        format!(">██{space}▆▆</span></div></div></th>"),
-    );
-    assert!(html.contains(&first) && html.contains(&last), "{html}");
-    assert!(html.contains(">\u{a0}</span></div><div>"), "{html}");
-    let html = t.notebook_html(&R8Syntax, false);
-    assert!(!html.contains("line-height:1"), "{html}");
     let empty = raven(vec![("n", OwnedColumn::Integer(Vec::new().into()))], &[]);
     assert_eq!(empty.page(0..5, 0..1, &on).page[0].plot, None);
 }

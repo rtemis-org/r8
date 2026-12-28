@@ -1369,9 +1369,16 @@ pub(crate) fn grid_column<'a, A: Access<'a>>(
     }
 }
 
-/// The qualifier line of a column's header: the unit `unit` in brackets, then
-/// the zone of a date-time of the type `ty` or the count of a factor's levels;
-/// `None` where it has none of them. Brackets mark a unit alone.
+/// `(unit) -> text`: the unit `unit` after a name or a type on one line, in parentheses,
+/// `sbp: double [0, 400] (mmHg)`: square brackets hold a range.
+pub(crate) fn unit_beside(unit: &str) -> String {
+    format!("({unit})")
+}
+
+/// The qualifier line of a column's header: the unit `unit`, and the zone of a
+/// date-time of the type `ty` or the count of a factor's levels, as `mg/L, 3 levels`;
+/// `None` where it has none of them. The row holds nothing else, so that a unit has no
+/// parentheses on it ([`unit_beside()`]).
 pub(crate) fn qualifier(unit: Option<&str>, ty: &FieldType) -> Option<String> {
     let of = match ty {
         FieldType::Posixct { zone, .. } => {
@@ -1386,9 +1393,9 @@ pub(crate) fn qualifier(unit: Option<&str>, ty: &FieldType) -> Option<String> {
         FieldType::FactorOpen { .. } => Some("open".to_string()),
         _ => None,
     };
-    match (unit.map(|u| format!("[{u}]")), of) {
-        (Some(u), Some(o)) => Some(format!("{u} {o}")),
-        (u, o) => u.or(o),
+    match (unit, of) {
+        (Some(u), Some(o)) => Some(format!("{u}, {o}")),
+        (u, o) => u.map(str::to_string).or(o),
     }
 }
 
@@ -1546,7 +1553,7 @@ fn table_lines<'a, A: Access<'a>>(
             Span::new(element_label(&inner), type_role(&inner)),
         ];
         if let Some(u) = &c.unit {
-            line.push(Span::new(format!(" [{u}]"), Role::Summary));
+            line.push(Span::new(format!(" {}", unit_beside(u)), Role::Summary));
         }
         line.push(Span::new(": ", Role::Plain));
         line.push(if c.sensitive {
@@ -1616,9 +1623,9 @@ fn first_cells<'a, A: Access<'a>>(
 }
 
 /// The short notation of the type `ty` of a column whose unit is `unit`: the
-/// name of its base type, as the grid of a table names it, then the unit in
-/// brackets, then the zone of a date-time or the number of levels of a factor
-/// in parentheses: `double [mg]`, `POSIXct (UTC)`, `factor (3 levels)`. An
+/// name of its base type, as the grid of a table names it, then in parentheses
+/// the unit, and the zone of a date-time or the number of levels of a factor:
+/// `double (mg)`, `POSIXct (UTC)`, `factor (dose, 3 levels)`. An
 /// optional type has the notation of its inner type, and bounds, allowed
 /// values, and lengths are left out; [`crate::ir::notation::notation`] states
 /// them. A date is `Date` in R's `notation` and `date` in r8's.
@@ -1628,11 +1635,8 @@ pub fn short_type(ty: &FieldType, unit: Option<&str>, notation: Notation) -> Str
         other => other,
     };
     let mut out = column_label(inner, notation);
-    if let Some(u) = unit {
-        out.push_str(&format!(" [{u}]"));
-    }
-    if let Some(q) = qualifier(None, inner) {
-        out.push_str(&format!(" ({q})"));
+    if let Some(q) = qualifier(unit, inner) {
+        out.push_str(&format!(" {}", unit_beside(&q)));
     }
     out
 }
@@ -2753,14 +2757,14 @@ mod tests {
     fn a_qualifier_holds_a_unit_a_zone_or_a_count_of_levels() {
         let ty = |j: serde_json::Value| -> FieldType { serde_json::from_value(j).expect("a type") };
         let double = ty(serde_json::json!({"kind": "double"}));
-        assert_eq!(qualifier(Some("kg"), &double).as_deref(), Some("[kg]"));
+        assert_eq!(qualifier(Some("kg"), &double).as_deref(), Some("kg"));
         assert_eq!(qualifier(None, &double), None);
         let tokyo = ty(serde_json::json!({"kind": "posixct", "zone": "Asia/Tokyo"}));
         assert_eq!(qualifier(None, &tokyo).as_deref(), Some("Asia/Tokyo"));
         let unset = ty(serde_json::json!({"kind": "posixct"}));
         assert_eq!(qualifier(None, &unset).as_deref(), Some("zone unset"));
         let open = ty(serde_json::json!({"kind": "posixct_open"}));
-        assert_eq!(qualifier(Some("s"), &open).as_deref(), Some("[s] any zone"));
+        assert_eq!(qualifier(Some("s"), &open).as_deref(), Some("s, any zone"));
         let f = ty(serde_json::json!({"kind": "factor", "levels": ["b", "a", "c"]}));
         assert_eq!(qualifier(None, &f).as_deref(), Some("3 levels"));
         let one = ty(serde_json::json!({"kind": "factor", "levels": ["a"]}));
@@ -2819,16 +2823,13 @@ mod tests {
     fn a_short_type_names_the_base_type_its_unit_and_its_zone_or_levels() {
         let ty = |j: serde_json::Value| -> FieldType { serde_json::from_value(j).expect("a type") };
         let dose = ty(serde_json::json!({"kind": "option", "inner": {"kind": "double", "min": 0}}));
-        assert_eq!(short_type(&dose, Some("mg"), Notation::R), "double [mg]");
+        assert_eq!(short_type(&dose, Some("mg"), Notation::R), "double (mg)");
         let when = ty(serde_json::json!({"kind": "posixct", "zone": "UTC"}));
         assert_eq!(short_type(&when, None, Notation::R), "POSIXct (UTC)");
         let arm = ty(serde_json::json!({"kind": "factor", "levels": ["a", "b"]}));
         assert_eq!(short_type(&arm, None, Notation::R), "factor (2 levels)");
         let any = ty(serde_json::json!({"kind": "factor_open"}));
-        assert_eq!(
-            short_type(&any, Some("u"), Notation::R),
-            "factor [u] (open)"
-        );
+        assert_eq!(short_type(&any, Some("u"), Notation::R), "factor (u, open)");
         let text = ty(serde_json::json!({"kind": "character", "values": ["x", "y"]}));
         assert_eq!(short_type(&text, None, Notation::R), "character");
         let date = ty(serde_json::json!({"kind": "option", "inner": {"kind": "date"}}));

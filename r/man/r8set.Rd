@@ -37,7 +37,8 @@ refused, naming the parameter to use.}
 over which aggregates are computed.}
 
 \item{unit}{Optional named Character: The units of columns, by the names of the
-columns, UCUM codes by convention. \code{NA} removes a unit.}
+columns, each as it is written for a reader, such as \code{"mg/L"} or \code{"mmHg"}. \code{NA}
+removes a unit.}
 
 \item{description}{Optional named Character: The descriptions of columns, by the
 names of the columns. \code{NA} removes a description.}

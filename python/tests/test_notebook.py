@@ -4,6 +4,8 @@ IPython calls `_repr_html_()` of an object, and of a class where it is a method 
 Python, and `_repr_pretty_(printer, cycle)` of the class of the object.
 """
 
+import re
+from html import unescape
 from types import MethodType
 from typing import Any
 
@@ -41,6 +43,10 @@ class Printer:
         self.shown += text
 
 
+def text_of(html: str) -> str:
+    return unescape(re.sub("<[^>]*>", "", html))
+
+
 def pretty(x: Any, depth: int = 1) -> str:
     printer = Printer(depth)
     type(x)._repr_pretty_(x, printer, False)
@@ -57,15 +63,19 @@ def test_html_escapes_each_text_and_withholds_what_is_sensitive(x: Any) -> None:
 def test_the_html_of_a_value_and_of_a_table() -> None:
     value, table = KEY._repr_html_(), KEYS._repr_html_()
     assert value.startswith('<pre class="r8"') and "&lt;sensitive&gt;" in value
-    assert '<table class="dataframe">' in table and "&lt;sensitive&gt;" in table
-    # The rows count from 0, as a message and an index count them.
-    assert ">0</span></th>" in table and ">2</span></th>" not in table
+    assert "&lt;sensitive&gt;" in table
+    # The lines of the box join, and it holds what `repr()` prints in 80 characters.
+    assert table.startswith('<pre class="r8" style="line-height:normal">')
+    assert text_of(table) == repr(KEYS)
 
 
-def test_a_long_table_shows_its_first_rows() -> None:
+def test_a_long_table_shows_its_first_and_last_rows() -> None:
     n = 1000
     long = Keys(label=["a"] * n, token=["b"] * n, n=range(1, n + 1))
-    assert "980 rows not shown" in long._repr_html_()
+    shown = text_of(long._repr_html_())
+    assert (
+        "│     0 │" in shown and "│   999 │" in shown and "990 rows not shown" in shown
+    )
 
 
 def test_a_class_shows_its_declaration() -> None:

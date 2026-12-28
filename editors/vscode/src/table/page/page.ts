@@ -3,7 +3,7 @@
 
 import type { Arranged, Arrangement, FromPage, Page, Shown, ToPage } from "../messages.ts";
 import { Field } from "./field.ts";
-import { cell, headerOf, markOf, ordered, sheetOf, TILE, Tiles, Way, widest, Widths, within } from "./grid.ts";
+import { cell, headerOf, markOf, ordered, qualifierOf, sheetOf, TILE, Tiles, Way, widest, Widths, within } from "./grid.ts";
 
 declare function acquireVsCodeApi(): { postMessage(message: FromPage): void };
 
@@ -391,16 +391,16 @@ function headerLine(row: number, [from, to]: [number, number]): HTMLElement {
       if (order !== undefined) {
         at.setAttribute("aria-sort", order.descending ? "descending" : "ascending");
       }
-      at.title = [texts[0], [texts[1], found.qualifier].filter(Boolean).join(" "), found.description].filter(Boolean).join("\n");
+      at.title = [texts[0], [texts[1], qualifierOf(found)].filter(Boolean).join(" "), found.description].filter(Boolean).join("\n");
       at.append(
         ...texts.map((text, place) => {
           const part = document.createElement("div");
           part.className = ["name", `r8-role-${found.role}`, "r8-role-missing"][place] ?? "";
           part.textContent = place === 0 ? markOf(by, found.name) + text : text;
-          if (place === 1 && found.qualifier !== null) {
+          if (place === 1 && qualifierOf(found) !== "") {
             const unit = document.createElement("span");
             unit.className = "muted";
-            unit.textContent = ` ${found.qualifier}`;
+            unit.textContent = ` ${qualifierOf(found)}`;
             part.append(unit);
           }
           return part;

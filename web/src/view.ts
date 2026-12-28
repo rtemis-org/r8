@@ -166,12 +166,13 @@ function table(t: TablePage, options: ViewOptions): Child[] {
 
 function head(c: PageColumn, missingWord: string): HTMLElement {
   const parts = [
-    [c.type, c.role],
-    [c.qualifier, "muted"],
-    [c.missing ? `${c.missing.toLocaleString("en-US")} ${missingWord}` : null, "missing"],
+    [", ", c.type, c.role],
+    [" ", c.unit && `(${c.unit})`, "muted"],
+    [", ", c.qualifier, "muted"],
+    [", ", c.missing ? `${c.missing.toLocaleString("en-US")} ${missingWord}` : null, "missing"],
   ];
-  const about = parts.flatMap(([text, role]) => {
-    return text ? [", ", element("span", `r8-role-${role}`, text)] : [];
+  const about = parts.flatMap(([before, text, role]) => {
+    return text && before ? [before, element("span", `r8-role-${role}`, text)] : [];
   });
   const made = element("th", c.is_number ? "r8-number" : "", c.name);
   made.setAttribute("scope", "col");

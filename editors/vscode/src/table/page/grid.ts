@@ -252,6 +252,13 @@ export function headerOf(column: Column, missing: number | undefined): string[] 
   return [column.name, column.type, missing ? `${missing.toLocaleString("en-US")} missing` : ""];
 }
 
+/** What a column's header writes after its type, on one line with it: in parentheses,
+ * the unit, and the zone or the count of levels. */
+export function qualifierOf({ unit, qualifier }: Column): string {
+  const texts = [unit, qualifier].filter((text) => text !== null);
+  return texts.length === 0 ? "" : `(${texts.join(", ")})`;
+}
+
 /** The columns to sort by after a click on the header of `name`: it goes from none to
  * ascending, to descending, and to none. The others stay where the click `adds`. */
 export function ordered(by: readonly Order[], name: string, adds: boolean): Order[] {
@@ -274,8 +281,8 @@ export function markOf(by: readonly Order[], name: string): string {
 export function widest(column: Column): number {
   const lengths = (column.cells ?? []).map((_, i) => cell(column, i).text.length);
   // The count of the missing cells can come later.
-  const { name, type, qualifier } = column;
-  const header = [name.length, type.length + (qualifier === null ? 0 : qualifier.length + 1)];
+  const { name, type } = column;
+  const header = [name.length, `${type} ${qualifierOf(column)}`.trimEnd().length];
   return lengths.concat(header, 13).reduce((a, b) => Math.max(a, b));
 }
 

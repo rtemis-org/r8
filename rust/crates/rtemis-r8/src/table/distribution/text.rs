@@ -11,7 +11,7 @@ use crate::diagnostic::call::{call, reference};
 use crate::ir::FieldType;
 use crate::layout::{
     CUT_FLOOR, LayoutOptions, Words, column_label, cut, display_width, escaped_line, is_plain,
-    number, type_role,
+    number, type_role, unit_beside,
 };
 use crate::message::group_digits;
 use crate::rules::Statistics;
@@ -224,7 +224,7 @@ fn list(d: &Distributions, table: &str, options: &LayoutOptions) -> Vec<Line> {
         return lines;
     }
     let name = |c: &ColumnDistribution| {
-        let unit = (c.unit.as_ref()).map_or(String::new(), |u| format!(" [{u}]"));
+        let unit = (c.unit.as_ref()).map_or(String::new(), |u| format!(" {}", unit_beside(u)));
         cut(
             &format!("{}{unit}", escaped_line(&c.name)),
             (width / 3).max(CUT_FLOOR),
@@ -547,11 +547,11 @@ fn kept(counts: &[u64]) -> (Vec<usize>, Option<(u64, u64)>) {
     }
 }
 
-/// `crp [mg/L]  double, 1,240 rows, 57 missing (4.6% of all rows)`.
+/// `crp (mg/L)  double, 1,240 rows, 57 missing (4.6% of all rows)`.
 fn heading(c: &ColumnDistribution, words: Words) -> Line {
     let mut spans = vec![Span::new(escaped_line(&c.name), Role::ColumnName)];
     if let Some(unit) = &c.unit {
-        spans.push(Span::new(format!(" [{unit}]"), Role::Summary));
+        spans.push(Span::new(format!(" {}", unit_beside(unit)), Role::Summary));
     }
     spans.push(Span::new("  ", Role::Plain));
     spans.push(Span::new(type_label(&c.ty, words), type_role(&c.ty)));

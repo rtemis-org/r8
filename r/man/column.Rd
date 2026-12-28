@@ -38,8 +38,8 @@ A result keeps the mark, also a \link{Raven}, as that of \code{r8to_raven()}, an
 column that an expression computes from a sensitive one takes it. \code{\link[=r8set]{r8set()}}
 removes the mark from a column that no type declares.}
 
-\item{unit}{Optional Character: A unit code, by convention UCUM, such as
-\code{"mg"}; \code{NULL} for no unit.}
+\item{unit}{Optional Character: The unit as it is written for a reader, such
+as \code{"mg/L"} or \code{"mmHg"}; \code{NULL} for no unit.}
 
 \item{unique}{Logical: The column's values are distinct.}
 

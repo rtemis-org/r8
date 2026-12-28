@@ -12,7 +12,7 @@ r8> labs |> filter(crp > 20)
 ┌───┬───────────┬────────┐
 │   │ id        │    crp │
 │   │ character │ double │
-│   │           │ [mg/L] │
+│   │           │   mg/L │
 ├───┼───────────┼────────┤
 │ 1 │ p04       │   27.1 │
 │ 2 │ p06       │   33.4 │
@@ -25,7 +25,7 @@ r8> labs |> set({double: crp + crp}) |> filter(crp > 20)
 ┌───┬───────────┬────────┬────────┐
 │   │ id        │    crp │ double │
 │   │ character │ double │ double │
-│   │           │ [mg/L] │ [mg/L] │
+│   │           │   mg/L │   mg/L │
 ├───┼───────────┼────────┼────────┤
 │ 1 │ p04       │   27.1 │   54.2 │
 │ 2 │ p06       │   33.4 │   66.8 │
@@ -56,14 +56,14 @@ r8> labs |> set(unit = {crp: scale}) |> filter(crp > 20)
   Suggestion: keep it with the condition `crp > 20 || is_missing(crp)`;
               leave it out without this message with the condition `crp > 20 && !is_missing(crp)`
 <raven table> 2 rows × 2 columns
-┌───┬───────────┬─────────┐
-│   │ id        │     crp │
-│   │ character │  double │
-│   │           │ [mg/dL] │
-├───┼───────────┼─────────┤
-│ 1 │ p04       │    27.1 │
-│ 2 │ p06       │    33.4 │
-└───┴───────────┴─────────┘
+┌───┬───────────┬────────┐
+│   │ id        │    crp │
+│   │ character │ double │
+│   │           │  mg/dL │
+├───┼───────────┼────────┤
+│ 1 │ p04       │   27.1 │
+│ 2 │ p06       │   33.4 │
+└───┴───────────┴────────┘
 r8> labs = labs |> set({crp: crp * 2})
 Replacing the column `crp` removed its metadata: the unit, "mg/L"; the description, "C-reactive protein".
   Suggestion: set(labs, unit = {crp: "mg/L"}, description = {crp: "C-reactive protein"}) states the metadata again
@@ -102,13 +102,13 @@ r8> labs |> set(unit = {crp: scale}) |> select(crp) |> filter(crp > 60)
   Suggestion: keep it with the condition `crp > 60 || is_missing(crp)`;
               leave it out without this message with the condition `crp > 60 && !is_missing(crp)`
 <raven table> 1 row × 1 column
-┌───┬─────────┐
-│   │     crp │
-│   │  double │
-│   │ [mg/dL] │
-├───┼─────────┤
-│ 1 │    66.8 │
-└───┴─────────┘
+┌───┬────────┐
+│   │    crp │
+│   │ double │
+│   │  mg/dL │
+├───┼────────┤
+│ 1 │   66.8 │
+└───┴────────┘
 r8> labs |> set(unit = {crp: ["mg/L"]})
 `unit` must be names of columns, each with a string in double quotes, in braces. [argument_form]
     labs |> set(unit = {crp: ["mg/L"]})
