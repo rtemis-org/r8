@@ -412,8 +412,10 @@ fn run_argument(
             for i in 0..x.len() {
                 match &**x {
                     OwnedColumn::Factor(x) => {
-                        let label = usize::try_from(x.codes()[i] - 1).ok();
-                        let label = label.and_then(|code| x.levels().get(code));
+                        // Codes count from 1, and a missing cell has the code `i32::MIN`.
+                        let place = usize::try_from(x.codes()[i]).ok();
+                        let place = place.and_then(|code| code.checked_sub(1));
+                        let label = place.and_then(|at| x.levels().get(at));
                         let value = label.map_or(RecordedValue::Absent, |x| text(x.to_string()));
                         add(out, name.clone(), value);
                     }
