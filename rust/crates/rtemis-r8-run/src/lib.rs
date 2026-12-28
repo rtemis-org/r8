@@ -7,6 +7,9 @@
 //! [`RunFolder`] makes the folders of a run and of its steps, in which the programs work,
 //! and links the inputs of a step beside them.
 //!
+//! [`prepare()`] gives the plan of a run before anything starts: the programs of each step,
+//! and the steps whose results an earlier run holds.
+//!
 //! [`Outcome::records()`], [`this_machine()`], and [`this_process()`] give the parts of a
 //! run's record that the system states, and [`process_state()`] whether the process of a
 //! record still runs.
@@ -19,6 +22,7 @@ mod environment;
 mod find;
 mod folder;
 mod inputs;
+mod prepare;
 #[cfg(unix)]
 mod record;
 mod results;
@@ -36,6 +40,10 @@ pub use environment::{Environment, UnsetVariable, is_language, is_library_path};
 pub use find::{NotFound, find};
 pub use folder::{RunFolder, StepFolder, pointer};
 pub use inputs::{Input, LinkError, LinkedInputs, input_places};
+pub use prepare::{
+    FoundProgram, PrepareError, PreparedRun, PreparedStep, StepFault, StepIdentity, StepPlan,
+    WorkflowCall, prepare,
+};
 #[cfg(unix)]
 pub use record::{Called, ProcessState, process_state, this_machine, this_process};
 pub use results::{DriveError, ResultFiles};

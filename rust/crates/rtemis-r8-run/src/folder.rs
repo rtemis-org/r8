@@ -31,8 +31,9 @@ use rtemis_r8::civil;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::file::sync_entry;
 use rtemis_r8::name::Name;
-use rtemis_r8::value::Refused;
+use rtemis_r8::r8d;
 use rtemis_r8::value::workflow_run::{Recorded, StepPointer, StepRecord, WorkflowRun, not_written};
+use rtemis_r8::value::{Cell, Refused};
 
 use crate::inputs::{self, Input, LinkError, LinkedInputs};
 
@@ -159,6 +160,29 @@ impl RunFolder {
 pub fn pointer(runs: &Path, key: &str, programs: &str) -> PathBuf {
     let of_key = runs.join("steps").join(key);
     of_key.join(format!("{programs}.r8d"))
+}
+
+/// `(folder of runs, key, programs, declarations) -> record`: the record of the newest complete
+/// step of this key by these programs. `None` where there is none, and where its pointer or
+/// its record does not read: the step then runs again.
+pub(crate) fn kept_step(
+    runs: &Path,
+    key: &str,
+    programs: &str,
+    docs: &Snapshot,
+) -> Option<StepRecord> {
+    let at: StepPointer = read_record(&pointer(runs, key, programs), docs)?;
+    let folder = runs.join(&at.run).join(&at.folder);
+    read_record(&StepFolder { path: folder }.record(), docs)
+}
+
+/// The record in the file `path`.
+fn read_record<T: Recorded>(path: &Path, docs: &Snapshot) -> Option<T> {
+    let (cell, _) = Cell::from_file(&mut r8d::open_file(path).ok()?, docs).ok()?;
+    match cell {
+        Cell::Value(x) => T::of(&x).ok(),
+        _ => None,
+    }
 }
 
 /// The folder of one attempt at a step.
