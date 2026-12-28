@@ -106,9 +106,14 @@ fn is_same(a: &Path, b: &Path) -> bool {
 /// The drive shares the contents where it can ([`share()`]), and a copy takes them elsewhere.
 /// Each target is checked before the contents are read, the contents are compared with those
 /// that the value states ([`check_file()`]), and every new file is whole before the first is
-/// placed. A new file has the permissions and the time of any new file, and `hashes` takes
-/// its hash, so that a read of it reads no contents. `told` takes what the write does; a host
-/// ends it by the hook of [`rtemis_r8::progress`], which leaves each target as it was.
+/// placed. The secondary files are placed first, one after another, and `target` last: a
+/// failure before the first leaves each target as it was, and one between two of them leaves
+/// those that are placed, without a new file at `target`.
+///
+/// A new file has the permissions and the time of any new file, and `hashes` takes its hash,
+/// so that a read of it reads no contents. `told` takes what the write does; a host ends it
+/// by the hook of [`rtemis_r8::progress`], which leaves each target as it was, since the hook
+/// is not called while the files are placed.
 ///
 /// The refusals of the target: a file that exists, without `overwrite` (`file_exists`); a
 /// file that the write reads, a name that ends in another format than the contents have, two
@@ -194,7 +199,8 @@ pub fn write_file(
     for new in &opened {
         new.flush().map_err(refused)?;
     }
-    for new in opened {
+    // The file stands last, so that it never stands without those beside it.
+    for new in opened.into_iter().rev() {
         new.place().map_err(refused)?;
     }
     keep(&parts, hashes);
