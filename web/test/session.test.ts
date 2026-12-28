@@ -37,7 +37,7 @@ async function open(page: Page, address: string, worker: string): Promise<void> 
     const tools = { given: [], dropped: [] } as unknown as Tools;
     tools.session = await Opened.start({
       worker: new URL(worker, location.href),
-      restarted: (dropped) => tools.dropped.push(dropped),
+      onRestored: (dropped) => tools.dropped.push(dropped),
     });
     tools.run = async (text) => {
       tools.given = [];
@@ -143,8 +143,8 @@ for (const name of names) {
             log: (await r8.run(":log"))[0],
             help: await r8.session.help("filter"),
             banner: await r8.session.banner(),
-            complete: await r8.session.complete("labs |> filt", at),
-            called: await r8.session.complete("labs |> filt(crp > 1)", at),
+            complete: await r8.session.completions("labs |> filt", at),
+            called: await r8.session.completions("labs |> filt(crp > 1)", at),
             call: await r8.session.callHelp("labs |> filter(", { line: 0, character: 15 }),
             columns: await r8.session.columns("labs", 1, 5),
             whole: await r8.session.isComplete("labs"),
@@ -181,7 +181,7 @@ for (const name of names) {
         const given = await page.evaluate(async () => {
           const { session } = r8;
           await session.addFile("editor.csv", new Blob(["id,crp\na,1.5\nb,2.5\n"]));
-          await session.editor({
+          await session.sendLspMessage({
             id: 1,
             method: "initialize",
             params: {
@@ -193,8 +193,8 @@ for (const name of names) {
           const text = 'labs = read_table("editor.csv")\nlabs |> filter(crpp > 1)\n';
           const uri = "file:///files/a.r8";
           const textDocument = { uri, languageId: "r8", version: 1, text };
-          const opened = await session.editor({ method: "textDocument/didOpen", params: { textDocument } });
-          const help = await session.editor({ id: 2, method: "r8/help", params: { function: "filter" } });
+          const opened = await session.sendLspMessage({ method: "textDocument/didOpen", params: { textDocument } });
+          const help = await session.sendLspMessage({ id: 2, method: "r8/help", params: { function: "filter" } });
           const charts: OutputDocument[] = [];
           await session.run('read_table("editor.csv") |> draw_histogram(crp)', (d) => charts.push(d));
           await session.removeFile("editor.csv");
@@ -203,7 +203,7 @@ for (const name of names) {
         assert.match(given.opened, /The table has no column `crpp`/);
         assert.equal((given.help[0]?.result as { name: string }).name, "filter");
         assert.ok(given.chart?.kind === "chart");
-        assert.equal(JSON.parse(given.chart.chart).type, "histogram");
+        assert.equal(JSON.parse(given.chart.chart_json).type, "histogram");
       });
 
       test("a file of the disk is read where it is, and asked for again once it changed", async () => {
@@ -226,7 +226,7 @@ for (const name of names) {
               await session.addFile("labs.csv", file);
               const shown = async (text: string) => r8.told((await r8.run(text)).at(-1));
               const last = async () => {
-                const table = await session.open("labs.csv");
+                const table = await session.readTable("labs.csv");
                 const end = await table.slice({ offset: table.rowCount - 1, count: 1 });
                 const [n, crp] = await end.arrays(["n", "crp"]);
                 return [table.rowCount, n?.values?.[0], crp?.values?.[0]];
@@ -237,7 +237,7 @@ for (const name of names) {
               await shown('read_table("labs.csv") |> write_table("labs.parquet")');
               const parquet = await session.readFile("labs.parquet");
               await session.addFile("again.parquet", new File([parquet], "again.parquet"));
-              const again = (await session.open("again.parquet")).rowCount;
+              const again = (await session.readTable("again.parquet")).rowCount;
               return { got, size, again };
             });
           const got = await read();
@@ -246,7 +246,7 @@ for (const name of names) {
           const written = await page.evaluate(async () => {
             const { session } = r8;
             await r8.run('read_table("again.parquet") |> filter(crp < 2) |> write_table("labs.csv", overwrite = true)');
-            const rows = (await session.open("labs.csv")).rowCount;
+            const rows = (await session.readTable("labs.csv")).rowCount;
             return { rows, disk: document.querySelector<HTMLInputElement>("#disk")?.files?.[0]?.size };
           });
           assert.equal(written.rows, 2);
@@ -258,7 +258,7 @@ for (const name of names) {
             const file = document.querySelector<HTMLInputElement>("#disk")?.files?.[0];
             if (!file) throw new Error("no file was chosen");
             await r8.session.addFile("labs.csv", file);
-            const why = await r8.session.open("labs.csv").then(
+            const why = await r8.session.readTable("labs.csv").then(
               () => "",
               (error: Error) => error.message,
             );
@@ -307,7 +307,7 @@ for (const name of names) {
           const { session } = r8;
           const rows = ["a,1.5,low", "b,,O'Neil", "c,3.25,O'Neil", "d,9,low"];
           await session.addFile("labs.csv", new Blob([["id,mean crp,site", ...rows].join("\n")]));
-          const labs = await session.open("labs.csv");
+          const labs = await session.readTable("labs.csv");
           const crp = { val: ["mean crp"] };
           const high = await labs.filter({ ">": [crp, 2] });
           const one = await high.filter({ in: [{ val: ["site"] }, ["O'Neil"]] });
@@ -378,7 +378,7 @@ for (const name of names) {
           const { session } = r8;
           const text = "id,crp,day\na,1.5,2026-01-02\nb,,2026-01-03\n\u00e9,3.25,\n";
           await session.addFile("labs.csv", new Blob([text]));
-          const labs = await session.open("labs.csv");
+          const labs = await session.readTable("labs.csv");
           const names = ["id", "crp", "day"];
           const given = await labs.arrays(names);
           const crp = given[1];
@@ -433,7 +433,7 @@ for (const name of names) {
         const got = await page.evaluate(async () => {
           const { session } = r8;
           await session.addFile("labs.csv", new Blob(["id,crp\na,1.5\nb,2\nc,3.25\n"]));
-          const labs = await session.open("labs.csv");
+          const labs = await session.readTable("labs.csv");
           const high = await labs.filter({ ">": [{ val: ["crp"] }, 1.75] });
           const nine = {
             name: "crp",
@@ -472,7 +472,7 @@ for (const name of names) {
             names: (await session.values()).values.map((v) => v.name).sort(),
             doses: (await doses.page(all, all)).columns.map((c) => c.cells),
             again: (await (await session.read("high.r8d")).page(all, all)).columns.map((c) => c.cells),
-            table: (await (await session.open("high.csv")).page(all, all)).columns.map((c) => c.cells),
+            table: (await (await session.readTable("high.csv")).page(all, all)).columns.map((c) => c.cells),
             bound: (await (await session.table("high")).page(all, all)).columns.map((c) => c.cells),
             head: (await head.page(all, all)).columns.map((c) => c.cells),
             hash: await head.hash(),
@@ -484,7 +484,7 @@ for (const name of names) {
               (c) => c.cells,
             ),
             ends: (await ends.page(all, all)).columns.map((c) => c.cells),
-            counted: await labs.distributions(["id", "crp"], { among: { ">": [{ val: ["crp"] }, 1.75] } }),
+            counted: await labs.distributions(["id", "crp"], { subgroup: { ">": [{ val: ["crp"] }, 1.75] } }),
             pairs: (await pairs.page(all, all)).columns.map((c) => c.cells),
           });
           const before = await state();
@@ -617,7 +617,7 @@ for (const name of names) {
           const many = small && column && { ...small, columns: [{ ...column, missing: 14500 }] };
           const missing = many && drawDocument(many)?.querySelector("thead .r8-role-missing");
           // A `Table` is no output: a page of it names none that `release()` could take.
-          const all = await session.open("n.csv");
+          const all = await session.readTable("n.csv");
           const part = await all.page({ offset: 0, count: 5 }, { offset: 0, count: 1 });
           const ofTable = drawDocument(part, { turn: (...of) => session.page(...of) });
           return {
@@ -746,7 +746,7 @@ for (const name of names) {
         const got = await page.evaluate(async () => {
           const { session } = r8;
           await session.addFile("labs.csv", new Blob(["crp\n1\n2\n"]));
-          const labs = await session.open("labs.csv");
+          const labs = await session.readTable("labs.csv");
           const text = async (name: string) => (await session.readFile(name)).text();
           const names = async () => (await session.files()).map((f) => f.name).sort();
           const asked: string[] = [];
@@ -822,9 +822,9 @@ for (const name of names) {
           const { session } = r8;
           await session.addFile("t.csv", new Blob(["site,n\nmid,1\nlow,2\n,3\n"]));
           const site = { levels: ["low", "mid", "high"], isOrdered: true };
-          const few = session.open("t.csv", { levels: { site: { levels: ["mid"] } } });
+          const few = session.readTable("t.csv", { levels: { site: { levels: ["mid"] } } });
           const refused = await few.then(() => "", (error: Error) => error.message);
-          const table = await session.open("t.csv", { levels: { site } });
+          const table = await session.readTable("t.csv", { levels: { site } });
           const state = async () => {
             const [made] = await table.arrays(["site"]);
             if (made?.kind !== "factor") throw new Error("no factor");
@@ -851,14 +851,14 @@ for (const name of names) {
           const { session } = r8;
           await session.addFile("nested.parquet", new Blob([new Uint8Array(bytes)]));
           const unread = await session.unreadColumns("nested.parquet");
-          const whole = session.open("nested.parquet");
+          const whole = session.readTable("nested.parquet");
           const refused = await whole.then(() => "", (error: Error) => error.message);
-          const table = await session.open("nested.parquet", { columns: ["x", "id"] });
+          const table = await session.readTable("nested.parquet", { columns: ["x", "id"] });
           await session.addFile("ages.csv", new Blob(["id,age\na,41\nb,70\nc,\n"]));
           await r8.run('read_table("ages.csv") |> write_table("ages.parquet")');
           const old: unknown[] = [];
           for (const file of ["ages.csv", "ages.parquet"]) {
-            const some = await session.open(file, { columns: ["id"], filter: { ">": [{ val: ["age"] }, 60] } });
+            const some = await session.readTable(file, { columns: ["id"], filter: { ">": [{ val: ["age"] }, 60] } });
             const [ids] = await some.arrays(["id"]);
             old.push([some.rowCount, (await some.columns()).length, String(ids?.values?.[0])]);
           }
@@ -881,12 +881,12 @@ for (const name of names) {
           const run = r8.run('long = read_table("long.csv")');
           await new Promise((done) => setTimeout(done, 60));
           const from = performance.now();
-          r8.session.stop();
+          r8.session.interrupt();
           const end = (await run).at(-1);
           const took = performance.now() - from;
           return { end, took, told: r8.told(end), values: await r8.session.values(), restarts: r8.dropped.length };
         });
-        assert.equal((got.end as EndedDocument).state, "stopped");
+        assert.equal((got.end as EndedDocument).state, "interrupted");
         assert.match(got.told, /^The statement was stopped\. It gave no value, and each name keeps/);
         assert.deepEqual(got.values.values.map((v) => v.line), ["integer, 1"]);
         assert.equal(got.restarts, isShared ? 0 : 1);
@@ -898,7 +898,7 @@ for (const name of names) {
         const got = await page.evaluate(async () => {
           const { session } = r8;
           await session.addFile("labs.csv", new Blob(["id,crp\na,1\nb,2\nc,9\nd,\n"]));
-          const labs = await session.open("labs.csv");
+          const labs = await session.readTable("labs.csv");
           const high = await labs.filter({ ">": [{ val: ["crp"] }, 1] });
           const mean = await high.summarize({ mean: { mean: [{ val: ["crp"] }] } });
           await r8.run('x = read_table("labs.csv")\ny = x |> filter(crp > 5)');
@@ -923,7 +923,7 @@ for (const name of names) {
             const isLost = question.text?.startsWith("y =");
             post.call(this, isLost ? { ...question, text: "y = none" } : question);
           };
-          const ended = await told(session.open("# lost"));
+          const ended = await told(session.readTable("# lost"));
           Worker.prototype.postMessage = post;
           const after = await cells();
           await r8.run("b = 2 # lost");
@@ -951,15 +951,15 @@ for (const name of names) {
           const rows = Array.from({ length: 1_500_000 }, (_, i) => `p${i},${i % 40}`);
           await session.addFile("long.csv", new Blob([`id,crp\n${rows.join("\n")}\n`]));
           await session.addFile("labs.csv", new Blob(["id,crp\na,1\nb,2\n"]));
-          const labs = await session.open("labs.csv");
-          const call = session.open("long.csv").catch((e: Error) => [e.name, e.message]);
+          const labs = await session.readTable("labs.csv");
+          const call = session.readTable("long.csv").catch((e: Error) => [e.name, e.message]);
           await new Promise((done) => setTimeout(done, 60));
-          session.stop();
+          session.interrupt();
           const told = await call;
           const [ids] = await labs.arrays(["id"]);
           return { told, cells: [...(ids?.values ?? [])].map(String), restarts: r8.dropped.length };
         });
-        const expected = ["Stopped", "This call was stopped before it gave an answer.\n  Suggestion: make the call again"];
+        const expected = ["InterruptedError", "This call was stopped before it gave an answer.\n  Suggestion: make the call again"];
         assert.deepEqual(got.told, expected);
         assert.deepEqual(got.cells, ["97", "98"]);
         assert.equal(got.restarts, isShared ? 0 : 1);
@@ -977,7 +977,7 @@ for (const name of names) {
           Worker.prototype.postMessage = function (question) {
             told.call(this, question);
             if (question.text?.startsWith("long =") && ++starts === 1) {
-              setTimeout(() => r8.session.stop(), 60);
+              setTimeout(() => r8.session.interrupt(), 60);
             }
           };
           const end = (await r8.run("x = 1 # lost")).at(-1);

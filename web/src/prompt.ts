@@ -26,9 +26,9 @@ export type PromptOptions = {
   /** Runs a text; `false` where the page cannot run it yet, and the text then stays. */
   run: (text: string) => boolean;
   /** Texts that ran before, the latest last, which the arrows give. */
-  ran?: readonly string[];
+  history?: readonly string[];
   /** Called with the text and the place of the cursor, in UTF-16 units, where one changed. */
-  changed?: (text: string, cursor: number) => void;
+  onChange?: (text: string, cursor: number) => void;
 };
 
 /** What stands beside a line: `r8>` beside the first one and `>` beside each further one, or
@@ -79,10 +79,10 @@ export class Prompt {
   #isColoring = false;
   #isGone = false;
 
-  constructor({ session, parent, run, ran = [], changed }: PromptOptions) {
+  constructor({ session, parent, run, history: earlier = [], onChange }: PromptOptions) {
     this.#session = session;
-    this.#ran = [...ran];
-    this.#shown = ran.length;
+    this.#ran = [...earlier];
+    this.#shown = earlier.length;
     this.#run = run;
     const root = rootOf(parent);
     this.view = new EditorView({
@@ -124,7 +124,7 @@ export class Prompt {
           EditorView.updateListener.of((u) => {
             if (u.docChanged) void this.#color();
             if (u.docChanged || u.selectionSet) {
-              changed?.(this.#text, u.state.selection.main.head + this.#lead.length);
+              onChange?.(this.#text, u.state.selection.main.head + this.#lead.length);
             }
           }),
           EditorView.lineWrapping,
@@ -223,7 +223,7 @@ export class Prompt {
     const line = state.doc.lineAt(pos);
     const lead = this.#lead;
     const at = { line: line.number - 1, character: pos - line.from + lead.length };
-    const { completions } = await this.#session.complete(lead + state.doc.toString(), at);
+    const { completions } = await this.#session.completions(lead + state.doc.toString(), at);
     const [first] = completions;
     if (!first) return null;
     const options = completions.map(({ text, closing, about }): Completion => {

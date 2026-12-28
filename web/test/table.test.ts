@@ -146,9 +146,14 @@ test("a sample draws a seed, states it, and refuses a number that is not whole",
     message: "`n` of `sample()` must be a whole number from 0 to 9,007,199,254,740,991, not 1.5.",
   });
   await assert.rejects(table.sample(1, { seed: -1 }), { message: /^`seed` of `sample\(\)` must be/ });
-  await assert.rejects(table.sample(1, { atLeast: 2 }), { message: /^`by` of `sample\(\)` must name/ });
-  await assert.rejects(table.distributions(["crp"], { mostLevels: 0 }), {
-    message: "`mostLevels` of `distributions()` must be a whole number from 1, not 0.",
+  for (const minPerGroup of [undefined, 0]) {
+    await assert.rejects(table.sample(1, { by: ["arm"], minPerGroup }), {
+      message: /^`minPerGroup` of `sample\(\)` must be at least 1 where `by` names columns/,
+    });
+  }
+  await assert.rejects(table.sample(1, { minPerGroup: 2 }), { message: /^`by` of `sample\(\)` must name/ });
+  await assert.rejects(table.distributions(["crp"], { maxLevels: 0 }), {
+    message: "`maxLevels` of `distributions()` must be a whole number from 1, not 0.",
   });
 });
 

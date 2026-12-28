@@ -104,7 +104,7 @@ impl Cells {
                 return (reply, false);
             }
             Ended::Whole(Err(failed)) => failed,
-            Ended::Signal(_) => Failed("stopped".into(), stopped_text()),
+            Ended::Signal(_) => Failed("interrupted".into(), stopped_text()),
             Ended::Fault(place) => Failed("fault".into(), fault_text(&place, true)),
         };
         let (first, rest) = message.split_once('\n').unwrap_or((&message, ""));

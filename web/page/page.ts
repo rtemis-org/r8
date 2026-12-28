@@ -61,10 +61,10 @@ function show(error: unknown): void {
 }
 
 const session = await Session.start({
-  restoring: () => {
+  onRestoring: () => {
     state.textContent = "r8 started again and restores the session. Stop leaves out the rest";
   },
-  restarted: (dropped) => {
+  onRestored: (dropped) => {
     const left = dropped.length ? ` It could not restore:\n${dropped.join("\n")}` : "";
     add(element("pre", "", `r8 started again.${left}`));
   },
@@ -99,7 +99,7 @@ run.onclick = () =>
       stop.disabled = true;
     });
   });
-stop.onclick = () => session.stop();
+stop.onclick = () => session.interrupt();
 text.onkeydown = (event) => {
   if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
   event.preventDefault();

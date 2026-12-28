@@ -355,7 +355,7 @@ pub fn enter(
         Ended::Signal(_) => {
             let told = stopped_text();
             print_message(&told);
-            channel.broke(text, "stopped", &told, &told, None);
+            channel.broke(text, "interrupted", &told, &told, None);
         }
         Ended::Fault(place) => {
             let told = fault_text(&place, true);

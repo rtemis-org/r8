@@ -110,7 +110,7 @@ impl OutputDocument<'_> {
             OutputDocument::Chart(chart, text) => json!({
                 "kind": "chart",
                 "lines": lines(&text.lines),
-                "chart": chart.document(),
+                "chart_json": chart.document(),
             }),
             OutputDocument::Binding(m) => message("binding", m),
             OutputDocument::Message(m) => message("message", m),
@@ -393,13 +393,13 @@ fn ended(end: &End) -> Json {
             let mut of = ran(entry, *position);
             of["kind"] = json!("ended");
             of["at"] = range(text, *at);
-            of["table"] = json!(table);
+            of["table_line"] = json!(table);
             of
         }
         End::Failed => json!({"kind": "ended", "state": "failed"}),
-        End::Stopped => told("stopped", &crate::stopped_text()),
+        End::Stopped => told("interrupted", &crate::stopped_text()),
         End::Restarted { is_stopped, lost } => {
-            let state = if *is_stopped { "stopped" } else { "lost" };
+            let state = if *is_stopped { "interrupted" } else { "lost" };
             told(state, &crate::restarted_text(*is_stopped, lost))
         }
         End::Fault(place) => told("fault", &crate::fault_text(place, true)),

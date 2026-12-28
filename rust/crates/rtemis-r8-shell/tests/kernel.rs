@@ -717,7 +717,7 @@ fn a_stop_ends_the_cell_that_runs() {
     assert_eq!(parent["msg_id"], id);
     assert_eq!(
         (&reply.content["status"], &reply.content["ename"]),
-        (&json!("error"), &json!("stopped"))
+        (&json!("error"), &json!("interrupted"))
     );
     assert!(
         from.elapsed() < Duration::from_secs(20),
@@ -732,7 +732,7 @@ fn a_stop_ends_the_cell_that_runs() {
     let replies = [(); 2].map(|()| kernel.shell.message());
     let of = |cell: bool| replies.iter().find(|r| (r.1["msg_id"] == id) == cell);
     assert_eq!(of(false).expect("a reply").0.content["status"], "ok");
-    assert_eq!(of(true).expect("a reply").0.content["ename"], "stopped");
+    assert_eq!(of(true).expect("a reply").0.content["ename"], "interrupted");
 }
 
 #[test]

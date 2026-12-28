@@ -478,17 +478,17 @@ for (const name of names) {
       const got = await page.evaluate(async () => {
         const [sessions, editors] = ["./session.js", "./editor.js"];
         const { Session } = (await import(sessions)) as typeof import("../src/session.ts");
-        const { codeParts } = (await import(editors)) as typeof import("../src/editor.ts");
+        const { codeSpans } = (await import(editors)) as typeof import("../src/editor.ts");
         const session = await Session.start();
-        const parts = await Promise.all(["a = 1", "b = 2\nmean(b)", "# c"].map((t) => codeParts(session, t)));
-        const taken = await codeParts(session, "map(b, |x| x + 1)");
+        const parts = await Promise.all(["a = 1", "b = 2\nmean(b)", "# c"].map((t) => codeSpans(session, t)));
+        const taken = await codeSpans(session, "map(b, |x| x + 1)");
         session.close();
         return { parts, taken };
       });
-      const b = [[null, "b = "], ["number", "2"], [null, "\n"], ["function", "mean"], [null, "(b)"]];
-      assert.deepEqual(got.parts, [[[null, "a = "], ["number", "1"]], b, [["comment", "# c"]]]);
-      const taken = got.taken.filter(([kind]) => kind === "parameter");
-      assert.deepEqual(taken, [["parameter", "x"], ["parameter", "x"]]);
+      const b = [["b = ", null], ["2", "number"], ["\n", null], ["mean", "function"], ["(b)", null]];
+      assert.deepEqual(got.parts, [[["a = ", null], ["1", "number"]], b, [["# c", "comment"]]]);
+      const taken = got.taken.filter(([, kind]) => kind === "parameter");
+      assert.deepEqual(taken, [["x", "parameter"], ["x", "parameter"]]);
     });
 
     test("a prompt tells its page of each change of the text or of the cursor, and is emptied", async () => {
@@ -500,7 +500,7 @@ for (const name of names) {
         const parent = document.body.appendChild(document.createElement("div"));
         const told: [string, number][] = [];
         const changed = (text: string, cursor: number) => void told.push([text, cursor]);
-        const prompt = new Prompt({ session, parent, run: () => true, changed });
+        const prompt = new Prompt({ session, parent, run: () => true, onChange: changed });
         prompt.view.dispatch({ changes: { from: 0, insert: "mean(b)" }, selection: { anchor: 7 } });
         prompt.view.dispatch({ selection: { anchor: 5 } });
         prompt.clear();
@@ -523,7 +523,7 @@ for (const name of names) {
         const place = document.body.appendChild(document.createElement("div"));
         const given: import("../src/documents.ts").OutputDocument[] = [];
         const text = "t = read_table(\"t.csv\")\nt\nt |> draw_scatter(x, y)";
-        const take = of.taking(text);
+        const take = of.beginRun(text);
         await session.run(text, (one) => void (given.push(one), take(one)));
         const canvas = async () => {
           for (let i = 0; i < 100 && !place.querySelector("canvas"); i++) await new Promise((r) => setTimeout(r, 50));
@@ -598,7 +598,7 @@ for (const name of names) {
         const at = { start: place, end: place };
         const line = () => results.element.querySelector(".r8-progress")?.textContent;
         const wait = (time: number) => new Promise((done) => setTimeout(done, time));
-        const take = results.taking("a = 1");
+        const take = results.beginRun("a = 1");
         take({ kind: "started", statement_index: 0, at });
         const first = line();
         await wait(700);
@@ -610,12 +610,12 @@ for (const name of names) {
         take({ kind: "ended", statement_index: 0, state: "value" });
         const ended = line();
         // A run that fails ends no statement.
-        results.taking("b = 1")({ kind: "started", statement_index: 0, at });
+        results.beginRun("b = 1")({ kind: "started", statement_index: 0, at });
         await wait(700);
         results.clear();
         const cleared = line();
-        results.taking("b = 1")({ kind: "started", statement_index: 0, at });
-        results.idle();
+        results.beginRun("b = 1")({ kind: "started", statement_index: 0, at });
+        results.endRun();
         await wait(700);
         const idle = line();
         results.element.remove();

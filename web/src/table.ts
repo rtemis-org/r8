@@ -56,15 +56,15 @@ export type ColumnArray = {
   | { kind: "factor"; values: Int32Array; levels: string[]; isOrdered: boolean }
 );
 
-type Part = { offset: number; count: number };
+type Slice = { offset: number; count: number };
 
 /** A file that takes a table. */
 type Target = { file: string; overwrite: boolean; descriptor?: boolean };
 
 /** What a table asks of its session. */
 export type Asks = {
-  columns(table: Table, part: Part): Promise<{ columns: SummaryColumn[] }>;
-  page(table: Table, rows: Part, columns: Part): Promise<Omit<TableDocument, "output_id">>;
+  columns(table: Table, part: Slice): Promise<{ columns: SummaryColumn[] }>;
+  page(table: Table, rows: Slice, columns: Slice): Promise<Omit<TableDocument, "output_id">>;
   make(
     name:
       | "deduplicate"
@@ -85,7 +85,7 @@ export type Asks = {
     table: Table,
     bytes?: Blob,
   ): Promise<Table>;
-  slice(rows: Part, table: Table): Promise<Table>;
+  slice(rows: Slice, table: Table): Promise<Table>;
   bindRows(below: Table, table: Table): Promise<Table>;
   distributions(asked: unknown, table: Table): Promise<DistributionsDocument>;
   hash(table: Table, include: boolean): Promise<string>;
@@ -96,15 +96,15 @@ export type Asks = {
 
 /**
  * A table of r8, which stays in the memory of the worker until `release()` or the end of the
- * session. A call that r8 refuses rejects with an `R8Error`, and one that `Session.stop()` stops
- * with `Stopped`. Where r8 starts again, the session makes the table again.
+ * session. A call that r8 refuses rejects with an `R8Error`, and one that `Session.interrupt()` ends
+ * with `InterruptedError`. Where r8 starts again, the session makes the table again.
  */
 export class Table {
   readonly rowCount: number;
   readonly columnCount: number;
   /** What the call that made the table states beside it, such as the rows that it left out. */
   readonly messages: Diagnosis[];
-  /** The form of the CSV or TSV file that `Session.open()` read the table from, as r8 found it. */
+  /** The form of the CSV or TSV file that `Session.readTable()` read the table from, as r8 found it. */
   readonly textForm?: TextForm;
   #asks: Asks;
 
@@ -136,7 +136,7 @@ export class Table {
    * columns that it names. A table is no output of the session, so its page has no `output_id`, and
    * `drawDocument()` gives it no buttons.
    */
-  page(rows: Part, columns: Part): Promise<Omit<TableDocument, "output_id">> {
+  page(rows: Slice, columns: Slice): Promise<Omit<TableDocument, "output_id">> {
     return this.#asks.page(this, rows, columns);
   }
 
@@ -189,7 +189,7 @@ export class Table {
    * columns, and its `seed` gives the same sample again. Without `seed`, each call draws one, a
    * whole number below 4,294,967,296.
    *
-   * With `by`, the first `atLeast` rows that are chosen of each group of equal cells in those
+   * With `by`, the first `minPerGroup` rows that are chosen of each group of equal cells in those
    * columns come before the others; where `n` has no room for them, the groups share it evenly.
    *
    * A row is chosen by its position in the table that `filter()` and `sort()` read. With one
@@ -197,21 +197,26 @@ export class Table {
    */
   async sample(
     n: number,
-    { seed, by = [], atLeast = 0 }: { seed?: number; by?: string[]; atLeast?: number } = {},
+    { seed, by = [], minPerGroup = 0 }: { seed?: number; by?: string[]; minPerGroup?: number } = {},
   ): Promise<Table & { readonly seed: number }> {
     const used = seed ?? (crypto.getRandomValues(new Uint32Array(1))[0] as number);
-    for (const [name, value] of Object.entries({ n, seed: used, atLeast })) {
+    for (const [name, value] of Object.entries({ n, seed: used, minPerGroup })) {
       if (Number.isSafeInteger(value) && value >= 0) continue;
       throw new RangeError(
         `\`${name}\` of \`sample()\` must be a whole number from 0 to 9,007,199,254,740,991, not ${value}.`,
       );
     }
-    if (atLeast > 0 && by.length === 0) {
+    if (minPerGroup > 0 && by.length === 0) {
       throw new TypeError(
-        "`by` of `sample()` must name at least one column where `atLeast` is given, not none: `atLeast` is a number of rows from each group, and the columns of `by` make the groups.\n  Suggestion: name a column in `by`, or leave `atLeast` out",
+        "`by` of `sample()` must name at least one column where `minPerGroup` is given, not none: `minPerGroup` is a number of rows from each group, and the columns of `by` make the groups.\n  Suggestion: name a column in `by`, or leave `minPerGroup` out",
       );
     }
-    const made = await this.#asks.make("sample", { n, seed: used, by, at_least: atLeast }, this);
+    if (by.length > 0 && minPerGroup === 0) {
+      throw new RangeError(
+        "`minPerGroup` of `sample()` must be at least 1 where `by` names columns, not 0 or left out: it is the number of rows to choose from each group, and the columns of `by` make the groups.\n  Suggestion: state `minPerGroup`, or leave `by` out for a sample of all rows",
+      );
+    }
+    const made = await this.#asks.make("sample", { n, seed: used, by, min_per_group: minPerGroup }, this);
     return Object.assign(made, { seed: used });
   }
 
@@ -228,23 +233,23 @@ export class Table {
 
   /**
    * The counts of the cells of `columns`: by bins that r8 chooses, 20 at most, for numbers, dates,
-   * and date-times, and by level for factors, texts, and logicals. Above `mostLevels` levels, the
+   * and date-times, and by level for factors, texts, and logicals. Above `maxLevels` levels, the
    * most frequent keep their counts, and the last count is that of the others.
    *
-   * The rows where the condition `among` is true are counted a second time, in the same bins and
+   * The rows where the condition `subgroup` is true are counted a second time, in the same bins and
    * levels. A sensitive column has the number of its missing cells over every row alone.
    */
   async distributions(
     columns: string[],
-    { among, mostLevels = 20 }: { among?: Expression; mostLevels?: number } = {},
+    { subgroup, maxLevels = 20 }: { subgroup?: Expression; maxLevels?: number } = {},
   ): Promise<DistributionsDocument> {
-    if (among !== undefined) checkFinite(among, "condition that chooses rows, `among` of `distributions()`,");
-    if (!Number.isSafeInteger(mostLevels) || mostLevels < 1) {
+    if (subgroup !== undefined) checkFinite(subgroup, "condition that chooses rows, `subgroup` of `distributions()`,");
+    if (!Number.isSafeInteger(maxLevels) || maxLevels < 1) {
       throw new RangeError(
-        `\`mostLevels\` of \`distributions()\` must be a whole number from 1, not ${mostLevels}.`,
+        `\`maxLevels\` of \`distributions()\` must be a whole number from 1, not ${maxLevels}.`,
       );
     }
-    return this.#asks.distributions({ columns, among, most_levels: mostLevels }, this);
+    return this.#asks.distributions({ columns, subgroup, max_levels: maxLevels }, this);
   }
 
   /**
@@ -297,7 +302,7 @@ export class Table {
   }
 
   /** `count` rows from the one at `offset`, which counts from 0, as far as the table has them, which share the columns. */
-  slice(rows: Part): Promise<Table> {
+  slice(rows: Slice): Promise<Table> {
     return this.#asks.slice(rows, this);
   }
 
@@ -411,7 +416,7 @@ export class Table {
   /**
    * Writes the cells to the file `file` of the session, whose name ends in `.csv`, `.tsv`, or
    * `.parquet`, and gives what the write states. With `descriptor` it writes the types too: into
-   * a Parquet file, and beside another one as `<file>.r8h`, by which `Session.open()` reads them.
+   * a Parquet file, and beside another one as `<file>.r8h`, by which `Session.readTable()` reads them.
    * A table with a sensitive column is refused.
    */
   writeTable(
@@ -612,10 +617,10 @@ export class R8Error extends Error {
   }
 }
 
-/** The end of a call over a table that `Session.stop()` stopped. */
-export class Stopped extends Error {
+/** The end of a call over a table that `Session.interrupt()` ended. */
+export class InterruptedError extends Error {
   constructor() {
     super("This call was stopped before it gave an answer.\n  Suggestion: make the call again");
-    this.name = "Stopped";
+    this.name = "InterruptedError";
   }
 }

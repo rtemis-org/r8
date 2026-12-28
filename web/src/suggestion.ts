@@ -3,7 +3,7 @@
 import { isolateHistory } from "@codemirror/commands";
 import { type EditorState, type Extension, type Range, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
-import type { CodeKind } from "./code.ts";
+import type { CodeSpan } from "./code.ts";
 
 /** A change that another than the user proposes, such as the agent of an app. */
 export type Suggestion = {
@@ -19,9 +19,7 @@ export type Suggestion = {
  * once another suggestion takes its place. */
 export type Outcome = "accepted" | "rejected" | "outdated";
 
-/** The parts of the suggested text, each with its color. */
-type Parts = [CodeKind | null, string][];
-type Waiting = Suggestion & { parts: Parts; decided: (outcome: Outcome) => void };
+type Waiting = Suggestion & { parts: CodeSpan[]; decided: (outcome: Outcome) => void };
 
 const put = StateEffect.define<Waiting | null>();
 
@@ -74,7 +72,7 @@ class SuggestionWidget extends WidgetType {
     };
     if (parts.length > 0) {
       const code = add("pre", "");
-      for (const [kind, text] of parts) {
+      for (const [text, kind] of parts) {
         const part = document.createElement("span");
         if (kind) part.className = `r8-code-${kind}`;
         part.textContent = text;
@@ -128,7 +126,7 @@ export const suggestions: Extension = [
 ];
 
 /** Shows `suggestion` in place of the one that waits, and calls `decided` once. */
-export function suggest(view: EditorView, suggestion: Suggestion, parts: Parts, decided: Waiting["decided"]): void {
+export function suggest(view: EditorView, suggestion: Suggestion, parts: CodeSpan[], decided: Waiting["decided"]): void {
   const effects: StateEffect<unknown>[] = [put.of({ ...suggestion, parts, decided })];
   // The place of a user who types stays.
   const place = suggestion.at?.from ?? view.state.doc.length;

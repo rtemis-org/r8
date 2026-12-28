@@ -40,7 +40,7 @@ test("each document of a session has the type that documents.ts states", async (
       const at = { line: 0, character: 12 };
       const part = { offset: 0, count: 5 };
       given.push(await session.page(1, part, part), await session.help("filter"));
-      given.push(await session.complete("labs |> filt", at), await session.callHelp("filter(labs, ", at));
+      given.push(await session.completions("labs |> filt", at), await session.callHelp("filter(labs, ", at));
       given.push(await session.columns("labs", 0, 5), await session.values());
       given.push(await session.roleStyles());
       return given;

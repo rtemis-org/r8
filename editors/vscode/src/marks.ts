@@ -391,8 +391,8 @@ export function besideOf<T extends { line: number }>(types: readonly T[], result
 /** The words that stand beside a line, such as `out of date: table, 3 rows × 6 columns`. */
 export function labelOf({ state, cause, text, messages }: Shown): string {
   const cut = text.length > WIDEST ? `${[...text].slice(0, WIDEST - 1).join("")}…` : text;
-  const line = { running: state, stopped: state, value: cut, failed: `failed: ${cut}` }[state];
+  const line = { running: state, interrupted: "stopped", value: cut, failed: `failed: ${cut}` }[state];
   const count = messages.length === 1 ? "1 message" : `${messages.length} messages`;
-  const told = state !== "stopped" && messages.length > 0 ? count : "";
+  const told = state !== "interrupted" && messages.length > 0 ? count : "";
   return (cause === undefined ? "" : "out of date: ") + [line, told].filter((t) => t !== "").join(", ");
 }

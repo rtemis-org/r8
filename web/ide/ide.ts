@@ -1,8 +1,8 @@
 /** The page of the IDE: a script, what its statements give, the values, and the help. */
 
-import { interruptByKey, type Part, Prompt, ScriptEditor, type Taken } from "../src/editor.ts";
+import { addInterruptKey, type ScriptPart, Prompt, ScriptEditor, type Taken } from "../src/editor.ts";
 import type { BannerDocument, OutputDocument } from "../src/documents.ts";
-import { Help, readingOf, Results, Values } from "../src/panes.ts";
+import { Help, statementToRead, Results, Values } from "../src/panes.ts";
 import { Session } from "../src/session.ts";
 import { styleRoles } from "../src/view.ts";
 import { labs, SCRIPT } from "./example.ts";
@@ -53,7 +53,7 @@ async function takeFiles(
       continue;
     }
     await session.addFile(file.name, file);
-    await run(editor.append(`${readingOf(file.name)}\n`));
+    await run(editor.append(`${statementToRead(file.name)}\n`));
   }
 }
 
@@ -82,12 +82,12 @@ async function start(): Promise<void> {
   let results: Results | undefined;
   let banner: BannerDocument | undefined;
   const session = await Session.start({
-    restoring: () => tell("r8 started again and is running your statements again. Press Stop to skip the rest"),
-    restarted: (dropped) => {
+    onRestoring: () => tell("r8 started again and is running your statements again. Press Stop to skip the rest"),
+    onRestored: (notRestored) => {
       const what = "The session lacks the statements and files below, and their names have no value. Run them again";
-      const left = dropped.length ? ` ${what}:\n${dropped.join("\n")}` : "";
-      if (banner) results?.banner(banner);
-      results?.note(`r8 started again.${left}`);
+      const left = notRestored.length ? ` ${what}:\n${notRestored.join("\n")}` : "";
+      if (banner) results?.showBanner(banner);
+      results?.showNote(`r8 started again.${left}`);
       editor?.restarted();
     },
   });
@@ -105,7 +105,7 @@ async function start(): Promise<void> {
   });
   results = shown;
   banner = await session.banner();
-  shown.banner(banner);
+  shown.showBanner(banner);
   const values = new Values({ session, show: (name) => void runText(name) });
   const help = new Help({ ask: (topic) => made.help(topic) });
   at("results").append(shown.element);
@@ -133,26 +133,26 @@ async function start(): Promise<void> {
   const runNow = async ({ text, ran }: { text: string; ran?: Taken["ran"] }) => {
     if (text.trim() === "") return;
     stop.disabled = false;
-    const takers = [shown.taking(text), charts.taking(text), ...(ran ? [ran] : [])];
+    const takers = [shown.beginRun(text), charts.beginRun(text), ...(ran ? [ran] : [])];
     const take = (given: OutputDocument) => {
       if (given.kind === "chart") show("charts");
       if (given.kind === "help") void openHelp(given.topic);
       for (const taker of takers) taker(given);
     };
     await session.run(text, take).finally(() => {
-      shown.idle();
+      shown.endRun();
       stop.disabled = true;
     });
   };
   const runText = (text: string) => busy("Running", () => runNow({ text }));
-  const run = (part: Part) => busy("Running", async () => runNow(await made.take(part)));
+  const run = (part: ScriptPart) => busy("Running", async () => runNow(await made.take(part)));
   const made = new ScriptEditor({
     session,
     parent: at("script"),
     text: draft() ?? SCRIPT,
     run: (part) => void run(part),
     showHelp: (topic) => void openHelp(topic),
-    changed: draft,
+    onChange: draft,
   });
   editor = made;
   const prompt = new Prompt({
@@ -164,17 +164,17 @@ async function start(): Promise<void> {
       return true;
     },
   });
-  interruptByKey(document.body, {
+  addInterruptKey(document.body, {
     prompt,
     script: made.view,
     isRunning: () => !stop.disabled,
-    stop: () => session.stop(),
+    interrupt: () => session.interrupt(),
   });
   at("console").onclick = (event) => focusPrompt(event, prompt);
 
   buttons.run.onclick = () => run("script");
   buttons.cell.onclick = () => run("cell");
-  stop.onclick = () => session.stop();
+  stop.onclick = () => session.interrupt();
   at("clear").onclick = () => {
     shown.clear();
     charts.clear();

@@ -93,7 +93,7 @@ fn each_output_is_a_document() {
     let place = |line: u32, character: u32| json!({"line": line, "character": character});
     let end = json!({
         "kind": "ended", "state": "value", "name": null, "log_index": 1, "reads": [0],
-        "at": {"start": place(1, 0), "end": place(1, 1)}, "statement_index": 1, "table": null,
+        "at": {"start": place(1, 0), "end": place(1, 1)}, "statement_index": 1, "table_line": null,
     });
     assert_eq!(sent[3], end);
     assert_eq!(sent[1]["name"], "a");
@@ -241,7 +241,7 @@ fn a_stop_and_a_fault_keep_the_session() {
     let last = sent.last().expect("a document");
     assert_eq!(
         (&last["kind"], &last["state"]),
-        (&json!("ended"), &json!("stopped"))
+        (&json!("ended"), &json!("interrupted"))
     );
     let stopped = "The statement was stopped. It gave no value, and each name keeps the one \
                    that it had.";
@@ -270,7 +270,7 @@ fn a_statement_ends_in_another_worker() {
     );
     assert!(text(&lost).contains("no value, and each name keeps its value.\n"));
     let stopped = read(&restarted("a\nb\nc", 0, true));
-    assert_eq!(stopped["state"], "stopped");
+    assert_eq!(stopped["state"], "interrupted");
     let expected = "The statement was stopped. It gave no value. The values of `a`, `b`, and `c` \
                     were lost.\n  Suggestion: run the statements that make them again";
     assert_eq!(text(&stopped), expected);
@@ -937,7 +937,7 @@ fn a_name_that_the_script_binds_states_its_line() {
         &format!("{}\nlabs |> filter(arm == 1)\nlab", labs.read()),
     );
     let ended = sent.iter().filter(|d| d["kind"] == "ended");
-    let tables: Vec<_> = ended.map(|d| d["table"].as_str()).collect();
+    let tables: Vec<_> = ended.map(|d| d["table_line"].as_str()).collect();
     let sizes = ["table, 5 rows × 3 columns", "table, 2 rows × 3 columns"].map(Some);
     assert_eq!(tables, [sizes[0], sizes[1], None]);
 }
@@ -965,7 +965,7 @@ fn a_chart_gives_its_document() {
     );
     let chart = sent.iter().find(|d| d["kind"] == "chart").expect("a chart");
     assert!(text(chart).contains("crp"), "{chart}");
-    let drawn = read(chart["chart"].as_str().expect("a text"));
+    let drawn = read(chart["chart_json"].as_str().expect("a text"));
     assert_eq!(drawn["type"], "histogram");
 }
 

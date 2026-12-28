@@ -175,7 +175,7 @@ test("statements show that they run, failed, or were stopped, and those after a 
   t.marks.take("t", input, () => t.lines);
   assert.deepEqual(t.shown, ["1 1, 1 message", "2 failed: No., 1 message", "3 v0"]);
   assert.deepEqual(t.marks.shown(URI)[1]?.messages, ["note"]);
-  t.run(3, 3, "c", [], { state: "stopped", messages: ["Stopped."], log_index: undefined });
+  t.run(3, 3, "c", [], { state: "interrupted", messages: ["Stopped."], log_index: undefined });
   assert.deepEqual(t.shown.at(-1), "3 stopped");
   t.marks.close("t");
   assert.deepEqual(t.shown, []);

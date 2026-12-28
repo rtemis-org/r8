@@ -99,12 +99,12 @@ export type TextDocument = {
   is_reset?: true;
 };
 
-/** A chart: the line that r8 prints for it, and its document, the JSON that `@rtemis/draw` takes. */
+/** A chart: the line that r8 prints for it, and its document, the text of the JSON that `@rtemis/draw` takes. */
 export type ChartDocument = {
   kind: "chart";
   statement_index?: number;
   lines: Span[][];
-  chart: string;
+  chart_json: string;
 };
 
 /** The start of a statement, the first document that it gives, with its place in the text. */
@@ -114,16 +114,19 @@ export type StartedDocument = { kind: "started"; statement_index: number; at: Ra
 export type EndedDocument = {
   kind: "ended";
   statement_index: number;
-  /** `lost` where the statement ended r8 itself, which then started again. */
-  state: "value" | "failed" | "stopped" | "fault" | "lost";
+  /**
+   * `interrupted` where `Session.interrupt()` ended the statement, and `lost` where the statement
+   * ended r8 itself, which then started again.
+   */
+  state: "value" | "failed" | "interrupted" | "fault" | "lost";
   lines?: Span[][];
   at?: Range;
   name?: string | null;
   /** The place of the statement in r8's log, from 0. */
   log_index?: number;
   reads?: number[];
-  /** The table that the statement gave or bound, in one line: `table, 344 rows × 8 columns`. */
-  table?: string | null;
+  /** The line of the table that the statement gave or bound: `table, 344 rows × 8 columns`. */
+  table_line?: string | null;
 };
 
 export type CompletionsDocument = {
@@ -220,8 +223,11 @@ export type ColumnDistribution = {
       /** The last count is that of the `n_other_levels` other levels, where there are any. */
       | { levels: string[]; n_other_levels: number }
     ) & { all_rows: GroupCounts; subgroup: GroupCounts | null })
-  /** Why the column has no counts: it is sensitive, or its type has neither numbers nor levels. */
-  | { no_distribution: "sensitive" | "type" | "unread" }
+  /**
+   * Why the column has no counts: it is sensitive, its type has neither numbers nor levels, or a
+   * cell of it holds no value of its type.
+   */
+  | { no_distribution: "sensitive" | "unsupported_type" | "invalid_cell" }
 );
 
 /** The counts of columns over `n_rows` rows, and over the `n_subgroup_rows` that a condition chose. */

@@ -27,21 +27,21 @@ import {
   WidgetType,
 } from "@codemirror/view";
 import type { OutputDocument, Range } from "./documents.ts";
-import { codeParts, tokensOf } from "./code.ts";
+import { codeSpans, tokensOf } from "./code.ts";
 import { insertKeys } from "./insert.ts";
 import { colorOf, look, marks, offset, rootOf, setMarks, steadyCursor } from "./look.ts";
-import type { ServerMessage, Session } from "./session.ts";
+import type { LspMessage, Session } from "./session.ts";
 import { type Outcome, suggest, type Suggestion, suggestions } from "./suggestion.ts";
 import { tabInScript } from "./tab.ts";
 import { tips } from "./tip.ts";
 
-export { type CodeKind, codeParts } from "./code.ts";
-export { interruptByKey, type InterruptOptions } from "./interrupt.ts";
+export { type CodeKind, type CodeSpan, codeSpans } from "./code.ts";
+export { addInterruptKey, type InterruptOptions } from "./interrupt.ts";
 export { Prompt, type PromptOptions } from "./prompt.ts";
 export type { Outcome, Suggestion } from "./suggestion.ts";
 
 /** What a run takes: the statement at the cursor, its cell, or the whole script. */
-export type Part = "statement" | "cell" | "script";
+export type ScriptPart = "statement" | "cell" | "script";
 
 export type ScriptOptions = {
   /** The session whose language server reads the script. */
@@ -52,10 +52,11 @@ export type ScriptOptions = {
   /** The name of the script beside the page's files, `script.r8` by default. */
   name?: string;
   /** Called by the keys of a run: Ctrl or Cmd with Enter, and Shift with Enter for the cell. */
-  run?: (part: Part) => void;
+  run?: (part: ScriptPart) => void;
   /** Shows the whole help of a function, for the button beside its short one at the pointer. */
   showHelp?: (topic: string) => void;
-  changed?: (text: string) => void;
+  /** Called with the script after each change of it. */
+  onChange?: (text: string) => void;
 };
 
 /** The help of a function as HTML, whose links name other functions. */
@@ -142,7 +143,7 @@ export class ScriptEditor {
   /** Whether the session has gone, whose server then answers nothing. */
   #isClosed = false;
 
-  constructor({ session, parent, text = "", name = "script.r8", run, showHelp, changed }: ScriptOptions) {
+  constructor({ session, parent, text = "", name = "script.r8", run, showHelp, onChange }: ScriptOptions) {
     this.#session = session;
     this.#uri = `file:///files/${encodeURIComponent(name)}`;
     this.#client = new LSPClient({
@@ -157,7 +158,7 @@ export class ScriptEditor {
         },
       },
     });
-    const runs = (part: Part) => () => {
+    const runs = (part: ScriptPart) => () => {
       run?.(part);
       return run !== undefined;
     };
@@ -198,7 +199,7 @@ export class ScriptEditor {
           tips({ session, showHelp }),
           keymap.of([...closeBracketsKeymap, ...searchKeymap, ...formatKeymap, ...defaultKeymap, ...historyKeymap, tabInScript]),
           EditorView.contentAttributes.of({ "aria-label": "Script", spellcheck: "false" }),
-          EditorView.updateListener.of((u) => u.docChanged && changed?.(this.text)),
+          EditorView.updateListener.of((u) => u.docChanged && onChange?.(this.text)),
           look,
         ],
       }),
@@ -243,7 +244,7 @@ export class ScriptEditor {
    * statement at the cursor, its cell, or the script. After a statement the cursor
    * goes to the next one, or to a new line where the statement ends the script.
    */
-  async take(part: Part): Promise<Taken> {
+  async take(part: ScriptPart): Promise<Taken> {
     const { state } = this.view;
     const { from, to, empty, head } = state.selection.main;
     if (part === "script") this.#tables.clear();
@@ -279,8 +280,8 @@ export class ScriptEditor {
         const lines = text.split("\n", given.at.end.line);
         end = from + lines.reduce((sum, line) => sum + line.length + 1, given.at.end.character);
       }
-      if (given.kind !== "ended" || !given.table) return;
-      this.#tables.set(doc.sliceString(0, end), given.table);
+      if (given.kind !== "ended" || !given.table_line) return;
+      this.#tables.set(doc.sliceString(0, end), given.table_line);
       clearTimeout(this.#later);
       this.#later = setTimeout(() => void this.#show(this.#faults).catch(() => {}), PAUSE);
     };
@@ -324,7 +325,7 @@ export class ScriptEditor {
    * waits at a time. Gives what becomes of it. */
   async suggest(suggestion: Suggestion): Promise<{ decided: Promise<Outcome> } | null> {
     const { doc } = this.view.state;
-    const parts = suggestion.text ? await codeParts(this.#session, suggestion.text) : [];
+    const parts = suggestion.text ? await codeSpans(this.#session, suggestion.text) : [];
     // The user typed while r8 answered.
     if (this.#isClosed || !doc.eq(this.view.state.doc)) return null;
     const decided = new Promise<Outcome>((resolve) => suggest(this.view, suggestion, parts, resolve));
@@ -341,9 +342,9 @@ export class ScriptEditor {
     const handlers = this.#handlers;
     return {
       send: (message) => {
-        const answered = this.#session.editor(JSON.parse(message) as ServerMessage);
+        const answered = this.#session.sendLspMessage(JSON.parse(message) as LspMessage);
         // A session that starts r8 again tells its page, which calls `restarted()`.
-        const take = (given: ServerMessage[]) => {
+        const take = (given: LspMessage[]) => {
           if (this.#isClosed || handlers !== this.#handlers) return;
           for (const one of given) for (const handler of handlers) handler(JSON.stringify(one));
         };

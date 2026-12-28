@@ -10,17 +10,18 @@ export type InterruptOptions = {
   script?: EditorView;
   /** Whether a statement runs. */
   isRunning: () => boolean;
-  stop: () => void;
+  /** Interrupts the statement that runs, as `Session.interrupt()` does. */
+  interrupt: () => void;
 };
 
 /**
- * Makes Ctrl+C within `element` stop the statement that runs, as in a terminal. While none
+ * Makes Ctrl+C within `element` interrupt the statement that runs, as in a terminal. While none
  * runs, the key empties the prompt that has the focus. Where Ctrl+C copies, on every system but
- * macOS, it copies a selected text and stops nothing.
+ * macOS, it copies a selected text and interrupts nothing.
  */
-export function interruptByKey(
+export function addInterruptKey(
   element: HTMLElement,
-  { prompt, script, isRunning, stop }: InterruptOptions,
+  { prompt, script, isRunning, interrupt }: InterruptOptions,
 ): void {
   element.addEventListener("keydown", (event) => {
     const { key, ctrlKey, metaKey, altKey, shiftKey } = event;
@@ -30,7 +31,7 @@ export function interruptByKey(
       ? view.state.selection.ranges.some((range) => !range.empty)
       : getSelection()?.isCollapsed === false;
     if (!IS_MAC && isSelected) return;
-    if (isRunning()) stop();
+    if (isRunning()) interrupt();
     else if (view === prompt.view) prompt.clear();
     else return;
     event.preventDefault();

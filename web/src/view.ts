@@ -14,14 +14,14 @@ import type {
 type TablePage = TableDocument | Omit<TableDocument, "output_id">;
 
 /** `count` rows or columns from the one at `offset`, which counts from 0. */
-export type Part = { offset: number; count: number };
+export type Slice = { offset: number; count: number };
 
 export type ViewOptions = {
   /**
    * Gives another page of the table of an output, as `Session.page()` does. A table has the
    * buttons that turn its pages where this is given and the page leaves out a part of it.
    */
-  turn?: (output: number, rows: Part, columns: Part) => Promise<TableDocument | TextDocument>;
+  turn?: (output: number, rows: Slice, columns: Slice) => Promise<TableDocument | TextDocument>;
   /** The rows of a turned page, 50 by default. */
   rows?: number;
   /** The columns of a turned page, 20 by default. */
