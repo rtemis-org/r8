@@ -308,7 +308,7 @@ fn a_table_is_shown_as_html_and_as_text() {
         "{html}"
     );
     // The box of the prompt, whose lines join.
-    let pre = "<pre class=\"r8\" style=\"line-height:normal\">";
+    let pre = "<pre class=\"r8\" style=\"line-height:normal;white-space:pre;overflow-x:auto\">";
     assert!(html.starts_with(pre) && html.contains('┌'), "{html}");
     let plain = results[0]["data"]["text/plain"].as_str().expect("a text");
     assert!(plain.contains("2 rows × 2 columns"), "{plain}");
