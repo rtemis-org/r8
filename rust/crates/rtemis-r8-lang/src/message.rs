@@ -361,6 +361,36 @@ fn edit(e: &SyntaxError, text: &str, at: Range<usize>) -> Option<(Range<usize>, 
             let open = unmatched(text[..at.start].char_indices().rev(), ')', '(')?;
             let after = text[at.end..].char_indices();
             let close = at.end + unmatched(after, '(', ')')?;
+            // `mean(x |> map(.x + 1))` calls the function on the value of the calls.
+            if text[..open].ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '`')) {
+                let held = &text[open + 1..close];
+                let ends = held.match_indices(',').map(|(i, _)| i);
+                let piped = ends.chain([held.len()]).find_map(|end| {
+                    let script = parse(&held[..end]).ok()?;
+                    let [s] = script.statements() else {
+                        return None;
+                    };
+                    let StatementKind::Value(v) = s.kind() else {
+                        return None;
+                    };
+                    let ValueKind::Pipeline { calls, .. } = v.kind() else {
+                        return None;
+                    };
+                    // `filter(crp > 10)` gives a table, which no calculation takes.
+                    let is_of_array = |c: &Call| {
+                        let at = c.span();
+                        let c_text = &held[at.start as usize..at.end as usize];
+                        match c.name().name() {
+                            "map" => true,
+                            "filter" => c_text.contains(".x") || c_text.contains('|'),
+                            name => is_expression_function(name),
+                        }
+                    };
+                    (calls.iter().all(is_of_array)).then(|| (end, v.call_form(held)))
+                });
+                let (end, new) = piped?;
+                return Some((open + 1..open + 1 + end, new));
+            }
             return Some((open..close + 1, text[open + 1..close].trim().to_string()));
         }
         K::Expression(e) => match e.kind() {

@@ -469,7 +469,13 @@ impl Session {
             ValueKind::Call(c) => self.call(c, None, run),
             ValueKind::Pipeline { input, calls } => {
                 let mut value = (self.any_value(input, run)?, input.span());
+                if let Some(refused) = self.array_piped(v, &value.0, run) {
+                    return Err(refused);
+                }
                 for c in calls {
+                    if let Some(refused) = self.table_piped(v.span(), c, &value.0, run) {
+                        return Err(refused);
+                    }
                     value = (self.call(c, Some(value), run)?, c.span());
                 }
                 Ok(value.0)
@@ -549,6 +555,9 @@ impl Session {
         // parentheses, a name of no function would be refused.
         if let SyntaxErrorKind::PipedNameWithoutCall { name } = e.kind() {
             let Some(example) = crate::help::example(name) else {
+                if let Some(refused) = self.unknown_piped(name, at, ")") {
+                    return refused.failure(text);
+                }
                 return self.unknown_after_pipe(name, at).failure(text);
             };
             if !example.ends_with(&[&**name, "()"].concat()) {

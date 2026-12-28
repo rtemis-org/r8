@@ -25,9 +25,9 @@
 0	host:r/src:descriptions
 0	host:r/src:raises
 18	host:r/src:wording
-20	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-27: the check of a script refuses a chart's column by its type
+21	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-27: a function of a calculation after |>
 1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
-1180	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-27: the check of a script refuses a chart's column by its type
+1190	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-27: a function of a calculation after |>
 0	host:rust/crates/rtemis-r8-web/src:codes
 0	host:rust/crates/rtemis-r8-web/src:descriptions
 0	host:rust/crates/rtemis-r8-web/src:raises
@@ -128,6 +128,7 @@
 2	r/src/rust_stored.c
 3	r/src/value.c
 12	r/src/view.c
+4	rust/crates/rtemis-r8-shell/src/arrays.rs  # raised 2026-12-27: a function of a calculation after |>
 11	rust/crates/rtemis-r8-shell/src/banner.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 17	rust/crates/rtemis-r8-shell/src/browser.rs  # raised 2026-12-26: the chart in the browser and in a page
 5	rust/crates/rtemis-r8-shell/src/calculation.rs  # raised 2026-12-26: a bare name is a saved value outside a calculation on a table
@@ -157,7 +158,7 @@
 20	rust/crates/rtemis-r8-shell/src/prompt.rs  # raised 2026-12-26: `:hash` and the question about a changed script
 2	rust/crates/rtemis-r8-shell/src/question.rs  # raised 2026-12-26: `:hash` and the question about a changed script
 34	rust/crates/rtemis-r8-shell/src/records.rs  # raised 2026-12-26: `:hash` and the question about a changed script
-166	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-27: the table left out of a call
+172	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-27: a function of a calculation after |>
 13	rust/crates/rtemis-r8-shell/src/remove.rs  # raised 2026-12-26: remove()
 62	rust/crates/rtemis-r8-shell/src/script.rs  # raised 2026-12-26: the commands :reset and :title
 14	rust/crates/rtemis-r8-shell/src/scripts.rs  # raised 2026-12-25: the command r8 lint and its warnings

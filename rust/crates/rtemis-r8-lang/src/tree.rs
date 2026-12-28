@@ -161,7 +161,8 @@ impl Value {
             let name_end = (c.name.span.end - c.span.start) as usize;
             let (name, rest) = of(c.span).split_at(name_end);
             let rest = rest.trim_start();
-            let rest = rest.strip_prefix('(').unwrap_or(rest);
+            // `x |> mean` has no parentheses.
+            let rest = rest.strip_prefix('(').unwrap_or(")");
             let comma = if c.arguments.is_empty() { "" } else { ", " };
             format!("{name}({value}{comma}{rest}")
         })
