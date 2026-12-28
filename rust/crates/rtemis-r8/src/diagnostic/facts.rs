@@ -417,16 +417,6 @@ impl Takes {
                 s.call(&call("R8::character", &[("pattern", pattern)]))
             );
         }
-        if let Takes::ColumnType = self
-            && !s.has("R8::double(na)")
-        {
-            let levels = CallExpr::from(vec!["lo".to_string(), "hi".to_string()]);
-            return format!(
-                "a column type: an atomic type or a factor type, such as {} or {}",
-                s.function("R8::double"),
-                s.call(&call("R8::factor", &[("levels", levels)]))
-            );
-        }
         // A host without type objects of its own declares a type by a class.
         if !s.has("R8::schema") && matches!(self, Takes::Type | Takes::Json) {
             let class = "a class of `r8.Struct`, `r8.Enum`, or `r8.Table`".to_string();
