@@ -686,6 +686,10 @@ fn a_parquet_file_opens_with_its_own_levels() {
     );
     let factor = |name: &str, levels: &[&str], is_ordered: bool| json!({"name": name, "levels": levels, "is_ordered": is_ordered});
     for (writer, last) in [("arrow", "z"), ("pandas", "z"), ("polars", "c")] {
+        // Polars writes its file with zstd.
+        if writer == "polars" && !cfg!(feature = "zstd") {
+            continue;
+        }
         let file = format!("{fixtures}/factors_{writer}.parquet");
         let mut host = Host::default();
         let mut open = |levels: Json| {

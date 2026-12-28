@@ -146,6 +146,10 @@ fn the_factors_of_other_writers_are_factors() {
         ("pandas", "b, a, z"),
         ("polars", "b, a, c"),
     ] {
+        // Polars writes its file with zstd.
+        if writer == "polars" && !cfg!(feature = "parquet-zstd") {
+            continue;
+        }
         let path = fixture(writer);
         let (x, notes) = read(&path);
         assert_eq!(kind(&x, "stage"), STAGE.join(" < "), "{writer}");
