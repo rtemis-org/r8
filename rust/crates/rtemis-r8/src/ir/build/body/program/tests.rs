@@ -261,6 +261,12 @@ fn the_system_shell_is_refused_with_a_program() {
         text,
         "line 1 must call a typed function or a program, not `system()`, which gives a line to the system shell; name the program, give each of its arguments as an item of the list, and name the file that it writes: `program(\"samtools\", list(\"sort\", reads), result = output_file(\"sorted.bam\"))`"
     );
+    let table = call("read_table", Found::HostFunction, vec![("", name("file"), "")]);
+    let text = one(&step(table), "workflow_callee", callee);
+    assert_eq!(
+        text,
+        "step `x` must call `program()`, not `read_table()`, which is a function of r8, and a step can start programs alone; call it outside the workflow, on a file that the workflow gives"
+    );
     let text = one(&step(bam()), "workflow_callee", callee);
     assert!(
         text.contains("which names a file that a program writes"),

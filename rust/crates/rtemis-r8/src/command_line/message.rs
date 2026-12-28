@@ -2,7 +2,7 @@
 //! or the part of the line to change first.
 
 use super::{CommandLine, LineFault, LineFaultKind, LineNote, LineParameter, has_ending, read};
-use crate::diagnostic::call::{CallExpr, call, type_text, whole_type};
+use crate::diagnostic::call::{CallExpr, call};
 use crate::ir::FieldType;
 use crate::message::in_backticks;
 use crate::problem::{Syntax, and_list};
@@ -41,9 +41,8 @@ impl CommandLine {
             ));
         }
         let parameter = |p: &LineParameter| {
-            let ty = whole_type(&p.ty).expect("a type of a file");
-            let arg = s.argument(p.name.as_str(), &call("R8::arg", &[("", ty)]));
-            format!("`{arg}` for `{}`", p.word)
+            let written = s.parameter(p.name.as_str(), &p.ty);
+            format!("`{written}` for `{}`", p.word)
         };
         let given: Vec<String> = self.parameters.iter().map(parameter).collect();
         if let [first, ..] = &*self.parameters {
@@ -60,9 +59,9 @@ impl CommandLine {
                 secondary_files: [".bai".into()].into(),
             };
             out.push(format!(
-                "Where a program also needs a file beside `{0}`, such as an index `{0}.bai`, state it in the type, as `{1}`",
+                "Where a program also needs a file beside `{0}`, such as an index `{0}.bai`, state it in the type, as in `{1}`",
                 p.word,
-                type_text(&ty, s)
+                s.parameter(p.name.as_str(), &ty)
             ));
         }
         out.extend(self.notes.iter().map(LineNote::sentence));
@@ -127,8 +126,7 @@ impl LineFault {
                     max_length: None,
                     unique: false,
                 };
-                let ty = whole_type(&ty).expect("a type of files");
-                let arg = s.argument("files", &call("R8::arg", &[("", ty)]));
+                let arg = s.parameter("files", &ty);
                 (
                     "stands for several files",
                     format!(

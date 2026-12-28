@@ -133,3 +133,72 @@ fn a_constant_is_read_and_an_expression_is_none() {
         assert_eq!(lines(step), [format!("result: {want}")], "{step}");
     }
 }
+
+/// What the statement `text` declares in the session `session`, or the text that its refusal
+/// marks and the headline.
+fn declared(text: &str, session: &Session) -> Result<Declared, (String, String)> {
+    let script = rtemis_r8_lang::parse(text).unwrap_or_else(|e| panic!("{text}: {e}"));
+    let StatementKind::Workflow(w) = script.statements()[0].kind() else {
+        panic!("a workflow");
+    };
+    declare(w, text, session).map_err(|e| {
+        let f = e.failure(text);
+        let at = &text[f.at.start as usize..f.at.end as usize];
+        (at.to_string(), f.error.headline)
+    })
+}
+
+#[test]
+fn a_workflow_enters_the_declarations_in_place_of_its_earlier_one() {
+    let mut session = Session::new();
+    let text = "workflow align(reads: File(format = \"fastq\"), n: integer = 4, \
+                cutoff: double = 1, note: string(missing = true) = missing, \
+                sites: Array<string> = [\"a\", \"b\"], dose: optional(Array<double>) = missing) \
+                -> File {\n  program(\"minimap2\", [\"-t\", n, reads], stdout = output_file(\"a.sam\"))\n}";
+    for text in [text.to_string(), text.replace("= 4", "= 8")] {
+        let out = declared(&text, &session).unwrap_or_else(|e| panic!("{e:?}"));
+        assert!(out.conversions.is_empty());
+        session.declarations = out.declarations;
+    }
+    let ns = Name::new(NAMESPACE).expect("a name");
+    let doc = session.declarations.namespace(&ns).expect("the namespace");
+    assert_eq!(doc.workflows.len(), 1);
+    let w = &doc.workflows[0];
+    assert_eq!(w.steps[0].name.as_str(), "result");
+    let default = |i: usize| w.params[i].default().cloned();
+    assert_eq!(default(0), None);
+    assert_eq!(default(1), Some(Literal::Integer(8)));
+    assert!(matches!(default(2), Some(Literal::Double(x)) if x.get() == 1.0));
+    assert_eq!(default(3), Some(Literal::Null));
+    assert_eq!(default(5), Some(Literal::Null));
+}
+
+#[test]
+fn a_refusal_stands_at_its_part() {
+    let mut session = Session::new();
+    let ran = session.run("cutoff = 10\n", &mut Transcript::default());
+    ran.unwrap_or_else(|f| panic!("{}", f.error.headline));
+    let sort = "program(\"sort\", [ref], stdout = output_file(\"a\"))";
+    for (params, result, steps, at) in [
+        ("ref: Fil", "File", sort, "Fil"),
+        ("ref: File", "Fil", sort, "Fil"),
+        ("ref: File, n: integer(min = 2, max = 1)", "File", sort, "1"),
+        ("ref: File, n: integer = \"a\"", "File", sort, "\"a\""),
+        ("ref: File, n: integer = cutoff", "File", sort, "cutoff"),
+        ("ref: File, n: integer = 1 + 1", "File", sort, "1 + 1"),
+        ("ref: File, n: integer = missing", "File", sort, "missing"),
+        ("ref: File, n: integer = nothing", "File", sort, "nothing"),
+        ("ref: File", "File", "program(\"a\", [\"-c\", cutoff], stdout = output_file(\"a\"))", "cutoff"),
+        ("ref: File", "File", "ref |> program(\"a\", [\"-c\", other], stdout = output_file(\"a\"))", "other"),
+        ("ref: File", "File", "ref |> read_table()", "read_table"),
+        ("ref: File", "File", "program(\"a\", [ref]) |> program(\"b\", [\"-c\", cutoff], stdout = output_file(\"a\"))", "cutoff"),
+        ("ref: File", "File", "other |> program(\"b\", stdout = output_file(\"a\"))", "other"),
+        ("ref: File", "File", "ref |> program(\"b/c d\", stdout = output_file(\"../a\"))", "\"../a\""),
+        ("ref: File", "File", "a = sort(ref)\nref |> program(\"b\", stdout = output_file(\"a\"))", "sort"),
+    ] {
+        let text = format!("workflow w({params}) -> {result} {{\n{steps}\n}}");
+        let (marked, headline) = declared(&text, &session).expect_err(&text);
+        println!("{marked}: {headline}");
+        assert_eq!(marked, at, "{text}\n{headline}");
+    }
+}

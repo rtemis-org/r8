@@ -1031,6 +1031,13 @@ pub trait Syntax: std::fmt::Debug {
         let name = crate::diagnostic::call::variable(name);
         format!("{} = {}", self.call(&name), self.call(value))
     }
+    /// The parameter `name` of the type `ty` as a declaration writes it, such as
+    /// `cutoff = arg(type_double())` in R.
+    fn parameter(&self, name: &str, ty: &crate::ir::FieldType) -> String {
+        use crate::diagnostic::call;
+        let ty = call::whole_type(ty).unwrap_or_else(|| call::source("..."));
+        self.argument(name, &call::call("R8::arg", &[("", ty)]))
+    }
     /// Whether the host writes the standard input of a program before `|>`, as
     /// r8's text does. Another host gives it as the argument `stdin`: its `|>`,
     /// where it has one, gives the first argument.
@@ -1227,6 +1234,7 @@ impl Syntax for ValuesHidden<'_> {
         missing_word() -> &'static str;
         logical_noun() -> &'static str;
         argument(name: &str, value: &crate::diagnostic::call::CallExpr) -> String;
+        parameter(name: &str, ty: &crate::ir::FieldType) -> String;
         call(e: &crate::diagnostic::call::CallExpr) -> String;
         call_line(e: &crate::diagnostic::call::CallExpr) -> String;
         function(qualified: &str) -> String;

@@ -962,6 +962,16 @@ impl Registry {
         r
     }
 
+    /// `(host, declarations) -> registry`: a registry of the declarations that a session of
+    /// `host` holds, for one that keeps them as a snapshot, such as r8's: a declaration
+    /// changes the registry, whose [`Registry::snapshot`] the session then holds. No
+    /// package owns a namespace but R8's own.
+    pub fn of_snapshot(host: Name, snapshot: Arc<Snapshot>) -> Registry {
+        let r = Registry::with_host(host);
+        r.state().snapshot = snapshot;
+        r
+    }
+
     /// The state; a lock poisoned by a panic elsewhere is recovered, since
     /// every change leaves the state whole before it can panic.
     fn state(&self) -> MutexGuard<'_, State> {

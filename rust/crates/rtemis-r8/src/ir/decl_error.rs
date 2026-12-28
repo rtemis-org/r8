@@ -1566,6 +1566,11 @@ fn host_default(param: &str, host: &str, text: &str, ty: &FieldType, s: &dyn Syn
     if let Some(ty) = unheld_type(inner) {
         return unheld_default(param, DefaultSite::Param, &ty, option, true, s);
     }
+    if host == "r8" {
+        return format!(
+            "the default of parameter `{param}` must be a constant, such as `0.05` or `[1, 2]`, not `{text}`; give another value in the call"
+        );
+    }
     if host != "r" {
         return format!(
             "the default of parameter `{param}` must be a value of its type, or one that the function decides (`decided_default`), whose rule its description states, not the expression `{text}`, written in {} `{host}`",

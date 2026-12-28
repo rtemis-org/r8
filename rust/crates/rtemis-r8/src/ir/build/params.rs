@@ -47,6 +47,9 @@ const ARG_KEYWORDS: [&str; 2] = ["description", "columns_of"];
 pub enum Observed {
     /// R.
     R,
+    /// r8, whose statement declares the parameters. The session reads each step
+    /// itself, so that no name around a body is reserved.
+    R8,
 }
 
 impl Observed {
@@ -54,6 +57,7 @@ impl Observed {
     fn body_calls(self) -> &'static [&'static str] {
         match self {
             Observed::R => &R_BODY_CALLS,
+            Observed::R8 => &[],
         }
     }
 
@@ -62,6 +66,7 @@ impl Observed {
     pub(super) fn scalar_null(self) -> bool {
         match self {
             Observed::R => false,
+            Observed::R8 => true,
         }
     }
 
@@ -69,6 +74,7 @@ impl Observed {
     fn host(self) -> &'static str {
         match self {
             Observed::R => "r",
+            Observed::R8 => "r8",
         }
     }
 }

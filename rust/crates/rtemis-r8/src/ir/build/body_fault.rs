@@ -4,7 +4,6 @@
 use crate::command_line::answer;
 use crate::diagnostic::call::{CallExpr, assign, call, elided, short_name, source, suggested};
 use crate::diagnostic::call::{member, typed_function, variable};
-use crate::diagnostic::messages::named_argument;
 use crate::diagnostic::relations::{Relation, Unmatched, unmatched_received};
 use crate::diagnostic::{Received, Refusal};
 use crate::ir::decl_error::name_sentence;
@@ -1237,8 +1236,8 @@ impl BodyFault {
                 )
             }
             B::ParamUntyped { param } => {
-                let arg = call("R8::arg", &[("", call("R8::character", &[]))]);
-                let written = |p: &str| named_argument(s, p, &arg);
+                let text = FieldType::Character(Default::default());
+                let written = |p: &str| s.parameter(p, &text);
                 match param {
                     Some(p) => format!(
                         "{} must have a type, as every parameter of a workflow does; write `{}`, with the type that it takes",
