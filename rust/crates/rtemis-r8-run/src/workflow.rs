@@ -5,7 +5,7 @@
 //! host: the host asks for each event by [`Run::next()`], so that its own errors never cross
 //! the frames of the loop. [`run_to_end()`] does so for a host without such errors.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io;
@@ -17,6 +17,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use rtemis_r8::compiled::Snapshot;
+use rtemis_r8::consent::OnCodeChange;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::identity::{workflow_digest, workflow_hash, workflow_preimage};
 use rtemis_r8::ir::{Action, WorkflowDef};
@@ -26,8 +27,8 @@ use rtemis_r8::progress;
 use rtemis_r8::r8d::R8dError;
 use rtemis_r8::table::owned::Error;
 use rtemis_r8::value::workflow_run::{
-    ByName, RecordedResult, RunConsent, RunFailure, RunMachine, RunStatus, StepRecord, StepStatus,
-    WorkflowRun,
+    ByName, RecordedResult, RerunReason, RunConsent, RunFailure, RunMachine, RunStatus, StepRecord,
+    StepStatus, WorkflowRun,
 };
 use rtemis_r8::value::{Cell, Refused};
 use rtemis_r8_io::KeptHashes;
@@ -36,9 +37,11 @@ use rtemis_r8_io::records::FileState;
 use crate::environment::Environment;
 use crate::folder::RunFolder;
 use crate::prepare::{
-    FoundProgram, PrepareError, PreparedRun, Preparing, StepFault, StepPlan, WorkflowCall,
+    ChangedStep, FoundProgram, PrepareError, PreparedRun, PreparedStep, Preparing, StepFault,
+    StepPlan, WorkflowCall,
 };
 use crate::record::{this_machine, this_process};
+use crate::rerun::{RerunStep, earlier_run, rerun_reason};
 use crate::run::Stop;
 use crate::signals::{self, SignalHold};
 use crate::step::{
@@ -56,6 +59,9 @@ pub enum Event {
         step: Name,
         /// Its position in the workflow, from 0.
         position: usize,
+        /// Why it runs, where an earlier run of the workflow with the same arguments had
+        /// completed it. [`RerunReason::text()`] words it.
+        reason: Option<RerunReason>,
     },
     /// A step has ended: it ran, its results are those of an earlier run, or a condition left
     /// it out.
@@ -113,6 +119,9 @@ impl std::fmt::Debug for StartRefused {
 pub enum StartFault {
     /// The run can start programs, and the call holds no consent to them.
     NotAllowed,
+    /// A program has changed since it gave a result that the run could take, and the call holds
+    /// no answer to it.
+    ChangeNotAnswered,
     /// The system does not state the machine or the process, which a record holds, or gives no
     /// thread.
     System(io::Error),
@@ -238,6 +247,8 @@ struct Work {
     def: WorkflowDef,
     docs: Arc<Snapshot>,
     runs: PathBuf,
+    rerun_all: bool,
+    on_code_change: OnCodeChange,
     directory: PathBuf,
     environment: Vec<(OsString, OsString)>,
     programs: Vec<FoundProgram>,
@@ -250,12 +261,18 @@ struct Work {
 }
 
 impl PreparedRun<'_> {
-    /// `(plan, consent, hashes) -> run`: makes the folder of the run with its first record,
+    /// `(plan, consent, answer, hashes) -> run`: makes the folder of the run with its first record,
     /// and starts the steps in a thread of their own.
     ///
     /// `consent` is what allowed the programs of [`PreparedRun::request()`]; a run that can
     /// start one is refused without it. Each program is compared again with the file that the
     /// request states before a step starts it.
+    ///
+    /// `on_code_change` is the user's answer to the changed programs of the request, without
+    /// which a run that has one is refused. It holds for each step of the run, also for one
+    /// whose inputs are known only once the steps before it have run. Where nobody was asked,
+    /// such a step runs again, and its record states the programs that have changed
+    /// ([`StepRecord::changed_programs`]).
     ///
     /// A step whose results an earlier run holds takes them, also where its inputs are known
     /// only once the steps before it have run. The signals SIGTERM and SIGHUP wait from here
@@ -263,11 +280,12 @@ impl PreparedRun<'_> {
     pub fn start(
         self,
         consent: Option<RunConsent>,
+        on_code_change: Option<OnCodeChange>,
         hashes: Box<dyn KeptHashes + Send>,
     ) -> Result<Run, StartRefused> {
         let hold = SignalHold::new();
         let (events, received) = channel();
-        let work = match self.work(consent, events) {
+        let work = match self.work(consent, on_code_change, events) {
             Ok(work) => work,
             Err(fault) => return Err(StartRefused { fault, hashes }),
         };
@@ -302,9 +320,18 @@ impl PreparedRun<'_> {
     }
 
     /// Makes the folder of the run with its first record, for the thread that runs the steps.
-    fn work(self, consent: Option<RunConsent>, events: Sender<Event>) -> Result<Work, StartFault> {
+    fn work(
+        self,
+        consent: Option<RunConsent>,
+        on_code_change: Option<OnCodeChange>,
+        events: Sender<Event>,
+    ) -> Result<Work, StartFault> {
         if consent.is_none() && !self.programs.is_empty() {
             return Err(StartFault::NotAllowed);
+        }
+        let is_changed = |s: &PreparedStep<'_>| matches!(s.plan, StepPlan::Changed(..));
+        if on_code_change.is_none() && self.steps.iter().any(is_changed) {
+            return Err(StartFault::ChangeNotAnswered);
         }
         let (call, started) = (self.call, now());
         let machine = this_machine().map_err(StartFault::System)?;
@@ -351,6 +378,8 @@ impl PreparedRun<'_> {
             def: call.def.clone(),
             docs: call.docs,
             runs: call.runs.to_path_buf(),
+            rerun_all: call.rerun_all,
+            on_code_change: on_code_change.unwrap_or(OnCodeChange::Rerun),
             directory: call.directory.to_path_buf(),
             environment: call.environment,
             programs: self.programs,
@@ -401,6 +430,7 @@ impl Work {
             directory: &self.directory,
             environment: std::mem::take(&mut self.environment),
             docs: self.docs.clone(),
+            rerun_all: self.rerun_all,
             zone: None,
         };
         let names: HashSet<&str> = self.def.steps.iter().map(|s| s.name.as_str()).collect();
@@ -421,6 +451,18 @@ impl Work {
             values: std::mem::take(&mut self.values),
             hashes,
             report: &mut no_report,
+            on_code_change: Some(self.on_code_change),
+        };
+        // Read once a step runs.
+        let earlier = OnceCell::new();
+        let started = self.record.clone();
+        let why = |step: &RerunStep<'_>| {
+            if self.rerun_all {
+                return None;
+            }
+            let read = || earlier_run(&self.runs, &started, &self.docs);
+            let earlier = earlier.get_or_init(read).as_ref();
+            rerun_reason(step, &started, earlier, &self.runs, &self.docs)
         };
         let mut last = RunValue::Absent;
         let mut error = None;
@@ -431,11 +473,15 @@ impl Work {
                 continue;
             }
             let events = &self.events;
-            let start = || {
+            let start = |reason| {
                 let step = step.name.clone();
-                let _ = events.send(Event::StepStarted { step, position });
+                let _ = events.send(Event::StepStarted {
+                    step,
+                    position,
+                    reason,
+                });
             };
-            let (record, end) = plan.run_step(&runner, position, step, &names, &start);
+            let (record, end) = plan.run_step(&runner, position, step, &names, &why, &start);
             match end {
                 Ok(given) => {
                     last = match given {
@@ -456,14 +502,15 @@ impl Work {
 impl<'a> Preparing<'_, 'a> {
     /// `(step, start) -> (record, value)`: the value of a step whose inputs are known: that of
     /// an earlier run, that of an earlier step, or that of its programs, before which `start`
-    /// is called.
+    /// is called with the reason that `why` gives.
     fn run_step(
         &mut self,
         runner: &StepRunner<'_>,
         position: usize,
         step: &'a rtemis_r8::ir::Step,
         steps: &HashSet<&str>,
-        start: &dyn Fn(),
+        why: &dyn Fn(&RerunStep<'_>) -> Option<RerunReason>,
+        start: &dyn Fn(Option<RerunReason>),
     ) -> (StepRecord, Result<Given, RunError>) {
         let run = runner.folder.name();
         let name = &step.name;
@@ -499,6 +546,17 @@ impl<'a> Preparing<'_, 'a> {
             Some(Err(fault)) => return failed(new(StepStatus::Failed), of_plan(fault)),
             None => return failed(new(StepStatus::Aborted), of_step(StepFailure::Stopped)),
         };
+        let (plan, changed) = match plan {
+            StepPlan::Changed(identity, changed) => {
+                let ChangedStep { kept, programs } = *changed;
+                let plan = match self.on_code_change {
+                    Some(OnCodeChange::Keep) => StepPlan::Reuse(identity, Box::new(kept)),
+                    _ => StepPlan::Run(Some(identity)),
+                };
+                (plan, programs)
+            }
+            plan => (plan, Vec::new()),
+        };
         let mut record = match plan {
             StepPlan::NoProgram => {
                 let value = recorded(&held.given, held.sensitive, &[name.as_str().into()], steps);
@@ -520,16 +578,22 @@ impl<'a> Preparing<'_, 'a> {
                 if let Some(folder) = &kept.folder {
                     let _ = runner.folder.link_kept(position, name, &kept.run, folder);
                 }
+                let status = match changed.is_empty() {
+                    true => StepStatus::Reused,
+                    false => StepStatus::Kept,
+                };
                 StepRecord {
-                    status: StepStatus::Reused,
                     key: Some(identity.key.hex()),
                     reused_from: Some(kept.run),
                     folder: kept.folder,
+                    changed_programs: changed,
                     results: kept.results,
-                    ..new(StepStatus::Reused)
+                    ..new(status)
                 }
             }
-            StepPlan::Undecided => unreachable!("each step before this one has a value"),
+            StepPlan::Undecided | StepPlan::Changed(..) => {
+                unreachable!("each step before this one has a value, and a change its answer")
+            }
             StepPlan::Run(identity) => {
                 let side = self.values.side(&step.value, &*self.call.docs);
                 let Ok(Side::Action(Action::Program(step))) = side else {
@@ -542,6 +606,23 @@ impl<'a> Preparing<'_, 'a> {
                         return failed(new(StepStatus::Failed), error);
                     }
                 };
+                let inputs = recorded_arguments(step, &call, &self.values, steps);
+                let mut names: Vec<String> = Vec::new();
+                for (_, at) in &programs {
+                    let name = &self.programs[*at].name;
+                    if !names.contains(name) {
+                        names.push(name.clone());
+                    }
+                }
+                let reason = identity.and_then(|i| {
+                    why(&RerunStep {
+                        name: name.as_str(),
+                        key: &i.key.hex(),
+                        programs: names,
+                        inputs: &inputs,
+                        changed: &changed,
+                    })
+                });
                 let job = StepJob {
                     name,
                     position,
@@ -549,9 +630,11 @@ impl<'a> Preparing<'_, 'a> {
                     call: &call,
                     programs: programs.iter().map(|(_, i)| &self.programs[*i]).collect(),
                     identity,
-                    inputs: recorded_arguments(step, &call, &self.values, steps),
+                    changed,
+                    reason: reason.clone(),
+                    inputs,
                 };
-                start();
+                start(reason);
                 let (record, end) = runner.run(&job, self.hashes);
                 match end {
                     Ok(given) => held.given = given,

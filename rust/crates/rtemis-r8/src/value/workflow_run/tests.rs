@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use super::*;
 use crate::identity::Digest;
 use crate::layout::LayoutOptions;
+use crate::problem::R8Syntax;
 use crate::registry::Registry;
 use crate::rules::DocumentSet;
 use crate::value::{DirectoryEntry, FileContents};
@@ -111,6 +112,15 @@ fn a_step(folder: &Path) -> StepRecord {
             program(ProgramExit::Signal { signal: 13 }),
             program(ProgramExit::Stopped),
         ],
+        changed_programs: vec![ProgramChange {
+            name: "samtools".into(),
+            path: "/opt/bin/samtools".into(),
+            before: Digest::of(b"before").to_string(),
+            now: Digest::of(b"now").to_string(),
+        }],
+        rerun_reason: Some(RerunReason::Program {
+            names: Names(vec!["samtools".into()]),
+        }),
         inputs: vec![
             input("reads", Some("../inputs/1/a.bam"), from_step),
             input(
@@ -373,4 +383,35 @@ fn a_member_that_its_type_does_not_hold_is_refused() {
     assert!(refused(|x| x.cpu_time = -1.0));
     assert!(refused(|x| x.peak_memory = -1.0));
     assert!(refused(|x| x.name = "a\0b".into()));
+}
+
+#[test]
+fn a_step_that_runs_again_says_why() {
+    let names = |names: &[&str]| Names(names.iter().map(|n| n.to_string()).collect());
+    let one = names(&["sorted"]);
+    let two = names(&["reads", "sorted"]);
+    let texts = [
+        RerunReason::Program { names: one.clone() },
+        RerunReason::Input { names: one },
+        RerunReason::Input { names: two },
+        RerunReason::Variable {
+            names: names(&["LANG"]),
+        },
+        RerunReason::Call {
+            names: names(&["samtools"]),
+        },
+        RerunReason::Result,
+    ]
+    .map(|reason| reason.text(&R8Syntax));
+    assert_eq!(
+        texts,
+        [
+            "its program `sorted` changed",
+            "its input `sorted` changed",
+            "its inputs `reads` and `sorted` changed",
+            "the environment variable `LANG` changed",
+            "its call of `samtools` changed",
+            "a file of its earlier result is gone or changed",
+        ]
+    );
 }

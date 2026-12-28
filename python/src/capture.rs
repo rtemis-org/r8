@@ -36,6 +36,7 @@ use rtemis_r8::value::{Cell, OwnedList, OwnedValue, Within};
 
 use crate::categorical::Labels;
 use crate::declare::{redeclared, registry};
+use crate::file_value::file_cell;
 use crate::missing::is_missing;
 use crate::table::Column;
 use crate::tables::TableValue;
@@ -88,8 +89,8 @@ pub enum Node {
     Array(Array),
     /// A `str` that holds a lone surrogate, which has no UTF-8 text.
     Surrogate,
-    /// A value of a struct, a vector, or a factor that the core holds, shared
-    /// ([`capture_held()`]).
+    /// A file or a directory, and a value of a struct, a vector, or a factor that the core
+    /// holds, shared ([`capture_held()`]).
     Held(Cell),
     /// Another object, by the name of its class, and, for an array, that of the type of
     /// its cells.
@@ -371,6 +372,9 @@ fn node(x: &Bound<'_, PyAny>, depth: u32, held: bool) -> Result<Node, Refused> {
     }
     if is_missing(x)? {
         return Ok(Node::Missing);
+    }
+    if let Some(cell) = file_cell(x) {
+        return Ok(Node::Held(cell));
     }
     if held && let Some(cell) = held_cell(x) {
         return as_registered(cell).map(Node::Held);

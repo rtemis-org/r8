@@ -7,6 +7,7 @@
 //! `Vec`.
 
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use rtemis_r8::access::{
     Access, Codes, ColumnFacts, Dense, Dimnames, Factor, HostZone, Indices, Names, Read, SemiNode,
@@ -18,7 +19,7 @@ use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::ValueKind;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::table::owned::OwnedView;
-use rtemis_r8::value::Cell;
+use rtemis_r8::value::{Cell, OwnedDirectory, OwnedFile};
 
 use crate::capture::Node;
 use crate::view::PyView;
@@ -223,6 +224,12 @@ impl<'a> Access<'a> for Arg<'a> {
         }))
     }
 
+    fn file(self, ty: &FieldType) -> Read<Arc<OwnedFile>> {
+        read!(self, |v| v.file(ty))
+    }
+    fn directory(self, ty: &FieldType) -> Read<Arc<OwnedDirectory>> {
+        read!(self, |v| v.directory(ty))
+    }
     fn host_class(self, host: &str, class: &str, package: Option<&str>) -> Read<()> {
         read!(self, |v| v.host_class(host, class, package))
     }

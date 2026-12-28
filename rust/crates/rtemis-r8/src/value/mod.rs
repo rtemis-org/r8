@@ -37,6 +37,7 @@ pub mod workflow_run;
 pub use crate::canonical::JsonContent;
 pub use crate::file_value::{
     DirectoryEntry, DirectoryFault, FileContents, FileProblem, OwnedDirectory, OwnedFile,
+    not_a_file,
 };
 pub use crate::ir::files::secondary_name;
 pub use alike::{equal_cells, hash_cells, hash_column};

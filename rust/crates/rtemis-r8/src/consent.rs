@@ -78,10 +78,10 @@ pub struct ChangedProgram {
     pub program: String,
     /// The path of its file.
     pub path: String,
-    /// The hash of the file that gave the result.
-    pub before: Digest,
-    /// The hash of the file as it is.
-    pub now: Digest,
+    /// The hash of the file that gave the result, `sha256:<hex>`.
+    pub before: String,
+    /// The hash of the file as it is, alike.
+    pub now: String,
     /// The name of the run that holds the result.
     pub run: String,
     /// The seconds that the step took, where its record states them.
@@ -270,6 +270,17 @@ impl ConsentRequest {
         if self.changed.is_empty() {
             return String::new();
         }
+        let head = if self.changed.len() == 1 {
+            "A program has changed since an earlier run, whose result r8 can use again:"
+        } else {
+            "Programs have changed since earlier runs, whose results r8 can use again:"
+        };
+        let each = self.changed_lines(s);
+        format!("{head}\n\n{each}\n\n{}", reuse_text(s))
+    }
+
+    /// The changed programs, two lines each.
+    fn changed_lines(&self, s: &dyn Syntax) -> String {
         let of = |c: &ChangedProgram| {
             let took = c.elapsed.map(|t| format!(", which took {}", time_taken(t)));
             format!(
@@ -283,12 +294,40 @@ impl ConsentRequest {
             )
         };
         let each: Vec<String> = self.changed.iter().map(of).collect();
-        let head = if each.len() == 1 {
-            "A program has changed since an earlier run, whose result r8 can use again:"
-        } else {
-            "Programs have changed since earlier runs, whose results r8 can use again:"
-        };
-        format!("{head}\n\n{}\n\n{}", each.join("\n"), reuse_text(s))
+        each.join("\n")
+    }
+}
+
+/// What a run does for a step whose kept result comes from another version of a program. One
+/// answer holds for the whole run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OnCodeChange {
+    /// It runs the step again.
+    Rerun,
+    /// It takes the kept result. The next run asks again, since no result of the changed
+    /// program is kept.
+    Keep,
+}
+
+impl OnCodeChange {
+    /// Every answer, in the order of the question.
+    pub const ALL: [OnCodeChange; 2] = [OnCodeChange::Rerun, OnCodeChange::Keep];
+
+    /// What stands after [`ConsentRequest::changed_text()`], before the user's answer.
+    pub const QUESTION: &str =
+        "Run the steps again, or keep their results for this run? `rerun` or `keep`: ";
+
+    /// The word of the answer, which the question and an option of a host take.
+    pub fn name(self) -> &'static str {
+        match self {
+            OnCodeChange::Rerun => "rerun",
+            OnCodeChange::Keep => "keep",
+        }
+    }
+
+    /// `word -> answer`: the answer that `word` names; `None` for any other word.
+    pub fn of(word: &str) -> Option<OnCodeChange> {
+        OnCodeChange::ALL.into_iter().find(|a| a.name() == word)
     }
 }
 
@@ -416,6 +455,48 @@ impl Condition for ProgramsNotAllowed<'_> {
     fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
         vec![Suggestion::words(
             "run it once in a terminal, where r8 asks whether it may start them",
+        )]
+    }
+}
+
+/// The refusal of a run that has no terminal to ask at, and whose request names a changed
+/// program ([`ConsentRequest::changed`]). The host adds the option that takes an
+/// [`OnCodeChange`].
+#[derive(Debug, Clone, Copy)]
+pub struct ProgramsChanged<'a> {
+    /// What the run asks.
+    pub request: &'a ConsentRequest,
+}
+
+impl Condition for ProgramsChanged<'_> {
+    fn code(&self) -> String {
+        "programs_changed".to_string()
+    }
+    fn kind(&self) -> StateKind {
+        StateKind::Operation
+    }
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+    fn headline(&self, s: &dyn Syntax) -> String {
+        match &*self.request.changed {
+            [c] => format!(
+                "The program {} has changed since it gave the kept result of {}.",
+                s.string(&c.program),
+                s.name(c.step.as_str())
+            ),
+            all => format!(
+                "{} have changed since they gave results that r8 keeps.",
+                pluralize(all.len() as u64, "program", "programs")
+            ),
+        }
+    }
+    fn detail(&self, s: &dyn Syntax) -> Option<String> {
+        Some(self.request.changed_lines(s))
+    }
+    fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
+        vec![Suggestion::words(
+            "run it once in a terminal, where r8 asks whether to run the steps again or to keep their results",
         )]
     }
 }

@@ -764,6 +764,7 @@ fn record_without_function(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic
             return Ok(Diagnostic::refusal(
                 &EmptyPath {
                     argument: "file".to_string(),
+                    is_directory: false,
                     received: crate::diagnostic::received_of(f.get("file")?),
                 },
                 &s,

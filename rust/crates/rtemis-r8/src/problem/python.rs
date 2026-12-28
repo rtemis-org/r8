@@ -323,7 +323,8 @@ pub fn class_name(name: &dyn std::fmt::Display, variant: Option<&str>) -> String
 /// `type -> annotation`: the Python type as which a value of the field type `ty`
 /// reads, as the annotation of its field states it: `int`, `r8.Vec[float]`,
 /// `demo::Interval | None`, or `demo::Kernel.Value` for an enum of `lookup`, the union of
-/// the classes of its variants. A factor reads as one object, `r8.Categorical`, or
+/// the classes of its variants. A file reads as an `r8.File`, and a directory as an
+/// `r8.Directory`. A factor reads as one object, `r8.Categorical`, or
 /// `r8.Ordinal` where its levels have an order. `None` for a type whose values have no
 /// Python type yet: a map, a matrix, an array, a table without a type name, a
 /// semi-structured value, and a vector of factors.
@@ -341,6 +342,8 @@ pub fn annotation(ty: &FieldType, lookup: &dyn TypeLookup) -> Option<Annotation>
         FieldType::Factor { ordered, .. } | FieldType::FactorOpen { ordered, .. } => {
             labels_class(*ordered)
         }
+        FieldType::File { .. } => "r8.File",
+        FieldType::Directory { .. } => "r8.Directory",
         FieldType::Vec { element, .. } if is_labels(element) => return None,
         FieldType::Vec { element, .. } => {
             return Some(Annotation::Vec(vec![annotation(element, lookup)?]));
