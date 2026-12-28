@@ -18,6 +18,7 @@ use pyo3::types::{PyBytes, PyDict, PyList, PyString, PyTuple, PyType, PyTzInfo};
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::conversions::{Conversions, Named, Subject, Throttle};
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
+use rtemis_r8::diagnostic::given::{GivenContext, give_missing};
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::messages::class_statement::{
     ClassUndeclared, Declares, FieldsUnnamed, Unbuilt, ValueImmutable, class_changed,
@@ -33,7 +34,7 @@ use rtemis_r8::problem::{PythonSyntax, Segment};
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::text::notebook_html;
 use rtemis_r8::validate::{
-    Change, Options, RuleCache, ValueError, check_change, check_construction,
+    Change, Options, RuleCache, ValueError, check_argument_access, check_change, check_construction,
 };
 use rtemis_r8::value::{Cell, OwnedValue, Refused as Unmade, ValueType, Within};
 
@@ -93,7 +94,8 @@ fn refused_value(
     errors: &[ValueError],
     l: &dyn TypeLookup,
 ) -> PyErr {
-    let context = Context::of(Site::Value, &d.label());
+    let mut context = Context::of(Site::Value, &d.label());
+    context.given = GivenContext::of_missing(errors, false);
     let (code, text) = value_refusal(errors, &context, &NoObjects, l, &PythonSyntax);
     invalid(py, &code, text, errors)
 }
@@ -172,6 +174,21 @@ fn call_of<'c>(d: &'c Declaration, members: Option<&Bound<'_, PyDict>>) -> PyRes
     Ok(call)
 }
 
+/// Whether a field of the type `ty` can be absent: an option of a whole object. That of a
+/// single value can be missing ([`missing_as_such()`]).
+pub(crate) fn is_optional(ty: &FieldType) -> bool {
+    matches!(ty, FieldType::Option { inner } if !inner.is_scalar())
+}
+
+/// The cell `x` of a field of the type `ty` as Python reads it. The core's `null` of a single
+/// value that can be missing, as a default and a document hold it, is the missing value.
+pub(crate) fn missing_as_such<'a>(x: &'a Cell, ty: &FieldType) -> &'a Cell {
+    match (x, ty) {
+        (Cell::Absent, FieldType::Option { inner }) if inner.is_scalar() => &Cell::Missing,
+        _ => x,
+    }
+}
+
 /// The cell of the object `n` for a field of the type `ty`, where it has the class that
 /// the type stores or is an `int` that a double holds; `None` for another object.
 fn same_form(n: &Node, ty: &FieldType) -> Option<Cell> {
@@ -183,7 +200,7 @@ fn same_form(n: &Node, ty: &FieldType) -> Option<Cell> {
     };
     let whole = |x: i64| i32::try_from(x).ok().filter(|&x| x != i32::MIN);
     Some(match (n, ty) {
-        (Node::None, _) if is_option => Cell::Absent,
+        (Node::None, ty) if is_option && !ty.is_scalar() => Cell::Absent,
         (Node::Missing, ty) if is_option && ty.is_scalar() => Cell::Missing,
         (Node::Bool(x), FieldType::Logical) => Cell::Logical(*x),
         (Node::Int(x), FieldType::Integer(_)) => Cell::integer(whole(*x)?),
@@ -253,7 +270,10 @@ fn made(
         Slot::Given(n) => same_form(n, &defs[i].ty),
         _ => None,
     };
-    if call.unknown.is_empty()
+    let is_left_out = |(f, s): (&FieldDef, &Slot)| matches!(s, Slot::Omitted) && f.is_required();
+    let is_whole = base.is_some() || !defs.iter().zip(&call.slots).any(is_left_out);
+    if is_whole
+        && call.unknown.is_empty()
         && let Some(cells) = given(&call, &direct)
         && let Ok((x, changes)) = value(cells)
         && changes.is_empty()
@@ -274,13 +294,31 @@ fn made(
         };
         *s = match held {
             Some(x) => Slot::Held(x),
-            None if defs[i].default.is_none() && matches!(defs[i].ty, FieldType::Option { .. }) => {
+            None if defs[i].default.is_none() && is_optional(&defs[i].ty) => {
                 Slot::Held(Cell::Absent)
             }
             None => Slot::Omitted,
         };
     }
     let within = &Within::new(ty, docs);
+    // `None` is absent, which a single value that can be missing is not.
+    let mut errors = Vec::new();
+    for (i, s) in call.slots.iter().enumerate() {
+        if let (Slot::Given(n @ Node::None), FieldType::Option { inner }) = (s, &defs[i].ty)
+            && inner.is_scalar()
+        {
+            let name = d.attributes[i].bind(py).to_string();
+            let cache = &mut RuleCache::new();
+            let found = check_argument_access(Arg::new(n), &name, inner, within, cache, options);
+            errors.extend(found.errors.into_iter().map(|e| ValueError {
+                suggestion: Some(give_missing(&PythonSyntax)),
+                ..e
+            }));
+        }
+    }
+    if !errors.is_empty() {
+        return Err(refused_value(py, d, &errors, within));
+    }
     let (arg, cache) = (Arg::Call(&call), &mut RuleCache::new());
     let found = match base {
         Some(_) => check_change(arg, &d.name, &mask, within, cache, options),
@@ -509,9 +547,12 @@ impl Value {
         let builds = d.get().builds.iter();
         let field =
             |(((f, x), attribute), builds): (((&FieldDef, &Cell), &Py<PyString>), &bool)| {
+                let x = missing_as_such(x, &f.ty);
                 let text = match f.sensitive {
                     true => None,
-                    false if !builds && !matches!(x, Cell::Absent) => Some(unbuilt_text(&f.ty)),
+                    false if !builds && !matches!(x, Cell::Absent | Cell::Missing) => {
+                        Some(unbuilt_text(&f.ty))
+                    }
                     false => Some(shown(py, x)?),
                 };
                 Ok((attribute.bind(py).to_string(), text))
@@ -566,6 +607,7 @@ fn field_object<'py>(
     builds: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     let (name, ty, of) = (f.name.as_str(), &f.ty, Declares::Struct);
+    let x = missing_as_such(x, ty);
     match x {
         Cell::Absent | Cell::Missing => object(py, x),
         _ if !builds => Err(unbuilt_error(py, Unbuilt::Read { name, ty, of })),

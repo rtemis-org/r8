@@ -298,8 +298,9 @@ def test_a_field_takes_and_gives_the_missing_value(tmp_path: Path) -> None:
     assert repr(x) == "Visit(bmi=missing, ldl=None, age=1)"
     make: Any = type(x)
     assert make(bmi=r8.missing, ldl=None, age=1) == x
-    # `None` keeps its own meaning in a field.
-    assert make(bmi=None, ldl=None, age=1).bmi is None
+    # `None` is absent, which a single value is not.
+    with pytest.raises(r8.ValidationError, match="give `r8.missing`"):
+        make(bmi=None, ldl=None, age=1)
     assert x.__replace__(bmi=1.5).bmi == 1.5
     r8.write(x, tmp_path / "again.r8d")
     assert (tmp_path / "again.r8d").read_bytes() == file.read_bytes()

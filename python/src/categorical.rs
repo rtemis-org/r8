@@ -165,6 +165,8 @@ fn constructed(
     let arguments = PyDict::new(py);
     arguments.set_item("levels", levels)?;
     arguments.set_item("ordered", ordered)?;
+    // A label that is missing is one of the value; the type of a field or a column admits it.
+    arguments.set_item("allow_missing", true)?;
     let ty: FieldType = field_type(py, "R8::type_factor", &arguments)?.0;
     let docs = &*registry().snapshot();
     let refused_labels = |errors: &[ValueError]| {

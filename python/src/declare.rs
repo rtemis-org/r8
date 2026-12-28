@@ -47,7 +47,7 @@ use crate::tables::{TableDeclaration, table_declaration_of};
 use crate::template::{GivenText, is_template};
 use crate::types::{Given, Read, arguments_of, declared_type, declined, received_of};
 use crate::unbuilt;
-use crate::value::{object, raised, undeclared};
+use crate::value::{is_optional, missing_as_such, object, raised, undeclared};
 
 /// Whether a value can be of another declaration than the registered one of its type
 /// ([`note_redeclared()`]).
@@ -373,8 +373,8 @@ impl Declaration {
             let at = self.at.unwrap_or_default();
             let x = match self.ty.default_of(at, i, &docs) {
                 Some(_) if !self.builds[i] => unbuilt_text(&f.ty).into_bound_py_any(py)?,
-                Some(x) => object(py, &x)?,
-                None if matches!(f.ty, ir::FieldType::Option { .. }) => object(py, &Cell::Absent)?,
+                Some(x) => object(py, missing_as_such(&x, &f.ty))?,
+                None if is_optional(&f.ty) => object(py, &Cell::Absent)?,
                 None => PyEllipsis::get(py).to_owned().into_any(),
             };
             Ok((a.bind(py).clone(), x))

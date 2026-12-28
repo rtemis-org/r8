@@ -1300,7 +1300,7 @@ impl DeclErrorKind {
             K::DefaultRemoved { field, missing } => format!(
                 "the default of the inherited field `{field}` must be {}, not `{}`: a child changes a default and does not remove it",
                 if *missing {
-                    format!("`{}` or another value of its type", s.missing_value())
+                    format!("`{}` or another value of its type", s.missing_code())
                 } else {
                     "a value of its type".to_string()
                 },
@@ -1407,7 +1407,7 @@ impl DeclErrorKind {
             } => {
                 let write = match whole {
                     Some(t) => format!(", or write the type as {}", option_of(t, s)),
-                    None if *missing => format!(", or write `{}`", s.missing_value()),
+                    None if *missing => format!(", or write `{}`", s.missing_code()),
                     None => String::new(),
                 };
                 format!(

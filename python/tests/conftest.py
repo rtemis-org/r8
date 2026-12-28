@@ -204,6 +204,9 @@ def unknown_calls(suggestions: list[str]) -> dict[str, str]:
             places = (r8,) if owner == "r8" else objects
             if not any(hasattr(x, name) for x in places):
                 unknown.setdefault(f"{owner}.{name}()", text)
+        # The core's name of `allow_missing`.
+        if re.search(r"\bna=", code):
+            unknown.setdefault("na=", text)
     return unknown
 
 

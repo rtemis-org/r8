@@ -182,7 +182,7 @@ def test_a_level_is_a_text_elsewhere() -> None:
 def test_the_constructor_checks_labels_and_levels() -> None:
     _, text = code_of(r8.ValidationError, r8.Categorical, ["drgu"], ARMS)
     assert "`labels[0]`" in text and 'with "drug"' in text
-    for labels in ["drug", 1, [1], [None], ordinal(), {"levels": ["a"], "codes": [1]}]:
+    for labels in ["drug", 1, [1], ordinal(), {"levels": ["a"], "codes": [1]}]:
         with pytest.raises(r8.ValidationError, match="labels"):
             r8.Categorical(labels, ARMS)  # type: ignore[arg-type]  # ty: ignore
     levels: list[Any] = [[], ["a", "a"], [1], None]

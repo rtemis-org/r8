@@ -19,7 +19,9 @@ class Inner(r8.Struct, namespace="vec_test"):
 
 
 class Holder(r8.Struct, namespace="vec_test"):
-    doubles: r8.Vec[float] = r8.field(r8.type_vec(r8.type_double()), default=[])
+    doubles: r8.Vec[float | r8.Missing] = r8.field(
+        r8.type_vec(r8.type_double(allow_missing=True)), default=[]
+    )
     integers: r8.Vec[int] = r8.field(r8.type_vec(r8.type_integer()), default=[])
     logicals: r8.Vec[bool] = r8.field(r8.type_vec(r8.type_logical()), default=[])
     texts: r8.Vec[str] = r8.field(r8.type_vec(r8.type_character()), default=[])
@@ -104,8 +106,8 @@ def test_equal_vectors_have_one_hash(name: str) -> None:
 
 def test_the_equality_of_numbers() -> None:
     assert vec("doubles", [0.0]) == vec("doubles", [-0.0])
-    with pytest.raises(r8.ValidationError, match="nan_value"):
-        vec("doubles", [float("nan")])
+    nan = vec("doubles", [float("nan")])
+    assert nan == vec("doubles", [-float("nan")]) and nan != vec("doubles", [1.0])
     assert vec("doubles", [1.0]) != vec("integers", [1])
     assert vec("texts") != None and vec("texts") != "a"
 

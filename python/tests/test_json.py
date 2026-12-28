@@ -18,7 +18,9 @@ class Key(r8.Struct, namespace="json_test"):
 class Fit(r8.Struct, namespace="json_test", rules=r8.rule("rate <= 0.5", id="RATE")):
     n: int = r8.field(r8.type_integer(min=1), default=100)
     rate: float = r8.type_double(exclusive_min=0)
-    weights: r8.Vec[float] = r8.type_vec(r8.type_double())
+    weights: r8.Vec[float | r8.Missing] = r8.type_vec(
+        r8.type_double(allow_missing=True)
+    )
     when: dt.date = r8.field(r8.type_date(), default=dt.date(2026, 1, 2))
     lambda_: r8.Vec[int] | None = r8.field(
         r8.optional(r8.type_vec(r8.type_integer())), default=None
@@ -60,7 +62,7 @@ class Doses(r8.Table, namespace="json_test", open=True):
     dose: r8.Vec[float] = r8.column(r8.type_double(min=0), unit="mg")
 
 
-FIT = Fit(rate=0.1, weights=[0.5, float("inf"), 1e300], lambda_=[1, 2])  # type: ignore
+FIT = Fit(rate=0.1, weights=[0.5, float("nan"), float("inf"), 1e300], lambda_=[1, 2])  # type: ignore
 VISITS = Visits(
     patient=["a", "é"], start=[0.0, 1.5], end=[2.0, 4.0], mean_sbp=[120, 130]
 )

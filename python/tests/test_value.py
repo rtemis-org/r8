@@ -41,7 +41,7 @@ class Scalars(r8.Struct, namespace="value_test"):
     logical: bool = r8.type_logical()
     integer: int = r8.type_integer()
     position: int = r8.type_position()
-    double: float = r8.type_double()
+    double: float | r8.Missing = r8.type_double(allow_missing=True)
     text: str = r8.type_character()
     raw: bytes = r8.type_raw()
     day: date = r8.type_date()
@@ -111,7 +111,7 @@ def test_each_scalar_reads_as_it_was_given() -> None:
     assert eval(repr(x.text)) == "é\n"
 
 
-@pytest.mark.parametrize("given", [float("inf"), float("-inf"), -0.0])
+@pytest.mark.parametrize("given", [float("nan"), float("inf"), float("-inf"), -0.0])
 def test_a_double_of_no_ordinary_number(given: float) -> None:
     assert repr(scalars(**{**SCALARS, "double": given}).double) == repr(given)
 

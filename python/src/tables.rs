@@ -12,6 +12,7 @@ use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyString, PyTuple, PyType};
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::given::GivenContext;
 use rtemis_r8::diagnostic::messages::class_statement::{
     ColumnAttribute, Declares, FieldsUnnamed, class_changed,
 };
@@ -203,7 +204,8 @@ struct MadeTable(Table);
 
 /// The refusal of a table of the type `d` for the problems `errors`.
 fn refused_table(py: Python<'_>, d: &TableType, errors: &[ValueError]) -> PyErr {
-    let context = Context::of(Site::Value, &d.name().to_string());
+    let mut context = Context::of(Site::Value, &d.name().to_string());
+    context.given = GivenContext::of_missing(errors, true);
     let (code, text) = value_refusal(errors, &context, &NoObjects, &d.snapshot(), &PythonSyntax);
     invalid(py, &code, text, errors)
 }
