@@ -53,8 +53,18 @@ fn is_given_again(a: &RecordedValue, b: &RecordedValue) -> bool {
         (RecordedValue::Directory { value: a }, RecordedValue::Directory { value: b }) => {
             a == b || (a.path().is_some() && a.path() == b.path())
         }
-        // Each run holds a table in a file of its own.
-        (RecordedValue::Stored { hash: a, .. }, RecordedValue::Stored { hash: b, .. }) => a == b,
+        (a, b) => is_same_value(a, b),
+    }
+}
+
+/// Whether two records state the same contents. Each run holds a table in a file of its own, and
+/// a result of a step is known by its hash, whatever the step's name.
+fn is_same_value(a: &RecordedValue, b: &RecordedValue) -> bool {
+    match (a, b) {
+        (RecordedValue::Stored { hash: a, .. }, RecordedValue::Stored { hash: b, .. })
+        | (RecordedValue::FromStep { hash: a, .. }, RecordedValue::FromStep { hash: b, .. }) => {
+            a == b
+        }
         (a, b) => a == b,
     }
 }
@@ -148,13 +158,7 @@ fn is_same_input(a: &RecordedArgument, b: &RecordedArgument) -> bool {
         let place = x.place.as_deref()?;
         Some(place.rsplit('/').next().unwrap_or(place).to_string())
     };
-    let is_same = match (&a.value, &b.value) {
-        (RecordedValue::FromStep { hash: a, .. }, RecordedValue::FromStep { hash: b, .. }) => {
-            a == b
-        }
-        (a, b) => a == b,
-    };
-    is_same && name(a) == name(b)
+    is_same_value(&a.value, &b.value) && name(a) == name(b)
 }
 
 /// The variables of the language and of the library paths whose values differ.
@@ -172,4 +176,56 @@ fn changed_variables(before: &ByName<String>, now: &ByName<String>) -> Vec<Strin
     names.sort();
     names.dedup();
     names
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use rtemis_r8::identity::Digest;
+    use rtemis_r8::value::{FileContents, OwnedFile};
+
+    use super::*;
+
+    /// A file of the contents `text` at `path`.
+    fn file(path: &str, text: &str) -> Arc<OwnedFile> {
+        let contents = FileContents {
+            basename: "1.r8d".into(),
+            digest: Digest::of(text.as_bytes()),
+            size: text.len() as u64,
+        };
+        let file = OwnedFile::new(contents, Some(path.into()), None, Vec::new());
+        Arc::new(file.expect("a file"))
+    }
+
+    fn argument(value: RecordedValue) -> RecordedArgument {
+        RecordedArgument {
+            name: "x".into(),
+            place: None,
+            value,
+        }
+    }
+
+    #[test]
+    fn a_table_is_compared_by_its_hash_and_a_file_of_an_argument_by_its_path_too() {
+        // Both the file and its bytes differ between two runs.
+        let table = |run: &str, hash: &str| RecordedValue::Stored {
+            value: file(&format!("/runs/{run}/arguments/1.r8d"), run),
+            hash: hash.into(),
+        };
+        let at = |path, text| RecordedValue::File {
+            value: file(path, text),
+        };
+        for (a, b, is_given, is_input) in [
+            (table("a", "one"), table("b", "one"), true, true),
+            (table("a", "one"), table("b", "two"), false, false),
+            (at("/x", "one"), at("/y", "one"), true, true),
+            (at("/x", "one"), at("/x", "two"), true, false),
+            (at("/x", "one"), at("/y", "two"), false, false),
+        ] {
+            assert_eq!(is_given_again(&a, &b), is_given, "{a:?} {b:?}");
+            let changed = changed_inputs(&[argument(a)], &[argument(b)]);
+            assert_eq!(changed.is_empty(), is_input, "{changed:?}");
+        }
+    }
 }
