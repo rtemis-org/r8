@@ -990,10 +990,12 @@ pub static LANG_ENTRIES: &[Entry] = &[
     record("name_not_identifier", Syntax, Severity::Error),
     record("namespace_not_first", Syntax, Severity::Error),
     record("operator_at_start", Syntax, Severity::Error),
+    record("parameter_repeated", Syntax, Severity::Error),
     record("pipe_without_call", Syntax, Severity::Error),
     record("pipeline_misplaced", Syntax, Severity::Error),
     record("rule_bound", Syntax, Severity::Error),
     record("token_unexpected", Syntax, Severity::Error),
+    record("workflow_nested", Syntax, Severity::Error),
 ];
 
 /// The messages of a session of r8 (`rtemis_r8_shell`): the refusals of a

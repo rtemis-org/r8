@@ -19,6 +19,9 @@
 //! A text can begin with the block `metadata {title: "Labs cleaning"}`, what a script says
 //! of itself, whose fields `rtemis_r8::script` declares.
 //!
+//! `workflow name(reads: File) -> File { ... }` declares a workflow, whose braces hold its
+//! steps, each a statement on its own line.
+//!
 //! An editor reads a text that is still being written: [`statements()`] takes it
 //! apart into statements, each with its own refusal, and [`sections()`] gives the
 //! sections and the cells that its comments begin. [`format()`] lays a text out in
@@ -38,11 +41,12 @@ pub use error::{ExpectedPart, SyntaxError, SyntaxErrorKind, WrittenForm};
 pub use format::format;
 pub use message::{Correction, corrected, marked, refusal, shown};
 pub use parse::parse;
-pub use rtemis_r8_parser::{ParseError, ParsedExpr, SourceSpan, TokenFound};
+pub use rtemis_r8_parser::{ParseError, ParsedExpr, ParsedType, SourceSpan, TokenFound};
 pub use sections::{Section, SectionKind, sections};
 pub use split::{StatementText, statements};
 pub use tree::{
-    Argument, Call, Entry, Identifier, Script, Statement, StatementKind, Value, ValueKind,
+    Argument, Call, Entry, Identifier, Parameter, Script, Statement, StatementKind, Value,
+    ValueKind, Workflow,
 };
 
 /// The line and the column of the byte `offset` of `text`, each from 1, the

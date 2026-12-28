@@ -351,7 +351,8 @@ impl Session {
                     .binding(&Diagnostic::message(&bound, SYNTAX), run.at);
                 self.bind(name.name(), value);
             }
-            _ => return Err(refuse::namespace(s.span())),
+            StatementKind::Workflow(_) => return Err(refuse::declaration("workflow", s.span())),
+            _ => return Err(refuse::declaration("namespace", s.span())),
         }
         Ok(())
     }
@@ -486,7 +487,7 @@ impl Session {
             }
             ValueKind::Record(_) => Err(refuse::record_alone(v.span())),
             ValueKind::Nothing => Err(refuse::nothing_alone(v.span())),
-            _ => Err(refuse::namespace(v.span())),
+            _ => Err(refuse::declaration("namespace", v.span())),
         }
     }
 
