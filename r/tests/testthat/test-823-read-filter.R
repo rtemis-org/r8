@@ -169,7 +169,10 @@ test_that("`filter` over a sensitive column states none of its cells", {
     expect_identical(x, r8filter(whole, rule(crp > 2), verbosity = 0L))
     expect_no_match(said, "731", fixed = TRUE)
   }
-  for (f in both(c("id,crp", "1,1.5", "2,low-731", "3,2"), infer_types = "none")) {
+  for (f in both(
+    c("id,crp", "1,1.5", "2,low-731", "3,2"),
+    infer_types = "none"
+  )) {
     e <- refuses_file(
       r8read_table(f, type = Marked, filter = rule(crp > 2), verbosity = 0L),
       "row 2"
@@ -187,23 +190,30 @@ test_that("a condition without a value in a row is refused as r8filter() refuses
       class = "r8_error_expression_no_value"
     )
     by_filter <- expect_error(r8filter(whole, condition, verbosity = 0L))
-    first <- function(e) strsplit(conditionMessage(e), "\n", fixed = TRUE)[[1L]][[1L]]
+    first <- function(e) {
+      strsplit(conditionMessage(e), "\n", fixed = TRUE)[[1L]][[1L]]
+    }
     expect_identical(first(e), first(by_filter))
   }
 })
 
 test_that("`filter` reads the original texts of a column, and signals nothing at verbosity 0", {
   for (f in both(c("id,age", "1,40", "2,NA", "3,70"))) {
-    of <- function(...) r8read_table(f, keep_text_in = "age", ..., verbosity = 0L)
+    of <- function(...) {
+      r8read_table(f, keep_text_in = "age", ..., verbosity = 0L)
+    }
     condition <- rule(age.text == "70")
-    expect_identical(of(filter = condition), r8filter(of(), condition, verbosity = 0L))
+    expect_identical(
+      of(filter = condition),
+      r8filter(of(), condition, verbosity = 0L)
+    )
     expect_no_condition(of(filter = rule(age > 65)))
   }
 })
 
 test_that("a read by `filter` is refused past the memory limit", {
   for (f in both(c("id,age", "1,40", "2,50"))) {
-    withr::with_options(
+    with_opts(
       list(r8.memory_limit = 1),
       expect_error(
         r8read_table(f, filter = rule(age > 45), verbosity = 0L),
@@ -232,7 +242,12 @@ test_that("`filter` reads some rows of a table that a descriptor describes", {
     r8write_table(x, f, descriptor = TRUE, verbosity = 0L)
     y <- r8read_table(f, filter = rule(site == "b"), verbosity = 0L)
     expect_identical(y, r8filter(x, rule(site == "b"), verbosity = 0L))
-    y <- r8read_table(f, columns = "seen", filter = rule(id > 2), verbosity = 0L)
+    y <- r8read_table(
+      f,
+      columns = "seen",
+      filter = rule(id > 2),
+      verbosity = 0L
+    )
     expect_identical(y$seen, x$seen[3L])
     # A condition that keeps every row leaves the digests to check.
     expect_identical(r8read_table(f, filter = rule(id > 0), verbosity = 0L), x)

@@ -262,6 +262,7 @@
 #'   order of the result; `NULL` reads every column (section "Some columns").
 #' @param filter Optional [rule()]: The condition of the rows to read, over any column of
 #'   the file; `NULL` reads every row (section "Some rows").
+#'   `r words_help("filter")`
 #' @param type Optional table type: An R8 table type ([new_table_type()]), or an
 #'   [type_table()], of which the result is a [Raven].
 #'   `r words_help("type")`

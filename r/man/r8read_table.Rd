@@ -10,6 +10,7 @@ r8read_table(
   ...,
   type = NULL,
   columns = NULL,
+  filter = NULL,
   infer_types = "strict",
   na_strings = c("", "NA"),
   na_strings_in = NULL,
@@ -66,6 +67,10 @@ A call of \code{\link[=optional]{optional()}}, \code{\link[=host_class]{host_cla
 
 \item{columns}{Optional character: The columns to read, by name, each once, in the
 order of the result; \code{NULL} reads every column (section "Some columns").}
+
+\item{filter}{Optional \code{\link[=rule]{rule()}}: The condition of the rows to read, over any column of
+the file; \code{NULL} reads every row (section "Some rows").
+A call of \code{\link[=rule]{rule()}} written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::rule()} states R8's.}
 
 \item{infer_types}{Character \{"strict", "smart", "none"\}: How the columns without
 a declared type are read.}
@@ -165,6 +170,20 @@ columns are in the order of \code{columns}; a type of \code{\link[=new_table_typ
 declares first, in its order.
 A column that \code{type} requires and \code{columns} leaves out is missing, as one that the
 file lacks is, and the other arguments name columns of \code{columns}.
+}
+
+\section{Some rows}{
+
+With \code{filter}, a \code{\link[=rule]{rule()}} over the columns of the file, a read gives the rows where it is
+true, as \code{\link[=r8filter]{r8filter()}} gives them of the whole table: \code{filter = rule(age > 65)}. The rule
+may read a column that \code{columns} leaves out. Every column has the type that all its cells
+give it. A row where a cell that the rule reads is missing is left out, and a message
+states the number of these rows.
+
+A cell of a row left out is not checked, unless the rule reads it: a cell there that does
+not read, or that \code{type} refuses, is no error, and the read's message states so. A message
+and an error count the rows of the file. Of a Parquet file, the parts whose stored
+lowest and highest values show that no row meets the rule are not read.
 }
 
 \section{With a type}{
@@ -292,14 +311,16 @@ around one of these are not part of it.
 
 A column has the type that the file stores: BOOLEAN is logical; INT32, INT64, and
 the other integers are integer where every value is one of R8's integers, double
-where every value is within 2^53, and text otherwise; FLOAT and DOUBLE are double;
+where every value is within 2^53, and text otherwise; FLOAT16, FLOAT, and DOUBLE are
+double; a column of the type UNKNOWN, which holds nulls alone, is logical;
 STRING is text, as are ENUM, JSON, and UUID; DATE is a date; TIMESTAMP adjusted to
 UTC is a date-time, and one that is not is read as section "Time zones" states; DECIMAL
 is integer at scale 0, and double otherwise. With \code{infer_types = "strict"}, a
 STRING column is text; with \code{"smart"}, it has the type that its sampled texts
 decide, as a CSV column does, and one of fewer than 10 sampled cells the first
-type that every one of its texts has. A raw BYTE_ARRAY, INT96, TIME, and a nested
-or repeated column are an error that names the column, and \code{columns} reads the others.
+type that every one of its texts has. Binary data (a raw BYTE_ARRAY), times of day
+(TIME), date-times in the old INT96 form, lists, and records
+are an error that names the column, and \code{columns} reads the others.
 
 With a type, a stored value is read where it is of the declared type exactly: a
 whole double as an integer, an integer within 2^53 as a double, a date-time at
@@ -427,6 +448,7 @@ Labs <- new_table_type("Labs", columns = list(
 try(r8read_table(file, type = Labs))
 r8check_file(file, Labs)$unread
 r8read_table(file, type = Labs, recode_in = list(lab = c("<0.1" = 0.1)))
+r8read_table(file, columns = "lab", filter = rule(id > 2))
 unlink(file)
 options(op)
 

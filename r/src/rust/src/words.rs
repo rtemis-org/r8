@@ -109,7 +109,12 @@ const TAKES: &[Takes] = &[
     // The name of a class.
     Takes(&["target", "source"], &[], true, true),
     // `[$i` is the index of the rows of a table, in a read and in a write.
-    Takes(&["R8::filter$rule", "[$i"], &["rule"], false, false),
+    Takes(
+        &["R8::filter$rule", "[$i", "filter"],
+        &["rule"],
+        false,
+        false,
+    ),
     Takes(&["R8::set$values"], &["calc", "calcs"], false, true),
     Takes(
         &["R8::summarize$aggregates", "R8::pivot$aggregates"],

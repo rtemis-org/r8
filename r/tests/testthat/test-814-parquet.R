@@ -219,7 +219,11 @@ test_that("`columns` reads some columns of a file, in the order given", {
     "`columns` names 1 column of",
     "r8_file_error"
   )
-  expect_match(conditionMessage(e), "`ts`  date-times in the old INT96 form", fixed = TRUE)
+  expect_match(
+    conditionMessage(e),
+    "`ts`  date-times in the old INT96 form",
+    fixed = TRUE
+  )
 
   g <- file_of("id,crp,,crp,n", "a,x,1,2,3", "b,NA,1,2,4")
   y <- r8read_table(g, columns = c("n", "id"), verbosity = 0L)

@@ -12,6 +12,7 @@
   ...,
   found = NULL,
   of_file = NULL,
+  rows_of = NULL,
   unread = character(),
   seconds = 0
 )
@@ -37,6 +38,9 @@ refused, naming the parameter to use.}
 \item{of_file}{Optional character: Every column of the file, in its order, where
 \code{columns} holds some of them. The value is then what \code{\link[=r8select]{r8select()}} gives of the
 table that the descriptor describes.}
+
+\item{rows_of}{Optional numeric: The rows of the file, where \code{columns} holds some of
+them. The digests, which are of every cell, are then not compared.}
 
 \item{unread}{Character: The columns with cells that do not read as the
 descriptor's types, which differ from those that it describes.}
