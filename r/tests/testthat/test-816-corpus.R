@@ -172,7 +172,10 @@ run_read_case <- function(case) {
         o[["time_zone"]],
         limit = 1000L,
         keep_text_in = as.character(unlist(o[["keep_text_in"]])),
-        na_quoted = o[["na_quoted"]] %||% TRUE
+        na_quoted = o[["na_quoted"]] %||% TRUE,
+        filter = if (!is.null(o[["filter"]])) {
+          corpus_rule(list(invariant = o[["filter"]]))
+        }
       )
     } else {
       read_columns(
@@ -309,6 +312,13 @@ run_read_case <- function(case) {
       again = decided[["again"]][[i]]
     )
   })
+  lines <- res[["lines"]]
+  got_lines <- lapply(seq_along(lines[["line"]]), function(i) {
+    list(
+      line = as.integer(lines[["line"]][[i]]),
+      cells = lines[["cells"]][[i]]
+    )
+  })
   as_rows <- function(rows, fields) {
     lapply(rows, function(r) {
       r <- r[fields]
@@ -329,7 +339,8 @@ run_read_case <- function(case) {
       got_replaced,
       c("column", "text", "value", "cells", "first_row", "why")
     ),
-    list("decided", got_decided, c("column", "kind", "again"))
+    list("decided", got_decided, c("column", "kind", "again")),
+    list("lines", got_lines, c("line", "cells"))
   )) {
     want_rows <- expect[[part[[1L]]]]
     if (!is.null(want_rows)) {

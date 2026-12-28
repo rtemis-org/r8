@@ -28,6 +28,15 @@ impl RowsKept {
         }
     }
 
+    /// The rows of a file of `of_file` rows, where a bound of them made
+    /// [`RowsKept::none()`].
+    pub(crate) fn of_rows(mut self, of_file: u64) -> RowsKept {
+        assert!(of_file <= self.of_file, "at most the bound of the rows");
+        self.words.truncate(of_file.div_ceil(64) as usize);
+        self.of_file = of_file;
+        self
+    }
+
     /// The rows of `rows`, or every one of a file of `of_file` rows, at `places`, positions
     /// among them from 0 and in order.
     pub(crate) fn at(rows: Option<&RowsKept>, of_file: u64, places: &[u32]) -> RowsKept {
@@ -146,6 +155,9 @@ mod tests {
         let of_every = RowsKept::at(None, 200, &[1, 4]);
         assert_eq!(of_every.rows().collect::<Vec<_>>(), [1, 4]);
         assert_eq!(of_every.places(), [1, 4]);
+        // A bound of the rows, and the rows themselves.
+        let of_bound = of_every.clone().of_rows(70);
+        assert_eq!((of_bound.of_file(), of_bound.row(2)), (70, 70));
         // A file without a row.
         assert_eq!(RowsKept::none(0).rows().count(), 0);
     }

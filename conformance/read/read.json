@@ -1812,6 +1812,230 @@
         "unread": [],
         "replaced": []
       }
+    },
+    {
+      "id": "a-condition-keeps-rows",
+      "description": "A read with `filter` gives the rows in which the condition holds, and `chosen` the columns of the result, which need not hold those of the condition. A cell of a row left out that does not read is not stated.",
+      "op": "read",
+      "input": {
+        "text": "id,crp,n\n1,2.5,3\n2,low,4\n3,,5\n4,8,6\n"
+      },
+      "options": {
+        "infer_types": "strict",
+        "columns": {
+          "crp": "double",
+          "n": "integer"
+        },
+        "chosen": [
+          "n",
+          "crp"
+        ],
+        "filter": {
+          "or": [
+            {
+              "===": [
+                {
+                  "val": [
+                    "id"
+                  ]
+                },
+                1
+              ]
+            },
+            {
+              ">": [
+                {
+                  "val": [
+                    "id"
+                  ]
+                },
+                3
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "columns": {
+          "n": {
+            "kind": "integer",
+            "cells": [
+              3,
+              6
+            ]
+          },
+          "crp": {
+            "kind": "double",
+            "cells": [
+              2.5,
+              8.0
+            ]
+          }
+        },
+        "unread": [],
+        "replaced": []
+      }
+    },
+    {
+      "id": "a-condition-of-a-whole-column",
+      "description": "A condition with an aggregate reads every row of the file before it keeps one: 4 of 1, 2, 3, and 10.",
+      "op": "read",
+      "input": {
+        "text": "id,x\na,1\nb,2\nc,3\nd,10\n"
+      },
+      "options": {
+        "infer_types": "strict",
+        "filter": {
+          ">": [
+            {
+              "val": [
+                "x"
+              ]
+            },
+            {
+              "mean": [
+                {
+                  "val": [
+                    "x"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "columns": {
+          "id": {
+            "kind": "character",
+            "cells": [
+              "d"
+            ]
+          },
+          "x": {
+            "kind": "integer",
+            "cells": [
+              10
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "a-condition-over-a-column-of-later-type",
+      "description": "The type of a column is that of every cell of the file, also of the column of the condition: the last row, which the condition leaves out, makes `code` a column of texts and `x` one of doubles.",
+      "op": "read",
+      "input": {
+        "text": "code,x\n10,1\n20,2\n30,3\nb7,2.5\n"
+      },
+      "options": {
+        "infer_types": "strict",
+        "filter": {
+          "===": [
+            {
+              "val": [
+                "code"
+              ]
+            },
+            "20"
+          ]
+        }
+      },
+      "expect": {
+        "columns": {
+          "code": {
+            "kind": "character",
+            "cells": [
+              "20"
+            ]
+          },
+          "x": {
+            "kind": "double",
+            "cells": [
+              2.0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "a-condition-and-a-line-end-in-quotes",
+      "description": "A line end within a quoted cell ends no row, in a row kept and in one left out, and a last line without its end is a row.",
+      "op": "read",
+      "input": {
+        "text": "id,note\n1,\"first\nsecond\"\n2,\"a, b\n\"\"c\"\"\"\n3,\"x\r\ny\"\n4,last"
+      },
+      "options": {
+        "infer_types": "strict",
+        "filter": {
+          ">": [
+            {
+              "val": [
+                "id"
+              ]
+            },
+            1
+          ]
+        }
+      },
+      "expect": {
+        "columns": {
+          "id": {
+            "kind": "integer",
+            "cells": [
+              2,
+              3,
+              4
+            ]
+          },
+          "note": {
+            "kind": "character",
+            "cells": [
+              "a, b\n\"c\"",
+              "x\r\ny",
+              "last"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "a-condition-and-a-line-of-another-width",
+      "description": "A line with another number of cells is stated, also where it stands among the rows that the condition leaves out: it has no cell of which the condition is known to be false. The columns are then those of the condition.",
+      "op": "read",
+      "input": {
+        "text": "id,x\n1,2\n2\n3,4\n"
+      },
+      "options": {
+        "infer_types": "strict",
+        "filter": {
+          ">": [
+            {
+              "val": [
+                "id"
+              ]
+            },
+            2
+          ]
+        }
+      },
+      "expect": {
+        "columns": {
+          "id": {
+            "kind": "integer",
+            "cells": [
+              1,
+              3
+            ]
+          }
+        },
+        "lines": [
+          {
+            "line": 3,
+            "cells": 1
+          }
+        ]
+      }
     }
   ]
 }

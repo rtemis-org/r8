@@ -52,7 +52,7 @@ mod start;
 mod write;
 
 use filtered::Text;
-pub use filtered::{Condition, KeptRows, NotKept};
+pub use filtered::{Condition, KeptRows, NotKept, NotRead};
 pub use start::{TableStart, read_table_start};
 pub use write::{WriteTableOptions, write_table};
 
