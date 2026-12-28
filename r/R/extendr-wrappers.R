@@ -2310,59 +2310,6 @@ r8_read_r8d <- function(file, label, columns) .Call(wrap__r8_read_r8d, file, lab
 #' @noRd
 r8_descriptor <- function(x, label, key, caller, threads) .Call(wrap__r8_descriptor, x, label, key, caller, threads)
 
-#' The columns that the descriptor `descriptor` describes, as a read of the
-#' cells of `file` takes them (`rtemis_r8::r8d::Descriptor::declared_columns()`).
-#' With `type_name`, the type that the read names is checked: the descriptor's
-#' type, under the declaration that the descriptor holds. The descriptor
-#' decoded goes with them, for `r8_descriptor_value()`.
-#'
-#' @param descriptor Raw, or Character: The descriptor, or the text of a key
-#'   `r8` in base64.
-#' @param file Character: The file of the cells, as a refusal names it.
-#' @param found Optional Character: The `.r8h` file, as a refusal names it;
-#'   `NULL` for the key `r8` of the Parquet file `file`.
-#' @param type_name Optional Character: The qualified name of the type that the
-#'   read names, `""` for a table type of no name.
-#' @return `list(type_name, columns, descriptor)`, `columns` the vectors of
-#'   `r8_table_type_columns()`, and `descriptor` an external pointer to the
-#'   descriptor decoded; or an object of class `r8_refused`.
-#' @keywords internal
-#' @noRd
-r8_descriptor_type <- function(descriptor, file, found, type_name) .Call(wrap__r8_descriptor_type, descriptor, file, found, type_name)
-
-#' The value that the descriptor `descriptor` describes, of the columns read
-#' from the file `file` (`rtemis_r8::r8d::Descriptor`): the columns' names, in
-#' order, and their rows checked against the descriptor's; each column's R
-#' vector made into a `.r8d` buffer by the descriptor's type and form, an open
-#' factor by the descriptor's levels and an open date-time in its zone, and
-#' read as `r8read()` reads a column; the value built under the registered
-#' declarations where they are the descriptor's and under the descriptor's
-#' otherwise, its digests checked against the descriptor's with `threads`
-#' threads, and validated; with the message of the read, whose time adds
-#' `seconds`, the time of the read of the cells.
-#'
-#' @param descriptor Raw, Character, or an external pointer: As
-#'   `r8_descriptor_type()` takes it, or the descriptor that it decodes.
-#' @param columns List: The columns read, by name, in the order of the file.
-#' @param rows Numeric: The rows read.
-#' @param file Character: The file of the cells, as the message and a refusal
-#'   name it.
-#' @param found Optional Character: As `r8_descriptor_type()` takes it.
-#' @param of_file Optional Character: Every column of the file, in its order, where
-#'   `columns` holds some of them; the value is then what `r8select()` gives of the
-#'   whole one. `NULL` where `columns` holds every one.
-#' @param rows_of Optional Numeric: The rows of the file, where `columns` holds some of
-#'   them, whose cells the digests do not check.
-#' @param unread Character: The columns with cells that do not read as the
-#'   descriptor's types, whose cells differ from those that it describes.
-#' @param seconds Numeric [0, Inf): The time of the read of the cells.
-#' @param threads Integer [1, Inf): The threads.
-#' @return `list(value = <value>, message = <file_read record>)`, or an object of class
-#'   `r8_refused` or `r8_problems`.
-#' @keywords internal
-#' @noRd
-r8_descriptor_value <- function(descriptor, columns, rows, file, found, of_file, rows_of, unread, seconds, threads) .Call(wrap__r8_descriptor_value, descriptor, columns, rows, file, found, of_file, rows_of, unread, seconds, threads)
-
 #' The parts of a Rust-stored value that `r8size()` adds up: the bytes of
 #' its state and the cached fields that are not views of the state.
 #'

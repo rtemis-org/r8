@@ -192,10 +192,10 @@ r8write_table <- function(
   if (verbosity >= 1L) {
     .message(res[["message"]], "R8::write_table")
     if (!is.null(described[["message"]])) {
-      .raise_record(described[["message"]])
+      r8_raise(described[["message"]])
     }
     if (!is.null(res[["kept"]])) {
-      .raise_record(res[["kept"]])
+      r8_raise(res[["kept"]])
     }
   }
   # A path with names or of a class, as the string that it holds.
