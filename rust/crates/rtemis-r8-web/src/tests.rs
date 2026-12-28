@@ -962,3 +962,20 @@ fn a_chart_gives_its_document() {
     let drawn = read(chart["chart"].as_str().expect("a text"));
     assert_eq!(drawn["type"], "histogram");
 }
+
+/// A path of a file keeps the suggestion of `File()` with that path.
+#[test]
+fn a_directory_that_is_not_there_suggests_the_files_of_the_page() {
+    let labs = Labs::new("directory", 5);
+    let mut host = Host::default();
+    let mut refused = |path: PathBuf| {
+        let call = format!("Directory({:?})", path.display().to_string());
+        text(&run(&mut host, &call)[0])
+    };
+    let missing = refused(labs.0.join("runs"));
+    assert!(missing.contains("There is no directory"), "{missing}");
+    assert!(missing.contains(NO_DIRECTORIES), "{missing}");
+    let file = refused(labs.0.join("labs.csv"));
+    assert!(!file.contains(NO_DIRECTORIES), "{file}");
+    assert!(file.contains("File("), "{file}");
+}
