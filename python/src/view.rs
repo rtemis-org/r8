@@ -6,6 +6,7 @@
 //! bytes, and arrays.
 
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use rtemis_r8::access::{
     Access, Dense, Dimnames, Factor, Form, HostZone, JsonOf, Names, Node as JsonNode, Read,
@@ -16,7 +17,7 @@ use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::{Problem, ValueForm, ValueKind};
 use rtemis_r8::rules::{Shown, TypeLookup};
-use rtemis_r8::value::Cell;
+use rtemis_r8::value::{Cell, OwnedDirectory, OwnedFile, not_a_file};
 
 use crate::capture::{Array, Cells, Node, Zone};
 
@@ -79,6 +80,8 @@ fn kind(n: &Node) -> Shown {
         Node::Held(Cell::Value(x)) => {
             return Shown::Class(x.value_type().name().name.to_string());
         }
+        Node::Held(Cell::File(_)) => return Shown::Class("File".into()),
+        Node::Held(Cell::Directory(_)) => return Shown::Class("Directory".into()),
         Node::Held(_) => return Shown::Class("Vec".into()),
         Node::Other(class, None) => return Shown::Class(class.clone()),
         Node::Other(class, Some(cells)) => {
@@ -286,6 +289,17 @@ impl<'a> PyView<'a> {
             return Form::na_value(&ty);
         }
         Form::mismatch_shown(want, Some(ValueForm::Python), self.read(kind))
+    }
+
+    /// `type_mismatch`: the object is no value of `ty`, the type of a file or of a
+    /// directory. The refusal of a `str` suggests the call that reads it as a path.
+    fn no_file(self, ty: &FieldType) -> Form {
+        let text = self.character().ok();
+        let found = match &text {
+            Some(t) => Shown::string(t),
+            None => self.read(kind),
+        };
+        not_a_file(ty, text.as_deref(), found)
     }
 
     /// Whether the handle names `r8.missing` and no item of a sequence.
@@ -543,6 +557,20 @@ impl<'a> Access<'a> for PyView<'a> {
     }
 
     /// A host-only value is an object of a class of R.
+    fn file(self, ty: &FieldType) -> Read<Arc<OwnedFile>> {
+        match self.held() {
+            Some(Cell::File(x)) => Ok(x.clone()),
+            _ => Err(self.no_file(ty)),
+        }
+    }
+
+    fn directory(self, ty: &FieldType) -> Read<Arc<OwnedDirectory>> {
+        match self.held() {
+            Some(Cell::Directory(x)) => Ok(x.clone()),
+            _ => Err(self.no_file(ty)),
+        }
+    }
+
     fn host_class(self, host: &str, class: &str, _package: Option<&str>) -> Read<()> {
         Err(Form::new(
             "host_only",
