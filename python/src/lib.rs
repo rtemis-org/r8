@@ -592,6 +592,16 @@ fn messages_without_suggestion() -> Vec<String> {
     Vec::new()
 }
 
+/// The text of each suggestion that a message has given so far, for the tests; none in a
+/// release build.
+#[pyfunction]
+fn suggestions_given() -> Vec<String> {
+    #[cfg(debug_assertions)]
+    return rtemis_r8::diagnostic::suggested::texts();
+    #[cfg(not(debug_assertions))]
+    Vec::new()
+}
+
 // The module reads the cells of arrays in place, which a thread of a
 // free-threaded interpreter could write meanwhile.
 #[pymodule(gil_used = true)]
@@ -608,9 +618,10 @@ mod _core {
         file_value::Directory, file_value::File, file_value::FileContents, files::content_hash,
         files::declaration_hash, files::read, files::write, ir_same, math_library,
         messages_without_suggestion, missing::refuse_missing, missing::refuse_missing_items,
-        read_r8d, tables::ColumnKey, tables::TableDeclaration, tables::TableValue,
-        types::FieldType, types::field_type, value::Member, value::Value, value::expose,
-        value::hold_class, value::members, verbs::bind_tables, verbs::refuse_arguments,
-        verbs::table_verb, viewer::Viewers, viewer::refuse_view, viewer::table_not_held,
+        read_r8d, suggestions_given, tables::ColumnKey, tables::TableDeclaration,
+        tables::TableValue, types::FieldType, types::field_type, value::Member, value::Value,
+        value::expose, value::hold_class, value::members, verbs::bind_tables,
+        verbs::refuse_arguments, verbs::table_verb, viewer::Viewers, viewer::refuse_view,
+        viewer::table_not_held,
     };
 }

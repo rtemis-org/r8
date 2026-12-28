@@ -1136,7 +1136,10 @@ impl Diagnostic {
             left_out::record(self);
         }
         for (i, x) in shown.into_iter().enumerate() {
-            let mut text = x.text(s).replace('\n', &format!("\n{:16}", ""));
+            let text = x.text(s);
+            #[cfg(debug_assertions)]
+            suggested::record(&text);
+            let mut text = text.replace('\n', &format!("\n{:16}", ""));
             if i + 1 < n {
                 text.push(';');
             }
@@ -1193,6 +1196,30 @@ pub mod left_out {
 
     /// Each message so far, one line: its code, a tab, and the functions of its calls.
     pub fn messages() -> Vec<String> {
+        let found = FOUND.lock().unwrap_or_else(PoisonError::into_inner);
+        found.iter().cloned().collect()
+    }
+}
+
+/// The suggestions that a debug build rendered, for the tests of a host, which look up
+/// each function that one names.
+#[cfg(debug_assertions)]
+#[doc(hidden)]
+pub mod suggested {
+    use std::collections::BTreeSet;
+    use std::sync::{Mutex, PoisonError};
+
+    static FOUND: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+    pub(super) fn record(text: &str) {
+        let mut found = FOUND.lock().unwrap_or_else(PoisonError::into_inner);
+        if !found.contains(text) {
+            found.insert(text.to_string());
+        }
+    }
+
+    /// The text of each suggestion so far, once.
+    pub fn texts() -> Vec<String> {
         let found = FOUND.lock().unwrap_or_else(PoisonError::into_inner);
         found.iter().cloned().collect()
     }
