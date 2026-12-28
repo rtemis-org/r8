@@ -79,7 +79,7 @@ export const readsInPlace = typeof FileReaderSync !== "undefined";
  * first NUL.
  *
  * r8 keeps the hash of a file by its times, and keeps none of a file whose change is recent.
- * No browser tells a page the times that a file has now, so the node states a change at the
+ * No browser tells a page the times of a file on the disk, so the node states a change at the
  * last time there is: each `File()` reads the contents, and none gives an earlier hash.
  */
 export function place(files: Files, folder: string, name: string, content: Blob): void {
