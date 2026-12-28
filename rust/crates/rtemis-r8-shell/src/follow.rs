@@ -3,18 +3,20 @@
 
 use std::sync::Arc;
 
+use rtemis_r8::ir::ParamDef;
 use rtemis_r8::message::pluralize;
 use rtemis_r8::name::is_identifier;
 use rtemis_r8_lang::{Correction, StatementKind, StatementText, parse, statements};
 
 use crate::Transcript;
 use crate::complete::open_word;
-use crate::help::{ArgumentHelp, argument_help, purpose};
+use crate::help::{ArgumentHelp, purpose};
 use crate::known::KnownFiles;
 use crate::refusal::{self as refuse, Refusal};
 use crate::remove::Removed;
 use crate::session::{Failure, Run, Session};
 use crate::value::{Value, columns_count, type_of};
+use crate::workflow::WORKFLOW;
 
 /// A call that is being written: its function and the arguments that it takes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -262,13 +264,17 @@ impl Session {
         }
         let (function, is_piped, active) = self.open_call(before)?;
         let read = self.arguments_read(&function)?;
-        let read = read.filter(|p| !(is_piped && p.name() == "x"));
+        let workflow = self.workflow(&function);
+        // `|>` gives the first argument.
+        let is_given =
+            |i: usize, p: &ParamDef| is_piped && (p.name() == "x" || i == 0 && workflow.is_some());
+        let read = read.enumerate().filter(|(i, p)| !is_given(*i, p));
         let arguments: Vec<_> = read
-            .map(|p| argument_help(&function, p, false))
+            .map(|(_, p)| self.argument_help(&function, p))
             .map(|a| (a.name.clone(), a.line()))
             .collect();
         Some(CallHelp {
-            about: purpose(&function).into(),
+            about: workflow.map_or(purpose(&function), |_| WORKFLOW).into(),
             active: active.and_then(|a| arguments.iter().position(|(n, _)| *n == a)),
             arguments,
             function,

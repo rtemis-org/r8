@@ -449,4 +449,28 @@ mod tests {
         assert!(matches!(codes[..], [None, None, Some(_)]), "{codes:?}");
         assert!(matches!(session.get("x"), Some(Value::Unknown)));
     }
+
+    #[test]
+    fn a_call_completes_and_has_its_help() {
+        let session = declared();
+        let at = |text: &str| -> Vec<String> {
+            let found = session.completions(text, text.len());
+            found.into_iter().map(|c| c.text).collect()
+        };
+        assert_eq!(at("al"), ["align(", "all("]);
+        assert_eq!(at("align([], re"), ["report = "]);
+        assert_eq!(at("align(["), ["File("]);
+        assert_eq!(at("align([], report = F"), ["File("]);
+        let call = session.call_help("align([], n = ", 14).expect("help");
+        assert_eq!(
+            (call.active, &*call.about),
+            (Some(2), super::super::WORKFLOW)
+        );
+        assert_eq!(call.arguments[2].1, "integer [1, Inf); default `4`");
+        let help = session.help("align").expect("help").to_string();
+        assert!(
+            help.starts_with("align(reads, report = File(\"labs.csv\")"),
+            "{help}"
+        );
+    }
 }

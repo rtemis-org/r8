@@ -6,7 +6,7 @@ use std::path::Path;
 use rtemis_r8::ir::{FieldType, ParamDef};
 use rtemis_r8::layout::short_type;
 use rtemis_r8::metadata::ColumnKind;
-use rtemis_r8::name::{QualifiedName, is_identifier};
+use rtemis_r8::name::is_identifier;
 use rtemis_r8::problem::Notation;
 use rtemis_r8::rules::each::{ARGUMENTS, ArgumentTakes};
 use rtemis_r8::rules::operand_counts;
@@ -19,7 +19,7 @@ use rtemis_r8_parser::{
 
 use crate::Transcript;
 use crate::call::{FUNCTIONS, MAP, Takes, first_position};
-use crate::file_values::makes_file;
+use crate::file_values::{DIRECTORY, FILE, makes_file};
 use crate::files::is_path;
 use crate::help::FunctionHelp;
 use crate::parameters::{Parameters, ends_value};
@@ -249,7 +249,7 @@ impl Session {
     /// What can stand in `text` at the byte `start`, where a word begins, or a
     /// string where `in_string`.
     fn found(&self, text: &str, start: usize, in_string: bool) -> Option<Found> {
-        let (open, last) = opened(&text[..start])?;
+        let (open, last) = opened(&text[..start], &|f| self.is_called(f))?;
         let typed = &text[start..];
         // The mark has a meaning in a call that reads columns.
         if last.is("@") && !open.iter().any(|o| matches!(o.of, Within::Call(_))) {
@@ -303,6 +303,11 @@ impl Session {
                 return (!in_string && is_value).then(|| self.over_values(items(depth), typed));
             }
             let mut found = self.held(|_| true);
+            for (name, _) in &mut found {
+                if self.workflow(name).is_some() {
+                    name.push('(');
+                }
+            }
             found.extend(FUNCTIONS.iter().map(|f| function(f)));
             if !typed.is_empty() {
                 found.extend(functions(true));
@@ -367,7 +372,7 @@ impl Session {
             let named = |(_, p): (usize, &ParamDef)| {
                 (
                     argument(p.name()),
-                    help::argument_help(&call.function, p, false)
+                    self.argument_help(&call.function, p)
                         .line()
                         .replace('`', ""),
                 )
@@ -413,7 +418,15 @@ impl Session {
             _ => {
                 let is_step = |f: &&&str| !f.starts_with("read") && !makes_file(f) && **f != REMOVE;
                 let steps = FUNCTIONS.iter().filter(is_step);
-                steps.map(|f| function(f)).collect()
+                // Files are the arguments of workflows, and no step of a table takes one.
+                let mut found = self.held(|v| matches!(v, Value::Workflow(_)));
+                for (name, _) in &mut found {
+                    name.push('(');
+                }
+                if !matches!(piped, Some(Value::File(_) | Value::Directory(_))) {
+                    found.extend(steps.map(|f| function(f)));
+                }
+                found
             }
         }
     }
@@ -421,15 +434,19 @@ impl Session {
     /// The parameters of the function `name` of the shell, and how many of them take an
     /// argument by position; `None` for all.
     fn parameters_of(&self, name: &str) -> Option<(&[ParamDef], Option<usize>)> {
-        let q = QualifiedName::parse(&format!("R8::{name}")).ok()?;
-        let (params, positional, _) = self.declared(&q)?;
+        let (params, positional, _) = self.declaration(name)?;
         Some((params, positional))
+    }
+
+    /// Whether `name` is a function of the shell or a workflow of the session.
+    fn is_called(&self, name: &str) -> bool {
+        is_function(name) || self.workflow(name).is_some()
     }
 
     /// The function of the shell in whose parentheses `text` ends, whether a pipeline
     /// gives its first argument, and the name of the argument there.
     pub(crate) fn open_call(&self, text: &str) -> Option<(String, bool, Option<String>)> {
-        let (mut open, _) = opened(text)?;
+        let (mut open, _) = opened(text, &|f| self.is_called(f))?;
         let is_call = |o: &Open| matches!(&o.of, Within::Call(c) if c.function != EACH);
         let place = open.iter().rposition(is_call)?;
         let Within::Call(call) = open.swap_remove(place).of else {
@@ -466,6 +483,41 @@ impl Session {
         }
     }
 
+    /// What a parameter of a workflow of the type `ty` takes at the cursor, or an item of a
+    /// list for it where `is_item`: the words that the type lists, or the values of the session
+    /// that it can take and the function that gives one.
+    fn of_type(&self, ty: &FieldType, is_item: bool, in_string: bool) -> Found {
+        let words = |words: &mut dyn Iterator<Item = &str>| -> Found {
+            words.map(|w| (SYNTAX.string(w), String::new())).collect()
+        };
+        match ty {
+            FieldType::Option { inner } => self.of_type(inner, is_item, in_string),
+            FieldType::Vec { element, .. } if is_item => self.of_type(element, false, in_string),
+            FieldType::Character(t) if t.values.is_some() => {
+                words(&mut t.values.iter().flatten().map(|w| &**w))
+            }
+            FieldType::Factor { .. } => {
+                let levels = ty.factor_parts().and_then(|(levels, _)| levels);
+                words(&mut levels.unwrap_or_default().iter().map(|w| &**w))
+            }
+            _ if in_string => Vec::new(),
+            FieldType::Logical => ["true", "false"]
+                .map(|w| (w.to_string(), String::new()))
+                .to_vec(),
+            FieldType::File { .. } | FieldType::Directory { .. } => {
+                let is_file = matches!(ty, FieldType::File { .. });
+                let mut found = self.held(|v| match v {
+                    Value::File(_) => is_file,
+                    Value::Directory(_) => !is_file,
+                    v => matches!(v, Value::Unknown),
+                });
+                found.push(function(if is_file { FILE } else { DIRECTORY }));
+                found
+            }
+            _ => self.held(|v| v.is_constant() || matches!(v, Value::Unknown)),
+        }
+    }
+
     /// What the parameter `p` of `call` takes at the cursor: `inside` is the first
     /// bracket that is open in its argument, and `typed` the word at the cursor.
     fn of_parameter(
@@ -478,6 +530,13 @@ impl Session {
         typed: &str,
     ) -> Found {
         let in_string = typed.starts_with('"');
+        if self.workflow(&call.function).is_some() {
+            let is_item = begins || matches!(inside, Some(Within::List));
+            return match p.ty().filter(|_| is_item) {
+                Some(ty) => self.of_type(ty, inside.is_some(), in_string),
+                None => Vec::new(),
+            };
+        }
         let columns = |of: &str| {
             let table = match call.given(params, of) {
                 Some(table) => self.table_of(table),
@@ -790,7 +849,7 @@ fn word(text: &str) -> Option<(usize, bool)> {
 /// What holds the end of `text`: `None` for no parenthesis or bracket, and
 /// otherwise the function of the shell whose call it is, `Some(None)` for another.
 pub(crate) fn enclosing(text: &str) -> Option<Option<String>> {
-    let (mut open, _) = opened(text)?;
+    let (mut open, _) = opened(text, &is_function)?;
     let last = open.pop().filter(|_| !open.is_empty())?;
     Some(match last.of {
         Within::Call(c) if c.function != EACH => Some(c.function),
@@ -798,9 +857,14 @@ pub(crate) fn enclosing(text: &str) -> Option<Option<String>> {
     })
 }
 
+fn is_function(name: &str) -> bool {
+    FUNCTIONS.contains(&name)
+}
+
 /// The brackets that `text` leaves open, the statement first, and the last token
-/// of `text`; `None` where it has a token that r8 lacks.
-fn opened(text: &str) -> Option<(Vec<Open>, Token)> {
+/// of `text`; `None` where it has a token that r8 lacks. `is_called` tells the names whose
+/// calls take the parameters of a declaration.
+fn opened(text: &str, is_called: &dyn Fn(&str) -> bool) -> Option<(Vec<Open>, Token)> {
     let value = |start| Open {
         of: Within::Value,
         start,
@@ -829,7 +893,7 @@ fn opened(text: &str) -> Option<(Vec<Open>, Token)> {
             t if t.is("|>") => top.pipe = Some(start),
             t if t.is("(") => {
                 let of = match &last {
-                    Token::Name(n) if FUNCTIONS.contains(&n.as_str()) => {
+                    Token::Name(n) if is_called(n) => {
                         let piped = top.pipe.filter(|_| first.is("|>"));
                         Within::Call(OpenCall {
                             function: n.clone(),
@@ -923,7 +987,7 @@ const EACH: &str = "each";
 /// The function of a calculation in whose parentheses `text` ends, with no call of the
 /// shell's functions between, and the place of the argument there.
 pub(crate) fn open_word(text: &str) -> Option<(FunctionHelp, Option<usize>)> {
-    let (open, _) = opened(text)?;
+    let (open, _) = opened(text, &is_function)?;
     for o in open.iter().rev() {
         let (name, operands, named) = match &o.of {
             Within::Call(c) if c.function == EACH => (EACH, c.before.len(), c.name.as_deref()),

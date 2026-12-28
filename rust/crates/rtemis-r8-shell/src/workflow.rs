@@ -55,6 +55,9 @@ const STEP_FUNCTIONS: [&str; 5] = [
     "system",
 ];
 
+/// What the help of a workflow says of it, after its name.
+pub(crate) const WORKFLOW: &str = "a workflow of this session";
+
 /// A workflow that a session holds.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
