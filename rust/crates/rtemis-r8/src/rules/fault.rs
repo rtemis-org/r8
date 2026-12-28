@@ -309,6 +309,9 @@ pub enum Part {
     Example(Example),
     /// A call of R8, as the host writes it: `rule(b, when = a)`.
     Call(Box<CallExpr>),
+    /// A call that chooses columns by `each()`, and the call with their names that a host
+    /// without `each()` writes.
+    Choice(Box<[CallExpr; 2]>),
     /// A token of the dialect with one spelling: `.x`, `na.rm = TRUE`, `NA`.
     Token(&'static str),
     /// A name of a field, a column, a parameter, or an entry.
@@ -430,6 +433,7 @@ impl Part {
             Part::Expr(e) => ticked(out, &super::text::shown_in(e, s)),
             Part::Example(x) => ticked(out, &x.text(s)),
             Part::Call(c) => ticked(out, &s.call(c)),
+            Part::Choice(c) => ticked(out, &s.call(&c[usize::from(!s.has("R8::each"))])),
             Part::Token(t) => ticked(out, t),
             Part::Name(n) => out.push_str(&s.name(n)),
             Part::TypeName(q) => ticked(out, q),

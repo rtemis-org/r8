@@ -62,6 +62,7 @@ OPERATIONS = {
     "unpivot",
     "summarize",
     "map",
+    "map_columns",
     "assign",
 }
 

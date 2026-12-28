@@ -5,7 +5,7 @@ use super::error::TableError;
 use super::results::table;
 use super::{Error, Settings, Table};
 use crate::access::ColumnFacts;
-use crate::diagnostic::call::{CallExpr, call, expression};
+use crate::diagnostic::call::{call, expression};
 use crate::ir::{Closure, Element, FieldPath, Logic, Operator, Spelling, build};
 use crate::metadata::TableMetadata;
 use crate::rules::calc::NotComputed;
@@ -268,7 +268,8 @@ impl Table {
             1 => "to leave it out, first write ",
             _ => "to leave them out, first write ",
         };
-        let write = |code: CallExpr| Some(phrase![to, Part::Call(Box::new(code))]);
+        let names: Vec<&str> = refused.iter().map(|i| self.names().get(*i)).collect();
+        let by_name = call("R8::drop", &[("columns", names.into())]);
         match &kinds[..] {
             [] => None,
             [one] if refused.iter().all(|i| kind(*i) != *one) => {
@@ -277,12 +278,10 @@ impl Table {
                     Logic::Array([Logic::String((*one).into())].into()),
                 ];
                 let each = expression(&build::call(Operator::Each, doubles.into()));
-                write(call("R8::select", &[("columns", each)]))
+                let by_type = call("R8::select", &[("columns", each)]);
+                Some(phrase![to, Part::Choice(Box::new([by_type, by_name]))])
             }
-            _ if refused.len() <= NAMED => {
-                let names: Vec<&str> = refused.iter().map(|i| self.names().get(*i)).collect();
-                write(call("R8::drop", &[("columns", names.into())]))
-            }
+            _ if refused.len() <= NAMED => Some(phrase![to, Part::Call(Box::new(by_name))]),
             _ => None,
         }
     }

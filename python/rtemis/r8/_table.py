@@ -292,6 +292,28 @@ class Table(_core.TableValue, metaclass=TableMeta):
         )
 
     @refusing
+    def map(
+        self, f: str | Template, *, n_threads: int | None = None, verbosity: int = 1
+    ) -> Table:
+        """The table of the values that `f`, a text of r8, gives for each column, under the
+        names of the columns::
+
+            labs.select(["age", "crp"]).map("mean")
+            labs.select(["age", "crp"]).map("range(.x, skip_missing = true)")
+            labs.select("crp").map(t"(.x - {center}) / {scale}")
+
+        `.x` stands for the whole column, `|col| col - mean(col)` gives it another name, and
+        the name of a function, `"mean"`, stands for its call. One value for a column gives
+        one row, two give two rows, and a value for each row gives the rows of the table.
+        Every column is mapped, and `select()` chooses columns. The new table has no declared
+        class, and a column computed from a sensitive one stays sensitive. `n_threads` is the
+        number of threads that the work may use, and `verbosity=0` silences the messages.
+        """
+        return _core.table_verb(
+            self, "map", f=f, n_threads=n_threads, verbosity=verbosity
+        )
+
+    @refusing
     def pivot(
         self,
         names_from: str,

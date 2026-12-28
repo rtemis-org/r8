@@ -432,3 +432,40 @@ def test_a_call_that_a_message_suggests_is_pythons() -> None:
         t.unpivot(["w"], memory_limit=1)
     with pytest.raises(R8Error, match="raise `max_columns`, the number"):
         t.pivot("site", values_from=["w"], max_columns=1)
+
+
+def items_of(of: dict[str, Any]) -> list[Any]:
+    """The items of a column as Python reads them."""
+    kinds = {"double": float, "date": date.fromisoformat}
+    kind = kinds.get(of["type"], lambda x: x)
+    return [None if x is None else kind(x) for x in of["items"]]
+
+
+@of("map_columns")
+def test_map_columns(case: Case) -> None:
+    given, expect = case.body["input"], case.body["expect"]
+    kinds = {
+        n: {"kind": "option", "inner": {"kind": x["type"]}} for n, x in given.items()
+    }
+    x: dict[str, Any] = {n: items_of(c) for n, c in given.items()}
+    x["$length"] = max((len(c) for c in x.values()), default=0)
+    t = declared(**kinds).table("p::T", x)[0]
+    function = case.body["options"]["function"]
+    if "refused" in expect:
+        with pytest.raises(R8Error) as e:
+            t.map_columns(function)
+        whole = {"rule_type", "rule_field"}
+        code = (
+            "expression_problems"
+            if expect["refused"] in whole
+            else "expression_no_value"
+        )
+        assert e.value.code == code
+        return
+    made, messages = t.map_columns(function)
+    want = {n: items_of(c) for n, c in expect["columns"].items()}
+    assert {n: list(made.column(n)) for n in made.names} == want
+    assert [[type(v) for v in made.column(n)] for n in want] == [
+        [type(v) for v in c] for c in want.values()
+    ]
+    assert codes(messages) == ["rule_items_missing"] * ("left_out" in expect)

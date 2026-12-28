@@ -192,8 +192,7 @@
     "python": {
       "description": "The Python binding, a probe without a public interface.",
       "without": {
-        "array": "the binding has no function that takes an expression over arrays",
-        "map_columns": "the binding has no function that maps an expression over the columns of a table"
+        "array": "the binding has no function that takes an expression over arrays"
       },
       "may_skip": [
         "sub_microsecond",
@@ -232,6 +231,7 @@
             "unpivot",
             "summarize",
             "map",
+            "map_columns",
             "assign"
           ],
           "skips": {

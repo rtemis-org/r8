@@ -92,6 +92,7 @@ impl Notes {
         ]
         .into_iter()
         .flatten()
+        .chain(self.items_missing.iter().map(|m| m.record(s)))
         .chain(self.worded.iter().map(|w| w.diagnostic(s)))
         .collect()
     }

@@ -7,6 +7,7 @@ use crate::rules::fault::{ExprPlace, Part, Phrase, phrase};
 use crate::rules::parse_fault::ParseFault;
 use crate::rules::parsed::from_parsed;
 use crate::rules::session::SessionValues;
+use rtemis_r8_parser::ParsedExpr;
 
 /// The tree of the rule text `text`, standing at `place`, with each `@name`
 /// replaced by its value in `values`, or the first refusal, worded with the
@@ -18,7 +19,13 @@ pub fn parse(
     place: ExprPlace,
     values: &dyn SessionValues,
 ) -> Result<Logic, Box<ParseFault>> {
-    let expr = rtemis_r8_parser::parse(text).map_err(|e| {
+    from_parsed(&tree(text, place)?, place, values)
+}
+
+/// The tree of the parser for `text`, standing at `place`, or its refusal with the
+/// suggestions of its place.
+pub(crate) fn tree(text: &str, place: ExprPlace) -> Result<ParsedExpr, Box<ParseFault>> {
+    rtemis_r8_parser::parse(text).map_err(|e| {
         let mut refused = ParseFault::of(&e, place);
         use rtemis_r8_parser::ParseErrorKind as K;
         // Another refusal states its own correction.
@@ -27,8 +34,7 @@ pub fn parse(
             *refused.fault = refused.fault.hint_of(hint);
         }
         refused
-    })?;
-    from_parsed(&expr, place, values)
+    })
 }
 
 /// `(text, at) -> hint`: how r8 writes what stands in `text` at the byte `at`, where

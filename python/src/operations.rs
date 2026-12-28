@@ -21,7 +21,7 @@ use rtemis_r8::ir::{FieldType, Logic};
 use rtemis_r8::memory::MemoryLimit;
 use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::problem::PythonSyntax;
-use rtemis_r8::rules::{NoLookup, read};
+use rtemis_r8::rules::{ExprPlace, NoLookup, read};
 use rtemis_r8::semi_structured::untyped;
 use rtemis_r8::table::correlation::Coefficient;
 use rtemis_r8::table::join::{
@@ -37,6 +37,7 @@ use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
 
 use crate::capture::{Node, Zone};
 use crate::table::{Column, Items, Table};
+use crate::template::GivenText;
 use crate::types::received_of;
 use crate::view::PyView;
 use crate::{argument, captured, recorded, refusal, refused, word};
@@ -444,6 +445,18 @@ impl Table {
     ) -> PyResult<Made<'py>> {
         self.made(py, |x| {
             x.rename_levels(column, &texts(&old), &texts(&new), &Settings::default())
+        })
+    }
+
+    /// The table of the values that `function`, a text of r8, gives for each column.
+    fn map_columns<'py>(&self, function: &Bound<'py, PyAny>) -> PyResult<Made<'py>> {
+        let py = function.py();
+        let f = GivenText::of(function)?.function(py, "f", ExprPlace::Calculation, recorded)?;
+        self.made(py, |x| {
+            let (made, left_out) = x.map_columns(&f, &Settings::default())?;
+            let mut notes = Notes::default();
+            notes.items_missing = left_out;
+            Ok((made, notes))
         })
     }
 

@@ -11,17 +11,17 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use pyo3::exceptions::{PyMemoryError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
+use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple, PyType};
 use rtemis_r8::Error;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::call::CallExpr;
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::diagnostic::messages::class_statement::{
-    ColumnsNotDict, RenamePairs, TablesNotList,
+    ColumnsNotDict, FunctionNotText, RenamePairs, TablesNotList, VecMapItems,
 };
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, value_refusal};
 use rtemis_r8::diagnostic::relations::{NamedArgument, arguments_unmatched};
-use rtemis_r8::ir::Logic;
+use rtemis_r8::ir::{Closure, FieldPath, Logic, Operator, build};
 use rtemis_r8::memory::MemoryLimit;
 use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::problem::{PythonSyntax, Segment, Syntax};
@@ -32,7 +32,7 @@ use rtemis_r8::table::join::{
     AsOf, Bounds, How, Join, MustMatch, Ordered, Overlap, Relationship, SearchDirection,
 };
 use rtemis_r8::table::owned::{
-    Assignment, ConvertOptions, Notes, OwnedColumn, Settings, Table, TableError, Values,
+    ArrayValue, Assignment, ConvertOptions, Notes, OwnedColumn, Settings, Table, TableError, Values,
 };
 use rtemis_r8::table::reshape::pivot::MAX_COLUMNS;
 use rtemis_r8::table::reshape::{Aggregate, Columns, Group, Pivot, RowOrder, Unpivot};
@@ -43,6 +43,7 @@ use crate::capture::{Refused, as_registered};
 use crate::declare::registry;
 use crate::files;
 use crate::operations::{cells, distance, texts};
+use crate::table::{Column, Items};
 use crate::tables::{TableValue, cells_of, not_found, table_declaration_of, table_instance};
 use crate::template::{GivenText, is_template};
 use crate::types::{declared_type, received_of};
@@ -305,6 +306,65 @@ fn expression(py: Python<'_>, name: &str, text: GivenText, place: ExprPlace) -> 
     text.expression(py, name, place, |py, d| refusal(py, d, &[]))
 }
 
+/// The function that the text `f` gives `map()`, for the columns of `x`, or without a
+/// table for the items of a `Vec`. A function of Python is refused with the text or the
+/// expression to write.
+fn function(f: &Bound<'_, PyAny>, x: Option<&Table>) -> PyResult<Closure> {
+    let py = f.py();
+    if f.is_callable() {
+        let text =
+            |of: &Bound<'_, PyAny>, name| of.getattr(name).and_then(|n| n.extract::<String>());
+        let name = text(f, "__name__").unwrap_or_default();
+        let module = text(f, "__module__").or_else(|_| text(f.get_type().as_any(), "__module__"));
+        let module = module.unwrap_or_default();
+        // A class is none: `range` gives positions, and r8's the smallest and the largest.
+        let is_library = !f.is_instance_of::<PyType>()
+            && ["builtins", "math", "statistics", "numpy"].contains(&&*module);
+        let column = x.map(|x| {
+            let hidden = x.sensitive_columns();
+            let mut names = x.names().iter();
+            let shown = names.find(|n| hidden.iter().all(|(h, _)| h != n));
+            shown.unwrap_or("age").to_string()
+        });
+        let refused = FunctionNotText::of(name, is_library, column);
+        return Err(raised::<PyTypeError>(py, &refused));
+    }
+    let place = match x {
+        Some(_) => ExprPlace::Calculation,
+        None => ExprPlace::Arrays,
+    };
+    text_given("f", f)?.function(py, "f", place, |py, d| refusal(py, d, &[]))
+}
+
+/// The value of the function `f`, a text, for each item of `x`.
+pub fn map_items(
+    x: &Column,
+    f: &Bound<'_, PyAny>,
+    verbosity: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Column> {
+    let py = f.py();
+    let verbosity = verbosity.map_or(Ok(1), |n| {
+        checked("verbosity", "count", n)?.extract::<u32>()
+    })?;
+    let f = function(f, None)?;
+    let Items::Column(items) = &x.items else {
+        return Err(raised::<PyTypeError>(py, &VecMapItems {}));
+    };
+    let of = FieldPath::new(&["x"]).map_or(Logic::Null, Logic::Path);
+    let e = build::call(Operator::Map, vec![of, Logic::Closure(Box::new(f))]);
+    let items = ArrayValue::Array(items.clone());
+    let made = py.detach(|| ArrayValue::calculate(&e, &[("x", &items)], &Settings::default()));
+    let (made, left_out) = made.map_err(|e| failed(py, &e))?;
+    if verbosity > 0 {
+        let records: Vec<_> = left_out.iter().map(|m| m.record(&PythonSyntax)).collect();
+        tell(py, &records)?;
+    }
+    Ok(Column {
+        items: Items::Column(made.cells().clone()),
+        none: x.none,
+    })
+}
+
 /// `(record, problems) -> ValidationError`.
 fn refusal(py: Python<'_>, d: &Diagnostic, errors: &[ValueError]) -> PyErr {
     invalid(py, &d.code, d.render(&PythonSyntax), errors)
@@ -359,17 +419,21 @@ fn registered(py: Python<'_>, x: &Table) -> PyResult<Table> {
     }
 }
 
-/// Gives the messages of a call to the logger, or prints each text once in a run.
+/// Gives the messages of a call over `x` to the logger, or prints them.
 fn say(py: Python<'_>, x: &Table, mut notes: Notes) -> PyResult<()> {
-    static PRINTED: Mutex<Option<(i64, HashSet<String>)>> = Mutex::new(None);
     value::report(py, x.type_name(), std::mem::take(&mut notes.changes))?;
-    let records = notes.diagnostics(&PythonSyntax);
+    tell(py, &notes.diagnostics(&PythonSyntax))
+}
+
+/// Gives `records` to the logger, or prints each text once in a run.
+fn tell(py: Python<'_>, records: &[Diagnostic]) -> PyResult<()> {
+    static PRINTED: Mutex<Option<(i64, HashSet<String>)>> = Mutex::new(None);
     if records.is_empty() {
         return Ok(());
     }
     let messages = py.import("rtemis.r8._messages")?;
     let run: Option<i64> = messages.call_method0("run_that_prints")?.extract()?;
-    for d in &records {
+    for d in records {
         if let Some(run) = run {
             let mut held = PRINTED.lock().unwrap_or_else(PoisonError::into_inner);
             let held = match &mut *held {
@@ -672,6 +736,15 @@ pub fn table_verb<'py>(
             let read = a.aggregates(r#"x.summarize({"n": "n()"})"#)?;
             let by = a.names_or_none("by")?;
             run(&|| x.summarize(&entries_of(&read), &texts(&by), settings))
+        }
+        "map" => {
+            let f = function(&a.given("f")?, Some(x))?;
+            run(&|| {
+                let (made, left_out) = x.map_columns(&f, settings)?;
+                let mut notes = Notes::default();
+                notes.items_missing = left_out;
+                Ok((made, notes))
+            })
         }
         "join" | "join_asof" | "join_overlap" => join(verb, x, &a, settings)?,
         "convert" => {
