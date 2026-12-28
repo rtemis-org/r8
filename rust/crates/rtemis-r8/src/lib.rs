@@ -186,6 +186,7 @@ pub mod callable;
 pub mod canonical;
 pub mod cell_text;
 pub mod civil;
+pub mod command_line;
 pub mod compiled;
 pub mod conform;
 pub mod declared;
