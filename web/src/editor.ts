@@ -27,21 +27,21 @@ import {
   WidgetType,
 } from "@codemirror/view";
 import type { OutputDocument, Range } from "./documents.ts";
-import { codeParts, tokensOf } from "./code.ts";
+import { codeSpans, tokensOf } from "./code.ts";
 import { insertKeys } from "./insert.ts";
 import { colorOf, look, marks, offset, rootOf, setMarks, steadyCursor } from "./look.ts";
-import type { ServerMessage, Session } from "./session.ts";
-import { type Outcome, suggest, type Suggestion, suggestions } from "./suggestion.ts";
+import type { LspMessage, Session } from "./session.ts";
+import { type EditOutcome, propose, type ProposedEdit, suggestions } from "./suggestion.ts";
 import { tabInScript } from "./tab.ts";
 import { tips } from "./tip.ts";
 
-export { type CodeKind, codeParts } from "./code.ts";
-export { interruptByKey, type InterruptOptions } from "./interrupt.ts";
+export { type CodeKind, type CodeSpan, codeSpans } from "./code.ts";
+export { addInterruptKey, type InterruptOptions } from "./interrupt.ts";
 export { Prompt, type PromptOptions } from "./prompt.ts";
-export type { Outcome, Suggestion } from "./suggestion.ts";
+export type { EditOutcome, ProposedEdit } from "./suggestion.ts";
 
 /** What a run takes: the statement at the cursor, its cell, or the whole script. */
-export type Part = "statement" | "cell" | "script";
+export type ScriptPart = "statement" | "cell" | "script";
 
 export type ScriptOptions = {
   /** The session whose language server reads the script. */
@@ -52,25 +52,32 @@ export type ScriptOptions = {
   /** The name of the script beside the page's files, `script.r8` by default. */
   name?: string;
   /** Called by the keys of a run: Ctrl or Cmd with Enter, and Shift with Enter for the cell. */
-  run?: (part: Part) => void;
+  run?: (part: ScriptPart) => void;
   /** Shows the whole help of a function, for the button beside its short one at the pointer. */
   showHelp?: (topic: string) => void;
-  changed?: (text: string) => void;
+  /** Called with the script after each change of it. */
+  onChange?: (text: string) => void;
 };
 
 /** The help of a function as HTML, whose links name other functions. */
 export type HelpPage = { name?: string; html: string };
 
-/** A part of a script that a run takes, with its first line, from 0. `ran` takes the documents of
- * the run, whose tables the script then shows with their rows beside its lines. */
-export type Taken = { text: string; line: number; ran: (given: OutputDocument) => void };
+/** A part of a script to run. */
+export type PreparedRun = {
+  text: string;
+  /** The line of the script on which `text` begins, from 0. */
+  lineIndex: number;
+  /** Takes each document of the run, whose tables the script then shows with their rows beside its
+   * lines. */
+  onDocument: (given: OutputDocument) => void;
+};
 
-/** What r8 tells of a script without a run. Lines count from 1. */
-export type Checked = {
-  faults: { line: number; is_error: boolean; message: string }[];
+/** What r8 tells of a script without a run. A line has its number, from 1. */
+export type ScriptAnalysis = {
+  diagnostics: { line_number: number; severity: "error" | "warning"; message: string }[];
   statements: {
-    from_line: number;
-    to_line: number;
+    first_line_number: number;
+    last_line_number: number;
     name: string | null;
     /** `null` where only a run gives it. */
     type: string | null;
@@ -81,16 +88,16 @@ export type Checked = {
 };
 
 /** What r8 tells of a script whose values are hidden, for a reader that must not have them. No
- * message of the faults holds a value. */
-export type CheckedHidden = Checked & {
+ * message of the diagnostics holds a value. */
+export type AnalysisWithHiddenValues = ScriptAnalysis & {
   /** A statement with `is_withheld` has the type `null`, since its type depends on a value. */
-  statements: (Checked["statements"][number] & { is_withheld?: true })[];
+  statements: (ScriptAnalysis["statements"][number] & { is_withheld?: true })[];
   /** The script with a mark, `"<hidden 1>"`, in the place of each value that the user typed:
    * each comment, each text in quotes but for r8's own words and the names of known columns,
    * and each number that a condition compares for equality. */
   text: string;
-  /** The values of the marks in the order of their numbers, for the page alone. */
-  values: string[];
+  /** The values that the marks stand for, in the order of the numbers, for the page alone. */
+  hidden_values: string[];
 };
 
 /** The time that a question to the server waits for the statements that run. */
@@ -142,7 +149,7 @@ export class ScriptEditor {
   /** Whether the session has gone, whose server then answers nothing. */
   #isClosed = false;
 
-  constructor({ session, parent, text = "", name = "script.r8", run, showHelp, changed }: ScriptOptions) {
+  constructor({ session, parent, text = "", name = "script.r8", run, showHelp, onChange }: ScriptOptions) {
     this.#session = session;
     this.#uri = `file:///files/${encodeURIComponent(name)}`;
     this.#client = new LSPClient({
@@ -157,7 +164,7 @@ export class ScriptEditor {
         },
       },
     });
-    const runs = (part: Part) => () => {
+    const runs = (part: ScriptPart) => () => {
       run?.(part);
       return run !== undefined;
     };
@@ -198,7 +205,7 @@ export class ScriptEditor {
           tips({ session, showHelp }),
           keymap.of([...closeBracketsKeymap, ...searchKeymap, ...formatKeymap, ...defaultKeymap, ...historyKeymap, tabInScript]),
           EditorView.contentAttributes.of({ "aria-label": "Script", spellcheck: "false" }),
-          EditorView.updateListener.of((u) => u.docChanged && changed?.(this.text)),
+          EditorView.updateListener.of((u) => u.docChanged && onChange?.(this.text)),
           look,
         ],
       }),
@@ -218,7 +225,7 @@ export class ScriptEditor {
 
   /** Writes `text` after the script, on a line of its own, with the cursor after it. Gives it as
    * the part that a run takes. */
-  append(text: string): Taken {
+  append(text: string): PreparedRun {
     const { doc } = this.view.state;
     const insert = doc.length > 0 && doc.line(doc.lines).length > 0 ? `\n${text}` : text;
     const end = doc.length + insert.length;
@@ -231,19 +238,19 @@ export class ScriptEditor {
     return this.#taken(end - text.length, end);
   }
 
-  /** Opens the script again in the server of a session that started r8 again. */
-  restarted(): void {
+  /** Connects the script to the server of a session that started r8 again. */
+  reconnect(): void {
     this.#tables.clear();
     this.#client.disconnect();
     this.#client.connect(this.#transport());
   }
 
   /**
-   * The text that a run of `part` takes, with its first line, from 0: the selected text, or the
-   * statement at the cursor, its cell, or the script. After a statement the cursor
+   * What a run of `part` takes: the selected text, or the statement at the cursor, its cell, or
+   * the script. After a statement the cursor
    * goes to the next one, or to a new line where the statement ends the script.
    */
-  async take(part: Part): Promise<Taken> {
+  async prepareRun(part: ScriptPart): Promise<PreparedRun> {
     const { state } = this.view;
     const { from, to, empty, head } = state.selection.main;
     if (part === "script") this.#tables.clear();
@@ -271,7 +278,7 @@ export class ScriptEditor {
   }
 
   /** The part of the script from `from` to `to`. */
-  #taken(from: number, to: number, { doc } = this.view.state): Taken {
+  #taken(from: number, to: number, { doc } = this.view.state): PreparedRun {
     const text = doc.sliceString(from, to);
     let end = from;
     const ran = (given: OutputDocument) => {
@@ -279,19 +286,19 @@ export class ScriptEditor {
         const lines = text.split("\n", given.at.end.line);
         end = from + lines.reduce((sum, line) => sum + line.length + 1, given.at.end.character);
       }
-      if (given.kind !== "ended" || !given.table) return;
-      this.#tables.set(doc.sliceString(0, end), given.table);
+      if (given.kind !== "ended" || !given.table_line) return;
+      this.#tables.set(doc.sliceString(0, end), given.table_line);
       clearTimeout(this.#later);
       this.#later = setTimeout(() => void this.#show(this.#faults).catch(() => {}), PAUSE);
     };
-    return { text, line: doc.lineAt(from).number - 1, ran };
+    return { text, lineIndex: doc.lineAt(from).number - 1, onDocument: ran };
   }
 
   /**
    * The page of the help of `topic`, of the function at the cursor, or of all functions for an
    * empty text; `null` where no function has the name or stands there.
    */
-  async help(topic?: string): Promise<HelpPage | null> {
+  async functionHelpPage(topic?: string): Promise<HelpPage | null> {
     if (topic !== undefined) return this.#ask("r8/help", { function: topic });
     this.#client.sync();
     const plugin = LSPPlugin.get(this.view);
@@ -299,36 +306,36 @@ export class ScriptEditor {
     return this.#ask("r8/help", { textDocument: { uri: this.#uri }, position });
   }
 
-  /** The faults and the types of `text` as they would stand in the place of the script, which
-   * stays as it is and does not run. No cell and no level of a factor is in the answer. */
-  check(text = this.text): Promise<Checked> {
-    return this.#ask("r8/check", { textDocument: { uri: this.#uri, languageId: "r8", version: 0, text } });
+  /** The errors, the warnings, and the types of `text` as they would stand in the place of the
+   * script, which stays as it is and does not run. No cell and no level of a factor is in the
+   * answer. */
+  analyze(text = this.text): Promise<ScriptAnalysis> {
+    return this.#ask("r8/analyze", { textDocument: { uri: this.#uri, languageId: "r8", version: 0, text } });
   }
 
-  /** Checks `text` as {@link check()} does, with its values hidden. `values` are those of an
-   * earlier answer, whose marks keep their numbers. */
-  checkHidden(values: string[], text = this.text): Promise<CheckedHidden> {
-    return this.#ask("r8/check", {
+  /** Analyzes `text` as {@link analyze()} does, with its values hidden. `earlier` holds the
+   * `hidden_values` of an earlier answer, whose marks keep their numbers. */
+  analyzeWithHiddenValues(text = this.text, earlier: string[] = []): Promise<AnalysisWithHiddenValues> {
+    return this.#ask("r8/analyze", {
       textDocument: { uri: this.#uri, languageId: "r8", version: 0, text },
-      values,
+      hidden_values: earlier,
     });
   }
 
-  /** `text`, which holds marks, with the `values` that they stand for; or `refused`, the reason
-   * for the writer of `text`, where a mark stands for none. */
-  restore(text: string, values: string[]): Promise<{ text: string } | { refused: string }> {
-    return this.#ask("r8/restore", { text, values });
+  /** `text`, which holds marks, with the `hiddenValues` that they stand for; or `refused`, the
+   * reason for the writer of `text`, where a mark stands for none. */
+  restore(text: string, hiddenValues: string[]): Promise<{ text: string } | { refused: string }> {
+    return this.#ask("r8/restore", { text, hidden_values: hiddenValues });
   }
 
-  /** Shows `suggestion` in the script, which changes once the user accepts it. One suggestion
-   * waits at a time. Gives what becomes of it. */
-  async suggest(suggestion: Suggestion): Promise<{ decided: Promise<Outcome> } | null> {
+  /** Shows `edit` in the script, which changes once the user accepts it. One edit waits at a
+   * time. `outcome` is what becomes of it: `outdated` at once, and nothing is shown, where the user
+   * typed while r8 read the text of the edit. */
+  async proposeEdit(edit: ProposedEdit): Promise<{ outcome: Promise<EditOutcome> }> {
     const { doc } = this.view.state;
-    const parts = suggestion.text ? await codeParts(this.#session, suggestion.text) : [];
-    // The user typed while r8 answered.
-    if (this.#isClosed || !doc.eq(this.view.state.doc)) return null;
-    const decided = new Promise<Outcome>((resolve) => suggest(this.view, suggestion, parts, resolve));
-    return { decided };
+    const spans = edit.text ? await codeSpans(this.#session, edit.text) : [];
+    if (this.#isClosed || !doc.eq(this.view.state.doc)) return { outcome: Promise.resolve("outdated") };
+    return { outcome: new Promise((resolve) => propose(this.view, edit, spans, resolve)) };
   }
 
   destroy(): void {
@@ -341,9 +348,9 @@ export class ScriptEditor {
     const handlers = this.#handlers;
     return {
       send: (message) => {
-        const answered = this.#session.editor(JSON.parse(message) as ServerMessage);
-        // A session that starts r8 again tells its page, which calls `restarted()`.
-        const take = (given: ServerMessage[]) => {
+        const answered = this.#session.sendLspMessage(JSON.parse(message) as LspMessage);
+        // A session that starts r8 again tells its page, which calls `reconnect()`.
+        const take = (given: LspMessage[]) => {
           if (this.#isClosed || handlers !== this.#handlers) return;
           for (const one of given) for (const handler of handlers) handler(JSON.stringify(one));
         };

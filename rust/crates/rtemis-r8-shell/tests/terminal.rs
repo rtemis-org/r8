@@ -1047,7 +1047,7 @@ fn an_editor_is_told_and_its_secret_stays_in_r8() {
     let (method, told) = next();
     assert_eq!(
         (&*method, &told["state"]),
-        ("r8/statement", &"stopped".into())
+        ("r8/statement", &"interrupted".into())
     );
     assert_eq!(told["lines"], serde_json::json!([0, 0]));
     screen.press(":quit\n");

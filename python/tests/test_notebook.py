@@ -190,8 +190,8 @@ def test_a_viewer_pages_and_sorts(shell: Shell) -> None:
     assert comm.told.get(timeout=20) == {"opened": opened}
     page = comm.ask("r8/page", **ALL)
     assert page["line"] == "notebook_test::Keys, 2 rows × 3 columns"
-    assert page["first_number"] == 0
-    label, token, n = page["page"]
+    assert page["first_row_number"] == 0
+    label, token, n = page["columns"]
     assert (label["cells"], n["cells"]) == ([FORGED, "b"], ["1", "2"])
     assert token["sensitive"] is True and "hunter2" not in str(page)
 
@@ -202,7 +202,7 @@ def test_a_viewer_pages_and_sorts(shell: Shell) -> None:
     statement = f"keys.sort(by=['n', '{FORGED}'], descending='n')"
     assert rows["statement"].replace('"', "'") == statement
     page = comm.ask("r8/page", **ALL)
-    assert (page["numbers"], page["page"][2]["cells"]) == ([1, 0], ["2", "1"])
+    assert (page["numbers"], page["columns"][2]["cells"]) == ([1, 0], ["2", "1"])
     assert "light" in comm.ask("r8/role_styles")["missing"]
     assert comm.ask("r8/condition", text="n > 1", cursor=0) is None
 

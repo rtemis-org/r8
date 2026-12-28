@@ -135,7 +135,7 @@ pub struct SampleAsked {
     /// The columns whose equal cells make a group.
     pub by: Vec<String>,
     /// The rows of each group that come before the others.
-    pub at_least: usize,
+    pub min_per_group: usize,
 }
 
 /// The columns whose lowest and highest cells a page asks for, and those that group the rows.
@@ -155,7 +155,7 @@ pub struct DistributionsAsked {
     /// The condition of the rows that are counted a second time, `None` for no such rows.
     pub among: Option<Logic>,
     /// The most levels that have a count of their own.
-    pub most_levels: usize,
+    pub max_levels: usize,
 }
 
 /// The cells of a column in the bytes that go to a page beside the document. Each range
@@ -259,7 +259,7 @@ pub fn pairs_asked(asked: &str) -> PairsAsked {
     }
 }
 
-/// `{"n", "seed", "by": [name, ...], "at_least"} -> sample`, whose numbers the script of the
+/// `{"n", "seed", "by": [name, ...], "min_per_group"} -> sample`, whose numbers the script of the
 /// page has checked.
 pub fn sample_asked(asked: &str) -> SampleAsked {
     let of = members(asked);
@@ -269,7 +269,7 @@ pub fn sample_asked(asked: &str) -> SampleAsked {
         n: count("n"),
         seed: number("seed"),
         by: texts(&of["by"]),
-        at_least: count("at_least"),
+        min_per_group: count("min_per_group"),
     }
 }
 
@@ -282,15 +282,15 @@ pub fn extremes_asked(asked: &str) -> ExtremesAsked {
     }
 }
 
-/// `{"columns": [name, ...], "among": condition, "most_levels"} -> columns`, or the refusal of
+/// `{"columns": [name, ...], "subgroup": condition, "max_levels"} -> columns`, or the refusal of
 /// what is no expression.
 pub fn distributions_asked(asked: &str) -> Result<DistributionsAsked, Box<Diagnostic>> {
     let of = members(asked);
-    let among = Some(&of["among"]).filter(|among| !among.is_null());
+    let among = Some(&of["subgroup"]).filter(|among| !among.is_null());
     Ok(DistributionsAsked {
         columns: texts(&of["columns"]),
         among: among.map(|among| expression(among, None)).transpose()?,
-        most_levels: of["most_levels"].as_u64().map_or(1, |n| n as usize),
+        max_levels: of["max_levels"].as_u64().map_or(1, |n| n as usize),
     })
 }
 
@@ -511,7 +511,8 @@ pub fn refusal_json(refusal: &Diagnostic, no_value: Option<&RowError>) -> String
     let mut of = message("error", refusal);
     if let Some(rows) = no_value {
         let (reason, first) = (rows.cause.text(), rows.row + 1);
-        of["no_value"] = json!({"reason": reason, "first_row": first, "rows": rows.count});
+        of["rows_without_value"] =
+            json!({"reason": reason, "first_row_number": first, "n_rows": rows.count});
     }
     of.to_string()
 }
@@ -529,8 +530,8 @@ pub fn table_json(
     let messages: Json = messages.iter().map(|m| message("message", m)).collect();
     let mut members = json!({
         "table": number,
-        "rows": rows,
-        "columns": columns,
+        "n_rows": rows,
+        "n_columns": columns,
         "messages": messages,
     });
     if let Some(form) = form {
@@ -577,23 +578,23 @@ pub fn table_columns_json(table: &Table, from: usize, count: usize) -> String {
         .map(column)
         .collect();
     let count = table.columns().len();
-    of_kind("columns", json!({"count": count, "columns": columns}))
+    of_kind("columns", json!({"n_columns": count, "columns": columns}))
 }
 
-/// `(rows, among, columns, most levels) -> document`: the counts of the cells of each column by
+/// `(rows, among, columns, max levels) -> document`: the counts of the cells of each column by
 /// bin or level, over every row and over the `among` rows that the page chose. A column without
-/// counts states why as `without`, and a sensitive one the missing cells of every row alone.
+/// counts states why as `no_distribution`, and a sensitive one the missing cells of every row alone.
 pub fn distributions_json(
     rows: usize,
     among: Option<usize>,
     columns: &[ColumnDistribution],
-    most_levels: usize,
+    max_levels: usize,
 ) -> String {
     let edge = |e: &Edge| json!({"text": e.text, "value": e.value});
     let bin = |b: &Bin| json!({"lower": edge(&b.lower), "upper": edge(&b.upper), "label": b.label});
     let group = |g: &Group| {
         json!({
-            "rows": g.rows,
+            "n_rows": g.rows,
             "missing": g.missing,
             "nan": g.nan,
             "negative_infinite": g.negative_infinite,
@@ -605,36 +606,36 @@ pub fn distributions_json(
         let mut of = json!({
             "name": c.name,
             "missing": c.missing,
-            "missing_among": match c.missing_among {
+            "missing_in_subgroup": match c.missing_among {
                 Some(MissingAmong::Count(n)) => Some(n),
                 Some(MissingAmong::Withheld) | None => None,
             },
         });
         match &c.counts {
             Ok(counts) => {
-                let counts = counts.with_most_levels(most_levels);
+                let counts = counts.with_most_levels(max_levels);
                 match &counts.classes {
                     Classes::Bins(bins) => of["bins"] = bins.iter().map(bin).collect(),
                     Classes::Levels(levels) => {
                         of["levels"] = json!(levels);
-                        of["merged"] = json!(counts.merged);
+                        of["n_other_levels"] = json!(counts.merged);
                     }
                 }
-                of["every_row"] = group(&counts.every_row);
-                of["among"] = json!(counts.among.as_ref().map(group));
+                of["all_rows"] = group(&counts.every_row);
+                of["subgroup"] = json!(counts.among.as_ref().map(group));
             }
             Err(why) => {
-                of["without"] = json!(match why {
+                of["no_distribution"] = json!(match why {
                     NoDistribution::Sensitive => "sensitive",
-                    NoDistribution::Type => "type",
-                    _ => "unread",
+                    NoDistribution::Type => "unsupported_type",
+                    _ => "invalid_cell",
                 });
             }
         }
         of
     };
     let columns: Json = columns.iter().map(column).collect();
-    let members = json!({"rows": rows, "among": among, "columns": columns});
+    let members = json!({"n_rows": rows, "n_subgroup_rows": among, "columns": columns});
     of_kind("distributions", members)
 }
 
@@ -668,5 +669,5 @@ pub fn arrays_json(rows: usize, columns: &[ArrayPlace]) -> String {
         of
     };
     let columns: Json = columns.iter().map(column).collect();
-    of_kind("arrays", json!({"rows": rows, "columns": columns}))
+    of_kind("arrays", json!({"n_rows": rows, "columns": columns}))
 }

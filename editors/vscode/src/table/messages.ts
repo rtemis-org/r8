@@ -67,20 +67,21 @@ export type Condition = {
 
 /** The answer to `r8/page`. */
 export type Page = {
-  output: number;
+  output_id: number;
   /** The type and the size of the whole table: `table, 344 rows × 8 columns`. */
   line: string;
-  rows: number;
-  columns: number;
-  first_row: number;
-  first_column: number;
+  n_rows: number;
+  n_columns: number;
+  /** The places of the first row and of the first column of the page in the table, from 0. */
+  row_offset: number;
+  column_offset: number;
   /** The number of the first row of the page, as r8 prints it. */
-  first_number: number;
-  /** Of an arranged table: the number of its arrangement, whose rows `rows` counts, and
+  first_row_number: number;
+  /** Of an arranged table: the number of its arrangement, whose rows `n_rows` counts, and
    * the number of each row of the page in the table. */
   request?: number;
   numbers?: number[];
-  page: Column[];
+  columns: Column[];
 };
 
 /** A table to show, and a sentence on it, such as that its name has a new one. That of a file

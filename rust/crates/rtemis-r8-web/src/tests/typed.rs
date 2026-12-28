@@ -32,7 +32,10 @@ fn opened(name: &str, rows: usize) -> (Labs, Host, usize) {
     let mut host = Host::default();
     let file = labs.0.join("labs.csv").display().to_string();
     let made = read(&host.open(&json!({"file": file}).to_string()));
-    assert_eq!((&made["rows"], &made["columns"]), (&json!(rows), &json!(3)));
+    assert_eq!(
+        (&made["n_rows"], &made["n_columns"]),
+        (&json!(rows), &json!(3))
+    );
     let table = number(&made);
     (labs, host, table)
 }
@@ -76,7 +79,7 @@ fn arrays(host: &Host, table: usize, names: &[&str]) -> Vec<Json> {
     };
     let made = read(&host.arrays(&json!(names).to_string(), table, &mut take));
     assert_eq!(made["kind"], "arrays", "{made}");
-    let rows = made["rows"].as_u64().unwrap() as usize;
+    let rows = made["n_rows"].as_u64().unwrap() as usize;
     let part = |range: &Json| {
         let [from, to] = [0, 1].map(|i| range[i].as_u64().unwrap() as usize);
         assert_eq!(from % 8, 0, "an array of any number begins here");
@@ -130,14 +133,14 @@ fn a_filter_keeps_positions_and_every_function_reads_its_rows() {
     let made = read(&host.filter(&above("crp", 35.0).to_string(), labs));
     let high = number(&made);
     // The 40 values of `crp` run from 0.123456, three times; row 2 has none.
-    assert_eq!(made["rows"], 15);
+    assert_eq!(made["n_rows"], 15);
     let told = text(&made["messages"][0]);
     assert!(told.contains("`crp`"), "{told}");
 
     let page = read(&host.page(high, 1..3, 0..2));
-    assert_eq!(page["rows"], 15);
-    assert_eq!(page["first_number"], 2);
-    assert_eq!(page["page"][0]["cells"], json!(["p36", "p37"]));
+    assert_eq!(page["n_rows"], 15);
+    assert_eq!(page["first_row_number"], 2);
+    assert_eq!(page["columns"][0]["cells"], json!(["p36", "p37"]));
 
     // A filter of a filter, whose condition reads another column.
     let arm = json!({"===": [{"val": ["arm"]}, 0]});
@@ -163,29 +166,29 @@ fn a_filter_keeps_positions_and_every_function_reads_its_rows() {
     assert_eq!(arms, [0, 1, 2]);
 
     // The first table is as it was.
-    assert_eq!(read(&host.page(labs, 0..1, 0..1))["rows"], 120);
+    assert_eq!(read(&host.page(labs, 0..1, 0..1))["n_rows"], 120);
 }
 
 #[test]
 fn a_refusal_states_the_rows_in_which_an_expression_has_no_value() {
     let (_labs, mut host, labs) = opened("no-value", 5);
     let number = json!({"parse_double": [{"val": ["id"]}]});
-    let all = json!({"reason": "a text that is not a number", "first_row": 1, "rows": 5});
+    let all = json!({"reason": "a text that is not a number", "first_row_number": 1, "n_rows": 5});
     let set = json!({"columns": [["n", number]]}).to_string();
     let refused = read(&host.set(&set, labs, &mut |_, _| panic!("no array")));
     assert_eq!(refused["code"], "expression_no_value");
-    assert_eq!(refused["no_value"], all);
+    assert_eq!(refused["rows_without_value"], all);
     let above = json!({">": [number, 1]}).to_string();
-    assert_eq!(read(&host.filter(&above, labs))["no_value"], all);
+    assert_eq!(read(&host.filter(&above, labs))["rows_without_value"], all);
 
     // A summary has no value in a group, and an unknown column belongs to no row.
     let mean = json!({"columns": [["n", {"mean": [number]}]], "by": []}).to_string();
     let refused = read(&host.summarize(&mean, labs));
     assert_eq!(refused["severity"], "error");
-    assert_eq!(refused["no_value"], json!(null));
+    assert_eq!(refused["rows_without_value"], json!(null));
     let unknown = read(&host.filter(&self::above("cpr", 1.0).to_string(), labs));
     assert_eq!(
-        (&unknown["severity"], &unknown["no_value"]),
+        (&unknown["severity"], &unknown["rows_without_value"]),
         (&json!("error"), &json!(null))
     );
 }
@@ -248,7 +251,7 @@ fn a_sort_keeps_positions_through_a_filter_and_another_sort() {
     assert_eq!(ids[0].as_array().unwrap()[..3], ["p119", "p39", "p79"]);
     assert_eq!(ids[0][119], "c", "a missing cell is last");
     let page = read(&host.page(sorted, 0..2, 0..1));
-    assert_eq!(page["page"][0]["cells"], json!(["p119", "p39"]));
+    assert_eq!(page["columns"][0]["cells"], json!(["p119", "p39"]));
 
     // A filter keeps the order of the rows, and a sort of a filter reads its rows alone.
     let high = number(&read(&host.filter(&above("crp", 37.0).to_string(), sorted)));
@@ -286,7 +289,7 @@ fn equal_rows_are_kept_once_in_the_order_of_a_sort() {
     let ids = json!(["p119", "p39", "p79"]);
     assert_eq!(arrays(&host, first, &["id"]), [ids]);
     let every = read(&host.deduplicate("{}", sorted));
-    assert_eq!(every["rows"], 120);
+    assert_eq!(every["n_rows"], 120);
     for (asked, code) in [
         (r#"{"by": ["cpr"]}"#, "unknown_column"),
         (r#"{"by": []}"#, "compared_columns"),
@@ -326,7 +329,7 @@ fn a_sample_is_repeated_by_its_seed_and_kept_by_a_filter() {
     expected.reverse();
     assert_eq!(ids(&host, of_sorted), expected);
     // Each group has its least number.
-    let by = json!({"n": 6, "seed": 6, "by": ["arm"], "at_least": 2}).to_string();
+    let by = json!({"n": 6, "seed": 6, "by": ["arm"], "min_per_group": 2}).to_string();
     let grouped = number(&read(&host.sample(&by, labs)));
     let arms = arrays(&host, grouped, &["arm"]).remove(0);
     let arms = arms.as_array().unwrap();
@@ -334,7 +337,7 @@ fn a_sample_is_repeated_by_its_seed_and_kept_by_a_filter() {
         arms.iter()
             .all(|a| arms.iter().filter(|b| a == *b).count() == 2)
     );
-    let unknown = json!({"n": 6, "seed": 6, "by": ["site"], "at_least": 1}).to_string();
+    let unknown = json!({"n": 6, "seed": 6, "by": ["site"], "min_per_group": 1}).to_string();
     assert_eq!(refusal(&host.sample(&unknown, labs)), "unknown_column");
 }
 
@@ -362,7 +365,7 @@ fn the_rows_at_extremes_are_those_of_a_filter_in_the_order_of_a_sort() {
     let least = above_20.fold(f64::INFINITY, f64::min);
     assert_eq!(cells(&host, ends), json!([greatest, least]));
     let by = json!({"columns": ["crp"], "by": ["arm"]}).to_string();
-    assert_eq!(read(&host.rows_at_extremes(&by, labs))["rows"], 6);
+    assert_eq!(read(&host.rows_at_extremes(&by, labs))["n_rows"], 6);
     let text = json!({"columns": ["id"]}).to_string();
     assert_eq!(
         refusal(&host.rows_at_extremes(&text, labs)),
@@ -375,7 +378,7 @@ fn the_rows_among_are_counted_in_the_bins_of_every_row() {
     let (_labs, mut host, labs) = opened("distributions", 120);
     let of = |host: &Host, table, among: Json| {
         let columns = ["crp", "arm", "id"];
-        let asked = json!({"columns": columns, "among": among, "most_levels": 5});
+        let asked = json!({"columns": columns, "subgroup": among, "max_levels": 5});
         read(&host.distributions(&asked.to_string(), table))
     };
     let sum = |counts: &Json| -> u64 {
@@ -384,32 +387,38 @@ fn the_rows_among_are_counted_in_the_bins_of_every_row() {
     };
     let alone = of(&host, labs, Json::Null);
     let both = of(&host, labs, above("crp", 20.0));
-    assert_eq!((&both["rows"], &alone["among"]), (&json!(120), &Json::Null));
+    assert_eq!(
+        (&both["n_rows"], &alone["n_subgroup_rows"]),
+        (&json!(120), &Json::Null)
+    );
     let (one, two) = (&alone["columns"][0], &both["columns"][0]);
     assert_eq!(
-        (&one["bins"], &one["every_row"]),
-        (&two["bins"], &two["every_row"])
+        (&one["bins"], &one["all_rows"]),
+        (&two["bins"], &two["all_rows"])
     );
     assert_eq!(
-        (&one["among"], &one["missing_among"]),
+        (&one["subgroup"], &one["missing_in_subgroup"]),
         (&Json::Null, &Json::Null)
     );
     let missing = two["missing"].as_u64().unwrap();
     assert!(missing > 0);
-    assert_eq!(sum(&two["every_row"]["counts"]), 120 - missing);
-    assert_eq!(json!(sum(&two["among"]["counts"])), both["among"]);
-    assert_eq!(two["missing_among"], 0);
+    assert_eq!(sum(&two["all_rows"]["counts"]), 120 - missing);
+    assert_eq!(
+        json!(sum(&two["subgroup"]["counts"])),
+        both["n_subgroup_rows"]
+    );
+    assert_eq!(two["missing_in_subgroup"], 0);
     // Four texts have a count of their own, and the last one is that of the others.
     let ids = &both["columns"][2];
     assert_eq!(
-        (&ids["merged"], &ids["every_row"]["counts"]),
+        (&ids["n_other_levels"], &ids["all_rows"]["counts"]),
         (&json!(116), &json!([1, 1, 1, 1, 116]))
     );
     // A filter is counted by itself.
     let high = number(&read(&host.filter(&above("crp", 20.0).to_string(), labs)));
     let filtered = of(&host, high, above("crp", 30.0));
-    assert_eq!(filtered["rows"], both["among"]);
-    assert!(filtered["among"].as_u64() < filtered["rows"].as_u64());
+    assert_eq!(filtered["n_rows"], both["n_subgroup_rows"]);
+    assert!(filtered["n_subgroup_rows"].as_u64() < filtered["n_rows"].as_u64());
     // More columns than one call of the core counts.
     let wide: Vec<_> = (0..300)
         .map(|i| json!([format!("c{i}"), {"val": ["crp"]}]))
@@ -420,7 +429,7 @@ fn the_rows_among_are_counted_in_the_bins_of_every_row() {
         labs,
         &json!({"columns": wide, "by": []}),
     )));
-    let asked = json!({"columns": names, "most_levels": 5}).to_string();
+    let asked = json!({"columns": names, "max_levels": 5}).to_string();
     let columns = read(&host.distributions(&asked, made))["columns"].take();
     let given: Vec<_> = columns
         .as_array()
@@ -429,7 +438,7 @@ fn the_rows_among_are_counted_in_the_bins_of_every_row() {
         .map(|c| c["name"].clone())
         .collect();
     assert_eq!(given, names);
-    let unknown = json!({"columns": ["cpr"], "most_levels": 5}).to_string();
+    let unknown = json!({"columns": ["cpr"], "max_levels": 5}).to_string();
     for table in [labs, high] {
         assert_eq!(
             refusal(&host.distributions(&unknown, table)),
@@ -443,16 +452,16 @@ fn a_sensitive_column_gives_its_missing_cells_over_every_row_alone() {
     let mut host = Host::default();
     host.tables.insert(1, Held::whole(kinds_table()));
     let among = json!({"===": [{"val": ["flag"]}, true]});
-    let asked = json!({"columns": ["name", "flag"], "among": among, "most_levels": 5});
+    let asked = json!({"columns": ["name", "flag"], "subgroup": among, "max_levels": 5});
     let made = read(&host.distributions(&asked.to_string(), 1));
     let withheld = json!({
-        "name": "name", "missing": 0, "missing_among": null, "without": "sensitive",
+        "name": "name", "missing": 0, "missing_in_subgroup": null, "no_distribution": "sensitive",
     });
     assert_eq!(
-        (&made["among"], &made["columns"][0]),
+        (&made["n_subgroup_rows"], &made["columns"][0]),
         (&json!(1), &withheld)
     );
-    assert_eq!(made["columns"][1]["among"]["counts"], json!([0, 1]));
+    assert_eq!(made["columns"][1]["subgroup"]["counts"], json!([0, 1]));
 }
 
 #[test]
@@ -491,7 +500,10 @@ fn a_table_takes_columns_of_expressions_over_its_own_rows() {
         json!({"columns": [["above", above_mean], ["crp", {"*": [crp, 2]}]], "by": ["arm"]});
     let high = number(&read(&host.filter(&above("crp", 37.0).to_string(), labs)));
     let made = read(&set(&mut host, high, &asked));
-    assert_eq!((&made["rows"], &made["columns"]), (&json!(9), &json!(4)));
+    assert_eq!(
+        (&made["n_rows"], &made["n_columns"]),
+        (&json!(9), &json!(4))
+    );
     let table = number(&made);
     let cells = arrays(&host, table, &["id", "above", "crp"]);
     assert_eq!(cells[0][0], "p37");
@@ -524,7 +536,7 @@ fn given(host: &Host, table: usize, names: &[&str]) -> (Json, Vec<u8>) {
         bytes[at..at + part.len()].copy_from_slice(part);
     };
     let mut made = read(&host.arrays(&json!(names).to_string(), table, &mut take));
-    let rows = made["rows"].clone();
+    let rows = made["n_rows"].clone();
     for column in made["columns"].as_array_mut().expect("columns") {
         column["rows"] = rows.clone();
     }
@@ -589,7 +601,10 @@ fn a_table_of_arrays_has_the_cells_of_the_table_that_gave_them() {
         let (columns, bytes) = given(&host, 90, &names);
         let made = with_arrays(&columns, &bytes, |a, give| host.table_from_arrays(a, give));
         let table = number(&made);
-        assert_eq!((&made["rows"], &made["columns"]), (&json!(rows), &json!(9)));
+        assert_eq!(
+            (&made["n_rows"], &made["n_columns"]),
+            (&json!(rows), &json!(9))
+        );
         assert_eq!(given(&host, table, &names), (columns, bytes));
         let hash = |t: &rtemis_r8_shell::Table| {
             let named = t.select(&names, &Settings::default()).unwrap().0;
@@ -613,7 +628,7 @@ fn a_table_takes_columns_of_arrays_beside_expressions() {
     let both = json!([columns[0], double]);
     let made = with_arrays(&both, &bytes, |a, give| host.set(a, high, give));
     let table = number(&made);
-    assert_eq!(made["columns"], 5);
+    assert_eq!(made["n_columns"], 5);
     let of = read(&host.table_columns(table, 3, 1))["columns"][0].clone();
     assert_eq!(
         (&of["unit"], &of["sensitive"]),
@@ -650,7 +665,10 @@ fn a_table_takes_columns_of_arrays_beside_expressions() {
         assert!(text(&made).contains(expected), "{made}");
     }
     let none = with_arrays(&json!([]), &[], |a, give| host.table_from_arrays(a, give));
-    assert_eq!((&none["rows"], &none["columns"]), (&json!(0), &json!(0)));
+    assert_eq!(
+        (&none["n_rows"], &none["n_columns"]),
+        (&json!(0), &json!(0))
+    );
 }
 
 #[test]
@@ -658,7 +676,10 @@ fn columns_are_chosen_dropped_and_renamed_over_the_rows_of_a_filter() {
     let (_labs, mut host, labs) = opened("columns", 120);
     let high = number(&read(&host.filter(&above("crp", 37.0).to_string(), labs)));
     let some = read(&host.select(r#"["arm", "id"]"#, high));
-    assert_eq!((&some["rows"], &some["columns"]), (&json!(9), &json!(2)));
+    assert_eq!(
+        (&some["n_rows"], &some["n_columns"]),
+        (&json!(9), &json!(2))
+    );
     let some = number(&some);
     let left = number(&read(&host.drop(r#"["crp"]"#, high)));
     assert_eq!(
@@ -687,7 +708,7 @@ fn the_levels_of_a_column_are_set_and_renamed_over_the_rows_of_a_filter() {
     let two = json!({"in": [{"val": ["id"]}, ["p1", "p3"]]}).to_string();
     let some = number(&read(&host.filter(&two, labs)));
     let made = read(&host.relevel(&set(&["p3", "p1", "p0"]), some));
-    assert_eq!(made["rows"], 2);
+    assert_eq!(made["n_rows"], 2);
     let made = number(&made);
     let to = json!({"column": "id", "from": ["p1", "p3"], "to": ["a", "a"]}).to_string();
     let merged = number(&read(&host.relevel(&to, made)));
@@ -709,7 +730,7 @@ fn a_slice_and_a_hash_read_the_rows_in_their_order() {
     );
     for (rows, count) in [(118..usize::MAX, 2), (500..501, 0)] {
         for on in [labs, sorted] {
-            assert_eq!(read(&host.slice(on, rows.clone()))["rows"], count);
+            assert_eq!(read(&host.slice(on, rows.clone()))["n_rows"], count);
         }
     }
     // The rows at positions have the hash of a table that holds them alone.
@@ -773,7 +794,7 @@ fn an_unpivot_reads_the_rows_of_the_filter() {
     let made = read(&host.unpivot(&asked.to_string(), wide));
     let rows = arrays(&host, wide, &["id"])[0].as_array().unwrap().len();
     assert_eq!(
-        (&made["rows"], &made["columns"]),
+        (&made["n_rows"], &made["n_columns"]),
         (&json!(2 * rows), &json!(4))
     );
     let long = arrays(&host, number(&made), &["of", "value"]);
@@ -920,7 +941,7 @@ fn a_call_that_is_refused_gives_a_document() {
         refusal(&host.table_columns(high, 0, 1)),
         crate::typed::RELEASED
     );
-    assert_eq!(read(&host.table_columns(table, 0, 1))["count"], 3);
+    assert_eq!(read(&host.table_columns(table, 0, 1))["n_columns"], 3);
 }
 
 /// A name of the session and the page share the table, which stays with the page.
@@ -947,7 +968,7 @@ fn a_call_that_ends_early_keeps_no_table() {
     let stopped = read(&host.open(&file));
     assert_eq!(
         (&stopped["kind"], &stopped["state"]),
-        (&json!("ended"), &json!("stopped"))
+        (&json!("ended"), &json!("interrupted"))
     );
     assert_eq!(host.tables.len(), 1);
     assert_eq!(number(&read(&host.filter(&asked, table))), 2);

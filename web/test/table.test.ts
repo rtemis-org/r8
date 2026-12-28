@@ -35,7 +35,7 @@ test("arrays share the bytes, each at its place and in its kind", () => {
 });
 
 test("a value that JSON writes as null is refused before r8 is asked", async () => {
-  const table = new Table({} as Asks, { rows: 0, columns: 0, messages: [] });
+  const table = new Table({} as Asks, { n_rows: 0, n_columns: 0, messages: [] });
   const above = (limit: number) => ({ ">": [{ val: ["crp"] }, limit] });
   await assert.rejects(table.filter(above(Number.NaN)), {
     message: "Each number in the condition of `filter()` must be finite, not NaN.",
@@ -107,7 +107,7 @@ test("`set()` asks for arrays by their keys, in the place of each", async () => 
       return table;
     },
   } as Partial<Asks> as Asks;
-  const table = new Table(asks, { rows: 3, columns: 0, messages: [] });
+  const table = new Table(asks, { n_rows: 3, n_columns: 0, messages: [] });
   await table.set({ n: { n: [] }, dose: crp, m: { val: ["n"] } });
   const names = asked?.columns.map((c) => (Array.isArray(c) ? c[0] : (c as ArrayPlace).name));
   assert.deepEqual(names, ["n", "dose", "m"]);
@@ -117,7 +117,7 @@ test("`set()` asks for arrays by their keys, in the place of each", async () => 
 });
 
 test("`writeCells()` refuses a row that is no number and a fact of a column", async () => {
-  const table = new Table({} as Asks, { rows: 3, columns: 1, messages: [] });
+  const table = new Table({} as Asks, { n_rows: 3, n_columns: 1, messages: [] });
   const { unit: _, ...cells } = crp;
   for (const row of [-1, 0.5, 2 ** 32]) {
     await assert.rejects(table.writeCells([0, row], { crp: cells as ColumnArray }), {
@@ -134,10 +134,10 @@ test("a sample draws a seed, states it, and refuses a number that is not whole",
   const asks = {
     make: async (_name, given) => {
       asked.push(given as { seed: number });
-      return new Table(asks, { rows: 1, columns: 1, messages: [] });
+      return new Table(asks, { n_rows: 1, n_columns: 1, messages: [] });
     },
   } as Partial<Asks> as Asks;
-  const table = new Table(asks, { rows: 3, columns: 1, messages: [] });
+  const table = new Table(asks, { n_rows: 3, n_columns: 1, messages: [] });
   const drawn = [await table.sample(1), await table.sample(1), await table.sample(1, { seed: 0 })];
   assert.deepEqual(drawn.map((t) => t.seed), asked.map((a) => a.seed));
   assert.notEqual(drawn[0]?.seed, drawn[1]?.seed);
@@ -146,14 +146,19 @@ test("a sample draws a seed, states it, and refuses a number that is not whole",
     message: "`n` of `sample()` must be a whole number from 0 to 9,007,199,254,740,991, not 1.5.",
   });
   await assert.rejects(table.sample(1, { seed: -1 }), { message: /^`seed` of `sample\(\)` must be/ });
-  await assert.rejects(table.sample(1, { atLeast: 2 }), { message: /^`by` of `sample\(\)` must name/ });
-  await assert.rejects(table.distributions(["crp"], { mostLevels: 0 }), {
-    message: "`mostLevels` of `distributions()` must be a whole number from 1, not 0.",
+  for (const minPerGroup of [undefined, 0]) {
+    await assert.rejects(table.sample(1, { by: ["arm"], minPerGroup }), {
+      message: /^`minPerGroup` of `sample\(\)` must be at least 1 where `by` names columns/,
+    });
+  }
+  await assert.rejects(table.sample(1, { minPerGroup: 2 }), { message: /^`by` of `sample\(\)` must name/ });
+  await assert.rejects(table.distributions(["crp"], { maxLevels: 0 }), {
+    message: "`maxLevels` of `distributions()` must be a whole number from 1, not 0.",
   });
 });
 
 test("`types` names columns of the call and kinds without levels", async () => {
-  const table = new Table({} as Asks, { rows: 3, columns: 1, messages: [] });
+  const table = new Table({} as Asks, { n_rows: 3, n_columns: 1, messages: [] });
   const n = { val: ["n"] };
   await assert.rejects(table.set({ n }, { types: { m: "double" } }), {
     message: /^`types` must name columns of this call of `set\(\)`, not `m`\./,

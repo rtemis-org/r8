@@ -25,19 +25,19 @@ import type {
   WrittenDocument,
 } from "./documents.ts";
 import type { Answer, FunctionName, Question, StoredFile } from "./protocol.ts";
-import { type Asks, type ColumnArray, type Expression, R8Error, Stopped, Table, arraysOf, checkFinite, placed } from "./table.ts";
+import { type Asks, type ColumnArray, type Expression, R8Error, InterruptedError, Table, arraysOf, checkFinite, placed } from "./table.ts";
 
 export {
   type ColumnArray,
   type Expression,
+  InterruptedError,
   R8Error,
-  Stopped,
   type Table,
   textsOf,
 } from "./table.ts";
 
 /** The levels of a factor, in order. */
-export type FactorLevels = { levels: string[]; is_ordered?: boolean };
+export type FactorLevels = { levels: string[]; isOrdered?: boolean };
 
 /**
  * A file that the page added, with the levels of its factors by the names of their columns, or
@@ -93,7 +93,7 @@ type Reply = Exclude<Answer, { document: string }>;
 type Take = (document: OutputDocument, bytes?: ArrayBuffer) => void;
 
 /** A request, an answer, or a notification of the Language Server Protocol. */
-export type ServerMessage = {
+export type LspMessage = {
   id?: number | string;
   method?: string;
   params?: unknown;
@@ -101,17 +101,17 @@ export type ServerMessage = {
   error?: { code: number; message: string };
 };
 
-export type Options = {
+export type SessionOptions = {
   /** The script of the worker, with the module beside it. */
   worker?: URL;
-  /** Called when r8 starts again, before it restores the session, which a stop ends. */
-  restoring?: () => void;
+  /** Called when r8 starts again, before it restores the session, which `Session.interrupt()` ends. */
+  onRestoring?: () => void;
   /**
    * Called when r8 has started again, with the statements and the files that it could not
    * restore. Where one of the statements writes a file that an earlier one wrote as well,
    * the file holds what the earlier one wrote.
    */
-  restarted?: (dropped: string[]) => void;
+  onRestored?: (notRestored: string[]) => void;
 };
 
 /**
@@ -122,7 +122,7 @@ export type Options = {
  * keeps its number.
  */
 export class Session {
-  #options: Options;
+  #options: SessionOptions;
   #worker: Worker | undefined;
   #flag: Int32Array | null;
   /** Ends the question that waits for the worker. */
@@ -143,22 +143,23 @@ export class Session {
   #isStopped = false;
   #isClosed = false;
 
-  private constructor(options: Options) {
+  private constructor(options: SessionOptions) {
     this.#options = options;
     this.#flag = globalThis.crossOriginIsolated ? new Int32Array(new SharedArrayBuffer(4)) : null;
   }
 
-  static async start(options: Options = {}): Promise<Session> {
+  static async start(options: SessionOptions = {}): Promise<Session> {
     const session = new Session(options);
     await session.#open();
     return session;
   }
 
   /**
-   * Whether a stop keeps the worker. Without the two headers that isolate the page, a stop
-   * starts r8 again, which runs the statements before it again.
+   * Whether `interrupt()` ends the statement alone. Where it is `false`, on a page without the two
+   * headers that isolate it, `interrupt()` ends r8, which starts again and runs the statements
+   * before that one again.
    */
-  get stopsInPlace(): boolean {
+  get hasInPlaceInterrupt(): boolean {
     return this.#flag !== null;
   }
 
@@ -169,8 +170,8 @@ export class Session {
       let outputs: number[] = [];
       const reply = await this.#running(text, (document) => {
         if (document.kind === "table") {
-          this.#outputs.set(++this.#shown, document.output);
-          document.output = this.#shown;
+          this.#outputs.set(++this.#shown, document.output_id);
+          document.output_id = this.#shown;
           outputs.push(this.#shown);
         } else if (document.kind === "ended") {
           if (document.state === "value" && document.at) {
@@ -200,10 +201,10 @@ export class Session {
   }
 
   /**
-   * Stops the statement that runs, whose names keep their values, or the call over a table,
-   * which rejects with `Stopped`.
+   * Ends the statement that runs, whose names keep their values, or the call over a table,
+   * which rejects with `InterruptedError`.
    */
-  stop(): void {
+  interrupt(): void {
     if (!this.#isRunning) return;
     this.#isStopped = true;
     if (this.#flag) Atomics.store(this.#flag, 0, 1);
@@ -258,7 +259,7 @@ export class Session {
     // The files take their names once the levels fit the cells.
     const draft = `${file}.new.parquet`;
     const fields = Object.entries(levels).flatMap(([column, of]) => {
-      return [column, of.is_ordered ? "1" : "0", `${of.levels.length}`, ...of.levels];
+      return [column, of.isOrdered ? "1" : "0", `${of.levels.length}`, ...of.levels];
     });
     const text = [draft, file, ...fields].map((field) => `${field}\0`).join("");
     const refused =
@@ -304,23 +305,26 @@ export class Session {
     });
   }
 
-  /** Another page of the table of an output: `count` rows and columns from the first ones. */
+  /**
+   * Another page of the table of an output: `count` rows and columns from the ones at `offset`,
+   * which counts from 0.
+   */
   page(
     output: number,
-    rows: { first: number; count: number },
-    columns: { first: number; count: number },
+    rows: { offset: number; count: number },
+    columns: { offset: number; count: number },
   ): Promise<TableDocument | TextDocument> {
     return this.#queued(async () => {
       // No output has the number 0, for which r8 answers that the table is gone.
       const number = this.#outputs.get(output) ?? 0;
-      const range = [rows.first, rows.count, columns.first, columns.count];
+      const range = [rows.offset, rows.count, columns.offset, columns.count];
       const page = await this.#document<TableDocument | TextDocument>(
         "page",
         undefined,
         number,
         ...range,
       );
-      return page.kind === "table" ? { ...page, output } : page;
+      return page.kind === "table" ? { ...page, output_id: output } : page;
     });
   }
 
@@ -344,7 +348,8 @@ export class Session {
     return this.#queued(() => this.#document<HelpDocument | TextDocument>("help", topic));
   }
 
-  complete(text: string, at: Place): Promise<CompletionsDocument> {
+  /** The names that complete `text` at a place. */
+  completions(text: string, at: Place): Promise<CompletionsDocument> {
     return this.#queued(() => this.#document("complete", text, at.line, at.character));
   }
 
@@ -357,14 +362,14 @@ export class Session {
    * Gives r8's language server a message of an editor, one of the Language Server Protocol, and
    * answers with the messages that the server sends for it. The server knows the texts that the
    * editor opens, and the columns of the page's files, but no value of the session. It starts
-   * again with r8, as `Options.restarted` states, and the editor then opens its texts anew. The
+   * again with r8, as `SessionOptions.onRestored` states, and the editor then opens its texts anew. The
    * answer waits for the statements that run.
    */
-  editor(message: ServerMessage): Promise<ServerMessage[]> {
+  sendLspMessage(message: LspMessage): Promise<LspMessage[]> {
     return this.#queued(async () => {
-      const given: ServerMessage[] = [];
+      const given: LspMessage[] = [];
       const text = JSON.stringify({ jsonrpc: "2.0", ...message });
-      const take = (document: unknown) => given.push(document as ServerMessage);
+      const take = (document: unknown) => given.push(document as LspMessage);
       const reply = await this.#ask({ ask: "call", name: "editor", text }, take);
       if (!("lost" in reply)) return given;
       if (!this.#isClosed) await this.#restart();
@@ -392,9 +397,9 @@ export class Session {
     return this.#queued(() => this.#document("values"));
   }
 
-  /** `count` columns of the table that `name` holds, from the column `first`. */
-  columns(name: string, first: number, count: number): Promise<ColumnsDocument> {
-    return this.#queued(() => this.#document("columns", name, first, count));
+  /** `count` columns of the table that `name` holds, from the one at `offset`, from 0. */
+  columns(name: string, offset: number, count: number): Promise<ColumnsDocument> {
+    return this.#queued(() => this.#document("columns", name, offset, count));
   }
 
   /**
@@ -404,7 +409,7 @@ export class Session {
   levels(name: string): Promise<Record<string, Required<FactorLevels>>> {
     return this.#queued(async () => {
       const { columns } = await this.#document<LevelsDocument>("levels", name);
-      return Object.fromEntries(columns.map(({ name, ...levels }) => [name, levels]));
+      return Object.fromEntries(columns.map(({ name, levels, is_ordered: isOrdered }) => [name, { levels, isOrdered }]));
     });
   }
 
@@ -424,7 +429,7 @@ export class Session {
    * holds a text that is none of its levels, the promise rejects with a message that names
    * both.
    */
-  open(
+  readTable(
     file: string,
     options: {
       columns?: string[];
@@ -433,14 +438,17 @@ export class Session {
       levels?: Record<string, FactorLevels>;
     } = {},
   ): Promise<Table> {
-    if (options.filter !== undefined) checkFinite(options.filter, "condition `filter` of `open()`");
-    const asked = JSON.stringify({ file, ...options });
+    if (options.filter !== undefined) checkFinite(options.filter, "condition `filter` of `readTable()`");
+    const levels = Object.entries(options.levels ?? {}).map(([column, of]) => {
+      return [column, { levels: of.levels, is_ordered: of.isOrdered }];
+    });
+    const asked = JSON.stringify({ file, ...options, levels: Object.fromEntries(levels) });
     return this.#queued(() => this.#made({ call: "open", asked }));
   }
 
   /**
    * The columns of a file that the page added and that r8 does not read, each with the reason,
-   * such as `lists or records`: those that `columns` of `open()` has to leave out. It is empty
+   * such as `lists or records`: those that `columns` of `readTable()` has to leave out. It is empty
    * where the file reads whole. No cell is read.
    */
   unreadColumns(file: string): Promise<{ name: string; reason: string }[]> {
@@ -494,22 +502,22 @@ export class Session {
 
   /** What the tables of the page ask. No table has the number 0, which r8 refuses. */
   #asks: Asks = {
-    columns: (table, { first, count }) =>
+    columns: (table, { offset, count }) =>
       this.#queued(async () => {
         const at = this.#tables.get(table) ?? 0;
-        const numbers = [at, first, count];
+        const numbers = [at, offset, count];
         return (await this.#answer<ColumnsDocument>({ name: "table_columns", numbers })).document;
       }),
     page: (table, rows, columns) =>
       this.#queued(async () => {
-        const range = [rows.first, rows.count, columns.first, columns.count];
+        const range = [rows.offset, rows.count, columns.offset, columns.count];
         const at = this.#tables.get(table);
         // The answer of `page` to a lost output names a statement, which a table has not.
         if (at === undefined) await this.#answer({ name: "table_columns", numbers: [0, 0, 0] });
         const numbers = [at ?? 0, ...range];
         // The number of the answer is the worker's, which could name an output of the session.
         const { document } = await this.#answer<TableDocument>({ name: "page", numbers });
-        const { output: _, ...page } = document;
+        const { output_id: _, ...page } = document;
         return page;
       }),
     make: (name, asked, table, bytes) =>
@@ -517,9 +525,9 @@ export class Session {
         const step = { call: name, asked: JSON.stringify(asked), bytes, of: this.#maker(table) };
         return this.#made(step, table);
       }),
-    slice: ({ first, count }, table) =>
+    slice: ({ offset, count }, table) =>
       this.#queued(() => {
-        const step = { call: "slice" as const, numbers: [first, count], of: this.#maker(table) };
+        const step = { call: "slice" as const, numbers: [offset, count], of: this.#maker(table) };
         return this.#made(step, table);
       }),
     bindRows: (below, table) =>
@@ -547,7 +555,7 @@ export class Session {
           text,
           numbers: [at],
         });
-        return arraysOf(document.rows, document.columns, bytes ?? new ArrayBuffer(0));
+        return arraysOf(document.n_rows, document.columns, bytes ?? new ArrayBuffer(0));
       }),
     write: (name, asked, table) =>
       this.#queued(async () => {
@@ -652,14 +660,14 @@ export class Session {
       if (this.#isClosed) throw new Error(reply.lost);
       const isStopped = this.#isStopped;
       await this.#restart();
-      if (isStopped) throw new Stopped();
+      if (isStopped) throw new InterruptedError();
       const why =
         "r8 stopped during this call, which may need more memory than a web page has, and started again.";
       throw new Error(`${why}\n  Suggestion: ask for fewer columns or rows`, { cause: reply.lost });
     }
     if (!given) throw new Error("failed" in reply ? reply.failed : `r8 gave no answer to ${call.name}`);
     const { document } = given;
-    if (document.kind === "ended") throw new Stopped();
+    if (document.kind === "ended") throw new InterruptedError();
     if ("severity" in document && document.severity === "error") throw new R8Error(document);
     return given as { document: T; bytes?: ArrayBuffer };
   }
@@ -732,7 +740,7 @@ export class Session {
     return this.#stoppable({ ask: "call", name: "run", text }, take);
   }
 
-  /** The answer to a question that `stop()` ends. */
+  /** The answer to a question that `interrupt()` ends. */
   async #stoppable(question: Question, take: Take): Promise<Reply> {
     this.#isStopped = false;
     this.#isRunning = true;
@@ -757,7 +765,7 @@ export class Session {
    * still shows or holds, and the files that later statements read.
    */
   async #restart(): Promise<string[]> {
-    this.#options.restoring?.();
+    this.#options.onRestoring?.();
     const shown = new Set(this.#outputs.keys());
     const held = new Set(this.#tables.keys());
     // The worker's number of the table of each call.
@@ -816,7 +824,7 @@ export class Session {
       this.#journal.push({ removed });
     }
     if (this.#plots) await this.#ask({ ask: "call", name: "run", text: this.#plots });
-    this.#options.restarted?.(
+    this.#options.onRestored?.(
       [...dropped].flatMap((s) => ("text" in s ? [s.text] : "file" in s ? [s.file] : [])),
     );
     return lost;
@@ -875,7 +883,7 @@ export class Session {
     let state = "failed";
     const given: number[] = [];
     const reply = await this.#running(step.text, (document) => {
-      if (document.kind === "table") given.push(document.output);
+      if (document.kind === "table") given.push(document.output_id);
       if (document.kind === "ended") state = document.state;
     });
     if ("lost" in reply) return "lost";

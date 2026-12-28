@@ -84,7 +84,7 @@ const WAIT: Duration = Duration::from_secs(20);
 fn cells(viewers: &Viewers, output: usize) -> Json {
     let of = json!({"rows": [0, 2], "columns": [0, 5]});
     let page = viewers.page(output, &of).expect("a page");
-    json!([page["page"][0]["cells"], page["numbers"]])
+    json!([page["columns"][0]["cells"], page["numbers"]])
 }
 
 #[test]
@@ -93,7 +93,10 @@ fn a_page_holds_the_rows_that_the_host_found() {
     let page = viewers.page(output, &json!({"rows": [0, 900], "columns": [0, 900]}));
     let page = page.expect("a page");
     assert_eq!(page["line"], "table, 300 rows × 1 column");
-    assert_eq!(page["page"][0]["cells"].as_array().map(Vec::len), Some(200));
+    assert_eq!(
+        page["columns"][0]["cells"].as_array().map(Vec::len),
+        Some(200)
+    );
     let ask = |of: Json| {
         viewers.arrange(output, &of, Words(None))?;
         Some(told.recv_timeout(WAIT).expect("an answer"))
@@ -189,7 +192,7 @@ fn a_page_counts_the_rows_as_its_host_does() {
     })));
     let of = json!({"rows": [0, 2], "columns": [0, 5]});
     let page = viewers.page(output, &of).expect("a page");
-    assert_eq!(page["first_number"], 0);
+    assert_eq!(page["first_row_number"], 0);
     assert_eq!(page["missing_word"], PythonSyntax.missing_word());
     let reverse = json!({"request": 1, "condition": "reverse"});
     viewers

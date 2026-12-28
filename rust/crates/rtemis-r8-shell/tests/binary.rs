@@ -519,7 +519,7 @@ fn a_tab_has_the_table_of_its_file() {
     );
     let page = |output: u64| json!({"output": output, "rows": [0, 9], "columns": [0, 9]});
     let shown = ask("r8/page", page(1));
-    assert_eq!(shown["page"][1]["cells"], json!(["4", null, "18"]));
+    assert_eq!(shown["columns"][1]["cells"], json!(["4", null, "18"]));
     let by = json!([{"name": "crp", "descending": true}]);
     let asked = json!({"output": 1, "request": 1, "condition": "crp > 1", "by": by});
     let told = ask("r8/arrange", asked);

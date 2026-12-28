@@ -3,7 +3,7 @@
 import { LSPPlugin } from "@codemirror/lsp-client";
 import type { Extension } from "@codemirror/state";
 import { type EditorView, hoverTooltip, type Tooltip } from "@codemirror/view";
-import { codeParts } from "./code.ts";
+import { codeSpans } from "./code.ts";
 import type { Range } from "./documents.ts";
 import { offset } from "./look.ts";
 import type { Session } from "./session.ts";
@@ -50,8 +50,8 @@ async function tipAt(view: EditorView, at: number, options: TipOptions): Promise
 /** Gives a code its colors. A line breaks between two arguments, and not within one. */
 async function color(session: Session, code: HTMLElement): Promise<void> {
   const text = code.textContent?.trim() ?? "";
-  const parts = await codeParts(session, text).catch(() => [[null, text] as const]);
-  const drawn = parts.map(([kind, part]) => {
+  const parts = await codeSpans(session, text).catch(() => [[text, null] as const]);
+  const drawn = parts.map(([part, kind]) => {
     const made = document.createElement("span");
     made.className = kind ? `r8-code-${kind}` : "";
     made.textContent = part.replaceAll(" = ", "\u00a0=\u00a0");

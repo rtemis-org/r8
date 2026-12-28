@@ -300,9 +300,9 @@ function outOfDate(runs: readonly Run[]): Map<Run, string> {
   const at = new Map<number, Run>();
   const binders = new Map<string, Run[]>();
   for (const run of runs) {
-    const { name, position } = run.statement;
-    if (position !== undefined) {
-      at.set(position, run);
+    const { name, log_index } = run.statement;
+    if (log_index !== undefined) {
+      at.set(log_index, run);
       if (name !== null) {
         const all = binders.get(name) ?? [];
         all.push(run);
@@ -345,7 +345,7 @@ function changeOf(name: string, read: Run, run: Run, binders: readonly Run[]): s
   if (mark === undefined || above.length === 0) {
     // A statement that binds the name that it reads, as `a = a + 1`, leaves its value.
     const isOwn = (b: Run) => (mark ? lineOf(b) === mark.first : b.statement.name === run.statement.name);
-    const isChanged = binders.some((b) => position(b) > position(read) && !isOwn(b));
+    const isChanged = binders.some((b) => logIndex(b) > logIndex(read) && !isOwn(b));
     return isChanged ? `\`${name}\` was given another value after this statement ran. ${AGAIN}` : undefined;
   }
   const nearest = above.reduce((a, b) => (lineOf(b) >= lineOf(a) ? b : a));
@@ -370,7 +370,7 @@ function changeOf(name: string, read: Run, run: Run, binders: readonly Run[]): s
 
 const AGAIN = "Run this statement again.";
 
-const position = (run: Run) => run.statement.position ?? 0;
+const logIndex = (run: Run) => run.statement.log_index ?? 0;
 
 /** What stands beside a line: the type of its statement, its result, or both where the
  * result is out of date. */
@@ -391,8 +391,8 @@ export function besideOf<T extends { line: number }>(types: readonly T[], result
 /** The words that stand beside a line, such as `out of date: table, 3 rows × 6 columns`. */
 export function labelOf({ state, cause, text, messages }: Shown): string {
   const cut = text.length > WIDEST ? `${[...text].slice(0, WIDEST - 1).join("")}…` : text;
-  const line = { running: state, stopped: state, value: cut, failed: `failed: ${cut}` }[state];
+  const line = { running: state, interrupted: "stopped", value: cut, failed: `failed: ${cut}` }[state];
   const count = messages.length === 1 ? "1 message" : `${messages.length} messages`;
-  const told = state !== "stopped" && messages.length > 0 ? count : "";
+  const told = state !== "interrupted" && messages.length > 0 ? count : "";
   return (cause === undefined ? "" : "out of date: ") + [line, told].filter((t) => t !== "").join(", ");
 }

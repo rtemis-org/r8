@@ -244,7 +244,7 @@ impl Held {
         let by = strs(&asked.by);
         let groups = (!by.is_empty()).then_some(SampleGroups {
             by: &by,
-            at_least: asked.at_least,
+            at_least: asked.min_per_group,
         });
         let among = self.rows.as_ref().map(|at| at.as_slice());
         let settings = Settings::default();
@@ -290,7 +290,7 @@ impl Held {
             table.rows(),
             count,
             &columns,
-            asked.most_levels,
+            asked.max_levels,
         ))
     }
 

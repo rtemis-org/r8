@@ -20,16 +20,16 @@ const COLUMN: Column = {
   exact: ["1.504", null, null],
 };
 
-function page(first_row: number, first_column: number, column: Partial<Column> = {}): Page {
+function page(row_offset: number, column_offset: number, column: Partial<Column> = {}): Page {
   return {
-    output: 1,
+    output_id: 1,
     line: "table, 1,000 rows × 200 columns",
-    rows: 1000,
-    columns: 200,
-    first_row,
-    first_column,
-    first_number: first_row + 1,
-    page: Array.from({ length: 50 }, () => ({ ...COLUMN, ...column })),
+    n_rows: 1000,
+    n_columns: 200,
+    row_offset,
+    column_offset,
+    first_row_number: row_offset + 1,
+    columns: Array.from({ length: 50 }, () => ({ ...COLUMN, ...column })),
   };
 }
 
@@ -146,7 +146,7 @@ test("a click on a header goes from ascending to descending to none, alone or be
 test("a page of arranged rows has their numbers in the table, and other rows keep the headers", () => {
   const held = new Tiles();
   assert.ok(held.isEmpty);
-  held.add({ ...page(0, 0), rows: 2, request: 1, numbers: [40, 3] });
+  held.add({ ...page(0, 0), n_rows: 2, request: 1, numbers: [40, 3] });
   assert.deepEqual([held.at(0, 0)?.number, held.at(1, 0)?.number], [40, 3]);
   held.clear();
   assert.equal(held.at(0, 0), undefined);

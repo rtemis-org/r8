@@ -7,15 +7,15 @@ const wide = (count: number, asked: number[] = []) => async (name: string, from:
   asked.push(from);
   const at = (i: number): Column => ({ name: `c${from + i}`, type: "double", unit: null });
   const length = Math.max(0, Math.min(500, count - from));
-  return name === "wide" ? { count, columns: Array.from({ length }, (_, i) => at(i)) } : undefined;
+  return name === "wide" ? { n_columns: count, columns: Array.from({ length }, (_, i) => at(i)) } : undefined;
 };
 
 test("a table alone opens", () => {
-  const table = rowOf({ name: "labs", line: "table, 8 rows × 5 columns", columns: 5 });
+  const table = rowOf({ name: "labs", line: "table, 8 rows × 5 columns", n_columns: 5 });
   assert.deepEqual([table.label, table.description, table.opens], ["labs", "table, 8 rows × 5 columns", "labs"]);
-  assert.equal(rowOf({ name: "cutoff", line: "integer, 10", columns: null }).opens, undefined);
+  assert.equal(rowOf({ name: "cutoff", line: "integer, 10", n_columns: null }).opens, undefined);
   assert.equal(table.isValue, true);
-  assert.equal(rowOf({ name: "none", line: "table, 0 rows × 0 columns", columns: 0 }).opens, "none");
+  assert.equal(rowOf({ name: "none", line: "table, 0 rows × 0 columns", n_columns: 0 }).opens, "none");
 });
 
 test("a wide table shows its columns in steps", async () => {
@@ -39,7 +39,7 @@ test("the pointer's text of a column gives its unit and its description", async 
     { name: "dose", type: "double", unit: "mg", description: "Per day" },
     { name: "arm", type: "factor (2 levels)", unit: null, description: null },
   ];
-  const rows = await columnRows("doses", 500, async () => ({ count: 2, columns }));
+  const rows = await columnRows("doses", 500, async () => ({ n_columns: 2, columns }));
   assert.deepEqual(rows.map((r) => r.tooltip), ["dose: double\nUnit: mg\nPer day", "arm: factor (2 levels)"]);
   assert.equal(new Set(rows.map((r) => r.id)).size, 2);
 });

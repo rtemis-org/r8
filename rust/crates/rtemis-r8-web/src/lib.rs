@@ -107,8 +107,8 @@ impl Host {
         if let Some(command) = command {
             return send(self.command(command));
         }
-        let names = self.server.as_ref().map(Local::script_names);
-        self.session.set_script_names(names.unwrap_or_default());
+        let names = self.server.as_ref().map(Local::script_bindings);
+        self.session.set_script_bindings(names.unwrap_or_default());
         let options = options(&self.session);
         let mut page = Page {
             options,

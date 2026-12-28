@@ -11,17 +11,17 @@ import type {
 } from "./documents.ts";
 
 /** A page of the table of an output, or of a `Table`, which is none. */
-type TablePage = TableDocument | Omit<TableDocument, "output">;
+type TablePage = TableDocument | Omit<TableDocument, "output_id">;
 
-/** `count` rows or columns from the first one, which counts from 0. */
-export type Part = { first: number; count: number };
+/** `count` rows or columns from the one at `offset`, which counts from 0. */
+export type Slice = { offset: number; count: number };
 
 export type ViewOptions = {
   /**
    * Gives another page of the table of an output, as `Session.page()` does. A table has the
    * buttons that turn its pages where this is given and the page leaves out a part of it.
    */
-  turn?: (output: number, rows: Part, columns: Part) => Promise<TableDocument | TextDocument>;
+  turn?: (output: number, rows: Slice, columns: Slice) => Promise<TableDocument | TextDocument>;
   /** The rows of a turned page, 50 by default. */
   rows?: number;
   /** The columns of a turned page, 20 by default. */
@@ -140,14 +140,14 @@ const plain = (message: string | null, entries: string[]) =>
 /** The header of a table, its page, its rules, and the buttons that turn it. */
 function table(t: TablePage, options: ViewOptions): Child[] {
   const { rows = 50 } = options;
-  const heads = t.page.map((c) => head(c, t.missing_word));
+  const heads = t.columns.map((c) => head(c, t.missing_word));
   // A page of sensitive columns alone holds no cells, and its rows have their numbers.
-  const cells = t.page.find((c) => c.cells)?.cells;
-  const count = cells?.length ?? Math.max(0, Math.min(rows, t.rows - t.first_row));
+  const cells = t.columns.find((c) => c.cells)?.cells;
+  const count = cells?.length ?? Math.max(0, Math.min(rows, t.n_rows - t.row_offset));
   const body = Array.from({ length: count }, (_, i) => {
-    const number = element("th", "r8-row r8-role-muted", `${t.first_number + i}`);
+    const number = element("th", "r8-row r8-role-muted", `${t.first_row_number + i}`);
     number.setAttribute("scope", "row");
-    return element("tr", "", number, ...t.page.map((c) => cell(c, i)));
+    return element("tr", "", number, ...t.columns.map((c) => cell(c, i)));
   });
   const drawn = element(
     "table",
@@ -155,12 +155,12 @@ function table(t: TablePage, options: ViewOptions): Child[] {
     element("thead", "", element("tr", "", element("td", "r8-row"), ...heads)),
     element("tbody", "", ...body),
   );
-  const isWhole = count === t.rows && t.page.length === t.columns;
+  const isWhole = count === t.n_rows && t.columns.length === t.n_columns;
   return [
     element("div", "r8-header", ...spans(t.header)),
     element("div", "r8-scroll", drawn),
     ...(t.rules.length > 0 ? [lines(t.rules, false)] : []),
-    ...("output" in t && options.turn && !isWhole ? [turns(t, count, options.turn, options)] : []),
+    ...("output_id" in t && options.turn && !isWhole ? [turns(t, count, options.turn, options)] : []),
   ];
 }
 
@@ -199,7 +199,7 @@ function turns(
   options: ViewOptions,
 ): HTMLElement {
   const { rows = 50, columns = 20 } = options;
-  const { first_row: row, first_column: column } = t;
+  const { row_offset: row, column_offset: column } = t;
   const made = element("div", "r8-turns");
   const button = (label: string, isOff: boolean, firstRow: number, firstColumn: number) => {
     const one = element("button", "r8-turn", label) as HTMLButtonElement;
@@ -210,9 +210,9 @@ function turns(
       for (const b of on) b.disabled = true;
       try {
         const next = await turn(
-          t.output,
-          { first: Math.max(0, firstRow), count: rows },
-          { first: Math.max(0, firstColumn), count: columns },
+          t.output_id,
+          { offset: Math.max(0, firstRow), count: rows },
+          { offset: Math.max(0, firstColumn), count: columns },
         );
         made.parentElement?.replaceChildren(...(contentOf(next, options) ?? []));
       } finally {
@@ -221,12 +221,12 @@ function turns(
     };
     return one;
   };
-  const [nextRow, nextColumn] = [row + shown, column + t.page.length];
+  const [nextRow, nextColumn] = [row + shown, column + t.columns.length];
   made.append(
     button("Rows before", row === 0, row - rows, column),
-    button("Rows after", nextRow >= t.rows, nextRow, column),
+    button("Rows after", nextRow >= t.n_rows, nextRow, column),
     button("Columns before", column === 0, row, column - columns),
-    button("Columns after", nextColumn >= t.columns, row, nextColumn),
+    button("Columns after", nextColumn >= t.n_columns, row, nextColumn),
   );
   return made;
 }

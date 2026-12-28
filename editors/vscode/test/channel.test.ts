@@ -16,7 +16,7 @@ const hello = (secret: string) => text("r8/hello", { secret, version: "0.8.0", p
 test("an input typed by hand gives its names, and one that began before the window has no text", () => {
   const inputs = new Inputs();
   assert.equal(inputs.isRunning, false);
-  const statement = { state: "value", text: "1", messages: [], name: "a", position: 0, reads: [], lines: [0, 0] };
+  const statement = { state: "value", text: "1", messages: [], name: "a", log_index: 0, reads: [], lines: [0, 0] };
   inputs.take("r8/statement", { input: 4, ...statement } as never);
   assert.equal(inputs.isRunning, true);
   inputs.take("r8/ready", { input: 4 });

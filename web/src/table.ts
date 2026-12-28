@@ -53,18 +53,18 @@ export type ColumnArray = {
   /** The microseconds since the reading 1970-01-01 00:00:00 of a clock in no zone. */
   | { kind: "civil_datetime"; values: BigInt64Array }
   /** The place of each cell's level in `levels`, from 0. */
-  | { kind: "factor"; values: Int32Array; levels: string[]; is_ordered: boolean }
+  | { kind: "factor"; values: Int32Array; levels: string[]; isOrdered: boolean }
 );
 
-type Part = { first: number; count: number };
+type Slice = { offset: number; count: number };
 
 /** A file that takes a table. */
 type Target = { file: string; overwrite: boolean; descriptor?: boolean };
 
 /** What a table asks of its session. */
 export type Asks = {
-  columns(table: Table, part: Part): Promise<{ count: number; columns: SummaryColumn[] }>;
-  page(table: Table, rows: Part, columns: Part): Promise<Omit<TableDocument, "output">>;
+  columns(table: Table, part: Slice): Promise<{ columns: SummaryColumn[] }>;
+  page(table: Table, rows: Slice, columns: Slice): Promise<Omit<TableDocument, "output_id">>;
   make(
     name:
       | "deduplicate"
@@ -85,7 +85,7 @@ export type Asks = {
     table: Table,
     bytes?: Blob,
   ): Promise<Table>;
-  slice(rows: Part, table: Table): Promise<Table>;
+  slice(rows: Slice, table: Table): Promise<Table>;
   bindRows(below: Table, table: Table): Promise<Table>;
   distributions(asked: unknown, table: Table): Promise<DistributionsDocument>;
   hash(table: Table, include: boolean): Promise<string>;
@@ -96,47 +96,47 @@ export type Asks = {
 
 /**
  * A table of r8, which stays in the memory of the worker until `release()` or the end of the
- * session. A call that r8 refuses rejects with an `R8Error`, and one that `Session.stop()` stops
- * with `Stopped`. Where r8 starts again, the session makes the table again.
+ * session. A call that r8 refuses rejects with an `R8Error`, and one that `Session.interrupt()` ends
+ * with `InterruptedError`. Where r8 starts again, the session makes the table again.
  */
 export class Table {
-  readonly rows: number;
+  readonly rowCount: number;
   readonly columnCount: number;
   /** What the call that made the table states beside it, such as the rows that it left out. */
   readonly messages: Diagnosis[];
-  /** The form of the CSV or TSV file that `Session.open()` read the table from, as r8 found it. */
+  /** The form of the CSV or TSV file that `Session.readTable()` read the table from, as r8 found it. */
   readonly textForm?: TextForm;
   #asks: Asks;
 
   constructor(
     asks: Asks,
     {
-      rows,
-      columns,
+      n_rows,
+      n_columns,
       messages,
       text_form,
-    }: { rows: number; columns: number; messages: Diagnosis[]; text_form?: TextForm },
+    }: { n_rows: number; n_columns: number; messages: Diagnosis[]; text_form?: TextForm },
   ) {
     this.#asks = asks;
-    this.rows = rows;
-    this.columnCount = columns;
+    this.rowCount = n_rows;
+    this.columnCount = n_columns;
     this.messages = messages;
     this.textForm = text_form;
   }
 
-  /** `count` columns from the column `first`, without a cell. */
-  async columns(first = 0, count = this.columnCount): Promise<SummaryColumn[]> {
-    return (await this.#asks.columns(this, { first, count })).columns;
+  /** `count` columns from the one at `offset`, which counts from 0, without a cell. */
+  async columns(offset = 0, count = this.columnCount): Promise<SummaryColumn[]> {
+    return (await this.#asks.columns(this, { offset, count })).columns;
   }
 
   /**
-   * `count` rows and columns from the first ones, as `drawDocument()` draws them. A page of the
+   * `count` rows and columns from the ones at `offset`, which counts from 0, as `drawDocument()` draws them. A page of the
    * result of `filter()` states no count of missing cells (`missing` is `null`) and no plot,
    * which read whole columns. `summarize()` with `na_count` counts the missing cells of the
-   * columns that it names. A table is no output of the session, so its page has no `output`, and
+   * columns that it names. A table is no output of the session, so its page has no `output_id`, and
    * `drawDocument()` gives it no buttons.
    */
-  page(rows: Part, columns: Part): Promise<Omit<TableDocument, "output">> {
+  page(rows: Slice, columns: Slice): Promise<Omit<TableDocument, "output_id">> {
     return this.#asks.page(this, rows, columns);
   }
 
@@ -189,7 +189,7 @@ export class Table {
    * columns, and its `seed` gives the same sample again. Without `seed`, each call draws one, a
    * whole number below 4,294,967,296.
    *
-   * With `by`, the first `atLeast` rows that are chosen of each group of equal cells in those
+   * With `by`, the first `minPerGroup` rows that are chosen of each group of equal cells in those
    * columns come before the others; where `n` has no room for them, the groups share it evenly.
    *
    * A row is chosen by its position in the table that `filter()` and `sort()` read. With one
@@ -197,21 +197,26 @@ export class Table {
    */
   async sample(
     n: number,
-    { seed, by = [], atLeast = 0 }: { seed?: number; by?: string[]; atLeast?: number } = {},
+    { seed, by = [], minPerGroup = 0 }: { seed?: number; by?: string[]; minPerGroup?: number } = {},
   ): Promise<Table & { readonly seed: number }> {
     const used = seed ?? (crypto.getRandomValues(new Uint32Array(1))[0] as number);
-    for (const [name, value] of Object.entries({ n, seed: used, atLeast })) {
+    for (const [name, value] of Object.entries({ n, seed: used, minPerGroup })) {
       if (Number.isSafeInteger(value) && value >= 0) continue;
       throw new RangeError(
         `\`${name}\` of \`sample()\` must be a whole number from 0 to 9,007,199,254,740,991, not ${value}.`,
       );
     }
-    if (atLeast > 0 && by.length === 0) {
+    if (minPerGroup > 0 && by.length === 0) {
       throw new TypeError(
-        "`by` of `sample()` must name at least one column where `atLeast` is given, not none: `atLeast` is a number of rows from each group, and the columns of `by` make the groups.\n  Suggestion: name a column in `by`, or leave `atLeast` out",
+        "`by` of `sample()` must name at least one column where `minPerGroup` is given, not none: `minPerGroup` is a number of rows from each group, and the columns of `by` make the groups.\n  Suggestion: name a column in `by`, or leave `minPerGroup` out",
       );
     }
-    const made = await this.#asks.make("sample", { n, seed: used, by, at_least: atLeast }, this);
+    if (by.length > 0 && minPerGroup === 0) {
+      throw new RangeError(
+        "`minPerGroup` of `sample()` must be at least 1 where `by` names columns: it is the number of rows to choose from each group, and the columns of `by` make the groups.\n  Suggestion: add `minPerGroup: 1` or a larger number, or leave `by` out for a sample of all rows",
+      );
+    }
+    const made = await this.#asks.make("sample", { n, seed: used, by, min_per_group: minPerGroup }, this);
     return Object.assign(made, { seed: used });
   }
 
@@ -228,23 +233,23 @@ export class Table {
 
   /**
    * The counts of the cells of `columns`: by bins that r8 chooses, 20 at most, for numbers, dates,
-   * and date-times, and by level for factors, texts, and logicals. Above `mostLevels` levels, the
+   * and date-times, and by level for factors, texts, and logicals. Above `maxLevels` levels, the
    * most frequent keep their counts, and the last count is that of the others.
    *
-   * The rows where the condition `among` is true are counted a second time, in the same bins and
+   * The rows where the condition `subgroup` is true are counted a second time, in the same bins and
    * levels. A sensitive column has the number of its missing cells over every row alone.
    */
   async distributions(
     columns: string[],
-    { among, mostLevels = 20 }: { among?: Expression; mostLevels?: number } = {},
+    { subgroup, maxLevels = 20 }: { subgroup?: Expression; maxLevels?: number } = {},
   ): Promise<DistributionsDocument> {
-    if (among !== undefined) checkFinite(among, "condition that chooses rows, `among` of `distributions()`,");
-    if (!Number.isSafeInteger(mostLevels) || mostLevels < 1) {
+    if (subgroup !== undefined) checkFinite(subgroup, "condition that chooses rows, `subgroup` of `distributions()`,");
+    if (!Number.isSafeInteger(maxLevels) || maxLevels < 1) {
       throw new RangeError(
-        `\`mostLevels\` of \`distributions()\` must be a whole number from 1, not ${mostLevels}.`,
+        `\`maxLevels\` of \`distributions()\` must be a whole number from 1, not ${maxLevels}.`,
       );
     }
-    return this.#asks.distributions({ columns, among, most_levels: mostLevels }, this);
+    return this.#asks.distributions({ columns, subgroup, max_levels: maxLevels }, this);
   }
 
   /**
@@ -296,8 +301,8 @@ export class Table {
     return this.#asks.make("select", names, this);
   }
 
-  /** `count` rows from the row `first`, as far as the table has them, which share the columns. */
-  slice(rows: Part): Promise<Table> {
+  /** `count` rows from the one at `offset`, which counts from 0, as far as the table has them, which share the columns. */
+  slice(rows: Slice): Promise<Table> {
     return this.#asks.slice(rows, this);
   }
 
@@ -368,18 +373,18 @@ export class Table {
   }
 
   /**
-   * The table with the cells of `columns` in its rows `rows`, which count from 0 as those of
-   * `page()` do. Each array holds one cell for each row, or one cell for all of them, and its
+   * The table with the cells of `columns` in the rows at `rowOffsets`, from 0 as the
+   * offsets of `page()`. Each array holds one cell for each row, or one cell for all of them, and its
    * key names a column of the table, which keeps its type, its unit, and its mark.
    *
    * The call copies each column that it writes, so that many cells of one call cost what one
    * does. That of a filtered or a sorted table copies every column.
    */
   async writeCells(
-    rows: ArrayLike<number>,
+    rowOffsets: ArrayLike<number>,
     columns: Record<string, ColumnArray>,
   ): Promise<Table> {
-    const at = Array.from(rows);
+    const at = Array.from(rowOffsets);
     // The module takes a row as 32 bits, and the core refuses one that the table lacks.
     const wrong = at.find((row) => !Number.isInteger(row) || row < 0 || row > 0xffffffff);
     if (wrong !== undefined) {
@@ -411,7 +416,7 @@ export class Table {
   /**
    * Writes the cells to the file `file` of the session, whose name ends in `.csv`, `.tsv`, or
    * `.parquet`, and gives what the write states. With `descriptor` it writes the types too: into
-   * a Parquet file, and beside another one as `<file>.r8h`, by which `Session.open()` reads them.
+   * a Parquet file, and beside another one as `<file>.r8h`, by which `Session.readTable()` reads them.
    * A table with a sensitive column is refused.
    */
   writeTable(
@@ -502,7 +507,7 @@ export function arraysOf(rows: number, places: ArrayPlace[], bytes: ArrayBuffer)
       valid: valid && new Uint8Array(bytes, valid[0], valid[1] - valid[0]),
       values: new Values(bytes, from, (to - from) / Values.BYTES_PER_ELEMENT),
       ...(offsets && { offsets: new Int32Array(bytes, offsets[0], rows + 1) }),
-      ...(levels && { levels, is_ordered }),
+      ...(levels && { levels, isOrdered: is_ordered }),
       ...(zone !== undefined && { zone }),
       unit,
       description,
@@ -554,6 +559,7 @@ export function placed(arrays: ColumnArray[]): { places: unknown[]; bytes: Blob 
       values: add(values),
       valid: valid ? add(valid) : null,
       ...(array.kind === "character" && { offsets: add(array.offsets) }),
+      ...(array.kind === "factor" && { is_ordered: array.isOrdered }),
     };
   });
   return { places, bytes: new Blob(parts) };
@@ -611,10 +617,10 @@ export class R8Error extends Error {
   }
 }
 
-/** The end of a call over a table that `Session.stop()` stopped. */
-export class Stopped extends Error {
+/** The end of a call over a table that `Session.interrupt()` ended. */
+export class InterruptedError extends Error {
   constructor() {
     super("This call was stopped before it gave an answer.\n  Suggestion: make the call again");
-    this.name = "Stopped";
+    this.name = "InterruptedError";
   }
 }

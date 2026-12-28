@@ -9,10 +9,10 @@ use crate::table::owned::{Cells, PageColumn, TablePage};
 use crate::text::{self, Line, Role, Span};
 
 /// `(output, page) -> document`: a page of the table that the host keeps under the number
-/// `output`.
+/// `output`. A member whose name ends in `_offset` counts from 0, and one in `_number` from 1.
 pub fn page(output: usize, page: &TablePage) -> Json {
     let mut of = table(page);
-    of["output"] = json!(output);
+    of["output_id"] = json!(output);
     of
 }
 
@@ -21,13 +21,13 @@ fn table(page: &TablePage) -> Json {
     json!({
         "kind": "table",
         "header": spans(&page.header.spans),
-        "rows": page.rows,
-        "columns": page.columns,
-        "first_row": page.row_range.start,
-        "first_column": page.first_column,
-        "first_number": page.first_number,
+        "n_rows": page.rows,
+        "n_columns": page.columns,
+        "row_offset": page.row_range.start,
+        "column_offset": page.first_column,
+        "first_row_number": page.first_number,
         "missing_word": page.missing_word,
-        "page": columns,
+        "columns": columns,
         "rules": lines(&page.rules),
     })
 }

@@ -85,7 +85,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     channel.onDidStand((terminal) => queue.release(terminal)),
     channel.onDidChange(({ terminal, input }) => {
-      if (!input.hasEnded && input.statements.at(-1)?.state === "stopped") {
+      if (!input.hasEnded && input.statements.at(-1)?.state === "interrupted") {
         dropWaiting(terminal);
       }
       queue.hold(terminal, input.hasEnded ? LONGEST.sign : LONGEST.run);

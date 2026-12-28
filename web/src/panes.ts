@@ -42,7 +42,7 @@ function elapsed(milliseconds: number): string {
  * turns and the time that passed; the function that this one gives takes the line away. A
  * screen reader says once that the statement runs, and not each second.
  */
-export function timeStatement(place: (line: HTMLElement) => void): () => void {
+export function showElapsedTime(place: (line: HTMLElement) => void): () => void {
   const from = performance.now();
   const time = element("span", "r8-elapsed");
   const ring = element("span", "r8-ring");
@@ -61,7 +61,7 @@ export function timeStatement(place: (line: HTMLElement) => void): () => void {
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** The statement that reads the file `name`, bound to a name after it. */
-export function readingOf(name: string): string {
+export function statementToRead(name: string): string {
   const stem = name.replace(/(\.(csv|tsv|parquet|r8d|gz))+$/i, "");
   const word = stem.replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_+|_+$/g, "").toLowerCase() || "data";
   const bound = /^\p{N}/u.test(word) ? `data_${word}` : word;
@@ -120,9 +120,9 @@ export class Results {
    * Takes the documents of a run of `text`, in their order. The statements that wait stand
    * under the one that runs, until the run ends. In a pane of charts, the chart of a statement
    * takes the place of the ones that an earlier run of the same text gave. A statement that
-   * runs long has a line with its time, until it ends or the page calls `idle()`.
+   * runs long has a line with its time, until it ends or the page calls `endRun()`.
    */
-  taking(text: string): (given: OutputDocument) => void {
+  beginRun(text: string): (given: OutputDocument) => void {
     const lines = text.split("\n");
     let source = text;
     let statement: HTMLElement | undefined;
@@ -141,9 +141,9 @@ export class Results {
         source = lines.slice(start.line, end.line + 1).join("\n");
         wait("");
         statement = this.#chartsOnly ? undefined : begin();
-        this.idle();
+        this.endRun();
         if (statement) {
-          this.#endProgress = timeStatement((line) => {
+          this.#endProgress = showElapsedTime((line) => {
             statement?.append(line);
             this.#toEnd();
           });
@@ -167,7 +167,7 @@ export class Results {
         }
       }
       if (given.kind === "ended") {
-        this.idle();
+        this.endRun();
         statement = undefined;
         if (given.state !== "value") wait("");
       }
@@ -176,7 +176,7 @@ export class Results {
   }
 
   /** Ends the line with the time of a statement. A page calls it where a run fails. */
-  idle(): void {
+  endRun(): void {
     this.#endProgress();
     this.#endProgress = () => {};
   }
@@ -203,7 +203,7 @@ export class Results {
     const { chart, help } = { chart: this.#showChart, help: this.#showHelp };
     if (given.kind === "chart") {
       if (chart) link("Show the chart", () => chart(given), ...made.childNodes);
-      else void this.#draw(given.chart, made);
+      else void this.#draw(given.chart_json, made);
     } else if (given.kind === "help" && help) {
       link("Show the help", () => help(given.topic), element("pre", "r8-lines", given.title));
     }
@@ -211,14 +211,14 @@ export class Results {
   }
 
   /** Shows the start of r8, from `Session.banner()`, until `clear()`. */
-  banner(given: BannerDocument): void {
+  showBanner(given: BannerDocument): void {
     const made = drawDocument(given);
     if (made) this.#add(made);
     this.#toEnd();
   }
 
   /** Shows a line that no statement gave. */
-  note(text: string): void {
+  showNote(text: string): void {
     this.#add(element("pre", "r8-lines", text));
     this.#toEnd();
   }
@@ -237,7 +237,7 @@ export class Results {
     if (!place) return;
     this.#places.delete(given);
     this.#sources.delete(given);
-    if (given.kind === "table") this.#session.release(given.output).catch(() => {});
+    if (given.kind === "table") this.#session.release(given.output_id).catch(() => {});
     const chart = place.querySelector<HTMLElement>(".r8-chart");
     if (chart) void charts?.then((of) => of.remove(chart));
     const statement = place.parentElement;
@@ -304,9 +304,9 @@ export class Values {
   /** Reads the values anew. */
   async update(): Promise<void> {
     const { values, message } = await this.#session.values();
-    const rows = values.map(({ name, line, columns }) => {
+    const rows = values.map(({ name, line, n_columns }) => {
       const label = `${name}: ${line}`;
-      if (columns === null) return element("p", "", label);
+      if (n_columns === null) return element("p", "", label);
       const show = element("button", "", label) as HTMLButtonElement;
       show.type = "button";
       show.title = `Show the first rows of ${name} in the results`;
@@ -322,9 +322,9 @@ export class Values {
     const made = element("details", "", element("summary", "", "Columns"), list) as HTMLDetailsElement;
     made.ontoggle = async () => {
       if (!made.open || list.childElementCount > 0) return;
-      const { columns, count } = await this.#session.columns(name, 0, COLUMNS);
+      const { columns, n_columns } = await this.#session.columns(name, 0, COLUMNS);
       list.replaceChildren(...columns.flatMap((c) => [element("dt", "", c.name), element("dd", "", c.type)]));
-      const left = count - columns.length;
+      const left = n_columns - columns.length;
       if (left > 0) list.append(element("dt", "", `${left.toLocaleString("en-US")} more columns`));
     };
     return made;

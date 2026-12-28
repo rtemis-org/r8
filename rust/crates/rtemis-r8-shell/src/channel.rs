@@ -809,7 +809,7 @@ mod tests {
     /// The state, the text, the lines, the name, and the statements read.
     fn brief(told: &Json) -> String {
         let of = |name: &str| told[name].to_string().replace('"', "");
-        ["state", "text", "lines", "name", "position", "reads"]
+        ["state", "text", "lines", "name", "log_index", "reads"]
             .map(of)
             .join(" | ")
     }
@@ -1043,8 +1043,8 @@ mod tests {
             cut_text(&shown[1], 40),
             editor.session.values(40).lines().nth(1).unwrap()
         );
-        assert_eq!(given["values"][0]["columns"], 1201);
-        assert_eq!(given["values"][1]["columns"], Json::Null);
+        assert_eq!(given["values"][0]["n_columns"], 1201);
+        assert_eq!(given["values"][1]["n_columns"], Json::Null);
 
         for (from, first, count) in [(0, "c0", 500), (500, "c500", 500), (1000, "c1000", 201)] {
             let part = ask(
@@ -1052,7 +1052,10 @@ mod tests {
                 "r8/columns",
                 json!({"name": "wide", "from": from}),
             );
-            assert_eq!((&part["count"], &part["input"]), (&json!(1201), &json!(2)));
+            assert_eq!(
+                (&part["n_columns"], &part["input"]),
+                (&json!(1201), &json!(2))
+            );
             assert_eq!(part["columns"][0]["name"], first);
             assert_eq!(part["columns"][0]["type"], "double");
             assert_eq!(part["columns"].as_array().map(Vec::len), Some(count));
@@ -1064,7 +1067,7 @@ mod tests {
                 json!({"name": name, "from": from}),
             );
             assert_eq!(
-                (&part["count"], &part["columns"]),
+                (&part["n_columns"], &part["columns"]),
                 (&json!(count), &json!([]))
             );
         }
@@ -1144,17 +1147,20 @@ mod tests {
 
         let asked = json!({"output": 1, "rows": [0, 1000], "columns": [0, 90]});
         let page = ask(&mut stream, "r8/page", asked);
-        assert_eq!((&page["rows"], &page["output"]), (&json!(100), &json!(1)));
+        assert_eq!(
+            (&page["n_rows"], &page["output_id"]),
+            (&json!(100), &json!(1))
+        );
         let line = page["line"].as_str().expect("a line");
         assert!(line.starts_with("table, 100 rows × "), "{line}");
-        assert_eq!(page["page"][0]["cells"][0], "p200");
-        assert_eq!(page["page"][1]["decimals"], 1);
+        assert_eq!(page["columns"][0]["cells"][0], "p200");
+        assert_eq!(page["columns"][1]["decimals"], 1);
         // The name's own table, whose page has 200 rows and keeps the decimals it is given.
         let open = ask(&mut stream, "r8/open", json!({"name": "labs"}));
         assert_eq!(open, json!({"input": 5, "output": 2}));
         // The colors of a tab, by the role that each column of a page states.
         let styles = ask(&mut stream, "r8/role_styles", json!({}));
-        let role = page["page"][1]["role"].as_str().expect("a role");
+        let role = page["columns"][1]["role"].as_str().expect("a role");
         assert_eq!(styles[role]["light"], "color:#006BB9", "{role}");
         let decimals = json!([null, 3]);
         let asked = json!({
@@ -1162,21 +1168,24 @@ mod tests {
             "count_missing": true,
         });
         let page = ask(&mut stream, "r8/page", asked);
-        assert_eq!(page["page"][1]["cells"][0], "50.250");
-        assert_eq!(page["page"][1]["cells"].as_array().map(Vec::len), Some(200));
-        assert_eq!(page["page"][1]["missing"], 0);
+        assert_eq!(page["columns"][1]["cells"][0], "50.250");
+        assert_eq!(
+            page["columns"][1]["cells"].as_array().map(Vec::len),
+            Some(200)
+        );
+        assert_eq!(page["columns"][1]["missing"], 0);
 
         let open = ask(&mut stream, "r8/open", json!({"name": "doses"}));
         let asked = json!({"output": open["output"], "rows": [0, 1], "columns": [0, 1]});
         let page = ask(&mut stream, "r8/page", asked);
-        assert_eq!(page["page"][0]["sensitive"], true);
+        assert_eq!(page["columns"][0]["sensitive"], true);
         assert!(!page.to_string().contains("7007"), "{page}");
-        assert_eq!(page["page"][0]["plot"], Json::Null);
+        assert_eq!(page["columns"][0]["plot"], Json::Null);
         let asked = json!({
             "output": open["output"], "rows": [0, 0], "columns": [0, 1], "distributions": true,
         });
         let plots = ask(&mut stream, "r8/page", asked);
-        assert_eq!(plots["page"][0]["plot"][1], "<sensitive>");
+        assert_eq!(plots["columns"][0]["plot"][1], "<sensitive>");
         // A field completes a sensitive column by its name, and shows no value of it.
         let asked = json!({"output": open["output"], "text": "do", "cursor": 2});
         let field = ask(&mut stream, "r8/condition", asked);
@@ -1233,9 +1242,12 @@ mod tests {
         });
         let shown = ask(&mut stream, "r8/page", page.clone());
         assert_eq!(shown["numbers"], json!([4, 3]));
-        assert_eq!((&shown["rows"], &shown["request"]), (&json!(2), &json!(1)));
-        assert_eq!(shown["page"][0]["cells"], json!(["d", "c"]));
-        assert_eq!(shown["page"][1]["missing"], 1);
+        assert_eq!(
+            (&shown["n_rows"], &shown["request"]),
+            (&json!(2), &json!(1))
+        );
+        assert_eq!(shown["columns"][0]["cells"], json!(["d", "c"]));
+        assert_eq!(shown["columns"][1]["missing"], 1);
         let header = json!({
             "output": 1, "rows": [0, 0], "columns": [0, 2], "distributions": true,
         });
@@ -1268,8 +1280,8 @@ mod tests {
         );
         // The plots beside a filter are those of the whole table.
         let whole = ask(&mut stream, "r8/page", header);
-        assert_eq!(filtered["page"][1]["plot"], whole["page"][1]["plot"]);
-        let lowest = whole["page"][1]["plot"][1].as_str();
+        assert_eq!(filtered["columns"][1]["plot"], whole["columns"][1]["plot"]);
+        let lowest = whole["columns"][1]["plot"][1].as_str();
         assert!(lowest.is_some_and(|line| !line.is_empty()), "{whole}");
         // Another tab, and one that has closed, have no arrangement.
         ask(&mut stream, "r8/open", json!({"name": "labs"}));
@@ -1354,7 +1366,7 @@ mod tests {
         let resets: Vec<_> = seen.iter().filter(|(m, _)| m == "r8/reset").collect();
         assert_eq!(resets.len(), 1);
         assert_eq!(resets[0].1["input"], 4);
-        assert_eq!(seen.last().expect("a statement").1["position"], 0);
+        assert_eq!(seen.last().expect("a statement").1["log_index"], 0);
     }
 
     #[test]
@@ -1421,7 +1433,7 @@ mod tests {
             assert_eq!(of["rows"], rows, "{of}");
             let page = json!({"output": 1, "rows": [0, 9], "columns": [0, 1]});
             let page = ask(&mut stream, "r8/page", page);
-            assert_eq!(page["page"][0]["sensitive"], true);
+            assert_eq!(page["columns"][0]["sensitive"], true);
             let all = json!([answer, of["rows"], page]).to_string();
             assert!(!all.contains("7007"), "{all}");
             assert!(!of["message"].to_string().contains("7007.25"), "{of}");

@@ -5,16 +5,16 @@ export type Statement = {
   /** Its first and last line in the text of its input, from 0, or none where a file that
    * `:run` read holds it. */
   lines: [number, number] | null;
-  state: "value" | "failed" | "stopped";
+  state: "value" | "failed" | "interrupted";
   /** Its value in one line, or the first sentence of its error. */
   text: string;
   /** The messages that the prompt printed, a whole error last. */
   messages: string[];
   /** The name that it bound. */
   name: string | null;
-  /** Its position in the log of the session, which one that gave no value lacks. */
-  position?: number;
-  /** The positions of the statements whose values it read. */
+  /** Its place in the log of the session, from 0, which one that gave no value lacks. */
+  log_index?: number;
+  /** The places in the log of the statements whose values it read. */
   reads: number[];
 };
 
