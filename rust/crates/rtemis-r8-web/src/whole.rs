@@ -25,14 +25,18 @@ pub fn files_of_text(text: &str) -> Vec<String> {
 
 /// `{"file", "columns"} -> files`: the file of a typed read, where the read takes it whole.
 pub fn files_of_open(asked: &str) -> Vec<String> {
-    let asked = file_asked(asked);
-    match asked.columns.is_some() && is_read_by_parts(&asked.file) {
+    // A read that `r8_open()` refuses reads no file.
+    let Ok(asked) = file_asked(asked) else {
+        return Vec::new();
+    };
+    let takes_some = asked.columns.is_some() || asked.filter.is_some();
+    match takes_some && is_read_by_parts(&asked.file) {
         true => Vec::new(),
         false => vec![asked.file],
     }
 }
 
-/// Whether a read of some columns of the file takes their bytes alone: a Parquet file or an
+/// Whether a read of some columns or some rows of the file takes their bytes alone: a Parquet file or an
 /// `.r8d` file, by its name.
 fn is_read_by_parts(file: &str) -> bool {
     Format::of_name(file) == Some(Format::Parquet) || file.ends_with(".r8d")
@@ -67,8 +71,9 @@ fn of_call(call: &Call, files: &mut Vec<String>) {
     else {
         return;
     };
+    let takes_some = is_named("columns").or(is_named("filter")).is_some();
     if let ParsedExprKind::String(file) = file.kind()
-        && !(is_named("columns").is_some() && is_read_by_parts(file))
+        && !(takes_some && is_read_by_parts(file))
         && !files.iter().any(|f| **f == **file)
     {
         files.push(file.to_string());
@@ -89,6 +94,8 @@ mod tests {
             ),
             (r#"read_table("a.parquet", columns = [id])"#, &[]),
             (r#"read("a.r8d", columns = ["id"])"#, &[]),
+            (r#"read_table("a.parquet", filter = crp > 1)"#, &[]),
+            (r#"read_table("a.csv", filter = crp > 1)"#, &["a.csv"]),
             // The text of a CSV file is read whole for any column.
             (r#"read_table("a.csv", columns = ["id"])"#, &["a.csv"]),
             (
@@ -112,5 +119,7 @@ mod tests {
         assert_eq!(whole(r#"{"file": "a.parquet"}"#), 1);
         assert_eq!(whole(r#"{"file": "a.parquet", "columns": ["id"]}"#), 0);
         assert_eq!(whole(r#"{"file": "a.csv", "columns": ["id"]}"#), 1);
+        let filter = r#"{"file": "a.parquet", "filter": {">": [{"val": ["crp"]}, 1]}}"#;
+        assert_eq!(whole(filter), 0);
     }
 }

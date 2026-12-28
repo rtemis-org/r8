@@ -211,7 +211,7 @@ export type DistributionsDocument = {
   columns: ColumnDistribution[];
 };
 
-/** The columns of a file that r8 does not read, each with the reason, such as `a nested group`. */
+/** The columns of a file that r8 does not read, each with the reason, such as `lists or records`. */
 export type UnreadColumnsDocument = {
   kind: "unread_columns";
   columns: { name: string; reason: string }[];

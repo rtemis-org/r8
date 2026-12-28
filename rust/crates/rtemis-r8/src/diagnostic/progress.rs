@@ -25,6 +25,8 @@ pub enum Progress {
     TypesInferred,
     /// The texts of a file that were read as missing cells, `texts_missing`.
     TextsMissing,
+    /// The rows of a file that the condition of a read kept, `rows_read`.
+    RowsRead,
     /// The character between two cells that the first lines of a file show,
     /// `delimiter_found`.
     DelimiterFound,
@@ -43,11 +45,12 @@ pub enum Progress {
 
 impl Progress {
     /// Every line, in the order of this enum.
-    pub const ALL: [Progress; 10] = [
+    pub const ALL: [Progress; 11] = [
         Progress::FileRead,
         Progress::FileWritten,
         Progress::TypesInferred,
         Progress::TextsMissing,
+        Progress::RowsRead,
         Progress::DelimiterFound,
         Progress::HeaderOnly,
         Progress::ReadAsText,
@@ -63,6 +66,7 @@ impl Progress {
             Progress::FileWritten => "file_written",
             Progress::TypesInferred => "types_inferred",
             Progress::TextsMissing => "texts_missing",
+            Progress::RowsRead => "rows_read",
             Progress::DelimiterFound => "delimiter_found",
             Progress::HeaderOnly => "header_only",
             Progress::ReadAsText => "read_as_text",

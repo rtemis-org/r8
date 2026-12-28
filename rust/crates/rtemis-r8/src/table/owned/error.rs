@@ -178,6 +178,22 @@ impl Error {
         }
     }
 
+    /// `(error, row) -> error`: the refusal of a call over a table of some rows of a file,
+    /// in which a message names the row `row(k)` in place of the row `k` of the table, both
+    /// from 0. The numbers of rows that it counts stay.
+    pub fn map_rows(mut self, row: impl Fn(u64) -> u64) -> Error {
+        match &mut self.0.why {
+            TableError::Invalid(errors) => errors.iter_mut().for_each(|e| e.map_rows(&row)),
+            TableError::NotChosen(why) => {
+                if let NotChosen::Row(e) = &mut **why {
+                    e.row = row(e.row as u64) as usize;
+                }
+            }
+            _ => {}
+        }
+        self
+    }
+
     /// `error -> rows`: the rows in which a condition, or an expression of a column computed
     /// for each row, has no value: the first, from 0, their number, and why the first has
     /// none. `None` for any other error, that of an expression of groups included.

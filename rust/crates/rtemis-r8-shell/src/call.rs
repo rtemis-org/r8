@@ -401,9 +401,16 @@ impl Arguments {
 
     /// The condition of the parameter `name`, and its text in the call.
     pub fn condition(&self, name: &str) -> (&Logic, Option<&str>) {
+        let given = self.condition_given(name);
+        given.unwrap_or_else(|| unreachable!("`{name}` is a condition"))
+    }
+
+    /// The condition of the parameter `name`, and its text in the call; `None` where the
+    /// call leaves it out.
+    pub fn condition_given(&self, name: &str) -> Option<(&Logic, Option<&str>)> {
         match self.get(name) {
-            Some(Given::Condition(l, text)) => (l, text.as_deref()),
-            other => unreachable!("`{name}` is a condition, not {other:?}"),
+            Some(Given::Condition(l, text)) => Some((l, text.as_deref())),
+            _ => None,
         }
     }
 
@@ -499,7 +506,7 @@ impl Takes {
             // The first parameter of a generic has the type of its dispatch.
             (None, "x" | DATA) => Takes::Table,
             (None, "names") => Takes::Value,
-            (None, "rule") => Takes::Condition,
+            (None, "rule" | "filter") => Takes::Condition,
             (None, "f") => Takes::Function,
             (None, "values" | "aggregates") => Takes::Entries,
             (None, "descriptor" | "xlim" | "ylim" | "value_limits" | "landmarks") => {
@@ -549,6 +556,7 @@ impl Takes {
             ),
             (Takes::Table, _) => ("a table, which `|>` can give", "labs |> filter(crp > 10)"),
             (Takes::Value, _) => ("a value, such as a table or a list", "type_of(labs)"),
+            (Takes::Condition, "filter") => ("a condition on the columns", "filter = crp > 10"),
             (Takes::Condition, _) => ("a condition on the columns", "filter(crp > 10)"),
             (Takes::Function, _) => (
                 "a function of a column",
@@ -774,7 +782,11 @@ impl Session {
                     _ => None,
                 };
                 let rule = || arguments.place("rule");
-                let named = of.or(named).or_else(|| arguments.place("file"));
+                // The condition of a read has no table that explains it.
+                let is_of_filter = error.code.starts_with("expression_");
+                let of_filter = || arguments.place("filter").filter(|_| is_of_filter);
+                let named = of.or(named).or_else(of_filter);
+                let named = named.or_else(|| arguments.place("file"));
                 if let Some(place) = named.or_else(rule) {
                     *at = place;
                 }
@@ -819,8 +831,20 @@ impl Session {
                 files::advise(error);
             }
             if let Refusal::Record { error, .. } = &mut refused
-                && let Some(Given::Value(Value::Table(x))) = arguments.get("x")
-                && let Some((call, name)) = self.marked(c, x, &arguments, run.text)
+                && let Some((call, name)) = match arguments.get("x") {
+                    Some(Given::Value(Value::Table(x))) => {
+                        let find = |n: &str| x.names().find(n) != Found::Absent;
+                        self.marked(c, &find, Some(x), &arguments, run.text)
+                    }
+                    // The refusal of a read gives a name that its file lacks.
+                    None if arguments.is_written("filter") => {
+                        let absent = error.received.as_ref().and_then(|r| r.text.clone());
+                        let find =
+                            |n: &str| absent.as_deref().map(|a| a.trim_matches('`')) != Some(n);
+                        self.marked(c, &find, None, &arguments, run.text)
+                    }
+                    _ => None,
+                }
             {
                 // The core suggests the mark for its name alone as well.
                 error
@@ -887,10 +911,18 @@ impl Session {
         rtemis_r8_lang::parse(text).is_ok_and(|script| script.statements().iter().any(is_warned))
     }
 
-    /// The text of the call `c` with `@` before each name that the table `x` has no
-    /// column of and that the session holds a constant under, or under a near name,
-    /// `filter(crp > @cutoff)`; and the first of these names.
-    fn marked(&self, c: &Call, x: &Table, a: &Arguments, text: &str) -> Option<(String, String)> {
+    /// The text of the call `c` with `@` before each name that is no column by
+    /// `is_column` and that the session holds a constant under, or under a near name,
+    /// `filter(crp > @cutoff)`; and the first of these names. A name that is near a
+    /// column of `table`, that of the call where it has one, is written as that column.
+    fn marked(
+        &self,
+        c: &Call,
+        is_column: &dyn Fn(&str) -> bool,
+        table: Option<&Table>,
+        a: &Arguments,
+        text: &str,
+    ) -> Option<(String, String)> {
         let reads_columns = |p: &&ParamDef| {
             matches!(
                 Takes::of(p),
@@ -909,7 +941,7 @@ impl Session {
         let mut sought = 0;
         let mut names = Vec::new();
         for (n, at) in names_in(c).into_iter().filter(|(_, at)| is_read(*at)) {
-            if x.names().find(&n) != Found::Absent {
+            if is_column(&n) {
                 continue;
             }
             // The value of the name, or a typing error in the name of a column beside
@@ -922,7 +954,7 @@ impl Session {
                 if sought > 10 {
                     return None;
                 }
-                if let Some(column) = nearest(&n, x.names().iter()) {
+                if let Some(column) = table.and_then(|x| nearest(&n, x.names().iter())) {
                     names.push((column.to_string(), at));
                     continue;
                 }

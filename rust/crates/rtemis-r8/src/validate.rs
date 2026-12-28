@@ -311,6 +311,28 @@ impl ValueError {
         }
     }
 
+    /// Gives a problem of a cell or a row of a table the row `row(k)` in place of its row
+    /// `k`, both from 0: that of a file, for a table of some of its rows.
+    pub fn map_rows(&mut self, row: &dyn Fn(u64) -> u64) {
+        let Some(suffix) = self
+            .path
+            .strip_prefix(&crate::problem::pointer(&self.segments))
+        else {
+            return;
+        };
+        let suffix = suffix.to_string();
+        let ([Segment::Element(k, _), ..] | [Segment::Column(_), Segment::Element(k, _), ..]) =
+            &mut *self.segments
+        else {
+            return;
+        };
+        *k = row(*k);
+        self.path = crate::problem::pointer(&self.segments) + &suffix;
+        if let Some(text) = self.sentence(&crate::problem::Neutral) {
+            self.message = text;
+        }
+    }
+
     /// `syntax -> JSON Pointer`: the problem's path, in which an entry of a map
     /// is at its position where `s` hides the content of values.
     pub fn path_in(&self, s: &dyn crate::problem::Syntax) -> String {

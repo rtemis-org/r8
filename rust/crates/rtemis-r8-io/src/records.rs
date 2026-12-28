@@ -712,9 +712,9 @@ pub fn unread_record(text: &str, received: Received, report: Option<Suggestion>)
 pub struct UnreadColumn {
     /// The column's name.
     pub name: String,
-    /// Its form, as the refusal names it: `a nested group`, `a repeated
-    /// field`, `INT96`, `TIME`, `a raw BYTE_ARRAY`, or another physical type
-    /// with its logical type.
+    /// Its form, as the refusal names it: what its cells hold, such as `lists
+    /// or records`, `times of day`, or `binary data`, with Parquet's name of the type
+    /// after it in parentheses where the words do not say it.
     pub form: String,
     /// The Arrow type that a reader through Arrow gives it.
     pub arrow: rtemis_r8::problem::ArrowType,
@@ -750,7 +750,7 @@ const FIRST_COLUMNS: usize = 3;
 /// first `FIRST_COLUMNS` of more than ten. A host that has code for it gets a second
 /// one, which reads through Arrow every column whose Arrow type has an r8 kind and sets
 /// their types (`HostAction::ParquetReadExcept`), where that reads more columns than the
-/// call: those of INT96 and FLOAT16, and those that the call does not name. A read whose
+/// call: those of INT96, and those that the call does not name. A read whose
 /// every column is left out has no suggestion.
 pub fn columns_unread_record(c: &ColumnsUnread, s: &dyn Syntax) -> Diagnostic {
     let (file, unread, read) = (&c.file, &c.unread, c.read.len());
@@ -1460,7 +1460,7 @@ mod tests {
             file: "f.parquet".into(),
             unread: vec![UnreadColumn {
                 name: "s".into(),
-                form: "a nested group".into(),
+                form: "lists or records".into(),
                 arrow: rtemis_r8::problem::ArrowType::Nested,
             }],
             read: vec!["id".into(), "x".into()],

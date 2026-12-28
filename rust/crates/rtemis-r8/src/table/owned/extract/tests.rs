@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use super::super::ColumnNames;
 use super::super::test_support::{made, snapshot};
+use super::super::{ColumnNames, LogicalColumn};
 use super::*;
 use crate::compiled::Snapshot;
 use crate::ir::json::test_support::from_value;
@@ -323,4 +323,205 @@ fn distinct_rows_refuse_a_name_of_no_column_and_memory_above_the_limit() {
     assert_eq!(refused(&[], &settings), "compared_columns");
     let small = settings.with_memory_limit(MemoryLimit::Bytes(8));
     assert_eq!(refused(&["w"], &small), "table_memory");
+}
+
+/// The bounds of the cells of a block, read from the cells themselves: the ends of the
+/// range moved outward where `is_wide`, as a file may state them.
+fn bounds_of(cells: &OwnedColumn, is_wide: bool) -> CellBounds {
+    use crate::rules::Scalar;
+    let wide = i64::from(is_wide);
+    let of_whole = |x: Vec<i64>, of: fn(i64) -> Scalar| -> Option<(Scalar, Scalar)> {
+        let (least, most) = (x.iter().min()?, x.iter().max()?);
+        Some((of(least - wide), of(most + wide)))
+    };
+    let n = cells.len();
+    let (range, held) = match cells {
+        OwnedColumn::Double(x) => {
+            let x: Vec<f64> = x.iter().copied().filter(|v| !v.is_nan()).collect();
+            let least = x.iter().copied().reduce(f64::min);
+            let most = x.iter().copied().reduce(f64::max);
+            let wide = wide as f64;
+            let range = least.zip(most);
+            let range = range.map(|(a, b)| (Scalar::Num(a - wide), Scalar::Num(b + wide)));
+            (range, x.len())
+        }
+        OwnedColumn::Integer(x) => {
+            let x: Vec<i64> = x
+                .iter()
+                .filter(|v| **v != i32::MIN)
+                .map(|v| i64::from(*v))
+                .collect();
+            let held = x.len();
+            (of_whole(x, |v| Scalar::Num(v as f64)), held)
+        }
+        OwnedColumn::Date(x) => {
+            let x: Vec<i64> = x
+                .iter()
+                .filter(|v| **v != i32::MIN)
+                .map(|v| i64::from(*v))
+                .collect();
+            let held = x.len();
+            (of_whole(x, Scalar::Date), held)
+        }
+        OwnedColumn::Character(x) => {
+            let x: Vec<&str> = x.iter().flatten().collect();
+            let more = if is_wide { "~" } else { "" };
+            let range = x.iter().min().zip(x.iter().max()).map(|(a, b)| {
+                let least = if is_wide { "" } else { a };
+                (
+                    Scalar::Str(least.to_string()),
+                    Scalar::Str(format!("{b}{more}")),
+                )
+            });
+            (range, x.len())
+        }
+        OwnedColumn::Logical(x) => {
+            let x: Vec<bool> = x
+                .cells()
+                .iter()
+                .filter(|v| **v != i32::MIN)
+                .map(|v| *v == 1)
+                .collect();
+            let range = x.iter().min().zip(x.iter().max());
+            (
+                range.map(|(a, b)| (Scalar::Bool(*a), Scalar::Bool(*b))),
+                x.len(),
+            )
+        }
+        other => panic!("a column of the tests: {other:?}"),
+    };
+    match held {
+        0 if n > 0 => CellBounds::all_missing(),
+        _ => match range {
+            Some((least, most)) => CellBounds::between(least, most).missing(Some(held < n)),
+            None => CellBounds::default(),
+        },
+    }
+}
+
+/// A block that its bounds leave out holds no row that a filter keeps, for each condition
+/// and each type; and the bounds leave out the blocks that they decide.
+#[test]
+fn a_block_that_its_bounds_leave_out_holds_no_row_of_a_filter() {
+    use crate::rules::{ExprPlace, NoSession, parse};
+    const NA: i32 = i32::MIN;
+    let nan = f64::NAN;
+    let missing = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
+    let texts = [
+        Some("ab"),
+        Some("b"),
+        None,
+        Some("a"),
+        Some("c"),
+        Some("c"),
+        Some("c"),
+        Some("c"),
+        None,
+        None,
+        None,
+        None,
+        Some("z"),
+        Some("zz"),
+        Some("é"),
+        None,
+    ];
+    let columns = vec![
+        OwnedColumn::Integer(vec![1, 2, 3, NA, 5, 5, 5, 5, NA, NA, NA, NA, 9, 10, 11, 12].into()),
+        OwnedColumn::Double(
+            vec![
+                -0.0,
+                0.5,
+                nan,
+                missing,
+                5.0,
+                5.0,
+                5.0,
+                5.0,
+                nan,
+                nan,
+                missing,
+                missing,
+                1e9,
+                2e9,
+                f64::INFINITY,
+                3.0,
+            ]
+            .into(),
+        ),
+        OwnedColumn::Character(texts.into_iter().collect()),
+        OwnedColumn::Date(vec![0, 1, 2, NA, 30, 30, 30, 30, NA, NA, NA, NA, 90, 91, 92, 93].into()),
+        OwnedColumn::Logical(
+            LogicalColumn::new(vec![1, 1, NA, 1, 0, 0, 0, 0, NA, NA, NA, NA, 1, 0, 1, NA].into())
+                .unwrap(),
+        ),
+    ];
+    let names = Arc::new(ColumnNames::from_iter(["n", "x", "t", "d", "f"]));
+    let x = Table::new(16, names, columns, Arc::new(TableMetadata::empty(5))).unwrap();
+    let settings = Settings::default();
+    let rule = |text: &str| parse(text, ExprPlace::Filter, &NoSession).unwrap();
+    // Each condition, with the blocks of 4 rows that exact bounds keep.
+    let cases = [
+        ("n > 4", [false, true, false, true]),
+        ("n >= 5", [false, true, false, true]),
+        ("4 < n", [false, true, false, true]),
+        ("n < 5", [true, false, false, false]),
+        ("n <= 5", [true, true, false, false]),
+        ("n == 5", [false, true, false, false]),
+        ("n != 5", [true, false, false, true]),
+        ("!(n == 5)", [true, false, false, true]),
+        ("n in [4, 20]", [false, false, false, false]),
+        ("n in [5, 20]", [false, true, false, false]),
+        ("!(n in [5, 20])", [true, false, false, true]),
+        ("x == 0", [true, false, false, false]),
+        ("x > 5", [false, false, false, true]),
+        ("!(x > 5)", [true, true, false, true]),
+        ("is_missing(x)", [true, false, true, false]),
+        ("!is_missing(x)", [true, true, false, true]),
+        ("is_missing(n) || x > 5", [true, false, true, true]),
+        ("n > 4 && x < 4", [false, false, false, true]),
+        ("n < 4 && x > 4", [false, false, false, false]),
+        ("t == \"b\"", [true, false, false, false]),
+        ("t != \"c\"", [true, false, false, true]),
+        ("t in [\"c\", \"d\"]", [false, true, false, false]),
+        ("d >= \"1970-01-31\"", [false, true, false, true]),
+        ("d == \"1970-01-15\"", [false, false, false, false]),
+        ("f", [true, false, false, true]),
+        ("!f", [false, true, false, true]),
+        ("starts_with(t, \"z\") && n > 4", [false, true, false, true]),
+        ("x + 1 > 5", [true, true, true, true]),
+    ];
+    let block = |k: usize| x.slice(k * 4..k * 4 + 4);
+    for (text, expected) in cases {
+        let rule = rule(text);
+        for is_wide in [false, true] {
+            let blocks = x.blocks_where(&rule, 4, |k, column| {
+                let at = x.names().iter().position(|n| n == column).unwrap();
+                bounds_of(&block(k).columns()[at], is_wide)
+            });
+            let blocks = blocks.unwrap().unwrap_or_else(|| panic!("{text}"));
+            for (k, kept) in blocks.iter().enumerate() {
+                let rows = block(k).rows_where(&rule, &settings).unwrap().0;
+                assert!(*kept || rows.is_empty(), "{text}: block {k}, {is_wide}");
+            }
+            if !is_wide {
+                assert_eq!(blocks, expected, "{text}");
+            }
+        }
+        // Nothing known of a block leaves none out.
+        let unknown = x.blocks_where(&rule, 4, |_, _| CellBounds::default());
+        assert_eq!(unknown.unwrap(), Some(vec![true; 4]), "{text}");
+    }
+    // A condition that reads every row, or that can refuse one, leaves no block out.
+    for text in [
+        "n > mean(n)",
+        "n + 1 > 5",
+        "n > 4 && 1 / x > 2",
+        "n > 4 && sqrt(x) > 2",
+    ] {
+        let blocks = x.blocks_where(&rule(text), 4, |_, _| CellBounds::all_missing());
+        assert_eq!(blocks.unwrap(), None, "{text}");
+    }
+    let refused = x.blocks_where(&rule("m > 4"), 4, |_, _| CellBounds::default());
+    let whole = x.filter(&rule("m > 4"), &settings);
+    assert_eq!(refused.unwrap_err().code(), whole.unwrap_err().code());
 }

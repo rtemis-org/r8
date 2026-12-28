@@ -74,6 +74,10 @@ impl FileRead {
                 };
                 let beside = || Some(path_beside(file.to_str()?).into());
                 let descriptor = named.or_else(|| takes_own.then(beside).flatten());
+                let options = match a.strings_given("columns") {
+                    Some(columns) => options.columns(columns),
+                    None => options,
+                };
                 (descriptor, Of::Cells(Box::new(cell_options(options, a))))
             }
             _ => return None,

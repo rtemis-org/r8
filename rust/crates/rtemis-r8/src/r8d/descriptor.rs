@@ -734,19 +734,24 @@ impl Descriptor {
         Ok(())
     }
 
-    /// The `.r8d` buffer of column `k` from the host's vector `cells`, of the
-    /// descriptor's rows, by the column's type and form, which the host reads
+    /// The `.r8d` buffer of column `k` from the host's vector `cells`, of `rows` rows, those
+    /// of the descriptor or some of them, by the column's type and form, which the host reads
     /// as a file's buffer ([`ColumnBuffer::cells`]). An open factor's buffer
     /// holds the levels of the column's note and the code of each cell's
     /// label among them, and an open date-time's the zone of its note; a
     /// cell's label that the note does not hold is refused as cells that
     /// differ, and a level of the vector that no cell uses is dropped.
     /// The cells are checked as a `.r8d` write checks them.
-    pub fn buffer<'a, A: Access<'a>>(&self, k: usize, cells: A) -> Result<ColumnBuffer, R8dError> {
+    pub fn buffer<'a, A: Access<'a>>(
+        &self,
+        k: usize,
+        cells: A,
+        rows: usize,
+    ) -> Result<ColumnBuffer, R8dError> {
         let t = self.table();
         let c = &t.columns[k];
         let note = &self.notes[k];
-        let n = t.rows as usize;
+        let n = rows;
         let place = column_place(&[], &c.name);
         let mut w = Writer::bare(Vec::new());
         w.begin();
@@ -768,6 +773,7 @@ impl Descriptor {
         let (len, crc) = buffers[0];
         Ok(ColumnBuffer {
             k,
+            rows,
             src: Cursor::new(bytes),
             stage: Vec::new(),
             slot: Slot {
@@ -878,6 +884,7 @@ fn open_codes<'a, A: Access<'a>>(
 /// host's vector ([`Descriptor::buffer`]).
 pub struct ColumnBuffer {
     k: usize,
+    rows: usize,
     src: Cursor<Vec<u8>>,
     stage: Vec<u8>,
     slot: Slot,
@@ -887,13 +894,12 @@ impl ColumnBuffer {
     /// The cells of the buffer, which the host reads into its own vector as
     /// it reads a column of a `.r8d` file ([`super::Reader::column`]).
     pub fn cells<'c>(&'c mut self, d: &'c Descriptor) -> Cells<'c> {
-        let t = d.table();
-        let c = &t.columns[self.k];
+        let c = &d.table().columns[self.k];
         Cells {
             ty: &c.ty,
             form: c.form,
             buffer: c.buffer,
-            len: t.rows as usize,
+            len: self.rows,
             zone_prefix: c.zone,
             scalar: false,
             place: Place::Column(&c.name),

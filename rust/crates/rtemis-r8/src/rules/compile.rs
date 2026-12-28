@@ -250,7 +250,7 @@ impl Op {
     /// Whether the operation can be an error for operands of the types that it takes
     /// ([`can_fail`]). The sum, the difference, and the product of integers stand in
     /// [`Op::AsInteger`], which can.
-    fn can_fail(self) -> bool {
+    pub(super) fn can_fail(self) -> bool {
         match self {
             Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge | Op::Not | Op::In => false,
             Op::Add | Op::Sub | Op::Mul | Op::Abs | Op::Sign | Op::Exp | Op::AsDouble => false,

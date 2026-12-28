@@ -11,10 +11,11 @@ use extendr_ffi::{
 use rtemis_r8::access::micros_nearest;
 use rtemis_r8_io::memory::{ReadMemory, Source};
 use rtemis_r8_io::parquet::{Column as Out, Parquet, ParquetError, TextCells, write_parquet};
-use rtemis_r8_io::{MISSING_DATETIME, MISSING_INTEGER, ReadError};
+use rtemis_r8_io::{Condition, MISSING_DATETIME, MISSING_INTEGER, NotKept, ReadError};
 
 use super::read::{
-    chosen, column_specs, limit_of, memory_refusal, outcome, read_options, undeclared_kind,
+    OfRows, chosen, column_specs, condition_of, is_described, limit_of, memory_refusal, not_kept,
+    outcome, read_options, settings_of, undeclared_kind,
 };
 use super::records::{argument_record, header_refusal, record_refusal, unreadable};
 use super::vectors::{Form, Vector};
@@ -26,6 +27,7 @@ use crate::interrupt::interruptible_if;
 ///   that `parquet_open()` opens, which the read takes and closes.
 /// @param columns Optional character: The columns to read of the file at a path, as
 ///   `read_delimited()` takes them. An open file holds those of `parquet_open()`.
+/// @param filter Optional `rule()`: As `read_delimited()` takes it.
 /// @param declared,infer_types,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile,memory_limit,caller
 ///   As `read_delimited()` takes them.
 /// @return List: what was read, with `memory`, or `refused` and `record`. The stored cells' need is checked from the file's metadata
@@ -38,6 +40,7 @@ use crate::interrupt::interruptible_if;
 fn read_parquet(
     file: Robj,
     columns: Robj,
+    filter: Robj,
     declared: Robj,
     infer_types: &str,
     na_strings: Robj,
@@ -65,9 +68,11 @@ fn read_parquet(
             false
         ));
         let undeclared = or_refused!(undeclared_kind(infer_types, &options, Source::File));
+        let rule = or_refused!(condition_of(&filter));
+        let columns = chosen(&columns);
         let mut memory = ReadMemory::new(limit_of(&memory_limit), caller, label, Source::File);
         let file = match file.as_str() {
-            Some(path) => match Parquet::open_columns(path, chosen(&columns).as_deref()) {
+            Some(path) => match Parquet::open_for(path, columns.as_deref(), rule.as_ref()) {
                 Ok(f) => f,
                 Err(e) => return Ok(parquet_refusal(e, label)),
             },
@@ -77,7 +82,7 @@ fn read_parquet(
         if let Some(r) = header_refusal(header.names(), label) {
             return Ok(r);
         }
-        let specs = or_refused!(column_specs(
+        let mut specs = or_refused!(column_specs(
             header.names(),
             &declared,
             &undeclared,
@@ -89,12 +94,48 @@ fn read_parquet(
             &keep_text_in,
             open
         ));
-        let read = file.read_within(&specs, &options, &mut memory);
+        let rows = file.rows();
+        let settings = settings_of(&memory_limit);
+        let kept = match &rule {
+            None => None,
+            Some(rule) => {
+                let condition = Condition {
+                    rule,
+                    settings: &settings,
+                    label,
+                };
+                match file.rows_where(&specs, &options, condition, &mut memory) {
+                    Ok(kept) => Some(kept),
+                    Err(NotKept::Cells {
+                        error: ReadError::Parquet(e),
+                        ..
+                    }) => {
+                        return Ok(parquet_refusal(e, label));
+                    }
+                    Err(e) => {
+                        return not_kept(e, &header, &specs, label, &mut memory, rows, None);
+                    }
+                }
+            }
+        };
+        // The columns of the condition alone stand after those that the call names.
+        let taken: Vec<usize> = (0..columns.map_or(specs.len(), |c| c.len())).collect();
+        specs.truncate(taken.len());
+        let (file, header) = match header.is_chosen() {
+            true => (file.only(&taken), header.only(&taken)),
+            false => (file, header),
+        };
+        let read = match &kept {
+            Some(kept) => file.read_kept_within(&specs, &options, &mut memory, kept),
+            None => file.read_within(&specs, &options, &mut memory),
+        };
         if let Err(ReadError::Parquet(e)) = read {
             return Ok(parquet_refusal(e, label));
         }
-        let rows = file.rows();
         drop(file);
+        let of_rows = kept
+            .as_ref()
+            .map_or(OfRows::Every, |k| OfRows::Kept(k, is_described(&declared)));
         outcome(
             &header,
             &specs,
@@ -103,6 +144,7 @@ fn read_parquet(
             profile,
             &mut memory,
             rows,
+            of_rows,
             None,
         )
     })
@@ -131,15 +173,18 @@ fn take_opened(file: &Robj) -> std::result::Result<Parquet, Robj> {
 /// @param label Character: The file as the call gave it, which a refusal names.
 /// @param columns Optional character: The columns to read, as `read_delimited()` takes
 ///   them.
+/// @param filter Optional `rule()`: The condition of the read, whose columns the open file
+///   holds after those of `columns`.
 /// @return List: `file`, an external pointer to the open file, which
 ///   `read_parquet()` takes; and `key`, the text of the key `r8`, or `NULL` for a
 ///   file without the key; or `refused` and `record` for a file that does not open.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn parquet_open(path: &str, label: &str, columns: Robj) -> Result<Robj> {
+fn parquet_open(path: &str, label: &str, columns: Robj, filter: Robj) -> Result<Robj> {
+    let rule = or_refused!(condition_of(&filter));
     Ok(
-        match Parquet::open_columns(path, chosen(&columns).as_deref()) {
+        match Parquet::open_for(path, chosen(&columns).as_deref(), rule.as_ref()) {
             Ok(p) => {
                 let key: Robj = p.key("r8").map_or_else(|| ().into(), Robj::from);
                 list!(

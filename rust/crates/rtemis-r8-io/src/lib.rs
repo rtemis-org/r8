@@ -21,6 +21,8 @@ pub mod descriptor;
 mod first_lines;
 pub mod format;
 mod header;
+#[cfg_attr(not(any(feature = "parquet", test)), expect(dead_code))]
+mod kept;
 mod load;
 pub mod memory;
 pub mod message;
@@ -52,8 +54,8 @@ pub use rtemis_r8::civil::Zone;
 pub use smart::Places;
 pub use stored::{Stored, number_text};
 pub use table::{
-    ReadTableOptions, TableStart, WriteTableOptions, read_table, read_table_start, unread_columns,
-    write_table,
+    Condition, KeptRows, NotKept, ReadTableOptions, TableStart, WriteTableOptions, read_table,
+    read_table_start, unread_columns, write_table,
 };
 pub use unread_forms::{UnreadForm, read_as_text, unread_forms};
 pub use write::{Cells, write};

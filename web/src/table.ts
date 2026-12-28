@@ -434,7 +434,7 @@ export class Table {
  * Refuses `undefined` and a number that is not finite, which JSON writes as `null`, a missing
  * value of r8.
  */
-function checkFinite(of: Expression | undefined, name: string): void {
+export function checkFinite(of: Expression | undefined, name: string): void {
   if (of === undefined) {
     throw new TypeError(
       `Every part of the ${name} must have a value, and one was left out.\n  Suggestion: look for JavaScript's \`undefined\` among the values that the page puts into it`,

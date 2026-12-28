@@ -1344,9 +1344,9 @@ pub const PARQUET_NAMED: usize = 10;
 /// R's test of an arrow field `f` that is true for every Arrow type outside
 /// the groups of `left_out`: `f$type$num_fields == 0L` leaves out a nested
 /// type, and `!inherits(f$type, c("Time32", "Time64"))` the classes of arrow's
-/// R package for a time, bytes (`Binary`, `LargeBinary`, `FixedSizeBinary`),
-/// and the null type (`Null`). None where a column of `left_out` is of
-/// [`super::ArrowType::Other`], which no test of its group selects.
+/// R package for a time and bytes (`Binary`, `LargeBinary`, `FixedSizeBinary`).
+/// None where a column of `left_out` is of [`super::ArrowType::Other`], which no test of
+/// its group selects.
 fn arrow_type_test(left_out: &[(String, super::ArrowType)]) -> Option<String> {
     use super::ArrowType;
     let has = |t: ArrowType| left_out.iter().any(|(_, a)| *a == t);
@@ -1363,9 +1363,6 @@ fn arrow_type_test(left_out: &[(String, super::ArrowType)]) -> Option<String> {
     }
     if has(ArrowType::Binary) {
         classes.extend(["Binary", "LargeBinary", "FixedSizeBinary"]);
-    }
-    if has(ArrowType::Null) {
-        classes.push("Null");
     }
     if !classes.is_empty() {
         let quoted: Vec<String> = classes.iter().map(|c| r_string(c)).collect();

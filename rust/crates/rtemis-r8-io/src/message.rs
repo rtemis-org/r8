@@ -5,7 +5,7 @@ use rtemis_r8::diagnostic::progress::Progress;
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::FieldType;
 use rtemis_r8::ir::Logic;
-use rtemis_r8::message::pluralize;
+use rtemis_r8::message::{group_digits, pluralize};
 use rtemis_r8::problem::Syntax;
 use rtemis_r8::report::field_of_report;
 use rtemis_r8::rules::Shown;
@@ -69,6 +69,49 @@ pub fn texts_missing(
         ))],
         ..Progress::TextsMissing.record(headline, None)
     }
+}
+
+/// The rows of a file that a read with a condition kept, read, and left out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RowsOfFile {
+    /// The rows of the result.
+    pub kept: u64,
+    /// The rows of the parts of the file that the bounds of their cells exclude, which the
+    /// read skipped.
+    pub skipped: u64,
+    /// The rows of the file.
+    pub of_file: u64,
+    /// Whether a descriptor states the cells of the file, which a read of some rows does
+    /// not compare with them.
+    pub is_described: bool,
+}
+
+/// The record `rows_read` of a read of the file `label` whose condition left rows out.
+///
+/// ```text
+/// `visits.parquet`: `filter` kept 1,204 of 14,500 rows. [rows_read]
+///     The read skipped 12,500 rows: ...
+/// ```
+pub fn rows_read(label: &str, rows: RowsOfFile) -> Diagnostic {
+    let headline = format!(
+        "`{}`: `filter` kept {} of {}.",
+        escape_controls(label),
+        group_digits(rows.kept),
+        pluralize(rows.of_file, "row", "rows"),
+    );
+    let mut lines = Vec::new();
+    if rows.skipped > 0 {
+        lines.push(format!(
+            "The read skipped {}: the file stores the lowest and the highest values of its columns, and they show that none of these rows meets the condition.",
+            pluralize(rows.skipped, "row", "rows")
+        ));
+    }
+    lines.push("Cells of the rows left out were not checked, apart from those that the condition reads, so a wrong cell there gives no error.".to_string());
+    if rows.is_described {
+        lines.push("The read did not check whether the cells changed after the file was written, since that takes every row.".to_string());
+    }
+    lines.push("To check every cell, read the file without `filter`.".to_string());
+    Progress::RowsRead.record_with(headline, &lines)
 }
 
 /// The line of a read that found `delimiter` between the cells of a CSV file

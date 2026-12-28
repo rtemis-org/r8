@@ -25,7 +25,7 @@ import type {
   WrittenDocument,
 } from "./documents.ts";
 import type { Answer, FunctionName, Question, StoredFile } from "./protocol.ts";
-import { type Asks, type ColumnArray, R8Error, Stopped, Table, arraysOf, placed } from "./table.ts";
+import { type Asks, type ColumnArray, type Expression, R8Error, Stopped, Table, arraysOf, checkFinite, placed } from "./table.ts";
 
 export {
   type ColumnArray,
@@ -407,6 +407,10 @@ export class Session {
    * With `columns`, the table has the columns named, in the order given, and no other column
    * is read, so that a column that r8 does not read refuses nothing where it is left out.
    *
+   * With `filter`, the table has the rows where the condition is true, which can read any
+   * column of the file. Of a Parquet file, the parts that cannot hold such a row are not read.
+   * The cells of the other rows are not checked, which a message of the table states.
+   *
    * With `levels`, for a file whose factors are stored as texts, these text columns are factors
    * with these levels in their order, and no descriptor is written. Where a column
    * holds a text that is none of its levels, the promise rejects with a message that names
@@ -416,17 +420,19 @@ export class Session {
     file: string,
     options: {
       columns?: string[];
+      filter?: Expression;
       descriptor?: string;
       levels?: Record<string, FactorLevels>;
     } = {},
   ): Promise<Table> {
+    if (options.filter !== undefined) checkFinite(options.filter, "condition `filter` of `open()`");
     const asked = JSON.stringify({ file, ...options });
     return this.#queued(() => this.#made({ call: "open", asked }));
   }
 
   /**
    * The columns of a file that the page added and that r8 does not read, each with the reason,
-   * such as `a nested group`: those that `columns` of `open()` has to leave out. It is empty
+   * such as `lists or records`: those that `columns` of `open()` has to leave out. It is empty
    * where the file reads whole. No cell is read.
    */
   unreadColumns(file: string): Promise<{ name: string; reason: string }[]> {

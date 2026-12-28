@@ -843,6 +843,7 @@ fn files(own: &mut Own) {
         [
             given("type", "The table type of the result; `NULL` infers the types of the columns."),
             typed("columns", strings()).or_null().described("The columns to read, by name; `NULL` reads every column."),
+            given("filter", "The condition of the rows to read, over any column of the file; `NULL` reads every row."),
             choice("infer_types", ["strict", "smart", "none"])
                 .described("How the columns without a declared type are read."),
             na_strings(),

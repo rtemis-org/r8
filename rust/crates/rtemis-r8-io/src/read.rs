@@ -17,6 +17,7 @@ use rtemis_r8::table::owned::{
 use rtemis_r8::zone;
 
 use crate::csv::{Cell, Csv, Malformed};
+use crate::kept::RowsKept;
 use crate::memory::{self as need, Layout};
 use crate::smart::{self, Decider, Places};
 use crate::stored::Stored;
@@ -1611,6 +1612,10 @@ struct Reading<'s> {
     texts: Option<TextBuilder>,
     /// The bound of the rows, from which each column is reserved.
     rows: usize,
+    /// The rows that the read keeps, where the column reads others too, on which its
+    /// kind depends. What the read states of its cells leaves the others out, and so
+    /// does the column once it has its kind.
+    of_rows: Option<&'s RowsKept>,
     /// An allocation that the allocator refused, which ends the read.
     failed: Option<MemoryRefusal>,
 }
@@ -1697,6 +1702,7 @@ impl<'s> Reading<'s> {
                 false => None,
             },
             rows,
+            of_rows: None,
             failed: None,
         })
     }
@@ -1706,6 +1712,12 @@ impl<'s> Reading<'s> {
     fn fail(&mut self, e: MemoryRefusal) {
         self.failed.get_or_insert(e);
         self.active = false;
+    }
+
+    /// Whether the read keeps the row `row`, whose cell it then states.
+    #[inline]
+    fn is_kept(&self, row: u64) -> bool {
+        self.of_rows.is_none_or(|kept| kept.holds(row))
     }
 
     /// The column whose kind the samples decided: `sampled` cells, of which `fits`
@@ -1818,9 +1830,7 @@ impl<'s> Reading<'s> {
                 && (t.is_empty() || t == "NA")
                 && !self.spec.missing_here.iter().any(|m| m == t);
             if !t.is_empty() {
-                let c = &mut self.codes[code];
-                c.0 += 1;
-                c.1 = c.1.min(row);
+                self.count_code(code, row);
             }
             self.cells.push_missing();
             return t.is_empty();
@@ -1831,8 +1841,7 @@ impl<'s> Reading<'s> {
                 self.widen_to_double();
             }
             if self.cells.push_scalar(v, &self.levels) {
-                self.recoded[k] += 1;
-                self.recoded_first[k] = self.recoded_first[k].min(row);
+                self.count_recoded(k, row);
                 self.considered += 1;
                 self.fits += 1;
                 return false;
@@ -1897,8 +1906,10 @@ impl<'s> Reading<'s> {
             self.cells.push_missing();
             return false;
         } else if !text::has_digit(t) {
-            let e = self.residues.entry(t.to_string()).or_insert((0, row));
-            e.0 += 1;
+            if self.is_kept(row) {
+                let e = self.residues.entry(t.to_string()).or_insert((0, row));
+                e.0 += 1;
+            }
             self.cells.push_missing();
             return false;
         }
@@ -1949,8 +1960,10 @@ impl<'s> Reading<'s> {
             }
             _ => return false,
         };
-        let e = self.limits.entry(t.to_string()).or_insert((scalar, 0, row));
-        e.1 += 1;
+        if self.is_kept(row) {
+            let e = self.limits.entry(t.to_string()).or_insert((scalar, 0, row));
+            e.1 += 1;
+        }
         true
     }
 
@@ -1970,6 +1983,23 @@ impl<'s> Reading<'s> {
         }
     }
 
+    /// Counts the cell at `row`, which holds the missing code at `code`.
+    fn count_code(&mut self, code: usize, row: u64) {
+        if self.is_kept(row) {
+            let c = &mut self.codes[code];
+            c.0 += 1;
+            c.1 = c.1.min(row);
+        }
+    }
+
+    /// Counts the cell at `row`, which holds the text at `k` of `recode`.
+    fn count_recoded(&mut self, k: usize, row: u64) {
+        if self.is_kept(row) {
+            self.recoded[k] += 1;
+            self.recoded_first[k] = self.recoded_first[k].min(row);
+        }
+    }
+
     /// Reads a stored cell. A typed value that is not of the column's kind exactly is
     /// read by its text, as `recode` names it, or does not read.
     fn stored_cell(&mut self, s: &Stored<'_>, row: u64, limit: usize) {
@@ -1982,9 +2012,7 @@ impl<'s> Reading<'s> {
             _ => {}
         }
         if let Some(code) = self.typed_code(s) {
-            let c = &mut self.codes[code];
-            c.0 += 1;
-            c.1 = c.1.min(row);
+            self.count_code(code, row);
             self.cells.push_missing();
             return self.keep(false, &s.text().unwrap_or_default());
         }
@@ -2001,8 +2029,7 @@ impl<'s> Reading<'s> {
         if let Some(k) = self.spec.recode.iter().position(|(from, _)| *from == *t)
             && self.cells.push_scalar(&self.spec.recode[k].1, &self.levels)
         {
-            self.recoded[k] += 1;
-            self.recoded_first[k] = self.recoded_first[k].min(row);
+            self.count_recoded(k, row);
             return self.keep(false, &t);
         }
         self.cells.push_missing();
@@ -2119,6 +2146,9 @@ impl<'s> Reading<'s> {
     }
 
     fn unreadable(&mut self, t: &str, row: u64, limit: usize) {
+        if !self.is_kept(row) {
+            return;
+        }
         if self.unread_cells.len() < limit {
             self.unread_cells.push((row, t.to_string()));
         }
@@ -2273,6 +2303,14 @@ fn finish_column(
     {
         cells = factor_of_texts(x, ordered);
     }
+    // The column has its kind and its levels from every cell, and gives the rows kept.
+    let taken: Option<Vec<u32>> = c.of_rows.map(|kept| {
+        let place = |r| u32::try_from(r).expect("a file of at most 2^31 - 1 rows");
+        kept.rows().map(place).collect()
+    });
+    if let Some(rows) = &taken {
+        cells = cells_of_rows(&cells, rows)?;
+    }
     if options.profile {
         let how = if c.spec.declared {
             TypeBasis::Declared
@@ -2313,10 +2351,25 @@ fn finish_column(
         });
     }
     if let Some(texts) = c.texts {
-        out.texts.push((k, texts.finish()?));
+        let texts = match &taken {
+            None => texts.finish()?,
+            Some(rows) => match cells_of_rows(&OwnedColumn::Character(texts.finish()?), rows)? {
+                OwnedColumn::Character(texts) => texts,
+                _ => unreachable!("the rows of a column of text"),
+            },
+        };
+        out.texts.push((k, texts));
     }
     out.columns.push(cells);
     Ok(())
+}
+
+/// The cells of `cells` at `rows`.
+fn cells_of_rows(cells: &OwnedColumn, rows: &[u32]) -> Result<OwnedColumn, MemoryRefusal> {
+    cells.take(rows).map_err(|e| match e.into() {
+        TableError::Memory(e) => e,
+        e => panic!("the rows of a column: {e:?}"),
+    })
 }
 
 /// The cells of a column that the core stores as `i32`: logicals, integers,
@@ -2482,15 +2535,21 @@ where
             cells,
         })
     };
-    read_stored_columns(specs, rows, given, options)
+    read_stored_columns(specs, rows, None, given, options)
 }
 
 /// The stored cells of a column, as [`read_stored_columns()`] reads them.
 pub(crate) trait StoredColumn {
     /// The kind of the column, which it has without a cell.
     fn kind(&self) -> Kind;
-    /// The cells, the same each time.
+    /// The cells that it holds, the same each time.
     fn cells(&self) -> impl Iterator<Item = Stored<'_>>;
+    /// The row of each cell of [`StoredColumn::cells()`], and whether these are every row
+    /// of the column. A column that holds some of its rows has the kind
+    /// [`StoredColumn::kind()`] whatever its other cells are.
+    fn rows(&self) -> (impl Iterator<Item = u64>, bool) {
+        (0.., true)
+    }
 }
 
 /// A column of the caller of [`read_stored()`].
@@ -2518,11 +2577,16 @@ where
     }
 }
 
-/// [`read_stored()`] over the columns that `column` gives in order. A column is asked for
-/// once, and freed once its cells are read, before the next one is asked for.
+/// [`read_stored()`] over the columns that `column` gives in order, with the rows `kept`
+/// alone where it is given: the result is the read of the `rows` rows of the file, cut to
+/// those rows, each column with the kind, the levels, and the zone that every cell gives
+/// it. A cell of another row that does not read, or that is replaced, is left out of what
+/// the read states, and the rows that it states are those of the file. A column is asked
+/// for once, and freed once its cells are read, before the next one is asked for.
 pub(crate) fn read_stored_columns<C: StoredColumn>(
     specs: &[ColumnSpec],
     rows: u64,
+    kept: Option<&RowsKept>,
     mut column: impl FnMut(usize) -> Result<C, ReadError>,
     options: &ReadOptions,
 ) -> Result<ColumnsRead, ReadError> {
@@ -2531,20 +2595,26 @@ pub(crate) fn read_stored_columns<C: StoredColumn>(
     }
     let places = smart::sample_places(rows, options.every_cell);
     let mut out = ColumnsRead {
-        rows,
+        rows: kept.map_or(rows, RowsKept::count),
         ..ColumnsRead::default()
     };
     for (k, spec) in specs.iter().enumerate() {
-        read_stored_column(spec, k, &column(k)?, &places, options, &mut out)?;
+        read_stored_column(spec, k, &column(k)?, rows, kept, &places, options, &mut out)?;
     }
     out.whole()
 }
 
-/// Adds the column `k` of `stored`, read as `spec` states, to `out`.
+/// Adds the column `k` of `stored`, of a file of `rows` rows, read as `spec` states, to
+/// `out`, with the rows `kept` alone where it is given. A column that holds every row
+/// reads every cell, which its kind may depend on, and then gives those rows; one that
+/// holds some of its rows reads the cells of the rows kept.
+#[expect(clippy::too_many_arguments)]
 fn read_stored_column(
     spec: &ColumnSpec,
     k: usize,
     stored: &impl StoredColumn,
+    rows: u64,
+    kept: Option<&RowsKept>,
     places: &Option<Vec<(u64, u64)>>,
     options: &ReadOptions,
     out: &mut ColumnsRead,
@@ -2577,21 +2647,24 @@ fn read_stored_column(
         }));
     }
     let (spec, [decision]) = (&specs[0], decision);
-    // The column reserved once for the rows.
-    let mut c = Reading::new(
-        spec,
-        options,
-        usize::try_from(out.rows).unwrap_or(usize::MAX),
-    )?;
+    let is_every_row = stored.rows().1;
+    // The column reserved once for the rows that it reads.
+    let reads = if is_every_row { rows } else { out.rows };
+    let mut c = Reading::new(spec, options, usize::try_from(reads).unwrap_or(usize::MAX))?;
+    c.of_rows = kept.filter(|_| is_every_row);
     if let Some((_, sampled, fits, marked)) = decision {
         c.set_decided(sampled, fits, marked);
     }
     // A column that no type declares keeps a stored kind other than text.
     c.kept = !spec.declared && kind != Kind::Text;
     let pass = |c: &mut Reading<'_>, stops: bool| {
-        for (row, s) in stored.cells().enumerate() {
+        let is_read = |row: u64| is_every_row || kept.is_none_or(|kept| kept.holds(row));
+        for (row, s) in stored.rows().0.zip(stored.cells()) {
             progress::tick();
-            c.stored_cell(&s, row as u64, options.limit);
+            if !is_read(row) {
+                continue;
+            }
+            c.stored_cell(&s, row, options.limit);
             if stops && !c.active {
                 break;
             }
@@ -2610,7 +2683,11 @@ fn read_stored_column(
             pass(&mut c, true);
         }
     } else {
-        c.infer(stored.cells(), &kind);
+        match is_every_row {
+            true => c.infer(stored.cells(), &kind),
+            // The kind follows from the column's type and its statistics.
+            false => c.infer(std::iter::empty(), &kind),
+        }
         if c.failed.is_none() {
             pass(&mut c, false);
         }
@@ -2699,7 +2776,24 @@ impl Csv<'_> {
         specs: &[ColumnSpec],
         options: &ReadOptions,
     ) -> Result<ColumnsRead, ReadError> {
-        self.read_cells(specs, options)?.whole()
+        self.read_rows(specs, options, None)
+    }
+
+    /// [`Csv::read()`] of the rows `kept` alone, where it is given: the whole read cut to
+    /// those rows. Every cell of a column decides its kind, so each row is read, and a cell
+    /// of another row that does not read refuses nothing. The rows of a message are those of
+    /// the file.
+    ///
+    /// # Panics
+    ///
+    /// Where `kept` is of a file of another number of rows.
+    pub(crate) fn read_rows(
+        &self,
+        specs: &[ColumnSpec],
+        options: &ReadOptions,
+        kept: Option<&RowsKept>,
+    ) -> Result<ColumnsRead, ReadError> {
+        self.read_cells(specs, options, kept)?.whole()
     }
 
     /// The cells that read, beside what the read states of the others.
@@ -2707,6 +2801,7 @@ impl Csv<'_> {
         &self,
         specs: &[ColumnSpec],
         options: &ReadOptions,
+        kept: Option<&RowsKept>,
     ) -> Result<ColumnsRead, ReadError> {
         assert_eq!(specs.len(), self.header().len(), "one column for each name");
         let mut out = ColumnsRead::default();
@@ -2737,6 +2832,7 @@ impl Csv<'_> {
             .map(|s| Reading::new(s, options, rows))
             .collect::<Result<_, _>>()?;
         for (c, d) in columns.iter_mut().zip(&decisions) {
+            c.of_rows = kept;
             if let Some((_, sampled, fits, marked)) = d {
                 c.set_decided(*sampled, *fits, *marked);
             }
@@ -2771,6 +2867,10 @@ impl Csv<'_> {
             if let Some(e) = columns.iter_mut().find_map(|c| c.failed.take()) {
                 return Err(e.into());
             }
+        }
+        if let Some(kept) = kept {
+            assert_eq!(kept.of_file(), out.rows, "the rows of the file");
+            out.rows = kept.count();
         }
         finish(columns, options, &mut out)?;
         Ok(out)

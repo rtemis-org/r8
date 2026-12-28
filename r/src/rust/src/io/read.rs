@@ -7,19 +7,19 @@ use std::path::Path;
 use extendr_api::Result;
 use extendr_api::prelude::*;
 use rtemis_r8::canonical::{date_text, datetime_text};
-use rtemis_r8::ir::FieldType;
+use rtemis_r8::ir::{FieldType, Logic};
 use rtemis_r8::memory::MemoryLimit;
 use rtemis_r8::metadata::ColumnKind;
-use rtemis_r8::table::owned::OwnedColumn;
+use rtemis_r8::table::owned::{OwnedColumn, Settings};
 use rtemis_r8_io::arguments::{
     Held, InferTypes, NamedColumns, column_not_read, is_read, keep_text_refusal,
     recode_not_admitted, recode_value, recoded_type, text_column_exists, unknown_column,
 };
 use rtemis_r8_io::memory::{Layout, MemoryRefused, ReadMemory, Source};
 use rtemis_r8_io::{
-    Categoricals, ColumnSpec, ColumnsRead, Csv, Encoding, Header, Kind, Limits, NotLoaded, Placed,
-    ReadError, ReadOptions, Replacement, Scalar, StatedForm, TextForm, Zone, decode, load_bytes,
-    number_text, read_stored, text_form,
+    Categoricals, ColumnSpec, ColumnsRead, Condition, Csv, Encoding, Header, KeptRows, Kind,
+    Limits, NotKept, NotLoaded, Placed, ReadError, ReadOptions, Replacement, Scalar, StatedForm,
+    TextForm, Zone, decode, load_bytes, number_text, read_stored, text_form,
 };
 
 use super::declared::Declaring;
@@ -232,6 +232,7 @@ pub(super) fn outcome(
     profile: bool,
     memory: &mut ReadMemory,
     rows: u64,
+    of_rows: OfRows<'_>,
     form: Option<TextForm>,
 ) -> Result<Robj> {
     let header = of.names();
@@ -282,7 +283,73 @@ pub(super) fn outcome(
     let share = memory
         .share()
         .map(|m| crate::diagnostic::record_r(&m.record(&rtemis_r8::problem::RSyntax)));
-    read_to_list(of, specs, read, profile, share, form)
+    read_to_list(of, specs, read, profile, share, (label, of_rows, form))
+}
+
+/// The rows of a file whose cells a read gives.
+#[derive(Clone, Copy)]
+pub(super) enum OfRows<'a> {
+    /// Every row.
+    Every,
+    /// Those that a condition keeps, and whether a descriptor states the cells of the file.
+    Kept(&'a KeptRows, bool),
+}
+
+/// The condition of the argument `filter`, `None` for `NULL`, or its refusal.
+pub(super) fn condition_of(filter: &Robj) -> std::result::Result<Option<Logic>, Robj> {
+    if filter.is_null() {
+        return Ok(None);
+    }
+    let rule = crate::table::condition(filter, "filter");
+    rule.map(Some).map_err(|d| record_refusal("argument", &d))
+}
+
+/// Whether `declared`, the declared columns of a read, are those of a descriptor.
+pub(super) fn is_described(declared: &Robj) -> bool {
+    matches!(Declaring::of(declared), Declaring::Descriptor(_))
+}
+
+/// The settings under which a condition is taken, with the setting `memory_limit` as
+/// `limit_of()` reads it.
+pub(super) fn settings_of(memory_limit: &Robj) -> Settings {
+    Settings::default()
+        .with_memory_limit(limit_of(memory_limit))
+        .with_threads(crate::table::call_threads_now())
+}
+
+/// What R gets where a condition gives no rows: its refusal, or the cells of its columns that
+/// did not read, as `outcome()` gives them.
+pub(super) fn not_kept(
+    e: NotKept,
+    of: &Header,
+    specs: &[ColumnSpec],
+    label: &str,
+    memory: &mut ReadMemory,
+    rows: u64,
+    form: Option<TextForm>,
+) -> Result<Robj> {
+    match e {
+        NotKept::Cells { columns, error } => {
+            let specs: Vec<ColumnSpec> = columns.iter().map(|&k| specs[k].clone()).collect();
+            let (of, read) = (of.only(&columns), Err(error));
+            outcome(
+                &of,
+                &specs,
+                read,
+                label,
+                false,
+                memory,
+                rows,
+                OfRows::Every,
+                form,
+            )
+        }
+        NotKept::Memory(r) => Ok(memory_refusal(&r)),
+        NotKept::Refused(e) => Ok(record_refusal(
+            "filter",
+            &e.diagnostic(&rtemis_r8::problem::RSyntax),
+        )),
+    }
 }
 
 /// The names of the columns that a read takes, `None` for `NULL`, every column.
@@ -295,6 +362,8 @@ pub(super) fn chosen(columns: &Robj) -> Option<Vec<String>> {
 /// @param path Character: The file, decompressed where it is a gzip stream.
 /// @param columns Optional character: The columns to read, by name, each once, in the
 ///   order of the result; `NULL` reads every column.
+/// @param filter Optional `rule()`: The condition of the rows to read, over any column of
+///   the file; `NULL` reads every row.
 /// @param delimiter Optional integer: The byte between two cells; `NULL` finds it from
 ///   the first lines (`rtemis_r8_io::text_form()`), and a line of `inference` states it.
 /// @param header Optional logical: Whether the first line holds the names of the columns;
@@ -339,6 +408,7 @@ pub(super) fn chosen(columns: &Robj) -> Option<Vec<String>> {
 fn read_delimited(
     path: &str,
     columns: Robj,
+    filter: Robj,
     delimiter: Option<i32>,
     header: Option<bool>,
     encoding: &str,
@@ -370,6 +440,7 @@ fn read_delimited(
             na_quoted
         ));
         let undeclared = or_refused!(undeclared_kind(infer_types, &options, Source::File));
+        let rule = or_refused!(condition_of(&filter));
         let mut memory = ReadMemory::new(limit_of(&memory_limit), caller, label, Source::File);
         let encoding = Encoding::from_name(encoding).unwrap_or_default();
         let loaded = load_bytes(Path::new(path), label, encoding, &mut memory);
@@ -403,6 +474,7 @@ fn read_delimited(
         let by_column = [&na_strings_in, &recode_in, &limits_in].map(named_elements);
         let mut given = non_na_strings(&columns);
         given.extend(non_na_strings(&keep_text_in));
+        given.extend(rule.as_ref().map_or_else(Vec::new, rtemis_r8::rules::reads));
         given.extend(by_column.into_iter().flatten().map(|(name, _)| name));
         let codes = non_na_strings(&na_strings);
         let stated = StatedForm {
@@ -421,8 +493,9 @@ fn read_delimited(
             Ok(c) => c,
             Err(e) => return Ok(unreadable(label, e.to_string(), false)),
         };
-        let csv = match chosen(&columns) {
-            Some(columns) => match csv.choose(&columns) {
+        let columns = chosen(&columns);
+        let csv = match &columns {
+            Some(columns) => match csv.choose_for(columns, rule.as_ref()) {
                 Ok(c) => c,
                 Err(r) => return Ok(argument_record(&*r)),
             },
@@ -432,7 +505,7 @@ fn read_delimited(
         if let Some(r) = header_refusal(header.names(), label) {
             return Ok(r);
         }
-        let specs = or_refused!(column_specs(
+        let mut specs = or_refused!(column_specs(
             header.names(),
             &declared,
             &undeclared,
@@ -444,17 +517,49 @@ fn read_delimited(
             &keep_text_in,
             open
         ));
-        // The columns' need, from the bound of the rows, before they are built.
         let rows = csv.rows_bound();
+        let settings = settings_of(&memory_limit);
+        let kept = match &rule {
+            None => None,
+            Some(rule) => {
+                let condition = Condition {
+                    rule,
+                    settings: &settings,
+                    label,
+                };
+                let kept = csv.rows_where(&specs, &options, condition, held_bytes, &mut memory);
+                match kept {
+                    Ok(kept) => Some(kept),
+                    Err(e) => {
+                        let form = Some(form);
+                        return not_kept(e, &header, &specs, label, &mut memory, rows, form);
+                    }
+                }
+            }
+        };
+        // The columns of the condition alone stand after those that the call names.
+        let taken: Vec<usize> = (0..columns.map_or(specs.len(), |c| c.len())).collect();
+        specs.truncate(taken.len());
+        let (csv, header) = match header.is_chosen() {
+            true => (csv.only(&taken), header.only(&taken)),
+            false => (csv, header),
+        };
+        // The columns' need, from the bound of the rows, before they are built.
         let columns_need = csv.need(&specs, held_bytes);
         if let Err(r) = memory.admit(&columns_need, rows, specs.len() as u64) {
             return Ok(memory_refusal(&r));
         }
-        let read = csv.read(&specs, &options);
+        let read = match &kept {
+            Some(kept) => csv.read_kept(&specs, &options, kept),
+            None => csv.read(&specs, &options),
+        };
         // The text is freed before R's vectors are built.
         drop(csv);
         drop(owned);
         drop(held);
+        let of_rows = kept
+            .as_ref()
+            .map_or(OfRows::Every, |k| OfRows::Kept(k, is_described(&declared)));
         outcome(
             &header,
             &specs,
@@ -463,6 +568,7 @@ fn read_delimited(
             profile,
             &mut memory,
             rows,
+            of_rows,
             Some(form),
         )
     })
@@ -599,6 +705,7 @@ fn read_vectors(
             profile,
             &mut memory,
             rows as u64,
+            OfRows::Every,
             None,
         )
     })
@@ -606,9 +713,11 @@ fn read_vectors(
 
 /// What was read, as R's vectors; with `types`, the record of each column's type
 /// ([`ColumnsRead::column_type`], `rtemis_r8::record::encode_column_types()`), where
-/// `profile` is set, and `NULL` otherwise; and `memory`, the record of the
-/// message `memory_share`, or `NULL`. `inference` begins with what `form` states of a delimited
-/// text. Each column of the read is freed once
+/// `profile` is set, and `NULL` otherwise; with `rows_of`, the rows of the file where a
+/// condition left some of them out, `rows_kept`, an external pointer to the rows kept, which
+/// `errors_of_file()` takes, and `kept`, the records of the condition's messages; and
+/// `memory`, the record of the message `memory_share`, or `NULL`. `inference` begins with what
+/// `form` states of a delimited text. Each column of the read is freed once
 /// its vector is built, as `ColumnsRead::result_need()` counts.
 fn read_to_list(
     of_file: &Header,
@@ -616,7 +725,7 @@ fn read_to_list(
     mut read: ColumnsRead,
     profile: bool,
     memory: Option<List>,
-    form: Option<TextForm>,
+    (label, of_rows, form): (&str, OfRows<'_>, Option<TextForm>),
 ) -> Result<Robj> {
     let header = of_file.names();
     let row = |r: u64| r as i32 + 1;
@@ -838,8 +947,31 @@ fn read_to_list(
         true => of_file.of_file().to_vec().into(),
         false => ().into(),
     };
+    let (rows_of, rows_kept, kept) = match of_rows {
+        OfRows::Kept(k, is_described) => {
+            let messages = [
+                k.rows_missing().map(|note| note.record(&s)),
+                k.rows_read(label, is_described),
+            ];
+            let messages = messages.iter().flatten().map(crate::diagnostic::record_r);
+            let messages: Vec<List> = messages.collect();
+            let rows_of: Robj = match k.is_every() {
+                true => ().into(),
+                false => (k.of_file() as f64).into(),
+            };
+            let rows_kept: Robj = match k.is_every() {
+                true => ().into(),
+                false => ExternalPtr::new(k.clone()).into(),
+            };
+            (rows_of, rows_kept, List::from_values(messages))
+        }
+        OfRows::Every => (().into(), ().into(), List::new(0)),
+    };
     Ok(list!(
         rows = read.rows as i32,
+        rows_of = rows_of,
+        kept = kept,
+        rows_kept = rows_kept,
         of_file = of_file,
         columns = columns,
         unread = unread,
@@ -920,9 +1052,23 @@ fn value_text(v: &Scalar) -> String {
     }
 }
 
+/// The problems of a table of some rows of a file, each at its row of the file.
+///
+/// @param errors What `r8_check_object()` gives as `errors`.
+/// @param rows_kept External pointer: The rows of the table, which a read gives as
+///   `rows_kept`.
+/// @return `errors`, with the rows of the file.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn errors_of_file(errors: Robj, rows_kept: ExternalPtr<KeptRows>) -> Robj {
+    crate::value_errors::with_rows(&errors, &|k| rows_kept.row(k))
+}
+
 extendr_module! {
     mod read;
     fn read_delimited;
     fn read_vectors;
+    fn errors_of_file;
     fn table_columns_read;
 }

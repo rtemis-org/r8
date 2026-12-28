@@ -102,9 +102,9 @@ r8> read_table("nested.parquet")
 `nested.parquet` holds 3 columns that R8 does not read, and 2 that it reads. [file_unreadable]
     read_table("nested.parquet")
                ^^^^^^^^^^^^^^^^
-  `s`   a nested group
-  `l`   a nested group
-  `ts`  INT96
+  `s`   lists or records
+  `l`   lists or records
+  `ts`  date-times in the old INT96 form
   Suggestion: read_table("nested.parquet", columns = [id, x]) reads the other columns
 r8> read_table("nested.parquet", columns = ["id", "x"])
 <raven table> 2 rows × 2 columns

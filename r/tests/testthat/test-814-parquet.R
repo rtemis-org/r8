@@ -141,9 +141,9 @@ test_that("what a Parquet file cannot hold, and the arguments of CSV, are refuse
   )
   m <- conditionMessage(e)
   for (line in c(
-    "`s`   a nested group",
-    "`l`   a nested group",
-    "`ts`  INT96"
+    "`s`   lists or records",
+    "`l`   lists or records",
+    "`ts`  date-times in the old INT96 form"
   )) {
     expect_match(m, line, fixed = TRUE)
   }
@@ -192,6 +192,23 @@ test_that("what a Parquet file cannot hold, and the arguments of CSV, are refuse
   )
 })
 
+test_that("a column of Arrow's type Null and one of 16-bit floats read", {
+  x <- r8read_table(fixture("pandas_null_half.parquet"), verbosity = 0L)
+  expect_identical(x$none, rep(NA, 4L))
+  expect_identical(x$half, c(2^-24, NA, 0.0999755859375, -65504))
+})
+
+test_that("the call that the refusal of unread columns gives runs as written", {
+  for (name in c("arrow_unread.parquet", "duck_nested.parquet")) {
+    e <- expect_error(r8read_table(fixture(name)), class = "r8_file_error")
+    text <- conditionMessage(e)
+    code <- "r8read_table\\(.*\\)(?= reads the other columns)"
+    code <- regmatches(text, regexpr(code, text, perl = TRUE))
+    x <- suppressMessages(eval(parse(text = code)))
+    expect_gt(length(names(x)), 0L)
+  }
+})
+
 test_that("`columns` reads some columns of a file, in the order given", {
   f <- fixture("arrow_unread.parquet")
   x <- r8read_table(f, columns = c("x", "id"), verbosity = 0L)
@@ -202,7 +219,11 @@ test_that("`columns` reads some columns of a file, in the order given", {
     "`columns` names 1 column of",
     "r8_file_error"
   )
-  expect_match(conditionMessage(e), "`ts`  INT96", fixed = TRUE)
+  expect_match(
+    conditionMessage(e),
+    "`ts`  date-times in the old INT96 form",
+    fixed = TRUE
+  )
 
   g <- file_of("id,crp,,crp,n", "a,x,1,2,3", "b,NA,1,2,4")
   y <- r8read_table(g, columns = c("n", "id"), verbosity = 0L)

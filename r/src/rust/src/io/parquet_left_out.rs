@@ -31,6 +31,7 @@ fn refusal(label: &str) -> Robj {
 fn read_parquet(
     _file: Robj,
     _columns: Robj,
+    _filter: Robj,
     _declared: Robj,
     _infer_types: Robj,
     _na_strings: Robj,
@@ -56,7 +57,7 @@ fn read_parquet(
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn parquet_open(_path: &str, label: &str, _columns: Robj) -> Robj {
+fn parquet_open(_path: &str, label: &str, _columns: Robj, _filter: Robj) -> Robj {
     refusal(label)
 }
 

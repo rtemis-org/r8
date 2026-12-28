@@ -27,8 +27,9 @@ pub struct TableStart {
 /// whole is refused. A last line that `size` cuts is left out. The types of a CSV or TSV
 /// file without a descriptor are those of the lines that end within the start, so that a
 /// later cell can give a column another type, and an open factor holds no levels of the
-/// later cells. The refusals are those of [`read_table()`] that the start shows. How many
-/// rows the file has is unknown: `table` has none.
+/// later cells. The condition of [`ReadTableOptions::filter()`] is not read. The refusals
+/// are those of [`read_table()`] that the start shows. How many rows the file has is
+/// unknown: `table` has none.
 ///
 /// ```
 /// use rtemis_r8_io::{ReadTableOptions, read_table_start};
@@ -49,6 +50,11 @@ pub fn read_table_start(
     size: usize,
 ) -> Result<TableStart, Error> {
     let label = path.as_ref().display().to_string();
+    // A condition changes no column, and the table has no row that it could leave out.
+    let options = &ReadTableOptions {
+        filter: None,
+        ..options.clone()
+    };
     let call = Call {
         path: path.as_ref(),
         label: &label,
@@ -97,12 +103,15 @@ impl Call<'_> {
                 let specs = self.specs(csv.columns(), by.as_ref())?;
                 if by.is_some() {
                     let read = ColumnsRead::default();
-                    return Ok((self.whole(csv.columns().clone(), specs, read, by)?, false));
+                    return Ok((
+                        self.without_filter(csv.columns().clone(), specs, read, by)?,
+                        false,
+                    ));
                 }
                 let header = csv.columns().clone();
                 let read = csv.read(&specs, &self.reading(Format::Csv, None, &options));
                 let read = read.map_err(|e| self.unreadable(e, false))?;
-                Ok((self.whole(header, specs, read, by)?, !is_whole))
+                Ok((self.without_filter(header, specs, read, by)?, !is_whole))
             }
             FileForm::Parquet => self.no_cells(&options),
         }
@@ -123,12 +132,31 @@ impl Call<'_> {
             .read_no_rows(&specs, options)
             .map_err(|e| self.unreadable(e, false))?;
         let is_guessed = by.is_none();
-        Ok((self.whole(header, specs, read, by)?, is_guessed))
+        Ok((self.without_filter(header, specs, read, by)?, is_guessed))
     }
 
     #[cfg(not(feature = "parquet"))]
     fn no_cells(&self, _: &ReadOptions) -> Result<(Cells, bool), Worded> {
         let file = self.label.to_string();
         Err(Worded::condition(FileState::ParquetLeftOut { file }))
+    }
+
+    /// The cells `read` of a read without a condition.
+    fn without_filter(
+        &self,
+        header: Header,
+        specs: Vec<ColumnSpec>,
+        read: ColumnsRead,
+        described: Option<By>,
+    ) -> Result<Cells, Worded> {
+        whole(self.label, header.names(), &specs, &read)?;
+        Ok(Cells {
+            header,
+            specs,
+            read,
+            described,
+            filtered: None,
+            form: None,
+        })
     }
 }

@@ -801,6 +801,7 @@ pub static ENTRIES: &[Entry] = &[
     record("file_written", Progress, Severity::Info),
     record("types_inferred", Progress, Severity::Info),
     record("texts_missing", Progress, Severity::Info),
+    record("rows_read", Progress, Severity::Info),
     record("delimiter_found", Progress, Severity::Info),
     record("header_only", Progress, Severity::Info),
     record("read_as_text", Progress, Severity::Info),

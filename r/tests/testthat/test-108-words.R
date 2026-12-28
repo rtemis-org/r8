@@ -399,6 +399,7 @@ table_calls <- expression(
     type = type_table(columns = list(a = type_double())),
     verbosity = 0L
   ),
+  R8::r8read_table(csv, filter = rule(a > 0), verbosity = 0L),
   R8::r8check_file(csv, type_table(columns = list(a = type_double())))
 )
 plain_calls <- expression(

@@ -49,6 +49,17 @@ pub(crate) fn value_errors_with(errors: &[ValueError], closing: Vec<SiteSuggesti
     r
 }
 
+/// `(x, row) -> Robj`: the problems of `x`, of [`value_errors_with()`], in which each row
+/// `k` of a table is the row `row(k)`, both from 0.
+pub(crate) fn with_rows(x: &Robj, row: &dyn Fn(u64) -> u64) -> Robj {
+    let Ok(held) = <&ExternalPtr<ValueErrors>>::try_from(x) else {
+        return x.clone();
+    };
+    let mut errors = held.errors.clone();
+    errors.iter_mut().for_each(|e| e.map_rows(row));
+    value_errors_with(&errors, held.closing.clone())
+}
+
 /// `Robj -> Vec<SiteSuggestion>`: the suggestions of the site that `x`, of
 /// [`value_errors_with()`], holds; none for any other object.
 pub(crate) fn site_suggestions_of(x: &Robj) -> Vec<SiteSuggestion> {

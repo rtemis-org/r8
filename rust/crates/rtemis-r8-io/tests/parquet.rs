@@ -141,6 +141,45 @@ fn a_clock_reading_is_an_instant_of_the_zone() {
     );
 }
 
+/// A column of Arrow's type Null is that of a CSV column without a value, a logical one,
+/// and a 16-bit float is the double of its value.
+#[test]
+fn a_column_of_nulls_and_one_of_half_floats_read() {
+    let path = fixture("pandas_null_half.parquet");
+    let c = inferred(&path);
+    assert_eq!(*column(&c, "id"), Column::Integer(vec![1, 2, 3, 4].into()));
+    assert_eq!(*column(&c, "none"), logical(vec![NA; 4]));
+    // The least subnormal, a value that 10 bits round, and the greatest.
+    let halves = [
+        Some(2f64.powi(-24)),
+        None,
+        Some(0.0999755859375),
+        Some(-65504.0),
+    ];
+    assert_eq!(doubles(column(&c, "half")), halves);
+    let kind = |h: &str| match h {
+        "none" => Kind::Date,
+        _ => Kind::Infer,
+    };
+    let (h, r) = read_as(&path, kind, &ReadOptions::default());
+    let none = h.iter().position(|n| n == "none").unwrap();
+    assert_eq!(r.columns[none], Column::Date(vec![NA; 4].into()));
+}
+
+/// The columns that a refusal suggests to read are read by the call that it gives.
+#[test]
+fn the_columns_that_a_refusal_suggests_read() {
+    let path = fixture("arrow_unread.parquet");
+    let Err(ParquetError::Columns(c)) = Parquet::open(&path) else {
+        panic!("the file opens");
+    };
+    assert_eq!(c.read, ["id", "x"]);
+    let p = Parquet::open_columns(&path, Some(&c.read)).unwrap();
+    let specs = vec![ColumnSpec::new(Kind::Infer); 2];
+    let read = p.read(&specs, &ReadOptions::default()).unwrap();
+    assert_eq!(read.columns.len(), 2);
+}
+
 /// A file that holds columns that R8 does not read is refused as it opens,
 /// with every such column, its form, and the Arrow type that a reader through
 /// Arrow gives it, and the number of those that read.
@@ -162,9 +201,13 @@ fn a_file_with_columns_without_an_r8_kind_is_refused_with_each() {
         refused("arrow_unread.parquet"),
         (
             vec![
-                column("s", "a nested group", ArrowType::Nested),
-                column("l", "a nested group", ArrowType::Nested),
-                column("ts", "INT96", ArrowType::Timestamp),
+                column("s", "lists or records", ArrowType::Nested),
+                column("l", "lists or records", ArrowType::Nested),
+                column(
+                    "ts",
+                    "date-times in the old INT96 form",
+                    ArrowType::Timestamp
+                ),
             ],
             vec!["id".to_string(), "x".to_string()]
         )
@@ -173,16 +216,11 @@ fn a_file_with_columns_without_an_r8_kind_is_refused_with_each() {
         (
             "duck_nested.parquet",
             "lst",
-            "a nested group",
+            "lists or records",
             ArrowType::Nested,
         ),
-        (
-            "duck_blob.parquet",
-            "bin",
-            "a raw BYTE_ARRAY",
-            ArrowType::Binary,
-        ),
-        ("duck_time.parquet", "tm", "TIME", ArrowType::Time),
+        ("duck_blob.parquet", "bin", "binary data", ArrowType::Binary),
+        ("duck_time.parquet", "tm", "times of day", ArrowType::Time),
     ] {
         let (unread, _) = refused(file);
         assert!(
@@ -253,15 +291,19 @@ fn the_refusal_of_unread_columns_suggests_a_read_of_the_others() {
         arrow,
     };
     let few = vec![
-        column("s".into(), "a nested group", ArrowType::Nested),
-        column("ts".into(), "INT96", ArrowType::Timestamp),
+        column("s".into(), "lists or records", ArrowType::Nested),
+        column(
+            "ts".into(),
+            "date-times in the old INT96 form",
+            ArrowType::Timestamp,
+        ),
     ];
     assert_eq!(
         columns_unread_record(&few, 3, &RSyntax).render(&RSyntax),
         "`f.parquet` holds 2 columns that R8 does not read, and 3 that it reads. \
          [file_unreadable]\n  \
-         `s`   a nested group\n  \
-         `ts`  INT96\n  \
+         `s`   lists or records\n  \
+         `ts`  date-times in the old INT96 form\n  \
          Suggestion: r8read_table(\"f.parquet\", columns = c(\"c1\", \"c2\", \"c3\")) reads \
          the other columns;\n              \
          read through Arrow the columns whose Arrow type has an R8 kind, then \
@@ -277,21 +319,18 @@ fn the_refusal_of_unread_columns_suggests_a_read_of_the_others() {
          those 12 columns; name more of them to read more"
     );
     // Every unread column has an R8 kind through Arrow: the whole file reads.
-    let kinds = vec![
-        column("ts".into(), "INT96", ArrowType::Timestamp),
-        column(
-            "h".into(),
-            "FIXED_LEN_BYTE_ARRAY (Float16)",
-            ArrowType::HalfFloat,
-        ),
-    ];
+    let kinds = vec![column(
+        "ts".into(),
+        "date-times in the old INT96 form",
+        ArrowType::Timestamp,
+    )];
     let code = columns_unread_record(&kinds, 0, &RSyntax).suggestions[0].text(&RSyntax);
     assert!(
         code.ends_with("x <- arrow::read_parquet(\"f.parquet\"); r8set_types(x, types = )"),
         "{code}"
     );
     let many: Vec<UnreadColumn> = (1..=12)
-        .map(|i| column(format!("n{i}"), "a nested group", ArrowType::Nested))
+        .map(|i| column(format!("n{i}"), "lists or records", ArrowType::Nested))
         .collect();
     let d = columns_unread_record(&many, 11, &RSyntax);
     let detail = d.detail.unwrap();
@@ -308,14 +347,13 @@ fn the_refusal_of_unread_columns_suggests_a_read_of_the_others() {
     );
     // The test of the Arrow types names the groups that are left out.
     let mut mixed = many.clone();
-    mixed.push(column("tm".into(), "TIME", ArrowType::Time));
-    mixed.push(column("b".into(), "a raw BYTE_ARRAY", ArrowType::Binary));
-    mixed.push(column("u".into(), "INT32 (Unknown)", ArrowType::Null));
+    mixed.push(column("tm".into(), "times of day", ArrowType::Time));
+    mixed.push(column("b".into(), "binary data", ArrowType::Binary));
     let code = columns_unread_record(&mixed, 11, &RSyntax).suggestions[1].text(&RSyntax);
     assert!(
         code.contains(
             "function(f) f$type$num_fields == 0L && !inherits(f$type, c(\"Time32\", \
-             \"Time64\", \"Binary\", \"LargeBinary\", \"FixedSizeBinary\", \"Null\"))"
+             \"Time64\", \"Binary\", \"LargeBinary\", \"FixedSizeBinary\"))"
         ),
         "{code}"
     );

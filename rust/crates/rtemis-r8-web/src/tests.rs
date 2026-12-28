@@ -687,9 +687,9 @@ fn a_file_opens_without_the_columns_that_do_not_read() {
     let file = format!("{fixtures}/arrow_unread.parquet");
     let mut host = Host::default();
     let expected = json!([
-        {"name": "s", "reason": "a nested group"},
-        {"name": "l", "reason": "a nested group"},
-        {"name": "ts", "reason": "INT96"},
+        {"name": "s", "reason": "lists or records"},
+        {"name": "l", "reason": "lists or records"},
+        {"name": "ts", "reason": "date-times in the old INT96 form"},
     ]);
     let listed = read(&host.unread_columns(&file));
     assert_eq!(
@@ -715,6 +715,30 @@ fn a_file_opens_without_the_columns_that_do_not_read() {
     assert!(refused[2].contains("idd"), "{}", refused[2]);
     let absent = text(&read(&host.unread_columns("no.parquet")));
     assert!(absent.contains("There is no file `no.parquet`"), "{absent}");
+}
+
+/// `open()` with a condition keeps its rows and says what it did not check, and refuses a
+/// condition that is no expression or that does not fit the file.
+#[test]
+fn a_file_opens_with_the_rows_of_a_condition() {
+    let file = std::env::temp_dir().join(format!("r8-web-rows-{}.csv", std::process::id()));
+    std::fs::write(&file, "id,age\na,41\nb,70\nc,\n").expect("a file");
+    let mut host = Host::default();
+    let mut open = |filter: Json| {
+        let asked = json!({"file": file, "columns": ["id"], "filter": filter});
+        read(&host.open(&asked.to_string()))
+    };
+    let above = |column: &str| json!({">": [{"val": [column]}, 60]});
+    let made = open(above("age"));
+    assert_eq!((&made["rows"], &made["columns"]), (&json!(1), &json!(1)));
+    let said = made["messages"].to_string();
+    assert!(said.contains("`filter` kept 1 of 3 rows"), "{said}");
+    assert!(said.contains("`age` is missing"), "{said}");
+    let unknown = text(&open(above("agee")));
+    assert!(unknown.contains("agee"), "{unknown}");
+    assert!(!text(&open(json!({"no such": []}))).is_empty());
+    assert_eq!(open(Json::Null)["rows"], 3);
+    std::fs::remove_file(&file).expect("the file");
 }
 
 /// `levels()` gives no level of a sensitive factor.

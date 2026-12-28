@@ -23,7 +23,7 @@ use rtemis_r8_io::{
 };
 
 use crate::call::Arguments;
-use crate::tables::{Made, settings};
+use crate::tables::{Made, as_written, settings};
 use crate::value::{Table, Value};
 
 /// The path `path` with the user's home directory in place of `~`, alone or before
@@ -126,9 +126,13 @@ pub(crate) fn read_cells(a: &Arguments) -> Made {
         Some(columns) => options.columns(columns),
         None => options,
     };
+    let (options, written) = match a.condition_given("filter") {
+        Some((rule, written)) => (options.filter(rule.clone()), written),
+        None => (options, None),
+    };
     let file = path(a);
     let (table, notes) = read_table(&*expanded(file), None, &options, &settings(a))?;
-    Ok((Value::Table(table), notes))
+    Ok((Value::Table(table), as_written(notes, written)))
 }
 
 /// `options` with those of the call that state how the file reads, but its descriptor.

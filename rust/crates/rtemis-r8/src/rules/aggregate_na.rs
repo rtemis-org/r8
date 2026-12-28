@@ -72,6 +72,7 @@ impl Chosen {
                     written: None,
                     missing,
                     rows,
+                    skipped: 0,
                 })
             })
         } else {
@@ -101,6 +102,19 @@ impl RowsNote {
     pub fn with_written(mut self, written: Option<String>) -> RowsNote {
         if let RowsNote::Missing(m) = &mut self {
             m.written = written;
+        }
+        self
+    }
+
+    /// The note of `function`, which read a file of which it skipped `skipped` rows
+    /// ([`RowsMissing::skipped`]).
+    pub fn of_read(mut self, function: &str, skipped: u64) -> RowsNote {
+        match &mut self {
+            RowsNote::Aggregates(a) => a.function = function.to_string(),
+            RowsNote::Missing(m) => {
+                m.function = function.to_string();
+                m.skipped = skipped;
+            }
         }
         self
     }
