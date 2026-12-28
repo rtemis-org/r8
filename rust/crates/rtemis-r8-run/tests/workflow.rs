@@ -3,7 +3,9 @@
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -21,8 +23,8 @@ use rtemis_r8::value::workflow_run::{
 };
 use rtemis_r8_io::{SessionHashes, read_file};
 use rtemis_r8_run::{
-    Event, PreparedRun, Run, RunEnd, RunError, RunValue, StartFault, StartRefused, StepFailure,
-    WorkflowCall, prepare, run_to_end,
+    Event, PreparedRun, ProcessState, Run, RunEnd, RunError, RunValue, StartFault, StartRefused,
+    StepFailure, WorkflowCall, prepare, process_state, run_to_end,
 };
 
 /// `sorted` reads the parameter `reads`, and `notes` by its standard input; `counted` reads
@@ -56,6 +58,16 @@ impl Folder {
         let path = std::env::temp_dir().join(own);
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(path.join("bin")).expect("a folder");
+        let folder = Folder::at(path);
+        folder.write("reads.txt", "b\na\n");
+        folder.write("notes.txt", "none\n");
+        folder.program("sort_reads", SORT);
+        folder.program("count", COUNT);
+        folder
+    }
+
+    /// The folder `path`, which another process may have filled.
+    fn at(path: PathBuf) -> Folder {
         let text = format!(
             r#"{{"$ir": 1, "namespace": "pa", "workflows": [{{"name": "w", "params": [
                 {{"name": "reads", "type": {{"kind": "file"}}}},
@@ -63,18 +75,13 @@ impl Folder {
                 {{"name": "is_kept", "type": {{"kind": "logical"}}}}], "steps": [{STEPS}]}}]}}"#
         );
         let doc = IrDocument::from_json(&text, &NoLookup).expect("a document");
-        let folder = Folder {
+        Folder {
             def: doc.workflows.into_iter().next().expect("a workflow"),
             docs: Registry::new().snapshot(),
             runs: path.join("runs"),
             rerun_all: false,
             path,
-        };
-        folder.write("reads.txt", "b\na\n");
-        folder.write("notes.txt", "none\n");
-        folder.program("sort_reads", SORT);
-        folder.program("count", COUNT);
-        folder
+        }
     }
 
     fn write(&self, name: &str, text: &str) {
@@ -138,7 +145,12 @@ impl Folder {
 
     /// The record that the folder of the run holds.
     fn record(&self, end: &RunEnd) -> WorkflowRun {
-        let path = self.runs.join(&end.record.name).join("run.r8d");
+        self.record_in(&self.runs.join(&end.record.name))
+    }
+
+    /// The record in the folder of a run.
+    fn record_in(&self, run: &Path) -> WorkflowRun {
+        let path = run.join("run.r8d");
         let mut file = rtemis_r8::r8d::open_file(&path).expect("a file");
         let Ok((Cell::Value(x), _)) = Cell::from_file(&mut file, &self.docs) else {
             panic!("a record");
@@ -380,7 +392,7 @@ fn a_run_with_programs_that_nobody_allowed_writes_nothing() {
 fn only_run(runs: &Path) -> PathBuf {
     let entries = fs::read_dir(runs).expect("a folder");
     let mut found = entries.map(|e| e.expect("an entry").path());
-    found.find(|p| p.is_dir()).expect("a run")
+    found.find(|p| p.join("run.r8d").exists()).expect("a run")
 }
 
 #[test]
@@ -420,4 +432,95 @@ fn a_run_that_its_host_drops_ends_its_programs_and_writes_its_record() {
     drop(run);
     assert!(start.elapsed() < Duration::from_secs(10));
     assert_ne!(fs::read(at.join("run.r8d")).expect("a record"), before);
+}
+
+/// The variable by which a test names its folder to the process that it starts.
+const RUNS_IN: &str = "R8_TEST_WORKFLOW";
+
+/// This test starts itself in a process of its own, which runs the workflow and is ended by a
+/// signal while the second step runs. SIGTERM leaves a whole record, and SIGKILL one that still
+/// states a run.
+#[test]
+fn a_run_that_a_signal_ends_goes_on_in_the_next_one() {
+    if let Some(path) = std::env::var_os(RUNS_IN) {
+        Folder::at(path.into()).run(true);
+        return;
+    }
+    for (name, signal) in [("term", libc::SIGTERM), ("kill", libc::SIGKILL)] {
+        let folder = Folder::new(name);
+        let (waits, started) = (folder.path.join("waits"), folder.path.join("started"));
+        // It ends by itself once `waits` has gone, since SIGKILL to r8 leaves it running.
+        let count = format!(
+            "while [ -e '{}' ]; do touch '{}'; sleep 0.05; done; {COUNT}",
+            waits.display(),
+            started.display()
+        );
+        folder.program("count", &count);
+        folder.write("waits", "");
+        let mut r8 = Command::new(std::env::current_exe().expect("this program"))
+            .args([
+                "--exact",
+                "a_run_that_a_signal_ends_goes_on_in_the_next_one",
+            ])
+            .env(RUNS_IN, &folder.path)
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("a start");
+        let start = Instant::now();
+        while !started.exists() && start.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let id = r8.id().to_string();
+        let mut kill = Command::new("/bin/kill");
+        let sent = kill.args([format!("-{signal}"), id]).status();
+        assert!(sent.expect("a signal").success());
+        assert_eq!(r8.wait().expect("an end").signal(), Some(signal));
+
+        let ended = folder.record_in(&only_run(&folder.runs));
+        if signal == libc::SIGTERM {
+            assert_eq!(ended.status, RunStatus::Aborted);
+            let steps = ended.steps.iter().map(|s| s.status.clone());
+            assert_eq!(steps.collect::<Vec<_>>(), [Completed, Aborted, Pending]);
+            let failure = ended.failure.as_ref().expect("a failure");
+            assert_eq!(failure.code, "step_stopped");
+        } else {
+            assert_eq!(ended.status, RunStatus::Running);
+            let state = process_state(&ended.process).expect("a state");
+            assert_eq!(state, ProcessState::Gone);
+        }
+        fs::remove_file(&waits).expect("the file goes");
+        let (states, end) = folder.run(true);
+        assert_eq!(states, [Reused, Completed, Completed], "{name}");
+        assert_eq!(end.record.steps[0].reused_from.as_ref(), Some(&ended.name));
+        assert_eq!(text(&end.result.expect("a value")), "2");
+    }
+}
+
+#[test]
+fn a_stop_ends_the_hash_of_a_large_result() {
+    let folder = Folder::new("hash");
+    // 40 GB without contents, which take many seconds to hash.
+    let large = "dd if=/dev/zero of=s.txt bs=1 count=0 seek=40000000000";
+    folder.program("sort_reads", large);
+    let mut run = folder.start(true);
+    let at = run.folder().join("01-sorted/exits.r8d");
+    let start = Instant::now();
+    while !at.exists() && start.elapsed() < Duration::from_secs(20) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // The result settles for 2 seconds before its hash.
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(matches!(
+        run.next(Duration::ZERO),
+        Some(Event::StepStarted { .. })
+    ));
+    assert!(run.next(Duration::ZERO).is_none());
+    let asked = Instant::now();
+    run.stop().ask();
+    let (states, end) = folder.end(run);
+    assert!(asked.elapsed() < Duration::from_secs(2));
+    assert_eq!(states, [Aborted]);
+    let step = &end.record.steps[0];
+    assert!(step.results.is_empty() && step.programs.len() == 1);
+    assert!(matches!(failure(*end), StepFailure::Stopped));
 }
