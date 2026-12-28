@@ -18,7 +18,7 @@ use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_shell::document::{
     End, OutputDocument, call_help_json, columns_json, completions_json, help_json,
     is_complete_json, levels_json, log_json, message_json, offset, page_json, reset_json,
-    values_json,
+    value_json, values_json,
 };
 use rtemis_r8_shell::server::Local;
 use rtemis_r8_shell::{Command, HelpText, Session, Sink, Value, call_fault_text, stopped_text};
@@ -160,6 +160,15 @@ impl Host {
     pub fn page(&self, output: usize, rows: Range<usize>, columns: Range<usize>) -> String {
         answered(|| match self.tables.get(&output) {
             Some(t) => page_json(output, &t.page(rows, columns, &options(&self.session))),
+            None => message_json(GONE, Severity::Error),
+        })
+    }
+
+    /// `(output, width) -> document`: the table of an output as r8's prompt prints it in
+    /// lines of `width` characters, or a message for an output that holds none.
+    pub fn layout(&self, output: usize, width: usize) -> String {
+        answered(|| match self.tables.get(&output) {
+            Some(t) => value_json(&Value::Table(t.table.clone()).layout(width)),
             None => message_json(GONE, Severity::Error),
         })
     }

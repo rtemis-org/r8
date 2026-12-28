@@ -115,6 +115,13 @@ mod exports {
         with(|h, send| send(h.page(output, rows, columns)));
     }
 
+    /// Sends the lines that r8's prompt prints for the table of the output `output`, in
+    /// `width` characters.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn r8_layout(output: usize, width: usize) {
+        with(|h, send| send(h.layout(output, width)));
+    }
+
     /// Lets the table of the output `output` go, whose place on the page is cleared.
     #[unsafe(no_mangle)]
     pub extern "C" fn r8_release(output: usize) {

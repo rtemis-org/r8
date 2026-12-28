@@ -123,6 +123,22 @@ for (const name of names) {
         assert.equal(saved.suggestedFilename(), "labs.csv");
       });
 
+      test("a table is laid out as the prompt prints it", async () => {
+        await open(page, served.address, "/worker.js");
+        const lines = await page.evaluate(async () => {
+          const rows = Array.from({ length: 30 }, (_, i) => `p${i},${i}`).join("\n");
+          await r8.session.addFile("wide.csv", new Blob([`id,crp\n${rows}\n`]));
+          await r8.run('wide = read_table("wide.csv")\nwide');
+          const table = r8.given.find((d) => d.kind === "table");
+          const { lines } = await r8.session.layout(table?.output_id ?? 0);
+          return lines.map((line) => line.map(([text]) => text).join(""));
+        });
+        assert.equal(lines[0], "<raven table> 30 rows × 2 columns");
+        assert.ok(lines.some((line) => line.startsWith("│ 30 │ p29")));
+        assert.ok(!lines.some((line) => line.startsWith("│ 15 │")));
+        assert.match(lines.at(-1) ?? "", /^12 rows not shown/);
+      });
+
       test("a written Parquet file reads back with the same values", async () => {
         await open(page, served.address, "/worker.js");
         const pages = await page.evaluate(async () => {

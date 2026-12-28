@@ -16,6 +16,7 @@ export type FunctionName =
   | "hash"
   | "help"
   | "is_complete"
+  | "layout"
   | "levels"
   | "open"
   | "page"
