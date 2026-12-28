@@ -88,6 +88,11 @@ impl Syntax for R8Syntax {
         let name = Writer::symbol(self, name);
         format!("{name} = {}", Syntax::call(self, &value))
     }
+    /// `cutoff: double`.
+    fn parameter(&self, name: &str, ty: &crate::ir::FieldType) -> String {
+        let ty = crate::ir::type_text::print(ty).unwrap_or_else(|| "...".to_string());
+        format!("{}: {ty}", Writer::symbol(self, name))
+    }
     fn call(&self, e: &CallExpr) -> String {
         Writer::write(self, &translated(e))
     }

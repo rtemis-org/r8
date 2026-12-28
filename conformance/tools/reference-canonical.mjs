@@ -585,6 +585,15 @@ class Form extends Bytes {
       case "index_map": this.u8(14); return this.seq(x, (p) => { this.str(p.name); this.literal(t.value, p.value); });
       case "semi_structured": return this.semiStructured(x);
       case "named": return this.named(t.name, x);
+      // The arguments of the call that makes a file or a directory.
+      case "file": case "directory": {
+        const endings = [...(x.secondary_files ?? [])].sort(byUtf8);
+        this.u8(12); this.count(endings.length ? 2 : 1);
+        this.str("path"); this.u8(4); this.str(x.path);
+        if (!endings.length) return;
+        this.str("secondary_files"); this.u8(10);
+        return this.seq(endings, (e) => { this.u8(4); this.str(e); });
+      }
     }
     throw new Error(`no reference literal of ${t.kind}`);
   }

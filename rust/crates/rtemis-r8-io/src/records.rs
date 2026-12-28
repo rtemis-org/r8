@@ -216,7 +216,7 @@ pub enum IoRefusal {
         received: Received,
     },
     /// An ordered factor of the type whose levels stand in another order than those of the
-    /// ordered factor of the file ([`crate::parquet::Parquet::order_refusal()`]).
+    /// ordered factor of the file.
     OrderOfFile {
         /// The column.
         column: String,

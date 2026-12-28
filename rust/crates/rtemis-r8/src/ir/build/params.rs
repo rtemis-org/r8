@@ -14,7 +14,7 @@ use crate::access::Access;
 use crate::diagnostic::messages::{Source, params as text};
 use crate::ir::check::DeclError;
 use crate::ir::decl::{HostDefault, Param, ParamDef, null_default};
-use crate::ir::{FieldType, Literal, LiteralError};
+use crate::ir::{CallFault, FieldType, FileCall, Literal, LiteralError};
 use crate::name::is_syntactic_r_name;
 use crate::rules::TypeLookup;
 use crate::validate::{Change, Options, RuleCache, ValueError, check_field_access};
@@ -47,6 +47,9 @@ const ARG_KEYWORDS: [&str; 2] = ["description", "columns_of"];
 pub enum Observed {
     /// R.
     R,
+    /// r8, whose statement declares the parameters. The session reads each step
+    /// itself, so that no name around a body is reserved.
+    R8,
 }
 
 impl Observed {
@@ -54,6 +57,7 @@ impl Observed {
     fn body_calls(self) -> &'static [&'static str] {
         match self {
             Observed::R => &R_BODY_CALLS,
+            Observed::R8 => &[],
         }
     }
 
@@ -62,6 +66,7 @@ impl Observed {
     pub(super) fn scalar_null(self) -> bool {
         match self {
             Observed::R => false,
+            Observed::R8 => true,
         }
     }
 
@@ -69,6 +74,7 @@ impl Observed {
     fn host(self) -> &'static str {
         match self {
             Observed::R => "r",
+            Observed::R8 => "r8",
         }
     }
 }
@@ -221,6 +227,15 @@ pub enum DefaultValue<V> {
         /// The kind of each element as the caller wrote it, a missing
         /// element of no kind left out.
         kinds: Vec<ConstantKind>,
+    },
+    /// A call over constants, which a parameter of a workflow takes as the default of a
+    /// file or of a directory ([`crate::ir::FileCall`]), and any other parameter as an
+    /// [`DefaultValue::Expression`].
+    Call {
+        /// The function as the text writes it, such as `File`.
+        function: String,
+        /// Each argument with its name and its constant, `None` for one that is no constant.
+        args: Vec<(Option<String>, Option<V>)>,
     },
     /// An expression, which the host evaluates at each call.
     Expression,
@@ -726,6 +741,23 @@ fn fill<'a, V: Access<'a>>(
                 Some(l) => p.default = Some(Box::new(l)),
                 None => p.decided_default = true,
             }
+        }
+        (Some(ty), value) if FileCall::is_of(ty) => {
+            let call = match value {
+                DefaultValue::Call { function, args } => {
+                    FileCall::from_call(ty, function, args, &one_line(&d.text).0)
+                }
+                DefaultValue::Constant { value, .. } => Err((None, CallFault::of_value(*value))),
+                _ => Err((
+                    None,
+                    CallFault::NotCall(format!("`{}`", one_line(&d.text).0)),
+                )),
+            };
+            let call = call.map_err(|(at, fault)| {
+                let path = at.map_or(path.clone(), |j| format!("{path}/args/{j}/value"));
+                DeclError::default_call(path, name, ty, fault)
+            })?;
+            p.default = Some(Box::new(call.literal()));
         }
         (Some(ty), DefaultValue::Constant { value, .. }) if has_literal(ty) => {
             p.default = Some(Box::new(literal(*value, ty, lookup, &path, name)?));
@@ -1249,6 +1281,53 @@ mod tests {
                 .collect::<Vec<_>>(),
             [false, true]
         );
+    }
+
+    /// A call over constants is the default of a file, at its argument where it is refused,
+    /// and an expression of the host at another type.
+    #[test]
+    fn a_default_of_a_file_is_its_call() {
+        let file = crate::ir::build::file(None, Vec::new()).unwrap();
+        let text = Literal::Character("plot.R".into());
+        let of = |ty: &FieldType, value| {
+            let default = DefaultSpec {
+                value,
+                ..expression("File(\"plot.R\", 1)")
+            };
+            let a = arg(Some(TypeSpec::Type(ty.clone())), Some(default));
+            built(&[of_arg("plot", a)], &[])
+        };
+        let call = |extra: &[(Option<String>, Option<LiteralRef<'static>>)]| DefaultValue::Call {
+            function: "File".into(),
+            args: [&[(None, Some(LiteralRef::new(&text)))], extra].concat(),
+        };
+        let made = of(&file, call(&[])).unwrap().params;
+        let held = full(&made[0]).default.as_deref().unwrap();
+        assert_eq!(&*FileCall::of(&file, held).unwrap().path, "plot.R");
+        let other = of(&integer(), call(&[])).unwrap().params;
+        assert!(full(&other[0]).host_default.is_some());
+        let constant = DefaultValue::Constant {
+            value: LiteralRef::new(&text),
+            kinds: vec![ConstantKind::Character],
+        };
+        for (value, path, why) in [
+            (
+                call(&[(None, None)]),
+                "/0/default/args/1/value",
+                "as strings",
+            ),
+            (constant, "/0/default", "not \"plot.R\""),
+            (DefaultValue::Expression, "/0/default", "not `File("),
+        ] {
+            let e = &of(&file, value).unwrap_err()[0];
+            assert_eq!(e.code, "default_invalid");
+            assert!(e.path.ends_with(path), "{}", e.path);
+            assert!(
+                e.message_in(&RSyntax).contains(why),
+                "{}",
+                e.message_in(&RSyntax)
+            );
+        }
     }
 
     #[test]

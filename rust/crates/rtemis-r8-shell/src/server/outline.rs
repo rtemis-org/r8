@@ -5,6 +5,7 @@ use rtemis_r8_lang::{Entry, Section, SourceSpan, StatementKind, Value, ValueKind
 use rtemis_r8_parser::ParsedExprKind;
 
 use super::document::Document;
+use crate::changes::bound;
 
 /// The sections and cells of `document`, each a module that holds the names bound in
 /// it, or the names alone in a text without a mark. A cell without a title takes its
@@ -59,8 +60,8 @@ fn names(document: &Document, section: SourceSpan) -> Vec<DocumentSymbol> {
     let named = held.filter_map(|s| {
         let at = s.span();
         let script = parse(document.part(at)).ok()?;
-        let name = match script.statements().first()?.kind() {
-            StatementKind::Binding { name, .. } => name,
+        let statement = script.statements().first()?;
+        let (name, kind) = match statement.kind() {
             StatementKind::Metadata(record) => {
                 const WORD: &str = "metadata";
                 let end = at.start + WORD.len() as u32;
@@ -71,21 +72,15 @@ fn names(document: &Document, section: SourceSpan) -> Vec<DocumentSymbol> {
                     ..block
                 });
             }
-            _ => return None,
+            StatementKind::Workflow(w) => (w.name(), SymbolKind::Function),
+            _ => (bound(statement)?, SymbolKind::Variable),
         };
         let place = SourceSpan {
             start: at.start + name.span().start,
             end: at.start + name.span().end,
         };
         let name = name.name().to_string();
-        Some(symbol(
-            document,
-            name,
-            SymbolKind::Variable,
-            at,
-            place,
-            None,
-        ))
+        Some(symbol(document, name, kind, at, place, None))
     });
     named.collect()
 }

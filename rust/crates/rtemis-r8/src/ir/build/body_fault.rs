@@ -1,9 +1,9 @@
 //! The refusals of a workflow's body ([`super::body`]): what a line holds,
 //! with its code and its sentence.
 
+use crate::command_line::answer;
 use crate::diagnostic::call::{CallExpr, assign, call, elided, short_name, source, suggested};
 use crate::diagnostic::call::{member, typed_function, variable};
-use crate::diagnostic::messages::named_argument;
 use crate::diagnostic::relations::{Relation, Unmatched, unmatched_received};
 use crate::diagnostic::{Received, Refusal};
 use crate::ir::decl_error::name_sentence;
@@ -31,7 +31,7 @@ impl Place {
     fn text(&self, s: &dyn Syntax) -> String {
         match &self.name {
             Some(n) => format!("step {}", s.name(n)),
-            None => format!("line {}", self.line),
+            None => format!("step {}", self.line),
         }
     }
 }
@@ -85,8 +85,8 @@ pub(crate) enum NoStep {
     OutputFile,
     /// `output_directory()`.
     OutputDirectory,
-    /// `system()`.
-    System,
+    /// `system()`, with the line that it gives where that is a constant.
+    System(Option<String>),
     /// A table type.
     TableType,
     /// An enum, by the code of its first variant with a constructor, or `None`
@@ -94,6 +94,8 @@ pub(crate) enum NoStep {
     Enum(Option<String>),
     /// An object that is no function.
     NoFunction,
+    /// A function of the host's own.
+    HostFunction,
     /// A function that `map` does not call for each item: a generic or a
     /// constructor.
     NotMapped,
@@ -272,6 +274,8 @@ pub(crate) enum NoSource {
     Unknown(Option<String>),
     /// An object of the host outside the workflow.
     Outside,
+    /// A value of the host's session, which no step reads.
+    Session,
     /// A function.
     Function,
 }
@@ -557,14 +561,14 @@ impl Misplaced {
             Misplaced::Call(f) => {
                 return (
                     format!("a call of `{f}()` inside another expression"),
-                    format!("give the call of `{f}()` a line of its own, and write its name here"),
+                    format!("give the call of `{f}()` a step of its own, and write its name here"),
                 );
             }
             Misplaced::Alias(path) => {
                 let path = path_text(path, s);
                 return (
                     format!("`{path}` alone"),
-                    format!("read `{path}` itself in the lines after it"),
+                    format!("read `{path}` itself in the steps after it"),
                 );
             }
             Misplaced::Other(OtherForm::Operator(op)) => {
@@ -601,11 +605,11 @@ impl Misplaced {
                 let name = s.name(name_of);
                 let fix = match site {
                     Site::Branch { .. } => format!(
-                        "give {name} a line of its own, as `{}`",
+                        "give {name} a step of its own, as `{}`",
                         s.call(&assign(name_of, source("if (condition) call()")))
                     ),
                     Site::Step | Site::Argument => {
-                        format!("give {name} a line of its own, and read it in the lines after")
+                        format!("give {name} a step of its own, and read it in the steps after")
                     }
                 };
                 return (format!("an assignment of {name}"), fix);
@@ -613,11 +617,11 @@ impl Misplaced {
             Misplaced::Constant => ("a constant", "write the constant in the call that reads it"),
             Misplaced::Condition if matches!(site, Site::Branch { .. }) => (
                 "an `if` inside another `if`",
-                "give the inner `if` a line of its own, and write its name here",
+                "give the inner `if` a step of its own, and write its name here",
             ),
             Misplaced::Condition => (
                 "an `if`",
-                "give the `if` a line of its own, and write its name here",
+                "give the `if` a step of its own, and write its name here",
             ),
             Misplaced::Block(0) => ("an empty block", "write one call in it"),
             Misplaced::Block(_) => (
@@ -626,7 +630,7 @@ impl Misplaced {
             ),
             Misplaced::Other(OtherForm::Pipe) => (
                 "a pipe",
-                "give each call of the pipe a line of its own, which reads the step before it",
+                "give each call of the pipe a step of its own, which reads the step before it",
             ),
             Misplaced::Other(OtherForm::Function) => (
                 "a function",
@@ -634,7 +638,7 @@ impl Misplaced {
             ),
             Misplaced::Other(OtherForm::Return) => (
                 "a call of `return()`",
-                "leave `return()` out: the last line gives the result of the workflow",
+                "leave `return()` out: the last step gives the result of the workflow",
             ),
             Misplaced::Other(OtherForm::EmptyArgument) => {
                 ("an empty argument", "remove the comma that nothing follows")
@@ -684,7 +688,7 @@ impl NoStep {
             ),
             NoStep::Workflow => (
                 "which is a workflow",
-                "write the lines of that workflow here".to_string(),
+                "write the steps of that workflow here".to_string(),
             ),
             NoStep::Program => (
                 "which starts a program once",
@@ -699,12 +703,12 @@ impl NoStep {
                 },
                 format!("give it to a program, as `{}`", s.call(&example_program())),
             ),
-            NoStep::System => (
+            NoStep::System(line) => (
                 "which gives a line to the system shell",
-                format!(
+                line.as_deref().and_then(|l| answer(l, s)).unwrap_or_else(|| format!(
                     "name the program, give each of its arguments as an item of the list, and name the file that it writes: `{}`",
                     s.call(&example_program())
-                ),
+                )),
             ),
             NoStep::TableType => (
                 "which is a table type",
@@ -723,6 +727,10 @@ impl NoStep {
             NoStep::NoFunction => (
                 "which is not the name of a function",
                 "give the name of a function declared with new_function()".to_string(),
+            ),
+            NoStep::HostFunction => (
+                "which is a function of r8, and a step can only start programs",
+                "call it outside the workflow, on a file that the workflow gives".to_string(),
             ),
             NoStep::NotMapped => (
                 "which is a generic or a constructor",
@@ -767,16 +775,16 @@ fn nearest_declared(
 impl NoSource {
     /// `(name, step, syntax) -> (what the name is, what to do)`.
     fn words(&self, name: &str, at: &Place, s: &dyn Syntax) -> (String, String) {
-        let shown = s.name(name);
+        let shown = s.name(name.trim_start_matches('@'));
         let param = format!("make {shown} a parameter of the workflow");
         match self {
             NoSource::Itself => (
                 "the step itself".to_string(),
-                "read a step of an earlier line".to_string(),
+                "read an earlier step".to_string(),
             ),
             NoSource::Later => (
-                "a step of a later line".to_string(),
-                format!("move the line of {shown} before that of {}", at.text(s)),
+                "a later step".to_string(),
+                format!("move {shown} before {}", at.text(s)),
             ),
             NoSource::Unknown(near) => (
                 "a name that the workflow lacks".to_string(),
@@ -792,10 +800,11 @@ impl NoSource {
                     format!("write `{val}` to use the value that it has now, or {param}"),
                 )
             }
+            NoSource::Session => ("a value of the session".to_string(), param),
             NoSource::Function => (
                 "a function".to_string(),
                 format!(
-                    "call it on a line of its own, or give it as `f` of {}",
+                    "call it in a step of its own, or give it as `f` of {}",
                     called("R8::map", s)
                 ),
             ),
@@ -842,7 +851,7 @@ impl BodyFault {
             B::Empty => {
                 let line = assign("result", call("f", &[("", variable("x"))]));
                 format!(
-                    "the body of the workflow must hold at least one line, such as `{}`",
+                    "the body of the workflow must hold at least one step, such as `{}`",
                     s.call(&line)
                 )
             }
@@ -880,11 +889,11 @@ impl BodyFault {
                 )
             }
             B::NameRepeated { line, name, first } => format!(
-                "line {line} must have a name of its own, not {}, the name of line {first}; choose another name, and read it in the lines after",
+                "step {line} must have a name of its own, not {}, the name of step {first}; choose another name, and read it in the steps after",
                 s.name(name)
             ),
             B::NameOfParameter { line, name } => format!(
-                "line {line} must have a name of its own, not {}, the name of a parameter; choose another name, and read it in the lines after",
+                "step {line} must have a name of its own, not {}, the name of a parameter; choose another name, and read it in the steps after",
                 s.name(name)
             ),
             B::Callee {
@@ -905,9 +914,11 @@ impl BodyFault {
                 let requirement = if *mapped {
                     let map = called("R8::map", s);
                     format!("{} of {map} in {at} must be a typed function", s.name("f"))
+                } else if *why == NoStep::HostFunction {
+                    format!("{at} must call {}", called("R8::program", s))
                 } else if matches!(
                     why,
-                    NoStep::OutputFile | NoStep::OutputDirectory | NoStep::System
+                    NoStep::OutputFile | NoStep::OutputDirectory | NoStep::System(_)
                 ) {
                     format!("{at} must call a typed function or a program")
                 } else {
@@ -1222,8 +1233,8 @@ impl BodyFault {
                 )
             }
             B::ParamUntyped { param } => {
-                let arg = call("R8::arg", &[("", call("R8::character", &[]))]);
-                let written = |p: &str| named_argument(s, p, &arg);
+                let text = FieldType::Character(Default::default());
+                let written = |p: &str| s.parameter(p, &text);
                 match param {
                     Some(p) => format!(
                         "{} must have a type, as every parameter of a workflow does; write `{}`, with the type that it takes",

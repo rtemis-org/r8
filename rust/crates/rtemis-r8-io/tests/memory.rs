@@ -8,7 +8,9 @@ use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::memory::{MemoryLimit, MemoryRefusal};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8_io::memory::{self, Layout, ReadMemory, Source};
-use rtemis_r8_io::{ColumnSpec, Csv, Kind, Options, ReadError, ReadOptions, Stored, read_stored};
+use rtemis_r8_io::{
+    ColumnSpec, Csv, Kind, Options, ReadError, ReadOptions, Scalar, Stored, read_stored,
+};
 
 fn specs(kinds: &[Kind]) -> Vec<ColumnSpec> {
     kinds
@@ -137,6 +139,106 @@ fn a_read_above_the_limit_is_refused() {
         d.received.unwrap().text.unwrap(),
         "about 72 B: 48 B for the columns, 12 B for the text of the file, and 12 B for the texts of the cells; the file `a/x.csv` of at most 2 rows and 2 columns"
     );
+}
+
+/// The bytes for the texts of the cells in the refusal of a read of `t` whose other parts
+/// the limit admits; `None` where the read is admitted.
+fn texts_refused(t: &str, specs: &[ColumnSpec]) -> Option<u64> {
+    let csv = Csv::new(t, Options::default()).unwrap();
+    let held = t.len() as u64;
+    let others = held + memory::columns_bytes(specs, csv.rows_bound());
+    let limit = MemoryLimit::Bytes(others);
+    let mut m = ReadMemory::new(limit, "R8::read_table", "x.csv", Source::File);
+    let refused = csv.admit(specs, held, &mut m).err()?;
+    let MemoryRefusal::Over { need, .. } = &refused.memory else {
+        panic!("a refusal of the limit: {refused:?}")
+    };
+    Some(part(need, memory::TEXTS))
+}
+
+/// Where the limit refuses the size of the file for the texts of the cells, the cells
+/// themselves are counted: a column of numbers builds no text, and a column that becomes
+/// text at its last cell builds one for each cell. No count is below the texts that the
+/// read builds.
+#[test]
+fn the_texts_of_the_cells_are_counted_where_the_limit_refuses_the_file() {
+    let infer = specs(&[Kind::Infer, Kind::Infer]);
+    let table = |cell: &dyn Fn(usize) -> String| -> String {
+        let row = |i| format!("{i},{}\n", cell(i));
+        std::iter::once("a,b\n".to_string())
+            .chain((0..100).map(row))
+            .collect()
+    };
+    let numbers = table(&|i| match i % 3 {
+        0 => format!("{i}.25"),
+        1 => String::new(),
+        _ => "NA".to_string(),
+    });
+    assert_eq!(texts_refused(&numbers, &infer), None);
+    let late = table(&|i| {
+        if i < 99 {
+            format!("{i}")
+        } else {
+            "x".to_string()
+        }
+    });
+    let texts = "a,b\n".to_string() + &"some text,another\n".repeat(100);
+    // Each of these cells makes a column of numbers one of text.
+    let cells = [
+        "007",
+        "\"\"",
+        "\"NA\"",
+        "1e999x",
+        "99999999999999999999",
+        "2024-01-02",
+    ];
+    let made = cells.map(|last| table(&|i| if i < 99 { format!("{i}") } else { last.into() }));
+    let mut kept = infer.clone();
+    kept[1] = kept[1].clone().keep_text(true);
+    let smart = specs(&[Kind::Smart, Kind::Smart]);
+    let declared = specs(&[Kind::Integer, Kind::Text]);
+    let mut recoded = declared.clone();
+    recoded[1] = recoded[1]
+        .clone()
+        .recode([("5", Scalar::Text("five".into()))]);
+    for t in [&late, &texts].into_iter().chain(&made) {
+        for specs in [&infer, &kept, &recoded, &smart, &declared] {
+            let csv = Csv::new(t, Options::default()).unwrap();
+            let read = csv.read(specs, &ReadOptions::default());
+            // A read whose cells do not all read gives the texts that it built.
+            let read = read.unwrap_or_else(|e| e.into_columns().unwrap());
+            let built: u64 = (0..2)
+                .filter_map(|k| read.texts_of(k))
+                .map(|x| x.byte_lens().flatten().sum::<u64>())
+                .sum();
+            let counted = texts_refused(t, specs).unwrap_or(0);
+            assert!(counted >= built, "{counted} for {built} in {t:?}");
+            assert!(counted <= t.len() as u64);
+        }
+    }
+    // The digits of 0 to 98 and `x`, 189 bytes, whose memory doubles as it grows beside
+    // the earlier bytes; the column of numbers counts none.
+    assert_eq!(texts_refused(&late, &infer), Some(3 * 189));
+}
+
+/// The cells are not counted where the limit admits the size of the file for their texts:
+/// the need that the message `memory_share` states holds the size of the file, and one byte
+/// less counts the cells, of which none is a text.
+#[test]
+fn the_cells_are_not_counted_where_the_limit_admits_the_file() {
+    let t = "a,b\n".to_string() + &"1,2\n".repeat(50);
+    let csv = Csv::new(&t, Options::default()).unwrap();
+    let specs = specs(&[Kind::Infer, Kind::Infer]);
+    let held = t.len() as u64;
+    let most = csv.need(&specs, held).total();
+    let texts = |limit: u64| {
+        let limit = MemoryLimit::Bytes(limit);
+        let mut m = ReadMemory::new(limit, "R8::read_table", "x.csv", Source::File);
+        csv.admit(&specs, held, &mut m).unwrap();
+        part(&m.share().unwrap().need, memory::TEXTS)
+    };
+    assert_eq!(texts(most), held);
+    assert_eq!(texts(most - 1), 0);
 }
 
 /// A column that the allocator refuses ends the read with the refusal of the

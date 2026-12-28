@@ -284,7 +284,7 @@ fn place_of_argument(member: &str, j: usize) -> String {
 
 /// Whether `name` is the name of a file or of a program, without a folder, that
 /// a program cannot read as an option.
-fn is_file_name(name: &str) -> bool {
+pub(crate) fn is_file_name(name: &str) -> bool {
     !matches!(name, "" | "." | "..")
         && !name.starts_with('-')
         && !name.contains(['/', '\\'])
@@ -293,7 +293,7 @@ fn is_file_name(name: &str) -> bool {
 
 /// Whether `name` is a name of an environment variable: letters of ASCII,
 /// digits, and `_`, not beginning with a digit.
-fn is_variable(name: &str) -> bool {
+pub(crate) fn is_variable(name: &str) -> bool {
     let rest = name.trim_start_matches(|c: char| c.is_ascii_alphabetic() || c == '_');
     rest.len() < name.len() && (rest.bytes()).all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }

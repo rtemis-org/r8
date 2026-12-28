@@ -18,7 +18,7 @@ use extendr_api::prelude::*;
 use extendr_api::{Error, Result, SEXP};
 use rtemis_r8::access::Node;
 use rtemis_r8::canonical::{
-    civil_datetime_micros, date_days, datetime_micros, JsonContent, document_unless_sensitive,
+    JsonContent, civil_datetime_micros, date_days, datetime_micros, document_unless_sensitive,
 };
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::messages::Message;

@@ -130,7 +130,12 @@ pub(in crate::ir::build) fn refusals(
     lines: &[Line<i32>],
     s: &dyn Syntax,
 ) -> Vec<(&'static str, String, String)> {
-    match read_body(&Body::new(lines.to_vec()), &["file".into()], &both()) {
+    match read_body(
+        &Body::new(lines.to_vec()),
+        &["file".into()],
+        &both(),
+        &|_| None,
+    ) {
         Ok(_) => Vec::new(),
         Err(e) => (e.into_iter())
             .map(|e| (e.code, e.path.clone(), e.message_in(s)))
@@ -180,7 +185,7 @@ fn braces_around_one_expression_are_what_they_hold() {
     let one_side = read(line("x", when(call(), None)));
     assert_eq!(read(line("", when(to("x", call()), None))), one_side);
 
-    let side = "in line 1, the value after `if` and the value after `else` must each be one call or an earlier step, not ";
+    let side = "in step 1, the value after `if` and the value after `else` must each be one call or an earlier step, not ";
     let two = [line("", when(to("a", call()), Some(to("b", call()))))];
     let found = refusals(&two, &RSyntax);
     let paths: Vec<_> = found.iter().map(|f| (f.0, f.1.as_str())).collect();
@@ -192,7 +197,7 @@ fn braces_around_one_expression_are_what_they_hold() {
     assert_eq!(
         found[0].2,
         format!(
-            "{side}an assignment of `a`; give `a` a line of its own, as `a <- if (condition) call()`"
+            "{side}an assignment of `a`; give `a` a step of its own, as `a <- if (condition) call()`"
         )
     );
     let half = [line("", when(to("a", call()), Some(name("file"))))];
@@ -204,7 +209,7 @@ fn braces_around_one_expression_are_what_they_hold() {
     );
     let named = [line("x", to("y", call()))];
     assert!(one(&named, "workflow_form", "/steps/0/value").ends_with(
-        "not an assignment of `y`; give `y` a line of its own, and read it in the lines after"
+        "not an assignment of `y`; give `y` a step of its own, and read it in the steps after"
     ));
 }
 
@@ -217,16 +222,16 @@ fn a_form_that_its_site_does_not_take_is_refused_with_what_to_write() {
     let cases: Vec<(F, String)> = vec![
         (
             name("raw"),
-            format!("{step}`raw` alone; read `raw` itself in the lines after it"),
+            format!("{step}`raw` alone; read `raw` itself in the steps after it"),
         ),
         (
             member(name("raw")),
-            format!("{step}`raw$a` alone; read `raw$a` itself in the lines after it"),
+            format!("{step}`raw$a` alone; read `raw$a` itself in the steps after it"),
         ),
         (
             member(clean(vec![])),
             format!(
-                "{step}a call of `clean()` inside another expression; give the call of `clean()` a line of its own, and write its name here"
+                "{step}a call of `clean()` inside another expression; give the call of `clean()` a step of its own, and write its name here"
             ),
         ),
         (
@@ -252,7 +257,7 @@ fn a_form_that_its_site_does_not_take_is_refused_with_what_to_write() {
         (
             Form::Other(OtherForm::Pipe),
             format!(
-                "{step}a pipe; give each call of the pipe a line of its own, which reads the step before it"
+                "{step}a pipe; give each call of the pipe a step of its own, which reads the step before it"
             ),
         ),
         (
@@ -270,7 +275,7 @@ fn a_form_that_its_site_does_not_take_is_refused_with_what_to_write() {
         (
             Form::Other(OtherForm::Return),
             format!(
-                "{step}a call of `return()`; leave `return()` out: the last line gives the result of the workflow"
+                "{step}a call of `return()`; leave `return()` out: the last step gives the result of the workflow"
             ),
         ),
         (
@@ -289,7 +294,7 @@ fn a_form_that_its_site_does_not_take_is_refused_with_what_to_write() {
     assert_eq!(
         one(&nested, "workflow_form", "/steps/0/value/args/1/value"),
         format!(
-            "{argument}a call of `clean()` inside another expression; give the call of `clean()` a line of its own, and write its name here"
+            "{argument}a call of `clean()` inside another expression; give the call of `clean()` a step of its own, and write its name here"
         )
     );
     let empty = [line(
@@ -317,7 +322,7 @@ fn a_form_that_its_site_does_not_take_is_refused_with_what_to_write() {
     assert_eq!(
         one(&chain, "workflow_form", "/steps/0/value/otherwise"),
         format!(
-            "{side}an `if` inside another `if`; give the inner `if` a line of its own, and write its name here"
+            "{side}an `if` inside another `if`; give the inner `if` a step of its own, and write its name here"
         )
     );
     let block = [line("x", when(several(), None))];
@@ -330,26 +335,26 @@ fn a_form_that_its_site_does_not_take_is_refused_with_what_to_write() {
 fn a_line_without_a_name_and_an_empty_body_are_refused() {
     assert_eq!(
         one(&[], "workflow_form", "/steps"),
-        "the body of the workflow must hold at least one line, such as `result <- f(x)`"
+        "the body of the workflow must hold at least one step, such as `result <- f(x)`"
     );
     let unnamed = || line("", clean(vec![]));
     assert_eq!(
         one(&[unnamed()], "workflow_form", "/steps/0"),
-        "line 1 must give its value a name: `result <- clean(raw)`"
+        "step 1 must give its value a name: `result <- clean(raw)`"
     );
     let taken = [line("result", clean(vec![])), unnamed()];
     assert_eq!(
         one(&taken, "workflow_form", "/steps/1"),
-        "line 2 must give its value a name: `step_2 <- clean(raw)`"
+        "step 2 must give its value a name: `step_2 <- clean(raw)`"
     );
     let mut long = unnamed();
     long.text = "clean(\n  raw\n)".into();
     assert_eq!(
         one(&[long], "workflow_form", "/steps/0"),
-        "line 1 must give its value a name: `result <- ...`"
+        "step 1 must give its value a name: `result <- ...`"
     );
     let form = [line("", Form::Other(OtherForm::Loop))];
-    assert!(one(&form, "workflow_form", "/steps/0/value").starts_with("line 1 must be one call"));
+    assert!(one(&form, "workflow_form", "/steps/0/value").starts_with("step 1 must be one call"));
 }
 
 #[test]
@@ -361,12 +366,12 @@ fn a_step_has_a_name_of_its_own() {
     );
     assert_eq!(
         one(&[step("file")], "workflow_step_name", "/steps/0/name"),
-        "line 1 must have a name of its own, not `file`, the name of a parameter; choose another name, and read it in the lines after"
+        "step 1 must have a name of its own, not `file`, the name of a parameter; choose another name, and read it in the steps after"
     );
     let repeated = [step("raw"), step("a"), step("raw")];
     assert_eq!(
         one(&repeated, "workflow_step_name", "/steps/2/name"),
-        "line 3 must have a name of its own, not `raw`, the name of line 1; choose another name, and read it in the lines after"
+        "step 3 must have a name of its own, not `raw`, the name of step 1; choose another name, and read it in the steps after"
     );
 }
 
@@ -400,7 +405,7 @@ fn a_step_calls_what_states_its_result() {
     is(
         "w",
         Found::Workflow(q("demo::w")),
-        "`w()`, which is a workflow; write the lines of that workflow here",
+        "`w()`, which is a workflow; write the steps of that workflow here",
     );
     is(
         "Cohort",
@@ -569,7 +574,7 @@ fn a_refusal_has_a_neutral_sentence() {
     let found = refusals(&[line("", clean(vec![]))], &Neutral);
     assert_eq!(
         found[0].2,
-        "line 1 must give its value a name: `result = clean(raw)`"
+        "step 1 must give its value a name: `result = clean(raw)`"
     );
 }
 
@@ -693,7 +698,7 @@ fn a_body_gives_its_steps() {
     ];
     let (params, docs) = (["file".into()], both());
     let body = Body::new(lines.to_vec());
-    let steps = read_body(&body, &params, &docs).unwrap();
+    let steps = read_body(&body, &params, &docs, &|_| None).unwrap();
     let names: Vec<&str> = steps.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, ["raw", "asked", "more", "cleaned", "mapped"]);
     let call = |callee, args: Vec<(&str, A<'static, i32>)>| {
@@ -859,14 +864,11 @@ fn a_name_that_gives_no_value_is_refused() {
     };
     assert_eq!(
         refused("x", Found::Nothing),
-        must("x", "the step itself; read a step of an earlier line")
+        must("x", "the step itself; read an earlier step")
     );
     assert_eq!(
         refused("later", Found::Nothing),
-        must(
-            "later",
-            "a step of a later line; move the line of `later` before that of step `x`"
-        )
+        must("later", "a later step; move `later` before step `x`")
     );
     assert_eq!(
         refused("rawr", Found::Nothing),
@@ -893,9 +895,14 @@ fn a_name_that_gives_no_value_is_refused() {
         refused("mean", Found::Plain(vec![])),
         must(
             "mean",
-            "a function; call it on a line of its own, or give it as `f` of `r8map()`"
+            "a function; call it in a step of its own, or give it as `f` of `r8map()`"
         )
     );
+    // The mark of a value of a session is no part of the parameter's name.
+    let lines = [raw(), line("x", read("@threshold", Found::SessionValue))];
+    let text = format!("{:?}", refusals(&lines, &Neutral));
+    let rest = "a value of the session; make `threshold` a parameter of the workflow";
+    assert!(text.contains(&must("@threshold", rest)), "{text}");
     // A step of the name of an object of the host comes before the object.
     let lines = [raw(), line("x", read("raw", Found::Object))];
     assert_eq!(refusals(&lines, &RSyntax), []);

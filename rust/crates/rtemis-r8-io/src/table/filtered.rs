@@ -261,9 +261,7 @@ impl FileCells for Text<'_, '_> {
         kept: Option<&RowsKept>,
     ) -> Result<ColumnsRead, NotRead> {
         let csv = self.csv.only(columns);
-        let (rows, count) = (csv.rows_bound(), specs.len() as u64);
-        memory
-            .admit(&csv.need(specs, self.held), rows, count)
+        csv.admit(specs, self.held, memory)
             .map_err(NotRead::Memory)?;
         csv.read_rows(specs, options, kept).map_err(NotRead::Cells)
     }
@@ -390,13 +388,15 @@ impl<F: FileCells> Reads<'_, F> {
     ) -> Option<(KeptRows, Result<ColumnsRead, ReadError>)> {
         let Condition { rule, settings, .. } = condition;
         let mut rows_missing: Option<RowsNote> = None;
-        let mut is_by_row = false;
+        // The kinds of the columns over which the condition is known to read its row alone.
+        let mut by_row: Vec<ColumnKind> = Vec::new();
         let holds = |read: ColumnsRead| {
             let table = self.table(columns, read).ok()?;
-            if !is_by_row {
+            let kinds: Vec<_> = table.columns().iter().map(|c| c.kind()).collect();
+            if by_row != kinds {
                 let unknown = |_, _: &str| CellBounds::default();
                 table.blocks_where(rule, 1, unknown).ok()??;
-                is_by_row = true;
+                by_row = kinds;
             }
             let (rows, notes) = table.rows_where(rule, settings).ok()?;
             if let Some(more) = notes.rows_missing {

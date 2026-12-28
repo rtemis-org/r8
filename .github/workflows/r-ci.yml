@@ -50,7 +50,8 @@ jobs:
   r-cmd-check:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    # The check has 20 minutes of its own, below; a slow package mirror takes 13 before it.
+    timeout-minutes: 40
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       R_KEEP_PKG_SOURCE: yes

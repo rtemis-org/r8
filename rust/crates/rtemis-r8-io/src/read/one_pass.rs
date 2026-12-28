@@ -7,7 +7,7 @@
 //! The result is that of the condition over the whole text and a read of its rows
 //! ([`Csv::read_rows()`]), which reads a text that this pass gives up.
 
-use std::mem::{Discriminant, discriminant};
+use std::ops::Range;
 
 use rtemis_r8::memory::{Budget, MemoryLimit};
 
@@ -19,6 +19,10 @@ use crate::csv::Rows;
 /// tests of the crate, whose texts then have several blocks.
 const BLOCK_CELLS: usize = 1 << 16;
 const BLOCK_ROWS: usize = if cfg!(test) { 3 } else { 4096 };
+
+/// The rows of a block that the columns of the result take one after the other, whose text
+/// the first cache of a processor holds.
+const RUN_ROWS: usize = if cfg!(test) { 2 } else { 128 };
 
 /// The cells of some rows of a text, row by row.
 struct Block<'a> {
@@ -95,9 +99,17 @@ impl Reading<'_> {
         self.leaves_out = false;
     }
 
-    /// Adds the cells of `block`, whose first row is `first`, in the column at `place`:
-    /// those of the rows `kept`, or of every row where the column depends on each.
-    fn add(&mut self, block: &Block<'_>, place: usize, first: u64, kept: &[u32], limit: usize) {
+    /// Adds the cells of the rows `rows` of `block`, whose first row is `first`, in the
+    /// column at `place`: those of the rows `kept` of them, or of every one where the column
+    /// depends on each.
+    fn add(
+        &mut self,
+        (block, place): (&Block<'_>, usize),
+        rows: Range<usize>,
+        first: u64,
+        kept: &[u32],
+        limit: usize,
+    ) {
         if !self.active {
             return;
         }
@@ -108,7 +120,7 @@ impl Reading<'_> {
             return;
         }
         let mut kept = kept.iter().peekable();
-        for r in 0..block.rows {
+        for r in rows {
             let (cell, row) = (block.cell(r, place), first + r as u64);
             let is_kept = kept.next_if(|k| **k as usize == r).is_some();
             if self.takes_every {
@@ -131,14 +143,16 @@ impl Reading<'_> {
 struct OfCondition<'s> {
     /// The columns, by their places in the text.
     columns: Vec<(usize, Reading<'s>)>,
-    /// The kind of each, as the first block gave it, and whether it read a text without an
-    /// offset, which its zone follows.
-    kinds: Vec<(Discriminant<ColumnBuilder>, bool)>,
+    /// The kind of each in the block before, and whether it read a text without an offset,
+    /// which its zone follows.
+    kinds: Vec<(ColumnKind, bool)>,
 }
 
 impl OfCondition<'_> {
     /// The cells of `block`; `None` where a cell does not read, or where a column has another
-    /// kind than in the first block, so that the condition over the blocks before may differ.
+    /// kind than in the block before, so that the condition over the rows read may differ. A
+    /// column of integers that becomes one of doubles goes on, since each number stays the
+    /// same.
     fn cells(&mut self, block: &Block<'_>, first: u64) -> Option<ColumnsRead> {
         for (place, c) in &mut self.columns {
             for r in 0..block.rows {
@@ -151,13 +165,6 @@ impl OfCondition<'_> {
                 return None;
             }
         }
-        let kinds = |(_, c): &(usize, Reading<'_>)| (discriminant(&c.cells), c.clocked);
-        let kinds: Vec<_> = self.columns.iter().map(kinds).collect();
-        if self.kinds.is_empty() {
-            self.kinds = kinds;
-        } else if self.kinds != kinds {
-            return None;
-        }
         let mut out = ColumnsRead {
             rows: block.rows as u64,
             ..ColumnsRead::default()
@@ -169,7 +176,14 @@ impl OfCondition<'_> {
             c.cells = ColumnBuilder::with_rows(&Kind::of_column(&cells), block.rows).ok()?;
             out.columns.push(cells);
         }
-        Some(out)
+        let kinds = self.columns.iter().zip(&out.columns);
+        let kinds: Vec<_> = kinds.map(|((_, c), x)| (x.kind(), c.clocked)).collect();
+        let goes_on = |(before, now): (&(ColumnKind, bool), &(ColumnKind, bool))| {
+            before == now || (before.0, now.0) == (ColumnKind::Integer, ColumnKind::Double)
+        };
+        let is_same = self.kinds.iter().zip(&kinds).all(goes_on);
+        self.kinds = kinds;
+        is_same.then_some(out)
     }
 
     /// Ends the columns; `None` where one needs another read for its kind.
@@ -209,8 +223,16 @@ impl<F: FnMut(ColumnsRead) -> Option<Vec<u32>>> OnePass<'_, F> {
             for &r in &kept {
                 self.kept.keep(self.rows + u64::from(r));
             }
-            for (k, c) in self.columns.iter_mut().enumerate() {
-                c.add(&block, self.header.place(k), self.rows, &kept, self.limit);
+            let mut kept = &kept[..];
+            for start in (0..block.rows).step_by(RUN_ROWS) {
+                let run = start..block.rows.min(start + RUN_ROWS);
+                let of_run = kept.partition_point(|&r| (r as usize) < run.end);
+                let (now, later) = kept.split_at(of_run);
+                for (k, c) in self.columns.iter_mut().enumerate() {
+                    let cells = (&block, self.header.place(k));
+                    c.add(cells, run.clone(), self.rows, now, self.limit);
+                }
+                kept = later;
             }
             self.rows += block.rows as u64;
             cells = block.cells;
@@ -456,7 +478,9 @@ mod tests {
         let (infer, options) = ([ColumnSpec::new(Kind::Infer)], ReadOptions::default());
         assert_eq!(read("x\n1\n2\n3\n4\n", &infer, &options), Some(4));
         assert_eq!(read("x\n1\n2\n3.5\n4", &infer, &options), Some(4));
-        assert_eq!(read("x\n1\n2\n3\n4.5\n", &infer, &options), None);
+        assert_eq!(read("x\n1\n2\n3\n4.5\n", &infer, &options), Some(4));
+        assert_eq!(read("x\n1\n2\n3\n2024-01-01\n", &infer, &options), None);
+        assert_eq!(read("x\n\"\"\n\"\"\n\"\"\n4\n", &infer, &options), None);
         assert_eq!(read("x\n1\n2\n3\nb\n", &infer, &options), None);
         assert_eq!(read("x\n", &infer, &options), None);
         assert_eq!(read("x\n1\n\"2\n", &infer, &options), None);

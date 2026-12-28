@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use rtemis_r8::progress::set_hook;
-use rtemis_r8_run::{Exit, NotFound, Outcome, Pipeline, Program, StartError, find, run};
+use rtemis_r8_run::{
+    Exit, NotFound, Outcome, Pipeline, Program, SignalHold, StartError, Stop, find, run,
+};
 
 /// A folder of one test, removed at its end.
 struct Folder(PathBuf);
@@ -64,7 +66,7 @@ impl Folder {
     }
 
     fn run(&self, bodies: &[(&str, &[&str])]) -> Outcome {
-        run(&self.pipeline(bodies)).expect("the programs start")
+        run(&self.pipeline(bodies), &Stop::default()).expect("the programs start")
     }
 }
 
@@ -116,13 +118,13 @@ fn a_program_gets_its_variables_and_its_name_alone() {
     p.programs[0].name = "env".into();
     p.programs[0].arguments.clear();
     p.programs[0].environment = vec![("A".into(), "1".into()), ("B".into(), "x y".into())];
-    assert_eq!(run(&p).expect("a start").failed(), None);
+    assert_eq!(run(&p, &Stop::default()).expect("a start").failed(), None);
     assert_eq!(f.text("output"), "A=1\nB=x y\n");
     let f = Folder::new("name");
     let mut p = f.pipeline(&[("echo $0", &[])]);
     p.programs[0].name = "aligner".into();
     p.programs[0].arguments.truncate(2);
-    run(&p).expect("a start");
+    run(&p, &Stop::default()).expect("a start");
     assert_eq!(f.text("output"), "aligner\n");
 }
 
@@ -136,7 +138,7 @@ fn a_pipe_joins_programs_and_the_first_reads_the_input() {
         ("head -n 2", &[]),
     ]);
     p.input = Some(f.at("in"));
-    let o = run(&p).expect("a start");
+    let o = run(&p, &Stop::default()).expect("a start");
     assert_eq!(exits(&o), [Exit::Code(0); 3]);
     assert_eq!(f.text("output"), "a\nb\n");
     assert_eq!(f.text("errors.0"), "one\n");
@@ -194,13 +196,13 @@ fn a_start_that_fails_leaves_no_program() {
     let f = Folder::new("start");
     let mut p = f.pipeline(&[("echo $$ >&2; exec sleep 600", &[]), ("cat", &[])]);
     p.programs[1].path = f.at("absent");
-    let e = run(&p).expect_err("no program");
+    let e = run(&p, &Stop::default()).expect_err("no program");
     assert!(matches!(e, StartError::Program { index: 1, .. }), "{e:?}");
     // The program is ended before or after it wrote its number.
     let id = f.text("errors.0");
     assert!(id.is_empty() || has_gone(&id));
     p.programs.clear();
-    assert!(matches!(run(&p), Err(StartError::Empty)));
+    assert!(matches!(run(&p, &Stop::default()), Err(StartError::Empty)));
 }
 
 #[test]
@@ -208,13 +210,15 @@ fn a_file_that_exists_is_not_overwritten() {
     let f = Folder::new("exists");
     fs::write(f.at("output"), "kept").expect("a file");
     let p = f.pipeline(&[("touch started", &[])]);
-    let e = run(&p).expect_err("a file that exists");
+    let e = run(&p, &Stop::default()).expect_err("a file that exists");
     assert!(matches!(&e, StartError::File { path, .. } if *path == p.output));
     assert_eq!(f.text("output"), "kept");
     assert!(!f.at("started").exists());
     let mut p = f.pipeline(&[("cat", &[])]);
     (p.output, p.input) = (f.at("new"), Some(f.at("absent")));
-    assert!(matches!(run(&p), Err(StartError::File { path, .. }) if path == f.at("absent")));
+    assert!(
+        matches!(run(&p, &Stop::default()), Err(StartError::File { path, .. }) if path == f.at("absent"))
+    );
 }
 
 #[test]
@@ -279,7 +283,7 @@ fn an_interrupt_ends_the_programs() {
             resume_unwind(Box::new(Interrupt));
         }
     }));
-    let ended = catch_unwind(AssertUnwindSafe(|| run(&p).map(|_| ())));
+    let ended = catch_unwind(AssertUnwindSafe(|| run(&p, &Stop::default()).map(|_| ())));
     set_hook(None);
     let e = ended.expect_err("an interrupt");
     assert!(e.is::<Interrupt>());
@@ -326,37 +330,126 @@ fn a_step_waits_for_what_a_program_left() {
     assert_eq!(f.text("late"), "whole\n");
 }
 
-/// A signal that asks R8 to end ends the programs first, and then R8. The test runs itself
-/// as the process that gets the signal.
+/// A signal that asks R8 to end ends the programs first, and then R8. A signal that R8
+/// ignores, as under `nohup`, its programs ignore as well. The test runs itself as the
+/// process that gets the signal, which first sets the action of SIGHUP.
 #[test]
 fn a_signal_to_r8_ends_the_programs() {
     const RUNS: &str = "R8_RUN_TEST_SIGNAL";
     if let Some(name) = std::env::var_os(RUNS) {
+        let action = match name == "ignored" {
+            true => libc::SIG_IGN,
+            false => libc::SIG_DFL,
+        };
+        // SAFETY: `signal` takes numbers alone, and the action is one of the system's own.
+        unsafe { libc::signal(libc::SIGHUP, action) };
         let f = Folder::new(name.to_str().expect("a name"));
         let body = "sleep 600 & echo $! > child.part; mv child.part ../$1; wait";
         let child = format!("{}.child", name.display());
-        run(&f.pipeline(&[(body, &[&child])])).expect("a start");
+        let hold = (name == "hold").then(SignalHold::new);
+        let ended = run(&f.pipeline(&[(body, &[&child])]), &Stop::default());
+        if let Some(hold) = hold {
+            // The step has ended, and this process goes on to its record until the hold ends.
+            assert_eq!(exits(&ended.expect("a start")), [Exit::Stopped]);
+            assert!(hold.has_arrived());
+            fs::write(f.at("../hold.record"), "").expect("a record");
+            drop(hold);
+            fs::write(f.at("../hold.after"), "").expect("no record");
+        }
         return;
     }
-    for (signal, number) in [("TERM", 15), ("HUP", 1)] {
-        let f = Folder::new(&format!("signal-{signal}"));
+    let send = |signal: &str, to: &str| {
+        let mut kill = std::process::Command::new("/bin/kill");
+        let sent = kill.args([signal, to]).status();
+        assert!(sent.expect("a signal").success(), "{signal}");
+    };
+    for (case, signal, number) in [
+        ("TERM", "-TERM", 15),
+        ("HUP", "-HUP", 1),
+        ("ignored", "-TERM", 15),
+        ("hold", "-TERM", 15),
+    ] {
+        let f = Folder::new(&format!("signal-{case}"));
         let own = std::env::current_exe().expect("this program");
         let mut r8 = std::process::Command::new(own)
             .args(["--exact", "a_signal_to_r8_ends_the_programs"])
-            .env(RUNS, signal)
+            .env(RUNS, case)
             .env("TMPDIR", &f.0)
             .stdout(std::process::Stdio::null())
             .spawn()
             .expect("a start");
-        let child = f.at(&format!("{signal}.child"));
+        let child = f.at(&format!("{case}.child"));
         let start = Instant::now();
         while !child.exists() && start.elapsed() < Duration::from_secs(20) {
             std::thread::sleep(Duration::from_millis(10));
         }
-        let mut kill = std::process::Command::new("/bin/kill");
-        let sent = kill.args([format!("-{signal}"), r8.id().to_string()]);
-        assert!(sent.status().expect("a signal").success());
+        let child = f.text(&format!("{case}.child"));
+        let r8_id = r8.id().to_string();
+        if case == "ignored" {
+            send("-HUP", &r8_id);
+            send("-HUP", child.trim());
+            std::thread::sleep(Duration::from_millis(200));
+            assert_eq!(r8.try_wait().expect("a state"), None);
+            send("-0", child.trim());
+        }
+        send(signal, &r8_id);
         assert_eq!(r8.wait().expect("an end").signal(), Some(number));
-        assert!(has_gone(&f.text(&format!("{signal}.child"))));
+        assert!(has_gone(&child));
+        assert_eq!(f.at("hold.record").exists(), case == "hold");
+        assert!(!f.at("hold.after").exists());
     }
+}
+
+/// Another thread stops the programs: by asking, which one that ignores SIGTERM outlasts, and
+/// by ending them.
+#[test]
+fn a_stop_ends_the_programs() {
+    let ready = "echo $$ > id.part; mv id.part id";
+    for (name, body, is_kill) in [
+        ("ask", "exec sleep 600", false),
+        ("kill", "trap '' TERM; while :; do sleep 0.1; done", true),
+    ] {
+        let f = Folder::new(&format!("stop-{name}"));
+        let body = format!("{ready}; {body}");
+        let (p, stop) = (f.pipeline(&[(&body, &[]), ("cat", &[])]), Stop::default());
+        let o = std::thread::scope(|s| {
+            let ran = s.spawn(|| run(&p, &stop));
+            while !f.at("id").exists() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            stop.ask();
+            if is_kill {
+                std::thread::sleep(Duration::from_millis(200));
+                assert!(!ran.is_finished());
+                stop.kill();
+            }
+            ran.join().expect("a run").expect("a start")
+        });
+        assert_eq!(o.programs[0].exit, Exit::Stopped, "{name}");
+        assert_eq!(o.failed(), Some(0), "{name}");
+        assert!(o.elapsed < Duration::from_secs(8), "{name}");
+        assert!(has_gone(&f.text("id")), "{name}");
+    }
+}
+
+/// A thread that blocks a signal starts programs that take it.
+#[test]
+fn a_program_blocks_no_signal() {
+    let f = Folder::new("mask");
+    let o = std::thread::scope(|s| {
+        let blocking = || {
+            let mut set = std::mem::MaybeUninit::<libc::sigset_t>::zeroed();
+            // SAFETY: the set begins as zeros, and both calls write or read it alone. The
+            // thread ends with the test.
+            unsafe {
+                libc::sigemptyset(set.as_mut_ptr());
+                libc::sigaddset(set.as_mut_ptr(), libc::SIGTERM);
+                libc::pthread_sigmask(libc::SIG_BLOCK, set.as_ptr(), std::ptr::null_mut());
+            }
+            f.run(&[("kill -TERM $$; echo it goes on", &[])])
+        };
+        s.spawn(blocking).join().expect("a run")
+    });
+    assert_eq!(exits(&o), [Exit::Signal(libc::SIGTERM)]);
+    assert_eq!(f.text("output"), "");
 }

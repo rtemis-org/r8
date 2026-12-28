@@ -573,6 +573,16 @@ pub(crate) enum DeclErrorKind {
     },
     /// A name of a declaration outside the grammar of its names.
     Name { error: NameError },
+    /// A default of a parameter of the type of a file or of a directory that is no call
+    /// which makes the value.
+    DefaultCall {
+        /// The parameter.
+        name: String,
+        /// Whether the type is of a directory.
+        is_directory: bool,
+        /// The problem.
+        fault: Box<super::CallFault>,
+    },
     /// A default of a type whose values no declaration holds: a host's class,
     /// a table, or a sparse matrix.
     DefaultUnheld {
@@ -749,7 +759,7 @@ impl DeclErrorKind {
                 _ => "name_pattern",
             },
             K::ExtendsUnreadable { .. } => "extends_unknown",
-            K::DefaultUnheld { .. } => "default_invalid",
+            K::DefaultCall { .. } | K::DefaultUnheld { .. } => "default_invalid",
             K::LikeNotTable { .. } => "field_type",
             K::RequiredFieldForm { .. } => "required_field_form",
             K::DefaultNull { .. } => "default_null",
@@ -1378,6 +1388,11 @@ impl DeclErrorKind {
                 not_given(given.as_ref(), s)
             ),
             K::Name { error } => name_sentence(error, "name"),
+            K::DefaultCall {
+                name,
+                is_directory,
+                fault,
+            } => fault.sentence(name, *is_directory, s),
             K::DefaultUnheld {
                 name,
                 site,
@@ -1566,6 +1581,11 @@ fn host_default(param: &str, host: &str, text: &str, ty: &FieldType, s: &dyn Syn
     if let Some(ty) = unheld_type(inner) {
         return unheld_default(param, DefaultSite::Param, &ty, option, true, s);
     }
+    if host == "r8" {
+        return format!(
+            "the default of parameter `{param}` must be a constant, such as `0.05` or `[1, 2]`, not `{text}`; give another value in the call"
+        );
+    }
     if host != "r" {
         return format!(
             "the default of parameter `{param}` must be a value of its type, or one that the function decides (`decided_default`), whose rule its description states, not the expression `{text}`, written in {} `{host}`",
@@ -1706,6 +1726,8 @@ fn unheld_default(
     let what = match ty {
         _ if host => "object",
         "type_table(...)" => "table",
+        "type_file(...)" => "file",
+        "type_directory(...)" => "directory",
         _ => "sparse matrix",
     };
     if site == D::Column && whole {
@@ -2529,6 +2551,17 @@ mod tests {
                 },
                 "default_invalid",
                 "the field `v` must have no default, because its type is `host_class(\"lm\")`; declare it as `optional(host_class(\"lm\"))`, leave `default` out, and give the object when the struct is built",
+            ),
+            (
+                K::DefaultUnheld {
+                    name: s("v"),
+                    site: DefaultSite::Param,
+                    ty: s("type_file(...)"),
+                    option: true,
+                    whole: true,
+                },
+                "default_invalid",
+                "the parameter `v` must have no default other than `null`, because its type is `optional(type_file(...))`; leave the default out, and give the file when the function is called",
             ),
             (
                 K::LikeNotTable {

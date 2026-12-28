@@ -408,8 +408,7 @@ impl Walk<'_> {
         let failed = |e: std::io::Error| unread(&at.to_string_lossy(), &e);
         let real = std::fs::canonicalize(at).map_err(failed)?;
         if self.within.contains(&real) {
-            let why =
-                "it is a symbolic link to a directory that the link itself is in; remove the link";
+            let why = "it is a symbolic link back to a directory that contains the link, so the read would never end; remove the link";
             return Err(unreadable(&at.to_string_lossy(), why));
         }
         self.listed

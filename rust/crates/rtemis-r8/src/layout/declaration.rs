@@ -90,6 +90,9 @@ pub(crate) fn literal_text(
     s: &dyn Syntax,
 ) -> String {
     let ty = under_option(ty);
+    if let Some(call) = crate::ir::FileCall::of(ty, d) {
+        return call.code(matches!(ty, FieldType::Directory { .. }), s);
+    }
     // The matrix of a struct has the element type of the struct's fields.
     let element = match ty {
         FieldType::MatrixOf { of } => match lookup.find(of) {

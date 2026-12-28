@@ -50,7 +50,8 @@ impl StatedLevels {
 pub enum FactorNote {
     /// An ordered factor.
     Ordered {
-        /// Its levels as the messages write them; `None` for a sensitive column.
+        /// Its levels in order, `"low" < "mid" < "high"`, of more than eight the first six
+        /// and the last; `None` for a sensitive column.
         order: Option<String>,
         /// The number of them.
         levels: u64,
@@ -59,7 +60,7 @@ pub enum FactorNote {
     ListsDiffer,
     /// A text: an ordered factor of which parts of the file list the levels differently.
     OrdersDiffer {
-        /// Two of the lists, as the messages write them.
+        /// Two of the lists, each written as `order` of [`FactorNote::Ordered`].
         lists: [String; 2],
     },
     /// A text: the file does not list its levels, or not all of them.

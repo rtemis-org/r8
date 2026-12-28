@@ -23,18 +23,18 @@ use crate::ir::fit::{Connection, connection};
 use crate::ir::json::Chain;
 use crate::ir::{
     Action, Argument, Branch, Callee, CharacterType, Command, Constant, FieldPath, FieldType,
-    Literal, Logic, Output, ParamDef, ProgramArgument, ProgramInput, ProgramResult, ProgramStep,
-    RuleDef, StepCall, StepValue, TypeDef, WorkflowDef,
+    FileCall, Literal, Logic, Output, ParamDef, ProgramArgument, ProgramInput, ProgramResult,
+    ProgramStep, RuleDef, StepCall, StepValue, TypeDef, WorkflowDef,
 };
 use crate::layout::cut;
-use crate::layout::declaration::{literal_text, plain};
+use crate::layout::declaration::{default_line, literal_text, plain};
 use crate::layout::declaration_line::callable_line;
 use crate::name::{Name, QualifiedName};
-use crate::problem::Syntax;
+use crate::problem::{Notation, Syntax};
 use crate::record::RecordError;
 use crate::registry::Registry;
 use crate::rules::text::text_in;
-use crate::rules::{TypeLookup, reads};
+use crate::rules::{NoLookup, TypeLookup, reads};
 use crate::text::{Line, Role, Span, Text};
 
 /// The number of steps above which the print gives each step one line.
@@ -96,19 +96,23 @@ impl StepText {
         sources.filter(|s| s.question).count()
     }
 
-    /// `name <- call`.
-    fn head(&self) -> Vec<Span> {
+    /// `name <- call`, or `name = call` in r8's notation.
+    fn head(&self, s: &dyn Syntax) -> Vec<Span> {
+        let gives = match s.notation() {
+            Notation::R => " <- ",
+            Notation::R8 => " = ",
+        };
         let mut spans = vec![
             Span::new(self.name.clone(), Role::Strong),
-            Span::new(" <- ", Role::Plain),
+            Span::new(gives, Role::Plain),
         ];
         spans.extend(self.source.text.iter().cloned());
         spans
     }
 
     /// `name <- call -> type, if condition, otherwise call`.
-    fn line(&self, width: usize) -> Line {
-        let mut spans = self.head();
+    fn line(&self, s: &dyn Syntax, width: usize) -> Line {
+        let mut spans = self.head(s);
         spans.push(Span::new(" -> ", Role::Muted));
         spans.push(Span::new(self.returns.clone(), Role::TypeName));
         if let Some(c) = &self.condition {
@@ -126,7 +130,7 @@ impl StepText {
     /// result, and the rules and the guarantees of what it calls. The lines of
     /// each side of an `else` stand below it.
     fn lines(&self, s: &dyn Syntax) -> Vec<Line> {
-        let mut out = vec![Line::new(1, self.head())];
+        let mut out = vec![Line::new(1, self.head(s))];
         if let Some(c) = &self.condition {
             out.push(Line::new(
                 2,
@@ -316,6 +320,70 @@ fn output_call(o: &Output) -> CallExpr {
     call("R8::output_file", &args)
 }
 
+/// `reads |> program("p") |> program("q", result = ...)`, or, where the host
+/// has no such pipe, `program("q", stdin = program("p", stdin = reads), ...)`.
+pub(crate) fn program_text(program: &ProgramStep, s: &dyn Syntax) -> String {
+    let pipes = s.pipes_programs();
+    let mut before = program.stdin.as_ref().map(|p| source(&path_text(p, s)));
+    let mut parts: Vec<String> = Vec::new();
+    if pipes {
+        parts.extend(before.take().map(|p| s.call_line(&p)));
+    }
+    for (i, c) in program.commands.iter().enumerate() {
+        let last = i + 1 == program.commands.len();
+        let result = last.then_some(&program.result);
+        let call = command(c, before.take(), result, s);
+        if pipes {
+            parts.push(s.call_line(&call));
+        } else {
+            before = Some(call);
+        }
+    }
+    parts.extend(before.map(|call| s.call_line(&call)));
+    parts.join(" |> ")
+}
+
+/// The call of `program()` that starts `c`, which reads `stdin`, with the
+/// `result` of the step where `c` is its last program.
+fn command(
+    c: &Command,
+    stdin: Option<CallExpr>,
+    result: Option<&ProgramResult>,
+    s: &dyn Syntax,
+) -> CallExpr {
+    let text = |t: &str| CallExpr::Text(t.to_string());
+    let value = |a: &ProgramArgument| match a {
+        ProgramArgument::Text(t) => text(t),
+        ProgramArgument::Source(p) => source(&path_text(p, s)),
+    };
+    let mut args = vec![("", text(&c.program))];
+    if !c.args.is_empty() {
+        args.push(("", CallExpr::Vector(c.args.iter().map(value).collect())));
+    }
+    args.extend(stdin.map(|x| ("stdin", x)));
+    args.extend(result.map(|r| match r {
+        ProgramResult::Written(o) => ("result", output_call(o)),
+        ProgramResult::Printed(o) => ("stdout", output_call(o)),
+        ProgramResult::Several(outputs) => {
+            let named = outputs.iter().map(|(l, o)| (l.as_str(), output_call(o)));
+            ("result", CallExpr::record(named))
+        }
+    }));
+    if !c.env.is_empty() {
+        let env = c.env.iter().map(|(name, a)| (&**name, value(a)));
+        args.push(("env", CallExpr::record(env)));
+    }
+    if !c.pass_env.is_empty() {
+        let names = c.pass_env.iter().map(|n| text(n)).collect();
+        args.push(("pass_env", CallExpr::Vector(names)));
+    }
+    call("R8::program", &args)
+}
+
+fn path_text(p: &FieldPath, s: &dyn Syntax) -> String {
+    text_in(&Logic::Path(p.clone()), s)
+}
+
 /// What the steps read so far give.
 struct Known<'a> {
     facts: Facts<'a>,
@@ -339,7 +407,7 @@ struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     fn path(&self, p: &FieldPath) -> String {
-        text_in(&Logic::Path(p.clone()), self.s)
+        path_text(p, self.s)
     }
 
     fn read(&self, p: &FieldPath) -> Read {
@@ -591,7 +659,7 @@ impl<'a> Reader<'a> {
             add(&mut reads, self.read(p));
         }
         Source {
-            text: vec![Span::new(self.program_text(program), Role::Plain)],
+            text: vec![Span::new(program_text(program, self.s), Role::Plain)],
             question: false,
             inputs,
             rules: Vec::new(),
@@ -600,66 +668,6 @@ impl<'a> Reader<'a> {
             map: None,
             unheld: false,
         }
-    }
-
-    /// `reads |> program("p") |> program("q", result = ...)`, or, where the host
-    /// has no such pipe, `program("q", stdin = program("p", stdin = reads), ...)`.
-    fn program_text(&self, program: &ProgramStep) -> String {
-        let pipes = self.s.pipes_programs();
-        let mut before = program.stdin.as_ref().map(|p| source(&self.path(p)));
-        let mut parts: Vec<String> = Vec::new();
-        if pipes {
-            parts.extend(before.take().map(|p| self.s.call_line(&p)));
-        }
-        for (i, c) in program.commands.iter().enumerate() {
-            let last = i + 1 == program.commands.len();
-            let result = last.then_some(&program.result);
-            let call = self.command(c, before.take(), result);
-            if pipes {
-                parts.push(self.s.call_line(&call));
-            } else {
-                before = Some(call);
-            }
-        }
-        parts.extend(before.map(|call| self.s.call_line(&call)));
-        parts.join(" |> ")
-    }
-
-    /// The call of `program()` that starts `c`, which reads `stdin`, with the
-    /// `result` of the step where `c` is its last program.
-    fn command(
-        &self,
-        c: &Command,
-        stdin: Option<CallExpr>,
-        result: Option<&ProgramResult>,
-    ) -> CallExpr {
-        let text = |t: &str| CallExpr::Text(t.to_string());
-        let value = |a: &ProgramArgument| match a {
-            ProgramArgument::Text(t) => text(t),
-            ProgramArgument::Source(p) => source(&self.path(p)),
-        };
-        let mut args = vec![("", text(&c.program))];
-        if !c.args.is_empty() {
-            args.push(("", CallExpr::Vector(c.args.iter().map(value).collect())));
-        }
-        args.extend(stdin.map(|x| ("stdin", x)));
-        args.extend(result.map(|r| match r {
-            ProgramResult::Written(o) => ("result", output_call(o)),
-            ProgramResult::Printed(o) => ("stdout", output_call(o)),
-            ProgramResult::Several(outputs) => {
-                let named = outputs.iter().map(|(l, o)| (l.as_str(), output_call(o)));
-                ("result", CallExpr::record(named))
-            }
-        }));
-        if !c.env.is_empty() {
-            let env = c.env.iter().map(|(name, a)| (&**name, value(a)));
-            args.push(("env", CallExpr::record(env)));
-        }
-        if !c.pass_env.is_empty() {
-            let names = c.pass_env.iter().map(|n| text(n)).collect();
-            args.push(("pass_env", CallExpr::Vector(names)));
-        }
-        call("R8::program", &args)
     }
 
     fn branch(&self, b: &Branch, known: &Known<'a>) -> Source {
@@ -762,7 +770,18 @@ fn signature(
     defaults: &HashMap<String, String>,
     s: &dyn Syntax,
 ) -> Signature {
-    let mut sig = Signature::of_function(q, &def.signature(), defaults, s);
+    let mut defaults = defaults.clone();
+    for p in &def.params {
+        let ParamDef::Full(p) = p else { continue };
+        let (Some(ty), Some(d)) = (&p.ty, &p.default) else {
+            continue;
+        };
+        if FileCall::of(ty, d).is_some() {
+            let text = default_line(d, ty, &NoLookup, s);
+            defaults.insert(p.name.clone(), text);
+        }
+    }
+    let mut sig = Signature::of_function(q, &def.signature(), &defaults, s);
     if sig.returns.is_none() {
         sig.returns = steps.last().map(|l| l.returns.clone());
     }
@@ -841,6 +860,11 @@ impl HeldWorkflow {
         })
     }
 
+    /// The workflow's declaration.
+    pub fn def(&self) -> &WorkflowDef {
+        &self.def
+    }
+
     /// `(defaults, full, syntax, width) -> text`: the print of the workflow: each
     /// step with its lines, or, above [`LONG`] steps and without `full`, one line
     /// for each, and the call that prints every line. `defaults` holds the
@@ -870,7 +894,7 @@ impl HeldWorkflow {
         if full || steps.len() <= LONG {
             lines.extend(steps.iter().flat_map(|t| t.lines(s)));
         } else {
-            lines.extend(steps.iter().map(|t| t.line(width)));
+            lines.extend(steps.iter().map(|t| t.line(s, width)));
             let every = s.call_line(&CallExpr::Call {
                 function: "print".to_string(),
                 arguments: vec![

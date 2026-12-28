@@ -65,6 +65,13 @@ prune days="2" max_gb="15":
         done; \
     done; true
 
+# Cargo installs into ~/.cargo/bin, which stands on PATH where rustup set it up.
+# `just install` in editors/vscode installs the extension, which starts it.
+# Build the shell and install its program r8 in ~/.cargo/bin
+[working-directory: "rust"]
+install-shell:
+    cargo install --locked --path crates/rtemis-r8-shell
+
 # Format the workspace crates
 [working-directory: "rust"]
 rust-format:
