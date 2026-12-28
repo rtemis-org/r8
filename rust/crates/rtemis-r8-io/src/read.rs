@@ -2304,11 +2304,8 @@ fn finish_column(
         cells = factor_of_texts(x, ordered);
     }
     // The column has its kind and its levels from every cell, and gives the rows kept.
-    let taken: Option<Vec<u32>> = c.of_rows.map(|kept| {
-        let place = |r| u32::try_from(r).expect("a file of at most 2^31 - 1 rows");
-        kept.rows().map(place).collect()
-    });
-    if let Some(rows) = &taken {
+    let taken = c.of_rows.map(RowsKept::places);
+    if let Some(rows) = taken {
         cells = cells_of_rows(&cells, rows)?;
     }
     if options.profile {
@@ -2351,7 +2348,7 @@ fn finish_column(
         });
     }
     if let Some(texts) = c.texts {
-        let texts = match &taken {
+        let texts = match taken {
             None => texts.finish()?,
             Some(rows) => match cells_of_rows(&OwnedColumn::Character(texts.finish()?), rows)? {
                 OwnedColumn::Character(texts) => texts,
