@@ -7,8 +7,9 @@ import * as vscode from "vscode";
 import { createMessageConnection, type MessageConnection, StreamMessageReader, StreamMessageWriter } from "vscode-jsonrpc/node";
 import type { Runnable } from "../extension.ts";
 import { pathInScript } from "../text.ts";
+import { answer } from "./answer.ts";
 import type { Arranged, FromPage, Shown, ToPage } from "./messages.ts";
-import { answer, followSetting, html } from "./tabs.ts";
+import { followSetting, html } from "./tabs.ts";
 
 /** The editors of files, one that VS Code offers beside its text editor, and one that it
  * opens for files that hold no text. */
@@ -86,7 +87,9 @@ class FileTab {
       const content = `${message.write}\n`;
       await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({ language: "r8", content }));
     } else if (this.#shown !== undefined) {
-      await answer(this.#page, message, this.#shown.output, ENDED, (method, params) => this.#ask(method, params));
+      await answer((told) => this.#tell(told), message, this.#shown.output, ENDED, (method, params) =>
+        this.#ask(method, params),
+      );
     }
   }
 
