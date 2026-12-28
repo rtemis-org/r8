@@ -23,7 +23,7 @@ test_that("a table that is written reads back as it was", {
   Type <- new_table_type(
     "Back",
     columns = list(
-      d = type_double(infinite = TRUE, nan = TRUE, na = TRUE),
+      d = type_double(infinite = TRUE, na = TRUE),
       i = type_integer(na = TRUE),
       l = type_logical(na = TRUE),
       s = type_character(na = TRUE),

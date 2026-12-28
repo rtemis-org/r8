@@ -242,12 +242,10 @@ pub(crate) fn double_within(have: &DoubleType, want: &DoubleType) -> bool {
         return v
             .iter()
             .filter(|x| have.admits(**x))
-            .all(|x| want.admits(*x))
-            && (!have.nan || want.nan);
+            .all(|x| want.admits(*x));
     }
     want.values.is_none()
         && (!have.infinite || want.infinite)
-        && (!have.nan || want.nan)
         && lower_within(have.lower, want.lower)
         && upper_within(have.upper, want.upper)
 }
@@ -314,7 +312,6 @@ pub(crate) fn loosens(held: &FieldType, to: &FieldType) -> bool {
             // and its values alone.
             let h = DoubleType {
                 infinite: true,
-                nan: true,
                 ..h
             };
             states && !double_within(t, &h)

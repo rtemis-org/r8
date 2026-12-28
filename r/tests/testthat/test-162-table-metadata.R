@@ -116,7 +116,7 @@ test_that("a column of another kind holds the default of its kind", {
     c(
       "logical or NA",
       "integer or NA",
-      "double [-Inf, Inf], NaN, or NA",
+      "double [-Inf, Inf] or NA",
       "character or NA",
       "date or NA"
     )
@@ -208,7 +208,7 @@ test_that("R's own column types are the types of a column given none", {
     c(
       l = "<r8 field type> logical or NA",
       i = "<r8 field type> integer or NA",
-      x = "<r8 field type> double [-Inf, Inf], NaN, or NA",
+      x = "<r8 field type> double [-Inf, Inf] or NA",
       s = "<r8 field type> character or NA",
       day = "<r8 field type> date or NA"
     )
@@ -238,7 +238,7 @@ test_that("R's own column types are the types of a column given none", {
   )
   expect_match(
     conditionMessage(e),
-    "`infinite = TRUE` in the type of `x` and `nan = TRUE` in the type of `y` in `types` admits these values",
+    "`infinite = TRUE` in the type of `x` and `na = TRUE` in the type of `y` in `types` admits these values",
     fixed = TRUE
   )
   Finite <- declare_in("meta9", {
@@ -276,7 +276,7 @@ test_that("a document that lists a column's default type stores none", {
 test_that("a column given a type keeps it through the operations on rows and columns", {
   d <- data.frame(ratio = c(0.5, NA, 0.25), n = c(3, 4, 5))
   x <- r8to_raven(d, types = list(ratio = type_double(na = TRUE)))
-  r_double <- "double [-Inf, Inf], NaN, or NA"
+  r_double <- "double [-Inf, Inf] or NA"
   expect_identical(r8columns(x)$type, c("double or NA", r_double))
   kept <- list(
     filter = x[c(TRUE, FALSE, TRUE), ],

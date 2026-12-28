@@ -202,16 +202,14 @@
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "if": {
@@ -567,16 +565,14 @@
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           }
         },
@@ -624,16 +620,14 @@
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "if": {
@@ -685,16 +679,14 @@
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "if": {
@@ -743,16 +735,14 @@
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "if": {
@@ -805,16 +795,14 @@
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "if": {
@@ -868,16 +856,14 @@
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "if": {
@@ -926,16 +912,14 @@
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "if": {
@@ -989,16 +973,14 @@
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "if": {
@@ -1051,16 +1033,14 @@
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "if": {
@@ -1176,16 +1156,14 @@
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "if": {
@@ -1234,16 +1212,14 @@
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "if": {
@@ -1296,16 +1272,14 @@
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "if": {
@@ -1359,16 +1333,14 @@
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "if": {
@@ -1422,16 +1394,14 @@
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "if": {
@@ -1485,16 +1455,14 @@
               "kind": "option",
               "inner": {
                 "kind": "double",
-                "infinite": true,
-                "nan": true
+                "infinite": true
               }
             },
             "Age (years)": {
               "kind": "option",
               "inner": {
                 "kind": "double",
-                "infinite": true,
-                "nan": true
+                "infinite": true
               }
             },
             "if": {
@@ -1929,8 +1897,7 @@
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           }
         },
@@ -1970,8 +1937,7 @@
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           }
         },
@@ -2017,8 +1983,7 @@
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           }
         },
@@ -2049,8 +2014,7 @@
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           }
         },
@@ -2098,8 +2062,7 @@
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           }
         },
@@ -2148,8 +2111,7 @@
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           }
         },
@@ -2195,8 +2157,7 @@
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           }
         },
@@ -2295,8 +2256,7 @@
               "kind": "option",
               "inner": {
                 "kind": "double",
-                "infinite": true,
-                "nan": true
+                "infinite": true
               }
             }
           },

@@ -220,10 +220,9 @@ type_position <- function(..., na = FALSE) {
 #' in R. R8's types are scalars: `type_vec(type_double())` declares a vector of
 #' doubles. `infinite = TRUE` admits the
 #' infinities that the bounds do not exclude, so that
-#' `type_double(min = 0, infinite = TRUE)` is `[0, Inf]`. `nan = TRUE` admits `NaN`,
-#' the result of a calculation that is undefined, which is in no range:
-#' `type_double(min = 0, max = 1, nan = TRUE)` is `[0, 1] or NaN`. `na = TRUE`
-#' admits the missing value, `NA_real_`, as for every atomic type. An integer is
+#' `type_double(min = 0, infinite = TRUE)` is `[0, Inf]`. `na = TRUE` admits the
+#' missing value, `NA_real_`, as for every atomic type, and `NaN`, the result of a
+#' calculation that is undefined, which is a missing value too. An integer is
 #' stored as a double, and the change prints an `r8_conversion` message
 #' (`stored_as_double`); `integers = TRUE` declares the conversion, which is
 #' then made without a message.
@@ -245,11 +244,11 @@ type_position <- function(..., na = FALSE) {
 #'   for no such bound. Given with `max`, it breaks the rule `max_side` and
 #'   raises `value_problems_argument`.
 #' @param infinite Logical: If TRUE, admit `Inf` and `-Inf` within the bounds.
-#' @param nan Logical: If TRUE, admit `NaN`, whatever the bounds and `values` are.
 #' @param values Optional Numeric: The admitted values.
 #' @param integers Logical: If TRUE, an integer vector is a form of the value,
 #'   stored as doubles without a message.
-#' @param na Logical: If TRUE, admit the missing value, `NA_real_`.
+#' @param na Logical: If TRUE, admit the missing value, `NA_real_`, and `NaN`,
+#'   whatever the bounds and `values` are.
 #'
 #' @return An `r8_field_type`.
 #'
@@ -266,7 +265,6 @@ type_double <- function(
   exclusive_min = NULL,
   exclusive_max = NULL,
   infinite = FALSE,
-  nan = FALSE,
   values = NULL,
   integers = FALSE,
   na = FALSE
@@ -280,7 +278,6 @@ type_double <- function(
     exclusive_min,
     exclusive_max,
     infinite,
-    nan,
     values,
     integers,
     na
@@ -915,14 +912,14 @@ optional <- function(type) {
 #' R's own column types
 #'
 #' The type that a raven's column of R's vector of each kind has when no type
-#' is given ([r8to_raven()]): a logical, an integer, a double that admits `Inf`
-#' and `NaN`, a character of any text, or a date, each with `na = TRUE`. A
+#' is given ([r8to_raven()]): a logical, an integer, a double that admits `Inf`,
+#' a character of any text, or a date, each with `na = TRUE`. A
 #' column of one of these types stores no type, so
 #' `r8to_raven(x, types = list(v = type_r_double()))` is `r8to_raven(x)`.
 #' A factor's type states its levels ([type_factor()]) and a date-time's its
 #' zone ([type_posixct()]), so neither kind has a constructor here. Messages,
 #' prints, and the R source that R8 writes state the type itself, such as
-#' `double [-Inf, Inf], NaN, or NA`. Each is a field type like any other:
+#' `double [-Inf, Inf] or NA`. Each is a field type like any other:
 #' `type_r_double()` admits a missing value, `type_double()` does not.
 #'
 #' @return An `r8_field_type`.

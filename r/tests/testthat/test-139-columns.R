@@ -683,7 +683,7 @@ test_that("a table that becomes a raven keeps what its columns of doubles admit"
     new_table_type(
       "W",
       columns = list(
-        a = column(type_double(infinite = TRUE, nan = TRUE)),
+        a = column(type_double(infinite = TRUE, na = TRUE)),
         b = column(type_double())
       )
     )

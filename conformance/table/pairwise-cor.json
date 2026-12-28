@@ -28,7 +28,6 @@
                 "kind": "option",
                 "inner": {
                   "kind": "double",
-                  "nan": true,
                   "infinite": true
                 }
               },
@@ -39,8 +38,7 @@
               "type": {
                 "kind": "option",
                 "inner": {
-                  "kind": "double",
-                  "nan": true
+                  "kind": "double"
                 }
               },
               "description": ""
@@ -170,7 +168,6 @@
                 "kind": "option",
                 "inner": {
                   "kind": "double",
-                  "nan": true,
                   "infinite": true
                 }
               },
@@ -270,7 +267,6 @@
                 "kind": "option",
                 "inner": {
                   "kind": "double",
-                  "nan": true,
                   "infinite": true
                 }
               },
@@ -380,7 +376,6 @@
                 "kind": "option",
                 "inner": {
                   "kind": "double",
-                  "nan": true,
                   "infinite": true
                 }
               },
@@ -489,7 +484,6 @@
                 "kind": "option",
                 "inner": {
                   "kind": "double",
-                  "nan": true,
                   "infinite": true
                 }
               },
@@ -590,7 +584,6 @@
                 "kind": "option",
                 "inner": {
                   "kind": "double",
-                  "nan": true,
                   "infinite": true
                 }
               },
@@ -691,7 +684,6 @@
                 "kind": "option",
                 "inner": {
                   "kind": "double",
-                  "nan": true,
                   "infinite": true
                 }
               },
@@ -792,7 +784,6 @@
                 "kind": "option",
                 "inner": {
                   "kind": "double",
-                  "nan": true,
                   "infinite": true
                 }
               },
@@ -892,7 +883,6 @@
                 "kind": "option",
                 "inner": {
                   "kind": "double",
-                  "nan": true,
                   "infinite": true
                 }
               },
@@ -993,7 +983,6 @@
                 "kind": "option",
                 "inner": {
                   "kind": "double",
-                  "nan": true,
                   "infinite": true
                 }
               },
@@ -1095,7 +1084,6 @@
                 "kind": "option",
                 "inner": {
                   "kind": "double",
-                  "nan": true,
                   "infinite": true
                 }
               },

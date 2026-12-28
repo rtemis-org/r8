@@ -416,7 +416,6 @@ fn r8_ft_double(
     exclusive_min: Robj,
     exclusive_max: Robj,
     infinite: Robj,
-    nan: Robj,
     values: Robj,
     integers: Robj,
     na: Robj,
@@ -426,7 +425,6 @@ fn r8_ft_double(
         let v = numbers(unsafe { values.get() }, "values")?;
         build::double(DoubleSpec {
             infinite: flag(unsafe { infinite.get() }, "infinite")?,
-            nan: flag(unsafe { nan.get() }, "nan")?,
             values: v.as_deref(),
             integers: flag(unsafe { integers.get() }, "integers")?,
             ..b
@@ -462,11 +460,6 @@ fn r8_ft_double(
                         name: "infinite",
                         key: "flag",
                         value: &infinite,
-                    },
-                    Arg {
-                        name: "nan",
-                        key: "flag",
-                        value: &nan,
                     },
                     Arg {
                         name: "values",

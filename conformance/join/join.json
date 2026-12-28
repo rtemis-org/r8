@@ -230,8 +230,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "nan": true
+                "kind": "double"
               }
             },
             "description": ""

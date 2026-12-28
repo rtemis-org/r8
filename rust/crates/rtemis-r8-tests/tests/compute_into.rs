@@ -39,7 +39,7 @@ fn docs() -> DocumentSet {
             "version": 1,
             "columns": [
                 {"name": "g", "type": {"kind": "character"}, "description": ""},
-                {"name": "n", "type": {"kind": "option", "inner": {"kind": "double", "nan": true}}, "description": ""}
+                {"name": "n", "type": {"kind": "option", "inner": {"kind": "double"}}, "description": ""}
             ]
         }, {
             "kind": "table",

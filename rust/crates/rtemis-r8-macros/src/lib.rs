@@ -392,7 +392,7 @@ fn constraint(
 ) -> Result<bool> {
     let k = match key {
         "min" | "max" | "exclusive_min" | "exclusive_max" | "min_length" | "max_length"
-        | "pattern" | "infinite" | "nan" | "unique" | "whole_doubles" | "integers" => {
+        | "pattern" | "infinite" | "unique" | "whole_doubles" | "integers" => {
             format_ident!("{}", key)
         }
         _ => return Ok(false),

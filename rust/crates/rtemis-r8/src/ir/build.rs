@@ -911,8 +911,6 @@ pub struct DoubleSpec<'v> {
     pub exclusive_max: Option<f64>,
     /// `infinite`: the infinities are values.
     pub infinite: bool,
-    /// `nan`: `NaN` is a value.
-    pub nan: bool,
     /// `values`: the admitted values.
     pub values: Option<&'v [f64]>,
     /// `integers`: integers are stored as doubles without a message.
@@ -961,7 +959,7 @@ pub fn integer(
     }))
 }
 
-/// `type_double(min, max, exclusive_min, exclusive_max, infinite, nan, values,
+/// `type_double(min, max, exclusive_min, exclusive_max, infinite, values,
 /// integers)`.
 pub fn double(spec: DoubleSpec<'_>) -> Built<FieldType> {
     let b = spec.check()?;
@@ -976,7 +974,6 @@ pub fn double(spec: DoubleSpec<'_>) -> Built<FieldType> {
         lower,
         upper,
         infinite: b.infinite,
-        nan: b.nan,
         values: b.values.map(Box::from),
         integers: b.integers,
     }))
@@ -2024,7 +2021,7 @@ mod tests {
             panic!()
         };
         assert_eq!(d.exclusive_min(), Some(0.0));
-        assert!(!d.infinite && !d.nan);
+        assert!(!d.infinite);
     }
 
     #[test]

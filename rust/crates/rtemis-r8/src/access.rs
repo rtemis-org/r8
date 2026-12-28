@@ -1661,8 +1661,8 @@ pub trait Access<'a>: Copy + 'a {
     fn holds_only(self, _ty: &FieldType) -> bool {
         false
     }
-    /// Whether none of the `n` items of a sequence is missing, from a scan of
-    /// its host form, such as a comparison of each element of an R character
+    /// Whether none of the `n` items of a sequence is missing, a `NaN` of
+    /// doubles included, from a scan of its host form, such as a comparison of each element of an R character
     /// vector with `NA`; `None` where the host form gives no such scan. With
     /// [`Access::holds_only`], it settles a sequence of a type that refuses a
     /// missing item without a read of each item.
@@ -1961,16 +1961,15 @@ pub fn has_non_finite(cells: &[f64]) -> bool {
     }) != 0
 }
 
-/// Whether every double of `cells` that is not a finite number is R's missing
-/// value, tested as [`has_non_finite`] tests.
+/// Whether `cells` hold an infinity, tested as [`has_non_finite`] tests: where
+/// they hold none, each double that is not a finite number is a missing value,
+/// R's or another `NaN`.
 #[inline(always)]
-pub fn non_finite_are_missing(cells: &[f64]) -> bool {
-    cells.iter().fold(0u64, |f, &x| {
-        let u = x.to_bits();
-        f | u64::from(
-            ((u & EXPONENT) == EXPONENT) & ((u & 0x7FF0_0000_FFFF_FFFF) != 0x7FF0_0000_0000_07A2),
-        )
-    }) == 0
+pub fn has_infinite(cells: &[f64]) -> bool {
+    cells
+        .iter()
+        .fold(0u64, |f, &x| f | u64::from(x.abs().to_bits() == EXPONENT))
+        != 0
 }
 
 /// R's `NA_real_`: a `NaN` whose low word is 1954. The test compares the

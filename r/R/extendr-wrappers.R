@@ -1429,7 +1429,7 @@ r8_field <- function(type, default, has_default, description, sensitive, unit, c
 #' `type_double()`.
 #' @keywords internal
 #' @noRd
-r8_ft_double <- function(min, max, exclusive_min, exclusive_max, infinite, nan, values, integers, na) .Call(wrap__r8_ft_double, min, max, exclusive_min, exclusive_max, infinite, nan, values, integers, na)
+r8_ft_double <- function(min, max, exclusive_min, exclusive_max, infinite, values, integers, na) .Call(wrap__r8_ft_double, min, max, exclusive_min, exclusive_max, infinite, values, integers, na)
 
 #' `type_character()`.
 #' @keywords internal

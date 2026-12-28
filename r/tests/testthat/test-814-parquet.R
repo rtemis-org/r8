@@ -10,7 +10,7 @@ fixture <- function(name) testthat::test_path("fixtures", name)
 test_that("a Parquet file of arrow reads as the types it stores", {
   # The column `d` holds NaN, which a declared type admits.
   t <- type_table(
-    columns = list(d = type_double(nan = TRUE, na = TRUE)),
+    columns = list(d = type_double(na = TRUE)),
     open = TRUE
   )
   x <- r8read_table(fixture("arrow_zstd.parquet"), type = t, verbosity = 0L)

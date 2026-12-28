@@ -1303,7 +1303,7 @@ mod tests {
             "Kinds",
             &[
                 ("i", json!({"kind": "integer"})),
-                ("d", json!({"kind": "double", "nan": true})),
+                ("d", json!({"kind": "double"})),
                 ("l", json!({"kind": "logical"})),
                 ("f", json!({"kind": "factor", "levels": ["z", "a"]})),
                 ("s", json!({"kind": "character"})),

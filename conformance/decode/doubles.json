@@ -39,8 +39,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "nan": true
+                "kind": "double"
               }
             },
             "default": null,
@@ -53,8 +52,7 @@
               "inner": {
                 "kind": "double",
                 "min": 0.0,
-                "max": 1.0,
-                "nan": true
+                "max": 1.0
               }
             },
             "default": null,
@@ -93,8 +91,7 @@
               "inner": {
                 "kind": "double",
                 "exclusive_min": 0.0,
-                "infinite": true,
-                "nan": true
+                "infinite": true
               }
             },
             "default": null,
@@ -106,7 +103,6 @@
               "kind": "option",
               "inner": {
                 "kind": "double",
-                "nan": true,
                 "values": [
                   1.0,
                   2.0
@@ -125,8 +121,7 @@
                 "element": {
                   "kind": "option",
                   "inner": {
-                    "kind": "double",
-                    "nan": true
+                    "kind": "double"
                   }
                 }
               }

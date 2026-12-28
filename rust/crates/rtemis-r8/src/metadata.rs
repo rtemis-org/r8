@@ -88,7 +88,7 @@ impl ColumnKind {
 
     /// The type of a column of this kind that stores none, R's own type of
     /// the kind: an option of a logical, an integer, a double that
-    /// admits infinite values and NaN, a text of any value, a date, a
+    /// admits infinite values, a text of any value, a date, a
     /// date-time of an unset zone, or a civil date-time. `None` for a factor,
     /// whose type states its levels and is stored.
     pub fn default_type(self) -> Option<FieldType> {
@@ -107,7 +107,6 @@ impl ColumnKind {
                 option(FieldType::Integer(Default::default())),
                 option(FieldType::Double(DoubleType {
                     infinite: true,
-                    nan: true,
                     ..Default::default()
                 })),
                 option(FieldType::Character(Default::default())),

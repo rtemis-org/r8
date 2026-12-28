@@ -202,8 +202,8 @@ impl schemars::JsonSchema for IntegerType {
 }
 
 /// Constraints of `type_double()`. A number is finite, unless `infinite`
-/// admits the infinities, which the bounds hold for; `NaN` lies outside the
-/// bounds and the admitted values, and `nan` admits it. A bound and an
+/// admits the infinities, which the bounds hold for. `NaN` is a missing value:
+/// an option of the type admits it, and the type alone does not. A bound and an
 /// admitted value are the `f64` as given, `-0.0` included: `==` and the
 /// identity's hash take `-0.0` as `0.0`, and the declaration record keeps its
 /// bits.
@@ -215,8 +215,6 @@ pub struct DoubleType {
     pub upper: Option<Bound<f64>>,
     /// The infinities within the bounds are values.
     pub infinite: bool,
-    /// `NaN` is a value.
-    pub nan: bool,
     /// The admitted values.
     pub values: Option<Box<[f64]>>,
     /// Integers are a form of the value, stored as doubles without a change to
@@ -251,21 +249,20 @@ impl DoubleType {
         self.lower.is_none_or(|b| b.admits_above(x)) && self.upper.is_none_or(|b| b.admits_below(x))
     }
 
-    /// Whether `x`, which is not a missing value, is a value of the type.
+    /// Whether `x` is a value of the type. `NaN` is a missing value, and a value
+    /// of no type.
     #[inline(always)]
     pub fn admits(&self, x: f64) -> bool {
-        if x.is_nan() {
-            return self.nan;
-        }
-        (self.infinite || x.is_finite())
+        !x.is_nan()
+            && (self.infinite || x.is_finite())
             && self.in_range(x)
             && self.values.as_ref().is_none_or(|v| v.contains(&x))
     }
 }
 
 /// Constraints of `type_double()`. A number is finite, unless `infinite`
-/// admits the infinities, which the bounds hold for; `NaN` lies outside the
-/// bounds and the admitted values, and `nan` admits it.
+/// admits the infinities, which the bounds hold for. `NaN` is a missing value,
+/// which an option of the type admits.
 #[derive(Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "DoubleType"))]
@@ -286,9 +283,6 @@ struct DoubleTypeJson<'a> {
     #[serde(default, skip_serializing_if = "is_false")]
     /// The infinities within the bounds are values.
     infinite: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
-    /// `NaN` is a value.
-    nan: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     /// The admitted values.
     values: Option<Cow<'a, [f64]>>,
@@ -304,7 +298,6 @@ impl TryFrom<DoubleTypeJson<'_>> for DoubleType {
             lower: side(j.min, j.exclusive_min, ("min", "exclusive_min"))?,
             upper: side(j.max, j.exclusive_max, ("max", "exclusive_max"))?,
             infinite: j.infinite,
-            nan: j.nan,
             values: j.values.map(|v| v.into_owned().into_boxed_slice()),
             integers: j.integers,
         })
@@ -322,7 +315,6 @@ impl<'a> From<&'a DoubleType> for DoubleTypeJson<'a> {
             exclusive_min,
             exclusive_max,
             infinite: t.infinite,
-            nan: t.nan,
             values: t.values.as_deref().map(Cow::Borrowed),
             integers: t.integers,
         }

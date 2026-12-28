@@ -9,7 +9,7 @@
 //!
 //! ```text
 //! `mad(alpha)`: calc() cannot call `mad()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
-//!   Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))) stats::mad(x), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
+//!   Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_double(infinite = TRUE, na = TRUE)))) stats::mad(x), return_type = type_double(infinite = TRUE, na = TRUE)) declares it as a typed function; check its return type
 //! ```
 //!
 //! The host gives the function's parameters, what each takes in the call, and
@@ -114,7 +114,6 @@ pub fn cells_type(column: &FieldType) -> Option<FieldType> {
         FieldType::Integer(_) => vec(FieldType::Integer(Default::default())),
         FieldType::Double(d) => vec(FieldType::Double(DoubleType {
             infinite: d.infinite,
-            nan: d.nan,
             ..Default::default()
         })),
         FieldType::Character(_) => vec(FieldType::Character(Default::default())),
@@ -265,7 +264,6 @@ mod tests {
                 "alpha".into(),
                 raven(FieldType::Double(DoubleType {
                     infinite: true,
-                    nan: true,
                     ..Default::default()
                 })),
             ),
@@ -273,7 +271,6 @@ mod tests {
                 "beta".into(),
                 raven(FieldType::Double(DoubleType {
                     infinite: true,
-                    nan: true,
                     ..Default::default()
                 })),
             ),
@@ -314,7 +311,7 @@ mod tests {
         assert_eq!(
             d.render(&RSyntax),
             "`mad(alpha, constant = 1)`: calc() cannot call `mad()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]\n  \
-             Suggestion: mad <- new_function(\"mad\", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE))), constant = arg(type_double())) stats::mad(x, constant = constant), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type"
+             Suggestion: mad <- new_function(\"mad\", function(x = arg(type_vec(type_double(infinite = TRUE, na = TRUE))), constant = arg(type_double())) stats::mad(x, constant = constant), return_type = type_double(infinite = TRUE, na = TRUE)) declares it as a typed function; check its return type"
         );
         assert_eq!(
             Diagnostic::condition(&f, &Neutral).headline,
@@ -322,7 +319,7 @@ mod tests {
         );
         assert_eq!(
             d.suggestions[0].text(&Neutral),
-            "mad = new_function(\"mad\", fn(x: vec(double(infinite = true, nan = true, na = true)), constant: double()) stats::mad(x, constant = constant), return_type = double(infinite = true, nan = true, na = true)) declares it as a typed function; check its return type"
+            "mad = new_function(\"mad\", fn(x: vec(double(infinite = true, na = true)), constant: double()) stats::mad(x, constant = constant), return_type = double(infinite = true, na = true)) declares it as a typed function; check its return type"
         );
     }
 
@@ -349,7 +346,7 @@ mod tests {
         let doubles = each(json!(["base_type", ["double"]]));
         assert_eq!(
             declared(Takes::Each(doubles.clone()), Some(columns())),
-            "cv = new_function(\"cv\", fn(x: vec(double(infinite = true, nan = true, na = true))) sd(x) / mean(x), return_type = double(infinite = true, nan = true, na = true)) declares it as a typed function; check its return type"
+            "cv = new_function(\"cv\", fn(x: vec(double(infinite = true, na = true))) sd(x) / mean(x), return_type = double(infinite = true, na = true)) declares it as a typed function; check its return type"
         );
         // Columns of two types, no table, and an expression leave the type to
         // check.
@@ -362,7 +359,7 @@ mod tests {
         ] {
             assert_eq!(
                 declared(takes, columns),
-                "cv = new_function(\"cv\", fn(x: vec(double(infinite = true, nan = true, na = true))) sd(x) / mean(x), return_type = double(infinite = true, nan = true, na = true)) declares it as a typed function; check its return type and the type of `x`"
+                "cv = new_function(\"cv\", fn(x: vec(double(infinite = true, na = true))) sd(x) / mean(x), return_type = double(infinite = true, na = true)) declares it as a typed function; check its return type and the type of `x`"
             );
         }
     }
@@ -390,7 +387,7 @@ mod tests {
         };
         assert_eq!(
             Diagnostic::condition(&f, &RSyntax).suggestions[0].text(&RSyntax),
-            "top <- new_function(\"top\", function(f = arg(type_factor_open(na = TRUE)), k = arg(type_integer(), default = 1L)) {\n    names(sort(table(f), decreasing = TRUE))[k]\n}, return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type"
+            "top <- new_function(\"top\", function(f = arg(type_factor_open(na = TRUE)), k = arg(type_integer(), default = 1L)) {\n    names(sort(table(f), decreasing = TRUE))[k]\n}, return_type = type_double(infinite = TRUE, na = TRUE)) declares it as a typed function; check its return type"
         );
     }
 

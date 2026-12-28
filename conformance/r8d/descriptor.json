@@ -1161,8 +1161,7 @@
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           },
           "t": {
@@ -1230,8 +1229,7 @@
             "kind": "option",
             "inner": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             }
           }
         }

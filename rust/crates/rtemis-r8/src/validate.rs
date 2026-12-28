@@ -1160,17 +1160,13 @@ const BLOCK: usize = 64;
 /// `f64::min()` and `f64::max()` find without regard to a `NaN`, against the
 /// bounds made inclusive (an exclusive bound's neighbor, `next_up()` or
 /// `next_down()`), and its items that are not finite numbers, which pass when
-/// each is a missing value and `optional`. A block that does not pass, one
-/// with an infinity, a `NaN`, a value outside the bounds, or a missing value
+/// each is a `NaN`, a missing value, and `optional`. A block that does not
+/// pass, one with an infinity, a value outside the bounds, or a missing value
 /// that is not admitted, is read item by item.
 fn doubles_ok(c: &DoubleType, optional: bool, s: &[f64]) -> bool {
-    use crate::access::{has_non_finite, non_finite_are_missing};
+    use crate::access::{has_infinite, has_non_finite};
     let item = |x: f64| {
-        if crate::access::is_na_real(x) {
-            optional
-        } else {
-            c.admits(x)
-        }
+        if x.is_nan() { optional } else { c.admits(x) }
     };
     if c.values.is_some() {
         return s.iter().all(|&x| item(x));
@@ -1192,7 +1188,7 @@ fn doubles_ok(c: &DoubleType, optional: bool, s: &[f64]) -> bool {
         least >= lo && greatest <= hi
     };
     let fits = |b: &[f64; BLOCK]| {
-        (!bounded || within(b)) && (!has_non_finite(b) || (optional && non_finite_are_missing(b)))
+        (!bounded || within(b)) && (!has_non_finite(b) || (optional && !has_infinite(b)))
     };
     let (blocks, rest) = s.as_chunks::<BLOCK>();
     blocks.iter().all(|b| fits(b) || b.iter().all(|&x| item(x))) && rest.iter().all(|&x| item(x))
@@ -1266,8 +1262,8 @@ fn positions_clean<'a, A: Access<'a>>(optional: bool, v: A, n: usize) -> bool {
 }
 
 /// Whether a scalar type has nothing to check in an item of its own host type:
-/// a logical, an integer, or a double without bounds, of which `NaN` and the
-/// infinities are values. A host's [`Access::holds_only`] answers for these
+/// a logical, an integer, or a double without bounds, of which the infinities
+/// are values. A host's [`Access::holds_only`] answers for these
 /// types from the type of its sequence alone.
 pub fn is_unconstrained(ty: &FieldType) -> bool {
     match ty {
@@ -1276,7 +1272,6 @@ pub fn is_unconstrained(ty: &FieldType) -> bool {
         FieldType::Double(c) => {
             *c == DoubleType {
                 infinite: true,
-                nan: true,
                 ..Default::default()
             }
         }
@@ -1998,7 +1993,10 @@ impl<'l> Validator<'l, '_> {
     /// [`Validator::value`] of a type whose nesting is counted.
     fn value_of<'a, A: Access<'a>>(&mut self, ft: &FieldType, v: A, path: &P) {
         if let FieldType::Option { inner, .. } = ft {
-            if !v.is_null_of(inner) {
+            // `NaN` is a missing value of a double.
+            let is_nan =
+                || matches!(**inner, FieldType::Double(_)) && v.double().is_ok_and(|x| x.is_nan());
+            if !v.is_null_of(inner) && !is_nan() {
                 self.value(inner, v, path);
             }
             return;
@@ -2281,11 +2279,12 @@ impl<'l> Validator<'l, '_> {
         };
         match inner {
             FieldType::Double(c) => v.each_double(n, |i, r| match r {
+                // `NaN` is a missing item, which repeats no other.
+                Ok(Some(x)) if x.is_nan() && optional => {}
                 Ok(Some(x)) => {
                     if !c.admits(x) {
                         self.double(c, x, &P::Arr(path, i));
                     }
-                    // `NaN` is a missing cell, which repeats no other.
                     if unique && !x.is_nan() {
                         dup(self, i, number_key(x), &|| Shown::number(x));
                     }
@@ -2711,16 +2710,13 @@ impl<'l> Validator<'l, '_> {
 
     fn double_checks(&mut self, c: &DoubleType, x: f64, path: &P) {
         if x.is_nan() {
-            if !c.nan {
-                self.report(
-                    "nan_value",
-                    path,
-                    Problem::Number,
-                    Some(Shown::number(x)),
-                    None,
-                );
-            }
-            return;
+            return self.report(
+                "nan_value",
+                path,
+                Problem::Number,
+                Some(Shown::number(x)),
+                None,
+            );
         }
         if x.is_infinite() && !c.infinite {
             return self.report(
@@ -5073,7 +5069,7 @@ pub fn constrains(ty: &QualifiedName, lookup: &dyn TypeLookup) -> bool {
             matches!(e, FieldType::Logical) || field_type(e, lookup, seen)
         };
         let bounded = |c: &DoubleType| {
-            c.lower.is_some() || c.upper.is_some() || c.values.is_some() || !(c.nan && c.infinite)
+            c.lower.is_some() || c.upper.is_some() || c.values.is_some() || !c.infinite
         };
         match ft {
             // The storage of both holds R's missing value.
@@ -5472,14 +5468,16 @@ mod tests {
             assert!(!doubles_ok(&finite, false, &with(f64::NAN, at)));
             assert!(!doubles_ok(&finite, false, &with(NA, at)));
             assert!(doubles_ok(&finite, true, &with(NA, at)));
+            assert!(doubles_ok(&finite, true, &with(f64::NAN, at)));
+            assert!(!doubles_ok(&finite, true, &with(f64::INFINITY, at)));
         }
         let open = DoubleType {
             infinite: true,
-            nan: true,
             ..Default::default()
         };
         assert!(doubles_ok(&open, false, &with(f64::NEG_INFINITY, BLOCK)));
-        assert!(doubles_ok(&open, false, &with(f64::NAN, BLOCK)));
+        assert!(!doubles_ok(&open, false, &with(f64::NAN, BLOCK)));
+        assert!(doubles_ok(&open, true, &with(f64::NAN, BLOCK)));
         let above_zero = DoubleType {
             lower: Some(Bound::exclusive(0.0)),
             upper: Some(Bound::inclusive(1.0)),

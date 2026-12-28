@@ -27,7 +27,6 @@ impl Column for Counted {
 fn table(n: usize) -> (Vec<Counted>, Tree) {
     let every = build::DoubleSpec {
         infinite: true,
-        nan: true,
         ..Default::default()
     };
     let double = build::double(every).unwrap();

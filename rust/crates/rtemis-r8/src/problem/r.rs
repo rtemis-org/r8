@@ -1389,7 +1389,7 @@ fn arrow_type_test(left_out: &[(String, super::ArrowType)]) -> Option<String> {
 }
 
 /// R's spelling of a call document: `r8to_raven(x, types = list(ratio =
-/// type_double(infinite = TRUE, nan = TRUE)))`. A function is named by
+/// type_double(infinite = TRUE, na = TRUE)))`. A function is named by
 /// [`r_function`]; a vector of scalars is `c()`, with the names of its elements
 /// in double quotes, and consecutive whole numbers `a:b`; any other vector or
 /// record is `list()`; a hole is an empty argument, `c("<0.3" = )`; a
@@ -2202,7 +2202,7 @@ mod tests {
                         "ratio",
                         call(
                             "R8::double",
-                            &[("infinite", true.into()), ("nan", true.into())],
+                            &[("infinite", true.into()), ("na", true.into())],
                         ),
                     )]),
                 ),
@@ -2210,7 +2210,7 @@ mod tests {
         );
         assert_eq!(
             s.call(&doc),
-            "r8to_raven(x, types = list(ratio = type_double(infinite = TRUE, nan = TRUE)))"
+            "r8to_raven(x, types = list(ratio = type_double(infinite = TRUE, na = TRUE)))"
         );
         assert_eq!(
             s.call(&call("R8::Raven", &[("a", vec![1, 2].into())])),

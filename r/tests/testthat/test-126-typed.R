@@ -403,7 +403,7 @@ test_that("a vector argument passes the test of its elements as a field does", {
     d_min = type_vec(type_double(min = 0)),
     d_open = type_vec(type_double(exclusive_min = 0, exclusive_max = 1)),
     d_inf = type_vec(type_double(infinite = TRUE)),
-    d_nan = type_vec(type_double(nan = TRUE)),
+    d_na = type_vec(type_double(na = TRUE)),
     d_set = type_vec(type_double(values = c(0.5, 1))),
     i = type_vec(type_integer()),
     i_range = type_vec(type_integer(min = 1L, max = 3L)),

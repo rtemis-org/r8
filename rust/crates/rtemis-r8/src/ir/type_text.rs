@@ -252,7 +252,6 @@ pub fn read(ty: &ParsedType, declared: DeclaredTypes<'_>) -> Read<FieldType> {
                 "exclusive_min",
                 "exclusive_max",
                 "infinite",
-                "nan",
                 "values",
                 "integers",
                 "missing",
@@ -264,7 +263,6 @@ pub fn read(ty: &ParsedType, declared: DeclaredTypes<'_>) -> Read<FieldType> {
                 exclusive_min: l.number("exclusive_min")?,
                 exclusive_max: l.number("exclusive_max")?,
                 infinite: l.flag("infinite")?,
-                nan: l.flag("nan")?,
                 values: values.as_deref(),
                 integers: l.flag("integers")?,
             }))
@@ -735,7 +733,6 @@ pub fn print(ty: &FieldType) -> Option<String> {
             limits.add("exclusive_min", t.exclusive_min().map(double));
             limits.add("exclusive_max", t.exclusive_max().map(double));
             limits.flag("infinite", t.infinite);
-            limits.flag("nan", t.nan);
             let values = t.values.as_deref();
             limits.add("values", values.map(|v| list(v.iter().map(|x| double(*x)))));
             limits.flag("integers", t.integers);
@@ -958,7 +955,6 @@ mod tests {
             exclusive_min: Some(-0.1),
             max: Some(1e300),
             infinite: true,
-            nan: true,
             values: Some(&[0.1, 5e-324]),
             integers: true,
             ..Default::default()
@@ -1078,8 +1074,8 @@ mod tests {
             (
                 "double(na = true)",
                 "a limit of `double` must be `min`, `max`, `exclusive_min`, \
-                 `exclusive_max`, `infinite`, `nan`, `values`, `integers`, or \
-                 `missing`, not `na`; write `missing`",
+                 `exclusive_max`, `infinite`, `values`, `integers`, or `missing`, \
+                 not `na`; write `missing`",
             ),
             (
                 "File(size = 3)",

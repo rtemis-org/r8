@@ -26,7 +26,6 @@ const HIGH: &str = "dose <= 9";
 fn visits(facts: impl Fn(&mut ColumnDef), open: bool, rules: &[&str]) -> TypeDef {
     let every = build::DoubleSpec {
         infinite: true,
-        nan: true,
         ..Default::default()
     };
     let double = build::double(every).unwrap();

@@ -407,7 +407,7 @@ test_that("r8equal() compares normalized forms in place", {
     new_struct(
       "Eq",
       fields = list(
-        d = type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)),
+        d = type_vec(type_double(infinite = TRUE, na = TRUE)),
         h = type_btree_map(type_integer()),
         n = field(type_double(), default = 1)
       )

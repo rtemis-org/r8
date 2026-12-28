@@ -151,6 +151,14 @@ impl Test {
     fn run(&self, x: SEXP) -> c_int {
         match self {
             Test::Option(_) if is_null(x) => PASS,
+            // `NA` and `NaN` are missing values of a double.
+            Test::Option(t)
+                if matches!(**t, Test::Double(_))
+                    && is_scalar(x, SEXPTYPE::REALSXP)
+                    && unsafe { *REAL(x) }.is_nan() =>
+            {
+                PASS
+            }
             Test::Option(t) => t.run(x),
             Test::Logical => {
                 let ok = is_scalar(x, SEXPTYPE::LGLSXP) && unsafe { *LOGICAL(x) } != i32::MIN;
@@ -172,7 +180,7 @@ impl Test {
                 if is_scalar(x, SEXPTYPE::REALSXP) {
                     let v = unsafe { *REAL(x) };
                     // A negative zero passes as it is, as the validator keeps it.
-                    outcome(!rtemis_r8::access::is_na_real(v) && t.admits(v), PASS)
+                    outcome(t.admits(v), PASS)
                 } else if is_scalar(x, SEXPTYPE::INTSXP) {
                     let v = unsafe { *INTEGER(x) };
                     outcome(v != i32::MIN && t.admits(f64::from(v)), TO_DOUBLE)
@@ -277,7 +285,7 @@ enum Element {
     },
     /// Integers of a set of admitted values, read element by element.
     Integer(IntegerType),
-    /// Doubles of a set of admitted values, or with `NaN` admitted, read
+    /// Doubles of a set of admitted values, read
     /// element by element.
     Double(DoubleType),
     /// Strings that R marks as ASCII, each one of the admitted values when
@@ -306,7 +314,7 @@ impl Element {
                 }
             }
             FieldType::Integer(t) => Element::Integer(t.clone()),
-            FieldType::Double(t) if t.values.is_none() && !t.nan => Element::DoubleRange {
+            FieldType::Double(t) if t.values.is_none() => Element::DoubleRange {
                 lo: t.lower.map_or(f64::NEG_INFINITY, |b| b.value),
                 hi: t.upper.map_or(f64::INFINITY, |b| b.value),
                 lo_excluded: t.lower.is_some_and(|b| b.exclusive),
@@ -394,7 +402,7 @@ impl VectorTest {
             }
             Element::Double(t) => data::<f64>(x).is_some_and(|s| {
                 s.iter().all(|&v| {
-                    !rtemis_r8::access::is_na_real(v) && v.to_bits() != NEGATIVE_ZERO && t.admits(v)
+                    v.to_bits() != NEGATIVE_ZERO && t.admits(v)
                 })
             }),
             Element::Character(values) => {

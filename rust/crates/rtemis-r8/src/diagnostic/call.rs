@@ -454,7 +454,6 @@ fn type_call(ty: &FieldType, whole: bool) -> Option<CallExpr> {
                 }
             }
             flag(&mut a, "infinite", t.infinite);
-            flag(&mut a, "nan", t.nan);
             if let Some(v) = &t.values {
                 a.push(("values", numbers(v)?));
             }
@@ -972,7 +971,7 @@ fn identifier(n: &str) -> bool {
 }
 
 /// The neutral syntax of calls, the shell's typed calls: `to_raven(x, types =
-/// {ratio: double(infinite = true, nan = true)})`. Literals are JSON, a record
+/// {ratio: double(infinite = true, na = true)})`. Literals are JSON, a record
 /// is `{name: value}`, a hole is `?`, and a spliced list is `f(...x)`.
 impl Writer for crate::problem::Neutral {
     fn function(&self, qualified: &str) -> String {
@@ -1218,7 +1217,7 @@ mod tests {
                         "ratio",
                         call(
                             "R8::double",
-                            &[("infinite", true.into()), ("nan", true.into())],
+                            &[("infinite", true.into()), ("na", true.into())],
                         ),
                     )]),
                 ),
@@ -1226,11 +1225,11 @@ mod tests {
         );
         assert_eq!(
             Neutral.call(&doc),
-            "to_raven(x, types = {ratio: double(infinite = true, nan = true)})"
+            "to_raven(x, types = {ratio: double(infinite = true, na = true)})"
         );
         assert_eq!(
             crate::problem::RSyntax.call(&doc),
-            "r8to_raven(x, types = list(ratio = type_double(infinite = TRUE, nan = TRUE)))"
+            "r8to_raven(x, types = list(ratio = type_double(infinite = TRUE, na = TRUE)))"
         );
         assert_eq!(
             Neutral.call(&CallExpr::Record {
@@ -1275,7 +1274,7 @@ mod tests {
                     "types",
                     CallExpr::Record {
                         members: vec![
-                            ("b".into(), call("R8::double", &[("nan", true.into())])),
+                            ("b".into(), call("R8::double", &[("na", true.into())])),
                             ("a".into(), vec![1, 2].into()),
                             (
                                 "c".into(),
@@ -1297,7 +1296,7 @@ mod tests {
                 "arguments": {
                     "x": {"$ref": "x"},
                     "types": {
-                        "b": {"$function": "R8::double", "arguments": {"nan": true}},
+                        "b": {"$function": "R8::double", "arguments": {"na": true}},
                         "a": [1, 2],
                         "c": [2.5, null],
                         "d": {"$hole": "value"},

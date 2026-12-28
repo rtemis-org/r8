@@ -4285,41 +4285,6 @@
       }
     },
     {
-      "id": "nan-with-bounds-and-values",
-      "description": "NaN is outside the bounds and the values.",
-      "op": "declare",
-      "input": {
-        "$ir": 1,
-        "namespace": "ns",
-        "types": [
-          {
-            "kind": "struct",
-            "name": "S",
-            "description": "",
-            "version": 1,
-            "fields": [
-              {
-                "name": "x",
-                "type": {
-                  "kind": "double",
-                  "min": 0.0,
-                  "max": 3.0,
-                  "values": [
-                    1.0
-                  ],
-                  "nan": true
-                },
-                "description": ""
-              }
-            ]
-          }
-        ]
-      },
-      "expect": {
-        "errors": []
-      }
-    },
-    {
       "id": "resolve-not-option",
       "description": "A fill policy belongs to a field of type `option()`, whose value a fill can leave absent.",
       "op": "declare",

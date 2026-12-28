@@ -28,7 +28,7 @@ fn docs() -> Snapshot {
         {"kind": "table", "name": "Visits", "description": "", "version": 1, "open": true, "columns": [
             column("flag", option(json!({"kind": "logical"}))),
             column("id", option(json!({"kind": "integer", "max": 100}))),
-            column("dose", option(json!({"kind": "double", "nan": true}))),
+            column("dose", option(json!({"kind": "double"}))),
             column("note", option(json!({"kind": "character"}))),
             column("seen", option(json!({"kind": "date"}))),
             column("at", option(json!({"kind": "posixct", "zone": "Europe/Athens"}))),
@@ -280,7 +280,8 @@ fn a_column_reads_whole_and_a_cell_as_its_kind_alone() {
         assert_eq!([c.count_absent(4), c.count_absent(2)], [1, 0], "{name}");
         let two = x.slice(0..2);
         let c = OwnedView::new(&two).member(name);
-        assert_eq!(c.none_absent(2), Some(true), "{name}");
+        // The second `dose` is `NaN`, a missing value.
+        assert_eq!(c.none_absent(2), Some(name != "dose"), "{name}");
     }
     assert!(v.member("age").is_omitted() && v.row(4).is_omitted());
     // A cell in the other storage of numbers, of another kind, and missing.

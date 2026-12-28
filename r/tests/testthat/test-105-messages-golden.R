@@ -612,7 +612,6 @@ golden_recipes <- function() {
       field(type_logical(na = TRUE), compute = calc(x + 1), context = TRUE)
     },
     infinite_na = function() type_double(infinite = NA),
-    nan_na = function() type_double(nan = NA),
     ordered_na = function() type_factor("a", ordered = NA),
     unique_na = function() type_vec(type_double(), unique = NA),
     sensitive_na = function() field(type_double(), sensitive = NA),
@@ -621,7 +620,6 @@ golden_recipes <- function() {
     open_na = function() type_table(open = NA),
     stochastic_na = function() trait_method(params(x), stochastic = NA),
     infinite_text = function() type_double(infinite = "yes"),
-    nan_text = function() type_double(nan = "yes"),
     file_below_min = function() {
       x <- r8to_raven(
         data.frame(a = 1:2),

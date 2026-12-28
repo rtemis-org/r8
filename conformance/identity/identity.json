@@ -50,8 +50,7 @@
             "name": "wide",
             "type": {
               "kind": "double",
-              "infinite": true,
-              "nan": true
+              "infinite": true
             },
             "description": ""
           },

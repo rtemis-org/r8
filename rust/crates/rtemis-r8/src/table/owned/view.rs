@@ -933,7 +933,7 @@ impl<'a> Access<'a> for OwnedView<'a> {
         Some(match c {
             OwnedColumn::Logical(x) => i32s(x.cells()),
             OwnedColumn::Integer(x) | OwnedColumn::Date(x) => i32s(x),
-            OwnedColumn::Double(x) => !x.iter().any(|&x| is_na_real(x)),
+            OwnedColumn::Double(x) => !x.iter().any(|x| x.is_nan()),
             OwnedColumn::Character(x) => !x.any_missing(),
             OwnedColumn::DateTime(x) => i64s(x.cells()),
             OwnedColumn::CivilDatetime(x) => i64s(x),

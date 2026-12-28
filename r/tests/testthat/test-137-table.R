@@ -1013,7 +1013,7 @@ test_that("the columns of a table have units and descriptions", {
   expect_identical(
     r8columns(r8to_raven(iris))$type,
     c(
-      rep("double [-Inf, Inf], NaN, or NA", 4L),
+      rep("double [-Inf, Inf] or NA", 4L),
       "factor {\"setosa\", \"versicolor\", \"virginica\"} or NA"
     )
   )
@@ -1180,7 +1180,7 @@ test_that("equality and the hash cover the order and the units, not descriptions
     Raven(b = c("x", "y"), a = c(1, NA)),
     r8to_raven(
       data.frame(a = c(1, NaN), b = c("x", "y")),
-      types = list(a = type_double(nan = TRUE))
+      types = list(a = type_double(na = TRUE))
     ),
     Raven(a = c(1L, NA), b = c("x", "y")),
     r8set(r, unit = c(a = "kg"))
@@ -2110,7 +2110,7 @@ test_that("r8schema() of a table gives its columns, which declare a table type",
     expect_s3_class(r8convert(d, Iris), "schema1::Iris")
     expect_identical(r8schema(Iris), Iris)
     expect_true(
-      "  Sepal.Length: double [-Inf, Inf], NaN, or NA (cm)" %in%
+      "  Sepal.Length: double [-Inf, Inf] or NA (cm)" %in%
         format(Iris)
     )
     expect_true("    The species." %in% format(Iris))
@@ -2304,7 +2304,7 @@ test_that("a table holds no row names, and r8to_raven() keeps or drops them", {
 
 test_that("a raven's column of doubles admits Inf and NaN", {
   d <- data.frame(ratio = c(1, Inf, NaN), b = c(2, 3, 4))
-  permissive <- "double [-Inf, Inf], NaN, or NA"
+  permissive <- "double [-Inf, Inf] or NA"
   r <- r8to_raven(d)
   expect_identical(r$ratio, d$ratio)
   expect_identical(r8columns(r)[["type"]], rep(permissive, 2L))
@@ -2315,7 +2315,7 @@ test_that("a raven's column of doubles admits Inf and NaN", {
   plain <- Raven(ratio = c(1, NA, 3), b = c(2, 3, 4))
   same <- r8to_raven(
     plain,
-    types = list(ratio = type_double(infinite = TRUE, nan = TRUE, na = TRUE))
+    types = list(ratio = type_double(infinite = TRUE, na = TRUE))
   )
   expect_identical(r8hash(same), r8hash(plain))
   # It converts the numbers of the other storage, a change that the type
@@ -2341,7 +2341,7 @@ test_that("a raven's column of doubles admits Inf and NaN", {
   }
   integers <- data.frame(x = c(1L, NA), k = 1:2)
   doubles <- data.frame(x = c(1, NA), k = 1:2)
-  widest <- type_double(infinite = TRUE, nan = TRUE, na = TRUE)
+  widest <- type_double(infinite = TRUE, na = TRUE)
   for (given in list(integers, r8to_raven(integers))) {
     retyped(given, type_r_double(), doubles)
     retyped(given, widest, doubles)
@@ -2419,7 +2419,7 @@ test_that("a raven's column of doubles admits Inf and NaN", {
 
 test_that("a raven keeps a column type that says less than its vector's", {
   d <- data.frame(ratio = c(1, Inf, NaN), b = c(2, 3, 4))
-  permissive <- "double [-Inf, Inf], NaN, or NA"
+  permissive <- "double [-Inf, Inf] or NA"
   # A type that says less refuses them; operations, documents, saved values,
   # and the hash keep it.
   finite <- list(ratio = type_double(na = TRUE))

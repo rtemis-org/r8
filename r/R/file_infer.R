@@ -81,10 +81,10 @@ limits <- function(..., below = NULL, above = NULL) {
 #'
 #' @return A value of the struct `R8::InferenceReport`: `rows`; `types`, the named
 #'   list of the type of each column, the narrowest type that holds every cell: a
-#'   double that admits `Inf` or `NaN` where a cell holds one, a factor of its levels
+#'   double that admits `Inf` where a cell holds an infinite value, a factor of its levels
 #'   with its ordered flag, a date-time of its zone (section "Time zones" of
 #'   [r8read_table()]), with `na = TRUE` where
-#'   the column has a missing cell; `columns`, a table of each column's type, the
+#'   the column has a missing cell or `NaN`; `columns`, a table of each column's type, the
 #'   basis of the type, `type_basis` (`inferred`, `kept`, `few cells`, `text again`,
 #'   `identifiers`, or `few values`), its cells, its missing cells, the share of its
 #'   cells that fit, and its distinct values;

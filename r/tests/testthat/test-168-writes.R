@@ -402,7 +402,7 @@ test_that("a written column has no unit and no description but its declaration's
   expect_no_message(kept$i <- c(4L, 5L, 6L))
   expect_identical(
     r8columns(r)$type[[3L]],
-    "double [-Inf, Inf], NaN, or NA"
+    "double [-Inf, Inf] or NA"
   )
 })
 

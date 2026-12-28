@@ -1466,7 +1466,7 @@ mod tests {
         // pseudo-random places.
         let n = 2 * (1 << 16) + 5000;
         let names = ["s1", "s2", "s3", "d1", "d2", "d3"];
-        let double = json!({"kind": "option", "inner": {"kind": "double", "nan": true}});
+        let double = json!({"kind": "option", "inner": {"kind": "double"}});
         let mut columns = vec![json!({"name": "id", "type": {"kind": "integer"}})];
         columns.extend(names.iter().map(|c| json!({"name": c, "type": double})));
         let def: TableDef = crate::ir::json::test_support::from_value(

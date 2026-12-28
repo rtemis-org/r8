@@ -293,9 +293,6 @@ fn numbers(have: &FieldType, want: &FieldType, within: bool) -> Connection {
 
 /// Whether no number is a value of both types.
 fn disjoint(a: &DoubleType, b: &DoubleType) -> bool {
-    if a.nan && b.nan {
-        return false;
-    }
     for (x, y) in [(a, b), (b, a)] {
         if let Some(values) = &x.values {
             return !values.iter().any(|v| x.admits(*v) && y.admits(*v));

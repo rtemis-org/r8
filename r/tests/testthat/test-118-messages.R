@@ -1354,7 +1354,7 @@ test_that("the problems of one kind in a vector are one group", {
   )
   expect_match(
     m,
-    "Suggestion: admit NaN with `nan = TRUE` in the type, where a calculation may give no number",
+    "Suggestion: admit NaN as a missing value with `na = TRUE` in the type",
     fixed = TRUE
   )
   e <- tryCatch(out(x = c(-1, -2), y = 1), error = identity)

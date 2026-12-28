@@ -1165,8 +1165,7 @@ fn atomic_kind(x: SEXP, ft: &FieldType) -> Read<()> {
 /// The problem of `NaN` in a date, a date-time, or a civil date-time, one of
 /// [`ValueKind::TIMES`], named in R8's words: R's `NA_real_` is the missing
 /// cell, and any other `NaN`, such as the `mean()` of no dates, is refused
-/// (`nan_value`). Their types admit no `NaN`, so the suggestion of a
-/// double's, `nan = TRUE`, does not apply (`rtemis_r8::diagnostic::given`).
+/// (`nan_value`), also where the type admits a missing value.
 fn time_nan(kind: ValueKind) -> Form {
     Form::problem(
         "nan_value",

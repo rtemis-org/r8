@@ -18,7 +18,6 @@
                 "kind": "option",
                 "inner": {
                   "kind": "double",
-                  "nan": true,
                   "infinite": true
                 }
               },

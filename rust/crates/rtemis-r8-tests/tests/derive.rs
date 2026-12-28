@@ -392,7 +392,7 @@ mod baseline;
 #[derive(R8, Debug, Clone, PartialEq)]
 #[r8(namespace = "demo", version = 1)]
 struct Odd {
-    #[r8(nan, infinite)]
+    #[r8(infinite)]
     a: f64,
     b: f64,
     #[r8(default = Some(1.0))]
@@ -564,12 +564,13 @@ fn the_baseline_holds() {
         },
         None,
     );
-    for (name, a, bb) in [
-        ("odd nan", f64::NAN, 1.0),
-        ("odd b nan", 1.0, f64::NAN),
-        ("odd inf", f64::INFINITY, -0.0),
+    for (name, a, bb, w) in [
+        ("odd nan", f64::NAN, 1.0, None),
+        ("odd b nan", 1.0, f64::NAN, None),
+        ("odd w nan", 1.0, 1.0, Some(f64::NAN)),
+        ("odd inf", f64::INFINITY, -0.0, None),
     ] {
-        b.write(name, &Odd { a, b: bb, w: None }, None);
+        b.write(name, &Odd { a, b: bb, w }, None);
     }
     let odd_doc = |members: &str| {
         format!(r#"{{"$type": "demo::Odd", "$types": {{"demo::Odd": 1}}, {members}}}"#)
@@ -579,6 +580,7 @@ fn the_baseline_holds() {
         ("odd read nan at b", r#""a": 1, "b": "NaN""#),
         ("odd read negative zero", r#""a": -0.0, "b": -0.0"#),
         ("odd read w null", r#""a": 1, "b": 1, "w": null"#),
+        ("odd read w nan", r#""a": 1, "b": 1, "w": "NaN""#),
         ("odd read w absent", r#""a": 1, "b": 1"#),
     ] {
         b.read::<Odd>(name, &odd_doc(members), None);

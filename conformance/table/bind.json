@@ -1095,7 +1095,7 @@
     },
     {
       "id": "stored-types-differ",
-      "description": "A column of doubles that admits NaN, and the same column of doubles that admits infinite values, of one storage.",
+      "description": "A column of doubles with a lower bound, and the same column of doubles with an upper bound, of one storage.",
       "op": "bind",
       "input": [
         {
@@ -1108,7 +1108,7 @@
             "$columns": {
               "a": {
                 "kind": "double",
-                "nan": true
+                "min": 0.0
               }
             }
           }
@@ -1123,7 +1123,7 @@
             "$columns": {
               "a": {
                 "kind": "double",
-                "infinite": true
+                "max": 10.0
               }
             }
           }
@@ -1133,10 +1133,10 @@
         "refused": {
           "code": "bind_column",
           "headline": "The type of column `a` of value 2 differs from the first value's.",
-          "expected": "the first value's type, type_double(nan = TRUE)",
-          "received": "the type type_double(infinite = TRUE)",
+          "expected": "the first value's type, type_double(min = 0)",
+          "received": "the type type_double(max = 10)",
           "suggestions": [
-            "r8to_raven(x, types = list(a = type_double(infinite = TRUE, nan = TRUE, na = TRUE))) gives the column of each value one type"
+            "r8to_raven(x, types = list(a = type_double(infinite = TRUE, na = TRUE))) gives the column of each value one type"
           ]
         }
       },

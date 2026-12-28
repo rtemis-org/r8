@@ -918,7 +918,6 @@ pub(crate) fn w_type(w: &mut W, t: &FieldType) {
             lower,
             upper,
             infinite,
-            nan,
             values,
             integers,
         }) => {
@@ -926,7 +925,6 @@ pub(crate) fn w_type(w: &mut W, t: &FieldType) {
             w.u8(bound_bits(lower, upper)
                 | u8::from(values.is_some()) << 4
                 | u8::from(*infinite) << 5
-                | u8::from(*nan) << 6
                 | u8::from(*integers) << 7);
             if let Some(b) = lower {
                 w.f64(b.value);
@@ -2047,7 +2045,7 @@ pub(crate) fn r_type(r: &mut R) -> Res<FieldType> {
                 })
             }
             2 => {
-                let f = r.flags(0xff, "double type")?;
+                let f = r.flags(0xbf, "double type")?;
                 FieldType::Double(DoubleType {
                     lower: r_bound(f, r, R::f64)?,
                     upper: r_bound(f >> 2, r, R::f64)?,
@@ -2057,7 +2055,6 @@ pub(crate) fn r_type(r: &mut R) -> Res<FieldType> {
                         None
                     },
                     infinite: f & 32 != 0,
-                    nan: f & 64 != 0,
                     integers: f & 128 != 0,
                 })
             }

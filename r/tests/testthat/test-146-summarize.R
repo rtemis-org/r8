@@ -262,7 +262,7 @@ test_that("a summary by many keys finds each by its name and keeps its type and 
   expect_identical(cs$name, c(keys, "n"))
   expect_identical(
     cs$type[match(c("c2", "c38"), cs$name)],
-    c("double [0, Inf)", "double [-Inf, Inf], NaN, or NA")
+    c("double [0, Inf)", "double [-Inf, Inf] or NA")
   )
   expect_identical(cs$unit[match("c4", cs$name)], "kg")
   expect_identical(cs$description[[1L]], "Last")
@@ -1084,8 +1084,8 @@ test_that("the refusal of an R function in calc() declares a typed function to p
   }
   # A function of a package is called by its qualified name, one parameter
   # for each argument of the call.
-  double_cells <- "type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE))"
-  double_result <- "type_double(infinite = TRUE, nan = TRUE, na = TRUE)"
+  double_cells <- "type_vec(type_double(infinite = TRUE, na = TRUE))"
+  double_result <- "type_double(infinite = TRUE, na = TRUE)"
   expect_identical(
     declared(
       r8summarize(x, calcs(m = stats::mad(dbl, constant = 1)), by = "ward")
@@ -1656,7 +1656,7 @@ test_that("a column of numbers computed on several threads is the column of one 
   expect_identical(e4$e, exp(w * 10))
   expect_identical(
     r8columns(e4)$type[[4L]],
-    "double [-Inf, Inf], NaN, or NA"
+    "double [-Inf, Inf] or NA"
   )
 })
 

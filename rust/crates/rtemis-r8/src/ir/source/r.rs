@@ -463,7 +463,6 @@ pub fn type_source(t: &FieldType, cx: &SourceContext) -> Result<String, SourceEr
                 arg("exclusive_min", d.exclusive_min().map(r_double)),
                 arg("exclusive_max", d.exclusive_max().map(r_double)),
                 flag("infinite", d.infinite),
-                flag("nan", d.nan),
                 arg(
                     "values",
                     d.values
@@ -1657,8 +1656,8 @@ mod tests {
                 "R8::type_integer(values = c(1L, 2L))",
             ),
             (
-                json!({"kind": "double", "min": 0.1, "exclusive_max": 1, "nan": true}),
-                "R8::type_double(min = 0.1, exclusive_max = 1, nan = TRUE)",
+                json!({"kind": "double", "min": 0.1, "exclusive_max": 1}),
+                "R8::type_double(min = 0.1, exclusive_max = 1)",
             ),
             (
                 json!({"kind": "double", "exclusive_min": 0, "infinite": true, "integers": true}),
@@ -1729,8 +1728,8 @@ mod tests {
                 "R8::type_integer(min = 0L, whole_doubles = TRUE, na = TRUE)",
             ),
             (
-                json!({"kind": "option", "inner": {"kind": "double", "nan": true}}),
-                "R8::type_double(nan = TRUE, na = TRUE)",
+                json!({"kind": "option", "inner": {"kind": "double"}}),
+                "R8::type_double(na = TRUE)",
             ),
             (
                 json!({"kind": "option", "inner": {"kind": "character", "pattern": "^a"}}),

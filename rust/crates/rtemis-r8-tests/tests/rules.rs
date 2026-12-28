@@ -903,7 +903,7 @@ fn an_operator_is_refused_over_a_type_that_it_cannot_read() {
 #[test]
 fn a_search_for_each_element_agrees_with_the_search_for_one() {
     use rtemis_r8::problem::Segment;
-    let number = json!({"kind": "option", "inner": {"kind": "double", "nan": true}});
+    let number = json!({"kind": "option", "inner": {"kind": "double"}});
     let doc = json!({"$ir": 1, "namespace": "ns", "types": [
         {"kind": "struct", "name": "T", "version": 1, "fields": [
             {"name": "a", "type": {"kind": "vec", "element": number}},

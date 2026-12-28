@@ -186,7 +186,7 @@ function directoryDigest(v) {
 const KIND_DEFAULT = {
   logical: { kind: "logical" },
   integer: { kind: "integer" },
-  double: { kind: "double", infinite: true, nan: true },
+  double: { kind: "double", infinite: true },
   character: { kind: "character" },
   date: { kind: "date" },
   posixct: { kind: "posixct" },
@@ -474,7 +474,7 @@ class Form extends Bytes {
       case "double":
         this.u8(4);
         this.bound(t.min, t.exclusive_min); this.bound(t.max, t.exclusive_max);
-        this.flag(t.infinite); this.flag(t.nan);
+        this.flag(t.infinite);
         this.opt(t.values, (xs) => this.seq(xs, (x) => this.constraint(x)));
         return this.flag(t.integers);
       case "character": this.u8(5); return this.character(t);

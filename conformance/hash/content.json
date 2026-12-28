@@ -500,8 +500,7 @@
                   "kind": "option",
                   "inner": {
                     "kind": "double",
-                    "infinite": true,
-                    "nan": true
+                    "infinite": true
                   }
                 }
               },

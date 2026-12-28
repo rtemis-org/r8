@@ -90,8 +90,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "nan": true
+                "kind": "double"
               }
             },
             "description": ""
@@ -177,8 +176,7 @@
               "kind": "option",
               "inner": {
                 "kind": "double",
-                "infinite": true,
-                "nan": true
+                "infinite": true
               }
             },
             "description": ""
@@ -189,8 +187,7 @@
               "kind": "option",
               "inner": {
                 "kind": "double",
-                "infinite": true,
-                "nan": true
+                "infinite": true
               }
             },
             "description": ""

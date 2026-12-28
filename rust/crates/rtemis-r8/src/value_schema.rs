@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
 
-use crate::ir::{FieldDef, FieldType, RuleDef, TypeDef, VariantKind};
+use crate::ir::{DoubleType, FieldDef, FieldType, RuleDef, TypeDef, VariantKind};
 use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
 use crate::semi_structured::INTEGER_TAG;
@@ -46,6 +46,48 @@ fn reference(q: &QualifiedName) -> Value {
 
 fn nullable(s: Value) -> Value {
     json!({"anyOf": [s, {"type": "null"}]})
+}
+
+/// The schema of the finite numbers of `c`.
+fn double(c: &DoubleType) -> Value {
+    let mut n = json!({"type": "number"});
+    let m = n.as_object_mut().unwrap();
+    for (k, v) in [
+        ("minimum", c.min()),
+        ("maximum", c.max()),
+        ("exclusiveMinimum", c.exclusive_min()),
+        ("exclusiveMaximum", c.exclusive_max()),
+    ] {
+        if let Some(x) = v {
+            m.insert(k.into(), json!(x));
+        }
+    }
+    if let Some(v) = &c.values {
+        m.insert("enum".into(), json!(v));
+    }
+    n
+}
+
+/// The texts of the infinities that `c` admits, which JSON's numbers do not hold.
+fn double_texts(c: &DoubleType) -> Vec<&'static str> {
+    [
+        (f64::INFINITY, "Infinity"),
+        (f64::NEG_INFINITY, "-Infinity"),
+    ]
+    .into_iter()
+    .filter(|(x, _)| c.admits(*x))
+    .map(|(_, t)| t)
+    .collect()
+}
+
+/// The schema of a number, `n`, or of a value that JSON's numbers do not hold,
+/// written as one of `texts`.
+fn number_or(n: Value, texts: Vec<&str>) -> Value {
+    if texts.is_empty() {
+        n
+    } else {
+        json!({"anyOf": [n, {"enum": texts}]})
+    }
 }
 
 fn with_description(mut s: Value, d: &str) -> Value {
@@ -77,6 +119,17 @@ impl Writer<'_> {
         self.defs
     }
 
+    /// The schema of an option of `inner`: its values and `null`, and of a double
+    /// the text of `NaN`, a missing value.
+    fn optional(&mut self, inner: &FieldType) -> Value {
+        let FieldType::Double(c) = inner else {
+            return nullable(self.ty(inner));
+        };
+        let mut texts = double_texts(c);
+        texts.push("NaN");
+        nullable(number_or(double(c), texts))
+    }
+
     /// The schema of a field type, for a present value.
     pub(crate) fn ty(&mut self, ft: &FieldType) -> Value {
         match ft {
@@ -101,38 +154,7 @@ impl Writer<'_> {
                 "maximum": crate::access::MAX_POSITION,
                 "description": "a position, from 0"
             }),
-            FieldType::Double(c) => {
-                let mut n = json!({"type": "number"});
-                let m = n.as_object_mut().unwrap();
-                for (k, v) in [
-                    ("minimum", c.min()),
-                    ("maximum", c.max()),
-                    ("exclusiveMinimum", c.exclusive_min()),
-                    ("exclusiveMaximum", c.exclusive_max()),
-                ] {
-                    if let Some(x) = v {
-                        m.insert(k.into(), json!(x));
-                    }
-                }
-                if let Some(v) = &c.values {
-                    m.insert("enum".into(), json!(v));
-                }
-                // The strings of the values that JSON numbers do not hold.
-                let texts: Vec<&str> = [
-                    (f64::INFINITY, "Infinity"),
-                    (f64::NEG_INFINITY, "-Infinity"),
-                    (f64::NAN, "NaN"),
-                ]
-                .into_iter()
-                .filter(|(x, _)| c.admits(*x))
-                .map(|(_, t)| t)
-                .collect();
-                if texts.is_empty() {
-                    n
-                } else {
-                    json!({"anyOf": [n, {"enum": texts}]})
-                }
-            }
+            FieldType::Double(c) => number_or(double(c), double_texts(c)),
             FieldType::Character(c) => {
                 let mut s = json!({"type": "string"});
                 let m = s.as_object_mut().unwrap();
@@ -249,7 +271,7 @@ impl Writer<'_> {
                 }
                 s
             }
-            FieldType::Option { inner, .. } => nullable(self.ty(inner)),
+            FieldType::Option { inner, .. } => self.optional(inner),
             FieldType::BtreeMap { value, keys } => json!({
                 "type": "object",
                 "propertyNames": key_schema(keys),
@@ -367,8 +389,11 @@ impl Writer<'_> {
             } => self.factor(Some(levels), *missing),
             FieldType::FactorOpen { missing, .. } => self.factor(None, *missing),
             other => {
-                let cell = self.ty(other);
-                let cell = if optional { nullable(cell) } else { cell };
+                let cell = if optional {
+                    self.optional(other)
+                } else {
+                    self.ty(other)
+                };
                 let mut s = json!({"type": "array", "items": cell});
                 if unique {
                     s["x-r8"] = json!({"unique": true});

@@ -1518,7 +1518,7 @@ impl ColumnsRead {
 
     /// The R8 type of the column at place `k`, the narrowest type
     /// of R8 that holds every cell, as a report states it. A logical, an integer,
-    /// a text, or a date; a double that admits `Inf` or `NaN` where a cell holds
+    /// a text, or a date; a double that admits the infinities where a cell holds
     /// one; a date-time of the zone of [`ColumnsRead::zone_of`]; a civil date-time; a
     /// factor of its levels, in order, with its ordered flag, or the open factor
     /// where it has no level; each within an option where a cell is
@@ -1536,9 +1536,6 @@ impl ColumnsRead {
                 };
                 FieldType::Double(DoubleType {
                     infinite: x.iter().any(|v| v.is_infinite()),
-                    nan: x
-                        .iter()
-                        .any(|v| v.is_nan() && !crate::is_missing_double(*v)),
                     ..Default::default()
                 })
             }
@@ -2524,7 +2521,7 @@ fn as_i64(cells: &OwnedColumn) -> Option<&[i64]> {
 /// Whether a cell of a column is missing.
 fn any_missing(cells: &OwnedColumn) -> bool {
     match cells {
-        OwnedColumn::Double(x) => x.iter().any(|v| crate::is_missing_double(*v)),
+        OwnedColumn::Double(x) => x.iter().any(|v| v.is_nan()),
         OwnedColumn::Character(x) => x.iter().any(|t| t.is_none()),
         c => {
             as_i32(c).is_some_and(|x| x.contains(&MISSING_INTEGER))
@@ -2538,7 +2535,7 @@ fn counts(cells: &OwnedColumn) -> (u64, u64) {
     use rtemis_r8::table::sets;
     let (missing, distinct) = match cells {
         OwnedColumn::Double(x) => (
-            x.iter().filter(|v| crate::is_missing_double(**v)).count(),
+            x.iter().filter(|v| v.is_nan()).count(),
             sets::distinct_doubles(x),
         ),
         OwnedColumn::Character(x) => (

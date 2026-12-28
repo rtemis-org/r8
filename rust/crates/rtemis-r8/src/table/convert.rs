@@ -696,7 +696,7 @@ mod tests {
         let option = |t: Value| json!({"kind": "option", "inner": t});
         let integer = json!({"kind": "integer"});
         let percent = json!({"kind": "integer", "min": 0, "max": 100});
-        let any = json!({"kind": "double", "infinite": true, "nan": true});
+        let any = json!({"kind": "double", "infinite": true});
         let text = json!({"kind": "character"});
         let cases = [
             (integer.clone(), option(integer.clone()), true),

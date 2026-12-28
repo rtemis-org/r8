@@ -107,11 +107,9 @@ fn scalars() -> Vec<FieldType> {
         }),
         FieldType::Double(DoubleType {
             infinite: true,
-            nan: true,
             ..Default::default()
         }),
         FieldType::Double(DoubleType {
-            nan: true,
             lower: Some(at(5.0)),
             ..Default::default()
         }),

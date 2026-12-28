@@ -139,12 +139,11 @@ fn item(t: &FieldType, s: &dyn Syntax) -> String {
 }
 
 /// The notation of the atomic type or the factor type `t`, which admits the
-/// missing value `missing`: the type with its constraints, the other values it
-/// admits, and its clauses. A factor whose levels are `withheld` has their
+/// missing value `missing`: the type with its constraints, the missing value,
+/// and its clauses. A factor whose levels are `withheld` has their
 /// number, `factor of 2 levels`.
 fn atom(t: &FieldType, missing: Option<&str>, withheld: bool) -> String {
     let mut clauses = "";
-    let mut nan = None;
     let mut out = match t {
         FieldType::Logical => "logical".into(),
         FieldType::Integer(i) => {
@@ -154,7 +153,6 @@ fn atom(t: &FieldType, missing: Option<&str>, withheld: bool) -> String {
             integer(i)
         }
         FieldType::Double(d) => {
-            nan = d.nan.then_some("NaN");
             if d.integers {
                 clauses = ", integers admitted";
             }
@@ -194,10 +192,8 @@ fn atom(t: &FieldType, missing: Option<&str>, withheld: bool) -> String {
         // `split_missing()` and `notation()` give an atomic type or a factor.
         _ => return String::new(),
     };
-    match (nan, missing) {
-        (Some(a), Some(b)) => out.push_str(&format!(", {a}, or {b}")),
-        (Some(a), None) | (None, Some(a)) => out.push_str(&format!(" or {a}")),
-        (None, None) => {}
+    if let Some(missing) = missing {
+        out.push_str(&format!(" or {missing}"));
     }
     out.push_str(clauses);
     out
@@ -355,22 +351,21 @@ mod tests {
                 "double (0, 1]",
             ),
             (
-                json!({"kind": "double", "infinite": true, "nan": true}),
-                "double [-Inf, Inf] or NaN",
+                json!({"kind": "double", "infinite": true}),
+                "double [-Inf, Inf]",
             ),
             (
                 json!({"kind": "double", "min": 0.5, "infinite": true}),
                 "double [0.5, Inf]",
             ),
             (
-                json!({"kind": "double", "min": 0.0, "max": 1.0, "nan": true}),
-                "double [0, 1] or NaN",
+                json!({"kind": "double", "min": 0.0, "max": 1.0}),
+                "double [0, 1]",
             ),
             (
-                json!({"kind": "double", "values": [1.0, 2.0], "nan": true}),
-                "double {1, 2} or NaN",
+                json!({"kind": "double", "values": [1.0, 2.0]}),
+                "double {1, 2}",
             ),
-            (json!({"kind": "double", "nan": true}), "double or NaN"),
             (
                 json!({"kind": "character", "values": ["a", "b"]}),
                 "character {\"a\", \"b\"}",
@@ -398,8 +393,8 @@ mod tests {
                 "integer [0, Inf), whole doubles admitted",
             ),
             (
-                json!({"kind": "double", "nan": true, "integers": true}),
-                "double or NaN, integers admitted",
+                json!({"kind": "double", "integers": true}),
+                "double, integers admitted",
             ),
             (json!({"kind": "factor_open"}), "factor of any levels"),
             (
@@ -473,8 +468,8 @@ mod tests {
                 "double [0, Inf) or missing",
             ),
             (
-                json!({"kind": "option", "inner": {"kind": "double", "nan": true, "integers": true}}),
-                "double, NaN, or missing, integers admitted",
+                json!({"kind": "option", "inner": {"kind": "double", "integers": true}}),
+                "double or missing, integers admitted",
             ),
             (
                 json!({"kind": "option", "inner": {"kind": "integer", "whole_doubles": true}}),

@@ -296,7 +296,7 @@ scenario(
         "signal(of(name = type_character(pattern = '^a'), values = type_vec(type_double(min = 0), min_length = 1)), list(rule(name != 'b')))",
         "say('tightened', says(peak(g, s(name = a, values = v))))",
         "# Others.",
-        "signal(of(values = type_vec(type_double(infinite = TRUE, nan = TRUE))))",
+        "signal(of(values = type_vec(type_double(infinite = TRUE))))",
         "say('loosened', says(peak(g, s(name = a, values = v))))",
         "signal(of(values = field(type_vec(type_double()), unit = 'cm')))",
         "say('unit', says(peak(g, s(name = a, values = v))))",

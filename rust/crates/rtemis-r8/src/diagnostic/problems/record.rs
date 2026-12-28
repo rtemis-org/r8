@@ -1003,7 +1003,6 @@ fn type_of_values(errors: &[ValueError]) -> Option<FieldType> {
         ColumnKind::Logical => FieldType::Logical,
         ColumnKind::Integer => FieldType::Integer(Default::default()),
         ColumnKind::Double => FieldType::Double(DoubleType {
-            nan: has("nan_value"),
             infinite: has("not_finite"),
             ..Default::default()
         }),
@@ -1011,7 +1010,7 @@ fn type_of_values(errors: &[ValueError]) -> Option<FieldType> {
         ColumnKind::Date => FieldType::Date,
         _ => return None,
     };
-    Some(match has("missing_value") {
+    Some(match has("missing_value") || has("nan_value") {
         true => FieldType::Option {
             inner: Box::new(ty),
         },

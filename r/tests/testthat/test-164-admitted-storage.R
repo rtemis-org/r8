@@ -279,8 +279,8 @@ test_that("the flags are members of the IR, printed, and generated", {
     "<r8 field type> integer [0, Inf), whole doubles admitted"
   )
   expect_identical(
-    format(type_double(nan = TRUE, integers = TRUE)),
-    "<r8 field type> double or NaN, integers admitted"
+    format(type_double(integers = TRUE)),
+    "<r8 field type> double, integers admitted"
   )
   expect_identical(
     format(type_posixct(zone = "UTC", round_to_microsecond = TRUE)),
@@ -340,7 +340,7 @@ test_that("a refusal of R8's own argument suggests no change to its type", {
   expect_no_match(conditionMessage(e), "na = TRUE", fixed = TRUE)
   e <- tryCatch(type_double(min = NaN), error = identity)
   expect_identical(e$problems$code, "nan_value")
-  expect_no_match(conditionMessage(e), "nan = TRUE", fixed = TRUE)
+  expect_no_match(conditionMessage(e), "na = TRUE", fixed = TRUE)
 })
 
 test_that("R8's own arguments of one number admit the other storage", {
