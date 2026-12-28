@@ -68,9 +68,7 @@ impl Value {
             Value::Table(_)
             | Value::Structure(..)
             | Value::Distributions(..)
-            | Value::Workflow(_) => {
-                encode_plain(&self.layout(80))
-            }
+            | Value::Workflow(_) => encode_plain(&self.layout(80)),
             Value::Type(t) => t.clone(),
             Value::Chart(c) => c.to_string(),
             Value::Unknown => String::new(),
@@ -186,12 +184,10 @@ impl Value {
             | Value::Structure(..)
             | Value::Distributions(..)
             | Value::Chart(_)
-            | Value::Workflow(_) => {
-                SessionValue::Other(Received {
-                    text: self.printed_kind().map(str::to_string),
-                    ..Received::of(Object::Other)
-                })
-            }
+            | Value::Workflow(_) => SessionValue::Other(Received {
+                text: self.printed_kind().map(str::to_string),
+                ..Received::of(Object::Other)
+            }),
         }
     }
 }

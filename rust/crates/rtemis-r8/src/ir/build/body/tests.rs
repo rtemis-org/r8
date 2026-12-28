@@ -868,10 +868,7 @@ fn a_name_that_gives_no_value_is_refused() {
     );
     assert_eq!(
         refused("later", Found::Nothing),
-        must(
-            "later",
-            "a later step; move `later` before step `x`"
-        )
+        must("later", "a later step; move `later` before step `x`")
     );
     assert_eq!(
         refused("rawr", Found::Nothing),

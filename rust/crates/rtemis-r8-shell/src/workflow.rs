@@ -157,10 +157,9 @@ fn place(w: &Workflow, path: &str) -> SourceSpan {
             };
             match (next(), s.kind()) {
                 ("name", StatementKind::Binding { name, .. }) => name.span(),
-                (
-                    "value",
-                    StatementKind::Binding { value, .. } | StatementKind::Value(value),
-                ) => Part::of(value).at(&keys.collect::<Vec<_>>()),
+                ("value", StatementKind::Binding { value, .. } | StatementKind::Value(value)) => {
+                    Part::of(value).at(&keys.collect::<Vec<_>>())
+                }
                 _ => s.span(),
             }
         }
@@ -358,7 +357,11 @@ pub(crate) fn body<'a>(
         _ => None,
     };
     let mut names: Vec<Option<String>> = w.steps().iter().map(of_step).collect();
-    let mut own: Vec<String> = w.parameters().iter().map(|p| p.name().name().into()).collect();
+    let mut own: Vec<String> = w
+        .parameters()
+        .iter()
+        .map(|p| p.name().name().into())
+        .collect();
     own.extend(names.iter().flatten().cloned());
     if let Some(last @ None) = names.last_mut()
         && !own.iter().any(|n| n == "result")
@@ -406,7 +409,10 @@ impl<'a> Walk<'a, '_> {
     fn parameter(&self, p: &Parameter) -> Result<ParamSpec<LiteralRef<'a>>, Refusal> {
         let ty = declared_type(p.ty(), self.session)?;
         let is_option = matches!(ty, FieldType::Option { .. });
-        let default = p.default().map(|v| self.default(v, is_option)).transpose()?;
+        let default = p
+            .default()
+            .map(|v| self.default(v, is_option))
+            .transpose()?;
         Ok(ParamSpec::Named {
             name: p.name().name().to_string(),
             value: ParamValue::Arg(Box::new(ArgSpec {
@@ -443,15 +449,15 @@ impl<'a> Walk<'a, '_> {
     fn value(&self, v: &Value) -> Read<'a> {
         Ok(match v.kind() {
             ValueKind::Expression(e) => self.expression(e)?,
-            ValueKind::Rule(e) => Form::Constant(ConstantSpec::Rule(self.logic(e)?.map(|l| {
-                RuleDef {
+            ValueKind::Rule(e) => {
+                Form::Constant(ConstantSpec::Rule(self.logic(e)?.map(|l| RuleDef {
                     id: None,
                     invariant: l,
                     when: None,
                     description: None,
                     inherited_from: None,
-                }
-            }))),
+                })))
+            }
             ValueKind::Call(c) => self.call(c, None)?,
             ValueKind::List(items) => {
                 let items = items.iter().map(|v| self.given(None, v));
@@ -483,7 +489,11 @@ impl<'a> Walk<'a, '_> {
         })
     }
 
-    fn given(&self, name: Option<String>, v: &Value) -> Result<GivenArgument<Constant<'a>>, Refusal> {
+    fn given(
+        &self,
+        name: Option<String>,
+        v: &Value,
+    ) -> Result<GivenArgument<Constant<'a>>, Refusal> {
         Ok(GivenArgument {
             name,
             form: self.value(v)?,
@@ -651,9 +661,7 @@ impl<'a> Walk<'a, '_> {
     /// The expression `e`, whose names the core reads, or the problem of a value of the
     /// session in it.
     fn logic(&self, e: &ParsedExpr) -> Result<Result<Logic, DeclError>, Refusal> {
-        if let Some(ParsedExprKind::SessionValue(names)) =
-            e.session_value().map(ParsedExpr::kind)
-        {
+        if let Some(ParsedExprKind::SessionValue(names)) = e.session_value().map(ParsedExpr::kind) {
             return Ok(Err(session_value_read(self.line, self.step, &names[0].0)));
         }
         self.session.logic(e, ExprPlace::Rule).map(Ok)

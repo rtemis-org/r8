@@ -36,7 +36,10 @@ fn shown(f: &Form<Constant<'_>>) -> String {
                 Err(_) => "refused".to_string(),
             };
             let otherwise = otherwise.as_ref().map_or(String::new(), |o| shown(o));
-            format!("if {condition} {{ {} }} else {{ {otherwise} }}", shown(then))
+            format!(
+                "if {condition} {{ {} }} else {{ {otherwise} }}",
+                shown(then)
+            )
         }
         Form::List(items, whole) => {
             let mark = if whole.is_some() { "" } else { "~" };
@@ -94,7 +97,10 @@ fn a_step_is_a_line_and_a_pipe_gives_stdin() {
     // The last step alone takes the name, where no other has it.
     assert_eq!(lines("f(ref)\nresult = f(ref)\nf(ref)").len(), 3);
     let of = lines("f(ref)\nresult = f(ref)\nf(ref)");
-    assert!(of[0].starts_with("?: ") && of[2].starts_with("?: "), "{of:?}");
+    assert!(
+        of[0].starts_with("?: ") && of[2].starts_with("?: "),
+        "{of:?}"
+    );
 }
 
 #[test]
@@ -119,9 +125,15 @@ fn a_name_is_what_it_names() {
 #[test]
 fn a_constant_is_read_and_an_expression_is_none() {
     for (step, want) in [
-        ("f(1.5, \"a\", true, nothing)", r#"f<Nothing>(1.5, "a", Some(Logical(true)), nothing)"#),
+        (
+            "f(1.5, \"a\", true, nothing)",
+            r#"f<Nothing>(1.5, "a", Some(Logical(true)), nothing)"#,
+        ),
         ("f([1, 2])", "f<Nothing>([1L, 2L])"),
-        ("f({A: \"4\", B: ref})", r#"f<Nothing>(~[A = "4", B = ref])"#),
+        (
+            "f({A: \"4\", B: ref})",
+            r#"f<Nothing>(~[A = "4", B = ref])"#,
+        ),
         ("f(rule { crp > 10 })", "f<Nothing>(rule crp > 10)"),
         ("f(rule { crp > @cutoff })", "f<Nothing>(rule refused)"),
         ("f(n + 1)", "f<Nothing>(Operator(\"+\"))"),
@@ -187,13 +199,43 @@ fn a_refusal_stands_at_its_part() {
         ("ref: File, n: integer = 1 + 1", "File", sort, "1 + 1"),
         ("ref: File, n: integer = missing", "File", sort, "missing"),
         ("ref: File, n: integer = nothing", "File", sort, "nothing"),
-        ("ref: File", "File", "program(\"a\", [\"-c\", cutoff], stdout = output_file(\"a\"))", "cutoff"),
-        ("ref: File", "File", "ref |> program(\"a\", [\"-c\", other], stdout = output_file(\"a\"))", "other"),
+        (
+            "ref: File",
+            "File",
+            "program(\"a\", [\"-c\", cutoff], stdout = output_file(\"a\"))",
+            "cutoff",
+        ),
+        (
+            "ref: File",
+            "File",
+            "ref |> program(\"a\", [\"-c\", other], stdout = output_file(\"a\"))",
+            "other",
+        ),
         ("ref: File", "File", "ref |> read_table()", "read_table"),
-        ("ref: File", "File", "program(\"a\", [ref]) |> program(\"b\", [\"-c\", cutoff], stdout = output_file(\"a\"))", "cutoff"),
-        ("ref: File", "File", "other |> program(\"b\", stdout = output_file(\"a\"))", "other"),
-        ("ref: File", "File", "ref |> program(\"b/c d\", stdout = output_file(\"../a\"))", "\"../a\""),
-        ("ref: File", "File", "a = sort(ref)\nref |> program(\"b\", stdout = output_file(\"a\"))", "sort"),
+        (
+            "ref: File",
+            "File",
+            "program(\"a\", [ref]) |> program(\"b\", [\"-c\", cutoff], stdout = output_file(\"a\"))",
+            "cutoff",
+        ),
+        (
+            "ref: File",
+            "File",
+            "other |> program(\"b\", stdout = output_file(\"a\"))",
+            "other",
+        ),
+        (
+            "ref: File",
+            "File",
+            "ref |> program(\"b/c d\", stdout = output_file(\"../a\"))",
+            "\"../a\"",
+        ),
+        (
+            "ref: File",
+            "File",
+            "a = sort(ref)\nref |> program(\"b\", stdout = output_file(\"a\"))",
+            "sort",
+        ),
     ] {
         let text = format!("workflow w({params}) -> {result} {{\n{steps}\n}}");
         let (marked, headline) = declared(&text, &session).expect_err(&text);

@@ -800,10 +800,7 @@ impl NoSource {
                     format!("write `{val}` to use the value that it has now, or {param}"),
                 )
             }
-            NoSource::Session => (
-                "a value of the session".to_string(),
-                param,
-            ),
+            NoSource::Session => ("a value of the session".to_string(), param),
             NoSource::Function => (
                 "a function".to_string(),
                 format!(
