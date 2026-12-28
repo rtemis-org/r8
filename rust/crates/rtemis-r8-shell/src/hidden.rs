@@ -5,9 +5,9 @@
 //! `labs |> filter(patient == "<hidden 1>")`. Hidden are every comment; every text in quotes,
 //! but for a word of r8's own that its place takes, such as `"left"`, and the name of a
 //! column that the table there is known to have; each number that `==`, `!=`, or `in`
-//! compares, also through a name that the script binds, or that the type of a parameter lists; and each number of a statement that
-//! does not parse. Names, and every other number, stay: that of `age > 60`, and that of a side
-//! which computes from a column, `id - 4417 == 0`.
+//! compares, also through a name that the script binds, or that the type of a parameter lists;
+//! and each number of a statement that does not parse. Names, and every other number, stay:
+//! that of `age > 60`, and that of a side which computes from a column, `id - 4417 == 0`.
 //!
 //! The messages about the script come from following the text with the marks, so that no part
 //! of a message holds a value: r8 words each from the marks. A fault that the text with the
@@ -148,8 +148,8 @@ impl Session {
     }
 
     /// The faults of `followed`, the statements of a script, and what each statement gives, both
-    /// from `hidden`, the script after `changes`. No value of `followed` enters the session that gives them,
-    /// but the columns of files.
+    /// from `hidden`, the script after `changes`. No value of `followed` enters the session that
+    /// gives them, but the columns of files.
     fn follow_hidden(
         &self,
         hidden: &str,
