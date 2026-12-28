@@ -1,6 +1,7 @@
 //! `r8 kernel install`: names r8 to Jupyter, by files in the user's own Jupyter folder.
 
 use std::ffi::OsStr;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -15,8 +16,13 @@ const LOGOS: [(&str, &[u8]); 2] = [
     ("logo-64x64.png", include_bytes!("logo/logo-64x64.png")),
 ];
 
-/// Writes the file `kernel.json` that names the program to Jupyter, and the logo beside it,
-/// and gives the message that says where the file is, or why one is not written.
+/// The extension of JupyterLab and Notebook that shows tables in tabs: one script.
+/// `just notebook` in `editors/vscode` builds it.
+const VIEWER: &str = include_str!("../viewer.js");
+
+/// Writes the file `kernel.json` that names the program to Jupyter, the logo beside it, and
+/// the viewer of tables, which Jupyter loads when its page is opened next. Gives the message
+/// that says where they are, or why one is not written.
 pub fn install() -> Result<String, String> {
     let program = program().ok_or(
         "r8 must be started by its whole path here, since it could not find its own file.\n  \
@@ -31,8 +37,8 @@ pub fn install() -> Result<String, String> {
     install_in(&folder, &program)
 }
 
-fn install_in(folder: &Path, program: &Path) -> Result<String, String> {
-    let folder = folder.join("kernels").join("r8");
+fn install_in(data: &Path, program: &Path) -> Result<String, String> {
+    let folder = data.join("kernels").join("r8");
     let file = folder.join("kernel.json");
     let failed_at = |file: &Path, why: &str| {
         format!(
@@ -78,10 +84,34 @@ fn install_in(folder: &Path, program: &Path) -> Result<String, String> {
         let file = folder.join(name);
         std::fs::write(&file, logo).map_err(|e| failed_at(&file, &e.to_string()))?;
     }
+    let viewer = data.join("labextensions/@rtemis/r8-viewer");
+    write_viewer(&viewer).map_err(|e| failed_at(&viewer, &e.to_string()))?;
     Ok(format!(
-        "Jupyter has the kernel r8, which starts {program}.\nr8 wrote {}.",
-        file.display()
+        "Jupyter has the kernel r8, which starts {program}, and shows its tables in tabs once \
+         you reload the page of JupyterLab.\nr8 wrote {} and {}.",
+        file.display(),
+        viewer.display()
     ))
+}
+
+/// Writes the viewer of tables into the folder `viewer`, in place of an earlier one.
+fn write_viewer(viewer: &Path) -> std::io::Result<()> {
+    let files = viewer.join("static");
+    match std::fs::remove_dir_all(&files) {
+        Err(e) if e.kind() != ErrorKind::NotFound => return Err(e),
+        _ => std::fs::create_dir_all(&files)?,
+    }
+    // A browser keeps a script by its name, so another script has another name.
+    let mut hasher = DefaultHasher::new();
+    VIEWER.hash(&mut hasher);
+    let name = format!("static/remoteEntry.{:016x}.js", hasher.finish());
+    std::fs::write(viewer.join(&name), VIEWER)?;
+    let about = json!({
+        "name": "@rtemis/r8-viewer",
+        "version": env!("CARGO_PKG_VERSION"),
+        "jupyterlab": {"extension": true, "_build": {"load": name, "extension": "./extension"}},
+    });
+    std::fs::write(viewer.join("package.json"), format!("{about:#}\n"))
 }
 
 /// The user's folder of Jupyter's data, as Jupyter finds it.
@@ -159,7 +189,7 @@ mod tests {
             serde_json::from_str(&text.expect("a file")).expect("JSON")
         };
         let told = install_in(&folder.0, Path::new("/old/r8")).expect("a message");
-        assert!(told.contains("starts /old/r8.\n"), "{told}");
+        assert!(told.contains("starts /old/r8, and"), "{told}");
         let mut file = read();
         assert_eq!(
             file["argv"],
@@ -170,6 +200,15 @@ mod tests {
             let written = std::fs::read(folder.0.join("kernels/r8").join(name));
             assert_eq!(written.expect("a logo"), logo);
         }
+        let viewer = folder.0.join("labextensions/@rtemis/r8-viewer");
+        let about = std::fs::read_to_string(viewer.join("package.json")).expect("a file");
+        let about: Json = serde_json::from_str(&about).expect("JSON");
+        let script = about["jupyterlab"]["_build"]["load"]
+            .as_str()
+            .expect("a script");
+        let read_script = || std::fs::read_to_string(viewer.join(script)).expect("the script");
+        assert_eq!(read_script(), VIEWER);
+        std::fs::write(viewer.join("static/remoteEntry.old.js"), "").expect("a file");
         file["env"] = json!({"NO_COLOR": "1"});
         file["display_name"] = json!("r8 of the clinic");
         let place = folder.0.join("kernels").join("r8").join("kernel.json");
@@ -181,6 +220,8 @@ mod tests {
             (&json!("/new/r8"), &json!("1"))
         );
         assert_eq!(file["display_name"], "r8 of the clinic");
+        assert!(!viewer.join("static/remoteEntry.old.js").exists());
+        assert_eq!(read_script(), VIEWER);
         for text in ["{\"env\": {\"A\": 1},", "[]", ""] {
             std::fs::write(&place, text).expect("a file");
             let refused = install_in(&folder.0, Path::new("/r8")).expect_err("a refusal");

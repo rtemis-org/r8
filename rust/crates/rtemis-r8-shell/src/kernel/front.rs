@@ -78,6 +78,14 @@ impl Front {
         self.iopub.publish(&frames);
     }
 
+    /// Sends every front end the message `kind` of the comm `id`, which no request led to.
+    pub fn tell(&self, kind: &str, id: &str, data: &Json) {
+        let content = json!({"comm_id": id, "data": data});
+        let topic = [kind.as_bytes().to_vec()];
+        let frames = self.writer.frames(&topic, kind, &content, None);
+        self.iopub.publish(&frames);
+    }
+
     /// Sends the front end that asked its reply.
     pub fn reply(&self, asked: &Asked, content: &Json) {
         let of = &asked.request;

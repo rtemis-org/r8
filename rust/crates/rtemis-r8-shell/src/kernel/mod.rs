@@ -3,7 +3,8 @@
 //!
 //! The thread that starts the kernel answers the requests of the shell socket, the cells
 //! among them, one after another. The requests of the control socket, and a stop on either
-//! socket, are answered on the threads of their connections, while a cell runs.
+//! socket, are answered on the threads of their connections, while a cell runs. So are the
+//! questions of the viewers of tables.
 
 mod cells;
 mod charts;
@@ -12,6 +13,7 @@ mod front;
 mod help;
 mod install;
 mod message;
+mod tables;
 mod zmtp;
 
 use std::collections::VecDeque;
@@ -31,6 +33,7 @@ use connection::Connection;
 use front::{Asked, Front};
 pub use install::install;
 use message::{Request, Writer};
+use tables::Tables;
 use zmtp::{Frames, Kind, Peer, Socket};
 
 /// How long a cell that fails waits before its reply for the cells that a front end sent
@@ -68,6 +71,7 @@ pub fn serve(file: &Path) -> Result<Infallible, String> {
         Some(Asked::new(Arc::clone(peer), request))
     };
     let (sender, waiting) = channel();
+    let tables = Tables::new(Arc::clone(&front));
     let _heartbeat = socket(heartbeat, Kind::Echo, |_, _| {})?;
     // No cell asks the user for a line.
     let _stdin = socket(stdin, Kind::Router, |_, _| {})?;
@@ -80,7 +84,7 @@ pub fn serve(file: &Path) -> Result<Infallible, String> {
         })?
     };
     let _shell = {
-        let front = Arc::clone(&front);
+        let (front, tables) = (Arc::clone(&front), Arc::clone(&tables));
         socket(shell, Kind::Router, move |peer, frames| {
             let Some(asked) = asked(peer, frames) else {
                 return;
@@ -89,6 +93,15 @@ pub fn serve(file: &Path) -> Result<Infallible, String> {
             // of the cell that it is to stop.
             if asked.request.kind == "interrupt_request" {
                 return front.during(&asked, || front.answer(&asked));
+            }
+            if matches!(
+                &*asked.request.kind,
+                "comm_open" | "comm_msg" | "comm_close"
+            ) {
+                return front.during(&asked, || tables.comm(&asked));
+            }
+            if tables.is_question(&asked) {
+                return front.during(&asked, || tables.question(&asked));
             }
             let _ = sender.send(asked);
         })?
@@ -108,7 +121,8 @@ pub fn serve(file: &Path) -> Result<Infallible, String> {
                     None => front.answer(&asked),
                 };
             }
-            let (reply, is_last) = cells.run(&front, &asked);
+            let (reply, is_last) = cells.run(&front, &tables, &asked);
+            tables.take_session(cells.session());
             if is_last {
                 thread::sleep(ABORT_TIME);
                 next.extend(waiting.try_iter());
