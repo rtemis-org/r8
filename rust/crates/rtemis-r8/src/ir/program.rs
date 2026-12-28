@@ -334,6 +334,10 @@ pub(crate) enum ProgramFault {
     Unordered(&'static str),
     /// A value among the arguments that is no argument.
     Argument(NoArgument),
+    /// A value of the variable `name` that is none.
+    VariableValue { name: String, why: NoArgument },
+    /// A value in `env` without the name of its variable, by its code.
+    VariableUnnamed(String),
     /// A value for `param`, `result`, `stdout`, or one of several results, that
     /// is no call of `output_file()`, with the code of the constant that
     /// stands in its place.
@@ -446,6 +450,14 @@ impl NoArgument {
 }
 
 impl ProgramFault {
+    /// The refusal of an argument, or of the value of `variable`.
+    pub(crate) fn of_value(variable: Option<String>, why: NoArgument) -> ProgramFault {
+        match variable {
+            Some(name) => ProgramFault::VariableValue { name, why },
+            None => ProgramFault::Argument(why),
+        }
+    }
+
     /// The sentence of the refusal for the step `at`, in the syntax `s`.
     pub(crate) fn sentence(&self, at: &str, s: &dyn Syntax) -> String {
         use ProgramFault as F;
@@ -507,6 +519,23 @@ impl ProgramFault {
                     "each argument of a program in {at} must be one text, one number, one file, or one directory, not {found}; {fix}"
                 )
             }
+            F::VariableValue { name, why } => {
+                let (found, fix) = why.words(s);
+                let fix = match why {
+                    NoArgument::Logical(_) | NoArgument::NotFinite => fix,
+                    NoArgument::Missing => "give a value, or leave the variable out".to_string(),
+                    _ => "write the text itself, or give a parameter that holds it".to_string(),
+                };
+                format!(
+                    "the variable {} of a program in {at} must be one text or one number, not {found}; {fix}",
+                    s.name(name)
+                )
+            }
+            F::VariableUnnamed(code) => format!(
+                "each value of {} in {at} must have the name of a variable, not `{code}` without one; write `{}`, with the name that the program reads",
+                s.name("env"),
+                named_argument(s, "OMP_NUM_THREADS", &source(code))
+            ),
             F::Result { param, given } => {
                 let code = given.as_deref().unwrap_or("\"sorted.bam\"");
                 let file = call("R8::output_file", &[("", source(code))]);

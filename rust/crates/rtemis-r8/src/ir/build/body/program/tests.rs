@@ -283,3 +283,48 @@ fn the_system_shell_is_refused_with_a_program() {
         "{found:?}"
     );
 }
+
+#[test]
+fn a_program_gets_variables() {
+    let of = |param: &'static str, form| sort(vec![(param, form, ""), result()]);
+    // In the order of the bytes of their names.
+    let env = list(vec![
+        ("B", Form::Constant(2), "2"),
+        ("A", name("file"), "file"),
+    ]);
+    let pass = list(vec![("", Form::Constant(5), "5")]);
+    let form = sort(vec![("env", env, ""), ("pass_env", pass, ""), result()]);
+    let body = Body::new(step(form));
+    let params = ["file".into()];
+    let steps = read_body(&body, &params, &NoLookup).unwrap();
+    let ReadValue::Always(ReadAction::Program(p)) = &steps[0].value else {
+        panic!("a program");
+    };
+    let c = &p.commands[0];
+    assert!(matches!(c.env[0], ("A", ReadArgument::Source(_))));
+    assert!(matches!(c.env[1], ("B", ReadArgument::Constant(2))));
+    assert!(matches!(c.pass_env[..], [ReadArgument::Constant(5)]));
+
+    let value = "/args/2/value/args/0/value";
+    assert_eq!(
+        fault(of("env", list(vec![("", Form::Constant(4), "4")])), value),
+        "each value of `env` in step `x` must have the name of a variable, not `4` without one; write `OMP_NUM_THREADS = 4`, with the name that the program reads"
+    );
+    let plus = Form::Other(OtherForm::Operator("+".into()));
+    assert_eq!(
+        fault(of("env", list(vec![("A", plus, "a + b")])), value),
+        "the variable `A` of a program in step `x` must be one text or one number, not an expression that joins several; write the text itself, or give a parameter that holds it"
+    );
+    let text = one(
+        &step(of("env", Form::Constant(4))),
+        "workflow_argument",
+        "/steps/0/value/commands/0/env",
+    );
+    assert_eq!(
+        text,
+        "`env` of `program()` in step `x` must be a list of values, each with the name of a variable, not one value"
+    );
+    let source = step(of("pass_env", list(vec![("", name("file"), "file")])));
+    let path = "/steps/0/value/commands/0/pass_env/args/0/value";
+    one(&source, "workflow_constant", path);
+}

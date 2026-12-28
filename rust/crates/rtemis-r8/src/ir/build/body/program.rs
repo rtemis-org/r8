@@ -31,6 +31,10 @@ pub(crate) struct ReadCommand<'a, C> {
     pub name: &'a C,
     /// The arguments, each a constant or a source.
     pub args: Vec<ReadArgument<'a, C>>,
+    /// The variables that the call sets, each a constant or a source.
+    pub env: Vec<(&'a str, ReadArgument<'a, C>)>,
+    /// The names of the variables that the program gets, each a constant.
+    pub pass_env: Vec<ReadArgument<'a, C>>,
 }
 
 /// A call of `output_file()` or `output_directory()`.
@@ -64,6 +68,8 @@ fn program_target() -> Target<'static> {
             takes("result", false),
             takes("stdout", false),
             takes("stdin", false),
+            takes("env", false),
+            takes("pass_env", false),
         ],
         positional: 2,
         dots: false,
@@ -141,6 +147,20 @@ impl<'a, C> Reader<'a, C> {
                     }
                 }
                 (Some(param @ ("result" | "stdout")), _) => self.output_form(i, param, a, &at),
+                (Some("env"), Form::List(items, _)) => {
+                    for (k, item) in items.iter().enumerate() {
+                        let at = format!("{at}/args/{k}/value");
+                        match item.name.clone() {
+                            Some(name) => self.value_form(i, Some(name), &item.form, &at),
+                            None => {
+                                let why = ProgramFault::VariableUnnamed(item.text.clone());
+                                self.program_fault(i, &at, why);
+                            }
+                        }
+                    }
+                }
+                (Some("pass_env"), Form::List(items, _)) => self.arguments_form(i, items, &at),
+                (Some("env" | "pass_env"), Form::Constant(_)) => {}
                 _ => {
                     let list = matches!(a.form, Form::List(..));
                     for (k, item) in items_of(a).iter().enumerate() {
@@ -150,8 +170,13 @@ impl<'a, C> Reader<'a, C> {
                         };
                         // The name of an argument of the call is no part of
                         // the list.
-                        let name = item.name.as_ref().filter(|_| list);
-                        self.program_argument_form(i, name, &item.form, &at);
+                        match item.name.clone().filter(|_| list) {
+                            Some(name) => {
+                                let why = ProgramFault::Argument(NoArgument::Named(name));
+                                self.program_fault(i, &at, why);
+                            }
+                            None => self.value_form(i, None, &item.form, &at),
+                        }
                     }
                 }
             }
@@ -169,9 +194,9 @@ impl<'a, C> Reader<'a, C> {
         self.program_fault(i, at, why);
     }
 
-    fn program_argument_form(&mut self, i: usize, name: Option<&String>, form: &Form<C>, at: &str) {
+    /// An argument of a program, or the value of `variable`.
+    fn value_form(&mut self, i: usize, variable: Option<String>, form: &Form<C>, at: &str) {
         let why = match form {
-            _ if name.is_some() => NoArgument::Named(name.cloned().unwrap_or_default()),
             Form::Constant(_) => return,
             form if path_of(form).is_some() => return,
             Form::List(..) => NoArgument::Several,
@@ -185,7 +210,7 @@ impl<'a, C> Reader<'a, C> {
             | Form::Other(OtherForm::Operator(_)) => NoArgument::Joined,
             form => return self.form(i, Site::Argument, form, at),
         };
-        self.program_fault(i, at, ProgramFault::Argument(why));
+        self.program_fault(i, at, ProgramFault::of_value(variable, why));
     }
 
     fn program_fault(&mut self, i: usize, path: &str, why: ProgramFault) {
@@ -217,11 +242,17 @@ impl<'a, C> Reader<'a, C> {
             let at = format!("{path}/commands/{k}");
             let of_command = self.faults.0.len();
             let (mut name, mut given, mut outputs) = (None, Vec::new(), Vec::new());
+            let (mut env, mut pass_env) = (Vec::new(), Vec::new());
             for (param, j) in matched(&t, &self.at(i), args, &at, None, &mut self.faults) {
                 let a = &args[j];
                 match &*param {
                     "name" => name = self.constant_of(i, &t, &param, &a.form, &at),
                     "args" => given = self.program_arguments(i, items_of(a), &at),
+                    "env" => env = self.variables(i, &t, &a.form, &at),
+                    "pass_env" => {
+                        let items = self.items(i, &param, items_of(a), &format!("{at}/pass_env"));
+                        pass_env = items.unwrap_or_default().into_iter().map(|p| p.1).collect();
+                    }
                     "stdin" => match (program_call(&a.form), path_of(&a.form)) {
                         (Some(_), _) => {}
                         (None, Some(names)) => {
@@ -256,7 +287,12 @@ impl<'a, C> Reader<'a, C> {
                 [] => {}
                 _ => self.program_fault(i, &at, ProgramFault::TwoOutputs),
             }
-            commands.extend(name.map(|name| ReadCommand { name, args: given }));
+            commands.extend(name.map(|name| ReadCommand {
+                name,
+                args: given,
+                env,
+                pass_env,
+            }));
         }
         (self.faults.0.len() == before).then_some(ReadProgram {
             stdin,
@@ -274,14 +310,56 @@ impl<'a, C> Reader<'a, C> {
         let mut out = Vec::with_capacity(items.len());
         for (j, item) in items.iter().enumerate() {
             let path = format!("{path}/args/{j}/path");
-            out.extend(match &item.form {
-                Form::Constant(c) => Some(ReadArgument::Constant(c)),
-                form => path_of(form)
-                    .and_then(|names| self.source(i, form, &names, &path))
-                    .map(ReadArgument::Source),
-            });
+            out.extend(self.program_value(i, &item.form, &path));
         }
         out
+    }
+
+    /// The constant or the source that `form` is; the first phase refuses
+    /// another form.
+    fn program_value(
+        &mut self,
+        i: usize,
+        form: &'a Form<C>,
+        path: &str,
+    ) -> Option<ReadArgument<'a, C>> {
+        match form {
+            Form::Constant(c) => Some(ReadArgument::Constant(c)),
+            form => path_of(form)
+                .and_then(|names| self.source(i, form, &names, path))
+                .map(ReadArgument::Source),
+        }
+    }
+
+    /// The variables of `env`, in the order of the bytes of their names.
+    fn variables(
+        &mut self,
+        i: usize,
+        t: &Target<'_>,
+        form: &'a Form<C>,
+        path: &str,
+    ) -> Vec<(&'a str, ReadArgument<'a, C>)> {
+        let Form::List(items, _) = form else {
+            let fault = Fault::Kind {
+                at: self.at(i),
+                function: t.function.clone(),
+                param: "env".to_string(),
+                takes: Requires::Words("a list of values, each with the name of a variable"),
+                given: "one value",
+            };
+            self.faults.push(&format!("{path}/env"), fault);
+            return Vec::new();
+        };
+        let mut named: Vec<_> = (items.iter())
+            .filter_map(|item| Some((item.name.as_deref()?, &item.form)))
+            .collect();
+        named.sort_by_key(|(name, _)| *name);
+        (named.into_iter().enumerate())
+            .filter_map(|(j, (name, form))| {
+                let path = format!("{path}/env/{j}/value/path");
+                Some((name, self.program_value(i, form, &path)?))
+            })
+            .collect()
     }
 
     /// The value `form` of `result`, or of `stdout` where `printed` holds.

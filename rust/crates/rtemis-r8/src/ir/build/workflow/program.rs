@@ -30,20 +30,26 @@ impl Constants<'_> {
             let name = self.text(at, "R8::program", "name", c.name, &path);
             let mut args = Vec::with_capacity(c.args.len());
             for (j, a) in c.args.into_iter().enumerate() {
-                args.extend(match a {
-                    ReadArgument::Source(p) => Some(ProgramArgument::Source(p)),
-                    ReadArgument::Constant(c) => {
-                        (self.argument_text(at, c, &format!("{path}/args/{j}/text")))
-                            .map(ProgramArgument::Text)
-                    }
-                    _ => None,
-                });
+                args.extend(self.program_value(at, None, a, &format!("{path}/args/{j}/text")));
             }
+            let mut env = Vec::with_capacity(c.env.len());
+            for (j, (name, a)) in c.env.into_iter().enumerate() {
+                let path = format!("{path}/env/{j}/value/text");
+                let value = self.program_value(at, Some(name), a, &path);
+                env.extend(value.map(|v| (Box::from(name), v)));
+            }
+            let mut pass_env = Vec::with_capacity(c.pass_env.len());
+            for a in c.pass_env {
+                if let ReadArgument::Constant(c) = a {
+                    pass_env.extend(self.text(at, "R8::program", "pass_env", c, &path));
+                }
+            }
+            pass_env.sort_unstable();
             commands.extend(name.map(|program| Command {
                 program,
                 args,
-                env: Vec::new(),
-                pass_env: Vec::new(),
+                env,
+                pass_env,
             }));
         }
         let path = format!("{path}/result");
@@ -139,10 +145,28 @@ impl Constants<'_> {
         }
     }
 
-    /// The text that a program gets for the constant `c`.
-    fn argument_text<'a, V: Access<'a>>(
+    /// An argument of a program, or the value of `variable`.
+    fn program_value<'a, V: Access<'a>>(
         &mut self,
         at: &Place,
+        variable: Option<&str>,
+        a: ReadArgument<'_, ConstantSpec<V>>,
+        path: &str,
+    ) -> Option<ProgramArgument> {
+        match a {
+            ReadArgument::Source(p) => Some(ProgramArgument::Source(p)),
+            ReadArgument::Constant(c) => {
+                (self.value_text(at, variable, c, path)).map(ProgramArgument::Text)
+            }
+            _ => None,
+        }
+    }
+
+    /// The text that a program gets for the constant `c`.
+    fn value_text<'a, V: Access<'a>>(
+        &mut self,
+        at: &Place,
+        variable: Option<&str>,
         c: &ConstantSpec<V>,
         path: &str,
     ) -> Option<Box<str>> {
@@ -177,7 +201,7 @@ impl Constants<'_> {
                 let of = For {
                     at,
                     function: "R8::program",
-                    param: "args",
+                    param: if variable.is_some() { "env" } else { "args" },
                     ty: None,
                     names_columns: false,
                 };
@@ -186,7 +210,8 @@ impl Constants<'_> {
             }
             _ => NoArgument::Other,
         };
-        let (at, why) = (at.clone(), ProgramFault::Argument(why));
+        let why = ProgramFault::of_value(variable.map(String::from), why);
+        let at = at.clone();
         self.push(path, Fault::Program { at, why });
         None
     }

@@ -208,3 +208,47 @@ fn a_step_gives_a_directory_a_printed_file_or_several_results() {
     let path = "/steps/0/value/result/outputs/1/type";
     assert_eq!(refused(both(index("/info.json"))), path);
 }
+
+#[test]
+fn a_variable_has_one_text() {
+    let named = |name: &str, form| GivenArgument {
+        name: Some(name.into()),
+        form,
+        text: "a".into(),
+    };
+    let of = |env: Vec<GivenArgument<Spec>>, pass: Vec<&str>| {
+        let item = |t: &str| GivenArgument {
+            name: None,
+            form: text(t),
+            text: "a".into(),
+        };
+        let pass = Form::List(pass.into_iter().map(item).collect(), None);
+        let result = call("output_file", Found::OutputFile, vec![("", text("a.bam"))]);
+        let args = vec![
+            ("", text("p")),
+            ("result", result),
+            ("env", Form::List(env, None)),
+            ("pass_env", pass),
+        ];
+        step(call("program", Found::Program, args)).map(|p| p.commands[0].clone())
+    };
+    let four = || Form::Constant(integer(4));
+    let c = of(
+        vec![named("N", four()), named("A", text("x"))],
+        vec!["Z", "HF_TOKEN"],
+    )
+    .unwrap();
+    let value = |t: &str| ProgramArgument::Text(t.into());
+    assert_eq!(c.env, [("A".into(), value("x")), ("N".into(), value("4"))]);
+    assert_eq!(c.pass_env, ["HF_TOKEN".into(), "Z".into()]);
+
+    let missing = of(vec![named("A", Form::Constant(ConstantSpec::Null))], vec![]).unwrap_err();
+    assert_eq!(
+        (missing.len(), missing[0].1.as_str(), missing[0].2.as_str()),
+        (
+            1,
+            "/steps/0/value/commands/0/env/0/value/text",
+            "the variable `A` of a program in step `sorted` must be one text or one number, not a missing value; give a value, or leave the variable out"
+        )
+    );
+}
