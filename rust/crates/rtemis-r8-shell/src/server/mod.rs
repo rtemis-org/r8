@@ -7,7 +7,7 @@
 //! the editor's option `readColumns` is true, the start of each table file that a script
 //! names is read in a thread beside it ([`files`]).
 
-mod check;
+mod analysis;
 mod colors;
 mod document;
 pub mod files;
@@ -91,7 +91,7 @@ impl Local {
     }
 
     /// The names that the open scripts bind, each with the line, from 1, that binds it first.
-    pub fn script_names(&self) -> Vec<(Box<str>, usize)> {
+    pub fn script_bindings(&self) -> Vec<(Box<str>, usize)> {
         let mut names: Vec<(Box<str>, usize)> = Vec::new();
         for (name, line) in self.server.documents.values().flat_map(Document::names) {
             if !names.iter().any(|(n, _)| *n == name) {
@@ -356,10 +356,10 @@ impl Server {
         const HELP: &str = "r8/help";
         // A request of r8's own: what the text of `textDocument` gives in the place of the open
         // document, which stays as it is. It takes the parameters of the notification that opens
-        // a document. With `values`, an array of texts, the answer hides the values of the text,
-        // and `values` are those that the marks before stand for.
-        const CHECK: &str = "r8/check";
-        // A request of r8's own: `text` with the `values` in the place of their marks.
+        // a document. With `hidden_values`, an array of texts, the answer hides the values of the
+        // text, and `hidden_values` are those that the marks before stand for.
+        const ANALYZE: &str = "r8/analyze";
+        // A request of r8's own: `text` with the `hidden_values` in the place of their marks.
         const RESTORE: &str = "r8/restore";
         let id = r.id.clone();
         let open = |d: TextDocumentIdentifier| self.documents.get(&d.uri);
@@ -457,12 +457,12 @@ impl Server {
             }
             RESTORE => {
                 let text = r.params["text"].as_str().unwrap_or_default();
-                let values = check::texts(&r.params["values"]);
-                return Response::new_ok(id, check::restored(text, &values));
+                let values = analysis::texts(&r.params["hidden_values"]);
+                return Response::new_ok(id, analysis::restored(text, &values));
             }
-            CHECK => {
-                let values = r.params.get("values").map(check::texts);
-                r.extract(CHECK)
+            ANALYZE => {
+                let values = r.params.get("hidden_values").map(analysis::texts);
+                r.extract(ANALYZE)
                     .map(|(id, p): (_, DidOpenTextDocumentParams)| {
                         let d = p.text_document;
                         let session = || self.session_of(&d.uri);
@@ -472,8 +472,10 @@ impl Server {
                             document.follow(session());
                         }
                         let answer = match values {
-                            Some(values) => check::check_hidden(&document, &session(), values),
-                            None => check::check(&document),
+                            Some(values) => {
+                                analysis::analyze_with_hidden_values(&document, &session(), values)
+                            }
+                            None => analysis::analyze(&document),
                         };
                         Response::new_ok(id, answer)
                     })

@@ -6,20 +6,20 @@ import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemir
 import type { CodeSpan } from "./code.ts";
 
 /** A change that another than the user proposes, such as the agent of an app. */
-export type Suggestion = {
-  /** The part of the script that `text` replaces, in UTF-16 units; without it, `text` goes after
-   * the script, on a line of its own. */
-  at?: { from: number; to: number };
+export type ProposedEdit = {
+  /** The part of the script that `text` replaces, in UTF-16 units from 0, without the unit at `to`.
+   * Without `replaces`, `text` goes after the script, on a line of its own. */
+  replaces?: { from: number; to: number };
   text: string;
   /** Why, in one line for the user. */
   reason: string;
 };
 
-/** What became of a suggestion. It is `outdated` once the user edits the part that it replaces, or
- * once another suggestion takes its place. */
-export type Outcome = "accepted" | "rejected" | "outdated";
+/** What became of a proposed edit. It is `outdated` once the user edits the part that it replaces, or
+ * once another edit takes its place, and where the user typed before the editor could show it. */
+export type EditOutcome = "accepted" | "rejected" | "outdated";
 
-type Waiting = Suggestion & { parts: CodeSpan[]; decided: (outcome: Outcome) => void };
+type Waiting = ProposedEdit & { parts: CodeSpan[]; decided: (outcome: EditOutcome) => void };
 
 const put = StateEffect.define<Waiting | null>();
 
@@ -28,17 +28,17 @@ const waiting = StateField.define<Waiting | null>({
   create: () => null,
   update(shown, change) {
     for (const effect of change.effects) if (effect.is(put)) return effect.value;
-    if (!shown?.at || !change.docChanged) return shown;
-    const { from, to } = shown.at;
+    if (!shown?.replaces || !change.docChanged) return shown;
+    const { from, to } = shown.replaces;
     if (change.changes.touchesRange(from, to)) return null;
-    return { ...shown, at: { from: change.changes.mapPos(from, 1), to: change.changes.mapPos(to, -1) } };
+    return { ...shown, replaces: { from: change.changes.mapPos(from, 1), to: change.changes.mapPos(to, -1) } };
   },
   provide: (field) => EditorView.decorations.compute([field, "doc"], (state) => decorated(state, state.field(field))),
 });
 
 function decorated(state: EditorState, shown: Waiting | null): DecorationSet {
   if (!shown) return Decoration.none;
-  const { from, to } = shown.at ?? { from: state.doc.length, to: state.doc.length };
+  const { from, to } = shown.replaces ?? { from: state.doc.length, to: state.doc.length };
   const all: Range<Decoration>[] = [];
   if (from < to) all.push(Decoration.mark({ class: "r8-replaced" }).range(from, to));
   const place = state.doc.lineAt(to).to;
@@ -99,11 +99,11 @@ function decide(view: EditorView, outcome: "accepted" | "rejected"): void {
   const effects = put.of(null);
   if (outcome === "rejected") view.dispatch({ effects });
   else {
-    const isAfterText = !shown.at && doc.line(doc.lines).length > 0;
-    const from = shown.at?.from ?? doc.length;
+    const isAfterText = !shown.replaces && doc.line(doc.lines).length > 0;
+    const from = shown.replaces?.from ?? doc.length;
     const insert = isAfterText ? `\n${shown.text}` : shown.text;
     view.dispatch({
-      changes: { from, to: shown.at?.to ?? from, insert },
+      changes: { from, to: shown.replaces?.to ?? from, insert },
       selection: { anchor: from + insert.length },
       annotations: isolateHistory.of("full"),
       effects,
@@ -126,10 +126,10 @@ export const suggestions: Extension = [
 ];
 
 /** Shows `suggestion` in place of the one that waits, and calls `decided` once. */
-export function suggest(view: EditorView, suggestion: Suggestion, parts: CodeSpan[], decided: Waiting["decided"]): void {
+export function propose(view: EditorView, suggestion: ProposedEdit, parts: CodeSpan[], decided: Waiting["decided"]): void {
   const effects: StateEffect<unknown>[] = [put.of({ ...suggestion, parts, decided })];
   // The place of a user who types stays.
-  const place = suggestion.at?.from ?? view.state.doc.length;
+  const place = suggestion.replaces?.from ?? view.state.doc.length;
   if (!view.hasFocus) effects.push(EditorView.scrollIntoView(place, { y: "center" }));
   view.dispatch({ effects });
 }

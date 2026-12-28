@@ -1066,10 +1066,10 @@ fn the_list_of_functions_begins_with_the_forms() {
     assert!(functions.contains("<h2>Functions</h2>"));
 }
 
-/// `r8/check` gives the faults and the types of a text beside the open documents, and no cell of a
+/// `r8/analyze` gives the diagnostics and the types of a text beside the open documents, and no cell of a
 /// file, no level of a factor, and nothing of a sensitive column but its name and type.
 #[test]
-fn a_check_gives_faults_and_types_and_no_value() {
+fn an_analysis_gives_diagnostics_and_types_and_no_value() {
     let folder = std::env::temp_dir().join(format!("r8-check-{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("a folder");
     let path = |name: &str| crate::tests::path_text(folder.join(name));
@@ -1107,22 +1107,22 @@ fn a_check_gives_faults_and_types_and_no_value() {
         path("cells.csv"),
         path("types.r8d")
     );
-    let check = json!({"jsonrpc": "2.0", "id": 2, "method": "r8/check", "params": {
+    let asked = json!({"jsonrpc": "2.0", "id": 2, "method": "r8/analyze", "params": {
         "textDocument": {"uri": "file:///a.r8", "languageId": "r8", "version": 0, "text": text}}});
-    let mut told = ask(check.clone());
+    let mut told = ask(asked.clone());
     // The files are read beside the answers.
     for _ in 0..200 {
         if told.contains("armm") && told.contains("? rows × 3 columns") {
             break;
         }
         std::thread::sleep(Duration::from_millis(20));
-        told = ask(check.clone());
+        told = ask(asked.clone());
     }
     std::fs::remove_dir_all(&folder).expect("the folder");
     assert!(!told.contains("mark"), "{told}");
     let answer: Json = serde_json::from_str(&told).expect("one answer");
     let answer = &answer["result"];
-    let faults = answer["faults"].as_array().expect("the faults");
+    let faults = answer["diagnostics"].as_array().expect("the diagnostics");
     let lines: Vec<_> = faults.iter().map(|f| f["line_number"].as_u64()).collect();
     assert_eq!(lines, [Some(5), Some(9)], "{answer}");
     let message = faults[1]["message"].as_str().expect("a message");
@@ -1141,13 +1141,13 @@ fn a_check_gives_faults_and_types_and_no_value() {
         [6, 7]
     );
     // The text is no open document, whose names the prompt would complete.
-    assert!(local.script_names().is_empty());
+    assert!(local.script_bindings().is_empty());
 }
 
-/// With `values`, `r8/check` gives the text with marks, the values of the marks, and faults
-/// without a value, and `r8/restore` gives a text with marks its values.
+/// With `hidden_values`, `r8/analyze` gives the text with marks, the values of the marks, and
+/// diagnostics without a value, and `r8/restore` gives a text with marks its values.
 #[test]
-fn a_check_hides_the_values_of_a_text_and_a_restore_gives_them_back() {
+fn an_analysis_hides_the_values_of_a_text_and_a_restore_gives_them_back() {
     let mut local = Local::new(unguarded);
     let mut ask = |method: &str, params: Json| -> Json {
         let message = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
@@ -1162,36 +1162,39 @@ fn a_check_hides_the_values_of_a_text_and_a_restore_gives_them_back() {
                 labs |> filter(id == @k && site in [\"Ada\", \"Ada\"])";
     let document = json!({"uri": "file:///a.r8", "languageId": "r8", "version": 0, "text": text});
     let answer = ask(
-        "r8/check",
-        json!({"textDocument": document, "values": ["\"Ada\""]}),
+        "r8/analyze",
+        json!({"textDocument": document, "hidden_values": ["\"Ada\""]}),
     );
     let hidden = "k = \"<hidden 2>\" # <hidden 3>\nlabs = read(\"<hidden 4>\")\n\
                   labs |> filter(id == @k && site in [\"<hidden 1>\", \"<hidden 1>\"])";
     assert_eq!(answer["text"], hidden);
     let values = json!(["\"Ada\"", "4417", "# Ada", "\"ada.r8d\""]);
-    assert_eq!(answer["values"], values);
-    let fault = &answer["faults"][0];
+    assert_eq!(answer["hidden_values"], values);
+    let fault = &answer["diagnostics"][0];
     assert_eq!(
-        [&fault["line_number"], &fault["is_error"]],
-        [&json!(3), &json!(false)]
+        [&fault["line_number"], &fault["severity"]],
+        [&json!(3), &json!("warning")]
     );
     let message = fault["message"].as_str().expect("a message");
     assert!(message.contains("<hidden 1>"), "{message}");
     assert_eq!(answer["statements"][0]["name"], "k");
-    let told = format!("{} {}", answer["faults"], answer["statements"]);
+    let told = format!("{} {}", answer["diagnostics"], answer["statements"]);
     assert!(!told.contains("Ada") && !told.contains("4417"), "{told}");
 
-    let restored = ask("r8/restore", json!({"text": hidden, "values": values}));
+    let restored = ask(
+        "r8/restore",
+        json!({"text": hidden, "hidden_values": values}),
+    );
     assert_eq!(restored, json!({"text": text}));
     let refused = ask(
         "r8/restore",
-        json!({"text": "x = \"<hidden 9>\"", "values": values}),
+        json!({"text": "x = \"<hidden 9>\"", "hidden_values": values}),
     );
     let refused = refused["refused"].as_str().expect("a reason");
     assert!(refused.contains("not a new one"), "{refused}");
 }
 
-/// No probe stands in an answer with hidden values but in `values`, over the sessions and over
+/// No probe stands in an answer with hidden values but in `hidden_values`, over the sessions and over
 /// workflows whose types list values.
 #[test]
 fn an_answer_holds_no_hidden_value() {
@@ -1199,10 +1202,10 @@ fn an_answer_holds_no_hidden_value() {
     let mut probes = 0;
     for text in scripts() {
         let document = Document::new(text, 0, knowing());
-        let mut answer = check::check_hidden(&document, &knowing(), Vec::new());
-        let values = answer["values"].take().to_string();
+        let mut answer = analysis::analyze_with_hidden_values(&document, &knowing(), Vec::new());
+        let values = answer["hidden_values"].take().to_string();
         probes += values.matches("zq").count() / 2;
-        for part in ["text", "faults", "statements"] {
+        for part in ["text", "diagnostics", "statements"] {
             let told = answer[part].to_string();
             // A number of a probe that is hidden once is hidden everywhere.
             let numbers = values.split('"').filter(|v| v.starts_with("77"));
@@ -1218,10 +1221,10 @@ fn an_answer_holds_no_hidden_value() {
     assert!(probes > 500, "{probes} probes");
 }
 
-/// The time of a check that hides 50 texts beside a table of 5,000 columns.
+/// The time of an analysis that hides 50 texts beside a table of 5,000 columns.
 #[test]
 #[ignore = "a measurement"]
-fn time_of_a_check_beside_a_wide_table() {
+fn time_of_an_analysis_beside_a_wide_table() {
     let folder = std::env::temp_dir().join(format!("r8-wide-{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("a folder");
     let names: Vec<String> = (0..5_000).map(|i| format!("column_{i}")).collect();
@@ -1233,7 +1236,7 @@ fn time_of_a_check_beside_a_wide_table() {
         let text = ["wide = read_table(\"wide.csv\")\n", &line.repeat(lines)].concat();
         let document = Document::new(text, 0, known.clone());
         let begun = std::time::Instant::now();
-        let hidden = check::check_hidden(&document, &known, Vec::new());
+        let hidden = analysis::analyze_with_hidden_values(&document, &known, Vec::new());
         println!("{lines} lines: {:?}", begun.elapsed());
         let text = hidden["text"].to_string();
         assert_eq!(text.matches("column_4999").count(), lines);

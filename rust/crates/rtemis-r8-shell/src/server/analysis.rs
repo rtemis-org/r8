@@ -1,30 +1,31 @@
 //! What r8 tells of a text without a run, for a program that writes r8 with the user, such as
-//! the agent of an app: the faults, and what each statement gives. The answer holds names and
+//! the agent of an app: the diagnostics, and what each statement gives. The answer holds names and
 //! types, and no value of a table: a factor has the number of its levels, and the session that
-//! follows a text decides no fault by them.
+//! follows a text decides no diagnostic by them.
 
 use serde_json::{Value as Json, json};
 
 use super::document::Document;
 use super::told;
 use crate::columns::column_summaries;
+use crate::document::severity_name;
 use crate::{Followed, Session, Value, restore};
 
 /// The columns of a table that the answer names.
 const COLUMNS: usize = 100;
 
-/// `document -> {faults, statements}`: the errors and the warnings that the editor shows, and for
+/// `document -> {diagnostics, statements}`: the errors and the warnings that the editor shows, and for
 /// each statement its first and last line, from 1, the name that it binds, and its type, `null`
 /// where only a run tells it. A table has the names and the types of its first columns, and the
 /// number of all.
-pub fn check(document: &Document) -> Json {
+pub fn analyze(document: &Document) -> Json {
     let line = |at: u32| document.position(at as usize).line + 1;
-    let faults = document.failures().map(|f| {
-        let is_error = f.error.severity == rtemis_r8::diagnostic::Severity::Error;
-        json!({"line_number": line(f.at.start), "is_error": is_error, "message": told(f)})
+    let diagnostics = document.failures().map(|f| {
+        let severity = severity_name(f.error.severity);
+        json!({"line_number": line(f.at.start), "severity": severity, "message": told(f)})
     });
     let given = document.followed().iter().map(Some);
-    json!({"faults": faults.collect::<Vec<_>>(), "statements": statements(document, given)})
+    json!({"diagnostics": diagnostics.collect::<Vec<_>>(), "statements": statements(document, given)})
 }
 
 /// The lines, the name, and the type of each statement of `document`, which gives `given`. One of
@@ -56,24 +57,28 @@ fn statements<'a>(document: &Document, given: impl Iterator<Item = Option<&'a Fo
     statements.collect()
 }
 
-/// `(document, session, values) -> {text, values, faults, statements}`: the answer of [`check()`]
+/// `(document, session, values) -> {text, hidden_values, diagnostics, statements}`: the answer of [`analyze()`]
 /// with the values of the script hidden ([`Session::hide()`]), the text with the marks, and the
 /// values of all marks, which stand in no other part of the answer. The types are those of the
 /// text with the marks, and `is_withheld` is `true` of a statement whose type it does not tell.
 /// `session` is the one before the first statement.
-pub fn check_hidden(document: &Document, session: &Session, mut values: Vec<String>) -> Json {
+pub fn analyze_with_hidden_values(
+    document: &Document,
+    session: &Session,
+    mut values: Vec<String>,
+) -> Json {
     let hidden = session.hide(document.part(document.whole()), &mut values);
-    let faults = hidden.faults.into_iter().map(|f| {
+    let diagnostics = hidden.faults.into_iter().map(|f| {
         let line = document.position(f.at.start as usize).line + 1;
-        let is_error = f.severity == rtemis_r8::diagnostic::Severity::Error;
+        let severity = severity_name(f.severity);
         let message = f.told.clone().map_or_else(|| f.withheld(), told);
-        json!({"line_number": line, "is_error": is_error, "message": message})
+        json!({"line_number": line, "severity": severity, "message": message})
     });
     json!({
         "text": hidden.text,
-        "faults": faults.collect::<Vec<_>>(),
+        "diagnostics": diagnostics.collect::<Vec<_>>(),
         "statements": statements(document, hidden.followed.iter().map(Option::as_ref)),
-        "values": values,
+        "hidden_values": values,
     })
 }
 

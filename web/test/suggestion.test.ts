@@ -4,14 +4,14 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { type Browser, type Page, chromium, firefox, webkit } from "playwright-core";
-import type { Outcome, ScriptEditor } from "../src/editor.ts";
+import type { EditOutcome, ScriptEditor } from "../src/editor.ts";
 import { serve } from "../serve.ts";
 
 const BUILT = resolve(import.meta.dirname, "../../target/web");
 const BROWSERS = { chromium, firefox, webkit };
 const names = (process.env.R8_BROWSERS ?? "chromium").split(",") as (keyof typeof BROWSERS)[];
 
-declare const r8: { editor: ScriptEditor; outcomes: Outcome[] };
+declare const r8: { editor: ScriptEditor; outcomes: EditOutcome[] };
 
 const FIRST = 'labs = read_table("labs.csv")\nhigh = labs |> filter(crp > 10)\nhigh';
 
@@ -58,32 +58,42 @@ for (const name of names) {
         async ([insert, old]) => {
           const from = old === undefined ? -1 : r8.editor.text.indexOf(old);
           const at = old === undefined ? undefined : { from, to: from + old.length };
-          const waits = await r8.editor.suggest({ at, text: insert, reason: "Why it changes" });
-          void waits?.decided.then((outcome) => r8.outcomes.push(outcome));
+          const { outcome } = await r8.editor.proposeEdit({ replaces: at, text: insert, reason: "Why it changes" });
+          void outcome.then((given) => r8.outcomes.push(given));
         },
         [insert, old] as const,
       );
 
     test("a check gives the faults and the types of a text, and no cell", async () => {
-      const told = await page.evaluate(() => r8.editor.check(`${r8.editor.text} |> mutate({a: 1})`));
+      const told = await page.evaluate(() => r8.editor.analyze(`${r8.editor.text} |> mutate({a: 1})`));
       assert.equal(told.statements[0]?.name, "labs");
       assert.deepEqual(told.statements[0]?.columns?.[2], { name: "crp", type: "double" });
-      assert.equal(told.faults[0]?.line_number, 3);
-      assert.match(told.faults[0]?.message ?? "", /high \|> set\(\{a: 1\}\)/);
+      assert.deepEqual([told.diagnostics[0]?.line_number, told.diagnostics[0]?.severity], [3, "error"]);
+      assert.match(told.diagnostics[0]?.message ?? "", /high \|> set\(\{a: 1\}\)/);
       assert.ok(!JSON.stringify(told).includes("mark"));
       assert.equal(await text(), FIRST);
     });
 
     test("a check with hidden values gives marks, which a restore turns into the values", async () => {
       const written = 'k = 4417 # Ada\nk == 4417\nx = "Ada" + 1';
-      const told = await page.evaluate((text) => r8.editor.checkHidden([], text), written);
+      const told = await page.evaluate((text) => r8.editor.analyzeWithHiddenValues(text), written);
       assert.ok(told.text.startsWith('k = "<hidden 1>" # <hidden 2>'));
-      assert.deepEqual(told.values, ["4417", "# Ada", '"Ada"']);
-      assert.ok(!JSON.stringify([told.text, told.faults, told.statements]).includes("Ada"));
-      const restored = await page.evaluate(({ text, values }) => r8.editor.restore(text, values), told);
+      assert.deepEqual(told.hidden_values, ["4417", "# Ada", '"Ada"']);
+      assert.ok(!JSON.stringify([told.text, told.diagnostics, told.statements]).includes("Ada"));
+      const restored = await page.evaluate(({ text, hidden_values: values }) => r8.editor.restore(text, values), told);
       assert.deepEqual(restored, { text: written });
       const refused = await page.evaluate(() => r8.editor.restore('x = "<hidden 1>"', []));
       assert.ok("refused" in refused && refused.refused.includes("<hidden 1>"));
+    });
+
+    test("an edit is outdated at once where the user types before it shows", async () => {
+      const outcome = await page.evaluate(async () => {
+        const proposed = r8.editor.proposeEdit({ text: "high |> sort(crp)", reason: "Sorts the rows" });
+        r8.editor.view.dispatch({ changes: { from: 0, insert: "# A note\n" } });
+        return (await proposed).outcome;
+      });
+      assert.equal(outcome, "outdated");
+      assert.equal(await shown().count(), 0);
     });
 
     test("an accepted suggestion changes the script as one step of undo", async () => {

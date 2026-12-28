@@ -173,7 +173,7 @@ pub(crate) fn unknown_value(
         return refused;
     }
     let name = written.trim_start_matches('@');
-    let line = session.script_names.iter().find(|(n, _)| **n == *name);
+    let line = session.script_bindings.iter().find(|(n, _)| **n == *name);
     let near = nearest(name, session.names()).filter(|_| line.is_none());
     let near = near.map(|n| match marked {
         true => ["@", n].concat(),

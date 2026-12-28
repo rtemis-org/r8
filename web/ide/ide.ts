@@ -1,6 +1,6 @@
 /** The page of the IDE: a script, what its statements give, the values, and the help. */
 
-import { addInterruptKey, type ScriptPart, Prompt, ScriptEditor, type Taken } from "../src/editor.ts";
+import { addInterruptKey, type ScriptPart, Prompt, ScriptEditor, type PreparedRun } from "../src/editor.ts";
 import type { BannerDocument, OutputDocument } from "../src/documents.ts";
 import { Help, statementToRead, Results, Values } from "../src/panes.ts";
 import { Session } from "../src/session.ts";
@@ -45,7 +45,7 @@ async function takeFiles(
   session: Session,
   editor: ScriptEditor,
   files: Iterable<File>,
-  run: (part: Taken) => Promise<unknown>,
+  run: (part: PreparedRun) => Promise<unknown>,
 ): Promise<void> {
   for (const file of files) {
     if (/\.r8$/i.test(file.name)) {
@@ -88,7 +88,7 @@ async function start(): Promise<void> {
       const left = notRestored.length ? ` ${what}:\n${notRestored.join("\n")}` : "";
       if (banner) results?.showBanner(banner);
       results?.showNote(`r8 started again.${left}`);
-      editor?.restarted();
+      editor?.reconnect();
     },
   });
   styleRoles(await session.roleStyles());
@@ -107,7 +107,7 @@ async function start(): Promise<void> {
   banner = await session.banner();
   shown.showBanner(banner);
   const values = new Values({ session, show: (name) => void runText(name) });
-  const help = new Help({ ask: (topic) => made.help(topic) });
+  const help = new Help({ ask: (topic) => made.functionHelpPage(topic) });
   at("results").append(shown.element);
   at("charts").append(charts.element);
   at("values").append(values.element);
@@ -130,10 +130,10 @@ async function start(): Promise<void> {
     isBusy = false;
     buttons.run.disabled = buttons.cell.disabled = false;
   };
-  const runNow = async ({ text, ran }: { text: string; ran?: Taken["ran"] }) => {
+  const runNow = async ({ text, onDocument }: Pick<PreparedRun, "text"> & Partial<PreparedRun>) => {
     if (text.trim() === "") return;
     stop.disabled = false;
-    const takers = [shown.beginRun(text), charts.beginRun(text), ...(ran ? [ran] : [])];
+    const takers = [shown.beginRun(text), charts.beginRun(text), ...(onDocument ? [onDocument] : [])];
     const take = (given: OutputDocument) => {
       if (given.kind === "chart") show("charts");
       if (given.kind === "help") void openHelp(given.topic);
@@ -145,7 +145,7 @@ async function start(): Promise<void> {
     });
   };
   const runText = (text: string) => busy("Running", () => runNow({ text }));
-  const run = (part: ScriptPart) => busy("Running", async () => runNow(await made.take(part)));
+  const run = (part: ScriptPart) => busy("Running", async () => runNow(await made.prepareRun(part)));
   const made = new ScriptEditor({
     session,
     parent: at("script"),

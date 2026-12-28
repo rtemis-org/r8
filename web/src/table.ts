@@ -213,7 +213,7 @@ export class Table {
     }
     if (by.length > 0 && minPerGroup === 0) {
       throw new RangeError(
-        "`minPerGroup` of `sample()` must be at least 1 where `by` names columns, not 0 or left out: it is the number of rows to choose from each group, and the columns of `by` make the groups.\n  Suggestion: state `minPerGroup`, or leave `by` out for a sample of all rows",
+        "`minPerGroup` of `sample()` must be at least 1 where `by` names columns: it is the number of rows to choose from each group, and the columns of `by` make the groups.\n  Suggestion: add `minPerGroup: 1` or a larger number, or leave `by` out for a sample of all rows",
       );
     }
     const made = await this.#asks.make("sample", { n, seed: used, by, min_per_group: minPerGroup }, this);
