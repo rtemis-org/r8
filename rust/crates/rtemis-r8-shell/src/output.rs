@@ -26,6 +26,12 @@ pub trait Sink {
     /// the [`crate::Failure`] of [`crate::Session::run`].
     fn message(&mut self, message: &Diagnostic, at: SourceSpan);
 
+    /// The line that shows how far a long read is, in place of the one before, and an empty
+    /// one where the read has ended. A host without a line that it can draw again leaves it.
+    fn progress(&mut self, line: &str) {
+        let _ = line;
+    }
+
     /// The statements that follow are those of `text`, which the file at the absolute path
     /// `path` holds without a byte-order mark. They are until [`crate::Session::run_file`]
     /// returns, also where one of them fails; a sink that takes other statements afterwards

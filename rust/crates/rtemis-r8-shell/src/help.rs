@@ -9,6 +9,7 @@ use rtemis_r8::chart::ChartKind;
 
 use crate::call::{DATA, FUNCTIONS, MAP, Takes, is_required};
 use crate::complete::fit;
+use crate::file_values::{DIRECTORY, FILE};
 use crate::files;
 use crate::habits::{Habit, habit};
 use crate::highlight::{Highlight, highlight_tokens};
@@ -68,7 +69,7 @@ impl About {
 }
 
 /// The functions, in the order in which a session uses them.
-const HELP: [About; 30] = [
+const HELP: [About; 32] = [
     about(
         "read_table",
         "reads a CSV, TSV, or Parquet file",
@@ -112,6 +113,21 @@ const HELP: [About; 30] = [
             "read(\"labs.r8d\", columns = [id, crp])",
         ],
         "The table that `write()` wrote, with its types, units, and descriptions.",
+    ),
+    about(
+        FILE,
+        "gives a file as a value, known by its contents",
+        [
+            "File(\"labs.csv\")",
+            "File(\"genome.fa\", secondary_files = \".fai\")",
+        ],
+        "A file, with its name, its size, and the SHA-256 of its contents, which are read whole. Two files of equal contents are equal, whatever their names.",
+    ),
+    about(
+        DIRECTORY,
+        "gives a directory as a value, known by the contents of its files",
+        ["Directory(\"runs\")", "Directory(\"runs/s1\")"],
+        "A directory, with the path, the size, and the SHA-256 of the contents of each file in it, at any depth. Files that the operating system adds, such as `.DS_Store`, are left out, with a message.",
     ),
     about(
         "filter",
@@ -454,6 +470,7 @@ pub(crate) fn example(function: &str) -> Option<String> {
 /// The pages that lead to each other, each pair once: at most four for a function.
 const SEE_ALSO: &[(&str, &str)] = &[
     ("read", "read_table"),
+    (FILE, DIRECTORY),
     ("read", "write"),
     ("read_table", "write_table"),
     ("write", "write_table"),
@@ -1016,6 +1033,7 @@ fn left_out(function: &str, name: &str) -> Option<&'static str> {
             "no such column is read as a factor"
         }
         ("read_table", "keep_text_in") => "none are kept",
+        (FILE, "secondary_files") => "none are read",
         ("read_table", "time_zone") => "such times have no zone",
         ("join", "suffix_y") => "a join with such a column is refused",
         ("read_table", "header") => "it does, and a line that looks like data is refused",
@@ -1042,6 +1060,15 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         ("write", "x") => "what to write",
         (f, "x") if ChartKind::of_function(f).is_none() => "the table to work on",
         ("read" | "read_table", "file") => "the file to read",
+        (FILE, "path") => {
+            "the file; a path from the working directory, or from `~`, your home directory"
+        }
+        (DIRECTORY, "path") => {
+            "the directory; a path from the working directory, or from `~`, your home directory"
+        }
+        (FILE, "secondary_files") => {
+            "the files beside it that belong to it, each by its ending: `\".bai\"` for `s1.bam.bai` beside `s1.bam`, and `\"^.dict\"` for `genome.dict` beside `genome.fa`, where `^` drops the ending `.fa`"
+        }
         (_, "file") => "the file to write",
         ("filter", "rule") => "the rows to keep",
         ("map", "f") => "the function of each column or item",
@@ -1382,7 +1409,7 @@ mod tests {
             // `draw_survival()` more, and `draw_scatter()` thirty-five; the overview lists
             // every function and command.
             let most = match topic {
-                "" => 55,
+                "" => 57,
                 "syntax" => 45,
                 "differences" => 72,
                 "read_table" => 82,
@@ -1549,8 +1576,9 @@ mod tests {
 
     #[test]
     fn a_function_of_a_table_shows_its_call_then_the_pipeline() {
-        let has_pipeline =
-            |a: &&About| !a.name.starts_with("read") && ![REMOVE, MAP].contains(&a.name);
+        let has_pipeline = |a: &&About| {
+            !a.name.starts_with("read") && ![REMOVE, MAP, FILE, DIRECTORY].contains(&a.name)
+        };
         for a in HELP.iter().filter(has_pipeline) {
             let [call, pipeline] = a.examples;
             let is_of_labs = call.starts_with(&format!("{}(labs", a.name));

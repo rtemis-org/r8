@@ -37,6 +37,7 @@ use rtemis_r8_parser::{ParsedExpr, ParsedExprKind};
 use crate::arrays::{arguments_of, expression_of, function_written};
 use crate::calculation::{bare_names, over_rows, with_names, with_summaries};
 use crate::complete::bare;
+use crate::file_values::{self, DIRECTORY, FILE, makes_file};
 use crate::files;
 use crate::habits::{Habit, all_left_out, gathered, habit, is_descending, leaving, makes_table};
 use crate::help::first_example;
@@ -195,7 +196,9 @@ pub(crate) const MAP: &str = "map";
 pub(crate) const DISTRIBUTION: &str = "distribution";
 
 /// r8's functions that the shell has, in code-point order.
-pub(crate) const FUNCTIONS: [&str; 30] = [
+pub(crate) const FUNCTIONS: [&str; 32] = [
+    DIRECTORY,
+    FILE,
     "deduplicate",
     DISTRIBUTION,
     ChartKind::Bars.function(),
@@ -321,7 +324,7 @@ fn of_r8(function: &str) -> QualifiedName {
 }
 
 /// The parameter `name` of a function of the shell alone, which takes any value.
-fn parameter(name: &str, description: &str) -> Param {
+pub(crate) fn parameter(name: &str, description: &str) -> Param {
     Param {
         name: name.into(),
         dispatch: false,
@@ -457,6 +460,20 @@ impl Arguments {
     }
 }
 
+/// The file that the argument `name` of a call that ran names; `None` where the call writes
+/// no path there.
+fn file_use(a: &Arguments, name: &str, is_written: bool) -> Option<FileUse> {
+    let path = a.string(name)?;
+    Some(FileUse {
+        path: path.into(),
+        from: std::env::current_dir().unwrap_or_default(),
+        place: place_of(&*files::expanded(path)),
+        at: a.place(name)?,
+        is_written,
+        is_replaced: a.flag("overwrite"),
+    })
+}
+
 /// What a parameter takes, by its declaration.
 pub(crate) enum Takes {
     Table,
@@ -590,6 +607,7 @@ impl Takes {
                 "the path of a file, in double quotes",
                 "read_table(\"labs.csv\")",
             ),
+            (Takes::Constant, "path") => ("a path, in double quotes", "File(\"labs.csv\")"),
             _ => return None,
         })
     }
@@ -663,6 +681,7 @@ impl Session {
             ("R8", DISTRIBUTION) => return Some((&*OF_DISTRIBUTION, Some(2), None)),
             ("R8", MAP) => return Some((&OF_MAP[..], Some(2), None)),
             ("R8", REMOVE) => return Some((&*OF_REMOVE, Some(1), None)),
+            ("R8", f) if makes_file(f) => return Some((file_values::parameters(f), None, None)),
             ("R8", "read") => return Some((&OF_FILE[0], Some(1), None)),
             ("R8", "write") => return Some((&OF_FILE[1], Some(2), None)),
             _ => {}
@@ -743,6 +762,14 @@ impl Session {
         if is_unknown || by_guess {
             run.is_table = (run.is_table || by_guess) && !c.name().name().starts_with("write");
             return Ok((Value::Unknown, Vec::new()));
+        }
+        if makes_file(c.name().name()) {
+            if self.follows {
+                return Ok((Value::Unknown, Vec::new()));
+            }
+            let made = self.file_value(c.name().name(), &arguments, run)?;
+            run.files.extend(file_use(&arguments, "path", false));
+            return Ok(made);
         }
         // A text that is followed reads and writes no file.
         if self.follows && arguments.string("file").is_some() {
@@ -884,16 +911,8 @@ impl Session {
             }
         })?;
         for name in ["file", "descriptor"] {
-            if let (Some(path), Some(at)) = (arguments.string(name), arguments.place(name)) {
-                run.files.push(FileUse {
-                    path: path.into(),
-                    from: std::env::current_dir().unwrap_or_default(),
-                    place: place_of(&*files::expanded(path)),
-                    at,
-                    is_written: c.name().name().starts_with("write"),
-                    is_replaced: arguments.flag("overwrite"),
-                });
-            }
+            let is_written = c.name().name().starts_with("write");
+            run.files.extend(file_use(&arguments, name, is_written));
         }
         let notes = match arguments.integer("verbosity") {
             Some(0) => Vec::new(),
@@ -1005,9 +1024,9 @@ impl Session {
         if let Some(Habit::Function { name, argument, .. }) = habit(name) {
             return vec![(name, argument)];
         }
-        let near = match nearest(name, FUNCTIONS) {
+        let near = match nearest(name, self.candidates(c, piped)) {
             Some(near) => vec![near],
-            None => sharing_word(name, FUNCTIONS),
+            None => sharing_word(name, self.candidates(c, piped)),
         };
         let near = near.into_iter().map(|f| (f, None));
         near.filter(|f| self.takes_file(c, f.0, piped))
@@ -1019,6 +1038,15 @@ impl Session {
                         .is_some_and(|p| self.is_enough(&p))
             })
             .collect()
+    }
+
+    /// The functions that a wrong name in `c` may mean. `File()` and `Directory()` are among
+    /// them where the first argument is a string: `filer(labs, crp > 10)` is near `File` too.
+    fn candidates(&self, c: &Call, piped: bool) -> impl Iterator<Item = &'static str> {
+        let first = c.arguments().first();
+        let has_path = !piped && first.is_some_and(|a| self.is_string(a.value()));
+        let functions = FUNCTIONS.into_iter();
+        functions.filter(move |f| has_path || !makes_file(f))
     }
 
     /// The statement that runs with `call` in place of its call `c`, or, where it
@@ -1182,7 +1210,8 @@ impl Session {
                 join(at, c.name().span()),
                 self.instead(c, piped.is_some(), run),
             );
-            let near = nearest(&written, FUNCTIONS).filter(|f| is_one_edit(&written, f));
+            let near = nearest(&written, self.candidates(c, piped.is_some()))
+                .filter(|f| is_one_edit(&written, f));
             return Err(refused.renamed(near.map(str::to_string)));
         };
         let declarations = &*self.declarations;
@@ -1275,7 +1304,7 @@ impl Session {
                 if let Some((expected, example)) = Takes::of(p).form(p.name()) {
                     error.expected = Some(expected.to_string());
                     let example = match p.name() {
-                        "file" => first_example(function).unwrap_or(example).to_string(),
+                        "file" | "path" => first_example(function).unwrap_or(example).to_string(),
                         _ => (matches!(Takes::of(p), Takes::Column { .. }).then_some(*function))
                             .and_then(crate::help::example)
                             .or_else(|| chart_example(function))
@@ -1774,7 +1803,7 @@ impl Session {
                 }
                 return Ok(Given::Entries(read));
             }
-            (Takes::Constant, Source::Written(v)) if name == "file" => {
+            (Takes::Constant, Source::Written(v)) if files::is_path(name) => {
                 // `read_table(labs.csv)`, and a name whose value is no string. A name near
                 // that of a string is a typing error in it.
                 match self.value(v, run) {
@@ -1790,9 +1819,10 @@ impl Session {
                         let text = &run.text[at.start as usize..at.end as usize];
                         let example = match function {
                             "read" | "write" => "labs.r8d",
+                            DIRECTORY => "runs/",
                             _ => "labs.csv",
                         };
-                        return Err(refuse::not_a_path(at, text, example));
+                        return Err(refuse::not_a_path(name, at, text, example));
                     }
                 }
             }

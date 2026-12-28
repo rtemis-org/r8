@@ -9,6 +9,7 @@ use rtemis_r8_lang::{Call, StatementKind, Value as Written, ValueKind, parse};
 use rtemis_r8_parser::ParsedExprKind;
 
 use crate::call::{FUNCTIONS, Takes, first_position, is_required};
+use crate::files;
 use crate::select::each_of;
 use crate::session::{SYNTAX, Session};
 use crate::value::Value;
@@ -106,13 +107,7 @@ impl Session {
                 items.iter().all(|v| is_column(p, v))
             }
             (Takes::Column { .. }, _) => is_column(p, v),
-            (Takes::Constant, ValueKind::Expression(e)) if p.name() == "file" => match e.kind() {
-                ParsedExprKind::Path(_) => self.is_path(v),
-                kind => matches!(
-                    kind,
-                    ParsedExprKind::String(_) | ParsedExprKind::SessionValue(_)
-                ),
-            },
+            (Takes::Constant, _) if files::is_path(p.name()) => self.is_string(v),
             _ => self.is_held(v),
         };
         placed.is_complete
@@ -155,6 +150,20 @@ impl Session {
                 _ => true,
             },
             _ => true,
+        }
+    }
+
+    /// Whether `v` is a string or the name of one, or names a value by its mark.
+    pub(crate) fn is_string(&self, v: &Written) -> bool {
+        let ValueKind::Expression(e) = v.kind() else {
+            return false;
+        };
+        match e.kind() {
+            ParsedExprKind::Path(_) => self.is_path(v),
+            kind => matches!(
+                kind,
+                ParsedExprKind::String(_) | ParsedExprKind::SessionValue(_)
+            ),
         }
     }
 

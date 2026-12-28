@@ -434,6 +434,10 @@ impl Sink for Told<'_> {
         self.channel.messages.push(message_text(message));
     }
 
+    fn progress(&mut self, line: &str) {
+        self.terminal.progress(line);
+    }
+
     fn ended(&mut self, session: &Session, at: SourceSpan) {
         self.channel.gave(session, self.text, at);
     }
@@ -466,6 +470,10 @@ impl Sink for Ran<'_> {
 
     fn message(&mut self, message: &Diagnostic, at: SourceSpan) {
         self.terminal.message(message, at);
+    }
+
+    fn progress(&mut self, line: &str) {
+        self.terminal.progress(line);
     }
 
     fn script(&mut self, path: &Path, text: &str) {

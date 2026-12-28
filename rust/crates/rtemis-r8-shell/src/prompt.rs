@@ -432,6 +432,7 @@ fn answer(session: &mut Session, system: &mut System, channel: &mut Channel, tex
             let terminal = Terminal {
                 bindings: false,
                 plots: session.plots(),
+                ..Terminal::default()
             };
             let mut sink = Ran {
                 terminal,
@@ -467,6 +468,7 @@ fn answer(session: &mut Session, system: &mut System, channel: &mut Channel, tex
             let terminal = Terminal {
                 bindings: true,
                 plots: session.plots(),
+                ..Terminal::default()
             };
             let mut sink = Told {
                 terminal,
@@ -506,6 +508,7 @@ fn view(session: &Session, channel: &mut Channel, text: &str) {
             &mut Terminal {
                 bindings: false,
                 plots: false,
+                ..Terminal::default()
             },
         )
     });

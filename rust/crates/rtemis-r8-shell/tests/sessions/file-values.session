@@ -1,0 +1,126 @@
+Files and directories as values, each known by its contents, and what each refusal says.
+
+r8> File("labs.csv")
+file labs.csv (245 B)
+r8> genome = File("genome.fa", secondary_files = ".fai")
+genome: genome.fa (11 B)
+r8> genome
+file genome.fa (11 B)
+r8> type_of(genome)
+file
+r8> inspect(genome)
+file (11 B)  genome.fa
+r8> runs = Directory("runs")
+runs: runs (2 files, 27 B)
+r8> Directory("runs/s1/")
+directory s1 (2 files, 27 B)
+r8> runs
+directory runs (2 files, 27 B)
+r8> type_of(runs)
+directory
+r8> path = "labs.csv"
+path: "labs.csv"
+r8> File(path)
+file labs.csv (245 B)
+r8> File("lab.csv")
+There is no file `/data/study/lab.csv`. [file_missing]
+    File("lab.csv")
+         ^^^^^^^^^
+  Suggestion: write `File("labs.csv")`
+r8> File("runs")
+`/data/study/runs` is a directory, not a file. [file_missing]
+    File("runs")
+         ^^^^^^
+  Suggestion: write `Directory("runs")`
+r8> Directory("labs.csv")
+`/data/study/labs.csv` is a file, not a directory. [directory_missing]
+    Directory("labs.csv")
+              ^^^^^^^^^^
+  Suggestion: write `File("labs.csv")`
+r8> Directory("rans")
+There is no directory `/data/study/rans`. [directory_missing]
+    Directory("rans")
+              ^^^^^^
+  Suggestion: write `Directory("runs")`
+r8> File("genome.fa", secondary_files = [".fai", ".gzi"])
+There is no file `/data/study/genome.fa.gzi`, the secondary file `.gzi` of `genome.fa`. [file_missing]
+    File("genome.fa", secondary_files = [".fai", ".gzi"])
+                                        ^^^^^^^^^^^^^^^^
+  Suggestion: make the file, or leave ".gzi" out of `secondary_files`
+r8> File("genome.fa", secondary_files = "fai")
+`secondary_files` must hold endings of file names, not "fai"; write ".bai" for `s1.bam.bai` beside `s1.bam`, and "^.dict" for `genome.dict` beside `genome.fa`, where `^` drops the ending `.fa`. [secondary_file_invalid]
+    File("genome.fa", secondary_files = "fai")
+                                        ^^^^^
+r8> File(labs.csv)
+`path` must be the path of a file, in double quotes. [argument_form]
+    File(labs.csv)
+         ^^^^^^^^
+  Suggestion: write `"labs.csv"`
+r8> Directory(runs2)
+`path` must be the path of a directory, in double quotes. [argument_form]
+    Directory(runs2)
+              ^^^^^
+  Suggestion: write it as in `"runs/"`
+r8> File()
+`path` is not given, and `File()` takes no default for it. [call_argument_missing]
+    File()
+    ^^^^
+    Expected: a path, in double quotes
+    Received: none
+  Suggestion: write it as in `File("labs.csv")`
+r8> File(3)
+`path` must be the path of a file, in double quotes. [argument_form]
+    File(3)
+         ^
+  Suggestion: write it as in `"labs.csv"`
+r8> File("labs.csv", format = "csv")
+`format` is not a parameter of `File()`. [call_arguments_unmatched]
+    File("labs.csv", format = "csv")
+                     ^^^^^^^^^^^^^^
+    Expected: arguments of the parameters `path` and `secondary_files`
+    Received: the argument `format = "csv"`
+  Suggestion: `:help File` at the prompt explains each argument
+r8> Directory("runs", ".bai")
+The argument `".bai"` follows `path`, the last parameter of `Directory()` that takes an argument by position. [call_arguments_unmatched]
+    Directory("runs", ".bai")
+                      ^^^^^^
+    Expected: arguments of the parameters `path`
+    Received: the argument `".bai"`
+r8> genome |> filter(crp > 10)
+The value before `|>` must be a table, not a file. [argument_form]
+    genome |> filter(crp > 10)
+    ^^^^^^
+  Suggestion: read a table from a file first: `labs = read_table("labs.csv")`
+r8> genome * 2
+`genome` must be a number or a string, not a file. [statement_unsupported]
+    genome * 2
+    ^^^^^^
+r8> [genome, 1]
+Each item of a list must be one constant, such as a number or a string. [statement_unsupported]
+    [genome, 1]
+     ^^^^^^
+r8> file("labs.csv")
+The shell has no function `file`. [function_unknown]
+    file("labs.csv")
+    ^^^^
+  Suggestion: File("labs.csv")
+r8> "labs.csv" |> File()
+file labs.csv (245 B)
+r8> File("reads.bam")
+The contents of `reads.bam` are not in the format `bam`, as its name says they are. Check that it is the right file.
+file reads.bam (11 B)
+r8> File("old.fa", secondary_files = ".fai")
+`old.fa.fai` was last changed before `old.fa`, so it may not match it; if `old.fa` was changed since, make `old.fa.fai` again.
+file old.fa (0 B)
+r8> read_table("labs.csv") |> select([id]) |> write_table("s1.csv")
+Wrote 8 rows × 1 column to s1.csv (csv, 35 B).
+"s1.csv"
+r8> s1 = File("s1.csv")
+s1: s1.csv (35 B)
+r8> read_table("labs.csv") |> write_table("s1.csv", overwrite = true)
+Wrote 8 rows × 5 columns to s1.csv (csv, 241 B).
+"s1.csv"
+r8> File("s1.csv")
+file s1.csv (241 B)
+r8> s1
+file s1.csv (35 B)

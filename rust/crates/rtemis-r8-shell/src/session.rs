@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
@@ -14,6 +14,7 @@ use rtemis_r8::rules::{
     ExprPlace, ItemsMissing, ParseFault, SessionValue, SessionValues, from_parsed,
 };
 use rtemis_r8::table::owned::ArrayValue;
+use rtemis_r8_io::SessionHashes;
 use rtemis_r8_lang::{
     Correction, ParsedExpr, SourceSpan, Statement, StatementKind, SyntaxError, SyntaxErrorKind,
     ValueKind, corrected, parse,
@@ -122,6 +123,8 @@ pub struct Session {
     /// The names whose value has a type that the first cells of files gave, with those
     /// files.
     guessed: Vec<(Box<str>, Vec<Box<str>>)>,
+    /// The hashes of the files that `File()` and `Directory()` read. A copy shares them.
+    pub(crate) hashes: Arc<Mutex<SessionHashes>>,
     /// The names that `remove()` took out and no statement has bound since.
     pub(crate) removed: Vec<Removed>,
     /// The rows of the tables that a followed text names, where they are known.
@@ -167,6 +170,7 @@ impl Session {
             known: None,
             guessed: Vec::new(),
             rows: Vec::new(),
+            hashes: Arc::default(),
             removed: Vec::new(),
             is_of_file: false,
             script_names: Vec::new(),

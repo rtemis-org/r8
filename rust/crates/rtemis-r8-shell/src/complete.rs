@@ -19,6 +19,8 @@ use rtemis_r8_parser::{
 
 use crate::Transcript;
 use crate::call::{FUNCTIONS, MAP, Takes, first_position};
+use crate::file_values::makes_file;
+use crate::files::is_path;
 use crate::help::FunctionHelp;
 use crate::parameters::{Parameters, ends_value};
 use crate::remove::REMOVE;
@@ -409,7 +411,7 @@ impl Session {
             Some(v) if v.is_constant() => of_values(),
             None if is_within => of_values(),
             _ => {
-                let is_step = |f: &&&str| !f.starts_with("read") && **f != REMOVE;
+                let is_step = |f: &&&str| !f.starts_with("read") && !makes_file(f) && **f != REMOVE;
                 let steps = FUNCTIONS.iter().filter(is_step);
                 steps.map(|f| function(f)).collect()
             }
@@ -581,7 +583,7 @@ impl Session {
                 }
                 found
             }
-            (Takes::Constant, None) if begins && p.name() == "file" => {
+            (Takes::Constant, None) if begins && is_path(p.name()) => {
                 self.files(&call.function, typed.trim_start_matches('"'))
             }
             (Takes::Constant, None) if begins => constants(p),
@@ -691,7 +693,9 @@ impl Session {
     fn value_of(&self, text: &str) -> Option<Value> {
         let mut words = text.split(|c: char| !c.is_alphanumeric() && c != '_');
         if !self.follows
-            && words.any(|w| matches!(w, "read" | "read_table" | "write" | "write_table"))
+            && words.any(|w| {
+                matches!(w, "read" | "read_table" | "write" | "write_table") || makes_file(w)
+            })
         {
             return None;
         }
@@ -1074,6 +1078,24 @@ mod tests {
             at("drop(‸"),
             ["labs", "sites", "x = ", "columns = ", "verbosity = "]
         );
+    }
+
+    /// `File()` takes the path of any file, and `Directory()` that of a directory. Neither is
+    /// a step.
+    #[test]
+    fn a_path_of_a_file_or_a_directory_completes() {
+        let place = concat!(env!("CARGO_MANIFEST_DIR"), "/tests");
+        let place = crate::tests::path_text(place);
+        let of = |call: &str| -> Vec<String> {
+            let found = at(&format!("{call}(\"{place}/s‸"));
+            let name = |f: &String| f.rsplit_once("/tests/").map(|(_, n)| n.to_string());
+            found.iter().filter_map(name).collect()
+        };
+        assert_eq!(of("Directory"), ["sessions/"]);
+        assert_eq!(of("File"), ["session.rs\"", "sessions/"]);
+        assert_eq!(at("genome = Fil‸"), ["File("]);
+        assert_eq!(at("labs |> File‸"), [""; 0]);
+        assert_eq!(at("File(\"a.fa\", sec‸"), ["secondary_files = "]);
     }
 
     /// A word without the underscores of a name completes to the name, after the

@@ -157,6 +157,7 @@ fn is_string(text: &str) -> bool {
 
 /// `path`, which is relative to the directory `from`, as seen from the directory `now`.
 /// Both directories are whole and without links, so that `..` leaves each of their parts.
+/// The directory `now` itself is `.`.
 fn seen_from(now: &Path, from: &Path, path: &str) -> String {
     let mut whole = from.to_path_buf();
     let mut rest = Path::new(path).components().peekable();
@@ -175,7 +176,11 @@ fn seen_from(now: &Path, from: &Path, path: &str) -> String {
     let up = now.components().skip(shared).map(|_| "..".into());
     let down = whole.components().skip(shared);
     let down = down.map(|c| c.as_os_str().to_string_lossy());
-    up.chain(down).collect::<Vec<_>>().join("/")
+    let parts: Vec<_> = up.chain(down).collect();
+    match &parts[..] {
+        [] => ".".to_string(),
+        parts => parts.join("/"),
+    }
 }
 
 /// `clean.r8 high -> ("clean.r8", "high")`: the file and the rest of the arguments of
@@ -1014,6 +1019,7 @@ pub(crate) mod tests {
             ("/a", "/a/data", "../labs.csv", "labs.csv"),
             ("/a/b", "/a/c/d", "./../x/../labs.csv", "../c/x/../labs.csv"),
             ("/a", "/b", "labs.csv", "../b/labs.csv"),
+            ("/a/runs", "/a", "runs", "."),
         ] {
             assert_eq!(seen_from(Path::new(now), Path::new(from), path), seen);
         }

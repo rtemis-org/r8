@@ -28,6 +28,7 @@ mod complete;
 #[cfg(feature = "documents")]
 pub mod document;
 pub mod editing;
+mod file_values;
 mod files;
 mod follow;
 mod habits;

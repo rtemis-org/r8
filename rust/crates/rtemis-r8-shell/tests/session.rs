@@ -391,21 +391,25 @@ fn an_unknown_function_names_those_that_the_shell_has() {
         ),
         ("read_csv(\"a.csv\", sep = 1)", "write `read_table`"),
         ("stats::filter(1)", "write `filter`"),
+        ("labs = 0\nfiler(labs, a > 1)", "filter(labs, a > 1)"),
+        ("labs = 0\nlabs |> filer(a > 1)", "filter(a > 1)"),
+        ("flie(\"s1.bam\")", "Suggestion: File(\"s1.bam\")"),
+        ("directry(\"runs\")", "Suggestion: Directory(\"runs\")"),
         (
             "labs = 0\n[filtr(labs, a > 1),\n2]",
             "write `filter(labs, a > 1)`",
         ),
         (
             "labs = 0\nlabs |> dropna()",
-            "write one of `deduplicate`, `distribution`, `draw_bar`, `draw_boxplot`, `draw_density`, `draw_heatmap`, `draw_histogram`, `draw_line`, `draw_scatter`, `draw_survival`, `draw_violin`, `drop`,",
+            "write one of `Directory`, `File`, `deduplicate`, `distribution`, `draw_bar`, `draw_boxplot`, `draw_density`, `draw_heatmap`, `draw_histogram`, `draw_line`, `draw_scatter`, `draw_survival`, `draw_violin`, `drop`,",
         ),
         (
             "frame(1)",
-            "write one of `deduplicate`, `distribution`, `draw_bar`, `draw_boxplot`, `draw_density`, `draw_heatmap`, `draw_histogram`, `draw_line`, `draw_scatter`, `draw_survival`, `draw_violin`, `drop`, `filter`, `inspect`,",
+            "write one of `Directory`, `File`, `deduplicate`, `distribution`, `draw_bar`, `draw_boxplot`, `draw_density`, `draw_heatmap`, `draw_histogram`, `draw_line`, `draw_scatter`, `draw_survival`, `draw_violin`, `drop`, `filter`, `inspect`,",
         ),
         (
             "stats::scaled(1)",
-            "write one of `deduplicate`, `distribution`, `draw_bar`, `draw_boxplot`, `draw_density`, `draw_heatmap`, `draw_histogram`, `draw_line`, `draw_scatter`, `draw_survival`, `draw_violin`, `drop`, `filter`, `inspect`,",
+            "write one of `Directory`, `File`, `deduplicate`, `distribution`, `draw_bar`, `draw_boxplot`, `draw_density`, `draw_heatmap`, `draw_histogram`, `draw_line`, `draw_scatter`, `draw_survival`, `draw_violin`, `drop`, `filter`, `inspect`,",
         ),
     ] {
         let ran = run(&mut Session::new(), text).1;

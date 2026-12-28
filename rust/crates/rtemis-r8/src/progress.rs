@@ -231,6 +231,26 @@ pub fn clock(seconds: f64) -> String {
     }
 }
 
+/// `(path, read, size, seconds) -> line`: the line of a read of the contents of the file or
+/// the directory `path`, of which `read` bytes are read after `seconds`:
+///
+/// ``Reading `s1.bam`: 1.20 GiB of 4.80 GiB (0:12 elapsed, 0:36 left)``
+///
+/// The time left assumes that the rest is read at the same rate. Without `size`, the number
+/// of the bytes to read, the line states the elapsed time alone.
+pub fn read_text(path: &str, read: u64, size: Option<u64>, seconds: f64) -> String {
+    let path = crate::text::escape_controls(path);
+    let (elapsed, done) = (clock(seconds), crate::text::format_size(read));
+    match size.filter(|size| (1..=*size).contains(&read)) {
+        Some(size) => {
+            let left = clock(seconds * (size - read) as f64 / read as f64);
+            let size = crate::text::format_size(size);
+            format!("Reading `{path}`: {done} of {size} ({elapsed} elapsed, {left} left)")
+        }
+        None => format!("Reading `{path}`: {done} ({elapsed} elapsed)"),
+    }
+}
+
 /// A level as the line shows it: its label, or none where the line is
 /// shortened, and its steps, `37/100`.
 struct Shown<'a> {
@@ -450,9 +470,30 @@ pub fn clear(shown: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Level, clear, clock, fraction_done, line_text, redraw, time_left, width};
+    use super::{
+        Level, clear, clock, fraction_done, line_text, read_text, redraw, time_left, width,
+    };
     use super::{QUIET, Stride};
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_line_of_a_read_states_its_size_and_its_times() {
+        let mib = 1 << 20;
+        assert_eq!(
+            read_text("s1.bam", 25 * mib, Some(100 * mib), 12.0),
+            "Reading `s1.bam`: 25.0 MiB of 100 MiB (0:12 elapsed, 0:36 left)"
+        );
+        // Without a size, before the first byte, and in a file that grew after its size was read.
+        for (read, size) in [(25, None), (0, Some(100)), (101, Some(100))] {
+            let line = read_text("runs", read * mib, size.map(|s| s * mib), 12.0);
+            assert!(line.ends_with("B (0:12 elapsed)"), "{line}");
+        }
+        assert!(
+            read_text("a\u{1b}[2J", 1, None, 1.0)
+                .chars()
+                .all(|c| !c.is_control())
+        );
+    }
 
     #[test]
     fn the_hook_is_called_at_most_once_per_gap() {

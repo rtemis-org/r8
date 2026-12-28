@@ -314,8 +314,27 @@ fn each_session_prints_what_its_file_holds() {
         let file = entry.expect("an entry");
         std::fs::copy(file.path(), place.join(file.file_name())).expect("a copy");
     }
+    std::fs::create_dir_all(place.join("runs/s1")).expect("a directory");
+    for (file, text) in [
+        ("genome.fa", ">chr1\nACGT\n"),
+        ("genome.fa.fai", "chr1\t4\t6\t4\t5\n"),
+        ("runs/s1/quant.sf", "Name\tNumReads\ntp53\t12\n"),
+        ("runs/s1/run.txt", "done\n"),
+    ] {
+        std::fs::write(place.join(file), text).expect("a file");
+    }
+    std::fs::write(place.join("reads.bam"), "@HD\tVN:1.6\n").expect("a file");
+    // A file whose index was made before its last change.
+    for (file, seconds) in [("old.fa", 2_000_000_000), ("old.fa.fai", 1_000_000_000)] {
+        let made = std::fs::File::create(place.join(file)).expect("a file");
+        let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+        made.set_modified(time).expect("the time of a file");
+    }
     // The one test of the crate that reads a path of no root.
     std::env::set_current_dir(&place).expect("the directory");
+    // A message that states a whole path states another one in each run.
+    let here = std::env::current_dir().expect("the directory");
+    let here = format!("{}{}", here.display(), std::path::MAIN_SEPARATOR);
     for entry in std::fs::read_dir(directory).expect("the directory") {
         let path = entry.expect("an entry").path();
         if path.is_dir() {
@@ -323,6 +342,7 @@ fn each_session_prints_what_its_file_holds() {
         }
         let text = std::fs::read_to_string(&path).expect("a text");
         let found = replayed(&text, &mut Session::new(), &mut followed);
+        let found = found.replace(&here, "/data/study/");
         files += 1;
         if update {
             std::fs::write(&path, found).expect("a file that is written");

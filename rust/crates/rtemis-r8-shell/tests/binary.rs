@@ -49,6 +49,30 @@ fn a_table_without_a_terminal_starts_no_program() {
     std::fs::remove_dir_all(&directory).expect("the directory");
 }
 
+/// A path that begins with `~` counts from the user's home directory, and a relative one from
+/// the working directory.
+#[cfg(unix)]
+#[test]
+fn a_file_is_found_from_the_home_directory() {
+    let directory = std::env::temp_dir().join(format!("r8-home-{}", std::process::id()));
+    std::fs::create_dir_all(directory.join("home/runs")).expect("a directory");
+    std::fs::write(directory.join("home/runs/s1.txt"), "ACGT").expect("a file");
+    std::fs::write(directory.join("s2.txt"), "ACGTA").expect("a file");
+    let mut r8 = Command::new(env!("CARGO_BIN_EXE_r8"));
+    r8.current_dir(&directory)
+        .env("HOME", directory.join("home"));
+    let lines = "File(\"~/runs/s1.txt\")\nDirectory(\"~/runs\")\nFile(\"s2.txt\")\n";
+    let out = given(&mut r8, lines);
+    assert_eq!(
+        (text(&out.stdout), text(&out.stderr)),
+        (
+            "file s1.txt (4 B)\ndirectory runs (1 file, 4 B)\nfile s2.txt (5 B)\n",
+            ""
+        )
+    );
+    std::fs::remove_dir_all(&directory).expect("the directory");
+}
+
 /// A script that differs from its record runs from a pipe only under `--allow-changed`.
 #[test]
 fn a_changed_script_needs_an_answer_or_the_option() {

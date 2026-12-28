@@ -21,6 +21,9 @@ use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
 
 use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::layout::display_width;
+use rtemis_r8::message::cut_text;
+use rtemis_r8::progress;
 use rtemis_r8::text::{
     ColorDepth, Facts, HostKind, OutputType, Theme, determine, encode_ansi, encode_plain,
 };
@@ -149,6 +152,8 @@ struct Terminal {
     bindings: bool,
     /// Whether the header of a table holds a plot of each column.
     plots: bool,
+    /// The width of the line of a read that stands on the terminal.
+    shown: usize,
 }
 
 impl Terminal {
@@ -217,6 +222,23 @@ impl Sink for Terminal {
 
     fn message(&mut self, message: &Diagnostic, _: SourceSpan) {
         print_message(message_text(message));
+    }
+
+    /// Draws the line on the terminal at the standard error, over the one before.
+    fn progress(&mut self, line: &str) {
+        let is_dumb = std::env::var_os("TERM").is_some_and(|t| t == "dumb");
+        if is_dumb || !io::stderr().is_terminal() {
+            return;
+        }
+        // A character in the last column of a terminal can begin the next line.
+        let line = cut_text(line, width() - 1);
+        let new = display_width(&line);
+        let text = match new {
+            0 => progress::clear(self.shown),
+            _ => progress::redraw(&line, new, self.shown),
+        };
+        self.shown = new;
+        let _ = io::stderr().write_all(text.as_bytes());
     }
 }
 

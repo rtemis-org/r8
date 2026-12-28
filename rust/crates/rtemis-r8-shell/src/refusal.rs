@@ -707,13 +707,16 @@ pub(crate) fn not_a_descriptor(at: SourceSpan, found: String) -> Refusal {
 
 /// The path of a file that the call writes as `text`, which is no string; `example`
 /// is the name of a file that the function takes.
-pub(crate) fn not_a_path(at: SourceSpan, text: &str, example: &str) -> Refusal {
+pub(crate) fn not_a_path(name: &str, at: SourceSpan, text: &str, example: &str) -> Refusal {
     let refusal = must(
         ARGUMENT,
         at,
-        Part::Name("file".to_string()),
+        Part::Name(name.to_string()),
         "must be",
-        "the path of a file, in double quotes",
+        match example.ends_with('/') {
+            true => "the path of a directory, in double quotes",
+            false => "the path of a file, in double quotes",
+        },
     );
     let is_path = text.contains(['.', '/']) && !text.contains(['"', '(', '[', '{', ' ']);
     match is_path {

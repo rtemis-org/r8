@@ -402,6 +402,56 @@ fn a_saved_file_reads_from_the_directory_at_the_time() {
     std::fs::remove_dir_all(&directory).expect("the directory");
 }
 
+/// `:save` writes the path of `File()` and of `Directory()` as seen from the directory at the
+/// time.
+#[test]
+fn a_saved_file_value_reads_from_the_directory_at_the_time() {
+    let directory = std::env::temp_dir().join(format!("r8-saved-value-{}", std::process::id()));
+    std::fs::create_dir_all(directory.join("inner")).expect("a directory");
+    std::fs::write(directory.join("s1.txt"), "ACGT").expect("a file");
+    let mut screen = Screen::new(&directory, 100);
+    for line in [
+        "reads = File(\"s1.txt\")",
+        "all = Directory(\"inner\")",
+        "; cd inner",
+        ":save clean.r8",
+    ] {
+        screen.wait_for("r8> ");
+        screen.press(&format!("{line}\r"));
+    }
+    screen.wait_for("and 2 paths were rewritten to start there.");
+    let text = std::fs::read_to_string(directory.join("inner/clean.r8")).expect("the file");
+    assert!(text.contains("reads = File(\"../s1.txt\")\n"), "{text}");
+    assert!(text.contains("all = Directory(\".\")\n"), "{text}");
+    drop(screen);
+    std::fs::remove_dir_all(&directory).expect("the directory");
+}
+
+/// A long read shows its line, and Ctrl-C ends the read, takes the line away, and binds
+/// nothing. The file has no blocks on the drive.
+#[test]
+fn ctrl_c_ends_a_long_read_of_a_file() {
+    let directory = std::env::temp_dir().join(format!("r8-long-read-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let file = std::fs::File::create(directory.join("s1.bin")).expect("a file");
+    file.set_len(1 << 40).expect("the length");
+    let mut screen = edited_in(&directory);
+    screen.press("reads = File(\"s1.bin\")\r");
+    screen.wait_for("Reading `s1.bin`: ");
+    screen.wait_for(" of 1.00 TiB (0:0");
+    screen.wait_for(" left)");
+    screen.press("\u{3}");
+    screen.wait_for("The statement was stopped. It gave no value, and each name keeps");
+    screen.wait_for("r8> ");
+    screen.wait_for("\u{1b}[?25h");
+    screen.enters(
+        "reads\r",
+        "`reads` must name a value that the session holds.",
+    );
+    drop(screen);
+    std::fs::remove_dir_all(&directory).expect("the directory");
+}
+
 /// A changed script waits for `yes`, `draft`, or `no`, also at a terminal without the editor.
 #[test]
 fn a_changed_script_runs_after_an_answer() {

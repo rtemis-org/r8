@@ -1,18 +1,20 @@
 //! The values that a session holds.
 
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use rtemis_r8::access::is_na_real;
 use rtemis_r8::chart::Chart;
 use rtemis_r8::diagnostic::{Object, Received};
-use rtemis_r8::ir::build::constant_type;
+use rtemis_r8::ir::build::{self, constant_type};
 use rtemis_r8::ir::notation::{held_notation, list_notation};
 use rtemis_r8::ir::{Double, Literal, LiteralRef, Logic, RuleDef};
-use rtemis_r8::layout::{LayoutOptions, display_width, layout_items};
+use rtemis_r8::layout::{LayoutOptions, display_width, layout_field, layout_items};
 use rtemis_r8::message::{cut_text, pluralize};
 use rtemis_r8::rules::text::text;
-use rtemis_r8::rules::{Fault, Part, SessionValue, mixed_items};
+use rtemis_r8::rules::{Fault, NoLookup, Part, SessionValue, mixed_items};
 use rtemis_r8::text::{Role, Text, encode_plain, span_text};
+use rtemis_r8::value::{Cell, OwnedDirectory, OwnedFile};
 
 use crate::complete::{bare, columns_of};
 use crate::session::{SYNTAX, Session};
@@ -22,7 +24,7 @@ const ROWS: usize = 20;
 
 /// A table, as the core holds it.
 pub use rtemis_r8::table::owned::Table;
-use rtemis_r8::table::owned::{ArrayValue, Distributions, OwnedColumn};
+use rtemis_r8::table::owned::{ArrayValue, Distributions, OwnedColumn, OwnedView};
 
 /// A value that a statement gives, and that a name of a session holds.
 #[derive(Debug, Clone)]
@@ -48,6 +50,10 @@ pub enum Value {
     Distributions(Box<Distributions>, String),
     /// A chart, which a host draws or shows as its one line.
     Chart(Chart),
+    /// A file, as `File()` gives it from one read of its contents.
+    File(Arc<OwnedFile>),
+    /// A directory with the files in it, as `Directory()` gives it.
+    Directory(Arc<OwnedDirectory>),
     /// A value that only a run gives, such as the table of a file, in a session that
     /// follows a text ([`Session::follow()`]). No session that runs one holds it.
     Unknown,
@@ -61,9 +67,11 @@ impl Value {
             Value::Constant(l) => text(l),
             Value::Typed(x) => text(&logic(x, usize::MAX)),
             Value::Rule(r) => format!("rule {{ {} }}", text(&r.invariant)),
-            Value::Table(_) | Value::Structure(..) | Value::Distributions(..) => {
-                encode_plain(&self.layout(80))
-            }
+            Value::Table(_)
+            | Value::Structure(..)
+            | Value::Distributions(..)
+            | Value::File(_)
+            | Value::Directory(_) => encode_plain(&self.layout(80)),
             Value::Type(t) => t.clone(),
             Value::Chart(c) => c.to_string(),
             Value::Unknown => String::new(),
@@ -93,6 +101,9 @@ impl Value {
             Value::Distributions(d, table) => {
                 d.layout(table, &LayoutOptions::default().width(width).syntax(SYNTAX))
             }
+            Value::File(_) | Value::Directory(_) => {
+                file_layout(self, &LayoutOptions::default().width(width).syntax(SYNTAX))
+            }
             Value::Unknown => Text::default(),
             _ => span_text(&self.text(), Role::Scalar),
         }
@@ -108,6 +119,10 @@ impl Value {
             Value::Typed(ArrayValue::Array(x)) => pluralize(x.len() as u64, "value", "values"),
             Value::Table(t) => extent(t),
             Value::Structure(..) | Value::Distributions(..) => type_of(self),
+            Value::File(_) | Value::Directory(_) => {
+                let text = self.text();
+                text.split_once(' ').map_or("", |(_, x)| x).to_string()
+            }
             _ => self.text(),
         }
     }
@@ -145,7 +160,7 @@ impl Value {
         [of, more].join(", ")
     }
 
-    /// What a message calls a chart and the answer of `type_of()`, `inspect()`, or
+    /// What a message calls a file, a directory, a chart, and the answer of `type_of()`, `inspect()`, or
     /// `distribution()`, which no function of tables and no calculation takes; `None` for every other value.
     pub(crate) fn printed_kind(&self) -> Option<&'static str> {
         match self {
@@ -153,6 +168,8 @@ impl Value {
             Value::Structure(..) => Some("a structure"),
             Value::Distributions(..) => Some("a distribution"),
             Value::Chart(_) => Some("a chart"),
+            Value::File(_) => Some("a file"),
+            Value::Directory(_) => Some("a directory"),
             _ => None,
         }
     }
@@ -168,12 +185,15 @@ impl Value {
                 text: Some(format!("a table of {}", extent(t).replace(" × ", " and "))),
                 ..Received::of(Object::Other)
             }),
-            Value::Type(_) | Value::Structure(..) | Value::Distributions(..) | Value::Chart(_) => {
-                SessionValue::Other(Received {
-                    text: self.printed_kind().map(str::to_string),
-                    ..Received::of(Object::Other)
-                })
-            }
+            Value::Type(_)
+            | Value::Structure(..)
+            | Value::Distributions(..)
+            | Value::Chart(_)
+            | Value::File(_)
+            | Value::Directory(_) => SessionValue::Other(Received {
+                text: self.printed_kind().map(str::to_string),
+                ..Received::of(Object::Other)
+            }),
         }
     }
 }
@@ -321,6 +341,8 @@ pub(crate) fn type_of(x: &Value) -> String {
         Value::Structure(..) => "structure".to_string(),
         Value::Distributions(..) => crate::call::DISTRIBUTION.to_string(),
         Value::Chart(_) => "chart".to_string(),
+        Value::File(_) => "file".to_string(),
+        Value::Directory(_) => "directory".to_string(),
         Value::Unknown => String::new(),
         Value::Constant(Logic::Null) => "missing".to_string(),
         Value::Typed(x) => {
@@ -350,6 +372,7 @@ fn structure(x: &Value, head: usize, width: usize) -> Text {
     let shown;
     let (items, length) = match x {
         Value::Table(t) => return t.layout(&options),
+        Value::File(_) | Value::Directory(_) => return file_layout(x, &options),
         Value::Constant(Logic::Array(items)) => (&items[..], Some(items.len()).filter(|n| *n > 0)),
         Value::Typed(x) => {
             shown = logic(x, head);
@@ -364,6 +387,24 @@ fn structure(x: &Value, head: usize, width: usize) -> Text {
     };
     let first: Vec<String> = items.iter().take(head).map(text).collect();
     layout_items(&type_of(x), &first, length, &options)
+}
+
+/// The line of a file or of a directory as the core lays it out: its type, its name, and
+/// the size of its contents.
+fn file_layout(x: &Value, options: &LayoutOptions) -> Text {
+    let (ty, cell) = match x {
+        Value::File(x) => (build::file(None, Vec::new()), Cell::File(x.clone())),
+        Value::Directory(x) => (build::directory(Vec::new()), Cell::Directory(x.clone())),
+        _ => return Text::default(),
+    };
+    let ty = ty.expect("a type without a requirement");
+    layout_field(
+        &ty,
+        OwnedView::of(&cell),
+        &NoLookup,
+        options,
+        &mut |_, _, _| None,
+    )
 }
 
 /// The rows and the columns of `t`: `212 rows × 9 columns`.

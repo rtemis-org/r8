@@ -219,10 +219,10 @@ impl OwnedFile {
         let named = named.name();
         let text = match self.format().map(FileFormat::name) {
             Some(f) => format!(
-                "The contents of `{basename}` are in the format `{f}`, not `{named}` as its name says; r8 takes the file as `{f}`."
+                "The contents of `{basename}` are in the format `{f}`, not `{named}` as its name says; r8 takes the file as `{f}`. Check that it is the right file."
             ),
             None => format!(
-                "The contents of `{basename}` are not in the format `{named}`, as its name says they are."
+                "The contents of `{basename}` are not in the format `{named}`, as its name says they are. Check that it is the right file."
             ),
         };
         Some(Progress::FormatDiffers.record(text, None))
@@ -484,6 +484,8 @@ mod tests {
         ] {
             let found = file(name, format, &[]).format_differs().map(|d| d.headline);
             assert_eq!(found.is_some(), text.is_some(), "{name}: {found:?}");
+            let has_step = |d: &String| d.ends_with(". Check that it is the right file.");
+            assert!(found.iter().all(has_step), "{name}: {found:?}");
             assert!(
                 found.unwrap_or_default().contains(text.unwrap_or_default()),
                 "{name}"

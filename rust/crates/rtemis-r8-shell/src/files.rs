@@ -23,6 +23,7 @@ use rtemis_r8_io::{
 };
 
 use crate::call::Arguments;
+use crate::file_values::{DIRECTORY, FILE};
 use crate::tables::{Made, as_written, settings};
 use crate::value::{Table, Value};
 
@@ -40,6 +41,11 @@ pub(crate) fn expanded(path: &str) -> Cow<'_, str> {
         }
         _ => Cow::Borrowed(path),
     }
+}
+
+/// Whether the parameter `name` takes the path of a file or of a directory.
+pub(crate) fn is_path(name: &str) -> bool {
+    matches!(name, "file" | "path")
 }
 
 /// The path of the call, whose declaration has checked it.
@@ -219,8 +225,8 @@ pub(crate) fn nearest_file(path: &str) -> Option<String> {
 
 /// The paths of the directories, each with `/` after it, and of the files that
 /// `function`, or the command `:run`, reads or writes in the directory of `path`, as `path` begins, in
-/// code-point order: `.r8d` files, pages, scripts, or table files. A relative path begins in
-/// `folder`.
+/// code-point order: `.r8d` files, pages, scripts, table files, every file for `File()`, or
+/// none for `Directory()`. A relative path begins in `folder`.
 pub(crate) fn beside(folder: &Path, path: &str, function: &str) -> impl Iterator<Item = String> {
     let directory = path.rfind('/').map_or("", |i| &path[..=i]);
     let place = if directory.is_empty() { "." } else { directory };
@@ -232,6 +238,8 @@ pub(crate) fn beside(folder: &Path, path: &str, function: &str) -> impl Iterator
         "read" => &[".r8d"],
         "write" => &[".r8d", ".html"],
         ":run" => &[".r8"],
+        FILE => &[""],
+        DIRECTORY => &[],
         _ => &[".csv", ".tsv", ".parquet"],
     };
     let named = entries.filter_map(|e| {
