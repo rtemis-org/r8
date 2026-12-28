@@ -7,7 +7,7 @@ use crate::diagnostic::rules_dropped::RulesDropped;
 use crate::diagnostic::types::TypeChanged;
 use crate::memory::{MemoryLimit, MemoryShare};
 use crate::name::QualifiedName;
-use crate::rules::RowsNote;
+use crate::rules::{ItemsMissing, RowsNote};
 use crate::settings::builtin_threads;
 use crate::table::convert::Replaced;
 use crate::table::facts_dropped::FactsDropped;
@@ -99,6 +99,9 @@ pub struct Notes {
     /// The missing values of the condition that chose the rows, for
     /// `rule_aggregate_na` or `rule_rows_missing`.
     pub rows_missing: Option<RowsNote>,
+    /// The items that each `filter()` in the function of a map leaves out, for
+    /// `rule_items_missing`.
+    pub items_missing: Vec<ItemsMissing>,
     /// What the declaration of a type replaces in the table that a call converts
     /// to it, for `convert_replaced`.
     pub replaced: Option<Replaced>,

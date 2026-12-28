@@ -15,6 +15,7 @@ use super::results::missing;
 use super::view::NamedViews;
 use super::{Assignment, Error, OwnedColumn, OwnedView, Settings, Table, Values};
 use crate::access::{Access, is_na_real};
+use crate::ir::closure::ELEMENT;
 use crate::ir::{CLOSURE_BODY, Double, FieldDef, FieldPath, FieldType, Logic, Operator};
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::Name;
@@ -201,6 +202,21 @@ fn as_written(why: Error, e: &Logic) -> Error {
             }
             error.path = parts.join("/");
         }
+    }
+    why.into()
+}
+
+/// The refusal `why` of an operation item by item, whose suggestion reads the item of a
+/// function as `.x`, which its operand is named after.
+fn with_element(why: Error) -> Error {
+    let mut why = TableError::from(why);
+    if let TableError::NotComputed { why, .. } = &mut why
+        && let NotComputed::Row {
+            guarded: Some(e), ..
+        } = &mut **why
+        && let Ok(item) = FieldPath::new(&[ELEMENT])
+    {
+        **e = e.replaced(&Logic::Path(item), &Logic::element());
     }
     why.into()
 }
@@ -456,7 +472,7 @@ impl Calculation<'_> {
             ty: None,
         };
         let made = operands.table()?.assign(&[values], &[], self.settings);
-        let (made, _) = made.map_err(|why| below(as_written(why, e), at))?;
+        let (made, _) = made.map_err(|why| below(with_element(as_written(why, e)), at))?;
         let cells = made.columns().last().cloned();
         let cells = cells.expect("the column that the assignment adds");
         Ok(match is_array {

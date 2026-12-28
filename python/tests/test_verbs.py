@@ -922,3 +922,94 @@ def test_a_column_can_have_the_name_of_a_method() -> None:
     assert x.rows == 2 and list(x["rows"]) == [4, 5]
     assert list(x[Counts.n_rows]) == [4, 5]
     assert list(x.filter("rows > 4")["filter"]) == ["b"]
+
+
+def test_map_gives_a_value_for_each_column(messages: list[str]) -> None:
+    x = labs().select(["age", "bmi"], verbosity=0)
+    made = x.map("mean")
+    assert_type(made, r8.Table)
+    assert made.rows == 1 and list(made["age"]) == [pytest.approx(59.16667)]
+    raised(NotImplementedError, lambda: made["bmi"][0])
+    assert not isinstance(made, Labs)
+    ends = x.map("range(.x, skip_missing = true)", n_threads=1)
+    assert list(ends["bmi"]) == [22.5, 31.0]
+    low = 40
+    assert list(x.map(t"|col| col - {low}")["age"]) == [0.0, 31.5, 26.0]
+    assert messages == []
+    counts = "|col| length(filter(col, .x > 30))"
+    assert list(x.map(counts)["bmi"]) == [1]
+    (message,) = messages
+    assert message.startswith("1 of 3 items was left out because it is missing")
+    x.map(counts, verbosity=0)
+    assert len(messages) == 1
+
+
+def test_map_keeps_the_mark_of_a_sensitive_column() -> None:
+    x = labs().select(["age", "crp"])
+    for text in ("max", "|col| col * 2", "|col| col + crp"):
+        made = x.map(text)
+        assert "8.5" not in repr(made)
+        raised(TypeError, lambda made=made: made["crp"])
+    # A column computed from a sensitive one is sensitive too.
+    raised(TypeError, lambda: x.map("|col| col + crp")["age"])
+    assert list(x.map("max")["age"]) == [71.5]
+    text = raised(r8.ValidationError, x.map, "|col| 1 / (col - max(col))")
+    assert "8.5" not in text
+
+
+def rank(x: Any) -> Any:
+    return x
+
+
+def test_map_refuses_what_is_no_text() -> None:
+    x = labs()
+    for given, text in [
+        (max, '`"max"`'),
+        (np.mean, '`"mean"`'),
+        (np.sqrt, '`"sqrt"`'),
+        (rank, 'x.set({"id": rank(x["id"])})'),
+        (range, 'x.set({"id": range(x["id"])})'),
+        (lambda v: v, 'x.set({"id": f(x["id"])})'),
+    ]:
+        assert text in raised(TypeError, x.map, given)
+    raised(TypeError, x.map, 3)
+    for given, text in [
+        ("mean", '`drop(columns="id")`'),
+        ("age * 2", "`|v| age * 2`"),
+        ("maen", "the nearest function is `mean`"),
+        ("|col| col * @limit", "{limit}"),
+        ("|col| col * limt", "The table has no column `limt`"),
+    ]:
+        e = raised(r8.ValidationError, x.map, given)
+        assert text in e
+    raised(TypeError, x.map, "mean", by="id")
+
+
+def test_map_of_a_vec_gives_a_value_for_each_item(messages: list[str]) -> None:
+    x = labs()
+    age: r8.Vec[float] = x["age"]
+    made = age.map(".x * 2")
+    assert_type(made, r8.Vec[Any])
+    assert type(made) is r8.Vec and list(made) == [80.0, 143.0, 132.0]
+    assert list(x["bmi"].map("|v| v + 1")[::2]) == [23.5, 32.0]
+    assert list(x["id"].map("to_uppercase")) == ["A", "B", "C"]
+    limit = 66
+    assert list(x["age"].map(t".x > {limit}")) == [False, True, False]
+    assert len(x["age"][:0].map("sqrt")) == 0
+    assert messages == []
+
+
+def test_map_of_a_vec_refuses_a_name_and_a_function() -> None:
+    age = labs()["age"]
+    assert '`t".x * {k}"`' in raised(r8.ValidationError, age.map, ".x * k")
+    assert '`t".x * {k}"`' in raised(r8.ValidationError, age.map, ".x * @k")
+    assert '`t".x * {x}"`' in raised(r8.ValidationError, age.map, ".x * x")
+    assert '`"sqrt"`' in raised(TypeError, age.map, np.sqrt)
+    assert "`[rank(v) for v in x]`" in raised(TypeError, age.map, rank)
+    raised(r8.ValidationError, age.map, "to_uppercase")
+    raised(r8.ValidationError, age.map, "5")
+    text = raised(r8.ValidationError, age.map, "median")
+    assert '`x.select("age").map("median")`' in text
+    assert "`if .x - 40 == 0" in raised(r8.ValidationError, age.map, "1 / (.x - 40)")
+    raised(TypeError, age.map, 5)
+    raised(TypeError, age.map, "sqrt", verbosity="no")

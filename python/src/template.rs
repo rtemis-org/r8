@@ -7,10 +7,10 @@ use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyList, PyString, PyType};
 use rtemis_r8::canonical::{civil_datetime_text, date_text, datetime_text};
 use rtemis_r8::diagnostic::Diagnostic;
-use rtemis_r8::ir::{Double, Logic};
+use rtemis_r8::ir::{Closure, Double, Logic};
 use rtemis_r8::problem::PythonSyntax;
 use rtemis_r8::rules::template::{Interpolation, TextGiven};
-use rtemis_r8::rules::{ExprPlace, INTEGER_MIN, SessionValue};
+use rtemis_r8::rules::{ExprPlace, INTEGER_MIN, ParseFault, SessionValue};
 
 use crate::capture::{Node, Refused, capture};
 use crate::declare::Rule;
@@ -63,10 +63,32 @@ impl GivenText {
         place: ExprPlace,
         refused: impl Fn(Python<'_>, &Diagnostic) -> PyErr,
     ) -> PyResult<Logic> {
+        self.read(py, name, refused, |text| text.parse(place, &PythonSyntax))
+    }
+
+    /// The function of the text, given for the argument `name`, as `map()` takes it.
+    pub(crate) fn function(
+        self,
+        py: Python<'_>,
+        name: &str,
+        place: ExprPlace,
+        refused: impl Fn(Python<'_>, &Diagnostic) -> PyErr,
+    ) -> PyResult<Closure> {
+        self.read(py, name, refused, |text| {
+            text.parse_function(place, &PythonSyntax)
+        })
+    }
+
+    fn read<T>(
+        self,
+        py: Python<'_>,
+        name: &str,
+        refused: impl Fn(Python<'_>, &Diagnostic) -> PyErr,
+        parsed: impl FnOnce(&TextGiven<'_>) -> Result<T, Box<ParseFault>>,
+    ) -> PyResult<T> {
         let literals = self.literals.iter().map(|t| &**t).collect();
         let text = TextGiven::template(literals, self.values);
-        (text.parse(place, &PythonSyntax))
-            .map_err(|e| refused(py, &text.refused(name, &e, &PythonSyntax)))
+        parsed(&text).map_err(|e| refused(py, &text.refused(name, &e, &PythonSyntax)))
     }
 }
 

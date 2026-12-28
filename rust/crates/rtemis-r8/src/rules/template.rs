@@ -10,11 +10,15 @@ use std::cell::{Cell, RefCell};
 
 use crate::diagnostic::Diagnostic;
 use crate::diagnostic::messages::class_statement::rule_text;
-use crate::ir::Logic;
+use crate::ir::closure::ELEMENT;
+use crate::ir::{Closure, FieldPath, Logic, Operator};
 use crate::problem::Syntax;
-use crate::rules::fault::{ExprPlace, Fault, Part, Phrase, Shape, phrase};
+use crate::rules::fault::{ExprPlace, Fault, Part, Phrase, Shape, expr, phrase};
+use crate::rules::parse::tree;
 use crate::rules::parse_fault::ParseFault;
 use crate::rules::session::{SessionValue, SessionValues};
+use crate::rules::shapes::{ArrayShape, Reading, reading};
+use crate::rules::{ClosureFault, ReadFault, bare_function, call_with_function};
 use rtemis_r8_parser::{ParsedExpr, ParsedExprKind, SourceSpan};
 
 /// The code of a value that stands where the text takes none, or that the text
@@ -159,6 +163,54 @@ impl<'a> TextGiven<'a> {
     /// The expression of the text, standing at `place`, or its first refusal, whose
     /// correction is a template string of the syntax `s`.
     pub fn parse(&self, place: ExprPlace, s: &dyn Syntax) -> Result<Logic, Box<ParseFault>> {
+        self.read(s, |text, values| crate::rules::parse(text, place, values))
+    }
+
+    /// The function of the text, as `map()` takes it: `.x * 2`, `|v| v * 2`, or the name
+    /// of a function, `sqrt`. At [`ExprPlace::Arrays`], where no name has a value, a name
+    /// that the text reads is refused with a template string.
+    pub fn parse_function(
+        &self,
+        place: ExprPlace,
+        s: &dyn Syntax,
+    ) -> Result<Closure, Box<ParseFault>> {
+        let function = self.read(s, |text, values| {
+            let f = tree(text, place)?;
+            if let Some(op) = bare_function(&f).filter(|op| {
+                let of_items = reading(*op, &[ArrayShape::Array(None)]);
+                place == ExprPlace::Arrays && matches!(of_items, Reading::Summary(_))
+            }) {
+                return Err(summary(op, f.span()));
+            }
+            let of = FieldPath::new(&["x"]).map_or(Logic::Null, Logic::Path);
+            let read = call_with_function(Operator::Map, of, &f, place, values);
+            match read.map_err(|e| unread(e, &f, place))? {
+                Logic::Call { args, .. } => match args.into_vec().pop() {
+                    Some(Logic::Closure(f)) => Ok(*f),
+                    _ => unreachable!("the function of a call"),
+                },
+                _ => unreachable!("a call"),
+            }
+        })?;
+        let names = crate::rules::reads(function.body());
+        if place == ExprPlace::Arrays && !names.is_empty() {
+            return Err(self.asked(&self.text(), None, &names, s));
+        }
+        Ok(function)
+    }
+
+    /// The text that the parser reads. The spaces keep a value apart from what stands
+    /// beside it: `{x}1` is no name.
+    fn text(&self) -> String {
+        self.joined(|i| format!(" @{}{i} ", self.prefix))
+    }
+
+    /// What `parsed` makes of the text and its values, or the first refusal.
+    fn read<T>(
+        &self,
+        s: &dyn Syntax,
+        parsed: impl FnOnce(&str, &dyn SessionValues) -> Result<T, Box<ParseFault>>,
+    ) -> Result<T, Box<ParseFault>> {
         if let Some(x) = self.values.iter().find(|x| !x.is_plain()) {
             let given = quoted(&x.written());
             let without = "without a conversion and without a format";
@@ -173,12 +225,10 @@ impl<'a> TextGiven<'a> {
             asks: Cell::new(false),
             member: RefCell::default(),
         };
-        // The spaces keep a value apart from what stands beside it: `{x}1` is no name.
-        let text = self.joined(|i| format!(" @{}{i} ", self.prefix));
-        let read = crate::rules::parse(&text, place, &reader);
-        let expr = match read {
-            Ok(expr) => expr,
-            Err(e) if reader.asks.get() => return Err(self.asked(&text, e.at, s)),
+        let text = self.text();
+        let made = match parsed(&text, &reader) {
+            Ok(made) => made,
+            Err(e) if reader.asks.get() => return Err(self.asked(&text, Some(e.at), &[], s)),
             Err(e) if is_shell_form(&text, &e) => return Err(outside(e.at, s)),
             Err(e) if self.is_brace(&text, e.at) => return Err(self.braced(e.at, s)),
             Err(e) if reader.member.borrow().is_some() => {
@@ -204,7 +254,7 @@ impl<'a> TextGiven<'a> {
             let hint = phrase!["write ", value, " without the marks around it"];
             return Err(refusal(NOWHERE, fault.hint(hint)));
         }
-        Ok(expr)
+        Ok(made)
     }
 
     /// Whether the parser stopped at the `{` of a value in a plain text.
@@ -229,12 +279,25 @@ impl<'a> TextGiven<'a> {
         refusal(at, fault.hint_of(hint.map(written).or_else(|| example(s))))
     }
 
-    /// The refusal of `@limit` in `text`, whose parse the values alone refuse.
-    fn asked(&self, text: &str, at: SourceSpan, s: &dyn Syntax) -> Box<ParseFault> {
+    /// The refusal of `@limit` at `at` in `text`, whose parse the values alone refuse, or,
+    /// without a place, of the first name among `free`, names that have no value.
+    fn asked(
+        &self,
+        text: &str,
+        at: Option<SourceSpan>,
+        free: &[String],
+        s: &dyn Syntax,
+    ) -> Box<ParseFault> {
         let tree = rtemis_r8_parser::parse(text).expect("the text is read");
         let mut asked = Vec::new();
-        session_values(&tree, &mut asked);
+        session_values(&tree, free, &mut asked);
         asked.sort_by_key(|(at, _)| at.start);
+        let is_free = |(_, names): &&(SourceSpan, Vec<String>)| free.contains(&names[0]);
+        let first = asked.iter().find(is_free).map(|(at, _)| *at);
+        let (sign, at) = match at {
+            Some(at) => ("@", at),
+            None => ("", first.unwrap_or(NOWHERE)),
+        };
         let (mut literals, mut values, mut end) = (Vec::new(), Vec::new(), 0);
         for (at, names) in &asked {
             let before = &text[end..at.start as usize];
@@ -255,7 +318,7 @@ impl<'a> TextGiven<'a> {
         let names = first.map_or_else(String::new, |(_, names)| names.join("."));
         let fault = Fault::required(
             Shape::Form,
-            quoted(&format!("@{names}")),
+            quoted(&format!("{sign}{names}")),
             "must be",
             phrase![
                 "written ",
@@ -280,6 +343,70 @@ impl<'a> TextGiven<'a> {
         }
         d
     }
+}
+
+/// The refusal of the function `op` at `at`, which gives one value for a whole array, as the
+/// function of each item.
+fn summary(op: Operator, at: SourceSpan) -> Box<ParseFault> {
+    let expected = "a function of one item, not of a whole column";
+    let fault = Fault::required(Shape::Form, Part::Op(op), "must be", expected);
+    let table = quoted(&format!("x.select(\"age\").map(\"{}\")", op.as_str()));
+    let hint = phrase!["for one value of a column, map its table, as in ", table];
+    Box::new(ParseFault {
+        code: "rule_type",
+        at,
+        fault: Box::new(fault.hint(hint)),
+    })
+}
+
+/// The refusal `why` of the function `f` of a text, whose correction is a text, not a call
+/// of `map()`, where the function does not read its element.
+fn unread(why: Box<ParseFault>, f: &ParsedExpr, place: ExprPlace) -> Box<ParseFault> {
+    let Fault::Read(ReadFault::Closure(ClosureFault::Unread { named, reads, .. })) = &*why.fault
+    else {
+        return why;
+    };
+    let fault = match f.kind() {
+        ParsedExprKind::Path(names) if names.len() == 1 => {
+            let name = &*names[0].0;
+            let is_function = |n: &&str| {
+                let read = rtemis_r8_parser::parse(n);
+                read.is_ok_and(|e| bare_function(&e).is_some())
+            };
+            let known = Operator::ALL
+                .iter()
+                .map(|op| op.as_str())
+                .filter(is_function);
+            let near = crate::name::nearest(name, known);
+            let expected = phrase![
+                "the name of a function of r8, or an expression of ",
+                Part::Token(ELEMENT)
+            ];
+            Fault::required(Shape::Form, quoted(name), "must be", expected)
+                .hint_of(near.map(|n| phrase!["the nearest function is ", quoted(n)]))
+        }
+        _ => {
+            let each = match place {
+                ExprPlace::Arrays => ", which stands for each item",
+                _ => ", which stands for each column",
+            };
+            let element = phrase![Part::Token(ELEMENT), each];
+            let function = named.as_deref().and_then(|call| match call {
+                Logic::Call { args, .. } => args.last(),
+                _ => None,
+            });
+            let hint = function.map(|f| match reads {
+                true => phrase!["write ", expr(f)],
+                false => phrase!["to give the same for each, write ", expr(f)],
+            });
+            Fault::required(Shape::Form, "the function", "must read", element).hint_of(hint)
+        }
+    };
+    Box::new(ParseFault {
+        code: why.code,
+        at: why.at,
+        fault: Box::new(fault),
+    })
 }
 
 /// Whether `e` refuses `val(x)`, or an `@` that no name follows, in `text`.
@@ -314,13 +441,17 @@ fn written(code: String) -> Phrase {
     phrase!["write ", quoted(&code)]
 }
 
-/// The place and the names of each `@name` of `e`.
-fn session_values(e: &ParsedExpr, out: &mut Vec<(SourceSpan, Vec<String>)>) {
+/// The place and the names of each `@name` of `e`, and of each path whose first name is
+/// one of `free`.
+fn session_values(e: &ParsedExpr, free: &[String], out: &mut Vec<(SourceSpan, Vec<String>)>) {
+    let written =
+        |names: &[(Box<str>, SourceSpan)]| names.iter().map(|(n, _)| n.to_string()).collect();
     match e.kind() {
-        ParsedExprKind::SessionValue(names) => {
-            out.push((e.span(), names.iter().map(|(n, _)| n.to_string()).collect()));
+        ParsedExprKind::SessionValue(names) => out.push((e.span(), written(names))),
+        ParsedExprKind::Path(names) if free.iter().any(|n| **n == *names[0].0) => {
+            out.push((e.span(), written(names)));
         }
-        _ => (e.operands().iter()).for_each(|x| session_values(x, out)),
+        _ => (e.operands().iter()).for_each(|x| session_values(x, free, out)),
     }
 }
 
@@ -406,6 +537,40 @@ mod tests {
             ),
         ] {
             assert_eq!(read(literals, values), Ok(plain(same)), "{same}");
+        }
+    }
+
+    #[test]
+    fn a_function_is_a_name_an_expression_of_its_element_or_a_closure() {
+        let function = |literals: &[&str], values: &[&str], place| {
+            let values = values.iter().map(|v| value(v)).collect();
+            let text = TextGiven::template(literals.to_vec(), values);
+            let read = text.parse_function(place, &PythonSyntax);
+            read.map_err(|e| text.refused("f", &e, &PythonSyntax).render(&PythonSyntax))
+        };
+        let (rows, items) = (ExprPlace::Calculation, ExprPlace::Arrays);
+        for (literals, values, same) in [
+            (&["sqrt"][..], &[][..], "map(x, sqrt)"),
+            (&[".x * ", ""], &["limit"], "map(x, .x * 120)"),
+            (&["|v| v - ", ""], &["limit"], "map(x, |v| v - 120)"),
+        ] {
+            let Logic::Call { args, .. } = plain(same) else {
+                unreachable!()
+            };
+            let Logic::Closure(f) = &args[1] else {
+                unreachable!()
+            };
+            assert_eq!(function(literals, values, items).as_ref(), Ok(&**f));
+        }
+        assert!(function(&["|v| v * age"], &[], rows).is_ok());
+        for (text, place, words) in [
+            ("|v| v * age", items, "write `t\"|v| v * {age}\"`"),
+            ("maen", rows, "the nearest function is `mean`"),
+            ("age * 2", rows, "stands for each column"),
+            ("5", items, "stands for each item"),
+        ] {
+            let e = function(&[text], &[], place).expect_err(text);
+            assert!(e.contains(words) && !e.contains("map("), "{e}");
         }
     }
 
