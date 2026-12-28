@@ -1093,30 +1093,15 @@ pub(crate) fn nothing_alone(at: SourceSpan) -> Refusal {
     )
 }
 
-/// The declaration of a workflow, which the shell reads and does not run.
-pub(crate) fn workflow(at: SourceSpan) -> Refusal {
+/// A declaration that begins with `word`, `namespace` or `workflow`, which the shell reads
+/// and does not run.
+pub(crate) fn declaration(word: &'static str, at: SourceSpan) -> Refusal {
     let refusal = must(
         UNSUPPORTED,
         at,
-        Part::Token("workflow"),
+        Part::Token(word),
         "must be",
-        "left out, since this version of r8 cannot run a workflow yet",
+        "left out, since this version of r8 cannot run it yet",
     );
-    hinted(
-        refusal,
-        "delete the workflow, and write its steps as lines of their own",
-    )
-}
-
-/// A statement of a kind that the shell does not run: a namespace, whose
-/// declarations it does not take.
-pub(crate) fn namespace(at: SourceSpan) -> Refusal {
-    let refusal = must(
-        UNSUPPORTED,
-        at,
-        Part::Token("namespace"),
-        "must be",
-        "left out, since the shell cannot declare types",
-    );
-    hinted(refusal, "delete the line")
+    hinted(refusal, "delete it")
 }

@@ -660,7 +660,9 @@ fn expectation(e: ExpectedPart) -> Phrase {
         ExpectedPart::Step => {
             phrase([Words("a step, such as "), Token("sorted = sort(labs, crp)")])
         }
-        ExpectedPart::StepOrClosingBrace => phrase([Words("another step, or "), Token("}")]),
+        ExpectedPart::ClosingBraceOfWorkflow => {
+            phrase([Token("}"), Words(" after the last step of the workflow")])
+        }
         ExpectedPart::EndOfStatement => phrase([
             Words("an operator, "),
             Token("|>"),

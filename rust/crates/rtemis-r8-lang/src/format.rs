@@ -7,11 +7,11 @@
 
 use std::collections::HashSet;
 
-use rtemis_r8_parser::{Mode, Token, Tokens, infix_precedence, is_expression_function};
+use rtemis_r8_parser::{Mode, SourceSpan, Token, Tokens, infix_precedence, is_expression_function};
 
 use crate::error::SyntaxError;
 use crate::parse::parse;
-use crate::tree::{Call, StatementKind, Value, ValueKind};
+use crate::tree::{Call, Statement, StatementKind, Value, ValueKind};
 
 /// The characters of a line at most, without the comment at its end.
 const WIDTH: usize = 80;
@@ -29,6 +29,8 @@ const STEP: usize = 2;
 ///   table that is an argument of a function of tables.
 /// - Each entry of braces, `{n: n()}`, has its own line. The braces of an `if` and of a
 ///   rule hold one value, which stays on their line where it fits.
+/// - The braces of a `workflow` end its first line, or the last line of its parameters,
+///   and each step begins a line of its own.
 /// - A long calculation goes on after its operators of the lowest precedence.
 /// - Numbers, strings, names, parentheses, and comments stay as written. A comment on a
 ///   line of its own keeps its line, and one after code stays after the same token. One
@@ -60,8 +62,12 @@ struct Comment<'a> {
 struct Part<'a> {
     token: Token,
     text: &'a str,
-    /// Whether it begins a statement.
+    /// Whether it begins a statement, a step of a `workflow` among them.
     is_first: bool,
+    /// Whether it is a brace around the steps of a `workflow`.
+    is_of_steps: bool,
+    /// Whether it is a `<` or a `>` around the members of a type.
+    is_angle: bool,
     /// Whether an empty line stands directly before it.
     is_apart: bool,
     /// The comments on the lines before it.
@@ -104,33 +110,24 @@ impl Part<'_> {
 /// The parts of `text`, of which the last is its end.
 fn parts(text: &str) -> Result<Vec<Part<'_>>, SyntaxError> {
     let script = parse(text)?;
-    let mut takes_comma = HashSet::new();
-    let mut steps = HashSet::new();
-    let mut firsts = HashSet::new();
-    // The start of the braces of the block `metadata`, which follow a name and hold entries.
-    let mut metadata = None;
-    for s in script.statements() {
-        firsts.insert(s.span().start);
-        match s.kind() {
-            StatementKind::Binding { value, .. } | StatementKind::Value(value) => {
-                brackets_of(value, &mut takes_comma);
-                steps_of(value, &mut steps);
-            }
-            StatementKind::Metadata(record) => {
-                brackets_of(record, &mut takes_comma);
-                metadata = Some(record.span().start);
-            }
-            StatementKind::Workflow(_) | StatementKind::Namespace(_) => {}
-        }
-    }
-    let mut tokens = Tokens::new(text, Mode::Statements)?;
+    let mut places = Places::default();
+    script.statements().iter().for_each(|s| places.add(s));
+    let Places {
+        takes_comma,
+        steps,
+        firsts,
+        metadata,
+        types,
+        workflows,
+    } = places;
+    let mut tokens = tokens(text, &types)?.into_iter();
     let mut parts: Vec<Part> = Vec::new();
-    let mut open = Vec::new();
+    let (mut open, mut angles) = (Vec::new(), Vec::new());
     let mut before = Vec::new();
     let mut is_apart = false;
     let mut end = 0;
     loop {
-        let (token, at) = tokens.next();
+        let (token, at) = tokens.next().expect("the tokens go on to their end");
         if token == Token::LineEnd {
             continue;
         }
@@ -158,7 +155,10 @@ fn parts(text: &str) -> Result<Vec<Part<'_>>, SyntaxError> {
         }
         let count = parts.len();
         let is_end = token == Token::End;
+        let is_angle = ["<", ">"].iter().any(|p| token.is(p)) && is_within(at, &types);
         let mut part = Part {
+            is_of_steps: false,
+            is_angle,
             token,
             text: &text[at.start as usize..end],
             is_first: firsts.contains(&at.start),
@@ -180,15 +180,109 @@ fn parts(text: &str) -> Result<Vec<Part<'_>>, SyntaxError> {
                 && !part.is_first
                 && metadata != Some(at.start)
                 && parts.last().is_some_and(follows);
+            if part.token.is("{") && open.is_empty() && is_within(at, &workflows) {
+                (part.is_block, part.is_of_steps) = (true, true);
+            }
             open.push(count);
         } else if part.is_close() {
             let opening: usize = open.pop().expect("the brackets of a script match");
             parts[opening].close = count;
             part.is_block = parts[opening].is_block;
+            part.is_of_steps = parts[opening].is_of_steps;
+            // The parameters stand after `workflow` and the name.
+            let word = opening.checked_sub(2).map(|i| &parts[i]);
+            part.takes_comma |= open.is_empty()
+                && is_within(at, &workflows)
+                && word.is_some_and(|p| p.is_first && p.token.is("workflow"));
+        }
+        // A line ends within the members of a type only where a bracket is open around them.
+        if part.is_angle && !open.is_empty() {
+            match part.token.is("<") {
+                true => angles.push(count),
+                false => parts[angles.pop().expect("the angles of a type match")].close = count,
+            }
         }
         parts.push(part);
         if is_end {
             return Ok(parts);
+        }
+    }
+}
+
+/// The places in a text that decide its layout and that its tokens do not show.
+#[derive(Default)]
+struct Places {
+    /// The end of each bracket that takes a comma after its last part.
+    takes_comma: HashSet<u32>,
+    /// The start of each step of a pipeline that keeps its line.
+    steps: HashSet<u32>,
+    /// The start of each statement, a step of a `workflow` among them.
+    firsts: HashSet<u32>,
+    /// The start of the braces of the block `metadata`, which follow a name and hold entries.
+    metadata: Option<u32>,
+    /// The types, in the text's order.
+    types: Vec<SourceSpan>,
+    /// The workflows, in the text's order.
+    workflows: Vec<SourceSpan>,
+}
+
+impl Places {
+    fn add(&mut self, s: &Statement) {
+        self.firsts.insert(s.span().start);
+        match s.kind() {
+            StatementKind::Binding { value, .. } | StatementKind::Value(value) => {
+                self.add_value(value);
+            }
+            StatementKind::Metadata(record) => {
+                brackets_of(record, &mut self.takes_comma);
+                self.metadata = Some(record.span().start);
+            }
+            StatementKind::Workflow(w) => {
+                self.workflows.push(s.span());
+                for p in w.parameters() {
+                    self.types.push(p.ty().span);
+                    p.default().into_iter().for_each(|v| self.add_value(v));
+                }
+                self.types.push(w.result().span);
+                w.steps().iter().for_each(|s| self.add(s));
+            }
+            StatementKind::Namespace(_) => {}
+        }
+    }
+
+    fn add_value(&mut self, value: &Value) {
+        brackets_of(value, &mut self.takes_comma);
+        steps_of(value, &mut self.steps);
+    }
+}
+
+/// Whether `at` is in one of `spans`, which stand in the text's order.
+fn is_within(at: SourceSpan, spans: &[SourceSpan]) -> bool {
+    let after = spans.partition_point(|s| s.start <= at.start);
+    after > 0 && at.end <= spans[after - 1].end
+}
+
+/// The tokens of `text`. A `>=` that ends one of `types` is `>` and the `=` of a default.
+fn tokens(text: &str, types: &[SourceSpan]) -> Result<Vec<(Token, SourceSpan)>, SyntaxError> {
+    let mut read = Tokens::new(text, Mode::Statements)?;
+    let mut tokens = Vec::new();
+    loop {
+        let (token, at) = read.next();
+        let middle = at.start + 1;
+        let first = SourceSpan { end: middle, ..at };
+        if token.is(">=") && is_within(first, types) {
+            let last = SourceSpan {
+                start: middle,
+                ..at
+            };
+            tokens.push((Token::Punctuation(">"), first));
+            tokens.push((Token::Punctuation("="), last));
+            continue;
+        }
+        let is_end = token == Token::End;
+        tokens.push((token, at));
+        if is_end {
+            return Ok(tokens);
         }
     }
 }
@@ -284,16 +378,33 @@ fn lay_out(text: &str) -> Result<String, SyntaxError> {
     };
     let last = l.parts.len() - 1;
     let mut start = 0;
+    // The indentation of the statements, that of the steps within a `workflow`.
+    let mut indent = 0;
     while start <= last {
-        let is_next = |i: &usize| *i == last || l.parts[*i].is_first;
+        let ends_steps = |p: &Part| p.is_of_steps && p.is_close();
+        let is_next = |i: &usize| {
+            let part = &l.parts[*i];
+            *i == last || part.is_first || ends_steps(part)
+        };
         let end = (start + 1..=last).find(is_next).unwrap_or(last + 1);
-        if start > 0 {
-            l.new_line(0);
+        if ends_steps(&l.parts[start]) {
+            indent = 0;
+            l.close(start, STEP, 0);
+            start = end;
+            continue;
         }
-        l.begin(start, start > 0);
-        if start < last {
+        let opens_steps = l.parts[end - 1].is_of_steps;
+        let follows_brace = start > 0 && l.parts[start - 1].is_of_steps && indent > 0;
+        if start > 0 {
+            l.new_line(indent);
+        }
+        l.begin(start, start > 0 && !follows_brace);
+        if opens_steps {
+            l.lay_declaration(start, end);
+            indent = STEP;
+        } else if start < last {
             l.mark_steps(start, end);
-            l.lay(start, end, 0, 0);
+            l.lay(start, end, indent, 0);
         }
         start = end;
     }
@@ -417,7 +528,9 @@ impl Layout<'_> {
         let is_name = matches!(before.token, Token::Name(_)) && before.ends_operand();
         let is_joined = is_any(&part.token, &[":", "::"])
             || part.token.is(".") && before.ends_operand()
-            || part.token.is("(") && is_name;
+            || part.token.is("(") && (is_name || before.is_angle)
+            || part.is_angle
+            || before.is_angle && before.token.is("<");
         !is_joined && !is_any(&before.token, &["@", ".", "::"]) && !self.is_prefix(i - 1)
     }
 
@@ -440,7 +553,7 @@ impl Layout<'_> {
 
     /// The precedence of the part `i` where it is an operator between two operands.
     fn precedence(&self, i: usize) -> Option<u8> {
-        match self.is_prefix(i) {
+        match self.is_prefix(i) || self.parts[i].is_angle {
             true => None,
             false => infix_precedence(&self.parts[i].token),
         }
@@ -510,13 +623,40 @@ impl Layout<'_> {
         let mut i = start;
         while i < end {
             let close = self.parts[i].close;
-            if self.parts[i].is_open() {
+            if self.parts[i].is_open() || self.parts[i].is_angle && close > i {
                 self.lay_bracket(i, close, indent);
             } else {
                 self.part(i, next);
             }
             i = close + 1;
+            // Between the members of a type that no bracket is open around.
+            if i < end && self.parts[close].comma {
+                self.write(",");
+            }
         }
+    }
+
+    /// Writes the parts from `start` to `end`, a declaration up to the brace that opens its
+    /// steps. The parameters take a line each where the declaration does not fit on one.
+    fn lay_declaration(&mut self, start: usize, end: usize) {
+        let is_flat = self
+            .flat(start, end)
+            .is_some_and(|l| l.chars().count() <= WIDTH);
+        if is_flat {
+            return self.lay(start, end, 0, 0);
+        }
+        // The word, the name, and the parameters.
+        let (open, close) = (start + 2, self.parts[start + 2].close);
+        self.part(start, STEP);
+        self.part(start + 1, STEP);
+        match open + 1 < close {
+            true => self.lay_bracket(open, close, 0),
+            false => self.lay(open, close + 1, 0, 0),
+        }
+        // The arrow, the type, and the brace.
+        self.part(close + 1, STEP);
+        self.lay(close + 2, end - 1, 0, 2);
+        self.part(end - 1, 0);
     }
 
     /// Writes the values from `start` to `end` that the parts at `between` divide, each
@@ -584,10 +724,17 @@ impl Layout<'_> {
             }
             start = end;
         }
+        self.close(close, next, indent);
+    }
+
+    /// Writes the closing half of a bracket on a line of its own at `indent`, after the
+    /// comments before it, which stand at `next`.
+    fn close(&mut self, close: usize, next: usize, indent: usize) {
         if !self.parts[close].before.is_empty() {
             self.new_line(next);
             self.parts[close].is_apart = false;
-            self.begin(close, close > open + 1);
+            let is_empty = self.parts[close - 1].close == close;
+            self.begin(close, !is_empty);
         }
         // The comments before it have ended their line.
         match self.is_new_line {

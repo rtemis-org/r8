@@ -240,7 +240,7 @@ fn paint_tokens(mut tokens: Tokens, text: &str, from: usize, painted: &mut Paint
                 "if" | "else" | "in" => Highlight::Word,
                 "rule" if next.is("{") => Highlight::Word,
                 "metadata" if next.is("{") && matches!(before, Token::LineEnd) => Highlight::Word,
-                "namespace" if matches!(next, Token::Name(_)) => Highlight::Word,
+                "namespace" | "workflow" if matches!(next, Token::Name(_)) => Highlight::Word,
                 _ if before.is("|>") || next.is("(") && next_at.start as usize == at.end => {
                     Highlight::Function
                 }
@@ -412,6 +412,10 @@ mod tests {
                 "Word rule; Word if; Word else; Word in; Constant missing",
             ),
             ("rule = 1", "Number 1"),
+            (
+                "workflow f(x: File) -> File { g(x) }",
+                "Word workflow; Function f; Function g",
+            ),
             (
                 "labs |> filter(crp |> log() > 1)",
                 "Function filter; Function log; Number 1",

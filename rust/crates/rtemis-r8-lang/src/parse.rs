@@ -20,7 +20,7 @@ use crate::tree::{
 
 /// The words that begin a declaration. A value takes none of them as its name, and a column
 /// can: `filter(trait == "height")`.
-const DECLARING: [&str; 6] = ["const", "fn", "struct", "enum", "trait", "impl"];
+const DECLARING: [&str; 7] = ["const", "enum", "fn", "impl", "struct", "trait", "workflow"];
 
 type Parse<T> = Result<T, SyntaxError>;
 
@@ -231,7 +231,7 @@ impl Parser {
                     return Err(self.unexpected(ExpectedPart::Step));
                 }
                 t if t.is("}") => break,
-                Token::End => return Err(self.unexpected(ExpectedPart::StepOrClosingBrace)),
+                Token::End => return Err(self.unexpected(ExpectedPart::ClosingBraceOfWorkflow)),
                 _ => steps.push(self.statement()?),
             }
         }

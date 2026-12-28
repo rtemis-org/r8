@@ -273,8 +273,8 @@ pub enum ExpectedPart {
     StepsOfWorkflow,
     /// A step of a workflow, where its braces hold none.
     Step,
-    /// Another step, or `}` after the steps of a workflow.
-    StepOrClosingBrace,
+    /// `}` after the last step of a workflow.
+    ClosingBraceOfWorkflow,
     /// The end of the line, or `|>`, after a statement's value.
     EndOfStatement,
 }
