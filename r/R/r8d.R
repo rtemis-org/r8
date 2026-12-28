@@ -32,10 +32,11 @@
 #' place, so that a failed write leaves `file` as it was and removes the new
 #' file. A file at `file` is refused with `file_exists` and stays as it is;
 #' with `overwrite = TRUE`, the new file replaces it, after the write forces the
-#' new file's data to the drive (`fsync()`), and then the directory's entry, so
-#' that a crash of the system after the replacement leaves the whole new file
-#' or the whole earlier one. On macOS, `fsync()` reaches the drive and not the
-#' drive's own cache, which `F_FULLFSYNC` would also flush. A write without
+#' new file's data to the drive, and then the directory's entry, so that a crash
+#' of the system after the replacement leaves the whole new file or the whole
+#' earlier one. The write calls `fsync()` on Linux, `F_FULLFSYNC` on macOS,
+#' which also flushes the drive's own cache, and `FlushFileBuffers()` on
+#' Windows, where the directory's entry is left to the system. A write without
 #' `overwrite` replaces no file and flushes nothing. A write that the file
 #' system refuses, such as one into a directory that does not exist, is
 #' refused with `file_not_written` and the file system's reason. A `file` whose

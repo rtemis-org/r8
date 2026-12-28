@@ -12,8 +12,8 @@
 //! new one. Before that rename, a write with `overwrite` forces the new file's
 //! data to the drive (`File::sync_all()`), and after it the directory's entry,
 //! so that a crash of the system after the rename leaves the whole new file or
-//! the whole earlier one. On macOS, `sync_all()` reaches the drive and not the
-//! drive's own cache, which `F_FULLFSYNC` would also flush. A write without
+//! the whole earlier one. `sync_all()` is `F_FULLFSYNC` on macOS, which also
+//! flushes the drive's own cache, and `fsync()` on Linux. A write without
 //! `overwrite` places the new file by a link, which the file system refuses
 //! where the target exists, so that a file that appears during the write stays
 //! as it is; it replaces no file, and flushes nothing.
@@ -380,10 +380,9 @@ fn take_permissions(file: &File, like: &Path) -> io::Result<()> {
 }
 
 /// Forces the data and the metadata of the file at `path` to the drive
-/// (`File::sync_all()`, `fsync()` on Unix and `FlushFileBuffers()` on
-/// Windows), through a handle opened for writing, which Windows requires. On
-/// macOS, `fsync()` leaves the data in the drive's own cache, which
-/// `F_FULLFSYNC` would also flush.
+/// (`File::sync_all()`: `fsync()` on Linux, `F_FULLFSYNC` on macOS, which also
+/// flushes the drive's own cache, and `FlushFileBuffers()` on Windows), through
+/// a handle opened for writing, which Windows requires.
 fn flush(path: &Path) -> io::Result<()> {
     OpenOptions::new().write(true).open(path)?.sync_all()
 }
