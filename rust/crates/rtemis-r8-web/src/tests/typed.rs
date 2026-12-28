@@ -952,3 +952,29 @@ fn a_call_that_ends_early_keeps_no_table() {
     assert_eq!(host.tables.len(), 1);
     assert_eq!(number(&read(&host.filter(&asked, table))), 2);
 }
+
+/// The document of `open()` states the form of a text file, found or by its ending, and none
+/// for a Parquet file or a table made from another.
+#[test]
+fn the_form_of_a_text_file_stands_beside_its_table() {
+    let (labs, mut host, table) = opened("text-form", 3);
+    let mut open = |name: &str, text: Option<&str>| {
+        let file = labs.0.join(name);
+        if let Some(text) = text {
+            std::fs::write(&file, text).unwrap();
+        }
+        let made = read(&host.open(&json!({"file": file.display().to_string()}).to_string()));
+        assert_eq!(made["kind"], "table_made", "{made}");
+        made["text_form"].clone()
+    };
+    let form = |delimiter: &str| json!({"delimiter": delimiter, "header": true});
+    assert_eq!(open("labs.csv", None), form(","));
+    assert_eq!(open("semi.csv", Some("a;b\n1;2\n")), form(";"));
+    assert_eq!(open("tab.csv", Some("a\tb\n1\t2\n")), form("\t"));
+    assert_eq!(open("tab.tsv", Some("a\tb\n1\t2\n")), form("\t"));
+    let file = labs.0.join("labs.parquet").display().to_string();
+    host.write_table(&json!({"file": file}).to_string(), table);
+    let asked = json!({"file": file}).to_string();
+    assert!(read(&host.open(&asked)).get("text_form").is_none());
+    assert!(read(&host.slice(table, 0..1)).get("text_form").is_none());
+}

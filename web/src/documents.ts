@@ -162,6 +162,9 @@ export type ColumnsDocument = {
 /** A message that a call gives beside its result. */
 export type Diagnosis = TextDocument & { kind: "message" };
 
+/** How a CSV or TSV file separates its cells, and whether its first line is the header. */
+export type TextForm = { delimiter: string; header: boolean };
+
 /** The number of a table that a typed function made. */
 export type TableMadeDocument = {
   kind: "table_made";
@@ -169,6 +172,7 @@ export type TableMadeDocument = {
   rows: number;
   columns: number;
   messages: Diagnosis[];
+  text_form?: TextForm;
 };
 
 /** The cells of a group of rows of a column, by the bins or the levels of the column. */
