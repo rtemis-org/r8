@@ -16,12 +16,13 @@
 //! one of them. A folder is made once and never used again: a second run, or a second
 //! attempt at a step, takes a folder of its own, and a path in a record stays valid.
 
-use std::fs::{self, File};
+use std::fs;
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use rtemis_r8::civil;
+use rtemis_r8::file::sync_entry;
 use rtemis_r8::name::Name;
 
 /// The number of names tried for a folder of a run, whose last four characters are drawn.
@@ -162,14 +163,7 @@ fn create_new(path: &Path) -> io::Result<bool> {
         Err(e) if e.kind() == ErrorKind::AlreadyExists => return Ok(false),
         Err(e) => return Err(e),
     }
-    // Windows gives no handle of a folder, and some network drives refuse this sync; the
-    // entry then reaches the drive on the file system's own schedule.
-    if cfg!(unix)
-        && let Some(parent) = path.parent()
-        && let Ok(parent) = File::open(parent)
-    {
-        let _ = parent.sync_all();
-    }
+    sync_entry(path);
     Ok(true)
 }
 

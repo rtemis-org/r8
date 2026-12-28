@@ -36,7 +36,8 @@
 #' of the system after the replacement leaves the whole new file or the whole
 #' earlier one. The write calls `fsync()` on Linux, `F_FULLFSYNC` on macOS,
 #' which also flushes the drive's own cache, and `FlushFileBuffers()` on
-#' Windows, where the directory's entry is left to the system. A write without
+#' Windows, where the directory's entry is left to the system. On macOS, a file
+#' system that does not support `F_FULLFSYNC` gets `fsync()`. A write without
 #' `overwrite` replaces no file and flushes nothing. A write that the file
 #' system refuses, such as one into a directory that does not exist, is
 #' refused with `file_not_written` and the file system's reason. A `file` whose

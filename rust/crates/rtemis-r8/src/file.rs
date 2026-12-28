@@ -10,10 +10,9 @@
 //! A rename within one directory replaces the target in one step of the file
 //! system, so a reader of the target sees the whole earlier file or the whole
 //! new one. Before that rename, a write with `overwrite` forces the new file's
-//! data to the drive (`File::sync_all()`), and after it the directory's entry,
-//! so that a crash of the system after the rename leaves the whole new file or
-//! the whole earlier one. `sync_all()` is `F_FULLFSYNC` on macOS, which also
-//! flushes the drive's own cache, and `fsync()` on Linux. A write without
+//! data to the drive ([`sync()`]), and after it the directory's entry
+//! ([`sync_entry()`]), so that a crash of the system after the rename leaves the
+//! whole new file or the whole earlier one. A write without
 //! `overwrite` places the new file by a link, which the file system refuses
 //! where the target exists, so that a file that appears during the write stays
 //! as it is; it replaces no file, and flushes nothing.
@@ -316,9 +315,9 @@ fn put(
         // One handle: a file that its owner may not write opens for no second one.
         let file = open().map_err(refused)?;
         take_permissions(&file, like).map_err(refused)?;
-        file.sync_all().map_err(refused)?;
+        sync(&file).map_err(refused)?;
         fs::rename(new, &held).map_err(refused)?;
-        flush_directory(&held);
+        sync_entry(&held);
         return Ok(bytes);
     }
     if let Some(like) = beside {
@@ -380,24 +379,79 @@ fn take_permissions(file: &File, like: &Path) -> io::Result<()> {
 }
 
 /// Forces the data and the metadata of the file at `path` to the drive
-/// (`File::sync_all()`: `fsync()` on Linux, `F_FULLFSYNC` on macOS, which also
-/// flushes the drive's own cache, and `FlushFileBuffers()` on Windows), through
-/// a handle opened for writing, which Windows requires.
+/// ([`sync()`]), through a handle opened for writing, which Windows requires.
 fn flush(path: &Path) -> io::Result<()> {
-    OpenOptions::new().write(true).open(path)?.sync_all()
+    sync(&OpenOptions::new().write(true).open(path)?)
 }
 
-/// Forces the entry of `target` in its directory to the drive, after the
-/// rename that placed it, on Unix. The rename has taken place, so the write is
-/// done whatever the flush gives: a file system that refuses `fsync()` of a
+/// Forces the data and the metadata of `file` to the drive: `fsync()` on Linux,
+/// `F_FULLFSYNC` on macOS, which also flushes the drive's own cache, and
+/// `FlushFileBuffers()` on Windows.
+///
+/// On macOS, a file system that does not support `F_FULLFSYNC`, as that of a
+/// network drive can, gets `fsync()`, which leaves the data in the drive's own
+/// cache. Any other error stands, since the data may not have been written.
+pub fn sync(file: &File) -> io::Result<()> {
+    let synced = file.sync_all();
+    #[cfg(target_os = "macos")]
+    return macos::or_fsync(synced, || macos::fsync(file));
+    #[cfg(not(target_os = "macos"))]
+    synced
+}
+
+#[cfg(target_os = "macos")]
+mod macos {
+    use std::ffi::c_int;
+    use std::fs::File;
+    use std::io;
+    use std::os::fd::AsRawFd;
+
+    /// The errors of `<sys/errno.h>` by which a file system states that it does
+    /// not support `F_FULLFSYNC`: `EINVAL`, `ENOTTY`, and `ENOTSUP`.
+    const NOT_SUPPORTED: [i32; 3] = [22, 25, 45];
+
+    /// `full`, the result of `F_FULLFSYNC`, or that of `plain` where the file
+    /// system does not support the first.
+    pub(super) fn or_fsync(
+        full: io::Result<()>,
+        plain: impl FnOnce() -> io::Result<()>,
+    ) -> io::Result<()> {
+        let code = full.as_ref().err().and_then(io::Error::raw_os_error);
+        match code.is_some_and(|c| NOT_SUPPORTED.contains(&c)) {
+            true => plain(),
+            false => full,
+        }
+    }
+
+    /// `fsync()` of `file`, again where a signal interrupts it.
+    pub(super) fn fsync(file: &File) -> io::Result<()> {
+        unsafe extern "C" {
+            fn fsync(file: c_int) -> c_int;
+        }
+        loop {
+            // SAFETY: `file` holds its descriptor open during the call.
+            if unsafe { fsync(file.as_raw_fd()) } == 0 {
+                return Ok(());
+            }
+            let e = io::Error::last_os_error();
+            if e.kind() != io::ErrorKind::Interrupted {
+                return Err(e);
+            }
+        }
+    }
+}
+
+/// Forces the entry of `target`, a file or a directory, in its directory to the
+/// drive, after the call that placed it, on Unix. The entry stands by then, so the
+/// write is done whatever the sync gives: a file system that refuses `fsync()` of a
 /// directory, as some network file systems do, leaves the entry to its own
 /// schedule. On Windows, `FlushFileBuffers()` takes no handle of a
 /// directory, and NTFS journals the rename.
-fn flush_directory(target: &Path) {
+pub fn sync_entry(target: &Path) {
     #[cfg(unix)]
     {
         if let Ok(d) = File::open(directory(target)) {
-            let _ = d.sync_all();
+            let _ = sync(&d);
         }
     }
     #[cfg(not(unix))]
@@ -591,6 +645,47 @@ mod tests {
             .collect();
         out.sort();
         out
+    }
+
+    /// A file system that does not support `F_FULLFSYNC` gets `fsync()`; an error of the
+    /// drive stands.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_sync_falls_back_only_where_the_full_one_is_not_supported() {
+        let given = |full: io::Result<()>| {
+            let mut plain = false;
+            let out = macos::or_fsync(full, || {
+                plain = true;
+                Ok(())
+            });
+            (plain, out.map_err(|e| e.raw_os_error()))
+        };
+        assert_eq!(given(Ok(())), (false, Ok(())));
+        for unsupported in [22, 25, 45] {
+            let e = io::Error::from_raw_os_error(unsupported);
+            assert_eq!(given(Err(e)), (true, Ok(())), "{unsupported}");
+        }
+        // EIO, ENOSPC, EBADF, and EDQUOT.
+        for failed in [5, 28, 9, 69] {
+            let e = io::Error::from_raw_os_error(failed);
+            assert_eq!(given(Err(e)), (false, Err(Some(failed))));
+        }
+        // An error of no code of the system.
+        assert_eq!(given(Err(io::Error::other("no"))), (false, Err(None)));
+
+        let d = directory("fsync");
+        let path = d.join("x");
+        fs::write(&path, "x").unwrap();
+        assert!(macos::fsync(&File::open(&path).unwrap()).is_ok());
+        assert!(sync(&File::open(&path).unwrap()).is_ok());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// The entry of a relative path without a directory stands in the working directory.
+    #[test]
+    fn a_name_alone_stands_in_the_working_directory() {
+        assert_eq!(super::directory(Path::new("r8_runs")), Path::new("."));
+        assert_eq!(super::directory(Path::new("a/r8_runs")), Path::new("a"));
     }
 
     /// A path whose backslashes were read as escapes is given with `/`, and another path has

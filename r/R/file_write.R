@@ -63,7 +63,8 @@
 #' system after a replacement leaves the whole new file or the whole earlier
 #' one. The write calls `fsync()` on Linux, `F_FULLFSYNC` on macOS, which also
 #' flushes the drive's own cache, and `FlushFileBuffers()` on Windows, where the
-#' directory's entry is left to the system. A write without `overwrite`
+#' directory's entry is left to the system. On macOS, a file system that does
+#' not support `F_FULLFSYNC` gets `fsync()`. A write without `overwrite`
 #' replaces no file and flushes nothing. A write writes each file to a
 #' new file in its directory, then places the new files, the cells first: a
 #' write that fails before the places leaves every file as it was and removes
