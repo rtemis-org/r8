@@ -7,7 +7,8 @@
 //! of a type that admits NaN ([`flags_closing()`]).
 
 use crate::access::HostAttribute;
-use crate::diagnostic::call::{CallExpr, call, logical, reference};
+use crate::diagnostic::Suggestion;
+use crate::diagnostic::call::{CallExpr, call, logical, reference, source};
 use crate::diagnostic::messages::named_argument;
 use crate::problem::action::HostAction;
 use crate::problem::{Problem, Syntax, ValueKind, and_list};
@@ -48,6 +49,27 @@ pub struct GivenContext {
     /// the user does not declare: the suggestions that change the type
     /// (`nan_value`, `na_value`, `missing_value`) are left out.
     pub own_type: bool,
+}
+
+impl GivenContext {
+    /// The context of the suggestions on `errors`, where each is a missing value or `NaN` that a
+    /// type admits with `allow_missing`, or a field left out that can be missing; that of a
+    /// `table` where the errors are of its cells. `None` at a field is absent, so that its refusal
+    /// states `allow_missing` nowhere.
+    pub fn of_missing(errors: &[ValueError], table: bool) -> Option<GivenContext> {
+        let is_missing = |e: &ValueError| match e.code {
+            "nan_value" | "na_value" => true,
+            "missing_value" => {
+                table || e.suggestion.is_some() || matches!(e.problem, Some(Problem::PresentCode))
+            }
+            "missing_field" => matches!(e.problem, Some(Problem::Required { na: true })),
+            _ => false,
+        };
+        errors.iter().all(is_missing).then(|| GivenContext {
+            table,
+            ..GivenContext::default()
+        })
+    }
 }
 
 /// The kind that a problem expected, where the problem states one.
@@ -119,9 +141,14 @@ fn on(s: &dyn Syntax, name: &str) -> String {
     named_argument(s, name, &logical(true))
 }
 
+/// The suggestion for the host's null given for a single value that can be missing.
+pub fn give_missing(s: &dyn Syntax) -> Suggestion {
+    Suggestion::words(format!("give `{}` for a missing value", missing(s)))
+}
+
 /// The missing value of an atomic type in the host's syntax: `NA` in R.
 fn missing(s: &dyn Syntax) -> String {
-    s.missing_value().to_string()
+    s.missing_code().to_string()
 }
 
 /// The action's code in the host's syntax, after `with`, joined to `words`;
@@ -179,7 +206,8 @@ fn of_code(e: &ValueError, context: &GivenContext, s: &dyn Syntax) -> Option<Opt
         "missing_field" if matches!(e.problem, Some(Problem::Required { na: true })) => {
             let na = missing(s);
             Some(format!(
-                "give `{na}`, or declare the field with `default = {na}`"
+                "give `{na}`, or declare the field with `{}`",
+                named_argument(s, "default", &source(&na))
             ))
         }
         // A factor's missing code, which the factor type admits.

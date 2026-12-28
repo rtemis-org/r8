@@ -1,12 +1,10 @@
 //! What differs between a column of two tables that do not bind, held as facts
 //! and worded in the syntax of the host that states the refusal.
 
-use std::borrow::Cow;
-
 use super::Suggestion;
 use super::call::{CallExpr, call, field_type, logical, reference, variable};
 use crate::ir::build::with_na;
-use crate::ir::notation::{column_notation, notation};
+use crate::ir::notation::column_notation;
 use crate::ir::{FieldType, RuleDef};
 use crate::message::group_digits;
 use crate::metadata::ColumnKind;
@@ -39,19 +37,14 @@ pub enum ColumnDiffers {
 
 /// `(columns, type, flag, syntax) -> call`: the call that gives each of `columns` of the
 /// table `x` the type `ty`, with the argument `flag` as `TRUE`: `to_raven()`, or, in a
-/// host without ravens, `set()`, of columns that the table's type does not declare. A
-/// host whose types admit no missing value takes the type without it.
+/// host without ravens, `set()`, of columns that the table's type does not declare.
 pub(crate) fn retyped(
     columns: &[String],
     ty: &FieldType,
     flag: Option<&str>,
     s: &dyn Syntax,
 ) -> Option<CallExpr> {
-    let ty = match s.has("R8::double(na)") {
-        true => Cow::Borrowed(ty),
-        false => ty.split_missing().0,
-    };
-    let written = field_type(&ty)?;
+    let written = field_type(ty)?;
     let types = CallExpr::record(columns.iter().map(|c| (c.clone(), written.clone())));
     let mut arguments = vec![("x", reference("x")), ("types", types)];
     arguments.extend(flag.map(|f| (f, logical(true))));
@@ -232,8 +225,6 @@ fn type_text(ty: Option<&FieldType>, sensitive: bool, s: &dyn Syntax) -> String 
     let factor = |t: &FieldType| matches!(ColumnKind::of(t), Some(ColumnKind::Factor { .. }));
     match ty {
         Some(t) if factor(t) && (sensitive || hides_content(s)) => column_notation(t, sensitive, s),
-        // A type of a host whose types admit no missing value has no call.
-        Some(t) if !s.has("R8::double(na)") => notation(t, s),
         _ => (ty.and_then(field_type))
             .map_or_else(|| "another type".to_string(), |call| s.call(&call)),
     }

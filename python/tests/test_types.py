@@ -16,7 +16,18 @@ CODE = [
     "r8.type_logical()",
     "r8.type_integer(min=1, max=9, values=[1, 2], whole_doubles=True)",
     "r8.type_position()",
-    "r8.type_double(min=0.0, exclusive_max=1.5)",
+    "r8.type_double(min=0.0, exclusive_max=1.5, allow_missing=True)",
+    "r8.type_logical(allow_missing=True)",
+    "r8.type_integer(allow_missing=True)",
+    "r8.type_position(allow_missing=True)",
+    "r8.type_character(allow_missing=True)",
+    "r8.type_date(allow_missing=True)",
+    'r8.type_posixct(zone="UTC", allow_missing=True)',
+    "r8.type_posixct_open(allow_missing=True)",
+    "r8.type_civil_datetime(allow_missing=True)",
+    'r8.type_factor(levels=["a", "b"], ordered=True, allow_missing=True)',
+    "r8.type_factor_open(allow_missing=True)",
+    "r8.type_vec(r8.type_date(allow_missing=True))",
     "r8.type_double(max=2.0, exclusive_min=1e-300, values=[1.5], integers=True)",
     'r8.type_character(pattern="^\\\\d\\n\\"é", values=["a", "b"])',
     "r8.type_raw()",
@@ -149,13 +160,14 @@ def test_an_exception_of_an_argument_is_raised_as_it_is() -> None:
         r8.type_double(values=Broken())
 
 
-def test_a_single_value_that_can_be_missing_is_not_declared() -> None:
-    with pytest.raises(NotImplementedError) as e:
+def test_optional_refuses_a_single_value_with_the_call_that_admits_a_missing_one() -> (
+    None
+):
+    with pytest.raises(r8.DeclarationError) as e:
         r8.optional(DOUBLE)
-    assert getattr(e.value, "code", None) == "option_atomic"
-    # The message ends in a call that declares a type.
+    assert e.value.code == "option_atomic"
     call = str(e.value).split("`")[-2]
-    assert eval(call, {"r8": r8}) == r8.optional(r8.type_vec(DOUBLE))
+    assert eval(call, {"r8": r8}) == r8.type_double(allow_missing=True)
 
 
 def test_a_type_nests_at_most_100_levels() -> None:

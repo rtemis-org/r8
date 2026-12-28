@@ -5,6 +5,7 @@ from string.templatelib import Template
 from typing import Any, ClassVar, Literal, Never, Self, SupportsIndex, final, overload
 
 from rtemis.r8._level import Level
+from rtemis.r8._missing import Missing
 
 class R8Error(ValueError):
     """A refusal of R8's core, with its stable code in `code`."""
@@ -178,7 +179,9 @@ class Vec[T](Sequence[T]):
 class Labels[T](Sequence[T]):
     """The labels of a factor, the base of `r8.Categorical` and of `r8.Ordinal`."""
 
-    def __new__(cls, labels: Sequence[str], levels: Sequence[str]) -> Self: ...
+    def __new__(
+        cls, labels: Sequence[str | Missing], levels: Sequence[str]
+    ) -> Self: ...
     @property
     def levels(self) -> tuple[str, ...]: ...
     @property

@@ -30,7 +30,7 @@ use crate::missing::is_missing;
 use crate::tables::table_declaration_of;
 use crate::value::Value;
 use crate::view::PyView;
-use crate::{coded, unbuilt, worded};
+use crate::{coded, worded};
 
 /// The type of a field, a column, or an argument, which a `type_*()` function
 /// gives.
@@ -407,14 +407,11 @@ pub fn field_type(
     arguments: &Bound<'_, PyDict>,
 ) -> PyResult<FieldType> {
     let x = arguments_of(py, function, arguments)?;
-    let ty = built(function, arguments, &x).map_err(|e| {
+    let ty = built(function, arguments, &x).map(|t| build::with_na(t, x.flag("allow_missing")));
+    let ty = ty.map_err(|e| {
         let d = build_refusal(&e, function, &Given(arguments), &PythonSyntax);
         let text = d.render(&PythonSyntax);
-        match e {
-            // The form of a missing value in Python is not built.
-            BuildError::OptionAtomic { .. } => unbuilt(py, &d.code, text),
-            _ => declined(py, &d.code, text),
-        }
+        declined(py, &d.code, text)
     })?;
     // One level more than the type given, which passed the same check.
     match ir::check_nesting(&ty, "/type") {

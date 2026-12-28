@@ -12,20 +12,39 @@ from typing import Any, Literal, overload
 
 from rtemis.r8._core import Categorical, Directory, File, Ordinal, Vec
 from rtemis.r8._enum import EnumMeta
+from rtemis.r8._missing import Missing
 
 type Strings = str | Sequence[str]
 type Integers = int | Sequence[int] | Buffer
 type Numbers = float | Sequence[float] | Buffer
 
-def type_logical() -> bool: ...
+@overload
+def type_logical(*, allow_missing: Literal[False] = False) -> bool: ...
+@overload
+def type_logical(*, allow_missing: Literal[True]) -> bool | Missing: ...
+@overload
 def type_integer(
     *,
     min: int | None = None,
     max: int | None = None,
     values: Integers | None = None,
     whole_doubles: bool = False,
+    allow_missing: Literal[False] = False,
 ) -> int: ...
-def type_position() -> int: ...
+@overload
+def type_integer(
+    *,
+    min: int | None = None,
+    max: int | None = None,
+    values: Integers | None = None,
+    whole_doubles: bool = False,
+    allow_missing: Literal[True],
+) -> int | Missing: ...
+@overload
+def type_position(*, allow_missing: Literal[False] = False) -> int: ...
+@overload
+def type_position(*, allow_missing: Literal[True]) -> int | Missing: ...
+@overload
 def type_double(
     *,
     min: float | None = None,
@@ -34,25 +53,80 @@ def type_double(
     exclusive_max: float | None = None,
     values: Numbers | None = None,
     integers: bool = False,
+    allow_missing: Literal[False] = False,
 ) -> float: ...
+@overload
+def type_double(
+    *,
+    min: float | None = None,
+    max: float | None = None,
+    exclusive_min: float | None = None,
+    exclusive_max: float | None = None,
+    values: Numbers | None = None,
+    integers: bool = False,
+    allow_missing: Literal[True],
+) -> float | Missing: ...
+@overload
 def type_character(
-    *, pattern: str | None = None, values: Strings | None = None
+    *,
+    pattern: str | None = None,
+    values: Strings | None = None,
+    allow_missing: Literal[False] = False,
 ) -> str: ...
+@overload
+def type_character(
+    *,
+    pattern: str | None = None,
+    values: Strings | None = None,
+    allow_missing: Literal[True],
+) -> str | Missing: ...
 def type_raw() -> bytes: ...
-def type_date() -> date: ...
+@overload
+def type_date(*, allow_missing: Literal[False] = False) -> date: ...
+@overload
+def type_date(*, allow_missing: Literal[True]) -> date | Missing: ...
+@overload
 def type_posixct(
-    *, zone: str | None = None, round_to_microsecond: bool = False
+    *,
+    zone: str | None = None,
+    round_to_microsecond: bool = False,
+    allow_missing: Literal[False] = False,
 ) -> datetime: ...
-def type_posixct_open(*, round_to_microsecond: bool = False) -> datetime: ...
-def type_civil_datetime() -> datetime: ...
 @overload
-def type_factor(levels: Strings, *, ordered: Literal[False] = False) -> Categorical: ...
+def type_posixct(
+    *,
+    zone: str | None = None,
+    round_to_microsecond: bool = False,
+    allow_missing: Literal[True],
+) -> datetime | Missing: ...
 @overload
-def type_factor(levels: Strings, *, ordered: Literal[True]) -> Ordinal: ...
+def type_posixct_open(
+    *, round_to_microsecond: bool = False, allow_missing: Literal[False] = False
+) -> datetime: ...
 @overload
-def type_factor_open(*, ordered: Literal[False] = False) -> Categorical: ...
+def type_posixct_open(
+    *, round_to_microsecond: bool = False, allow_missing: Literal[True]
+) -> datetime | Missing: ...
 @overload
-def type_factor_open(*, ordered: Literal[True]) -> Ordinal: ...
+def type_civil_datetime(*, allow_missing: Literal[False] = False) -> datetime: ...
+@overload
+def type_civil_datetime(*, allow_missing: Literal[True]) -> datetime | Missing: ...
+@overload
+def type_factor(
+    levels: Strings, *, ordered: Literal[False] = False, allow_missing: bool = False
+) -> Categorical: ...
+@overload
+def type_factor(
+    levels: Strings, *, ordered: Literal[True], allow_missing: bool = False
+) -> Ordinal: ...
+@overload
+def type_factor_open(
+    *, ordered: Literal[False] = False, allow_missing: bool = False
+) -> Categorical: ...
+@overload
+def type_factor_open(
+    *, ordered: Literal[True], allow_missing: bool = False
+) -> Ordinal: ...
 def type_file(
     *, format: str | None = None, secondary_files: Strings | None = None
 ) -> File: ...

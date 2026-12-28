@@ -1157,6 +1157,11 @@ pub trait Syntax: std::fmt::Debug {
     fn missing_word(&self) -> &'static str {
         "missing"
     }
+    /// The code of a missing value, as a call gives one: `NA` in R, and `r8.missing` in
+    /// Python.
+    fn missing_code(&self) -> &'static str {
+        self.missing_value()
+    }
     /// The two values of a logical, as a requirement names them: "TRUE or
     /// FALSE" in R and by default, and "True or False" in Python.
     fn logical_noun(&self) -> &'static str {
@@ -1246,6 +1251,7 @@ impl Syntax for ValuesHidden<'_> {
         unset_zone() -> Option<&'static str>;
         missing_value() -> &'static str;
         missing_word() -> &'static str;
+        missing_code() -> &'static str;
         logical_noun() -> &'static str;
         argument(name: &str, value: &crate::diagnostic::call::CallExpr) -> String;
         parameter(name: &str, ty: &crate::ir::FieldType) -> String;

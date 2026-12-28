@@ -126,7 +126,7 @@ impl Syntax for PythonSyntax {
         Writer::write(self, &translated(e))
     }
     fn argument(&self, name: &str, value: &CallExpr) -> String {
-        Writer::named(self, name, &Syntax::call(self, value))
+        Writer::named(self, argument_name(name), &Syntax::call(self, value))
     }
     fn call_line(&self, e: &CallExpr) -> String {
         Writer::write_line(self, &translated(e))
@@ -156,15 +156,13 @@ impl Syntax for PythonSyntax {
     /// The text of r8 writes an expression where R calls `calc()`; the module
     /// converts no table by `to_raven()`, reads no text file, declares no typed function, selects no columns by `each()`, and
     /// has no function of the settings, each of which is an argument of a call. A class
-    /// declares each type, and is the type of its values. A `type_*()` function has no
-    /// argument that admits a missing value.
+    /// declares each type, and is the type of its values.
     fn has(&self, qualified: &str) -> bool {
         !matches!(
             qualified,
             "R8::calc"
                 | "R8::calcs"
                 | "R8::distribution"
-                | "R8::double(na)"
                 | "R8::each"
                 | "R8::new_function"
                 | "R8::schema"
@@ -217,6 +215,9 @@ impl Syntax for PythonSyntax {
     }
     fn missing_value(&self) -> &'static str {
         "missing"
+    }
+    fn missing_code(&self) -> &'static str {
+        "r8.missing"
     }
     fn logical_noun(&self) -> &'static str {
         "True or False"
@@ -331,7 +332,7 @@ pub fn class_name(name: &dyn std::fmt::Display, variant: Option<&str>) -> String
 
 /// `type -> annotation`: the Python type as which a value of the field type `ty`
 /// reads, as the annotation of its field states it: `int`, `r8.Vec[float]`,
-/// `demo::Interval | None`, or `demo::Kernel.Value` for an enum of `lookup`, the union of
+/// `float | r8.Missing`, `demo::Interval | None`, or `demo::Kernel.Value` for an enum of `lookup`, the union of
 /// the classes of its variants. A file reads as an `r8.File`, and a directory as an
 /// `r8.Directory`. A factor reads as one object, `r8.Categorical`, or
 /// `r8.Ordinal` where its levels have an order. `None` for a type whose values have no
@@ -357,9 +358,15 @@ pub fn annotation(ty: &FieldType, lookup: &dyn TypeLookup) -> Option<Annotation>
         FieldType::Vec { element, .. } => {
             return Some(Annotation::Vec(vec![annotation(element, lookup)?]));
         }
+        // A single value that is missing reads as `r8.missing`, and an absent whole object
+        // as `None`.
         FieldType::Option { inner } => {
-            let none = Annotation::Class("None".to_string());
-            return Some(Annotation::Union(vec![annotation(inner, lookup)?, none]));
+            let other = match inner.is_scalar() {
+                true => "r8.Missing",
+                false => "None",
+            };
+            let other = Annotation::Class(other.to_string());
+            return Some(Annotation::Union(vec![annotation(inner, lookup)?, other]));
         }
         FieldType::Named { name } => {
             let value = match lookup.find(name) {
@@ -382,6 +389,15 @@ pub fn column_annotation(ty: &FieldType, lookup: &dyn TypeLookup) -> Option<Anno
         true => cell,
         false => Annotation::Vec(vec![cell]),
     })
+}
+
+/// `name -> name`: Python's name of an argument of a function of R8, `allow_missing` for
+/// the core's `na`.
+fn argument_name(name: &str) -> &str {
+    match name {
+        "na" => "allow_missing",
+        name => name,
+    }
 }
 
 /// `ordered -> class`: the class of the values of a factor, as an annotation names it.
@@ -468,12 +484,19 @@ fn translated(e: &CallExpr) -> CallExpr {
                     more: false,
                 }
             }
-            _ => CallExpr::Call {
-                function: function.clone(),
-                arguments: (named(arguments).into_iter())
-                    .map(super::r8::argument)
-                    .collect(),
-            },
+            (f, _) => {
+                let own = |(k, v): (String, CallExpr)| match f.starts_with("R8::") {
+                    true => (argument_name(&k).to_string(), v),
+                    false => (k, v),
+                };
+                CallExpr::Call {
+                    function: function.clone(),
+                    arguments: (named(arguments).into_iter())
+                        .map(super::r8::argument)
+                        .map(own)
+                        .collect(),
+                }
+            }
         },
         CallExpr::Vector(items) => CallExpr::Vector(items.iter().map(translated).collect()),
         CallExpr::Record { members, more } => CallExpr::Record {

@@ -18,9 +18,12 @@ type Integers = int | Sequence[int] | Buffer
 type Numbers = float | Sequence[float] | Buffer
 
 
-def type_logical() -> FieldType:
-    """One value, `True` or `False`."""
-    return field_type("R8::type_logical", {})
+def type_logical(*, allow_missing: bool = False) -> FieldType:
+    """One value, `True` or `False`.
+
+    With `allow_missing`, the value can be `r8.missing`.
+    """
+    return field_type("R8::type_logical", locals())
 
 
 def type_integer(
@@ -29,23 +32,26 @@ def type_integer(
     max: int | None = None,
     values: Integers | None = None,
     whole_doubles: bool = False,
+    allow_missing: bool = False,
 ) -> FieldType:
     """One integer from -2147483647 to 2147483647.
 
     `min` and `max` are the smallest and the largest admitted value, and `values`
     the admitted values. With `whole_doubles`, a `float` of a whole number is stored
     as an integer without a message.
+    With `allow_missing`, the value can be `r8.missing`.
     """
     return field_type("R8::type_integer", locals())
 
 
-def type_position() -> FieldType:
+def type_position(*, allow_missing: bool = False) -> FieldType:
     """The position of an element in a sequence, counted from 0 in Python and from 1
     in R.
 
     The type takes no bounds; a rule bounds a position by a count.
+    With `allow_missing`, the value can be `r8.missing`.
     """
-    return field_type("R8::type_position", {})
+    return field_type("R8::type_position", locals())
 
 
 def type_double(
@@ -56,6 +62,7 @@ def type_double(
     exclusive_max: float | None = None,
     values: Numbers | None = None,
     integers: bool = False,
+    allow_missing: bool = False,
 ) -> FieldType:
     """One number within the bounds.
 
@@ -63,20 +70,25 @@ def type_double(
     below `exclusive_max`. Each side takes one bound. The bounds admit or exclude
     the infinities: `type_double(min=0)` admits `inf`, and
     `type_double(min=0, exclusive_max=float("inf"))` does not. `nan` is a missing value,
-    which `optional(type_double())` admits. `values` lists the admitted values. With
+    which `allow_missing` admits. `values` lists the admitted values. With
     `integers`, an array of integers is stored as doubles without a message.
+    With `allow_missing`, the value can be `r8.missing` or `nan`.
     """
     return field_type("R8::type_double", locals())
 
 
 def type_character(
-    *, pattern: str | None = None, values: Strings | None = None
+    *,
+    pattern: str | None = None,
+    values: Strings | None = None,
+    allow_missing: bool = False,
 ) -> FieldType:
     """One string without U+0000.
 
     `pattern` is a regular expression in the syntax of Rust's `regex`, which matches
     a part of the string unless it states `^` and `$`. `values` lists the admitted
     strings.
+    With `allow_missing`, the value can be `r8.missing`.
     """
     return field_type("R8::type_character", locals())
 
@@ -86,51 +98,71 @@ def type_raw() -> FieldType:
     return field_type("R8::type_raw", {})
 
 
-def type_date() -> FieldType:
-    """One calendar date from 0000-01-01 to 9999-12-31."""
-    return field_type("R8::type_date", {})
+def type_date(*, allow_missing: bool = False) -> FieldType:
+    """One calendar date from 0000-01-01 to 9999-12-31.
+
+    With `allow_missing`, the value can be `r8.missing`.
+    """
+    return field_type("R8::type_date", locals())
 
 
 def type_posixct(
-    *, zone: str | None = None, round_to_microsecond: bool = False
+    *,
+    zone: str | None = None,
+    round_to_microsecond: bool = False,
+    allow_missing: bool = False,
 ) -> FieldType:
     """One instant, in whole microseconds, of the time zone `zone`.
 
     `zone` is a name of the IANA time zone database, such as "America/New_York", and
     is part of the type; without it, the zone is unset. With `round_to_microsecond`,
     an instant between two microseconds is read as the nearest one without a message.
+    With `allow_missing`, the value can be `r8.missing`.
     """
     return field_type("R8::type_posixct", locals())
 
 
-def type_posixct_open(*, round_to_microsecond: bool = False) -> FieldType:
+def type_posixct_open(
+    *, round_to_microsecond: bool = False, allow_missing: bool = False
+) -> FieldType:
     """One instant of any time zone, which keeps its zone.
 
     Equality and the hash compare the instants without their zones.
     `round_to_microsecond` is that of `type_posixct()`.
+    With `allow_missing`, the value can be `r8.missing`.
     """
     return field_type("R8::type_posixct_open", locals())
 
 
-def type_civil_datetime() -> FieldType:
-    """One calendar date and time of day without a time zone, in whole microseconds."""
-    return field_type("R8::type_civil_datetime", {})
+def type_civil_datetime(*, allow_missing: bool = False) -> FieldType:
+    """One calendar date and time of day without a time zone, in whole microseconds.
+
+    With `allow_missing`, the value can be `r8.missing`.
+    """
+    return field_type("R8::type_civil_datetime", locals())
 
 
-def type_factor(levels: Strings, *, ordered: bool = False) -> FieldType:
+def type_factor(
+    levels: Strings, *, ordered: bool = False, allow_missing: bool = False
+) -> FieldType:
     """A list of categorical values of the levels `levels`.
 
     The levels, in their order, and `ordered` are part of the type. A field or a column of
     it reads as an `r8.Categorical`, and with `ordered` as an `r8.Ordinal`, whose levels are
     given from the lowest. It takes a list of labels too.
+    With `allow_missing`, a label can be `r8.missing`.
     """
     return field_type("R8::type_factor", locals())
 
 
-def type_factor_open(*, ordered: bool = False) -> FieldType:
+def type_factor_open(
+    *, ordered: bool = False, allow_missing: bool = False
+) -> FieldType:
     """A list of categorical values whose levels each value carries: an `r8.Categorical`,
     or an `r8.Ordinal` with `ordered`. A list of labels is refused, since it states no
-    levels."""
+    levels.
+    With `allow_missing`, a label can be `r8.missing`.
+    """
     return field_type("R8::type_factor_open", locals())
 
 
@@ -224,7 +256,8 @@ def type_sparse_matrix(
 def optional(type: FieldType) -> FieldType:
     """A value of the type `type`, or `None`.
 
-    `type` is that of a whole object, such as a list or a map.
+    `type` is that of a whole object, such as a list or a map. The type of a single value
+    takes `allow_missing=True` in its own call.
     """
     return field_type("R8::optional", locals())
 
