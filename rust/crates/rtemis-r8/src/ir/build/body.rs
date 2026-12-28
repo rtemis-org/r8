@@ -7,7 +7,7 @@
 //! their arguments, and gives every refusal of the first phase that has one.
 
 use super::body_fault::{
-    BodyFault as Fault, Misplaced, NoSource, NoStep, Place, Requires, Site, Written,
+    BodyFault as Fault, Misplaced, NameOfFile, NoSource, NoStep, Place, Requires, Site, Written,
 };
 use super::produced::{MapOver, ResultRule};
 use crate::diagnostic::relations::Unmatched;
@@ -17,12 +17,12 @@ use crate::ir::decl_error::DeclErrorKind;
 use crate::ir::document::TypeDef;
 use crate::ir::{Callee, FieldPath, FieldType, Logic};
 use crate::name::{Name, QualifiedName, nearest};
-use crate::registry::result_rule;
+use crate::registry::{names_an_output, result_rule};
 use crate::rules::TypeLookup;
 
 pub(super) mod program;
 
-use program::ReadProgram;
+use program::{ReadProgram, output_call};
 
 /// A line of a workflow's body; `C` is the host's value of a constant.
 #[derive(Debug, Clone, PartialEq)]
@@ -310,6 +310,8 @@ pub(crate) enum ReadAction<'a, C> {
 pub(crate) enum ReadArgument<'a, C> {
     Source(FieldPath),
     Constant(&'a C),
+    /// The name in a call of `output_file()`, for a function that writes the file.
+    Output(&'a C),
     /// A type, by its name.
     Type(FieldType),
     /// A list of constants, each with its name where it has one, and the
@@ -770,12 +772,28 @@ impl<'a, C> Reader<'a, C> {
                 };
                 self.faults.push(&format!("{path}/callee"), fault);
             }
+            Found::Function(q) if names_an_output(&q.to_string(), "file") => {
+                for (j, a) in args.iter().enumerate() {
+                    let one = std::slice::from_ref(a);
+                    match output_call(&a.form) {
+                        Some((false, args)) => {
+                            self.arguments_form(i, args, &format!("{path}/args/{j}/value"));
+                        }
+                        _ => self.arguments_from(i, one, j, path),
+                    }
+                }
+            }
             _ => self.arguments_form(i, args, path),
         }
     }
 
     fn arguments_form(&mut self, i: usize, args: &[GivenArgument<C>], path: &str) {
-        for (j, a) in args.iter().enumerate() {
+        self.arguments_from(i, args, 0, path);
+    }
+
+    /// The form of each of `args`, of which the first is the argument `first` of its call.
+    fn arguments_from(&mut self, i: usize, args: &[GivenArgument<C>], first: usize, path: &str) {
+        for (j, a) in (first..).zip(args) {
             let path = format!("{path}/args/{j}/value");
             match &a.form {
                 Form::Constant(_) => {}
@@ -929,6 +947,7 @@ impl<'a, C> Reader<'a, C> {
             return self.further(i, items, path).map(ReadArgument::Named);
         }
         let read = match form {
+            Form::Call { .. } => self.output_name(i, t, param, form, path)?,
             Form::List(items, whole) => {
                 ReadArgument::List(self.items(i, param, items, path)?, whole.as_ref())
             }
@@ -952,12 +971,41 @@ impl<'a, C> Reader<'a, C> {
                 function: t.function.clone(),
                 param: param.to_string(),
                 takes: Requires::Words(takes),
-                given,
+                given: given.into(),
             };
             self.faults.push(path, fault);
             return None;
         }
         Some(read)
+    }
+
+    /// The name in `form`, a call of `output_file()`, which holds a name alone: the function
+    /// `t` states the format, and writes the files beside it.
+    fn output_name(
+        &mut self,
+        i: usize,
+        t: &Target<'_>,
+        param: &str,
+        form: &'a Form<C>,
+        path: &str,
+    ) -> Option<ReadArgument<'a, C>> {
+        let call = output_call(form).filter(|_| names_an_output(&t.function, param));
+        let Some((_, args)) = call else {
+            self.form(i, Site::Argument, form, path);
+            return None;
+        };
+        let read = self.output(i, form, path)?;
+        if args.len() > 1 {
+            let fault = Fault::NameOfFile {
+                at: self.at(i),
+                function: t.function.clone(),
+                param: param.to_string(),
+                name: NameOfFile::Further,
+            };
+            self.faults.push(path, fault);
+            return None;
+        }
+        Some(ReadArgument::Output(read.name))
     }
 
     /// An argument that is no list: a constant, a type, or a source.
@@ -1054,7 +1102,7 @@ impl<'a, C> Reader<'a, C> {
                         function: t.function.clone(),
                         param: "f".to_string(),
                         takes: Requires::Words("a typed function"),
-                        given: "a constant",
+                        given: "a constant".into(),
                     };
                     self.faults.push(path, fault);
                     return None;

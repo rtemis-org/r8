@@ -706,7 +706,7 @@ impl<'a> Steps<'a> {
             function: function.to_string(),
             param: param.to_string(),
             takes,
-            given,
+            given: given.into(),
         };
         self.faults.push(path, fault);
     }

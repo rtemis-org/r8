@@ -218,9 +218,11 @@ fn value_of(value: RunValue) -> Value {
 mod tests {
     use std::fs;
 
-    use rtemis_r8::ir::{StepValue, WorkflowDef};
+    use rtemis_r8::ir::{Action, Argument, Constant, Literal, StepValue, WorkflowDef};
     use rtemis_r8::registry::Registry;
-    use rtemis_r8::value::workflow_run::{Recorded, RecordedValue, StepStatus, WorkflowRun};
+    use rtemis_r8::value::workflow_run::{
+        Names, Recorded, RecordedValue, RerunReason, StepStatus, WorkflowRun,
+    };
     use rtemis_r8_run::{PrepareError, RunError};
 
     use super::*;
@@ -447,10 +449,12 @@ mod tests {
         place: &Folder,
         def: &WorkflowDef,
         arguments: Vec<Cell>,
+        build: Option<&str>,
     ) -> Result<rtemis_r8_run::RunEnd, PrepareError> {
         let runs = PathBuf::from(place.file("own"));
+        let name = format!("global::{}", def.name);
         let call = WorkflowCall {
-            name: rtemis_r8::name::QualifiedName::parse("global::own").expect("a name"),
+            name: rtemis_r8::name::QualifiedName::parse(&name).expect("a name"),
             def,
             arguments,
             script: None,
@@ -460,7 +464,7 @@ mod tests {
             docs: Arc::clone(&session.declarations),
             zone: None,
             rerun_all: false,
-            build: Some("1.0.0"),
+            build,
             hash_tables: true,
         };
         let mut hashes = SessionHashes::default();
@@ -521,7 +525,7 @@ mod tests {
             panic!("a file")
         };
         let arguments = vec![Cell::File(a.clone()), Cell::Text(",".into())];
-        let end = ran_as(&session, &place, &def, arguments).expect("a plan");
+        let end = ran_as(&session, &place, &def, arguments, Some("1.0.0")).expect("a plan");
         let Value::Table(made) = value_of(end.result.expect("a value")) else {
             panic!("a table")
         };
@@ -618,7 +622,7 @@ mod tests {
         };
         let run = || {
             let arguments = vec![Cell::File(a.clone())];
-            let end = ran_as(&session, &place, &def, arguments).expect("a plan");
+            let end = ran_as(&session, &place, &def, arguments, Some("1.0.0")).expect("a plan");
             assert!(end.result.is_ok());
             end.record
         };
@@ -637,6 +641,139 @@ mod tests {
         assert_eq!(is_hashed, [true, true, false, false]);
         assert_ne!(own[0], own[1]);
         assert_eq!(of(&run()), own);
+    }
+
+    /// A step writes a table to a file of the run, which the next run takes without computing
+    /// the table. Another build, another table, and a file that has gone write it again, each
+    /// with its reason. A build without an identity writes in each run.
+    #[test]
+    fn a_table_is_written_once() {
+        let place = Folder::new("workflow-write");
+        let text = "workflow kept(a: File) -> File {\n\
+                    labs = read_table(a)\n\
+                    high = filter(labs, crp > 5)\n\
+                    high |> write_table(output_file(\"high.csv\"), descriptor = true)\n}\n\
+                    x = kept(@a)\nx = kept(@a)";
+        let (session, sink, end) = ran_in(&place, "id,crp\n1,4\n2,12\n", text);
+        end.unwrap_or_else(|f| panic!("{:?}", f.error));
+        let said = sink.told.text();
+        assert_eq!(said.matches("`result`: completed in ").count(), 2, "{said}");
+        assert!(
+            sink.asked.is_empty() && !said.contains("runs again"),
+            "{said}"
+        );
+
+        let def = session.workflow("kept").expect("declared").held.def();
+        let own = |def: &WorkflowDef, build: &str| {
+            let mut hashes = SessionHashes::default();
+            let path = place.file("a.csv");
+            let read = read_file(&path, Path::new(""), &[], &mut hashes, &mut |_| {});
+            let file = Cell::File(Arc::new(read.expect("a file").0));
+            let arguments = vec![file];
+            let end = ran_as(&session, &place, def, arguments, Some(build)).expect("a plan");
+            let Ok(RunValue::One(Cell::File(x))) = &end.result else {
+                panic!("{:?}", end.result)
+            };
+            let steps = end.record.steps.iter();
+            let states: Vec<_> = steps.map(|s| s.status.clone()).collect();
+            (x.clone(), states, end.record.steps[2].rerun_reason.clone())
+        };
+        use StepStatus::{Completed, NotComputed, Reused};
+        let ran = vec![Completed, Completed, Completed];
+        let taken = (vec![NotComputed, NotComputed, Reused], None);
+        let (file, states, reason) = own(def, "1");
+        assert_eq!((states, reason), (ran.clone(), None));
+        let path = PathBuf::from(file.path().expect("a path"));
+        assert_eq!(fs::read_to_string(&path).expect("a file"), "id,crp\n2,12\n");
+        assert!(
+            fs::metadata(&path)
+                .expect("a file")
+                .permissions()
+                .readonly()
+        );
+        assert_eq!(&*file.secondary_files()[0].0, ".r8h");
+        let (again, states, reason) = own(def, "1");
+        assert_eq!((states, reason), taken);
+        assert_eq!(again.path(), file.path());
+
+        let names = |name: &str| Names(vec![name.into()]);
+        let (_, states, reason) = own(def, "2");
+        assert_eq!((states, reason), (ran.clone(), Some(RerunReason::Build)));
+        // The step before the write reads the file, whose contents changed at its path.
+        fs::write(place.file("a.csv"), "id,crp\n1,4\n2,14\n").expect("a file");
+        let input = RerunReason::Input {
+            names: names("high"),
+        };
+        let (file, states, reason) = own(def, "2");
+        assert_eq!((states, reason), (ran.clone(), Some(input)));
+        let mut other = def.clone();
+        let StepValue::Always(Action::Call(call)) = &mut other.steps[2].value else {
+            panic!("a call")
+        };
+        call.args.retain(|(n, _)| &**n != "descriptor");
+        let call = RerunReason::Call {
+            names: names("write_table"),
+        };
+        let (_, states, reason) = own(&other, "2");
+        assert_eq!((states, reason), (ran.clone(), Some(call)));
+        let beside = format!("{}.r8h", file.path().expect("a path"));
+        assert_eq!((own(def, "2").1), taken.0);
+        fs::remove_file(beside).expect("the file goes");
+        let (_, states, reason) = own(def, "2");
+        assert_eq!((states, reason), (ran, Some(RerunReason::Result)));
+    }
+
+    /// A step refuses to write a sensitive column with the words of the function, and writes a
+    /// table without one. A write to a path of its own, which another host states, is refused
+    /// before the run.
+    #[test]
+    fn a_write_of_a_sensitive_column_is_refused() {
+        let place = Folder::new("workflow-write-refused");
+        let of = |table: &str| {
+            format!(
+                "workflow marked(a: File) -> File {{\n\
+                 labs = read_table(a)\n\
+                 own = set(labs, sensitive = {{id: true}})\n\
+                 open = drop(own, id)\n\
+                 write_table({table}, output_file(\"b.csv\"))\n}}\nx = marked(@a)"
+            )
+        };
+        let csv = "id,crp\n1,4\n";
+        let (_, _, end) = ran_in(&place, csv, &of("own"));
+        let failed = end.expect_err("a sensitive column").error;
+        assert_eq!(failed.code, "columns_sensitive");
+        let detail = failed.detail.as_deref().unwrap_or_default();
+        assert!(
+            detail.contains("The step `result` calls `write_table()`."),
+            "{detail}"
+        );
+        let (session, _, end) = ran_in(&place, csv, &of("open"));
+        end.unwrap_or_else(|f| panic!("{:?}", f.error));
+
+        let mut def = session
+            .workflow("marked")
+            .expect("declared")
+            .held
+            .def()
+            .clone();
+        let StepValue::Always(Action::Call(call)) = &mut def.steps[3].value else {
+            panic!("a call")
+        };
+        let Some(Argument::Constant(Constant::Value { value, .. })) = call
+            .args
+            .iter_mut()
+            .find(|(n, _)| &**n == "file")
+            .map(|(_, a)| a)
+        else {
+            panic!("a name")
+        };
+        *value = Literal::Character("/data/study/b.csv".into());
+        let Some(Value::File(a)) = session.get("x") else {
+            panic!("a file")
+        };
+        let error = ran_as(&session, &place, &def, vec![Cell::File(a.clone())], None);
+        let error = RunError::Plan(error.expect_err("a path")).diagnostic(SYNTAX);
+        assert_eq!(error.code, "step_unsupported", "{error:?}");
     }
 
     /// The refusal of a function ends the run with the function's own words and the step. A
@@ -691,7 +828,7 @@ mod tests {
             panic!("a file")
         };
         let arguments = vec![Cell::File(a.clone()), Cell::Logical(false)];
-        let error = ran_as(&session, &place, &def, arguments).expect_err("no table");
+        let error = ran_as(&session, &place, &def, arguments, Some("1.0.0")).expect_err("no table");
         let error = RunError::Plan(error).diagnostic(SYNTAX);
         assert_eq!(error.code, "step_value_absent", "{error:?}");
     }

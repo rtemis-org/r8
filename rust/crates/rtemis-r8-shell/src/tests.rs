@@ -239,7 +239,7 @@ fn refused_again(typed: &str, at: SourceSpan, hint: &str, session: &Session) -> 
         // A name, a mark, a part of a date's format, a file, and a write of a file, which stays unwritten.
         if name
             .chars()
-            .all(|c| c.is_alphanumeric() || "_@=|>%".contains(c))
+            .all(|c| c.is_alphanumeric() || "_@=|>%{".contains(c))
             || piece.ends_with(".r8h")
             || piece.contains("write_table")
         {
@@ -262,12 +262,17 @@ fn refused_again(typed: &str, at: SourceSpan, hint: &str, session: &Session) -> 
         let before = named
             .and_then(|n| before.strip_suffix(&*n))
             .unwrap_or(before);
+        // A part that the text lacks before the mark: the type of a parameter, after its name,
+        // or that of a result.
+        let parameter = piece.split_once(": ").map_or("", |(n, _)| n);
+        let lacks = before.strip_suffix(parameter).unwrap_or(before);
         let table = typed.split(" |> ").next().unwrap_or(typed);
         let condition = piece.split_once(" || ").or(piece.split_once(" && "));
         let condition = condition.map_or(piece, |(c, _)| c);
         let lines = [
             piece.to_string(),
             format!("{before}{piece}{}", &typed[end..]),
+            format!("{lacks}{piece} {}", &typed[start..]),
             // A name that the text takes in its backticks, or a condition that
             // goes on. A text that neither changes ran before.
             match typed.contains(piece) {
@@ -465,7 +470,12 @@ fn on_one_line(text: &str) -> String {
 #[test]
 fn the_examples_are_formatted() {
     for example in examples() {
-        assert_eq!(on_one_line(&format(example).expect(example)), example);
+        let formatted = format(example).expect(example);
+        // An example of several lines, such as a workflow, stands as the formatter lays it out.
+        match example.contains('\n') {
+            true => assert_eq!(formatted.trim_end(), example),
+            false => assert_eq!(on_one_line(&formatted), example),
+        }
         // The head of a cell holds no statement.
         for s in &rtemis_r8_lang::statements(example) {
             let warnings = Session::following().follow(s, example).warnings;

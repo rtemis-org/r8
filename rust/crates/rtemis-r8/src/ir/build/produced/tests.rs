@@ -117,7 +117,7 @@ fn the_rule_of_a_result_is_that_of_r8s_own_verb() {
     assert_eq!(rule("R8::update"), ResultRule::SameAsX);
     assert_eq!(rule("R8::set_types"), ResultRule::Declared);
     assert_eq!(rule("R8::read_table"), ResultRule::Read);
-    assert_eq!(rule("R8::write_table"), ResultRule::Declared);
+    assert_eq!(rule("R8::write_table"), ResultRule::Written);
     assert_eq!(rule("R8::to_raven"), ResultRule::AsRaven);
     assert_eq!(rule("R8::join"), ResultRule::Declared);
     assert_eq!(rule("demo::filter"), ResultRule::Declared);

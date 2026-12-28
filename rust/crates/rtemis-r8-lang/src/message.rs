@@ -509,6 +509,21 @@ fn fault(kind: &K) -> Fault {
     let name = |n: &str| Part::Name(n.to_string());
     match kind {
         K::Expression(_) => unreachable!("the core words an expression"),
+        // The part that the declaration lacks says more than the text found in its place.
+        K::Unexpected {
+            expected: ExpectedPart::TypeOfResult,
+            ..
+        } => must("a workflow", "must state", "the type of its result").hint(phrase([
+            Words("write "),
+            Token("-> File"),
+            Words(" before "),
+            Token("{"),
+        ])),
+        K::Unexpected {
+            expected: ExpectedPart::TypeOfParameter,
+            ..
+        } => must("a parameter", "must state", "its type")
+            .hint(phrase([Words("write "), Token("reads: File")])),
         K::Unexpected { expected, found } => {
             must("the text", "must go on with", expectation(*expected)).found(found)
         }
@@ -703,16 +718,9 @@ fn expectation(e: ExpectedPart) -> Phrase {
             Words("the name and the type of a parameter, such as "),
             Token("reads: File"),
         ]),
-        ExpectedPart::TypeOfParameter => phrase([
-            Token(":"),
-            Words(" and the type of the parameter, such as "),
-            Token("reads: File"),
-        ]),
-        ExpectedPart::TypeOfResult => phrase([
-            Token("->"),
-            Words(" and the type of the result, such as "),
-            Token("-> File"),
-        ]),
+        ExpectedPart::TypeOfParameter | ExpectedPart::TypeOfResult => {
+            unreachable!("a sentence of its own")
+        }
         ExpectedPart::StepsOfWorkflow => {
             phrase([Token("{"), Words(" and the steps of the workflow")])
         }

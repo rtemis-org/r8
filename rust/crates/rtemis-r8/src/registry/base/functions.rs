@@ -905,7 +905,7 @@ fn files(own: &mut Own) {
         "Writes a table to a CSV, TSV, or Parquet file, and gives the path.",
         write_table,
         Some(string()),
-        ResultRule::Declared,
+        ResultRule::Written,
     );
     // R's body takes a path with names or of a class, such as `fs_path`.
     for name in ["read_table", "write_table"] {

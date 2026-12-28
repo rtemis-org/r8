@@ -32,7 +32,7 @@ use crate::layout::declaration_line::callable_line;
 use crate::name::{Name, QualifiedName};
 use crate::problem::{Notation, Syntax};
 use crate::record::RecordError;
-use crate::registry::Registry;
+use crate::registry::{Registry, names_an_output};
 use crate::rules::text::text_in;
 use crate::rules::{NoLookup, TypeLookup, reads};
 use crate::text::{Line, Role, Span, Text};
@@ -535,10 +535,16 @@ impl<'a> Reader<'a> {
             return None;
         }
         let function = function.to_string();
-        let text = self.s.call(&call(&function, &[(param, constant_call(c)?)]));
+        let mut constant = constant_call(c)?;
+        if names_an_output(&function, param) {
+            constant = call("R8::output_file", &[("", constant)]);
+        }
+        let text = self.s.call(&call(&function, &[(param, constant)]));
         let name = self.s.function(&function);
-        let start = format!("{}({param} = ", name.strip_suffix("()")?);
+        let start = format!("{}(", name.strip_suffix("()")?);
         let text = text.strip_prefix(&start)?.strip_suffix(')')?;
+        // The text of some calls leaves the parameter's name out.
+        let text = text.strip_prefix(&format!("{param} = ")).unwrap_or(text);
         Some(cut(text, CONSTANT_WIDTH, false))
     }
 

@@ -1556,7 +1556,8 @@ pub(crate) fn write_groups<W: Write + Send>(
     let props = WriterProperties::builder()
         .set_compression(Compression::SNAPPY)
         .set_max_row_group_row_count(Some(of_group))
-        .set_created_by(format!("rtemis-r8-io {}", env!("CARGO_PKG_VERSION")))
+        // Without the version, so that equal tables give equal bytes in every version.
+        .set_created_by("rtemis-r8-io".to_string())
         .set_key_value_metadata((!keys.is_empty()).then(|| {
             keys.iter()
                 .map(|(k, v)| KeyValue::new(k.to_string(), v.to_string()))

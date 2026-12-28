@@ -131,6 +131,48 @@ fn a_changed_script_needs_an_answer_or_the_option() {
     }
 }
 
+/// No function of tables reads the zone of the user: a clock time without a zone stays one, and
+/// the zone of an instant comes from the call or the text alone. So two users in two zones get
+/// one table, and the key of a step need not state the zone.
+#[test]
+fn a_table_does_not_depend_on_the_zone_of_the_user() {
+    let directory = std::env::temp_dir().join(format!("r8-zones-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let cells = "id,at,sent\n1,2026-03-08 02:30,2026-03-08 02:30Z\n2,2026-07-01 23:30,2026-07-01 23:30+02:00\n";
+    std::fs::write(directory.join("visits.csv"), cells).expect("a file");
+    let script = r#"
+workflow late(a: File) -> File {
+  visits = read_table(a)
+  added = set(visits, {
+    civil: parse_civil_datetime("2026-03-08 02:30"),
+    instant: parse_instant("2026-03-08 02:30Z"),
+    in_oslo: parse_instant("2026-07-01 23:30", time_zone = "Europe/Oslo")
+  })
+  after = filter(added, at >= civil && sent >= instant)
+  write_table(after, output_file("late.csv"), descriptor = true)
+}
+x = late(File("visits.csv"))
+"#;
+    let run = |zone: &str| {
+        let mut r8 = Command::new(env!("CARGO_BIN_EXE_r8"));
+        r8.current_dir(&directory).env("TZ", zone);
+        r8.env("R8_DATA_DIR", directory.join("data"));
+        let runs = directory.join(zone.rsplit('/').next().expect("a name"));
+        r8.arg("--runs-dir").arg(&runs);
+        let out = given(&mut r8, script);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        let folders = std::fs::read_dir(&runs).expect("a run");
+        let paths = folders.map(|e| e.expect("a folder").path().join("04-result/work/late.csv"));
+        let path = paths.into_iter().find(|p| p.exists()).expect("a file");
+        let descriptor = std::fs::read(path.with_extension("csv.r8h")).expect("a descriptor");
+        (std::fs::read_to_string(path).expect("a table"), descriptor)
+    };
+    let own = run("America/New_York");
+    assert_eq!(own.0.lines().count(), 3, "{}", own.0);
+    assert_eq!(run("Asia/Tokyo"), own);
+    std::fs::remove_dir_all(&directory).expect("the directory");
+}
+
 /// The programs of a workflow start only after an answer or under `--allow-programs`, and the
 /// options stand in any order before the file.
 #[cfg(unix)]

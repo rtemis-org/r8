@@ -2,14 +2,15 @@
 //! computation over the core's tables.
 
 use std::collections::HashSet;
+use std::path::Path;
 use std::sync::Arc;
 
 use rtemis_r8::Error;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::tables::select_items_problem;
 use rtemis_r8::ir::{
-    Action, Argument, Callee, Constant, Double, FieldPath, FieldType, Literal, Logic, ParamDef,
-    StepCall,
+    Action, Argument, Callee, Constant, Double, FieldPath, FieldType, Literal, Logic, Output,
+    ParamDef, StepCall, written_table,
 };
 use rtemis_r8::rules::ItemsMissing;
 use rtemis_r8::rules::TypeLookup;
@@ -17,10 +18,11 @@ use rtemis_r8::rules::calc::selection_of_items;
 use rtemis_r8::rules::each::SelectItem;
 use rtemis_r8::table::owned::{ArrayValue, Notes, OwnedView, Settings, Table, Worded};
 use rtemis_r8::value::Cell;
+use rtemis_r8_io::write_table;
 
 use crate::tables::{
     Entries, MadeTable, TABLE_FUNCTIONS, TableArguments, compute, constant_of_cell, read_cells,
-    with_summaries,
+    with_summaries, write_options,
 };
 use crate::values::{Given, Values};
 
@@ -32,6 +34,56 @@ pub(crate) fn table_function(callee: &Callee) -> Option<&'static str> {
     let is_own = q.namespace.as_str() == "R8";
     let mut all = TABLE_FUNCTIONS.into_iter().filter(|_| is_own);
     all.find(|f| *f == q.name.as_str())
+}
+
+/// The function whose step writes the table that it reads to a file, which the step gives.
+pub(crate) const WRITE_TABLE: &str = "write_table";
+
+/// Whether `call` is one of r8's own `write_table()`.
+pub(crate) fn is_write(call: &StepCall) -> bool {
+    matches!(&call.callee, Callee::Function(q)
+        if q.namespace.as_str() == "R8" && q.name.as_str() == WRITE_TABLE)
+}
+
+/// `(call, values) -> file`: the file that `call`, one of `write_table()`, writes, by its name
+/// in the folder of the step. `None` where the name is no constant, or holds a folder.
+pub(crate) fn output_of(call: &StepCall, values: &Values) -> Option<Output> {
+    let argument = |name: &str| {
+        let (_, a) = call.args.iter().find(|(n, _)| **n == *name)?;
+        match a {
+            Argument::Constant(Constant::Value { value, .. }) => Some(value.clone()),
+            Argument::Source(path) if name != "file" => match values.read(path).given {
+                Given::One(cell) => Some(literal(&cell)),
+                _ => None,
+            },
+            _ => None,
+        }
+    };
+    let Some(Literal::Character(name)) = argument("file") else {
+        return None;
+    };
+    let format = match argument("format") {
+        Some(Literal::Character(f)) => Some(f),
+        _ => None,
+    };
+    let is_described = argument("descriptor") == Some(Literal::Logical(true));
+    written_table(&name, format.as_deref(), is_described)
+}
+
+/// `(call, values, declarations, path) -> messages`: writes the table that `call`, one of
+/// `write_table()`, reads to the file `path`.
+pub(crate) fn write_to(
+    call: &StepCall,
+    values: &Values,
+    docs: &Snapshot,
+    path: &Path,
+) -> Result<Notes, Error> {
+    let a = StepArguments::of(WRITE_TABLE, call, values, docs, &mut Vec::new())?;
+    let notes = write_table(a.table("x"), path, &write_options(&a))?;
+    Ok(match a.integer("verbosity") {
+        Some(0) => Notes::default(),
+        _ => notes,
+    })
 }
 
 /// The arguments of `call` that read a parameter or a step, each its name and what it reads.

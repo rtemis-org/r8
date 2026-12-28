@@ -36,7 +36,9 @@ use rtemis_r8::value::{Cell, Refused};
 use rtemis_r8_io::KeptHashes;
 use rtemis_r8_io::records::FileState;
 
-use crate::calls::{action_reads, sources, table_function, table_of};
+use crate::calls::{
+    WRITE_TABLE, action_reads, is_write, output_of, sources, table_function, table_of,
+};
 use crate::environment::Environment;
 use crate::folder::RunFolder;
 use crate::prepare::{
@@ -48,7 +50,7 @@ use crate::rerun::{RerunStep, earlier_run, rerun_reason};
 use crate::run::Stop;
 use crate::signals::{self, SignalHold};
 use crate::step::{
-    LOOK, StepFailure, StepJob, StepRunner, blank, now, recorded, recorded_arguments,
+    LOOK, StepFailure, StepJob, StepRunner, WriteJob, blank, now, recorded, recorded_arguments,
     recorded_sources, run_arguments,
 };
 use crate::values::{Given, Held, Side, Values};
@@ -384,6 +386,7 @@ impl PreparedRun<'_> {
             name: folder.name(),
             status: RunStatus::Running,
             r8_version: env!("CARGO_PKG_VERSION").to_string(),
+            r8_build: call.build.map(str::to_string),
             settings: ByName(self.settings.clone()),
             started,
             ended: None,
@@ -511,6 +514,8 @@ impl Work {
                 plan.compute_steps(&runner, steps, &names, reads, &mut records, &tell)?;
                 let reads = plan.values.reads_now(&step.value, &*call.docs);
                 plan.compute_steps(&runner, steps, &names, reads, &mut records, &tell)?;
+                let reads = plan.reads_of_write(&step.value);
+                plan.compute_steps(&runner, steps, &names, reads, &mut records, &tell)?;
                 let start = |reason| {
                     tell(Event::StepStarted {
                         step: step.name.clone(),
@@ -518,7 +523,8 @@ impl Work {
                         reason,
                     });
                 };
-                let (record, end) = plan.run_step(&runner, position, step, &names, &why, &start);
+                let (record, end) =
+                    plan.run_step(&runner, position, step, &names, &why, &start, &tell);
                 // A step that a later one may still have computed has not ended.
                 if record.status != StepStatus::NotComputed {
                     tell(Event::StepEnded(Box::new(record.clone())));
@@ -582,6 +588,23 @@ fn declared_reads(value: &StepValue) -> HashSet<String> {
 }
 
 impl<'a> Preparing<'_, 'a> {
+    /// The steps whose tables `value` writes to a file, by their names; none where the run takes
+    /// the file of an earlier run, which needs no table. A refusal of the plan is that of
+    /// [`Preparing::run_step()`].
+    fn reads_of_write(&mut self, value: &'a StepValue) -> HashSet<String> {
+        let side = self.values.side(value, &*self.call.docs);
+        let Ok(Side::Action(action @ Action::Call(call))) = side else {
+            return HashSet::new();
+        };
+        if !is_write(call) {
+            return HashSet::new();
+        }
+        match until_halt(|| self.step(value)) {
+            Some(Ok((_, _, StepPlan::Write(_)))) => action_reads(action),
+            _ => HashSet::new(),
+        }
+    }
+
     /// `(steps, names, records) -> nothing`: computes the steps of `wanted` that call a function
     /// and are not computed yet, each after those that it reads. The record of each goes into
     /// `records`, and its events to `tell`.
@@ -722,12 +745,7 @@ impl<'a> Preparing<'_, 'a> {
                 is_started: true,
             }));
         }
-        if notes != Notes::default() {
-            tell(Event::StepNoted {
-                step: name.clone(),
-                notes: Box::new(notes),
-            });
-        }
+        noted(name, notes, tell);
         let is_sensitive = |path| self.values.read(path).sensitive;
         Ok(Held {
             sensitive: paths().any(is_sensitive) || !table.sensitive_columns().is_empty(),
@@ -738,9 +756,11 @@ impl<'a> Preparing<'_, 'a> {
     }
 
     /// `(step, start) -> (record, end)`: gives a step whose inputs are known its value: that of
-    /// an earlier run, that of an earlier step, or that of its programs, before which `start`
-    /// is called with the reason that `why` gives. A step that calls a function waits for
+    /// an earlier run, that of an earlier step, that of its programs, or the file of the table
+    /// that it writes. `start` is called with the reason that `why` gives before the programs
+    /// or the write, whose messages go to `tell`. A step that calls a function waits for
     /// [`Preparing::compute_steps()`].
+    #[allow(clippy::too_many_arguments)]
     fn run_step(
         &mut self,
         runner: &StepRunner<'_>,
@@ -749,6 +769,7 @@ impl<'a> Preparing<'_, 'a> {
         steps: &HashSet<&str>,
         why: &dyn Fn(&RerunStep<'_>) -> Option<RerunReason>,
         start: &dyn Fn(Option<RerunReason>),
+        tell: &dyn Fn(Event),
     ) -> (StepRecord, Result<(), RunError>) {
         let run = runner.folder.name();
         let name = &step.name;
@@ -789,6 +810,45 @@ impl<'a> Preparing<'_, 'a> {
                     ..new(StepStatus::NotComputed)
                 };
                 return (record, Ok(()));
+            }
+            StepPlan::Write(identity) => {
+                let side = self.values.side(&step.value, &*self.call.docs);
+                let Ok(Side::Action(Action::Call(call))) = side else {
+                    unreachable!("the plan writes the table of this side");
+                };
+                let paths = sources(call).map(|(_, path)| path);
+                let inputs = recorded_sources(paths, &self.values, steps);
+                let reason = identity.and_then(|i| {
+                    why(&RerunStep {
+                        name: name.as_str(),
+                        key: &i.key.hex(),
+                        programs: vec![WRITE_TABLE.to_string()],
+                        is_function: true,
+                        inputs: &inputs,
+                        changed: &[],
+                    })
+                });
+                start(reason.clone());
+                let output = output_of(call, &self.values).expect("a file that the plan takes");
+                let job = WriteJob {
+                    name,
+                    position,
+                    call,
+                    values: &self.values,
+                    output,
+                    identity,
+                    reason,
+                    inputs,
+                };
+                let (record, end) = runner.write(job, self.hashes);
+                match end {
+                    Ok((given, notes)) => {
+                        held.given = given;
+                        noted(name, notes, tell);
+                    }
+                    Err(failure) => return (record, Err(of_step(failure))),
+                }
+                record
             }
             StepPlan::NoProgram => {
                 let value = recorded(&held.given, held.sensitive, &[name.as_str().into()], steps);
@@ -851,6 +911,7 @@ impl<'a> Preparing<'_, 'a> {
                         name: name.as_str(),
                         key: &i.key.hex(),
                         programs: names,
+                        is_function: false,
                         inputs: &inputs,
                         changed: &changed,
                     })
@@ -880,6 +941,16 @@ impl<'a> Preparing<'_, 'a> {
         }
         self.values.set(name, held);
         (record, Ok(()))
+    }
+}
+
+/// Gives `tell` the messages of the function that the step `name` calls, where it has any.
+fn noted(name: &Name, notes: Notes, tell: &dyn Fn(Event)) {
+    if notes != Notes::default() {
+        tell(Event::StepNoted {
+            step: name.clone(),
+            notes: Box::new(notes),
+        });
     }
 }
 

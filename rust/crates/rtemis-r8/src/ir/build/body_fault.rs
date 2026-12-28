@@ -1,13 +1,16 @@
 //! The refusals of a workflow's body ([`super::body`]): what a line holds,
 //! with its code and its sentence.
 
+use std::borrow::Cow;
+
 use crate::command_line::answer;
 use crate::diagnostic::call::{CallExpr, assign, call, elided, short_name, source, suggested};
 use crate::diagnostic::call::{member, typed_function, variable};
+use crate::diagnostic::messages::string_literal;
 use crate::diagnostic::relations::{Relation, Unmatched, unmatched_received};
 use crate::diagnostic::{Received, Refusal};
 use crate::ir::decl_error::name_sentence;
-use crate::ir::program::example_program;
+use crate::ir::program::{example_program, is_file_name};
 use crate::ir::{FieldType, ProgramFault, ProgramInput};
 use crate::name::{Name, NameError, QualifiedName, nearest, nearest_clause};
 use crate::problem::{Syntax, and_list, listed_names, or_list};
@@ -144,6 +147,19 @@ pub(crate) enum PathOfFile {
     Constant { path: String, free: &'static str },
     /// A parameter that is a string.
     Param(String),
+}
+
+/// What stands in the place of the name of a file that a step writes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum NameOfFile {
+    /// A path in double quotes.
+    Path(String),
+    /// A parameter or an earlier step.
+    Source(String),
+    /// A name in `output_file()` that holds a folder or is no name.
+    Folder(String),
+    /// `output_file()` with an argument beside the name.
+    Further,
 }
 
 /// What an argument must be.
@@ -447,7 +463,7 @@ pub(crate) enum BodyFault {
         function: String,
         param: String,
         takes: Requires,
-        given: &'static str,
+        given: Cow<'static, str>,
     },
     /// A path or a string for `param` of `function`, which reads a file inside a step: `path`
     /// holds the path, or the parameter that is a string.
@@ -456,6 +472,14 @@ pub(crate) enum BodyFault {
         function: String,
         param: String,
         path: PathOfFile,
+    },
+    /// An argument of `function`, which writes a file inside a step, that does not name the
+    /// file.
+    NameOfFile {
+        at: Place,
+        function: String,
+        param: String,
+        name: NameOfFile,
     },
     /// An item without a name of the list `args` of `map`.
     ItemUnnamed { at: Place, text: String },
@@ -849,6 +873,7 @@ impl BodyFault {
             | B::ArgsOfTable { .. }
             | B::Kind { .. }
             | B::PathOfFile { .. }
+            | B::NameOfFile { .. }
             | B::ItemUnnamed { .. }
             | B::Columns { .. }
             | B::TypeUndeclared { .. } => "workflow_argument",
@@ -1075,6 +1100,53 @@ impl BodyFault {
                     s.name(param),
                     called(function, s),
                     at.text(s)
+                )
+            }
+            B::NameOfFile {
+                at,
+                function,
+                param,
+                name,
+            } => {
+                let output = |path: &str| {
+                    let name = path.rsplit(['/', '\\']).next().unwrap_or_default();
+                    let name = if is_file_name(name) {
+                        name
+                    } else {
+                        "table.csv"
+                    };
+                    let name = CallExpr::Text(name.to_string());
+                    s.call(&call("R8::output_file", &[("", name)]))
+                };
+                let own = called("R8::output_file", s);
+                let (must, given, path) = match name {
+                    NameOfFile::Path(path) => (
+                        format!("name the file by {own}"),
+                        "a path in double quotes".to_string(),
+                        &**path,
+                    ),
+                    NameOfFile::Source(name) => (
+                        format!("name the file by {own}"),
+                        format!("the value of {}", s.name(name)),
+                        "",
+                    ),
+                    NameOfFile::Folder(path) => (
+                        "hold the name of a file without its folder".to_string(),
+                        string_literal(s, path),
+                        &**path,
+                    ),
+                    NameOfFile::Further => (
+                        format!("give {own} the name of the file alone"),
+                        "further arguments".to_string(),
+                        "",
+                    ),
+                };
+                format!(
+                    "{} of {} in {} must {must}, not {given}; write `{}`, and the run keeps the file in its own folder",
+                    s.name(param),
+                    called(function, s),
+                    at.text(s),
+                    output(path)
                 )
             }
             B::ItemUnnamed { at, text } => format!(

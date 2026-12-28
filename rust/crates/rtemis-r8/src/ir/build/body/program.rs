@@ -116,7 +116,7 @@ fn program_call<C>(form: &Form<C>) -> Option<&[GivenArgument<C>]> {
 
 /// Whether `form` is a call of `output_directory()`, with its arguments, or of
 /// `output_file()`; `None` for another form.
-fn output_call<C>(form: &Form<C>) -> Option<(bool, &[GivenArgument<C>])> {
+pub(super) fn output_call<C>(form: &Form<C>) -> Option<(bool, &[GivenArgument<C>])> {
     match form {
         Form::Call {
             found: found @ (Found::OutputFile | Found::OutputDirectory),
@@ -266,7 +266,7 @@ impl<'a, C> Reader<'a, C> {
                                 takes: Requires::Words(
                                     "a file that a parameter or an earlier step gives, or a program",
                                 ),
-                                given: "a constant",
+                                given: "a constant".into(),
                             };
                             self.faults.push(&format!("{path}/stdin"), fault);
                         }
@@ -345,7 +345,7 @@ impl<'a, C> Reader<'a, C> {
                 function: t.function.clone(),
                 param: "env".to_string(),
                 takes: Requires::Words("a list of values, each with the name of a variable"),
-                given: "one value",
+                given: "one value".into(),
             };
             self.faults.push(&format!("{path}/env"), fault);
             return Vec::new();
@@ -400,7 +400,12 @@ impl<'a, C> Reader<'a, C> {
         Some(ReadResult::Several(out))
     }
 
-    fn output(&mut self, i: usize, form: &'a Form<C>, path: &str) -> Option<ReadOutput<'a, C>> {
+    pub(super) fn output(
+        &mut self,
+        i: usize,
+        form: &'a Form<C>,
+        path: &str,
+    ) -> Option<ReadOutput<'a, C>> {
         // The first phase refuses another form.
         let (is_directory, args) = output_call(form)?;
         let t = output_target(is_directory);
@@ -445,7 +450,8 @@ impl<'a, C> Reader<'a, C> {
             given: match form {
                 Form::List(..) => "a list",
                 _ => "a value of the workflow",
-            },
+            }
+            .into(),
         };
         self.faults.push(&format!("{path}/{param}"), fault);
         None

@@ -71,6 +71,13 @@ pub(crate) fn takes_a_file(q: &str, param: &str) -> bool {
     q == "R8::read_table" && param == "file"
 }
 
+/// `(function, parameter) -> whether`: whether the parameter `param` of the function `q` names a
+/// file that the function writes: `file` of `write_table`. In a step it takes `output_file()`,
+/// and the step gives the file.
+pub(crate) fn names_an_output(q: &str, param: &str) -> bool {
+    q == "R8::write_table" && param == "file"
+}
+
 /// `function -> parameters`: the parameters of R8's own function `q` whose
 /// arguments the body in the host's language reads and checks itself, where
 /// the host has forms of a value that its type states in one form, such as a
