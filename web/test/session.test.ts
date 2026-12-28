@@ -5,7 +5,7 @@
  */
 
 import assert from "node:assert/strict";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -251,6 +251,9 @@ for (const name of names) {
           });
           assert.equal(written.rows, 2);
           writeFileSync(place, "id,n,crp\nq,1,2\n");
+          // WebKit compares the time of a file in whole seconds, so the change is of a later one.
+          const later = new Date(Date.now() + 2000);
+          utimesSync(place, later, later);
           const refused = await page.evaluate(async () => {
             const file = document.querySelector<HTMLInputElement>("#disk")?.files?.[0];
             if (!file) throw new Error("no file was chosen");
