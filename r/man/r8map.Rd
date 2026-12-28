@@ -20,8 +20,9 @@ refused, naming the parameter to use.}
 \item{by}{Optional Character: The key columns of a table, by name.}
 
 \item{args}{Optional named list: The constant arguments of every call of a typed
-function over a list or a vector, by the names of its parameters other than
-the first; a map over a table writes them in \code{\link[=calc]{calc()}}.}
+function over a list or a vector, or over the columns of a table where it
+returns a vector, by the names of its parameters other than the first. For a
+function that returns one value for a column, \code{\link[=calc]{calc()}} holds them.}
 
 \item{n_threads}{Optional Integer [1, Inf): The threads that the work in Rust may
 use; \code{NULL} takes the setting \code{n_threads} (\code{\link[=r8setting]{r8setting()}}), the option
@@ -36,7 +37,8 @@ message of the calls of typed functions whose body is R code
 }
 \value{
 Of a table, a \link{Raven} of the key columns and one column for each column
-mapped, under its name; of a list or a vector, an atomic vector or a list,
+mapped, under its name, with a row for each group, or for each value that \code{f}
+gives; of a list or a vector, an atomic vector or a list,
 with the names of \code{x}.
 }
 \description{
@@ -134,6 +136,22 @@ the \code{\link[=each]{each()}} of \code{f} selects, under the column's own name
 over the tables of the groups.
 }
 
+\section{Values for each row}{
+
+Without \code{by}, an expression that gives a value for each row keeps the rows:
+\code{r8map(x, calc(each() / max(each())))}. So does a typed function whose return
+type is a vector, \code{r8map(x, center)}, called once on each whole column. The
+result has as many rows as \code{f} returns values, the same number for every
+column: a function that returns the smallest and the largest value gives two
+rows. The declared return type decides, so that a function that declares a
+vector and returns one value gives a column of one row. \code{args} holds the other
+arguments of such a function, \code{r8map(x, center, args = list(by = 2))}, and
+\code{\link[=r8select]{r8select()}} before the map chooses the columns. The result is a new table: it
+has none of the rules and descriptions of \code{x}, and its columns have a unit only
+where the expression of a \code{\link[=calc]{calc()}} infers one. A column computed from a
+sensitive column is sensitive.
+}
+
 \section{Typed functions}{
 
 A typed function of R8 (\code{\link[=new_function]{new_function()}}), with a body in R or in Rust, is
@@ -174,6 +192,14 @@ r8map(m, spread, by = "combo")
 # `calc()` takes an expression, or a function called on the columns it names.
 r8map(m, calc(median(each())), by = "combo")
 r8map(m, calc(spread(each("auc"))), by = "combo")
+# An expression or a function with a value for each row keeps the rows.
+r8map(m, calc(each() / max(each())))
+center <- new_function(
+  "center",
+  function(x = arg(type_vec(type_double()))) x - mean(x),
+  return_type = type_vec(type_double())
+)
+r8map(r8select(m, c("auc", "brier")), center)
 # A resample is the indices of its training rows; the data is a constant.
 Fold <- new_struct("Fold", fields = list(train = type_vec(type_integer())))
 folds <- list(a = Fold(train = 1:2), b = Fold(train = 3:4))

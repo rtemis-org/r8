@@ -85,30 +85,184 @@ test_that("the tables of groups are items of a list", {
   )
 })
 
-test_that("a function that returns several values is refused over columns and in calc(), naming its return type and the map over groups", {
-  twice <- declared(new_function(
-    "twice",
-    function(v = arg(type_vec(type_double()))) v * 2,
+twice <- declared(new_function(
+  "twice",
+  function(v = arg(type_vec(type_double())), by = arg(type_double(), 2)) v * by,
+  return_type = type_vec(type_double())
+))
+
+test_that("a function that returns a vector gives a column of the rows over a table", {
+  x <- Raven(v = c(1, 2, 3), w = c(4, 5, 7))
+  m <- r8map(x, twice)
+  expect_true(r8equal(m, Raven(v = c(2, 4, 6), w = c(8, 10, 14))))
+  # `args` holds the function's other arguments.
+  expect_identical(r8map(x, twice, args = list(by = 3))$w, c(12, 15, 21))
+  refuses(r8map(x, twice, args = list(times = 3)), "unknown_parameter")
+  # The rows are those of the values, the same number for each column.
+  ends <- declared(new_function(
+    "ends",
+    function(v = arg(type_vec(type_double()))) c(min(v), max(v)),
     return_type = type_vec(type_double())
   ))
-  x <- Raven(g = c("a", "a", "b"), v = c(1, 2, 3))
-  e <- refuses(r8map(x, twice), "not_mappable_function")
-  expect_match(e$received$text, "^a typed function that returns ")
-  returns <- sub("^a typed function that returns ", "", e$received$text)
+  expect_true(r8equal(r8map(x, ends), Raven(v = c(1, 3), w = c(4, 7))))
+  # The declared type decides, and the length of one value does not.
+  total <- declared(new_function(
+    "total",
+    function(v = arg(type_vec(type_double()))) sum(v),
+    return_type = type_vec(type_double())
+  ))
+  expect_true(r8equal(r8map(x, total), Raven(v = 6, w = 16)))
+  above <- declared(new_function(
+    "above",
+    function(v = arg(type_vec(type_double()))) v[v > 3],
+    return_type = type_vec(type_double())
+  ))
+  e <- refuses(r8map(x, above), "map_lengths")
   expect_match(
     conditionMessage(e),
-    "r8map(split(x, x[[key]]), f)",
+    "must return as many values for each column, not 0 for `v` and 3 for `w`.",
     fixed = TRUE
   )
-  # In calc(), the same cause is stated in the same words.
+  # A column that the function does not take is the error of its call.
+  e <- refuses(
+    r8map(Raven(v = c(1, 2), g = c("a", "b")), twice),
+    "map_item_failed"
+  )
+  expect_match(conditionMessage(e), "item 2 (`g`)", fixed = TRUE)
+  # Of no row, and of other kinds of cells.
+  expect_identical(r8map(r8filter(x, rule(v > 100)), twice)$v, double())
+  is_big <- declared(new_function(
+    "is_big",
+    function(v = arg(type_vec(type_double()))) v > 2,
+    return_type = type_vec(type_logical())
+  ))
+  expect_identical(r8map(x, is_big)$v, c(FALSE, FALSE, TRUE))
+})
+
+test_that("a map of a value for each row keeps the mark of a sensitive column", {
+  x <- r8set(
+    Raven(crp = c(1, 3), age = c(40, 60)),
+    unit = c(crp = "mg/L"),
+    sensitive = c(age = TRUE)
+  )
+  facts <- function(m) {
+    about <- r8columns(m)
+    about[["sensitive"]][match(c("crp", "age"), about[["name"]])]
+  }
+  typed <- r8map(x, twice)
+  computed <- r8map(x, calc(each() * 2))
+  for (m in list(typed, computed)) {
+    expect_identical(m$crp, c(2, 6))
+    expect_identical(facts(m), c(FALSE, TRUE))
+    expect_no_match(paste(format(m), collapse = "\n"), "120", fixed = TRUE)
+  }
+  # A function's vector has no unit of the column that it was computed from.
+  expect_true(all(is.na(r8columns(typed)[["unit"]])))
+})
+
+test_that("every map over columns keeps the mark of a sensitive column", {
+  x <- r8set(
+    Raven(crp = c(1, 3, 5), age = c(40, 60, 81), g = c("a", "a", "b")),
+    sensitive = c(age = TRUE)
+  )
+  two <- r8drop(x, "g")
+  ends <- declared(new_function(
+    "ends",
+    function(v = arg(type_vec(type_double()))) c(min(v), max(v)),
+    return_type = type_vec(type_double())
+  ))
+  total <- declared(new_function(
+    "total",
+    function(v = arg(type_vec(type_double()))) sum(v),
+    return_type = type_double()
+  ))
+  maps <- list(
+    # A function that returns a value for each row, another number of values, no
+    # value, or one value.
+    each_row = r8map(two, twice),
+    with_args = r8map(two, twice, args = list(by = 3)),
+    other_length = r8map(two, ends),
+    no_row = r8map(r8filter(two, rule(crp > 100)), twice),
+    one_value = r8map(two, total, verbosity = 0),
+    one_value_by = r8map(x, total, by = "g", verbosity = 0),
+    # An expression of a value for each row and of one value, and one that calls a
+    # function.
+    row_expression = r8map(two, calc(each() / max(each()))),
+    summary = r8map(two, calc(max(each()))),
+    summary_by = r8map(x, calc(max(each())), by = "g"),
+    call = r8map(two, calc(total(each())), verbosity = 0)
+  )
+  for (i in names(maps)) {
+    about <- r8columns(maps[[i]])
+    marks <- about[["sensitive"]][match(c("crp", "age"), about[["name"]])]
+    expect_identical(marks, c(FALSE, TRUE), info = i)
+  }
+  # A column that is computed from a sensitive one by its expression is sensitive.
+  mixed <- r8columns(r8map(two, calc(each("crp") * age)))
+  expect_true(mixed[["sensitive"]][match("crp", mixed[["name"]])])
+})
+
+test_that("an expression of calc() with a value for each row keeps the rows", {
+  x <- Raven(g = c("a", "a", "b"), v = c(1, 2, 4), w = c(5, 10, 2))
+  scaled <- r8map(x, calc(each("v", "w") / max(each("v", "w"))))
+  expect_true(r8equal(
+    scaled,
+    Raven(v = c(0.25, 0.5, 1), w = c(0.5, 1, 0.2))
+  ))
+  expect_identical(
+    names(r8map(x, calc(each("v") * 2, names = "twice"))),
+    "twice"
+  )
+  # One value for each column stays one row, and `by` one row for each group.
+  expect_identical(nrow(r8map(x, calc(max(each("v", "w"))))), 1L)
+  expect_identical(nrow(r8map(x, calc(max(each())), by = "g")), 2L)
+  # A value for each row has no group.
+  e <- refuses(
+    r8map(x, calc(each("v") * 2), by = "g"),
+    "expression_problems"
+  )
+  expect_identical(e$problems$code, "calc_summary")
+})
+
+test_that("a dry run and a plan of a map of a value for each row are those of its call", {
+  x <- Raven(v = c(1, 2, 3), w = c(4, 5, 7))
+  d <- r8dry_run(r8map(x, twice))
+  expect_match(paste(format(d), collapse = "\n"), "\\bw +\\S+ retyped")
+  d <- r8dry_run(r8map(x, calc(each() * 2)))
+  expect_identical(d$rows_after, 3L)
+  expect_s3_class(r8explain(r8map(x, twice)), "r8_plan")
+  expect_s3_class(r8explain(r8map(x, calc(each() * 2))), "r8_plan")
+  refuses(r8dry_run(r8map(x, twice, by = "v")), "by_of_columns")
+})
+
+test_that("by is refused for a function that returns a vector, naming the map over groups", {
+  x <- Raven(g = c("a", "a", "b"), v = c(1, 2, 3))
+  e <- refuses(r8map(x, twice, by = "g"), "by_of_columns")
+  suggested <- "lapply(split(r8drop(x, \"g\"), x[[\"g\"]]), r8map, f)"
+  expect_match(conditionMessage(e), suggested, fixed = TRUE)
+  # The call suggested runs as written.
+  made <- eval(str2lang(suggested), list(x = x, f = twice))
+  expect_identical(names(made[["a"]]), "v")
+  expect_identical(made[["a"]]$v, c(2, 4))
+  expect_identical(made[["b"]]$v, 6)
+  # Several keys, and a `by` that is no text.
+  x <- Raven(g = c("a", "b"), h = c("c", "d"), v = c(1, 2))
+  e <- refuses(r8map(x, twice, by = c("g", "h")), "by_of_columns")
+  expect_match(conditionMessage(e), "which `split()` gives", fixed = TRUE)
+  expect_error(r8map(x, twice, by = 1), class = "r8_error")
+})
+
+test_that("calc() refuses a function that returns several values, naming its return type and the map over groups", {
+  x <- Raven(g = c("a", "a", "b"), v = c(1, 2, 3))
   for (call in list(
+    quote(r8map(x, calc(twice(each("v"))))),
     quote(r8summarize(x, list(m = calc(twice(v))))),
     quote(r8set(x, list(m = calc(twice(v)))))
   )) {
     e <- refuses(eval(call), "expression_problems")
     m <- conditionMessage(e)
     expect_identical(e$problems$code, "rule_call_type")
-    expect_match(m, returns, fixed = TRUE)
+    expect_match(m, "vector of double", fixed = TRUE)
     expect_false(grepl("an array of", m, fixed = TRUE))
     expect_match(m, "r8map(split(x, x[[key]]), f)", fixed = TRUE)
   }

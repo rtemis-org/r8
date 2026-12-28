@@ -10,6 +10,11 @@
 //! after the column it reads, and assembles the raven of the keys and the
 //! computed columns (`super::summary_table()`), as `r8summarize()` does.
 //!
+//! An expression that gives a value for each row, such as `each() / max(each())`,
+//! computes the columns of the rows of the table, as `r8set()` computes its own, where the
+//! call names no keys. A typed function that returns a vector is called by R's
+//! `map_items()` on each column, and `r8_map_table()` makes the table of what it returns.
+//!
 //! The map's progress goes to the hook of the option `r8.progress`, and its
 //! start and end lines to R's messages (`crate::progress`). While `r8bench()`
 //! collects plans, the call's record holds the call of `r8map()`
@@ -19,14 +24,15 @@
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
+use rtemis_r8::access::ColumnFacts;
 use rtemis_r8::plan::Status;
 use rtemis_r8::plan::trace::{finish, stamp};
 
 use super::{
     CalcCall, CalcDone, CalcEntries, CallColumns, Held, KeptPlan, Mode, calc_kinds, calc_plan,
-    calc_run_traced, call_threads, dry_run_list, not_held_refusal_of, register_carried,
-    summary_dry_columns, summary_of, summary_table, texts_of, typed_functions, with_members,
-    with_threads,
+    calc_run_traced, call_threads, computed_table, dry_run_list, named_list, not_held_refusal_of,
+    register_carried, result_columns, sensitive_at, summary_dry_columns, summary_of, summary_table,
+    texts_of, typed_functions, with_members, with_threads,
 };
 use crate::progress::{Label, Progress};
 use crate::rview::{inherits, is_null, list_member};
@@ -187,6 +193,22 @@ impl Call {
             .map_err(|refused| self.with_by(refused))
     }
 
+    /// Whether each of the columns `computed` has a value for each row of the table: of a
+    /// call without keys, where the expression of the first column does.
+    fn gives_every_row(&self, computed: &CallColumns) -> bool {
+        // A typed function is mapped here where it returns one value.
+        let first = computed.logic.first().filter(|_| !self.hooked);
+        first.is_some_and(|e| {
+            self.by.is_empty()
+                && rtemis_r8::rules::calc::gives_every_row(
+                    crate::rview::RView::Whole(self.x),
+                    self.h.def(),
+                    e,
+                    &*self.h.docs,
+                )
+        })
+    }
+
     /// The map, from the frame `frame` of its call, which started at `start`,
     /// seconds on the clock: the progress hook and the lines of a long map
     /// (`Progress::of_map()`), the computed columns, and the raven of the keys
@@ -223,6 +245,7 @@ impl Call {
             None => None,
         };
         let keys = self.keys();
+        let summary = !self.gives_every_row(&computed);
         let callers = crate::typed_calls::callers();
         let (done, kept) = calc_run_traced(
             &CalcCall {
@@ -230,7 +253,7 @@ impl Call {
                 h: &self.h,
                 keys: &keys,
                 computed: &computed,
-                summary: true,
+                summary,
                 threads: self.threads(),
                 functions: &self.functions,
                 callers: &callers,
@@ -330,16 +353,17 @@ impl Call {
             Ok(c) => c,
             Err(refused) => return Ok(Err(refused)),
         };
-        let kinds = match calc_kinds(self.x, &self.h, &computed, true) {
+        let of_rows = self.gives_every_row(&computed);
+        let kinds = match calc_kinds(self.x, &self.h, &computed, !of_rows) {
             Ok(k) => k,
             Err(refused) => return Ok(Err(self.with_by(refused))),
         };
         let keys = self.keys();
         let summary = summary_of(self.x, &self.h, &keys, &computed, kinds, true);
-        let rows: Robj = if keys.is_empty() {
-            1.0.into()
-        } else {
-            ().into()
+        let rows: Robj = match keys.is_empty() {
+            true if of_rows => (self.h.rows as f64).into(),
+            true => 1.0.into(),
+            false => ().into(),
         };
         let [_, _, selections] = computed.members();
         Ok(Ok(dry_run_list(
@@ -360,7 +384,7 @@ impl Call {
             &self.h,
             &self.keys(),
             &computed,
-            true,
+            !self.gives_every_row(&computed),
             self.threads(),
             MAP,
             Some(&self.label.text()?),
@@ -429,9 +453,91 @@ fn typed_entry(f: SEXP) -> Result<std::result::Result<(CalcEntries, String, Robj
     })
 }
 
+/// Whether a map of the typed function `f` over the columns of a table gives a column for
+/// each (`rtemis_r8::rules::each::MapSignature::column()`).
+///
+/// @param f The typed function.
+/// @return Logical.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_returns_column(f: Robj) -> Result<bool> {
+    with_declaration(&f, |_, def| {
+        let sig = rtemis_r8::rules::each::map_signature(def);
+        Ok(sig.is_ok_and(|sig| sig.column().is_some()))
+    })
+}
+
+/// The columns of the dry run of the map of the typed function `f`, which returns a
+/// vector, over the columns of the table `x`: each new, from the column of its name, of the
+/// type of the values that `f` declares. The rows are those of the values, which a run
+/// alone knows.
+///
+/// @param x An R8 table.
+/// @param f The typed function.
+/// @return List: `result`, `rows_after`, and `selections`, for R's `changes_of()`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_map_table_dry_run(x: Robj, f: Robj) -> Result<Robj> {
+    let ty = with_declaration(&f, |_, def| {
+        let sig = rtemis_r8::rules::each::map_signature(def).ok();
+        let ty = sig.as_ref().and_then(|sig| sig.column());
+        Ok(ty.map(|t| rtemis_r8::ir::notation::notation(t, &rtemis_r8::problem::RSyntax)))
+    })?;
+    let h = Held::of(unsafe { x.get() }).map_err(super::fail)?;
+    let names: Vec<&str> = h.names.iter().map(|n| &**n).collect();
+    let types = vec![ty.unwrap_or_default(); names.len()];
+    let replaced = vec![true; names.len()];
+    let result = result_columns(names.clone().into(), names.into(), types.into(), replaced);
+    Ok(dry_run_list(result, ().into(), ().into()))
+}
+
+/// The raven of the vectors that a typed function returned for the columns of a table, each
+/// under the name of its column. The raven has the rows of the vectors, and no type, rule,
+/// unit, or description of the table. A column computed from a sensitive one is sensitive.
+///
+/// @param x The table mapped.
+/// @param values List: The vector returned for each column, in order.
+/// @param name Character: The typed function's qualified name.
+/// @return The raven; or the refusal, of class `r8_refused`, of vectors that differ in
+///   length (`map_lengths`), or the problems of the raven, of class `r8_problems`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_map_table(x: Robj, values: Robj, name: &str) -> Result<Robj> {
+    let h = Held::of(unsafe { x.get() }).map_err(super::fail)?;
+    let vectors: Vec<SEXP> = (0..h.names.len())
+        .map(|i| unsafe { extendr_ffi::VECTOR_ELT(values.get(), i as extendr_ffi::R_xlen_t) })
+        .collect();
+    let lengths = vectors
+        .iter()
+        .map(|v| unsafe { extendr_ffi::Rf_xlength(*v) } as u64);
+    let names: Vec<&str> = h.names.iter().map(|n| &**n).collect();
+    let lengths = names.iter().copied().zip(lengths);
+    if let Err(r) = rtemis_r8::rules::each::mapped_rows(name, lengths) {
+        return Ok(relation_refusal(&r));
+    }
+    let facts = sensitive_at(&h).map(|i| {
+        let mut of = ColumnFacts::default();
+        of.sensitive = true;
+        (names[i].to_string(), of)
+    });
+    let columns = named_list(&vectors, &names);
+    let made = computed_table(
+        columns,
+        facts.collect(),
+        Default::default(),
+        &|m| m,
+        &|_| {},
+    )?;
+    Ok(made.unwrap_or_else(|refused| refused))
+}
+
 /// The checked signature of the typed function `f` of a map over the items
-/// of `x`, a list or an atomic vector, or its refusal, in this order: a `by`
-/// that is not `NULL` (`by_of_items`); the option `r8.math` and `n_threads`
+/// of `x`, a list or an atomic vector, or over the columns of a table, each of which `f`
+/// gives as a vector, or its refusal, in this order: a `by`
+/// that is not `NULL` (`by_of_items`, `by_of_columns`); a table that is out of date or damaged; the option `r8.math` and `n_threads`
 /// (`super::call_threads()`); a function that the map cannot call
 /// (`not_mappable_function`, `rtemis_r8::rules::each::map_signature()`), of
 /// the declaration that `with_declaration()` finds; `args` that is not a
@@ -442,7 +548,7 @@ fn typed_entry(f: SEXP) -> Result<std::result::Result<(CalcEntries, String, Robj
 /// orders them; and a constant that the type of its parameter does not take,
 /// checked also where `x` holds no item.
 ///
-/// @param x The list or the atomic vector.
+/// @param x The list, the atomic vector, or the table.
 /// @param f The typed function.
 /// @param by The argument `by`.
 /// @param n_threads The argument `n_threads`.
@@ -463,10 +569,23 @@ fn r8_map_signature(x: Robj, f: Robj, by: Robj, n_threads: Robj, args: Robj) -> 
     use rtemis_r8::rules::each::{items_arguments, map_signature};
     let received = |x: &Robj| crate::diagnostic::received_of(unsafe { x.get() });
     if !by.is_null() {
-        let r = Relation::ByOfItems {
-            received: received(&x),
+        let r = match inherits(unsafe { x.get() }, "r8_table") {
+            true => Relation::ByOfColumns {
+                function: with_declaration(&f, |name, _| Ok(name))?,
+                keys: crate::traits::strings_given(unsafe { by.get() }).unwrap_or_default(),
+                received: received(&by),
+            },
+            false => Relation::ByOfItems {
+                received: received(&x),
+            },
         };
         return Ok(relation_refusal(&r));
+    }
+    // A table that its functions refuse is refused before the calls of `f`.
+    if inherits(unsafe { x.get() }, "r8_table")
+        && let Err(e) = Held::from_value(unsafe { x.get() })
+    {
+        return Ok(not_held_refusal_of(e, "x", unsafe { x.get() }));
     }
     if let Err(refused) = call_threads(unsafe { n_threads.get() })? {
         return Ok(refused);
@@ -516,6 +635,9 @@ fn r8_map_signature(x: Robj, f: Robj, by: Robj, n_threads: Robj, args: Robj) -> 
 extendr_module! {
     mod map;
     fn r8_map_signature;
+    fn r8_map_table;
+    fn r8_map_table_dry_run;
+    fn r8_returns_column;
 }
 
 /// The call of `map_columns()` of the checked arguments `argv`, `n` of them in

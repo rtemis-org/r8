@@ -546,6 +546,24 @@ pub enum Relation {
         /// `x`, as the host describes it.
         received: Received,
     },
+    /// `by` for a map over a table's columns of a function that returns a column.
+    ByOfColumns {
+        /// The typed function, by its qualified name.
+        function: String,
+        /// The key columns.
+        keys: Vec<String>,
+        /// `by`, as the host describes it.
+        received: Received,
+    },
+    /// The columns that a mapped function returned differ in length.
+    MapLengths {
+        /// The typed function, by its qualified name.
+        function: String,
+        /// The first column, and the number of the values returned for it.
+        first: (String, u64),
+        /// The first column of another number of values.
+        other: (String, u64),
+    },
     /// `columns` of a read of a `.r8d` file whose value is not a table.
     ColumnsOfNoTable {
         /// The type of the file's value, qualified.
@@ -1093,6 +1111,13 @@ fn load_or_declare(type_name: &str) -> Suggestion {
     ))
 }
 
+/// The lengths of two columns, `3 for `crp` and 2 for `age``.
+fn lengths_text(first: &(String, u64), other: &(String, u64), s: &dyn Syntax) -> String {
+    let [first, other] = [first, other]
+        .map(|(name, n)| format!("{} for {}", crate::message::group_digits(*n), s.name(name)));
+    format!("{first} and {other}")
+}
+
 impl Refusal for Relation {
     fn code(&self) -> String {
         match self {
@@ -1101,6 +1126,8 @@ impl Refusal for Relation {
             Relation::ColumnNull { .. } => "column_null",
             Relation::ByWithoutAggregate { .. } => "by_without_aggregate",
             Relation::ByOfItems { .. } => "by_of_items",
+            Relation::ByOfColumns { .. } => "by_of_columns",
+            Relation::MapLengths { .. } => "map_lengths",
             Relation::ColumnsOfNoTable { .. } => "columns_of_no_table",
             Relation::ArgsOfTable { .. } => "args_of_table",
             Relation::ArgumentUnnamed { .. } | Relation::ElementUnnamed { .. } => {
@@ -1170,6 +1197,7 @@ impl Refusal for Relation {
             | Relation::PackageNotInstalled { .. }
             | Relation::FunctionNotDocumented { .. } => PairKind::Type,
             Relation::FromImplResult { .. }
+            | Relation::MapLengths { .. }
             | Relation::PartialCmpResult { .. }
             | Relation::ReplacementType { .. }
             | Relation::TabularColumnsResult { .. }
@@ -1238,12 +1266,19 @@ impl Refusal for Relation {
             Relation::ByOfItems { .. } => {
                 "`by` groups the rows of a table, and `x` is a list or a vector.".to_string()
             }
+            Relation::ByOfColumns { function, .. } => format!(
+                "`by` must be left out for `{function}()`, which returns a vector of values."
+            ),
+            Relation::MapLengths { function, first, other } => format!(
+                "`{function}()` must return as many values for each column, not {}.",
+                lengths_text(first, other, s)
+            ),
             Relation::ColumnsOfNoTable { type_name, .. } => format!(
                 "`columns` chooses columns of a table, and `file` holds {}.",
                 super::facts::value_words(type_name)
             ),
             Relation::ArgsOfTable { .. } => {
-                "`args` holds the constant arguments of a map over the items of a list or a vector, and `x` is a table."
+                "`args` must be left out for a function that returns one value for a column of a table."
                     .to_string()
             }
             Relation::ArgumentUnnamed {
@@ -1285,7 +1320,7 @@ impl Refusal for Relation {
                     format!("`args` gives the parameter of `{function}` that takes each item.")
                 }
                 MapNeed::ScalarReturn => {
-                    format!("`{function}` returns another type than one value of a column.")
+                    format!("`{function}` returns neither one value nor a vector of values.")
                 }
             },
             Relation::TypeAndRulesNull { .. } => "`type` and `rules` are both null.".to_string(),
@@ -1565,6 +1600,10 @@ impl Refusal for Relation {
                 "a calc() entry that aggregates, such as calc(n())".to_string()
             }
             Relation::ByOfItems { .. } => "a table where `by` is given".to_string(),
+            Relation::ByOfColumns { .. } => {
+                "a function that returns one value where `by` is given".to_string()
+            }
+            Relation::MapLengths { .. } => "the same number of values for each column".to_string(),
             Relation::ColumnsOfNoTable { .. } => {
                 "a file of a table where `columns` is given".to_string()
             }
@@ -1625,7 +1664,7 @@ impl Refusal for Relation {
                     s.name(item.as_deref().unwrap_or("x"))
                 ),
                 MapNeed::ScalarReturn => {
-                    "a typed function that returns one logical, integer, double, character, date, date-time, or civil date-time value".to_string()
+                    "a typed function that returns one logical, integer, double, character, date, date-time, or civil date-time value, or a vector of them".to_string()
                 }
             },
             Relation::TypeAndRulesNull { .. } => "`type`, `rules`, or both".to_string(),
@@ -1839,6 +1878,10 @@ impl Refusal for Relation {
                 text: Some(format!("a typed function that returns {r}")),
                 ..Received::of(super::Object::Other)
             },
+            Relation::MapLengths { first, other, .. } => Received {
+                text: Some(lengths_text(first, other, s)),
+                ..Received::of(super::Object::Other)
+            },
             Relation::CallArgumentMissing { .. } => Received {
                 text: Some("none".to_string()),
                 ..Received::of(super::Object::Other)
@@ -1849,6 +1892,7 @@ impl Refusal for Relation {
             | Relation::ColumnNull { received, .. }
             | Relation::ByWithoutAggregate { received }
             | Relation::ByOfItems { received }
+            | Relation::ByOfColumns { received, .. }
             | Relation::ColumnsOfNoTable { received, .. }
             | Relation::ArgsOfTable { received }
             | Relation::ArgumentUnnamed { received, .. }
@@ -2006,6 +2050,17 @@ impl Refusal for Relation {
             )],
             Relation::ByOfItems { .. } => vec![Suggestion::words(
                 "leave out `by`, and the map calls `f` on each element",
+            )],
+            // The columns that group are not mapped, as `by` leaves them out.
+            Relation::ByOfColumns { keys, .. } => vec![Suggestion::words(match &keys[..] {
+                [key] => format!(
+                    "map over the table of each group, as `lapply(split(r8drop(x, {0}), x[[{0}]]), r8map, f)`",
+                    s.string(key)
+                ),
+                _ => "map over the table of each group, which `split()` gives".to_string(),
+            })],
+            Relation::MapLengths { .. } => vec![Suggestion::words(
+                "return one value for each cell of the column, which keeps the rows of the table",
             )],
             Relation::ArgsOfTable { .. } => vec![Suggestion::words(
                 "write each argument in the expression, as r8map(x, calc(f(each(), trim = 0.2)))",
