@@ -915,8 +915,8 @@ fn build_params(
         if is_dispatched {
             at.push(forced.len() as c_int);
         }
-        // The target is an earlier parameter with a type or of the dispatch,
-        // and is forced before this one.
+        // The target is an earlier typed or dispatched parameter, which is
+        // forced before this one.
         let columns_of = target.and_then(|t| forced_names.iter().position(|n| *n == t));
         forced_columns_of.push(columns_of);
         required.push(p.is_required());

@@ -633,6 +633,17 @@ def test_a_conversion_to_another_declared_unit_names_both_ways() -> None:
     assert 'declare `n` in "kg", or make the table' in text
 
 
+def test_set_names_the_kind_of_column_that_the_type_wants() -> None:
+    x = labs()
+    for ty, noun in [
+        (r8.type_character(), "a character vector"),
+        (r8.type_logical(), "a logical vector"),
+        (r8.type_date(), "a date vector"),
+    ]:
+        text = raised(r8.ValidationError, x.set, {"z": x["age"]}, types={"z": ty})
+        assert f"Expected: {noun}\n    Received: a double vector" in text
+
+
 def test_set_refuses_what_is_no_column() -> None:
     x = labs()
     assert '`x.set({"ratio"' in raised(TypeError, x.set, ["age"])
@@ -958,21 +969,112 @@ def test_map_keeps_the_mark_of_a_sensitive_column() -> None:
 
 
 def rank(x: Any) -> Any:
-    return x
+    """The position of each value in order, from 1."""
+    order = sorted(x)
+    return [order.index(v) + 1 for v in x]
 
 
-def test_map_refuses_what_is_no_text() -> None:
-    x = labs()
+def top(x: Any) -> Any:
+    return max(v for v in x if v is not r8.missing)
+
+
+def test_map_calls_a_function_for_each_column(messages: list[str]) -> None:
+    x = labs().select(["age", "bmi"], verbosity=0)
+    seen: list[Any] = []
+
+    def largest(v: r8.Vec[float]) -> float:
+        seen.append(v)
+        return top(v)
+
+    made = x.map(largest, return_type=r8.type_double())
+    assert_type(made, r8.Table)
+    assert [type(v) for v in seen] == [r8.Vec, r8.Vec]
+    assert made.rows == 1 and made.names == x.names
+    assert list(made["age"]) == [71.5] and list(made["bmi"]) == [31.0]
+    assert not isinstance(made, Labs)
+    ranks = x.select("age").map(rank, return_type=r8.type_vec(r8.type_integer()))
+    assert list(ranks["age"]) == [1, 3, 2]
+    group = r8.type_factor(levels=["low", "high"])
+    groups = x.map(lambda v: ["low", "high"], return_type=group, verbosity=0)
+    assert list(groups["bmi"]) == ["low", "high"]
+    # A value of a library, a function without a name, and a `Vec`.
+    means = x.map(lambda v: np.float64(len(v)), return_type=r8.type_double())
+    assert list(means["age"]) == [3.0]
+    several = r8.type_vec(r8.type_double())
+    assert list(x.map(lambda v: v[::2], return_type=several)["age"]) == [40.0, 66.0]
+    assert list(x.map(lambda v: np.array([1.5]), return_type=several)["bmi"]) == [1.5]
+    text = x.map(lambda v: "a", return_type=r8.type_character())
+    assert list(text["age"]) == ["a"]
+    none = x.map(lambda v: [], return_type=several)
+    assert none.rows == 0 and none.names == x.names
+    assert messages == []
+
+
+def test_map_refuses_what_a_function_returns() -> None:
+    x = labs().select(["age", "bmi"], verbosity=0)
+    one, several = r8.type_double(), r8.type_vec(r8.type_double())
+    for f, ty in [
+        (lambda v: r8.missing, one),
+        (lambda v: "a", one),
+        (lambda v: [1.0, 2.0], one),
+        (lambda v: None, one),
+        (lambda v: v, one),
+        (lambda v: 1.0, several),
+        (lambda v: ["a"], several),
+        (lambda v: v, r8.type_vec(r8.type_character())),
+        (lambda v: 200.0, r8.type_double(max=100)),
+        (lambda v: v[:2], r8.type_vec(r8.type_double(), max_length=1)),
+        (lambda v: [1.0, 1.0], r8.type_vec(r8.type_double(), unique=True)),
+    ]:
+        text = raised(r8.ValidationError, x.map, f, return_type=ty)
+        assert "age" in text
+    present = lambda v: [i for i in v if i is not r8.missing]
+    with pytest.raises(r8.ValidationError) as e:
+        x.map(lambda v: v, return_type=several)
+    assert "`bmi`: 1 missing value" in str(e.value)
+    assert e.value.__notes__ == ["`map()` called `f()` for the column `bmi`."]
+    text = raised(r8.ValidationError, x.map, present, return_type=several)
+    assert "3" in text and "2" in text and "bmi" in text
+
+
+def test_map_passes_the_exception_of_a_function() -> None:
+    x = labs().select(["age", "bmi"], verbosity=0)
+
+    def ratio(v: Any) -> float:
+        return 1 / (len([i for i in v if i is not r8.missing]) - 2)
+
+    with pytest.raises(ZeroDivisionError) as e:
+        x.map(ratio, return_type=r8.type_double())
+    assert e.value.__notes__ == ["`map()` called `ratio()` for the column `bmi`."]
+
+
+def test_map_gives_a_function_no_sensitive_column() -> None:
+    seen: list[Any] = []
+    x = labs().select(["age", "crp"])
+    text = raised(TypeError, x.map, seen.append, return_type=r8.type_double())
+    assert "crp" in text and "8.5" not in text and seen == []
+
+
+def test_map_needs_the_type_that_a_function_returns() -> None:
+    x = labs().select(["age", "bmi"], verbosity=0)
     for given, text in [
         (max, '`"max"`'),
         (np.mean, '`"mean"`'),
         (np.sqrt, '`"sqrt"`'),
-        (rank, 'x.set({"id": rank(x["id"])})'),
-        (range, 'x.set({"id": range(x["id"])})'),
-        (lambda v: v, 'x.set({"id": f(x["id"])})'),
+        (rank, "`x.map(rank, return_type=r8.type_double())`"),
+        (range, "`x.map(range, return_type=r8.type_double())`"),
+        (lambda v: v, "`x.map(f, return_type=r8.type_double())`"),
     ]:
         assert text in raised(TypeError, x.map, given)
+    assert "left out" in raised(TypeError, x.map, "mean", return_type=r8.type_double())
+    for ty in (float, "double", r8.type_vec(r8.type_vec(r8.type_double()))):
+        assert "return_type" in raised(TypeError, x.map, rank, return_type=ty)
     raised(TypeError, x.map, 3)
+    raised(TypeError, x.map, 3, return_type=r8.type_double())
+
+
+def test_map_refuses_a_text_that_does_not_fit() -> None:
+    x = labs()
     for given, text in [
         ("mean", '`drop(columns="id")`'),
         ("age * 2", "`|v| age * 2`"),

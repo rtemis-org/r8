@@ -17,22 +17,25 @@ use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::call::CallExpr;
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::diagnostic::messages::class_statement::{
-    ColumnsNotDict, FunctionNotText, RenamePairs, TablesNotList, VecMapItems,
+    ColumnsNotDict, FunctionNotText, RenamePairs, ReturnTypeMissing, ReturnTypeOfText,
+    TablesNotList, VecMapItems, called_for, named,
 };
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, value_refusal};
 use rtemis_r8::diagnostic::relations::{NamedArgument, arguments_unmatched};
 use rtemis_r8::ir::{Closure, FieldPath, FieldType, Logic, Operator, build};
 use rtemis_r8::memory::MemoryLimit;
-use rtemis_r8::metadata::ColumnKind;
+use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::problem::{PythonSyntax, Segment, Syntax};
 use rtemis_r8::rules::ExprPlace;
+use rtemis_r8::rules::each::mapped_rows;
 use rtemis_r8::table::correlation::Coefficient;
 use rtemis_r8::table::facts::{Fact, MARKED, Statement};
 use rtemis_r8::table::join::{
     AsOf, Bounds, How, Join, MustMatch, Ordered, Overlap, Relationship, SearchDirection,
 };
 use rtemis_r8::table::owned::{
-    ArrayValue, Assignment, ConvertOptions, Notes, OwnedColumn, Settings, Table, TableError, Values,
+    ArrayValue, Assignment, ColumnNames, ConvertOptions, Notes, OwnedColumn, Settings, Table,
+    TableError, Values,
 };
 use rtemis_r8::table::reshape::pivot::MAX_COLUMNS;
 use rtemis_r8::table::reshape::{Aggregate, Columns, Group, Pivot, RowOrder, Unpivot};
@@ -307,34 +310,114 @@ fn expression(py: Python<'_>, name: &str, text: GivenText, place: ExprPlace) -> 
     text.expression(py, name, place, |py, d| refusal(py, d, &[]))
 }
 
-/// The function that the text `f` gives `map()`, for the columns of `x`, or without a
-/// table for the items of a `Vec`. A function of Python is refused with the text or the
-/// expression to write.
-fn function(f: &Bound<'_, PyAny>, x: Option<&Table>) -> PyResult<Closure> {
-    let py = f.py();
-    if f.is_callable() {
-        let text =
-            |of: &Bound<'_, PyAny>, name| of.getattr(name).and_then(|n| n.extract::<String>());
-        let name = text(f, "__name__").unwrap_or_default();
-        let module = text(f, "__module__").or_else(|_| text(f.get_type().as_any(), "__module__"));
-        let module = module.unwrap_or_default();
-        // A class is none: `range` gives positions, and r8's the smallest and the largest.
-        let is_library = !f.is_instance_of::<PyType>()
-            && ["builtins", "math", "statistics", "numpy"].contains(&&*module);
-        let column = x.map(|x| {
-            let hidden = x.sensitive_columns();
-            let mut names = x.names().iter();
-            let shown = names.find(|n| hidden.iter().all(|(h, _)| h != n));
-            shown.unwrap_or("age").to_string()
-        });
-        let refused = FunctionNotText::of(name, is_library, column);
-        return Err(raised::<PyTypeError>(py, &refused));
-    }
-    let place = match x {
-        Some(_) => ExprPlace::Calculation,
-        None => ExprPlace::Arrays,
+/// The name of the function `f` of Python, `""` for an object without one.
+fn name_of(f: &Bound<'_, PyAny>) -> String {
+    let name = f.getattr("__name__").and_then(|n| n.extract());
+    name.unwrap_or_default()
+}
+
+/// The refusal of the function `f` of Python where `map()` takes a text, with the text or
+/// the expression to write.
+fn not_text(f: &Bound<'_, PyAny>) -> FunctionNotText {
+    let module = |of: &Bound<'_, PyAny>| {
+        let module = of.getattr("__module__");
+        module.and_then(|m| m.extract::<String>())
     };
+    let module = module(f).or_else(|_| module(f.get_type().as_any()));
+    let module = module.unwrap_or_default();
+    // A class is none: `range` gives positions, and r8's the smallest and the largest.
+    let is_library = !f.is_instance_of::<PyType>()
+        && ["builtins", "math", "statistics", "numpy"].contains(&&*module);
+    FunctionNotText::of(name_of(f), is_library)
+}
+
+/// The function that the text `f` gives `map()`, read as `place` reads it.
+fn function(f: &Bound<'_, PyAny>, place: ExprPlace) -> PyResult<Closure> {
+    let py = f.py();
     text_given("f", f)?.function(py, "f", place, |py, d| refusal(py, d, &[]))
+}
+
+/// The map of the function `f` of Python over the columns of the table `x`, whose value
+/// is `held`: `f` is called once for each column, in their order, with its `Vec`, and
+/// returns a value of the type `returns`, or for a `type_vec()` the values of one, as many
+/// for each column. The result is a raven, as that of a text is.
+///
+/// No column is given to `f` where one is sensitive, since what `f` returns has no mark.
+/// An exception of `f`, and the refusal of a value that it returns, take a note of the
+/// column.
+fn map_function(
+    held: &Bound<'_, PyAny>,
+    x: &Table,
+    f: &Bound<'_, PyAny>,
+    returns: &Bound<'_, PyAny>,
+    settings: &Settings,
+) -> PyResult<Done> {
+    let py = f.py();
+    let ty = declared_type(returns);
+    // The cells of a factor are one value of its type.
+    let is_vector =
+        |t: &FieldType| matches!(t, FieldType::Vec { .. }) || t.factor_parts().is_some();
+    let is_several = ty.as_ref().is_some_and(is_vector);
+    let ty = ty.map(|ty| match is_several {
+        true => ty,
+        false => FieldType::Vec {
+            element: Box::new(ty),
+            min_length: None,
+            max_length: None,
+            unique: false,
+        },
+    });
+    let ty = ty.filter(|t| match t {
+        FieldType::Vec { element, .. } => ColumnKind::of(element).is_some(),
+        _ => true,
+    });
+    let ty = ty.ok_or_else(|| wrong("return_type", Takes::ColumnType, returns))?;
+    if let Some((hidden, _)) = x.sensitive_columns().first() {
+        // The refusal of reading the column.
+        held.get_item(hidden)?;
+    }
+    let raven = |rows| {
+        let none = ColumnNames::from_iter([""; 0]);
+        let facts = Arc::new(TableMetadata::empty(0));
+        Table::new(rows, Arc::new(none), Vec::new(), facts)
+    };
+    let (name, none) = (name_of(f), raven(0).map_err(|e| failed(py, &e))?);
+    let (mut columns, mut changed) = (Vec::new(), Vec::new());
+    for column in x.names().iter() {
+        let given = held.get_item(column)?;
+        let cells = || {
+            let made = f.call1((given,))?;
+            let made = match is_several {
+                true => made,
+                false => PyList::new(py, [made])?.into_any(),
+            };
+            cells_of(&none, column, &made, Some(&ty), &ConvertOptions::default())
+        };
+        let (cells, changes) = cells().inspect_err(|e| {
+            let note = called_for(&name, column, &PythonSyntax);
+            // An exception that takes no note is raised without it.
+            let _ = e.value(py).call_method1("add_note", (note,));
+        })?;
+        changed.extend(changes);
+        columns.push((column, cells));
+    }
+    let lengths = columns.iter().map(|(name, c)| (*name, c.len() as u64));
+    let rows = mapped_rows(named(&name), lengths)
+        .map_err(|r| refusal(py, &Diagnostic::refusal(&*r, &PythonSyntax), &[]))?;
+    let made = raven(rows as usize).map_err(|e| failed(py, &e))?;
+    let columns: Vec<_> = (columns.iter())
+        .map(|(column, cells)| Assignment {
+            column,
+            values: Values::Cells(cells),
+            ty: None,
+        })
+        .collect();
+    let options = &ConvertOptions::default();
+    let done = py.detach(|| made.assign_with_options(&columns, &[], &[], options, settings));
+    Ok(done.map(|(made, mut notes)| {
+        notes.changes.splice(..0, changed);
+        (made, notes)
+    }))
 }
 
 /// The value of the function `f`, a text, for each item of `x`.
@@ -347,7 +430,10 @@ pub fn map_items(
     let verbosity = verbosity.map_or(Ok(1), |n| {
         checked("verbosity", "count", n)?.extract::<u32>()
     })?;
-    let f = function(f, None)?;
+    if f.is_callable() {
+        return Err(raised::<PyTypeError>(py, &not_text(f)));
+    }
+    let f = function(f, ExprPlace::Arrays)?;
     let Items::Column(items) = &x.items else {
         return Err(raised::<PyTypeError>(py, &VecMapItems {}));
     };
@@ -657,7 +743,7 @@ pub fn table_verb<'py>(
     arguments: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let (py, a) = (x.py(), Arguments(arguments.expect("the arguments")));
-    let x = &table_of("x", x)?;
+    let (held, x) = (x, &table_of("x", x)?);
     let settings = &a.settings()?;
     let run = |f: &(dyn Fn() -> Done + Sync)| py.detach(f);
     let done = match verb {
@@ -741,7 +827,22 @@ pub fn table_verb<'py>(
             run(&|| x.summarize(&entries_of(&read), &texts(&by), settings))
         }
         "map" => {
-            let f = function(&a.given("f")?, Some(x))?;
+            let (f, returns) = (a.given("f")?, a.given("return_type")?);
+            if f.is_callable() {
+                if !returns.is_none() {
+                    let done = map_function(held, x, &f, &returns, settings)?;
+                    return finished(py, x, done, settings);
+                }
+                let refused = not_text(&f);
+                return Err(match refused.known {
+                    true => raised::<PyTypeError>(py, &refused),
+                    false => raised::<PyTypeError>(py, &ReturnTypeMissing { name: refused.name }),
+                });
+            }
+            if !returns.is_none() {
+                return Err(raised::<PyTypeError>(py, &ReturnTypeOfText {}));
+            }
+            let f = function(&f, ExprPlace::Calculation)?;
             run(&|| {
                 let (made, left_out) = x.map_columns(&f, settings)?;
                 let mut notes = Notes::default();

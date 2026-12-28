@@ -587,6 +587,7 @@ pub(super) fn form_noun(kind: ValueKind) -> Option<Cow<'static, str>> {
         | ValueKind::DenseItems
         | ValueKind::DenseDims(_)
         | ValueKind::Record
+        | ValueKind::Column(_)
         | ValueKind::Cells
         | ValueKind::Extensions => return None,
     }))
