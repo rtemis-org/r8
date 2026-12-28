@@ -4,7 +4,7 @@
 //! name states another. The name states every other format, such as `fastq`. The core
 //! reads no file: the reader gives the bytes ([`format_of()`]).
 
-use crate::ir::files::{format_of_name, known_format};
+use crate::ir::files::{format_of_name, is_known_text, known_format};
 
 /// The number of first bytes that [`format_of()`] reads at most: a block of BGZF, whole
 /// or decompressed.
@@ -210,6 +210,16 @@ pub(crate) fn named_format(name: &str) -> Option<FileFormat> {
     FileFormat::of_name(&format_of_name(name)?)
 }
 
+/// `(format of the contents, name) -> format`: the format in which `name` ends, where r8
+/// knows it and contents of the format `found` are never in it, such as `csv` for a BAM file.
+/// `None` for contents that state no format, and for an ending that r8 does not know.
+pub fn contradicted_format(found: Option<FileFormat>, name: &str) -> Option<String> {
+    let named = format_of_name(name)?;
+    let is_stored = |f: &str| STORED_IN.iter().any(|(stored, _)| *stored == f);
+    let is_known = is_read_from_contents(&named) || is_stored(&named) || is_known_text(&named);
+    (found.is_some() && is_known && !contents_admit(found, &named)).then_some(named)
+}
+
 /// Whether the first bytes that state `found` admit the format `wanted`, whatever the
 /// name of the file is.
 pub(crate) fn contents_admit(found: Option<FileFormat>, wanted: &str) -> bool {
@@ -285,5 +295,28 @@ mod tests {
         assert_eq!(named_format("s1.g.vcf.bgz"), Some(FileFormat::VcfGz));
         assert_eq!(named_format("s1.vcf.gz.tbi"), Some(FileFormat::Tbi));
         assert_eq!(named_format("s1.h5ad"), None);
+    }
+
+    /// Contents that state no format, and an ending that r8 does not know, contradict nothing.
+    #[test]
+    fn a_name_contradicts_the_contents_of_another_format() {
+        let (bam, zip) = (Some(FileFormat::Bam), Some(FileFormat::Zip));
+        for (found, name, format) in [
+            (bam, "out.csv", Some("csv")),
+            (bam, "out.vcf.gz", Some("vcf.gz")),
+            (zip, "out.h5ad", Some("h5ad")),
+            (bam, "out.BAM", None),
+            (bam, "s1.v2", None),
+            (bam, "out", None),
+            (zip, "out.xlsx", None),
+            (Some(FileFormat::Gz), "out.csv.gz", None),
+            (None, "out.bam", None),
+        ] {
+            assert_eq!(
+                contradicted_format(found, name).as_deref(),
+                format,
+                "{name}"
+            );
+        }
     }
 }

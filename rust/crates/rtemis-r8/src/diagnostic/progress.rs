@@ -20,6 +20,8 @@ pub enum Progress {
     FileRead,
     /// A write of a file, `file_written`.
     FileWritten,
+    /// The contents of a file whose copy takes space of its own on the drive, `file_copied`.
+    FileCopied,
     /// The types that the inference gives the columns of a table,
     /// `types_inferred`.
     TypesInferred,
@@ -56,9 +58,10 @@ pub enum Progress {
 
 impl Progress {
     /// Every line, in the order of this enum.
-    pub const ALL: [Progress; 16] = [
+    pub const ALL: [Progress; 17] = [
         Progress::FileRead,
         Progress::FileWritten,
+        Progress::FileCopied,
         Progress::TypesInferred,
         Progress::TextsMissing,
         Progress::RowsRead,
@@ -80,6 +83,7 @@ impl Progress {
         match self {
             Progress::FileRead => "file_read",
             Progress::FileWritten => "file_written",
+            Progress::FileCopied => "file_copied",
             Progress::TypesInferred => "types_inferred",
             Progress::TextsMissing => "texts_missing",
             Progress::RowsRead => "rows_read",

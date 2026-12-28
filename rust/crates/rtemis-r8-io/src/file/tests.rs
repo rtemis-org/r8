@@ -558,3 +558,212 @@ fn a_path_of_a_document_is_checked_at_the_first_use() {
     let e = check_file(&without, &mut hashes(), &mut |_| {}).unwrap_err();
     assert!(e.headline(&R8Syntax).contains("a document without paths"));
 }
+
+/// The steps of a write, and the number of bytes that each kind of them states.
+#[derive(Default)]
+struct Told {
+    checked: u64,
+    unshared: Option<u64>,
+    copied: u64,
+}
+
+impl Told {
+    fn add(&mut self, step: CopyStep) {
+        match step {
+            CopyStep::Checked(n) => self.checked += n,
+            CopyStep::Unshared(n, message) => {
+                assert!(message.is_none() && self.unshared.is_none());
+                self.unshared = Some(n);
+            }
+            CopyStep::Copied(n) => self.copied += n,
+        }
+    }
+}
+
+fn names(at: &Path) -> Vec<String> {
+    let entries = std::fs::read_dir(at).unwrap();
+    let mut out: Vec<String> = entries
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn a_file_is_written_with_the_files_beside_it() {
+    let dir = Dir::new("write");
+    dir.write("a.fa", b">a\nGATTACA\n", 60);
+    dir.write("a.fa.fai", b"a\t7", 50);
+    dir.write("a.dict", b"@SQ", 40);
+    let mut kept = hashes();
+    let endings = [".fai".into(), "^.dict".into()];
+    let (x, _) = read_file("a.fa", &dir.0, &endings, &mut kept, &mut |_| {}).unwrap();
+    // A result of a run is read-only, and its copy is not.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let only_read = std::fs::Permissions::from_mode(0o444);
+        std::fs::set_permissions(dir.0.join("a.fa"), only_read).unwrap();
+    }
+    let target = dir.0.join("b.fa");
+    let mut told = Told::default();
+    let start = SystemTime::now() - Duration::from_secs(5);
+    write_file(&x, &target, "b.fa", false, &mut kept, &mut |s| told.add(s)).unwrap();
+    println!("the drive shares the contents: {}", told.unshared.is_none());
+    assert_eq!(told.copied, told.unshared.unwrap_or(0));
+    let of = std::fs::metadata(&target).unwrap();
+    assert!(of.modified().unwrap() > start && !of.permissions().readonly());
+    assert_eq!(
+        names(&dir.0),
+        ["a.dict", "a.fa", "a.fa.fai", "b.dict", "b.fa", "b.fa.fai"]
+    );
+    // The hash of a new file is kept, unless the drive states whole seconds alone.
+    let is_fine = file_facts(&target).unwrap().modified.nanoseconds != 0;
+    let mut bytes = 0;
+    let (y, _) = read_file("b.fa", &dir.0, &endings, &mut kept, &mut |n| bytes += n).unwrap();
+    assert!(
+        x == y && (bytes == 0 || (!is_fine && cfg!(unix)) || !cfg!(unix)),
+        "{bytes}"
+    );
+
+    let mut again = |target: &str, overwrite: bool| {
+        let at = dir.0.join(target);
+        match write_file(&x, &at, target, overwrite, &mut kept, &mut |_| {}) {
+            Ok(()) => String::new(),
+            Err(CopyRefusal::Target(why)) => why.headline(&R8Syntax),
+            Err(CopyRefusal::Source(why)) => why.headline(&R8Syntax),
+        }
+    };
+    assert!(again("b.fa", false).starts_with("`b.fa`, `b.fa.fai`, and `b.dict` exist"));
+    assert_eq!(again("b.fa", true), "");
+    // A target that the write reads, by its own name, by a link, and as a secondary file.
+    let reads =
+        "is not written: it is a file that the call copies; write the copy under another name.";
+    assert_eq!(again("a.fa", true), format!("`a.fa` {reads}"));
+    assert_eq!(again("a.txt", true), format!("`a.dict` {reads}"));
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("a.fa", dir.0.join("link.fa")).unwrap();
+        assert_eq!(again("link.fa", true), format!("`link.fa` {reads}"));
+    }
+    let twice = again("c.dict", false);
+    assert!(
+        twice.contains("the copies of `a.fa` and `a.dict` would both"),
+        "{twice}"
+    );
+    // Contents that are not those of the value leave the target as it was.
+    std::fs::remove_file(dir.0.join("a.fa.fai")).unwrap();
+    dir.write("a.fa.fai", b"a\t8", 5);
+    assert!(again("b.fa", true).contains("are not those that were read before"));
+    assert_eq!(std::fs::read(dir.0.join("b.fa.fai")).unwrap(), b"a\t7");
+    assert!(names(&dir.0).iter().all(|n| !n.ends_with(".tmp")));
+}
+
+#[test]
+fn a_name_of_another_format_is_refused() {
+    let dir = Dir::new("write-format");
+    dir.write("a.parquet", b"PAR1", 60);
+    dir.write("a.csv", b"a,b", 60);
+    let write = |from: &str, to: &str| {
+        let (x, _) = dir.read(from, &[]).unwrap();
+        let at = dir.0.join(to);
+        match write_file(&x, &at, to, false, &mut hashes(), &mut |_| {}) {
+            Err(CopyRefusal::Target(why)) => why.headline(&R8Syntax),
+            made => format!("{made:?}"),
+        }
+    };
+    assert_eq!(
+        write("a.parquet", "b.csv"),
+        "`b.csv` is not written: its name ends in the format `csv`, and its contents are in the format `parquet`."
+    );
+    for (from, to) in [
+        ("a.parquet", "b.old"),
+        ("a.csv", "b.txt"),
+        ("a.csv", "b.bam"),
+    ] {
+        assert_eq!(write(from, to), "Ok(())", "{to}");
+    }
+}
+
+#[test]
+fn a_directory_is_written_whole_under_a_new_name() {
+    let dir = Dir::new("write-directory");
+    std::fs::create_dir_all(dir.0.join("run/logs/empty")).unwrap();
+    dir.write("run/a.txt", b"a", 60);
+    dir.write("run/logs/b.txt", b"", 60);
+    dir.write("run/.DS_Store", b"x", 60);
+    // A link is an entry with the contents of the file that it names, also in the copy.
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("a.txt", dir.0.join("run/link.txt")).unwrap();
+    let mut kept = hashes();
+    let (x, _) = read_directory("run", &dir.0, &mut kept, &mut |_| {}).unwrap();
+    let mut write = |target: &str| {
+        let at = dir.0.join(target);
+        match write_directory(&x, &at, target, &mut kept, &mut |_| {}) {
+            Err(CopyRefusal::Target(why)) => why.headline(&R8Syntax),
+            made => format!("{made:?}"),
+        }
+    };
+    assert_eq!(write("out/"), "Ok(())");
+    let (y, messages) = read_directory("out", &dir.0, &mut hashes(), &mut |_| {}).unwrap();
+    assert_eq!((&x, messages.len()), (&y, 0));
+    #[cfg(unix)]
+    {
+        let link = std::fs::symlink_metadata(dir.0.join("out/link.txt")).unwrap();
+        assert!(link.is_file());
+        assert_eq!(std::fs::read(dir.0.join("out/link.txt")).unwrap(), b"a");
+        // A link that names no file ends the write of a value from before it.
+        std::os::unix::fs::symlink("none", dir.0.join("run/lost")).unwrap();
+        let at = dir.0.join("late");
+        let late = write_directory(&x, &at, "late", &mut hashes(), &mut |_| {}).unwrap_err();
+        let CopyRefusal::Source(why) = late else {
+            panic!("{late:?}")
+        };
+        assert!(why.headline(&R8Syntax).contains("run/lost"), "{why:?}");
+        std::fs::remove_file(dir.0.join("run/lost")).unwrap();
+    }
+    for (target, why) in [
+        ("out", "`out` exists, and"),
+        ("run/a.txt", "`run/a.txt` exists, and"),
+        ("run", "it is the directory that the call copies"),
+        (
+            "run/logs/copy",
+            "it is inside the directory that the call copies",
+        ),
+        ("none/copy", "`none/copy` is not written: "),
+    ] {
+        let said = write(target);
+        assert!(said.contains(why), "{said}");
+    }
+    assert_eq!(names(&dir.0), ["out", "run"]);
+}
+
+/// Ctrl-C ends a write by an unwind, which leaves nothing at the target.
+#[test]
+fn a_write_that_is_stopped_leaves_no_file() {
+    let dir = Dir::new("write-stopped");
+    dir.write("a.txt", b"a", 60);
+    std::fs::create_dir(dir.0.join("run")).unwrap();
+    dir.write("run/b.txt", b"b", 60);
+    let (x, _) = dir.read("a.txt", &[]).unwrap();
+    let (y, _) = read_directory("run", &dir.0, &mut hashes(), &mut |_| {}).unwrap();
+    let stopped = std::panic::catch_unwind(|| {
+        let stop = &mut |_| std::panic::resume_unwind(Box::new(()));
+        let _ = write_file(
+            &x,
+            &dir.0.join("c.txt"),
+            "c.txt",
+            false,
+            &mut hashes(),
+            stop,
+        );
+    });
+    assert!(stopped.is_err());
+    progress::set_hook(Some(|| std::panic::resume_unwind(Box::new(()))));
+    let stopped = std::panic::catch_unwind(|| {
+        let _ = write_directory(&y, &dir.0.join("out"), "out", &mut hashes(), &mut |_| {});
+    });
+    progress::set_hook(None);
+    assert!(stopped.is_err());
+    assert_eq!(names(&dir.0), ["a.txt", "run"]);
+}
