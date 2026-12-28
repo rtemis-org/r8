@@ -1,6 +1,7 @@
 //! Programs of the system as steps: what they get, what they print, and how they end.
 #![cfg(unix)]
 
+use std::cell::RefCell;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -270,11 +271,11 @@ fn an_interrupt_ends_the_programs() {
     let body = "sleep 600 & echo $! > child.part; mv child.part child; wait";
     let p = f.pipeline(&[(body, &[]), ("cat", &[])]);
     thread_local! {
-        static CHILD: std::cell::RefCell<PathBuf> = const { std::cell::RefCell::new(PathBuf::new()) };
+        static CHILD: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     }
-    CHILD.set(f.at("child"));
+    CHILD.set(Some(f.at("child")));
     set_hook(Some(|| {
-        if CHILD.with_borrow(|c| c.exists()) {
+        if CHILD.with_borrow(|c| c.as_ref().is_some_and(|c| c.exists())) {
             resume_unwind(Box::new(Interrupt));
         }
     }));
