@@ -31,7 +31,7 @@ impl Place {
     fn text(&self, s: &dyn Syntax) -> String {
         match &self.name {
             Some(n) => format!("step {}", s.name(n)),
-            None => format!("line {}", self.line),
+            None => format!("step {}", self.line),
         }
     }
 }
@@ -561,14 +561,14 @@ impl Misplaced {
             Misplaced::Call(f) => {
                 return (
                     format!("a call of `{f}()` inside another expression"),
-                    format!("give the call of `{f}()` a line of its own, and write its name here"),
+                    format!("give the call of `{f}()` a step of its own, and write its name here"),
                 );
             }
             Misplaced::Alias(path) => {
                 let path = path_text(path, s);
                 return (
                     format!("`{path}` alone"),
-                    format!("read `{path}` itself in the lines after it"),
+                    format!("read `{path}` itself in the steps after it"),
                 );
             }
             Misplaced::Other(OtherForm::Operator(op)) => {
@@ -605,11 +605,11 @@ impl Misplaced {
                 let name = s.name(name_of);
                 let fix = match site {
                     Site::Branch { .. } => format!(
-                        "give {name} a line of its own, as `{}`",
+                        "give {name} a step of its own, as `{}`",
                         s.call(&assign(name_of, source("if (condition) call()")))
                     ),
                     Site::Step | Site::Argument => {
-                        format!("give {name} a line of its own, and read it in the lines after")
+                        format!("give {name} a step of its own, and read it in the steps after")
                     }
                 };
                 return (format!("an assignment of {name}"), fix);
@@ -617,11 +617,11 @@ impl Misplaced {
             Misplaced::Constant => ("a constant", "write the constant in the call that reads it"),
             Misplaced::Condition if matches!(site, Site::Branch { .. }) => (
                 "an `if` inside another `if`",
-                "give the inner `if` a line of its own, and write its name here",
+                "give the inner `if` a step of its own, and write its name here",
             ),
             Misplaced::Condition => (
                 "an `if`",
-                "give the `if` a line of its own, and write its name here",
+                "give the `if` a step of its own, and write its name here",
             ),
             Misplaced::Block(0) => ("an empty block", "write one call in it"),
             Misplaced::Block(_) => (
@@ -630,7 +630,7 @@ impl Misplaced {
             ),
             Misplaced::Other(OtherForm::Pipe) => (
                 "a pipe",
-                "give each call of the pipe a line of its own, which reads the step before it",
+                "give each call of the pipe a step of its own, which reads the step before it",
             ),
             Misplaced::Other(OtherForm::Function) => (
                 "a function",
@@ -638,7 +638,7 @@ impl Misplaced {
             ),
             Misplaced::Other(OtherForm::Return) => (
                 "a call of `return()`",
-                "leave `return()` out: the last line gives the result of the workflow",
+                "leave `return()` out: the last step gives the result of the workflow",
             ),
             Misplaced::Other(OtherForm::EmptyArgument) => {
                 ("an empty argument", "remove the comma that nothing follows")
@@ -688,7 +688,7 @@ impl NoStep {
             ),
             NoStep::Workflow => (
                 "which is a workflow",
-                "write the lines of that workflow here".to_string(),
+                "write the steps of that workflow here".to_string(),
             ),
             NoStep::Program => (
                 "which starts a program once",
@@ -780,11 +780,11 @@ impl NoSource {
         match self {
             NoSource::Itself => (
                 "the step itself".to_string(),
-                "read a step of an earlier line".to_string(),
+                "read an earlier step".to_string(),
             ),
             NoSource::Later => (
-                "a step of a later line".to_string(),
-                format!("move the line of {shown} before that of {}", at.text(s)),
+                "a later step".to_string(),
+                format!("move {shown} before {}", at.text(s)),
             ),
             NoSource::Unknown(near) => (
                 "a name that the workflow lacks".to_string(),
@@ -807,7 +807,7 @@ impl NoSource {
             NoSource::Function => (
                 "a function".to_string(),
                 format!(
-                    "call it on a line of its own, or give it as `f` of {}",
+                    "call it in a step of its own, or give it as `f` of {}",
                     called("R8::map", s)
                 ),
             ),
@@ -854,7 +854,7 @@ impl BodyFault {
             B::Empty => {
                 let line = assign("result", call("f", &[("", variable("x"))]));
                 format!(
-                    "the body of the workflow must hold at least one line, such as `{}`",
+                    "the body of the workflow must hold at least one step, such as `{}`",
                     s.call(&line)
                 )
             }
@@ -892,11 +892,11 @@ impl BodyFault {
                 )
             }
             B::NameRepeated { line, name, first } => format!(
-                "line {line} must have a name of its own, not {}, the name of line {first}; choose another name, and read it in the lines after",
+                "step {line} must have a name of its own, not {}, the name of step {first}; choose another name, and read it in the steps after",
                 s.name(name)
             ),
             B::NameOfParameter { line, name } => format!(
-                "line {line} must have a name of its own, not {}, the name of a parameter; choose another name, and read it in the lines after",
+                "step {line} must have a name of its own, not {}, the name of a parameter; choose another name, and read it in the steps after",
                 s.name(name)
             ),
             B::Callee {
