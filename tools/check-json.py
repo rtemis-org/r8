@@ -44,6 +44,7 @@ RUST_ROOTS = [
     "rust/crates/rtemis-r8-macros/src",
     "rust/crates/rtemis-r8-api/src",
     "rust/crates/rtemis-r8-lang/src",
+    "rust/crates/rtemis-r8-run/src",
     "rust/crates/rtemis-r8-shell/src",
     "r/src/rust/src",
     "python/src",

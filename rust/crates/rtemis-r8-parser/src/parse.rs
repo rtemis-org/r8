@@ -57,12 +57,12 @@ fn leaf(kind: ParsedExprKind, span: SourceSpan) -> Built {
 }
 
 /// The refusal `kind` at `at`.
-fn refuse(kind: K, at: SourceSpan) -> ParseError {
+pub(crate) fn refuse(kind: K, at: SourceSpan) -> ParseError {
     ParseError::new(kind, at)
 }
 
 /// The refusal of the token `tok` at `at`, where the grammar takes `expected`.
-fn unexpected(at: SourceSpan, expected: Expected, tok: &Token) -> ParseError {
+pub(crate) fn unexpected(at: SourceSpan, expected: Expected, tok: &Token) -> ParseError {
     let found = tok.found();
     refuse(K::Unexpected { expected, found }, at)
 }
@@ -83,7 +83,7 @@ struct Arg {
 pub struct Tokens {
     toks: Vec<(Token, SourceSpan)>,
     pos: usize,
-    recursion: u32,
+    pub(crate) recursion: u32,
     /// The parameters of the closures around the position, the nearest last.
     parameters: Vec<String>,
     around: Around,
@@ -201,7 +201,7 @@ impl Tokens {
         t
     }
 
-    fn expect(&mut self, p: &'static str, expected: Expected) -> Parse<SourceSpan> {
+    pub(crate) fn expect(&mut self, p: &'static str, expected: Expected) -> Parse<SourceSpan> {
         let (tok, at) = self.peek();
         if tok.is(p) {
             Ok(self.next().1)
@@ -210,7 +210,28 @@ impl Tokens {
         }
     }
 
-    fn previous_end(&self) -> SourceSpan {
+    /// Reads a `>=` at the position as `>` and `=`.
+    pub(crate) fn split_greater_or_equal(&mut self) {
+        let (tok, at) = &self.toks[self.pos];
+        if !tok.is(">=") {
+            return;
+        }
+        let middle = at.start + 1;
+        let (first, last) = (
+            SourceSpan { end: middle, ..*at },
+            SourceSpan {
+                start: middle,
+                ..*at
+            },
+        );
+        let parts = [
+            (Token::Punctuation(">"), first),
+            (Token::Punctuation("="), last),
+        ];
+        self.toks.splice(self.pos..=self.pos, parts);
+    }
+
+    pub(crate) fn previous_end(&self) -> SourceSpan {
         self.toks[self.pos.saturating_sub(1)].1
     }
 
@@ -236,7 +257,7 @@ impl Tokens {
 
     /// One more level of the parser's recursion, refused at `at` past twice
     /// [`MAX_EXPRESSION_DEPTH`].
-    fn recurse(&mut self, at: SourceSpan) -> Parse<()> {
+    pub(crate) fn recurse(&mut self, at: SourceSpan) -> Parse<()> {
         self.recursion += 1;
         if self.recursion > 2 * MAX_EXPRESSION_DEPTH {
             return Err(refuse(K::RecursionLimitExceeded, at));
@@ -983,7 +1004,7 @@ impl Tokens {
 }
 
 /// The literal of the number token `text`, negative after a prefix `-`.
-fn number(text: &str, double: bool, negative: bool, at: SourceSpan) -> Parse<Built> {
+pub(crate) fn number(text: &str, double: bool, negative: bool, at: SourceSpan) -> Parse<Built> {
     if double {
         let x: f64 = text.parse().unwrap_or(f64::INFINITY);
         let x = if negative { -x } else { x };

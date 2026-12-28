@@ -1,0 +1,14 @@
+# rtemis-r8-run
+
+Command line programs as steps of an R8 workflow.
+
+- `find()` gives the file of a program that a terminal finds by its name, through the folders of `PATH`, or the reason that there is none, with the nearest name.
+- `Environment::new()` chooses the variables that a program gets: `PATH`, the home and the temporary folder, the settings of the language, the library paths of the system, R, Python, and Perl, and those that the call names. It lists the others.
+- `run()` starts the programs of one step, each joined to the next by a pipe of the system, waits for all of them, and gives the end of each, with its CPU time and its most memory. A failure or the interrupt of the host ends the programs that still run, with what they started, and so does a signal that asks R8 itself to end. A process that a program leaves running has 30 seconds to end by itself; then it is stopped, and the step fails. No system shell reads the arguments, and no byte between two programs passes through R8. What each program prints as its errors goes to a file, and so does the output of the last one.
+- `Outcome::failed()` names the program that made a step fail, and `Outcome::is_cut_short()` tells a program that ended because the next one had read enough.
+
+Programs run on macOS and Linux. On Windows, `run()` refuses every step.
+
+## License
+
+BSD-3-Clause.
