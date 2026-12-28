@@ -1,10 +1,13 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
+use rtemis_r8::access::ColumnFacts;
 use rtemis_r8::ir::{Action, IrDocument, StepValue, WorkflowDef};
+use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::NoLookup;
-use rtemis_r8::value::workflow_run::{Arguments, ProgramExit};
+use rtemis_r8::table::owned::{OwnedColumn, Table};
+use rtemis_r8::value::workflow_run::{Arguments, ProgramExit, Recorded};
 use rtemis_r8_io::SessionHashes;
 
 use super::*;
@@ -297,4 +300,53 @@ fn an_input_that_changed_since_its_key_starts_no_program() {
         panic!("{end:?}");
     };
     assert!(path.ends_with("a.txt") && !is_started);
+}
+
+#[test]
+fn the_arguments_of_a_run_are_recorded_by_their_parts() {
+    let folder = Folder::new("arguments", "true", WRITTEN);
+    let record = |name: &str, cell: Cell, is_sensitive| {
+        let mut out = Vec::new();
+        run_argument(name.into(), &cell, is_sensitive, &folder.path, &mut out).expect("a record");
+        out.into_iter()
+            .map(|a| (a.name, a.value))
+            .collect::<Vec<_>>()
+    };
+    let text = |x: &str| RecordedValue::of_variable(x, false);
+    let machine = RunMachine {
+        host: "node1".into(),
+        system: "Linux".into(),
+        processor: "arm64".into(),
+        memory: 8.0,
+    };
+    let machine = Cell::Value(machine.value(&folder.docs).expect("a value"));
+    let fields = record("on", machine, false);
+    assert_eq!(fields[0], ("on.host".into(), text("node1")));
+    assert_eq!(fields[3].1, RecordedValue::Number { value: Some(8.0) });
+    let withheld = record("key", Cell::Text("s3cret".into()), true);
+    assert_eq!(withheld, [("key".into(), RecordedValue::Withheld)]);
+    assert!(record("none", Cell::Absent, true).is_empty());
+    // A table stands in a file of its own, unless one of its columns is sensitive.
+    let table = |sensitive| {
+        let mut metadata = TableMetadata::builder(1);
+        let mut facts = ColumnFacts::default();
+        facts.sensitive = sensitive;
+        metadata.push(None, facts);
+        let names = Arc::new(["id"].into_iter().collect());
+        let ids = OwnedColumn::Integer(vec![1, 2].into());
+        let table = Table::new(2, names, vec![ids], Arc::new(metadata.finish()));
+        Cell::Table(Arc::new(table.expect("a table")))
+    };
+    assert_eq!(
+        record("ids", table(true), false)[0].1,
+        RecordedValue::Withheld
+    );
+    assert!(!folder.path.join("arguments").exists());
+    let stored = record("ids", table(false), false);
+    let RecordedValue::Stored { value, .. } = &stored[0].1 else {
+        panic!("{stored:?}");
+    };
+    let path = folder.path.join("arguments/ids.r8d");
+    assert_eq!(value.path(), path.to_str());
+    assert!(path.exists());
 }

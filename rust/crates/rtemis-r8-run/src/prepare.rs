@@ -1,11 +1,11 @@
 //! The plan of a run: which steps start programs, which programs those are, and which
 //! steps take the results of an earlier run.
 
-use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use rtemis_r8::civil::Zone;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::consent::{ConsentRequest, RequestedProgram, RequestedStep, RequestedWorkflow};
 use rtemis_r8::diagnostic::Diagnostic;
@@ -48,8 +48,10 @@ pub struct WorkflowCall<'a> {
     pub directory: &'a Path,
     /// The caller's environment variables.
     pub environment: Vec<(OsString, OsString)>,
-    /// The declarations under which the records are read.
-    pub docs: &'a Snapshot,
+    /// The declarations under which the records are read and written.
+    pub docs: Arc<Snapshot>,
+    /// The time zone in which the name of the run's folder states its start; `None` is UTC.
+    pub zone: Option<Zone>,
 }
 
 /// A program that a run starts.
@@ -107,6 +109,8 @@ pub struct PreparedRun<'a> {
     pub programs: Vec<FoundProgram>,
     /// The steps, in order.
     pub steps: Vec<PreparedStep<'a>>,
+    /// The parameters, and the results that the run reuses.
+    pub(crate) values: Values,
 }
 
 /// Why a step of a workflow cannot run.
@@ -254,7 +258,6 @@ pub fn prepare<'a>(
     let mut preparing = Preparing {
         call: &call,
         programs: Vec::new(),
-        found: HashMap::new(),
         values,
         hashes,
         report,
@@ -273,34 +276,35 @@ pub fn prepare<'a>(
             plan,
         });
     }
-    let programs = preparing.programs;
+    let (programs, values) = (preparing.programs, preparing.values);
     Ok(PreparedRun {
         call,
         programs,
         steps,
+        values,
     })
 }
 
 /// Calls of programs, each with the position of its program.
 type Commands<'a> = Vec<(&'a Command, usize)>;
 
-struct Preparing<'c, 'a> {
-    call: &'c WorkflowCall<'a>,
-    programs: Vec<FoundProgram>,
-    /// The position of each program by its name.
-    found: HashMap<&'a str, usize>,
-    values: Values,
-    hashes: &'c mut dyn KeptHashes,
-    report: &'c mut dyn FnMut(u64),
+/// The plan of a run as it grows by a step.
+pub(crate) struct Preparing<'c, 'a> {
+    pub call: &'c WorkflowCall<'a>,
+    /// The programs found so far, each once.
+    pub programs: Vec<FoundProgram>,
+    pub values: Values,
+    pub hashes: &'c mut dyn KeptHashes,
+    pub report: &'c mut dyn FnMut(u64),
 }
 
 impl<'a> Preparing<'_, 'a> {
     /// `value of a step -> (its value, its programs, its plan)`.
-    fn step(
+    pub fn step(
         &mut self,
         value: &'a rtemis_r8::ir::StepValue,
     ) -> Result<(Held, Commands<'a>, StepPlan), StepFault> {
-        let side = self.values.side(value, self.call.docs);
+        let side = self.values.side(value, &*self.call.docs);
         Ok(match side.map_err(StepFault::Condition)? {
             Side::Action(action) => {
                 let step = programs_of(action)?;
@@ -343,8 +347,12 @@ impl<'a> Preparing<'_, 'a> {
                 program: command.program.to_string(),
                 unset,
             })?;
-            if let Some(at) = self.found.get(&*command.program) {
-                out.push((command, *at));
+            let found = self
+                .programs
+                .iter()
+                .position(|p| *p.name == *command.program);
+            if let Some(at) = found {
+                out.push((command, at));
                 continue;
             }
             let name = command.program.to_string();
@@ -355,7 +363,6 @@ impl<'a> Preparing<'_, 'a> {
             let text = path.to_string_lossy();
             let read = read_file(&text, self.call.directory, &[], self.hashes, self.report);
             let digest = read?.0.contents().digest;
-            self.found.insert(&command.program, self.programs.len());
             out.push((command, self.programs.len()));
             self.programs.push(FoundProgram { name, path, digest });
         }
@@ -379,7 +386,7 @@ impl<'a> Preparing<'_, 'a> {
             .collect();
         let identity = identity(step, &call, &digests, &self.call.environment);
         let (key, hash) = (identity.key.hex(), identity.programs.hex());
-        let kept = kept_step(self.call.runs, &key, &hash, self.call.docs);
+        let kept = kept_step(self.call.runs, &key, &hash, &self.call.docs);
         let kept = kept.filter(|r| matches!(r.status, StepStatus::Completed));
         let kept = kept.filter(|r| r.key.as_ref() == Some(&key));
         Ok(

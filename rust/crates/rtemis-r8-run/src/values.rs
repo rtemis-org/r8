@@ -194,6 +194,12 @@ impl Values {
         self.0.push((name, held));
     }
 
+    /// Gives the step `name` the value `held` in place of the one that it has.
+    pub fn set(&mut self, name: &Name, held: Held) {
+        let found = self.0.iter_mut().find(|(n, _)| n == name);
+        found.expect("a step of the plan").1 = held;
+    }
+
     /// `path -> value`: the value of a parameter, of a step before, or of a field of one.
     pub fn read(&self, path: &FieldPath) -> Held {
         let found = self.0.iter().find(|(n, _)| n.as_str() == path.first());

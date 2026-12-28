@@ -11,18 +11,21 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::workflow_step::{ProgramEnd, StepCause, StepError};
-use rtemis_r8::ir::{FieldType, Output, ProgramResult, ProgramStep};
+use rtemis_r8::hash::SensitiveMode;
+use rtemis_r8::ir::{FieldType, Output, ProgramResult, ProgramStep, WorkflowDef};
 use rtemis_r8::name::Name;
 use rtemis_r8::problem::{Neutral, Syntax};
-use rtemis_r8::table::owned::OwnedView;
+use rtemis_r8::table::owned::{OwnedView, Settings};
 use rtemis_r8::validate::{Options, ValueError, check_argument_access};
 use rtemis_r8::value::workflow_run::{
     ByName, Moment, Names, RecordedArgument, RecordedResult, RecordedValue, RunFailure, RunMachine,
-    StepRecord, StepStatus,
+    StepRecord, StepStatus, not_written,
 };
 use rtemis_r8::value::{Cell, Refused, secondary_name};
 use rtemis_r8_io::records::FileState;
-use rtemis_r8_io::{KeptHashes, check_directory, check_file, read_directory, read_file};
+use rtemis_r8_io::{
+    KeptHashes, SessionHashes, check_directory, check_file, read_directory, read_file,
+};
 
 use crate::environment::{Environment, UnsetVariable};
 use crate::folder::{RunFolder, StepFolder};
@@ -349,6 +352,85 @@ pub(crate) fn recorded(
         _ => return None,
     };
     Some((value, None))
+}
+
+/// `(workflow, arguments, folder of the run) -> arguments`: the arguments of a run as its
+/// record holds them: one for each item of a list and for each field of a struct, by its path
+/// as `sample.reads`. A table goes into a `.r8d` file of its own, `arguments/<name>.r8d`, and
+/// is withheld where one of its columns is `sensitive`. An absent argument has no entry, and
+/// one of any other type, such as a date, has none either.
+pub(crate) fn run_arguments(
+    def: &WorkflowDef,
+    arguments: &[Cell],
+    folder: &Path,
+) -> Result<Vec<RecordedArgument>, Refused> {
+    let mut out = Vec::new();
+    for (param, cell) in def.params.iter().zip(arguments) {
+        let name = param.name().to_string();
+        run_argument(name, cell, false, folder, &mut out)?;
+    }
+    Ok(out)
+}
+
+fn run_argument(
+    name: String,
+    cell: &Cell,
+    is_sensitive: bool,
+    folder: &Path,
+    out: &mut Vec<RecordedArgument>,
+) -> Result<(), Refused> {
+    let mut add = |name: String, value| {
+        out.push(RecordedArgument {
+            name,
+            value,
+            place: None,
+        });
+    };
+    match cell {
+        Cell::Omitted | Cell::Absent | Cell::Missing => {}
+        _ if is_sensitive => add(name, RecordedValue::Withheld),
+        Cell::List(x) => {
+            for item in x.items() {
+                run_argument(name.clone(), item, false, folder, out)?;
+            }
+        }
+        Cell::Value(x) => {
+            for (field, cell) in x.field_defs().iter().zip(x.cells()) {
+                let name = format!("{name}.{}", field.name.as_str());
+                run_argument(name, cell, field.sensitive, folder, out)?;
+            }
+        }
+        Cell::Table(x) => {
+            let settings = Settings::default();
+            let value = match x.content_hash(SensitiveMode::Refuse, &settings) {
+                Err(_) => RecordedValue::Withheld,
+                Ok(hash) => {
+                    let folder = folder.join("arguments");
+                    std::fs::create_dir_all(&folder).map_err(|e| not_written(&folder, &e))?;
+                    let path = folder.join(format!("{name}.r8d"));
+                    x.write_file(&path, false).map_err(Refused::Failed)?;
+                    let text = path.to_string_lossy();
+                    let mut hashes = SessionHashes::default();
+                    let read = read_file(&text, Path::new(""), &[], &mut hashes, &mut |_| {});
+                    let gone = || std::io::Error::from(io::ErrorKind::NotFound);
+                    let (file, _) = read.map_err(|_| not_written(&path, &gone()))?;
+                    RecordedValue::Stored {
+                        value: Arc::new(file),
+                        hash,
+                    }
+                }
+            };
+            add(name, value);
+        }
+        cell => {
+            let given = Given::One(cell.clone());
+            let value = recorded(&given, false, &[name.as_str().into()], &HashSet::new());
+            if let Some((value, _)) = value {
+                add(name, value);
+            }
+        }
+    }
+    Ok(())
 }
 
 fn file_value(

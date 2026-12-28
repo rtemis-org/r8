@@ -111,8 +111,7 @@ impl RunFolder {
     /// attempt takes the first free name of `01-sorted.2`, `01-sorted.3`, and so on. The
     /// record of the step holds the folder's name, so that no reader takes it apart.
     pub fn step(&self, position: usize, step: &Name) -> io::Result<StepFolder> {
-        let number = position + 1;
-        let first = format!("{number:0width$}-{}", step.as_str(), width = self.digits);
+        let first = self.first_name(position, step);
         let mut path = self.path.join(&first);
         let mut attempt = 1;
         while !create_new(&path)? {
@@ -122,6 +121,26 @@ impl RunFolder {
         let folder = StepFolder { path };
         fs::create_dir(folder.work())?;
         Ok(folder)
+    }
+
+    /// `(position, name, run, folder) -> nothing`: links the folder that the step at
+    /// `position` would have to the folder `folder` of the earlier run `run`, whose results the
+    /// step takes. The link is relative, so that a moved folder of runs keeps it.
+    pub(crate) fn link_kept(
+        &self,
+        position: usize,
+        step: &Name,
+        run: &str,
+        folder: &str,
+    ) -> io::Result<()> {
+        let target = Path::new("..").join(run).join(folder);
+        inputs::symlink(&target, &self.path.join(self.first_name(position, step)))
+    }
+
+    /// The name of the folder of the first attempt at a step.
+    fn first_name(&self, position: usize, step: &Name) -> String {
+        let number = position + 1;
+        format!("{number:0width$}-{}", step.as_str(), width = self.digits)
     }
 
     /// `(run, declarations) -> nothing`: writes `run.r8d`, at the start of the run and again,
