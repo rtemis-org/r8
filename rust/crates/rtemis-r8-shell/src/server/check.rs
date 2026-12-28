@@ -21,7 +21,7 @@ pub fn check(document: &Document) -> Json {
     let line = |at: u32| document.position(at as usize).line + 1;
     let faults = document.failures().map(|f| {
         let is_error = f.error.severity == rtemis_r8::diagnostic::Severity::Error;
-        json!({"line": line(f.at.start), "is_error": is_error, "message": told(f)})
+        json!({"line_number": line(f.at.start), "is_error": is_error, "message": told(f)})
     });
     let given = document.followed().iter().map(Some);
     json!({"faults": faults.collect::<Vec<_>>(), "statements": statements(document, given)})
@@ -36,8 +36,8 @@ fn statements<'a>(document: &Document, given: impl Iterator<Item = Option<&'a Fo
     let statements = statements.map(|((s, name), f)| {
         let of = f.map(Followed::type_line).unwrap_or_default();
         let mut given = json!({
-            "from_line": line(s.span().start),
-            "to_line": line(s.span().end),
+            "first_line_number": line(s.span().start),
+            "last_line_number": line(s.span().end),
             "name": name,
             "type": (!of.is_empty()).then_some(of),
         });
@@ -67,7 +67,7 @@ pub fn check_hidden(document: &Document, session: &Session, mut values: Vec<Stri
         let line = document.position(f.at.start as usize).line + 1;
         let is_error = f.severity == rtemis_r8::diagnostic::Severity::Error;
         let message = f.told.clone().map_or_else(|| f.withheld(), told);
-        json!({"line": line, "is_error": is_error, "message": message})
+        json!({"line_number": line, "is_error": is_error, "message": message})
     });
     json!({
         "text": hidden.text,

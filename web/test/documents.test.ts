@@ -38,7 +38,7 @@ test("each document of a session has the type that documents.ts states", async (
       await session.addFile("labs.csv", new Blob(["id,crp,n\na,1.23456789,1\nb,,2\nc,12.5,3\n"]));
       for (const text of statements) await session.run(text, (d) => given.push(d));
       const at = { line: 0, character: 12 };
-      const part = { first: 0, count: 5 };
+      const part = { offset: 0, count: 5 };
       given.push(await session.page(1, part, part), await session.help("filter"));
       given.push(await session.complete("labs |> filt", at), await session.callHelp("filter(labs, ", at));
       given.push(await session.columns("labs", 0, 5), await session.values());

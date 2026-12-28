@@ -300,9 +300,9 @@ function outOfDate(runs: readonly Run[]): Map<Run, string> {
   const at = new Map<number, Run>();
   const binders = new Map<string, Run[]>();
   for (const run of runs) {
-    const { name, position } = run.statement;
-    if (position !== undefined) {
-      at.set(position, run);
+    const { name, log_index } = run.statement;
+    if (log_index !== undefined) {
+      at.set(log_index, run);
       if (name !== null) {
         const all = binders.get(name) ?? [];
         all.push(run);
@@ -345,7 +345,7 @@ function changeOf(name: string, read: Run, run: Run, binders: readonly Run[]): s
   if (mark === undefined || above.length === 0) {
     // A statement that binds the name that it reads, as `a = a + 1`, leaves its value.
     const isOwn = (b: Run) => (mark ? lineOf(b) === mark.first : b.statement.name === run.statement.name);
-    const isChanged = binders.some((b) => position(b) > position(read) && !isOwn(b));
+    const isChanged = binders.some((b) => logIndex(b) > logIndex(read) && !isOwn(b));
     return isChanged ? `\`${name}\` was given another value after this statement ran. ${AGAIN}` : undefined;
   }
   const nearest = above.reduce((a, b) => (lineOf(b) >= lineOf(a) ? b : a));
@@ -370,7 +370,7 @@ function changeOf(name: string, read: Run, run: Run, binders: readonly Run[]): s
 
 const AGAIN = "Run this statement again.";
 
-const position = (run: Run) => run.statement.position ?? 0;
+const logIndex = (run: Run) => run.statement.log_index ?? 0;
 
 /** What stands beside a line: the type of its statement, its result, or both where the
  * result is out of date. */

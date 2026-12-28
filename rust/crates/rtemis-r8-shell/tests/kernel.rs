@@ -579,7 +579,7 @@ fn a_viewer_shows_a_table_over_a_comm() {
     assert_eq!(told["opened"]["text"], "labs");
     let (page, order) = page_and_order();
     let shown = kernel.answer("a", "r8/page", page.clone());
-    assert_eq!(shown["output"], told["opened"]["output"]);
+    assert_eq!(shown["output_id"], told["opened"]["output"]);
     let text = shown.to_string();
     assert!(text.contains("9.5") && !text.contains("secret"), "{text}");
     let asked = kernel.answer("a", "r8/arrange", order);

@@ -1123,7 +1123,7 @@ fn a_check_gives_faults_and_types_and_no_value() {
     let answer: Json = serde_json::from_str(&told).expect("one answer");
     let answer = &answer["result"];
     let faults = answer["faults"].as_array().expect("the faults");
-    let lines: Vec<_> = faults.iter().map(|f| f["line"].as_u64()).collect();
+    let lines: Vec<_> = faults.iter().map(|f| f["line_number"].as_u64()).collect();
     assert_eq!(lines, [Some(5), Some(9)], "{answer}");
     let message = faults[1]["message"].as_str().expect("a message");
     assert!(
@@ -1136,7 +1136,10 @@ fn a_check_gives_faults_and_types_and_no_value() {
     let arm = json!({"name": "arm", "type": "factor (2 levels)"});
     assert_eq!(types["columns"][1], arm, "{types}");
     let summary = &answer["statements"][5];
-    assert_eq!([&summary["from_line"], &summary["to_line"]], [6, 7]);
+    assert_eq!(
+        [&summary["first_line_number"], &summary["last_line_number"]],
+        [6, 7]
+    );
     // The text is no open document, whose names the prompt would complete.
     assert!(local.script_names().is_empty());
 }
@@ -1169,7 +1172,7 @@ fn a_check_hides_the_values_of_a_text_and_a_restore_gives_them_back() {
     assert_eq!(answer["values"], values);
     let fault = &answer["faults"][0];
     assert_eq!(
-        [&fault["line"], &fault["is_error"]],
+        [&fault["line_number"], &fault["is_error"]],
         [&json!(3), &json!(false)]
     );
     let message = fault["message"].as_str().expect("a message");

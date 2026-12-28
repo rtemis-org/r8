@@ -256,15 +256,15 @@ function take(page: Page | null): void {
     isAnswered = (page.request ?? 0) <= (arranged.request ?? 0) || wanted === undefined;
   } else {
     tiles.add(page);
-    if (page.rows !== rows || page.columns !== columns) {
-      if (page.columns !== columns) {
-        widths = new Widths(page.columns, FIRST + BESIDE);
+    if (page.n_rows !== rows || page.n_columns !== columns) {
+      if (page.n_columns !== columns) {
+        widths = new Widths(page.n_columns, FIRST + BESIDE);
       }
-      ({ rows, columns } = page);
+      ({ n_rows: rows, n_columns: columns } = page);
       chosen = { row: within(chosen.row, 0, rows - 1), column: within(chosen.column, 0, columns - 1) };
     }
     if (page.request === undefined) {
-      first = page.first_number - page.first_row;
+      first = page.first_row_number - page.row_offset;
       total = rows;
     }
     const name = document.createElement("span");
@@ -279,15 +279,15 @@ function take(page: Page | null): void {
 /** Gives the columns of `page` the widths of their texts. A column grows with the cells of a
  * later page, and never shrinks. */
 function fit(page: Page): void {
-  const given = page.page.map((column, i) => {
-    const at = page.first_column + i;
+  const given = page.columns.map((column, i) => {
+    const at = page.column_offset + i;
     const plot = tiles.plot(at)?.join("") ? PLOT_WIDTH : 0;
     const width = Math.max(Math.min(widest(column), WIDEST), plot) + BESIDE;
     const last = measured.has(at) ? widths.width(at) : 0;
     measured.add(at);
     return Math.max(width, last);
   });
-  widths.set(page.first_column, given);
+  widths.set(page.column_offset, given);
 }
 
 /** Draws the page before the next frame, once for all that has changed. */

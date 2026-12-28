@@ -5,7 +5,7 @@ export type Value = {
   name: string;
   line: string;
   /** The number of a table's columns, which any other value lacks. */
-  columns: number | null;
+  n_columns: number | null;
 };
 
 /** The answer to `r8/values`. */
@@ -20,7 +20,7 @@ export type Column = { name: string; type: string; unit?: string | null; descrip
 /** The answer to `r8/columns`, with 500 columns at most. */
 export type Columns = {
   /** The number of the table's columns, 0 where the name holds no table any more. */
-  count: number;
+  n_columns: number;
   columns: Column[];
 };
 
@@ -44,9 +44,9 @@ export type Row = {
 /** The columns that a table shows at first, and that each "Show more" adds. */
 export const STEP = 500;
 
-export function rowOf({ name, line, columns }: Value): Row {
+export function rowOf({ name, line, n_columns }: Value): Row {
   const row = { id: name, label: name, description: line, tooltip: `${name}: ${line}`, isValue: true };
-  return columns === null ? row : { ...row, opens: name };
+  return n_columns === null ? row : { ...row, opens: name };
 }
 
 /** The rows of the first `limit` columns of the table `name`, and one that shows more. */
@@ -58,7 +58,7 @@ export async function columnRows(name: string, limit: number, ask: AskColumns): 
     if (answer === undefined || answer.columns.length === 0) {
       break;
     }
-    count = answer.count;
+    count = answer.n_columns;
     shown.push(...answer.columns);
   } while (shown.length < Math.min(count, limit));
   const rows: Row[] = shown.map((c, i) => ({

@@ -125,7 +125,7 @@ impl OutputDocument<'_> {
             }
             OutputDocument::Ended(end) => ended(end),
         };
-        of["statement"] = json!(statement);
+        of["statement_index"] = json!(statement);
         of.to_string()
     }
 }
@@ -320,7 +320,7 @@ pub fn ran(entry: &Entry, position: usize) -> Json {
     json!({
         "state": "value",
         "name": entry.name(),
-        "position": position,
+        "log_index": position,
         "reads": entry.reads(),
     })
 }
@@ -334,7 +334,7 @@ pub fn values(session: &Session, width: usize) -> Json {
             Value::Table(t) => Some(t.columns().len()),
             _ => None,
         };
-        json!({"name": name, "line": cut_text(&value.line(), width), "columns": columns})
+        json!({"name": name, "line": cut_text(&value.line(), width), "n_columns": columns})
     };
     let values: Vec<Json> = session.bindings().map(value).collect();
     let none = values.is_empty().then(|| session.values(width));
@@ -350,7 +350,7 @@ pub fn columns(session: &Session, name: &str, from: usize, count: usize) -> Json
         _ => (0, Vec::new()),
     };
     let columns: Json = columns.iter().map(column_members).collect();
-    json!({"count": all, "columns": columns})
+    json!({"n_columns": all, "columns": columns})
 }
 
 fn column_members(c: &ColumnSummary) -> Json {

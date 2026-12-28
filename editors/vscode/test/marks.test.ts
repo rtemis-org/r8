@@ -10,7 +10,7 @@ class Trial {
   readonly marks = new Marks<string>();
   text: string;
   input = 0;
-  #position = 0;
+  #logIndex = 0;
 
   constructor(text: string) {
     this.text = text;
@@ -31,20 +31,20 @@ class Trial {
 
   /** Runs a text that no editor sent. */
   type(text: string, name: string | null, reads: number[] = [], rest: Partial<Statement> = {}): number {
-    const position = this.#position++;
+    const log_index = this.#logIndex++;
     const statement: Statement = {
       lines: [0, 0],
       state: "value",
-      text: `v${position}`,
+      text: `v${log_index}`,
       messages: [],
       name,
-      position,
+      log_index,
       reads,
       ...rest,
     };
     const input = { number: ++this.input, text, statements: [statement], hasEnded: true };
     this.marks.take("t", input, () => this.lines);
-    return position;
+    return log_index;
   }
 
   /** Replaces the text between two places, each a line and a character. */
@@ -166,7 +166,7 @@ test("statements show that they run, failed, or were stopped, and those after a 
   t.marks.take("t", input, () => t.lines);
   assert.deepEqual(t.shown, ["1 running", "2 v0"]);
   const base = { messages: [], name: null, reads: [] };
-  input.statements.push({ ...base, lines: [0, 0], state: "value", text: "1", messages: ["one"], position: 1 });
+  input.statements.push({ ...base, lines: [0, 0], state: "value", text: "1", messages: ["one"], log_index: 1 });
   t.marks.take("t", input, () => t.lines);
   // A line added above while the input runs moves the statements that follow.
   t.edit([0, 0], [0, 0], "\n");
@@ -175,7 +175,7 @@ test("statements show that they run, failed, or were stopped, and those after a 
   t.marks.take("t", input, () => t.lines);
   assert.deepEqual(t.shown, ["1 1, 1 message", "2 failed: No., 1 message", "3 v0"]);
   assert.deepEqual(t.marks.shown(URI)[1]?.messages, ["note"]);
-  t.run(3, 3, "c", [], { state: "stopped", messages: ["Stopped."], position: undefined });
+  t.run(3, 3, "c", [], { state: "stopped", messages: ["Stopped."], log_index: undefined });
   assert.deepEqual(t.shown.at(-1), "3 stopped");
   t.marks.close("t");
   assert.deepEqual(t.shown, []);
@@ -200,7 +200,7 @@ test("a session that starts over has no result, and runs the texts that wait", (
   t.marks.send("t", "b = 2", URI, 1);
   t.marks.reset("t");
   assert.deepEqual(t.shown, []);
-  t.type("b = 2", "b", [], { position: 0 });
+  t.type("b = 2", "b", [], { log_index: 0 });
   assert.deepEqual(t.marks.shown(URI).map((s) => [s.line, s.cause]), [[1, undefined]]);
 });
 

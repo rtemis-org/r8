@@ -237,7 +237,7 @@ export class Results {
     if (!place) return;
     this.#places.delete(given);
     this.#sources.delete(given);
-    if (given.kind === "table") this.#session.release(given.output).catch(() => {});
+    if (given.kind === "table") this.#session.release(given.output_id).catch(() => {});
     const chart = place.querySelector<HTMLElement>(".r8-chart");
     if (chart) void charts?.then((of) => of.remove(chart));
     const statement = place.parentElement;
@@ -304,9 +304,9 @@ export class Values {
   /** Reads the values anew. */
   async update(): Promise<void> {
     const { values, message } = await this.#session.values();
-    const rows = values.map(({ name, line, columns }) => {
+    const rows = values.map(({ name, line, n_columns }) => {
       const label = `${name}: ${line}`;
-      if (columns === null) return element("p", "", label);
+      if (n_columns === null) return element("p", "", label);
       const show = element("button", "", label) as HTMLButtonElement;
       show.type = "button";
       show.title = `Show the first rows of ${name} in the results`;
@@ -322,9 +322,9 @@ export class Values {
     const made = element("details", "", element("summary", "", "Columns"), list) as HTMLDetailsElement;
     made.ontoggle = async () => {
       if (!made.open || list.childElementCount > 0) return;
-      const { columns, count } = await this.#session.columns(name, 0, COLUMNS);
+      const { columns, n_columns } = await this.#session.columns(name, 0, COLUMNS);
       list.replaceChildren(...columns.flatMap((c) => [element("dt", "", c.name), element("dd", "", c.type)]));
-      const left = count - columns.length;
+      const left = n_columns - columns.length;
       if (left > 0) list.append(element("dt", "", `${left.toLocaleString("en-US")} more columns`));
     };
     return made;

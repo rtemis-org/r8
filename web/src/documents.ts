@@ -1,4 +1,7 @@
-/** The documents that r8 gives a page. A reader skips a `kind` that it does not know. */
+/**
+ * The documents that r8 gives a page. A reader skips a `kind` that it does not know. A member whose
+ * name ends in `_index` or `_offset` counts from 0, and one that ends in `_number` from 1.
+ */
 
 import type { ArrayPlace } from "./table.ts";
 
@@ -40,17 +43,21 @@ export type PageColumn = {
 /** A page of the table of an output. */
 export type TableDocument = {
   kind: "table";
-  output: number;
-  statement?: number;
+  /** The output that the table is, for `Session.page()` and `Session.release()`. */
+  output_id: number;
+  /** The place of the statement in the text that ran, from 0, as in every document that has it. */
+  statement_index?: number;
   header: Span[];
-  rows: number;
-  columns: number;
-  first_row: number;
-  first_column: number;
-  /** The number that r8 prints for the page's first row, which `first_row` counts from 0. */
-  first_number: number;
+  n_rows: number;
+  n_columns: number;
+  /** The place of the page's first row in the table, from 0. */
+  row_offset: number;
+  /** The place of the page's first column in the table, from 0. */
+  column_offset: number;
+  /** The number that r8 prints for the page's first row, from 1. */
+  first_row_number: number;
   missing_word: string;
-  page: PageColumn[];
+  columns: PageColumn[];
   rules: Span[][];
 };
 
@@ -73,7 +80,7 @@ export type BannerDocument = {
 /** A value, a binding, a message, or an error, in its lines. */
 export type TextDocument = {
   kind: "value" | "binding" | "message" | "error";
-  statement?: number;
+  statement_index?: number;
   severity?: "error" | "warning" | "info";
   /** The code of a message, such as `unknown_column`. */
   code?: string;
@@ -87,7 +94,7 @@ export type TextDocument = {
    * The rows in which an expression of a typed function has no value: why the first of them
    * has none, such as "a text that is not a number", its number, from 1, and their count.
    */
-  no_value?: { reason: string; first_row: number; rows: number };
+  rows_without_value?: { reason: string; first_row_number: number; n_rows: number };
   /** The session started over, by `:reset`: `reads` counts the statements after it from 0. */
   is_reset?: true;
 };
@@ -95,24 +102,25 @@ export type TextDocument = {
 /** A chart: the line that r8 prints for it, and its document, the JSON that `@rtemis/draw` takes. */
 export type ChartDocument = {
   kind: "chart";
-  statement?: number;
+  statement_index?: number;
   lines: Span[][];
   chart: string;
 };
 
 /** The start of a statement, the first document that it gives, with its place in the text. */
-export type StartedDocument = { kind: "started"; statement: number; at: Range };
+export type StartedDocument = { kind: "started"; statement_index: number; at: Range };
 
 /** The end of a statement, the last document that it gives. */
 export type EndedDocument = {
   kind: "ended";
-  statement: number;
+  statement_index: number;
   /** `lost` where the statement ended r8 itself, which then started again. */
   state: "value" | "failed" | "stopped" | "fault" | "lost";
   lines?: Span[][];
   at?: Range;
   name?: string | null;
-  position?: number;
+  /** The place of the statement in r8's log, from 0. */
+  log_index?: number;
   reads?: number[];
   /** The table that the statement gave or bound, in one line: `table, 344 rows × 8 columns`. */
   table?: string | null;
@@ -143,7 +151,8 @@ export type IsCompleteDocument = {
 
 export type ValuesDocument = {
   kind: "values";
-  values: { name: string; line: string; columns: number | null }[];
+  /** Each name with its value in one line, and the number of columns of a table. */
+  values: { name: string; line: string; n_columns: number | null }[];
   message: string | null;
 };
 
@@ -159,7 +168,8 @@ export type SummaryColumn = {
 
 export type ColumnsDocument = {
   kind: "columns";
-  count: number;
+  /** The number of all columns of the table, of which `columns` holds those asked for. */
+  n_columns: number;
   columns: SummaryColumn[];
 };
 
@@ -173,15 +183,15 @@ export type TextForm = { delimiter: string; header: boolean };
 export type TableMadeDocument = {
   kind: "table_made";
   table: number;
-  rows: number;
-  columns: number;
+  n_rows: number;
+  n_columns: number;
   messages: Diagnosis[];
   text_form?: TextForm;
 };
 
 /** The cells of a group of rows of a column, by the bins or the levels of the column. */
 export type GroupCounts = {
-  rows: number;
+  n_rows: number;
   missing: number;
   nan: number;
   negative_infinite: number;
@@ -199,23 +209,26 @@ export type BinEdge = { text: string; value: number };
 export type ColumnDistribution = {
   name: string;
   missing: number;
-  /** The missing cells of the rows chosen by `among`, `null` without it and for a sensitive column. */
-  missing_among: number | null;
+  /**
+   * The missing cells of the rows that the condition chose; `null` without a condition, and for a
+   * sensitive column.
+   */
+  missing_in_subgroup: number | null;
 } & (
   | ((
       | { bins: { lower: BinEdge; upper: BinEdge; label: string }[] }
-      /** The last count is that of the `merged` other levels, where there are any. */
-      | { levels: string[]; merged: number }
-    ) & { every_row: GroupCounts; among: GroupCounts | null })
+      /** The last count is that of the `n_other_levels` other levels, where there are any. */
+      | { levels: string[]; n_other_levels: number }
+    ) & { all_rows: GroupCounts; subgroup: GroupCounts | null })
   /** Why the column has no counts: it is sensitive, or its type has neither numbers nor levels. */
-  | { without: "sensitive" | "type" | "unread" }
+  | { no_distribution: "sensitive" | "type" | "unread" }
 );
 
-/** The counts of columns over `rows` rows, and over the `among` of them that a condition chose. */
+/** The counts of columns over `n_rows` rows, and over the `n_subgroup_rows` that a condition chose. */
 export type DistributionsDocument = {
   kind: "distributions";
-  rows: number;
-  among: number | null;
+  n_rows: number;
+  n_subgroup_rows: number | null;
   columns: ColumnDistribution[];
 };
 
@@ -232,7 +245,7 @@ export type HashDocument = { kind: "hash"; hash: string };
 export type WrittenDocument = { kind: "written"; messages: Diagnosis[] };
 
 /** Where the cells of columns stand in the bytes beside the document. */
-export type ArraysDocument = { kind: "arrays"; rows: number; columns: ArrayPlace[] };
+export type ArraysDocument = { kind: "arrays"; n_rows: number; columns: ArrayPlace[] };
 
 /** The factors of a table with their levels, without a sensitive column. */
 export type LevelsDocument = {

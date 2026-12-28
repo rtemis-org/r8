@@ -67,10 +67,10 @@ export type Taken = { text: string; line: number; ran: (given: OutputDocument) =
 
 /** What r8 tells of a script without a run. Lines count from 1. */
 export type Checked = {
-  faults: { line: number; is_error: boolean; message: string }[];
+  faults: { line_number: number; is_error: boolean; message: string }[];
   statements: {
-    from_line: number;
-    to_line: number;
+    first_line_number: number;
+    last_line_number: number;
     name: string | null;
     /** `null` where only a run gives it. */
     type: string | null;

@@ -12,9 +12,9 @@ export type Statement = {
   messages: string[];
   /** The name that it bound. */
   name: string | null;
-  /** Its position in the log of the session, which one that gave no value lacks. */
-  position?: number;
-  /** The positions of the statements whose values it read. */
+  /** Its place in the log of the session, from 0, which one that gave no value lacks. */
+  log_index?: number;
+  /** The places in the log of the statements whose values it read. */
   reads: number[];
 };
 

@@ -37,7 +37,7 @@ export {
 } from "./table.ts";
 
 /** The levels of a factor, in order. */
-export type FactorLevels = { levels: string[]; is_ordered?: boolean };
+export type FactorLevels = { levels: string[]; isOrdered?: boolean };
 
 /**
  * A file that the page added, with the levels of its factors by the names of their columns, or
@@ -169,8 +169,8 @@ export class Session {
       let outputs: number[] = [];
       const reply = await this.#running(text, (document) => {
         if (document.kind === "table") {
-          this.#outputs.set(++this.#shown, document.output);
-          document.output = this.#shown;
+          this.#outputs.set(++this.#shown, document.output_id);
+          document.output_id = this.#shown;
           outputs.push(this.#shown);
         } else if (document.kind === "ended") {
           if (document.state === "value" && document.at) {
@@ -258,7 +258,7 @@ export class Session {
     // The files take their names once the levels fit the cells.
     const draft = `${file}.new.parquet`;
     const fields = Object.entries(levels).flatMap(([column, of]) => {
-      return [column, of.is_ordered ? "1" : "0", `${of.levels.length}`, ...of.levels];
+      return [column, of.isOrdered ? "1" : "0", `${of.levels.length}`, ...of.levels];
     });
     const text = [draft, file, ...fields].map((field) => `${field}\0`).join("");
     const refused =
@@ -304,23 +304,26 @@ export class Session {
     });
   }
 
-  /** Another page of the table of an output: `count` rows and columns from the first ones. */
+  /**
+   * Another page of the table of an output: `count` rows and columns from the ones at `offset`,
+   * which counts from 0.
+   */
   page(
     output: number,
-    rows: { first: number; count: number },
-    columns: { first: number; count: number },
+    rows: { offset: number; count: number },
+    columns: { offset: number; count: number },
   ): Promise<TableDocument | TextDocument> {
     return this.#queued(async () => {
       // No output has the number 0, for which r8 answers that the table is gone.
       const number = this.#outputs.get(output) ?? 0;
-      const range = [rows.first, rows.count, columns.first, columns.count];
+      const range = [rows.offset, rows.count, columns.offset, columns.count];
       const page = await this.#document<TableDocument | TextDocument>(
         "page",
         undefined,
         number,
         ...range,
       );
-      return page.kind === "table" ? { ...page, output } : page;
+      return page.kind === "table" ? { ...page, output_id: output } : page;
     });
   }
 
@@ -392,9 +395,9 @@ export class Session {
     return this.#queued(() => this.#document("values"));
   }
 
-  /** `count` columns of the table that `name` holds, from the column `first`. */
-  columns(name: string, first: number, count: number): Promise<ColumnsDocument> {
-    return this.#queued(() => this.#document("columns", name, first, count));
+  /** `count` columns of the table that `name` holds, from the one at `offset`, from 0. */
+  columns(name: string, offset: number, count: number): Promise<ColumnsDocument> {
+    return this.#queued(() => this.#document("columns", name, offset, count));
   }
 
   /**
@@ -404,7 +407,7 @@ export class Session {
   levels(name: string): Promise<Record<string, Required<FactorLevels>>> {
     return this.#queued(async () => {
       const { columns } = await this.#document<LevelsDocument>("levels", name);
-      return Object.fromEntries(columns.map(({ name, ...levels }) => [name, levels]));
+      return Object.fromEntries(columns.map(({ name, levels, is_ordered: isOrdered }) => [name, { levels, isOrdered }]));
     });
   }
 
@@ -434,7 +437,10 @@ export class Session {
     } = {},
   ): Promise<Table> {
     if (options.filter !== undefined) checkFinite(options.filter, "condition `filter` of `open()`");
-    const asked = JSON.stringify({ file, ...options });
+    const levels = Object.entries(options.levels ?? {}).map(([column, of]) => {
+      return [column, { levels: of.levels, is_ordered: of.isOrdered }];
+    });
+    const asked = JSON.stringify({ file, ...options, levels: Object.fromEntries(levels) });
     return this.#queued(() => this.#made({ call: "open", asked }));
   }
 
@@ -494,22 +500,22 @@ export class Session {
 
   /** What the tables of the page ask. No table has the number 0, which r8 refuses. */
   #asks: Asks = {
-    columns: (table, { first, count }) =>
+    columns: (table, { offset, count }) =>
       this.#queued(async () => {
         const at = this.#tables.get(table) ?? 0;
-        const numbers = [at, first, count];
+        const numbers = [at, offset, count];
         return (await this.#answer<ColumnsDocument>({ name: "table_columns", numbers })).document;
       }),
     page: (table, rows, columns) =>
       this.#queued(async () => {
-        const range = [rows.first, rows.count, columns.first, columns.count];
+        const range = [rows.offset, rows.count, columns.offset, columns.count];
         const at = this.#tables.get(table);
         // The answer of `page` to a lost output names a statement, which a table has not.
         if (at === undefined) await this.#answer({ name: "table_columns", numbers: [0, 0, 0] });
         const numbers = [at ?? 0, ...range];
         // The number of the answer is the worker's, which could name an output of the session.
         const { document } = await this.#answer<TableDocument>({ name: "page", numbers });
-        const { output: _, ...page } = document;
+        const { output_id: _, ...page } = document;
         return page;
       }),
     make: (name, asked, table, bytes) =>
@@ -517,9 +523,9 @@ export class Session {
         const step = { call: name, asked: JSON.stringify(asked), bytes, of: this.#maker(table) };
         return this.#made(step, table);
       }),
-    slice: ({ first, count }, table) =>
+    slice: ({ offset, count }, table) =>
       this.#queued(() => {
-        const step = { call: "slice" as const, numbers: [first, count], of: this.#maker(table) };
+        const step = { call: "slice" as const, numbers: [offset, count], of: this.#maker(table) };
         return this.#made(step, table);
       }),
     bindRows: (below, table) =>
@@ -547,7 +553,7 @@ export class Session {
           text,
           numbers: [at],
         });
-        return arraysOf(document.rows, document.columns, bytes ?? new ArrayBuffer(0));
+        return arraysOf(document.n_rows, document.columns, bytes ?? new ArrayBuffer(0));
       }),
     write: (name, asked, table) =>
       this.#queued(async () => {
@@ -875,7 +881,7 @@ export class Session {
     let state = "failed";
     const given: number[] = [];
     const reply = await this.#running(step.text, (document) => {
-      if (document.kind === "table") given.push(document.output);
+      if (document.kind === "table") given.push(document.output_id);
       if (document.kind === "ended") state = document.state;
     });
     if ("lost" in reply) return "lost";

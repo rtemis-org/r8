@@ -538,7 +538,7 @@ for (const name of names) {
         const table = given.find((one) => one.kind === "table")!;
         of.remove(table);
         const lines = [...of.element.querySelectorAll(".r8-source")].map((e) => e.textContent);
-        const page = await session.page(table.output, { first: 0, count: 1 }, { first: 0, count: 1 }).then((one) => one.kind, () => "refused");
+        const page = await session.page(table.output_id, { offset: 0, count: 1 }, { offset: 0, count: 1 }).then((one) => one.kind, () => "refused");
         for (const one of given) of.remove(one);
         const left = of.element.textContent;
         session.close();
@@ -599,22 +599,22 @@ for (const name of names) {
         const line = () => results.element.querySelector(".r8-progress")?.textContent;
         const wait = (time: number) => new Promise((done) => setTimeout(done, time));
         const take = results.taking("a = 1");
-        take({ kind: "started", statement: 0, at });
+        take({ kind: "started", statement_index: 0, at });
         const first = line();
         await wait(700);
         const long = line();
-        take({ kind: "value", statement: 0, lines: [[["1", "plain"]]] });
+        take({ kind: "value", statement_index: 0, lines: [[["1", "plain"]]] });
         const last = results.element.querySelector(".r8-statement")?.lastElementChild?.className;
         await wait(500);
         const later = line();
-        take({ kind: "ended", statement: 0, state: "value" });
+        take({ kind: "ended", statement_index: 0, state: "value" });
         const ended = line();
         // A run that fails ends no statement.
-        results.taking("b = 1")({ kind: "started", statement: 0, at });
+        results.taking("b = 1")({ kind: "started", statement_index: 0, at });
         await wait(700);
         results.clear();
         const cleared = line();
-        results.taking("b = 1")({ kind: "started", statement: 0, at });
+        results.taking("b = 1")({ kind: "started", statement_index: 0, at });
         results.idle();
         await wait(700);
         const idle = line();

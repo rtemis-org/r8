@@ -43,7 +43,7 @@ fn kinds(sent: &[Json]) -> Vec<(&str, u64)> {
         .map(|d| {
             (
                 d["kind"].as_str().unwrap(),
-                d["statement"].as_u64().unwrap(),
+                d["statement_index"].as_u64().unwrap(),
             )
         })
         .collect()
@@ -92,8 +92,8 @@ fn each_output_is_a_document() {
     assert_eq!(text(&sent[2]), "10");
     let place = |line: u32, character: u32| json!({"line": line, "character": character});
     let end = json!({
-        "kind": "ended", "state": "value", "name": null, "position": 1, "reads": [0],
-        "at": {"start": place(1, 0), "end": place(1, 1)}, "statement": 1, "table": null,
+        "kind": "ended", "state": "value", "name": null, "log_index": 1, "reads": [0],
+        "at": {"start": place(1, 0), "end": place(1, 1)}, "statement_index": 1, "table": null,
     });
     assert_eq!(sent[3], end);
     assert_eq!(sent[1]["name"], "a");
@@ -137,14 +137,14 @@ fn a_table_is_shown_by_pages() {
     let sent = run(&mut host, "labs\nlabs |> filter(arm == 1)");
     let table = &sent[0];
     assert_eq!(
-        (&table["kind"], &table["output"]),
+        (&table["kind"], &table["output_id"]),
         (&json!("table"), &json!(1))
     );
     assert_eq!(
-        (&table["rows"], &table["columns"]),
+        (&table["n_rows"], &table["n_columns"]),
         (&json!(120), &json!(3))
     );
-    let crp = &table["page"][1];
+    let crp = &table["columns"][1];
     assert_eq!(crp["cells"].as_array().map(Vec::len), Some(50));
     assert_eq!(
         (&crp["cells"][1], &crp["cells"][2]),
@@ -154,20 +154,20 @@ fn a_table_is_shown_by_pages() {
         (&crp["exact"][1], &crp["missing"]),
         (&json!("1.123456"), &json!(1))
     );
-    assert_eq!(sent[2]["output"], 2);
+    assert_eq!(sent[2]["output_id"], 2);
 
     let next = read(&host.page(1, 118..200, 0..1));
     assert_eq!(
-        (&next["first_row"], &next["first_number"]),
+        (&next["row_offset"], &next["first_row_number"]),
         (&json!(118), &json!(119))
     );
-    assert_eq!(next["page"][0]["cells"], json!(["p118", "p119"]));
-    assert_eq!(next["page"].as_array().map(Vec::len), Some(1));
+    assert_eq!(next["columns"][0]["cells"], json!(["p118", "p119"]));
+    assert_eq!(next["columns"].as_array().map(Vec::len), Some(1));
     host.release(1);
     let gone = read(&host.page(1, 0..1, 0..1));
     assert_eq!(gone["kind"], "message");
     assert_eq!(text(&gone), GONE);
-    assert_eq!(read(&host.page(2, 0..1, 0..1))["rows"], 40);
+    assert_eq!(read(&host.page(2, 0..1, 0..1))["n_rows"], 40);
 }
 
 /// No document holds a cell of a sensitive column: neither the output of a table, nor
@@ -203,7 +203,7 @@ fn a_document_withholds_a_sensitive_column() {
     assert_eq!(sent.len(), 2);
     for document in sent {
         assert!(!document.contains("700"), "{document}");
-        let crp = &read(&document)["page"][1];
+        let crp = &read(&document)["columns"][1];
         assert_eq!((&crp["sensitive"], crp.get("cells")), (&json!(true), None));
         assert_eq!(crp.get("exact"), None);
     }
@@ -265,7 +265,7 @@ fn a_stop_and_a_fault_keep_the_session() {
 fn a_statement_ends_in_another_worker() {
     let lost = read(&restarted("", 2, false));
     assert_eq!(
-        (&lost["kind"], &lost["state"], &lost["statement"]),
+        (&lost["kind"], &lost["state"], &lost["statement_index"]),
         (&json!("ended"), &json!("lost"), &json!(2))
     );
     assert!(text(&lost).contains("no value, and each name keeps its value.\n"));
@@ -397,8 +397,8 @@ fn values_and_columns_are_documents() {
     run(&mut host, &[&labs.read(), "\ncutoff = 10"].concat());
     let values = read(&host.values());
     let expected = json!([
-        {"name": "labs", "line": "table, 5 rows × 3 columns", "columns": 3},
-        {"name": "cutoff", "line": "integer, 10", "columns": null},
+        {"name": "labs", "line": "table, 5 rows × 3 columns", "n_columns": 3},
+        {"name": "cutoff", "line": "integer, 10", "n_columns": null},
     ]);
     assert_eq!(
         (&values["values"], &values["message"]),
@@ -408,10 +408,10 @@ fn values_and_columns_are_documents() {
     let columns = read(&host.columns("labs", 1, 1));
     let crp = json!({"name": "crp", "type": "double", "unit": null, "description": null});
     assert_eq!(
-        (&columns["count"], &columns["columns"]),
+        (&columns["n_columns"], &columns["columns"]),
         (&json!(3), &json!([crp]))
     );
-    let none = json!({"kind": "columns", "count": 0, "columns": []});
+    let none = json!({"kind": "columns", "n_columns": 0, "columns": []});
     for name in ["cutoff", "nosuch"] {
         assert_eq!(read(&host.columns(name, 0, 9)), none, "{name}");
     }
@@ -443,7 +443,7 @@ fn a_command_gives_its_answer() {
         let mut sent = run(host, text);
         assert_eq!(sent.len(), 1, "{text}");
         let sent = sent.remove(0);
-        assert_eq!(sent.get("statement"), None, "{text}");
+        assert_eq!(sent.get("statement_index"), None, "{text}");
         sent
     };
     assert_eq!(answer(&mut host, ":values"), read(&host.values()));
@@ -510,7 +510,7 @@ fn a_table_has_plots_after_the_command() {
     let mut host = Host::default();
     let labs = Labs::new("plots", 40);
     run(&mut host, &labs.read());
-    let plot = |t: &Json, i: usize| t["page"][i]["plot"].clone();
+    let plot = |t: &Json, i: usize| t["columns"][i]["plot"].clone();
     assert_eq!(plot(&run(&mut host, "labs")[0], 1), Json::Null);
     let on = &run(&mut host, ":distributions on")[0];
     assert_eq!(text(on), "Tables print with a plot of each column.");
@@ -624,7 +624,7 @@ fn the_levels_of_a_page_make_a_file_of_texts_factors() {
         place("t.parquet.r8h")
     );
     assert_eq!(run(&mut host, &statement).last().unwrap()["state"], "value");
-    let shown = &run(&mut host, "t")[0]["page"][0];
+    let shown = &run(&mut host, "t")[0]["columns"][0];
     assert_eq!(shown["qualifier"], "3 levels");
     assert_eq!(shown["cells"], json!(["mid", "low", null, "mid"]));
     let expected = json!([
@@ -671,7 +671,7 @@ fn a_file_of_texts_opens_with_the_levels_of_its_factors() {
     ]);
     assert_eq!(read(&host.levels("t"))["columns"], expected);
     assert_eq!(
-        run(&mut host, "t")[0]["page"][0]["cells"],
+        run(&mut host, "t")[0]["columns"][0]["cells"],
         json!(["mid", "low", null])
     );
 }
@@ -734,7 +734,10 @@ fn a_file_opens_without_the_columns_that_do_not_read() {
     let mut open =
         |columns: Json| read(&host.open(&json!({"file": file, "columns": columns}).to_string()));
     let made = open(json!(["x", "id"]));
-    assert_eq!((&made["rows"], &made["columns"]), (&json!(2), &json!(2)));
+    assert_eq!(
+        (&made["n_rows"], &made["n_columns"]),
+        (&json!(2), &json!(2))
+    );
     let refused = [
         open(Json::Null),
         open(json!(["x", "ts"])),
@@ -765,14 +768,17 @@ fn a_file_opens_with_the_rows_of_a_condition() {
     };
     let above = |column: &str| json!({">": [{"val": [column]}, 60]});
     let made = open(above("age"));
-    assert_eq!((&made["rows"], &made["columns"]), (&json!(1), &json!(1)));
+    assert_eq!(
+        (&made["n_rows"], &made["n_columns"]),
+        (&json!(1), &json!(1))
+    );
     let said = made["messages"].to_string();
     assert!(said.contains("`filter` kept 1 of 3 rows"), "{said}");
     assert!(said.contains("`age` is missing"), "{said}");
     let unknown = text(&open(above("agee")));
     assert!(unknown.contains("agee"), "{unknown}");
     assert!(!text(&open(json!({"no such": []}))).is_empty());
-    assert_eq!(open(Json::Null)["rows"], 3);
+    assert_eq!(open(Json::Null)["n_rows"], 3);
     std::fs::remove_file(&file).expect("the file");
 }
 
@@ -833,7 +839,7 @@ fn a_removal_ends_as_a_statement_that_read_the_names() {
         (&json!("value"), &Json::Null)
     );
     assert_eq!(
-        (&ended["position"], &ended["reads"]),
+        (&ended["log_index"], &ended["reads"]),
         (&json!(2), &json!([1]))
     );
     assert!(ended["at"].is_object() || ended["at"].is_array(), "{ended}");

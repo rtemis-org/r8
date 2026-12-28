@@ -33,7 +33,7 @@ function add(child: HTMLElement): void {
 }
 
 function draw(session: Session, given: OutputDocument): void {
-  if (given.kind === "table") tables.push(given.output);
+  if (given.kind === "table") tables.push(given.output_id);
   const drawn = drawDocument(given, { turn: (...of) => session.page(...of) });
   if (drawn) add(drawn);
 }

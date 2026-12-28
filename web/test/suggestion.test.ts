@@ -68,7 +68,7 @@ for (const name of names) {
       const told = await page.evaluate(() => r8.editor.check(`${r8.editor.text} |> mutate({a: 1})`));
       assert.equal(told.statements[0]?.name, "labs");
       assert.deepEqual(told.statements[0]?.columns?.[2], { name: "crp", type: "double" });
-      assert.equal(told.faults[0]?.line, 3);
+      assert.equal(told.faults[0]?.line_number, 3);
       assert.match(told.faults[0]?.message ?? "", /high \|> set\(\{a: 1\}\)/);
       assert.ok(!JSON.stringify(told).includes("mark"));
       assert.equal(await text(), FIRST);

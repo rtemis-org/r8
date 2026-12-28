@@ -53,18 +53,18 @@ export type ColumnArray = {
   /** The microseconds since the reading 1970-01-01 00:00:00 of a clock in no zone. */
   | { kind: "civil_datetime"; values: BigInt64Array }
   /** The place of each cell's level in `levels`, from 0. */
-  | { kind: "factor"; values: Int32Array; levels: string[]; is_ordered: boolean }
+  | { kind: "factor"; values: Int32Array; levels: string[]; isOrdered: boolean }
 );
 
-type Part = { first: number; count: number };
+type Part = { offset: number; count: number };
 
 /** A file that takes a table. */
 type Target = { file: string; overwrite: boolean; descriptor?: boolean };
 
 /** What a table asks of its session. */
 export type Asks = {
-  columns(table: Table, part: Part): Promise<{ count: number; columns: SummaryColumn[] }>;
-  page(table: Table, rows: Part, columns: Part): Promise<Omit<TableDocument, "output">>;
+  columns(table: Table, part: Part): Promise<{ columns: SummaryColumn[] }>;
+  page(table: Table, rows: Part, columns: Part): Promise<Omit<TableDocument, "output_id">>;
   make(
     name:
       | "deduplicate"
@@ -100,7 +100,7 @@ export type Asks = {
  * with `Stopped`. Where r8 starts again, the session makes the table again.
  */
 export class Table {
-  readonly rows: number;
+  readonly rowCount: number;
   readonly columnCount: number;
   /** What the call that made the table states beside it, such as the rows that it left out. */
   readonly messages: Diagnosis[];
@@ -111,32 +111,32 @@ export class Table {
   constructor(
     asks: Asks,
     {
-      rows,
-      columns,
+      n_rows,
+      n_columns,
       messages,
       text_form,
-    }: { rows: number; columns: number; messages: Diagnosis[]; text_form?: TextForm },
+    }: { n_rows: number; n_columns: number; messages: Diagnosis[]; text_form?: TextForm },
   ) {
     this.#asks = asks;
-    this.rows = rows;
-    this.columnCount = columns;
+    this.rowCount = n_rows;
+    this.columnCount = n_columns;
     this.messages = messages;
     this.textForm = text_form;
   }
 
-  /** `count` columns from the column `first`, without a cell. */
-  async columns(first = 0, count = this.columnCount): Promise<SummaryColumn[]> {
-    return (await this.#asks.columns(this, { first, count })).columns;
+  /** `count` columns from the one at `offset`, which counts from 0, without a cell. */
+  async columns(offset = 0, count = this.columnCount): Promise<SummaryColumn[]> {
+    return (await this.#asks.columns(this, { offset, count })).columns;
   }
 
   /**
-   * `count` rows and columns from the first ones, as `drawDocument()` draws them. A page of the
+   * `count` rows and columns from the ones at `offset`, which counts from 0, as `drawDocument()` draws them. A page of the
    * result of `filter()` states no count of missing cells (`missing` is `null`) and no plot,
    * which read whole columns. `summarize()` with `na_count` counts the missing cells of the
-   * columns that it names. A table is no output of the session, so its page has no `output`, and
+   * columns that it names. A table is no output of the session, so its page has no `output_id`, and
    * `drawDocument()` gives it no buttons.
    */
-  page(rows: Part, columns: Part): Promise<Omit<TableDocument, "output">> {
+  page(rows: Part, columns: Part): Promise<Omit<TableDocument, "output_id">> {
     return this.#asks.page(this, rows, columns);
   }
 
@@ -296,7 +296,7 @@ export class Table {
     return this.#asks.make("select", names, this);
   }
 
-  /** `count` rows from the row `first`, as far as the table has them, which share the columns. */
+  /** `count` rows from the one at `offset`, which counts from 0, as far as the table has them, which share the columns. */
   slice(rows: Part): Promise<Table> {
     return this.#asks.slice(rows, this);
   }
@@ -368,18 +368,18 @@ export class Table {
   }
 
   /**
-   * The table with the cells of `columns` in its rows `rows`, which count from 0 as those of
-   * `page()` do. Each array holds one cell for each row, or one cell for all of them, and its
+   * The table with the cells of `columns` in the rows at `rowOffsets`, from 0 as the
+   * offsets of `page()`. Each array holds one cell for each row, or one cell for all of them, and its
    * key names a column of the table, which keeps its type, its unit, and its mark.
    *
    * The call copies each column that it writes, so that many cells of one call cost what one
    * does. That of a filtered or a sorted table copies every column.
    */
   async writeCells(
-    rows: ArrayLike<number>,
+    rowOffsets: ArrayLike<number>,
     columns: Record<string, ColumnArray>,
   ): Promise<Table> {
-    const at = Array.from(rows);
+    const at = Array.from(rowOffsets);
     // The module takes a row as 32 bits, and the core refuses one that the table lacks.
     const wrong = at.find((row) => !Number.isInteger(row) || row < 0 || row > 0xffffffff);
     if (wrong !== undefined) {
@@ -502,7 +502,7 @@ export function arraysOf(rows: number, places: ArrayPlace[], bytes: ArrayBuffer)
       valid: valid && new Uint8Array(bytes, valid[0], valid[1] - valid[0]),
       values: new Values(bytes, from, (to - from) / Values.BYTES_PER_ELEMENT),
       ...(offsets && { offsets: new Int32Array(bytes, offsets[0], rows + 1) }),
-      ...(levels && { levels, is_ordered }),
+      ...(levels && { levels, isOrdered: is_ordered }),
       ...(zone !== undefined && { zone }),
       unit,
       description,
@@ -554,6 +554,7 @@ export function placed(arrays: ColumnArray[]): { places: unknown[]; bytes: Blob 
       values: add(values),
       valid: valid ? add(valid) : null,
       ...(array.kind === "character" && { offsets: add(array.offsets) }),
+      ...(array.kind === "factor" && { is_ordered: array.isOrdered }),
     };
   });
   return { places, bytes: new Blob(parts) };

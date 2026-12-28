@@ -129,7 +129,7 @@ for (const name of names) {
           await r8.session.addFile("labs.csv", new Blob(["id,crp\na,1.5\nb,\nc,3.25\n"]));
           await r8.run('labs = read_table("labs.csv")\nlabs |> write_table("out.parquet")');
           await r8.run('labs\nread_table("out.parquet")');
-          return r8.given.filter((d) => d.kind === "table").map((t) => t.page);
+          return r8.given.filter((d) => d.kind === "table").map((t) => t.columns);
         });
         assert.equal(pages.length, 2);
         assert.deepEqual(pages[1], pages[0]);
@@ -173,7 +173,7 @@ for (const name of names) {
         const over = { start, end: { line: 0, character: 13 } };
         assert.deepEqual(of(got.called), { ...filter, at: over, closing: "" });
         assert.equal(got.call.function, "filter");
-        assert.deepEqual([got.columns.count, got.columns.columns[0]?.name], [2, "crp"]);
+        assert.deepEqual([got.columns.n_columns, got.columns.columns[0]?.name], [2, "crp"]);
         assert.deepEqual([got.whole, got.open], [true, false]);
       });
 
@@ -227,9 +227,9 @@ for (const name of names) {
               const shown = async (text: string) => r8.told((await r8.run(text)).at(-1));
               const last = async () => {
                 const table = await session.open("labs.csv");
-                const end = await table.slice({ first: table.rows - 1, count: 1 });
+                const end = await table.slice({ offset: table.rowCount - 1, count: 1 });
                 const [n, crp] = await end.arrays(["n", "crp"]);
-                return [table.rows, n?.values?.[0], crp?.values?.[0]];
+                return [table.rowCount, n?.values?.[0], crp?.values?.[0]];
               };
               const got = await last();
               const size = (await session.readFile("labs.csv")).size === file.size;
@@ -237,7 +237,7 @@ for (const name of names) {
               await shown('read_table("labs.csv") |> write_table("labs.parquet")');
               const parquet = await session.readFile("labs.parquet");
               await session.addFile("again.parquet", new File([parquet], "again.parquet"));
-              const again = (await session.open("again.parquet")).rows;
+              const again = (await session.open("again.parquet")).rowCount;
               return { got, size, again };
             });
           const got = await read();
@@ -246,7 +246,7 @@ for (const name of names) {
           const written = await page.evaluate(async () => {
             const { session } = r8;
             await r8.run('read_table("again.parquet") |> filter(crp < 2) |> write_table("labs.csv", overwrite = true)');
-            const rows = (await session.open("labs.csv")).rows;
+            const rows = (await session.open("labs.csv")).rowCount;
             return { rows, disk: document.querySelector<HTMLInputElement>("#disk")?.files?.[0]?.size };
           });
           assert.equal(written.rows, 2);
@@ -322,7 +322,7 @@ for (const name of names) {
           );
           const noValue = await labs.set({ n: { parse_double: [{ val: ["site"] }] } }).then(
             () => null,
-            (e) => e.document.no_value,
+            (e) => e.document.rows_without_value,
           );
           const [cells, ids] = await labs.arrays(["mean crp", "id"]);
           await r8.run('labs = read_table("labs.csv")');
@@ -331,12 +331,12 @@ for (const name of names) {
           const gone = await labs.columns().catch((e) => e.message);
           const [means] = await bySite.arrays(["mean"]);
           return {
-            sizes: [labs, high, one, bySite, named].map((t) => [t.rows, t.columnCount]),
+            sizes: [labs, high, one, bySite, named].map((t) => [t.rowCount, t.columnCount]),
             told: high.messages.length,
             forms: [labs, high].map((t) => t.textForm),
             order: order?.kind === "character" && new TextDecoder().decode(order.values),
             twice: twice?.kind === "double" && [...twice.values].slice(0, 3),
-            page: (await one.page({ first: 0, count: 9 }, { first: 0, count: 1 })).page[0]?.cells,
+            page: (await one.page({ offset: 0, count: 9 }, { offset: 0, count: 1 })).columns[0]?.cells,
             columns: (await high.columns(1, 1))[0],
             refused,
             noValue,
@@ -363,7 +363,7 @@ for (const name of names) {
         assert.equal(got.refused?.name, "R8Error");
         assert.match(got.refused?.text ?? "", /`crp`/);
         const reason = "a text that is not a number";
-        assert.deepEqual(got.noValue, { reason, first_row: 1, rows: 4 });
+        assert.deepEqual(got.noValue, { reason, first_row_number: 1, n_rows: 4 });
         assert.match(got.gone as unknown as string, /^r8 no longer holds this table/);
         assert(got.values);
         assert.deepEqual([got.values[0], got.values[2], got.values[3]], [1.5, 3.25, 9]);
@@ -391,8 +391,8 @@ for (const name of names) {
           const read = async () => {
             const cells = [];
             for (const table of [labs, made, more]) {
-              const page = await table.page({ first: 0, count: 3 }, { first: 0, count: 3 });
-              cells.push(page.page.map((c) => c.cells));
+              const page = await table.page({ offset: 0, count: 3 }, { offset: 0, count: 3 });
+              cells.push(page.columns.map((c) => c.cells));
             }
             const twice = (await more.arrays(["twice"]))[0];
             const [dose] = await more.columns(3, 1);
@@ -411,7 +411,7 @@ for (const name of names) {
             values: new Int32Array([2]),
             valid: null,
             levels: ["a"],
-            is_ordered: false,
+            isOrdered: false,
           };
           const refused = await session.tableFromArrays([code]).then(() => "", why);
           const twiceNamed = await session.tableFromArrays([crp, crp]).then(() => "", why);
@@ -453,8 +453,8 @@ for (const name of names) {
           const two = { crp: { val: ["crp"] }, twice: { "*": [{ val: ["crp"] }, 2] } };
           const wide = await written.set(two, { types: { crp: "double" } });
           const long = await (await wide.unpivot(["crp", "twice"], { namesTo: "of" })).sort(["id"]);
-          const head = await long.slice({ first: 1, count: 2 });
-          const last = await long.slice({ first: 0, count: 1 });
+          const head = await long.slice({ offset: 1, count: 2 });
+          const last = await long.slice({ offset: 0, count: 1 });
           const bound = await head.bindRows(last);
           await last.release();
           const once = await bound.deduplicate({ by: ["id"] });
@@ -466,26 +466,26 @@ for (const name of names) {
           const told = await renamed.writeTable("high.csv", { descriptor: true });
           const line = r8.told(await session.bind("high", renamed));
           await r8.run("n = high |> summarize({n: n()})");
-          const all = { first: 0, count: 9 };
+          const all = { offset: 0, count: 9 };
           const state = async () => ({
             files: (await session.files()).map((f) => f.name).sort(),
             names: (await session.values()).values.map((v) => v.name).sort(),
-            doses: (await doses.page(all, all)).page.map((c) => c.cells),
-            again: (await (await session.read("high.r8d")).page(all, all)).page.map((c) => c.cells),
-            table: (await (await session.open("high.csv")).page(all, all)).page.map((c) => c.cells),
-            bound: (await (await session.table("high")).page(all, all)).page.map((c) => c.cells),
-            head: (await head.page(all, all)).page.map((c) => c.cells),
+            doses: (await doses.page(all, all)).columns.map((c) => c.cells),
+            again: (await (await session.read("high.r8d")).page(all, all)).columns.map((c) => c.cells),
+            table: (await (await session.open("high.csv")).page(all, all)).columns.map((c) => c.cells),
+            bound: (await (await session.table("high")).page(all, all)).columns.map((c) => c.cells),
+            head: (await head.page(all, all)).columns.map((c) => c.cells),
             hash: await head.hash(),
-            both: (await bound.page(all, all)).page.map((c) => c.cells),
-            once: (await once.page(all, all)).page.map((c) => c.cells),
-            every: (await bound.deduplicate()).rows,
-            sampled: (await sampled.page(all, all)).page.map((c) => c.cells),
-            again_sampled: (await (await labs.sample(2, { seed: sampled.seed })).page(all, all)).page.map(
+            both: (await bound.page(all, all)).columns.map((c) => c.cells),
+            once: (await once.page(all, all)).columns.map((c) => c.cells),
+            every: (await bound.deduplicate()).rowCount,
+            sampled: (await sampled.page(all, all)).columns.map((c) => c.cells),
+            again_sampled: (await (await labs.sample(2, { seed: sampled.seed })).page(all, all)).columns.map(
               (c) => c.cells,
             ),
-            ends: (await ends.page(all, all)).page.map((c) => c.cells),
+            ends: (await ends.page(all, all)).columns.map((c) => c.cells),
             counted: await labs.distributions(["id", "crp"], { among: { ">": [{ val: ["crp"] }, 1.75] } }),
-            pairs: (await pairs.page(all, all)).page.map((c) => c.cells),
+            pairs: (await pairs.page(all, all)).columns.map((c) => c.cells),
           });
           const before = await state();
           await renamed.release();
@@ -506,9 +506,9 @@ for (const name of names) {
         assert.deepEqual(before.ends[0], ["a", "c"]);
         const [ids, crps] = before.counted.columns;
         assert(ids && "levels" in ids && crps && "bins" in crps);
-        assert.deepEqual([before.counted.rows, before.counted.among, ids.levels], [3, 2, ["a", "b", "c"]]);
-        assert.deepEqual([ids.every_row.counts, ids.among?.counts], [[1, 1, 1], [0, 1, 1]]);
-        assert.equal(crps.among?.counts.length, crps.bins.length);
+        assert.deepEqual([before.counted.n_rows, before.counted.n_subgroup_rows, ids.levels], [3, 2, ["a", "b", "c"]]);
+        assert.deepEqual([ids.all_rows.counts, ids.subgroup?.counts], [[1, 1, 1], [0, 1, 1]]);
+        assert.equal(crps.subgroup?.counts.length, crps.bins.length);
         // The first row of each id, and then of each row that is equal in every column.
         assert.deepEqual([before.once[0], before.every], [["b", "c"], 3]);
         assert.deepEqual(before.pairs.map((cells) => cells?.[0]), ["crp", "twice", "1", "2"]);
@@ -536,8 +536,8 @@ for (const name of names) {
           const after = [await session.values(), await text("labs.csv")];
           const pages = [];
           for (const output of [1, 2, 3, 4]) {
-            const one = await session.page(output, { first: 0, count: 5 }, { first: 0, count: 1 });
-            pages.push(one.kind === "table" ? one.page[0]?.cells : r8.told(one));
+            const one = await session.page(output, { offset: 0, count: 5 }, { offset: 0, count: 1 });
+            pages.push(one.kind === "table" ? one.columns[0]?.cells : r8.told(one));
           }
           return { before, after, pages, end: given.at(-1), told: r8.told(given.at(-1)), dropped: r8.dropped };
         });
@@ -545,7 +545,7 @@ for (const name of names) {
         assert.deepEqual(got.pages.slice(0, 3), [["a", "b"], ["c"], ["a", "b"]]);
         assert.match(String(got.pages[3]), /^This output was cleared/);
         const end = got.end as EndedDocument;
-        assert.deepEqual([end.state, end.statement], ["lost", 0]);
+        assert.deepEqual([end.state, end.statement_index], ["lost", 0]);
         assert.match(got.told, /gave no value, and each name keeps its value\.\n/);
         assert.deepEqual(got.dropped, [[]]);
       });
@@ -613,18 +613,18 @@ for (const name of names) {
           await r8.run('read_table("n.csv") |> filter(n < 3)');
           const small = r8.given.find((d) => d.kind === "table");
           const whole = small && drawDocument(small, { turn: (...of) => session.page(...of) });
-          const [column] = small?.page ?? [];
-          const many = small && column && { ...small, page: [{ ...column, missing: 14500 }] };
+          const [column] = small?.columns ?? [];
+          const many = small && column && { ...small, columns: [{ ...column, missing: 14500 }] };
           const missing = many && drawDocument(many)?.querySelector("thead .r8-role-missing");
           // A `Table` is no output: a page of it names none that `release()` could take.
           const all = await session.open("n.csv");
-          const part = await all.page({ first: 0, count: 5 }, { first: 0, count: 1 });
+          const part = await all.page({ offset: 0, count: 5 }, { offset: 0, count: 1 });
           const ofTable = drawDocument(part, { turn: (...of) => session.page(...of) });
           return {
             firsts,
             buttons: whole?.querySelectorAll("button").length,
             missing: missing?.textContent,
-            named: "output" in part,
+            named: "output_id" in part,
             ofTable: ["tbody tr", "button"].map((of) => ofTable?.querySelectorAll(of).length),
           };
         });
@@ -643,7 +643,7 @@ for (const name of names) {
           await r8.run('labs = read_table("labs.csv")');
           const plot = async () => {
             const table = (await r8.run("labs")).find((d) => d.kind === "table");
-            return table?.kind === "table" ? table.page[0]?.plot : null;
+            return table?.kind === "table" ? table.columns[0]?.plot : null;
           };
           const before = await plot();
           await r8.run(":distributions on");
@@ -672,9 +672,9 @@ for (const name of names) {
           const state = async () => {
             const cells = [];
             for (const output of [1, 2]) {
-              const one = await session.page(output, { first: 0, count: 5 }, { first: 0, count: 2 });
+              const one = await session.page(output, { offset: 0, count: 5 }, { offset: 0, count: 2 });
               if (one.kind !== "table") throw new Error(r8.told(one));
-              cells.push(one.page.map((c) => [c.cells, c.plot]));
+              cells.push(one.columns.map((c) => [c.cells, c.plot]));
             }
             const { values } = await session.values();
             return { cells, values, held: (await held.columns()).length };
@@ -772,7 +772,7 @@ for (const name of names) {
           await r8.run("x = 1 # lost");
           const again = asked.filter((a) => a.startsWith("write"));
           Worker.prototype.postMessage = postMessage;
-          const kept = (await session.table("kept")).rows;
+          const kept = (await session.table("kept")).rowCount;
           return { out, once, two, again, kept, files: await names(), after: await text("two.csv") };
         });
         assert.equal(got.out, "crp\n1\n2\n");
@@ -797,7 +797,7 @@ for (const name of names) {
           const few = { levels: { site: { levels: ["mid"] } } };
           const refused = await session.addFile("t.parquet", file, few).then(() => "", why);
           const left = await names();
-          const levels = { site: { levels: ["low", "mid", "high"], is_ordered: true } };
+          const levels = { site: { levels: ["low", "mid", "high"], isOrdered: true } };
           await session.addFile("t.parquet", file, { levels });
           const added = await names();
           await r8.run('t = read_table("t.parquet", descriptor = "t.parquet.r8h")');
@@ -821,14 +821,14 @@ for (const name of names) {
         const got = await page.evaluate(async () => {
           const { session } = r8;
           await session.addFile("t.csv", new Blob(["site,n\nmid,1\nlow,2\n,3\n"]));
-          const site = { levels: ["low", "mid", "high"], is_ordered: true };
+          const site = { levels: ["low", "mid", "high"], isOrdered: true };
           const few = session.open("t.csv", { levels: { site: { levels: ["mid"] } } });
           const refused = await few.then(() => "", (error: Error) => error.message);
           const table = await session.open("t.csv", { levels: { site } });
           const state = async () => {
             const [made] = await table.arrays(["site"]);
             if (made?.kind !== "factor") throw new Error("no factor");
-            return { levels: made.levels, codes: [...made.values] };
+            return { levels: made.levels, isOrdered: made.isOrdered, codes: [...made.values] };
           };
           const before = await state();
           await r8.run("x = 1 # lost");
@@ -837,6 +837,7 @@ for (const name of names) {
         });
         assert.match(got.refused, /^The column `site` of `t\.csv` holds "low", which is none/);
         assert.deepEqual(got.before.levels, ["low", "mid", "high"]);
+        assert.equal(got.before.isOrdered, true);
         assert.deepEqual(got.before.codes.slice(0, 2), [1, 0]);
         assert.deepEqual(got.after, got.before);
         assert.deepEqual(got.files, ["t.csv"]);
@@ -859,10 +860,10 @@ for (const name of names) {
           for (const file of ["ages.csv", "ages.parquet"]) {
             const some = await session.open(file, { columns: ["id"], filter: { ">": [{ val: ["age"] }, 60] } });
             const [ids] = await some.arrays(["id"]);
-            old.push([some.rows, (await some.columns()).length, String(ids?.values?.[0])]);
+            old.push([some.rowCount, (await some.columns()).length, String(ids?.values?.[0])]);
           }
           const names = (await table.columns()).map((c) => c.name);
-          return { unread, refused, rows: table.rows, names, old };
+          return { unread, refused, rows: table.rowCount, names, old };
         }, bytes);
         assert.deepEqual(got.old, [[1, 1, "98"], [1, 1, "98"]]);
         assert.deepEqual(got.unread.map((c) => c.name), ["s", "l", "ts"]);
@@ -911,7 +912,7 @@ for (const name of names) {
             for (const table of [high, mean, first]) {
               const [one] = await table.arrays([table === mean ? "mean" : "crp"]);
               const { values, valid } = one ?? {};
-              given.push([table.rows, [...(values ?? [])].map(String), valid && [...valid]]);
+              given.push([table.rowCount, [...(values ?? [])].map(String), valid && [...valid]]);
             }
             return given;
           };

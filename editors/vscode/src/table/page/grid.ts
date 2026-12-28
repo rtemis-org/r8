@@ -150,13 +150,13 @@ export class Tiles {
   }
 
   add(page: Page): void {
-    this.#pages.set(key(page.first_row, page.first_column), page);
+    this.#pages.set(key(page.row_offset, page.column_offset), page);
     this.count(page);
-    page.page.forEach((column, i) => {
+    page.columns.forEach((column, i) => {
       const { decimals } = column;
-      this.#columns.set(page.first_column + i, column);
+      this.#columns.set(page.column_offset + i, column);
       if (decimals !== undefined) {
-        this.#decimals.set(page.first_column + i, decimals);
+        this.#decimals.set(page.column_offset + i, decimals);
       }
     });
     for (const [oldest] of this.#pages) {
@@ -184,12 +184,12 @@ export class Tiles {
 
   /** Keeps the counts of missing cells and the plots that `page` states. */
   count(page: Page): void {
-    page.page.forEach(({ missing, plot }, i) => {
+    page.columns.forEach(({ missing, plot }, i) => {
       if (missing !== null) {
-        this.#missing.set(page.first_column + i, missing);
+        this.#missing.set(page.column_offset + i, missing);
       }
       if (plot !== undefined) {
-        this.#plots.set(page.first_column + i, plot);
+        this.#plots.set(page.column_offset + i, plot);
       }
     });
   }
@@ -209,9 +209,9 @@ export class Tiles {
   at(row: number, column: number): { column: Column; at: number; number: number } | undefined {
     const first = row - (row % TILE.rows);
     const page = this.#pages.get(key(first, column - (column % TILE.columns)));
-    const found = page?.page[column % TILE.columns];
+    const found = page?.columns[column % TILE.columns];
     const at = row - first;
-    return found && { column: found, at, number: page.numbers?.[at] ?? page.first_number + at };
+    return found && { column: found, at, number: page.numbers?.[at] ?? page.first_row_number + at };
   }
 
   #touch(row: number, column: number): boolean {
