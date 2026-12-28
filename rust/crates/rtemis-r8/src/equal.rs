@@ -103,6 +103,16 @@ struct Eq<'l> {
     numbers: bool,
 }
 
+/// Whether two files, or two directories, are equal. A function of its own, so that the
+/// frame of each level of a nested value holds none of it.
+#[inline(never)]
+fn files<'a, A: Access<'a>>(ft: &FieldType, a: A, b: A) -> bool {
+    match ft {
+        FieldType::File { .. } => matches!((a.file(ft), b.file(ft)), (Ok(x), Ok(y)) if x == y),
+        _ => matches!((a.directory(ft), b.directory(ft)), (Ok(x), Ok(y)) if x == y),
+    }
+}
+
 impl Eq<'_> {
     /// The digest of the walk of `R8V2` of a value of `ft`, for a default
     /// against a present value, which pairs no members; under `numbers`,
@@ -183,8 +193,7 @@ impl Eq<'_> {
             FieldType::CivilDatetime => a.civil_datetime().ok() == b.civil_datetime().ok(),
             FieldType::Raw => a.bytes().ok() == b.bytes().ok(),
             FieldType::HostClass { .. } => a.identical(b),
-            // No value of either is held.
-            FieldType::File { .. } | FieldType::Directory { .. } => false,
+            FieldType::File { .. } | FieldType::Directory { .. } => files(ft, a, b),
             FieldType::Vec { element, .. } => match (a.vec(element), b.vec(element)) {
                 (Ok(n), Ok(m)) if n == m => self.sequence(element, a, b, n),
                 _ => false,

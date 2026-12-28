@@ -1200,6 +1200,17 @@ pub trait Access<'a>: Copy + 'a {
     /// package defines the class, as an S4 object of R does.
     fn host_class(self, host: &str, class: &str, package: Option<&str>) -> Read<()>;
 
+    /// A file, or the refusal of another value given for one of the type `ty`. The default
+    /// refuses each value: it serves a form that holds no file.
+    fn file(self, ty: &FieldType) -> Read<std::sync::Arc<crate::file_value::OwnedFile>> {
+        Err(crate::ir::files::no_value(ty))
+    }
+
+    /// A directory, as [`Access::file()`] gives a file.
+    fn directory(self, ty: &FieldType) -> Read<std::sync::Arc<crate::file_value::OwnedDirectory>> {
+        Err(crate::ir::files::no_value(ty))
+    }
+
     /// A `vec()` of `element`: the number of items.
     fn vec(self, element: &FieldType) -> Read<usize>;
     /// Item `i` of a sequence: a `vec()`, the data of a matrix, or a column.
@@ -2726,6 +2737,14 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
         self.raw()?;
         let s = self.string(ValueKind::Raw)?;
         Ok(Cow::Owned(base64_decode(s)))
+    }
+
+    fn file(self, ty: &FieldType) -> Read<std::sync::Arc<crate::file_value::OwnedFile>> {
+        crate::file_value::document::read_file(self.val(), ty).map(Into::into)
+    }
+
+    fn directory(self, ty: &FieldType) -> Read<std::sync::Arc<crate::file_value::OwnedDirectory>> {
+        crate::file_value::document::read_directory(self.val(), ty).map(Into::into)
     }
 
     /// A node of a document: a number is a double, and an object whose one

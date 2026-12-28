@@ -5,10 +5,15 @@
 //! The host reads the code after the refusal alone ([`ColumnCode`]), and
 //! [`column_name_unquoted()`] decides the columns that the code names, the
 //! words, and the call that names them.
+//!
+//! A bare name that a variable binds takes the variable's value, also where the
+//! name is a column of the table. [`NameFromVariable`] is the message of a call
+//! whose value then names other columns.
 
 use super::call::{CallExpr, call, reference};
 use super::messages::{named_argument, string_literal};
-use super::{Diagnostic, PairKind, Received, Refusal, Suggestion};
+use super::{Diagnostic, Kind, PairKind, Received, Refusal, Severity, Suggestion};
+use crate::message::pluralize;
 use crate::problem::{LISTED, Syntax, ValueForm, ValueKind, and_list};
 
 /// The code of an argument that names columns, as a host reads it.
@@ -263,6 +268,97 @@ impl Refusal for Unquoted<'_> {
     }
 }
 
+/// An argument that names columns, given as the bare name of a column that a
+/// variable binds too, whose value names other columns: the message
+/// `column_name_from_variable`, of the severity `info`.
+///
+/// ```text
+/// `by = crp` takes the column `arm`, the value of the variable `crp`, not the column `crp`. [column_name_from_variable]
+///   Suggestion: write by = "crp" for the column `crp`;
+///               write by = val(crp) for the value of the variable, without this message
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NameFromVariable {
+    /// The qualified name of the function.
+    function: String,
+    /// The parameter.
+    pub parameter: String,
+    /// The bare name, a column and a variable.
+    name: String,
+    /// The columns that the variable's value names.
+    columns: Vec<String>,
+}
+
+impl NameFromVariable {
+    /// `(function, parameter, name, value, is_column) -> message`: the message of
+    /// the argument `name` of `parameter`, a bare name whose value is `value`.
+    /// `None` where `name` is no column, where `value` holds `name` itself, and
+    /// where a string of it is no column, which the function refuses.
+    pub fn of(
+        function: &str,
+        parameter: &str,
+        name: &str,
+        value: &[&str],
+        is_column: &dyn Fn(&str) -> bool,
+    ) -> Option<NameFromVariable> {
+        let others = !value.is_empty() && value.iter().all(|v| *v != name && is_column(v));
+        (others && is_column(name)).then(|| NameFromVariable {
+            function: function.to_string(),
+            parameter: parameter.to_string(),
+            name: name.to_string(),
+            columns: value.iter().map(|v| v.to_string()).collect(),
+        })
+    }
+
+    /// The message.
+    pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
+        let (name, n) = (s.name(&self.name), self.columns.len());
+        let (nouns, values) = match n {
+            1 => ("column", "value"),
+            _ => ("columns", "values"),
+        };
+        let columns = if n <= LISTED {
+            let names: Vec<String> = self.columns.iter().map(|c| s.name(c)).collect();
+            format!("the {nouns} {}", and_list(&names))
+        } else {
+            pluralize(n as u64, "column", "columns")
+        };
+        let given = |value: CallExpr| named_argument(s, &self.parameter, &value);
+        let bare = given(reference(&self.name));
+        let headline = format!(
+            "`{bare}` takes {columns}, the {values} of the variable {name}, not the column {name}."
+        );
+        let string = given(CallExpr::from(self.name.as_str()));
+        let variable = given(call("R8::val", &[("", reference(&self.name))]));
+        Diagnostic {
+            function: Some(self.function.clone()),
+            suggestions: vec![
+                Suggestion::words(format!("write {string} for the column {name}")),
+                Suggestion::words(format!(
+                    "write {variable} for the {values} of the variable, without this message"
+                )),
+            ],
+            ..Diagnostic::new(
+                "column_name_from_variable",
+                Kind::Argument,
+                Severity::Info,
+                headline,
+            )
+        }
+    }
+}
+
+/// The message of the calls with a [`NameFromVariable`] that a command counted
+/// after the first, each function with its number of calls, in the order of their
+/// first call; `None` where it counted none.
+pub fn repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Option<Diagnostic> {
+    let code = "column_name_from_variable_repeated";
+    Diagnostic::summary(code, Kind::Argument, calls, false, s, |f, further| {
+        let of = f.map(|f| format!(" of {f}")).unwrap_or_default();
+        format!("Columns taken from a variable with the name of a column in {further}{of}.")
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -428,5 +524,65 @@ mod tests {
             assert_eq!(refused(SORT, "k", &code, None), None, "{code:?}");
         }
         assert_eq!(refused(SORT, "k", &name("k"), Some("k")), None);
+    }
+
+    /// The message of `crp` with the value `value`, in a table of `columns`.
+    fn from_variable(value: &[&str], columns: &[&str]) -> Option<Diagnostic> {
+        let is_column = |n: &str| columns.contains(&n);
+        let found = NameFromVariable::of("R8::sort", "by", "crp", value, &is_column)?;
+        Some(found.record(&RSyntax))
+    }
+
+    #[test]
+    fn a_variable_with_the_name_of_a_column_and_another_value_gives_a_message() {
+        let columns = ["id", "arm", "crp"];
+        let d = from_variable(&["arm"], &columns).unwrap();
+        assert_eq!(d.severity, Severity::Info);
+        assert_eq!(
+            d.headline,
+            "`by = crp` takes the column `arm`, the value of the variable `crp`, not the column `crp`."
+        );
+        let said: Vec<String> = d.suggestions.iter().map(|x| x.text(&RSyntax)).collect();
+        assert_eq!(
+            said,
+            [
+                "write by = \"crp\" for the column `crp`",
+                "write by = val(crp) for the value of the variable, without this message"
+            ]
+        );
+        let d = from_variable(&["arm", "id"], &columns).unwrap();
+        assert!(
+            d.headline
+                .contains("the columns `arm` and `id`, the values of the variable `crp`"),
+            "{}",
+            d.headline
+        );
+        let key = format!("info_{}", d.code);
+        assert!(super::super::catalog::record_by_key(&key).is_some());
+    }
+
+    #[test]
+    fn a_value_with_the_name_or_with_no_column_gives_no_message() {
+        let columns = ["id", "arm", "crp"];
+        for value in [
+            &["crp"][..],
+            &["arm", "crp"],
+            &["agee"],
+            &["arm", "agee"],
+            &[],
+        ] {
+            assert_eq!(from_variable(value, &columns), None, "{value:?}");
+        }
+        assert_eq!(from_variable(&["arm"], &["id", "arm"]), None);
+    }
+
+    #[test]
+    fn the_counted_calls_are_one_message() {
+        let d = repeated(&[("R8::sort".into(), 3)], &RSyntax).unwrap();
+        assert_eq!(
+            d.headline,
+            "Columns taken from a variable with the name of a column in 3 further calls of `r8sort()`."
+        );
+        assert!(repeated(&[], &RSyntax).is_none());
     }
 }

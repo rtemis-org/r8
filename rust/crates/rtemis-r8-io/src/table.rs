@@ -44,7 +44,7 @@ use crate::records::{
 };
 use crate::{
     Categoricals, ColumnSpec, ColumnsRead, Csv, Encoding, Header, Limits, Placed, ReadError,
-    ReadOptions, Replacement, Scalar, Zone, decode, read_as_text, unread_forms,
+    ReadOptions, Replacement, Scalar, Zone, decode, factor_records, read_as_text, unread_forms,
 };
 
 mod filtered;
@@ -52,7 +52,7 @@ mod start;
 mod write;
 
 use filtered::Text;
-pub use filtered::{Condition, KeptRows, NotKept};
+pub use filtered::{Condition, KeptRows, NotKept, NotRead};
 pub use start::{TableStart, read_table_start};
 pub use write::{WriteTableOptions, write_table};
 
@@ -313,6 +313,17 @@ impl ReadTableOptions {
 /// missing where the call does not name them, the types that samples of
 /// the cells decided ([`InferTypes::Smart`]), the descriptor that the read took, and a
 /// use of memory above half the limit.
+///
+/// A column that a Parquet file marks as a factor, in the key `ARROW:schema` that arrow,
+/// pandas, and Polars write, reads as a factor of the levels that the file lists, in their
+/// order and with those that no cell has. An ordered factor whose lists differ between parts
+/// of the file, and a column without a whole list, read as text. A note states each of
+/// these, and the order of each ordered factor. The call decides over the file: with
+/// `infer_types` of [`InferTypes::None`] the column is text, and a declared factor has the
+/// levels of its type, which must not turn the order of an ordered factor of the file
+/// (`levels_reversed`). A declared open factor has the levels of the file, and the ordered
+/// flag of its type. A text of `recode_in` renames its level, and joins it to a level that
+/// has the new name.
 ///
 /// The refusals: a path that is no file (`file_missing`); a file that is not read
 /// (`file_unreadable`), as one of columns that no r8 type holds, where the call does not
@@ -672,8 +683,24 @@ impl Call<'_> {
         if let Some(key) = file.key("r8").filter(|_| of_key) {
             by = Some(self.by(&base64_decode(key), None).map_err(of)?);
         }
+        if by.is_none() {
+            self.check_order(&file, of_call.0).map_err(of)?;
+        }
         let options = self.reading(Format::Parquet, by.as_ref(), options);
         self.read(&file, file.columns(), by, &options, of_call)
+    }
+
+    /// The refusal of a type that turns the order of a factor of the file.
+    #[cfg(feature = "parquet")]
+    fn check_order(&self, file: &Parquet, memory: &mut ReadMemory) -> Result<(), Worded> {
+        if self.ty.is_none() {
+            return Ok(());
+        }
+        let refused = file.order_refusal(&self.specs(file.columns(), None)?, memory);
+        match refused.map_err(|e| self.parquet_refused(e))? {
+            Some(r) => Err(Worded::refusal(*r)),
+            None => Ok(()),
+        }
     }
 
     /// The refusal of a Parquet file by a build without Parquet.
@@ -981,6 +1008,13 @@ impl Call<'_> {
         let mut notes = Notes::default();
         notes.memory_share = share.cloned();
         let label = self.label;
+        let factors = std::mem::take(&mut read.factors);
+        for k in 0..factor_records(label, &header, &factors, &Neutral).len() {
+            let (label, header, factors) = (label.to_string(), header.clone(), factors.clone());
+            let said =
+                move |s: &dyn Syntax| factor_records(&label, &header, &factors, s).swap_remove(k);
+            notes.worded.push(Worded::new(said));
+        }
         if let Some(filtered) = filtered {
             filtered.add_to(&mut notes, label, false);
         }

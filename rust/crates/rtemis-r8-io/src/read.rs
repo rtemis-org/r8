@@ -17,12 +17,15 @@ use rtemis_r8::table::owned::{
 use rtemis_r8::zone;
 
 use crate::csv::{Cell, Csv, Malformed};
+use crate::factors::{FactorNote, StatedLevels};
 use crate::kept::RowsKept;
 use crate::memory::{self as need, Layout};
 use crate::smart::{self, Decider, Places};
 use crate::stored::Stored;
 use crate::text::{self, Side};
 use rtemis_r8::civil::Zone;
+
+mod one_pass;
 
 /// A missing integer, date, logical, or factor code.
 pub const MISSING_INTEGER: i32 = i32::MIN;
@@ -424,6 +427,46 @@ impl ColumnSpec {
         self
     }
 
+    /// Whether the column takes the levels that a file states: its type is inferred, or an
+    /// open factor. One whose texts are read as numbers, by their limits or by `recode`,
+    /// does not.
+    #[cfg(feature = "parquet")]
+    pub(crate) fn takes_levels(&self) -> bool {
+        let is_open = matches!(
+            self.kind,
+            Kind::Infer | Kind::Smart | Kind::FactorOpen { .. }
+        );
+        let is_text = |(_, v): &(String, Scalar)| matches!(v, Scalar::Text(_));
+        is_open && self.limits_here.is_empty() && self.recode.iter().all(is_text)
+    }
+
+    /// The column as a factor of the levels `stated`, in their order, each that `recode` names
+    /// as the text that it is read as. An open factor that a type declares keeps its own
+    /// ordered flag.
+    fn with_levels(&self, stated: &StatedLevels) -> ColumnSpec {
+        let read_as = |level: &String| {
+            let recoded = self.recode.iter().find(|(from, _)| from == level);
+            match recoded {
+                Some((_, Scalar::Text(to))) => to.clone(),
+                _ => level.clone(),
+            }
+        };
+        let mut levels = stated.levels.clone();
+        if !self.recode.is_empty() {
+            let mut seen = HashSet::new();
+            levels = levels.iter().map(read_as).collect();
+            levels.retain(|l| seen.insert(l.clone()));
+        }
+        let ordered = match self.kind {
+            Kind::FactorOpen { ordered } => ordered,
+            _ => stated.is_ordered,
+        };
+        ColumnSpec {
+            kind: Kind::Factor { levels, ordered },
+            ..self.clone()
+        }
+    }
+
     /// The factors of the limits that the column reads: each side of
     /// `limits_here`, or that of `limits`.
     pub fn effective_limits(&self) -> Limits {
@@ -698,6 +741,8 @@ trait ReadCells: Sized {
         clocked: &mut bool,
     ) -> bool;
     fn wider(&self, civil: bool) -> Option<Kind>;
+    /// Removes the last cell, of a column of another kind than text.
+    fn drop_last(&mut self);
 }
 
 impl ReadCells for ColumnBuilder {
@@ -877,6 +922,24 @@ impl ReadCells for ColumnBuilder {
             _ => return false,
         }
         true
+    }
+
+    fn drop_last(&mut self) {
+        match self {
+            ColumnBuilder::Logical(x)
+            | ColumnBuilder::Integer(x)
+            | ColumnBuilder::Date(x)
+            | ColumnBuilder::Factor { codes: x, .. } => {
+                x.pop();
+            }
+            ColumnBuilder::Double(x) => {
+                x.pop();
+            }
+            ColumnBuilder::DateTime { cells: x, .. } | ColumnBuilder::CivilDatetime(x) => {
+                x.pop();
+            }
+            ColumnBuilder::Character(_) => unreachable!("a column of text stores every cell"),
+        }
     }
 
     /// The kinds that an inferred column tries in order, after this one's: a
@@ -1098,6 +1161,8 @@ pub struct ColumnsRead {
     /// The columns declared `sensitive` whose texts [`ColumnsRead::withhold()`]
     /// removed.
     pub sensitive: Vec<usize>,
+    /// What the read states of the columns that the file marks as factors, by column.
+    pub factors: Vec<(usize, FactorNote)>,
 }
 
 /// Why [`Csv::read()`], `Parquet::read()`, or [`read_stored()`] gives no columns.
@@ -1226,7 +1291,7 @@ impl ColumnsRead {
     }
 
     /// The read, where it is complete, and otherwise the error that holds it.
-    fn whole(self) -> Result<ColumnsRead, ReadError> {
+    pub(crate) fn whole(self) -> Result<ColumnsRead, ReadError> {
         if self.is_complete() {
             Ok(self)
         } else {
@@ -1616,6 +1681,12 @@ struct Reading<'s> {
     /// kind depends. What the read states of its cells leaves the others out, and so
     /// does the column once it has its kind.
     of_rows: Option<&'s RowsKept>,
+    /// Whether the cell that is read is of a row that the read leaves out, where the
+    /// column holds the rows kept alone ([`one_pass`]).
+    leaves_out: bool,
+    /// Whether the column stores every cell in the read of [`one_pass`], and gives the rows
+    /// kept once it has its kind.
+    takes_every: bool,
     /// An allocation that the allocator refused, which ends the read.
     failed: Option<MemoryRefusal>,
 }
@@ -1703,8 +1774,25 @@ impl<'s> Reading<'s> {
             },
             rows,
             of_rows: None,
+            leaves_out: false,
+            takes_every: false,
             failed: None,
         })
+    }
+
+    /// [`Reading::new()`] of a column whose spec has the kind of `decision`, where samples
+    /// decided it.
+    fn decided(
+        spec: &'s ColumnSpec,
+        decision: &Option<(Kind, u64, u64, bool)>,
+        options: &'s ReadOptions,
+        rows: usize,
+    ) -> Result<Reading<'s>, MemoryRefusal> {
+        let mut c = Reading::new(spec, options, rows)?;
+        if let Some((_, sampled, fits, marked)) = decision {
+            c.set_decided(*sampled, *fits, *marked);
+        }
+        Ok(c)
     }
 
     /// Ends the read of the column at an allocation that the allocator
@@ -1717,7 +1805,14 @@ impl<'s> Reading<'s> {
     /// Whether the read keeps the row `row`, whose cell it then states.
     #[inline]
     fn is_kept(&self, row: u64) -> bool {
-        self.of_rows.is_none_or(|kept| kept.holds(row))
+        !self.leaves_out && self.of_rows.is_none_or(|kept| kept.holds(row))
+    }
+
+    /// The zone that a column of instants states: its own, or, where no type declares it,
+    /// the one in which it read a text without an offset.
+    fn stated_zone(&self) -> Option<&'s str> {
+        let clock = self.zone.filter(|_| self.clocked && !self.spec.declared);
+        self.spec.zone.as_deref().or(clock.map(Zone::name))
     }
 
     /// The column whose kind the samples decided: `sampled` cells, of which `fits`
@@ -2141,6 +2236,10 @@ impl<'s> Reading<'s> {
                 }
             }
             self.cells = wider;
+            // A column of text takes no cell of a row left out.
+            if self.leaves_out && !self.takes_every && kind == Kind::Text {
+                break;
+            }
         }
         self.seen = true;
     }
@@ -2165,6 +2264,19 @@ impl<'s> Reading<'s> {
     }
 }
 
+/// The column of `cells`, whose date-times state the zone `zone`.
+fn finished(mut cells: ColumnBuilder, zone: Option<&str>) -> Result<OwnedColumn, MemoryRefusal> {
+    if let ColumnBuilder::DateTime { zone: stated, .. } = &mut cells {
+        *stated = zone.map(Into::into);
+    }
+    // `ColumnSpec::refused_argument()` holds the zone and the levels to
+    // what the column takes.
+    cells.finish().map_err(|e| match e.into() {
+        TableError::Memory(e) => e,
+        e => panic!("a zone and levels checked before the read: {e:?}"),
+    })
+}
+
 /// Adds the columns that were read to `out`, as [`finish_column()`] does each.
 fn finish(
     columns: Vec<Reading<'_>>,
@@ -2184,6 +2296,7 @@ fn finish_column(
     out: &mut ColumnsRead,
 ) -> Result<(), MemoryRefusal> {
     let categoricals = options.categoricals;
+    let zone = c.stated_zone();
     let mut of: Vec<Unread> = c
         .unread
         .into_iter()
@@ -2270,23 +2383,7 @@ fn finish_column(
     }
     replaced.sort_by(|a, b| (a.first_row, &a.text).cmp(&(b.first_row, &b.text)));
     out.replaced.extend(replaced);
-    let mut cells = c.cells;
-    // An undeclared column of instants that read a text without an offset
-    // states the zone it was read in.
-    if let ColumnBuilder::DateTime { zone, .. } = &mut cells {
-        let clock = c.zone.filter(|_| c.clocked && !c.spec.declared);
-        let stated = c.spec.zone.as_deref().or(clock.map(Zone::name));
-        *zone = stated.map(Into::into);
-    }
-    // `ColumnSpec::refused_argument()` holds the zone and the levels to
-    // what the column takes.
-    let mut cells = match cells.finish() {
-        Ok(cells) => cells,
-        Err(e) => match e.into() {
-            TableError::Memory(e) => return Err(e),
-            e => panic!("a zone and levels checked before the read: {e:?}"),
-        },
-    };
+    let mut cells = finished(c.cells, zone)?;
     let mut factor = false;
     if (c.spec.kind == Kind::Infer || c.decided.is_some())
         && !c.kept
@@ -2304,11 +2401,8 @@ fn finish_column(
         cells = factor_of_texts(x, ordered);
     }
     // The column has its kind and its levels from every cell, and gives the rows kept.
-    let taken: Option<Vec<u32>> = c.of_rows.map(|kept| {
-        let place = |r| u32::try_from(r).expect("a file of at most 2^31 - 1 rows");
-        kept.rows().map(place).collect()
-    });
-    if let Some(rows) = &taken {
+    let taken = c.of_rows.map(RowsKept::places);
+    if let Some(rows) = taken {
         cells = cells_of_rows(&cells, rows)?;
     }
     if options.profile {
@@ -2351,7 +2445,7 @@ fn finish_column(
         });
     }
     if let Some(texts) = c.texts {
-        let texts = match &taken {
+        let texts = match taken {
             None => texts.finish()?,
             Some(rows) => match cells_of_rows(&OwnedColumn::Character(texts.finish()?), rows)? {
                 OwnedColumn::Character(texts) => texts,
@@ -2550,6 +2644,11 @@ pub(crate) trait StoredColumn {
     fn rows(&self) -> (impl Iterator<Item = u64>, bool) {
         (0.., true)
     }
+    /// The levels that the file states of the column, by which a column whose type leaves
+    /// them open is read ([`ColumnSpec::takes_levels()`]).
+    fn levels(&self) -> Option<&StatedLevels> {
+        None
+    }
 }
 
 /// A column of the caller of [`read_stored()`].
@@ -2620,6 +2719,9 @@ fn read_stored_column(
     out: &mut ColumnsRead,
 ) -> Result<(), ReadError> {
     let kind = stored.kind();
+    let stated = stored.levels().map(|levels| spec.with_levels(levels));
+    let is_stated = stated.is_some();
+    let spec = stated.as_ref().unwrap_or(spec);
     // A column of `"smart"` whose stored cells are texts has the kind that samples
     // of them decide; one of another stored type keeps its kind.
     let decision = match spec.kind {
@@ -2656,7 +2758,7 @@ fn read_stored_column(
         c.set_decided(sampled, fits, marked);
     }
     // A column that no type declares keeps a stored kind other than text.
-    c.kept = !spec.declared && kind != Kind::Text;
+    c.kept = !spec.declared && (is_stated || kind != Kind::Text);
     let pass = |c: &mut Reading<'_>, stops: bool| {
         let is_read = |row: u64| is_every_row || kept.is_none_or(|kept| kept.holds(row));
         for (row, s) in stored.rows().0.zip(stored.cells()) {
@@ -2737,6 +2839,31 @@ fn decided_specs<'s>(
     )
 }
 
+/// The kind that samples decided of each column of `"smart"`, with its sampled cells, those
+/// that fit, and whether one marks identifiers; `None` for another column.
+type Decisions = Vec<Option<(Kind, u64, u64, bool)>>;
+
+/// The columns that read again as text what they read in the first pass.
+fn mark_again(columns: &mut [Reading<'_>]) {
+    for c in columns {
+        // An inferred column whose cells are missing but for a quoted `""` or
+        // `"NA"` is text, which holds those cells as texts.
+        if c.spec.kind == Kind::Infer && !c.seen && c.quoted {
+            c.again = true;
+        }
+        if c.smart_fails() {
+            c.again = true;
+            c.smart_again = true;
+        }
+    }
+}
+
+/// The first allocation that the allocator refused to a column.
+fn any_failed(columns: &mut [Reading<'_>]) -> Result<(), MemoryRefusal> {
+    let failed = columns.iter_mut().find_map(|c| c.failed.take());
+    failed.map_or(Ok(()), Err)
+}
+
 impl Csv<'_> {
     /// The need of a read of the cells as the columns of `specs`, checked
     /// before the columns are built: `held`, the bytes that the host holds of
@@ -2796,6 +2923,23 @@ impl Csv<'_> {
         self.read_cells(specs, options, kept)?.whole()
     }
 
+    /// The kinds of `"smart"`, which samples of the rows decide, and their places.
+    fn decisions(
+        &self,
+        specs: &[ColumnSpec],
+        options: &ReadOptions,
+    ) -> (Decisions, Option<Places>) {
+        if specs.iter().all(|s| s.kind != Kind::Smart) {
+            return (vec![None; specs.len()], None);
+        }
+        let (deciders, places) = smart::sample_csv(self, specs, options);
+        let decide = |(d, spec): (&Decider, &ColumnSpec)| {
+            let (kind, fits) = (spec.kind == Kind::Smart).then(|| d.decision())?;
+            Some((kind, d.sampled, fits, d.marked))
+        };
+        (deciders.iter().zip(specs).map(decide).collect(), places)
+    }
+
     /// The cells that read, beside what the read states of the others.
     fn read_cells(
         &self,
@@ -2808,18 +2952,8 @@ impl Csv<'_> {
         if let Some(r) = first_refusal(specs) {
             return Err(ReadError::Argument(r));
         }
-        // The kinds of `"smart"`, which samples of the rows decide.
-        let mut decisions: Vec<Option<(Kind, u64, u64, bool)>> = vec![None; specs.len()];
-        if specs.iter().any(|s| s.kind == Kind::Smart) {
-            let (deciders, places) = smart::sample_csv(self, specs, options);
-            out.places = places;
-            for ((d, spec), decision) in deciders.iter().zip(specs).zip(&mut decisions) {
-                if spec.kind == Kind::Smart {
-                    let (kind, fits) = d.decision();
-                    *decision = Some((kind, d.sampled, fits, d.marked));
-                }
-            }
-        }
+        let (decisions, places) = self.decisions(specs, options);
+        out.places = places;
         let specs = decided_specs(specs, &decisions);
         if let Some(r) = decision_refusal(&specs, &decisions, |_| false) {
             return Err(ReadError::Argument(r));
@@ -2829,45 +2963,14 @@ impl Csv<'_> {
         let rows = usize::try_from(self.rows_bound()).unwrap_or(usize::MAX);
         let mut columns: Vec<Reading<'_>> = specs
             .iter()
-            .map(|s| Reading::new(s, options, rows))
+            .zip(&decisions)
+            .map(|(s, d)| Reading::decided(s, d, options, rows))
             .collect::<Result<_, _>>()?;
-        for (c, d) in columns.iter_mut().zip(&decisions) {
-            c.of_rows = kept;
-            if let Some((_, sampled, fits, marked)) = d {
-                c.set_decided(*sampled, *fits, *marked);
-            }
-        }
-        self.pass(&mut columns, options.limit, &mut out)?;
-        if let Some(e) = columns.iter_mut().find_map(|c| c.failed.take()) {
-            return Err(e.into());
-        }
-        for c in &mut columns {
-            // An inferred column whose cells are missing but for a quoted `""` or
-            // `"NA"` is text, which holds those cells as texts.
-            if c.spec.kind == Kind::Infer && !c.seen && c.quoted {
-                c.again = true;
-            }
-            if c.smart_fails() {
-                c.again = true;
-                c.smart_again = true;
-            }
-        }
-        if columns.iter().any(|c| c.again) {
-            for c in &mut columns {
-                c.active = c.again;
-                if c.again {
-                    c.restart_as_text();
-                }
-            }
-            if let Some(e) = columns.iter_mut().find_map(|c| c.failed.take()) {
-                return Err(e.into());
-            }
-            let mut again = ColumnsRead::default();
-            self.pass(&mut columns, options.limit, &mut again)?;
-            if let Some(e) = columns.iter_mut().find_map(|c| c.failed.take()) {
-                return Err(e.into());
-            }
-        }
+        columns.iter_mut().for_each(|c| c.of_rows = kept);
+        self.pass(&mut columns, options.limit, None, &mut out)?;
+        any_failed(&mut columns)?;
+        mark_again(&mut columns);
+        self.read_again(&mut columns, options.limit, None)?;
         if let Some(kept) = kept {
             assert_eq!(kept.of_file(), out.rows, "the rows of the file");
             out.rows = kept.count();
@@ -2876,10 +2979,35 @@ impl Csv<'_> {
         Ok(out)
     }
 
+    /// Reads the columns marked `again` as text, from their first cell; of the rows `only`
+    /// alone, where they are given.
+    fn read_again(
+        &self,
+        columns: &mut [Reading<'_>],
+        limit: usize,
+        only: Option<&RowsKept>,
+    ) -> Result<(), ReadError> {
+        if columns.iter().all(|c| !c.again) {
+            return Ok(());
+        }
+        for c in &mut *columns {
+            c.active = c.again;
+            if c.again {
+                c.restart_as_text();
+            }
+        }
+        any_failed(columns)?;
+        self.pass(columns, limit, only, &mut ColumnsRead::default())?;
+        Ok(any_failed(columns)?)
+    }
+
+    /// Adds the cells of every row, or of the rows `only` alone, to the columns that are
+    /// active, and counts the rows of the file in `out`.
     fn pass(
         &self,
         columns: &mut [Reading<'_>],
         limit: usize,
+        only: Option<&RowsKept>,
         out: &mut ColumnsRead,
     ) -> Result<(), Malformed> {
         let mut rows = self.rows();
@@ -2902,6 +3030,10 @@ impl Csv<'_> {
                         cells: cells.len(),
                     });
                 }
+                continue;
+            }
+            if only.is_some_and(|only| !only.holds(out.rows)) {
+                out.rows += 1;
                 continue;
             }
             for (c, cell) in columns.iter_mut().zip(self.taken(&cells)) {

@@ -1491,6 +1491,10 @@ index_names <- function(e) {
 #' `cols <- c("id", "crp")`, then `r8select(x, cols)`. Where no variable has the
 #' name of the column, or its value is not strings, as for a column `time`,
 #' `r8select(x, crp)` is refused with the argument to write, `columns = "crp"`.
+#' Where a variable `crp` names other columns, `r8select(x, crp)` takes those,
+#' and a message names them (`column_name_from_variable`); `val(crp)` states that
+#' the variable is meant, and gives no message. An expression such as
+#' `c("id", crp)` gives none either.
 #' In [rule()] and [calc()], a bare name is a column.
 #'
 #' @param x An R8 table.

@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "Values of a type of a file or a directory: an absent one, and the refusal of each other.",
+  "description": "Values of a type of a file or a directory in a JSON document, which holds the digests of the contents, and the refusal of each other form.",
   "ir": {
     "$ir": 1,
     "namespace": "files",
@@ -27,7 +27,10 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "directory"
+                "kind": "directory",
+                "must_contain": [
+                  "quant.sf"
+                ]
               }
             },
             "description": ""
@@ -38,6 +41,20 @@
               "kind": "vec",
               "element": {
                 "kind": "file"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "r",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "file",
+                "format": "fastq.gz",
+                "secondary_files": [
+                  ".md5"
+                ]
               }
             },
             "description": ""
@@ -55,7 +72,139 @@
       "input": {
         "f": null,
         "d": null,
-        "fs": []
+        "fs": [],
+        "r": null
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "files",
+      "description": "A file of each type, by the digest of its contents.",
+      "op": "decode",
+      "type": "files::T",
+      "input": {
+        "f": {
+          "basename": "s1.bam",
+          "size": 5,
+          "digest": "sha256:3566cf23ecb6f832d67d1439e0cb3d05eb7f4ad702c6f478aa96f19812f18e8c",
+          "format": "bam",
+          "secondary_files": {}
+        },
+        "d": null,
+        "fs": [
+          {
+            "basename": "n.txt",
+            "size": 4,
+            "digest": "sha256:edb465624291e4053c6c5ea4b7eb320dec773e10a57d26b95dcf0564f8e310f8",
+            "format": null,
+            "secondary_files": {}
+          }
+        ],
+        "r": {
+          "basename": "r1.fq.gz",
+          "size": 5,
+          "digest": "sha256:db95d33cd46875a6c3a168dfe2777c00ac39f6cbab1ad785a246bea434817335",
+          "format": "gz",
+          "secondary_files": {
+            ".md5": {
+              "basename": "r1.fq.gz.md5",
+              "size": 3,
+              "digest": "sha256:3ebff31b62c0637c54d4ffa990d5c100ea359994b35f4b342ff49797542148cd"
+            }
+          }
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "a-file-of-three-members",
+      "description": "The format, the secondary files, and the path can be left out, or be null.",
+      "op": "decode",
+      "type": "files::T",
+      "input": {
+        "f": null,
+        "d": null,
+        "fs": [
+          {
+            "basename": "n.txt",
+            "size": 4,
+            "digest": "sha256:edb465624291e4053c6c5ea4b7eb320dec773e10a57d26b95dcf0564f8e310f8"
+          },
+          {
+            "basename": "m.txt",
+            "size": 4,
+            "digest": "sha256:187897ce0afcf20b50ba2b37dca84a951b7046f29ed5ab94f010619f69d6e189",
+            "format": null,
+            "secondary_files": null,
+            "path": null
+          }
+        ],
+        "r": null
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "paths",
+      "description": "A path is absolute, on the system of any host.",
+      "op": "decode",
+      "type": "files::T",
+      "input": {
+        "f": null,
+        "d": null,
+        "fs": [
+          {
+            "basename": "n.txt",
+            "size": 4,
+            "digest": "sha256:edb465624291e4053c6c5ea4b7eb320dec773e10a57d26b95dcf0564f8e310f8",
+            "path": "/data/n.txt"
+          },
+          {
+            "basename": "m.txt",
+            "size": 4,
+            "digest": "sha256:187897ce0afcf20b50ba2b37dca84a951b7046f29ed5ab94f010619f69d6e189",
+            "path": "C:\\data\\m.txt"
+          }
+        ],
+        "r": null
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "a-directory",
+      "description": "A directory, by the digest of its entries, each directory in it an entry.",
+      "op": "decode",
+      "type": "files::T",
+      "input": {
+        "f": null,
+        "d": {
+          "basename": "run",
+          "digest": "sha256:81d90628b1ff3b799eebe8efb18eeeb8354eb6e807e362c61ae586f354289f51",
+          "entries": {
+            "logs": {
+              "kind": "directory"
+            },
+            "logs/run.txt": {
+              "kind": "file",
+              "size": 4,
+              "digest": "sha256:a4c3ed04a95a3da14a9d235c83d868bed7c0f45cf7f3faa751ee8f50598d2211"
+            },
+            "quant.sf": {
+              "kind": "file",
+              "size": 1,
+              "digest": "sha256:8e35c2cd3bf6641bdb0e2050b76932cbb2e6034a0ddacc1d9bea82a6ba57f7cf"
+            }
+          }
+        },
+        "fs": [],
+        "r": null
       },
       "expect": {
         "valid": true
@@ -71,21 +220,345 @@
         "d": "runs",
         "fs": [
           "a.bam"
-        ]
+        ],
+        "r": null
       },
       "expect": {
         "errors": [
           {
-            "code": "file_value_not_held",
+            "code": "type_mismatch",
             "path": "/f"
           },
           {
-            "code": "file_value_not_held",
+            "code": "type_mismatch",
             "path": "/d"
           },
           {
-            "code": "file_value_not_held",
+            "code": "type_mismatch",
             "path": "/fs/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "no-digest",
+      "description": "A file is known by its digest.",
+      "op": "decode",
+      "type": "files::T",
+      "input": {
+        "f": null,
+        "d": null,
+        "fs": [
+          {
+            "basename": "n.txt",
+            "size": 4
+          }
+        ],
+        "r": null
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "file_document_invalid",
+            "path": "/fs/0/digest"
+          }
+        ]
+      }
+    },
+    {
+      "id": "another-digest",
+      "description": "The digits of a digest are lowercase.",
+      "op": "decode",
+      "type": "files::T",
+      "input": {
+        "f": {
+          "basename": "s1.bam",
+          "size": 5,
+          "digest": "SHA256:3566CF23ECB6F832D67D1439E0CB3D05EB7F4AD702C6F478AA96F19812F18E8C",
+          "format": "bam",
+          "secondary_files": {}
+        },
+        "d": null,
+        "fs": [],
+        "r": null
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "file_document_invalid",
+            "path": "/f/digest"
+          }
+        ]
+      }
+    },
+    {
+      "id": "another-member",
+      "description": "A document has no other member.",
+      "op": "decode",
+      "type": "files::T",
+      "input": {
+        "f": {
+          "basename": "s1.bam",
+          "size": 5,
+          "digest": "sha256:3566cf23ecb6f832d67d1439e0cb3d05eb7f4ad702c6f478aa96f19812f18e8c",
+          "format": "bam",
+          "secondary_files": {},
+          "mtime": 1
+        },
+        "d": null,
+        "fs": [],
+        "r": null
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "file_document_invalid",
+            "path": "/f/mtime"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-size-below-zero",
+      "description": "A size is a whole number from 0.",
+      "op": "decode",
+      "type": "files::T",
+      "input": {
+        "f": {
+          "basename": "s1.bam",
+          "size": -1,
+          "digest": "sha256:3566cf23ecb6f832d67d1439e0cb3d05eb7f4ad702c6f478aa96f19812f18e8c",
+          "format": "bam",
+          "secondary_files": {}
+        },
+        "d": null,
+        "fs": [],
+        "r": null
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "file_document_invalid",
+            "path": "/f/size"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-name-with-a-folder",
+      "description": "A name holds no folder.",
+      "op": "decode",
+      "type": "files::T",
+      "input": {
+        "f": {
+          "basename": "data/s1.bam",
+          "size": 5,
+          "digest": "sha256:3566cf23ecb6f832d67d1439e0cb3d05eb7f4ad702c6f478aa96f19812f18e8c",
+          "format": "bam",
+          "secondary_files": {}
+        },
+        "d": null,
+        "fs": [],
+        "r": null
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "file_document_invalid",
+            "path": "/f/basename"
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-unknown-format",
+      "description": "A document states a format that the contents state.",
+      "op": "decode",
+      "type": "files::T",
+      "input": {
+        "f": null,
+        "d": null,
+        "fs": [
+          {
+            "basename": "r.fastq",
+            "size": 1,
+            "digest": "sha256:2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+            "format": "fastq"
+          }
+        ],
+        "r": null
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "file_document_invalid",
+            "path": "/fs/0/format"
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-ending",
+      "description": "A secondary file has an ending as its name.",
+      "op": "decode",
+      "type": "files::T",
+      "input": {
+        "f": {
+          "basename": "s1.bam",
+          "size": 5,
+          "digest": "sha256:3566cf23ecb6f832d67d1439e0cb3d05eb7f4ad702c6f478aa96f19812f18e8c",
+          "format": "bam",
+          "secondary_files": {
+            "bai": {
+              "basename": "s1.bai",
+              "size": 1,
+              "digest": "sha256:de7d1b721a1e0632b7cf04edf5032c8ecffa9f9a08492152b926f1a5a7e765d7"
+            }
+          }
+        },
+        "d": null,
+        "fs": [],
+        "r": null
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "file_document_invalid",
+            "path": "/f/secondary_files"
+          }
+        ]
+      }
+    },
+    {
+      "id": "another-format",
+      "description": "The contents are in another format than the type's.",
+      "op": "decode",
+      "type": "files::T",
+      "input": {
+        "f": {
+          "basename": "s1.bam",
+          "size": 5,
+          "digest": "sha256:3566cf23ecb6f832d67d1439e0cb3d05eb7f4ad702c6f478aa96f19812f18e8c",
+          "format": "vcf",
+          "secondary_files": {}
+        },
+        "d": null,
+        "fs": [],
+        "r": {
+          "basename": "r1.fq.gz",
+          "size": 5,
+          "digest": "sha256:db95d33cd46875a6c3a168dfe2777c00ac39f6cbab1ad785a246bea434817335",
+          "format": null,
+          "secondary_files": {
+            ".md5": {
+              "basename": "r1.fq.gz.md5",
+              "size": 3,
+              "digest": "sha256:3ebff31b62c0637c54d4ffa990d5c100ea359994b35f4b342ff49797542148cd"
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "file_format_differs",
+            "path": "/f"
+          },
+          {
+            "code": "file_format_differs",
+            "path": "/r"
+          }
+        ]
+      }
+    },
+    {
+      "id": "no-secondary-file",
+      "description": "The type requires a secondary file.",
+      "op": "decode",
+      "type": "files::T",
+      "input": {
+        "f": null,
+        "d": null,
+        "fs": [],
+        "r": {
+          "basename": "r1.fq.gz",
+          "size": 5,
+          "digest": "sha256:db95d33cd46875a6c3a168dfe2777c00ac39f6cbab1ad785a246bea434817335",
+          "format": "gz",
+          "secondary_files": {}
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "secondary_file_missing",
+            "path": "/r"
+          }
+        ]
+      }
+    },
+    {
+      "id": "no-entry",
+      "description": "The type requires an entry.",
+      "op": "decode",
+      "type": "files::T",
+      "input": {
+        "f": null,
+        "d": {
+          "basename": "run",
+          "digest": "sha256:5aa1ff9c716cabfa5cb5999c5731802cfcb7ed892993efd3315c2ff971156b34",
+          "entries": {
+            "logs": {
+              "kind": "directory"
+            }
+          }
+        },
+        "fs": [],
+        "r": null
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "directory_entry_missing",
+            "path": "/d"
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-entry-of-another-kind",
+      "description": "An entry is a file or a directory.",
+      "op": "decode",
+      "type": "files::T",
+      "input": {
+        "f": null,
+        "d": {
+          "basename": "run",
+          "digest": "sha256:81d90628b1ff3b799eebe8efb18eeeb8354eb6e807e362c61ae586f354289f51",
+          "entries": {
+            "logs": {
+              "kind": "link"
+            },
+            "logs/run.txt": {
+              "kind": "file",
+              "size": 4,
+              "digest": "sha256:a4c3ed04a95a3da14a9d235c83d868bed7c0f45cf7f3faa751ee8f50598d2211"
+            },
+            "quant.sf": {
+              "kind": "file",
+              "size": 1,
+              "digest": "sha256:8e35c2cd3bf6641bdb0e2050b76932cbb2e6034a0ddacc1d9bea82a6ba57f7cf"
+            }
+          }
+        },
+        "fs": [],
+        "r": null
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "file_document_invalid",
+            "path": "/d/entries/logs/kind"
           }
         ]
       }

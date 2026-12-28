@@ -60,11 +60,14 @@
 //! dimensions; a table its rows,
 //! each column's name and form, its metadata ([`TableMetadata`]), and a
 //! buffer for each column; a `type_semi_structured()` value the record codec's tagged
-//! value, in its held order of members. A host-only value is not in a file.
+//! value, in its held order of members; and a file or a directory its path, its
+//! name, and the sizes and the digests of its contents (`files.rs`). A host-only
+//! value is not in a `.r8d` file.
 //!
 //! One value has one encoding: the read refuses every form that another
 //! value or another encoding of the same value would take, so a file read
-//! and written again is byte-equal ([`Reader::open`]). The file holds no
+//! and written again is byte-equal ([`Reader::open`]), a path relative to the
+//! folder of the file ([`write_beside()`]) apart, which the read makes absolute. The file holds no
 //! version of its writer.
 
 use std::fmt;
@@ -79,6 +82,7 @@ use crate::record::{FORMAT, R, W};
 use crate::rules::{DocumentSet, TypeLookup};
 
 mod descriptor;
+mod files;
 mod read;
 mod walk;
 mod write;
@@ -126,7 +130,7 @@ pub use descriptor::{
 };
 pub use read::{Cells, Reader, open_file};
 pub use walk::{Build, TableNode};
-pub use write::{Writer, write, write_file};
+pub use write::{Writer, write, write_beside, write_file};
 
 /// The magic bytes that open and close a `.r8d` file.
 pub const MAGIC: [u8; 8] = *b"\x89R8D\r\n\x1a\n";

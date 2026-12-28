@@ -34,6 +34,17 @@ pub enum Progress {
     HeaderOnly,
     /// A column of numbers or of dates in a form that a read leaves as text, `read_as_text`.
     ReadAsText,
+    /// The order of the levels that a file states, `levels_of_file`.
+    LevelsOfFile,
+    /// A file whose format its name alone states, `format_from_name`.
+    FormatFromName,
+    /// A file whose contents are not in the format of its name, `format_differs`.
+    FormatDiffers,
+    /// A secondary file with an earlier time of change than the file beside it, `secondary_file_older`.
+    SecondaryFileOlder,
+    /// The files that a system adds to a directory by itself, which its value leaves out,
+    /// `entries_left_out`.
+    EntriesLeftOut,
     /// The start of a long map, `map_started`.
     MapStarted,
     /// The end of a long map, `map_completed`.
@@ -45,7 +56,7 @@ pub enum Progress {
 
 impl Progress {
     /// Every line, in the order of this enum.
-    pub const ALL: [Progress; 11] = [
+    pub const ALL: [Progress; 16] = [
         Progress::FileRead,
         Progress::FileWritten,
         Progress::TypesInferred,
@@ -54,6 +65,11 @@ impl Progress {
         Progress::DelimiterFound,
         Progress::HeaderOnly,
         Progress::ReadAsText,
+        Progress::LevelsOfFile,
+        Progress::FormatFromName,
+        Progress::FormatDiffers,
+        Progress::SecondaryFileOlder,
+        Progress::EntriesLeftOut,
         Progress::MapStarted,
         Progress::MapCompleted,
         Progress::MapCompletedRepeated,
@@ -70,6 +86,11 @@ impl Progress {
             Progress::DelimiterFound => "delimiter_found",
             Progress::HeaderOnly => "header_only",
             Progress::ReadAsText => "read_as_text",
+            Progress::LevelsOfFile => "levels_of_file",
+            Progress::FormatFromName => "format_from_name",
+            Progress::FormatDiffers => "format_differs",
+            Progress::SecondaryFileOlder => "secondary_file_older",
+            Progress::EntriesLeftOut => "entries_left_out",
             Progress::MapStarted => "map_started",
             Progress::MapCompleted => "map_completed",
             Progress::MapCompletedRepeated => "map_completed_repeated",

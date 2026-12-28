@@ -644,6 +644,40 @@ frame_kind <- function(f, r8) {
 } # /R8::frame_kind
 
 
+# %% caller_frame ----
+#' The frame whose code called a frame
+#'
+#' The parent frame (`sys.parents()`), except for two frames that compiled code
+#' calls, which take the frame below them on the stack: one evaluated in a
+#' namespace, whose parent R gives as itself or a later frame, and one
+#' evaluated at the top level whose call has a function, not a name, at its
+#' head, above a frame of R8.
+#'
+#' @param i Integer: The frame, greater than 0.
+#' @param parents Integer: What `sys.parents()` gives.
+#' @param r8 Environment: The namespace of R8.
+#'
+#' @return Integer: The frame, or 0 for the top level.
+#'
+#' @keywords internal
+#' @noRd
+caller_frame <- function(i, parents, r8) {
+  p <- parents[[i]]
+  if (p >= i) {
+    return(i - 1L)
+  }
+  if (
+    p == 0L &&
+      i > 1L &&
+      is.function(sys.call(i)[[1L]]) &&
+      frame_kind(sys.function(i - 1L), r8) %in% c("r8", "typed")
+  ) {
+    return(i - 1L)
+  }
+  p
+} # /R8::caller_frame
+
+
 # %% user_frame ----
 #' The frame of the user's call that an R8 condition names
 #'
@@ -656,12 +690,8 @@ frame_kind <- function(f, r8) {
 #' of any other function ends it. So `lapply(xs, r8upcast, type = p)` names
 #' `FUN(X[[i]], ...)`, as R names the frame.
 #'
-#' The caller of a frame is its parent frame (`sys.parents()`), the frame
-#' whose code made the call. Two frames that compiled code calls take the
-#' frame below them on the stack: one evaluated in a namespace, whose parent R
-#' gives as itself or a later frame, and one evaluated at the top level whose
-#' call has a function, not a name, at its head, above a frame of R8. The body
-#' of a typed function is the user's code: a frame whose parent is a typed
+#' The caller of a frame is the one that `caller_frame()` gives. The body of a
+#' typed function is the user's code: a frame whose parent is a typed
 #' function's frame ends the walk.
 #'
 #' @param frame Integer: The frame that raises.
@@ -686,14 +716,8 @@ user_frame <- function(frame, parents = sys.parents()) {
     if (!identical(kinds[[i]], "base")) {
       found <- i
     }
-    p <- parents[[i]]
-    if (p >= i) {
-      p <- i - 1L
-    } else if (p == 0L && i > 1L && is.function(sys.call(i)[[1L]])) {
-      if (frame_kind(sys.function(i - 1L), r8) %in% c("r8", "typed")) {
-        p <- i - 1L
-      }
-    } else if (p > 0L) {
+    p <- caller_frame(i, parents, r8)
+    if (p > 0L && p == parents[[i]]) {
       kinds[[p]] <- frame_kind(sys.function(p), r8)
       if (identical(kinds[[p]], "typed")) {
         break
@@ -772,13 +796,15 @@ outer_call <- function(own = FALSE) {
   parents <- sys.parents()
   found <- user_frame(frame, parents)
   i <- frame
-  while (i > found && parents[[i]] > 0L && parents[[i]] < i) {
+  r8 <- environment(outer_call)
+  while (i > found && i > 0L) {
+    p <- caller_frame(i, parents, r8)
     # The frame in which eval() evaluates an expression holds a primitive, the
     # function of `.Internal()`.
-    if (is.primitive(sys.function(parents[[i]]))) {
+    if (p > 0L && p == parents[[i]] && is.primitive(sys.function(p))) {
       found <- i
     }
-    i <- parents[[i]]
+    i <- p
   }
   if (found == 0L) {
     return(NULL)
@@ -794,7 +820,7 @@ outer_call <- function(own = FALSE) {
     call = match.call(f, written, envir = env),
     written = written,
     env = env,
-    ns = environment(outer_call)
+    ns = r8
   )
 } # /R8::outer_call
 

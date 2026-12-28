@@ -4167,7 +4167,7 @@ fn document_value(mut doc: Value) -> Value {
 #[test]
 fn documents_read_to_the_normalized_form() {
     use rtemis_r8::access::Json;
-    use rtemis_r8::canonical::{document_access, read_document};
+    use rtemis_r8::canonical::{document_access, normalize, read_document};
     let mut checked = 0;
     for path in suites(&corpus_dir()) {
         let suite: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
@@ -4201,6 +4201,8 @@ fn documents_read_to_the_normalized_form() {
             };
             let as_input = read_document(&raw.to_string(), &ty, &set)
                 .unwrap_or_else(|e| panic!("{id}: the input as a document does not read: {e:?}"));
+            // The path of a file, which R8 writes only where it is asked to, is kept.
+            let want = normalize(input, &ty, &set).unwrap();
             assert_eq!(as_input, want, "{id}: the input as a document");
             checked += 1;
         }

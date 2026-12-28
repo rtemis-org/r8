@@ -2,22 +2,13 @@
 
 use super::{Cell, OwnedValue, Refused, Within};
 use crate::access::JsonOf;
-use crate::canonical::{ReadOptions, document_unless_sensitive, read_tree_with};
+use crate::canonical::{JsonContent, ReadOptions, document_unless_sensitive, read_tree_with};
 use crate::emit::Sensitive;
 use crate::identity::value_declaration_hash;
 use crate::name::QualifiedName;
 use crate::table::owned::{OwnedView, Table};
 use crate::tree::TreeRef;
 use crate::validate::RuleCache;
-
-/// What a document holds beside the plain content of a value.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct JsonContent {
-    /// The declarations of the value's types, as IR documents.
-    pub declarations: bool,
-    /// The content of the sensitive fields, which are otherwise refused.
-    pub sensitive: bool,
-}
 
 impl OwnedValue {
     /// `(value, content) -> document`: the JSON document of the value, which
@@ -26,7 +17,6 @@ impl OwnedValue {
     pub fn to_document(&self, holds: JsonContent) -> Result<String, Sensitive> {
         let (view, docs) = (OwnedView::of_value(self), &self.definitions());
         let hash = |q: &QualifiedName| value_declaration_hash(q, docs);
-        let holds = (holds.declarations, holds.sensitive);
         document_unless_sensitive(view, self.value_type().name(), docs, holds, &hash)
     }
 }
@@ -38,7 +28,6 @@ impl Table {
     pub fn to_document(&self, holds: JsonContent) -> Result<String, Sensitive> {
         let (view, ty) = (OwnedView::new(self), self.table_type());
         let hash = |q: &QualifiedName| value_declaration_hash(q, ty);
-        let holds = (holds.declarations, holds.sensitive);
         document_unless_sensitive(view, ty.name(), ty, holds, &hash)
     }
 }
@@ -108,7 +97,8 @@ mod tests {
         let of = Json::new(value);
         // A hash is withheld with the document, and names the first content alone.
         let hashed = content_hash(of, &name, &docs, &HashOptions::default()).err();
-        let found = document_unless_sensitive(of, &name, &docs, (false, false), &hash).err();
+        let found =
+            document_unless_sensitive(of, &name, &docs, JsonContent::default(), &hash).err();
         assert_eq!(hashed.is_some(), found.is_some());
         if let (Some(hashed), Some(found)) = (hashed, found) {
             let first = Sensitive {
@@ -121,7 +111,11 @@ mod tests {
             };
             assert!(hashed == first || hashed == columns, "{hashed:?}");
         }
-        document_unless_sensitive(of, &name, &docs, (false, sensitive), &hash).err()
+        let holds = JsonContent {
+            sensitive,
+            ..JsonContent::default()
+        };
+        document_unless_sensitive(of, &name, &docs, holds, &hash).err()
     }
 
     fn field(type_name: &str, name: &str) -> Option<(String, String)> {
@@ -176,7 +170,8 @@ mod tests {
             let (docs, x) = (of(kind), serde_json::json!({ "doses": doses }));
             let of = Json::new(&x);
             let hash = |q: &QualifiedName| value_declaration_hash(q, &docs);
-            let written = document_unless_sensitive(of, &name, &docs, (false, false), &hash);
+            let written =
+                document_unless_sensitive(of, &name, &docs, JsonContent::default(), &hash);
             let hashed = content_hash(of, &name, &docs, &HashOptions::default());
             assert_eq!(written.as_ref().err(), hashed.as_ref().err());
             hashed.unwrap_err()

@@ -80,8 +80,13 @@ impl Header {
         self.also(&columns, "filter")
     }
 
-    /// The header of a read of the columns at `columns` of [`Header::names()`] alone.
+    /// The header of a read of the columns at `columns` of [`Header::names()`] alone. Every
+    /// column in order gives this header, so that a read of a file without a choice looks up
+    /// no place for a cell.
     pub fn only(&self, columns: &[usize]) -> Header {
+        if columns.iter().copied().eq(0..self.names().len()) {
+            return self.clone();
+        }
         Header {
             of_file: self.of_file.clone(),
             chosen: Some(Chosen {
@@ -113,5 +118,24 @@ impl Header {
             places,
         });
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_column_in_order_is_no_choice() {
+        let names = ["a", "b"].map(String::from).to_vec();
+        let header = Header::new(names);
+        assert!(!header.only(&[0, 1]).is_chosen());
+        let turned = header.only(&[1, 0]);
+        assert_eq!(
+            (turned.names(), turned.place(0)),
+            (&["b", "a"].map(String::from)[..], 1)
+        );
+        assert!(turned.only(&[0, 1]).is_chosen());
+        assert_eq!(header.only(&[1]).names(), ["b"]);
     }
 }

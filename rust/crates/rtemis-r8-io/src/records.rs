@@ -6,14 +6,14 @@
 
 use std::collections::HashMap;
 
-use rtemis_r8::diagnostic::call::{CallExpr, call};
+use rtemis_r8::diagnostic::call::{CallExpr, call, reference};
 use rtemis_r8::diagnostic::exits::{Exit, SensitiveExit};
 use rtemis_r8::diagnostic::messages::{FactError, FactProblem, FactSource, MessageRefusal};
 use rtemis_r8::diagnostic::{
     Condition, Diagnostic, Object, PairKind, Received, Refusal, Severity, StateKind, Suggestion,
 };
-use rtemis_r8::message::pluralize;
-use rtemis_r8::problem::{Lit, Syntax, action::HostAction, series};
+use rtemis_r8::message::{group_digits, pluralize};
+use rtemis_r8::problem::{Lit, Syntax, action::HostAction, hides_content, series};
 use rtemis_r8::r8d::descriptor_words;
 
 use crate::first_lines::{delimiters, split_line};
@@ -215,6 +215,17 @@ pub enum IoRefusal {
         /// The column, as the host describes it.
         received: Received,
     },
+    /// An ordered factor of the type whose levels stand in another order than those of the
+    /// ordered factor of the file ([`crate::parquet::Parquet::order_refusal()`]).
+    OrderOfFile {
+        /// The column.
+        column: String,
+        /// The levels of the file and those of the type, each in order; `None` for a
+        /// sensitive column.
+        orders: Option<[String; 2]>,
+        /// The number of levels of the type.
+        levels: usize,
+    },
     /// A factor of `limits()` outside its bounds: `below` in [0, 1], `above` in
     /// [1, Inf) ([`crate::Limits::new()`]).
     LimitsFactor {
@@ -265,6 +276,7 @@ impl Refusal for IoRefusal {
             }
             IoRefusal::TimeZoneUnknown { .. } => Some("time_zone"),
             IoRefusal::NoColumns { .. } | IoRefusal::ColumnsSensitive(_) => Some("x"),
+            IoRefusal::OrderOfFile { .. } => Some("type"),
             _ => None,
         }
     }
@@ -288,6 +300,7 @@ impl Refusal for IoRefusal {
             IoRefusal::KeepTextClosed { .. } => "keep_text_closed",
             IoRefusal::ColumnNotRead { .. } => "column_not_read",
             IoRefusal::FactorNoLevels { .. } => "factor_no_levels",
+            IoRefusal::OrderOfFile { .. } => "levels_reversed",
             IoRefusal::LimitsFactor { .. } => "limits_factor",
             IoRefusal::Read { why, .. } => match why {
                 Refused::Inferred(_) => "recode_undeclared",
@@ -392,6 +405,16 @@ impl Refusal for IoRefusal {
                 "The column {} reads as a factor of no levels, which admits no value.",
                 s.name(column)
             ),
+            IoRefusal::OrderOfFile { column, orders, .. } => {
+                let orders = match orders.as_ref().filter(|_| !hides_content(s)) {
+                    Some([of_file, of_type]) => format!(", {of_file}, not {of_type}"),
+                    None => String::new(),
+                };
+                format!(
+                    "`type` must list the levels of {} in the order in which the file lists them{orders}.",
+                    s.name(column)
+                )
+            }
             IoRefusal::LimitsFactor {
                 side: Side::Below,
                 ..
@@ -487,6 +510,12 @@ impl Refusal for IoRefusal {
                 }
             }
             IoRefusal::FactorNoLevels { .. } => "a factor of at least one level".to_string(),
+            IoRefusal::OrderOfFile { orders, .. } => {
+                match orders.as_ref().filter(|_| !hides_content(s)) {
+                    Some([of_file, _]) => format!("the order {of_file}"),
+                    None => "the order of the file".to_string(),
+                }
+            }
             IoRefusal::LimitsFactor {
                 side: Side::Below, ..
             } => "a number from 0 to 1, such as 0.5".to_string(),
@@ -535,6 +564,13 @@ impl Refusal for IoRefusal {
             | IoRefusal::FactorNoLevels { received, .. }
             | IoRefusal::LimitsFactor { received, .. }
             | IoRefusal::Read { received, .. } => received.clone(),
+            IoRefusal::OrderOfFile { orders, levels, .. } => Received {
+                text: Some(match orders.as_ref().filter(|_| !hides_content(s)) {
+                    Some([_, of_type]) => format!("the order {of_type}"),
+                    None => format!("another order of {} levels", group_digits(*levels as u64)),
+                }),
+                ..Received::of(Object::Other)
+            },
         }
     }
 
@@ -543,13 +579,12 @@ impl Refusal for IoRefusal {
             IoRefusal::ColumnsSensitive(r) => r.suggestions(s),
             IoRefusal::RecodeMissing { column, text, .. } => vec![Suggestion::words(format!(
                 "make the cells missing with na_strings_in = {}",
-                s.call(&rtemis_r8::diagnostic::call::call(
+                s.call(&call(
                     "list",
                     &[(column.as_str(), CallExpr::from(text.as_str()))]
                 ))
             ))],
             IoRefusal::FormatUnknown { file, write, .. } => {
-                use rtemis_r8::diagnostic::call::{call, reference};
                 if is_excel(file) {
                     return vec![Suggestion::words(match write {
                         true => "write a CSV file, which Excel opens",
@@ -588,7 +623,6 @@ impl Refusal for IoRefusal {
                 argument, received, ..
             } => {
                 use rtemis_r8::diagnostic::Object;
-                use rtemis_r8::diagnostic::call::{call, reference};
                 // The value of one text or logical, and another as `argument`.
                 let value = match (&received.object, received.length, &received.text) {
                     (Object::Text, Some(1), Some(t)) if t.chars().count() < 40 => {
@@ -611,6 +645,17 @@ impl Refusal for IoRefusal {
             }
             IoRefusal::FactorNoLevels { .. } => vec![Suggestion::words(
                 "state the column's levels with type_factor(levels = ), or read it as text with type_character()",
+            )],
+            IoRefusal::OrderOfFile { column, .. } => vec![Suggestion::call(
+                call(
+                    "R8::set_levels",
+                    &[
+                        ("x", reference("x")),
+                        ("column", CallExpr::from(column.as_str())),
+                        ("levels", reference("levels")),
+                    ],
+                ),
+                "changes the order of the levels in a table `x` that you read without `type`",
             )],
             IoRefusal::TimeZoneUnknown {
                 nearest: Some(n), ..
@@ -882,6 +927,27 @@ pub enum FileState {
         /// Whether the path names a directory.
         directory: bool,
     },
+    /// A secondary file that does not exist.
+    SecondaryMissing {
+        /// The path of the secondary file.
+        file: String,
+        /// The name of the file beside which it is looked for.
+        of: String,
+        /// The ending that the call gives for it.
+        ending: String,
+    },
+    /// A path that is no directory, where one is read.
+    NoDirectory {
+        /// The path.
+        path: String,
+        /// Whether the path names a file.
+        is_file: bool,
+    },
+    /// A file or a directory with other contents than its value states.
+    Changed {
+        /// The path.
+        path: String,
+    },
     /// A file that does not read, with the reader's reason.
     Unreadable {
         /// The file's name.
@@ -976,7 +1042,9 @@ fn is_excel(file: &str) -> bool {
 impl Condition for FileState {
     fn code(&self) -> String {
         match self {
-            FileState::Missing { .. } => "file_missing",
+            FileState::Missing { .. } | FileState::SecondaryMissing { .. } => "file_missing",
+            FileState::NoDirectory { .. } => "directory_missing",
+            FileState::Changed { .. } => "file_changed",
             FileState::Unreadable { .. }
             | FileState::ParquetLeftOut { .. }
             | FileState::Compressed { .. } => "file_unreadable",
@@ -1000,6 +1068,16 @@ impl Condition for FileState {
         match self {
             FileState::Missing { file, directory } => {
                 rtemis_r8::file::no_file_text(&format!("`{file}`"), *directory)
+            }
+            FileState::SecondaryMissing { file, of, ending } => {
+                format!("There is no file `{file}`, the secondary file `{ending}` of `{of}`.")
+            }
+            FileState::NoDirectory { path, is_file } => match is_file {
+                true => format!("`{path}` is a file, not a directory."),
+                false => format!("There is no directory `{path}`."),
+            },
+            FileState::Changed { path } => {
+                format!("The contents of `{path}` are not those that were read before.")
             }
             FileState::Unreadable { file, why, .. } => format!("`{file}` does not read: {why}."),
             FileState::ParquetLeftOut { file } => {
@@ -1038,12 +1116,7 @@ impl Condition for FileState {
                 let shown: Vec<String> = lines
                     .iter()
                     .take(3)
-                    .map(|(line, cells)| {
-                        format!(
-                            "line {} has {cells}",
-                            rtemis_r8::message::group_digits(*line)
-                        )
-                    })
+                    .map(|(line, cells)| format!("line {} has {cells}", group_digits(*line)))
                     .collect();
                 format!(
                     "`{file}` has {} with another number of cells than the {width} of the header: {}{}.",
@@ -1112,9 +1185,16 @@ impl Condition for FileState {
                     read(true, format!("reads line {first} as {of_names}")),
                 ]
             }
-            FileState::Missing { file, .. } => {
+            FileState::Missing { file, .. } | FileState::NoDirectory { path: file, .. } => {
                 Vec::from_iter(rtemis_r8::file::escaped_path_suggestion(file, s))
             }
+            FileState::SecondaryMissing { ending, .. } => vec![Suggestion::words(format!(
+                "make the file, or leave {} out of `secondary_files`",
+                s.string(ending)
+            ))],
+            FileState::Changed { .. } => vec![Suggestion::words(
+                "read it again to use the contents that it has, or put back those that were read",
+            )],
             FileState::Compressed { .. } => vec![Suggestion::words(
                 "decompress the file, such as with gunzip, and read the file that it gives",
             )],
@@ -1339,6 +1419,11 @@ mod tests {
                 column: "a".into(),
                 received: factor_without_levels(),
             },
+            IoRefusal::OrderOfFile {
+                column: "stage".into(),
+                orders: Some(["\"I\" < \"II\"".into(), "\"II\" < \"I\"".into()]),
+                levels: 2,
+            },
             IoRefusal::LimitsFactor {
                 side: Side::Below,
                 received: number(2.0),
@@ -1364,6 +1449,16 @@ mod tests {
             received: r(),
         });
         let states = vec![
+            FileState::Changed { path: "c".into() },
+            FileState::NoDirectory {
+                path: "d".into(),
+                is_file: false,
+            },
+            FileState::SecondaryMissing {
+                file: "f.bai".into(),
+                of: "f".into(),
+                ending: ".bai".into(),
+            },
             FileState::Missing {
                 file: "f".into(),
                 directory: false,
@@ -1430,6 +1525,7 @@ mod tests {
                 | IoRefusal::ColumnNotRead { .. }
                 | IoRefusal::KeepTextClosed { .. }
                 | IoRefusal::FactorNoLevels { .. }
+                | IoRefusal::OrderOfFile { .. }
                 | IoRefusal::LimitsFactor { .. }
                 | IoRefusal::Read { .. } => {}
             }
@@ -1437,6 +1533,9 @@ mod tests {
         for x in &states {
             match x {
                 FileState::Missing { .. }
+                | FileState::SecondaryMissing { .. }
+                | FileState::NoDirectory { .. }
+                | FileState::Changed { .. }
                 | FileState::Unreadable { .. }
                 | FileState::ParquetLeftOut { .. }
                 | FileState::Compressed { .. }

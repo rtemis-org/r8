@@ -1,0 +1,1010 @@
+{
+  "$corpus": 1,
+  "description": "The text of a type in r8: a text reads to the type in `expect.type`, whose text is `expect.text`, or is refused with the code in `expect.code` at the bytes `expect.at`, from the first byte to the byte after the last.",
+  "cases": [
+    {
+      "id": "logical",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "logical"
+      },
+      "expect": {
+        "type": {
+          "kind": "logical"
+        },
+        "text": "logical"
+      }
+    },
+    {
+      "id": "integer",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "integer"
+      },
+      "expect": {
+        "type": {
+          "kind": "integer"
+        },
+        "text": "integer"
+      }
+    },
+    {
+      "id": "double",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "double"
+      },
+      "expect": {
+        "type": {
+          "kind": "double"
+        },
+        "text": "double"
+      }
+    },
+    {
+      "id": "string",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "string"
+      },
+      "expect": {
+        "type": {
+          "kind": "character"
+        },
+        "text": "string"
+      }
+    },
+    {
+      "id": "date",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "date"
+      },
+      "expect": {
+        "type": {
+          "kind": "date"
+        },
+        "text": "date"
+      }
+    },
+    {
+      "id": "missing-logical",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "logical(missing = true)"
+      },
+      "expect": {
+        "type": {
+          "kind": "option",
+          "inner": {
+            "kind": "logical"
+          }
+        },
+        "text": "logical(missing = true)"
+      }
+    },
+    {
+      "id": "missing-date",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "date(missing = true)"
+      },
+      "expect": {
+        "type": {
+          "kind": "option",
+          "inner": {
+            "kind": "date"
+          }
+        },
+        "text": "date(missing = true)"
+      }
+    },
+    {
+      "id": "missing-false",
+      "description": "The type has another text, which reads to the same type.",
+      "op": "type_text",
+      "input": {
+        "text": "double(missing = false)"
+      },
+      "expect": {
+        "type": {
+          "kind": "double"
+        },
+        "text": "double"
+      }
+    },
+    {
+      "id": "integer-limits",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "integer(min = 0, max = 10, whole_doubles = true)"
+      },
+      "expect": {
+        "type": {
+          "kind": "integer",
+          "min": 0,
+          "max": 10,
+          "whole_doubles": true
+        },
+        "text": "integer(min = 0, max = 10, whole_doubles = true)"
+      }
+    },
+    {
+      "id": "integer-values",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "integer(values = [1, -2], missing = true)"
+      },
+      "expect": {
+        "type": {
+          "kind": "option",
+          "inner": {
+            "kind": "integer",
+            "values": [
+              1,
+              -2
+            ]
+          }
+        },
+        "text": "integer(values = [1, -2], missing = true)"
+      }
+    },
+    {
+      "id": "double-bounds",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "double(min = 0.0, exclusive_max = 1.0, nan = true)"
+      },
+      "expect": {
+        "type": {
+          "kind": "double",
+          "min": 0.0,
+          "exclusive_max": 1.0,
+          "nan": true
+        },
+        "text": "double(min = 0.0, exclusive_max = 1.0, nan = true)"
+      }
+    },
+    {
+      "id": "double-exclusive-infinite",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "double(exclusive_min = 0.0, infinite = true, integers = true)"
+      },
+      "expect": {
+        "type": {
+          "kind": "double",
+          "exclusive_min": 0.0,
+          "infinite": true,
+          "integers": true
+        },
+        "text": "double(exclusive_min = 0.0, infinite = true, integers = true)"
+      }
+    },
+    {
+      "id": "double-whole-number",
+      "description": "The type has another text, which reads to the same type.",
+      "op": "type_text",
+      "input": {
+        "text": "double(min = 0, values = [1, 2.5])"
+      },
+      "expect": {
+        "type": {
+          "kind": "double",
+          "min": 0.0,
+          "values": [
+            1.0,
+            2.5
+          ]
+        },
+        "text": "double(min = 0.0, values = [1.0, 2.5])"
+      }
+    },
+    {
+      "id": "string-pattern",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "string(pattern = \"^[A-Z]\\\\d+$\")"
+      },
+      "expect": {
+        "type": {
+          "kind": "character",
+          "pattern": "^[A-Z]\\d+$"
+        },
+        "text": "string(pattern = \"^[A-Z]\\\\d+$\")"
+      }
+    },
+    {
+      "id": "string-values",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "string(values = [\"a\", \"b \\\"c\\\"\"], missing = true)"
+      },
+      "expect": {
+        "type": {
+          "kind": "option",
+          "inner": {
+            "kind": "character",
+            "values": [
+              "a",
+              "b \"c\""
+            ]
+          }
+        },
+        "text": "string(values = [\"a\", \"b \\\"c\\\"\"], missing = true)"
+      }
+    },
+    {
+      "id": "one-value-for-a-list",
+      "description": "The type has another text, which reads to the same type.",
+      "op": "type_text",
+      "input": {
+        "text": "string(values = \"a\")"
+      },
+      "expect": {
+        "type": {
+          "kind": "character",
+          "values": [
+            "a"
+          ]
+        },
+        "text": "string(values = [\"a\"])"
+      }
+    },
+    {
+      "id": "categorical",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "categorical(levels = [\"placebo\", \"drug\"])"
+      },
+      "expect": {
+        "type": {
+          "kind": "factor",
+          "levels": [
+            "placebo",
+            "drug"
+          ]
+        },
+        "text": "categorical(levels = [\"placebo\", \"drug\"])"
+      }
+    },
+    {
+      "id": "ordinal-missing",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "ordinal(levels = [\"low\", \"high\"], missing = true)"
+      },
+      "expect": {
+        "type": {
+          "kind": "factor",
+          "levels": [
+            "low",
+            "high"
+          ],
+          "ordered": true,
+          "missing": true
+        },
+        "text": "ordinal(levels = [\"low\", \"high\"], missing = true)"
+      }
+    },
+    {
+      "id": "categorical-any-levels",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "categorical"
+      },
+      "expect": {
+        "type": {
+          "kind": "factor_open"
+        },
+        "text": "categorical"
+      }
+    },
+    {
+      "id": "ordinal-any-levels-missing",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "ordinal(missing = true)"
+      },
+      "expect": {
+        "type": {
+          "kind": "factor_open",
+          "ordered": true,
+          "missing": true
+        },
+        "text": "ordinal(missing = true)"
+      }
+    },
+    {
+      "id": "array",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "Array<double>"
+      },
+      "expect": {
+        "type": {
+          "kind": "vec",
+          "element": {
+            "kind": "double"
+          }
+        },
+        "text": "Array<double>"
+      }
+    },
+    {
+      "id": "array-missing",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "Array<double(missing = true)>"
+      },
+      "expect": {
+        "type": {
+          "kind": "vec",
+          "element": {
+            "kind": "option",
+            "inner": {
+              "kind": "double"
+            }
+          }
+        },
+        "text": "Array<double(missing = true)>"
+      }
+    },
+    {
+      "id": "array-lengths",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "Array<string>(min_length = 1, max_length = 3, unique = true)"
+      },
+      "expect": {
+        "type": {
+          "kind": "vec",
+          "element": {
+            "kind": "character"
+          },
+          "min_length": 1,
+          "max_length": 3,
+          "unique": true
+        },
+        "text": "Array<string>(min_length = 1, max_length = 3, unique = true)"
+      }
+    },
+    {
+      "id": "array-length",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "Array<integer>(length = 3)"
+      },
+      "expect": {
+        "type": {
+          "kind": "vec",
+          "element": {
+            "kind": "integer"
+          },
+          "min_length": 3,
+          "max_length": 3
+        },
+        "text": "Array<integer>(length = 3)"
+      }
+    },
+    {
+      "id": "array-one-dimension",
+      "description": "The type has another text, which reads to the same type.",
+      "op": "type_text",
+      "input": {
+        "text": "Array<double, 1>"
+      },
+      "expect": {
+        "type": {
+          "kind": "vec",
+          "element": {
+            "kind": "double"
+          }
+        },
+        "text": "Array<double>"
+      }
+    },
+    {
+      "id": "array-of-arrays",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "Array<Array<double>>"
+      },
+      "expect": {
+        "type": {
+          "kind": "vec",
+          "element": {
+            "kind": "vec",
+            "element": {
+              "kind": "double"
+            }
+          }
+        },
+        "text": "Array<Array<double>>"
+      }
+    },
+    {
+      "id": "array-two-dimensions",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "Array<double, 2>"
+      },
+      "expect": {
+        "type": {
+          "kind": "matrix",
+          "element": {
+            "kind": "double"
+          }
+        },
+        "text": "Array<double, 2>"
+      }
+    },
+    {
+      "id": "array-any-rows",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "Array<double, 2>(dim = [_, 3])"
+      },
+      "expect": {
+        "type": {
+          "kind": "matrix",
+          "element": {
+            "kind": "double"
+          },
+          "ncol": 3
+        },
+        "text": "Array<double, 2>(dim = [_, 3])"
+      }
+    },
+    {
+      "id": "array-any-sizes",
+      "description": "The type has another text, which reads to the same type.",
+      "op": "type_text",
+      "input": {
+        "text": "Array<integer, 2>(dim = [_, _])"
+      },
+      "expect": {
+        "type": {
+          "kind": "matrix",
+          "element": {
+            "kind": "integer"
+          }
+        },
+        "text": "Array<integer, 2>"
+      }
+    },
+    {
+      "id": "array-three-dimensions",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "Array<double, 3>(dim = [2, 3, 4])"
+      },
+      "expect": {
+        "type": {
+          "kind": "array",
+          "element": {
+            "kind": "double"
+          },
+          "dim": [
+            2,
+            3,
+            4
+          ]
+        },
+        "text": "Array<double, 3>(dim = [2, 3, 4])"
+      }
+    },
+    {
+      "id": "btree-map",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "BTreeMap<string, double>"
+      },
+      "expect": {
+        "type": {
+          "kind": "btree_map",
+          "value": {
+            "kind": "double"
+          }
+        },
+        "text": "BTreeMap<string, double>"
+      }
+    },
+    {
+      "id": "index-map-keys",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "IndexMap<string(pattern = \"^x\"), Array<integer>>"
+      },
+      "expect": {
+        "type": {
+          "kind": "index_map",
+          "value": {
+            "kind": "vec",
+            "element": {
+              "kind": "integer"
+            }
+          },
+          "keys": {
+            "pattern": "^x"
+          }
+        },
+        "text": "IndexMap<string(pattern = \"^x\"), Array<integer>>"
+      }
+    },
+    {
+      "id": "optional",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "optional(Array<double>)"
+      },
+      "expect": {
+        "type": {
+          "kind": "option",
+          "inner": {
+            "kind": "vec",
+            "element": {
+              "kind": "double"
+            }
+          }
+        },
+        "text": "optional(Array<double>)"
+      }
+    },
+    {
+      "id": "file",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "File"
+      },
+      "expect": {
+        "type": {
+          "kind": "file"
+        },
+        "text": "File"
+      }
+    },
+    {
+      "id": "file-format",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "File(format = \"bam\", secondary_files = [\".bai\"])"
+      },
+      "expect": {
+        "type": {
+          "kind": "file",
+          "format": "bam",
+          "secondary_files": [
+            ".bai"
+          ]
+        },
+        "text": "File(format = \"bam\", secondary_files = [\".bai\"])"
+      }
+    },
+    {
+      "id": "directory",
+      "description": "The type has another text, which reads to the same type.",
+      "op": "type_text",
+      "input": {
+        "text": "Directory(must_contain = [\"b.txt\", \"a/x.txt\"])"
+      },
+      "expect": {
+        "type": {
+          "kind": "directory",
+          "must_contain": [
+            "a/x.txt",
+            "b.txt"
+          ]
+        },
+        "text": "Directory(must_contain = [\"a/x.txt\", \"b.txt\"])"
+      }
+    },
+    {
+      "id": "declared",
+      "description": "The type has another text, which reads to the same type.",
+      "op": "type_text",
+      "input": {
+        "text": "Array<Patient>",
+        "declared": {
+          "Patient": "trial::Patient",
+          "trial::Patient": "trial::Patient"
+        }
+      },
+      "expect": {
+        "type": {
+          "kind": "vec",
+          "element": {
+            "kind": "named",
+            "name": "trial::Patient"
+          }
+        },
+        "text": "Array<trial::Patient>"
+      }
+    },
+    {
+      "id": "declared-in-a-namespace",
+      "description": "The text is that of the type.",
+      "op": "type_text",
+      "input": {
+        "text": "optional(trial::Patient)",
+        "declared": {
+          "Patient": "trial::Patient",
+          "trial::Patient": "trial::Patient"
+        }
+      },
+      "expect": {
+        "type": {
+          "kind": "option",
+          "inner": {
+            "kind": "named",
+            "name": "trial::Patient"
+          }
+        },
+        "text": "optional(trial::Patient)"
+      }
+    },
+    {
+      "id": "end-missing",
+      "description": "Refused at the part of the text that is wrong.",
+      "op": "type_text",
+      "input": {
+        "text": "Array<double"
+      },
+      "expect": {
+        "code": "rule_syntax",
+        "at": [
+          12,
+          12
+        ]
+      }
+    },
+    {
+      "id": "name-of-another-language",
+      "description": "Refused at the part of the text that is wrong.",
+      "op": "type_text",
+      "input": {
+        "text": "Array<float>"
+      },
+      "expect": {
+        "code": "type_unknown",
+        "at": [
+          6,
+          11
+        ]
+      }
+    },
+    {
+      "id": "name-in-another-case",
+      "description": "Refused at the part of the text that is wrong.",
+      "op": "type_text",
+      "input": {
+        "text": "array<double>"
+      },
+      "expect": {
+        "code": "type_unknown",
+        "at": [
+          0,
+          5
+        ]
+      }
+    },
+    {
+      "id": "undeclared",
+      "description": "Refused at the part of the text that is wrong.",
+      "op": "type_text",
+      "input": {
+        "text": "trial::Visit"
+      },
+      "expect": {
+        "code": "type_unknown",
+        "at": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "id": "date-time",
+      "description": "Refused at the part of the text that is wrong.",
+      "op": "type_text",
+      "input": {
+        "text": "instant"
+      },
+      "expect": {
+        "code": "type_unknown",
+        "at": [
+          0,
+          7
+        ]
+      }
+    },
+    {
+      "id": "members-of-a-type-of-one-value",
+      "description": "Refused at the part of the text that is wrong.",
+      "op": "type_text",
+      "input": {
+        "text": "double<integer>"
+      },
+      "expect": {
+        "code": "type_members_invalid",
+        "at": [
+          0,
+          15
+        ]
+      }
+    },
+    {
+      "id": "array-without-elements",
+      "description": "Refused at the part of the text that is wrong.",
+      "op": "type_text",
+      "input": {
+        "text": "Array"
+      },
+      "expect": {
+        "code": "type_members_invalid",
+        "at": [
+          0,
+          5
+        ]
+      }
+    },
+    {
+      "id": "map-key-not-string",
+      "description": "Refused at the part of the text that is wrong.",
+      "op": "type_text",
+      "input": {
+        "text": "BTreeMap<integer, double>"
+      },
+      "expect": {
+        "code": "type_members_invalid",
+        "at": [
+          0,
+          25
+        ]
+      }
+    },
+    {
+      "id": "no-dimensions",
+      "description": "Refused at the part of the text that is wrong.",
+      "op": "type_text",
+      "input": {
+        "text": "Array<double, 0>"
+      },
+      "expect": {
+        "code": "type_members_invalid",
+        "at": [
+          14,
+          15
+        ]
+      }
+    },
+    {
+      "id": "limit-unknown",
+      "description": "Refused at the part of the text that is wrong.",
+      "op": "type_text",
+      "input": {
+        "text": "double(minimum = 0.0)"
+      },
+      "expect": {
+        "code": "type_limit_unknown",
+        "at": [
+          7,
+          14
+        ]
+      }
+    },
+    {
+      "id": "limit-of-a-declared-type",
+      "description": "Refused at the part of the text that is wrong.",
+      "op": "type_text",
+      "input": {
+        "text": "Patient(min = 1)",
+        "declared": {
+          "Patient": "trial::Patient"
+        }
+      },
+      "expect": {
+        "code": "type_limit_unknown",
+        "at": [
+          8,
+          11
+        ]
+      }
+    },
+    {
+      "id": "limit-twice",
+      "description": "Refused at the part of the text that is wrong.",
+      "op": "type_text",
+      "input": {
+        "text": "double(min = 0.0, min = 1.0)"
+      },
+      "expect": {
+        "code": "type_limit_invalid",
+        "at": [
+          18,
+          21
+        ]
+      }
+    },
+    {
+      "id": "length-with-min-length",
+      "description": "Refused at the part of the text that is wrong.",
+      "op": "type_text",
+      "input": {
+        "text": "Array<double>(length = 2, min_length = 1)"
+      },
+      "expect": {
+        "code": "type_limit_invalid",
+        "at": [
+          26,
+          36
+        ]
+      }
+    },
+    {
+      "id": "sizes-too-few",
+      "description": "Refused at the part of the text that is wrong.",
+      "op": "type_text",
+      "input": {
+        "text": "Array<double, 3>(dim = [2, 3])"
+      },
+      "expect": {
+        "code": "type_limit_invalid",
+        "at": [
+          23,
+          29
+        ]
+      }
+    },
+    {
+      "id": "size-open-of-three",
+      "description": "Refused at the part of the text that is wrong.",
+      "op": "type_text",
+      "input": {
+        "text": "Array<double, 3>(dim = [2, _, 3])"
+      },
+      "expect": {
+        "code": "type_limit_invalid",
+        "at": [
+          23,
+          32
+        ]
+      }
+    },
+    {
+      "id": "size-not-count",
+      "description": "Refused at the part of the text that is wrong.",
+      "op": "type_text",
+      "input": {
+        "text": "Array<double, 2>(dim = [-1, 3])"
+      },
+      "expect": {
+        "code": "count_invalid",
+        "at": [
+          23,
+          30
+        ]
+      }
+    },
+    {
+      "id": "limit-of-another-kind",
+      "description": "Refused at the part of the text that is wrong.",
+      "op": "type_text",
+      "input": {
+        "text": "double(min = \"a\")"
+      },
+      "expect": {
+        "code": "number_invalid",
+        "at": [
+          13,
+          16
+        ]
+      }
+    },
+    {
+      "id": "whole-number-limit",
+      "description": "Refused at the part of the text that is wrong.",
+      "op": "type_text",
+      "input": {
+        "text": "integer(min = 1.5)"
+      },
+      "expect": {
+        "code": "integer_invalid",
+        "at": [
+          14,
+          17
+        ]
+      }
+    },
+    {
+      "id": "bounds-twice",
+      "description": "Refused at the part of the text that is wrong.",
+      "op": "type_text",
+      "input": {
+        "text": "double(min = 0.0, exclusive_min = 0.0)"
+      },
+      "expect": {
+        "code": "bounds_twice",
+        "at": [
+          0,
+          38
+        ]
+      }
+    },
+    {
+      "id": "levels-empty",
+      "description": "Refused at the part of the text that is wrong.",
+      "op": "type_text",
+      "input": {
+        "text": "categorical(levels = [])"
+      },
+      "expect": {
+        "code": "levels_empty",
+        "at": [
+          21,
+          23
+        ]
+      }
+    },
+    {
+      "id": "pattern-invalid",
+      "description": "Refused at the part of the text that is wrong.",
+      "op": "type_text",
+      "input": {
+        "text": "string(pattern = \"(\")"
+      },
+      "expect": {
+        "code": "pattern_invalid",
+        "at": [
+          17,
+          20
+        ]
+      }
+    },
+    {
+      "id": "optional-of-one-value",
+      "description": "Refused at the part of the text that is wrong.",
+      "op": "type_text",
+      "input": {
+        "text": "optional(string)"
+      },
+      "expect": {
+        "code": "option_atomic",
+        "at": [
+          9,
+          15
+        ]
+      }
+    }
+  ]
+}

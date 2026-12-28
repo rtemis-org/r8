@@ -117,6 +117,8 @@
 //! - [`reader`]: an [`abi::Reader`] over that tree, for the codec of a
 //!   Rust-stored type;
 //! - [`r8d`]: the R8 data file, `.r8d`;
+//! - [`kept_hashes`]: the hashes of files that a computer keeps between processes,
+//!   as the bytes of their store;
 //! - [`file`](mod@file): the write of a file through a new file that
 //!   replaces its target, the refusal of a target that exists, and the
 //!   message of a write.
@@ -196,11 +198,14 @@ mod emit;
 pub mod equal;
 pub mod exports;
 pub mod file;
+pub mod file_format;
+pub mod file_value;
 pub mod hash;
 pub mod identity;
 pub mod impl_signature;
 pub mod index;
 pub mod ir;
+pub mod kept_hashes;
 pub mod layout;
 mod marks;
 pub mod math;

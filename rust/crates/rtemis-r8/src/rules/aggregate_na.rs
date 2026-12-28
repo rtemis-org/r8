@@ -6,6 +6,7 @@ use crate::diagnostic::{Diagnostic, MISSING_VALUES, Severity, Suggestion};
 use crate::ir::{Logic, Operator};
 use crate::message::{group_digits, in_backticks, pluralize};
 use crate::problem::{Syntax, series};
+use crate::rules::reads;
 use crate::rules::rows_missing::{ChosenFor, MissingRows, RowsMissing};
 use crate::rules::text::text_in;
 
@@ -115,6 +116,34 @@ impl RowsNote {
                 m.function = function.to_string();
                 m.skipped = skipped;
             }
+        }
+        self
+    }
+
+    /// The note of one condition over the rows of both notes, each of another part of them:
+    /// the rows of `more` in which the condition is missing are added.
+    pub fn joined(mut self, more: RowsNote) -> RowsNote {
+        if let (RowsNote::Missing(m), RowsNote::Missing(more)) = (&mut self, more) {
+            m.missing.count += more.missing.count;
+            m.rows += more.rows;
+            let columns = &mut m.missing.columns;
+            for (name, n) in more.missing.columns {
+                match columns.iter_mut().find(|(c, _)| *c == name) {
+                    Some((_, count)) => *count += n,
+                    None => columns.push((name, n)),
+                }
+            }
+            let order = reads(&m.condition);
+            columns.sort_by_key(|(name, _)| order.iter().position(|c| c == name));
+        }
+        self
+    }
+
+    /// The note of a condition over `rows` rows.
+    pub fn over(mut self, rows: u64) -> RowsNote {
+        match &mut self {
+            RowsNote::Aggregates(a) => a.rows = rows,
+            RowsNote::Missing(m) => m.rows = rows,
         }
         self
     }
