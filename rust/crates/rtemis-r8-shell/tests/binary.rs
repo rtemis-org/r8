@@ -428,6 +428,93 @@ fn a_file_is_formatted_in_place() {
     std::fs::remove_dir_all(&place).expect("the directory");
 }
 
+/// `r8 convert` writes the table of a file to another one and says what it did.
+#[test]
+fn a_file_is_converted() {
+    let place = std::env::temp_dir().join(format!("r8-convert-{}", std::process::id()));
+    std::fs::create_dir_all(&place).expect("a directory");
+    std::fs::write(place.join("labs.csv"), "id,crp\n1,2.5\n2,NA\n").expect("a file");
+    let convert = |arguments: &[&str]| {
+        let mut program = Command::new(env!("CARGO_BIN_EXE_r8"));
+        let out = given(
+            program.arg("convert").args(arguments).current_dir(&place),
+            "",
+        );
+        let texts = [&out.stdout, &out.stderr].map(|t| text(t).to_string());
+        (out.status.code(), texts)
+    };
+    let names = || {
+        let entries = std::fs::read_dir(&place).expect("the directory");
+        let name = |e: std::io::Result<std::fs::DirEntry>| e.expect("a name").file_name();
+        let mut names: Vec<_> = entries.map(name).collect();
+        names.sort();
+        names
+    };
+
+    // One file gives a `.r8d` file beside it.
+    let (status, [out, _]) = convert(&["labs.csv"]);
+    assert_eq!(status, Some(0), "{out}");
+    assert!(
+        out.starts_with("labs.r8d: 2 rows × 2 columns, ") && out.contains(" from 18 B, "),
+        "{out}"
+    );
+    assert!(
+        out.contains(" to read, ") && out.ends_with(" to write)\n"),
+        "{out}"
+    );
+
+    // A file that exists stays without the option.
+    let written = std::fs::read(place.join("labs.r8d")).expect("a file");
+    let (status, [out, refused]) = convert(&["labs.csv", "labs.r8d"]);
+    assert_eq!((status, &*out), (Some(1), ""));
+    assert!(refused.contains("`--overwrite`"), "{refused}");
+    assert_eq!(
+        std::fs::read(place.join("labs.r8d")).expect("a file"),
+        written
+    );
+    assert_eq!(convert(&["labs.csv", "labs.r8d", "--overwrite"]).0, Some(0));
+
+    // Each other format, and back to the same cells.
+    for to in ["b.parquet", "b.tsv"] {
+        assert_eq!(convert(&["labs.r8d", to]).0, Some(0), "{to}");
+    }
+    assert_eq!(convert(&["b.parquet", "c.csv"]).0, Some(0));
+    let cells = std::fs::read_to_string(place.join("c.csv")).expect("a file");
+    assert!(cells.starts_with("id,crp\n1,2.5\n2,"), "{cells}");
+
+    let (_, [_, refused]) = convert(&["labs.csv", "d.xlsx"]);
+    assert_eq!(
+        refused,
+        "The name of `d.xlsx` must end in .r8d, .csv, .tsv, or .parquet. [format_unknown]\n"
+    );
+
+    // A refusal comes before the read, writes nothing, and shows no statement.
+    let before = names();
+    for (arguments, code) in [
+        (&["no.csv", "d.xlsx"][..], "[format_unknown]"),
+        (&["no.csv", "d.csv.gz"], "[delimited_compressed]"),
+        (&["no.csv"], "[file_missing]"),
+        (
+            &["labs.csv", "./labs.csv", "--overwrite"],
+            "[file_not_written]",
+        ),
+        (&["labs.csv", "no/d.r8d"], "[file_not_written]"),
+    ] {
+        let (status, [out, refused]) = convert(arguments);
+        assert_eq!((status, &*out), (Some(1), ""), "{arguments:?}");
+        assert!(refused.contains(code), "{refused}");
+        assert!(
+            !refused.contains("|>") && !refused.contains("^^"),
+            "{refused}"
+        );
+    }
+    assert_eq!(names(), before);
+    for wrong in [&[][..], &["a.csv", "b.csv", "c.csv"], &["--all", "a.csv"]] {
+        assert_eq!(convert(wrong).0, Some(2), "{wrong:?}");
+    }
+    std::fs::remove_dir_all(&place).expect("the directory");
+}
+
 /// `r8 lint` prints the errors and the warnings at the lines of the file.
 #[test]
 fn a_file_is_checked_without_a_run() {
