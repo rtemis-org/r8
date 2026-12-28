@@ -573,6 +573,16 @@ pub(crate) enum DeclErrorKind {
     },
     /// A name of a declaration outside the grammar of its names.
     Name { error: NameError },
+    /// A default of a parameter of the type of a file or of a directory that is no call
+    /// which makes the value.
+    DefaultCall {
+        /// The parameter.
+        name: String,
+        /// Whether the type is of a directory.
+        is_directory: bool,
+        /// The problem.
+        fault: Box<super::CallFault>,
+    },
     /// A default of a type whose values no declaration holds: a host's class,
     /// a table, or a sparse matrix.
     DefaultUnheld {
@@ -749,7 +759,7 @@ impl DeclErrorKind {
                 _ => "name_pattern",
             },
             K::ExtendsUnreadable { .. } => "extends_unknown",
-            K::DefaultUnheld { .. } => "default_invalid",
+            K::DefaultCall { .. } | K::DefaultUnheld { .. } => "default_invalid",
             K::LikeNotTable { .. } => "field_type",
             K::RequiredFieldForm { .. } => "required_field_form",
             K::DefaultNull { .. } => "default_null",
@@ -1378,6 +1388,11 @@ impl DeclErrorKind {
                 not_given(given.as_ref(), s)
             ),
             K::Name { error } => name_sentence(error, "name"),
+            K::DefaultCall {
+                name,
+                is_directory,
+                fault,
+            } => fault.sentence(name, *is_directory, s),
             K::DefaultUnheld {
                 name,
                 site,

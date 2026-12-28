@@ -19,8 +19,8 @@ use crate::ir::check::{
 use crate::ir::files::sorted;
 use crate::ir::{
     Action, Argument, Branch, CalcDef, Callee, ColumnDef, Command, Constant, DeclError, EnumDef,
-    FieldDef, FieldType, FunctionDef, ImplDef, ImplMethod, IrDocument, Literal, Logic, MethodDef,
-    Output, Param, ParamDef, ProgramArgument, ProgramResult, ProgramStep, QuestionDef,
+    FieldDef, FieldType, FileCall, FunctionDef, ImplDef, ImplMethod, IrDocument, Literal, Logic,
+    MethodDef, Output, Param, ParamDef, ProgramArgument, ProgramResult, ProgramStep, QuestionDef,
     RequiredField, ReturnType, RuleDef, Step, StepCall, StepValue, StructDef, TableDef, TraitDef,
     TypeDef, TypedImplMethod, VariantDef, VariantKind, WorkflowDef, field_default,
 };
@@ -433,6 +433,14 @@ impl Lower<'_> {
         };
         let ty = q.ty.map(|t| self.field_type(t, &format!("{path}/type")));
         let default = match &ty {
+            Some(t) if FileCall::is_of(t) => q.default.and_then(|d| {
+                let read = FileCall::from_tree(t, &d).map_err(|f| {
+                    let at = format!("{path}/default");
+                    self.problems
+                        .push((self.doc, DeclError::default_call(at, &q.name, t, f)));
+                });
+                read.ok().map(|c| Box::new(c.literal()))
+            }),
             Some(t) => self.default(q.default, t, &q.name, path),
             None if q.default.is_some() => {
                 self.problems.push((

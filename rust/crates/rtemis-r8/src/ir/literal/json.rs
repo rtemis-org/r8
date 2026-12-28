@@ -186,6 +186,14 @@ impl Writer<'_> {
                 Err(Reason::NoLiteral("type_table()").into())
             }
             (FieldType::HostClass { .. }, _) => Err(Reason::NoLiteral("host_class()").into()),
+            // The default of a parameter, the arguments of the call that makes the value.
+            (FieldType::File { .. } | FieldType::Directory { .. }, Literal::Record(_)) => {
+                let call = crate::ir::FileCall::of(ft, l).ok_or(Reason::Kind {
+                    expected: "the arguments of a call",
+                    found: l.kind(),
+                });
+                Ok(call?.to_tree())
+            }
             (FieldType::File { .. }, _) => Err(Reason::NoLiteral("type_file()").into()),
             (FieldType::Directory { .. }, _) => Err(Reason::NoLiteral("type_directory()").into()),
             (FieldType::SemiStructured, _) => json(l),

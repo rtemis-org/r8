@@ -701,6 +701,261 @@
       }
     },
     {
+      "id": "defaults-of-a-workflow",
+      "description": "The default of a workflow's parameter is the arguments of the call that makes a file or a directory.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "files",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "plot",
+                "type": {
+                  "kind": "file"
+                },
+                "default": {
+                  "path": "plot.R"
+                }
+              },
+              {
+                "name": "reads",
+                "type": {
+                  "kind": "file",
+                  "format": "bam",
+                  "secondary_files": [
+                    ".bai"
+                  ]
+                },
+                "default": {
+                  "path": "data/s1.bam",
+                  "secondary_files": [
+                    ".bai",
+                    ".csi"
+                  ]
+                }
+              },
+              {
+                "name": "index",
+                "type": {
+                  "kind": "directory"
+                },
+                "default": {
+                  "path": "/ref/salmon"
+                }
+              },
+              {
+                "name": "extra",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "file"
+                  }
+                },
+                "default": null
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "files::f"
+                  },
+                  "args": []
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "defaults-refused",
+      "description": "A text, a call without its path, with an argument of the type, with a path that is no text, with an ending that is none, or without a secondary file that the type requires is no default.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "files",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "a",
+                "type": {
+                  "kind": "file"
+                },
+                "default": "plot.R"
+              },
+              {
+                "name": "b",
+                "type": {
+                  "kind": "file"
+                },
+                "default": {}
+              },
+              {
+                "name": "c",
+                "type": {
+                  "kind": "file"
+                },
+                "default": {
+                  "path": "s1.bam",
+                  "format": "bam"
+                }
+              },
+              {
+                "name": "d",
+                "type": {
+                  "kind": "directory"
+                },
+                "default": {
+                  "path": 1
+                }
+              },
+              {
+                "name": "e",
+                "type": {
+                  "kind": "file"
+                },
+                "default": {
+                  "path": "s1.bam",
+                  "secondary_files": [
+                    "bai"
+                  ]
+                }
+              },
+              {
+                "name": "f",
+                "type": {
+                  "kind": "file",
+                  "format": "bam",
+                  "secondary_files": [
+                    ".bai"
+                  ]
+                },
+                "default": {
+                  "path": "s1.bam"
+                }
+              },
+              {
+                "name": "g",
+                "type": {
+                  "kind": "directory"
+                },
+                "default": {
+                  "path": "runs",
+                  "secondary_files": [
+                    ".bai"
+                  ]
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "files::f"
+                  },
+                  "args": []
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "default_invalid",
+            "path": "/workflows/0/params/0/default"
+          },
+          {
+            "code": "default_invalid",
+            "path": "/workflows/0/params/1/default"
+          },
+          {
+            "code": "default_invalid",
+            "path": "/workflows/0/params/2/default"
+          },
+          {
+            "code": "default_invalid",
+            "path": "/workflows/0/params/3/default"
+          },
+          {
+            "code": "default_invalid",
+            "path": "/workflows/0/params/4/default"
+          },
+          {
+            "code": "default_invalid",
+            "path": "/workflows/0/params/5/default"
+          },
+          {
+            "code": "default_invalid",
+            "path": "/workflows/0/params/6/default"
+          }
+        ]
+      }
+    },
+    {
+      "id": "defaults-of-a-function",
+      "description": "A function's parameter has no default of these types.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "files",
+        "functions": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "a",
+                "type": {
+                  "kind": "file"
+                },
+                "default": {
+                  "path": "plot.R"
+                }
+              },
+              {
+                "name": "b",
+                "type": {
+                  "kind": "directory"
+                },
+                "default": {
+                  "path": "runs"
+                }
+              }
+            ],
+            "version": 1
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "default_invalid",
+            "path": "/functions/0/params/0/default"
+          },
+          {
+            "code": "default_invalid",
+            "path": "/functions/0/params/1/default"
+          }
+        ]
+      }
+    },
+    {
       "id": "constants-of-a-workflow",
       "description": "No constant of a workflow is a file or a directory.",
       "op": "declare",

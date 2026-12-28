@@ -18,6 +18,7 @@ pub mod dispatch;
 mod document;
 mod double;
 mod failed;
+mod file_call;
 pub(crate) mod files;
 pub mod fit;
 mod impl_key;
@@ -58,6 +59,8 @@ pub use document::{IR_VERSION, IrDocument, ReadError, TypeDef};
 pub use double::{ConstantError, Double};
 pub(crate) use failed::workflow_changed_refusal;
 pub use failed::{RulesOf, declaration_refusal};
+pub(crate) use file_call::CallFault;
+pub use file_call::FileCall;
 pub use files::FileFault;
 #[doc(hidden)]
 pub use files::no_value as no_file_value;
