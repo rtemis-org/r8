@@ -109,6 +109,18 @@ pub enum Expected {
     CallAfterPipe,
     /// An operand.
     Operand,
+    /// A type.
+    Type,
+    /// `,` or `>` after a type inside `<>`.
+    CommaOrClosingAngle,
+    /// The name of a limit of a type.
+    LimitName,
+    /// `=` after the name of a limit.
+    EqualsAfterLimit,
+    /// The value of a limit.
+    LimitValue,
+    /// The end of the text, after a whole type.
+    EndOfType,
 }
 
 /// What a rule text gets wrong, with its facts. [`ParseErrorKind::code`]
