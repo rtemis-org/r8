@@ -1,6 +1,13 @@
 /** A table that a session holds for a page, and its functions, whose arguments are values. */
 
-import type { Diagnosis, DistributionsDocument, SummaryColumn, TableDocument, TextDocument } from "./documents.ts";
+import type {
+  Diagnosis,
+  DistributionsDocument,
+  SummaryColumn,
+  TableDocument,
+  TextDocument,
+  TextForm,
+} from "./documents.ts";
 
 /**
  * An expression of r8 as a value: a constant, `{ val: ["mean sbp"] }` for the cells of a
@@ -97,16 +104,24 @@ export class Table {
   readonly columnCount: number;
   /** What the call that made the table states beside it, such as the rows that it left out. */
   readonly messages: Diagnosis[];
+  /** The form of the CSV or TSV file that `Session.open()` read the table from, as r8 found it. */
+  readonly textForm?: TextForm;
   #asks: Asks;
 
   constructor(
     asks: Asks,
-    { rows, columns, messages }: { rows: number; columns: number; messages: Diagnosis[] },
+    {
+      rows,
+      columns,
+      messages,
+      text_form,
+    }: { rows: number; columns: number; messages: Diagnosis[]; text_form?: TextForm },
   ) {
     this.#asks = asks;
     this.rows = rows;
     this.columnCount = columns;
     this.messages = messages;
+    this.textForm = text_form;
   }
 
   /** `count` columns from the column `first`, without a cell. */

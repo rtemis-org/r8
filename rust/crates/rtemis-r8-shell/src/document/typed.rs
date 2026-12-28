@@ -15,6 +15,7 @@ use rtemis_r8::table::owned::{
     Bin, Classes, ColumnDistribution, Edge, Group, MissingAmong, NoDistribution,
 };
 use rtemis_r8::tree::Tree;
+use rtemis_r8_io::TextForm;
 use serde_json::{Value as Json, json};
 
 use super::{column_members, message, of_kind};
@@ -517,14 +518,25 @@ pub fn refusal_json(refusal: &Diagnostic, no_value: Option<&RowError>) -> String
 
 /// `(number, rows, columns, messages) -> document`: the table that the host keeps under
 /// `number`, and what the call that made it states beside it.
-pub fn table_json(number: usize, rows: usize, columns: usize, messages: &[Diagnostic]) -> String {
+/// With `form`, the table is that of a CSV or TSV file of this form, which `text_form` states.
+pub fn table_json(
+    number: usize,
+    rows: usize,
+    columns: usize,
+    messages: &[Diagnostic],
+    form: Option<TextForm>,
+) -> String {
     let messages: Json = messages.iter().map(|m| message("message", m)).collect();
-    let members = json!({
+    let mut members = json!({
         "table": number,
         "rows": rows,
         "columns": columns,
         "messages": messages,
     });
+    if let Some(form) = form {
+        let delimiter = char::from(form.delimiter);
+        members["text_form"] = json!({"delimiter": delimiter, "header": form.header});
+    }
     of_kind("table_made", members)
 }
 

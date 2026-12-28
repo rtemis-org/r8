@@ -23,7 +23,9 @@ use rtemis_r8::table::owned::{
 };
 use rtemis_r8::table::reshape::{Columns, RowOrder, Unpivot};
 use rtemis_r8::text::format_size;
-use rtemis_r8_io::{ReadTableOptions, WriteTableOptions, read_table, unread_columns, write_table};
+use rtemis_r8_io::{
+    ReadCall, ReadTableOptions, TextForm, WriteTableOptions, unread_columns, write_table,
+};
 use rtemis_r8_shell::document::typed::{
     ArrayPlace, CellsAsked, ColumnAsked, ColumnsAsked, DistributionsAsked, ExtremesAsked,
     LevelsChange, NamesAsked, OrderAsked, PairsAsked, RelevelAsked, SampleAsked, SetAsked,
@@ -596,13 +598,22 @@ impl Host {
 
     /// Keeps the table that `call` makes, whose document has its number, or gives the refusal.
     fn keep(&mut self, call: impl FnOnce(&Host) -> Result<(Held, Notes), Refusal>) -> String {
+        self.keep_read(|host| call(host).map(|(held, notes)| (held, notes, None)))
+    }
+
+    /// [`Host::keep()`], with the form of the text file that the table was read from.
+    fn keep_read(
+        &mut self,
+        call: impl FnOnce(&Host) -> Result<(Held, Notes, Option<TextForm>), Refusal>,
+    ) -> String {
         told(|| match call(self) {
             Err(refusal) => refusal.json(),
-            Ok((held, notes)) => {
+            Ok((held, notes, form)) => {
                 self.shown += 1;
                 let (rows, columns) = (held.row_count(), held.table.columns().len());
                 self.tables.insert(self.shown, held);
-                table_json(self.shown, rows, columns, &notes.diagnostics(&R8Syntax))
+                let messages = notes.diagnostics(&R8Syntax);
+                table_json(self.shown, rows, columns, &messages, form)
             }
         })
     }
@@ -635,7 +646,9 @@ impl Host {
 
     /// `{"file", "columns", "descriptor", "levels"} -> document`: the table of a file, or of
     /// the columns named, whose text columns that `levels` names are factors of these
-    /// levels, from one read of the file.
+    /// levels, from one read of the file. The document of a CSV or TSV file states the
+    /// character between two cells and whether the first line is the header, by which another
+    /// read need not find them.
     pub fn open(&mut self, asked: &str) -> String {
         let asked = match file_asked(asked) {
             Ok(asked) => asked,
@@ -654,10 +667,22 @@ impl Host {
             Some(condition) => options.filter(condition),
             None => options,
         };
-        self.keep(|_| {
-            let (table, notes) = read_table(&asked.file, None, &options, &Settings::default())?;
+        self.keep_read(|_| {
+            let call = ReadCall {
+                function: "R8::read_table",
+                path: Path::new(&asked.file),
+                label: &asked.file,
+                ty: None,
+                options: &options,
+            };
+            let read = call.cells(&Settings::default())?;
+            if let Some(why) = read.failure(None) {
+                return Err(why.error(call.function).into());
+            }
+            let form = read.form();
+            let (table, notes) = read.into_table(&Settings::default())?;
             if asked.levels.is_empty() {
-                return Ok((Held::whole(table), notes));
+                return Ok((Held::whole(table), notes, form));
             }
             let given = asked.levels.iter().map(|l| Levels {
                 column: &l.column,
@@ -666,7 +691,7 @@ impl Host {
             });
             let given: Vec<Levels> = given.collect();
             let table = with_levels(&table, &asked.file, &given).map_err(Refusal::Text)?;
-            Ok((Held::whole(table), notes))
+            Ok((Held::whole(table), notes, form))
         })
     }
 

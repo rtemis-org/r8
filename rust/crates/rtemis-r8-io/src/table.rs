@@ -583,6 +583,12 @@ impl<'a> ReadCells<'a> {
         &self.cells.header
     }
 
+    /// The character between two cells and the header, as the call states them or as the
+    /// first lines show them; `None` for a Parquet file.
+    pub fn form(&self) -> Option<TextForm> {
+        self.cells.form
+    }
+
     /// How each column of the read was read.
     pub fn specs(&self) -> &[ColumnSpec] {
         &self.cells.specs

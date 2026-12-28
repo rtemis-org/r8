@@ -333,6 +333,7 @@ for (const name of names) {
           return {
             sizes: [labs, high, one, bySite, named].map((t) => [t.rows, t.columnCount]),
             told: high.messages.length,
+            forms: [labs, high].map((t) => t.textForm),
             order: order?.kind === "character" && new TextDecoder().decode(order.values),
             twice: twice?.kind === "double" && [...twice.values].slice(0, 3),
             page: (await one.page({ first: 0, count: 9 }, { first: 0, count: 1 })).page[0]?.cells,
@@ -354,6 +355,7 @@ for (const name of names) {
           [4, 3],
         ]);
         assert.equal(got.told, 1);
+        assert.deepEqual(got.forms, [{ delimiter: ",", header: true }, undefined]);
         assert.equal(got.order, "dcab");
         assert.deepEqual(got.twice, [18, 6.5, 3]);
         assert.deepEqual(got.page, ["c"]);
