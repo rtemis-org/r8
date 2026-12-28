@@ -34,7 +34,7 @@ mod system;
 pub use environment::{Environment, UnsetVariable, is_language, is_library_path};
 pub use find::{NotFound, find};
 pub use folder::{RunFolder, StepFolder, pointer};
-pub use inputs::{Input, LinkError, LinkedInputs};
+pub use inputs::{Input, LinkError, LinkedInputs, input_places};
 #[cfg(unix)]
 pub use record::{Called, ProcessState, process_state, this_machine, this_process};
 pub use results::{DriveError, ResultFiles};

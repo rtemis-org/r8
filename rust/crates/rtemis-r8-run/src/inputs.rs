@@ -40,8 +40,7 @@ pub enum LinkError {
 /// The links of a step's inputs, as [`crate::StepFolder::link_inputs()`] makes them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkedInputs {
-    /// For each input, the path by which a program in the folder `work/` reads it, such as
-    /// `../inputs/1/reads.fq`.
+    /// The place of each input, as [`input_places()`] gives it.
     pub places: Vec<String>,
     /// Each file that has a link, with its facts when the link was made.
     files: Vec<(PathBuf, FileFacts)>,
@@ -71,26 +70,56 @@ pub(crate) fn link(
         runs,
         files: Vec::new(),
     };
-    let mut places: Vec<String> = Vec::with_capacity(inputs.len());
-    let mut number = 0;
-    for (i, input) in inputs.iter().enumerate() {
-        if let Some(before) = inputs[..i].iter().position(|x| is_same(x, input)) {
-            places.push(places[before].clone());
+    let mut made = 0;
+    for (number, input) in numbers(inputs).into_iter().zip(inputs) {
+        if number <= made {
             continue;
         }
-        number += 1;
+        made = number;
         let own = folder.join(number.to_string());
         make(&own)?;
-        let basename = match input {
+        match input {
             Input::File(x) => links.file(x, &own)?,
             Input::Directory(x) => links.directory(x, &own)?,
-        };
-        places.push(format!("../inputs/{number}/{basename}"));
+        }
     }
     Ok(LinkedInputs {
-        places,
+        places: input_places(inputs),
         files: links.files,
     })
+}
+
+/// `inputs -> paths`: for each input of a step, the path by which a program in the folder
+/// `work/` reads it, such as `../inputs/1/reads.fq`. An input given twice has one place. No
+/// file is read, so the paths are known before the step has a folder.
+pub fn input_places(inputs: &[Input<'_>]) -> Vec<String> {
+    let numbered = numbers(inputs).into_iter().zip(inputs);
+    let place = |(number, input): (usize, &Input<'_>)| {
+        let basename = match input {
+            Input::File(x) => &*x.contents().basename,
+            Input::Directory(x) => x.basename(),
+        };
+        format!("../inputs/{number}/{basename}")
+    };
+    numbered.map(place).collect()
+}
+
+/// The number of each input's folder, from 1, in the order of the inputs. An input given
+/// again has the number of the first.
+fn numbers(inputs: &[Input<'_>]) -> Vec<usize> {
+    let mut numbers: Vec<usize> = Vec::with_capacity(inputs.len());
+    let mut last = 0;
+    for (i, input) in inputs.iter().enumerate() {
+        let number = match inputs[..i].iter().position(|x| is_same(x, input)) {
+            Some(first) => numbers[first],
+            None => {
+                last += 1;
+                last
+            }
+        };
+        numbers.push(number);
+    }
+    numbers
 }
 
 /// Whether `a` and `b` are the same files of the drive: one path and equal contents, which
@@ -109,8 +138,8 @@ struct Links<'a> {
 }
 
 impl Links<'_> {
-    /// Links `x` and its secondary files in `folder`, and gives its name.
-    fn file<'x>(&mut self, x: &'x OwnedFile, folder: &Path) -> Result<&'x str, LinkError> {
+    /// Links `x` and its secondary files in `folder`.
+    fn file(&mut self, x: &OwnedFile, folder: &Path) -> Result<(), LinkError> {
         let basename = &*x.contents().basename;
         let path = path_of(x.path(), basename)?;
         self.link(path, &folder.join(basename))?;
@@ -118,16 +147,12 @@ impl Links<'_> {
             let name = &*beside.basename;
             self.link(&path.with_file_name(name), &folder.join(name))?;
         }
-        Ok(basename)
+        Ok(())
     }
 
     /// Makes in `folder` a folder of the name of `x`, with a folder for each directory in it
-    /// and a link for each file, and gives the name.
-    fn directory<'x>(
-        &mut self,
-        x: &'x OwnedDirectory,
-        folder: &Path,
-    ) -> Result<&'x str, LinkError> {
+    /// and a link for each file.
+    fn directory(&mut self, x: &OwnedDirectory, folder: &Path) -> Result<(), LinkError> {
         let root = path_of(x.path(), x.basename())?;
         let own = folder.join(x.basename());
         make(&own)?;
@@ -139,7 +164,7 @@ impl Links<'_> {
                 DirectoryEntry::File { .. } => self.link(&root.join(&**entry), &at)?,
             }
         }
-        Ok(x.basename())
+        Ok(())
     }
 
     /// Links `file` at `at`.

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use rtemis_r8::file_value::{DirectoryEntry, FileContents, OwnedDirectory, OwnedFile};
 use rtemis_r8::identity::Digest;
 use rtemis_r8::name::Name;
-use rtemis_r8_run::{Input, LinkError, LinkedInputs, RunFolder, StepFolder};
+use rtemis_r8_run::{Input, LinkError, LinkedInputs, RunFolder, StepFolder, input_places};
 
 /// A folder of one test with the folder of a step, removed at its end.
 struct Folder(PathBuf, StepFolder);
@@ -97,8 +97,10 @@ fn each_input_has_a_place_and_an_equal_one_the_same() {
     let f = Folder::new("equal");
     let [a, b] = ["x/r.fq", "y/r.fq"].map(|p| f.file(p, &[]));
     let with_index = f.file("x/r.fq", &[".gzi"]);
-    let of = f.link(&[&a, &b, &a, &with_index].map(Input::File));
+    let inputs = [&a, &b, &a, &with_index].map(Input::File);
     let want = [1, 2, 1, 3].map(|n| format!("../inputs/{n}/r.fq"));
+    assert_eq!(input_places(&inputs), want);
+    let of = f.link(&inputs);
     assert_eq!(of.places, want);
     assert_eq!(f.read("../inputs/2/r.fq"), "y/r.fq");
     assert_eq!(f.read("../inputs/3/r.fq.gzi"), "x/r.fq.gzi");
