@@ -17,7 +17,7 @@ use rtemis_r8::diagnostic::call::{CallExpr, caller_code, data_object, member, va
 use rtemis_r8::diagnostic::messages::declaration::{HintedWords, hinted_argument};
 use rtemis_r8::diagnostic::relations::{IndexForm, Relation};
 use rtemis_r8::diagnostic::unquoted::{
-    ColumnCode, R_MARKS_REFUSED, R_UNBOUND, column_name_unquoted,
+    ColumnCode, NameFromVariable, R_MARKS_REFUSED, R_UNBOUND, column_name_unquoted,
 };
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::FieldType;
@@ -412,6 +412,39 @@ pub(crate) fn unquoted_argument(
     }
     let e = language(parameter, &User::default())?;
     unquoted(key, parameter, many, unsafe { e.get() }, table, None)
+}
+
+/// Notes the message of the argument `name`, a symbol and a column of `table`, of the
+/// parameter `parameter` of the method or function of the key `key`, whose value is the
+/// character vector `x` (`NameFromVariable`): no message where the value holds a missing
+/// string, the name itself, or a string that is no column.
+///
+/// # Safety
+///
+/// `key`, `parameter`, and `name` are symbols, `x` is a character vector, and
+/// `table` is a table.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8_note_variable(
+    key: SEXP,
+    parameter: SEXP,
+    name: SEXP,
+    x: SEXP,
+    table: SEXP,
+) {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let names = crate::utf8::names(&unsafe { Robj::from_sexp(table) })?;
+        let value: Vec<_> = (0..xlen(x))
+            .map(|i| string_elt(x, i))
+            .collect::<Option<_>>()?;
+        let value: Vec<&str> = value.iter().map(|v| v.as_ref()).collect();
+        let key = symbol_name(key);
+        let function = key.split_once('|').map_or(&*key, |(of, _)| of);
+        let is_column = |n: &str| names.iter().any(|c| c == n);
+        let (parameter, name) = (symbol_name(parameter), symbol_name(name));
+        let found = NameFromVariable::of(function, &parameter, &name, &value, &is_column)?;
+        crate::conversion::note_variable(found);
+        Some(())
+    }));
 }
 
 /// Whether R raised the text `said` as its own text `text`, in the language of
