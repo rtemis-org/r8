@@ -86,6 +86,16 @@ impl Outcome<'_> {
         report: Option<ReportCall<'_>>,
         s: &dyn Syntax,
     ) -> Option<Diagnostic> {
+        self.refused(received, report.map(|r| r.suggestion()), s)
+    }
+
+    /// [`Outcome::failure()`] with the suggestion of the call that gives a report.
+    pub(crate) fn refused(
+        &self,
+        received: Option<Received>,
+        report: Option<Suggestion>,
+        s: &dyn Syntax,
+    ) -> Option<Diagnostic> {
         if self.other_lines > 0 {
             return Some(Diagnostic::condition(
                 &FileState::LinesUnequal {
@@ -110,11 +120,7 @@ impl Outcome<'_> {
         );
         let received =
             received.unwrap_or_else(|| crate::records::file(self.label, self.rows, self.columns));
-        Some(unread_record(
-            &text,
-            received,
-            report.map(|r| r.suggestion()),
-        ))
+        Some(unread_record(&text, received, report))
     }
 }
 

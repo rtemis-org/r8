@@ -12,7 +12,7 @@ use rtemis_r8::access::base64_decode;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::declared::of_columns;
 use rtemis_r8::diagnostic::tables::IndexRefusal;
-use rtemis_r8::diagnostic::{Diagnostic, Object, Received};
+use rtemis_r8::diagnostic::{Diagnostic, Object, Received, Suggestion};
 use rtemis_r8::ir::Logic;
 use rtemis_r8::memory::MemoryShare;
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
@@ -33,7 +33,7 @@ use crate::format::{Access, FileForm, FormArguments, Format, file_form};
 use crate::load::{NotLoaded, load_bytes};
 use crate::memory::{ReadMemory, Source};
 use crate::message::{UnreadRow, inference_lines, texts_missing, types_inferred};
-use crate::outcome::Outcome;
+use crate::outcome::{Outcome, ReportCall};
 #[cfg(feature = "parquet")]
 use crate::parquet::{Parquet, ParquetError};
 #[cfg(feature = "parquet")]
@@ -82,10 +82,12 @@ pub struct ReadTableOptions {
     na_quoted: Option<bool>,
     recode_in: Vec<(String, Vec<(String, Scalar)>)>,
     limits: Limits,
+    limits_in: Vec<(String, Limits)>,
     categoricals: Categoricals,
     keep_text_in: Vec<String>,
     time_zone: Option<String>,
     descriptor: Given,
+    report: Option<usize>,
 }
 
 /// Which descriptor of the file a read takes.
@@ -111,10 +113,12 @@ impl Default for ReadTableOptions {
             na_quoted: None,
             recode_in: Vec::new(),
             limits: Limits::default(),
+            limits_in: Vec::new(),
             categoricals: Categoricals::default(),
             keep_text_in: Vec::new(),
             time_zone: None,
             descriptor: Given::Own,
+            report: None,
         }
     }
 }
@@ -217,6 +221,13 @@ impl ReadTableOptions {
         self
     }
 
+    /// With the factors of the limits of `column`, each in place of that of
+    /// [`ReadTableOptions::limits()`]. Repeated for another column.
+    pub fn limits_in(mut self, column: impl Into<String>, limits: Limits) -> Self {
+        self.limits_in.push((column.into(), limits));
+        self
+    }
+
     /// With the columns of few values that are read as factors, none by default.
     /// [`InferTypes::None`] refuses them, since it reads every column as text.
     pub fn categoricals(mut self, categoricals: Categoricals) -> Self {
@@ -257,6 +268,14 @@ impl ReadTableOptions {
         self
     }
 
+    /// With what a report of the file states: a profile of each column
+    /// ([`ColumnsRead::profiles`]), and at most `limit` cells of a column that do not
+    /// read, with their rows. A read by a descriptor gives neither.
+    pub fn report(mut self, limit: usize) -> Self {
+        self.report = Some(limit);
+        self
+    }
+
     /// The options given that state how the cells read, by their names in a call.
     fn of_cells(&self) -> Vec<&'static str> {
         [
@@ -266,6 +285,7 @@ impl ReadTableOptions {
             ("na_quoted", self.na_quoted.is_some()),
             ("recode_in", !self.recode_in.is_empty()),
             ("limits", self.limits != Limits::default()),
+            ("limits_in", !self.limits_in.is_empty()),
             ("categorical_text_max_levels", self.categoricals.text > 0),
             (
                 "categorical_integer_max_levels",
@@ -362,36 +382,18 @@ pub fn read_table(
     settings: &Settings,
 ) -> Result<(Table, Notes), Error> {
     let label = path.as_ref().display().to_string();
-    let call = Call {
+    let call = ReadCall {
+        function: FUNCTION,
         path: path.as_ref(),
         label: &label,
         ty,
         options,
     };
-    let start = Instant::now();
-    let mut memory = ReadMemory::new(settings.memory_limit, FUNCTION, &label, Source::File);
-    let read = call.cells(&mut memory, settings)?;
-    if read.described.is_some() {
-        return call.described(read, memory.share(), settings, start);
+    let read = call.cells(settings)?;
+    match read.failure(None) {
+        Some(why) => Err(why.error(FUNCTION)),
+        None => read.into_table(settings),
     }
-    let kept = read.filtered.clone();
-    let (raven, notes) = call.raven(read, memory.share())?;
-    let Some(ty) = ty else {
-        return Ok((raven, notes));
-    };
-    // The raven is no table of the caller, so the notes state none of what the type
-    // replaces in it.
-    let (made, mut converted) = raven
-        .convert(ty, &ConvertOptions::default(), settings)
-        .map_err(|e| match &kept {
-            Some(kept) => e.map_rows(|k| kept.row(k)),
-            None => e,
-        })?;
-    converted.replaced = None;
-    converted.memory_share = notes.memory_share;
-    converted.rows_missing = notes.rows_missing;
-    converted.worded = notes.worded;
-    Ok((made, converted))
 }
 
 /// `(path, options) -> columns`: the columns of a file that [`read_table()`] refuses to
@@ -404,7 +406,8 @@ pub fn unread_columns(
     options: &ReadTableOptions,
 ) -> Result<Vec<UnreadColumn>, Error> {
     let label = path.as_ref().display().to_string();
-    let call = Call {
+    let call = ReadCall {
+        function: FUNCTION,
         path: path.as_ref(),
         label: &label,
         ty: None,
@@ -413,15 +416,128 @@ pub fn unread_columns(
     call.unread_columns().map_err(|w| w.error(FUNCTION))
 }
 
-/// A call of [`read_table()`].
-struct Call<'a> {
-    path: &'a Path,
-    label: &'a str,
-    ty: Option<&'a TableType>,
-    options: &'a ReadTableOptions,
+/// A read of a file in two steps, for a host that reports the cells that do not read:
+/// [`ReadCall::cells()`] reads the file, and [`ReadCells::into_table()`] makes the table of
+/// what [`read_table()`] gives. The fields other than the first and the third are the
+/// arguments of [`read_table()`].
+#[derive(Debug, Clone, Copy)]
+pub struct ReadCall<'a> {
+    /// The qualified name of the function that the errors and the messages name, such as
+    /// `R8::check_file`.
+    pub function: &'static str,
+    /// The path of the file.
+    pub path: &'a Path,
+    /// The file as the call of the user names it, which the messages state.
+    pub label: &'a str,
+    /// The type of the table.
+    pub ty: Option<&'a TableType>,
+    /// How the file is read.
+    pub options: &'a ReadTableOptions,
 }
 
-/// The cells of a file whose every line and cell was read.
+/// What [`ReadCall::cells()`] reads of a file: every cell, those that do not read as
+/// missing cells.
+#[derive(Debug)]
+pub struct ReadCells<'a> {
+    call: ReadCall<'a>,
+    cells: Cells,
+    share: Option<MemoryShare>,
+    start: Instant,
+}
+
+impl<'a> ReadCells<'a> {
+    /// The columns of the file, and those that the read takes.
+    pub fn header(&self) -> &Header {
+        &self.cells.header
+    }
+
+    /// How each column of the read was read.
+    pub fn specs(&self) -> &[ColumnSpec] {
+        &self.cells.specs
+    }
+
+    /// The columns, and what did not read, was recoded, or was replaced.
+    pub fn columns(&self) -> &ColumnsRead {
+        &self.cells.read
+    }
+
+    /// The rows of the file that the condition of the read keeps, where it has one.
+    pub fn rows_kept(&self) -> Option<&KeptRows> {
+        self.cells.filtered.as_ref()
+    }
+
+    /// The message of the lines and the cells that do not read (`lines_unequal`,
+    /// `cells_unread`), `None` where all of them read. It suggests the call `report`.
+    pub fn failure(&self, report: Option<ReportCall<'_>>) -> Option<Worded> {
+        let read = &self.cells.read;
+        if read.other_widths == 0 && read.unread.is_empty() {
+            return None;
+        }
+        // What the message states: the message holds no cell of the table.
+        let read = ColumnsRead {
+            rows: read.rows,
+            columns: read.columns.iter().map(empty).collect(),
+            unread: read.unread.clone(),
+            widths: read.widths.clone(),
+            other_widths: read.other_widths,
+            ..ColumnsRead::default()
+        };
+        let (label, limits) = (self.call.label.to_string(), self.call.options.limits);
+        let ty = self.call.ty.map(|t| t.name().to_string());
+        let (header, specs) = (&self.cells.header, self.cells.specs.clone());
+        let (names, width) = (header.names().to_vec(), header.of_file().len());
+        let report = report.map(|r| r.suggestion());
+        Some(Worded::new(move |s| {
+            let mut read = read.clone();
+            read.withhold(&specs, hides_content(s));
+            let report = report.clone();
+            unread(
+                &label,
+                ty.as_deref(),
+                limits,
+                (&names, width),
+                &read,
+                report,
+                s,
+            )
+        }))
+    }
+
+    /// The table of the cells, with the notes, as [`read_table()`] gives them. A cell that
+    /// does not read is missing in it, so a caller reads [`ReadCells::failure()`] first.
+    pub fn into_table(self, settings: &Settings) -> Result<(Table, Notes), Error> {
+        let ReadCells {
+            call,
+            cells,
+            share,
+            start,
+        } = self;
+        if cells.described.is_some() {
+            return call.described(cells, share.as_ref(), settings, start);
+        }
+        let kept = cells.filtered.clone();
+        let (raven, notes) = call.raven(cells, share.as_ref())?;
+        let Some(ty) = call.ty else {
+            return Ok((raven, notes));
+        };
+        // The raven is no table of the caller, so the notes state none of what the type
+        // replaces in it.
+        let (made, mut converted) = raven
+            .convert(ty, &ConvertOptions::default(), settings)
+            .map_err(|e| match &kept {
+                Some(kept) => e.map_rows(|k| kept.row(k)),
+                None => e,
+            })?;
+        converted.replaced = None;
+        converted.memory_share = notes.memory_share;
+        converted.rows_missing = notes.rows_missing;
+        converted.worded = notes.worded;
+        Ok((made, converted))
+    }
+}
+
+/// The cells of a file.
+#[derive(Debug)]
 struct Cells {
     header: Header,
     specs: Vec<ColumnSpec>,
@@ -434,6 +550,7 @@ struct Cells {
 }
 
 /// The descriptor by which a file is read.
+#[derive(Debug)]
 struct By {
     descriptor: Descriptor,
     /// Its `.r8h` file, `None` for the key `r8` of the file of the cells.
@@ -446,7 +563,23 @@ impl By {
     }
 }
 
-impl Call<'_> {
+impl<'a> ReadCall<'a> {
+    /// Reads the cells of the file. The refusals are those of [`read_table()`] but for the
+    /// lines and the cells that do not read, which [`ReadCells::failure()`] states; a file
+    /// with a descriptor is refused for its cells here (`descriptor_cells`).
+    pub fn cells(&self, settings: &Settings) -> Result<ReadCells<'a>, Error> {
+        let start = Instant::now();
+        let limit = settings.memory_limit;
+        let mut memory = ReadMemory::new(limit, self.function, self.label, Source::File);
+        let cells = self.read_file(&mut memory, settings)?;
+        Ok(ReadCells {
+            call: *self,
+            cells,
+            share: memory.share().cloned(),
+            start,
+        })
+    }
+
     /// The form of the file, by its name and the options.
     fn form(&self) -> Result<FileForm, Worded> {
         let o = self.options;
@@ -477,10 +610,14 @@ impl Call<'_> {
     /// How the options read the cells.
     fn read_options(&self) -> Result<ReadOptions, Worded> {
         let o = self.options;
-        Ok(ReadOptions::default()
+        let options = ReadOptions::default()
             .zone(self.zone()?)
             .na_quoted(o.na_quoted.unwrap_or(true))
-            .categoricals(o.categoricals))
+            .categoricals(o.categoricals);
+        Ok(match o.report {
+            Some(limit) => options.profile(true).limit(limit),
+            None => options,
+        })
     }
 
     /// The descriptor that the options take.
@@ -493,8 +630,8 @@ impl Call<'_> {
     }
 
     /// The cells of the file, or the message of what was not read.
-    fn cells(&self, memory: &mut ReadMemory, settings: &Settings) -> Result<Cells, Error> {
-        let of = |w: Worded| w.error(FUNCTION);
+    fn read_file(&self, memory: &mut ReadMemory, settings: &Settings) -> Result<Cells, Error> {
+        let of = |w: Worded| w.error(self.function);
         let form = self.form().map_err(of)?;
         let read_options = self.read_options().map_err(of)?;
         let choice = self.choice();
@@ -558,6 +695,7 @@ impl Call<'_> {
             .chain(&of_filter)
             .chain(o.na_strings_in.iter().map(|(c, _)| c))
             .chain(o.recode_in.iter().map(|(c, _)| c))
+            .chain(o.limits_in.iter().map(|(c, _)| c))
             .chain(&o.keep_text_in);
         let stated = StatedForm {
             delimiter: delimiter.or(by.map(|_| b',')),
@@ -579,7 +717,7 @@ impl Call<'_> {
         options: &ReadOptions,
         (memory, settings): (&mut ReadMemory, &Settings),
     ) -> Result<Cells, Error> {
-        let of = |w: Worded| w.error(FUNCTION);
+        let of = |w: Worded| w.error(self.function);
         let loaded = load_bytes(self.path, self.label, encoding, memory);
         let bytes = loaded.map_err(|e| match e {
             NotLoaded::File(state) => of(Worded::condition(state)),
@@ -678,7 +816,7 @@ impl Call<'_> {
         options: &ReadOptions,
         of_call: (&mut ReadMemory, &Settings),
     ) -> Result<Cells, Error> {
-        let of = |w: Worded| w.error(FUNCTION);
+        let of = |w: Worded| w.error(self.function);
         let file = self.open_parquet().map_err(of)?;
         if let Some(key) = file.key("r8").filter(|_| of_key) {
             by = Some(self.by(&base64_decode(key), None).map_err(of)?);
@@ -713,7 +851,7 @@ impl Call<'_> {
         _of_call: (&mut ReadMemory, &Settings),
     ) -> Result<Cells, Error> {
         let file = self.label.to_string();
-        Err(Worded::condition(FileState::ParquetLeftOut { file }).error(FUNCTION))
+        Err(Worded::condition(FileState::ParquetLeftOut { file }).error(self.function))
     }
 
     /// The descriptor of the `.r8h` file that the read of a file of `format` takes.
@@ -800,6 +938,7 @@ impl Call<'_> {
             Some(_) => options
                 .clone()
                 .categoricals(Categoricals::default())
+                .profile(false)
                 .limit(cells.limit)
                 .na_quoted(cells.na_quoted),
             None => options.clone(),
@@ -830,12 +969,13 @@ impl Call<'_> {
             Some(given) => given.iter().map(String::as_str).collect(),
             None => vec!["", DEFAULT_MISSING],
         };
-        let named: [NamedColumns<'_>; 2] = [
+        let named: [NamedColumns<'_>; 3] = [
             (
                 "na_strings_in",
                 o.na_strings_in.iter().map(|(c, _)| &**c).collect(),
             ),
             ("recode_in", o.recode_in.iter().map(|(c, _)| &**c).collect()),
+            ("limits_in", o.limits_in.iter().map(|(c, _)| &**c).collect()),
         ];
         if let Some(r) = unknown_column(&named, header) {
             let argument = named.iter().find(|(_, n)| n.contains(&&*r.name));
@@ -868,9 +1008,12 @@ impl Call<'_> {
         let keep: HashSet<&str> = o.keep_text_in.iter().map(String::as_str).collect();
         let na_strings = by_column(&o.na_strings_in);
         let recoded = by_column(&o.recode_in);
+        let limits_in = by_column(&o.limits_in);
         let spec = |name: &String| {
             let spec = declared.get(&**name).cloned();
             let spec = spec.unwrap_or_else(|| ColumnSpec::new(undeclared.clone()).declared(false));
+            let own_limits = limits_in.get(&**name).and_then(|l| l.first());
+            let own_limits = own_limits.map_or(Limits::default(), |l| **l);
             let own = na_strings.get(&**name).into_iter().flatten();
             let mut recode = Vec::new();
             for (t, v) in recoded
@@ -888,50 +1031,56 @@ impl Call<'_> {
                 .missing_here(own.flat_map(|texts| texts.iter().cloned()))
                 .recode(recode)
                 .limits(o.limits)
+                .limits_here(own_limits)
                 .keep_text(keep.contains(&**name)))
         };
         header.iter().map(spec).collect()
     }
 
-    /// The message of the error `e` of a read of at most `rows` rows, by the
-    /// descriptor `by`: a cell that does not read differs from those that it describes.
-    fn failed(
+    /// The cells of a read of at most `rows` rows that ends in the error `e`, those that do
+    /// not read as missing cells, or the message of an error that leaves no cells. By the
+    /// descriptor `by`, a cell that does not read differs from those that it describes.
+    fn incomplete(
         &self,
-        columns: &Header,
+        columns: Header,
         specs: Vec<ColumnSpec>,
         e: ReadError,
         memory: &ReadMemory,
         rows: u64,
         by: Option<&By>,
-    ) -> Worded {
-        let header = columns.names().to_vec();
-        let mut read = match e {
+    ) -> Result<Cells, Worded> {
+        let header = columns.names();
+        let read = match e {
             ReadError::Incomplete(e) => e.into_columns(),
             ReadError::Memory(e) => {
-                return Worded::refusal(memory.refused(e, rows, header.len() as u64));
+                return Err(Worded::refusal(memory.refused(
+                    e,
+                    rows,
+                    header.len() as u64,
+                )));
             }
             ReadError::Argument(r) => {
-                return Worded::new(move |s| read_refusal(&header, &specs, &r, s));
+                let header = header.to_vec();
+                return Err(Worded::new(move |s| read_refusal(&header, &specs, &r, s)));
             }
             #[cfg(feature = "parquet")]
-            ReadError::Parquet(e) => return self.parquet_refused(e),
-            e => return self.unreadable(e, false),
+            ReadError::Parquet(e) => return Err(self.parquet_refused(e)),
+            e => return Err(self.unreadable(e, false)),
         };
         if let Some(by) = by.filter(|_| read.widths.is_empty()) {
             let unread = |k: &usize| read.unread.iter().any(|u| u.column == *k);
             let names = (0..header.len()).filter(unread).map(|k| header[k].clone());
             let cells = Differ::Cells(names.collect());
-            return self.differs(R8dError::Differs(String::new(), cells), by);
+            return Err(self.differs(R8dError::Differs(String::new(), cells), by));
         }
-        read.columns = read.columns.iter().map(empty).collect();
-        read.texts.clear();
-        let (label, limits) = (self.label.to_string(), self.options.limits);
-        let ty = self.ty.map(|t| t.name().to_string());
-        let width = columns.of_file().len();
-        Worded::new(move |s| {
-            let mut read = read.clone();
-            read.withhold(&specs, hides_content(s));
-            unread(&label, ty.as_deref(), limits, (&header, width), &read, s)
+        whole(self.label, header, &specs, &read)?;
+        Ok(Cells {
+            header: columns,
+            specs,
+            read,
+            described: None,
+            filtered: None,
+            form: None,
         })
     }
 
@@ -964,7 +1113,7 @@ impl Call<'_> {
             settings,
         );
         let (made, mut notes) = made.map_err(|e| match e.why() {
-            TableError::File(why) => self.differs((**why).clone(), &by).error(FUNCTION),
+            TableError::File(why) => self.differs((**why).clone(), &by).error(self.function),
             _ => e,
         })?;
         notes.memory_share = share.cloned();
@@ -1146,6 +1295,7 @@ fn unread(
     limits: Limits,
     (header, width): (&[String], usize),
     read: &ColumnsRead,
+    report: Option<Suggestion>,
     s: &dyn Syntax,
 ) -> Diagnostic {
     let row = |u: &crate::Unread| UnreadRow {
@@ -1172,7 +1322,7 @@ fn unread(
         limits,
     };
     outcome
-        .failure(None, None, s)
+        .refused(None, report, s)
         .expect("the lines or the cells of an incomplete read")
 }
 
