@@ -41,7 +41,7 @@ class Scalars(r8.Struct, namespace="value_test"):
     logical: bool = r8.type_logical()
     integer: int = r8.type_integer()
     position: int = r8.type_position()
-    double: float = r8.type_double(infinite=True, nan=True)
+    double: float = r8.type_double()
     text: str = r8.type_character()
     raw: bytes = r8.type_raw()
     day: date = r8.type_date()
@@ -111,9 +111,22 @@ def test_each_scalar_reads_as_it_was_given() -> None:
     assert eval(repr(x.text)) == "é\n"
 
 
-@pytest.mark.parametrize("given", [float("nan"), float("inf"), -0.0])
+@pytest.mark.parametrize("given", [float("inf"), float("-inf"), -0.0])
 def test_a_double_of_no_ordinary_number(given: float) -> None:
     assert repr(scalars(**{**SCALARS, "double": given}).double) == repr(given)
+
+
+class Dose(r8.Struct, namespace="value_test"):
+    amount: float = r8.type_double(min=0, exclusive_max=float("inf"))
+
+
+@pytest.mark.parametrize(
+    ("given", "code"), [(float("nan"), "nan_value"), (float("inf"), "above_max")]
+)
+def test_a_double_that_its_type_refuses(given: float, code: str) -> None:
+    with pytest.raises(r8.ValidationError) as e:
+        Dose(amount=given)
+    assert [p["code"] for p in e.value.problems] == [code]
 
 
 def test_each_vector_reads_as_a_vec() -> None:

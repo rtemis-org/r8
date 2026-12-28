@@ -361,8 +361,6 @@ fn built(function: &str, given: &Bound<'_, PyDict>, x: &Read) -> Result<ir::Fiel
             max: x.number("max"),
             exclusive_min: x.number("exclusive_min"),
             exclusive_max: x.number("exclusive_max"),
-            infinite: x.flag("infinite"),
-            nan: x.flag("nan"),
             values: x.numbers("values").as_deref(),
             integers: x.flag("integers"),
         }),

@@ -13,7 +13,7 @@ from rtemis.r8._core import Declarations, R8Error, Table, read_r8d
 OPTION = {"kind": "option", "inner": {"kind": "character"}}
 COLUMNS = {
     "id": {"kind": "integer"},
-    "dose": {"kind": "double", "nan": True},
+    "dose": {"kind": "option", "inner": {"kind": "double"}},
     "late": {"kind": "logical"},
     "note": OPTION,
     "day": {"kind": "date"},

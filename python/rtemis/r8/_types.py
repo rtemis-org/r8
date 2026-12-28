@@ -54,16 +54,16 @@ def type_double(
     max: float | None = None,
     exclusive_min: float | None = None,
     exclusive_max: float | None = None,
-    infinite: bool = False,
-    nan: bool = False,
     values: Numbers | None = None,
     integers: bool = False,
 ) -> FieldType:
-    """One finite number within the bounds.
+    """One number within the bounds.
 
     `min` and `max` are admitted values, and a value lies above `exclusive_min` and
-    below `exclusive_max`. Each side takes one bound. `infinite` admits the infinities
-    within the bounds, and `nan` admits `nan`. `values` lists the admitted values. With
+    below `exclusive_max`. Each side takes one bound. The bounds admit or exclude
+    the infinities: `type_double(min=0)` admits `inf`, and
+    `type_double(min=0, exclusive_max=float("inf"))` does not. `nan` is a missing value,
+    which `optional(type_double())` admits. `values` lists the admitted values. With
     `integers`, an array of integers is stored as doubles without a message.
     """
     return field_type("R8::type_double", locals())

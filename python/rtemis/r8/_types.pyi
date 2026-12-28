@@ -32,8 +32,6 @@ def type_double(
     max: float | None = None,
     exclusive_min: float | None = None,
     exclusive_max: float | None = None,
-    infinite: bool = False,
-    nan: bool = False,
     values: Numbers | None = None,
     integers: bool = False,
 ) -> float: ...

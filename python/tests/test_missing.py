@@ -19,7 +19,7 @@ AT = datetime(2026, 7, 1, 9, 30, tzinfo=ZoneInfo("Europe/Athens"))
 
 class Visit(r8.Struct, namespace="missing"):
     age: int = r8.field(r8.type_integer(min=0), default=1)
-    crp: float = r8.field(r8.type_double(nan=True), default=1.0)
+    crp: float = r8.field(r8.type_double(), default=1.0)
     site: str = r8.field(r8.type_character(values=["a", "b"]), default="a")
     at: datetime = r8.field(r8.type_posixct(zone="Europe/Athens"), default=AT)
 
@@ -95,7 +95,7 @@ def test_is_missing_tests_one_value() -> None:
     ("name", "stated"),
     [
         ("age", "r8.type_integer(min=0)"),
-        ("crp", "r8.type_double(nan=True)"),
+        ("crp", "r8.type_double()"),
         ("site", 'r8.type_character(values=["a", "b"])'),
         ("at", 'r8.type_posixct(zone="Europe/Athens")'),
     ],

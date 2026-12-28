@@ -16,7 +16,7 @@ CODE = [
     "r8.type_logical()",
     "r8.type_integer(min=1, max=9, values=[1, 2], whole_doubles=True)",
     "r8.type_position()",
-    "r8.type_double(min=0.0, exclusive_max=1.5, infinite=True, nan=True)",
+    "r8.type_double(min=0.0, exclusive_max=1.5)",
     "r8.type_double(max=2.0, exclusive_min=1e-300, values=[1.5], integers=True)",
     'r8.type_character(pattern="^\\\\d\\n\\"é", values=["a", "b"])',
     "r8.type_raw()",
@@ -76,16 +76,23 @@ def test_one_value_is_a_list_of_one() -> None:
     assert r8.type_array(DOUBLE, dim=2) == r8.type_array(DOUBLE, dim=[2])
 
 
+def test_an_infinity_on_its_own_side_is_no_bound() -> None:
+    inf = float("inf")
+    assert r8.type_double(min=-inf, max=inf) == DOUBLE
+    finite = r8.type_double(exclusive_min=-inf, exclusive_max=inf)
+    assert finite != DOUBLE and eval(repr(finite), {"r8": r8, "inf": inf}) == finite
+
+
 def test_a_sparse_matrix_holds_doubles_by_default() -> None:
     assert r8.type_sparse_matrix() == r8.type_sparse_matrix(DOUBLE)
 
 
 REFUSED: list[tuple[str, dict[str, Any], str]] = [
     ("type_double", {"min": "0"}, "type_mismatch"),
-    ("type_double", {"min": float("inf")}, "not_finite"),
+    ("type_double", {"min": float("inf")}, "number_invalid"),
     ("type_double", {"min": 1, "exclusive_min": 2}, "rule_violation"),
-    ("type_double", {"infinite": None}, "missing_value"),
-    ("type_double", {"infinite": 1}, "type_mismatch"),
+    ("type_double", {"integers": None}, "missing_value"),
+    ("type_double", {"integers": 1}, "type_mismatch"),
     ("type_double", {"values": [1, "a"]}, "type_mismatch"),
     ("type_integer", {"min": 1.5}, "not_integer"),
     ("type_integer", {"max": 2**40}, "out_of_range"),
