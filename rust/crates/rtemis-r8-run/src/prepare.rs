@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rtemis_r8::compiled::Snapshot;
+use rtemis_r8::consent::{ConsentRequest, RequestedProgram, RequestedStep, RequestedWorkflow};
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::workflow_step::{StepCause, StepNotRun};
 use rtemis_r8::file_value::OwnedFile;
@@ -14,8 +15,8 @@ use rtemis_r8::identity::Digest;
 use rtemis_r8::identity::step::{
     CommandParts, InputContent, PlacedInput, StepParts, programs_hash, step_key,
 };
-use rtemis_r8::ir::{Action, Branch, FieldPath, ProgramResult, ProgramStep, WorkflowDef};
-use rtemis_r8::name::Name;
+use rtemis_r8::ir::{Action, Branch, Command, FieldPath, ProgramResult, ProgramStep, WorkflowDef};
+use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::Syntax;
 use rtemis_r8::value::Cell;
 use rtemis_r8::value::workflow_run::{RecordedValue, StepRecord, StepStatus};
@@ -33,6 +34,8 @@ use crate::values::{
 /// A call of a workflow whose arguments the host has checked by the workflow's signature.
 #[derive(Debug, Clone)]
 pub struct WorkflowCall<'a> {
+    /// The workflow's qualified name.
+    pub name: QualifiedName,
     /// The declaration.
     pub def: &'a WorkflowDef,
     /// The arguments, one for each parameter, in order; an absent one is [`Cell::Absent`].
@@ -85,11 +88,12 @@ pub enum StepPlan {
 
 /// A step of a prepared run.
 #[derive(Debug)]
-pub struct PreparedStep {
+pub struct PreparedStep<'a> {
     /// The step's name.
     pub name: Name,
-    /// The programs that it can start, each by its position in [`PreparedRun::programs`].
-    pub programs: Vec<usize>,
+    /// The programs that it can start, each by its call and its position in
+    /// [`PreparedRun::programs`].
+    pub programs: Vec<(&'a Command, usize)>,
     /// What the run does for it.
     pub plan: StepPlan,
 }
@@ -102,7 +106,7 @@ pub struct PreparedRun<'a> {
     /// Each program that a step can start, once.
     pub programs: Vec<FoundProgram>,
     /// The steps, in order.
-    pub steps: Vec<PreparedStep>,
+    pub steps: Vec<PreparedStep<'a>>,
 }
 
 /// Why a step of a workflow cannot run.
@@ -140,6 +144,32 @@ pub enum StepFault {
     Absent(FieldPath),
     /// The step calls a function or asks a question, which this runner does not do.
     Unsupported,
+}
+
+impl PreparedRun<'_> {
+    /// `plan -> request`: what the user is asked before the run: each program that a step can
+    /// start, those of a reused step included, since a file of its results that goes makes the
+    /// step run. Both sides of an `if` stand in it where a step of the run decides between
+    /// them.
+    pub fn request(&self) -> ConsentRequest {
+        let asked = |&(command, at): &(&Command, usize)| RequestedProgram {
+            command: command.clone(),
+            path: self.programs[at].path.to_string_lossy().into_owned(),
+            hash: self.programs[at].digest,
+        };
+        let steps = self.steps.iter().filter(|s| !s.programs.is_empty());
+        let steps = steps.map(|s| RequestedStep {
+            step: s.name.clone(),
+            programs: s.programs.iter().map(asked).collect(),
+        });
+        ConsentRequest {
+            workflows: vec![RequestedWorkflow {
+                name: self.call.name.clone(),
+                steps: steps.collect(),
+            }],
+            changed: Vec::new(),
+        }
+    }
 }
 
 impl PrepareError {
@@ -251,6 +281,9 @@ pub fn prepare<'a>(
     })
 }
 
+/// Calls of programs, each with the position of its program.
+type Commands<'a> = Vec<(&'a Command, usize)>;
+
 struct Preparing<'c, 'a> {
     call: &'c WorkflowCall<'a>,
     programs: Vec<FoundProgram>,
@@ -266,7 +299,7 @@ impl<'a> Preparing<'_, 'a> {
     fn step(
         &mut self,
         value: &'a rtemis_r8::ir::StepValue,
-    ) -> Result<(Held, Vec<usize>, StepPlan), StepFault> {
+    ) -> Result<(Held, Commands<'a>, StepPlan), StepFault> {
         let side = self.values.side(value, self.call.docs);
         Ok(match side.map_err(StepFault::Condition)? {
             Side::Action(action) => {
@@ -296,9 +329,9 @@ impl<'a> Preparing<'_, 'a> {
         })
     }
 
-    /// The positions of the programs of `step`, each found and hashed at its first use, once
+    /// The calls of `step` with their programs, each found and hashed at its first use, once
     /// the variables that it is handed are set.
-    fn find_programs(&mut self, step: &'a ProgramStep) -> Result<Vec<usize>, StepFault> {
+    fn find_programs(&mut self, step: &'a ProgramStep) -> Result<Commands<'a>, StepFault> {
         let own = &self.call.environment;
         let folders = own.iter().find(|(n, _)| n == "PATH");
         let folders = folders.map_or(OsStr::new(""), |(_, x)| x);
@@ -311,7 +344,7 @@ impl<'a> Preparing<'_, 'a> {
                 unset,
             })?;
             if let Some(at) = self.found.get(&*command.program) {
-                out.push(*at);
+                out.push((command, *at));
                 continue;
             }
             let name = command.program.to_string();
@@ -323,7 +356,7 @@ impl<'a> Preparing<'_, 'a> {
             let read = read_file(&text, self.call.directory, &[], self.hashes, self.report);
             let digest = read?.0.contents().digest;
             self.found.insert(&command.program, self.programs.len());
-            out.push(self.programs.len());
+            out.push((command, self.programs.len()));
             self.programs.push(FoundProgram { name, path, digest });
         }
         Ok(out)
@@ -333,14 +366,17 @@ impl<'a> Preparing<'_, 'a> {
     fn plan(
         &mut self,
         step: &ProgramStep,
-        programs: &[usize],
+        programs: &[(&Command, usize)],
     ) -> Result<(Held, StepPlan), StepFault> {
         self.check_inputs(step)?;
         let call = self.values.call(step).map_err(StepFault::Absent)?;
         let Some(call) = call.filter(|c| !c.sensitive) else {
             return Ok((Held::later(step), StepPlan::Run(None)));
         };
-        let digests: Vec<Digest> = programs.iter().map(|i| self.programs[*i].digest).collect();
+        let digests: Vec<Digest> = programs
+            .iter()
+            .map(|(_, i)| self.programs[*i].digest)
+            .collect();
         let identity = identity(step, &call, &digests, &self.call.environment);
         let (key, hash) = (identity.key.hex(), identity.programs.hex());
         let kept = kept_step(self.call.runs, &key, &hash, self.call.docs);
