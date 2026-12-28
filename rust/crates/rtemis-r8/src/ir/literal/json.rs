@@ -186,6 +186,8 @@ impl Writer<'_> {
                 Err(Reason::NoLiteral("type_table()").into())
             }
             (FieldType::HostClass { .. }, _) => Err(Reason::NoLiteral("host_class()").into()),
+            (FieldType::File { .. }, _) => Err(Reason::NoLiteral("type_file()").into()),
+            (FieldType::Directory { .. }, _) => Err(Reason::NoLiteral("type_directory()").into()),
             (FieldType::SemiStructured, _) => json(l),
             (FieldType::Vec { element, .. }, Literal::List(xs)) => xs
                 .iter()

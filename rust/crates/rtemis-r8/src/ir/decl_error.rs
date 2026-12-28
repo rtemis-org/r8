@@ -181,6 +181,8 @@ pub(crate) enum DeclErrorKind {
         zone: String,
         nearest: Option<String>,
     },
+    /// An argument of the type of a file or of a directory.
+    FileType(super::FileFault),
     /// A matrix or an array of the type `ty`, positions or a type that is no
     /// scalar.
     MatrixElement { ty: Box<FieldType> },
@@ -633,6 +635,7 @@ impl DeclErrorKind {
             K::InfiniteUnused { .. } => "infinite_unused",
             K::FactorNoLevels => "factor_no_levels",
             K::ZoneUnknown { .. } => "zone_unknown",
+            K::FileType(fault) => fault.code(),
             K::MatrixElement { .. } => "matrix_element",
             K::HostOutsideOption { .. } => "host_outside_option",
             K::FieldTableSensitive { matrix: true, .. } => "field_matrix_sensitive",
@@ -820,6 +823,7 @@ impl DeclErrorKind {
                     .map(|n| format!("; the nearest name is {}", neutral_string(n)))
                     .unwrap_or_default()
             ),
+            K::FileType(fault) => fault.sentence(s),
             K::MatrixElement { ty } if super::check::is_position(ty) => {
                 format!("a matrix or array must not have elements of the type {POSITION_COLUMN}")
             }
@@ -1622,6 +1626,8 @@ pub(super) fn unheld_type(ty: &FieldType) -> Option<String> {
         FieldType::HostClass { .. } => Some(host_class_text(ty)),
         FieldType::Table { .. } | FieldType::TableOf { .. } => Some("type_table(...)".into()),
         FieldType::SparseMatrix { .. } => Some("type_sparse_matrix(...)".into()),
+        FieldType::File { .. } => Some("type_file(...)".into()),
+        FieldType::Directory { .. } => Some("type_directory(...)".into()),
         _ => None,
     }
 }

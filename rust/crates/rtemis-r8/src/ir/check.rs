@@ -16,6 +16,7 @@ use super::decl::{
 };
 use super::decl_error::{Bounds, DeclErrorKind, DeclErrorKind as K, Item, Owner};
 use super::document::{IrDocument, TypeDef};
+use super::files;
 use super::types::{FieldType, Resolve};
 use crate::name::{Name, QualifiedName, is_host_keyword, is_syntactic_r_name};
 use crate::rules::{CompiledRule, NotKept, RowRule, TypeLookup, check_computed, kept_parts};
@@ -1132,6 +1133,19 @@ impl Checker<'_> {
                     );
                 }
             }
+            FieldType::File {
+                format,
+                secondary_files,
+            } => {
+                let format = format.as_deref().map(files::check_format);
+                if let Some(Err(fault)) = format {
+                    self.report(&format!("{path}/format"), K::FileType(fault));
+                }
+                self.file_list(files::SECONDARY_FILES, secondary_files, path);
+            }
+            FieldType::Directory { must_contain } => {
+                self.file_list(files::MUST_CONTAIN, must_contain, path);
+            }
             FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => {
                 let ok = element.is_scalar()
                     || matches!(element.as_ref(), FieldType::Option { inner, .. } if inner.is_scalar());
@@ -1215,6 +1229,14 @@ impl Checker<'_> {
                     );
                 }
             }
+        }
+    }
+
+    /// The faults of the list `items` of the type of a file or a directory
+    /// at `path`, the argument `argument` of its constructor.
+    fn file_list(&mut self, argument: &'static str, items: &[Box<str>], path: &str) {
+        for (i, fault) in files::list_faults(argument, items) {
+            self.report(&format!("{path}/{argument}/{i}"), K::FileType(fault));
         }
     }
 

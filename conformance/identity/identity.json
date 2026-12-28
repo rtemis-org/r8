@@ -830,6 +830,51 @@
             "description": ""
           }
         ]
+      },
+      {
+        "kind": "struct",
+        "name": "Files",
+        "description": "The types of files and directories.",
+        "version": 1,
+        "fields": [
+          {
+            "name": "reads",
+            "type": {
+              "kind": "file",
+              "format": "bam",
+              "secondary_files": [
+                ".bai",
+                "^.idx"
+              ]
+            },
+            "description": ""
+          },
+          {
+            "name": "any",
+            "type": {
+              "kind": "file"
+            },
+            "description": ""
+          },
+          {
+            "name": "run",
+            "type": {
+              "kind": "directory",
+              "must_contain": [
+                "logs/run.txt",
+                "quant.sf"
+              ]
+            },
+            "description": ""
+          },
+          {
+            "name": "out",
+            "type": {
+              "kind": "directory"
+            },
+            "description": ""
+          }
+        ]
       }
     ],
     "traits": [
@@ -1080,6 +1125,18 @@
         "preimage": "523854440105000000000000005369746573010000000100000000000000070000000000000062795f73697465171100010000000000000002000000000000006964020000000000000000000100000000000000000000000000000000000000000000",
         "hash": "sha256:a438a26edd51905e0eee15bc50710d089bc4aa52de30327a263de6f2faaa06a9",
         "value_hash": "sha256:c8061cb9c38ddb7897c738015454f7bde9c0428ac4c8abe97ddac003c494496d"
+      }
+    },
+    {
+      "id": "files",
+      "description": "A file with a format and the endings of the files beside it, a directory with its paths, and each without.",
+      "op": "identity",
+      "type": "golden::Files",
+      "input": null,
+      "expect": {
+        "preimage": "5238544401050000000000000046696c6573010000000400000000000000050000000000000072656164731c01030000000000000062616d020000000000000004000000000000002e62616905000000000000005e2e696478000000000300000000000000616e791c00000000000000000000000000030000000000000072756e1d0002000000000000000c000000000000006c6f67732f72756e2e74787408000000000000007175616e742e73660000000003000000000000006f75741d000000000000000000000000000000000000000000",
+        "hash": "sha256:73bf945e8c5815a1ea31439fa41f4afc14b555c1a47fca86861f473069399a59",
+        "value_hash": "sha256:ce96a003c3fa3649c0ff706424ecea0708783dc864d863523fbea75ca477a694"
       }
     },
     {

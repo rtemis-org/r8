@@ -616,7 +616,10 @@ impl<'l, S: Sink> Emitter<'l, S> {
                 self.w.end_array();
             }
             FieldType::SemiStructured => self.semi_structured(v),
-            FieldType::HostClass { .. } => self.w.null(),
+            // No value of either is held.
+            FieldType::HostClass { .. } | FieldType::File { .. } | FieldType::Directory { .. } => {
+                self.w.null()
+            }
             FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => {
                 self.dense(element, v)
             }

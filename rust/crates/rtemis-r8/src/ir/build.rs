@@ -10,7 +10,10 @@
 
 use std::fmt;
 
-use super::{Bound, CharacterType, DoubleType, FieldDef, FieldType, IntegerType, Logic, Resolve};
+use super::{
+    Bound, CharacterType, DoubleType, FieldDef, FieldType, FileFault, IntegerType, Logic, Resolve,
+    files,
+};
 use crate::diagnostic::call::CallExpr;
 use crate::diagnostic::messages::{
     Message, ReceivedClause, Requirement, Wording, r8_name, string_literal,
@@ -201,6 +204,8 @@ pub enum BuildError {
         /// The level given twice.
         level: String,
     },
+    /// An argument of the type of a file or of a directory.
+    FileType(FileFault),
     /// The smallest length is above the largest.
     LengthOrder,
     /// Key constraints that are not a character type.
@@ -424,6 +429,7 @@ impl Message for BuildError {
                 "`levels` must hold each level once; {} is given twice.",
                 string_literal(s, level)
             ),
+            BuildError::FileType(fault) => format!("{}.", fault.sentence(s)),
             BuildError::LengthOrder => "`min_length` must be at most `max_length`.".to_string(),
             BuildError::Keys => format!("`keys` is a {}.", s.function("R8::character")),
             BuildError::ComputeContext => {
@@ -701,7 +707,7 @@ impl fmt::Display for BuildError {
 impl BuildError {
     /// The codes that [`BuildError::code`] gives, each an entry of the
     /// catalog (`crate::diagnostic::catalog`).
-    pub const CODES: [&'static str; 49] = [
+    pub const CODES: [&'static str; 54] = [
         "number_invalid",
         "integer_invalid",
         "count_invalid",
@@ -715,6 +721,11 @@ impl BuildError {
         "factor_levels_missing",
         "levels_empty",
         "level_repeated",
+        "file_format_invalid",
+        "secondary_file_invalid",
+        "directory_path_invalid",
+        "file_list_repeated",
+        "file_list_unordered",
         "length_bounds_reversed",
         "not_character_type",
         "compute_with_context",
@@ -774,6 +785,7 @@ impl BuildError {
             BuildError::LevelsMissing => "factor_levels_missing",
             BuildError::LevelsEmpty => "levels_empty",
             BuildError::LevelDuplicate { .. } => "level_repeated",
+            BuildError::FileType(fault) => fault.code(),
             BuildError::LengthOrder => "length_bounds_reversed",
             BuildError::Keys => "not_character_type",
             BuildError::ComputeContext => "compute_with_context",
@@ -1040,6 +1052,43 @@ pub fn factor_of(levels: Box<[Box<str>]>, ordered: bool, missing: bool) -> Built
 /// carries; with `missing`, the host's argument `na`, the codes may be missing.
 pub fn factor_open(ordered: bool, missing: bool) -> FieldType {
     FieldType::FactorOpen { ordered, missing }
+}
+
+/// `type_file(format = , secondary_files = )`: a file, of the format `format`
+/// where one is given, beside which stand the files of the endings
+/// `secondary_files`: `.bai` for `s1.bam.bai` beside `s1.bam`, and `^.dict`,
+/// with one `^` for each ending replaced, for `genome.dict` beside
+/// `genome.fa`. The endings are a set, held in the order of their bytes. A
+/// format has one name, so `fa` is refused with `fasta`
+/// ([`BuildError::FileType`]).
+pub fn file(format: Option<&str>, secondary_files: Vec<String>) -> Built<FieldType> {
+    format
+        .map_or(Ok(()), files::check_format)
+        .map_err(BuildError::FileType)?;
+    Ok(FieldType::File {
+        format: format.map(Box::from),
+        secondary_files: file_list(files::SECONDARY_FILES, secondary_files)?,
+    })
+}
+
+/// `type_directory(must_contain = )`: a directory that holds the files and
+/// folders of the paths `must_contain`, relative and with `/` between the
+/// names. The paths are a set, held in the order of their bytes. An absolute
+/// path, `.`, `..`, and a pattern with `*` are refused
+/// ([`BuildError::FileType`]).
+pub fn directory(must_contain: Vec<String>) -> Built<FieldType> {
+    Ok(FieldType::Directory {
+        must_contain: file_list(files::MUST_CONTAIN, must_contain)?,
+    })
+}
+
+/// The set `items` of the argument `argument`, in the order of its bytes.
+fn file_list(argument: &'static str, items: Vec<String>) -> Built<Box<[Box<str>]>> {
+    let items = files::sorted(items.into_iter().map(String::into_boxed_str).collect());
+    match files::list_faults(argument, &items).into_iter().next() {
+        Some((_, fault)) => Err(BuildError::FileType(fault)),
+        None => Ok(items),
+    }
 }
 
 /// `type_posixct(zone = , round_to_microsecond = )`: an instant of the zone `zone`,
@@ -1757,6 +1806,19 @@ mod tests {
             BuildError::LevelsMissing,
             BuildError::LevelsEmpty,
             BuildError::LevelDuplicate { level: text() },
+            BuildError::FileType(FileFault::Format {
+                given: text(),
+                write: None,
+            }),
+            BuildError::FileType(FileFault::Ending { given: text() }),
+            BuildError::FileType(FileFault::Path { given: text() }),
+            BuildError::FileType(FileFault::Repeated {
+                argument: "must_contain",
+                item: text(),
+            }),
+            BuildError::FileType(FileFault::Unordered {
+                argument: "must_contain",
+            }),
             BuildError::LengthOrder,
             BuildError::Keys,
             BuildError::ComputeContext,
@@ -1825,6 +1887,36 @@ mod tests {
                 "`{c}` is not an entry of the catalog"
             );
         }
+    }
+
+    /// The lists of the types of a file and of a directory are sets, so that the
+    /// order of a declaration is no part of the type, and each refusal states
+    /// what to write.
+    #[test]
+    fn the_types_of_files_and_directories() {
+        let owned = |xs: &[&str]| xs.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            file(Some("bam"), owned(&[".csi", ".bai"])),
+            file(Some("bam"), owned(&[".bai", ".csi"]))
+        );
+        assert_eq!(directory(owned(&["b", "a"])), directory(owned(&["a", "b"])));
+        let text = |e: Built<FieldType>| e.unwrap_err().text(&crate::problem::RSyntax);
+        assert_eq!(
+            text(file(Some("BAM"), vec![])),
+            "`format` must be \"bam\", the name of this format in r8, not \"BAM\"."
+        );
+        assert_eq!(
+            text(file(None, owned(&["s1.bai"]))),
+            "`secondary_files` must hold endings of file names, not \"s1.bai\"; \".bai\" stands for `s1.bam.bai` beside `s1.bam`, and \"^.dict\", whose `^` removes the ending `.fa`, for `genome.dict` beside `genome.fa`."
+        );
+        assert_eq!(
+            text(file(None, owned(&[".bai", ".bai"]))),
+            "`secondary_files` must hold each item once; \".bai\" is given twice."
+        );
+        assert_eq!(
+            text(directory(owned(&["*.sf"]))),
+            "`must_contain` must hold the paths of single files and folders, not the pattern \"*.sf\"; name each one, such as \"logs/run.txt\"."
+        );
     }
 
     /// An error of one argument names it, and its sentence states the range of a

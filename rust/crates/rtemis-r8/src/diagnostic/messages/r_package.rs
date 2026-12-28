@@ -239,6 +239,17 @@ messages! {
         format!("R code cannot write {subject}; R8 reads the declaration from its record.")
     };
 
+    /// The type of a file or of a directory, which no function of R declares.
+    FileTypeNotWritable = "file_type_not_writable" {
+        /// The type as a declaration writes it.
+        ty: String,
+    }
+    |m, s| format!(
+        "R has no type for a file or a directory, such as `{}` of this declaration; declare it as {}, and give the path.",
+        m.ty,
+        s.function("R8::character")
+    );
+
     /// A table type of the compiled exports, which R's generator does not
     /// write ([`crate::ir::source::r::document_source`]).
     TableTypeNotWritable = "table_type_not_writable" {

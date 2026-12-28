@@ -1190,6 +1190,26 @@ pub enum FieldTypeForm {
     /// declared type: null, a logical, an integer, a double, a string, a list,
     /// or a map.
     SemiStructured,
+    /// `type_file(format = , secondary_files = )`: a file, known by its
+    /// contents.
+    File {
+        /// The format of the contents, such as `bam`, where one is required.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        format: Option<Box<str>>,
+        /// The endings of the files that stand beside it, such as `.bai`,
+        /// each distinct, in any order; an ending after
+        /// `^` replaces the last ending of the file's name.
+        #[serde(default, skip_serializing_if = "<[_]>::is_empty")]
+        secondary_files: Box<[Box<str>]>,
+    },
+    /// `type_directory(must_contain = )`: a directory, known by the contents
+    /// of its files and their paths in it.
+    Directory {
+        /// The relative paths that it holds, with `/` between the names,
+        /// each distinct, in any order.
+        #[serde(default, skip_serializing_if = "<[_]>::is_empty")]
+        must_contain: Box<[Box<str>]>,
+    },
     /// `option(host_class(class))`: a value of a class of another class
     /// system of the host language, such as R's `lm`, held by the host and
     /// absent from documents (host-only); the members of

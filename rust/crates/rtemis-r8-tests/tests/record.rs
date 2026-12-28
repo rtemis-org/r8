@@ -392,6 +392,17 @@ fn sample_types() -> Vec<FieldType> {
             min_length: None,
             max_length: None,
         },
+        FieldType::File {
+            format: Some("bam".into()),
+            secondary_files: Box::new([".bai".into(), "^.idx".into()]),
+        },
+        FieldType::File {
+            format: None,
+            secondary_files: Box::default(),
+        },
+        FieldType::Directory {
+            must_contain: Box::new(["logs/run.txt".into(), "quant.sf".into()]),
+        },
     ];
     for t in &out {
         match t {
@@ -414,6 +425,8 @@ fn sample_types() -> Vec<FieldType> {
             | FieldType::Table { .. }
             | FieldType::TableOf { .. }
             | FieldType::SemiStructured
+            | FieldType::File { .. }
+            | FieldType::Directory { .. }
             | FieldType::HostClass { .. }
             | FieldType::Vec { .. }
             | FieldType::Option { .. }

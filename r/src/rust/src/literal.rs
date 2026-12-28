@@ -169,6 +169,8 @@ impl Literals<'_> {
                 self.dense(l, &element.unwrap_or(FieldType::Logical))
             }
             FieldType::SparseMatrix { .. }
+            | FieldType::File { .. }
+            | FieldType::Directory { .. }
             | FieldType::Table { .. }
             | FieldType::TableOf { .. } => Err(kind(l, ft)),
             FieldType::Named { name } => self.named(l, name),

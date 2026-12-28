@@ -1,0 +1,878 @@
+{
+  "$corpus": 1,
+  "description": "Declarations of files and directories: a format has one name, the endings of the files beside a file and the paths of a directory are sets, and a column, a matrix, and a default hold neither.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "files",
+    "functions": [
+      {
+        "name": "align",
+        "description": "",
+        "params": [
+          {
+            "name": "reads",
+            "type": {
+              "kind": "file"
+            }
+          },
+          {
+            "name": "out",
+            "type": {
+              "kind": "directory"
+            }
+          }
+        ],
+        "return_type": {
+          "kind": "file",
+          "format": "bam"
+        }
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "files-and-directories",
+      "description": "A file with and without a format, the endings of the files beside it, and a directory, in a field, an option, a vector, and a map.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "bam",
+                "type": {
+                  "kind": "file",
+                  "format": "bam",
+                  "secondary_files": [
+                    ".bai"
+                  ]
+                }
+              },
+              {
+                "name": "any",
+                "type": {
+                  "kind": "file"
+                }
+              },
+              {
+                "name": "reads",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "file",
+                    "format": "fastq.gz"
+                  }
+                }
+              },
+              {
+                "name": "index",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "file",
+                    "secondary_files": [
+                      "^.dict",
+                      ".fai"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "runs",
+                "type": {
+                  "kind": "btree_map",
+                  "value": {
+                    "kind": "directory",
+                    "must_contain": [
+                      "quant.sf",
+                      "aux_info/meta_info.json"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "out",
+                "type": {
+                  "kind": "directory"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "a-rule-of-presence",
+      "description": "A rule reads whether a file is present.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "index",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "file"
+                  }
+                }
+              },
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer"
+                }
+              }
+            ],
+            "rules": [
+              {
+                "id": "INDEX",
+                "invariant": {
+                  "or": [
+                    {
+                      "!": [
+                        {
+                          "is_null": [
+                            {
+                              "val": [
+                                "index"
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "<": [
+                        {
+                          "val": [
+                            "n"
+                          ]
+                        },
+                        {
+                          "$integer": 10
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "a-rule-of-a-file",
+      "description": "A file is compared with no text.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "f",
+                "type": {
+                  "kind": "file"
+                }
+              }
+            ],
+            "rules": [
+              {
+                "id": "F",
+                "invariant": {
+                  "===": [
+                    {
+                      "val": [
+                        "f"
+                      ]
+                    },
+                    "s1.bam"
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/types/0/rules/0/invariant/==="
+          }
+        ]
+      }
+    },
+    {
+      "id": "another-name-of-a-format",
+      "description": "`fa` is another name of `fasta`.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "f",
+                "type": {
+                  "kind": "file",
+                  "format": "fa"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "file_format_invalid",
+            "path": "/types/0/fields/0/type/format"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-compressed-format-by-another-name",
+      "description": "`fq.gz` is another name of `fastq.gz`.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "f",
+                "type": {
+                  "kind": "file",
+                  "format": "fq.gz"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "file_format_invalid",
+            "path": "/types/0/fields/0/type/format"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-format-in-capitals",
+      "description": "A format is lowercase.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "f",
+                "type": {
+                  "kind": "file",
+                  "format": "BAM"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "file_format_invalid",
+            "path": "/types/0/fields/0/type/format"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-format-of-two-words",
+      "description": "A format holds no space.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "f",
+                "type": {
+                  "kind": "file",
+                  "format": "my format"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "file_format_invalid",
+            "path": "/types/0/fields/0/type/format"
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-empty-format",
+      "description": "A format is not empty.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "f",
+                "type": {
+                  "kind": "file",
+                  "format": ""
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "file_format_invalid",
+            "path": "/types/0/fields/0/type/format"
+          }
+        ]
+      }
+    },
+    {
+      "id": "endings-refused",
+      "description": "A name in place of an ending, a separator, a pattern, and a `^` without an ending.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "f",
+                "type": {
+                  "kind": "file",
+                  "secondary_files": [
+                    "s1.bai",
+                    ".a/b",
+                    ".*",
+                    "^"
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "secondary_file_invalid",
+            "path": "/types/0/fields/0/type/secondary_files/0"
+          },
+          {
+            "code": "secondary_file_invalid",
+            "path": "/types/0/fields/0/type/secondary_files/1"
+          },
+          {
+            "code": "secondary_file_invalid",
+            "path": "/types/0/fields/0/type/secondary_files/2"
+          },
+          {
+            "code": "secondary_file_invalid",
+            "path": "/types/0/fields/0/type/secondary_files/3"
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-ending-given-twice",
+      "description": "The endings are a set.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "f",
+                "type": {
+                  "kind": "file",
+                  "secondary_files": [
+                    ".bai",
+                    ".csi",
+                    ".bai"
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "file_list_repeated",
+            "path": "/types/0/fields/0/type/secondary_files/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "paths-refused",
+      "description": "An absolute path, a path out of the directory, an empty name, `.`, and a pattern, each at its position in the order of the bytes.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "d",
+                "type": {
+                  "kind": "directory",
+                  "must_contain": [
+                    "*.sf",
+                    "../a",
+                    "./a",
+                    "/a",
+                    "a//b",
+                    "a/",
+                    "a\\b"
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "directory_path_invalid",
+            "path": "/types/0/fields/0/type/must_contain/0"
+          },
+          {
+            "code": "directory_path_invalid",
+            "path": "/types/0/fields/0/type/must_contain/1"
+          },
+          {
+            "code": "directory_path_invalid",
+            "path": "/types/0/fields/0/type/must_contain/2"
+          },
+          {
+            "code": "directory_path_invalid",
+            "path": "/types/0/fields/0/type/must_contain/3"
+          },
+          {
+            "code": "directory_path_invalid",
+            "path": "/types/0/fields/0/type/must_contain/4"
+          },
+          {
+            "code": "directory_path_invalid",
+            "path": "/types/0/fields/0/type/must_contain/5"
+          },
+          {
+            "code": "directory_path_invalid",
+            "path": "/types/0/fields/0/type/must_contain/6"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-path-given-twice",
+      "description": "The paths are a set: one text in two normalization forms of Unicode is one path.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "d",
+                "type": {
+                  "kind": "directory",
+                  "must_contain": [
+                    "é.txt",
+                    "é.txt"
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "file_list_repeated",
+            "path": "/types/0/fields/0/type/must_contain/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-column-of-files",
+      "description": "A table column holds no file.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "table",
+            "name": "T",
+            "version": 1,
+            "columns": [
+              {
+                "name": "f",
+                "type": {
+                  "kind": "file"
+                }
+              },
+              {
+                "name": "d",
+                "type": {
+                  "kind": "directory"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "table_column",
+            "path": "/types/0/columns/0/type"
+          },
+          {
+            "code": "table_column",
+            "path": "/types/0/columns/1/type"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-matrix-of-files",
+      "description": "A matrix holds no file.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "m",
+                "type": {
+                  "kind": "matrix",
+                  "element": {
+                    "kind": "file"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "matrix_element",
+            "path": "/types/0/fields/0/type/element"
+          }
+        ]
+      }
+    },
+    {
+      "id": "defaults",
+      "description": "No default is a file or a directory.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "f",
+                "type": {
+                  "kind": "file"
+                },
+                "default": "s1.bam"
+              },
+              {
+                "name": "d",
+                "type": {
+                  "kind": "directory"
+                },
+                "default": "runs"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "default_invalid",
+            "path": "/types/0/fields/0/default"
+          },
+          {
+            "code": "default_invalid",
+            "path": "/types/0/fields/1/default"
+          }
+        ]
+      }
+    },
+    {
+      "id": "constants-of-a-workflow",
+      "description": "No constant of a workflow is a file or a directory.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "files",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "files::align"
+                  },
+                  "args": [
+                    {
+                      "name": "reads",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "value",
+                          "type": {
+                            "kind": "file"
+                          },
+                          "value": "s1.fastq"
+                        }
+                      }
+                    },
+                    {
+                      "name": "out",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "value",
+                          "type": {
+                            "kind": "directory"
+                          },
+                          "value": "runs"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "workflow_constant",
+            "path": "/workflows/0/steps/0/value/args/0/value/constant/value"
+          },
+          {
+            "code": "workflow_constant",
+            "path": "/workflows/0/steps/0/value/args/1/value/constant/value"
+          }
+        ]
+      }
+    },
+    {
+      "id": "texts-for-files-in-a-workflow",
+      "description": "A text given for a file or a directory.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "files",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "files::align"
+                  },
+                  "args": [
+                    {
+                      "name": "reads",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "value",
+                          "type": {
+                            "kind": "character"
+                          },
+                          "value": "s1.fastq"
+                        }
+                      }
+                    },
+                    {
+                      "name": "out",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "value",
+                          "type": {
+                            "kind": "character"
+                          },
+                          "value": "runs"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "workflow_constant",
+            "path": "/workflows/0/steps/0/value/args/0/value/constant/value"
+          },
+          {
+            "code": "workflow_constant",
+            "path": "/workflows/0/steps/0/value/args/1/value/constant/value"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-dispatched-file",
+      "description": "A method is dispatched on no file.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "traits": [
+          {
+            "name": "Tr",
+            "methods": [
+              {
+                "name": "m",
+                "params": [
+                  "self",
+                  {
+                    "name": "x",
+                    "type": {
+                      "kind": "file"
+                    },
+                    "dispatch": true
+                  }
+                ],
+                "return_type": {
+                  "kind": "logical"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "dispatch_param_type",
+            "path": "/traits/0/methods/0/params/1/type"
+          }
+        ]
+      }
+    }
+  ]
+}

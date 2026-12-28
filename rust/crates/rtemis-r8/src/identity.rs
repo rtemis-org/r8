@@ -565,6 +565,22 @@ impl Form {
                 self.qn(of);
             }
             FieldType::SemiStructured => self.u8(19),
+            FieldType::File {
+                format,
+                secondary_files,
+            } => {
+                self.u8(28);
+                self.u8(u8::from(format.is_some()));
+                if let Some(f) = format {
+                    self.str(f);
+                }
+                self.strs(secondary_files);
+            }
+            FieldType::Directory { must_contain } => {
+                self.u8(29);
+                self.u8(0);
+                self.strs(must_contain);
+            }
             FieldType::HostClass {
                 host,
                 package,
