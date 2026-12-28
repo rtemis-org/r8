@@ -27,7 +27,7 @@
 18	host:r/src:wording
 25	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-28: the options and the command that run a step of a workflow again
 1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
-1380	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-28: program(), output_file(), and output_directory(), functions of the shell's workflows alone; the viewer of a table in a notebook, its installation, and a table that is gone
+1382	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-28: program(), output_file(), and output_directory(), functions of the shell's workflows alone; the viewer of a table in a notebook, its installation, and a table that is gone; the help of the two arguments of round()
 1	host:rust/crates/rtemis-r8-web/src:codes  # raised 2026-12-28: the directories that a web page has not
 0	host:rust/crates/rtemis-r8-web/src:descriptions
 0	host:rust/crates/rtemis-r8-web/src:raises
@@ -179,7 +179,7 @@
 2	rust/crates/rtemis-r8-shell/src/table_server.rs  # raised 2026-12-26: the table of a file in a tab
 18	rust/crates/rtemis-r8-shell/src/value.rs  # raised 2026-12-28: File() and Directory(), and a workflow as a value of the session
 30	rust/crates/rtemis-r8-shell/src/view.rs  # raised 2026-12-26: the table of a file in a tab
-171	rust/crates/rtemis-r8-shell/src/words.rs  # raised 2026-12-27: help of parse_logical(), parse_instant(), and parse_civil_datetime()
+173	rust/crates/rtemis-r8-shell/src/words.rs  # raised 2026-12-28: the help of the two arguments of round()
 1	rust/crates/rtemis-r8-shell/src/workflow.rs  # raised 2026-12-28: the call of a workflow: its arguments, its defaults, and its help
 3	rust/crates/rtemis-r8-shell/src/workflow/call.rs  # raised 2026-12-28: the call of a workflow: its arguments, its defaults, and its help
 8	rust/crates/rtemis-r8-shell/src/workflow/line.rs  # raised 2026-12-28: a call of program() as one line for a terminal

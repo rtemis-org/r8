@@ -1,0 +1,168 @@
+{
+  "$corpus": 1,
+  "description": "`round` of a number to `digits` decimal places, as a column and as one value.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "ns",
+    "types": [
+      {
+        "kind": "table",
+        "name": "Measured",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "x",
+            "type": {"kind": "option", "inner": {"kind": "double", "infinite": true, "nan": true}},
+            "description": "",
+            "unit": "mg/L"
+          },
+          {"name": "n", "type": {"kind": "integer"}, "description": ""}
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "digits-of-a-column",
+      "description": "The number that the double holds decides, and an exact half goes to the even digit: 2.675 to 2 digits is 2.67, 0.125 is 0.12, and 250 to -2 digits is 200. A missing cell, `NaN`, and an infinity stay as they are.",
+      "op": "calc",
+      "type": "ns::Measured",
+      "input": {
+        "$length": 9,
+        "x": [2.675, 2322.455, 0.125, -0.375, 250.0, 1e+300, null, "NaN", "Infinity"],
+        "n": [15, 25, -15, -25, 14, 16, 0, 1, 2]
+      },
+      "options": {
+        "entries": [
+          {"name": "whole", "expr": {"round": [{"val": ["x"]}, 0]}},
+          {"name": "tenths", "expr": {"round": [{"val": ["x"]}, 1]}},
+          {"name": "hundredths", "expr": {"round": [{"val": ["x"]}, 2]}},
+          {"name": "hundreds", "expr": {"round": [{"val": ["x"]}, -2]}},
+          {"name": "least", "expr": {"round": [{"val": ["x"]}, 25]}},
+          {"name": "past_all", "expr": {"round": [{"val": ["x"]}, 400]}},
+          {"name": "zeros", "expr": {"round": [{"val": ["x"]}, -400]}},
+          {"name": "alone", "expr": {"round": [{"val": ["x"]}]}},
+          {"name": "tens_of_integers", "expr": {"round": [{"val": ["n"]}, -1]}}
+        ]
+      },
+      "expect": {
+        "columns": {
+          "whole": {
+            "kind": "double",
+            "unit": "mg/L",
+            "cells": [3.0, 2322.0, 0.0, -0.0, 250.0, 1e+300, null, "NaN", "Infinity"]
+          },
+          "tenths": {
+            "kind": "double",
+            "unit": "mg/L",
+            "cells": [2.7, 2322.5, 0.1, -0.4, 250.0, 1e+300, null, "NaN", "Infinity"]
+          },
+          "hundredths": {
+            "kind": "double",
+            "unit": "mg/L",
+            "cells": [2.67, 2322.45, 0.12, -0.38, 250.0, 1e+300, null, "NaN", "Infinity"]
+          },
+          "hundreds": {
+            "kind": "double",
+            "unit": "mg/L",
+            "cells": [0.0, 2300.0, 0.0, -0.0, 200.0, 1e+300, null, "NaN", "Infinity"]
+          },
+          "least": {
+            "kind": "double",
+            "unit": "mg/L",
+            "cells": [2.675, 2322.455, 0.125, -0.375, 250.0, 1e+300, null, "NaN", "Infinity"]
+          },
+          "past_all": {
+            "kind": "double",
+            "unit": "mg/L",
+            "cells": [2.675, 2322.455, 0.125, -0.375, 250.0, 1e+300, null, "NaN", "Infinity"]
+          },
+          "zeros": {
+            "kind": "double",
+            "unit": "mg/L",
+            "cells": [0.0, 0.0, 0.0, -0.0, 0.0, 0.0, null, "NaN", "Infinity"]
+          },
+          "alone": {
+            "kind": "double",
+            "unit": "mg/L",
+            "cells": [3.0, 2322.0, 0.0, -0.0, 250.0, 1e+300, null, "NaN", "Infinity"]
+          },
+          "tens_of_integers": {"kind": "double", "cells": [20.0, 20.0, -20.0, -20.0, 10.0, 20.0, 0.0, 0.0, 0.0]}
+        }
+      }
+    },
+    {
+      "id": "digits-of-one-value",
+      "description": "The mean of a group rounds as a cell does.",
+      "op": "summarize",
+      "type": "ns::Measured",
+      "input": {"$length": 2, "x": [2.67, 2.68], "n": [1, 4]},
+      "options": {
+        "entries": [
+          {"name": "mean_x", "expr": {"round": [{"mean": [{"val": ["x"]}]}, 2]}},
+          {"name": "mean_n", "expr": {"round": [{"mean": [{"val": ["n"]}]}, 0]}}
+        ]
+      },
+      "expect": {
+        "types": {"mean_x": "double [-Inf, Inf], NaN, or missing", "mean_n": "double [-Inf, Inf], NaN, or missing"},
+        "columns": {
+          "mean_x": {"kind": "double", "unit": "mg/L", "cells": [2.67]},
+          "mean_n": {"kind": "double", "cells": [2.0]}
+        }
+      }
+    },
+    {
+      "id": "digits-that-are-no-whole-number",
+      "description": "`digits` is a whole number.",
+      "op": "calc",
+      "type": "ns::Measured",
+      "input": {
+        "$length": 9,
+        "x": [2.675, 2322.455, 0.125, -0.375, 250.0, 1e+300, null, "NaN", "Infinity"],
+        "n": [15, 25, -15, -25, 14, 16, 0, 1, 2]
+      },
+      "options": {"entries": [{"name": "r", "expr": {"round": [{"val": ["x"]}, 1.5]}}]},
+      "expect": {"errors": [{"code": "rule_type", "path": "/round/1"}]}
+    },
+    {
+      "id": "digits-of-each-row",
+      "description": "`digits` is a constant, the same for every row.",
+      "op": "calc",
+      "type": "ns::Measured",
+      "input": {
+        "$length": 9,
+        "x": [2.675, 2322.455, 0.125, -0.375, 250.0, 1e+300, null, "NaN", "Infinity"],
+        "n": [15, 25, -15, -25, 14, 16, 0, 1, 2]
+      },
+      "options": {"entries": [{"name": "r", "expr": {"round": [{"val": ["x"]}, {"val": ["n"]}]}}]},
+      "expect": {"errors": [{"code": "rule_type", "path": "/round/1"}]}
+    },
+    {
+      "id": "digits-as-a-text",
+      "description": "`digits` is a number.",
+      "op": "calc",
+      "type": "ns::Measured",
+      "input": {
+        "$length": 9,
+        "x": [2.675, 2322.455, 0.125, -0.375, 250.0, 1e+300, null, "NaN", "Infinity"],
+        "n": [15, 25, -15, -25, 14, 16, 0, 1, 2]
+      },
+      "options": {"entries": [{"name": "r", "expr": {"round": [{"val": ["x"]}, "2"]}}]},
+      "expect": {"errors": [{"code": "rule_type", "path": "/round/1"}]}
+    },
+    {
+      "id": "three-arguments",
+      "description": "`round` takes one or two arguments.",
+      "op": "calc",
+      "type": "ns::Measured",
+      "input": {
+        "$length": 9,
+        "x": [2.675, 2322.455, 0.125, -0.375, 250.0, 1e+300, null, "NaN", "Infinity"],
+        "n": [15, 25, -15, -25, 14, 16, 0, 1, 2]
+      },
+      "options": {"entries": [{"name": "r", "expr": {"round": [{"val": ["x"]}, 1, 2]}}]},
+      "expect": {"errors": [{"code": "rule_arity", "path": "/round"}]}
+    }
+  ]
+}

@@ -390,6 +390,22 @@ def test_set_takes_calculations_and_cells() -> None:
     assert list(x.set({"n": "n()", "old": x["age"]})["n"]) == [3, 3, 3]
 
 
+def test_round_gives_what_round_of_python_gives() -> None:
+    draw = np.random.default_rng(1)
+    # Numbers that end in 5 behind the last digit kept, their neighbors, and others.
+    fives = (draw.integers(-(10**6), 10**6, 20_000) * 10 + 5) / 1000
+    values = np.concatenate(
+        [fives, np.nextafter(fives, np.inf), draw.normal(0, 1e4, 20_000)]
+    )
+    size = len(values)
+    make: Any = Labs
+    x = make(id=["a"] * size, age=[1.0] * size, crp=[1.0] * size, v=values)
+    for digits in (-2, -1, 0, 1, 2, 6, 25):
+        made = x.set({"r": f"round(v, {digits})"})["r"]
+        expected = [round(v, digits) for v in values.tolist()]
+        assert np.asarray(made).tolist() == expected, digits
+
+
 def test_set_computes_over_groups() -> None:
     x = labs().set({"site": ["n", "s", "n"]})
     made = x.set({"mean": "mean(age)"}, by="site", memory_limit=1e9)

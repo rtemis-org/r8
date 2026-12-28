@@ -119,6 +119,12 @@
 #' mapping without a locale. Each gives a text also for a factor. A constant that such a text can
 #' never hold, as in `contains(to_lowercase(x), "Aspirin")`, is refused.
 #'
+#' `round(x, digits)` rounds to `digits` decimal places, a constant whole number, or for a
+#' negative one to a multiple of a power of ten: `round(250, -2)` is 200. An exact half goes to
+#' the even digit, so `round(2.5)` is 2, and the number that the double holds decides:
+#' `round(2.675, 2)` is 2.67, since the double for 2.675 is just below it. R's own `round()` with
+#' `digits` can give the other neighbor for a number next to a half, such as 2322.455.
+#'
 #' `replace(x, from, to)` replaces every occurrence of the text `from` as it is written; `to` is
 #' a string or a column. `replace_matches(x, pattern, to)` replaces every match of a regular
 #' expression, and its `to` takes the groups of the match: `$1` or `${1}` by number, `${name}`
