@@ -929,7 +929,7 @@ def test_map_gives_a_value_for_each_column(messages: list[str]) -> None:
     made = x.map("mean")
     assert_type(made, r8.Table)
     assert made.rows == 1 and list(made["age"]) == [pytest.approx(59.16667)]
-    raised(NotImplementedError, lambda: made["bmi"][0])
+    assert made["bmi"][0] is r8.missing
     assert not isinstance(made, Labs)
     ends = x.map("range(.x, skip_missing = true)", n_threads=1)
     assert list(ends["bmi"]) == [22.5, 31.0]

@@ -18,7 +18,7 @@ use pyo3::pyclass::CompareOp;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyFloat, PyInt, PyList, PyString, PyTuple, PyType};
 use rtemis_r8::diagnostic::messages::class_statement::{
-    LabelsArray, LabelsEquality, LabelsOperator, LevelUnknown, LevelsDiffer, Unbuilt,
+    LabelsArray, LabelsEquality, LabelsOperator, LevelUnknown, LevelsDiffer,
 };
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, value_refusal};
 use rtemis_r8::diagnostic::python_text::{MISSING, items_shown, labels_text};
@@ -29,8 +29,9 @@ use rtemis_r8::validate::{Options, RuleCache, ValueError, check_argument_access}
 use rtemis_r8::value::{Cell, Within, hash_column};
 
 use crate::capture::{Refused, capture_held};
-use crate::declare::{registry, unbuilt_error};
+use crate::declare::registry;
 use crate::given::Arg;
+use crate::missing::missing;
 use crate::refused;
 use crate::table::{At, Column, Items, position};
 use crate::types::field_type;
@@ -255,7 +256,7 @@ impl Labels {
             At::Steps(at) => self.cells.take(&at).map_err(|e| refused(py, &e))?,
             At::Item(i) => {
                 return match self.factor().codes()[i] {
-                    MISSING_CODE => Err(unbuilt_error(py, Unbuilt::MissingItem { index: i })),
+                    MISSING_CODE => missing(py),
                     c => Ok(self.level_items(py)?[c as usize - 1].bind(py).clone()),
                 };
             }

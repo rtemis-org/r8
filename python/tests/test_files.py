@@ -277,10 +277,34 @@ def test_a_missing_value_is_not_read_as_none(tmp_path: Path) -> None:
     x = r8.read(far_file(tmp_path / "gaps.r8d", "far::Gaps", value, declared))
     assert repr(x.x) == "Vec([1.0, missing, 3.0])"
     assert x.x[0] == 1.0 and x.x[2] == 3.0
-    raised(NotImplementedError, "python_unbuilt", lambda: x.x[1])
-    raised(NotImplementedError, "python_unbuilt", lambda: list(x.x))
-    raised(NotImplementedError, "python_unbuilt", lambda: x.x[1:][0])
+    assert list(x.x) == [1.0, r8.missing, 3.0] and x.x[1:][0] is r8.missing
     assert x == r8.read(tmp_path / "gaps.r8d")
+
+
+def test_a_field_takes_and_gives_the_missing_value(tmp_path: Path) -> None:
+    vector = {"kind": "vec", "element": {"kind": "double"}}
+    ldl = {"kind": "option", "inner": vector}
+    fields = [field("bmi", OPTION), field("ldl", ldl), field("age", "integer")]
+    value = {"bmi": None, "ldl": None, "age": 1}
+    file = far_file(tmp_path / "x.r8d", "far::Visit", value, [struct("Visit", *fields)])
+    x: Any = r8.read(file)
+    assert x.bmi is r8.missing and x.ldl is None
+    assert repr(x) == "Visit(bmi=missing, ldl=None, age=1)"
+    make: Any = type(x)
+    assert make(bmi=r8.missing, ldl=None, age=1) == x
+    # `None` keeps its own meaning in a field.
+    assert make(bmi=None, ldl=None, age=1).bmi is None
+    assert x.__replace__(bmi=1.5).bmi == 1.5
+    r8.write(x, tmp_path / "again.r8d")
+    assert (tmp_path / "again.r8d").read_bytes() == file.read_bytes()
+    for name, given, code in [
+        ("age", r8.missing, "na_value"),
+        ("ldl", r8.missing, "type_mismatch"),
+        ("ldl", [1.0, r8.missing], "missing_value"),
+    ]:
+        named = {name: given}
+        text = raised(r8.ValidationError, code, x.__replace__, **named)
+        assert f"`{name}`" in text
 
 
 def test_what_is_no_value_is_not_written(tmp_path: Path) -> None:

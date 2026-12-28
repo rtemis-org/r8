@@ -528,6 +528,34 @@ messages! {
     LevelsDiffer = "levels_differ" {}
     |_m, _s| "Two items of an `Ordinal` must have the same levels in the same order to be compared.".to_string(),
     suggests ["make both of the same levels: `r8.Ordinal(list(y), levels=x.levels)`".to_string()];
+
+    /// An operator or a function of numbers of Python is applied to `r8.missing`.
+    MissingOperator = "missing_operator" {
+        /// The operator, or the function, such as `abs()`.
+        operator: String,
+    }
+    |m, _s| {
+        let what = if m.operator.ends_with(')') { "function" } else { "operator" };
+        format!("The {what} `{}` does not apply to `r8.missing`, a missing value.", m.operator)
+    },
+    suggests [
+        "test one value first: `r8.is_missing(x)`".to_string(),
+        "leave the missing items out: `[item for item in x if not r8.is_missing(item)]`".to_string(),
+    ];
+
+    /// `r8.missing` is a condition: of `if`, `while`, `not`, `and`, or `or`, or the argument
+    /// of `bool()`.
+    MissingCondition = "missing_condition" {}
+    |_m, _s| "A condition must be `True` or `False`, not `r8.missing`, a missing value.".to_string(),
+    suggests ["test the value first: `if r8.is_missing(x): ...`".to_string()];
+
+    /// `r8.is_missing()` is given an object of several values.
+    MissingItems = "missing_items" {
+        /// The class of the object.
+        class: String,
+    }
+    |m, _s| format!("`x` of `r8.is_missing()` must be one value, not an object of the class `{}`.", m.class),
+    suggests ["test each item: `[r8.is_missing(item) for item in x]`".to_string()];
 }
 
 /// The class of the values of a factor, with its article.
@@ -626,16 +654,6 @@ pub enum Unbuilt<'a> {
         /// What its class declares.
         of: Declares,
     },
-    /// The missing value of the field `name`.
-    MissingField {
-        /// The field's name.
-        name: &'a str,
-    },
-    /// The missing item of a vector at `index`, from 0.
-    MissingItem {
-        /// The position.
-        index: usize,
-    },
 }
 
 impl FunctionNotText {
@@ -691,19 +709,6 @@ pub fn unbuilt(part: Unbuilt<'_>, s: &dyn Syntax) -> Diagnostic {
                 of.member(),
                 s.name(name),
                 type_text(ty, s)
-            ),
-            in_r(),
-        ),
-        Unbuilt::MissingField { name } => (
-            format!(
-                "The field {} holds a missing value, which Python does not build yet.",
-                s.name(name)
-            ),
-            in_r(),
-        ),
-        Unbuilt::MissingItem { index } => (
-            format!(
-                "The item at index {index} is a missing value, which Python does not build yet."
             ),
             in_r(),
         ),

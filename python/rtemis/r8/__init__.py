@@ -20,6 +20,7 @@ from rtemis.r8._errors import (
 from rtemis.r8._files import read, write
 from rtemis.r8._json import from_json, to_json, to_json_schema
 from rtemis.r8._level import Level
+from rtemis.r8._missing import is_missing, missing
 from rtemis.r8._sensitive import expose
 from rtemis.r8._struct import Struct, rule
 from rtemis.r8._table import Table, bind, convert
@@ -70,6 +71,8 @@ __all__ = [
     "expose",
     "field",
     "from_json",
+    "is_missing",
+    "missing",
     "optional",
     "read",
     "rule",
