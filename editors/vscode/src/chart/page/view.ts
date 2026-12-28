@@ -117,6 +117,7 @@ export class PaneView {
     this.#isLocked = isLocked;
     this.#place.textContent = place ?? "";
     this.#root.classList.toggle("active", isActive && count > 1);
+    this.#root.classList.toggle("inactive", !isActive);
     this.#root.setAttribute("aria-current", String(isActive));
     this.#root.setAttribute("aria-label", `Pane ${at} of ${count}`);
     this.#surface.setAttribute("aria-label", title === undefined ? "Chart" : `Chart: ${title}`);
