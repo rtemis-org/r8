@@ -6,7 +6,7 @@ use serde_json::{Value as Json, json};
 
 use crate::layout::Decimals;
 use crate::table::owned::{Cells, PageColumn, TablePage};
-use crate::text::{Line, Role, Span};
+use crate::text::{self, Line, Role, Span};
 
 /// `(output, page) -> document`: a page of the table that the host keeps under the number
 /// `output`.
@@ -63,6 +63,18 @@ fn column(c: &PageColumn) -> Json {
         }
     }
     of
+}
+
+/// The CSS declarations of each styled role on a light and on a dark page, by the names that
+/// the spans and the columns of a document state.
+pub fn role_styles() -> Json {
+    let of = |(role, [light, dark]): (Role, [String; 2])| {
+        (
+            role.name().to_string(),
+            json!({"light": light, "dark": dark}),
+        )
+    };
+    Json::Object(text::role_styles().map(of).collect())
 }
 
 /// The lines of a text, each with its indent, as [`spans()`] gives one.

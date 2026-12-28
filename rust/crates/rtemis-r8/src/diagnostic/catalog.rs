@@ -576,6 +576,7 @@ pub static ENTRIES: &[Entry] = &[
     record("function_not_text", Value, Severity::Error),
     record("return_type_missing", Argument, Severity::Error),
     record("return_type_of_text", Argument, Severity::Error),
+    record("no_notebook", Value, Severity::Error),
     record("vec_map_items", Value, Severity::Error),
     record("columns_not_dict", Value, Severity::Error),
     record("tables_not_list", Value, Severity::Error),

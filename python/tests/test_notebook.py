@@ -4,14 +4,19 @@ IPython calls `_repr_html_()` of an object, and of a class where it is a method 
 Python, and `_repr_pretty_(printer, cycle)` of the class of the object.
 """
 
+import json
+import queue
 import re
+import sys
+from collections.abc import Callable
 from html import unescape
-from types import MethodType
+from types import MethodType, SimpleNamespace
 from typing import Any
 
 import pytest
 
 from rtemis import r8
+from rtemis.r8._viewer import question
 
 FORGED = "<script>alert(1)</script>"
 SHOWN = "&lt;script&gt;alert(1)&lt;/script&gt;"
@@ -99,3 +104,153 @@ def test_ipython_finds_the_html_of_a_class() -> None:
     for base in (r8.Struct, r8.Table):
         assert not isinstance(getattr(base, "_repr_html_", None), MethodType)
         assert pretty(base) == repr(base)
+
+
+class Comm:
+    """A comm of ipykernel, whose other end is the test."""
+
+    def __init__(self) -> None:
+        self.told: queue.SimpleQueue[dict[str, Any]] = queue.SimpleQueue()
+        self.closed: dict[str, Any] | None = None
+
+    def send(self, data: dict[str, Any]) -> None:
+        self.told.put(data)
+
+    def close(self, data: dict[str, Any]) -> None:
+        self.closed = data
+
+    def on_msg(self, take: Callable[[dict[str, Any]], None]) -> None:
+        self.take = take
+
+    def on_close(self, take: Callable[[dict[str, Any]], None]) -> None:
+        self.end = take
+
+    def ask(self, method: str, **params: Any) -> Any:
+        question = {"id": 7, "method": method, "params": params}
+        self.take({"content": {"data": question}})
+        answer = self.told.get(timeout=20)
+        # The rows of a sort may come before the answer to its question.
+        if "arranged" in answer:
+            self.told.put(answer)
+            answer = self.told.get(timeout=20)
+        assert answer["id"] == 7
+        return answer["result"]
+
+
+class Shell:
+    """The parts of a notebook's shell of IPython that a viewer uses."""
+
+    def __init__(self, **names: Any) -> None:
+        self.user_ns = names
+        self.kernel = self.comm_manager = self.display_pub = self
+        self.shown: list[tuple[dict[str, Any], dict[str, Any]]] = []
+
+    def register_target(self, target: str, connect: Callable[..., None]) -> None:
+        assert target == "r8.table"
+        self.connect = connect
+
+    def publish(self, data: dict[str, Any], metadata: dict[str, Any]) -> None:
+        self.shown.append((data, metadata))
+
+    def open(self, output: int) -> Comm:
+        comm = Comm()
+        self.connect(comm, {"content": {"data": {"output": output}}})
+        return comm
+
+
+@pytest.fixture
+def shell(monkeypatch: pytest.MonkeyPatch) -> Shell:
+    shell = Shell(_1=KEYS, keys=KEYS)
+    module = SimpleNamespace(get_ipython=lambda: shell)
+    monkeypatch.setitem(sys.modules, "IPython", module)
+    return shell
+
+
+ALL = {"rows": [0, 10], "columns": [0, 10]}
+
+
+def view(shell: Shell, x: r8.Table) -> tuple[int, str]:
+    x.view()
+    data, metadata = shell.shown[-1]
+    assert data["text/html"] == x._repr_html_()
+    return metadata["r8"]["view"], metadata["r8"]["text"]
+
+
+def test_view_outside_a_notebook_is_refused() -> None:
+    with pytest.raises(RuntimeError, match="notebook") as refused:
+        KEYS.view()
+    assert getattr(refused.value, "code", None) == "no_notebook"
+
+
+def test_a_viewer_pages_and_sorts(shell: Shell) -> None:
+    output, text = view(shell, KEYS)
+    assert text == "keys"
+    comm = shell.open(output)
+    opened = {"output": output, "text": "keys", "has_filter": False}
+    assert comm.told.get(timeout=20) == {"opened": opened}
+    page = comm.ask("r8/page", **ALL)
+    assert page["line"] == "notebook_test::Keys, 2 rows × 3 columns"
+    assert page["first_number"] == 0
+    label, token, n = page["page"]
+    assert (label["cells"], n["cells"]) == ([FORGED, "b"], ["1", "2"])
+    assert token["sensitive"] is True and "hunter2" not in str(page)
+
+    by = [{"name": "n", "descending": True}, {"name": FORGED, "descending": False}]
+    assert comm.ask("r8/arrange", request=1, condition=None, by=by) == 1
+    rows = comm.told.get(timeout=20)["arranged"]
+    assert (rows["rows"], rows["by"], rows["message"]) == (2, by, "")
+    statement = f"keys.sort(by=['n', '{FORGED}'], descending='n')"
+    assert rows["statement"].replace('"', "'") == statement
+    page = comm.ask("r8/page", **ALL)
+    assert (page["numbers"], page["page"][2]["cells"]) == ([1, 0], ["2", "1"])
+    assert "light" in comm.ask("r8/role_styles")["missing"]
+    assert comm.ask("r8/condition", text="n > 1", cursor=0) is None
+
+    comm.end({})
+    assert comm.ask("r8/page", **ALL) is None
+    gone = shell.open(output)
+    assert gone.closed is not None
+    assert gone.closed["message"].startswith(
+        "The session does not hold the table of this tab."
+    )
+
+
+def test_a_table_without_a_name_has_no_statement(shell: Shell) -> None:
+    output, text = view(shell, KEYS.sort("n", descending="n"))
+    assert text == "notebook_test::Keys"
+    assert view(shell, KEYS.select("n"))[1] == "table"
+    comm = shell.open(output)
+    comm.told.get(timeout=20)
+    comm.ask("r8/arrange", request=1, by=[{"name": "n"}])
+    rows = comm.told.get(timeout=20)["arranged"]
+    assert (rows["rows"], rows["statement"]) == (2, None)
+
+
+def test_a_new_table_of_a_name_takes_the_order_that_it_can(shell: Shell) -> None:
+    first, _ = view(shell, KEYS)
+    shell.user_ns = {"keys": (fewer := KEYS.select("n"))}
+    output, text = view(shell, fewer)
+    assert (text, shell.open(first).closed is None) == ("keys", False)
+    comm = shell.open(output)
+    comm.told.get(timeout=20)
+    by = [{"name": "token", "descending": False}, {"name": "n", "descending": False}]
+    comm.ask("r8/arrange", request=1, by=by, is_new=True)
+    rows = comm.told.get(timeout=20)["arranged"]
+    assert rows["by"] == by[1:]
+    assert "has no column `token`" in rows["message"]
+
+
+def test_vs_code_asks_by_code(shell: Shell) -> None:
+    output, _ = view(shell, KEYS)
+
+    def ask(method: str, **params: Any) -> Any:
+        question(json.dumps({"method": method, "params": params}))
+        return shell.shown[-1][0]["application/json"]
+
+    assert ask("r8/open", output=output)["text"] == "keys"
+    by = [{"name": "n", "descending": True}]
+    assert ask("r8/arrange", output=output, request=1, by=by)["rows"] == 2
+    assert ask("r8/page", output=output, **ALL)["numbers"] == [1, 0]
+    assert ask("r8/close", output=output) is None
+    assert ask("r8/arrange", output=output, request=2, by=by) is None
+    assert "message" in ask("r8/open", output=output)

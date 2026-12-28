@@ -10,7 +10,7 @@ use rtemis_r8_lang::{Call, Statement, StatementKind, ValueKind, format, parse};
 
 use crate::call::FUNCTIONS;
 use crate::complete::bare;
-use crate::output::{Sink, Transcript, call_fault_text, message_text};
+use crate::output::{Sink, Transcript, message_text};
 use crate::session::{Failure, Run, SYNTAX, Session};
 use crate::value::Value;
 
@@ -127,10 +127,6 @@ impl Rows for Session {
     fn statement(&self, text: &str, arrangement: &Arrangement) -> Option<String> {
         statement_of(text, arrangement)
     }
-
-    fn fault(&self) -> String {
-        call_fault_text("view.rs:find")
-    }
 }
 
 impl Session {
@@ -181,28 +177,19 @@ impl Session {
         arrangement: &mut Arrangement,
         sink: &mut dyn Sink,
     ) -> Result<(Vec<u32>, String), String> {
-        let mut told = Vec::new();
-        arrangement.by.retain(|(column, _)| {
-            let is_held = table.names().iter().any(|n| n == column);
-            if !is_held {
-                told.push(format!(
-                    "The sort by `{column}` was turned off: the table has no column `{column}`.\n"
-                ));
-            }
-            is_held
-        });
+        let mut told = arrangement.keep_columns_of(table);
         let mut rows = self.arranged_rows(table, name, arrangement, sink);
         if let Err(refused) = &rows
             && !arrangement.condition.trim().is_empty()
         {
-            told.push(format!(
+            told.push_str(&format!(
                 "The filter was turned off: it does not fit the table.\n{}\n",
                 refused.trim_end()
             ));
             arrangement.condition.clear();
             rows = self.arranged_rows(table, name, arrangement, sink);
         }
-        Ok((rows?, told.concat()))
+        Ok((rows?, told))
     }
 
     /// `(table, name) -> (session, call)`: the session in which a user writes a condition on

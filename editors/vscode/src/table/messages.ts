@@ -85,8 +85,8 @@ export type Page = {
 
 /** A table to show, and a sentence on it, such as that its name has a new one. That of a file
  * has the statement `reads`, with which a script reads it, and that of a notebook is
- * `ofNotebook`. */
-export type Shown = { output: number; text: string; note: string; reads?: string; ofNotebook?: true };
+ * `ofNotebook`. The host of a table that `has_filter: false` sorts it, and reads no condition. */
+export type Shown = { output: number; text: string; note: string; reads?: string; ofNotebook?: true; has_filter?: boolean };
 
 /** A column that the rows are sorted by. */
 export type Order = { name: string; descending: boolean };

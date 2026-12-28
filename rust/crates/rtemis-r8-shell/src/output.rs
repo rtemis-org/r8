@@ -5,6 +5,7 @@ use std::path::Path;
 use rtemis_r8::consent::OnCodeChange;
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::{Diagnostic, Severity};
+use rtemis_r8::message::faulted;
 use rtemis_r8::problem::{Syntax, and_list};
 use rtemis_r8_lang::{SourceSpan, shown};
 
@@ -188,23 +189,6 @@ pub fn fault_text(place: &str, keeps: bool) -> String {
     };
     let more = format!(", not of the statement.{kept}");
     faulted(&more, "report the statement and ", place)
-}
-
-/// The message of a fault of r8 itself at `place` where no statement ran, such as one of a
-/// help that a page asks for.
-pub fn call_fault_text(place: &str) -> String {
-    faulted(
-        " and gave no answer. Each name keeps its value.",
-        "ask again, and report ",
-        place,
-    )
-}
-
-/// The message of a fault, whose suggestion is `what` and the place.
-fn faulted(more: &str, what: &str, place: &str) -> String {
-    let repository = env!("CARGO_PKG_REPOSITORY");
-    let report = format!("{what}`{place}`, where r8's code failed, at {repository}/issues");
-    format!("r8 failed by a fault of its own{more}\n  Suggestion: {report}")
 }
 
 /// The line of a binding: the name, its value in brief, and whether the name

@@ -393,6 +393,11 @@ messages! {
     |_m, _s| "`return_type` must be left out where `f` is an expression of r8 in a string, whose type r8 finds itself.".to_string(),
     suggests ["call `x.map(f)`, then `x.set(types={...})` for another type".to_string()];
 
+    /// `view()` of a table is called outside a notebook.
+    NoNotebook = "no_notebook" {}
+    |_m, _s| "`view()` must be called in a notebook of Jupyter, such as in JupyterLab or in VS Code.".to_string(),
+    suggests ["write `print(x)` to print the table `x`".to_string()];
+
     /// `map()` of a `Vec` whose items are arrays or values of a class.
     VecMapItems = "vec_map_items" {}
     |_m, _s| "The items of `x` must be single values for `map()`, not arrays or values of a class.".to_string(),

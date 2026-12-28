@@ -1,19 +1,15 @@
 // The tables of a notebook in tabs beside it: "Open viewer" in the status bar of a cell opens
-// one, and so does `:view labs` in a cell. A tab asks r8's kernel for the cells in sight,
+// one, and so do `:view labs` in a cell of r8 and `labs.view()` in one of Python. A tab asks the
+// session of the notebook for the cells in sight,
 // through the extension Jupyter, which sends each question once the cells before it have run.
 
 import * as vscode from "vscode";
 import { answer } from "./answer.ts";
 import type { Arranged, FromPage, Shown, ToPage } from "./messages.ts";
-import { ENDED, NOT_RUNNING, type OfTable, tableOf } from "./outputs.ts";
+import { ENDED, NOT_RUNNING, type OfTable, PATIENCE, questionOf, tableOf, titleOf, WAITS } from "./outputs.ts";
 import { followSetting, openTab } from "./tabs.ts";
 
 const COMMAND = "r8.openViewer";
-/** How long an answer takes before the tab says what it waits for, in milliseconds. */
-const PATIENCE = 400;
-
-const WAITS = "r8 runs a cell of the notebook. The rows come when the cell has ended.";
-
 /** The parts of the extension Jupyter that a tab uses. */
 type Kernel = {
   executeCode(code: string, token: vscode.CancellationToken): AsyncIterable<{ items: vscode.NotebookCellOutputItem[] }>;
@@ -21,7 +17,7 @@ type Kernel = {
 type Jupyter = { kernels: { getKernel(notebook: vscode.Uri): Thenable<Kernel | undefined> } };
 
 type Of = { name: string } | { output: number };
-type Opened = { output: number; text: string } | { message: string };
+type Opened = { output: number; text: string; has_filter?: boolean } | { message: string };
 
 export function registerNotebooks(context: vscode.ExtensionContext): void {
   const tabs = new Map<string, Tab>();
@@ -54,9 +50,9 @@ export function registerNotebooks(context: vscode.ExtensionContext): void {
     vscode.workspace.onDidChangeNotebookDocument(({ notebook, cellChanges }) => {
       const cells = cellChanges.filter((c) => c.outputs !== undefined).map((c) => c.cell);
       for (const cell of cells) {
-        for (const { view } of tablesOf(cell)) {
-          if (view !== undefined) {
-            open(notebook, cell.document.getText().trim().replace(/^:view\s+/, ""), { output: view });
+        for (const of of tablesOf(cell)) {
+          if (of.view !== undefined) {
+            open(notebook, titleOf(of, cell.document.getText()), { output: of.view });
           }
         }
       }
@@ -75,6 +71,8 @@ function tablesOf(cell: vscode.NotebookCell): OfTable[] {
 /** A tab with a table of `notebook`, which another one can take the place of. */
 class Tab {
   readonly #notebook: vscode.NotebookDocument;
+  /** The language of the notebook's cells: `r8`, or `python`. */
+  readonly #language: string;
   readonly #panel: vscode.WebviewPanel;
   #isClosed = false;
   #kernel: Kernel | undefined;
@@ -83,6 +81,8 @@ class Tab {
 
   constructor(folder: vscode.Uri, notebook: vscode.NotebookDocument, label: string, onClose: () => void) {
     this.#notebook = notebook;
+    const cells = notebook.getCells().filter((c) => c.kind === vscode.NotebookCellKind.Code);
+    this.#language = cells.some((c) => c.document.languageId === "python") ? "python" : "r8";
     let setting: vscode.Disposable | undefined;
     let ready = () => {};
     this.#isReady = new Promise((resolve) => (ready = resolve));
@@ -140,7 +140,7 @@ class Tab {
     }, PATIENCE);
     const { token } = new vscode.CancellationTokenSource();
     try {
-      const code = `:viewer ${JSON.stringify({ method, params })}`;
+      const code = questionOf(this.#language, method, params);
       for await (const { items } of this.#kernel?.executeCode(code, token) ?? []) {
         const item = items.find(({ mime }) => mime === "application/json");
         if (item !== undefined) {
@@ -168,7 +168,7 @@ class Tab {
     const shown = vscode.window.visibleNotebookEditors.find((e) => e.notebook === this.#notebook);
     const editor = await vscode.window.showNotebookDocument(this.#notebook, { viewColumn: shown?.viewColumn });
     const at = editor.selection.end;
-    const cell = new vscode.NotebookCellData(vscode.NotebookCellKind.Code, statement, "r8");
+    const cell = new vscode.NotebookCellData(vscode.NotebookCellKind.Code, statement, this.#language);
     const edit = new vscode.WorkspaceEdit();
     edit.set(uri, [vscode.NotebookEdit.insertCells(at, [cell])]);
     if (await vscode.workspace.applyEdit(edit)) {

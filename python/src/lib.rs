@@ -51,6 +51,7 @@ mod types;
 mod value;
 mod verbs;
 mod view;
+mod viewer;
 
 use capture::{Node, Refused, capture};
 use table::{Column, Table};
@@ -610,6 +611,6 @@ mod _core {
         read_r8d, tables::ColumnKey, tables::TableDeclaration, tables::TableValue,
         types::FieldType, types::field_type, value::Member, value::Value, value::expose,
         value::hold_class, value::members, verbs::bind_tables, verbs::refuse_arguments,
-        verbs::table_verb,
+        verbs::table_verb, viewer::Viewers, viewer::refuse_view, viewer::table_not_held,
     };
 }

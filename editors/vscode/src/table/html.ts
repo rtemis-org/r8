@@ -24,6 +24,7 @@ body { display: flex; flex-direction: column; background: var(--vscode-editor-ba
 #note { color: var(--vscode-descriptionForeground); }
 #note:empty, #message:empty { display: none; }
 #bar { display: flex; align-items: center; gap: 1ch; padding: 2px 12px 4px; }
+.no-filter #field, .no-filter [for="filter"] { display: none; }
 #field { position: relative; flex: 0 1 60ch; min-width: 10ch; color: var(--vscode-input-foreground); }
 /* The text of the field is drawn by the layer over it, in its colors. */
 #filter { box-sizing: border-box; width: 100%; padding: 2px 6px; font: inherit; color: transparent; caret-color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); }

@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::metadata::TableMetadata;
+use crate::problem::PythonSyntax;
 use crate::table::owned::{ArcSlice, OwnedColumn};
 
 /// A host that reverses the rows, refuses them, fails, or looks for them until nobody waits,
@@ -172,4 +173,28 @@ fn a_table_that_is_let_go_has_no_page_and_no_rows() {
     assert!(viewers.page(output, &json!({})).is_none());
     let of = json!({"request": 1, "condition": "reverse"});
     assert!(viewers.arrange(output, &of, Words(None)).is_none());
+}
+
+/// A host's syntax writes the missing value, and counts the rows.
+#[test]
+fn a_page_counts_the_rows_as_its_host_does() {
+    let (of_r8, output, _told) = viewers();
+    let (table, _) = of_r8.table(output).expect("a table");
+    let viewers = Viewers::new(&PythonSyntax);
+    let output = viewers.keep("labs", "labs", table);
+    let (sender, told) = channel();
+    let sender = Mutex::new(sender);
+    viewers.tell_by(Some(Arc::new(move |of| {
+        let _ = locked(&sender).send(of);
+    })));
+    let of = json!({"rows": [0, 2], "columns": [0, 5]});
+    let page = viewers.page(output, &of).expect("a page");
+    assert_eq!(page["first_number"], 0);
+    assert_eq!(page["missing_word"], PythonSyntax.missing_word());
+    let reverse = json!({"request": 1, "condition": "reverse"});
+    viewers
+        .arrange(output, &reverse, Words(None))
+        .expect("a question");
+    told.recv_timeout(WAIT).expect("an answer");
+    assert_eq!(cells(&viewers, output), json!([["299", "298"], [299, 298]]));
 }

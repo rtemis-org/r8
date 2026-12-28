@@ -631,7 +631,7 @@ fn a_command_gives_a_table_to_a_viewer() {
     let message = told["message"].as_str().expect("a message");
     assert_eq!(kind, "comm_close", "{id}");
     assert!(
-        message.starts_with("The session does not hold this table."),
+        message.starts_with("The session does not hold the table of this tab."),
         "{message}"
     );
     kernel.say("comm_open", "c", json!({"name": "none"}));

@@ -14,8 +14,8 @@ use serde_json::{Value as Json, json};
 
 use super::owned::{PageOptions, Settings, Table};
 use crate::layout::Decimals;
-use crate::message::pluralize;
-use crate::problem::R8Syntax;
+use crate::message::{call_fault_text, pluralize};
+use crate::problem::{R8Syntax, Syntax};
 use crate::progress;
 
 pub mod document;
@@ -31,6 +31,24 @@ pub struct Arrangement {
     /// The columns that order the rows, the first foremost, each with whether it descends;
     /// none for the order of the table.
     pub by: Vec<(String, bool)>,
+}
+
+impl Arrangement {
+    /// `table -> message`: takes the columns that `table` lacks out of the order, and states
+    /// each.
+    pub fn keep_columns_of(&mut self, table: &Table) -> String {
+        let mut told = String::new();
+        self.by.retain(|(column, _)| {
+            let is_held = table.names().iter().any(|n| n == column);
+            if !is_held {
+                told.push_str(&format!(
+                    "The sort by `{column}` was turned off: the table has no column `{column}`.\n"
+                ));
+            }
+            is_held
+        });
+        told
+    }
 }
 
 /// How a host finds the rows of an arrangement, and what it says of them.
@@ -55,7 +73,9 @@ pub trait Rows: Send + 'static {
     fn statement(&self, text: &str, arrangement: &Arrangement) -> Option<String>;
 
     /// What the host says where [`Rows::find()`] fails by a fault of the code.
-    fn fault(&self) -> String;
+    fn fault(&self) -> String {
+        call_fault_text("view.rs:find")
+    }
 }
 
 /// What takes the answer to an arrangement.
@@ -63,11 +83,12 @@ type Tell = Arc<dyn Fn(Json) + Send + Sync>;
 
 /// The tables of a host's viewers, each under a number `output`, from 1. A clone holds the
 /// same tables.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Viewers(Arc<Mutex<Held>>);
 
-#[derive(Default)]
 struct Held {
+    /// How the host writes a missing value and counts the rows.
+    syntax: &'static (dyn Syntax + Sync),
     views: Vec<(usize, View)>,
     /// The number of the last one.
     last: usize,
@@ -98,7 +119,24 @@ impl Drop for View {
     }
 }
 
+/// The viewers of r8, which counts the rows from 1.
+impl Default for Viewers {
+    fn default() -> Self {
+        Viewers::new(&R8Syntax)
+    }
+}
+
 impl Viewers {
+    /// The viewers of a host that writes `syntax`, without a table.
+    pub fn new(syntax: &'static (dyn Syntax + Sync)) -> Viewers {
+        Viewers(Arc::new(Mutex::new(Held {
+            syntax,
+            views: Vec::new(),
+            last: 0,
+            tell: None,
+        })))
+    }
+
     fn held(&self) -> MutexGuard<'_, Held> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -152,17 +190,18 @@ impl Viewers {
     /// `decimals`, those that an earlier page gave each of these columns, or `null`; and whether to
     /// `count_missing`, over every row of the table, and to give the `distributions`, a `plot`
     /// of each whole column. Where the viewer shows an arrangement, `rows` are positions in it,
-    /// `request` is its number, and `numbers` are those of its rows in the table, from 1. The
-    /// answer has in `line` the type and the size of the whole table, as [`line()`] words them.
+    /// `request` is its number, and `numbers` are those of its rows in the table, from 1 or
+    /// from 0 as the host counts. The answer has in `line` the type and the size of the whole table, as [`line()`] words them.
     /// No cell of a sensitive column is in it. `None` for a table that is let go.
     pub fn page(&self, output: usize, of: &Json) -> Option<Json> {
         // No other question waits for the page.
-        let (table, rows) = {
+        let (table, rows, syntax) = {
             let mut held = self.held();
+            let syntax = held.syntax;
             let view = held.view(output)?;
-            (view.table.clone(), view.rows.clone())
+            (view.table.clone(), view.rows.clone(), syntax)
         };
-        let find = || page(&table, rows, output, of);
+        let find = || page(&table, rows, output, of, syntax);
         let mut page = catch_unwind(AssertUnwindSafe(find)).ok()??;
         page["line"] = json!(line(&table));
         Some(page)
@@ -271,13 +310,29 @@ fn end_if_late() {
     }
 }
 
+/// `name -> message`: what a viewer says where the host lacks the table that it asks for, by the
+/// `name` that held it or by its number alone.
+pub fn not_held(name: Option<&str>) -> String {
+    let table = name.map_or("the table of this tab".to_string(), |n| {
+        format!("a table `{n}`")
+    });
+    format!(
+        "The session does not hold {table}.\n  Suggestion: run the cell that makes the table, and \
+         open the viewer again"
+    )
+}
+
 /// The type and the size of `table`: `table, 212 rows × 9 columns`.
 pub fn line(table: &Table) -> String {
-    let of = match table.table_type() {
+    format!("{}, {}", kind(table), extent(table))
+}
+
+/// The type of `table`, and `table` where it takes any columns.
+pub fn kind(table: &Table) -> String {
+    match table.table_type() {
         of if of.is_raven() => "table".to_string(),
         of => of.name().to_string(),
-    };
-    format!("{of}, {}", extent(table))
+    }
 }
 
 /// The rows and the columns of `table`: `212 rows × 9 columns`.
@@ -293,6 +348,7 @@ fn page(
     arranged: Option<(u64, Arc<Vec<u32>>)>,
     output: usize,
     of: &Json,
+    syntax: &'static (dyn Syntax + Sync),
 ) -> Option<Json> {
     let range = |name: &str, most: usize| {
         let [from, to] = [0, 1].map(|i| of[name][i].as_u64().unwrap_or_default() as usize);
@@ -305,8 +361,8 @@ fn page(
     let given = of["decimals"].as_array();
     let given = given.map(|d| d.iter().map(decimals).collect());
     let options = PageOptions::default()
-        .syntax(&R8Syntax)
-        .base(1)
+        .syntax(syntax)
+        .base(syntax.base())
         .exact(true)
         .decimals(given.unwrap_or_default());
     let whole = options
@@ -331,7 +387,10 @@ fn page(
     (page.rows, page.row_range) = (found.len(), rows);
     let mut page = document::page(output, &page);
     page["request"] = json!(request);
-    page["numbers"] = shown.iter().map(|r| u64::from(*r) + 1).collect();
+    page["numbers"] = shown
+        .iter()
+        .map(|r| u64::from(*r) + syntax.base())
+        .collect();
     Some(page)
 }
 

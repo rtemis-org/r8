@@ -20,6 +20,8 @@ bench = ["attrs>=26.1", "msgspec>=0.23", "pydantic>=2.14"]
 # PEP 420 namespace: this distribution owns rtemis/r8/ and ships no
 # rtemis/__init__.py, which would shadow rtemis-a3 and every other sibling.
 module-name = "rtemis.r8._core"
+# The viewer of tables for JupyterLab, which `just notebook` in `editors/vscode` builds.
+data = "jupyter"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
