@@ -7,7 +7,9 @@ use std::sync::Arc;
 
 use rtemis_r8::civil::Zone;
 use rtemis_r8::compiled::Snapshot;
-use rtemis_r8::consent::{ConsentRequest, RequestedProgram, RequestedStep, RequestedWorkflow};
+use rtemis_r8::consent::{
+    ConsentRequest, RequestedFile, RequestedProgram, RequestedStep, RequestedWorkflow,
+};
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::workflow_step::{StepCause, StepError};
 use rtemis_r8::file_value::OwnedFile;
@@ -15,7 +17,9 @@ use rtemis_r8::identity::Digest;
 use rtemis_r8::identity::step::{
     CommandParts, InputContent, PlacedInput, StepParts, programs_hash, step_key,
 };
-use rtemis_r8::ir::{Action, Branch, Command, FieldPath, ProgramResult, ProgramStep, WorkflowDef};
+use rtemis_r8::ir::{
+    Action, Branch, Command, FieldPath, ProgramResult, ProgramStep, StepValue, WorkflowDef,
+};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::Syntax;
 use rtemis_r8::value::Cell;
@@ -150,6 +154,15 @@ pub enum StepFault {
     Unsupported,
 }
 
+impl FoundProgram {
+    fn requested(&self) -> RequestedFile {
+        RequestedFile {
+            path: self.path.to_string_lossy().into_owned(),
+            hash: self.digest,
+        }
+    }
+}
+
 impl PreparedRun<'_> {
     /// `plan -> request`: what the user is asked before the run: each program that a step can
     /// start, those of a reused step included, since a file of its results that goes makes the
@@ -158,8 +171,7 @@ impl PreparedRun<'_> {
     pub fn request(&self) -> ConsentRequest {
         let asked = |&(command, at): &(&Command, usize)| RequestedProgram {
             command: command.clone(),
-            path: self.programs[at].path.to_string_lossy().into_owned(),
-            hash: self.programs[at].digest,
+            file: Some(self.programs[at].requested()),
         };
         let steps = self.steps.iter().filter(|s| !s.programs.is_empty());
         let steps = steps.map(|s| RequestedStep {
@@ -285,6 +297,43 @@ pub fn prepare<'a>(
     })
 }
 
+/// `(call, hashes, report) -> workflow`: the programs that a call of the workflow can start,
+/// for a question before the script that makes the call. It reads no argument and checks no
+/// input, so that `arguments` of the call can be empty.
+///
+/// Both sides of an `if` stand in it. A program of such a side that is not found has no file,
+/// since the run may not take the side, and [`prepare()`] refuses it where the run does. A
+/// program of a step without a condition that is not found is the error.
+pub fn requested(
+    call: &WorkflowCall<'_>,
+    hashes: &mut dyn KeptHashes,
+    report: &mut dyn FnMut(u64),
+) -> Result<RequestedWorkflow, PrepareError> {
+    let mut preparing = Preparing {
+        call,
+        programs: Vec::new(),
+        values: Values::default(),
+        hashes,
+        report,
+    };
+    let mut steps = Vec::new();
+    for step in &call.def.steps {
+        let programs = preparing.requested(&step.value);
+        let programs = programs.map_err(|fault| PrepareError {
+            step: step.name.clone(),
+            fault,
+        })?;
+        if !programs.is_empty() {
+            let step = step.name.clone();
+            steps.push(RequestedStep { step, programs });
+        }
+    }
+    Ok(RequestedWorkflow {
+        name: call.name.clone(),
+        steps,
+    })
+}
+
 /// Calls of programs, each with the position of its program.
 type Commands<'a> = Vec<(&'a Command, usize)>;
 
@@ -302,7 +351,7 @@ impl<'a> Preparing<'_, 'a> {
     /// `value of a step -> (its value, its programs, its plan)`.
     pub fn step(
         &mut self,
-        value: &'a rtemis_r8::ir::StepValue,
+        value: &'a StepValue,
     ) -> Result<(Held, Commands<'a>, StepPlan), StepFault> {
         let side = self.values.side(value, &*self.call.docs);
         Ok(match side.map_err(StepFault::Condition)? {
@@ -333,12 +382,41 @@ impl<'a> Preparing<'_, 'a> {
         })
     }
 
+    /// The programs that a step of the value `value` can start.
+    fn requested(&mut self, value: &'a StepValue) -> Result<Vec<RequestedProgram>, StepFault> {
+        let branches = match value {
+            StepValue::Always(action) => {
+                let found = self.find_programs(programs_of(action)?)?;
+                let requested = found.into_iter().map(|(command, at)| RequestedProgram {
+                    command: command.clone(),
+                    file: Some(self.programs[at].requested()),
+                });
+                return Ok(requested.collect());
+            }
+            StepValue::If {
+                then, otherwise, ..
+            } => [Some(then), otherwise.as_ref()],
+        };
+        let mut out = Vec::new();
+        for branch in branches.into_iter().flatten() {
+            let Branch::Action(Action::Program(step)) = branch else {
+                continue;
+            };
+            for command in &step.commands {
+                let found = self.find_program(command).ok();
+                out.push(RequestedProgram {
+                    command: command.clone(),
+                    file: found.map(|at| self.programs[at].requested()),
+                });
+            }
+        }
+        Ok(out)
+    }
+
     /// The calls of `step` with their programs, each found and hashed at its first use, once
     /// the variables that it is handed are set.
     fn find_programs(&mut self, step: &'a ProgramStep) -> Result<Commands<'a>, StepFault> {
         let own = &self.call.environment;
-        let folders = own.iter().find(|(n, _)| n == "PATH");
-        let folders = folders.map_or(OsStr::new(""), |(_, x)| x);
         let mut out = Vec::with_capacity(step.commands.len());
         for command in &step.commands {
             let passed: Vec<OsString> = command.pass_env.iter().map(|n| (&**n).into()).collect();
@@ -347,26 +425,29 @@ impl<'a> Preparing<'_, 'a> {
                 program: command.program.to_string(),
                 unset,
             })?;
-            let found = self
-                .programs
-                .iter()
-                .position(|p| *p.name == *command.program);
-            if let Some(at) = found {
-                out.push((command, at));
-                continue;
-            }
-            let name = command.program.to_string();
-            let path = find(&name, folders, self.call.directory).map_err(|found| {
-                let name = name.clone();
-                StepFault::Program { name, found }
-            })?;
-            let text = path.to_string_lossy();
-            let read = read_file(&text, self.call.directory, &[], self.hashes, self.report);
-            let digest = read?.0.contents().digest;
-            out.push((command, self.programs.len()));
-            self.programs.push(FoundProgram { name, path, digest });
+            out.push((command, self.find_program(command)?));
         }
         Ok(out)
+    }
+
+    /// The position of the program of `command`, which is found and hashed at its first use.
+    fn find_program(&mut self, command: &Command) -> Result<usize, StepFault> {
+        let mut found = self.programs.iter();
+        if let Some(at) = found.position(|p| *p.name == *command.program) {
+            return Ok(at);
+        }
+        let folders = self.call.environment.iter().find(|(n, _)| n == "PATH");
+        let folders = folders.map_or(OsStr::new(""), |(_, x)| x);
+        let name = command.program.to_string();
+        let path = find(&name, folders, self.call.directory).map_err(|found| {
+            let name = name.clone();
+            StepFault::Program { name, found }
+        })?;
+        let text = path.to_string_lossy();
+        let read = read_file(&text, self.call.directory, &[], self.hashes, self.report);
+        let digest = read?.0.contents().digest;
+        self.programs.push(FoundProgram { name, path, digest });
+        Ok(self.programs.len() - 1)
     }
 
     /// The value and the plan of a step whose programs are `programs`.

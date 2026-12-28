@@ -5,11 +5,13 @@
 //! [`ConsentRecord`] of the place: the script, or the working folder of a prompt. A request
 //! whose every call the record allows asks nothing ([`ConsentRequest::is_allowed`]).
 //!
-//! A consent allows a start. It states nothing of what a program does.
+//! A consent allows a start. It states nothing of what a program does. The answer holds for the
+//! files whose hashes the request states: the run compares each again before its step, and
+//! refuses a program whose file then has another hash.
 
 use std::collections::HashSet;
 
-use crate::diagnostic::{Condition, Severity, StateKind, Suggestion};
+use crate::diagnostic::{Condition, Diagnostic, Kind, Severity, StateKind, Suggestion};
 use crate::identity::Digest;
 use crate::ir::Command;
 use crate::message::{group_digits, pluralize};
@@ -51,9 +53,17 @@ pub struct RequestedStep {
 pub struct RequestedProgram {
     /// The call, as the workflow declares it.
     pub command: Command,
-    /// The path of the program's file.
+    /// The program's file; `None` where this computer has no such program. Only a step below a
+    /// condition states it so, since a run may not take the step.
+    pub file: Option<RequestedFile>,
+}
+
+/// The file of a program that a step starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequestedFile {
+    /// Its path.
     pub path: String,
-    /// The hash of the file, which the run compares again before the step.
+    /// Its hash, which the run compares again before the step.
     pub hash: Digest,
 }
 
@@ -110,35 +120,37 @@ pub struct AllowedProgram {
 }
 
 impl AllowedProgram {
-    fn is_of(&self, command: &Command, path: &str) -> bool {
-        self.path == path && self.command == *command
+    fn is_of(&self, asked: &RequestedProgram) -> bool {
+        let path = asked.file.as_ref().map(|f| &f.path);
+        path == Some(&self.path) && self.command == asked.command
     }
 }
 
 impl ConsentRecord {
-    /// `(command, path) -> whether`: whether the user has allowed the call with the program's
-    /// file at `path`, in any workflow and step of the place.
-    pub fn allows(&self, command: &Command, path: &str) -> bool {
-        self.programs.iter().any(|p| p.is_of(command, path))
+    /// Whether the user has allowed the call with the program's file at its path, in any
+    /// workflow and step of the place.
+    pub fn allows(&self, asked: &RequestedProgram) -> bool {
+        self.programs.iter().any(|p| p.is_of(asked))
     }
 
     /// `(request, time) -> nothing`: takes in the user's yes to `request`. The calls of the
     /// request's workflows take the place of those that the record held for them, and those of
     /// the other workflows stay. A call that the record already allowed keeps the time of its
-    /// answer, since the question did not list it.
+    /// answer, since the question did not list it. A program that this computer lacks is left
+    /// out, and is asked about once it is there.
     pub fn allow(&mut self, request: &ConsentRequest, at: i64) {
         let of: HashSet<_> = request.workflows.iter().map(|w| &w.name).collect();
         let asked: Vec<AllowedProgram> = request
             .programs()
-            .map(|(w, s, p)| {
-                let earlier = self.programs.iter().find(|a| a.is_of(&p.command, &p.path));
-                AllowedProgram {
+            .filter_map(|(w, s, p)| {
+                let earlier = self.programs.iter().find(|a| a.is_of(p));
+                Some(AllowedProgram {
                     workflow: w.clone(),
                     step: s.clone(),
                     command: p.command.clone(),
-                    path: p.path.clone(),
+                    path: p.file.as_ref()?.path.clone(),
                     at: earlier.map_or(at, |a| a.at),
-                }
+                })
             })
             .collect();
         self.programs.retain(|p| !of.contains(&p.workflow));
@@ -155,43 +167,59 @@ impl ConsentRequest {
         })
     }
 
+    /// The programs that this computer has, which alone can start.
+    fn found(&self) -> impl Iterator<Item = &RequestedProgram> {
+        self.programs()
+            .map(|(_, _, p)| p)
+            .filter(|p| p.file.is_some())
+    }
+
+    /// Whether the request holds a program that can start.
+    pub fn has_programs(&self) -> bool {
+        self.found().next().is_some()
+    }
+
     /// Whether the record allows every call, so that r8 starts the programs without a question
     /// about them. A changed program with a kept result ([`ConsentRequest::changed`]) is a
-    /// question of its own.
+    /// question of its own, and a program that this computer lacks asks nothing.
     pub fn is_allowed(&self, record: &ConsentRecord) -> bool {
-        self.programs()
-            .all(|(_, _, p)| record.allows(&p.command, &p.path))
+        self.found().all(|p| record.allows(p))
     }
 
     /// `record -> time`: the time of the last answer that allowed a call of the request, in
     /// microseconds from 1970-01-01T00:00:00Z; `None` where the record does not allow every
-    /// call, and for a request without calls.
+    /// call, and for a request without a program that can start.
     pub fn allowed_at(&self, record: &ConsentRecord) -> Option<i64> {
         let at = |p: &RequestedProgram| {
-            let of = |a: &&AllowedProgram| a.is_of(&p.command, &p.path);
+            let of = |a: &&AllowedProgram| a.is_of(p);
             record.programs.iter().filter(of).map(|a| a.at).min()
         };
-        let times: Option<Vec<i64>> = self.programs().map(|(_, _, p)| at(p)).collect();
+        let times: Option<Vec<i64>> = self.found().map(at).collect();
         times?.into_iter().max()
     }
 
     /// `record -> calls`: the calls that the record does not allow, in order, each with the
     /// call that it replaces: one of the same program in the same step that the request lacks.
     /// A call without one is new. A recorded call that the request lacks is no difference by
-    /// itself.
+    /// itself. A program that this computer lacks stands among the calls of a question, and is
+    /// none by itself.
     pub fn difference<'a>(&'a self, record: &'a ConsentRecord) -> Vec<NotAllowed<'a>> {
         let mut taken = HashSet::new();
         let mut out = Vec::new();
+        if self.is_allowed(record) {
+            return out;
+        }
         for (workflow, step, asked) in self.programs() {
-            if record.allows(&asked.command, &asked.path) {
+            if record.allows(asked) {
                 continue;
             }
             let is_made = |p: &AllowedProgram| {
                 self.programs()
-                    .any(|(w, s, r)| w == workflow && s == step && p.is_of(&r.command, &r.path))
+                    .any(|(w, s, r)| w == workflow && s == step && p.is_of(r))
             };
             let before = record.programs.iter().enumerate().find(|(i, p)| {
-                (&p.workflow, &p.step) == (workflow, step)
+                asked.file.is_some()
+                    && (&p.workflow, &p.step) == (workflow, step)
                     && p.command.program == asked.command.program
                     && !taken.contains(i)
                     && !is_made(p)
@@ -216,7 +244,8 @@ impl ConsentRequest {
         if calls.is_empty() {
             return String::new();
         }
-        let (n, all) = (calls.len(), self.programs().count());
+        let n = calls.iter().filter(|c| c.asked.file.is_some()).count();
+        let all = self.found().count();
         let head = if n < all || calls.iter().any(|c| c.before.is_some()) {
             format!(
                 "{} of {} {} new, or changed since you allowed the programs here:",
@@ -273,6 +302,21 @@ pub fn reuse_text(s: &dyn Syntax) -> String {
     )
 }
 
+/// What stands after [`ConsentRequest::text()`], before the user's answer.
+pub const QUESTION: &str = "Start them? `yes` or `no`: ";
+
+/// `why -> message`: that an answer was not kept, so that a later run asks again. The programs
+/// start all the same.
+pub fn answer_not_kept(why: &str) -> Diagnostic {
+    let headline =
+        "The programs start, but r8 could not keep your answer, so it asks again at the next run.";
+    Diagnostic {
+        detail: Some(format!("  {}", escape_controls(why))),
+        ..Diagnostic::new("answer_not_kept", Kind::Operation, Severity::Info, headline)
+    }
+    .checked()
+}
+
 /// A call that a record does not allow.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NotAllowed<'a> {
@@ -298,17 +342,19 @@ fn lines(calls: &[NotAllowed], s: &dyn Syntax) -> String {
             out.push(format!("  {}", s.name(c.step.as_str())));
         }
         at = Some((c.workflow, c.step));
-        let mut push = |label: &str, command: &Command, path: &str| {
+        let mut push = |label: &str, command: &Command, path: Option<&str>| {
             out.push(format!("    {label}{}", command_line(command, s)));
             let indent = " ".repeat(label.len());
-            out.push(format!("      {indent}{}", escape_controls(path)));
+            let path = path.map_or("not found on this computer".into(), escape_controls);
+            out.push(format!("      {indent}{path}"));
         };
+        let now = c.asked.file.as_ref().map(|f| &*f.path);
         match c.before {
             Some(b) => {
-                push("before: ", &b.command, &b.path);
-                push("now:    ", &c.asked.command, &c.asked.path);
+                push("before: ", &b.command, Some(&b.path));
+                push("now:    ", &c.asked.command, now);
             }
-            None => push("", &c.asked.command, &c.asked.path),
+            None => push("", &c.asked.command, now),
         }
     }
     out.join("\n")
@@ -348,7 +394,8 @@ impl Condition for ProgramsNotAllowed<'_> {
         Severity::Error
     }
     fn headline(&self, s: &dyn Syntax) -> String {
-        let calls = self.request.difference(self.record);
+        let mut calls = self.request.difference(self.record);
+        calls.retain(|c| c.asked.file.is_some());
         let mut names: Vec<String> = Vec::new();
         for c in &calls {
             let name = s.name(c.workflow.name.as_str());
