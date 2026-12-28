@@ -741,8 +741,9 @@ pub fn encode_ansi(text: &Text, theme: &Theme, depth: ColorDepth) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HtmlStyle {
     /// A class per role and an inline style through the CSS variable of the
-    /// role, `style="color:var(--r8-bracket,#6CA3A0)"`, styled without a
-    /// stylesheet.
+    /// role, `style="color:#6CA3A0;color:var(--r8-bracket,#6CA3A0)"`, styled
+    /// without a stylesheet. The page takes the second color. JupyterLab removes
+    /// it from a notebook that is not trusted, where the first one stays.
     Inline,
     /// A class per role only, styled by the stylesheet of [`css`].
     Classes,
@@ -818,7 +819,9 @@ pub(crate) fn span_html(span: &Span, theme: &Theme, mode: HtmlStyle) -> String {
     let style = theme.style(span.role);
     let attr = match mode {
         HtmlStyle::Inline if !style.is_plain() => {
-            format!(" style=\"{}\"", css_declarations(span.role, style))
+            let plain = style.color.map(|c| format!("color:{};", c.hex()));
+            let plain = plain.unwrap_or_default();
+            format!(" style=\"{plain}{}\"", css_declarations(span.role, style))
         }
         _ => String::new(),
     };
@@ -1404,7 +1407,7 @@ mod tests {
         let inline = encode_html(&t, &Theme::rtemis(), HtmlStyle::Inline);
         assert_eq!(
             inline,
-            "<pre class=\"r8\" style=\"line-height:normal;white-space:pre;overflow-x:auto\"><span class=\"r8-line\" data-depth=\"0\"><span class=\"r8-bracket\" style=\"color:var(--r8-bracket,#6CA3A0)\">&lt;</span><span class=\"r8-user_text\">a&lt;b&amp;&quot;c</span></span></pre>"
+            "<pre class=\"r8\" style=\"line-height:normal;white-space:pre;overflow-x:auto\"><span class=\"r8-line\" data-depth=\"0\"><span class=\"r8-bracket\" style=\"color:#6CA3A0;color:var(--r8-bracket,#6CA3A0)\">&lt;</span><span class=\"r8-user_text\">a&lt;b&amp;&quot;c</span></span></pre>"
         );
         let classes = encode_html(&t, &Theme::rtemis(), HtmlStyle::Classes);
         assert!(classes.starts_with("<pre class=\"r8\"><span"));
