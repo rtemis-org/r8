@@ -415,6 +415,9 @@ descriptor where the file has one, and reads the value that it describes: its ty
 facts, and rules, the levels of each column of \code{\link[=type_factor_open]{type_factor_open()}}, and the
 zone of each column of \code{\link[=type_posixct_open]{type_posixct_open()}}. The value is \code{identical()} to the
 value written. The message of the read names the descriptor: \verb{Read visits.csv as labkit::Visits with the column types of visits.csv.r8h: 3 rows × 4 columns.}
+Where the session declares the type otherwise than the descriptor, the value is of the
+descriptor's declaration, as \code{\link[=r8read]{r8read()}} gives that of a \code{.r8d} file: the message states
+what differs, and \code{\link[=r8update]{r8update()}} converts the value. A damaged descriptor is refused.
 \code{descriptor} may also be the path of a \code{.r8h} file elsewhere, which the read takes for a file of
 any format.
 
@@ -422,7 +425,8 @@ A read by a descriptor takes the descriptor's reading of the cells: an option of
 read of the cells (\code{infer_types}, \code{na_strings}, \code{na_strings_in}, \code{na_quoted},
 \code{recode_in}, \code{limits}, \code{limits_in}, \code{categorical_text_max_levels},
 \code{categorical_integer_max_levels}, \code{keep_text_in}, \code{header}, \code{delimiter}, \code{encoding},
-and \code{time_zone}) is an error, and so is a \code{type} other than the descriptor's type. The
+and \code{time_zone}) is an error, also with its default value, unless that is \code{NULL}, which
+leaves the option out. A \code{type} other than the descriptor's type is an error too. The
 descriptor holds the rows, the names of the columns, in order, and a digest of each
 column's cells. Cells other than those it describes, after an edit of the file, are
 an error that names each column that differs, of class \code{r8_file_error}.

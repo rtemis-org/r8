@@ -236,6 +236,9 @@
 #' zone of each column of [type_posixct_open()]. The value is `identical()` to the
 #' value written. The message of the read names the descriptor: `Read visits.csv as
 #' labkit::Visits with the column types of visits.csv.r8h: 3 rows × 4 columns.`
+#' Where the session declares the type otherwise than the descriptor, the value is of the
+#' descriptor's declaration, as [r8read()] gives that of a `.r8d` file: the message states
+#' what differs, and [r8update()] converts the value. A damaged descriptor is refused.
 #' `descriptor` may also be the path of a `.r8h` file elsewhere, which the read takes for a file of
 #' any format.
 #'
@@ -243,7 +246,8 @@
 #' read of the cells (`infer_types`, `na_strings`, `na_strings_in`, `na_quoted`,
 #' `recode_in`, `limits`, `limits_in`, `categorical_text_max_levels`,
 #' `categorical_integer_max_levels`, `keep_text_in`, `header`, `delimiter`, `encoding`,
-#' and `time_zone`) is an error, and so is a `type` other than the descriptor's type. The
+#' and `time_zone`) is an error, also with its default value, unless that is `NULL`, which
+#' leaves the option out. A `type` other than the descriptor's type is an error too. The
 #' descriptor holds the rows, the names of the columns, in order, and a digest of each
 #' column's cells. Cells other than those it describes, after an edit of the file, are
 #' an error that names each column that differs, of class `r8_file_error`.
@@ -370,407 +374,84 @@ r8read_table <- function(
     .refuse_dots(...)
   }
   .Call(.r8_c_own_words, environment(), c("type", "filter"))
-  start <- proc.time()[["elapsed"]]
+  # What the call states of the cells, which a read by a descriptor refuses.
+  is_default <- c(
+    infer_types = missing(infer_types),
+    na_strings = missing(na_strings),
+    na_quoted = missing(na_quoted)
+  )
   columns <- check_choice(columns)
-  form <- file_format(file, format, delimiter, encoding, header)
-  place <- descriptor_place(file, form, descriptor)
-  opened <- open_parquet(file, form, columns, filter)
-  if (!is.null(opened)) {
-    on.exit(parquet_close(opened[["file"]]), add = TRUE)
+  if (!isTRUE(na_quoted) && !isFALSE(na_quoted)) {
+    na_quoted <- .argument_value(na_quoted, "na_quoted", type_logical())
   }
-  found <- find_descriptor(file, place, opened)
-  if (!is.null(found)) {
-    supplied <- !c(
-      infer_types = missing(infer_types),
-      na_strings = missing(na_strings),
-      na_strings_in = missing(na_strings_in),
-      na_quoted = missing(na_quoted),
-      recode_in = missing(recode_in),
-      limits = missing(limits),
-      limits_in = missing(limits_in),
-      categorical_text_max_levels = missing(categorical_text_max_levels),
-      categorical_integer_max_levels = missing(categorical_integer_max_levels),
-      keep_text_in = missing(keep_text_in),
-      header = missing(header),
-      delimiter = missing(delimiter),
-      encoding = missing(encoding),
-      time_zone = missing(time_zone)
-    )
-    if (any(supplied)) {
-      refused <- descriptor_argument(
-        mget(names(supplied)[supplied]),
-        file,
-        found[["named"]]
-      )
-      if (!is.null(refused)) {
-        r8_raise(refused)
+  form <- file_format(file, format, delimiter, encoding, header, na_quoted)
+  declared_columns(type)
+  given <- c(
+    cell_arguments(
+      infer_types,
+      na_strings,
+      na_strings_in,
+      recode_in,
+      limits,
+      limits_in,
+      categorical_text_max_levels,
+      categorical_integer_max_levels,
+      time_zone
+    ),
+    list(
+      columns = columns,
+      na_quoted = na_quoted,
+      keep_text_in = check_column_names(keep_text_in, "keep_text_in"),
+      format = form[["format"]],
+      header = header,
+      delimiter = delimiter,
+      encoding = if (!is.null(encoding)) form[["encoding"]],
+      descriptor = if (is.character(descriptor)) {
+        path.expand(descriptor)
+      } else {
+        descriptor
       }
-    }
-    return(read_by_descriptor(
-      file,
-      columns,
-      filter,
-      type,
-      form,
-      place,
-      found,
-      opened[["file"]],
-      start,
-      verbosity
-    ))
-  }
-  declared <- declared_columns(type)
-  read <- read_file(
-    file,
-    columns,
-    declared,
-    infer_types,
-    na_strings,
-    na_strings_in,
-    recode_in,
-    limits,
-    limits_in,
-    categorical_text_max_levels,
-    categorical_integer_max_levels,
-    format,
-    header,
-    delimiter,
-    encoding,
-    time_zone,
-    limit = 1000L,
-    profile = !is.null(type),
-    keep_text_in = keep_text_in,
-    na_quoted = na_quoted,
-    opened = opened[["file"]],
-    caller = "R8::read_table",
-    verbosity = verbosity,
-    filter = filter
-  )
-  file_expr <- deparse_or(substitute(file), "file")
-  failed <- read_failure(
-    file,
-    if (!is.null(type)) type_name(type),
-    read,
-    limits_factors(limits, "limits"),
-    NULL,
-    if (is.null(type)) {
-      c("infer_file", file_expr)
-    } else {
-      c("check_file", file_expr, deparse_or(substitute(type), "type"))
-    }
-  )
-  if (!is.null(failed)) {
-    # A report states what every cell of the file is.
-    report <- if (!is.null(type) && is.null(filter)) {
-      file_report(file, read, type, declared, 1000L)
-    }
-    r8_raise(failed, data = list(report = report))
-  }
-  inform_kept(read, verbosity)
-  nominal <- inherits(type, "r8_type")
-  out <- if (is.null(read[["rows_kept"]]) || is.null(type)) {
-    table_of_read(read, type, declared, verbosity, file)
-  } else {
-    withCallingHandlers(
-      table_of_read(read, type, declared, verbosity, file),
-      r8_value_error = function(e) kept_error(read, type, file)
     )
-  }
-  if (!is.null(read[["of"]])) {
-    out <- r8set(out, of = read[["of"]])
-  }
-  if (verbosity >= 1L) {
-    .message(
-      table_read_message(
-        file,
-        if (nominal) attr(type, "r8_name"),
-        read[["rows"]],
-        length(read[["columns"]]),
-        proc.time()[["elapsed"]] - start,
-        read[["inference"]]
-      ),
-      "R8::read_table"
-    )
-  }
-  out
-} # /r8read_table
-
-
-# %% table_of_read ----
-#' The table that a read of a file gives
-#'
-#' @param read What `read_file()` gives.
-#' @param type,verbosity,file As [r8read_table()] takes them.
-#' @param declared What `declared_columns()` gives.
-#'
-#' @return A value of `type`, or a [Raven]; signals `r8_value_error` for cells that `type`
-#'   refuses.
-#'
-#' @keywords internal
-#' @noRd
-table_of_read <- function(read, type, declared, verbosity, file) {
-  if (inherits(type, "r8_type")) {
-    return(do.call(type, read[["columns"]]))
-  }
-  out <- raven_of_read(
-    read[["columns"]],
-    declared[["types"]],
-    verbosity,
-    declared[["facts"]],
-    file
   )
-  if (is.null(type)) {
-    return(out)
-  }
-  # The table of the read has no name in the user's code.
-  res <- r8_check_object(out, exposed_columns(out), type, "")
-  if (!is.null(res)) {
-    raven_error(res, read[["columns"]], file)
-  }
-  out <- keep_type_rules(out, r8rules(type), verbosity)
-  unique_as_declared(out, declared, verbosity)
-} # /table_of_read
-
-
-# %% kept_error ----
-#' The refusal of the rows that a condition keeps, at their rows of the file
-#'
-#' The handler of the condition that the construction of the table signals, whose rows are
-#' those of the table.
-#'
-#' @param read,type,file As `table_of_read()` takes them.
-#'
-#' @return `NULL`, after which the condition handled goes on, where `type` refuses no cell;
-#'   otherwise signals `r8_value_error`.
-#'
-#' @keywords internal
-#' @noRd
-kept_error <- function(read, type, file) {
-  columns <- read[["columns"]]
-  res <- r8_check_object(columns, columns, type, "")
-  if (is.null(res)) {
-    return(NULL)
-  }
-  res[["errors"]] <- errors_of_file(res[["errors"]], read[["rows_kept"]])
-  if (inherits(type, "r8_type")) {
-    construct_error(res, type_name(type), "", inputs = columns, table = TRUE)
-  }
-  raven_error(res, columns, file)
-} # /kept_error
-
-
-# %% open_parquet ----
-#' Open a Parquet file for one read
-#'
-#' Parses the file's footer once: the read of the cells takes the open file, and
-#' the key `r8` gives the descriptor. The caller closes the file on exit with
-#' `parquet_close()`, which closes a file that a refusal leaves open.
-#'
-#' @param file Character: The file.
-#' @param form What `file_format()` gives.
-#' @param columns Optional character: The columns to read, as `check_choice()` gives
-#'   them.
-#' @param filter Optional [rule()]: The condition of the rows to read.
-#'
-#' @return `NULL` for a file of another format or a file that does not exist,
-#'   which the read refuses after the other arguments; otherwise a list: `file`,
-#'   the open file; and `key`, the text of the key `r8`, or `NULL`; signals
-#'   `r8_file_error` for a file that does not open, and `r8_value_error` for a
-#'   name in `columns` that is no column of the file.
-#'
-#' @keywords internal
-#' @noRd
-open_parquet <- function(file, form, columns = NULL, filter = NULL) {
-  path <- path.expand(file)
-  if (
-    !identical(form[["format"]], "parquet") ||
-      !file.exists(path) ||
-      dir.exists(path)
-  ) {
-    return(NULL)
-  }
-  opened <- parquet_open(path, file, columns, filter)
-  if (!is.null(opened[["refused"]])) {
-    read_outcome(opened)
-  }
-  opened
-} # /open_parquet
-
-
-# %% descriptor_place ----
-#' Where a read looks for the descriptor of its file
-#'
-#' The core decides the place (`table_descriptor_place()`), and
-#' `find_descriptor()` looks there.
-#'
-#' @param file Character: The file.
-#' @param form What `file_format()` gives.
-#' @param descriptor As [r8read_table()] takes it.
-#'
-#' @return What `table_descriptor_place()` gives; signals `r8_argument_error`
-#'   for a `descriptor` other than `TRUE`, `FALSE`, and one path.
-#'
-#' @keywords internal
-#' @noRd
-descriptor_place <- function(file, form, descriptor) {
-  place <- table_descriptor_place(
+  read <- read_table_value(
     path.expand(file),
-    form[["format"]],
-    descriptor
-  )
-  if (!is.null(place[["record"]])) {
-    r8_raise(place[["record"]])
-  }
-  place
-} # /descriptor_place
-
-
-# %% find_descriptor ----
-#' The descriptor that a read takes
-#'
-#' @param file Character: The file.
-#' @param place What `descriptor_place()` gives.
-#' @param opened What `open_parquet()` gives.
-#'
-#' @return `NULL` for a read of the cells alone, or a list: `bytes`, the raw
-#'   bytes or the base64 text of the descriptor; and `named`, the name of its
-#'   `.r8h` file, or `NULL` for the key `r8` of a Parquet file; signals
-#'   `r8_file_error` for a path given that is no file. A file that does not exist
-#'   has no descriptor, and its read refuses it after the other arguments.
-#'
-#' @keywords internal
-#' @noRd
-find_descriptor <- function(file, place, opened) {
-  path <- path.expand(file)
-  if (is.null(place) || !file.exists(path) || dir.exists(path)) {
-    return(NULL)
-  }
-  if (is.null(place[["path"]])) {
-    key <- opened[["key"]]
-    return(if (!is.null(key)) list(bytes = key, named = NULL))
-  }
-  r8h <- path.expand(place[["path"]])
-  if (!file.exists(r8h) || dir.exists(r8h)) {
-    if (place[["named"]]) {
-      io_fail(
-        "file_missing",
-        file = place[["path"]],
-        directory = dir.exists(r8h)
-      )
-    }
-    return(NULL)
-  }
-  list(bytes = readBin(r8h, "raw", file.size(r8h)), named = basename(r8h))
-} # /find_descriptor
-
-
-# %% read_by_descriptor ----
-#' Read a file by its descriptor
-#'
-#' Reads each column of the file as the descriptor declares it, with the texts
-#' `""` and `"NA"` of an unquoted cell of a CSV or TSV file and the nulls of a
-#' Parquet file as its missing cells, as [r8write_table()] writes them; then
-#' builds the value that the descriptor describes and checks its cells against
-#' the descriptor's digests (`.descriptor_value()`).
-#'
-#' @param file,columns,filter,type,verbosity As [r8read_table()] takes them.
-#' @param form What `file_format()` gives.
-#' @param place What `descriptor_place()` gives.
-#' @param found What `find_descriptor()` gives.
-#' @param opened Optional external pointer: The open Parquet file of
-#'   `open_parquet()`, which the read takes.
-#' @param start Numeric: The time at which the read starts, of `proc.time()`.
-#'
-#' @return The value; signals `r8_argument_error` and `r8_file_error`.
-#'
-#' @keywords internal
-#' @noRd
-read_by_descriptor <- function(
-  file,
-  columns,
-  filter,
-  type,
-  form,
-  place,
-  found,
-  opened,
-  start,
-  verbosity
-) {
-  label <- file
-  declared <- .descriptor_type(
-    found[["bytes"]],
-    label,
-    found = found[["named"]],
-    type = type
-  )
-  read <- read_file(
     file,
-    columns,
-    declared,
-    infer_types = "none",
-    na_strings = place[["na_strings"]],
-    na_strings_in = NULL,
-    recode_in = NULL,
-    limits = NULL,
-    limits_in = NULL,
-    categorical_text_max_levels = NULL,
-    categorical_integer_max_levels = NULL,
-    format = form[["format"]],
-    # What `r8write_table()` writes, so that the first lines decide nothing.
-    header = if (!identical(form[["format"]], "parquet")) TRUE,
-    delimiter = if (identical(form[["format"]], "csv")) ",",
-    encoding = NULL,
-    time_zone = NULL,
-    limit = place[["limit"]],
-    na_quoted = place[["na_quoted"]],
-    opened = opened,
-    caller = "R8::read_table",
-    verbosity = verbosity,
-    filter = filter
+    type,
+    given[!names(given) %in% names(is_default)[is_default]],
+    filter,
+    1000L,
+    c(
+      deparse_or(substitute(file), "file"),
+      if (!is.null(type)) deparse_or(substitute(type), "type")
+    ),
+    .memory_limit()
   )
-  # The descriptor's own check reports the cells that do not read.
-  failed <- read_failure(
-    label,
-    NULL,
-    read[c("rows", "columns", "lines")],
-    limits_factors(NULL, "limits"),
-    NULL,
-    character()
-  )
-  if (!is.null(failed)) {
-    r8_raise(failed)
+  if (inherits(read, "r8_problems")) {
+    nominal <- inherits(type, "r8_type")
+    construct_error(
+      read,
+      if (nominal) type_name(type) else "R8::Raven",
+      "",
+      table = TRUE,
+      flags = if (!nominal) "raven",
+      label = file,
+      attempt = "read"
+    )
   }
-  # The rules and the type that a read of some columns leaves, as `r8select()` does.
-  mode <- .Call(
-    .r8_c_enter,
-    verbosity,
-    FALSE, # explicit
-    FALSE, # reorder_levels
-    FALSE, # round_to_microsecond
-    FALSE, # convert_zones
-    FALSE, # remove_attributes
-    FALSE # drop_members
-  )
-  on.exit(.Call(.r8_c_leave, mode), add = TRUE)
-  res <- .descriptor_value(
-    declared[["descriptor"]],
-    read[["columns"]],
-    read[["rows"]],
-    label,
-    found = found[["named"]],
-    of_file = read[["of_file"]],
-    rows_of = read[["rows_of"]],
-    unread = unique(read[["unread"]][["column"]]),
-    seconds = proc.time()[["elapsed"]] - start
-  )
-  .Call(.r8_c_inform, verbosity)
-  inform_kept(read, verbosity)
+  if (!is.null(read[["refused"]])) {
+    # A report states what every cell of the file is.
+    report <- if (!is.null(read[["read"]])) {
+      cells <- read_outcome(read[["read"]], 0L)
+      file_report(file, cells, type, declared_columns(type), 1000L)
+    }
+    r8_raise(read[["record"]], data = list(report = report))
+  }
   if (verbosity >= 1L) {
-    .message(res[["message"]], "R8::read_table")
+    lapply(read[["notes"]], r8_raise)
+    .message(read[["message"]], "R8::read_table")
   }
-  res[["value"]]
-} # /read_by_descriptor
+  read[["value"]]
+} # /r8read_table
 
 
 # %% raven_of_read ----
@@ -825,42 +506,6 @@ raven_of_read <- function(
   }
   out
 } # /raven_of_read
-
-
-# %% keep_type_rules ----
-#' A raven of a read with the rules of its type
-#'
-#' [r8read_table()] checks the rules before; none is evaluated here. A rule that
-#' reads an optional column that the file lacks is left, with [r8to_raven()]'s
-#' message (`rules_dropped`).
-#'
-#' @param x A [Raven] that satisfies `rules`.
-#' @param rules List of [rule()]: The rules of the type.
-#' @param verbosity Integer: 0 writes no message.
-#'
-#' @return A [Raven].
-#'
-#' @keywords internal
-#' @noRd
-keep_type_rules <- function(x, rules, verbosity) {
-  if (length(rules) == 0L) {
-    return(x)
-  }
-  mode <- .Call(
-    .r8_c_enter,
-    verbosity,
-    FALSE, # explicit
-    FALSE, # reorder_levels
-    FALSE, # round_to_microsecond
-    FALSE, # convert_zones
-    FALSE, # remove_attributes
-    FALSE # drop_members
-  )
-  on.exit(.Call(.r8_c_leave, mode), add = TRUE)
-  out <- r8_raven_with_rules(x, as_rules(rules), "R8::read_table")
-  .Call(.r8_c_inform, verbosity)
-  out
-} # /keep_type_rules
 
 
 # %% r8check_file ----
@@ -1220,11 +865,9 @@ file_format <- function(
 #' @param limit Integer: The cells that do not read that each column lists.
 #' @param profile Logical: Whether the read describes each column for a report.
 #' @param keep_text_in,na_quoted,verbosity As [r8read_table()] takes them.
+#' @param filter Optional [rule()]: The condition of the rows to read.
 #' @param caller Character: The qualified name of the function that reads, such
 #'   as `"R8::read_table"`, which the messages of its memory name.
-#' @param opened Optional external pointer: The open Parquet file of
-#'   `open_parquet()`, which the read takes in place of opening `file`.
-#' @param filter Optional [rule()]: The condition of the rows to read.
 #'
 #' @return What `read_delimited()` or `read_parquet()` gives, with data frames; signals
 #'   `r8_argument_error` and `r8_file_error`.
@@ -1252,10 +895,9 @@ read_file <- function(
   profile = FALSE,
   keep_text_in = NULL,
   na_quoted = TRUE,
-  opened = NULL,
+  filter = NULL,
   caller = "R8::read_table",
-  verbosity = 1L,
-  filter = NULL
+  verbosity = 1L
 ) {
   keep_text_in <- check_column_names(keep_text_in, "keep_text_in")
   if (!isTRUE(na_quoted) && !isFALSE(na_quoted)) {
@@ -1280,7 +922,7 @@ read_file <- function(
   }
   res <- if (identical(form[["format"]], "parquet")) {
     read_parquet(
-      if (is.null(opened)) path else opened,
+      path,
       columns,
       filter,
       declared,
@@ -1444,25 +1086,6 @@ read_outcome <- function(res, verbosity = 1L) {
   }
   res
 } # /read_outcome
-
-
-# %% inform_kept ----
-#' The messages of the condition of a read
-#'
-#' @param read What `read_file()` gives.
-#' @param verbosity Integer: 0 writes no message; 1 signals the rows whose condition is
-#'   missing, and the rows that the condition kept.
-#'
-#' @return `NULL`, invisibly.
-#'
-#' @keywords internal
-#' @noRd
-inform_kept <- function(read, verbosity) {
-  if (verbosity >= 1L) {
-    lapply(read[["kept"]], r8_raise)
-  }
-  invisible(NULL)
-} # /inform_kept
 
 
 # %% limits_factors ----

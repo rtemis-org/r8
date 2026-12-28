@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 117 files of 1626 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 117 files of 1625 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -120,7 +120,7 @@ What each feature does, in 117 files of 1626 tests. The runtime has its own test
 | `test-817-texts.R` | The original texts of the cells that did not read as written: `keep_text_in`. | 7 |
 | `test-818-calls.R` | An error of a function of table files names the user's call of the function that refused, and the calls that a message writes read back with R's parser. | 3 |
 | `test-819-civil.R` | Date-times without an offset: civil date-times without `time_zone`, and the instants at which the clocks of its zone show them with it. | 5 |
-| `test-820-descriptor.R` | A table's descriptor: `r8write_table(descriptor = TRUE)` writes it under the key `r8` of a Parquet file and beside a CSV or TSV file, as `<file>.r8h`, and `r8read_table()` reads the value it describes, identical to the value written; cells other than those it describes, and an option of a read of the cells, are refused. | 13 |
+| `test-820-descriptor.R` | A table's descriptor: `r8write_table(descriptor = TRUE)` writes it under the key `r8` of a Parquet file and beside a CSV or TSV file, as `<file>.r8h`, and `r8read_table()` reads the value it describes, identical to the value written; cells other than those it describes, and an option of a read of the cells, are refused. | 12 |
 | `test-821-keyword-parameters.R` | Keyword-only parameters of the functions of table files. `test-180-keyword-parameters.R` checks every export of R8. | 1 |
 | `test-822-memory.R` | The memory of a read: each read states the memory it needs, from the file's size and metadata, from the rows that the line ends bound, and from the vectors of the result, and is refused with `read_memory` above the setting `memory_limit`; above half of it, the read signals `memory_share`. | 3 |
 | `test-823-read-filter.R` | `r8read_table(filter = )` reads the rows of a file where a rule is true: the value that r8filter() gives of the whole table, of a CSV and of a Parquet file. | 11 |
@@ -128,7 +128,7 @@ What each feature does, in 117 files of 1626 tests. The runtime has its own test
 
 ## Scenarios
 
-What happens to a user: 170 scenarios, of which 1 is open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
+What happens to a user: 172 scenarios, of which 1 is open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
 
 ### A. One session: a user declares a type again at the console
 
@@ -206,6 +206,7 @@ What happens to a user: 170 scenarios, of which 1 is open, since what R8 is to d
 | C12 | values of types that two files declare differently read and write again, whichever file was read first | A user reads two `.r8d` files written under two declarations of a package's enum, each holding its value in a `type_dyn()` field, while the session holds a third declaration, and writes each value again. | The second value is written under the declarations of the first file read, and its enum value is refused or written under the other declaration's variants. | Each value is made under the declarations of its own file, and writes again and reads back `identical()` to the value read. | one session |
 | C13 | a saved typed function checks its own declaration, or is refused | A user saves typed functions declared at the console, and reads them in a session that has not declared them, and then declares one of them with another bound. | The saved function checks its argument against the bound of the other declaration and runs its own body. | The saved functions register their declarations and run; after the other declaration, the saved function is refused. | installed packages |
 | C14 | a workflow of a script is saved and used by a colleague | An analyst declares a struct, a function, and a workflow in a script, and saves the workflow with saveRDS(). A colleague reads it in a new session, where nothing of the script is declared, and in one that declares the function in another way. | The workflow is a name without its declaration, or it replaces the function of the colleague's session. | In the new session the workflow brings the declarations that its steps reach. In the other, the colleague's function stays, and the first use names it. | installed packages |
+| C15 | a CSV or Parquet file written under an earlier declaration reads as a value made under it | A user writes a value of a table type with `r8write_table(descriptor = TRUE)`; the package then adds a column to the type, and the user reads the file. | The read is refused as a fault of `r8read_table()`, or a value without the new column passes as one of the new type. | The value is made under the declaration that the descriptor holds, as `r8read()` gives that of a `.r8d` file, and the message of the read says so: `r8update()` converts it where a value may lack the new column, and is refused where the new column is required. | one session |
 
 ### D. Two packages, both current: one uses the types of the other
 
@@ -329,4 +330,5 @@ What happens to a user: 170 scenarios, of which 1 is open, since what R8 is to d
 | F71 | a write through an index of rows that is NULL | A user writes cells through an index of rows that code computed and that found no row, so that it is NULL: `k <- NULL; x[k, "dose"] <- 0`. | The write takes the NULL index for a missing one and overwrites the column in every row. | NULL is the empty index, as `integer(0)` is and as in a data frame: the write changes no cell and gives the table as it was, and `x[NULL, ]` reads no row. | one session |
 | F72 | a typed parameter whose default names itself | A user's function passes a parameter whose default is its own name, `cols = cols`, to a parameter that names columns: `h <- function(x, cols = cols) r8select(x, cols); h(x)`. | The search for the hint of a column's name follows the parameter's promise to itself and never ends. | R raises its own error of a promise under evaluation, and the call ends. | one session |
 | F73 | a rule that nests too deep is an error | A user, or a program that writes rules, chains a test of one field into a rule of many levels: a call inside a call, or `\|\|` after `\|\|`. | The rule is accepted, and a document that holds it exceeds the nesting that a JSON reader takes, so the type's own document cannot be read. | A rule of 58 levels is declared. A rule of 59 is refused with `too_deep`, which states the bound and that the calls `` `&&`(...) ``, `` `\|\|`(...) ``, `` `+`(...) ``, and `` `*`(...) `` take any count of operands in one level. | one session |
+| F74 | a table file whose descriptor is damaged or empty is refused | A transfer changes a byte of a `.r8h` file, cuts it short, or leaves it empty, or a tool writes another text under the key `r8` of a Parquet file, and a user reads the table. | The read gives the cells under another declaration, or without their types and rules, and says nothing. | Every damaged byte, every cut, and an empty descriptor are refused with an error of the class `r8_file_error`; `descriptor = FALSE` reads the cells alone. | one session |
 
