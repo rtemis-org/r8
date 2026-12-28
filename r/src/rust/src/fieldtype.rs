@@ -76,7 +76,7 @@ fn numbers(x: SEXP, arg: &'static str) -> Built<Option<Vec<f64>>> {
 }
 
 /// A character vector without `NA`, or `NULL`.
-fn strings(x: SEXP, arg: &'static str) -> Built<Option<Vec<String>>> {
+pub(crate) fn strings(x: SEXP, arg: &'static str) -> Built<Option<Vec<String>>> {
     if is_null(x) {
         return Ok(None);
     }
@@ -526,6 +526,52 @@ fn r8_ft_character(pattern: Robj, values: Robj, na: Robj) -> Robj {
                 e,
             )
         },
+        |t| field_type_list(&t),
+    )
+}
+
+/// `type_file()`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_ft_file(format: Robj, secondary_files: Robj) -> Robj {
+    let built = (|| {
+        let f = string(unsafe { format.get() }, "format")?;
+        let e = strings(unsafe { secondary_files.get() }, "secondary_files")?;
+        build::file(f.as_deref(), e.unwrap_or_default())
+    })();
+    let given = [
+        Arg {
+            name: "format",
+            key: "string",
+            value: &format,
+        },
+        Arg {
+            name: "secondary_files",
+            key: "strings",
+            value: &secondary_files,
+        },
+    ];
+    built.map_or_else(
+        |e| constructor_refusal("R8::type_file", &given, e),
+        |t| field_type_list(&t),
+    )
+}
+
+/// `type_directory()`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_ft_directory(must_contain: Robj) -> Robj {
+    let built = strings(unsafe { must_contain.get() }, "must_contain")
+        .and_then(|paths| build::directory(paths.unwrap_or_default()));
+    let given = Arg {
+        name: "must_contain",
+        key: "strings",
+        value: &must_contain,
+    };
+    built.map_or_else(
+        |e| constructor_refusal("R8::type_directory", &[given], e),
         |t| field_type_list(&t),
     )
 }
@@ -1900,6 +1946,8 @@ extendr_module! {
     fn r8_field;
     fn r8_ft_double;
     fn r8_ft_character;
+    fn r8_ft_file;
+    fn r8_ft_directory;
     fn r8_ft_factor;
     fn r8_ft_factor_open;
     fn r8_ft_posixct;

@@ -25,6 +25,7 @@ mod diagnostic;
 mod errors;
 mod exports;
 mod fieldtype;
+mod file_value;
 mod format;
 mod guarantees;
 mod impls;
@@ -80,6 +81,7 @@ extendr_module! {
     use errors;
     use exports;
     use fieldtype;
+    use file_value;
     use format;
     use guarantees;
     use impls;
@@ -125,6 +127,7 @@ extendr_module! {
     use errors;
     use exports;
     use fieldtype;
+    use file_value;
     use format;
     use guarantees;
     use impls;

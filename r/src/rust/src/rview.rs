@@ -17,6 +17,8 @@ use std::ffi::CStr;
 use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 
 use crate::construct::mkchar;
+use std::sync::Arc;
+
 use extendr_api::SEXP;
 use extendr_ffi::{
     DATAPTR_OR_NULL, INTEGER, INTEGER_ELT, INTEGER_GET_REGION, LENGTH, LOGICAL_ELT,
@@ -34,10 +36,12 @@ use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::name_index::{found_cached, found_in_order, found_interned};
 use rtemis_r8::problem::{Problem, RSyntax, ValueForm, ValueKind, ValueRelation};
+use rtemis_r8::record::FileValue;
 use rtemis_r8::rules::{Shown, TypeLookup};
 use rtemis_r8::semi_structured::VectorItems;
 use rtemis_r8::table::host_form::Refused;
 pub(crate) use rtemis_r8::table::join::MAX_ROWS;
+use rtemis_r8::value::{OwnedDirectory, OwnedFile};
 
 // ------------------------------------------------------------- attributes
 
@@ -144,6 +148,11 @@ pub(crate) fn sym_r_version() -> SEXP {
 }
 pub(crate) fn sym_r8_name() -> SEXP {
     symbol!(c"r8_name")
+}
+/// The attribute of a file or of a directory that holds its record
+/// (`crate::file_value`).
+pub(crate) fn sym_r8_record() -> SEXP {
+    symbol!(c"r8_record")
 }
 pub(crate) fn sym_r8_storage() -> SEXP {
     symbol!(c"r8_storage")
@@ -776,8 +785,10 @@ fn r_kind(x: SEXP) -> String {
     if inherits(x, "POSIXct") {
         return "a POSIXct".to_string();
     }
-    if inherits(x, "r8_civil_datetime") {
-        return "an r8_civil_datetime".to_string();
+    for class in ["r8_civil_datetime", "r8_file", "r8_directory"] {
+        if inherits(x, class) {
+            return format!("an {class}");
+        }
     }
     match sexptype(x) {
         SEXPTYPE::LGLSXP => "a logical vector",
@@ -794,7 +805,7 @@ fn r_kind(x: SEXP) -> String {
 
 /// What `x` is ([`r_kind()`]), with the kind of column that its values are, where it
 /// is a column.
-fn r_found(x: SEXP) -> Shown {
+pub(crate) fn r_found(x: SEXP) -> Shown {
     match column_kind(x) {
         Some(kind) => Shown::values(kind, r_kind(x)),
         None => Shown::Kind(r_kind(x)),
@@ -822,6 +833,7 @@ fn allowed_attributes(ft: &FieldType) -> &'static [fn() -> SEXP] {
     match ft {
         FieldType::Date | FieldType::CivilDatetime => &[sym_class],
         FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => &[sym_class, sym_tzone],
+        FieldType::File { .. } | FieldType::Directory { .. } => &[sym_class, sym_r8_record],
         _ => &[],
     }
 }
@@ -1763,6 +1775,8 @@ impl<'a> Access<'a> for RView<'a> {
                 _ => return none(),
             },
             FieldType::Raw if t == SEXPTYPE::RAWSXP => &[],
+            FieldType::File { .. } if inherits(x, "r8_file") => allowed_attributes(ft),
+            FieldType::Directory { .. } if inherits(x, "r8_directory") => allowed_attributes(ft),
             FieldType::Vec { element, .. } => {
                 let inner = unwrap_option(element);
                 if inner.is_scalar() {
@@ -1856,6 +1870,20 @@ impl<'a> Access<'a> for RView<'a> {
             None => Cow::Owned(TableMetadata::empty(xlen(x))),
         };
         Some((q, meta))
+    }
+
+    fn file(self, ty: &FieldType) -> Read<Arc<OwnedFile>> {
+        match crate::file_value::of(self.sexp().unwrap_or(nil()), ty)? {
+            FileValue::File(x) => Ok(Arc::new(x)),
+            FileValue::Directory(_) => unreachable!(),
+        }
+    }
+
+    fn directory(self, ty: &FieldType) -> Read<Arc<OwnedDirectory>> {
+        match crate::file_value::of(self.sexp().unwrap_or(nil()), ty)? {
+            FileValue::Directory(x) => Ok(Arc::new(x)),
+            FileValue::File(_) => unreachable!(),
+        }
     }
 
     fn raw(self) -> Read<()> {

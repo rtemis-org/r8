@@ -1436,6 +1436,16 @@ r8_ft_double <- function(min, max, exclusive_min, exclusive_max, infinite, nan, 
 #' @noRd
 r8_ft_character <- function(pattern, values, na) .Call(wrap__r8_ft_character, pattern, values, na)
 
+#' `type_file()`.
+#' @keywords internal
+#' @noRd
+r8_ft_file <- function(format, secondary_files) .Call(wrap__r8_ft_file, format, secondary_files)
+
+#' `type_directory()`.
+#' @keywords internal
+#' @noRd
+r8_ft_directory <- function(must_contain) .Call(wrap__r8_ft_directory, must_contain)
+
 #' `type_factor()`: `levels` required, a factor's levels being part of its
 #' type; `NULL` is refused with `factor_levels_missing`, which names
 #' `type_factor_open()` and `type_character()`, and levels that are none or
@@ -1573,6 +1583,49 @@ r8_date_literals <- function(x, datetime) .Call(wrap__r8_date_literals, x, datet
 #' @keywords internal
 #' @noRd
 r8_rule_operators <- function() .Call(wrap__r8_rule_operators)
+
+#' The value of the file `path`, read with its secondary files.
+#'
+#' @param path Character: The path, expanded.
+#' @param label Character: The path as the call gave it.
+#' @param secondary_files Optional Character: The endings of the files beside it.
+#' @param console List: The facts of `progress_console()`.
+#' @return `list(value =, messages = <records>)`, or an object of class `r8_refused` or
+#'   `r8_problems`.
+#' @keywords internal
+#' @noRd
+r8_file <- function(path, label, secondary_files, console) .Call(wrap__r8_file, path, label, secondary_files, console)
+
+#' The value of the directory `path`, as [`r8_file()`] gives that of a file.
+#' @keywords internal
+#' @noRd
+r8_directory <- function(path, label, console) .Call(wrap__r8_directory, path, label, console)
+
+#' A member of a file or of a directory.
+#'
+#' @param x An `r8_file` or an `r8_directory`.
+#' @param name Character: The name of the member.
+#' @return The member, or an object of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_file_member <- function(x, name) .Call(wrap__r8_file_member, x, name)
+
+#' The text of a file or of a directory, as `print()` gives it, worded by the core.
+#'
+#' @param x An `r8_file` or an `r8_directory`.
+#' @return Character, or an object of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_file_text <- function(x) .Call(wrap__r8_file_text, x)
+
+#' The comparison of two files, or of two directories, by their contents.
+#'
+#' @param x,y Each an `r8_file` or an `r8_directory`.
+#' @param operator Character: `==` or `!=`; the core refuses every other one.
+#' @return Logical, or an object of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_files_compared <- function(x, y, operator) .Call(wrap__r8_files_compared, x, y, operator)
 
 #' `(x, type, deparsed) -> text`: the R source of an R value, on one line and
 #' cut at 60 characters: of a default of the field type `type`, the text that

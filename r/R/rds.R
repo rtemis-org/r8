@@ -152,20 +152,22 @@ r8read_rds <- function(file) {
 
 
 # %% check_path ----
-#' Check the path of a file
+#' Check the path of a file or of a directory
 #'
 #' @param file The path.
+#' @param arg Character: The argument that takes it.
+#' @param kind Character \{"file", "directory"\}: What the path names.
 #'
 #' @return `NULL`, invisibly.
 #'
 #' @keywords internal
 #' @noRd
-check_path <- function(file) {
+check_path <- function(file, arg = "file", kind = "file") {
   if (!is.character(file) || length(file) != 1L || is.na(file)) {
-    argument_value(file, "file", "string")
+    argument_value(file, arg, "string")
   }
   if (!nzchar(file)) {
-    r8_fail("path_empty", file = file)
+    r8_fail("path_empty", file = file, argument = arg, kind = kind)
   }
   invisible(NULL)
 } # /R8::check_path

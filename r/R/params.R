@@ -210,6 +210,8 @@ TYPE_CONSTRUCTORS <- c(
   "type_double",
   "type_character",
   "type_raw",
+  "type_file",
+  "type_directory",
   "type_date",
   "type_posixct",
   "type_posixct_open",

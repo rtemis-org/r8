@@ -60,6 +60,7 @@ Collate:
     'file_read.R'
     'file_report.R'
     'file_utils.R'
+    'file_value.R'
     'file_write.R'
     'format.R'
     'generate.R'

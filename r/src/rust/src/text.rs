@@ -512,6 +512,17 @@ fn infer_type(x: SEXP, column: bool) -> FieldType {
             ncol: None,
         };
     }
+    if inherits(x, "r8_file") {
+        return FieldType::File {
+            format: None,
+            secondary_files: Box::default(),
+        };
+    }
+    if inherits(x, "r8_directory") {
+        return FieldType::Directory {
+            must_contain: Box::default(),
+        };
+    }
     if inherits(x, "Date") || inherits(x, "POSIXct") || inherits(x, "r8_civil_datetime") {
         let ft = if inherits(x, "Date") {
             FieldType::Date

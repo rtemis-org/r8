@@ -24,12 +24,14 @@
 #'   [r8infer()], [r8set_types()], [limits()].
 #' - R8 data files, RDS, and JSON: [r8write()], [r8read()], [r8write_rds()],
 #'   [r8read_rds()], [r8to_json()], [r8from_json()], [r8to_json_schema()].
+#' - Files and directories as values: [r8file()], [r8directory()].
 #' - Declare types: [new_struct()], [new_enum()], [new_table_type()],
 #'   [field()], [column()], [variant()], [rule()].
 #' - Types of fields and columns: [type_logical()], [type_integer()],
 #'   [type_double()], [type_character()], [type_date()], [type_posixct()],
 #'   [type_posixct_open()], [type_civil_datetime()], [type_factor()],
-#'   [type_factor_open()], [type_position()], [type_raw()], [type_vec()],
+#'   [type_factor_open()], [type_position()], [type_raw()], [type_file()],
+#'   [type_directory()], [type_vec()],
 #'   [type_matrix()], [type_array()], [type_sparse_matrix()],
 #'   [type_btree_map()], [type_index_map()], [type_table()],
 #'   [type_semi_structured()], [type_dyn()], [type_subtype()],

@@ -339,7 +339,7 @@ impl Decoder<'_> {
             FieldType::SemiStructured => self.json(v),
             FieldType::HostClass { .. } => Ok(().into()),
             FieldType::File { .. } | FieldType::Directory { .. } => {
-                Err(fail(rtemis_r8::ir::no_file_value(ft).message()))
+                crate::file_value::of_document(v, ft)
             }
             FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => {
                 self.dense(v, element)
