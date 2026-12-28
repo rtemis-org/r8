@@ -174,3 +174,58 @@ r8> labs |> set({d: crp * @x})
 `d` cannot be computed: `[1, 2, 4]` must be a number, not a list of numbers. [expression_problems]
     labs |> set({d: crp * @x})
                     ^^^^^^^^
+r8> x |> mean() + 1
+3.3333333333333335
+r8> [x |> mean(), 1.0]
+[2.3333333333333335, 1.0]
+r8> if x |> mean() > 2 { x |> sum() } else { 0 }
+7
+r8> map(x, |v| v |> sqrt() * 2)
+[2.0, 2.8284271247461903, 4.0]
+r8> (x + 1) |> map(.x * 10) |> sum()
+100
+r8> x + 1 |> map(.x * 10)
+`|>` must have one value before it, not an operation. [pipeline_misplaced]
+    x + 1 |> map(.x * 10)
+    ^^^^^
+  Suggestion: (x + 1) |> map(.x * 10)
+r8> 1 + x |> mean()
+`|>` must have one value before it, not an operation. [pipeline_misplaced]
+    1 + x |> mean()
+    ^^^^^
+  Suggestion: (1 + x) |> mean();
+              1 + (x |> mean())
+r8> -x |> map(abs)
+`|>` must have one value before it, not an operation. [pipeline_misplaced]
+    -x |> map(abs)
+    ^^
+  Suggestion: (-x) |> map(abs);
+              -(x |> map(abs))
+r8> !x |> length()
+`|>` must have one value before it, not an operation. [pipeline_misplaced]
+    !x |> length()
+    ^^
+  Suggestion: write the operation in parentheses, as in `(x + 1) |> abs()`
+r8> x |> mean
+`mean` must have parentheses after it, as every function after `|>`. [pipe_without_call]
+    x |> mean
+         ^^^^
+  Suggestion: x |> mean()
+r8> x |> avg()
+`avg()` must be written `mean()`. [unknown_rule_function]
+    x |> avg()
+    ^^^^^^^^^^
+  Suggestion: write `mean(x)`
+r8> labs |> mean()
+`mean()` must have a column, not a table before `|>`. [pipeline_misplaced]
+    labs |> mean()
+            ^^^^
+  Suggestion: give it a column, as in `labs |> summarize({mean(crp)})`
+r8> labs |> summarize({crp |> mean(skip_missing = true)})
+<raven table> 1 row × 1 column
+┌───┬──────────┐
+│   │ crp_mean │
+│   │   double │
+├───┼──────────┤
+│ 1 │    15.96 │
+└───┴──────────┘

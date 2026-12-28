@@ -27,7 +27,7 @@
 18	host:r/src:wording
 21	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-27: a function of a calculation after |>
 1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
-1194	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-27: a function of a calculation after |>
+1188	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-27: a function of a calculation after |>
 0	host:rust/crates/rtemis-r8-web/src:codes
 0	host:rust/crates/rtemis-r8-web/src:descriptions
 0	host:rust/crates/rtemis-r8-web/src:raises
@@ -128,11 +128,11 @@
 2	r/src/rust_stored.c
 3	r/src/value.c
 12	r/src/view.c
-4	rust/crates/rtemis-r8-shell/src/arrays.rs  # raised 2026-12-27: a function of a calculation after |>
+2	rust/crates/rtemis-r8-shell/src/arrays.rs  # raised 2026-12-27: a function of a calculation after |>
 11	rust/crates/rtemis-r8-shell/src/banner.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 17	rust/crates/rtemis-r8-shell/src/browser.rs  # raised 2026-12-26: the chart in the browser and in a page
 5	rust/crates/rtemis-r8-shell/src/calculation.rs  # raised 2026-12-26: a bare name is a saved value outside a calculation on a table
-89	rust/crates/rtemis-r8-shell/src/call.rs  # raised 2026-12-27: read_table()'s filter in the shell
+88	rust/crates/rtemis-r8-shell/src/call.rs  # raised 2026-12-27: read_table()'s filter in the shell
 2	rust/crates/rtemis-r8-shell/src/channel.rs  # raised 2026-12-26: why no editor draws a chart
 16	rust/crates/rtemis-r8-shell/src/command.rs  # raised 2026-12-26: the commands :reset and :title
 11	rust/crates/rtemis-r8-shell/src/complete.rs  # raised 2026-12-27: read_table()'s filter in the shell
@@ -158,7 +158,7 @@
 20	rust/crates/rtemis-r8-shell/src/prompt.rs  # raised 2026-12-26: `:hash` and the question about a changed script
 2	rust/crates/rtemis-r8-shell/src/question.rs  # raised 2026-12-26: `:hash` and the question about a changed script
 34	rust/crates/rtemis-r8-shell/src/records.rs  # raised 2026-12-26: `:hash` and the question about a changed script
-172	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-27: a function of a calculation after |>
+168	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-27: a function of a calculation after |>
 13	rust/crates/rtemis-r8-shell/src/remove.rs  # raised 2026-12-26: remove()
 62	rust/crates/rtemis-r8-shell/src/script.rs  # raised 2026-12-26: the commands :reset and :title
 14	rust/crates/rtemis-r8-shell/src/scripts.rs  # raised 2026-12-25: the command r8 lint and its warnings
@@ -170,7 +170,7 @@
 2	rust/crates/rtemis-r8-shell/src/server/outline.rs  # raised 2026-12-25: the language server
 4	rust/crates/rtemis-r8-shell/src/server/writing.rs  # raised 2026-12-25: completion, hover, and the help of a call
 11	rust/crates/rtemis-r8-shell/src/session.rs  # raised 2026-12-26: the commands :reset and :title
-30	rust/crates/rtemis-r8-shell/src/syntax.rs  # raised 2026-12-27: arrays in the completion, the warnings, and the help topic Syntax
+31	rust/crates/rtemis-r8-shell/src/syntax.rs  # raised 2026-12-27: the form of a pipeline in the help
 6	rust/crates/rtemis-r8-shell/src/system.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 2	rust/crates/rtemis-r8-shell/src/table_server.rs  # raised 2026-12-26: the table of a file in a tab
 1	rust/crates/rtemis-r8-shell/src/tables.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count

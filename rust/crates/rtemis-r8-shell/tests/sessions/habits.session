@@ -432,10 +432,21 @@ An argument of this function must be given without a name; only `skip_missing = 
     labs |> summarize({m: mean(crp, name = true)})
                                     ^^^^^^^^^^^
 r8> labs |> set({z: crp |> max((1 + 1))})
-A pipeline of `|>` must be an argument of a function or a value of its own, not a part of a list, a record, or a calculation. [pipeline_misplaced]
-    labs |> set({z: crp |> max((1 + 1))})
-                    ^^^^^^^^^^^^^^^^^^^
-  Suggestion: labs |> set({z: max(crp, (1 + 1))})
+<raven table> 8 rows × 6 columns
+┌───┬───────────┬───────────┬────────────┬───────────┬───────────┬───────────┐
+│   │ id        │ site      │ visit      │       crp │       age │         z │
+│   │ character │ character │ date       │    double │   integer │    double │
+│   │           │           │            │ 1 missing │ 1 missing │ 8 missing │
+├───┼───────────┼───────────┼────────────┼───────────┼───────────┼───────────┤
+│ 1 │ p01       │ north     │ 2026-01-12 │       4.2 │        41 │   missing │
+│ 2 │ p02       │ south     │ 2026-01-13 │      18.5 │        63 │   missing │
+│ 3 │ p03       │ north     │ 2026-01-13 │   missing │        58 │   missing │
+│ 4 │ p04       │ east      │ 2026-01-15 │      27.1 │        70 │   missing │
+│ 5 │ p05       │ south     │ 2026-01-16 │       9.8 │   missing │   missing │
+│ 6 │ p06       │ north     │ 2026-01-19 │      33.4 │        66 │   missing │
+│ 7 │ p07       │ east      │ 2026-01-20 │       6.0 │        35 │   missing │
+│ 8 │ p08       │ south     │ 2026-01-21 │      12.7 │        52 │   missing │
+└───┴───────────┴───────────┴────────────┴───────────┴───────────┴───────────┘
 r8> labs |> summarize({z: any(crp)})
 `any()` must read a list, not the rows of a column. [argument_form]
     labs |> summarize({z: any(crp)})

@@ -283,7 +283,12 @@ fn a_fix_writes_the_corrected_line_in_its_place() {
             "labs |> nrow()",
             "labs |>\n  nrow()\n",
         ),
-        ("(labs |> nrow())", "|>", "labs |> nrow()", "labs |> nrow()"),
+        (
+            "x = [1.0]\nx |> mean",
+            "mean",
+            "x |> mean()",
+            "x = [1.0]\nx |> mean()",
+        ),
         ("my.table = 5", "my.table", "my_table = 5", "my_table = 5"),
         (
             "labs = $\nlabs.drop(id)",

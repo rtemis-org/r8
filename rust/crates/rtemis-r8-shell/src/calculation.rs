@@ -75,7 +75,14 @@ pub(crate) fn are_values(
     if let Some((name, at)) =
         (names.iter()).find(|(n, _)| matches!(session.get(n), Some(Value::Table(_))))
     {
-        return Err(refuse::table_in_calculation(name, *at));
+        // `mean(labs)` and `labs |> mean()` mean a column of the table.
+        let call = match (e, session.get(name)) {
+            (Some(e), Some(Value::Table(x))) if names.len() == 1 => session.with_column(x, |c| {
+                with_names(e.span(), &[(c.to_string(), *at)], run.text)
+            }),
+            _ => None,
+        };
+        return Err(refuse::table_in_calculation(name, *at, call.as_deref()));
     }
     if let Some((name, at)) = names.iter().find(|(n, _)| session.get(n).is_none()) {
         return Err(

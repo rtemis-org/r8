@@ -21,7 +21,6 @@ use crate::habits::{after_if, habit, windows_path};
 use crate::line_column;
 use crate::metadata::{invalid_fault, value_fault};
 use crate::parse::parse;
-use crate::tree::{Call, StatementKind, ValueKind};
 
 impl SyntaxError {
     /// The record of the refusal of `text`, the text that was read, in the
@@ -99,17 +98,6 @@ impl SyntaxError {
             // R's and other languages' access of a column, `labs$crp`.
             K::Expression(e) if text[e.span().start as usize..].starts_with('$') => {
                 (e.kind().code(), dollar())
-            }
-            K::Expression(e)
-                if matches!(
-                    e.kind(),
-                    P::Unexpected {
-                        expected: rtemis_r8_parser::Expected::ClosingParenthesis,
-                        found: TokenFound::Punctuation("|>")
-                    }
-                ) =>
-            {
-                (e.kind().code(), parenthesized())
             }
             K::Expression(e) if matches!(e.kind(), P::NameBackticksRequired { name } if matches!(&**name, "Inf" | "NaN")) =>
             {
@@ -317,21 +305,6 @@ fn edit(e: &SyntaxError, text: &str, at: Range<usize>) -> Option<(Range<usize>, 
         } => {
             return Some((spaces(at.start)..at.end, ":".into()));
         }
-        // The functions of a calculation take their value in parentheses.
-        K::PipelineMisplaced => {
-            let script = parse(held).ok()?;
-            let [s] = script.statements() else {
-                return None;
-            };
-            let StatementKind::Value(v) = s.kind() else {
-                return None;
-            };
-            let ValueKind::Pipeline { calls, .. } = v.kind() else {
-                return None;
-            };
-            let is_known = |c: &Call| is_expression_function(c.name().name());
-            calls.iter().all(is_known).then(|| v.call_form(held))?
-        }
         K::CallAsOperand { name } => {
             let start = at.start;
             return Some((start..start + name.len(), nearest_function(name)?.into()));
@@ -356,46 +329,11 @@ fn edit(e: &SyntaxError, text: &str, at: Range<usize>) -> Option<(Range<usize>, 
                 format!("{line} {held}\n  "),
             ));
         }
-        // `(labs |> filter(crp > 10))`, which takes no parentheses.
-        K::Expression(_) if held.starts_with("|>") => {
-            let open = unmatched(text[..at.start].char_indices().rev(), ')', '(')?;
-            let after = text[at.end..].char_indices();
-            let close = at.end + unmatched(after, '(', ')')?;
-            // `mean(x |> map(.x + 1))` calls the function on the value of the calls.
-            if text[..open].ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '`')) {
-                let held = &text[open + 1..close];
-                let ends = held.match_indices(',').map(|(i, _)| i);
-                let piped = ends.chain([held.len()]).find_map(|end| {
-                    let script = parse(&held[..end]).ok()?;
-                    let [s] = script.statements() else {
-                        return None;
-                    };
-                    let StatementKind::Value(v) = s.kind() else {
-                        return None;
-                    };
-                    let ValueKind::Pipeline { calls, .. } = v.kind() else {
-                        return None;
-                    };
-                    // `filter(crp > 10)` gives a table, which no calculation takes.
-                    let is_of_array = |c: &Call| {
-                        let at = c.span();
-                        let c_text = &held[at.start as usize..at.end as usize];
-                        match c.name().name() {
-                            "map" => true,
-                            "filter" => c_text.contains(".x") || c_text.contains('|'),
-                            name => is_expression_function(name),
-                        }
-                    };
-                    (calls.iter().all(is_of_array)).then(|| (end, v.call_form(held)))
-                });
-                let (end, new) = piped?;
-                return Some((open + 1..open + 1 + end, new));
-            }
-            return Some((open..close + 1, text[open + 1..close].trim().to_string()));
-        }
         K::Expression(e) => match e.kind() {
             P::LogicalOperatorIncomplete { op: Operator::And } => "&&".into(),
             P::LogicalOperatorIncomplete { .. } => "||".into(),
+            P::OperatorBeforePipe { .. } => format!("({held})"),
+            P::PipedNameWithoutCall { name } if !goes_on => format!("{name}()"),
             P::LeadingDigitMissing => format!("0{held}"),
             P::FractionDigitsMissing => format!("{held}0"),
             // A comparison with the missing value takes `is_missing()`.
@@ -424,21 +362,6 @@ fn edit(e: &SyntaxError, text: &str, at: Range<usize>) -> Option<(Range<usize>, 
         _ => return None,
     };
     Some((at, new))
-}
-
-/// The place of the first `end` of `chars` that no `start` before it matches.
-fn unmatched(chars: impl Iterator<Item = (usize, char)>, start: char, end: char) -> Option<usize> {
-    let mut depth = 0;
-    for (i, c) in chars {
-        if c == start {
-            depth += 1;
-        } else if c == end && depth == 0 {
-            return Some(i);
-        } else if c == end {
-            depth -= 1;
-        }
-    }
-    None
 }
 
 /// Whether `before` ends in an operator of comparison.
@@ -503,19 +426,6 @@ fn code(kind: &K) -> &'static str {
         K::EntryRepeated { .. } => "entry_repeated",
         K::TooDeep => "too_deep",
     }
-}
-
-/// `(labs |> filter(crp > 10))`: a pipeline in parentheses that are no call's.
-fn parenthesized() -> Fault {
-    must(
-        "parentheses that call no function",
-        "must hold",
-        phrase([
-            Part::Words("a calculation, not a pipeline of "),
-            Part::Token("|>"),
-            Part::Words(", which is written without parentheses"),
-        ]),
-    )
 }
 
 fn dollar() -> Fault {
