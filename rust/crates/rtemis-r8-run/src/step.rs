@@ -20,8 +20,8 @@ use rtemis_r8::problem::{Neutral, Syntax};
 use rtemis_r8::table::owned::{OwnedColumn, OwnedView, Settings};
 use rtemis_r8::validate::{Options, ValueError, check_argument_access};
 use rtemis_r8::value::workflow_run::{
-    ByName, Moment, Names, RecordedArgument, RecordedResult, RecordedValue, RunFailure, RunMachine,
-    StepRecord, StepStatus, not_written,
+    ByName, Moment, Names, ProgramChange, RecordedArgument, RecordedResult, RecordedValue,
+    RunFailure, RunMachine, StepRecord, StepStatus, not_written,
 };
 use rtemis_r8::value::{Cell, Refused, secondary_name};
 use rtemis_r8_io::records::FileState;
@@ -252,6 +252,8 @@ pub(crate) struct StepJob<'a> {
     /// The program of each command.
     pub programs: Vec<&'a FoundProgram>,
     pub identity: Option<StepIdentity>,
+    /// The programs that have changed since they gave the kept result of the step.
+    pub changed: Vec<ProgramChange>,
     /// The arguments as the record holds them.
     pub inputs: Vec<RecordedArgument>,
 }
@@ -276,6 +278,7 @@ pub(crate) fn blank(run: String, step: &Name, status: StepStatus) -> StepRecord 
         ended: None,
         elapsed: None,
         programs: Vec::new(),
+        changed_programs: Vec::new(),
         inputs: Vec::new(),
         written: Vec::new(),
         results: Vec::new(),
@@ -537,6 +540,7 @@ impl StepRunner<'_> {
         record.key = job.identity.map(|i| i.key.hex());
         record.started = Some(now());
         record.inputs = job.inputs.clone();
+        record.changed_programs = job.changed.clone();
         record.machine = Some(self.machine.clone());
         let end = self.attempt(job, &mut record, hashes);
         if let Err(failure) = &end {

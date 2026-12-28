@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rtemis_r8::compiled::Snapshot;
+use rtemis_r8::consent::OnCodeChange;
 use rtemis_r8::identity::workflow_digest;
 use rtemis_r8::ir::{IrDocument, WorkflowDef};
 use rtemis_r8::name::QualifiedName;
@@ -46,6 +47,7 @@ struct Folder {
     runs: PathBuf,
     docs: Arc<Snapshot>,
     def: WorkflowDef,
+    rerun_all: bool,
 }
 
 impl Folder {
@@ -65,6 +67,7 @@ impl Folder {
             def: doc.workflows.into_iter().next().expect("a workflow"),
             docs: Registry::new().snapshot(),
             runs: path.join("runs"),
+            rerun_all: false,
             path,
         };
         folder.write("reads.txt", "b\na\n");
@@ -101,30 +104,34 @@ impl Folder {
             directory: &self.path,
             environment: vec![("PATH".into(), path.into())],
             docs: self.docs.clone(),
+            rerun_all: self.rerun_all,
             zone: None,
         };
         prepare(call, &mut hashes, &mut |_| {}).expect("a plan")
     }
 
     fn start(&self, is_kept: bool) -> Run {
-        let consent = RunConsent {
-            by: ConsentSource::Answer,
-            at: Moment(1),
-        };
-        let hashes = Box::new(SessionHashes::default());
-        let run = self.prepare(is_kept).start(Some(consent), hashes);
-        run.expect("a run")
+        start(self.prepare(is_kept), None).expect("a run")
     }
 
     /// The states of the steps as the events give them, and the end.
     fn run(&self, is_kept: bool) -> (Vec<StepStatus>, Box<RunEnd>) {
+        self.end(self.start(is_kept))
+    }
+
+    /// The same for a run with the answer `answer` to a changed program.
+    fn answer(&self, answer: OnCodeChange) -> (Vec<StepStatus>, Box<RunEnd>) {
+        self.end(start(self.prepare(true), Some(answer)).expect("a run"))
+    }
+
+    fn end(&self, run: Run) -> (Vec<StepStatus>, Box<RunEnd>) {
         let mut states = Vec::new();
         let mut each = |event: &Event| {
             if let Event::StepEnded(record) = event {
                 states.push(record.status.clone());
             }
         };
-        let end = run_to_end(self.start(is_kept), &mut each, &mut || false);
+        let end = run_to_end(run, &mut each, &mut || false);
         assert_eq!(self.record(&end), end.record);
         (states, end)
     }
@@ -146,6 +153,15 @@ impl Drop for Folder {
     }
 }
 
+/// Starts `run`, whose programs the user has allowed.
+fn start(run: PreparedRun<'_>, answer: Option<OnCodeChange>) -> Result<Run, StartRefused> {
+    let consent = RunConsent {
+        by: ConsentSource::Answer,
+        at: Moment(1),
+    };
+    run.start(Some(consent), answer, Box::new(SessionHashes::default()))
+}
+
 fn text(value: &RunValue) -> String {
     let RunValue::One(Cell::File(x)) = value else {
         panic!("{value:?}");
@@ -161,7 +177,7 @@ fn failure(end: RunEnd) -> StepFailure {
     }
 }
 
-use StepStatus::{Aborted, Completed, Failed, Pending, Reused, Skipped};
+use StepStatus::{Aborted, Completed, Failed, Kept, Pending, Reused, Skipped};
 
 #[test]
 fn a_run_gives_the_value_of_its_last_step_and_a_whole_record() {
@@ -200,6 +216,100 @@ fn a_step_whose_inputs_are_those_of_an_earlier_run_takes_its_results() {
     assert_eq!(text(&end.result.expect("a value")), "2");
 }
 
+/// The names of the programs that the record of `step` states as changed.
+fn changed(step: &StepRecord) -> Vec<&str> {
+    let programs = step.changed_programs.iter();
+    assert!(programs.clone().all(|p| p.before != p.now));
+    programs.map(|p| &*p.name).collect()
+}
+
+#[test]
+fn a_changed_program_is_asked_about_before_the_run() {
+    let folder = Folder::new("changed");
+    let first = folder.run(true).1.record;
+    folder.program("sort_reads", &format!("{SORT}; :"));
+    let request = folder.prepare(true).request();
+    let [asked] = &*request.changed else {
+        panic!("{:?}", request.changed);
+    };
+    assert_eq!(
+        (&*asked.program, asked.step.as_str()),
+        ("sort_reads", "sorted")
+    );
+    assert_eq!(asked.before, first.steps[0].programs[0].hash);
+    assert_ne!(asked.before, asked.now);
+    assert_eq!(
+        (&asked.run, asked.elapsed),
+        (&first.name, first.steps[0].elapsed)
+    );
+    let refused = start(folder.prepare(true), None).expect_err("no answer");
+    assert!(matches!(refused.fault, StartFault::ChangeNotAnswered));
+
+    // The record of a run that kept a result states of which program it is not.
+    let (states, end) = folder.answer(OnCodeChange::Keep);
+    assert_eq!(states, [Kept, Reused, Completed]);
+    let kept = &end.record.steps[0];
+    assert_eq!(changed(kept), ["sort_reads"]);
+    assert_eq!(kept.reused_from.as_ref(), Some(&first.name));
+    assert_eq!(kept.results, first.steps[0].results);
+    // Nothing was made by the changed program, so that the next run asks again.
+    assert_eq!(folder.prepare(true).request().changed.len(), 1);
+
+    let (states, end) = folder.answer(OnCodeChange::Rerun);
+    assert_eq!(states, [Completed, Reused, Completed]);
+    assert_eq!(changed(&end.record.steps[0]), ["sort_reads"]);
+    assert_eq!(folder.run(true).0, [Reused, Reused, Completed]);
+    // The results of the program before it are still there.
+    folder.program("sort_reads", SORT);
+    let (states, end) = folder.run(true);
+    assert_eq!(states, [Reused, Reused, Completed]);
+    assert_eq!(end.record.steps[0].reused_from.as_ref(), Some(&first.name));
+}
+
+#[test]
+fn a_changed_program_that_is_found_in_the_run_takes_the_answer_or_runs() {
+    let folder = Folder::new("later");
+    folder.run(true);
+    folder.program("count", &format!("{COUNT}; :"));
+    // The first step runs, so that no question knows the key of the second one.
+    folder.write("reads.txt", "a\nb\n");
+    assert!(folder.prepare(true).request().changed.is_empty());
+    let (states, end) = folder.answer(OnCodeChange::Keep);
+    assert_eq!(states, [Completed, Kept, Completed]);
+    assert_eq!(changed(&end.record.steps[1]), ["count"]);
+    folder.write("reads.txt", "a\nb");
+    let (states, end) = folder.run(true);
+    assert_eq!(states, [Completed, Completed, Completed]);
+    assert_eq!(changed(&end.record.steps[1]), ["count"]);
+}
+
+#[test]
+fn a_program_that_changes_after_the_plan_ends_the_run_with_its_reason() {
+    let folder = Folder::new("replaced");
+    let run = folder.prepare(true);
+    folder.program("count", "echo 5");
+    let (states, end) = folder.end(start(run, None).expect("a run"));
+    assert_eq!(states, [Completed, Failed]);
+    let failure = end.record.steps[1].failure.as_ref().expect("a failure");
+    assert_eq!(failure.code, "program_changed");
+    assert_eq!(end.record.failure.as_ref(), Some(failure));
+}
+
+#[test]
+fn a_run_of_every_step_takes_no_earlier_result() {
+    let mut folder = Folder::new("rerun-all");
+    folder.run(true);
+    folder.program("sort_reads", &format!("{SORT}; :"));
+    folder.rerun_all = true;
+    assert!(folder.prepare(true).request().changed.is_empty());
+    let (states, end) = folder.run(true);
+    assert_eq!(states, [Completed, Completed, Completed]);
+    // Its results serve the next run.
+    folder.rerun_all = false;
+    let (_, next) = folder.run(true);
+    assert_eq!(next.record.steps[0].reused_from, Some(end.record.name));
+}
+
 #[test]
 fn a_step_that_fails_ends_the_run() {
     let folder = Folder::new("failed");
@@ -223,12 +333,7 @@ fn a_file_that_changes_after_the_run_has_begun_starts_no_program_that_reads_it()
     for name in ["reads.txt", "notes.txt"] {
         let run = folder.prepare(true);
         folder.write(name, "c\n");
-        let hashes = Box::new(SessionHashes::default());
-        let consent = RunConsent {
-            by: ConsentSource::Answer,
-            at: Moment(1),
-        };
-        let run = run.start(Some(consent), hashes).expect("a run");
+        let run = start(run, None).expect("a run");
         let end = run_to_end(run, &mut |_| {}, &mut || false);
         assert!(end.record.steps[0].programs.is_empty());
         let failure = failure(*end);
@@ -260,7 +365,7 @@ fn a_standard_input_that_changes_while_its_program_runs_fails_the_step() {
 fn a_run_with_programs_that_nobody_allowed_writes_nothing() {
     let folder = Folder::new("consent");
     let run = folder.prepare(true);
-    let refused = run.start(None, Box::new(SessionHashes::default()));
+    let refused = run.start(None, None, Box::new(SessionHashes::default()));
     assert!(matches!(
         refused,
         Err(StartRefused {

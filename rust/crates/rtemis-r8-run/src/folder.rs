@@ -24,6 +24,7 @@
 //! one of them. A folder is made once and never used again: a second run, or a second
 //! attempt at a step, takes a folder of its own, and a path in a record stays valid.
 
+use std::cmp::Reverse;
 use std::fs;
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, ErrorKind};
@@ -192,7 +193,23 @@ pub(crate) fn kept_step(
     programs: &str,
     docs: &Snapshot,
 ) -> Option<StepRecord> {
-    let at: StepPointer = read_record(&pointer(runs, key, programs), docs)?;
+    step_at(runs, &pointer(runs, key, programs), docs)
+}
+
+/// `(folder of runs, key, declarations) -> records`: the record of each step of this key that a
+/// pointer names, one for each version of its programs, the newest first.
+pub(crate) fn kept_steps(runs: &Path, key: &str, docs: &Snapshot) -> Vec<StepRecord> {
+    let pointers = fs::read_dir(runs.join("steps").join(key));
+    let paths = pointers.into_iter().flatten().flatten().map(|e| e.path());
+    let steps = paths.filter_map(|path| step_at(runs, &path, docs));
+    let mut steps: Vec<StepRecord> = steps.collect();
+    steps.sort_by_key(|s| Reverse(s.ended.as_ref().map(|t| t.0)));
+    steps
+}
+
+/// The record of the step that the pointer in the file `pointer` names.
+fn step_at(runs: &Path, pointer: &Path, docs: &Snapshot) -> Option<StepRecord> {
+    let at: StepPointer = read_record(pointer, docs)?;
     let folder = runs.join(&at.run).join(&at.folder);
     read_record(&StepFolder { path: folder }.record(), docs)
 }

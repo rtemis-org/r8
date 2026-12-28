@@ -513,7 +513,8 @@ choice! {
         Completed,
         /// The results are those of an earlier run with the same inputs.
         Reused,
-        /// A person or an agent kept the results that the record held.
+        /// The results are those of an earlier run whose program was another version, and the
+        /// user kept them.
         Kept,
         /// A program failed, or a result did not pass its check.
         Failed,
@@ -633,6 +634,20 @@ structure! {
 }
 
 structure! {
+    /// A program that is another version than the one that gave the kept result of a step.
+    ProgramChange {
+        /// The name by which the step calls the program.
+        name: String,
+        /// The absolute path of the program's file.
+        path: String,
+        /// The SHA-256 of the file that gave the kept result.
+        before: String,
+        /// The SHA-256 of the file as it was at the start of the run.
+        now: String,
+    }
+}
+
+structure! {
     /// An argument of a step or of a run. An argument of several values has a record for
     /// each.
     RecordedArgument {
@@ -737,6 +752,9 @@ structure! {
         elapsed: Option<f64> = with_na(seconds(), true),
         /// The programs, in the order of the pipe.
         programs: Vec<ProgramRecord>,
+        /// The programs that had changed since they gave the kept result of the step. The step
+        /// ran again for them, or its state is `Kept` and it took that result.
+        changed_programs: Vec<ProgramChange>,
         /// The arguments of the step.
         inputs: Vec<RecordedArgument>,
         /// The files of the results, as the programs left them.
@@ -845,6 +863,7 @@ pub(crate) fn declarations() -> Vec<TypeDef> {
         RecordedValue::declaration(),
         ProgramExit::declaration(),
         ProgramRecord::declaration(),
+        ProgramChange::declaration(),
         RecordedArgument::declaration(),
         RecordedResult::declaration(),
         WrittenFile::declaration(),

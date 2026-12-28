@@ -111,6 +111,12 @@ fn a_step(folder: &Path) -> StepRecord {
             program(ProgramExit::Signal { signal: 13 }),
             program(ProgramExit::Stopped),
         ],
+        changed_programs: vec![ProgramChange {
+            name: "samtools".into(),
+            path: "/opt/bin/samtools".into(),
+            before: Digest::of(b"before").to_string(),
+            now: Digest::of(b"now").to_string(),
+        }],
         inputs: vec![
             input("reads", Some("../inputs/1/a.bam"), from_step),
             input(

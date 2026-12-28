@@ -97,6 +97,7 @@ impl Folder {
             step,
             call: &call,
             identity: Some(identity(step, &call, &[program.digest], &environment)),
+            changed: Vec::new(),
             programs: vec![&program],
             inputs: recorded_arguments(step, &call, &values, &HashSet::new()),
         };

@@ -52,8 +52,8 @@ pub use find::{NotFound, find};
 pub use folder::{RunFolder, StepFolder, pointer};
 pub use inputs::{Input, LinkError, LinkedInputs, input_places};
 pub use prepare::{
-    FoundProgram, PrepareError, PreparedRun, PreparedStep, StepFault, StepIdentity, StepPlan,
-    WorkflowCall, prepare,
+    ChangedStep, FoundProgram, PrepareError, PreparedRun, PreparedStep, StepFault, StepIdentity,
+    StepPlan, WorkflowCall, prepare,
 };
 #[cfg(unix)]
 pub use record::{Called, ProcessState, process_state, this_machine, this_process};
