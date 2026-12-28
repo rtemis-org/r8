@@ -534,6 +534,107 @@ fn a_flowchart_without_steps_states_the_reason() {
     assert_eq!(chart, text);
 }
 
+/// A step of `raw`, a file: two programs in a pipe, with a variable.
+fn sorting(result: &str) -> String {
+    format!(
+        r#"{{"kind": "program", "stdin": ["raw"], "commands": [
+            {{"program": "gzip", "args": [{{"kind": "text", "text": "-d"}}]}},
+            {{"program": "samtools",
+              "args": [{{"kind": "text", "text": "sort"}}, {{"kind": "source", "path": ["raw"]}}],
+              "env": [{{"name": "THREADS", "value": {{"kind": "source", "path": ["n"]}}}}],
+              "pass_env": ["HF_TOKEN"]}}],
+            "result": {result}}}"#
+    )
+}
+
+/// The constant null, for a parameter of an option.
+const ASKED: &str = r#"{"kind": "constant", "constant": {"kind": "value",
+    "type": {"kind": "option", "inner": {"kind": "named", "name": "demo::Review"}}, "value": null}}"#;
+
+const RAW: &str = r#"{"name": "raw", "type": {"kind": "file"}},
+    {"name": "n", "type": {"kind": "integer"}}"#;
+
+/// A step of programs prints each call whole, what it reads with its type, and
+/// the type of its result.
+#[test]
+fn a_print_states_the_calls_of_programs() {
+    let bam = r#"{"kind": "written", "name": "a.bam", "type":
+        {"kind": "file", "format": "bam", "secondary_files": [".bai"]}}"#;
+    let steps = [("sorted", sorting(bam))];
+    let lines = printed(RAW, &steps, false);
+    let at = lines.iter().position(|l| l.contains("sorted <- ")).unwrap();
+    assert_eq!(
+        lines[at..at + 5],
+        [
+            "  sorted <- program(\"samtools\", list(\"sort\", raw), stdin = program(\"gzip\", c(\"-d\"), stdin = raw), result = output_file(\"a.bam\", secondary_files = c(\".bai\")), env = list(THREADS = n), pass_env = c(\"HF_TOKEN\"))",
+            "    stdin = raw  file",
+            "    raw          file",
+            "    THREADS = n  integer",
+            "    -> bam file with {\".bai\"}",
+        ]
+    );
+    let (def, r) = declared(RAW, &steps);
+    let docs = r.snapshot();
+    let text = |s: &dyn Syntax| {
+        super::steps(&name(), &def, &*docs, s)[0].source.text[0]
+            .text
+            .clone()
+    };
+    assert_eq!(
+        text(&crate::problem::R8Syntax),
+        "raw |> program(\"gzip\", \"-d\") |> program(\"samtools\", [\"sort\", raw], result = output_file(\"a.bam\", secondary_files = \".bai\"), env = {THREADS: n}, pass_env = \"HF_TOKEN\")"
+    );
+}
+
+/// The call of an output states the format that its name does not, and several
+/// results print by their names.
+#[test]
+fn a_print_states_each_output_as_its_call() {
+    let of = |result: &str| {
+        // The last step gives one value.
+        let last = call(
+            "function demo::report",
+            &[("n", &source(&["n"])), ("review", ASKED)],
+        );
+        let (def, r) = declared(RAW, &[("out", sorting(result)), ("last", last)]);
+        let docs = r.snapshot();
+        let step = &super::steps(&name(), &def, &*docs, &crate::problem::R8Syntax)[0];
+        let text = step.source.text[0].text.clone();
+        let (_, call) = text.split_once("[\"sort\", raw], ").unwrap();
+        let (call, _) = call.split_once(", env").unwrap();
+        (call.to_string(), step.returns.clone())
+    };
+    let both = |call: &str, returns: &str| (call.to_string(), returns.to_string());
+    let file =
+        |name: &str| format!(r#""name": "{name}", "type": {{"kind": "file", "format": "bam"}}"#);
+    assert_eq!(
+        of(&format!(r#"{{"kind": "printed", {}}}"#, file("a.dat"))),
+        both(
+            "stdout = output_file(\"a.dat\", format = \"bam\")",
+            "bam file"
+        )
+    );
+    let directory = r#""name": "index", "type": {"kind": "directory", "must_contain": ["i.json"]}"#;
+    assert_eq!(
+        of(&format!(r#"{{"kind": "written", {directory}}}"#)),
+        both(
+            "result = output_directory(\"index\", must_contain = \"i.json\")",
+            "directory with {\"i.json\"}"
+        )
+    );
+    let several = format!(
+        r#"{{"kind": "several", "outputs": [{{"label": "a", {}}}, {{"label": "b", {directory}}}]}}"#,
+        file("a.bam")
+    );
+    assert_eq!(
+        of(&several),
+        both(
+            "result = {a: output_file(\"a.bam\"), b: output_directory(\"index\", must_contain = \"i.json\")}",
+            "a: bam file, b: directory with {\"i.json\"}"
+        )
+    );
+}
+
 /// A column that an open table's type does not declare has any type, and the
 /// result of a function that no declaration gives has an unknown one.
 #[test]
