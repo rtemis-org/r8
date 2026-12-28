@@ -17,6 +17,7 @@ use rtemis_r8::table::owned::{
 use rtemis_r8::zone;
 
 use crate::csv::{Cell, Csv, Malformed};
+use crate::factors::{FactorNote, StatedLevels};
 use crate::kept::RowsKept;
 use crate::memory::{self as need, Layout};
 use crate::smart::{self, Decider, Places};
@@ -424,6 +425,46 @@ impl ColumnSpec {
     pub fn infer_texts(mut self, infer_texts: bool) -> Self {
         self.infer_texts = infer_texts;
         self
+    }
+
+    /// Whether the column takes the levels that a file states: its type is inferred, or an
+    /// open factor. One whose texts are read as numbers, by their limits or by `recode`,
+    /// does not.
+    #[cfg(feature = "parquet")]
+    pub(crate) fn takes_levels(&self) -> bool {
+        let is_open = matches!(
+            self.kind,
+            Kind::Infer | Kind::Smart | Kind::FactorOpen { .. }
+        );
+        let is_text = |(_, v): &(String, Scalar)| matches!(v, Scalar::Text(_));
+        is_open && self.limits_here.is_empty() && self.recode.iter().all(is_text)
+    }
+
+    /// The column as a factor of the levels `stated`, in their order, each that `recode` names
+    /// as the text that it is read as. An open factor that a type declares keeps its own
+    /// ordered flag.
+    fn with_levels(&self, stated: &StatedLevels) -> ColumnSpec {
+        let read_as = |level: &String| {
+            let recoded = self.recode.iter().find(|(from, _)| from == level);
+            match recoded {
+                Some((_, Scalar::Text(to))) => to.clone(),
+                _ => level.clone(),
+            }
+        };
+        let mut levels = stated.levels.clone();
+        if !self.recode.is_empty() {
+            let mut seen = HashSet::new();
+            levels = levels.iter().map(read_as).collect();
+            levels.retain(|l| seen.insert(l.clone()));
+        }
+        let ordered = match self.kind {
+            Kind::FactorOpen { ordered } => ordered,
+            _ => stated.is_ordered,
+        };
+        ColumnSpec {
+            kind: Kind::Factor { levels, ordered },
+            ..self.clone()
+        }
     }
 
     /// The factors of the limits that the column reads: each side of
@@ -1120,6 +1161,8 @@ pub struct ColumnsRead {
     /// The columns declared `sensitive` whose texts [`ColumnsRead::withhold()`]
     /// removed.
     pub sensitive: Vec<usize>,
+    /// What the read states of the columns that the file marks as factors, by column.
+    pub factors: Vec<(usize, FactorNote)>,
 }
 
 /// Why [`Csv::read()`], `Parquet::read()`, or [`read_stored()`] gives no columns.
@@ -2601,6 +2644,11 @@ pub(crate) trait StoredColumn {
     fn rows(&self) -> (impl Iterator<Item = u64>, bool) {
         (0.., true)
     }
+    /// The levels that the file states of the column, by which a column whose type leaves
+    /// them open is read ([`ColumnSpec::takes_levels()`]).
+    fn levels(&self) -> Option<&StatedLevels> {
+        None
+    }
 }
 
 /// A column of the caller of [`read_stored()`].
@@ -2671,6 +2719,9 @@ fn read_stored_column(
     out: &mut ColumnsRead,
 ) -> Result<(), ReadError> {
     let kind = stored.kind();
+    let stated = stored.levels().map(|levels| spec.with_levels(levels));
+    let is_stated = stated.is_some();
+    let spec = stated.as_ref().unwrap_or(spec);
     // A column of `"smart"` whose stored cells are texts has the kind that samples
     // of them decide; one of another stored type keeps its kind.
     let decision = match spec.kind {
@@ -2707,7 +2758,7 @@ fn read_stored_column(
         c.set_decided(sampled, fits, marked);
     }
     // A column that no type declares keeps a stored kind other than text.
-    c.kept = !spec.declared && kind != Kind::Text;
+    c.kept = !spec.declared && (is_stated || kind != Kind::Text);
     let pass = |c: &mut Reading<'_>, stops: bool| {
         let is_read = |row: u64| is_every_row || kept.is_none_or(|kept| kept.holds(row));
         for (row, s) in stored.rows().0.zip(stored.cells()) {

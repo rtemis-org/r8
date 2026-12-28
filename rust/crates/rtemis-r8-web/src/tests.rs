@@ -676,6 +676,37 @@ fn a_file_of_texts_opens_with_the_levels_of_its_factors() {
     );
 }
 
+/// The factors that a Parquet file marks have the file's levels in its order, those of no cell
+/// included, without levels in the call; levels in the call take their place.
+#[test]
+fn a_parquet_file_opens_with_its_own_levels() {
+    let fixtures = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../rtemis-r8-io/tests/fixtures"
+    );
+    let factor = |name: &str, levels: &[&str], is_ordered: bool| json!({"name": name, "levels": levels, "is_ordered": is_ordered});
+    for (writer, last) in [("arrow", "z"), ("pandas", "z"), ("polars", "c")] {
+        let file = format!("{fixtures}/factors_{writer}.parquet");
+        let mut host = Host::default();
+        let mut open = |levels: Json| {
+            let made = read(&host.open(&json!({"file": file, "levels": levels}).to_string()));
+            let number = made["table"].as_u64().expect("a table") as usize;
+            host.bind("t", number);
+            read(&host.levels("t"))["columns"].clone()
+        };
+        let stage = factor("stage", &["low", "mid", "high", "none"], true);
+        let of = |arm: Json| match writer {
+            "polars" => json!([arm, stage]),
+            _ => json!([stage, arm]),
+        };
+        let own = factor("arm", &["b", "a", last], false);
+        assert_eq!(open(json!({})), of(own), "{writer}");
+        let given = json!({"arm": {"levels": ["c", "a", "b"], "is_ordered": false}});
+        let given_arm = factor("arm", &["c", "a", "b"], false);
+        assert_eq!(open(given), of(given_arm), "{writer}");
+    }
+}
+
 /// The columns of a file that r8 does not read are listed with the reason, and `open()` with
 /// the others gives a table; with one of those it refuses, and lists it.
 #[test]

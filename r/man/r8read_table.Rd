@@ -202,10 +202,10 @@ A column of the file that the type does not declare is read, with
 \code{infer_types}, where the type is open, and is an error where it is not.
 
 A declared factor has the levels and the ordered flag of its type. A column of
-\code{\link[=type_factor_open]{type_factor_open()}} has the levels of its cells, in code-point order, and the
-ordered flag of its type; one whose cells are all missing reads as a factor of no
-levels, which admits no value, and is an error that names the column. A declared
-date-time column has the zone of its type, and \code{""} for an unset or an open zone,
+\code{\link[=type_factor_open]{type_factor_open()}} has the levels of its cells, in code-point order, or those that
+a Parquet file lists, in their order, and the ordered flag of its type; one whose
+cells are all missing reads as a factor of no levels, which admits no value, and is
+an error that names the column. A declared date-time column has the zone of its type, and \code{""} for an unset or an open zone,
 whatever \code{time_zone} is.
 A raven read with a \code{\link[=type_table]{type_table()}} stores the type of each declared column,
 and each column has the unit and the description that its \code{column()} states. It
@@ -321,6 +321,16 @@ decide, as a CSV column does, and one of fewer than 10 sampled cells the first
 type that every one of its texts has. Binary data (a raw BYTE_ARRAY), times of day
 (TIME), date-times in the old INT96 form, lists, and records
 are an error that names the column, and \code{columns} reads the others.
+
+A STRING column that arrow, pandas, or Polars wrote from a factor is a factor of the
+levels that the file lists, in their order and with those that no cell has. A message
+states the order of an ordered factor (\code{levels_of_file}). The column is text, which a
+message states (\code{read_as_text}), where the file does not list its levels, and where
+parts of the file list those of an ordered factor differently. With
+\code{infer_types = "none"} it is text. A type that declares the column decides its levels;
+one that turns the order of the levels of an ordered factor of the file is an error
+(\code{levels_reversed}). A text of \code{recode_in} renames its level, and joins it to a level
+that has the new name.
 
 With a type, a stored value is read where it is of the declared type exactly: a
 whole double as an integer, an integer within 2^53 as a double, a date-time at

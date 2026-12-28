@@ -428,3 +428,29 @@ A Windows path in a string must be written with `/` or `\\` in place of each `\`
     read_table(".\sites.csv")
                ^^^^^^^^^^^^^
   Suggestion: read_table("./sites.csv")
+r8> read_table("factors.parquet") |> sort(stage) |> filter(stage >= "mid")
+`factors.parquet`: `stage` is an ordered factor: "low" < "mid" < "high" < "none".
+1 of 4 rows was left out because `stage` is missing in it.
+  Suggestion: keep it with the condition `stage >= "mid" || is_missing(stage)`;
+              leave it out without this message with the condition `stage >= "mid" && !is_missing(stage)`
+<raven table> 2 rows × 3 columns
+┌───┬─────────┬──────────┬──────────┐
+│   │      id │ stage    │ arm      │
+│   │ integer │ ordered  │ factor   │
+│   │         │ 4 levels │ 3 levels │
+├───┼─────────┼──────────┼──────────┤
+│ 1 │       1 │ mid      │ b        │
+│ 2 │       3 │ high     │ b        │
+└───┴─────────┴──────────┴──────────┘
+r8> read_table("factors.parquet", infer_types = "none") |> sort(stage)
+<raven table> 4 rows × 3 columns
+┌───┬───────────┬───────────┬───────────┐
+│   │ id        │ stage     │ arm       │
+│   │ character │ character │ character │
+│   │           │ 1 missing │ 1 missing │
+├───┼───────────┼───────────┼───────────┤
+│ 1 │ 3         │ high      │ b         │
+│ 2 │ 4         │ low       │ missing   │
+│ 3 │ 1         │ mid       │ b         │
+│ 4 │ 2         │ missing   │ a         │
+└───┴───────────┴───────────┴───────────┘
