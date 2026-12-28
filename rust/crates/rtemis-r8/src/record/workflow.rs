@@ -127,22 +127,7 @@ fn w_program(w: &mut W, step: &ProgramStep) {
     if let Some(path) = stdin {
         w_strs(w, path.names());
     }
-    w.seq(commands, |w, command| {
-        let Command {
-            program,
-            args,
-            env,
-            pass_env,
-        } = command;
-        w.u8(Command::FLAGS);
-        w.str(program);
-        w.seq(args, w_program_argument);
-        w.seq(env, |w, (name, value)| {
-            w.str(name);
-            w_program_argument(w, value);
-        });
-        w_strs(w, pass_env);
-    });
+    w.seq(commands, w_command);
     match result {
         ProgramResult::Written(output) => {
             w.u8(0);
@@ -160,6 +145,23 @@ fn w_program(w: &mut W, step: &ProgramStep) {
             });
         }
     }
+}
+
+pub(super) fn w_command(w: &mut W, command: &Command) {
+    let Command {
+        program,
+        args,
+        env,
+        pass_env,
+    } = command;
+    w.u8(Command::FLAGS);
+    w.str(program);
+    w.seq(args, w_program_argument);
+    w.seq(env, |w, (name, value)| {
+        w.str(name);
+        w_program_argument(w, value);
+    });
+    w_strs(w, pass_env);
 }
 
 fn w_program_argument(w: &mut W, argument: &ProgramArgument) {
@@ -369,15 +371,7 @@ fn r_program(r: &mut R) -> Res<ProgramStep> {
     } else {
         None
     };
-    let commands = r.seq(5, |r| {
-        r.flags(Command::FLAGS, "command")?;
-        Ok(Command {
-            program: r.str()?.into(),
-            args: r.seq(2, r_program_argument)?,
-            env: r.seq(3, |r| Ok((r.str()?.into(), r_program_argument(r)?)))?,
-            pass_env: r.seq(1, |r| Ok(r.str()?.into()))?,
-        })
-    })?;
+    let commands = r.seq(5, r_command)?;
     let result = match r.u8()? {
         0 => ProgramResult::Written(r_output(r)?),
         1 => ProgramResult::Printed(r_output(r)?),
@@ -388,6 +382,16 @@ fn r_program(r: &mut R) -> Res<ProgramStep> {
         stdin,
         commands,
         result,
+    })
+}
+
+pub(super) fn r_command(r: &mut R) -> Res<Command> {
+    r.flags(Command::FLAGS, "command")?;
+    Ok(Command {
+        program: r.str()?.into(),
+        args: r.seq(2, r_program_argument)?,
+        env: r.seq(3, |r| Ok((r.str()?.into(), r_program_argument(r)?)))?,
+        pass_env: r.seq(1, |r| Ok(r.str()?.into()))?,
     })
 }
 

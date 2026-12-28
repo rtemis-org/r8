@@ -344,6 +344,12 @@ pub(crate) fn program_text(program: &ProgramStep, s: &dyn Syntax) -> String {
     parts.join(" |> ")
 }
 
+/// `(command, syntax) -> line`: the call of `program()` that starts `c`, without what it reads
+/// as its standard input and what its step gives. It holds every argument.
+pub(crate) fn command_line(c: &Command, s: &dyn Syntax) -> String {
+    s.call(&command(c, None, None, s))
+}
+
 /// The call of `program()` that starts `c`, which reads `stdin`, with the
 /// `result` of the step where `c` is its last program.
 fn command(

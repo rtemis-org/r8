@@ -132,6 +132,14 @@ impl WriteError {
             WriteError::Io(path.to_path_buf(), e.to_string())
         }
     }
+
+    /// The error of the file system that it holds, whose text is the reason alone.
+    pub fn into_io(self) -> io::Error {
+        io::Error::other(match self {
+            WriteError::Io(_, why) => why,
+            _ => NOT_A_FILE.to_string(),
+        })
+    }
 }
 
 /// Checks the targets of a write before it writes: each path names a file in
@@ -153,6 +161,42 @@ pub fn check(targets: &[&Path], overwrite: bool) -> Result<(), WriteError> {
     } else {
         Err(WriteError::Exists(existing))
     }
+}
+
+/// The folder of the data that r8 keeps for the user, outside every project: the one that
+/// `R8_DATA_DIR` names, or else `r8` in the user's folder of data, `LOCALAPPDATA` on Windows and
+/// `~/.local/share` elsewhere; `None` where the user has none.
+pub fn user_data() -> Option<PathBuf> {
+    let set = |name| std::env::var_os(name).filter(|v| !v.is_empty());
+    if let Some(named) = set("R8_DATA_DIR") {
+        return Some(named.into());
+    }
+    let data = match cfg!(windows) {
+        true => PathBuf::from(set("LOCALAPPDATA")?),
+        false => std::env::home_dir()
+            .filter(|h| !h.as_os_str().is_empty())?
+            .join(".local/share"),
+    };
+    Some(data.join("r8"))
+}
+
+/// Makes the folder `path`, and those above it, for the user alone to read on Unix. A folder
+/// that exists keeps its permissions.
+pub fn make_private_folder(path: &Path) -> io::Result<()> {
+    let mut folder = std::fs::DirBuilder::new();
+    folder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut folder, 0o700);
+    folder.create(path)
+}
+
+/// Gives the file, on Unix, to the user alone to read and to write.
+pub fn make_private(file: &File) -> io::Result<()> {
+    #[cfg(unix)]
+    file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+    #[cfg(not(unix))]
+    let _ = file;
+    Ok(())
 }
 
 /// The new file of a write in the directory of its target,

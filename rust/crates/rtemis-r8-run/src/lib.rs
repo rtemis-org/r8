@@ -6,10 +6,13 @@
 //!
 //! [`RunFolder`] makes the folders of a run and of its steps, in which the programs work.
 //!
-//! The crate starts processes, makes those folders, and decides nothing else. Which
+//! [`ConsentStore`] keeps the programs that the user has allowed at each place.
+//!
+//! The crate starts processes, makes those folders, keeps those answers, and decides nothing else. Which
 //! programs a step calls, whether they may start, and what a record holds of them, its
 //! caller decides. A failure is typed, with its facts and without words.
 
+mod consent;
 mod environment;
 mod find;
 mod folder;
@@ -19,6 +22,7 @@ mod signals;
 #[cfg(unix)]
 mod system;
 
+pub use consent::ConsentStore;
 pub use environment::{Environment, UnsetVariable, is_library_path};
 pub use find::{NotFound, find};
 pub use folder::{RunFolder, StepFolder};
