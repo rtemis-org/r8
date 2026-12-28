@@ -190,7 +190,10 @@ test_that("the classes mode marks spans by class, styled by r8css()", {
     class = "r8_error_value_problems_argument"
   )
   css <- r8css()
-  expect_match(css, "^pre\\.r8 \\{ line-height:normal;white-space:pre;overflow-x:auto \\}\n")
+  expect_match(
+    css,
+    "^pre\\.r8 \\{ line-height:normal;white-space:pre;overflow-x:auto \\}\n"
+  )
   expect_match(
     css,
     ".r8 .r8-bracket { color:var(--r8-bracket,#6CA3A0) }",
