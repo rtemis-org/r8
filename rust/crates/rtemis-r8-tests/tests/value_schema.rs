@@ -61,6 +61,10 @@ const NOT_VALUES: &[&str] = &[
 /// types outside the lookup) are R8's validation alone, as is every error
 /// inside a `dyn()` field, whose implementors an open schema does not list.
 const STRUCTURAL: &[&str] = &[
+    "file_document_invalid",
+    "file_format_differs",
+    "secondary_file_missing",
+    "directory_entry_missing",
     "type_mismatch",
     "missing_field",
     "unknown_field",

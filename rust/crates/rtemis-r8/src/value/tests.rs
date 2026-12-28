@@ -60,6 +60,9 @@ fn docs(limit: i32) -> Snapshot {
                 {"kind": "btree_map", "value": {"kind": "file"}}
             ))},
         ]},
+        {"kind": "struct", "name": "Run", "version": 1, "fields": [
+            {"name": "out", "type": {"kind": "directory", "must_contain": ["quant.sf"]}},
+        ]},
         {"kind": "table", "name": "Visits", "version": 1, "columns": [
             {"name": "mean sbp", "type": {"kind": "integer"}},
         ]},
@@ -526,7 +529,13 @@ fn read(name: &str, text: &str, is_indexed: bool) -> OwnedFile {
     let beside = is_indexed.then(|| (".bai".into(), contents(&format!("{name}.bai"), "index")));
     let path = Some(format!("/data/{name}").into());
     let beside = Vec::from_iter(beside);
-    OwnedFile::new(contents(name, text), path, Some("bam".into()), beside).unwrap()
+    OwnedFile::new(
+        contents(name, text),
+        path,
+        Some(crate::file_format::FileFormat::Bam),
+        beside,
+    )
+    .unwrap()
 }
 
 fn held(x: OwnedFile) -> Cell {
@@ -695,4 +704,71 @@ fn a_file_prints_its_name_and_its_size() {
     let shown = x.layout(&LayoutOptions::default()).to_string();
     assert!(shown.contains("file s1.bam (8 B)"), "{shown}");
     assert!(!shown.contains("/data"), "{shown}");
+}
+
+/// The directory `name`, of a directory `logs` and of the files `of`, each its path and its
+/// contents.
+fn directory(name: &str, of: &[(&str, &str)]) -> Cell {
+    let entries = of.iter().map(|(path, text)| {
+        let entry = DirectoryEntry::File {
+            digest: crate::identity::Digest::of(text.as_bytes()),
+            size: text.len() as u64,
+        };
+        ((*path).into(), entry)
+    });
+    let logs = [("logs".into(), DirectoryEntry::Directory)];
+    let path = Some(format!("/data/{name}").into());
+    let x = OwnedDirectory::new(name.into(), path, entries.chain(logs).collect());
+    Cell::Directory(Arc::new(x.unwrap()))
+}
+
+/// A directory is known by its entries, at construction, at a write, in equality, and in
+/// the hash.
+#[test]
+fn a_directory_is_known_by_its_entries() {
+    let docs = docs(10);
+    let of = |name: &str, text: &str| {
+        let cells = vec![directory(name, &[("quant.sf", text), ("logs/a", "a")])];
+        make("t::Run", cells, &docs).unwrap().0
+    };
+    let (x, renamed, other) = (of("run", "q"), of("run2", "q"), of("run", "r"));
+    let hash = |x: &OwnedValue, file_names: bool| {
+        let options = crate::hash::HashOptions {
+            file_names,
+            ..Default::default()
+        };
+        let name = x.value_type().name();
+        crate::hash::content_hash(OwnedView::of_value(x), name, &docs, &options).unwrap()
+    };
+    assert_eq!(x, renamed);
+    assert_eq!(hash(&x, false), hash(&renamed, false));
+    assert_ne!(hash(&x, true), hash(&renamed, true));
+    assert_ne!(x, other);
+    assert_ne!(hash(&x, false), hash(&other, false));
+    let in_process = |x: &OwnedValue| {
+        let mut h = std::hash::DefaultHasher::new();
+        hash_cells(x.cells(), &mut h);
+        std::hash::Hasher::finish(&h)
+    };
+    assert!(equal_cells(x.cells(), renamed.cells()));
+    assert_eq!(in_process(&x), in_process(&renamed));
+
+    for (cell, code) in [
+        (directory("run", &[]), "directory_entry_missing"),
+        (held(read("s1.bam", "a", false)), "type_mismatch"),
+        (Cell::Text("run".into()), "type_mismatch"),
+        (Cell::Absent, "missing_value"),
+    ] {
+        assert_eq!(codes(make("t::Run", vec![cell.clone()], &docs)), [code]);
+        let written = x.with_fields(vec![(0, cell.clone())], &docs, Options::default());
+        assert_eq!(codes(written), [code], "{cell:?}");
+    }
+    let shown = x.layout(&LayoutOptions::default()).to_string();
+    assert!(shown.contains("directory run (2 files, 2 B)"), "{shown}");
+    let again = Cell::of_named(
+        OwnedView::of_value(&x),
+        x.value_type().name(),
+        &Within::session(&docs),
+    );
+    assert!(matches!(again.unwrap(), Cell::Value(y) if y == x));
 }

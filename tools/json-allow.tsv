@@ -8,6 +8,7 @@ document	r/src/rust/src/corpus.rs  # the suites and the IR documents of the conf
 document	rust/crates/rtemis-r8/src/call.rs  # call documents, and the JSON Schema of a function's arguments, which MCP reads
 document	rust/crates/rtemis-r8/src/canonical.rs  # the value documents of r8to_json() and r8from_json(), and RFC 8785 text
 document	rust/crates/rtemis-r8/src/emit.rs  # the JSON form of a value in a value document
+document	rust/crates/rtemis-r8/src/file_value/document.rs  # the document and the JSON Schema of a file and of a directory
 document	rust/crates/rtemis-r8/src/ir/document.rs  # IR documents, which r8to_json() writes and the corpus holds
 document	rust/crates/rtemis-r8/src/ir/json.rs  # IR documents, which r8to_json() writes and the corpus holds
 document	rust/crates/rtemis-r8/src/ir/json/forms.rs  # the members of an IR document, and their JSON Schema

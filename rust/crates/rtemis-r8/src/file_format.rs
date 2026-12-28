@@ -1,40 +1,97 @@
 //! The format of a file, from its first bytes or from the ending of its name.
 //!
-//! The first bytes state the formats of [`is_read_from_contents()`], also where the
+//! The first bytes state the formats of [`FileFormat`], also where the
 //! name states another. The name states every other format, such as `fastq`. The core
 //! reads no file: the reader gives the bytes ([`format_of()`]).
 
-use crate::ir::files::known_format;
+use crate::ir::files::{format_of_name, known_format};
 
 /// The number of first bytes that [`format_of()`] reads at most: a block of BGZF, whole
 /// or decompressed.
 pub const HEAD: usize = 1 << 16;
 
-/// The formats that the first bytes state. `gz` is a gzip stream of any contents, and
-/// `zip` a ZIP archive of any.
-const FROM_CONTENTS: [&str; 13] = [
-    "bam", "bcf", "csi", "tbi", "cram", "bai", "vcf", "vcf.gz", "parquet", "hdf5", "r8d", "gz",
-    "zip",
-];
+/// A format that the first bytes of a file state. [`FileFormat::Gz`] is a gzip stream of
+/// any contents, and [`FileFormat::Zip`] a ZIP archive of any.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[allow(missing_docs)]
+pub enum FileFormat {
+    Bam,
+    Bcf,
+    Csi,
+    Tbi,
+    Cram,
+    Bai,
+    Vcf,
+    VcfGz,
+    Parquet,
+    Hdf5,
+    R8d,
+    Gz,
+    Zip,
+}
+
+impl FileFormat {
+    /// Every format. A `.r8d` file holds a format by its position here, from 1.
+    pub const ALL: [FileFormat; 13] = [
+        FileFormat::Bam,
+        FileFormat::Bcf,
+        FileFormat::Csi,
+        FileFormat::Tbi,
+        FileFormat::Cram,
+        FileFormat::Bai,
+        FileFormat::Vcf,
+        FileFormat::VcfGz,
+        FileFormat::Parquet,
+        FileFormat::Hdf5,
+        FileFormat::R8d,
+        FileFormat::Gz,
+        FileFormat::Zip,
+    ];
+
+    /// The name of the format in a type, such as `vcf.gz`.
+    pub fn name(self) -> &'static str {
+        match self {
+            FileFormat::Bam => "bam",
+            FileFormat::Bcf => "bcf",
+            FileFormat::Csi => "csi",
+            FileFormat::Tbi => "tbi",
+            FileFormat::Cram => "cram",
+            FileFormat::Bai => "bai",
+            FileFormat::Vcf => "vcf",
+            FileFormat::VcfGz => "vcf.gz",
+            FileFormat::Parquet => "parquet",
+            FileFormat::Hdf5 => "hdf5",
+            FileFormat::R8d => "r8d",
+            FileFormat::Gz => "gz",
+            FileFormat::Zip => "zip",
+        }
+    }
+
+    /// The format of the name `name`; `None` for a format that the first bytes do not
+    /// state, such as `fastq`.
+    pub fn of_name(name: &str) -> Option<FileFormat> {
+        FileFormat::ALL.into_iter().find(|f| f.name() == name)
+    }
+}
 
 /// The formats whose files begin with fixed bytes.
-const FIRST: [(&[u8], &str); 7] = [
-    (b"CRAM", "cram"),
-    (b"BAI\x01", "bai"),
-    (VCF, "vcf"),
-    (b"PAR1", "parquet"),
-    (HDF5, "hdf5"),
-    (b"PK\x03\x04", "zip"),
-    (&crate::r8d::MAGIC, "r8d"),
+const FIRST: [(&[u8], FileFormat); 7] = [
+    (b"CRAM", FileFormat::Cram),
+    (b"BAI\x01", FileFormat::Bai),
+    (VCF, FileFormat::Vcf),
+    (b"PAR1", FileFormat::Parquet),
+    (HDF5, FileFormat::Hdf5),
+    (b"PK\x03\x04", FileFormat::Zip),
+    (&crate::r8d::MAGIC, FileFormat::R8d),
 ];
 
 /// The formats whose files are BGZF, by the first bytes of the decompressed contents.
-const IN_BGZF: [(&[u8], &str); 5] = [
-    (b"BAM\x01", "bam"),
-    (b"BCF\x02", "bcf"),
-    (b"CSI\x01", "csi"),
-    (b"TBI\x01", "tbi"),
-    (VCF, "vcf.gz"),
+const IN_BGZF: [(&[u8], FileFormat); 5] = [
+    (b"BAM\x01", FileFormat::Bam),
+    (b"BCF\x02", FileFormat::Bcf),
+    (b"CSI\x01", FileFormat::Csi),
+    (b"TBI\x01", FileFormat::Tbi),
+    (VCF, FileFormat::VcfGz),
 ];
 
 const VCF: &[u8] = b"##fileformat=VCF";
@@ -78,13 +135,13 @@ pub fn is_bgzf(head: &[u8]) -> bool {
 /// `(first bytes, decompressed bytes) -> format`: the format that the first bytes `head`
 /// of a file state, at most [`HEAD`] of them. `inflated` holds the first decompressed
 /// bytes of a file that [`is_bgzf()`] finds, and is empty for any other.
-pub fn format_of(head: &[u8], inflated: &[u8]) -> Option<&'static str> {
-    let find = |of: &[(&[u8], &'static str)], bytes: &[u8]| {
+pub fn format_of(head: &[u8], inflated: &[u8]) -> Option<FileFormat> {
+    let find = |of: &[(&[u8], FileFormat)], bytes: &[u8]| {
         of.iter().find(|(m, _)| bytes.starts_with(m)).map(|x| x.1)
     };
     if is_gzip(head) {
         let known = is_bgzf(head).then(|| find(&IN_BGZF, inflated)).flatten();
-        return known.or(Some("gz"));
+        return known.or(Some(FileFormat::Gz));
     }
     // A block of the user's own can stand before an HDF5 file, whose first bytes are then
     // at 512 bytes or at a doubling of it.
@@ -92,40 +149,41 @@ pub fn format_of(head: &[u8], inflated: &[u8]) -> Option<&'static str> {
     find(&FIRST, head).or_else(|| {
         blocks
             .any(|at| head.get(at..).is_some_and(|x| x.starts_with(HDF5)))
-            .then_some("hdf5")
+            .then_some(FileFormat::Hdf5)
     })
 }
 
 /// Whether the first bytes of a file state the format `format`, so that its name does not
 /// decide.
 pub fn is_read_from_contents(format: &str) -> bool {
-    FROM_CONTENTS.contains(&format)
+    FileFormat::of_name(format).is_some()
 }
 
 /// The formats that are stored in a container, each with it.
-const STORED_IN: [(&str, &str); 14] = [
-    ("crai", "gz"),
-    ("rda", "gz"),
-    ("rdata", "gz"),
-    ("rds", "gz"),
-    ("h5ad", "hdf5"),
-    ("h5mu", "hdf5"),
-    ("loom", "hdf5"),
-    ("nc", "hdf5"),
-    ("docx", "zip"),
-    ("npz", "zip"),
-    ("ods", "zip"),
-    ("pptx", "zip"),
-    ("pt", "zip"),
-    ("xlsx", "zip"),
+const STORED_IN: [(&str, FileFormat); 14] = [
+    ("crai", FileFormat::Gz),
+    ("rda", FileFormat::Gz),
+    ("rdata", FileFormat::Gz),
+    ("rds", FileFormat::Gz),
+    ("h5ad", FileFormat::Hdf5),
+    ("h5mu", FileFormat::Hdf5),
+    ("loom", FileFormat::Hdf5),
+    ("nc", FileFormat::Hdf5),
+    ("docx", FileFormat::Zip),
+    ("npz", FileFormat::Zip),
+    ("ods", FileFormat::Zip),
+    ("pptx", FileFormat::Zip),
+    ("pt", FileFormat::Zip),
+    ("xlsx", FileFormat::Zip),
 ];
 
 /// Whether a file whose first bytes state `found` can be of the format `wanted`, which
 /// the first bytes do not state: `found` is the container that `wanted` is stored in,
 /// such as `hdf5` for `h5ad`, or a container that stands for none of [`STORED_IN`].
-pub(crate) fn can_hold(found: &str, wanted: &str) -> bool {
+pub(crate) fn can_hold(found: FileFormat, wanted: &str) -> bool {
     let stored = STORED_IN.iter().find(|(f, _)| *f == wanted);
-    matches!(found, "gz" | "hdf5" | "zip") && stored.is_none_or(|(_, c)| *c == found)
+    matches!(found, FileFormat::Gz | FileFormat::Hdf5 | FileFormat::Zip)
+        && stored.is_none_or(|(_, c)| *c == found)
 }
 
 /// The endings of `name` without their first point, the longest first: `vcf.gz` and `gz`
@@ -142,11 +200,18 @@ pub(crate) fn name_has_format(name: &str, format: &str) -> bool {
 }
 
 /// The format in which the name `name` ends, where it is one that the first bytes state.
-pub(crate) fn named_format(name: &str) -> Option<&'static str> {
-    endings(name).find_map(|e| {
-        let known = known_format(&e);
-        FROM_CONTENTS.into_iter().find(|f| *f == known)
-    })
+pub(crate) fn named_format(name: &str) -> Option<FileFormat> {
+    FileFormat::of_name(&format_of_name(name)?)
+}
+
+/// Whether the first bytes that state `found` admit the format `wanted`, whatever the
+/// name of the file is.
+pub(crate) fn contents_admit(found: Option<FileFormat>, wanted: &str) -> bool {
+    match (found, FileFormat::of_name(wanted)) {
+        (_, Some(own)) => found == Some(own),
+        (Some(f), None) => can_hold(f, wanted) && (f == FileFormat::Gz || !wanted.ends_with(".gz")),
+        (None, None) => !wanted.ends_with(".gz"),
+    }
 }
 
 #[cfg(test)]
@@ -193,7 +258,11 @@ mod tests {
             (b"id,age\n", b"", None),
             (b"", b"", None),
         ] {
-            assert_eq!(format_of(head, inflated), format, "{head:?}");
+            assert_eq!(
+                format_of(head, inflated).map(FileFormat::name),
+                format,
+                "{head:?}"
+            );
         }
         // A head that ends within its extra fields.
         for n in 0..after_another.len() - 6 {
@@ -207,8 +276,8 @@ mod tests {
         assert!(name_has_format("genome.fa", "fasta"));
         assert!(!name_has_format("genome.fa", "fastq"));
         assert!(!name_has_format(".fastq", "fastq"));
-        assert_eq!(named_format("s1.g.vcf.bgz"), Some("vcf.gz"));
-        assert_eq!(named_format("s1.vcf.gz.tbi"), Some("tbi"));
+        assert_eq!(named_format("s1.g.vcf.bgz"), Some(FileFormat::VcfGz));
+        assert_eq!(named_format("s1.vcf.gz.tbi"), Some(FileFormat::Tbi));
         assert_eq!(named_format("s1.h5ad"), None);
     }
 }

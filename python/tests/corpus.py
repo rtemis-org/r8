@@ -262,6 +262,8 @@ class Native:
                 return self.named(t["name"], x)
             case "dyn" | "subtype":
                 return self.concrete(x)
+            case "file" | "directory":
+                raise NotHeld("a file or a directory")
         return x
 
     def ordered(self, t: dict[str, Any], x: Any) -> Any:

@@ -3,14 +3,17 @@
 //! read, the build of the value by the host's [`Build`] ([`build`]).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 use std::sync::LazyLock;
 
+use super::files;
 use super::read::{Cells, Place, ReadSeek, Source};
 use super::write::nests;
 use super::{
     Buffer, Column, Contents, Form, Nest, R8dError, Stated, Step, TableContents, footer_error,
     is_scalar, pointer, table_columns, unwrap_option,
 };
+use crate::file_value::{OwnedDirectory, OwnedFile};
 use crate::ir::{Column as ColumnDecl, FieldDef, FieldType, TypeDef};
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::QualifiedName;
@@ -115,6 +118,22 @@ pub trait Build {
     /// form ([`crate::semi_structured::check_literal`]).
     fn semi_structured(&mut self, value: crate::ir::Literal) -> Result<Self::Value, R8dError>;
 
+    /// A file. The default refuses it, for a host that has no class for one.
+    fn file(&mut self, ft: &FieldType, value: OwnedFile) -> Result<Self::Value, R8dError> {
+        let _ = value;
+        Err(no_value(ft))
+    }
+
+    /// A directory, as [`Build::file()`] takes a file.
+    fn directory(
+        &mut self,
+        ft: &FieldType,
+        value: OwnedDirectory,
+    ) -> Result<Self::Value, R8dError> {
+        let _ = value;
+        Err(no_value(ft))
+    }
+
     /// The value `value` of the concrete type `name` that a field of the type
     /// `ft`, a `type_dyn()` or a `type_subtype()`, holds. A host whose values
     /// carry no name of their type, as a JSON document, adds the name here;
@@ -128,6 +147,11 @@ pub trait Build {
         let _ = (ft, name);
         Ok(value)
     }
+}
+
+fn no_value(ft: &FieldType) -> R8dError {
+    let f = crate::ir::files::no_value(ft);
+    R8dError::Build(f.code, f.message().into_owned())
 }
 
 /// A table of a file, as [`Build::table`] receives it.
@@ -182,6 +206,12 @@ impl Build for Check {
         Ok(())
     }
     fn semi_structured(&mut self, _: crate::ir::Literal) -> Result<(), R8dError> {
+        Ok(())
+    }
+    fn file(&mut self, _: &FieldType, _: OwnedFile) -> Result<(), R8dError> {
+        Ok(())
+    }
+    fn directory(&mut self, _: &FieldType, _: OwnedDirectory) -> Result<(), R8dError> {
         Ok(())
     }
 }
@@ -240,9 +270,11 @@ pub(super) fn build<B: Build>(
     contents: &Contents,
     source: &mut dyn ReadSeek,
     stage: &mut Vec<u8>,
+    folder: Option<&Path>,
     b: &mut B,
 ) -> Result<B::Value, R8dError> {
     let mut w = Walk::new(contents, Some((source, stage)), b);
+    w.folder = folder;
     w.root()
 }
 
@@ -256,6 +288,8 @@ fn least_bytes(ft: &FieldType, lookup: &dyn TypeLookup, depth: u32) -> usize {
         FieldType::Double(_) | FieldType::CivilDatetime => 8,
         FieldType::Date | FieldType::Posixct { .. } => 5,
         FieldType::PosixctOpen { .. } => 6,
+        FieldType::File { .. } => files::LEAST_FILE,
+        FieldType::Directory { .. } => files::LEAST_DIRECTORY,
         FieldType::Named { name } if depth < 8 => match lookup.find(name) {
             Some(TypeDef::Struct(s)) => s
                 .fields
@@ -283,6 +317,8 @@ struct Walk<'w, 'b, B: Build> {
     subtypes: Vec<(QualifiedName, QualifiedName)>,
     structs: BTreeSet<QualifiedName>,
     root_table: Option<TableContents>,
+    /// The folder of the `.r8d` file, from which a relative path counts.
+    folder: Option<&'b Path>,
     b: &'b mut B,
 }
 
@@ -317,6 +353,7 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
             subtypes: Vec::new(),
             structs: BTreeSet::new(),
             root_table: None,
+            folder: None,
             b,
         }
     }
@@ -329,6 +366,13 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
     /// An error of the description at the value walked.
     fn bad(&self, why: impl Into<String>) -> R8dError {
         R8dError::Cells(super::place_of(&self.path), why.into())
+    }
+
+    fn fault(&self, e: files::Fault) -> R8dError {
+        match e {
+            files::Fault::Record(e) => e.into(),
+            files::Fault::Rule(why) => self.bad(why),
+        }
     }
 
     /// Runs `f` at the value one step below.
@@ -379,6 +423,19 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
         Ok(x)
     }
 
+    /// A file or a directory. A function of its own, so that the frame of each level of a
+    /// nested value holds none of it.
+    #[inline(never)]
+    fn files(&mut self, ft: &FieldType) -> Result<B::Value, R8dError> {
+        let (r, folder) = (&mut self.r, self.folder);
+        if let FieldType::File { .. } = ft {
+            let x = files::r_file(r, folder).map_err(|e| self.fault(e))?;
+            return self.b.file(ft, x);
+        }
+        let x = files::r_directory(r, folder).map_err(|e| self.fault(e))?;
+        self.b.directory(ft, x)
+    }
+
     fn node_of(&mut self, ft: &'w FieldType) -> Result<B::Value, R8dError> {
         match ft {
             FieldType::Option { inner } => match self.r.u8()? {
@@ -392,9 +449,7 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
                 ))),
             },
             FieldType::HostClass { .. } => self.b.absent(),
-            FieldType::File { .. } | FieldType::Directory { .. } => {
-                Err(self.bad("holds a file or a directory, which a `.r8d` file does not hold"))
-            }
+            FieldType::File { .. } | FieldType::Directory { .. } => self.files(ft),
             _ if is_scalar(ft) => self.scalar(ft),
             FieldType::Raw => {
                 let n = self.count()?;

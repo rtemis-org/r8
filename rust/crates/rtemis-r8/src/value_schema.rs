@@ -224,8 +224,9 @@ impl Writer<'_> {
                 self.table(&fields, false, &[])
             }
             FieldType::SemiStructured => self.semi_structured(),
-            // No document holds a value of either.
-            FieldType::File { .. } | FieldType::Directory { .. } => json!(false),
+            FieldType::File { .. } | FieldType::Directory { .. } => {
+                crate::file_value::document::schema(ft)
+            }
             FieldType::HostClass { class, .. } => {
                 json!({"type": "null", "x-r8": {"host_only": class}})
             }

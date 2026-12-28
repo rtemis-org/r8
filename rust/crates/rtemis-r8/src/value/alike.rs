@@ -44,6 +44,7 @@ fn equal(a: &Cell, b: &Cell) -> bool {
         }
         (Cell::SemiStructured(a), Cell::SemiStructured(b)) => a.value() == b.value(),
         (Cell::File(a), Cell::File(b)) => a == b,
+        (Cell::Directory(a), Cell::Directory(b)) => a == b,
         (Cell::Table(a), Cell::Table(b)) => a == b,
         (Cell::Value(a), Cell::Value(b)) => a == b,
         _ => false,
@@ -65,6 +66,7 @@ pub fn hash_cells(cells: &[Cell], h: &mut impl Hasher) {
             Cell::Text(x) => x.hash(h),
             Cell::Raw(x) => x.hash(h),
             Cell::File(x) => x.hash(h),
+            Cell::Directory(x) => x.hash(h),
             Cell::Column(x) => hash_column(x, h),
             Cell::List(x) => hash_cells(x.items(), h),
             Cell::Map(x) => {

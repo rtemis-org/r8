@@ -270,8 +270,8 @@ pub(crate) fn sorted(mut items: Box<[Box<str>]>) -> Box<[Box<str>]> {
     items
 }
 
-/// The refusal of a value of the type `ty` of a file or a directory in a form
-/// that holds none, such as a JSON document.
+/// The refusal of a value of the type `ty` of a file or a directory in a host
+/// that has no class for one.
 pub fn no_value(ty: &FieldType) -> Form {
     let what = match ty {
         FieldType::Directory { .. } => "directory",

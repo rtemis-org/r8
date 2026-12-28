@@ -2131,12 +2131,7 @@ impl<'l> Validator<'l, '_> {
                 }
             }
             FieldType::SemiStructured => self.semi_structured(v, path, MAX_NESTING - self.nesting),
-            FieldType::File { .. } | FieldType::Directory { .. } => {
-                let fault = v.file(ft).map_or_else(Some, |x| x.fault(ft));
-                if let Some(f) = fault {
-                    self.form(f, path);
-                }
-            }
+            FieldType::File { .. } | FieldType::Directory { .. } => self.files(ft, v, path),
             FieldType::HostClass {
                 host,
                 package,
@@ -2559,6 +2554,19 @@ impl<'l> Validator<'l, '_> {
                 path,
                 Converted::Sorted(NameOrder::CodePoint),
             );
+        }
+    }
+
+    /// A file or a directory against its type. A function of its own, so that the frame of
+    /// each level of a nested value holds none of it.
+    #[inline(never)]
+    fn files<'a, A: Access<'a>>(&mut self, ft: &FieldType, v: A, path: &P) {
+        let fault = match ft {
+            FieldType::File { .. } => v.file(ft).map_or_else(Some, |x| x.fault(ft)),
+            _ => v.directory(ft).map_or_else(Some, |x| x.fault(ft)),
+        };
+        if let Some(f) = fault {
+            self.form(f, path);
         }
     }
 
@@ -5077,7 +5085,7 @@ pub fn constrains(ty: &QualifiedName, lookup: &dyn TypeLookup) -> bool {
             // A stated or an unset zone constrains a date-time; levels
             // constrain a factor.
             FieldType::Posixct { .. } | FieldType::Factor { .. } | FieldType::Position => true,
-            // Each value is read against the format and the secondary files.
+            // Each value is read against the format, the secondary files, and the entries.
             FieldType::File { .. } | FieldType::Directory { .. } => true,
             FieldType::Character(c) => c.pattern.is_some() || c.values.is_some(),
             FieldType::Matrix {

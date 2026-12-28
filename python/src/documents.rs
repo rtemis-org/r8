@@ -88,6 +88,7 @@ pub fn write_document(
     let holds = JsonContent {
         declarations: declarations.is_truthy()?,
         sensitive: sensitive == "write",
+        paths: false,
     };
     let written = if x.is_instance_of::<Value>() || x.is_instance_of::<TableValue>() {
         let held = held_cell(x).expect("held");

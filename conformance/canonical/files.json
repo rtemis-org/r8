@@ -1,0 +1,124 @@
+{
+  "$corpus": 1,
+  "description": "The canonical form of files and directories, without a path.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "files",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "T",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "f",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "file",
+                "format": "bam"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "d",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "directory",
+                "must_contain": [
+                  "quant.sf"
+                ]
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "fs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "file"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "r",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "file",
+                "format": "fastq.gz",
+                "secondary_files": [
+                  ".md5"
+                ]
+              }
+            },
+            "description": ""
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "a-file-without-its-other-members",
+      "description": "The format and the secondary files are written where the document leaves them out.",
+      "op": "canonical",
+      "type": "files::T",
+      "input": {
+        "f": null,
+        "d": null,
+        "fs": [
+          {
+            "basename": "n.txt",
+            "size": 4,
+            "digest": "sha256:edb465624291e4053c6c5ea4b7eb320dec773e10a57d26b95dcf0564f8e310f8",
+            "path": "/data/n.txt"
+          }
+        ],
+        "r": null
+      },
+      "expect": {
+        "json": "{\"d\":null,\"f\":null,\"fs\":[{\"basename\":\"n.txt\",\"digest\":\"sha256:edb465624291e4053c6c5ea4b7eb320dec773e10a57d26b95dcf0564f8e310f8\",\"format\":null,\"secondary_files\":{},\"size\":4}],\"r\":null}"
+      }
+    },
+    {
+      "id": "a-directory",
+      "description": "A directory, its entries in the order of their names.",
+      "op": "canonical",
+      "type": "files::T",
+      "input": {
+        "f": null,
+        "d": {
+          "basename": "run",
+          "digest": "sha256:81d90628b1ff3b799eebe8efb18eeeb8354eb6e807e362c61ae586f354289f51",
+          "entries": {
+            "quant.sf": {
+              "kind": "file",
+              "size": 1,
+              "digest": "sha256:8e35c2cd3bf6641bdb0e2050b76932cbb2e6034a0ddacc1d9bea82a6ba57f7cf"
+            },
+            "logs/run.txt": {
+              "kind": "file",
+              "size": 4,
+              "digest": "sha256:a4c3ed04a95a3da14a9d235c83d868bed7c0f45cf7f3faa751ee8f50598d2211"
+            },
+            "logs": {
+              "kind": "directory"
+            }
+          },
+          "path": "/data/run"
+        },
+        "fs": [],
+        "r": null
+      },
+      "expect": {
+        "json": "{\"d\":{\"basename\":\"run\",\"digest\":\"sha256:81d90628b1ff3b799eebe8efb18eeeb8354eb6e807e362c61ae586f354289f51\",\"entries\":{\"logs\":{\"kind\":\"directory\"},\"logs/run.txt\":{\"digest\":\"sha256:a4c3ed04a95a3da14a9d235c83d868bed7c0f45cf7f3faa751ee8f50598d2211\",\"kind\":\"file\",\"size\":4},\"quant.sf\":{\"digest\":\"sha256:8e35c2cd3bf6641bdb0e2050b76932cbb2e6034a0ddacc1d9bea82a6ba57f7cf\",\"kind\":\"file\",\"size\":1}}},\"f\":null,\"fs\":[],\"r\":null}"
+      }
+    }
+  ]
+}

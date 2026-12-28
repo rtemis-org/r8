@@ -4,7 +4,10 @@ use std::io::{Read, Seek};
 use std::sync::Arc;
 
 use super::of::text_column;
-use super::{Cell, OwnedDense, OwnedList, OwnedMap, OwnedSparse, OwnedTree, OwnedValue};
+use super::{
+    Cell, OwnedDense, OwnedDirectory, OwnedFile, OwnedList, OwnedMap, OwnedSparse, OwnedTree,
+    OwnedValue,
+};
 use super::{Refused, Within};
 use crate::compiled::Snapshot;
 use crate::identity::declaration_hash;
@@ -262,6 +265,14 @@ impl Build for Builder<'_> {
         let variant = variant.and_then(|v| ty.variant(v)).unwrap_or(0);
         let made = OwnedValue::checked(ty, variant, fields.list());
         self.kept(made).map(|x| Made::Cell(Cell::Value(x)))
+    }
+
+    fn file(&mut self, _: &FieldType, value: OwnedFile) -> Result<Made, R8dError> {
+        Ok(Made::Cell(Cell::File(Arc::new(value))))
+    }
+
+    fn directory(&mut self, _: &FieldType, value: OwnedDirectory) -> Result<Made, R8dError> {
+        Ok(Made::Cell(Cell::Directory(Arc::new(value))))
     }
 
     fn semi_structured(&mut self, value: Literal) -> Result<Made, R8dError> {

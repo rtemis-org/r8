@@ -11,7 +11,7 @@ use crate::access::{
     MISSING_CODE, Names, Read, SemiNode, Sparse, Storage, TextTest, Unnamed, count_where,
     integer_of_double, is_na_real,
 };
-use crate::file_value::{OwnedFile, not_a_file};
+use crate::file_value::{OwnedDirectory, OwnedFile, not_a_file};
 use crate::ir::{Column, EnumDef, FieldDef, FieldType, Literal};
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::QualifiedName;
@@ -158,6 +158,17 @@ impl<'a> OwnedView<'a> {
             At::Column(c) => Some(c),
             _ => None,
         }
+    }
+
+    /// `type_mismatch`: the handle names no value of `ty`, a type of a file or of a
+    /// directory.
+    fn no_file(self, ty: &FieldType) -> Form {
+        let text = self.character().ok();
+        let found = match &text {
+            Some(t) => Shown::string(t),
+            None => Shown::Kind(self.found()),
+        };
+        not_a_file(ty, text.as_deref(), found)
     }
 
     /// What the handle names, as a refusal states the value found.
@@ -459,15 +470,17 @@ impl<'a> Access<'a> for OwnedView<'a> {
     }
 
     fn file(self, ty: &FieldType) -> Read<Arc<OwnedFile>> {
-        if let At::Held(Cell::File(x)) = self.0 {
-            return Ok(x.clone());
+        match self.0 {
+            At::Held(Cell::File(x)) => Ok(x.clone()),
+            _ => Err(self.no_file(ty)),
         }
-        let text = self.character().ok();
-        let found = match &text {
-            Some(t) => Shown::string(t),
-            None => Shown::Kind(self.found()),
-        };
-        Err(not_a_file(ty, text.as_deref(), found))
+    }
+
+    fn directory(self, ty: &FieldType) -> Read<Arc<OwnedDirectory>> {
+        match self.0 {
+            At::Held(Cell::Directory(x)) => Ok(x.clone()),
+            _ => Err(self.no_file(ty)),
+        }
     }
 
     fn host_class(self, _host: &str, _class: &str, _package: Option<&str>) -> Read<()> {

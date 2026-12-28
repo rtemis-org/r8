@@ -18,7 +18,7 @@ use extendr_api::prelude::*;
 use extendr_api::{Error, Result, SEXP};
 use rtemis_r8::access::Node;
 use rtemis_r8::canonical::{
-    civil_datetime_micros, date_days, datetime_micros, document_unless_sensitive,
+    civil_datetime_micros, date_days, datetime_micros, JsonContent, document_unless_sensitive,
 };
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::messages::Message;
@@ -930,7 +930,11 @@ fn r8_value_to_document(x: Robj, declarations: bool, sensitive: bool) -> Result<
             return Ok(list!(errors = value_errors(&errors)).into());
         }
         let hash = |q: &QualifiedName| crate::construct::registry_value_hash(q, lookup);
-        let holds = (declarations, sensitive);
+        let holds = JsonContent {
+            declarations,
+            sensitive,
+            paths: false,
+        };
         let json = match document_unless_sensitive(v, &q, lookup, holds, &hash) {
             Ok(json) => json,
             Err(found) => return Ok(refusal(&json_refusal(&found, None, &RSyntax))),

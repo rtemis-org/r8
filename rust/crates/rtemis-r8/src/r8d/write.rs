@@ -301,6 +301,29 @@ pub fn write<'a, A: Access<'a>, S: Write>(
     q: &QualifiedName,
     lookup: &dyn TypeLookup,
 ) -> Result<S, R8dError> {
+    write_in(sink, v, q, lookup, None)
+}
+
+/// [`write()`], with the path of each file and each directory inside `folder` relative to
+/// it. `folder` is the absolute path of the folder of the `.r8d` file, so that a copy of
+/// that folder finds the files that it holds ([`super::Reader::set_folder()`]).
+pub fn write_beside<'a, A: Access<'a>, S: Write>(
+    sink: S,
+    v: A,
+    q: &QualifiedName,
+    lookup: &dyn TypeLookup,
+    folder: &Path,
+) -> Result<S, R8dError> {
+    write_in(sink, v, q, lookup, Some(folder))
+}
+
+fn write_in<'a, A: Access<'a>, S: Write>(
+    sink: S,
+    v: A,
+    q: &QualifiedName,
+    lookup: &dyn TypeLookup,
+    folder: Option<&Path>,
+) -> Result<S, R8dError> {
     if lookup.find(q).is_none() {
         return Err(super::undeclared(q));
     }
@@ -315,6 +338,7 @@ pub fn write<'a, A: Access<'a>, S: Write>(
         number: None,
         host_only: Vec::new(),
         path: Vec::new(),
+        folder,
         depth: 0,
     };
     d.nest(|d| d.named_type(q, v))?;
@@ -435,6 +459,8 @@ struct Describe<'l, S: Write> {
     /// The JSON Pointer of each host-only field that holds a value.
     host_only: Vec<String>,
     path: Vec<Step<'l>>,
+    /// The folder of the `.r8d` file, from which a path inside it is written.
+    folder: Option<&'l Path>,
     depth: u32,
 }
 
@@ -454,6 +480,25 @@ impl<S: Write> Nest for Describe<'_, S> {
 impl<'l, S: Write> Describe<'l, S> {
     fn place(&self) -> String {
         place_of(&self.path)
+    }
+
+    /// A file or a directory. A function of its own, so that the frame of each level of a
+    /// nested value holds none of it.
+    #[inline(never)]
+    fn files<'a, A: Access<'a>>(&mut self, ft: &FieldType, v: A) -> Result<(), R8dError> {
+        if let FieldType::File { .. } = ft {
+            let x = v.file(ft).map_err(|f| self.refused(&f))?;
+            super::files::w_file(&mut self.desc, &x, self.folder);
+        } else {
+            let x = v.directory(ft).map_err(|f| self.refused(&f))?;
+            super::files::w_directory(&mut self.desc, &x, self.folder);
+        }
+        Ok(())
+    }
+
+    /// The refusal of a value of another form than its type's.
+    fn refused(&self, f: &HostForm) -> R8dError {
+        value_error(f.code, format!("{}: {}", self.place(), f.message()))
     }
 
     fn host(&self, e: HostForm) -> R8dError {
@@ -521,11 +566,7 @@ impl<'l, S: Write> Describe<'l, S> {
                     self.place()
                 ),
             )),
-            FieldType::File { .. } | FieldType::Directory { .. } => {
-                let f = crate::ir::files::no_value(ft);
-                let why = format!("{}: {}", self.place(), f.message());
-                Err(value_error(f.code, why))
-            }
+            FieldType::File { .. } | FieldType::Directory { .. } => self.files(ft, v),
             _ if is_scalar(ft) => self.scalar(ft, v),
             FieldType::Raw => {
                 let b = v.bytes().map_err(|e| self.host(e))?;
