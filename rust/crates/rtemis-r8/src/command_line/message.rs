@@ -79,6 +79,9 @@ impl LineNote {
             LineNote::Folder(word) => format!(
                 "The result of `{word}` has a name without a folder, since each step runs in a new folder of its own"
             ),
+            LineNote::Quoted(word) => format!(
+                "`{word}` stands in quotes and was read as a text; if it is a file, make it a parameter of the workflow"
+            ),
             LineNote::Errors => {
                 "`2>` is left out, since the error output of each program is kept apart from its result"
                     .into()

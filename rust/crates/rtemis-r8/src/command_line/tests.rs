@@ -172,6 +172,9 @@ fn the_notes_state_what_differs() {
     assert!(x.has_result);
     assert_eq!(of("a 1 > b.txt").notes, []);
     assert!(!of("a > /dev/null").has_result);
+    // A word in quotes that reads as a file, and not the text of a program.
+    let quoted = of(r#"a "s 1.bam" 's/a.b/c.d/' '{print $1.x}' 'v1.2' > b.txt"#);
+    assert_eq!(quoted.notes, [N::Quoted("s 1.bam".into())]);
 }
 
 #[test]

@@ -66,6 +66,8 @@ pub enum LineNote {
     },
     /// The folder of this word was left out of the name of a result.
     Folder(String),
+    /// This word in quotes was read as a text, and reads as the name of a file.
+    Quoted(String),
     /// `2>` was left out.
     Errors,
     /// A failure of any program of a pipe counts.
@@ -341,6 +343,10 @@ impl Reader {
     fn argument(&mut self, word: &Word) -> Result<ProgramArgument, LineFault> {
         let text = &word.text;
         if word.is_quoted() {
+            let of_file = |c: char| c.is_ascii_alphanumeric() || "._- ".contains(c);
+            if has_ending(text) && text.chars().all(of_file) {
+                self.note(LineNote::Quoted(text.clone()));
+            }
             return Ok(ProgramArgument::Text(text.as_str().into()));
         }
         if let Some(ty) = file_type(text) {
