@@ -1,6 +1,8 @@
 //! The Python objects of a value that a `.r8d` file holds, built by the read
 //! walk (`rtemis_r8::r8d::Build`) in the forms that [`crate::capture`] reads.
 
+use std::sync::Arc;
+
 use pyo3::IntoPyObjectExt;
 use pyo3::prelude::*;
 use pyo3::types::{IntoPyDict, PyBytes, PyDate, PyDateTime, PyDict, PyList, PyString, PyTzInfo};
@@ -12,6 +14,9 @@ use rtemis_r8::name::QualifiedName;
 use rtemis_r8::r8d::{Buffer, Build, Cells, R8dError, TableNode};
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use rtemis_r8::semi_structured::kind_refusal;
+use rtemis_r8::value::{OwnedDirectory, OwnedFile};
+
+use crate::file_value::{Directory, File};
 
 /// The builder: the interpreter, and the declarations by which an enum value
 /// names its variant and a `dyn()` value its type.
@@ -411,6 +416,16 @@ impl<'py> Build for Objects<'py, '_> {
         };
         fill().map_err(refused)?;
         Ok(d.into_any())
+    }
+
+    fn file(&mut self, _: &FieldType, value: OwnedFile) -> Result<Object<'py>, R8dError> {
+        let made = File::of(Arc::new(value)).into_bound_py_any(self.py);
+        made.map_err(refused)
+    }
+
+    fn directory(&mut self, _: &FieldType, value: OwnedDirectory) -> Result<Object<'py>, R8dError> {
+        let made = Directory::of(Arc::new(value)).into_bound_py_any(self.py);
+        made.map_err(refused)
     }
 
     fn semi_structured(&mut self, value: Literal) -> Result<Object<'py>, R8dError> {

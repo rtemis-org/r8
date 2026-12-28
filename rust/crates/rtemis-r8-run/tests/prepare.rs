@@ -99,6 +99,7 @@ impl Folder {
             directory: &self.path,
             environment: own.map(|(n, x)| (n.into(), x.into())).collect(),
             docs: self.docs.clone(),
+            rerun_all: false,
             zone: None,
         }
     }
@@ -127,6 +128,8 @@ impl Folder {
             ended: None,
             elapsed: None,
             programs: Vec::new(),
+            changed_programs: Vec::new(),
+            rerun_reason: None,
             inputs: Vec::new(),
             written: Vec::new(),
             results: vec![RecordedResult {

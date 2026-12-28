@@ -17,6 +17,7 @@ The benchmarks of R8, with the reports that the guide publishes: [values and typ
 | `bench/owned-tables/src/bin/correlation.rs`, whose header states its arguments | `owned-tables/` | The correlations of columns in the core beside their means, and beside a correlation of rounded sums |
 | `bench/map-columns/src/main.rs`, whose header states its arguments | `map-columns/` | The map of a function over the columns of a table beside a summary and an assignment with one expression for each column |
 | `bench/map-columns/src/bin/distinct.rs`, whose header states its arguments | `map-columns/` | The count of the distinct texts of a column, as the bytes of each cell and as codes, over every row and by group |
+| `bench/map-columns/src/bin/order.rs`, whose header states its arguments | `map-columns/` | The order of the rows by a column of texts, few to one for each row, as the bytes of each cell and as codes, and by a text and a number |
 | `bench/owned-tables/src/bin/distribution.rs`, whose header states its arguments | `owned-tables/` | The distributions of columns in the core, one kind of column at a time |
 | `sh bench/owned-values.sh` | `owned-values/` | The values of a struct that the core owns: time, memory, file, and the stack that the deepest one needs |
 

@@ -134,6 +134,28 @@ def type_factor_open(*, ordered: bool = False) -> FieldType:
     return field_type("R8::type_factor_open", locals())
 
 
+def type_file(
+    *, format: str | None = None, secondary_files: Strings | None = None
+) -> FieldType:
+    """One file, an `r8.File`, which `r8.File("s1.bam")` reads.
+
+    `format` is the format that its contents or its name must state, such as `"bam"`,
+    `"vcf.gz"`, or `"csv"`. `secondary_files` holds the endings of the files that must
+    have been read with it: `".bai"` for `s1.bam.bai` beside `s1.bam`, and `"^.dict"`
+    for `genome.dict` beside `genome.fa`. A path is refused with the call that reads it.
+    """
+    return field_type("R8::type_file", locals())
+
+
+def type_directory(*, must_contain: Strings | None = None) -> FieldType:
+    """One directory, an `r8.Directory`, which `r8.Directory("quant")` reads.
+
+    `must_contain` holds the paths of the files and the directories that must be in it,
+    relative to it, such as `"logs/run.txt"`.
+    """
+    return field_type("R8::type_directory", locals())
+
+
 def type_semi_structured() -> FieldType:
     """A value without a declared type: `None`, `True` or `False`, an integer, a
     double, a string, a list, or a dictionary of such values."""

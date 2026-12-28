@@ -20,7 +20,7 @@ pub(crate) use directory::is_entry_path;
 pub use directory::{DirectoryEntry, DirectoryFault, OwnedDirectory};
 
 /// The name of a file and what identifies its contents.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FileContents {
     /// The name without its folder, as the user gave it: a link keeps its own.
     pub basename: Box<str>,
@@ -232,7 +232,7 @@ impl OwnedFile {
 /// `(type, path, found) -> refusal`: `type_mismatch`, a value that is no file, or no
 /// directory where `ty` is of one. `path` is a string given, which the suggested call
 /// reads.
-pub(crate) fn not_a_file(ty: &FieldType, path: Option<&str>, found: Shown) -> Form {
+pub fn not_a_file(ty: &FieldType, path: Option<&str>, found: Shown) -> Form {
     let (is_directory, endings) = match ty {
         FieldType::File {
             secondary_files, ..
@@ -330,10 +330,11 @@ impl FileProblem {
         }
     }
 
-    /// The call that gives the value required, in r8's text, the host that has it.
+    /// The call that gives the value required, in r8's text and in Python, the hosts that
+    /// have it.
     pub(crate) fn fix(&self, s: &dyn crate::problem::Syntax) -> Option<String> {
         use crate::diagnostic::call::{CallExpr, call};
-        if s.host() != "r8" || crate::problem::hides_content(s) {
+        if !matches!(s.host(), "r8" | "Python") || crate::problem::hides_content(s) {
             return None;
         }
         let (does, function, path, endings) = match self {

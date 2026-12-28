@@ -1,7 +1,7 @@
 use super::*;
 use crate::diagnostic::Diagnostic;
 use crate::ir::{FieldPath, ProgramArgument};
-use crate::problem::{Neutral, PythonSyntax, RSyntax};
+use crate::problem::{Neutral, PythonSyntax, R8Syntax, RSyntax};
 use crate::record::{decode_consent, encode_consent};
 
 fn name(s: &str) -> Name {
@@ -307,20 +307,24 @@ fn control_characters_of_a_path_are_escaped() {
     assert!(shown.contains(r"/data/\u{1b}[2Jsamtools"), "{shown}");
 }
 
-#[test]
-fn a_changed_program_is_listed_with_its_kept_result() {
-    let mut asked = align(vec![sort()]);
-    assert_eq!(asked.changed_text(&Neutral), "");
-    asked.changed = vec![ChangedProgram {
+fn changed() -> ChangedProgram {
+    ChangedProgram {
         workflow: QualifiedName::new(name("study"), name("align")),
         step: name("sorted"),
         program: "samtools".into(),
         path: "/usr/bin/samtools".into(),
-        before: Digest::of(b"before"),
-        now: Digest::of(b"now"),
+        before: Digest::of(b"before").to_string(),
+        now: Digest::of(b"now").to_string(),
         run: "20261227-142233-align-7f3a".into(),
         elapsed: Some(7_500.0),
-    }];
+    }
+}
+
+#[test]
+fn a_changed_program_is_listed_with_its_kept_result() {
+    let mut asked = align(vec![sort()]);
+    assert_eq!(asked.changed_text(&Neutral), "");
+    asked.changed = vec![changed()];
     let shown = asked.changed_text(&Neutral);
     assert_eq!(
         shown,
@@ -387,4 +391,35 @@ fn a_record_reads_back_whole_or_not_at_all() {
     }
     let longer = [&bytes[..], &[0]].concat();
     assert_eq!(decode_consent(&longer), None);
+}
+
+#[test]
+fn a_changed_program_without_a_terminal_is_an_error_that_lists_it() {
+    let mut asked = align(vec![sort()]);
+    asked.changed = vec![changed()];
+    let d = Diagnostic::condition(&ProgramsChanged { request: &asked }, &R8Syntax);
+    assert_eq!(d.code, "programs_changed");
+    let shown = d.render(&R8Syntax);
+    assert!(
+        shown.contains(
+            r#"The program "samtools" has changed since it gave the kept result of `sorted`."#
+        ) && shown.contains("run 20261227-142233-align-7f3a, which took 2 h 5 min"),
+        "{shown}"
+    );
+    asked.changed.push(changed());
+    let d = Diagnostic::condition(&ProgramsChanged { request: &asked }, &R8Syntax);
+    assert!(
+        d.headline.starts_with("2 programs have changed"),
+        "{}",
+        d.headline
+    );
+}
+
+#[test]
+fn an_answer_to_a_change_is_one_of_the_words_of_the_question() {
+    for answer in OnCodeChange::ALL {
+        assert_eq!(OnCodeChange::of(answer.name()), Some(answer));
+        assert!(OnCodeChange::QUESTION.contains(&format!("`{}`", answer.name())));
+    }
+    assert_eq!(OnCodeChange::of("yes"), None);
 }

@@ -39,8 +39,11 @@ export {
 /** The levels of a factor, in order. */
 export type FactorLevels = { levels: string[]; is_ordered?: boolean };
 
-/** A file that the page wrote, and the levels of its factors by the names of their columns. */
-type File = { file: string; content: Blob; levels?: Record<string, FactorLevels> };
+/**
+ * A file that the page added, with the levels of its factors by the names of their columns, or
+ * that a call of the page wrote, whose content is a copy of r8's.
+ */
+type File = { file: string; content: Blob; levels?: Record<string, FactorLevels>; isWritten?: true };
 
 /** A statement that ended with a value, or a name that the page gave a table. */
 type Statement = {
@@ -273,13 +276,15 @@ export class Session {
 
   /**
    * Removes a file, which frees its memory in r8. The tables that were read from it stay. The
-   * page keeps the content of a file that it added, which a restart reads again.
+   * page keeps the content of a file that a statement or a call can have read, which a restart
+   * reads again.
    */
   removeFile(name: string): Promise<void> {
     return this.#queued(async () => {
       await this.#asked({ ask: "remove", name });
-      this.#journal.push({ removedFile: name });
       const added = this.#journal.findLast((step) => "file" in step && step.file === name);
+      this.#dropUnread(name);
+      this.#journal.push({ removedFile: name });
       if (added && "levels" in added && added.levels) {
         await this.#ask({ ask: "remove", name: `${name}.r8h` });
         this.#journal.push({ removedFile: `${name}.r8h` });
@@ -293,7 +298,10 @@ export class Session {
   }
 
   readFile(name: string): Promise<Blob> {
-    return this.#queued(async () => (await this.#asked({ ask: "read", name })) as Blob);
+    return this.#queued(async () => {
+      const kept = this.#unread(name);
+      return kept?.isWritten ? kept.content : ((await this.#asked({ ask: "read", name })) as Blob);
+    });
   }
 
   /** Another page of the table of an output: `count` rows and columns from the first ones. */
@@ -571,11 +579,28 @@ export class Session {
    */
   async #keep(file: string): Promise<void> {
     const content = (await this.#asked({ ask: "read", name: file })) as Blob;
-    const last = this.#journal.findLastIndex((s) => "file" in s && s.file === file);
-    const isRead = (s: Step) =>
-      "text" in s ? !s.of : "call" in s && (s.call === "open" || s.call === "read");
-    if (last >= 0 && !this.#journal.slice(last).some(isRead)) this.#journal.splice(last, 1);
-    this.#journal.push({ file, content });
+    this.#dropUnread(file);
+    this.#journal.push({ file, content, isWritten: true });
+  }
+
+  /**
+   * The last content kept of a file, where no step since then can have read it or written
+   * another: a statement, a read, or the levels of a file, which are written beside it.
+   */
+  #unread(name: string): File | undefined {
+    const isUse = (s: Step) => {
+      if ("text" in s) return !s.of;
+      if ("file" in s) return Boolean(s.levels) && `${s.file}.r8h` === name;
+      return "call" in s && (s.call === "open" || s.call === "read");
+    };
+    const last = this.#journal.findLast((s) => ("file" in s && s.file === name) || isUse(s));
+    return last && "file" in last && last.file === name ? last : undefined;
+  }
+
+  /** Lets the content go that no step of a restart reads. */
+  #dropUnread(name: string): void {
+    const unread = this.#unread(name);
+    if (unread) this.#journal.splice(this.#journal.indexOf(unread), 1);
   }
 
   /** The statements since the last `:reset`, which r8's log holds in the same order. */

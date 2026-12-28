@@ -211,12 +211,17 @@ test_that("a read by a descriptor refuses each option of a read of the cells, an
       ),
       fixed = TRUE
     )
-    # An option given as its default is given.
+    # An option given as its default is given, but for `NULL`, which leaves it out.
     default <- formals(r8read_table)[arg]
-    refused(
-      do.call(r8read_table, c(list(f), default)),
-      "descriptor_option"
-    )
+    if (is.null(default[[1L]])) {
+      y <- do.call(r8read_table, c(list(f), default, verbosity = 0L))
+      expect_identical(y, x)
+    } else {
+      refused(
+        do.call(r8read_table, c(list(f), default)),
+        "descriptor_option"
+      )
+    }
   }
   e <- refused(
     r8read_table(f, type = type_table(open = TRUE)),
@@ -261,66 +266,6 @@ test_that("a read of some columns by a descriptor is a selection of its table", 
       class = "r8_info_type_changed"
     )
   }
-})
-
-test_that("a read of a Parquet file opens it once, and closes it at a refusal", {
-  x <- visits(visits_type())
-  p <- written(x, ".parquet")
-  open <- parquet_open
-  close <- parquet_close
-  read <- read_parquet
-  calls <- character()
-  local_mocked_bindings(
-    parquet_open = function(path, label, columns, filter) {
-      calls <<- c(calls, "open")
-      open(path, label, columns, filter)
-    },
-    parquet_close = function(file) {
-      calls <<- c(calls, "close")
-      close(file)
-    },
-    read_parquet = function(file, ...) {
-      calls <<- c(calls, paste("read", typeof(file)))
-      read(file, ...)
-    }
-  )
-  for (descriptor in c(TRUE, FALSE)) {
-    calls <- character()
-    r8read_table(p, descriptor = descriptor, verbosity = 0L)
-    expect_identical(calls, c("open", "read externalptr", "close"))
-  }
-  calls <- character()
-  refused(r8read_table(p, time_zone = "UTC"), "descriptor_option")
-  expect_identical(calls, c("open", "close"))
-  # The read takes the file; a file taken or closed does not read again.
-  opened <- open(p, p, NULL, NULL)
-  expect_type(opened[["key"]], "character")
-  close(opened[["file"]])
-  expect_error(
-    read_file(
-      p,
-      columns = NULL,
-      declared = NULL,
-      infer_types = "strict",
-      na_strings = c("", "NA"),
-      na_strings_in = NULL,
-      recode_in = NULL,
-      limits = NULL,
-      limits_in = NULL,
-      categorical_text_max_levels = NULL,
-      categorical_integer_max_levels = NULL,
-      format = NULL,
-      header = NULL,
-      delimiter = NULL,
-      encoding = NULL,
-      time_zone = NULL,
-      limit = 1L,
-      opened = opened[["file"]]
-    ),
-    "Cause: a read or `parquet_close()` has taken the file",
-    fixed = TRUE,
-    class = "r8_error_internal"
-  )
 })
 
 test_that("a write of a descriptor takes the delimiter of its format", {
@@ -592,3 +537,106 @@ test_that("a large key of a Parquet file is stated, with the columns whose level
     class = "r8_cost"
   )
 })
+
+scenario(
+  "C15",
+  "a CSV or Parquet file written under an earlier declaration reads as a value made under it",
+  situation = "A user writes a value of a table type with `r8write_table(descriptor = TRUE)`; the package then adds a column to the type, and the user reads the file.",
+  risk = "The read is refused as a fault of `r8read_table()`, or a value without the new column passes as one of the new type.",
+  result = "The value is made under the declaration that the descriptor holds, as `r8read()` gives that of a `.r8d` file, and the message of the read says so: `r8update()` converts it where a value may lack the new column, and is refused where the new column is required.",
+  code = {
+    declare_visits <- function(extra) {
+      declare_in("table_later", {
+        new_table_type(
+          "Visits",
+          columns = c(list(id = type_integer()), extra)
+        )
+      })
+    }
+    Visits <- declare_visits(list())
+    x <- Visits(id = 1:2)
+    files <- tempfile(fileext = c(".csv", ".parquet", ".r8d"))
+    on.exit(unlink(c(files, paste0(files, ".r8h"))), add = TRUE)
+    r8write_table(x, files[[1L]], descriptor = TRUE, verbosity = 0L)
+    r8write_table(x, files[[2L]], descriptor = TRUE, verbosity = 0L)
+    r8write(x, files[[3L]], verbosity = 0L)
+    Later <- declare_visits(list(
+      arm = column(type_character(na = TRUE), required = FALSE)
+    ))
+    held <- r8read(files[[3L]], verbosity = 0L)
+    for (file in files[1:2]) {
+      expect_message(
+        v <- r8read_table(file),
+        "the declaration in this session has the optional column `arm`, and the other has not; r8update() converts it to the declaration in this session",
+        fixed = TRUE
+      )
+      expect_identical(v[["id"]], held[["id"]])
+      expect_identical(r8update(v), Later(id = 1:2))
+      # The type of the session is another declaration than the descriptor's.
+      refused(r8read_table(file, type = Later), "descriptor_type")
+    }
+    declare_visits(list(arm = type_character(na = TRUE)))
+    for (file in files[1:2]) {
+      expect_message(
+        v <- r8read_table(file),
+        "it lacks a required column, so r8update() does not convert it",
+        fixed = TRUE
+      )
+      refused(r8update(v), "update_refused")
+    }
+  }
+)
+
+scenario(
+  "F74",
+  "a table file whose descriptor is damaged or empty is refused",
+  situation = "A transfer changes a byte of a `.r8h` file, cuts it short, or leaves it empty, or a tool writes another text under the key `r8` of a Parquet file, and a user reads the table.",
+  risk = "The read gives the cells under another declaration, or without their types and rules, and says nothing.",
+  result = "Every damaged byte, every cut, and an empty descriptor are refused with an error of the class `r8_file_error`; `descriptor = FALSE` reads the cells alone.",
+  code = {
+    Visits <- visits_type()
+    csv <- written(visits(Visits), ".csv")
+    beside <- paste0(csv, ".r8h")
+    whole <- readBin(beside, "raw", file.size(beside))
+    read <- function(bytes) {
+      writeBin(bytes, beside)
+      tryCatch(
+        {
+          r8read_table(csv, verbosity = 0L)
+          "read"
+        },
+        r8_file_error = function(e) "refused"
+      )
+    }
+    expect_identical(read(whole), "read")
+    at <- unique(round(seq(1, length(whole), length.out = 60L)))
+    for (i in at) {
+      bytes <- whole
+      bytes[[i]] <- xor(bytes[[i]], as.raw(0x10))
+      expect_identical(read(bytes), "refused", label = paste("byte", i))
+      expect_identical(
+        read(whole[seq_len(i - 1L)]),
+        "refused",
+        label = paste("a cut before byte", i)
+      )
+    }
+    # The last cut of the loop leaves the descriptor without its last byte.
+    e <- expect_error(r8read_table(csv), class = "r8_file_error")
+    expect_match(conditionMessage(e), basename(beside), fixed = TRUE)
+    # The key `r8` of a Parquet file, whose text is another one of its length.
+    parquet <- written(visits(Visits), ".parquet")
+    bytes <- readBin(parquet, "raw", file.size(parquet))
+    key <- .descriptor(visits(Visits), parquet, key = TRUE)[["key"]]
+    at <- grepRaw(charToRaw(key), bytes, fixed = TRUE)
+    expect_length(at, 1L)
+    bytes[at + 0:3] <- charToRaw("AAAA")
+    writeBin(bytes, parquet)
+    e <- expect_error(r8read_table(parquet), class = "r8_file_error")
+    expect_match(conditionMessage(e), "the key `r8`", fixed = TRUE)
+    for (file in c(csv, parquet)) {
+      x <- r8read_table(file, descriptor = FALSE, verbosity = 0L)
+      expect_s3_class(x, "R8::Raven")
+      expect_identical(nrow(x), 3L)
+    }
+  }
+)

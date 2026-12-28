@@ -15,6 +15,7 @@ use rtemis_r8_io::arguments::{InferTypes, recode_value};
 use rtemis_r8_io::format::Format;
 use rtemis_r8_io::memory::{Layout, Source};
 use rtemis_r8_io::outcome::ReportCall;
+use rtemis_r8_io::records::IoRefusal;
 use rtemis_r8_io::{
     Categoricals, ColumnSpec, Encoding, Kind, ReadCall, ReadMessage, ReadTableOptions,
 };
@@ -23,7 +24,7 @@ use super::read::{OfRows, admitted, condition_of, read_to_list, settings_of};
 use super::records::{argument_record, record_refusal};
 use super::vectors::{factors, named_elements, non_na_strings, scalar, strings, vector};
 use crate::declare::registry;
-use crate::diagnostic::record_r;
+use crate::diagnostic::{received_of, record_r};
 use crate::interrupt::interruptible_if;
 use crate::rview::{element, refusal_syntax};
 
@@ -105,10 +106,14 @@ fn options_of(
     if let Some(zone) = text("time_zone") {
         o = o.time_zone(zone);
     }
-    o = match (flag("descriptor"), text("descriptor")) {
-        (Some(own), _) => o.descriptor(own),
-        (None, Some(path)) => o.descriptor_file(path),
-        (None, None) => o,
+    o = match (flag("descriptor"), text("descriptor"), of("descriptor")) {
+        (Some(own), ..) => o.descriptor(own),
+        (_, Some(path), _) => o.descriptor_file(path),
+        (.., Some(other)) => {
+            let received = received_of(unsafe { other.get() });
+            return Err(argument_record(&IoRefusal::DescriptorInvalid { received }));
+        }
+        _ => o,
     };
     // A value of `recode_in` is one of its column's kind; the read refuses `categoricals`
     // that `infer_types` does not admit.
@@ -134,11 +139,22 @@ fn options_of(
     Ok(o)
 }
 
-/// What R gets for the refusal `e`: the problems of the table under its type, as a
-/// constructor gives them, or a record.
-fn refusal_of(e: &Error) -> Result<Robj> {
+/// What R gets for the refusal `e` of a read as `ty`: the problems of the table under its
+/// type, as a constructor gives them, whose suggestions correct a `type_table()` in the
+/// user's call, or a record.
+fn refusal_of(e: &Error, ty: Option<&TableType>) -> Result<Robj> {
     match e.why() {
-        TableError::Invalid(errors) => crate::construct::problems(errors),
+        TableError::Invalid(errors) => match ty.filter(|t| t.is_unnamed()) {
+            Some(ty) => {
+                let columns = rtemis_r8::declared::of_columns(&ty.def().columns);
+                let types = columns
+                    .map(|c| (c.name.to_string(), c.ty.clone()))
+                    .collect();
+                let errors = crate::caller::with_table_type("R8::read_table", errors, &types);
+                crate::construct::problems(&errors)
+            }
+            None => crate::construct::problems(errors),
+        },
         _ => Ok(record_refusal("read", &e.diagnostic(&refusal_syntax()))),
     }
 }
@@ -193,8 +209,8 @@ fn value_of(table: Table, said: &ReadMessage) -> Result<(Robj, Robj)> {
 ///   the call that gives a report.
 /// @param memory_limit Optional double: The setting `memory_limit`, as `.memory_limit()`
 ///   gives it.
-/// @return List: `value`, and `messages`, the records of the messages of the call in their
-///   order; or `refused` and `record`, with `read`, what was read, for a report where cells
+/// @return List: `value`; `notes`, the records of what the call has to state; and `message`,
+///   that of the read; or `refused` and `record`, with `read`, what was read, for a report where cells
 ///   do not read as `type` declares; or the problems of the table under `type`.
 /// @keywords internal
 /// @noRd
@@ -229,7 +245,7 @@ fn read_table_value(
         };
         let mut read = match call.cells(&settings) {
             Ok(read) => read,
-            Err(e) => return refusal_of(&e),
+            Err(e) => return refusal_of(&e, ty.as_ref()),
         };
         let code = non_na_strings(&report);
         let report = match &code[..] {
@@ -254,13 +270,12 @@ fn read_table_value(
         }
         let (table, notes, said) = match read.into_table_and_message(&settings) {
             Ok(made) => made,
-            Err(e) => return refusal_of(&e),
+            Err(e) => return refusal_of(&e, ty.as_ref()),
         };
         let messages = notes.diagnostics(&s);
-        let mut messages: Vec<Robj> = messages.iter().map(|d| record_r(d).into()).collect();
-        let (value, said) = value_of(table, &said)?;
-        messages.push(said);
-        Ok(list!(value = value, messages = List::from_values(messages)).into())
+        let notes = List::from_values(messages.iter().map(record_r));
+        let (value, message) = value_of(table, &said)?;
+        Ok(list!(value = value, notes = notes, message = message).into())
     })
 }
 

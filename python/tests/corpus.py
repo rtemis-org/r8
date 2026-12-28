@@ -21,6 +21,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import numpy as np
 
+from rtemis import r8
+
 DIRECTORY = Path(__file__).parents[2] / "conformance"
 EPOCH = datetime(1970, 1, 1)
 # The members of a document that its text holds beside the value's fields.
@@ -29,6 +31,41 @@ ENVELOPE = {"$type", "$types", "$declarations", "$ir"}
 
 class NotHeld(Exception):
     """A value of the corpus that no Python object holds."""
+
+
+class DocumentRefused(NotHeld):
+    """The JSON document of a file or a directory that the read refuses, with the code and
+    the path below the document of each problem."""
+
+    def __init__(self, problems: list[dict[str, Any]]) -> None:
+        super().__init__("the document of no file and no directory")
+        self.problems = [
+            (p["code"], p["path"].removeprefix("/value")) for p in problems
+        ]
+
+
+class HeldFile(r8.Struct, namespace="corpus"):
+    """A file, which `held()` reads from its document."""
+
+    value: r8.File = r8.type_file()
+
+
+class HeldDirectory(r8.Struct, namespace="corpus"):
+    """A directory, which `held()` reads from its document."""
+
+    value: r8.Directory = r8.type_directory()
+
+
+def held(of: type[HeldFile | HeldDirectory], x: Any) -> Any:
+    """The object of the document `x`, and another value than a dictionary as it is."""
+    if not isinstance(x, dict):
+        return x
+    name = f"corpus::{of.__name__}"
+    text = json.dumps({"$type": name, "$types": {name: 1}, "value": x})
+    try:
+        return r8.from_json(of, text).value
+    except r8.ValidationError as e:
+        raise DocumentRefused(e.problems) from None
 
 
 @dataclass(frozen=True)
@@ -238,6 +275,10 @@ class Native:
                 if base64.b64encode(b).decode() != x:
                     raise NotHeld("a text that is no base64")
                 return b
+            case "file":
+                return held(HeldFile, x)
+            case "directory":
+                return held(HeldDirectory, x)
             case "semi_structured":
                 return self.semi_structured(x)
             case "vec":

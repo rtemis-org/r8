@@ -53,6 +53,15 @@ pub fn is_host_body(q: &QualifiedName) -> bool {
         && own_declarations().host_bodies.contains_key(q.name.as_str())
 }
 
+/// `function -> whether`: whether R8's own function `q` reads its result from a file, as
+/// `read_table` does. The value is made under the declaration that the file holds, also
+/// where the session has another one of its type, so a host does not check it against the
+/// function's return type, whose values are of the session's declarations; the message of
+/// the read states the difference.
+pub fn reads_a_value(q: &QualifiedName) -> bool {
+    result_rule(q) == ResultRule::Read
+}
+
 /// `function -> parameters`: the parameters of R8's own function `q` whose
 /// arguments the body in the host's language reads and checks itself, where
 /// the host has forms of a value that its type states in one form, such as a

@@ -83,12 +83,13 @@ fn key(function: &str, argument: &str) -> Option<&'static str> {
         ("R8::type_integer", "min" | "max") => "integer_bound",
         ("R8::type_integer", "values") => "integer_numbers",
         ("R8::type_character", "values") => "strings",
+        (_, "secondary_files" | "must_contain") => "strings",
         (_, "values") => "numbers",
         (_, "min" | "max" | "exclusive_min" | "exclusive_max") => "bound",
         (_, "min_length" | "max_length" | "nrow" | "ncol") => "length",
         (_, "dim") => "lengths",
         (_, "levels") => "levels",
-        (_, "name" | "pattern" | "zone" | "invariant" | "when" | "id") => "string",
+        (_, "format" | "name" | "pattern" | "zone" | "invariant" | "when" | "id") => "string",
         (_, "description" | "unit" | "namespace" | "tag") => "string",
         (_, "version") => "count",
         (_, "type" | "keys" | "default" | "rules") => return None,
@@ -366,6 +367,11 @@ fn built(function: &str, given: &Bound<'_, PyDict>, x: &Read) -> Result<ir::Fiel
             integers: x.flag("integers"),
         }),
         "R8::type_character" => build::character(x.text("pattern"), x.texts("values")),
+        "R8::type_file" => {
+            let endings = x.texts("secondary_files").unwrap_or_default();
+            build::file(x.text("format"), endings)
+        }
+        "R8::type_directory" => build::directory(x.texts("must_contain").unwrap_or_default()),
         "R8::type_factor" => {
             let levels = x.texts("levels").ok_or(BuildError::LevelsMissing)?;
             build::factor(levels, x.flag("ordered"), false)

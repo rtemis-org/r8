@@ -9,20 +9,20 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
-use rtemis_r8::consent::programs_declined;
+use rtemis_r8::consent::{OnCodeChange, programs_declined};
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::workflow_step::{StepCause, StepError};
 use rtemis_r8::diagnostic::workflow_step::{run_folder, step_ended, step_running_text};
 use rtemis_r8::ir::Logic;
 use rtemis_r8::name::Name;
-use rtemis_r8::progress::run_files_text;
+use rtemis_r8::progress::ReadLine;
 use rtemis_r8::value::{Cell, OwnedFile};
 use rtemis_r8_io::{SessionHashes, read_file};
 use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_run::{Event, RunValue, StartFault, WorkflowCall, prepare, run_to_end, user_zone};
 
 use super::DeclaredWorkflow;
-use crate::file_values::ReadLine;
+use crate::file_values::ShownLine;
 use crate::programs::NotStarted;
 use crate::refusal::Refusal;
 use crate::session::{Run, SYNTAX, Session};
@@ -62,8 +62,10 @@ impl Session {
 
         // Ctrl-C ends the reads by an unwind, which leaves the hashes of whole files here.
         let mut hashes = self.hashes.lock().unwrap_or_else(PoisonError::into_inner);
-        let text = |read, seconds| run_files_text(def.name.as_str(), read, seconds);
-        let mut line = ReadLine::new(&mut *run.sink, &text, Instant::now());
+        let mut line = ShownLine {
+            sink: &mut *run.sink,
+            line: ReadLine::of_run(def.name.as_str(), Instant::now()),
+        };
         let report = &mut |bytes| line.add(bytes, Instant::now());
         let mut script = |path: &PathBuf| -> Result<Arc<OwnedFile>, Refusal> {
             let path = path.to_string_lossy();
@@ -82,6 +84,7 @@ impl Session {
             environment: std::env::vars_os().collect(),
             docs: Arc::clone(&self.declarations),
             zone: user_zone(),
+            rerun_all: false,
         };
         let prepared = prepare(call, &mut **hashes, report);
         drop(line);
@@ -96,12 +99,16 @@ impl Session {
 
         // The run takes the hashes, and gives them back at its end.
         let lent = std::mem::replace(&mut *hashes, Box::new(SessionHashes::default()));
-        let started = match prepared.start(consent, lent) {
+        // A step whose program has changed since its kept result runs again.
+        let on_code_change = Some(OnCodeChange::Rerun);
+        let started = match prepared.start(consent, on_code_change, lent) {
             Ok(started) => started,
             Err(e) => {
                 *hashes = e.hashes;
                 return Err(match e.fault {
-                    StartFault::NotAllowed => unreachable!("consent"),
+                    StartFault::NotAllowed | StartFault::ChangeNotAnswered => {
+                        unreachable!("answered")
+                    }
                     StartFault::Record(e) => refused(e.diagnostic(SYNTAX)),
                     StartFault::System(error) => {
                         let step = def.steps.first().map_or("", |s| s.name.as_str());
@@ -123,7 +130,7 @@ impl Session {
             &mut |event| {
                 let (sink, running) = &mut *told.borrow_mut();
                 match event {
-                    Event::StepStarted { step, position } => {
+                    Event::StepStarted { step, position, .. } => {
                         let start = Instant::now();
                         *running = Some(Running {
                             step: step.clone(),

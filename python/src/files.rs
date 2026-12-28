@@ -11,8 +11,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use pyo3::exceptions::{
-    PyFileExistsError, PyFileNotFoundError, PyIsADirectoryError, PyOSError, PyTypeError,
-    PyValueError,
+    PyFileExistsError, PyFileNotFoundError, PyIsADirectoryError, PyNotADirectoryError, PyOSError,
+    PyTypeError, PyValueError,
 };
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -39,14 +39,19 @@ use crate::{argument_problem, coded, exception};
 
 /// `record -> exception`: the refusal of the file `place`, of the class that the core
 /// states ([`FileException`]).
-fn refused(py: Python<'_>, d: &Diagnostic, place: &Path) -> PyErr {
+pub fn refused(py: Python<'_>, d: &Diagnostic, place: &Path) -> PyErr {
     static OTHER: PyOnceLock<Py<PyType>> = PyOnceLock::new();
     let (code, text) = (&*d.code, d.render(&PythonSyntax));
     match FileException::of(d) {
         FileException::NotFound if place.is_dir() => {
             exception::<PyIsADirectoryError>(py, code, text)
         }
-        FileException::NotFound => exception::<PyFileNotFoundError>(py, code, text),
+        FileException::NoDirectory if place.exists() => {
+            exception::<PyNotADirectoryError>(py, code, text)
+        }
+        FileException::NotFound | FileException::NoDirectory => {
+            exception::<PyFileNotFoundError>(py, code, text)
+        }
         FileException::Exists => exception::<PyFileExistsError>(py, code, text),
         FileException::System => exception::<PyOSError>(py, code, text),
         FileException::Document => unread(py, code, text),
@@ -79,21 +84,27 @@ fn declined<E: PyTypeInfo>(py: Python<'_>, d: &Diagnostic) -> PyErr {
     exception::<E>(py, &d.code, d.render(&PythonSyntax))
 }
 
-/// `argument -> (path, label)`: the path that `x`, a `str` or an `os.PathLike`, names,
+/// `(argument, object) -> (path, label)`: the path that `x`, a `str` or an `os.PathLike` given
+/// for the argument `argument`, that of a directory where `is_directory`, names,
 /// with the user's home directory in place of `~`, and the path as the call gives it.
-fn path_of(x: &Bound<'_, PyAny>) -> PyResult<(PathBuf, String)> {
+pub fn path_of(
+    argument: &str,
+    x: &Bound<'_, PyAny>,
+    is_directory: bool,
+) -> PyResult<(PathBuf, String)> {
     let py = x.py();
     let os = py.import("os")?;
     let text = os.call_method1("fspath", (x,)).ok();
     let Some(text) = text.filter(|t| t.is_instance_of::<PyString>()) else {
-        let (code, text) = argument_problem("string", "file", x)?.unwrap_or_default();
+        let (code, text) = argument_problem("string", argument, x)?.unwrap_or_default();
         return Err(exception::<PyTypeError>(py, &code, text));
     };
     let label: OsString = text.extract()?;
     if label.is_empty() {
         let d = Diagnostic::refusal(
             &EmptyPath {
-                argument: "file".to_string(),
+                argument: argument.to_string(),
+                is_directory,
                 received: received_of(&text),
             },
             &PythonSyntax,
@@ -135,7 +146,7 @@ pub fn write(
         return Err(exception::<PyTypeError>(py, &code, text));
     }
     let overwrite = overwrite.is_truthy()?;
-    let (place, label) = path_of(file)?;
+    let (place, label) = path_of("file", file, false)?;
     let value = value.map(|x| &x.get().0);
     let table = table.map(|x| &x.get().0);
     let written = py.detach(|| match (value, table) {
@@ -190,7 +201,7 @@ pub fn read<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let (py, start) = (file.py(), Instant::now());
     let columns = names_of("columns", columns)?;
-    let (place, label) = path_of(file)?;
+    let (place, label) = path_of("file", file, false)?;
     let damaged = |error: &R8dError| {
         let d = FileRefused::at(error, &label).record(&PythonSyntax);
         refused(py, &d, &place)

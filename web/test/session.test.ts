@@ -739,6 +739,48 @@ for (const name of names) {
         assert.deepEqual(got.dropped, [[]]);
       });
 
+      test("a written file is read once from r8, and goes with its removal", async () => {
+        await open(page, served.address, "/lost.js");
+        const got = await page.evaluate(async () => {
+          const { session } = r8;
+          await session.addFile("labs.csv", new Blob(["crp\n1\n2\n"]));
+          const labs = await session.open("labs.csv");
+          const text = async (name: string) => (await session.readFile(name)).text();
+          const names = async () => (await session.files()).map((f) => f.name).sort();
+          const asked: string[] = [];
+          const { postMessage } = Worker.prototype;
+          Worker.prototype.postMessage = function (this: Worker, ...given: [unknown]) {
+            const { ask, name } = given[0] as { ask: string; name?: string };
+            asked.push(`${ask} ${name ?? ""}`);
+            return postMessage.apply(this, given);
+          };
+          await labs.writeTable("out.csv");
+          const out = await text("out.csv");
+          await session.removeFile("out.csv");
+          const once = asked.splice(0);
+          // A later statement reads the file, and another writes it anew.
+          await labs.writeTable("kept.csv");
+          await r8.run('kept = read_table("kept.csv")');
+          await session.removeFile("kept.csv");
+          await labs.writeTable("two.csv");
+          await r8.run('read_table("labs.csv") |> filter(crp > 1) |> write_table("two.csv", overwrite = true)');
+          const two = await text("two.csv");
+          asked.splice(0);
+          await r8.run("x = 1 # lost");
+          const again = asked.filter((a) => a.startsWith("write"));
+          Worker.prototype.postMessage = postMessage;
+          const kept = (await session.table("kept")).rows;
+          return { out, once, two, again, kept, files: await names(), after: await text("two.csv") };
+        });
+        assert.equal(got.out, "crp\n1\n2\n");
+        assert.deepEqual(got.once, ["call write_table", "read out.csv", "remove out.csv"]);
+        assert.equal(got.two, "crp\n2\n");
+        assert.deepEqual(got.again, ["write labs.csv", "write kept.csv", "write two.csv"]);
+        assert.equal(got.kept, 2);
+        assert.deepEqual([got.files, got.after], [["labs.csv", "two.csv"], got.two]);
+        assert.deepEqual(await page.evaluate(() => r8.dropped), [[]]);
+      });
+
       test("a file of texts gets the levels of its factors, which a restart keeps", async () => {
         await open(page, served.address, "/lost.js");
         const got = await page.evaluate(async () => {

@@ -1262,7 +1262,7 @@ fn r8_own_functions() -> Result<Robj> {
             params = params,
             digest = rtemis_r8::identity::function_own_digest(f).hex(),
             rust = !rtemis_r8::registry::is_host_body(&name),
-            returns = f.return_type.is_some(),
+            returns = f.return_type.is_some() && !rtemis_r8::registry::reads_a_value(&name),
             dry_run = has(|r| r.dry_run),
             explain = has(|r| r.explain)
         ));

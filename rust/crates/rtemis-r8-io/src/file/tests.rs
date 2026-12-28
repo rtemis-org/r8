@@ -556,5 +556,5 @@ fn a_path_of_a_document_is_checked_at_the_first_use() {
     let own = file.contents().clone();
     let without = OwnedFile::new(own, None, None, Vec::new()).unwrap();
     let e = check_file(&without, &mut hashes(), &mut |_| {}).unwrap_err();
-    assert!(e.headline(&R8Syntax).contains("its value holds no path"));
+    assert!(e.headline(&R8Syntax).contains("a document without paths"));
 }

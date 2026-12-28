@@ -34,6 +34,8 @@ mod inputs;
 mod prepare;
 #[cfg(unix)]
 mod record;
+#[cfg(unix)]
+mod rerun;
 mod results;
 mod run;
 #[cfg(unix)]
@@ -56,8 +58,8 @@ pub use find::{NotFound, find};
 pub use folder::{RunFolder, StepFolder, pointer};
 pub use inputs::{Input, LinkError, LinkedInputs, input_places};
 pub use prepare::{
-    FoundProgram, PrepareError, PreparedRun, PreparedStep, StepFault, StepIdentity, StepPlan,
-    WorkflowCall, prepare, requested,
+    ChangedStep, FoundProgram, PrepareError, PreparedRun, PreparedStep, StepFault, StepIdentity,
+    StepPlan, WorkflowCall, prepare, requested,
 };
 #[cfg(unix)]
 pub use record::{Called, ProcessState, process_state, this_machine, this_process};

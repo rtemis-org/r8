@@ -260,6 +260,77 @@ pub fn run_files_text(workflow: &str, read: u64, seconds: f64) -> String {
     format!("Reading the files of `{workflow}`: {done} ({elapsed} elapsed)")
 }
 
+/// What a [`ReadLine`] tells of.
+enum Read<'p> {
+    /// A file or a directory, by its path, and its size where it is known.
+    Path(&'p str, Option<u64>),
+    /// The files that a run of this workflow needs.
+    Run(&'p str),
+}
+
+/// The line of a read of the contents of a file, of a directory, or of the files of a run,
+/// which a host shows for a long read alone.
+pub struct ReadLine<'p> {
+    of: Read<'p>,
+    read: u64,
+    start: Instant,
+    /// The time of the last line; `None` before the first.
+    shown: Option<Instant>,
+}
+
+impl<'p> ReadLine<'p> {
+    /// The time from the start of a read before which no line shows it.
+    pub const QUIET: Duration = Duration::from_millis(500);
+
+    /// The least time between two lines of a read.
+    const GAP: Duration = Duration::from_millis(100);
+
+    /// `(path, size, start) -> line`: the line of a read of `path` that begins at `start`, of
+    /// `size` bytes where they are known before the read.
+    pub fn new(path: &'p str, size: Option<u64>, start: Instant) -> ReadLine<'p> {
+        ReadLine::of(Read::Path(path, size), start)
+    }
+
+    /// `(workflow, start) -> line`: the line of the read of the files that a run of `workflow`
+    /// needs, which begins at `start`.
+    pub fn of_run(workflow: &'p str, start: Instant) -> ReadLine<'p> {
+        ReadLine::of(Read::Run(workflow), start)
+    }
+
+    fn of(of: Read<'p>, start: Instant) -> ReadLine<'p> {
+        ReadLine {
+            of,
+            read: 0,
+            start,
+            shown: None,
+        }
+    }
+
+    /// `(bytes, now) -> text`: counts `bytes` more, read by the time `now`, and gives the
+    /// text of the line ([`read_text()`], [`run_files_text()`]) where one is due.
+    pub fn add(&mut self, bytes: u64, now: Instant) -> Option<String> {
+        self.read += bytes;
+        let time = now.duration_since(self.start);
+        let is_due = match self.shown {
+            None => time >= Self::QUIET,
+            Some(last) => now.duration_since(last) >= Self::GAP,
+        };
+        is_due.then(|| {
+            self.shown = Some(now);
+            let seconds = time.as_secs_f64();
+            match self.of {
+                Read::Path(path, size) => read_text(path, self.read, size, seconds),
+                Read::Run(workflow) => run_files_text(workflow, self.read, seconds),
+            }
+        })
+    }
+
+    /// Whether the host has shown a line, which it takes away at the end of the read.
+    pub fn is_shown(&self) -> bool {
+        self.shown.is_some()
+    }
+}
+
 /// A level as the line shows it: its label, or none where the line is
 /// shortened, and its steps, `37/100`.
 struct Shown<'a> {
