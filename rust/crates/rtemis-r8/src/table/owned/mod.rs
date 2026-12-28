@@ -97,7 +97,7 @@ pub use page::{Cells, PageColumn, PageOptions, TablePage};
 pub use sample::SampleGroups;
 pub use table::Table;
 pub use text::{TextBuilder, TextColumn};
-pub use view::OwnedView;
+pub use view::{NamedViews, OwnedView};
 #[doc(hidden)]
 pub use worded::Worded;
 

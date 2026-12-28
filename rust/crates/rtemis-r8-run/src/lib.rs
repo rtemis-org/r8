@@ -30,6 +30,7 @@ mod signals;
 mod signals;
 #[cfg(unix)]
 mod system;
+mod values;
 
 pub use environment::{Environment, UnsetVariable, is_language, is_library_path};
 pub use find::{NotFound, find};
@@ -40,3 +41,4 @@ pub use record::{Called, ProcessState, process_state, this_machine, this_process
 pub use results::{DriveError, ResultFiles};
 pub use run::{Ended, Exit, GRACE, Outcome, Pipeline, Program, StartError, Stop, WAIT, run};
 pub use signals::SignalHold;
+pub use values::ConditionFault;

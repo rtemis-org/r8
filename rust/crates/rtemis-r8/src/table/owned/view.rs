@@ -34,9 +34,12 @@ use crate::value::{Cell, OwnedValue};
 #[derive(Debug, Clone, Copy)]
 pub struct OwnedView<'a>(At<'a>);
 
-/// The operands of a calculation over arrays, by name.
+/// The values that an expression reads, by name: the operands of a calculation over arrays,
+/// or the parameters and the steps of a workflow. [`OwnedView::of_names()`] gives the handle
+/// that the evaluator reads, in which each value is the member of its name, and a name that
+/// is not here is an absent one.
 #[derive(Debug)]
-pub(crate) struct NamedViews<'a>(pub Vec<(&'a str, OwnedView<'a>)>);
+pub struct NamedViews<'a>(pub Vec<(&'a str, OwnedView<'a>)>);
 
 /// What a handle names. A position is one of a table, below
 /// [`crate::table::join::MAX_ROWS`].
@@ -55,7 +58,7 @@ enum At<'a> {
     Held(&'a Cell),
     /// A node within a semi-structured value.
     Node(&'a Literal),
-    /// The operands of a calculation over arrays, by name.
+    /// The values that an expression reads, by name.
     Names(&'a NamedViews<'a>),
     /// A column that the table lacks, a cell beyond a column, or a field that a value
     /// under construction is not given.
@@ -108,8 +111,10 @@ impl<'a> OwnedView<'a> {
         OwnedView(At::Column(column))
     }
 
-    /// The handle of the values that an expression over arrays reads, by name.
-    pub(crate) fn of_names(names: &'a NamedViews<'a>) -> Self {
+    /// The handle of the values that an expression reads, by name, for
+    /// [`crate::rules::evaluate_computed_access()`]. It has members alone: it is no value
+    /// of a type.
+    pub fn of_names(names: &'a NamedViews<'a>) -> Self {
         OwnedView(At::Names(names))
     }
 
