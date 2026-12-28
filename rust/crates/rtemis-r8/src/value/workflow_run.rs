@@ -808,6 +808,10 @@ impl StepRecord {
         match (&self.status, &self.reused_from) {
             (StepStatus::Completed, _) => Some(StepEnd::Completed(self.elapsed)),
             (StepStatus::Reused, Some(run)) => Some(StepEnd::Reused(run)),
+            (StepStatus::Kept, Some(run)) => Some(StepEnd::Kept {
+                run,
+                programs: self.changed_programs.iter().map(|p| &*p.name).collect(),
+            }),
             (StepStatus::Skipped, _) => Some(StepEnd::Skipped),
             _ => None,
         }

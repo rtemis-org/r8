@@ -1059,6 +1059,7 @@ pub static RUN_ENTRIES: &[Entry] = &[
     record("run_folder", Progress, Severity::Info),
     record("step_condition_undecided", Operation, Severity::Error),
     record("step_ended", Progress, Severity::Info),
+    record("step_rerun", Progress, Severity::Info),
     record("step_stopped", Operation, Severity::Error),
     record("step_system", Operation, Severity::Error),
     record("step_unsupported", Operation, Severity::Error),
