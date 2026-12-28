@@ -578,6 +578,7 @@ pub fn scalar_noun(ty: &crate::ir::FieldType) -> &'static str {
 /// The values that the atomic type `ty` admits, in the words of the problems
 /// of a value of it: "one of \"r\" or \"rust\"", "a number above 0 and at most
 /// 1", "a string that matches \"^a\"", or the kind's noun ([`scalar_noun`]);
+/// "a file" and "a directory" of a type of one, which states its format apart;
 /// `None` for a type of another shape.
 fn admitted_words(ty: &crate::ir::FieldType, s: &dyn Syntax) -> Option<String> {
     use crate::ir::FieldType as T;
@@ -605,6 +606,8 @@ fn admitted_words(ty: &crate::ir::FieldType, s: &dyn Syntax) -> Option<String> {
             (t.pattern.iter().map(|p| Problem::Pattern(p.to_string()))).collect(),
         ),
         T::Position => return stated(&Problem::Position),
+        T::File { .. } => return Some("a file".to_string()),
+        T::Directory { .. } => return Some("a directory".to_string()),
         T::Posixct { zone, .. } => {
             return stated(&Problem::Zone(zone.as_ref().map(|z| z.to_string())));
         }

@@ -12,7 +12,7 @@ use crate::ir::{EnumDef, FieldType, VariantKind};
 use crate::metadata::ColumnKind;
 use crate::name::QualifiedName;
 use crate::problem::{ValueForm, ValueKind};
-use crate::rules::TypeLookup;
+use crate::rules::{Shown, TypeLookup};
 
 /// A handle into a [`Literal`] for the value-access trait
 /// ([`crate::access::Access`]), so that validation, the hash, equality, and
@@ -85,6 +85,19 @@ impl<'a> LiteralRef<'a> {
     /// words.
     fn mismatch(self, want: ValueKind) -> Form {
         Form::mismatch(want, Some(ValueForm::Literal), self.kind())
+    }
+
+    /// `type_mismatch`: no literal is a file or a directory, one of which `ty` takes.
+    fn no_file(self, ty: &FieldType) -> Form {
+        let text = match self {
+            LiteralRef::Of(Literal::Character(s)) => Some(&**s),
+            _ => None,
+        };
+        let found = match text {
+            Some(t) => Shown::string(t),
+            None => Shown::Kind(self.kind().to_string()),
+        };
+        crate::file_value::not_a_file(ty, text, found)
     }
 }
 
@@ -169,6 +182,14 @@ impl<'a> Access<'a> for LiteralRef<'a> {
             LiteralRef::Of(Literal::Raw(b)) => Ok(Cow::Borrowed(b)),
             _ => Err(self.mismatch(ValueKind::Raw)),
         }
+    }
+
+    fn file(self, ty: &FieldType) -> Read<std::sync::Arc<crate::file_value::OwnedFile>> {
+        Err(self.no_file(ty))
+    }
+
+    fn directory(self, ty: &FieldType) -> Read<std::sync::Arc<crate::file_value::OwnedDirectory>> {
+        Err(self.no_file(ty))
     }
 
     /// A literal of the seven kinds; an omitted member reads as null.
