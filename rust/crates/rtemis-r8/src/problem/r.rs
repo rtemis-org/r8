@@ -71,7 +71,7 @@ pub const FIELD_TYPES: [&str; 30] = [
 ];
 
 /// The functions that give the value of a path, by their names in Python.
-const FILE_VALUES: [&str; 2] = ["File", "Directory"];
+pub(super) const FILE_VALUES: [&str; 2] = ["File", "Directory"];
 
 /// The functions of R8 that declare, whose R name is the name itself;
 /// every other function of theirs in lower case is `r8` and the name in R.
