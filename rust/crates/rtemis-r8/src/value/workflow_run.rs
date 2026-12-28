@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use super::{Cell, OwnedDirectory, OwnedFile, OwnedList, OwnedMap, OwnedValue, Refused};
 use crate::compiled::Snapshot;
+use crate::file::flush_entry;
 use crate::ir::build::{
     DoubleSpec, character, directory, double, file, index_map, integer, named_type, posixct, vec,
     with_na,
@@ -57,17 +58,26 @@ pub trait Recorded: Sized {
     /// `value -> record`: the record that `x` holds.
     fn of(x: &OwnedValue) -> Result<Self, UnreadRecord>;
 
-    /// `(record, path, overwrite, declarations) -> nothing`: writes the record as the
-    /// `.r8d` file `path`, in place of the one there with `overwrite`. The path of each file
-    /// and each directory inside the folder of `path` is relative to that folder, so that a
-    /// moved or copied run finds its results.
-    fn write_file(&self, path: &Path, overwrite: bool, docs: &Snapshot) -> Result<(), Refused> {
+    /// `(record, path, declarations) -> nothing`: writes the record as the `.r8d` file
+    /// `path`, in place of the one there. The record is on the drive when the call returns:
+    /// its data and its entry are forced to it, and a failure of either is the error. The
+    /// path of each file and each directory inside the folder of `path` is relative to that
+    /// folder, so that a moved or copied run finds its results.
+    fn write_file(&self, path: &Path, docs: &Snapshot) -> Result<(), Refused> {
         let x = self.value(docs)?;
         let (view, name) = (OwnedView::of_value(&x), x.value_type().name());
-        let written = r8d::write_file_beside(path, view, name, docs, overwrite);
-        let written = written.map_err(|e| Refused::Failed(Error::not_written(e, path)));
-        written.map(|_| ())
+        // A write without `overwrite` forces nothing to the drive.
+        let written = r8d::write_file_beside(path, view, name, docs, true);
+        written.map_err(|e| Refused::Failed(Error::not_written(e, path)))?;
+        flush_entry(path).map_err(|e| not_written(path, &e))
     }
+}
+
+/// `(path, error) -> refusal`: the refusal of a record whose file `path` the system does not
+/// let R8 write.
+pub fn not_written(path: &Path, error: &std::io::Error) -> Refused {
+    let why = r8d::R8dError::NotWritten(error.to_string());
+    Refused::Failed(Error::not_written(why, path))
 }
 
 /// The type of a member.
@@ -617,8 +627,8 @@ structure! {
     RecordedArgument {
         /// The name of the parameter.
         name: String,
-        /// The path in the step's `work` folder at which the programs find the file or the
-        /// directory.
+        /// The path by which the programs read the file or the directory from the step's
+        /// `work` folder, such as `../inputs/1/reads.bam`; absent for another value.
         place: Option<String>,
         /// The value.
         value: RecordedValue,
@@ -634,6 +644,36 @@ structure! {
         value: RecordedValue,
         /// The content hash of the value, absent for one that is withheld.
         hash: Option<String>,
+    }
+}
+
+structure! {
+    /// A file of a result as the programs left it, by what the drive stated before R8 made
+    /// the file read-only, which changes the time of its inode.
+    WrittenFile {
+        /// The name of the result.
+        result: String,
+        /// The path in the step's folder.
+        path: String,
+        /// The size, in bytes.
+        size: f64 = bytes(),
+        /// The time of change of the contents, in seconds since 1970-01-01T00:00:00Z with
+        /// nine decimals.
+        modified: String,
+        /// The time of change of the inode, alike.
+        changed: Option<String>,
+        /// The number of the inode.
+        inode: Option<String>,
+    }
+}
+
+structure! {
+    /// The place of the complete record of a step, by which a later run finds its results.
+    StepPointer {
+        /// The name of the run.
+        run: String,
+        /// The name of the step's folder in the folder of the run.
+        folder: String,
     }
 }
 
@@ -682,6 +722,8 @@ structure! {
         pass_env: Names,
         /// The arguments of the step.
         inputs: Vec<RecordedArgument>,
+        /// The files of the results, as the programs left them.
+        written: Vec<WrittenFile>,
         /// The results of the step.
         results: Vec<RecordedResult>,
         /// The machine on which the step ran.
@@ -752,10 +794,6 @@ structure! {
         process: RunProcess,
         /// The variables that every program gets, by name.
         environment: ByName<String>,
-        /// The names of the user's variables that no program gets.
-        held_back: Names,
-        /// The names of the variables whose values the record leaves out.
-        withheld: Names,
         /// The steps, in order. A run writes them as it ends.
         steps: Vec<StepRecord>,
         /// The error that ended the run.
@@ -787,6 +825,8 @@ pub(crate) fn declarations() -> Vec<TypeDef> {
         ProgramRecord::declaration(),
         RecordedArgument::declaration(),
         RecordedResult::declaration(),
+        WrittenFile::declaration(),
+        StepPointer::declaration(),
         RunMachine::declaration(),
         StepRecord::declaration(),
         RunConsent::declaration(),

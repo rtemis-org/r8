@@ -1393,6 +1393,8 @@ test_that("R binds an object of each type that the core declares in the namespac
     "ProgramRecord",
     "RecordedArgument",
     "RecordedResult",
+    "WrittenFile",
+    "StepPointer",
     "RunMachine",
     "StepRecord",
     "RunConsent",

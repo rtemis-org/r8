@@ -10,7 +10,12 @@
 //!     errors-1.txt
 //!     work/
 //!   02-called/
+//! r8_runs/steps/<key>/<programs>.r8d
 //! ```
+//!
+//! A run writes its records in this order, each on the drive before the next step:
+//! `run.r8d`; for each step `exits.r8d`, `step.r8d`, and the pointer in `steps/`, by which a
+//! later run finds the step; and `run.r8d` again, whole. A step without a pointer runs again.
 //!
 //! R8's own files stand above `work/`, so that no result of a program takes the name of
 //! one of them. A folder is made once and never used again: a second run, or a second
@@ -22,8 +27,11 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use rtemis_r8::civil;
+use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::file::sync_entry;
 use rtemis_r8::name::Name;
+use rtemis_r8::value::Refused;
+use rtemis_r8::value::workflow_run::{Recorded, StepPointer, StepRecord, WorkflowRun, not_written};
 
 /// The number of names tried for a folder of a run, whose last four characters are drawn.
 const DRAWS: u32 = 100;
@@ -110,6 +118,44 @@ impl RunFolder {
         fs::create_dir(folder.work())?;
         Ok(folder)
     }
+
+    /// `(run, declarations) -> nothing`: writes `run.r8d`, at the start of the run and again,
+    /// whole, at its end.
+    pub fn write(&self, run: &WorkflowRun, docs: &Snapshot) -> Result<(), Refused> {
+        run.write_file(&self.record(), docs)
+    }
+
+    /// `(folder of the step, key, programs, declarations) -> nothing`: points to the complete
+    /// step in `step`, in place of an earlier one of the same key and programs.
+    ///
+    /// `key` is the hash of what the step gets, and `programs` that of the files of its
+    /// programs and of the library paths, each as hexadecimal digits. The step has its record
+    /// before the call.
+    pub fn point_to(
+        &self,
+        step: &StepFolder,
+        key: &str,
+        programs: &str,
+        docs: &Snapshot,
+    ) -> Result<(), Refused> {
+        let path = pointer(self.path.parent().unwrap_or(&self.path), key, programs);
+        let of_key = path.parent().expect("the folder of the key");
+        for folder in [of_key.parent().expect("the folder of steps"), of_key] {
+            create_new(folder).map_err(|e| not_written(folder, &e))?;
+        }
+        let pointer = StepPointer {
+            run: self.name(),
+            folder: step.name(),
+        };
+        pointer.write_file(&path, docs)
+    }
+}
+
+/// `(folder of runs, key, programs) -> path`: the file that points to the newest complete
+/// step of this key by these programs ([`RunFolder::point_to()`]).
+pub fn pointer(runs: &Path, key: &str, programs: &str) -> PathBuf {
+    let of_key = runs.join("steps").join(key);
+    of_key.join(format!("{programs}.r8d"))
 }
 
 /// The folder of one attempt at a step.
@@ -143,6 +189,17 @@ impl StepFolder {
     /// The file that holds how the step's programs ended.
     pub fn exits(&self) -> PathBuf {
         self.path.join("exits.r8d")
+    }
+
+    /// `(step, declarations) -> nothing`: writes `exits.r8d`, the record of the step without
+    /// its results, before R8 checks them. It outlasts a step that fails.
+    pub fn write_exits(&self, step: &StepRecord, docs: &Snapshot) -> Result<(), Refused> {
+        step.write_file(&self.exits(), docs)
+    }
+
+    /// `(step, declarations) -> nothing`: writes `step.r8d`, which makes the step complete.
+    pub fn complete(&self, step: &StepRecord, docs: &Snapshot) -> Result<(), Refused> {
+        step.write_file(&self.record(), docs)
     }
 
     /// The file that takes what the program at `position`, from 0, prints as its errors:

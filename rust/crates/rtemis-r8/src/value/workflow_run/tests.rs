@@ -112,7 +112,7 @@ fn a_step(folder: &Path) -> StepRecord {
         ]),
         pass_env: Names(vec!["HF_TOKEN".into()]),
         inputs: vec![
-            input("reads", Some("reads/a.bam"), from_step),
+            input("reads", Some("../inputs/1/a.bam"), from_step),
             input(
                 "sample",
                 None,
@@ -125,6 +125,14 @@ fn a_step(folder: &Path) -> StepRecord {
             input("fast", None, RecordedValue::Logical { value: Some(true) }),
             input("token", None, RecordedValue::Withheld),
         ],
+        written: vec![WrittenFile {
+            result: "bam".into(),
+            path: "work/s1.bam".into(),
+            size: 5.0,
+            modified: "1798452950.123456789".into(),
+            changed: Some("1798452950.123456789".into()),
+            inode: Some("18446744073709551615".into()),
+        }],
         results: vec![
             result(
                 "bam",
@@ -175,8 +183,6 @@ fn a_run(status: RunStatus, steps: Vec<StepRecord>) -> WorkflowRun {
             started: Moment(1_798_452_899_000_000),
         },
         environment: ByName(vec![("PATH".into(), "/usr/bin".into())]),
-        held_back: Names(vec!["EDITOR".into()]),
-        withheld: Names::default(),
         steps,
         failure: None,
     }
@@ -211,7 +217,7 @@ fn a_record_reads_back_as_it_was_written_and_moves_with_its_folder() {
 
     let step = a_step(&in_step);
     let at = in_step.join("step.r8d");
-    step.write_file(&at, false, docs).unwrap();
+    step.write_file(&at, docs).unwrap();
     let read = StepRecord::of(&opened(&at, docs)).unwrap();
     assert_eq!(read, step);
     assert_eq!(paths(&read), paths(&step));
@@ -219,7 +225,7 @@ fn a_record_reads_back_as_it_was_written_and_moves_with_its_folder() {
     // The run's file stands one folder higher, and its paths count from there.
     let run = a_run(RunStatus::Completed, vec![read]);
     let at = before.join("run.r8d");
-    run.write_file(&at, false, docs).unwrap();
+    run.write_file(&at, docs).unwrap();
     std::fs::rename(&before, &after).unwrap();
     let read = WorkflowRun::of(&opened(&after.join("run.r8d"), docs)).unwrap();
     assert_eq!(read, run);

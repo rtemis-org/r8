@@ -19,6 +19,7 @@ mod find;
 mod folder;
 #[cfg(unix)]
 mod record;
+mod results;
 mod run;
 #[cfg(unix)]
 mod signals;
@@ -27,7 +28,8 @@ mod system;
 
 pub use environment::{Environment, UnsetVariable, is_library_path};
 pub use find::{NotFound, find};
-pub use folder::{RunFolder, StepFolder};
+pub use folder::{RunFolder, StepFolder, pointer};
 #[cfg(unix)]
 pub use record::{Called, ProcessState, process_state, this_machine, this_process};
+pub use results::{DriveError, ResultFiles};
 pub use run::{Ended, Exit, GRACE, Outcome, Pipeline, Program, StartError, WAIT, run};
