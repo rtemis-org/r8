@@ -20,13 +20,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CORPUS, OUT = ROOT / "conformance", ROOT / "target" / "conformance"
-# The reports of each runner, and the runners that write the table of each case.
+# The reports of the runners that write another file than `<runner>/report.jsonl`, and the
+# runners that write the table of each case.
 REPORTS = {
-    ("rust", "rtemis-r8"): "rtemis-r8/report.jsonl",
-    ("rust", "rtemis-r8-table"): "rtemis-r8-table/report.jsonl",
-    ("rust", "rtemis-r8-value"): "rtemis-r8-value/report.jsonl",
-    ("rust", "rtemis-r8-io"): "rtemis-r8-io/report.jsonl",
-    ("rust", "rtemis-r8-rules"): "rtemis-r8-rules/report.jsonl",
     ("R", "R8"): "R8/*.jsonl",
     ("R", "R8 files"): "R8/read.jsonl",
     ("python", "rtemis-r8"): "python/rtemis-r8.jsonl",
@@ -68,7 +64,7 @@ def main(named: list[str]) -> int:
     for host in named or hosts:
         for runner, stated in hosts[host]["runners"].items():
             at, cells = (host, runner), {}
-            status = reported(REPORTS[at])
+            status = reported(REPORTS.get(at, f"{runner}/report.jsonl"))
             for key, case in cases.items():
                 if case["op"] not in stated["runs"]:
                     continue
