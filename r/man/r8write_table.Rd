@@ -106,10 +106,12 @@ after the checks of the arguments and before it converts the table or
 describes it: \code{file}, and, with \code{descriptor = TRUE}, the \code{.r8h} file beside a
 CSV or TSV file; the error names each file that exists. With
 \code{overwrite = TRUE}, the new files replace them, each after the write forces
-its data to the drive (\code{fsync()}), and then the directory's entry, so that a
-crash of the system after a replacement leaves the whole new file or the
-whole earlier one. On macOS, \code{fsync()} reaches the drive and not the drive's
-own cache, which \code{F_FULLFSYNC} would also flush. A write without \code{overwrite}
+its data to the drive, and then the directory's entry, so that a crash of the
+system after a replacement leaves the whole new file or the whole earlier
+one. The write calls \code{fsync()} on Linux, \code{F_FULLFSYNC} on macOS, which also
+flushes the drive's own cache, and \code{FlushFileBuffers()} on Windows, where the
+directory's entry is left to the system. On macOS, a file system that does
+not support \code{F_FULLFSYNC} gets \code{fsync()}. A write without \code{overwrite}
 replaces no file and flushes nothing. A write writes each file to a
 new file in its directory, then places the new files, the cells first: a
 write that fails before the places leaves every file as it was and removes
