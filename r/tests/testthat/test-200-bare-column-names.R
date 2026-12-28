@@ -163,6 +163,87 @@ test_that("a name bound to strings, and an error of another source, are R's", {
   expect_match(not_r8(r8map(list(arm = 1), identity, by = arm)), "arm")
 })
 
+# The call that the refusal of `expr` names, as text. No refusal names a function
+# of R8 that a user does not call.
+refused_call <- function(expr) {
+  e <- expect_error(expr, class = "r8_error_column_name_unquoted")
+  head <- conditionCall(e)[[1L]]
+  if (is.symbol(head)) {
+    head <- as.character(head)
+    expect_true(
+      head %in%
+        getNamespaceExports("R8") ||
+        !exists(head, asNamespace("R8"), inherits = FALSE),
+      label = paste0("`", head, "()` is a function that a user calls")
+    )
+  }
+  paste(deparse(conditionCall(e)), collapse = " ")
+}
+
+test_that("the refusal names the user's call, however R signals its error", {
+  x <- labs()
+  # R signals the error of a missing object, of an operator, and of a function
+  # through frames of its own, which differ between the versions of R.
+  expect_identical(refused_call(r8sort(x, crp)), "r8sort(x, crp)")
+  expect_identical(refused_call(r8sort(x, time)), "r8sort(x, time)")
+  expect_identical(refused_call(r8sort(x, -time)), "r8sort(x, -time)")
+  expect_identical(refused_call(r8sort(x, -crp)), "r8sort(x, -crp)")
+  expect_identical(refused_call(r8sort(x, desc(crp))), "r8sort(x, desc(crp))")
+  desc <- function(x) -x
+  expect_identical(
+    refused_call(r8sort(x, desc(time))),
+    "r8sort(x, desc(time))"
+  )
+  expect_identical(
+    refused_call(r8rename(x, crp, "z")),
+    'r8rename(x, crp, "z")'
+  )
+  expect_identical(
+    refused_call(r8set_levels(x, time, "a")),
+    'r8set_levels(x, time, "a")'
+  )
+  # Brackets, whose method R calls.
+  expect_identical(refused_call(x[crp > 2, ]), "x[crp > 2, ]")
+  expect_identical(refused_call(x[-crp, ]), "x[-crp, ]")
+  expect_identical(refused_call(x[, crp]), "x[, crp]")
+  expect_identical(refused_call(x[crp]), "x[crp]")
+  # The call that R makes of an assignment is not as written, and is left out.
+  expect_identical(refused_call(x[crp > 2, "crp"] <- 2), "NULL")
+  # A function of the user's, a function of R, and another call of R8.
+  sorted <- function(x) r8sort(x, crp)
+  expect_identical(refused_call(sorted(x)), "r8sort(x, crp)")
+  expect_identical(
+    refused_call(lapply(list(x), function(t) r8sort(t, -time))),
+    "r8sort(t, -time)"
+  )
+  expect_identical(
+    refused_call(r8select(r8sort(x, crp), "id")),
+    "r8sort(x, crp)"
+  )
+  expect_match(
+    refused_call(do.call("r8sort", list(quote(x), quote(crp)))),
+    "^r8sort\\(x, crp\\)$"
+  )
+  # `do.call()` of the function itself puts the function at the call's head.
+  e <- expect_error(
+    do.call(r8sort, list(quote(x), quote(-time))),
+    class = "r8_error_column_name_unquoted"
+  )
+  expect_identical(as.list(conditionCall(e))[-1L], list(quote(x), quote(-time)))
+})
+
+test_that("an error that the argument raises keeps R's call", {
+  x <- labs()
+  e <- expect_error(r8sort(x, stop("no")))
+  expect_false(inherits(e, "r8_error"))
+  expect_identical(conditionMessage(e), "no")
+  plain <- expect_error(identity(stop("no")))
+  expect_identical(class(e), class(plain))
+  failing <- function() stop("no")
+  e <- expect_error(r8sort(x, c(failing(), arm)))
+  expect_identical(conditionCall(e), quote(failing()))
+})
+
 test_that("the refusal is read in the language of the session", {
   skip_if_not(capabilities("NLS"), "R has no translations")
   old <- Sys.getenv("LANGUAGE", NA)

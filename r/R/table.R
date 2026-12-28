@@ -1357,16 +1357,18 @@ refuse_read <- function(dropped, x, cols = NULL) {
 #' @param x The table whose columns the argument names.
 #' @param key Character: The key of the method or the function.
 #' @param arg Character: The parameter.
+#' @param frame Environment: The frame of the method or the function, which
+#'   forces the argument (`frame_number()`).
 #'
 #' @return `NULL`, invisibly, where the error is R's; otherwise does not return.
 #'
 #' @keywords internal
 #' @noRd
-argument_hint <- function(cond, e, x, key, arg) {
+argument_hint <- function(cond, e, x, key, arg, frame) {
   names <- intersect(index_names(e), names(x))
   record <- r8_column_unquoted(key, arg, e, x, names, conditionMessage(cond))
   if (!is.null(record)) {
-    r8_raise(record)
+    r8_raise(record, frame = frame_number(frame))
   }
   invisible(NULL)
 } # /R8::argument_hint
@@ -1388,25 +1390,30 @@ argument_hint <- function(cond, e, x, key, arg) {
 #' @param form Character: "rule" for the rows of an index, whose error gives a
 #'   rule of the index's code, and for the columns of a read's index "list" for
 #'   `x[i]` and "matrix" for `x[, j]`, which the core writes (`IndexForm`).
+#' @param frame Environment: The frame of the index's method, which forces the
+#'   index (`frame_number()`).
 #'
 #' @return `NULL`, invisibly, where the error is R's; otherwise does not return.
 #'
 #' @keywords internal
 #' @noRd
-columns_hint <- function(cond, e, x, env, form) {
+columns_hint <- function(cond, e, x, env, form, frame) {
   names <- intersect(index_names(e), names(x))
   lost <- names[!vapply(names, exists, NA, envir = env)]
   if (length(lost) == 0L) {
     return(invisible(NULL))
   }
-  r8_fail(
-    "column_name_unquoted",
+  facts <- list(
     names = lost,
     form = form,
     code = if (form == "rule") {
       paste(deparse(e, width.cutoff = 60L), collapse = " ")
     },
     received = e
+  )
+  r8_raise(
+    r8_message("column_name_unquoted", facts, "error"),
+    frame = frame_number(frame)
   )
 } # /R8::columns_hint
 

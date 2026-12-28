@@ -705,6 +705,31 @@ user_frame <- function(frame, parents = sys.parents()) {
 } # /R8::user_frame
 
 
+# %% frame_number ----
+#' The number of a function's frame on the stack
+#'
+#' The frame from which `r8_raise()` finds the user's call for an error that a
+#' calling handler raises. R signals an error of its own through frames that
+#' differ between its versions and between the classes of error, one of them
+#' evaluated at the top level, where a walk from the handler's frame would end.
+#'
+#' @param env Environment: The frame of a function that runs.
+#'
+#' @return Integer: The number, as `sys.function()` takes it; `NULL` where no
+#'   function that runs has the frame.
+#'
+#' @keywords internal
+#' @noRd
+frame_number <- function(env) {
+  for (i in rev(seq_len(sys.nframe()))) {
+    if (identical(sys.frame(i), env)) {
+      return(i)
+    }
+  }
+  NULL
+} # /R8::frame_number
+
+
 # %% user_call ----
 #' The user's call that an R8 condition names
 #'
