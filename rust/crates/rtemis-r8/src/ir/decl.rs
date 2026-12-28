@@ -644,7 +644,9 @@ pub struct Param {
     /// typed parameter: a value of its type, or [`Literal::Null`] at a
     /// parameter of type `option()`, which is the missing value of an option
     /// of a scalar type and no value of an option of another type, whose one
-    /// default it is. A parameter with none of `default`, `decided_default`,
+    /// default it is. At a workflow's parameter of a file or of a directory it holds the
+    /// arguments of the call that makes the value ([`crate::ir::FileCall`]), which is no
+    /// value yet. A parameter with none of `default`, `decided_default`,
     /// and `host_default` is required.
     pub default: Option<Box<Literal>>,
     /// The parameter's default as an expression of one host's language,

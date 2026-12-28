@@ -317,6 +317,21 @@ fn a_constant_is_written_as_its_call() {
 /// A constructor takes each field by its name, and its type is bare in the
 /// workflow's own namespace.
 #[test]
+fn a_default_of_a_file_is_written_as_its_call() {
+    let params = r#"{"name": "reads", "type": {"kind": "file", "secondary_files": [".bai"]},
+        "default": {"path": "s1.bam", "secondary_files": [".bai"]}}"#;
+    let path = r#"{"kind": "constant", "constant": {"kind": "value",
+        "type": {"kind": "character"}, "value": "visits.csv"}}"#;
+    let steps = [("a", call("function demo::read_visits", &[("path", path)]))];
+    let text = printed(params, &steps, true).join("\n");
+    let (_, default) = text.split_once("reads = ").expect("a default");
+    assert!(
+        default.contains("(\"s1.bam\", secondary_files = \".bai\")"),
+        "{text}"
+    );
+}
+
+#[test]
 fn a_constructor_takes_its_fields_by_name() {
     let yes = r#"{"kind": "constant", "constant": {"kind": "value", "type": {"kind": "logical"}, "value": true}}"#;
     let made = call("struct demo::Review", &[("agreed", yes)]);

@@ -245,6 +245,24 @@ impl DeclError {
         Some(DeclError::default_unheld(path.to_string(), path, name, ty))
     }
 
+    /// `default_invalid` at `path`: the default of the parameter `name` of the type `ty`, of
+    /// a file or of a directory, is no call that makes its value.
+    pub(crate) fn default_call(
+        path: String,
+        name: &str,
+        ty: &FieldType,
+        fault: super::CallFault,
+    ) -> DeclError {
+        DeclError::of_kind(
+            path,
+            K::DefaultCall {
+                name: name.to_string(),
+                is_directory: matches!(ty, FieldType::Directory { .. }),
+                fault: Box::new(fault),
+            },
+        )
+    }
+
     /// `default_invalid` at `path`: the default of the field or the
     /// parameter `name` is of a host's class, the type `ty`, whose objects no
     /// declaration holds.
@@ -1344,7 +1362,7 @@ impl Checker<'_> {
                 );
             }
             if let ParamDef::Full(q) = p {
-                self.param(q, &ppath);
+                self.param(q, &ppath, false);
             }
             if name == "verbosity" {
                 self.verbosity(p, &ppath);
@@ -1542,7 +1560,9 @@ impl Checker<'_> {
 
     /// The object form of a parameter: a dispatch mark on a named argument,
     /// a type checked as a field type, and a default that satisfies it.
-    fn param(&mut self, q: &super::decl::Param, path: &str) {
+    /// A workflow's parameter of a file or of a directory has the call that makes the value
+    /// as its default ([`super::FileCall`]), and that of a function has none.
+    fn param(&mut self, q: &super::decl::Param, path: &str, of_workflow: bool) {
         if !q.dispatch
             && q.ty.is_none()
             && q.default.is_none()
@@ -1588,6 +1608,18 @@ impl Checker<'_> {
             (None, Some(_)) => self
                 .errors
                 .push(param_default_error(&format!("{path}/default"), &q.name)),
+            (Some(t), Some(d)) if super::FileCall::is_of(t) => {
+                let at = format!("{path}/default");
+                let fault = match super::FileCall::of(t, d) {
+                    _ if !of_workflow => {
+                        return (self.errors).extend(DeclError::default_of_type(&at, &q.name, t));
+                    }
+                    Some(call) => call.fault(t),
+                    None => Some(super::CallFault::of_value(super::LiteralRef::new(d))),
+                };
+                let refused = fault.map(|f| DeclError::default_call(at, &q.name, t, f));
+                self.errors.extend(refused);
+            }
             (Some(t), Some(d)) => {
                 for e in crate::validate::validate_field_access(
                     crate::ir::LiteralRef::new(d),
@@ -1901,7 +1933,7 @@ impl Checker<'_> {
                 );
             }
             if let ParamDef::Full(q) = p {
-                self.param(q, &ppath);
+                self.param(q, &ppath, of_workflow);
             }
             if pname == "verbosity" {
                 self.verbosity(p, &ppath);

@@ -23,18 +23,18 @@ use crate::ir::fit::{Connection, connection};
 use crate::ir::json::Chain;
 use crate::ir::{
     Action, Argument, Branch, Callee, CharacterType, Command, Constant, FieldPath, FieldType,
-    Literal, Logic, Output, ParamDef, ProgramArgument, ProgramInput, ProgramResult, ProgramStep,
-    RuleDef, StepCall, StepValue, TypeDef, WorkflowDef,
+    FileCall, Literal, Logic, Output, ParamDef, ProgramArgument, ProgramInput, ProgramResult,
+    ProgramStep, RuleDef, StepCall, StepValue, TypeDef, WorkflowDef,
 };
 use crate::layout::cut;
-use crate::layout::declaration::{literal_text, plain};
+use crate::layout::declaration::{default_line, literal_text, plain};
 use crate::layout::declaration_line::callable_line;
 use crate::name::{Name, QualifiedName};
 use crate::problem::Syntax;
 use crate::record::RecordError;
 use crate::registry::Registry;
 use crate::rules::text::text_in;
-use crate::rules::{TypeLookup, reads};
+use crate::rules::{NoLookup, TypeLookup, reads};
 use crate::text::{Line, Role, Span, Text};
 
 /// The number of steps above which the print gives each step one line.
@@ -762,7 +762,18 @@ fn signature(
     defaults: &HashMap<String, String>,
     s: &dyn Syntax,
 ) -> Signature {
-    let mut sig = Signature::of_function(q, &def.signature(), defaults, s);
+    let mut defaults = defaults.clone();
+    for p in &def.params {
+        let ParamDef::Full(p) = p else { continue };
+        let (Some(ty), Some(d)) = (&p.ty, &p.default) else {
+            continue;
+        };
+        if FileCall::of(ty, d).is_some() {
+            let text = default_line(d, ty, &NoLookup, s);
+            defaults.insert(p.name.clone(), text);
+        }
+    }
+    let mut sig = Signature::of_function(q, &def.signature(), &defaults, s);
     if sig.returns.is_none() {
         sig.returns = steps.last().map(|l| l.returns.clone());
     }

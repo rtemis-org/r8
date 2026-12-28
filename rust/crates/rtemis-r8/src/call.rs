@@ -56,7 +56,8 @@ fn has_default(p: &ParamDef) -> bool {
 /// the names of its parameters that a document cannot hold
 /// ([`undocumented_params`]). A parameter without a default is required; one
 /// of type `option()` admits `null`. A default in JSON form is `default`, one
-/// that the function decides is the annotation `x-r8.decided_default`, beside
+/// that is the call which makes a file or a directory is the annotation
+/// `x-r8.default_call`, one that the function decides `x-r8.decided_default`, beside
 /// the parameter's description, which states its rule, one written in a
 /// host's language is the annotation `x-r8.host_default`, and the parameter
 /// whose columns a parameter names `x-r8.columns_of`.
@@ -86,7 +87,10 @@ pub fn arguments_schema(
         if !q.description.is_empty() {
             s["description"] = json!(&*q.description);
         }
-        if let Some(Ok(d)) = q.default.as_ref().map(|d| d.to_tree(ty, lookup)) {
+        let default = q.default.as_ref().map(|d| d.to_tree(ty, lookup));
+        // The call that makes a file is no document of a file.
+        let is_call = crate::ir::FileCall::is_of(ty);
+        if let Some(Ok(d)) = default.as_ref().filter(|_| !is_call) {
             s["default"] = json!(d);
         }
         // The annotations under `x-r8` join those of the type, such as `dyn`.
@@ -98,6 +102,9 @@ pub fn arguments_schema(
         };
         if let Some(h) = &q.host_default {
             annotate("host_default", json!({"host": &*h.host, "text": &*h.text}));
+        }
+        if let Some(Ok(d)) = default.filter(|_| is_call) {
+            annotate("default_call", json!(d));
         }
         if q.decided_default {
             annotate("decided_default", json!(true));
