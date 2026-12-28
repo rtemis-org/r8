@@ -8,14 +8,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use rtemis_r8::canonical::{civil_datetime_text, date_text, datetime_text};
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::workflow_step::{ProgramEnd, StepCause, StepError};
 use rtemis_r8::hash::SensitiveMode;
 use rtemis_r8::ir::{FieldType, Output, ProgramResult, ProgramStep, WorkflowDef};
+use rtemis_r8::message::pluralize;
 use rtemis_r8::name::Name;
 use rtemis_r8::problem::{Neutral, Syntax};
-use rtemis_r8::table::owned::{OwnedView, Settings};
+use rtemis_r8::table::owned::{OwnedColumn, OwnedView, Settings};
 use rtemis_r8::validate::{Options, ValueError, check_argument_access};
 use rtemis_r8::value::workflow_run::{
     ByName, Moment, Names, RecordedArgument, RecordedResult, RecordedValue, RunFailure, RunMachine,
@@ -355,11 +357,21 @@ pub(crate) fn recorded(
     Some((value, None))
 }
 
+/// The most items of a vector or of a map that the record of a run holds.
+const RECORDED_ITEMS: usize = 1000;
+
 /// `(workflow, arguments, folder of the run) -> arguments`: the arguments of a run as its
-/// record holds them: one for each item of a list and for each field of a struct, by its path
-/// as `sample.reads`. A table goes into a `.r8d` file of its own, `arguments/<name>.r8d`, and
-/// is withheld where one of its columns is `sensitive`. An absent argument has no entry, and
-/// one of any other type, such as a date, has none either.
+/// record holds them. Each has an entry:
+///
+/// - One for each item of a vector, by the name of the parameter, for each entry of a map and
+///   each field of a struct, by its path as `sample.reads`, and for the variant of an enum.
+/// - A date and a date-time are texts of ISO 8601, the latter in UTC where it is an instant,
+///   and a categorical value is its label. The declaration, which the record holds, states the
+///   type.
+/// - A table goes into a `.r8d` file of its own, `arguments/<number of the entry>.r8d`, and is
+///   withheld where one of its columns is `sensitive`.
+/// - Any other value, such as a matrix, an empty vector, and a vector of more than
+///   [`RECORDED_ITEMS`] items, is described by its kind.
 pub(crate) fn run_arguments(
     def: &WorkflowDef,
     arguments: &[Cell],
@@ -380,27 +392,70 @@ fn run_argument(
     folder: &Path,
     out: &mut Vec<RecordedArgument>,
 ) -> Result<(), Refused> {
-    let mut add = |name: String, value| {
-        out.push(RecordedArgument {
-            name,
-            value,
-            place: None,
-        });
+    let number = out.len() + 1;
+    let text = |x: String| RecordedValue::Text { value: Some(x) };
+    let described = |kind: &str, items: usize| RecordedValue::Described {
+        kind: format!("{kind} of {}", pluralize(items as u64, "item", "items")),
     };
+    let is_held = |items: usize| (1..=RECORDED_ITEMS).contains(&items);
     match cell {
-        Cell::Omitted | Cell::Absent | Cell::Missing => {}
-        _ if is_sensitive => add(name, RecordedValue::Withheld),
-        Cell::List(x) => {
+        // Also where it is absent, which would tell that it is.
+        _ if is_sensitive => add(out, name, RecordedValue::Withheld),
+        Cell::Omitted | Cell::Absent | Cell::Missing => add(out, name, RecordedValue::Absent),
+        Cell::List(x) if is_held(x.items().len()) => {
             for item in x.items() {
                 run_argument(name.clone(), item, false, folder, out)?;
             }
         }
+        Cell::List(x) => add(out, name, described("a vector", x.items().len())),
+        Cell::Column(x) if is_held(x.len()) => {
+            for i in 0..x.len() {
+                match &**x {
+                    OwnedColumn::Factor(x) => {
+                        // Codes count from 1, and a missing cell has the code `i32::MIN`.
+                        let place = usize::try_from(x.codes()[i]).ok();
+                        let place = place.and_then(|code| code.checked_sub(1));
+                        let label = place.and_then(|at| x.levels().get(at));
+                        let value = label.map_or(RecordedValue::Absent, |x| text(x.to_string()));
+                        add(out, name.clone(), value);
+                    }
+                    x => {
+                        let item = Cell::item_of(x, i);
+                        run_argument(name.clone(), &item, false, folder, out)?;
+                    }
+                }
+            }
+        }
+        Cell::Column(x) => add(out, name, described("a vector", x.len())),
+        Cell::Map(x) if is_held(x.names().len()) => {
+            let one = |i: usize, out: &mut Vec<RecordedArgument>| {
+                let name = format!("{name}.{}", x.names()[i]);
+                match x.values() {
+                    Cell::List(x) => run_argument(name, &x.items()[i], false, folder, out),
+                    Cell::Column(x) => {
+                        let item = Cell::Column(Arc::new(x.slice(i..i + 1)));
+                        run_argument(name, &item, false, folder, out)
+                    }
+                    x => run_argument(name, x, false, folder, out),
+                }
+            };
+            for i in 0..x.names().len() {
+                one(i, out)?;
+            }
+        }
+        Cell::Map(x) => add(out, name, described("a map", x.names().len())),
         Cell::Value(x) => {
+            if let Some(variant) = x.variant() {
+                add(out, name.clone(), text(variant.to_string()));
+            }
             for (field, cell) in x.field_defs().iter().zip(x.cells()) {
                 let name = format!("{name}.{}", field.name.as_str());
                 run_argument(name, cell, field.sensitive, folder, out)?;
             }
         }
+        Cell::Date(x) => add(out, name, text(date_text(i64::from(*x)))),
+        Cell::Datetime(x) => add(out, name, text(datetime_text(x.micros))),
+        Cell::CivilDatetime(x) => add(out, name, text(civil_datetime_text(*x))),
         Cell::Table(x) => {
             let settings = Settings::default();
             let value = match x.content_hash(SensitiveMode::Refuse, &settings) {
@@ -408,7 +463,7 @@ fn run_argument(
                 Ok(hash) => {
                     let folder = folder.join("arguments");
                     std::fs::create_dir_all(&folder).map_err(|e| not_written(&folder, &e))?;
-                    let path = folder.join(format!("{name}.r8d"));
+                    let path = folder.join(format!("{number}.r8d"));
                     x.write_file(&path, false).map_err(Refused::Failed)?;
                     let text = path.to_string_lossy();
                     let mut hashes = SessionHashes::default();
@@ -421,17 +476,27 @@ fn run_argument(
                     }
                 }
             };
-            add(name, value);
+            add(out, name, value);
         }
         cell => {
             let given = Given::One(cell.clone());
             let value = recorded(&given, false, &[name.as_str().into()], &HashSet::new());
-            if let Some((value, _)) = value {
-                add(name, value);
-            }
+            let kind = || RecordedValue::Described {
+                kind: cell.noun().to_string(),
+            };
+            add(out, name, value.map_or_else(kind, |(value, _)| value));
         }
     }
     Ok(())
+}
+
+/// Adds the entry `name` of a value without a place.
+fn add(out: &mut Vec<RecordedArgument>, name: String, value: RecordedValue) {
+    out.push(RecordedArgument {
+        name,
+        value,
+        place: None,
+    });
 }
 
 fn file_value(
