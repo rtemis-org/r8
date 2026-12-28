@@ -127,6 +127,9 @@ pub struct Session {
     guessed: Vec<(Box<str>, Vec<Box<str>>)>,
     /// The hashes of the files that `File()` and `Directory()` read. A copy shares them.
     pub(crate) hashes: Arc<Mutex<Box<dyn KeptHashes + Send>>>,
+    /// Whether the programs of its workflows may start.
+    #[cfg(feature = "program")]
+    pub(crate) programs: crate::programs::Programs,
     /// The names that `remove()` took out and no statement has bound since.
     pub(crate) removed: Vec<Removed>,
     /// The rows of the tables that a followed text names, where they are known.
@@ -162,6 +165,27 @@ impl Session {
         self.script_names = names;
     }
 
+    /// Keeps the hashes of files in `store`, such as [`rtemis_r8_io::UserHashes`], from which a
+    /// later session takes them, in place of the memory of this session.
+    pub fn keep_hashes(&mut self, store: Box<dyn KeptHashes + Send>) {
+        self.hashes = Arc::new(Mutex::new(store));
+    }
+
+    /// Starts over: a session that holds no value, with what this one has of its host.
+    pub(crate) fn start_over(&mut self) {
+        let earlier = std::mem::take(self);
+        self.take_host(&earlier);
+    }
+
+    /// Takes the hashes of files and the consent to programs that `other` has of its host.
+    pub(crate) fn take_host(&mut self, other: &Session) {
+        self.hashes = other.hashes.clone();
+        #[cfg(feature = "program")]
+        {
+            self.programs = other.programs.clone();
+        }
+    }
+
     /// Takes the file whose statements the session then runs. The file of a workflow's
     /// default is read from its folder.
     pub fn set_script(&mut self, file: &Path) {
@@ -181,6 +205,8 @@ impl Session {
             guessed: Vec::new(),
             rows: Vec::new(),
             hashes: Arc::new(Mutex::new(Box::new(SessionHashes::default()))),
+            #[cfg(feature = "program")]
+            programs: Default::default(),
             removed: Vec::new(),
             is_of_file: false,
             script: None,

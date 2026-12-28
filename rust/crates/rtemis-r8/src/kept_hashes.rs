@@ -45,6 +45,17 @@ const HAS_INODE: u16 = 1;
 /// The days after which an entry that no process has used leaves the file.
 const UNUSED_DAYS: u32 = 90;
 
+/// The days after which a use of an entry adds it again, with the day of that use. An entry
+/// thus leaves the file after 60 to 90 days without use.
+const NOTED_DAYS: u32 = 30;
+
+/// The entries in use, 32 MB, above which the file is written anew with the [`KEPT`] ones of
+/// the last use.
+const MOST: usize = 250_000;
+
+/// See [`MOST`]. The difference is what the file takes until the next time.
+const KEPT: usize = 200_000;
+
 /// The entries without use that a file holds at least before it is written anew.
 const LEAST_WASTE: usize = 1_000;
 
@@ -86,12 +97,21 @@ pub struct FileFacts {
 pub struct KeptHash {
     /// The SHA-256 of the contents.
     pub contents: [u8; 32],
-    /// The code of the format that the first bytes state; 0 where they state none.
+    /// The format that the first bytes state, by its position in
+    /// [`crate::file_format::FileFormat::ALL`], from 1; 0 where they state none.
     pub format: u8,
-    /// The version of the list of formats that `format` is from.
+    /// The version of the list of formats that `format` is from
+    /// ([`crate::file_format::FORMATS`]).
     pub formats: u8,
     /// The day of the last use, from 1970-01-01.
     pub day: u32,
+}
+
+impl KeptHash {
+    /// `today -> whether`: whether a use today is to be noted, by the entry with its new day.
+    pub fn is_due(&self, today: u32) -> bool {
+        today.saturating_sub(self.day) > NOTED_DAYS
+    }
 }
 
 /// The entry of the file at `path`, an absolute path, as its bytes.
@@ -218,14 +238,17 @@ impl KeptEntries {
     }
 
     /// `today -> bytes`: the file written anew, with the last entry of each path that a
-    /// process has used within 90 days; `None` where it is not worth a write, since at most
+    /// process has used within 90 days, and of more than 250,000 the 200,000 used last; `None` where it is not worth a write, since at most
     /// half of its entries, or at most 1,000, would go.
     pub fn renewed(&self, today: u32) -> Option<Vec<u8>> {
         let is_used = |k: &KeptHash| today.saturating_sub(k.day) <= UNUSED_DAYS;
         let mut used: Vec<_> = (self.by_path.iter())
             .filter(|(_, (_, kept))| is_used(kept))
             .collect();
-        if self.in_file - used.len() <= used.len().max(LEAST_WASTE) {
+        if used.len() > MOST {
+            used.sort_unstable_by_key(|(path, (_, kept))| (std::cmp::Reverse(kept.day), **path));
+            used.truncate(KEPT);
+        } else if self.in_file - used.len() <= used.len().max(LEAST_WASTE) {
             return None;
         }
         used.sort_unstable_by_key(|(path, _)| **path);
@@ -413,5 +436,22 @@ mod tests {
             entries.renewed(0).map(|b| b.len()),
             Some(1_501 * ENTRY_BYTES)
         );
+    }
+
+    /// Of more files than a store holds, those stay that a process has used last.
+    #[test]
+    fn a_file_of_many_entries_keeps_those_used_last() {
+        let f = facts(10);
+        let mut entries = KeptEntries::default();
+        for i in 0..MOST {
+            entries.add(&i.to_string(), &f, &kept(1, DAY + u32::from(i < KEPT)));
+        }
+        assert_eq!(entries.renewed(DAY + 1), None);
+        entries.add("last", &f, &kept(1, DAY));
+        let renewed = entries.renewed(DAY + 1).expect("a new file");
+        assert_eq!(renewed.len(), KEPT * ENTRY_BYTES);
+        let renewed = KeptEntries::read(&renewed);
+        assert!(renewed.by_path.values().all(|(_, k)| k.day == DAY + 1));
+        assert_eq!(renewed.renewed(DAY + 1), None);
     }
 }

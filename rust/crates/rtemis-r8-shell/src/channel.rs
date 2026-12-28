@@ -442,6 +442,10 @@ impl Sink for Told<'_> {
         self.terminal.is_interrupted()
     }
 
+    fn ask(&mut self, text: &str) -> Option<bool> {
+        self.terminal.ask(text)
+    }
+
     fn ended(&mut self, session: &Session, at: SourceSpan) {
         self.channel.gave(session, self.text, at);
     }
@@ -482,6 +486,10 @@ impl Sink for Ran<'_> {
 
     fn is_interrupted(&mut self) -> bool {
         self.terminal.is_interrupted()
+    }
+
+    fn ask(&mut self, text: &str) -> Option<bool> {
+        self.terminal.ask(text)
     }
 
     fn script(&mut self, path: &Path, text: &str) {

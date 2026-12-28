@@ -93,7 +93,7 @@ pub fn serve(file: &Path) -> Result<Infallible, String> {
             let _ = sender.send(asked);
         })?
     };
-    let mut cells = Cells::default();
+    let mut cells = Cells::new();
     let mut next: VecDeque<Asked> = VecDeque::new();
     loop {
         let Some(asked) = next.pop_front().or_else(|| waiting.recv().ok()) else {

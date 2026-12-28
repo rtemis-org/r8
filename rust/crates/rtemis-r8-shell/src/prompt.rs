@@ -17,8 +17,9 @@ use reedline::{
     default_emacs_keybindings,
 };
 use rtemis_r8::text::escape_controls;
+use rtemis_r8_io::UserHashes;
 use rtemis_r8_shell::{
-    Command, HelpPart, HelpText, Highlight, Session, editing, no_editor_text,
+    Command, HelpPart, HelpText, Highlight, ProgramOptions, Session, editing, no_editor_text,
     server::files::Reads as Files, stopped_text,
 };
 use signal_hook::consts::SIGINT;
@@ -215,7 +216,7 @@ impl Mode {
 /// takes no cursor movement (`TERM=dumb`), or a standard output or error that is
 /// no terminal, has its lines read without the editor. The banner stands first,
 /// but where `quiet`, at `TERM=dumb`, and where the output is no terminal.
-pub fn prompt(quiet: bool) {
+pub fn prompt(quiet: bool, options: ProgramOptions) {
     // SAFETY: this is the program's first thread, and it has started no other.
     let mut channel = unsafe { Channel::open() };
     listen(&[SIGINT]);
@@ -226,8 +227,8 @@ pub fn prompt(quiet: bool) {
         print_line(rtemis_r8_shell::banner(crate::width(), crate::colors()));
     }
     if dumb || !io::stdout().is_terminal() || !io::stderr().is_terminal() {
-        read_plain(&mut channel);
-    } else if let Err(e) = read_edited(&mut channel) {
+        read_plain(&mut channel, options);
+    } else if let Err(e) = read_edited(&mut channel, options) {
         print_message(format_args!("r8 could not read the terminal: {e}"));
     }
     // The terminal goes back to the title that it gives itself.
@@ -235,10 +236,18 @@ pub fn prompt(quiet: bool) {
     channel.close();
 }
 
+/// The session of the prompt, whose workflows start programs by `options`.
+fn session(options: ProgramOptions) -> Session {
+    let mut session = Session::new();
+    session.keep_hashes(Box::new(UserHashes::of_user()));
+    session.set_program_options(options);
+    session
+}
+
 /// Reads through the editor, which keeps the lines of the session in memory
 /// alone.
-fn read_edited(channel: &mut Channel) -> io::Result<()> {
-    let mut session = Session::new();
+fn read_edited(channel: &mut Channel, options: ProgramOptions) -> io::Result<()> {
+    let mut session = session(options);
     let mut system = System::default();
     let mode = Arc::new(Mode::default());
     let mut editor = Reedline::create()
@@ -295,8 +304,8 @@ fn read_edited(channel: &mut Channel) -> io::Result<()> {
 }
 
 /// Reads line by line from the standard input, which the question of [`ask()`] reads as well.
-fn read_plain(channel: &mut Channel) {
-    let mut session = Session::new();
+fn read_plain(channel: &mut Channel, options: ProgramOptions) {
+    let mut session = session(options);
     let mut system = System::default();
     let mut text = String::new();
     loop {

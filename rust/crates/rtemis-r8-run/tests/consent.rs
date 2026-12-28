@@ -3,7 +3,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use rtemis_r8::consent::{ConsentRequest, RequestedProgram, RequestedStep, RequestedWorkflow};
+use rtemis_r8::consent::{
+    ConsentRequest, RequestedFile, RequestedProgram, RequestedStep, RequestedWorkflow,
+};
 use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::Command;
 use rtemis_r8::name::{Name, QualifiedName};
@@ -64,8 +66,10 @@ fn request(workflow: &str, program: &str) -> ConsentRequest {
     };
     let programs = vec![RequestedProgram {
         command,
-        path: format!("/usr/bin/{program}"),
-        hash: Digest::of(program.as_bytes()),
+        file: Some(RequestedFile {
+            path: format!("/usr/bin/{program}"),
+            hash: Digest::of(program.as_bytes()),
+        }),
     }];
     let step = name("sorted");
     ConsentRequest {

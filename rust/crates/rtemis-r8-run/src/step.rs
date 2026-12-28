@@ -255,7 +255,7 @@ pub(crate) struct StepJob<'a> {
 }
 
 /// The time by the machine's clock.
-pub fn now() -> Moment {
+pub(crate) fn now() -> Moment {
     let since = SystemTime::now().duration_since(UNIX_EPOCH);
     Moment(since.map_or(0, |d| d.as_micros() as i64))
 }

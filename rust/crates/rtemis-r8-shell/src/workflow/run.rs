@@ -9,30 +9,24 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
-use rtemis_r8::consent::{ConsentRecord, ProgramsNotAllowed};
+use rtemis_r8::consent::programs_declined;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::workflow_step::{StepCause, StepError};
 use rtemis_r8::diagnostic::workflow_step::{run_folder, step_ended, step_running_text};
 use rtemis_r8::ir::Logic;
-use rtemis_r8::name::{Name, QualifiedName};
+use rtemis_r8::name::Name;
 use rtemis_r8::progress::run_files_text;
-use rtemis_r8::value::workflow_run::RunConsent;
 use rtemis_r8::value::{Cell, OwnedFile};
 use rtemis_r8_io::{SessionHashes, read_file};
 use rtemis_r8_lang::SourceSpan;
-use rtemis_r8_run::{
-    Event, RunValue, StartFault, WorkflowCall, now, prepare, run_to_end, user_zone,
-};
+use rtemis_r8_run::{Event, RunValue, StartFault, WorkflowCall, prepare, run_to_end, user_zone};
 
-use super::{DeclaredWorkflow, NAMESPACE};
+use super::DeclaredWorkflow;
 use crate::file_values::ReadLine;
+use crate::programs::NotStarted;
 use crate::refusal::Refusal;
 use crate::session::{Run, SYNTAX, Session};
 use crate::value::Value;
-
-/// The folder of the runs, beside the script that calls the workflow, or in the working folder
-/// for a statement of the prompt.
-const RUNS: &str = "r8_runs";
 
 /// The least time between two lines of the step that runs, which state its seconds.
 const GAP: Duration = Duration::from_secs(1);
@@ -62,10 +56,9 @@ impl Session {
             at,
         };
         let def = w.held.def();
-        let namespace = Name::new(NAMESPACE).expect("name");
+        let name = w.held.name().clone();
         let directory = super::call::folder_of(None);
-        let mut runs = super::call::folder_of(self.script.as_deref()).to_path_buf();
-        runs.push(RUNS);
+        let runs = self.runs_folder();
 
         // Ctrl-C ends the reads by an unwind, which leaves the hashes of whole files here.
         let mut hashes = self.hashes.lock().unwrap_or_else(PoisonError::into_inner);
@@ -80,7 +73,7 @@ impl Session {
         };
         let script = self.script.as_ref().map(&mut script).transpose()?;
         let call = WorkflowCall {
-            name: QualifiedName::new(namespace, def.name.clone()),
+            name: name.clone(),
             def,
             arguments,
             script,
@@ -95,21 +88,11 @@ impl Session {
         let prepared = prepared.map_err(|e| refused(e.diagnostic(SYNTAX)))?;
 
         let request = prepared.request();
-        let not_allowed = || {
-            let record = &ConsentRecord::default();
-            let request = &request;
-            refused(Diagnostic::condition(
-                &ProgramsNotAllowed { request, record },
-                SYNTAX,
-            ))
-        };
-        let consent = match request.workflows.iter().any(|w| !w.steps.is_empty()) {
-            true => {
-                let by = run.sink.consent(&request).ok_or_else(not_allowed)?;
-                Some(RunConsent { by, at: now() })
-            }
-            false => None,
-        };
+        let consent = self.consent(&request, at, &mut *run.sink);
+        let consent = consent.map_err(|e| match e {
+            NotStarted::Declined => refused(programs_declined(&name, SYNTAX)),
+            NotStarted::Refused(error) => refused(*error),
+        })?;
 
         // The run takes the hashes, and gives them back at its end.
         let lent = std::mem::replace(&mut *hashes, Box::new(SessionHashes::default()));
@@ -118,7 +101,7 @@ impl Session {
             Err(e) => {
                 *hashes = e.hashes;
                 return Err(match e.fault {
-                    StartFault::NotAllowed => not_allowed(),
+                    StartFault::NotAllowed => unreachable!("consent"),
                     StartFault::Record(e) => refused(e.diagnostic(SYNTAX)),
                     StartFault::System(error) => {
                         let step = def.steps.first().map_or("", |s| s.name.as_str());
@@ -209,9 +192,6 @@ fn value_of(value: RunValue) -> Value {
 mod tests {
     use std::fs;
 
-    use rtemis_r8::consent::ConsentRequest;
-    use rtemis_r8::value::workflow_run::ConsentSource;
-
     use super::*;
     use crate::script::tests::Directory as Folder;
     use crate::{Failure, Sink, Transcript};
@@ -223,8 +203,8 @@ mod tests {
         is_allowed: bool,
         /// Whether the user stops the run once a step runs.
         stops: bool,
-        /// The programs that each question named.
-        asked: Vec<Vec<String>>,
+        /// The text of each question.
+        asked: Vec<String>,
         lines: Vec<String>,
     }
 
@@ -245,12 +225,9 @@ mod tests {
             self.lines.push(line.to_string());
         }
 
-        fn consent(&mut self, request: &ConsentRequest) -> Option<ConsentSource> {
-            let steps = request.workflows.iter().flat_map(|w| &w.steps);
-            let programs = steps.flat_map(|s| &s.programs);
-            let names = programs.map(|p| p.command.program.to_string());
-            self.asked.push(names.collect());
-            self.is_allowed.then_some(ConsentSource::Answer)
+        fn ask(&mut self, text: &str) -> Option<bool> {
+            self.asked.push(text.to_string());
+            Some(self.is_allowed)
         }
 
         fn is_interrupted(&mut self) -> bool {
@@ -285,7 +262,7 @@ mod tests {
 
     /// The names of the runs in the folder of `place`.
     fn runs(place: &Folder) -> Vec<String> {
-        let Ok(found) = fs::read_dir(place.file(RUNS)) else {
+        let Ok(found) = fs::read_dir(place.file("r8_runs")) else {
             return Vec::new();
         };
         let names = found.map(|x| x.expect("an entry").file_name().into_string());
@@ -308,7 +285,10 @@ mod tests {
             panic!("a file")
         };
         assert_eq!(fs::read(x.path().expect("a path")).expect("a file"), b"a\n");
-        assert_eq!(sink.asked, [["sort", "head"]]);
+        let [question] = &sink.asked[..] else {
+            panic!("{:?}", sink.asked)
+        };
+        assert!(question.contains("2 programs"), "{question}");
         let said = sink.told.text();
         assert!(
             said.contains("Step 1 of 3, `sorted`: completed in "),
@@ -320,7 +300,7 @@ mod tests {
             panic!("{found:?}")
         };
 
-        // The next run takes both results again.
+        // The next run takes both results again, and the answer.
         let mut sink = Answers {
             is_allowed: true,
             ..Answers::default()
@@ -335,6 +315,7 @@ mod tests {
         ] {
             assert!(said.contains(line), "{said}");
         }
+        assert!(sink.asked.is_empty());
         assert_eq!(runs(&place).len(), 2);
     }
 
@@ -351,6 +332,10 @@ mod tests {
         let text = format!("1\nordered(File({:?}))", place.file("a.csv"));
         let refused = ran(&mut session, &text, &mut sink).expect_err("a no");
         assert_eq!(refused.error.code, "programs_not_allowed");
+        assert_eq!(
+            refused.error.headline,
+            "You answered no, so r8 did not start the programs that `ordered` runs."
+        );
         assert_eq!(refused.at.start, 2);
         assert_eq!((sink.asked.len(), runs(&place).len()), (1, 0));
     }

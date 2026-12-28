@@ -45,6 +45,8 @@ impl Screen {
             false => script.args(["-qec", &line, "/dev/null"]),
         };
         script.env("TERM", term).current_dir(directory);
+        // The tests leave the user's own data alone.
+        script.env("R8_DATA_DIR", directory.join("data"));
         let pipes = script.stdin(Stdio::piped()).stdout(Stdio::piped());
         let mut child = pipes.spawn().expect("the program script");
         let mut out = child.stdout.take().expect("a pipe");
@@ -1089,5 +1091,58 @@ fn a_chart_opens_in_the_browser_and_its_page_goes_with_the_session() {
     screen.press(":quit\n");
     screen.child.wait().expect("the end of r8");
     assert!(!std::path::Path::new(&page).exists());
+    std::fs::remove_dir_all(&directory).expect("the directory");
+}
+
+/// A script asks once whether it may start its programs, and a `no` runs none of it.
+#[test]
+fn a_script_asks_before_it_starts_programs() {
+    let directory = std::env::temp_dir().join(format!("r8-start-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let script = "\"first\"\nworkflow sorted(reads: File) -> File { program(\"sort\", [reads], stdout = output_file(\"s.txt\")) }\nsorted(File(\"reads.r8\"))\n";
+    std::fs::write(directory.join("reads.r8"), script).expect("a file");
+    let question = "Start them? `yes` or `no`: ";
+    let ran_none = "r8 ran no statement of reads.r8.";
+
+    let mut screen = Screen::of("dumb", "reads.r8", &directory, 100);
+    let shown = screen.wait_for(question);
+    assert!(
+        shown.starts_with("r8 is about to start 1 program on this computer:"),
+        "{shown}"
+    );
+    assert!(shown.contains("/sort"), "{shown}");
+    screen.press("maybe\n");
+    screen.wait_for("The answer must be `yes` or `no`.");
+    screen.wait_for(question);
+    screen.press("no\n");
+    let shown = screen.wait_for(ran_none);
+    assert!(!shown.contains("first"), "{shown}");
+    let ended = screen.child.wait().expect("an end");
+    assert_eq!(ended.code(), Some(2));
+
+    // The editor's question, which Ctrl-C ends as a `no` does.
+    let mut screen = Screen::of("xterm", "reads.r8", &directory, 100);
+    screen.wait_for(question);
+    screen.press("\u{3}");
+    screen.wait_for(ran_none);
+    screen.child.wait().expect("an end");
+
+    let mut screen = Screen::of("dumb", "reads.r8", &directory, 100);
+    screen.wait_for(question);
+    screen.press("yes\n");
+    screen.wait_for("first");
+    screen.child.wait().expect("an end");
+
+    // The prompt runs the file by the answer that the script has.
+    let mut screen = Screen::of("dumb", "", &directory, 100);
+    screen.wait_for("r8> ");
+    screen.press(":run reads.r8\n");
+    let shown = screen.wait_for("\nr8> ");
+    assert!(
+        shown.contains("first") && !shown.contains(question),
+        "{shown}"
+    );
+    screen.press(":quit\n");
+    screen.child.wait().expect("an end");
     std::fs::remove_dir_all(&directory).expect("the directory");
 }

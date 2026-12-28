@@ -44,8 +44,9 @@ pub struct KeptContents {
 /// A store of the hashes of files, by which a file whose facts are as they were is read no
 /// second time.
 pub trait KeptHashes: std::fmt::Debug {
-    /// What is kept for the file at the absolute path `path`, where its facts are `facts`.
-    fn find(&self, path: &str, facts: &FileFacts) -> Option<KeptContents>;
+    /// What is kept for the file at the absolute path `path`, where its facts are `facts`. A
+    /// store may note the use of what it finds.
+    fn find(&mut self, path: &str, facts: &FileFacts) -> Option<KeptContents>;
 
     /// Keeps `contents` for the file at `path`, in place of what is held for it.
     /// [`read_file()`] and [`read_directory()`] give no file whose last change is so recent
@@ -58,7 +59,7 @@ pub trait KeptHashes: std::fmt::Debug {
 pub struct SessionHashes(HashMap<Box<str>, (FileFacts, KeptContents)>);
 
 impl KeptHashes for SessionHashes {
-    fn find(&self, path: &str, facts: &FileFacts) -> Option<KeptContents> {
+    fn find(&mut self, path: &str, facts: &FileFacts) -> Option<KeptContents> {
         let (of, kept) = self.0.get(path)?;
         (of == facts).then_some(*kept)
     }

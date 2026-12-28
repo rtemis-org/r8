@@ -181,6 +181,7 @@ impl Kernel {
         let child = Command::new(env!("CARGO_BIN_EXE_r8"))
             .args(["kernel", "kernel.json"])
             .current_dir(&folder)
+            .env("R8_DATA_DIR", folder.join("data"))
             .stderr(Stdio::piped())
             .spawn();
         let mut running = Running(child.expect("the binary"));

@@ -8,7 +8,8 @@
 //! and links the inputs of a step beside them.
 //!
 //! [`prepare()`] gives the plan of a run before anything starts: the programs of each step,
-//! and the steps whose results an earlier run holds.
+//! and the steps whose results an earlier run holds. [`requested()`] gives the programs of a
+//! workflow before a script has the arguments of its call.
 //!
 //! [`PreparedRun::start()`] runs those steps in a thread of its own, whose events the host
 //! takes by [`Run::next()`] or [`run_to_end()`].
@@ -56,7 +57,7 @@ pub use folder::{RunFolder, StepFolder, pointer};
 pub use inputs::{Input, LinkError, LinkedInputs, input_places};
 pub use prepare::{
     FoundProgram, PrepareError, PreparedRun, PreparedStep, StepFault, StepIdentity, StepPlan,
-    WorkflowCall, prepare,
+    WorkflowCall, prepare, requested,
 };
 #[cfg(unix)]
 pub use record::{Called, ProcessState, process_state, this_machine, this_process};
@@ -64,7 +65,7 @@ pub use results::{DriveError, ResultFiles};
 pub use run::{Ended, Exit, GRACE, Outcome, Pipeline, Program, StartError, Stop, WAIT, run};
 pub use signals::SignalHold;
 #[cfg(unix)]
-pub use step::{StepFailure, now};
+pub use step::StepFailure;
 pub use values::ConditionFault;
 #[cfg(unix)]
 pub use workflow::{Event, Run, RunEnd, RunError, RunValue, StartFault, StartRefused, run_to_end};

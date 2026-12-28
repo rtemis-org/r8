@@ -60,7 +60,8 @@ fn a_file_is_found_from_the_home_directory() {
     std::fs::write(directory.join("s2.txt"), "ACGTA").expect("a file");
     let mut r8 = Command::new(env!("CARGO_BIN_EXE_r8"));
     r8.current_dir(&directory)
-        .env("HOME", directory.join("home"));
+        .env("HOME", directory.join("home"))
+        .env("R8_DATA_DIR", directory.join("data"));
     let lines = "File(\"~/runs/s1.txt\")\nDirectory(\"~/runs\")\nFile(\"s2.txt\")\n";
     let out = given(&mut r8, lines);
     assert_eq!(
@@ -130,6 +131,77 @@ fn a_changed_script_needs_an_answer_or_the_option() {
     }
 }
 
+/// The programs of a workflow start only after an answer or under `--allow-programs`, and the
+/// options stand in any order before the file.
+#[cfg(unix)]
+#[test]
+fn a_script_that_starts_programs_needs_an_answer_or_the_option() {
+    let directory = std::env::temp_dir().join(format!("r8-asked-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let script = r#"1
+workflow sorted(reads: File) -> File { program("sort", [reads], stdout = output_file("s.txt")) }
+sorted(File("reads.r8"))
+"#;
+    std::fs::write(directory.join("reads.r8"), script).expect("a file");
+    let run = |arguments: &[&str], input: &str| {
+        let mut r8 = Command::new(env!("CARGO_BIN_EXE_r8"));
+        r8.args(arguments).current_dir(&directory);
+        r8.env("R8_DATA_DIR", directory.join("data"));
+        given(&mut r8, input)
+    };
+    let hint = "or allow them for this run alone with";
+    for (arguments, input, end) in [
+        (&["reads.r8"][..], "yes\n", "`r8 --allow-programs reads.r8`"),
+        (&[], script, "the option `--allow-programs`"),
+    ] {
+        let refused = run(arguments, input);
+        assert_eq!(
+            (text(&refused.stdout), refused.status.code()),
+            ("", Some(2))
+        );
+        let told = text(&refused.stderr);
+        let first = "`sorted` starts 1 program that you have not allowed. [programs_not_allowed]\n";
+        assert!(told.starts_with(first), "{told}");
+        assert!(told.ends_with(&format!("{hint} {end}\n")), "{told}");
+    }
+    for arguments in [
+        &["--allow-programs", "reads.r8"][..],
+        &[
+            "--runs-dir",
+            "runs",
+            "--allow-programs",
+            "--allow-changed",
+            "-q",
+            "reads.r8",
+        ],
+        &[
+            "--allow-changed",
+            "--quiet",
+            "--allow-programs",
+            "--runs-dir",
+            "runs",
+            "reads.r8",
+        ],
+    ] {
+        let ran = run(arguments, "");
+        assert_eq!(text(&ran.stdout).lines().next(), Some("1"), "{arguments:?}");
+        assert!(!text(&ran.stderr).contains("programs_not_allowed"));
+    }
+    assert!(!directory.join("data/programs").exists(), "an answer");
+    for wrong in [
+        &["--allow-programs", "lint", "reads.r8"][..],
+        &["--runs-dir"],
+        &["--runs-dir", "", "reads.r8"],
+        &["--runs-dir", "runs", "lsp"],
+        &["reads.r8", "--allow-programs"],
+    ] {
+        let refused = run(wrong, "");
+        assert_eq!(refused.status.code(), Some(2), "{wrong:?}");
+        assert!(text(&refused.stderr).starts_with("Usage: "), "{wrong:?}");
+    }
+    std::fs::remove_dir_all(&directory).expect("the directory");
+}
+
 fn text(bytes: &[u8]) -> &str {
     std::str::from_utf8(bytes).expect("UTF-8")
 }
@@ -189,7 +261,7 @@ fn a_wrong_use_ends_with_status_2() {
     assert!(text(&out.stderr).starts_with("r8 could not read no-such-file.r8: "));
     let out = r8(&["--unknown"], "");
     assert_eq!(out.status.code(), Some(2));
-    assert!(text(&out.stderr).starts_with("Usage: r8 [OPTION] [FILE]"));
+    assert!(text(&out.stderr).starts_with("Usage: r8 [OPTION]... [FILE]"));
 }
 
 #[test]
@@ -276,6 +348,43 @@ fn a_signal_ends_a_script_and_leaves_no_unfinished_file() {
         assert_eq!(left.count(), 0, "{signal}");
     }
     std::fs::remove_dir_all(&dir).expect("the directory");
+}
+
+/// Ctrl-C ends the program that a workflow runs, and with it the script, by the signal's status.
+#[cfg(unix)]
+#[test]
+fn a_signal_ends_the_program_of_a_workflow() {
+    let directory = std::env::temp_dir().join(format!("r8-stopped-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let script = r#"workflow slow() -> File {
+  program("sh", ["-c", "echo started > ../../../started; exec sleep 60"], stdout = output_file("s"))
+}
+slow()
+"#;
+    std::fs::write(directory.join("s.r8"), script).expect("a script");
+    let child = Command::new(env!("CARGO_BIN_EXE_r8"))
+        .args(["--allow-programs", "s.r8"])
+        .current_dir(&directory)
+        .env("R8_DATA_DIR", directory.join("data"))
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the binary");
+    let start = std::time::Instant::now();
+    // The program runs in `r8_runs/<run>/<step>/work`.
+    let started = directory.join("r8_runs").join("started");
+    while !started.exists() && start.elapsed().as_secs() < 20 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let kill = Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status();
+    assert!(kill.expect("kill").success());
+    let ended = child.wait_with_output().expect("an end");
+    let told = text(&ended.stderr);
+    assert!(told.contains("[step_stopped]"), "{told}");
+    assert_eq!(ended.status.code(), Some(130));
+    assert!(start.elapsed().as_secs() < 50, "{told}");
+    std::fs::remove_dir_all(&directory).expect("the directory");
 }
 
 /// The language server frames each message by its length, and writes nothing else.

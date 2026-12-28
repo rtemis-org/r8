@@ -16,6 +16,7 @@ mod scripts;
 mod system;
 mod table_server;
 
+use std::ffi::OsString;
 use std::fmt::Display;
 use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
@@ -27,9 +28,12 @@ use rtemis_r8::progress;
 use rtemis_r8::text::{
     ColorDepth, Facts, HostKind, OutputType, Theme, determine, encode_ansi, encode_plain,
 };
+use rtemis_r8_io::UserHashes;
 use rtemis_r8_lang::SourceSpan;
+use rtemis_r8_run::ConsentStore;
 use rtemis_r8_shell::{
-    Failure, Session, Sink, Value, changed_script, fault_text, message_text, server,
+    Failure, ProgramCaller, ProgramOptions, Session, Sink, Value, changed_script, fault_text,
+    message_text, server,
 };
 use signal_hook::consts::{SIGINT, SIGTERM};
 
@@ -45,8 +49,7 @@ fn fault_of(run: &mut dyn FnMut()) -> Option<String> {
 }
 
 const USAGE: &str = "\
-Usage: r8 [OPTION] [FILE]
-       r8 --allow-changed FILE
+Usage: r8 [OPTION]... [FILE]
        r8 format [--check] FILE...
        r8 lint FILE...
        r8 convert [--overwrite] FILE [NEW]
@@ -92,12 +95,29 @@ At the prompt:
 r8 asks before it runs a FILE that differs from the record that `:hash` made of
 it. Where no terminal can answer, it runs nothing and the exit code is 2.
 
-Options:
-  --allow-changed  runs such a FILE without a question, and says what differs
-  -q, --quiet  starts the prompt without the logo and the versions
-  --help       prints this text
-  --version    prints the version
+A workflow is a function of FILE whose steps start programs of this computer,
+such as `samtools`. Before the first statement, r8 lists each program with its
+path and asks once whether it may start them. After a `yes` it asks again only
+where a call or the path of a program has changed. Where no terminal can answer,
+it runs nothing and the exit code is 2.
 
+A workflow writes its files into a folder of its own for each run, in `r8_runs`
+beside FILE. Where r8 makes `r8_runs`, it adds a `.gitignore`, so that git
+leaves the runs out. The name of a run holds the time of its start on your
+clock.
+
+Options, in any order before FILE:
+  --allow-changed      runs a changed FILE without a question, and says what
+                       differs
+  --allow-programs     lets the workflows of this run start programs without a
+                       question, and keeps no answer
+  --runs-dir FOLDER    writes the runs into FOLDER in place of `r8_runs`
+  -q, --quiet          starts the prompt without the logo and the versions
+  --help               prints this text
+  --version            prints the version
+
+The variable R8_RUNS_DIR names the folder of the runs for every call of r8, and
+`--runs-dir` stands above it.
 The variable NO_COLOR, set to any value, turns off the colors of the prompt.
 ";
 
@@ -224,6 +244,10 @@ impl Sink for Terminal {
         print_message(message_text(message));
     }
 
+    fn ask(&mut self, text: &str) -> Option<bool> {
+        question::can_ask().then(|| question::start(text))
+    }
+
     /// Draws the line on the terminal at the standard error, over the one before.
     fn progress(&mut self, line: &str) {
         let is_dumb = std::env::var_os("TERM").is_some_and(|t| t == "dumb");
@@ -248,23 +272,18 @@ impl Sink for Terminal {
 
 fn main() -> ExitCode {
     let mut arguments: Vec<_> = std::env::args_os().skip(1).collect();
-    let quiet = arguments
-        .first()
-        .is_some_and(|a| a == "-q" || a == "--quiet");
-    if quiet {
-        arguments.remove(0);
-    }
-    let allows_changed = arguments.first().is_some_and(|a| a == "--allow-changed");
-    if allows_changed {
-        arguments.remove(0);
-        if !matches!(&arguments[..], [file] if !is_word(file)) {
-            print_message(usage());
-            return ExitCode::from(2);
-        }
-    }
+    let Some(Options {
+        quiet,
+        allows_changed,
+        mut programs,
+    }) = options(&mut arguments, io::stdin().is_terminal())
+    else {
+        print_message(usage());
+        return ExitCode::from(2);
+    };
     let text = match &arguments[..] {
         [] if io::stdin().is_terminal() => {
-            prompt::prompt(quiet);
+            prompt::prompt(quiet, programs);
             return ExitCode::SUCCESS;
         }
         [] => io::read_to_string(io::stdin()).map_err(|e| format!("the standard input: {e}")),
@@ -363,19 +382,72 @@ fn main() -> ExitCode {
     }
     // Some editors write a byte-order mark before the text.
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    // A signal ends the statement that runs, which removes its unfinished file.
-    listen(&[SIGINT, SIGTERM]);
     let mut session = match &arguments[..] {
-        [] => Session::new(),
+        [] => {
+            programs.caller = ProgramCaller::Input;
+            Session::new()
+        }
         [file, ..] => {
+            programs.caller = ProgramCaller::Script(file.to_string_lossy().into_owned());
             let mut session = Session::of_file();
             session.set_script(file.as_ref());
             session
         }
     };
+    session.keep_hashes(Box::new(UserHashes::of_user()));
+    session.set_program_options(programs);
+    if let Err(e) = session.ask_before(text, &mut Terminal::default()) {
+        let file = arguments.first().map(|f| f.to_string_lossy());
+        print_message(e.text(file.as_deref()));
+        return ExitCode::from(2);
+    }
+    // A signal ends the statement that runs, which removes its unfinished file.
+    listen(&[SIGINT, SIGTERM]);
     status(interrupt::by_signal(guarded(|| {
         run(&mut session, text, &mut Terminal::default()).is_ok()
     })))
+}
+
+/// What the options before a command or a file state.
+#[derive(Default)]
+struct Options {
+    quiet: bool,
+    allows_changed: bool,
+    programs: ProgramOptions,
+}
+
+/// `(arguments, whether the standard input is a terminal) -> options`: takes the options from
+/// the front of `arguments`, in any order. `None` where one lacks its folder, or does not
+/// belong to what follows.
+fn options(arguments: &mut Vec<OsString>, is_terminal: bool) -> Option<Options> {
+    let mut options = Options::default();
+    options.programs.store = ConsentStore::of_user();
+    while let Some(first) = arguments.first() {
+        match &*first.to_string_lossy() {
+            "-q" | "--quiet" => options.quiet = true,
+            "--allow-changed" => options.allows_changed = true,
+            "--allow-programs" => options.programs.allows_all = true,
+            "--runs-dir" => {
+                let folder = arguments.get(1).filter(|f| !f.is_empty())?;
+                options.programs.runs = Some(std::path::absolute(folder).ok()?);
+                arguments.remove(1);
+            }
+            _ => break,
+        }
+        arguments.remove(0);
+    }
+    let Options {
+        allows_changed,
+        programs,
+        ..
+    } = &options;
+    let belongs = match &arguments[..] {
+        [file] if !is_word(file) => true,
+        // The prompt asks, and the standard input is no script with a record.
+        [] => !allows_changed && !(programs.allows_all && is_terminal),
+        _ => !allows_changed && !programs.allows_all && programs.runs.is_none(),
+    };
+    belongs.then_some(options)
 }
 
 /// The status of a run: 0 where it succeeded and 1 where it did not. A signal that ended it
@@ -408,7 +480,7 @@ fn allowed(file: &std::path::Path, text: &str, allows_changed: bool) -> Result<(
         print_message(changed.text());
         return Ok(());
     }
-    match io::stdin().is_terminal() && io::stderr().is_terminal() {
+    match question::can_ask() {
         true => question::ask(&changed),
         false => Err(changed.refusal_without_terminal()),
     }
