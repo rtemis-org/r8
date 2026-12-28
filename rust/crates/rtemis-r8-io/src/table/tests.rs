@@ -62,15 +62,20 @@ fn labs_of(sensitive: bool, unique: bool) -> TableType {
         column
     };
     let site = ["b", "a"].map(Box::from).into();
+    declared(vec![
+        column("id", FieldType::Character(Default::default()), false),
+        column("crp", FieldType::Double(Default::default()), sensitive),
+        column("site", build::factor_of(site, false, false).unwrap(), false),
+    ])
+}
+
+/// The type `t::Labs`, open, of `columns`.
+fn declared(columns: Vec<ColumnDef>) -> TableType {
     let def = TypeDef::from(TableDef {
         name: Name::new("Labs").unwrap(),
         description: Default::default(),
         version: 1,
-        columns: vec![
-            column("id", FieldType::Character(Default::default()), false),
-            column("crp", FieldType::Double(Default::default()), sensitive),
-            column("site", build::factor_of(site, false, false).unwrap(), false),
-        ],
+        columns,
         open: true,
         rules: Vec::new(),
         extensions: Default::default(),
@@ -1587,4 +1592,25 @@ fn a_read_in_two_steps_keeps_the_cells_of_a_failure() {
     assert!(cells.failure(None).is_none());
     let (x, _) = cells.into_table(&settings).unwrap();
     assert!(x == read(&path, Some(&ty), options()).unwrap().0);
+}
+
+/// A factor whose levels are its cells has no level where every cell is missing, and is
+/// refused before the cells of another column that do not read.
+#[test]
+fn a_factor_without_a_level_is_refused_before_cells_that_do_not_read() {
+    let column =
+        |name: &str, ty: FieldType| ColumnDef::new(FieldDef::new(Name::new(name).unwrap(), ty));
+    let ty = declared(vec![
+        column("crp", FieldType::Double(Default::default())),
+        column("site", build::factor_open(false, true)),
+    ]);
+    let dir = Dir::new("no-level");
+    let code = |text: &str| {
+        let path = dir.file("labs.csv", text);
+        let e = read(&path, Some(&ty), options()).unwrap_err();
+        e.diagnostic(&RSyntax).code
+    };
+    assert_eq!(code("crp,site\nlow,a\n"), "cells_unread");
+    assert_eq!(code("crp,site\n1.5,NA\n"), "factor_no_levels");
+    assert_eq!(code("crp,site\nlow,NA\n"), "factor_no_levels");
 }
