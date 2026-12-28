@@ -953,8 +953,8 @@ fn a_call_that_ends_early_keeps_no_table() {
     assert_eq!(number(&read(&host.filter(&asked, table))), 2);
 }
 
-/// The document of `open()` states the form of a text file, found or by its ending, and none
-/// for a Parquet file or a table made from another.
+/// The document of `open()` states the form of a text file, which the read finds or the
+/// file's ending gives. A Parquet file and a table made from another have none.
 #[test]
 fn the_form_of_a_text_file_stands_beside_its_table() {
     let (labs, mut host, table) = opened("text-form", 3);
