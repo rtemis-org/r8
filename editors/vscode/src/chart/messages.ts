@@ -30,6 +30,7 @@ export type Act =
   | { activate: number }
   | { lock: number; isLocked: boolean }
   | { close: number }
+  | { delete: number }
   | { send: number; side: Side }
   | { copy: number }
   | { move: number; share: number };
