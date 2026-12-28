@@ -206,6 +206,7 @@
             "read",
             "text",
             "parse",
+            "type_text",
             "clean_names",
             "set_rules",
             "keep_rules",
@@ -4277,6 +4278,101 @@
                     "instead": {
                       "type": "string",
                       "description": "A text that reads, written where the case's text is refused."
+                    },
+                    "at": {
+                      "type": "array",
+                      "description": "The bytes of the text that the refusal names: the offset of the first and the offset after the last.",
+                      "prefixItems": [
+                        {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      ],
+                      "items": false
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "type"
+                ]
+              },
+              {
+                "required": [
+                  "options"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "required": [
+            "input"
+          ],
+          "properties": {
+            "op": {
+              "const": "type_text"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "text"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "description": "A type in r8's text."
+                },
+                "declared": {
+                  "type": "object",
+                  "description": "The declared types, each qualified name by the name in the text.",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "expect": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "text"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "type": "object",
+                      "description": "The type, as the IR's JSON form holds it."
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "The text of the type, which reads back to it."
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "at"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "description": "The code of the refusal."
                     },
                     "at": {
                       "type": "array",

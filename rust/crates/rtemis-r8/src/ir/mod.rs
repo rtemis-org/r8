@@ -31,6 +31,7 @@ mod references;
 pub mod source;
 mod tagged;
 mod tags;
+pub mod type_text;
 pub(crate) mod types;
 mod variant;
 mod workflow;
