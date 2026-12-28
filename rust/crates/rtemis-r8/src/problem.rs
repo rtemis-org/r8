@@ -1051,6 +1051,11 @@ pub trait Syntax: std::fmt::Debug {
     fn pipes_programs(&self) -> bool {
         false
     }
+    /// Whether the host shows the place of a refusal in the text of the declaration, as r8
+    /// does. The refusal for another host names the step in its sentence.
+    fn shows_place(&self) -> bool {
+        false
+    }
     /// A call, or a value of one, as the host writes it in code
     /// ([`crate::diagnostic::call`]).
     fn call(&self, e: &crate::diagnostic::call::CallExpr) -> String;

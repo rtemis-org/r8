@@ -12,6 +12,7 @@
 
 mod lex;
 mod message;
+mod shell;
 #[cfg(test)]
 mod tests;
 
@@ -27,6 +28,7 @@ use crate::problem::Syntax;
 use crate::workflow_text::program_text;
 use lex::{Sign, Token, Word, tokens};
 pub(crate) use message::answer;
+pub use shell::{ShellCommand, shell_line};
 
 /// The step that a line becomes.
 #[derive(Debug, Clone, PartialEq)]

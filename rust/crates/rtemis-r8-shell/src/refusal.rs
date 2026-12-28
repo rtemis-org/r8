@@ -1143,6 +1143,33 @@ pub(crate) fn default_file(name: &str) -> Phrase {
     ])
 }
 
+/// The argument of `format_shell()` at `at`, or its name for a call without one.
+pub(crate) fn not_a_program(at: SourceSpan) -> Refusal {
+    let expected = phrase([Part::Words("a call of "), code("program()")]);
+    let example =
+        "format_shell(program(\"sort\", [\"labs.csv\"], stdout = output_file(\"sorted.csv\")))";
+    let refusal = must(ARGUMENT, at, Part::Name("call".into()), "must be", expected);
+    hinted(
+        refusal,
+        write_as_in("write the call itself, as in ", example),
+    )
+}
+
+/// The name `name` at `at` of `found`, a value that no program takes.
+pub(crate) fn no_word(name: &str, found: &'static str, at: SourceSpan) -> Refusal {
+    let expected = "a file, a directory, a string, or a number";
+    let refusal = must(ARGUMENT, at, Part::Name(name.into()), "must be", expected);
+    found_as(refusal, found)
+}
+
+/// A call of `format_shell()` at `at` in r8 without the system's shell, that of a browser.
+#[cfg(not(feature = "program"))]
+pub(crate) fn no_shell(at: SourceSpan) -> Refusal {
+    let expected = "left out, since r8 in a browser has no terminal that could run the line";
+    let refusal = must(UNSUPPORTED, at, code("format_shell()"), "must be", expected);
+    hinted(refusal, "call it in the r8 that you start in a terminal")
+}
+
 /// The suggestion for an `if` without `else` in the body of a workflow.
 pub(crate) const ELSE_OF_STEP: &str =
     "add an `else` that names the step or the parameter for a run in which no condition holds";

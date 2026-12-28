@@ -53,6 +53,7 @@ use crate::session::{Run, SYNTAX, Session};
 use crate::tables;
 use crate::value::{Table, Value, literal, type_of};
 use crate::workflow::DeclaredWorkflow;
+use crate::workflow::FORMAT_SHELL;
 
 /// Whether `error` states nothing but a column that a table lacks. The columns of a file
 /// are known before a run, and their types, which the first cells of a file can give, are
@@ -200,7 +201,7 @@ pub(crate) const MAP: &str = "map";
 pub(crate) const DISTRIBUTION: &str = "distribution";
 
 /// r8's functions that the shell has, in code-point order.
-pub(crate) const FUNCTIONS: [&str; 32] = [
+pub(crate) const FUNCTIONS: [&str; 33] = [
     DIRECTORY,
     FILE,
     "deduplicate",
@@ -216,6 +217,7 @@ pub(crate) const FUNCTIONS: [&str; 32] = [
     ChartKind::Violins.function(),
     "drop",
     "filter",
+    FORMAT_SHELL,
     "inspect",
     "join",
     MAP,
@@ -289,6 +291,12 @@ static OF_REMOVE: LazyLock<[ParamDef; 2]> = LazyLock::new(|| {
         ParamDef::Full(names),
         verbosity.expect("a parameter").clone(),
     ]
+});
+
+/// The parameter of `format_shell()`, a call that the function reads and does not run.
+static OF_FORMAT_SHELL: LazyLock<[ParamDef; 1]> = LazyLock::new(|| {
+    let call = parameter("call", "A call of `program()`.");
+    [ParamDef::Full(call)]
 });
 
 /// The parameters of `map()`: a table or an array, the function of each column or item, and
@@ -503,6 +511,8 @@ pub(crate) enum Takes {
         many: bool,
     },
     Constant,
+    /// A call of `program()`, which nothing runs.
+    Program,
     /// An argument that the shell does not read.
     Unread,
 }
@@ -536,6 +546,7 @@ impl Takes {
             (None, "na_strings_in") => Takes::Texts,
             (None, "unit" | "description" | "of") => Takes::Facts,
             (None, "sensitive" | "unique") => Takes::Marks,
+            (None, "call") => Takes::Program,
             (None, _) => Takes::Unread,
         }
     }
@@ -607,6 +618,10 @@ impl Takes {
                     _ => "sensitive = {crp: true}",
                 },
             ),
+            (Takes::Program, _) => (
+                "a call of `program()`",
+                "format_shell(program(\"ls\", [\"-l\"], stdout = output_file(\"files.txt\")))",
+            ),
             (Takes::Constant, "file") => (
                 "the path of a file, in double quotes",
                 "read_table(\"labs.csv\")",
@@ -636,6 +651,9 @@ impl Session {
         let input = piped.as_ref().map(|(_, at)| *at);
         if c.name().name() == REMOVE {
             return Err(self.misused(c, input, c.name().span(), run));
+        }
+        if c.name().name() == FORMAT_SHELL {
+            return self.format_shell(c, piped, run);
         }
         if c.namespace().is_none()
             && let Some(w) = self.workflow(c.name().name())
@@ -704,6 +722,7 @@ impl Session {
             ("R8", "inspect") => return Some((&*OF_ANY_VALUE, Some(1), None)),
             ("R8", DISTRIBUTION) => return Some((&*OF_DISTRIBUTION, Some(2), None)),
             ("R8", MAP) => return Some((&OF_MAP[..], Some(2), None)),
+            ("R8", FORMAT_SHELL) => return Some((&*OF_FORMAT_SHELL, None, None)),
             ("R8", REMOVE) => return Some((&*OF_REMOVE, Some(1), None)),
             ("R8", f) if makes_file(f) => return Some((file_values::parameters(f), None, None)),
             ("R8", "read") => return Some((&OF_FILE[0], Some(1), None)),

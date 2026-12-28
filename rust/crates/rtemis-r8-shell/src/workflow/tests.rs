@@ -319,6 +319,21 @@ fn a_workflow_has_a_name_of_its_own() {
     }
 }
 
+/// r8 in a browser refuses `format_shell()`, whose line it could not run.
+#[cfg(not(feature = "program"))]
+#[test]
+fn a_browser_writes_no_line_for_a_terminal() {
+    let text = "format_shell(program(\"ls\", stdout = output_file(\"a.txt\")))";
+    let failure = Session::new().run(text, &mut Transcript::default());
+    let error = failure.expect_err("refused").error;
+    assert_eq!(error.code, "statement_unsupported");
+    assert!(
+        error.headline.contains("in a browser"),
+        "{}",
+        error.headline
+    );
+}
+
 /// The option of a type of one value is refused with the type that admits a missing value.
 #[test]
 fn an_option_of_one_value_is_refused_with_its_type() {
@@ -329,4 +344,29 @@ fn an_option_of_one_value_is_refused_with_its_type() {
     assert_eq!(error.code, "option_atomic");
     let says = format!("{:?}", error.suggestions);
     assert!(says.contains("string(missing = true)"), "{says}");
+}
+
+/// `format_shell()` gives a file of the session by its whole path, also where it begins the
+/// pipeline, and the line is a string that a later statement takes.
+#[cfg(feature = "program")]
+#[test]
+fn a_line_for_a_terminal_names_a_file_by_its_whole_path() {
+    let folder = std::env::temp_dir().join(format!("r8-line-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let path = folder.join("s 1.fq");
+    std::fs::write(&path, "@r1\n").expect("a file");
+    let path = path.canonicalize().expect("a path");
+    let mut session = Session::new();
+    let mut run = |text: &str| session.run(text, &mut Transcript::default());
+    let bound = run(&format!("reads = File({:?})", path.display().to_string()));
+    assert!(bound.is_ok());
+    let call = "reads |> program(\"sort\", [\"-u\", reads], stdout = output_file(\"a.txt\"))";
+    assert!(run(&format!("line = format_shell({call})")).is_ok());
+    std::fs::remove_dir_all(&folder).expect("removed");
+    let p = path.display();
+    let line = session.get("line").and_then(|x| x.constant());
+    let Some(Literal::Character(line)) = line.and_then(|l| literal(&l)) else {
+        panic!("a string");
+    };
+    assert_eq!(*line, *format!("sort -u '{p}' < '{p}' > a.txt"));
 }

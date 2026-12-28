@@ -610,10 +610,15 @@ impl ProgramFault {
             F::NoOutput => {
                 let file =
                     |name: &str| call("R8::output_file", &[("", CallExpr::Text(name.to_string()))]);
+                let step = match s.shows_place() {
+                    true => String::new(),
+                    false => format!(" ({at})"),
+                };
                 format!(
-                    "{at} must name the file that its program gives; write `{}` for a file that the program writes itself, or `{}` for what the program prints",
-                    named_argument(s, "result", &file("sorted.bam")),
-                    named_argument(s, "stdout", &file("aligned.sam"))
+                    "{} must say where its output goes; write `{}` to save what the program prints in a new file, or `{}` where the program writes that file itself{step}",
+                    word("R8::program"),
+                    named_argument(s, "stdout", &file("aligned.sam")),
+                    named_argument(s, "result", &file("sorted.bam"))
                 )
             }
             F::TwoOutputs => format!(

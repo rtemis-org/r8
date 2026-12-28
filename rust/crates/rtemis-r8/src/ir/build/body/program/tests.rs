@@ -159,7 +159,7 @@ fn a_step_has_the_result_of_its_last_program() {
     );
     assert_eq!(
         fault(sort(vec![]), "/commands/0"),
-        "step `x` must name the file that its program gives; write `result = output_file(\"sorted.bam\")` for a file that the program writes itself, or `stdout = output_file(\"aligned.sam\")` for what the program prints"
+        "`program()` must say where its output goes; write `stdout = output_file(\"aligned.sam\")` to save what the program prints in a new file, or `result = output_file(\"sorted.bam\")` where the program writes that file itself (step `x`)"
     );
     let printed = || ("stdout", bam(), "output_file(9)");
     assert_eq!(

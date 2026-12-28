@@ -26,6 +26,7 @@ use crate::parameters::{Parameters, ends_value};
 use crate::remove::REMOVE;
 use crate::session::{Run, SYNTAX, Session};
 use crate::value::{Table, Value};
+use crate::workflow::FORMAT_SHELL;
 use crate::{block, editing, files, help, words};
 
 /// A text that the statement at the cursor can go on with.
@@ -430,7 +431,9 @@ impl Session {
             Some(v) if v.is_constant() => of_values(),
             None if is_within => of_values(),
             _ => {
-                let is_step = |f: &&&str| !f.starts_with("read") && !makes_file(f) && **f != REMOVE;
+                let is_step = |f: &&&str| {
+                    !f.starts_with("read") && !makes_file(f) && ![REMOVE, FORMAT_SHELL].contains(*f)
+                };
                 let steps = FUNCTIONS.iter().filter(is_step);
                 // Files are the arguments of workflows, and no step of a table takes one.
                 let mut found = self.held(|v| matches!(v, Value::Workflow(_)));
@@ -601,6 +604,9 @@ impl Session {
                     found.extend(functions(false));
                 }
                 found
+            }
+            (Takes::Program, None) if begins && !in_string => {
+                vec![("program(".to_string(), String::new())]
             }
             // The mark that `sensitive` or `unique` states of a column.
             (Takes::Marks, Some(Within::Record { in_entry: true })) => ["true", "false"]
