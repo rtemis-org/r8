@@ -675,6 +675,8 @@ pub enum StepValueForm {
     Call(StepCallForm),
     /// A question.
     Question(QuestionForm),
+    /// Command line programs.
+    Program(ProgramForm),
     /// `if (condition) then else otherwise`.
     If {
         /// The condition, over the parameters and the earlier steps, which
@@ -709,6 +711,8 @@ pub enum BranchForm {
     Call(StepCallForm),
     /// A question.
     Question(QuestionForm),
+    /// Command line programs.
+    Program(ProgramForm),
     /// The value of an earlier step or of a field of one.
     Earlier {
         /// The step's name, then the names of the fields that lead to the
@@ -745,6 +749,131 @@ pub struct QuestionForm {
     /// step, then the names of the fields that lead to the value.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show: Option<PathForm>,
+}
+
+/// `program()`, and the programs that `|>` joins to it: the files that command
+/// line programs write.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "ProgramStep"))]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct ProgramForm {
+    /// The file that the first program reads as its standard input: the name
+    /// of a parameter or of an earlier step, then the names of the fields that
+    /// lead to the file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stdin: Option<PathForm>,
+    /// The programs, each reading what the one before it prints.
+    pub commands: Vec<CommandForm>,
+    /// What the step gives.
+    pub result: ProgramResultForm,
+}
+
+/// A program that a step starts.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "Command"))]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct CommandForm {
+    /// The program's name, by which the machine finds it.
+    pub program: Box<str>,
+    /// The arguments, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<ProgramArgumentForm>,
+    /// The environment variables that the call sets, in the order of the bytes
+    /// of their names.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env: Vec<VariableForm>,
+    /// The names of the user's own environment variables that the program
+    /// gets, in the order of their bytes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pass_env: Vec<Box<str>>,
+}
+
+/// An environment variable with its value.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "Variable"))]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct VariableForm {
+    /// The variable's name.
+    pub name: Box<str>,
+    /// Its value.
+    pub value: ProgramArgumentForm,
+}
+
+/// An argument of a program, or the value of an environment variable.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "ProgramArgument"))]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    deny_unknown_fields,
+    remote = "Self"
+)]
+pub enum ProgramArgumentForm {
+    /// A text, or a number as its text.
+    Text {
+        /// The text.
+        text: Box<str>,
+    },
+    /// The value of a parameter or of an earlier step, or of a field of one.
+    Source {
+        /// The name of the parameter or of the step, then the names of the
+        /// fields that lead to the value.
+        path: PathForm,
+    },
+}
+
+/// What a step of programs gives.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "ProgramResult"))]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    deny_unknown_fields,
+    remote = "Self"
+)]
+pub enum ProgramResultForm {
+    /// The file or the directory that the last program writes.
+    Written(OutputForm),
+    /// The file that keeps what the last program prints.
+    Printed(OutputForm),
+    /// Several files and directories, each by its label.
+    Several {
+        /// The files and the directories, in order.
+        outputs: Vec<LabeledOutputForm>,
+    },
+}
+
+/// A file or a directory that a program writes.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "Output"))]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct OutputForm {
+    /// Its name, without a folder.
+    pub name: Box<str>,
+    /// Its type, a file or a directory.
+    #[serde(rename = "type")]
+    pub ty: FieldTypeForm,
+}
+
+/// One of several files and directories that a program writes.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "LabeledOutput"))]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct LabeledOutputForm {
+    /// The name under which a later step reads it.
+    pub label: Name,
+    /// Its own name, without a folder.
+    pub name: Box<str>,
+    /// Its type, a file or a directory.
+    #[serde(rename = "type")]
+    pub ty: FieldTypeForm,
 }
 
 /// What a step calls, by its qualified name.
@@ -1372,6 +1501,11 @@ crate::ir::tagged::map_only!(
     StepForm,
     StepCallForm,
     QuestionForm,
+    ProgramForm,
+    CommandForm,
+    VariableForm,
+    OutputForm,
+    LabeledOutputForm,
     StepArgumentForm,
     CalcForm,
     ConstantItemForm
@@ -1382,3 +1516,5 @@ crate::ir::tagged::text_tagged!(BranchForm, "kind");
 crate::ir::tagged::text_tagged!(CalleeForm, "kind");
 crate::ir::tagged::text_tagged!(ArgumentForm, "kind");
 crate::ir::tagged::text_tagged!(ConstantForm, "kind");
+crate::ir::tagged::text_tagged!(ProgramArgumentForm, "kind");
+crate::ir::tagged::text_tagged!(ProgramResultForm, "kind");

@@ -2202,6 +2202,44 @@
           "properties": {
             "kind": {
               "type": "string",
+              "const": "program"
+            },
+            "stdin": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FieldPath"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The file that the first program reads as its standard input: the name\nof a parameter or of an earlier step, then the names of the fields that\nlead to the file."
+            },
+            "commands": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Command"
+              },
+              "description": "The programs, each reading what the one before it prints."
+            },
+            "result": {
+              "$ref": "#/$defs/ProgramResult",
+              "description": "What the step gives."
+            }
+          },
+          "required": [
+            "kind",
+            "commands",
+            "result"
+          ],
+          "description": "Command line programs."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
               "const": "if"
             },
             "condition": {
@@ -2599,6 +2637,202 @@
       ],
       "description": "An item of a constant `list()`."
     },
+    "Command": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "program": {
+          "type": "string",
+          "description": "The program's name, by which the machine finds it."
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ProgramArgument"
+          },
+          "description": "The arguments, in order."
+        },
+        "env": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Variable"
+          },
+          "description": "The environment variables that the call sets, in the order of the bytes\nof their names."
+        },
+        "pass_env": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The names of the user's own environment variables that the program\ngets, in the order of their bytes."
+        }
+      },
+      "required": [
+        "program"
+      ],
+      "description": "A program that a step starts."
+    },
+    "ProgramArgument": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "text"
+            },
+            "text": {
+              "type": "string",
+              "description": "The text."
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ],
+          "description": "A text, or a number as its text."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "source"
+            },
+            "path": {
+              "$ref": "#/$defs/FieldPath",
+              "description": "The name of the parameter or of the step, then the names of the\nfields that lead to the value."
+            }
+          },
+          "required": [
+            "kind",
+            "path"
+          ],
+          "description": "The value of a parameter or of an earlier step, or of a field of one."
+        }
+      ],
+      "description": "An argument of a program, or the value of an environment variable."
+    },
+    "Variable": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The variable's name."
+        },
+        "value": {
+          "$ref": "#/$defs/ProgramArgument",
+          "description": "Its value."
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "description": "An environment variable with its value."
+    },
+    "ProgramResult": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "written"
+            },
+            "name": {
+              "type": "string",
+              "description": "Its name, without a folder."
+            },
+            "type": {
+              "$ref": "#/$defs/FieldType",
+              "description": "Its type, a file or a directory."
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "type"
+          ],
+          "description": "The file or the directory that the last program writes."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "printed"
+            },
+            "name": {
+              "type": "string",
+              "description": "Its name, without a folder."
+            },
+            "type": {
+              "$ref": "#/$defs/FieldType",
+              "description": "Its type, a file or a directory."
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "type"
+          ],
+          "description": "The file that keeps what the last program prints."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "several"
+            },
+            "outputs": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/LabeledOutput"
+              },
+              "description": "The files and the directories, in order."
+            }
+          },
+          "required": [
+            "kind",
+            "outputs"
+          ],
+          "description": "Several files and directories, each by its label."
+        }
+      ],
+      "description": "What a step of programs gives."
+    },
+    "LabeledOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "$ref": "#/$defs/Name",
+          "description": "The name under which a later step reads it."
+        },
+        "name": {
+          "type": "string",
+          "description": "Its own name, without a folder."
+        },
+        "type": {
+          "$ref": "#/$defs/FieldType",
+          "description": "Its type, a file or a directory."
+        }
+      },
+      "required": [
+        "label",
+        "name",
+        "type"
+      ],
+      "description": "One of several files and directories that a program writes."
+    },
     "Branch": {
       "oneOf": [
         {
@@ -2656,6 +2890,44 @@
             "type"
           ],
           "description": "A question."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "program"
+            },
+            "stdin": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FieldPath"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The file that the first program reads as its standard input: the name\nof a parameter or of an earlier step, then the names of the fields that\nlead to the file."
+            },
+            "commands": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Command"
+              },
+              "description": "The programs, each reading what the one before it prints."
+            },
+            "result": {
+              "$ref": "#/$defs/ProgramResult",
+              "description": "What the step gives."
+            }
+          },
+          "required": [
+            "kind",
+            "commands",
+            "result"
+          ],
+          "description": "Command line programs."
         },
         {
           "type": "object",

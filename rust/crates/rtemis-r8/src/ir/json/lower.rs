@@ -8,9 +8,9 @@ use super::forms::Extensions;
 use super::forms::{
     ArgumentForm, BranchForm, CalleeForm, ColumnForm, ConstantForm, DocumentForm, EnumForm,
     FieldForm, FieldTypeForm, FunctionForm, ImplForm, ImplMethodForm, MethodForm, ParamDefForm,
-    QuestionForm, RequiredFieldForm, ReturnTypeForm, RuleForm, StepArgumentForm, StepCallForm,
-    StepForm, StepValueForm, StructForm, TableForm, TraitForm, TypeForm, VariantKindForm,
-    WorkflowForm,
+    ProgramArgumentForm, ProgramForm, ProgramResultForm, QuestionForm, RequiredFieldForm,
+    ReturnTypeForm, RuleForm, StepArgumentForm, StepCallForm, StepForm, StepValueForm, StructForm,
+    TableForm, TraitForm, TypeForm, VariantKindForm, WorkflowForm,
 };
 use crate::ir::check::{
     extension_value_invalid_error, param_default_error, too_deep_error, type_fits,
@@ -18,11 +18,11 @@ use crate::ir::check::{
 };
 use crate::ir::files::sorted;
 use crate::ir::{
-    Action, Argument, Branch, CalcDef, Callee, ColumnDef, Constant, DeclError, EnumDef, FieldDef,
-    FieldType, FunctionDef, ImplDef, ImplMethod, IrDocument, Literal, Logic, MethodDef, Param,
-    ParamDef, QuestionDef, RequiredField, ReturnType, RuleDef, Step, StepCall, StepValue,
-    StructDef, TableDef, TraitDef, TypeDef, TypedImplMethod, VariantDef, VariantKind, WorkflowDef,
-    field_default,
+    Action, Argument, Branch, CalcDef, Callee, ColumnDef, Command, Constant, DeclError, EnumDef,
+    FieldDef, FieldType, FunctionDef, ImplDef, ImplMethod, IrDocument, Literal, Logic, MethodDef,
+    Output, Param, ParamDef, ProgramArgument, ProgramResult, ProgramStep, QuestionDef,
+    RequiredField, ReturnType, RuleDef, Step, StepCall, StepValue, StructDef, TableDef, TraitDef,
+    TypeDef, TypedImplMethod, VariantDef, VariantKind, WorkflowDef, field_default,
 };
 use crate::rules::{NoLookup, TypeLookup};
 use crate::tree::Tree;
@@ -560,6 +560,7 @@ impl Lower<'_> {
         let value = match s.value {
             StepValueForm::Call(c) => StepValue::Always(self.step_call(c, path)),
             StepValueForm::Question(q) => StepValue::Always(self.question(q, path)),
+            StepValueForm::Program(p) => StepValue::Always(self.program(p, path)),
             StepValueForm::If {
                 condition,
                 then,
@@ -580,6 +581,7 @@ impl Lower<'_> {
         match b {
             BranchForm::Call(c) => Branch::Action(self.step_call(c, path)),
             BranchForm::Question(q) => Branch::Action(self.question(q, path)),
+            BranchForm::Program(p) => Branch::Action(self.program(p, path)),
             BranchForm::Earlier { path } => Branch::Earlier(path.0),
         }
     }
@@ -600,6 +602,43 @@ impl Lower<'_> {
         Action::Question(QuestionDef {
             ty: self.field_type(q.ty, &format!("{path}/type")),
             show: q.show.map(|p| p.0),
+        })
+    }
+
+    fn program(&mut self, p: ProgramForm, path: &str) -> Action {
+        let argument = |a: ProgramArgumentForm| match a {
+            ProgramArgumentForm::Text { text } => ProgramArgument::Text(text),
+            ProgramArgumentForm::Source { path } => ProgramArgument::Source(path.0),
+        };
+        let mut output = |name, ty, at: String| Output {
+            name,
+            ty: self.field_type(ty, &format!("{path}/result{at}/type")),
+        };
+        Action::Program(ProgramStep {
+            stdin: p.stdin.map(|p| p.0),
+            commands: (p.commands.into_iter())
+                .map(|c| Command {
+                    program: c.program,
+                    args: c.args.into_iter().map(argument).collect(),
+                    env: (c.env.into_iter())
+                        .map(|v| (v.name, argument(v.value)))
+                        .collect(),
+                    pass_env: c.pass_env,
+                })
+                .collect(),
+            result: match p.result {
+                ProgramResultForm::Written(o) => {
+                    ProgramResult::Written(output(o.name, o.ty, String::new()))
+                }
+                ProgramResultForm::Printed(o) => {
+                    ProgramResult::Printed(output(o.name, o.ty, String::new()))
+                }
+                ProgramResultForm::Several { outputs } => ProgramResult::Several(
+                    (outputs.into_iter().enumerate())
+                        .map(|(i, o)| (o.label, output(o.name, o.ty, format!("/outputs/{i}"))))
+                        .collect(),
+                ),
+            },
         })
     }
 

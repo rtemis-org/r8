@@ -1035,6 +1035,12 @@ pub trait Syntax: std::fmt::Debug {
         let name = crate::diagnostic::call::variable(name);
         format!("{} = {}", self.call(&name), self.call(value))
     }
+    /// Whether the host writes the standard input of a program before `|>`, as
+    /// r8's text does. Another host gives it as the argument `stdin`: its `|>`,
+    /// where it has one, gives the first argument.
+    fn pipes_programs(&self) -> bool {
+        false
+    }
     /// A call, or a value of one, as the host writes it in code
     /// ([`crate::diagnostic::call`]).
     fn call(&self, e: &crate::diagnostic::call::CallExpr) -> String;
@@ -1215,6 +1221,7 @@ impl Syntax for ValuesHidden<'_> {
     by_syntax! {
         lit(x: &Lit) -> String;
         name(n: &str) -> String;
+        pipes_programs() -> bool;
         base() -> u64;
         has(qualified: &str) -> bool;
         vector_of(items: &str) -> String;

@@ -18,7 +18,14 @@
 //! |---|---|---|
 //! | Action | 0 a call | the callee, then the arguments (a count, then each its name and the argument) |
 //! | | 1 a question | the answer's type, an optional path `show`, the flags ([`QuestionDef::FLAGS`], `u8`) |
+//! | | 3 programs | the flags ([`ProgramStep::FLAGS`], `u8`), an optional path `stdin`, the commands (a count, then each), and the result |
 //! | Earlier step | 2 | its path |
+//! | Command | none | the flags ([`Command::FLAGS`], `u8`), the program's name, the arguments (a count, then each), the variables set (a count, then each its name and its value), and the names of the variables passed on (a count, then each) |
+//! | Argument of a program | 0 a text | the text |
+//! | | 1 a parameter or a step | its path; 2 is reserved for an argument joined of several |
+//! | Result of programs | 0 written, 1 printed | the output |
+//! | | 2 several | a count, then each its label and the output |
+//! | Output | none | its name, then its field type |
 //! | Callee | 0 a function, 1 a generic, 2 a struct | its qualified name |
 //! | | 3 a variant | the enum's qualified name, the variant's name |
 //! | Argument | 0 a parameter or a step | its path |
@@ -34,8 +41,9 @@
 
 use super::{Digest, Form, Strip};
 use crate::ir::{
-    Action, Argument, Branch, CalcDef, Callee, Constant, FieldPath, QuestionDef, Step, StepCall,
-    StepValue, WorkflowDef,
+    Action, Argument, Branch, CalcDef, Callee, Command, Constant, FieldPath, Output,
+    ProgramArgument, ProgramResult, ProgramStep, QuestionDef, Step, StepCall, StepValue,
+    WorkflowDef,
 };
 
 impl Form {
@@ -103,7 +111,73 @@ impl Form {
                 self.option(show.as_ref(), Self::path);
                 self.u8(QuestionDef::FLAGS);
             }
+            Action::Program(program) => {
+                self.u8(3);
+                self.program(program);
+            }
         }
+    }
+
+    fn program(&mut self, step: &ProgramStep) {
+        let ProgramStep {
+            stdin,
+            commands,
+            result,
+        } = step;
+        self.u8(ProgramStep::FLAGS);
+        self.option(stdin.as_ref(), Self::path);
+        self.seq(commands, |w, command| {
+            let Command {
+                program,
+                args,
+                env,
+                pass_env,
+            } = command;
+            w.u8(Command::FLAGS);
+            w.str(program);
+            w.seq(args, Self::program_argument);
+            w.seq(env, |w, (name, value)| {
+                w.str(name);
+                w.program_argument(value);
+            });
+            w.strs(pass_env);
+        });
+        match result {
+            ProgramResult::Written(output) => {
+                self.u8(0);
+                self.output(output);
+            }
+            ProgramResult::Printed(output) => {
+                self.u8(1);
+                self.output(output);
+            }
+            ProgramResult::Several(outputs) => {
+                self.u8(2);
+                self.seq(outputs, |w, (label, output)| {
+                    w.str(label.as_str());
+                    w.output(output);
+                });
+            }
+        }
+    }
+
+    fn program_argument(&mut self, argument: &ProgramArgument) {
+        match argument {
+            ProgramArgument::Text(text) => {
+                self.u8(0);
+                self.str(text);
+            }
+            ProgramArgument::Source(path) => {
+                self.u8(1);
+                self.path(path);
+            }
+        }
+    }
+
+    fn output(&mut self, output: &Output) {
+        let Output { name, ty } = output;
+        self.str(name);
+        self.field_type(ty);
     }
 
     fn callee(&mut self, callee: &Callee) {

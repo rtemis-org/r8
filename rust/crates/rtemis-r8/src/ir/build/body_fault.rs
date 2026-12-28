@@ -6,8 +6,9 @@ use crate::diagnostic::call::{member, typed_function, variable};
 use crate::diagnostic::messages::named_argument;
 use crate::diagnostic::relations::{Relation, Unmatched, unmatched_received};
 use crate::diagnostic::{Received, Refusal};
-use crate::ir::FieldType;
 use crate::ir::decl_error::name_sentence;
+use crate::ir::program::example_program;
+use crate::ir::{FieldType, ProgramFault, ProgramInput};
 use crate::name::{Name, NameError, QualifiedName, nearest, nearest_clause};
 use crate::problem::{Syntax, and_list, listed_names, or_list};
 use crate::rules::TypeLookup;
@@ -78,6 +79,14 @@ pub(crate) enum NoStep {
     NoReturnType,
     /// A workflow.
     Workflow,
+    /// `program()`, given as the function of `map`.
+    Program,
+    /// `output_file()`.
+    OutputFile,
+    /// `output_directory()`.
+    OutputDirectory,
+    /// `system()`.
+    System,
     /// A table type.
     TableType,
     /// An enum, by the code of its first variant with a constructor, or `None`
@@ -476,6 +485,21 @@ pub(crate) enum BodyFault {
         names: Vec<String>,
         is_table: bool,
     },
+    /// A value for `input` of a program whose type is none that it takes.
+    ProgramInput {
+        at: Place,
+        input: ProgramInput,
+        given: Box<Given>,
+    },
+    /// The results `names` of `step`, of which the step `at` reads `name`,
+    /// which is none of them, or the whole; without `at`, the workflow's own
+    /// result.
+    Results {
+        at: Option<Place>,
+        step: String,
+        name: Option<String>,
+        names: Vec<String>,
+    },
     /// A constant for `param` of `function` that no declaration holds.
     Constant {
         at: Place,
@@ -492,6 +516,8 @@ pub(crate) enum BodyFault {
     /// A type that a step names and that is not declared, by its qualified
     /// name.
     TypeUndeclared { at: Place, name: String },
+    /// A part of the programs of a step that no step can hold.
+    Program { at: Place, why: ProgramFault },
 }
 
 /// The call `f()` of the qualified name `function`, as code in `s`.
@@ -660,6 +686,26 @@ impl NoStep {
                 "which is a workflow",
                 "write the lines of that workflow here".to_string(),
             ),
+            NoStep::Program => (
+                "which starts a program once",
+                "write a step for each file, or give the program the whole list of files"
+                    .to_string(),
+            ),
+            NoStep::OutputFile | NoStep::OutputDirectory => (
+                if *self == NoStep::OutputFile {
+                    "which names a file that a program writes"
+                } else {
+                    "which names a directory that a program writes"
+                },
+                format!("give it to a program, as `{}`", s.call(&example_program())),
+            ),
+            NoStep::System => (
+                "which gives a line to the system shell",
+                format!(
+                    "name the program, give each of its arguments as an item of the list, and name the file that it writes: `{}`",
+                    s.call(&example_program())
+                ),
+            ),
             NoStep::TableType => (
                 "which is a table type",
                 "declare a function with new_function() that returns the table".to_string(),
@@ -776,14 +822,16 @@ impl BodyFault {
             | B::ItemUnnamed { .. }
             | B::Columns { .. }
             | B::TypeUndeclared { .. } => "workflow_argument",
-            B::Source { .. } | B::Field { .. } => "workflow_source",
-            B::Mismatch { .. } => "workflow_type_mismatch",
+            B::Results { at: None, .. } => "workflow_result",
+            B::Source { .. } | B::Field { .. } | B::Results { .. } => "workflow_source",
+            B::Mismatch { .. } | B::ProgramInput { .. } => "workflow_type_mismatch",
             B::Result { .. } => "workflow_result",
             B::ListHolds { .. }
             | B::Constant { .. }
             | B::ValReads { .. }
             | B::ConditionFailed { .. } => "workflow_constant",
             B::ParamUntyped { .. } => "workflow_param_untyped",
+            B::Program { .. } => "workflow_program",
         }
     }
 
@@ -857,6 +905,11 @@ impl BodyFault {
                 let requirement = if *mapped {
                     let map = called("R8::map", s);
                     format!("{} of {map} in {at} must be a typed function", s.name("f"))
+                } else if matches!(
+                    why,
+                    NoStep::OutputFile | NoStep::OutputDirectory | NoStep::System
+                ) {
+                    format!("{at} must call a typed function or a program")
                 } else {
                     format!("{at} must call a typed function, a generic, or a constructor")
                 };
@@ -1059,6 +1112,61 @@ impl BodyFault {
                     given.fix(takes, s)
                 )
             }
+            B::ProgramInput { at, input, given } => {
+                let fix = match &given.ty {
+                    FieldType::Option { .. } => {
+                        "a program takes no missing value, so give a value that is never missing"
+                    }
+                    _ => "give another value, or add a step that converts it",
+                };
+                format!(
+                    "{}, not {}, which {}; {fix}",
+                    input.requirement(&at.text(s), s),
+                    type_words(&given.ty, s),
+                    given.giver(s)
+                )
+            }
+            B::Results {
+                at,
+                step,
+                name,
+                names,
+            } => {
+                let first = names.first().map_or("name", String::as_str);
+                let one = s.call(&member(variable(step), first));
+                let results = and_list(&listed_names(names, s));
+                let shown = s.name(step);
+                match (at, name) {
+                    (None, _) => {
+                        let field = |n: &String| (n.clone(), member(variable(step), n));
+                        let code = CallExpr::Call {
+                            function: "Results".to_string(),
+                            arguments: names.iter().map(field).collect(),
+                        };
+                        let such = short(s.call_line(&code))
+                            .map_or(String::new(), |c| format!(", such as `{c}`"));
+                        format!(
+                            "the workflow must give one value, not the results {results} of its last step, {shown}; declare a struct with a field for each result, and add a last step that makes a value of it{such}, or give one directory, with {}",
+                            called("R8::output_directory", s)
+                        )
+                    }
+                    (Some(at), None) => format!(
+                        "{} must read one result of step {shown}, such as `{one}`, not the whole step, which gives {results}",
+                        at.text(s)
+                    ),
+                    (Some(at), Some(name)) => {
+                        let near = nearest(name, names.iter().map(String::as_str))
+                            .map_or(String::new(), |n| {
+                                format!("; use {}, {}", s.name(n), nearest_clause(name, n))
+                            });
+                        format!(
+                            "{} must read a result that step {shown} has, not {}: {shown} gives {results}{near}",
+                            at.text(s),
+                            s.name(name)
+                        )
+                    }
+                }
+            }
             B::Result { takes, given } => {
                 let returns = s.name("return_type");
                 format!(
@@ -1132,6 +1240,7 @@ impl BodyFault {
                 "the type in {} must be a declared type, not `{name}`, which is not declared; declare it before the workflow",
                 at.text(s)
             ),
+            B::Program { at, why } => why.sentence(&at.text(s), s),
         }
     }
 }

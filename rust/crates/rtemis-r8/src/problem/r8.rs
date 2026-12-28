@@ -15,6 +15,9 @@ use crate::rules::spelling::Form;
 pub struct R8Syntax;
 
 impl Syntax for R8Syntax {
+    fn pipes_programs(&self) -> bool {
+        true
+    }
     /// `limits.low`, `crp` at row 4, and `m["site"]`: the names joined by
     /// periods, and the last element of a column or of a vector in words.
     fn path(&self, segments: &[Segment]) -> String {

@@ -88,6 +88,8 @@ pub enum UnheldConstant {
     Reads(String),
 }
 
+mod program;
+
 /// The call that declares a workflow.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WorkflowSpec<'p, V> {
@@ -399,6 +401,7 @@ impl Constants<'_> {
                 };
                 Some(Action::Question(QuestionDef { ty, show }))
             }
+            ReadAction::Program(p) => self.program(at, p, path).map(Action::Program),
             ReadAction::Call(callee, args) => {
                 // The reader of the body refuses a callee without a target.
                 let t = callee_target(&callee, self.lookup).ok()?;

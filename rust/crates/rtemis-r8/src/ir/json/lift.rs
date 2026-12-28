@@ -3,19 +3,20 @@
 //! the lookup of the writer ([`super::Mirrored::to_form`]).
 
 use super::forms::{
-    ArgumentForm, BranchForm, CalcForm, CalleeForm, ColumnForm, ColumnName, ConstantForm,
-    ConstantItemForm, DocumentForm, EnumForm, FieldForm, FieldTypeForm, FunctionForm, ImplForm,
-    ImplMethodForm, MethodForm, ParamDefForm, ParamForm, PathForm, QuestionForm, RequiredFieldForm,
+    ArgumentForm, BranchForm, CalcForm, CalleeForm, ColumnForm, ColumnName, CommandForm,
+    ConstantForm, ConstantItemForm, DocumentForm, EnumForm, FieldForm, FieldTypeForm, FunctionForm,
+    ImplForm, ImplMethodForm, LabeledOutputForm, MethodForm, OutputForm, ParamDefForm, ParamForm,
+    PathForm, ProgramArgumentForm, ProgramForm, ProgramResultForm, QuestionForm, RequiredFieldForm,
     ReturnTypeForm, RuleForm, StepArgumentForm, StepCallForm, StepForm, StepValueForm, StructForm,
-    TableForm, TraitForm, TypeForm, TypedImplMethodForm, VariantForm, VariantKindForm,
-    WorkflowForm,
+    TableForm, TraitForm, TypeForm, TypedImplMethodForm, VariableForm, VariantForm,
+    VariantKindForm, WorkflowForm,
 };
 use super::self_describing::forms;
 use crate::ir::{
     Action, Argument, Branch, Callee, ColumnDef, Constant, EnumDef, FieldDef, FieldType,
-    FunctionDef, ImplDef, ImplMethod, IrDocument, Literal, LiteralError, MethodDef, ParamDef,
-    QuestionDef, RequiredField, ReturnType, Step, StepCall, StepValue, StructDef, TableDef,
-    TraitDef, TypeDef, VariantKind, WorkflowDef,
+    FunctionDef, ImplDef, ImplMethod, IrDocument, Literal, LiteralError, MethodDef, Output,
+    ParamDef, ProgramArgument, ProgramResult, ProgramStep, QuestionDef, RequiredField, ReturnType,
+    Step, StepCall, StepValue, StructDef, TableDef, TraitDef, TypeDef, VariantKind, WorkflowDef,
 };
 use crate::rules::TypeLookup;
 use crate::tree::Tree;
@@ -426,6 +427,7 @@ impl Lift<'_> {
                 StepValue::Always(Action::Question(q)) => {
                     StepValueForm::Question(self.question(q)?)
                 }
+                StepValue::Always(Action::Program(p)) => StepValueForm::Program(self.program(p)?),
                 StepValue::If {
                     condition,
                     then,
@@ -443,6 +445,7 @@ impl Lift<'_> {
         Ok(match b {
             Branch::Action(Action::Call(c)) => BranchForm::Call(self.step_call(c)?),
             Branch::Action(Action::Question(q)) => BranchForm::Question(self.question(q)?),
+            Branch::Action(Action::Program(p)) => BranchForm::Program(self.program(p)?),
             Branch::Earlier(p) => BranchForm::Earlier {
                 path: PathForm(p.clone()),
             },
@@ -469,6 +472,50 @@ impl Lift<'_> {
         Ok(QuestionForm {
             ty: self.field_type(&q.ty)?,
             show: q.show.clone().map(PathForm),
+        })
+    }
+
+    fn program(&self, p: &ProgramStep) -> Lifted<ProgramForm> {
+        let argument = |a: &ProgramArgument| match a {
+            ProgramArgument::Text(text) => ProgramArgumentForm::Text { text: text.clone() },
+            ProgramArgument::Source(p) => ProgramArgumentForm::Source {
+                path: PathForm(p.clone()),
+            },
+        };
+        let output = |o: &Output| -> Lifted<OutputForm> {
+            Ok(OutputForm {
+                name: o.name.clone(),
+                ty: self.field_type(&o.ty)?,
+            })
+        };
+        Ok(ProgramForm {
+            stdin: p.stdin.clone().map(PathForm),
+            commands: (p.commands.iter())
+                .map(|c| CommandForm {
+                    program: c.program.clone(),
+                    args: c.args.iter().map(argument).collect(),
+                    env: (c.env.iter())
+                        .map(|(name, value)| VariableForm {
+                            name: name.clone(),
+                            value: argument(value),
+                        })
+                        .collect(),
+                    pass_env: c.pass_env.clone(),
+                })
+                .collect(),
+            result: match &p.result {
+                ProgramResult::Written(o) => ProgramResultForm::Written(output(o)?),
+                ProgramResult::Printed(o) => ProgramResultForm::Printed(output(o)?),
+                ProgramResult::Several(outputs) => ProgramResultForm::Several {
+                    outputs: (outputs.iter())
+                        .map(|(label, o)| {
+                            let OutputForm { name, ty } = output(o)?;
+                            let label = label.clone();
+                            Ok(LabeledOutputForm { label, name, ty })
+                        })
+                        .collect::<Lifted<_>>()?,
+                },
+            },
         })
     }
 
