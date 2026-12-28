@@ -1784,6 +1784,43 @@
       }
     },
     {
+      "id": "sparse-option-of-integer",
+      "description": "An option of an integer is no element of a sparse matrix.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {
+                "name": "m",
+                "type": {
+                  "kind": "sparse_matrix",
+                  "element": {
+                    "kind": "option",
+                    "inner": {"kind": "integer"}
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "sparse_element",
+            "path": "/types/0/fields/0/type/element"
+          }
+        ]
+      }
+    },
+    {
       "id": "ordered-map",
       "description": "An ordered map of doubles.",
       "op": "declare",

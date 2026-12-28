@@ -1144,10 +1144,15 @@ type_array <- function(..., type = NULL, dim = NULL) {
 #' [type_matrix()] are; the names of the `dimnames` themselves are refused, and
 #' the cached factorizations of the slot `factors` are left out.
 #'
+#' With `type = type_double(na = TRUE)`, a stored value may be `NA` or `NaN`,
+#' two values that equality and the hash tell apart. An entry that the matrix
+#' does not store is 0 and never missing.
+#'
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
-#' @param type An `r8_field_type`: `type_double()` or `type_logical()`.
+#' @param type An `r8_field_type`: `type_double()` or `type_logical()`, with
+#'   `na = TRUE` for missing stored values.
 #' @param nrow Optional Integer: The number of rows; `NULL` for any number.
 #' @param ncol Optional Integer: The number of columns; `NULL` for any number.
 #'

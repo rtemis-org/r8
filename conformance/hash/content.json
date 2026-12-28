@@ -156,6 +156,70 @@
       "type": "h::Sp"
     },
     {
+      "id": "sparse-missing",
+      "description": "A stored value that is missing.",
+      "op": "hash",
+      "type": "h::Sm",
+      "input": {
+        "s": {
+          "data": [
+            1.5,
+            null,
+            3
+          ],
+          "indices": [
+            0,
+            2,
+            1
+          ],
+          "indptr": [
+            0,
+            2,
+            3
+          ],
+          "shape": [
+            3,
+            2
+          ]
+        }
+      },
+      "expect": {
+        "hash": "sha256:4cab0b0ee96337b09eed678c05862349105b87d13215e703ae12bf2b79fa51fa"
+      }
+    },
+    {
+      "id": "sparse-nan",
+      "description": "A stored value that is `NaN`, apart from a missing one.",
+      "op": "hash",
+      "type": "h::Sm",
+      "input": {
+        "s": {
+          "data": [
+            1.5,
+            "NaN",
+            3
+          ],
+          "indices": [
+            0,
+            2,
+            1
+          ],
+          "indptr": [
+            0,
+            2,
+            3
+          ],
+          "shape": [
+            3,
+            2
+          ]
+        }
+      },
+      "expect": {
+        "hash": "sha256:a9a734ddfe8ebd5afdad77c0d2ef4ede2b7295adb265834fef3d05790325d451"
+      }
+    },
+    {
       "description": "The names of the rows and of the columns of a sparse matrix are part of the value.",
       "expect": {
         "hash": "sha256:b5c9d07ee489afd25d372f84bac071f02e2d6945e12071755dd01109d8ad017a"
@@ -650,6 +714,27 @@
                     "description": ""
                   }
                 ]
+              },
+              "description": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Sm",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "s",
+              "type": {
+                "kind": "sparse_matrix",
+                "element": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "double"
+                  }
+                }
               },
               "description": ""
             }

@@ -674,6 +674,79 @@
       "type": "ns::T"
     },
     {
+      "id": "sparse-missing-refused",
+      "description": "A stored value of a required element type is neither missing nor `NaN`.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "s": {
+          "data": [
+            "NaN",
+            null,
+            3
+          ],
+          "indices": [
+            0,
+            2,
+            1
+          ],
+          "indptr": [
+            0,
+            2,
+            3
+          ],
+          "shape": [
+            3,
+            2
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "nan_value",
+            "path": "/s/data/0"
+          },
+          {
+            "code": "missing_value",
+            "path": "/s/data/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sparse-missing",
+      "description": "A stored value of an option is missing or `NaN`.",
+      "op": "decode",
+      "type": "ns::Sm",
+      "input": {
+        "s": {
+          "data": [
+            "NaN",
+            null,
+            3
+          ],
+          "indices": [
+            0,
+            2,
+            1
+          ],
+          "indptr": [
+            0,
+            2,
+            3
+          ],
+          "shape": [
+            3,
+            2
+          ]
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
       "description": "Row indices increase within a column.",
       "expect": {
         "errors": [
@@ -2688,6 +2761,27 @@
               ]
             },
             "description": "The reading's n is above 10."
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Sm",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "s",
+            "type": {
+              "kind": "sparse_matrix",
+              "element": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double"
+                }
+              }
+            },
+            "description": ""
           }
         ]
       }

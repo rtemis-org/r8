@@ -1200,7 +1200,13 @@ impl Checker<'_> {
                 self.field_type(inner, &format!("{path}/inner"), false);
             }
             FieldType::SparseMatrix { element, .. } => {
-                if !matches!(element.as_ref(), FieldType::Double(_) | FieldType::Logical) {
+                // An option admits a missing stored value; an entry that is not
+                // stored is zero.
+                let item = match element.as_ref() {
+                    FieldType::Option { inner } => inner,
+                    item => item,
+                };
+                if !matches!(item, FieldType::Double(_) | FieldType::Logical) {
                     let ty = element.clone();
                     self.report(&format!("{path}/element"), K::SparseElement { ty });
                 }

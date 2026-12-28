@@ -102,6 +102,7 @@
 - `NaN` is a missing value of a double: a type with `na = TRUE` admits it, and a type without it refuses it (`nan_value`). `type_double()` has no argument `nan`. `NaN` and `NA` stay two values, which `is.nan()`, `r8equal()`, and `r8hash()` tell apart.
 - `NaN` and `NA` in a key column are one group in `r8summarize()`, `r8set(by = )`, and `r8map(by = )`, and one value for `r8deduplicate()`; `NaN` matches no key in `r8join()`, as `NA` does not; `r8sort()` puts both last, in the order of the rows, and `r8unpivot(drop_missing = TRUE)` drops both.
 - `type_double()` admits `Inf` and `-Inf` within its bounds and has no argument `infinite`: `type_double(min = 0)` is `[0, Inf]`, and `type_double(min = 0, exclusive_max = Inf)` holds finite numbers alone. In Rust, the bound is `#[r8(exclusive_max = f64::INFINITY)]`; in the IR, `"exclusive_max": "Infinity"`.
+- `type_sparse_matrix(type = type_double(na = TRUE))` holds a sparse matrix whose stored values may be `NA` or `NaN`. An entry that the matrix does not store is 0.
 
 # R8 0.7.3
 
