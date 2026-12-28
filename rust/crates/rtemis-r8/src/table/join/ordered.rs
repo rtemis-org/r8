@@ -809,7 +809,7 @@ pub(super) struct Intervals {
 impl Intervals {
     /// The intervals of the keys `start` and `end`.
     pub(super) fn of(start: &[u64], end: &[u64]) -> Intervals {
-        use crate::table::keys::NAN_KEY;
+        use crate::table::keys::MISSING_KEY;
         let mut out = Intervals::default();
         let note = |(n, first): &mut (u64, Vec<u64>), r: usize| {
             *n += 1;
@@ -818,7 +818,7 @@ impl Intervals {
             }
         };
         for (r, (&s, &e)) in start.iter().zip(end).enumerate() {
-            if s >= NAN_KEY || e >= NAN_KEY {
+            if s == MISSING_KEY || e == MISSING_KEY {
                 note(&mut out.missing, r);
             } else if s > e {
                 note(&mut out.inverted, r);

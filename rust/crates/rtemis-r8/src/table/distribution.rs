@@ -6,7 +6,7 @@ use std::borrow::Cow;
 
 use hashbrown::HashMap;
 
-use crate::access::{Access, MISSING_CODE, Read, is_na_real};
+use crate::access::{Access, MISSING_CODE, Read, count_missing, is_na_real};
 use crate::canonical::{civil_from_days, days_from_civil};
 use crate::ir::FieldType;
 use crate::layout::{qualifier, zone_name};
@@ -111,18 +111,18 @@ impl ColumnDistribution {
         };
         let counts = Distribution::of(ty, cells, n, among, is_sensitive);
         let missing = match (&counts, ty.factor_parts()) {
-            (Ok(d), _) => d.every_row.missing,
+            (Ok(d), _) => d.every_row.missing_in_all(),
             (Err(_), Some((levels, ordered))) => match cells.factor(levels, ordered) {
                 Ok(f) => f.codes.count_missing() as u64,
                 Err(_) => 0,
             },
-            (Err(_), None) => cells.count_absent(n) as u64,
+            (Err(_), None) => count_missing(cells, ty, n) as u64,
         };
         let missing_among = among.map(|marks| match &counts {
             _ if is_sensitive => MissingAmong::Withheld,
             Ok(Distribution {
                 among: Some(among), ..
-            }) => MissingAmong::Count(among.missing),
+            }) => MissingAmong::Count(among.missing_in_all()),
             _ => {
                 let marked = (0..n).filter(|&i| marks[i]);
                 MissingAmong::Count(marked.filter(|&i| cells.item(i).is_absent()).count() as u64)
@@ -202,9 +202,9 @@ pub enum Classes {
 pub struct Group {
     /// The rows of the group.
     pub rows: u64,
-    /// The missing cells.
+    /// The missing cells other than `NaN`.
     pub missing: u64,
-    /// The cells of a column of doubles that are `NaN`.
+    /// The cells of a column of doubles that are `NaN`, which are missing too.
     pub nan: u64,
     /// The cells of a column of doubles that are negative infinity.
     pub negative_infinite: u64,
@@ -434,11 +434,15 @@ fn most_frequent(counts: &[u64], most: usize) -> Option<(Vec<usize>, Vec<usize>)
 }
 
 impl Group {
-    /// The number of cells that a percentage is of: every one that is not missing, `NaN`
-    /// and the infinite numbers included. Each percentage of a bin or a level takes it
-    /// from here.
+    /// The number of cells that a percentage is of: every one that is not missing, the
+    /// infinite numbers included. Each percentage of a bin or a level takes it from here.
     pub fn denominator(&self) -> u64 {
-        self.rows - self.missing
+        self.rows - self.missing_in_all()
+    }
+
+    /// The number of missing cells, `NaN` among them.
+    fn missing_in_all(&self) -> u64 {
+        self.missing + self.nan
     }
 }
 

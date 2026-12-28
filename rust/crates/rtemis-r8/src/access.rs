@@ -1982,6 +1982,22 @@ pub fn is_na_real(x: f64) -> bool {
     (x.to_bits() & 0x7FF0_0000_FFFF_FFFF) == 0x7FF0_0000_0000_07A2
 }
 
+/// `(cells, type, n) -> count`: the number of missing cells among the `n` cells of a column
+/// of the type `ty`, without its option: the absent ones, and each `NaN` of doubles.
+pub(crate) fn count_missing<'a, A: Access<'a>>(cells: A, ty: &FieldType, n: usize) -> usize {
+    if !matches!(ty, FieldType::Double(_)) {
+        return cells.count_absent(n);
+    }
+    if let Some(x) = cells.f64_slice().filter(|x| x.len() == n) {
+        return count_where(x, f64::is_nan);
+    }
+    let mut count = 0;
+    cells.each_double(n, |_, x| {
+        count += usize::from(matches!(x, Ok(x) if x.is_none_or(f64::is_nan)));
+    });
+    count
+}
+
 /// The number of `cells` for which `is` holds. Each block counts in 32 bits, of which a
 /// vector register holds twice as many as of a `usize`.
 #[inline]

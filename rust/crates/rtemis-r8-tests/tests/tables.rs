@@ -474,8 +474,9 @@ fn a_unique_column_of_each_kind_refuses_each_repeat_at_its_row() {
         "$length": 2, "n": [1, 2], "x": [0.0, "NaN"], "s": ["a", "é"], "b": [true, false]
     });
     assert_eq!(found(&distinct), vec![]);
-    // `0` and `-0` are one number, and `NaN` equals itself; each repeat is
-    // refused at its own row, after the first row that holds it.
+    // `0` and `-0` are one number, and `NaN` is a missing cell, which repeats
+    // no other; each repeat is refused at its own row, after the first row
+    // that holds it.
     let repeated = json!({
         "$length": 4,
         "n": [1, 2, 1, 1],
@@ -490,7 +491,7 @@ fn a_unique_column_of_each_kind_refuses_each_repeat_at_its_row() {
         .collect();
     assert_eq!(
         paths,
-        ["/n/2", "/n/3", "/x/2", "/x/3", "/s/3", "/b/3"].map(String::from)
+        ["/n/2", "/n/3", "/x/2", "/s/3", "/b/3"].map(String::from)
     );
     let text = found(&repeated)
         .into_iter()

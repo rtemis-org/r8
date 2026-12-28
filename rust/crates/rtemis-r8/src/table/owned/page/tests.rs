@@ -213,6 +213,23 @@ fn an_option_counts_the_missing_cells_of_a_large_table() {
     assert_eq!(missing, [Some(2), Some(1)]);
 }
 
+/// A `NaN` is a missing cell to every count, and its text stays `NaN`.
+#[test]
+fn a_nan_is_counted_with_the_missing_cells() {
+    let na = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
+    let crp = OwnedColumn::Double(vec![1.5, f64::NAN, na, -f64::NAN].into());
+    for sensitive in [&[][..], &["crp"]] {
+        let t = raven(vec![("crp", crp.clone())], sensitive);
+        let print = t.layout(&LayoutOptions::default().syntax(&R8Syntax));
+        let print = print.to_string();
+        assert!(print.contains("3 missing"), "{print}");
+        let shown = if sensitive.is_empty() { 2 } else { 0 };
+        assert_eq!(print.matches("NaN").count(), shown, "{print}");
+        let d = t.distributions(None, None, &crate::table::owned::Settings::default());
+        assert_eq!(d.unwrap().columns[0].missing, 3);
+    }
+}
+
 /// A sensitive column states the count of its missing cells that the print states, and
 /// neither says which cells are missing.
 #[test]

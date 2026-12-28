@@ -57,9 +57,7 @@ use crate::name::Name;
 use crate::name::QualifiedName;
 use crate::name_index::{self, NameIndex};
 use crate::problem::Segment;
-use crate::table::keys::{
-    MISSING_KEY, NAN_KEY, RANKS, average_ranks, double_key, integer_key, level_key,
-};
+use crate::table::keys::{MISSING_KEY, RANKS, average_ranks, double_key, integer_key, level_key};
 
 /// The part of the memory that an expression keeps for each level of a factor.
 const LEVELS: &str = "the levels of the factor";
@@ -2966,9 +2964,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     /// `first()`, `last()`, `n_distinct()`, and `na_count()` of the cells of
     /// `e`, read in the order of the rows, of each group or of the table.
     /// Without `skip`, the first or the last cell decides `first()` or
-    /// `last()`, missing or not, and the missing cells count as one distinct
-    /// value and `NaN` as another; with it, the cells that `is.na()` finds,
-    /// `NaN` included, are left out. A cell that is an
+    /// `last()`, missing or not, and the cells that `is.na()` finds, `NaN`
+    /// included, count as one distinct value; with it, they are left out. A cell that is an
     /// error makes its group's value that error.
     fn cell_aggregate(&self, op: Op, e: &Expr, skip: bool) -> Result<Aggregated, RowsNotEvaluated> {
         let g = self.group_count();
@@ -3013,13 +3010,6 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 }
                 match op {
                     Op::NaCount => counts[k] += u64::from(s == MISSING),
-                    // A `NaN` is missing to `is.na()` and a value of its own
-                    // to `unique()`, as in R.
-                    Op::NDistinct if s == MISSING && is_nan_value(&b, i) => {
-                        if !skip && seen.insert((k as u32, NAN_KEY)) {
-                            counts[k] += 1;
-                        }
-                    }
                     Op::NDistinct if s == MISSING => missing[k] = true,
                     Op::NDistinct => {
                         if seen.insert((k as u32, distinct_key(&b, i, &mut texts)?)) {
@@ -3450,6 +3440,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     fn ranks(&self, e: &Expr) -> Result<Aggregated, RowsNotEvaluated> {
         let mut keys: Vec<u64> = try_with_capacity(self.rows, RANKS)?;
         let mut states: Vec<u8> = try_zeros(self.rows, STATES)?;
+        // The rows of a `NaN`, whose rank is `NaN`.
+        let mut nans: Vec<usize> = Vec::new();
         // The levels of a factor in their order, where the codes of the host have another.
         let places = match e {
             Expr::Cell(k) => match &self.columns[*k] {
@@ -3467,6 +3459,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 return Err(RowsNotEvaluated::Internal(OperandFault::NumberKind));
             }
             for (i, state) in states[lo..hi].iter_mut().enumerate() {
+                if is_nan_value(&b, i) {
+                    try_push(&mut nans, lo + i, RANKS)?;
+                }
                 keys.push(match order_key(&b, places, i) {
                     Ok(key) => key,
                     Err(s) => {
@@ -3476,7 +3471,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 });
             }
         }
-        let ranks = match self.groups.as_deref() {
+        let mut ranks = match self.groups.as_deref() {
             None => average_ranks(&keys, self.threads)?,
             Some(groups) => {
                 let g = groups.count;
@@ -3504,6 +3499,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 ranks
             }
         };
+        nans.into_iter().for_each(|r| ranks[r] = f64::NAN);
         for (&rank, state) in ranks.iter().zip(&mut states) {
             if *state == 0 && is_na_real(rank) {
                 *state = MISSING;

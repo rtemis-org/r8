@@ -3499,8 +3499,8 @@
       }
     },
     {
-      "id": "nan-matches-nan",
-      "description": "NaN matches NaN, -0 matches 0, and a missing key matches none; the name that both hold takes suffix_y.",
+      "id": "nan-matches-none",
+      "description": "NaN is a missing key, which matches none, and -0 matches 0; the name that both hold takes suffix_y.",
       "op": "join",
       "type": "jn::Codes",
       "input": {
@@ -3558,7 +3558,7 @@
           ],
           "label_y": [
             null,
-            "q",
+            null,
             "s",
             "r"
           ]

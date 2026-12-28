@@ -979,7 +979,8 @@ each_call <- function(s) {
 #' * `n()`: the number of rows.
 #' * `count(cond)`: the rows where `cond` is true.
 #' * `na_count(x)`: the missing cells of `x`.
-#' * `n_distinct(x)`: the distinct values of `x`, the missing cells counted as one.
+#' * `n_distinct(x)`: the distinct values of `x`, the missing cells counted as one,
+#'   `NaN` among them.
 #' * `sum()`: of integers an integer, and of doubles the exact sum, rounded once.
 #' * `mean()`: that sum over the count.
 #' * `median()`: the middle value, or the mean of the two middle ones.

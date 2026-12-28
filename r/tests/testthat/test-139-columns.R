@@ -1067,7 +1067,7 @@ test_that("r8clean_names(like = ) takes a name by the clean name where the match
   expect_identical(names(w), c("sex_2", "sex"))
 })
 
-test_that("r8sort() orders the rows, NaN and then missing cells last", {
+test_that("r8sort() orders the rows, missing cells last, NaN among them", {
   x <- r8to_raven(
     data.frame(
       row = 1:6,
@@ -1080,10 +1080,10 @@ test_that("r8sort() orders the rows, NaN and then missing cells last", {
     )
   )
   by <- function(...) r8sort(x, ...)$row
-  # NaN orders after the numbers and before the missing cells, in both
-  # directions, as the groups of a summary do.
-  expect_identical(by("d"), c(3L, 5L, 6L, 1L, 4L, 2L))
-  expect_identical(by("d", descending = "d"), c(1L, 5L, 6L, 3L, 4L, 2L))
+  # NaN is a missing cell, after the numbers in both directions, in the order
+  # of the rows.
+  expect_identical(by("d"), c(3L, 5L, 6L, 1L, 2L, 4L))
+  expect_identical(by("d", descending = "d"), c(1L, 5L, 6L, 3L, 2L, 4L))
   expect_identical(by("i"), c(3L, 5L, 6L, 1L, 4L, 2L))
   expect_identical(by("i", descending = "i"), c(1L, 4L, 6L, 5L, 3L, 2L))
   expect_identical(by("s"), c(4L, 2L, 6L, 1L, 5L, 3L))
@@ -1121,9 +1121,9 @@ test_that("r8deduplicate() keeps the first row of each combination of values", {
   kept <- function(...) r8deduplicate(x, ...)$row
   expect_identical(kept(), 1:5)
   expect_identical(kept(by = "id"), c(1L, 2L, 5L))
-  expect_identical(kept(by = "crp"), c(1L, 2L, 4L))
+  expect_identical(kept(by = "crp"), c(1L, 2L))
   expect_identical(kept(by = c("id", "t")), c(1L, 2L, 5L))
-  expect_identical(kept(by = c("t", "crp")), c(1L, 2L, 4L))
+  expect_identical(kept(by = c("t", "crp")), c(1L, 2L))
   expect_identical(r8deduplicate(x), x)
   expect_identical(nrow(r8deduplicate(x[integer(), ], by = "id")), 0L)
   # One text in two encodings is one value.
@@ -1202,29 +1202,16 @@ test_that("r8pairwise_cor() gives R's correlation of each pair of columns", {
   )
 })
 
-# The order of R's `order()`, in which `NaN` and `NA` tie, with `NaN` before
-# `NA` in both directions, as R8 orders them: a key of their places follows
-# each column of doubles, always ascending.
+# The order of R's `order()`, in which `NaN` and `NA` tie as they do in R8.
 r_order <- function(keys, decreasing) {
-  places <- function(v) 2L * (is.na(v) & !is.nan(v)) + is.nan(v)
-  doubles <- vapply(keys, is.double, NA)
-  all <- list()
-  down <- logical()
-  for (i in seq_along(keys)) {
-    all <- c(all, keys[i])
-    down <- c(down, decreasing[[i]])
-    if (doubles[[i]]) {
-      all <- c(all, list(places(keys[[i]])))
-      down <- c(down, FALSE)
-    }
-  }
+  keys <- lapply(unname(keys), function(v) replace(v, is.na(v), NA))
   do.call(
     order,
-    c(unname(all), list(decreasing = down, na.last = TRUE, method = "radix"))
+    c(keys, list(decreasing = decreasing, na.last = TRUE, method = "radix"))
   )
 }
 
-test_that("r8sort() gives R's order, NaN before NA, with ties in the order they are in", {
+test_that("r8sort() gives R's order, NaN with NA, with ties in the order they are in", {
   set.seed(1)
   n <- 5000L
   d <- data.frame(
@@ -1248,7 +1235,7 @@ test_that("r8sort() gives R's order, NaN before NA, with ties in the order they 
   expect_identical(r8sort(Raven(i = 5:1), "i")$i, 1:5)
 })
 
-test_that("long columns are in R's order, NaN before NA", {
+test_that("long columns are in R's order, NaN with NA", {
   set.seed(2)
   n <- 2e5
   d <- data.frame(
@@ -1284,7 +1271,7 @@ test_that("long columns are in R's order, NaN before NA", {
       r8to_raven(data.frame(x = x, row = seq_len(n))),
       "x"
     )$row,
-    c(order(x[seq_len(n - 2L)]), as.integer(n), as.integer(n) - 1L)
+    c(order(x[seq_len(n - 2L)]), as.integer(n) - 1L, as.integer(n))
   )
 })
 

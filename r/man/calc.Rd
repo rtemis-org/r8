@@ -107,7 +107,8 @@ with \code{by}.
 \item \code{n()}: the number of rows.
 \item \code{count(cond)}: the rows where \code{cond} is true.
 \item \code{na_count(x)}: the missing cells of \code{x}.
-\item \code{n_distinct(x)}: the distinct values of \code{x}, the missing cells counted as one.
+\item \code{n_distinct(x)}: the distinct values of \code{x}, the missing cells counted as one,
+\code{NaN} among them.
 \item \code{sum()}: of integers an integer, and of doubles the exact sum, rounded once.
 \item \code{mean()}: that sum over the count.
 \item \code{median()}: the middle value, or the mean of the two middle ones.

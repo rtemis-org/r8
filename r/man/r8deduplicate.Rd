@@ -29,7 +29,7 @@ The rows kept stay in the order they are in, so that a call of \code{\link[=r8so
 decides which row of each combination is the first.
 }
 \details{
-A missing value equals a missing value, \code{NaN} equals \code{NaN} alone, and \code{-0} equals \code{0}.
+A missing value equals a missing value, \code{NaN} among them, and \code{-0} equals \code{0}.
 Strings are equal by their characters, and numbers by their value.
 }
 \section{Names of columns}{

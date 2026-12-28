@@ -30,7 +30,7 @@ use crate::memory::{
 use crate::progress::tick_block;
 use crate::rules::parallel::{over_parts, over_rows};
 use crate::table::NONE;
-use crate::table::keys::NAN_KEY;
+use crate::table::keys::MISSING_KEY;
 
 /// The rows between two calls of the progress hook.
 const BLOCK: usize = 4096;
@@ -680,7 +680,7 @@ impl AsOfRule {
 
     /// The bound of `o` against which a key lies before it: `k` lies before
     /// `o` where `k` is below the bound ([`AsOfRule::below()`]). `o` lies
-    /// below [`NAN_KEY`], so the bound does not overflow.
+    /// below [`MISSING_KEY`], so the bound does not overflow.
     #[inline]
     fn bound(&self, o: u64) -> u64 {
         o + u64::from(self.forward != self.exact)
@@ -788,7 +788,7 @@ pub(super) fn asof(
         count,
         &gy,
         oy,
-        |r| oy[r] < NAN_KEY,
+        |r| oy[r] != MISSING_KEY,
         threads,
         MATCH,
         |b| budgets.grouped.admit(SORT_Y, b),
@@ -907,7 +907,7 @@ fn asof_searched_in_order(
             let at = lo + b * BLOCK;
             for (i, h) in (at..).zip(chunk.iter_mut()) {
                 let (g, o) = (gx[i], ox[i]);
-                if g == NONE || o >= NAN_KEY {
+                if g == NONE || o == MISSING_KEY {
                     continue;
                 }
                 let (a, e) = sorted.range(g);
@@ -969,7 +969,7 @@ fn search_lanes<const L: usize>(
     let mut widest = 0;
     for (l, i) in (from..from + hit.len()).enumerate() {
         let (g, o) = (gx[i], ox[i]);
-        if g == NONE || o >= NAN_KEY {
+        if g == NONE || o == MISSING_KEY {
             continue;
         }
         let (a, e) = sorted.range(g);
@@ -1055,7 +1055,7 @@ fn order_of(gx: &[u32], ox: &[u64]) -> OrderReading {
         };
         let mut last = (NONE, 0u64);
         for (&g, &o) in gx[lo..hi].iter().zip(&ox[lo..hi]) {
-            if g == NONE || o >= NAN_KEY {
+            if g == NONE || o == MISSING_KEY {
                 continue;
             }
             if g == last.0 {
@@ -1109,7 +1109,7 @@ fn asof_merged(
         sorted.numbers(),
         gx,
         ox,
-        |r| ox[r] < NAN_KEY,
+        |r| ox[r] != MISSING_KEY,
         threads,
         SORT_X,
         |large| budget.admit(SORT_X, fixed.saturating_add(large)),
@@ -1178,7 +1178,7 @@ fn asof_merged_in_order(
             tick_block();
             for (i, h) in (lo + b * BLOCK..).zip(chunk.iter_mut()) {
                 let (g, o) = (gx[i], ox[i]);
-                if g == NONE || o >= NAN_KEY {
+                if g == NONE || o == MISSING_KEY {
                     continue;
                 }
                 if g != group || o < last {
@@ -1234,7 +1234,7 @@ pub(super) fn points_in_intervals(
         groups(by, nx, ny, threads, &|b| budgets.keyed.admit(INDEX, b)).map_err(refused)?;
     let ends: Vec<Option<(u64, u64)>> = try_collect(
         sy.iter().zip(ey).map(|(&s, &e)| {
-            (s < NAN_KEY && e < NAN_KEY)
+            (s != MISSING_KEY && e != MISSING_KEY)
                 .then(|| inclusive(s, e, bounds))
                 .flatten()
         }),
@@ -1296,7 +1296,7 @@ pub(super) fn points_in_intervals(
         budgets.grouped,
         |i| {
             let (g, p) = (gx[i], px[i]);
-            if g == NONE || p >= NAN_KEY {
+            if g == NONE || p == MISSING_KEY {
                 return 0;
             }
             let mut n = 0u32;
@@ -1305,7 +1305,7 @@ pub(super) fn points_in_intervals(
         },
         |i, out| {
             let (g, p) = (gx[i], px[i]);
-            if g == NONE || p >= NAN_KEY {
+            if g == NONE || p == MISSING_KEY {
                 return;
             }
             let mut k = 0;
@@ -1448,7 +1448,7 @@ pub(super) fn intervals_holding_points(
         count,
         &gy,
         py,
-        |r| py[r] < NAN_KEY,
+        |r| py[r] != MISSING_KEY,
         threads,
         MATCH,
         |b| budgets.grouped.admit(SORT_Y, b),
@@ -1456,7 +1456,7 @@ pub(super) fn intervals_holding_points(
     .map_err(refused)?;
     let first: Vec<u32> = try_collect(
         (0..ny as u32).map(|r| {
-            if gy[r as usize] != NONE && py[r as usize] < NAN_KEY {
+            if gy[r as usize] != NONE && py[r as usize] != MISSING_KEY {
                 r
             } else {
                 NONE
@@ -1470,7 +1470,7 @@ pub(super) fn intervals_holding_points(
     // between the ends of its interval.
     let span = |i: usize| -> Option<(usize, usize)> {
         let g = gx[i];
-        if g == NONE || sx[i] >= NAN_KEY || ex[i] >= NAN_KEY {
+        if g == NONE || sx[i] == MISSING_KEY || ex[i] == MISSING_KEY {
             return None;
         }
         let (s, e) = inclusive(sx[i], ex[i], bounds)?;
@@ -1596,8 +1596,8 @@ mod tests {
                     .filter(|&j| {
                         gy[j] == gx[i]
                             && gx[i] != MISSING_KEY
-                            && oy[j] < NAN_KEY
-                            && o < NAN_KEY
+                            && oy[j] != MISSING_KEY
+                            && o != MISSING_KEY
                             && match (rule.forward, rule.exact) {
                                 (false, true) => oy[j] <= o,
                                 (false, false) => oy[j] < o,
@@ -1627,7 +1627,7 @@ mod tests {
     fn an_asof_match_takes_every_row_tied_at_the_value_in_the_order_of_y() {
         // Two patients; `y` out of order, with a tie at 5 for patient 1.
         let gy = [k(1), k(1), k(2), k(1), k(1), MISSING_KEY];
-        let oy = [k(5), k(1), k(3), k(5), NAN_KEY, k(0)];
+        let oy = [k(5), k(1), k(3), k(5), MISSING_KEY, k(0)];
         let gx = [k(1), k(1), k(2), k(1), k(3), k(1)];
         let ox = [k(6), k(5), k(2), k(0), k(9), MISSING_KEY];
         let back = AsOfRule {
@@ -1733,7 +1733,7 @@ mod tests {
             count,
             &gyi,
             oy,
-            |r| oy[r] < NAN_KEY,
+            |r| oy[r] != MISSING_KEY,
             threads,
             MATCH,
             |_| Ok(()),
@@ -1749,7 +1749,7 @@ mod tests {
         (0..gx.len())
             .map(|i| {
                 let (g, o) = (gx[i], ox[i]);
-                if g == NONE || o >= NAN_KEY {
+                if g == NONE || o == MISSING_KEY {
                     return NONE;
                 }
                 let (a, e) = sorted.range(g);
@@ -2230,7 +2230,7 @@ mod tests {
         let gy: Vec<u64> = (0..n).map(|_| k((next() % 7) as i64)).collect();
         let oy: Vec<u64> = (0..n)
             .map(|_| match next() % 50 {
-                0 => NAN_KEY,
+                0 => MISSING_KEY,
                 _ => k((next() % 400) as i64),
             })
             .collect();
@@ -2351,7 +2351,7 @@ mod tests {
             let mut gm = g.clone();
             let mut om = o.clone();
             gm[n / 2] = NONE;
-            om[n / 2 + 1] = NAN_KEY;
+            om[n / 2 + 1] = MISSING_KEY;
             assert!(in_order(&gm, &om), "{n}");
             // Runs of one row: consecutive rows of two groups in turn.
             let alternate: Vec<u32> = (0..n).map(|i| (i % 2) as u32).collect();
@@ -2508,7 +2508,7 @@ mod tests {
                 count,
                 &gy,
                 &oy,
-                |r| oy[r] < NAN_KEY,
+                |r| oy[r] != MISSING_KEY,
                 threads,
                 MATCH,
                 |_| Ok(()),
@@ -2523,7 +2523,7 @@ mod tests {
                 count,
                 &gy,
                 &oy,
-                |r| oy[r] < NAN_KEY,
+                |r| oy[r] != MISSING_KEY,
                 threads,
                 MATCH,
                 |_| Ok(()),
@@ -2586,8 +2586,16 @@ mod tests {
                         Ok(())
                     })
                     .unwrap();
-                let sorted =
-                    Sorted::of(count, &gy, &oy, |r| oy[r] < NAN_KEY, 4, MATCH, |_| Ok(())).unwrap();
+                let sorted = Sorted::of(
+                    count,
+                    &gy,
+                    &oy,
+                    |r| oy[r] != MISSING_KEY,
+                    4,
+                    MATCH,
+                    |_| Ok(()),
+                )
+                .unwrap();
                 kernel(&gx, &sorted_x, ny, &sorted)
             },
             Kernel::SearchInOrder
@@ -2614,11 +2622,11 @@ mod tests {
     fn a_point_matches_each_interval_that_holds_it_under_bounds() {
         // Intervals of `y`: [1, 3], [3, 5], [4, 4], [6, 2] (refused by the
         // caller), [NaN, 9], and [2, 8] of another group.
-        let sy = [k(1), k(3), k(4), k(6), NAN_KEY, k(2)];
+        let sy = [k(1), k(3), k(4), k(6), MISSING_KEY, k(2)];
         let ey = [k(3), k(5), k(4), k(2), k(9), k(8)];
         let gy = [k(1), k(1), k(1), k(1), k(1), k(2)];
         let gx = [k(1), k(1), k(1), k(1), k(2), k(1)];
-        let px = [k(3), k(4), k(0), NAN_KEY, k(8), k(5)];
+        let px = [k(3), k(4), k(0), MISSING_KEY, k(8), k(5)];
         let expect = |bounds, want: &[&[u32]]| {
             let m = points_in_intervals(
                 Some((gx.to_vec(), gy.to_vec())),
@@ -2652,7 +2660,7 @@ mod tests {
 
     #[test]
     fn an_interval_matches_the_points_between_its_ends_in_the_order_of_y() {
-        let py = [k(5), k(1), k(3), NAN_KEY, k(3), k(9)];
+        let py = [k(5), k(1), k(3), MISSING_KEY, k(3), k(9)];
         let sx = [k(1), k(3), k(4), MISSING_KEY, k(6)];
         let ex = [k(3), k(5), k(4), k(9), k(2)];
         let m =
@@ -2828,7 +2836,7 @@ mod tests {
                     count,
                     &gyi,
                     &oy,
-                    |r| oy[r] < NAN_KEY,
+                    |r| oy[r] != MISSING_KEY,
                     threads,
                     MATCH,
                     |_| Ok(()),
@@ -3086,7 +3094,7 @@ mod tests {
                     let at = lo + b * BLOCK;
                     for (i, h) in (at..).zip(chunk.iter_mut()) {
                         let (g, o) = (gx[i], ox[i]);
-                        if g == NONE || o >= NAN_KEY {
+                        if g == NONE || o == MISSING_KEY {
                             continue;
                         }
                         let (a, e) = sorted.range(g);
@@ -3126,7 +3134,7 @@ mod tests {
                     let at = lo + b * BLOCK;
                     for (i, h) in (at..).zip(chunk.iter_mut()) {
                         let (g, o) = (gx[i], ox[i]);
-                        if g == NONE || o >= NAN_KEY {
+                        if g == NONE || o == MISSING_KEY {
                             continue;
                         }
                         let (a, e) = sorted.range(g);
@@ -3157,7 +3165,7 @@ mod tests {
                     count,
                     &gyi,
                     &oy,
-                    |r| oy[r] < NAN_KEY,
+                    |r| oy[r] != MISSING_KEY,
                     threads,
                     MATCH,
                     |_| Ok(()),

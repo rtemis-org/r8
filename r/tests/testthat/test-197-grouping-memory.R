@@ -78,10 +78,10 @@ test_that("a map by two keys admits the direct index of the groups of the first 
   )) {
     expect_match(msg, part, fixed = TRUE)
   }
-  # The first key's 2 values, `NaN`, and a missing key: 4 places for the one
-  # group so far; then the 2 groups times the 50,003 places of `b`, beside
+  # The first key's 2 values and a missing key: 3 places for the one group so
+  # far; then the 2 groups times the 50,002 places of `b`, beside
   # the 144 bytes of the arrays.
-  need <- 144 + 2 * 50003 * 4
+  need <- 144 + 2 * 50002 * 4
   with_opts(list(r8.memory_limit = need), {
     expect_identical(call()$v, c(1, 3, 4, 2))
   })

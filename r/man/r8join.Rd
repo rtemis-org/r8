@@ -89,7 +89,7 @@ condition class \code{r8_default}). Every shared name is a key, a measurement
 such as \code{sbp} that both tables hold included. Tables that share no name,
 \code{by_y} without \code{by}, and \code{suffix_y} without \code{by} are errors.
 
-A missing key matches none, and \code{NaN} matches \code{NaN}. Keys compare by value
+A missing key matches none, and \code{NaN} is a missing key. Keys compare by value
 where the comparison is exact: an integer against a double, texts and
 factors by label, and date-times by instant. A text against a number, a
 logical against a number, a date against a date-time, and keys whose units

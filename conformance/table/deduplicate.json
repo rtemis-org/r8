@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "The first row of each combination of the cells of columns that `deduplicate` keeps, in the order of the input: numbers by value, `-0` as `0`, `NaN` and a missing cell each one value, factors by level, and texts by code point; the whole result table, and the refusals.",
+  "description": "The first row of each combination of the cells of columns that `deduplicate` keeps, in the order of the input: numbers by value, `-0` as `0`, the missing cells, `NaN` among them, one value, factors by level, and texts by code point; the whole result table, and the refusals.",
   "ir": [
     {
       "$ir": 1,
@@ -261,7 +261,7 @@
     },
     {
       "id": "by-a-double",
-      "description": "`-0` is `0`, `NaN` is one value, and a missing cell is another.",
+      "description": "`-0` is `0`, and the missing cells, `NaN` among them, are one value, whose first row stays.",
       "op": "deduplicate",
       "type": "tab::Visit",
       "input": {
@@ -356,57 +356,49 @@
         "value": {
           "type": "tab::Visit",
           "document": {
-            "$length": 4,
+            "$length": 3,
             "id": [
               1,
               2,
-              3,
               8
             ],
             "n": [
               3,
               null,
-              -1,
               3
             ],
             "sbp": [
               0.0,
               "NaN",
-              null,
               120.5
             ],
             "ward": [
               "é",
               "a",
-              null,
               "é"
             ],
             "grade": [
               "mid",
               "high",
-              null,
               "mid"
             ],
             "seen": [
               true,
               null,
-              false,
               true
             ],
             "day": [
               "2026-01-02",
               null,
-              "1969-12-31",
               "2026-01-02"
             ],
             "at": [
               "2026-01-02T00:00:00.000001Z",
               null,
-              "1969-12-31T23:59:59.999999Z",
               "2026-01-02T00:00:00.000001Z"
             ]
           },
-          "hash": "sha256:e614438880d098b7faeca8a2f2ebebe2800f0a247c7e059aaf00d599ab379a41"
+          "hash": "sha256:ab1f76c6897c0582d745d93387dea357531ec7d86e3bc5dab6b14764addedf52"
         }
       }
     },

@@ -1237,28 +1237,27 @@ test_that("a computed field takes calc()", {
   )
 })
 
-test_that("a key of NaN is a group of its own, after the numbers and before the missing cells", {
+test_that("a key of NaN is of the group of the missing cells, after the numbers", {
   x <- r8to_raven(
     data.frame(k = c(1, NaN, NA, NaN, -0, 0), v = c(1, 2, 3, 4, 5, 6))
   )
   sums <- list(n = calc(n()), total = calc(sum(v)))
   s <- r8summarize(x, sums, by = "k")
-  expect_identical(s$n, c(2L, 1L, 2L, 1L))
-  expect_identical(s$total, c(11, 1, 6, 3))
-  # The group of 0 and -0 shows 0; the group of NaN shows NaN.
+  expect_identical(s$n, c(2L, 1L, 3L))
+  expect_identical(s$total, c(11, 1, 9))
+  # The group of 0 and -0 shows 0; that of NaN and NA shows NA.
   expect_identical(1 / s$k[[1L]], Inf)
   expect_identical(s$k[[2L]], 1)
-  expect_true(is.nan(s$k[[3L]]))
-  expect_true(is.na(s$k[[4L]]) && !is.nan(s$k[[4L]]))
+  expect_true(is.na(s$k[[3L]]) && !is.nan(s$k[[3L]]))
   expect_true(r8equal(s, r8summarize(x[6:1, ], sums, by = "k")))
   # The groups of r8set() and r8map() are the same.
   expect_identical(
     r8set(x, list(g = calc(sum(v))), by = "k")$g,
-    c(1, 6, 3, 6, 11, 11)
+    c(1, 9, 9, 9, 11, 11)
   )
   expect_identical(
     r8map(x, calc(sum(each("v"))), by = "k")$v,
-    c(11, 1, 6, 3)
+    c(11, 1, 9)
   )
 })
 

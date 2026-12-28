@@ -48,7 +48,7 @@ use crate::metadata::ColumnKind;
 use crate::name::QualifiedName;
 use crate::name_index::NameIndex;
 use crate::problem::Syntax;
-use crate::table::keys::{self, KeyMap, MISSING_KEY, NAN_KEY, double_key, integer_key};
+use crate::table::keys::{self, KeyMap, MISSING_KEY, double_key, integer_key};
 
 /// The rows of a block: 4,096 doubles, 32 KiB, an operand that stays in the
 /// cache.
@@ -933,9 +933,14 @@ pub fn grouping_bytes(n: u64, kinds: &[Option<ColumnKind>]) -> u64 {
     bytes(n, keys.saturating_add(8 + 12))
 }
 
-/// The rows whose numbers among the key columns are a negative zero, which
-/// shares a group with `0`; `None` where no row is. Only a column of doubles
-/// holds such a number, so the others are not read.
+/// The rows that hold a negative zero among the key columns, which shares a
+/// group with `0`, or a `NaN`, which shares one with a missing cell; `None`
+/// where no row does. Only a column of doubles holds either, so the others are
+/// not read.
+///
+/// A row is marked whichever key column holds the cell. A group by several
+/// columns, each of whose rows holds such a cell in one of them, shows its first
+/// row: the group of the keys `(NaN, missing)` and `(missing, NaN)` shows a `NaN`.
 fn odd_keys<'a, A: Access<'a>>(
     eval: &Eval<'a, A>,
     keys: usize,
@@ -949,7 +954,7 @@ fn odd_keys<'a, A: Access<'a>>(
                 for (i, &v) in x.all().iter().enumerate() {
                     let missing =
                         s.as_ref().is_some_and(|s| s[i] != 0) || crate::access::is_na_real(v);
-                    if !missing && v == 0.0 && v.is_sign_negative() {
+                    if !missing && (v.is_nan() || v == 0.0 && v.is_sign_negative()) {
                         if odd.is_none() {
                             odd = Some(try_vec(rows, false, GROUPING)?);
                         }
@@ -1068,13 +1073,13 @@ fn column_keys<'a, A: Access<'a>>(
     }
     if !numbers.is_empty() {
         // Whole numbers as integers, whose keys are dense; others as doubles;
-        // `NaN` and a missing cell by their own keys.
+        // a missing cell by its own key.
         let whole = numbers
             .iter()
             .all(|v| v.is_nan() || (v.fract() == 0.0 && v.abs() < 9.0e15));
         out.clear();
         out.extend(numbers.iter().map(|&v| match v {
-            v if v.is_nan() => double_key(v),
+            v if v.is_nan() => MISSING_KEY,
             v if whole => integer_key(v as i64),
             v => double_key(v),
         }));
@@ -1517,15 +1522,14 @@ fn group_ids(keys: &[Vec<u64>], rows: usize, index: &Index<'_>) -> Result<Groups
     for key in keys {
         let (lo, hi) = key
             .iter()
-            .filter(|&&k| k < NAN_KEY)
+            .filter(|&&k| k != MISSING_KEY)
             .fold((u64::MAX, 0u64), |(lo, hi), &k| (lo.min(k), hi.max(k)));
-        // The places of the key's values, then one for `NaN` and one for a
-        // missing cell; the range in 64 bits, so that a target of 32 bits takes
-        // the hash where it does not fit.
+        // The places of the key's values, then one for a missing cell; the range in
+        // 64 bits, so that a target of 32 bits takes the hash where it does not fit.
         let width = if lo > hi {
-            Some(2)
+            Some(1)
         } else {
-            usize::try_from(hi - lo).ok().and_then(|w| w.checked_add(3))
+            usize::try_from(hi - lo).ok().and_then(|w| w.checked_add(2))
         };
         let direct = width.filter(|&w| {
             sorted
@@ -1536,7 +1540,6 @@ fn group_ids(keys: &[Vec<u64>], rows: usize, index: &Index<'_>) -> Result<Groups
         if let Some(width) = direct {
             let place = |k: u64| match k {
                 MISSING_KEY => width - 1,
-                NAN_KEY => width - 2,
                 k => (k - lo) as usize,
             };
             // Each place in use, by the group so far and the key's value,
