@@ -152,7 +152,7 @@ impl Session {
         let own = answers.0.iter().position(|r| r.place == name);
         let kept = || options.store.as_ref()?.read(&place).ok();
         let mut record = match own {
-            Some(i) => answers.0.swap_remove(i),
+            Some(i) => answers.0[i].clone(),
             None => kept().unwrap_or_else(|| ConsentRecord {
                 place: name.clone(),
                 programs: Vec::new(),
@@ -177,8 +177,10 @@ impl Session {
         }
         let time = request.allowed_at(&record).expect("an allowed request");
         let is_own = answers.1.contains(&time);
-        if own.is_some() || is_own {
-            answers.0.push(record);
+        match own {
+            Some(i) => answers.0[i] = record,
+            None if is_own => answers.0.push(record),
+            None => {}
         }
         match is_own {
             true => consent(ConsentSource::Answer, time),
@@ -233,27 +235,27 @@ impl Session {
         session.script = self.script.clone();
         // A statement of the text stands at the same position in both lists.
         for (s, of_text) in script.statements().iter().zip(statements(text)) {
-            let value = match s.kind() {
-                StatementKind::Workflow(_) => {
-                    session.follow(&of_text, text);
-                    continue;
-                }
-                StatementKind::Binding { value, .. } | StatementKind::Value(value) => value,
-                _ => continue,
-            };
-            each_call(value, &mut |name| {
-                if let Some(w) = session.workflow(name)
-                    && !out.iter().any(|o| o.held.def() == w.held.def())
-                {
-                    out.push(w.clone());
-                }
-            });
+            if let StatementKind::Binding { value, .. } | StatementKind::Value(value) = s.kind() {
+                each_call(value, &mut |name| {
+                    if let Some(w) = session.workflow(name)
+                        && !out.iter().any(|o| o.held.def() == w.held.def())
+                    {
+                        out.push(w.clone());
+                    }
+                });
+            }
+            // `again = align` gives a workflow a second name.
+            if let StatementKind::Binding { .. } | StatementKind::Workflow(_) = s.kind() {
+                session.follow(&of_text, text);
+            }
         }
         out
     }
 }
 
-/// Gives `take` the name of each call in `v`. An operation of an expression is none.
+/// Gives `take` the name of each call in `v` that can start a workflow. An expression, a rule,
+/// an `if`, and the function of `map()` hold calls of the dialect's own functions alone: the
+/// parser refuses every other, and with it the script. A step calls no workflow.
 fn each_call(v: &Value, take: &mut dyn FnMut(&str)) {
     let calls = match v.kind() {
         ValueKind::Call(c) => std::slice::from_ref(c),
@@ -271,7 +273,9 @@ fn each_call(v: &Value, take: &mut dyn FnMut(&str)) {
         for a in c.arguments() {
             each_call(a.value(), take);
         }
-        take(c.name().name());
+        if c.namespace().is_none() {
+            take(c.name().name());
+        }
     }
 }
 

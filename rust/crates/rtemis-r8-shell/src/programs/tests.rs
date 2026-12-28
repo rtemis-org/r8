@@ -99,6 +99,12 @@ fn each_workflow_that_a_statement_calls_is_found_once() {
         ("[two(File(\"a.fq\"))]", &["two"]),
         ("write(one(File(\"a.fq\")), \"b.txt\")", &["one"]),
         ("one", &[]),
+        ("sort(x, by = one(x))", &["one"]),
+        ("write({a: two(x)}, \"b.txt\")", &["two"]),
+        ("again = one\nagain(x)", &["one"]),
+        ("one = two\none(x)", &["two"]),
+        ("one = 3\none(x)", &[]),
+        ("other::one(x)", &[]),
     ] {
         assert_eq!(names(&session, &[&both, calls].concat()), found, "{calls}");
     }
@@ -107,6 +113,17 @@ fn each_workflow_that_a_statement_calls_is_found_once() {
     assert_eq!(names(&session, &again), ["one", "one"]);
     let before = ["one(x)\n", &both].concat();
     assert_eq!(names(&session, &before), [] as [&str; 0]);
+    // Every other value that holds a call of a workflow is an error of syntax.
+    for value in [
+        "1 + one(x)",
+        "[1] |> map(|v| one(v))",
+        "rule { one(x) }",
+        "if true { one(x) } else { two(x) }",
+    ] {
+        let text = [&both, value].concat();
+        assert!(parse(&text).is_err(), "{value}");
+        assert_eq!(names(&session, &text), [] as [&str; 0]);
+    }
     // A text that does not read runs no statement.
     assert_eq!(names(&session, &[&both, "one(x"].concat()), [] as [&str; 0]);
 }
@@ -211,6 +228,14 @@ fn an_answer_that_no_file_keeps_holds_for_the_session() {
         "{told}"
     );
     assert!(matches!(host.told.outputs[..], [(Output::Message(_), _)]));
+    // A `no` to another workflow, and a run that cannot ask, keep the answer before them.
+    let other = folder.workflow("reversed", "-r") + "reversed(File(\"a.fq\"))\n";
+    for answer in [Some(false), None] {
+        let host = &mut sink(answer);
+        assert!(session.ask_before(&other, host).is_err());
+        session.ask_before(&text, host).expect("a consent");
+        assert_eq!(host.questions.len(), 1);
+    }
     folder.session().ask_before(&text, host).expect("a consent");
     assert_eq!(host.questions.len(), 2);
 }
