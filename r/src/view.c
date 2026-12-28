@@ -1685,6 +1685,7 @@ int r8_signature_test(SEXP key, const SEXP *symbols, const SEXP *values, int n,
                       int *outcomes, int *dispatched, int *n_dispatched);
 int r8_signature_result(SEXP key, SEXP tuple, SEXP value, SEXP digest);
 void r8_signature_note(SEXP key, int at, SEXP tuple, SEXP value);
+void r8_note_variable(SEXP key, SEXP parameter, SEXP name, SEXP x, SEXP table);
 SEXP wrap__r8_check_args(SEXP key, SEXP values);
 SEXP wrap__r8_check_result(SEXP key, SEXP tuple, SEXP value);
 
@@ -1948,6 +1949,49 @@ static SEXP naming_value(SEXP sym, SEXP env, SEXP key, SEXP table, SEXP dispatch
   // The frame's promise holds `e`.
   R8Naming h = {sym, env, e, table, key, r8_namespace(dispatch), NULL};
   return R_withCallingErrorHandler(naming_forced, &h, naming_hint, &h);
+}
+
+// Whether R8's own code calls the function whose frame is `env`, such as
+// `r8map()`, which passes its argument `by` on as the bare name `by`.
+static int called_by_r8(SEXP env, SEXP ns) {
+  SEXP parent = PROTECT(Rf_lang1(Rf_install("parent.frame")));
+  SEXP frame = PROTECT(Rf_eval(parent, env));
+  SEXP top = PROTECT(Rf_lang2(Rf_install("topenv"), frame));
+  int own = Rf_eval(top, R_BaseEnv) == ns;
+  UNPROTECT(3);
+  return own;
+}
+
+// Notes the message of the argument `sym` of the frame `env`, of a parameter
+// declared with `columns_of` whose table is `table`, where the call gives it as
+// a bare name that is a column of the table: the value `x` of the variable names
+// the columns (`r8_note_variable()`). It runs on each call that succeeds, so
+// the tests go from the cheapest on: a character vector, one symbol, and one
+// scan of the table's names. From R 4.6 the expression is that of the forced
+// promise; before, `substitute()` gives it.
+static void note_variable(SEXP key, SEXP env, SEXP dispatch, SEXP sym, SEXP x, SEXP table) {
+  if (TYPEOF(x) != STRSXP || !Rf_inherits(table, "r8_table")) {
+    return;
+  }
+#if R_VERSION >= R_Version(4, 6, 0)
+  if (R_GetBindingType(sym, env) != R_BindingTypeForced) {
+    return;
+  }
+  SEXP e = R_ForcedBindingExpression(sym, env);
+#else
+  SEXP code = PROTECT(Rf_lang2(Rf_install("substitute"), sym));
+  SEXP e = Rf_eval(code, env);
+  UNPROTECT(1);
+#endif
+  if (TYPEOF(e) != SYMSXP) {
+    return;
+  }
+  // The frame's promise holds `e`.
+  SEXP names = Rf_getAttrib(table, R_NamesSymbol);
+  if (TYPEOF(names) == STRSXP && names_a_column(e, names) &&
+      !called_by_r8(env, r8_namespace(dispatch))) {
+    r8_note_variable(key, sym, e, x, table);
+  }
 }
 
 // Whether `e` is a call of `rule()` or `R8::rule()`, whose names R8 reads as
@@ -2294,8 +2338,13 @@ static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find, SEXP diges
         }
       }
     }
-    // The message of the arguments' changes, before the dispatch, at the
-    // verbosity of the call.
+    for (int i = 0; i < n; i++) {
+      if (columns_of[i] >= 0 && columns_of[i] < i) {
+        note_variable(key, env, dispatch, symbols[i], values[i], values[columns_of[i]]);
+      }
+    }
+    // The messages of the arguments, of their changes and of a variable with the
+    // name of a column, before the dispatch, at the verbosity of the call.
     R8_INFORM(r8_namespace(dispatch), frame_verbosity(key, env));
     if (!find) {
       UNPROTECT(n);

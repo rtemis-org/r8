@@ -589,6 +589,12 @@ pub static ENTRIES: &[Entry] = &[
     record("missing_items", Argument, Severity::Error),
     record("from_impl_result", Result, Severity::Error),
     record("column_name_unquoted", Argument, Severity::Error),
+    record("column_name_from_variable", Argument, Severity::Info),
+    record(
+        "column_name_from_variable_repeated",
+        Argument,
+        Severity::Info,
+    ),
     record("unknown_variant", Value, Severity::Error),
     record("rules_of_enum", Argument, Severity::Error),
     record("pending_fields", Value, Severity::Error),

@@ -115,7 +115,8 @@ pub fn argument_missing(
 }
 
 /// The summaries of the calls that a command counted, in the order in which a
-/// host raises the messages of a call: of the cleanings of names
+/// host raises the messages of a call: of the arguments whose columns a variable
+/// names (`column_name_from_variable_repeated`), of the cleanings of names
 /// (`names_cleaned_repeated`), of the columns that joins and pivots take by
 /// default (`by_default_repeated`), of the rules whose aggregates are
 /// missing (`rule_aggregate_na_repeated`), of the conditions that are missing in
@@ -149,6 +150,7 @@ pub fn summaries(
             .collect()
     };
     [
+        crate::diagnostic::unquoted::repeated(&of(Kind::Argument.name(), None), s),
         crate::name::clean::repeated(&of(Kind::Conversion.name(), None), s),
         join::default_keys::repeated(&of(Kind::Default.name(), None), s),
         crate::rules::aggregate_na_repeated(&of(crate::rules::AggregatesNa::CODE, None), s),
