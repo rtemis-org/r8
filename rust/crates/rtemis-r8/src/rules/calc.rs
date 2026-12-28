@@ -952,9 +952,11 @@ fn odd_keys<'a, A: Access<'a>>(
             let hi = (lo + BLOCK).min(rows);
             if let Block::Number(x, s) = eval.cells(k, lo, hi) {
                 for (i, &v) in x.all().iter().enumerate() {
-                    let missing =
-                        s.as_ref().is_some_and(|s| s[i] != 0) || crate::access::is_na_real(v);
-                    if !missing && (v.is_nan() || v == 0.0 && v.is_sign_negative()) {
+                    // One branch, which few cells take: a branch on a missing cell
+                    // is mispredicted where missing cells are scattered.
+                    let is_odd = (v.is_nan() & !crate::access::is_na_real(v))
+                        | (v.to_bits() == (-0.0_f64).to_bits());
+                    if is_odd && s.as_ref().is_none_or(|s| s[i] == 0) {
                         if odd.is_none() {
                             odd = Some(try_vec(rows, false, GROUPING)?);
                         }
