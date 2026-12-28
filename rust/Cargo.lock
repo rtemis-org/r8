@@ -1134,6 +1134,14 @@ name = "rtemis-r8-parser"
 version = "0.8.0"
 
 [[package]]
+name = "rtemis-r8-run"
+version = "0.8.0"
+dependencies = [
+ "libc",
+ "rtemis-r8",
+]
+
+[[package]]
 name = "rtemis-r8-shell"
 version = "0.8.0"
 dependencies = [
