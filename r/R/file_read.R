@@ -380,38 +380,26 @@ r8read_table <- function(
     na_strings = missing(na_strings),
     na_quoted = missing(na_quoted)
   )
-  columns <- check_choice(columns)
-  if (!isTRUE(na_quoted) && !isFALSE(na_quoted)) {
-    na_quoted <- .argument_value(na_quoted, "na_quoted", type_logical())
-  }
-  form <- file_format(file, format, delimiter, encoding, header, na_quoted)
   declared_columns(type)
-  given <- c(
-    cell_arguments(
-      infer_types,
-      na_strings,
-      na_strings_in,
-      recode_in,
-      limits,
-      limits_in,
-      categorical_text_max_levels,
-      categorical_integer_max_levels,
-      time_zone
-    ),
-    list(
-      columns = columns,
-      na_quoted = na_quoted,
-      keep_text_in = check_column_names(keep_text_in, "keep_text_in"),
-      format = form[["format"]],
-      header = header,
-      delimiter = delimiter,
-      encoding = if (!is.null(encoding)) form[["encoding"]],
-      descriptor = if (is.character(descriptor)) {
-        path.expand(descriptor)
-      } else {
-        descriptor
-      }
-    )
+  given <- read_arguments(
+    file,
+    columns,
+    infer_types,
+    na_strings,
+    na_strings_in,
+    recode_in,
+    limits,
+    limits_in,
+    categorical_text_max_levels,
+    categorical_integer_max_levels,
+    format,
+    header,
+    delimiter,
+    encoding,
+    time_zone,
+    na_quoted = na_quoted,
+    keep_text_in = keep_text_in,
+    descriptor = descriptor
   )
   read <- read_table_value(
     path.expand(file),
@@ -566,15 +554,13 @@ r8check_file <- function(
   ) {
     limit <- .argument_value(limit, "limit", type_integer(min = 0L))
   }
-  columns <- check_choice(columns)
   declared <- declared_columns(against, "against")
   if (is.null(declared)) {
     refuse_type("against", against)
   }
-  read <- read_file(
+  given <- read_arguments(
     file,
     columns,
-    declared,
     infer_types,
     na_strings,
     na_strings_in,
@@ -588,10 +574,13 @@ r8check_file <- function(
     delimiter,
     encoding,
     time_zone,
-    limit = as.integer(limit),
-    profile = TRUE,
-    na_quoted = na_quoted,
-    caller = "R8::check_file",
+    na_quoted = na_quoted
+  )
+  read <- read_file(
+    file,
+    against,
+    given,
+    as.integer(limit),
     verbosity = verbosity
   )
   file_report(file, read, against, declared, as.integer(limit))
@@ -854,30 +843,20 @@ file_format <- function(
 } # /file_format
 
 
-# %% read_file ----
-#' Read the columns of a file
+# %% read_arguments ----
+#' Check the arguments that read a file
 #'
-#' @param file,infer_types,na_strings,na_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,format,header,delimiter,encoding,time_zone
+#' @param file,columns,infer_types,na_strings,na_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,format,header,delimiter,encoding,time_zone,na_quoted,keep_text_in,descriptor
 #'   As [r8read_table()] takes them.
-#' @param columns Optional character: The columns to read, as `check_choice()` gives
-#'   them.
-#' @param declared What `declared_columns()` gives.
-#' @param limit Integer: The cells that do not read that each column lists.
-#' @param profile Logical: Whether the read describes each column for a report.
-#' @param keep_text_in,na_quoted,verbosity As [r8read_table()] takes them.
-#' @param filter Optional [rule()]: The condition of the rows to read.
-#' @param caller Character: The qualified name of the function that reads, such
-#'   as `"R8::read_table"`, which the messages of its memory name.
 #'
-#' @return What `read_delimited()` or `read_parquet()` gives, with data frames; signals
-#'   `r8_argument_error` and `r8_file_error`.
+#' @return List: The arguments but `file`, by name, as `read_table_value()` takes them;
+#'   signals `r8_argument_error`.
 #'
 #' @keywords internal
 #' @noRd
-read_file <- function(
+read_arguments <- function(
   file,
   columns,
-  declared,
   infer_types,
   na_strings,
   na_strings_in,
@@ -891,21 +870,16 @@ read_file <- function(
   delimiter,
   encoding,
   time_zone,
-  limit,
-  profile = FALSE,
-  keep_text_in = NULL,
   na_quoted = TRUE,
-  filter = NULL,
-  caller = "R8::read_table",
-  verbosity = 1L
+  keep_text_in = NULL,
+  descriptor = FALSE
 ) {
-  keep_text_in <- check_column_names(keep_text_in, "keep_text_in")
+  columns <- check_choice(columns)
   if (!isTRUE(na_quoted) && !isFALSE(na_quoted)) {
     na_quoted <- .argument_value(na_quoted, "na_quoted", type_logical())
   }
   form <- file_format(file, format, delimiter, encoding, header, na_quoted)
-  open <- is.null(declared) || isTRUE(declared[["open"]])
-  cell <- cell_arguments(
+  cells <- cell_arguments(
     infer_types,
     na_strings,
     na_strings_in,
@@ -916,59 +890,58 @@ read_file <- function(
     categorical_integer_max_levels,
     time_zone
   )
-  path <- path.expand(file)
-  if (!file.exists(path) || dir.exists(path)) {
-    io_fail("file_missing", file = file, directory = dir.exists(path))
-  }
-  res <- if (identical(form[["format"]], "parquet")) {
-    read_parquet(
-      path,
-      columns,
-      filter,
-      declared,
-      cell[["infer_types"]],
-      cell[["na_strings"]],
-      cell[["na_strings_in"]],
-      cell[["recode_in"]],
-      cell[["limits"]],
-      cell[["limits_in"]],
-      keep_text_in,
-      open,
-      cell[["categoricals"]],
-      limit,
-      cell[["time_zone"]],
-      file,
-      profile,
-      .memory_limit(),
-      caller
+  c(
+    cells,
+    list(
+      columns = columns,
+      na_quoted = na_quoted,
+      keep_text_in = check_column_names(keep_text_in, "keep_text_in"),
+      format = form[["format"]],
+      header = header,
+      delimiter = delimiter,
+      encoding = if (!is.null(encoding)) form[["encoding"]],
+      descriptor = if (is.character(descriptor)) {
+        path.expand(descriptor)
+      } else {
+        descriptor
+      }
     )
-  } else {
-    read_delimited(
-      path,
-      columns,
-      filter,
-      form[["delimiter"]],
-      header,
-      form[["encoding"]],
-      declared,
-      cell[["infer_types"]],
-      cell[["na_strings"]],
-      cell[["na_strings_in"]],
-      cell[["recode_in"]],
-      cell[["limits"]],
-      cell[["limits_in"]],
-      keep_text_in,
-      open,
-      cell[["categoricals"]],
-      limit,
-      cell[["time_zone"]],
-      file,
-      profile,
-      na_quoted,
-      .memory_limit(),
-      caller
-    )
-  }
+  )
+} # /read_arguments
+
+
+# %% read_file ----
+#' Read the columns of a file for its report
+#'
+#' @param file Character: The file.
+#' @param type The type, or `NULL`.
+#' @param given What `read_arguments()` gives.
+#' @param limit Integer: The cells that do not read that each column lists.
+#' @param filter Optional [rule()]: The condition of the rows to read.
+#' @param verbosity As [r8read_table()] takes it.
+#'
+#' @return What `read_table_cells()` gives, with data frames; signals
+#'   `r8_argument_error`, `r8_value_error` (`read_memory`), and `r8_file_error`.
+#'
+#' @keywords internal
+#' @noRd
+read_file <- function(
+  file,
+  type,
+  given,
+  limit,
+  filter = NULL,
+  verbosity = 1L
+) {
+  res <- read_table_cells(
+    path.expand(file),
+    file,
+    type,
+    given,
+    filter,
+    limit,
+    .memory_limit()
+  )
   read_outcome(res, verbosity)
 } # /read_file
 
@@ -1058,7 +1031,7 @@ check_levels <- function(x, arg) {
 # %% read_outcome ----
 #' What the binding read, or the error of what it refused
 #'
-#' @param res What `read_delimited()`, `read_parquet()`, or `read_vectors()` gives.
+#' @param res What `read_table_cells()` or `read_vectors()` gives.
 #' @param verbosity Integer: 0 writes no message; 1 signals the message of the
 #'   read's memory, `memory_share`, where the binding gives its record.
 #'

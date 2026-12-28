@@ -1332,7 +1332,7 @@ fn a_refused_cell_is_named_by_its_row_of_the_file() {
 #[test]
 fn a_condition_over_a_marked_column_reads_a_typed_table() {
     let dir = Dir::new("condition-marks");
-    let path = dir.file("x.csv", "id,crp,site\n1,2,a\n2,731,b\n3,,a\n");
+    let path = dir.file("x.csv", "id,crp,site\n1,2,a\n2,731.25,b\n3,,a\n");
     let ty = labs_of(true, true);
     let (whole, _) = read(&path, Some(&ty), options()).unwrap();
     for text in ["crp > 2", "id == \"1\"", "crp > 1000"] {
@@ -1347,12 +1347,12 @@ fn a_condition_over_a_marked_column_reads_a_typed_table() {
         );
         assert_eq!(x.type_name(), ty.name(), "{text}");
         let said = rows_missing(&notes).unwrap_or_default();
-        assert!(!said.contains("731"), "{said}");
+        assert!(!said.contains("731.25"), "{said}");
     }
-    let path = dir.file("y.csv", "id,crp,site\n1,2,a\n2,low-731,b\n");
+    let path = dir.file("y.csv", "id,crp,site\n1,2,a\n2,low-zq,b\n");
     let refused = read(&path, Some(&ty), options().filter(condition("crp > 2"))).unwrap_err();
     assert_eq!(refused.code(), "cells_unread");
-    assert!(!format!("{refused:#}").contains("731"), "{refused:#}");
+    assert!(!format!("{refused:#}").contains("low-zq"), "{refused:#}");
 }
 
 /// A condition that does not fit the file is refused as a filter of its table refuses it.

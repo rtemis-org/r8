@@ -700,7 +700,7 @@ test_that("a table that becomes a raven keeps what its columns of doubles admit"
   expect_identical(r8select(w, "a", verbosity = 0L)$a, c(1, Inf, NaN))
 })
 
-test_that("a table type and a descriptor list the columns that a read takes", {
+test_that("a table type lists the columns that a read takes", {
   columns <- list(
     id = type_integer(),
     arm = column(type_factor(c("a", "b"), ordered = TRUE), sensitive = TRUE),
@@ -744,17 +744,6 @@ test_that("a table type and a descriptor list the columns that a read takes", {
     new_table_type("Visits", columns = columns, open = TRUE)
   )
   expect_identical(.table_type(Visits)$columns, k)
-  # A descriptor states the levels and the zones of its table.
-  x <- Raven(
-    site = factor(c("n", "s")),
-    seen = as.POSIXct(c("2026-01-01", "2026-01-02"), tz = "UTC")
-  )
-  d <- .descriptor(x, "x.csv")
-  got <- .descriptor_type(d[["bytes"]], "x.csv", found = "x.csv.r8h")$columns
-  expect_identical(names(got), names(k))
-  expect_identical(got$kind, c("factor", "posixct"))
-  expect_identical(got$levels, list(c("n", "s"), none))
-  expect_identical(got$zone, c("", "UTC"))
 })
 
 test_that("a table type states its columns' facts, which .set_facts() gives a table", {

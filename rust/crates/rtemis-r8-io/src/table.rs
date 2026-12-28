@@ -651,6 +651,12 @@ impl<'a> ReadCells<'a> {
         admitted.map_err(|r| Worded::refusal(*r))
     }
 
+    /// The facts of the message `memory_share` of the largest need so far, for a host that
+    /// reports a read without a table; `None` where no need was above half the limit.
+    pub fn memory_share(&self) -> Option<&MemoryShare> {
+        self.memory.share()
+    }
+
     /// The columns of the file, how each column was read, the cells, and the form of a CSV or
     /// TSV file, for a host that reports a read without a table.
     pub fn into_read(self) -> (Header, Vec<ColumnSpec>, ColumnsRead, Option<TextForm>) {

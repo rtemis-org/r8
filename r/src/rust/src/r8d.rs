@@ -19,9 +19,9 @@ use extendr_api::{Result, SEXP};
 use extendr_ffi::{
     INTEGER, LOGICAL, R_NaString, R_NilValue, R_PreserveObject, R_ReleaseObject, R_xlen_t, RAW,
     REAL, Rf_allocVector, Rf_coerceVector, Rf_protect, Rf_setAttrib, Rf_unprotect, SET_STRING_ELT,
-    SET_VECTOR_ELT, SEXPTYPE, STRING_ELT, TYPEOF, VECTOR_ELT,
+    SET_VECTOR_ELT, SEXPTYPE, STRING_ELT, TYPEOF,
 };
-use rtemis_r8::access::{base64_decode, base64_encode};
+use rtemis_r8::access::base64_encode;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::call::{call, reference};
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
@@ -35,8 +35,8 @@ use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::r8d::{
-    Buffer, Build, Cells, Contents, Descriptor, Differ, FileLookup, FileRefused, Found, R8dError,
-    Reader, TableNode, TypeRefused, describe, key_message,
+    Buffer, Build, Cells, Contents, FileLookup, FileRefused, R8dError, Reader, TableNode, describe,
+    key_message,
 };
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use rtemis_r8::table::extract::{ExtractCall, Rows, extract};
@@ -44,7 +44,7 @@ use rtemis_r8::table::extract::{ExtractCall, Rows, extract};
 use crate::construct::{character, mkchar};
 use crate::diagnostic::received_of;
 use crate::rview::{
-    RView, is_null, sexptype, sym_class, sym_dim, sym_dimnames, sym_levels, sym_names, sym_tzone,
+    RView, is_null, sym_class, sym_dim, sym_dimnames, sym_levels, sym_names, sym_tzone,
 };
 use crate::table::refusal;
 
@@ -464,49 +464,17 @@ fn read_value(reader: &mut Reader<impl Read + Seek>, label: &str, start: Instant
     Ok(list!(value = x, message = crate::diagnostic::record_r(&message)).into())
 }
 
-/// The table that `reader` reads, of the columns `columns` or every column,
-/// with the message of the read.
+/// The table that `reader` reads, of the columns `columns` or every column: each
+/// column's R vector, the value built under the registered declarations where they are
+/// those of the file and under the file's otherwise, and validated; with the message of
+/// the read.
 fn read_table(
     reader: &mut Reader<impl Read + Seek>,
     label: &str,
     columns: SEXP,
     start: Instant,
 ) -> Result<Robj> {
-    let contents = reader.contents().clone();
-    table_value(
-        &contents,
-        label,
-        columns,
-        start,
-        None,
-        None,
-        |k| Ok(unsafe { vector_of(reader.column(k)) }),
-        |_, _, _| Ok(()),
-        &|e| file_refusal(&e, label),
-    )
-}
-
-/// The table of `contents`, the footer of a `.r8d` file or a descriptor, of
-/// the columns `columns` or every column: each column's R vector made by
-/// `column`, the value built under the registered declarations where they are
-/// those of `contents` and under those of `contents` otherwise, checked by
-/// `check` under them, and validated; with the message of the read, which
-/// names the descriptor that the read takes, `by`. The columns hold `rows` rows, or
-/// those of `contents` where it is `None`. A refusal of a column or
-/// of the check is worded by `refuse`; the error of a walk that a jump of R
-/// ended (`crate::interrupt::walk_ended()`) returns unchanged.
-#[allow(clippy::too_many_arguments)]
-fn table_value(
-    contents: &Contents,
-    label: &str,
-    columns: SEXP,
-    start: Instant,
-    by: Option<&str>,
-    rows: Option<u64>,
-    mut column: impl FnMut(usize) -> Result<std::result::Result<SEXP, R8dError>>,
-    check: impl FnOnce(SEXP, &QualifiedName, &dyn TypeLookup) -> std::result::Result<(), R8dError>,
-    refuse: &dyn Fn(R8dError) -> Robj,
-) -> Result<Robj> {
+    let contents = &reader.contents().clone();
     let table = contents.table.as_ref().expect("a file of a table");
     let names: Vec<&str> = table.columns.iter().map(|c| c.name.as_str()).collect();
     let at: Vec<usize> = if is_null(columns) {
@@ -534,10 +502,7 @@ fn table_value(
         &|i| std::borrow::Cow::Borrowed(names[i]),
         &at,
         Rows::Every,
-        match by {
-            Some(_) => ExtractCall::ReadTable,
-            None => ExtractCall::Read,
-        },
+        ExtractCall::Read,
     )
     .map_err(|e| extendr_api::Error::Other(e.to_string()))?;
     if let Some(r) = e.rules_dropped {
@@ -556,22 +521,18 @@ fn table_value(
     // The declarations of the value: the registered ones where they declare
     // its type alike, and the file's otherwise.
     let registered = keeps_type && matches_registry(contents, &registry);
-    let rows = rows.unwrap_or(table.rows);
+    let rows = table.rows;
     unsafe {
         let list = Rf_protect(Rf_allocVector(SEXPTYPE::VECSXP, order.len() as R_xlen_t));
         let strings = Rf_protect(Rf_allocVector(SEXPTYPE::STRSXP, order.len() as R_xlen_t));
         for (j, &k) in order.iter().enumerate() {
             let c = &table.columns[k];
             SET_STRING_ELT(strings, j as R_xlen_t, mkchar(&c.name));
-            match column(k) {
-                Ok(Ok(v)) => SET_VECTOR_ELT(list, j as R_xlen_t, v),
-                Ok(Err(e)) => {
-                    Rf_unprotect(2);
-                    return Ok(refuse(e));
-                }
+            match vector_of(reader.column(k)) {
+                Ok(v) => SET_VECTOR_ELT(list, j as R_xlen_t, v),
                 Err(e) => {
                     Rf_unprotect(2);
-                    return Err(e);
+                    return Ok(file_refusal(&e, label));
                 }
             };
         }
@@ -588,13 +549,6 @@ fn table_value(
         } else {
             &*registry
         };
-        let mut check = Some(check);
-        let checked =
-            crate::value::looking(|| (check.take().expect("one check"))(x.get(), &q, lookup))
-                .ok_or_else(crate::interrupt::walk_ended)?;
-        if let Err(e) = checked {
-            return Ok(refuse(e));
-        }
         // The value is validated under the declarations it is made under.
         let errors = crate::value::looking(|| {
             crate::construct::with_cache(|cache| {
@@ -611,7 +565,7 @@ fn table_value(
         let message = rtemis_r8::r8d::read_message(
             label,
             (q != raven).then(|| q.to_string()).as_deref(),
-            by,
+            None,
             Some((rows, order.len() as u64)),
             (!every).then_some(names.len() as u64),
             start.elapsed().as_secs_f64(),
@@ -1102,44 +1056,6 @@ unsafe fn strings_of<S: AsRef<str>>(items: &[S]) -> SEXP {
     }
 }
 
-/// The bytes of a descriptor as R holds it: a raw vector, or the text of the
-/// key `r8` of a Parquet file, in base64; no bytes for another object, which
-/// the descriptor's decode refuses.
-fn descriptor_bytes(x: SEXP) -> Vec<u8> {
-    match sexptype(x) {
-        SEXPTYPE::RAWSXP => unsafe {
-            std::slice::from_raw_parts(RAW(x), crate::rview::xlen(x)).to_vec()
-        },
-        SEXPTYPE::STRSXP if crate::rview::xlen(x) == 1 => {
-            crate::rview::string_elt(x, 0).map_or_else(Vec::new, |t| base64_decode(&t))
-        }
-        _ => Vec::new(),
-    }
-}
-
-/// Where the descriptor of a read is: the `.r8h` file `found`, or the key `r8`
-/// of the Parquet file of the cells where `found` is `NULL`.
-fn descriptor_location(found: &Nullable<String>) -> Found<'_> {
-    match found {
-        Nullable::NotNull(f) => Found::File(f),
-        Nullable::Null => Found::Key,
-    }
-}
-
-/// The refusal of the bytes of a descriptor, whose subject is `subject`
-/// ([`Found::subject`]), with the read of the cells alone.
-fn descriptor_refusal(e: &R8dError, subject: &str) -> Robj {
-    let file = subject.to_string();
-    refusal(
-        &FileRefused {
-            error: e,
-            file,
-            descriptor: true,
-        }
-        .record(&RSyntax),
-    )
-}
-
 /// The descriptor of the table value `x` (`rtemis_r8::r8d::describe()`), under
 /// the declarations that it was made under, each column digested with
 /// `threads` threads; with `key`, the descriptor as the text of the key `r8` of
@@ -1189,196 +1105,6 @@ fn r8_descriptor(x: Robj, label: &str, key: bool, caller: &str, threads: i32) ->
     Ok(list!(key = base64_encode(&described.bytes), message = message).into())
 }
 
-/// The columns that the descriptor `descriptor` describes, as a read of the
-/// cells of `file` takes them (`rtemis_r8::r8d::Descriptor::declared_columns()`).
-/// With `type_name`, the type that the read names is checked: the descriptor's
-/// type, under the declaration that the descriptor holds. The descriptor
-/// decoded goes with them, for `r8_descriptor_value()`.
-///
-/// @param descriptor Raw, or Character: The descriptor, or the text of a key
-///   `r8` in base64.
-/// @param file Character: The file of the cells, as a refusal names it.
-/// @param found Optional Character: The `.r8h` file, as a refusal names it;
-///   `NULL` for the key `r8` of the Parquet file `file`.
-/// @param type_name Optional Character: The qualified name of the type that the
-///   read names, `""` for a table type of no name.
-/// @return `list(type_name, columns, descriptor)`, `columns` the vectors of
-///   `r8_table_type_columns()`, and `descriptor` an external pointer to the
-///   descriptor decoded; or an object of class `r8_refused`.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_descriptor_type(
-    descriptor: Robj,
-    file: &str,
-    found: Nullable<String>,
-    type_name: Nullable<String>,
-) -> Result<Robj> {
-    let found = descriptor_location(&found);
-    let d = match Descriptor::decode(&descriptor_bytes(unsafe { descriptor.get() })) {
-        Ok(d) => d,
-        Err(e) => return Ok(descriptor_refusal(&e, &found.subject(file))),
-    };
-    let q = &d.contents().type_name;
-    if let Nullable::NotNull(given) = &type_name {
-        let registry = crate::declare::registry().snapshot();
-        let same = given == &q.to_string()
-            && registry.find(q).is_some()
-            && crate::construct::registry_declaration_hash(q, &*registry)
-                == d.contents().declaration_hash;
-        if !same {
-            let given = (!given.is_empty()).then_some(given.as_str());
-            let r = TypeRefused {
-                given,
-                described: q,
-                file,
-                found: &found,
-            };
-            return Ok(refusal(&Diagnostic::refusal(&r, &RSyntax)));
-        }
-    }
-    let columns = crate::io::declared::columns_to_r(&d.declared_columns());
-    let type_name = q.to_string();
-    Ok(list!(
-        type_name = type_name,
-        columns = columns,
-        descriptor = ExternalPtr::new(d)
-    )
-    .into())
-}
-
-/// The value that the descriptor `descriptor` describes, of the columns read
-/// from the file `file` (`rtemis_r8::r8d::Descriptor`): the columns' names, in
-/// order, and their rows checked against the descriptor's; each column's R
-/// vector made into a `.r8d` buffer by the descriptor's type and form, an open
-/// factor by the descriptor's levels and an open date-time in its zone, and
-/// read as `r8read()` reads a column; the value built under the registered
-/// declarations where they are the descriptor's and under the descriptor's
-/// otherwise, its digests checked against the descriptor's with `threads`
-/// threads, and validated; with the message of the read, whose time adds
-/// `seconds`, the time of the read of the cells.
-///
-/// @param descriptor Raw, Character, or an external pointer: As
-///   `r8_descriptor_type()` takes it, or the descriptor that it decodes.
-/// @param columns List: The columns read, by name, in the order of the file.
-/// @param rows Numeric: The rows read.
-/// @param file Character: The file of the cells, as the message and a refusal
-///   name it.
-/// @param found Optional Character: As `r8_descriptor_type()` takes it.
-/// @param of_file Optional Character: Every column of the file, in its order, where
-///   `columns` holds some of them; the value is then what `r8select()` gives of the
-///   whole one. `NULL` where `columns` holds every one.
-/// @param rows_of Optional Numeric: The rows of the file, where `columns` holds some of
-///   them, whose cells the digests do not check.
-/// @param unread Character: The columns with cells that do not read as the
-///   descriptor's types, whose cells differ from those that it describes.
-/// @param seconds Numeric [0, Inf): The time of the read of the cells.
-/// @param threads Integer [1, Inf): The threads.
-/// @return `list(value = <value>, message = <file_read record>)`, or an object of class
-///   `r8_refused` or `r8_problems`.
-/// @keywords internal
-/// @noRd
-#[extendr]
-#[allow(clippy::too_many_arguments)]
-fn r8_descriptor_value(
-    descriptor: Robj,
-    columns: List,
-    rows: f64,
-    file: &str,
-    found: Nullable<String>,
-    of_file: Nullable<Strings>,
-    rows_of: Nullable<f64>,
-    unread: Strings,
-    seconds: f64,
-    threads: i32,
-) -> Result<Robj> {
-    let now = Instant::now();
-    let start = std::time::Duration::try_from_secs_f64(seconds)
-        .ok()
-        .and_then(|d| now.checked_sub(d))
-        .unwrap_or(now);
-    let found = descriptor_location(&found);
-    // The descriptor that `r8_descriptor_type()` decoded, or its bytes.
-    let held = ExternalPtr::<Descriptor>::try_from(&descriptor).ok();
-    let decoded;
-    let d: &Descriptor = match &held {
-        Some(p) => p,
-        None => match Descriptor::decode(&descriptor_bytes(unsafe { descriptor.get() })) {
-            Ok(x) => {
-                decoded = x;
-                &decoded
-            }
-            Err(e) => return Ok(descriptor_refusal(&e, &found.subject(file))),
-        },
-    };
-    let named = found.label();
-    let differ = |e: R8dError| file_refusal(&e.with_descriptor(&named), file);
-    let names: Vec<String> = columns
-        .names()
-        .map(|n| n.map(str::to_string).collect())
-        .unwrap_or_default();
-    let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    let of_file: Option<Vec<String>> = of_file.into_option().map(|names| {
-        let names = names.iter().map(|s| s.to_string());
-        names.collect()
-    });
-    let every: Vec<&str> = match &of_file {
-        Some(every) => every.iter().map(String::as_str).collect(),
-        None => names.clone(),
-    };
-    let (rows, rows_of) = (rows.max(0.0), rows_of.into_option());
-    if let Err(e) = d.check_shape(&every, rows_of.unwrap_or(rows) as u64) {
-        return Ok(differ(e));
-    }
-    if !unread.is_empty() {
-        let unread: Vec<&str> = unread.iter().map(|s| s.as_ref()).collect();
-        let cells = d
-            .table()
-            .columns
-            .iter()
-            .filter(|c| unread.contains(&c.name.as_str()))
-            .map(|c| c.name.clone())
-            .collect();
-        return Ok(differ(R8dError::Differs(
-            String::new(),
-            Differ::Cells(cells),
-        )));
-    }
-    let threads = usize::try_from(threads).unwrap_or(1).max(1);
-    let cols = unsafe { columns.get() };
-    let by = found.by();
-    // A read of some columns holds the vectors in the order of the call.
-    let asked = match of_file.is_some() {
-        true => unsafe { extendr_ffi::Rf_getAttrib(cols, extendr_ffi::R_NamesSymbol) },
-        false => unsafe { R_NilValue },
-    };
-    let given = |k: usize| match of_file.is_some() {
-        true => names.iter().position(|n| *n == every[k]).unwrap_or(k),
-        false => k,
-    };
-    crate::interrupt::interruptible_if(true, || {
-        table_value(
-            d.contents(),
-            file,
-            asked,
-            start,
-            Some(&by),
-            Some(rows as u64),
-            |k| {
-                let x = unsafe { VECTOR_ELT(cols, given(k) as R_xlen_t) };
-                let b = crate::value::looking(|| d.buffer(k, RView::Whole(x), rows as usize));
-                let b = b.ok_or_else(crate::interrupt::walk_ended)?;
-                Ok(b.and_then(|mut b| unsafe { vector_of(b.cells(d)) }))
-            },
-            |v, q, lookup| match rows_of {
-                Some(_) => Ok(()),
-                None => d.check_cells(RView::Whole(v), q, lookup, threads),
-            },
-            &differ,
-        )
-    })
-}
-
 extendr_module! {
     mod r8d;
     fn r8_write_r8d;
@@ -1386,6 +1112,4 @@ extendr_module! {
     fn r8_file_place;
     fn r8_read_r8d;
     fn r8_descriptor;
-    fn r8_descriptor_type;
-    fn r8_descriptor_value;
 }
