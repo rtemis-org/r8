@@ -570,6 +570,13 @@ choice! {
         },
         /// The value of a sensitive parameter, which no record holds.
         Withheld,
+        /// No value: the call left the argument out, or the value is missing.
+        Absent,
+        /// A value that the record does not hold.
+        Described {
+            /// Its kind, and its size where it is a vector, such as `a vector of 20,000 items`.
+            kind: String,
+        },
     }
 }
 

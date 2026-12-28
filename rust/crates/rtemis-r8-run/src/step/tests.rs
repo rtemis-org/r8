@@ -7,6 +7,7 @@ use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::NoLookup;
 use rtemis_r8::table::owned::{OwnedColumn, Table};
+use rtemis_r8::value::OwnedMap;
 use rtemis_r8::value::workflow_run::{Arguments, ProgramExit, Recorded};
 use rtemis_r8_io::SessionHashes;
 
@@ -325,7 +326,35 @@ fn the_arguments_of_a_run_are_recorded_by_their_parts() {
     assert_eq!(fields[3].1, RecordedValue::Number { value: Some(8.0) });
     let withheld = record("key", Cell::Text("s3cret".into()), true);
     assert_eq!(withheld, [("key".into(), RecordedValue::Withheld)]);
-    assert!(record("none", Cell::Absent, true).is_empty());
+    let absent = |x| vec![("none".to_string(), x)];
+    let hidden = absent(RecordedValue::Withheld);
+    assert_eq!(record("none", Cell::Absent, true), hidden);
+    assert_eq!(
+        record("none", Cell::Absent, false),
+        absent(RecordedValue::Absent)
+    );
+    // A vector has an entry for each item, up to a limit.
+    let values = |column| {
+        let cell = Cell::column(column).expect("a vector");
+        let entries = record("x", cell, false).into_iter();
+        entries.map(|(_, value)| value).collect::<Vec<_>>()
+    };
+    let days = values(OwnedColumn::Date(vec![0, i32::MIN].into()));
+    assert_eq!(days, [text("1970-01-01"), RecordedValue::Absent]);
+    let described = |kind: &str| RecordedValue::Described { kind: kind.into() };
+    let many = values(OwnedColumn::Integer(vec![1; 1001].into()));
+    assert_eq!(many, [described("a vector of 1,001 items")]);
+    let empty = values(OwnedColumn::Integer(Vec::new().into()));
+    assert_eq!(empty, [described("a vector of 0 items")]);
+    // A map has an entry for each name, and an enum one for its variant.
+    let sizes = Cell::column(OwnedColumn::Integer(vec![1, 2].into())).expect("a vector");
+    let map = OwnedMap::new(vec!["a/b".into(), "c".into()], sizes).expect("a map");
+    let entries = record("sizes", Cell::Map(Arc::new(map)), false);
+    let names = entries.iter().map(|(name, _)| &**name);
+    assert_eq!(names.collect::<Vec<_>>(), ["sizes.a/b", "sizes.c"]);
+    let exit = ProgramExit::Stopped.value(&folder.docs).expect("a value");
+    let exit = record("exit", Cell::Value(exit), false);
+    assert_eq!(exit, [("exit".into(), text("Stopped"))]);
     // A table stands in a file of its own, unless one of its columns is sensitive.
     let table = |sensitive| {
         let mut metadata = TableMetadata::builder(1);
@@ -346,7 +375,7 @@ fn the_arguments_of_a_run_are_recorded_by_their_parts() {
     let RecordedValue::Stored { value, .. } = &stored[0].1 else {
         panic!("{stored:?}");
     };
-    let path = folder.path.join("arguments/ids.r8d");
+    let path = folder.path.join("arguments/1.r8d");
     assert_eq!(value.path(), path.to_str());
     assert!(path.exists());
 }
