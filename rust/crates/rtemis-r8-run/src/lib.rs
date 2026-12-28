@@ -4,12 +4,15 @@
 //! gets, and [`run()`] starts the programs of one step and waits for them. No system shell
 //! reads an argument: each is one argument of the program, whatever its characters.
 //!
-//! The crate starts processes and decides nothing else. Which programs a step calls,
-//! whether they may start, and what a record holds of them, its caller decides. A failure
-//! is typed, with its facts and without words.
+//! [`RunFolder`] makes the folders of a run and of its steps, in which the programs work.
+//!
+//! The crate starts processes, makes those folders, and decides nothing else. Which
+//! programs a step calls, whether they may start, and what a record holds of them, its
+//! caller decides. A failure is typed, with its facts and without words.
 
 mod environment;
 mod find;
+mod folder;
 mod run;
 #[cfg(unix)]
 mod signals;
@@ -18,4 +21,5 @@ mod system;
 
 pub use environment::{Environment, UnsetVariable, is_library_path};
 pub use find::{NotFound, find};
+pub use folder::{RunFolder, StepFolder};
 pub use run::{Ended, Exit, GRACE, Outcome, Pipeline, Program, StartError, WAIT, run};
