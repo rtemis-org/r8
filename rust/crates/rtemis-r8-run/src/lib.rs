@@ -26,7 +26,7 @@ mod signals;
 #[cfg(unix)]
 mod system;
 
-pub use environment::{Environment, UnsetVariable, is_library_path};
+pub use environment::{Environment, UnsetVariable, is_language, is_library_path};
 pub use find::{NotFound, find};
 pub use folder::{RunFolder, StepFolder, pointer};
 #[cfg(unix)]

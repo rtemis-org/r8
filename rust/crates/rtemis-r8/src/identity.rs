@@ -150,6 +150,9 @@
 //!   requires is that of `"R8RQ"` and its invariant and condition alone
 //!   ([`requirement_digest`]); the digest of a field type is the SHA-256 of
 //!   `"R8FT"` and the type ([`type_digest`]).
+//! - The key of a step that starts programs is the SHA-256 of `"R8SK"` and what the
+//!   programs get, and the hash of its programs that of `"R8SP"` and their files, whose
+//!   forms [`step`] states ([`step::step_key`], [`step::programs_hash`]).
 //!
 //! Two declarations whose forms are equal are equal by `==` once stripped
 //! ([`same_declaration`]), and the reverse: the tests of the module check
@@ -169,6 +172,7 @@ use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
 
 pub mod reached;
+pub mod step;
 #[cfg(test)]
 mod tests;
 pub mod workflow;

@@ -142,6 +142,12 @@ impl Form {
             });
             w.strs(pass_env);
         });
+        self.program_result(result);
+    }
+
+    /// The results of a step that starts programs: how it gives them, their names, their
+    /// labels, and their types.
+    pub(super) fn program_result(&mut self, result: &ProgramResult) {
         match result {
             ProgramResult::Written(output) => {
                 self.u8(0);
