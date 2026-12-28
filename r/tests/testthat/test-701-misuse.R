@@ -179,7 +179,7 @@ scenario(
     expect_identical(older(r), 3)
     r <- r8set(r, list(cutoff = c(0, 0, 0)))
     expect_identical(older(r), 3)
-    expect_error(r[score > 1, ], class = "r8_error_index_reads_column")
+    expect_error(r[score > 1, ], class = "r8_error_column_name_unquoted")
     expect_error(
       r8filter(r, rule(age >= limit)),
       class = "r8_error_expression_problems"

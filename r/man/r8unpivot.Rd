@@ -136,6 +136,17 @@ its plan, each without writing a cell, and \code{\link[=r8bench]{r8bench()}} rec
 call with the times of its stages.
 }
 
+\section{Names of columns}{
+
+An argument that names columns takes strings: \code{r8select(x, c("id", "crp"))}
+and \code{r8sort(x, "crp", descending = "crp")}. A name without quotes has R's
+meaning, a variable, also where the table has a column of that name:
+\code{cols <- c("id", "crp")}, then \code{r8select(x, cols)}. Where no variable has the
+name of the column, or its value is not strings, as for a column \code{time},
+\code{r8select(x, crp)} is refused with the argument to write, \code{columns = "crp"}.
+In \code{\link[=rule]{rule()}} and \code{\link[=calc]{calc()}}, a bare name is a column.
+}
+
 \examples{
 visits <- Raven(
   patient_id = 1:3,

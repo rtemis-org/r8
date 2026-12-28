@@ -1342,49 +1342,70 @@ refuse_read <- function(dropped, x, cols = NULL) {
 } # /R8::refuse_read
 
 
-# %% columns_hint ----
-#' Raise the error of a name that is a column, in the argument of a parameter
-#' that names columns
+# %% argument_hint ----
+#' Raise the error of an argument that reads columns in place of their names
 #'
 #' Called by R8's C routines from a calling handler of an error raised while they
-#' force the argument of a parameter declared with `columns_of`, or an index of
-#' a table's read or write, whose expression holds a name that is a column of
-#' the table (`naming_value()` and `index_forced()` in `r/src/view.c`): where
-#' that name is no variable where the argument is evaluated, raises
-#' `index_reads_column`, whose form is the names alone, or, for the parameter
-#' `rule`, which takes a `rule()` in every function of R8, and for the rows of
-#' an index, a rule of the argument's code, or, for the columns of a read's
-#' index, `index`; otherwise returns, and R raises its own error.
+#' force the argument of a parameter declared with `columns_of`, whose
+#' expression holds a name that is a column of the table (`naming_value()` in
+#' `r/src/view.c`). Raises `column_name_unquoted` where the binding reads the
+#' error as one of a column's name (`r8_column_unquoted()`); otherwise returns,
+#' and R raises its own error.
 #'
 #' @param cond The condition raised.
 #' @param e Language object: The argument as written.
 #' @param x The table whose columns the argument names.
-#' @param env Environment: Where the argument is evaluated.
-#' @param arg Character: The parameter, or "rule" for the rows of an index.
-#' @param index Character or `NULL`: The form of the columns of a read's index,
-#'   "list" for `x[i]` and "matrix" for `x[, j]`, which the core writes
-#'   (`IndexForm`).
+#' @param key Character: The key of the method or the function.
+#' @param arg Character: The parameter.
 #'
 #' @return `NULL`, invisibly, where the error is R's; otherwise does not return.
 #'
 #' @keywords internal
 #' @noRd
-columns_hint <- function(cond, e, x, env, arg, index = NULL) {
-  if (inherits(cond, "r8_error")) {
-    return(invisible(NULL))
+argument_hint <- function(cond, e, x, key, arg) {
+  names <- intersect(index_names(e), names(x))
+  record <- r8_column_unquoted(key, arg, e, x, names, conditionMessage(cond))
+  if (!is.null(record)) {
+    r8_raise(record)
   }
-  names <- index_names(e)
-  names <- names[names %in% base::names(x)]
+  invisible(NULL)
+} # /R8::argument_hint
+
+
+# %% columns_hint ----
+#' Raise the error of a name that is a column, in an index of a table
+#'
+#' Called by R8's C routines from a calling handler of an error raised while they
+#' force an index of a table's read or write, whose expression holds a name that
+#' is a column of the table (`index_forced()` in `r/src/view.c`): where that
+#' name is no variable where the index is evaluated, raises
+#' `column_name_unquoted`; otherwise returns, and R raises its own error.
+#'
+#' @param cond The condition raised.
+#' @param e Language object: The index as written.
+#' @param x The table.
+#' @param env Environment: Where the index is evaluated.
+#' @param form Character: "rule" for the rows of an index, whose error gives a
+#'   rule of the index's code, and for the columns of a read's index "list" for
+#'   `x[i]` and "matrix" for `x[, j]`, which the core writes (`IndexForm`).
+#'
+#' @return `NULL`, invisibly, where the error is R's; otherwise does not return.
+#'
+#' @keywords internal
+#' @noRd
+columns_hint <- function(cond, e, x, env, form) {
+  names <- intersect(index_names(e), names(x))
   lost <- names[!vapply(names, exists, NA, envir = env)]
   if (length(lost) == 0L) {
     return(invisible(NULL))
   }
-  rule <- identical(arg, "rule")
   r8_fail(
-    "index_reads_column",
+    "column_name_unquoted",
     names = lost,
-    form = index %||% if (rule) "rule" else "names",
-    code = if (rule) paste(deparse(e, width.cutoff = 60L), collapse = " "),
+    form = form,
+    code = if (form == "rule") {
+      paste(deparse(e, width.cutoff = 60L), collapse = " ")
+    },
     received = e
   )
 } # /R8::columns_hint
@@ -1455,6 +1476,15 @@ index_names <- function(e) {
 #' A division by zero, `sqrt()` of a negative number, and `log()` of a number that is
 #' not positive are errors, unless another part decides the row: `x > 0 && log(x) > 1`
 #' is false where `x` is 0.
+#'
+#' @section Names of columns:
+#' An argument that names columns takes strings: `r8select(x, c("id", "crp"))`
+#' and `r8sort(x, "crp", descending = "crp")`. A name without quotes has R's
+#' meaning, a variable, also where the table has a column of that name:
+#' `cols <- c("id", "crp")`, then `r8select(x, cols)`. Where no variable has the
+#' name of the column, or its value is not strings, as for a column `time`,
+#' `r8select(x, crp)` is refused with the argument to write, `columns = "crp"`.
+#' In [rule()] and [calc()], a bare name is a column.
 #'
 #' @param x An R8 table.
 #' @param rule A [rule()] without `when`. Its `id` and `description` are not read.
@@ -2417,6 +2447,8 @@ subset.r8_table <- function(x, ...) {
 #' (`r8to_raven(x, rules = )`): `r8set()` checks every rule that reads a column in
 #' `values`, and refuses the call where a row violates one.
 #'
+#' @inheritSection r8filter Names of columns
+#'
 #' @param x An R8 table.
 #' @param values Optional List: The new values, named by columns, each a vector
 #'   with one element for each row or a [calc()].
@@ -2786,6 +2818,8 @@ threads_of <- function(n_threads) {
 #' write; an entry after the list is refused before any argument is
 #' evaluated.
 #'
+#' @inheritSection r8filter Names of columns
+#'
 #' @param x An R8 table.
 #' @param aggregates List of [calc()] values: The entries, each named by the name
 #'   of its column or unnamed; [calcs()] gives one.
@@ -2959,6 +2993,8 @@ r8summarize <- function(
 #'
 #' A plain R function is an error that names `new_function()`: `lapply(x[columns],
 #' f)` applies one to whole columns, and `split()` gives the groups' tables.
+#'
+#' @inheritSection r8filter Names of columns
 #'
 #' @param x An R8 table.
 #' @param f A typed function, whose first parameter takes each item, or, for a
@@ -3508,6 +3544,8 @@ map_items_explain <- function(x, f, by, args, n_threads, verbosity) {
 #' A raven keeps the rules that read only columns that it holds. A message names
 #' each rule that is left out (`rules_dropped`).
 #'
+#' @inheritSection r8filter Names of columns
+#'
 #' @param x An R8 table.
 #' @param columns Character, an [each()], or List: The columns to remove, each
 #'   named once, or a list of names and `each()`.
@@ -3693,6 +3731,8 @@ drop_list <- function(
 #' message (`convert_replaced`) lists what the declaration replaces of the column: a
 #' bound of its type, a description, and the mark `unique`, as [r8convert()] states them.
 #'
+#' @inheritSection r8filter Names of columns
+#'
 #' @param x An R8 table.
 #' @param from Character: The columns to rename, each named once.
 #' @param to Character: The new names, one for each column of `from`, in the same
@@ -3752,6 +3792,8 @@ r8rename <- function(
 #' refused (`levels_declared`). A column of [type_factor_open()] takes other levels, and the
 #' result has the type of `x`.
 #'
+#' @inheritSection r8filter Names of columns
+#'
 #' @param x An R8 table.
 #' @param column Character: The column, one name.
 #' @param levels Character: The levels, each once, in order.
@@ -3802,6 +3844,8 @@ r8set_levels <- function(
 #'
 #' @section Tables of a declared type:
 #' As in [r8set_levels()].
+#'
+#' @inheritSection r8filter Names of columns
 #'
 #' @param x An R8 table.
 #' @param column Character: The column, one name. [r8set_levels()] makes a column of texts
@@ -3970,6 +4014,8 @@ r8clean_names <- function(
 #' last, also in a column that descends. Rows that are equal in every column of `by`
 #' stay in the order they are in.
 #'
+#' @inheritSection r8filter Names of columns
+#'
 #' @param x An R8 table.
 #' @param by Character: The columns to sort by; the first decides, and each next
 #'   one orders the rows that tie.
@@ -4018,6 +4064,8 @@ r8sort <- function(
 #' A missing value equals a missing value, `NaN` equals `NaN` alone, and `-0` equals `0`.
 #' Strings are equal by their characters, and numbers by their value.
 #'
+#' @inheritSection r8filter Names of columns
+#'
 #' @param x An R8 table.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
@@ -4063,6 +4111,8 @@ r8deduplicate <- function(x, ..., by = NULL, verbosity = 1L) {
 #'
 #' `cor(x, y)` in [calc()] gives one correlation, as one value for a table or for each
 #' group of its rows.
+#'
+#' @inheritSection r8filter Names of columns
 #'
 #' @param x An R8 table.
 #' @param columns Character: Integer and double columns, each once, at

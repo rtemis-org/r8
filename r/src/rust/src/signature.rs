@@ -903,7 +903,11 @@ fn build_params(
         // of a column in its argument is refused with the names as strings.
         // One that the body reads itself is forced, so that a call that leaves
         // it out is refused, and the body checks its argument.
-        let names_columns = matches!(p, ParamDef::Full(q) if q.columns_of.is_some());
+        let target = match p {
+            ParamDef::Full(q) => q.columns_of.as_deref(),
+            ParamDef::Name(_) => None,
+        };
+        let names_columns = target.is_some();
         let read_by_body = by_body.contains(&p.name());
         if !is_dispatched && p.ty().is_none() && !names_columns && !read_by_body {
             continue;
@@ -911,15 +915,9 @@ fn build_params(
         if is_dispatched {
             at.push(forced.len() as c_int);
         }
-        // The check of the declaration makes the target an earlier, typed
-        // parameter, which is forced before this one.
-        let columns_of = match p {
-            ParamDef::Full(q) => q
-                .columns_of
-                .as_deref()
-                .and_then(|target| forced_names.iter().position(|n| *n == target)),
-            ParamDef::Name(_) => None,
-        };
+        // The target is an earlier parameter, typed or dispatched, which is
+        // forced before this one.
+        let columns_of = target.and_then(|t| forced_names.iter().position(|n| *n == t));
         forced_columns_of.push(columns_of);
         required.push(p.is_required());
         if let Some(ty) = p.ty().filter(|_| !read_by_body) {
@@ -1380,8 +1378,9 @@ pub unsafe extern "C" fn r8_signature_note(key: SEXP, at: c_int, tuple: SEXP, va
 /// @param values List: The values of the forced parameters.
 /// @return `NULL` when every value is in its stored form; a list, per
 ///   parameter the value in its stored form or `NULL`; the problems, of
-///   class `r8_problems`; or the refusal of a codec of a parameter's default,
-///   of class `r8_refused`, which the caller raises (`unwrap()`).
+///   class `r8_problems`; or, of class `r8_refused`, which the caller raises
+///   (`unwrap()`), the refusal of a codec of a parameter's default, or of an
+///   argument that reads columns in place of their names.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -1396,6 +1395,9 @@ fn r8_check_args(key: Robj, values: Robj) -> Result<Robj> {
         };
         match validated {
             Err(errors) => {
+                if let Some(d) = unquoted_columns(unsafe { key.get() }, &sig, &values, &docs) {
+                    return Ok(crate::table::refusal(&d));
+                }
                 let mut found = columns_suggestions(&sig, unsafe { values.get() });
                 found.extend(call_suggestions(
                     unsafe { key.get() },
@@ -1911,6 +1913,49 @@ pub(crate) fn argument_refusal(
     let mut r: Robj = list!(errors = held, argument = arg).into();
     r.set_class(["r8_problems"])?;
     Ok(Some(r))
+}
+
+/// Whether the parameter `name` of the method or function of the key `key`,
+/// which names columns, takes several names: every type but a string, and a
+/// parameter without a type.
+pub(crate) fn takes_several(key: &str, name: &str) -> bool {
+    signature(crate::rview::symbol_of(key))
+        .and_then(|sig| (sig.slots.iter().find(|s| &*s.name == name)).map(|s| several(&s.ty)))
+        .unwrap_or(true)
+}
+
+/// Whether the type `ty` of a parameter that names columns takes several.
+fn several(ty: &FieldType) -> bool {
+    match ty {
+        FieldType::Option { inner } => several(inner),
+        FieldType::Character(_) => false,
+        _ => true,
+    }
+}
+
+/// The refusal of the first parameter that names the columns of another
+/// (`columns_of`), among the forced parameters `values` of the signature `sig`
+/// of the key `key`, whose type refuses its value and whose argument reads
+/// columns in place of their names (`crate::caller::unquoted_argument()`).
+fn unquoted_columns(
+    key: SEXP,
+    sig: &Signature,
+    values: &Robj,
+    docs: &Snapshot,
+) -> Option<rtemis_r8::diagnostic::Diagnostic> {
+    let key = unsafe { CStr::from_ptr(R_CHAR(PRINTNAME(key))) }.to_string_lossy();
+    let value = |at: usize| unsafe { VECTOR_ELT(values.get(), at as isize) };
+    sig.slots.iter().find_map(|slot| {
+        let table = value(slot.columns_of?);
+        let x = value(slot.at);
+        if check_argument(x, &slot.ty, docs, &slot.name)
+            .errors
+            .is_empty()
+        {
+            return None;
+        }
+        crate::caller::unquoted_argument(&key, &slot.name, several(&slot.ty), x, table)
+    })
 }
 
 /// The suggestions of the parameters that name the columns of another

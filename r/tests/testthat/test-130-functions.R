@@ -1362,8 +1362,6 @@ test_that("a declared column type is compared with its constraints", {
 })
 
 test_that("a bare name of a column in a columns_of argument raises R8's hint", {
-  # Reading a promise's expression is API from R 4.6.
-  skip_if(getRversion() < "4.6.0", "R before 4.6")
   f <- declare_in("fn_hint", {
     new_function(
       "pick",
@@ -1378,7 +1376,7 @@ test_that("a bare name of a column in a columns_of argument raises R8's hint", {
   r <- Raven(Species = c("a", "b"), Petal.Width = c(1, 2))
   e <- expect_error(
     f(r, c(Species, Petal.Width)),
-    class = "r8_error_index_reads_column"
+    class = "r8_error_column_name_unquoted"
   )
   expect_match(conditionMessage(e), 'c("Species", "Petal.Width")', fixed = TRUE)
   # A variable of that name is R's value, and a name that is no column R's error.
@@ -1391,7 +1389,7 @@ test_that("a bare name of a column in a columns_of argument raises R8's hint", {
   # A bare name that is not ASCII is found among the names by its bytes.
   u <- do.call(Raven, stats::setNames(list(1, 2), c("a", "caf\u00e9")))
   call <- bquote(f(u, c(.(as.name("caf\u00e9")))))
-  expect_error(eval(call), class = "r8_error_index_reads_column")
+  expect_error(eval(call), class = "r8_error_column_name_unquoted")
 })
 
 test_that("the reader of parameters reads every form of a parameter", {

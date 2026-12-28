@@ -147,9 +147,10 @@ arg_default <- function(default) {
 #'   `arg(type_vec(type_character()), columns_of = "x")`, or is a parameter
 #'   without a type that takes strings among other forms, as `columns` of
 #'   [r8select()] and of [r8unpivot()] is: `arg(columns_of = "x")`. At a call, a
-#'   column name written without quotes, where no variable has that name, is
-#'   refused with the names as strings: `r8select(x, age)` suggests `c("age")`.
-#'   Column positions, such as `1:2`, are refused, and for up to eight positions
+#'   column name written without quotes, where no variable of that name holds
+#'   strings, and the values of a column, such as `x$age`, are refused with the
+#'   names as strings: `r8select(x, age)` suggests `columns = "age"`. Column
+#'   positions, such as `1:2`, are refused, and for up to eight positions
 #'   within the table the suggestion gives the names at those positions.
 #'   [r8to_json_schema()] writes it as `x-r8.columns_of`.
 #'

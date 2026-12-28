@@ -446,10 +446,12 @@ type Stacked = (Vec<String>, Option<Vec<(String, Vec<String>)>>);
 /// selects among those of the table `h`, whose value is `x`
 /// (`super::each_columns()`); a list without a class, each entry a character
 /// vector or an `each()`, the groups of its entries, by their names, checked
-/// against the type of the key `column_groups`; any other value refused by the
-/// type of the key `column_names`, with the suggestion of the names at its
-/// positions where it holds positions. Each `each()` records what it considers
-/// in `considering`. `Err` holds the refusal.
+/// against the type of the key `column_groups`; code that reads columns in
+/// place of their names refused for that
+/// (`crate::caller::unquoted_argument()`); any other value refused by the type
+/// of the key `column_names`, with the suggestion of the names at its positions
+/// where it holds positions. Each `each()` records what it considers in
+/// `considering`. `Err` holds the refusal.
 fn read_columns(
     h: &Held,
     x: SEXP,
@@ -543,6 +545,9 @@ fn read_columns(
         && let Some(names) = texts_present(columns)
     {
         return Ok(Ok((names, None)));
+    }
+    if let Some(d) = crate::caller::unquoted_argument("R8::unpivot", "columns", true, columns, x) {
+        return Ok(Err(refusal(&d)));
     }
     if let Some(refused) =
         crate::signature::argument_refusal(columns, "columns", "column_names", Some("x"))?

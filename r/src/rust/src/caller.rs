@@ -15,6 +15,10 @@ use extendr_ffi::{
 };
 use rtemis_r8::diagnostic::call::{CallExpr, caller_code, data_object, member, variable};
 use rtemis_r8::diagnostic::messages::declaration::{HintedWords, hinted_argument};
+use rtemis_r8::diagnostic::relations::{IndexForm, Relation};
+use rtemis_r8::diagnostic::unquoted::{
+    ColumnCode, R_MARKS_REFUSED, R_UNBOUND, column_name_unquoted,
+};
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::FieldType;
 use rtemis_r8::problem::r::r_member_object;
@@ -321,9 +325,149 @@ fn r8_written_argument(x: Robj) -> Result<Robj> {
     without_data(&x, &class, &|_| false)
 }
 
+/// The R expression `e` of an argument that names columns -> what it reads
+/// ([`ColumnCode`]): a name; a string; `a$b` and `a[["b"]]`; `-a`; `desc(a)`,
+/// the function of dplyr; and `c()` of these. A call that holds a data object
+/// ([`holds_data()`]) is other code.
+fn column_code(e: SEXP) -> ColumnCode {
+    match sexptype(e) {
+        SEXPTYPE::SYMSXP => ColumnCode::Name(symbol_name(e)),
+        SEXPTYPE::STRSXP if xlen(e) == 1 => {
+            string_elt(e, 0).map_or(ColumnCode::Other, |s| ColumnCode::Text(s.into_owned()))
+        }
+        SEXPTYPE::LANGSXP if !holds_data(e) => {
+            let f = unsafe { CAR(e) };
+            let parts = crate::params::pairs(unsafe { CDR(e) });
+            match parts.as_slice() {
+                [(_, one)] if is_symbol(f, "(") => column_code(*one),
+                [(_, one)] if is_symbol(f, "-") => ColumnCode::Negated(Box::new(column_code(*one))),
+                [(_, one)] if names_one(f, &["desc"]) => {
+                    ColumnCode::Descending(Box::new(column_code(*one)))
+                }
+                items if is_symbol(f, "c") => {
+                    ColumnCode::Several(items.iter().map(|(_, x)| column_code(*x)).collect())
+                }
+                [_, (_, name)] if is_symbol(f, "$") || is_symbol(f, "[[") => {
+                    let name = match sexptype(*name) {
+                        SEXPTYPE::SYMSXP if is_symbol(f, "$") => Some(symbol_name(*name)),
+                        SEXPTYPE::STRSXP if xlen(*name) == 1 => {
+                            string_elt(*name, 0).map(Cow::into_owned)
+                        }
+                        _ => None,
+                    };
+                    name.zip(one_line(e))
+                        .map_or(ColumnCode::Other, |(name, code)| ColumnCode::Values {
+                            code,
+                            name,
+                        })
+                }
+                _ => ColumnCode::Other,
+            }
+        }
+        _ => ColumnCode::Other,
+    }
+}
+
+/// The refusal of the argument `e`, an R expression, of the parameter
+/// `parameter` of the method or function of the key `key`, whose strings name
+/// columns of `table`, where the expression reads the columns in place of their
+/// names, with `unbound` the name that no variable binds
+/// (`rtemis_r8::diagnostic::unquoted::column_name_unquoted()`); `None` for
+/// any other expression.
+fn unquoted(
+    key: &str,
+    parameter: &str,
+    many: bool,
+    e: SEXP,
+    table: SEXP,
+    unbound: Option<&str>,
+) -> Option<Diagnostic> {
+    let names = crate::utf8::names(&unsafe { Robj::from_sexp(table) })?;
+    let function = key.split_once('|').map_or(key, |(of, _)| of);
+    column_name_unquoted(
+        function,
+        parameter,
+        many,
+        &column_code(e),
+        &|n| names.iter().any(|c| c == n),
+        unbound,
+        crate::diagnostic::received_of(e),
+        &RSyntax,
+    )
+}
+
+/// As [`unquoted()`], the refusal of the value `x` that the user's call gives
+/// the parameter `parameter`, whose expression is read from R's stack. `None`
+/// for a character vector, whose strings the refusal of the value names, and
+/// for a table that is no value of R8.
+pub(crate) fn unquoted_argument(
+    key: &str,
+    parameter: &str,
+    many: bool,
+    x: SEXP,
+    table: SEXP,
+) -> Option<Diagnostic> {
+    if sexptype(x) == SEXPTYPE::STRSXP || !crate::rview::inherits(table, "r8_table") {
+        return None;
+    }
+    let e = language(parameter, &User::default())?;
+    unquoted(key, parameter, many, unsafe { e.get() }, table, None)
+}
+
+/// Whether R raised the text `said` as its own text `text`, in the language of
+/// the session, with `name` for `%s`: the condition of an unbound variable
+/// names it in its message alone.
+fn is_said(said: &str, text: &str, name: &str) -> bool {
+    let translated = call!("gettext", text, domain = "R").ok();
+    let translated = translated.as_ref().and_then(Robj::as_str).unwrap_or(text);
+    translated.replacen("%s", name, 1) == said
+}
+
+/// The record of the refusal of an argument whose evaluation raised the error
+/// `said`, or `NULL` where the error is of another source than a column's
+/// name, which R raises: one of a name of `names` that no variable binds, or
+/// of the function `desc()` or the sign before a column (`unquoted()`). For
+/// the parameter `rule`, which takes a `rule()` in every function of R8, the
+/// record gives the rule of the argument's code.
+///
+/// @param key Character: The key of the method or the function.
+/// @param arg Character: The parameter, whose strings name columns of `x`.
+/// @param e Language object: The argument as written.
+/// @param x The table.
+/// @param names Character: The names in `e` that are columns of `x`.
+/// @param said Character: The message of the error.
+/// @return List: The record, as `r8_message()` returns it, or `NULL`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_column_unquoted(key: &str, arg: &str, e: Robj, x: Robj, names: Strings, said: &str) -> Robj {
+    let (e, x) = unsafe { (e.get(), x.get()) };
+    let unbound = (names.iter().map(|n| n.to_string())).find(|n| is_said(said, R_UNBOUND, n));
+    let marked = || (R_MARKS_REFUSED.iter()).any(|(text, name)| is_said(said, text, name));
+    let refused = match unbound {
+        None if !marked() => None,
+        unbound if arg == "rule" => unbound.map(|name| {
+            let refused = Relation::IndexReadsColumn {
+                names: vec![name],
+                form: IndexForm::Rule {
+                    code: crate::fieldtype::deparse(e),
+                },
+                received: crate::diagnostic::received_of(e),
+            };
+            Diagnostic::refusal(&refused, &RSyntax)
+        }),
+        unbound => {
+            let many = crate::signature::takes_several(key, arg);
+            unquoted(key, arg, many, e, x, unbound.as_deref())
+        }
+    };
+    refused.map_or_else(|| ().into(), |d| crate::diagnostic::record_r(&d).into())
+}
+
 extendr_module! {
     mod caller;
     fn r8_written_argument;
+    fn r8_column_unquoted;
 }
 
 /// The constructors of a column's type, each of which takes `na`.

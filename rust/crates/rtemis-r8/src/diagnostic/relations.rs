@@ -416,8 +416,8 @@ pub enum ColumnOf {
 
 /// The form of an index that the caller means, where the index reads a column
 /// of the table as a variable of the host ([`Relation::IndexReadsColumn`]), by
-/// what the caller wrote: a condition on rows, or the names of columns alone,
-/// in `x[i]`, or in `x[, j]`. List-style and matrix-style indexing are R's
+/// what the caller wrote: a condition on rows, or the names of columns in
+/// `x[i]` or in `x[, j]`. List-style and matrix-style indexing are R's
 /// terms for `x[i]` and `x[i, j]` of a data frame (R's `` ?`[.data.frame` ``).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IndexForm {
@@ -428,9 +428,6 @@ pub enum IndexForm {
         /// core writes unchanged inside the rule.
         code: String,
     },
-    /// The names of columns alone, as the argument of a parameter that names
-    /// columns.
-    Names,
     /// The names of columns in `x[i]`, list-style indexing.
     OneIndex,
     /// The names of columns in `x[, j]`, matrix-style indexing.
@@ -438,14 +435,13 @@ pub enum IndexForm {
 }
 
 impl IndexForm {
-    /// The form that the facts `f` give: `form`, one of `rule`, `names`,
+    /// The form that the facts `f` give: `form`, one of `rule`,
     /// `list`, and `matrix`, and for `rule` the index's `code`.
     pub fn of_facts(f: &dyn FactSource) -> Result<IndexForm, FactError> {
         match f.string("form")?.as_str() {
             "rule" => Ok(IndexForm::Rule {
                 code: f.string("code")?,
             }),
-            "names" => Ok(IndexForm::Names),
             "list" => Ok(IndexForm::OneIndex),
             "matrix" => Ok(IndexForm::ColumnIndex),
             _ => Err(FactError {
@@ -468,15 +464,12 @@ impl IndexForm {
                 let rule = call("R8::rule", &[("", source(code))]);
                 return format!("a rule for a condition on columns, {}", s.call(&rule));
             }
-            IndexForm::Names => None,
-            IndexForm::OneIndex => Some(false),
-            IndexForm::ColumnIndex => Some(true),
+            IndexForm::OneIndex => false,
+            IndexForm::ColumnIndex => true,
         };
-        let indexed = matrix.and_then(|matrix| {
-            s.action(&HostAction::IndexByNames {
-                names: names.to_vec(),
-                matrix,
-            })
+        let indexed = s.action(&HostAction::IndexByNames {
+            names: names.to_vec(),
+            matrix,
         });
         let written = indexed.unwrap_or_else(|| s.call(&CallExpr::from(names)));
         format!("the names of columns, {written}")
@@ -1161,7 +1154,7 @@ impl Refusal for Relation {
             Relation::ValuesCount { .. } => "values_count",
             Relation::ValuesNames { .. } => "values_names",
             Relation::FromImplResult { .. } => "from_impl_result",
-            Relation::IndexReadsColumn { .. } => "index_reads_column",
+            Relation::IndexReadsColumn { .. } => "column_name_unquoted",
             Relation::UnknownVariant { .. } => "unknown_variant",
             Relation::RulesOfEnum { .. } => "rules_of_enum",
             Relation::PendingFields { .. } => "pending_fields",
@@ -1208,7 +1201,6 @@ impl Refusal for Relation {
             | Relation::UnknownField { .. }
             | Relation::ValuesCount { .. }
             | Relation::ValuesNames { .. }
-            | Relation::IndexReadsColumn { .. }
             | Relation::UnknownVariant { .. }
             | Relation::PendingFields { .. }
             | Relation::ReportInvalid { .. }
@@ -1483,7 +1475,7 @@ impl Refusal for Relation {
                 format!("The From impl of `{target}` for {source} returned no value of `{target}`.")
             }
             Relation::IndexReadsColumn { names, .. } => format!(
-                "The index reads {}, a column of the table and no variable.",
+                "The index reads {} as a variable, and it is a column of the table.",
                 names.first().map_or_else(|| "a name".to_string(), |n| s.name(n))
             ),
             Relation::UnknownVariant {
@@ -3137,8 +3129,8 @@ mod tests {
     }
 
     /// An index that reads columns as variables gives the form that the
-    /// caller means: R writes the rule of the index's code, `x[i]`, `x[, j]`,
-    /// and the names alone; the host-neutral syntax, which has no `x[i]`,
+    /// caller means: R writes the rule of the index's code, `x[i]`, and
+    /// `x[, j]`; the host-neutral syntax, which has no `x[i]`,
     /// writes the names alone for each form of names.
     #[test]
     fn an_index_that_reads_columns_gives_the_form_meant() {
@@ -3158,8 +3150,6 @@ mod tests {
             expected(rule(), r),
             "a rule for a condition on columns, rule(Petal.Width > 2)"
         );
-        let names = "the names of columns, c(\"Species\", \"Petal.Width\")";
-        assert_eq!(expected(IndexForm::Names, r), names);
         assert_eq!(
             expected(IndexForm::OneIndex, r),
             "the names of columns, x[c(\"Species\", \"Petal.Width\")]"
@@ -3169,11 +3159,7 @@ mod tests {
             "the names of columns, x[, c(\"Species\", \"Petal.Width\")]"
         );
         let neutral = "the names of columns, [\"Species\", \"Petal.Width\"]";
-        for form in [
-            IndexForm::Names,
-            IndexForm::OneIndex,
-            IndexForm::ColumnIndex,
-        ] {
+        for form in [IndexForm::OneIndex, IndexForm::ColumnIndex] {
             assert_eq!(expected(form, &Neutral), neutral);
         }
         assert_eq!(
