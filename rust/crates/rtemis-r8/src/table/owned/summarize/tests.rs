@@ -295,3 +295,92 @@ fn a_condition_on_texts_counts_as_each_text_does() {
         }
     }
 }
+
+/// `n_distinct()` counts the distinct texts of the cells: of a column of texts and of one of
+/// codes, in which a text stands twice and another in no cell, over blocks of rows, for the
+/// table, by group, and of no rows. The missing cells are one value, which `na_rm()` leaves
+/// out. Of doubles, `-0` is `0`, and `NaN` is a value apart from the missing cells.
+#[test]
+fn n_distinct_counts_the_texts_of_the_cells() {
+    use std::collections::HashSet;
+
+    use crate::table::owned::TextColumn;
+
+    let pool = ["b", "a", "b", "in no cell", "", "é", "B"];
+    // Group 1 holds the first two codes, one text, and no missing cell; group 2 the others,
+    // whose missing cells are in the last block; and group 3 missing cells alone.
+    let rows = 9_000;
+    let group = |i: usize| (i % 3 + 1) as i32;
+    let codes: Vec<i32> = (0..rows)
+        .map(|i| match group(i) {
+            1 => [1, 3][i / 3 % 2],
+            2 if i < 8_500 => [1, 2, 3, 5, 6, 7][i / 3 % 6],
+            _ => i32::MIN,
+        })
+        .collect();
+    let cells: Vec<Option<&str>> = (codes.iter())
+        .map(|&c| (c > 0).then(|| pool[c as usize - 1]))
+        .collect();
+    let texts: TextColumn = cells.iter().copied().collect();
+    let coded = TextColumn::from_dictionary(codes, &pool).unwrap();
+    assert!(texts.codes().is_none() && coded.codes().is_some());
+    let missing = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
+    let doubles = [0.0, -0.0, f64::NAN, missing, 1.0, 1.0];
+    let columns = vec![
+        OwnedColumn::Character(texts),
+        OwnedColumn::Character(coded),
+        OwnedColumn::Double(
+            (0..rows)
+                .map(|i| doubles[i / 3 % 6])
+                .collect::<Vec<_>>()
+                .into(),
+        ),
+        OwnedColumn::Integer((0..rows).map(group).collect::<Vec<_>>().into()),
+    ];
+    let x = made(
+        "R8::Raven",
+        &snapshot([]),
+        rows,
+        Arc::new(ColumnNames::from_iter(["s", "c", "d", "k"])),
+        columns,
+        Arc::new(TableMetadata::empty(4)),
+    )
+    .unwrap();
+    let count = |x: &Table, column: &str, skip: bool, by: &[&str]| -> Vec<i32> {
+        let cell = json!({"val": [column]});
+        let cell = if skip { json!({"na_rm": [cell]}) } else { cell };
+        let expr = expr(json!({"n_distinct": [cell]}));
+        let entry = Aggregate {
+            name: "n",
+            expr: &expr,
+            ty: None,
+        };
+        let made = x.summarize(&[entry], by, &Settings::default()).unwrap().0;
+        match &made.columns()[by.len()] {
+            OwnedColumn::Integer(n) => n.to_vec(),
+            other => panic!("a count of the kind {:?}", other.kind()),
+        }
+    };
+    let expected = |skip: bool, of: Option<i32>| {
+        let held = (0..rows).filter(|&i| of.is_none_or(|k| group(i) == k));
+        let distinct: HashSet<_> = held.map(|i| cells[i]).collect();
+        (distinct.len() - usize::from(skip && distinct.contains(&None))) as i32
+    };
+    let part = x.slice(8_500..rows);
+    let none = x.slice(0..0);
+    for skip in [false, true] {
+        let missing = i32::from(!skip);
+        for column in ["s", "c"] {
+            assert_eq!(count(&x, column, skip, &[]), [expected(skip, None)]);
+            let by: Vec<i32> = (1..=3).map(|k| expected(skip, Some(k))).collect();
+            assert_eq!(by, [1, 5 + missing, missing]);
+            assert_eq!(count(&x, column, skip, &["k"]), by, "{column}");
+            assert_eq!(count(&part, column, skip, &[]), [1 + missing]);
+            assert_eq!(count(&none, column, skip, &[]), [0]);
+        }
+        // `na_rm()` leaves `NaN` out, as `is.na()` finds it.
+        let doubles = if skip { 2 } else { 4 };
+        assert_eq!(count(&x, "d", skip, &[]), [doubles]);
+        assert_eq!(count(&x, "d", skip, &["k"]), [doubles; 3]);
+    }
+}
