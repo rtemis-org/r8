@@ -380,7 +380,7 @@ fn command(
     call("R8::program", &args)
 }
 
-fn path_text(p: &FieldPath, s: &dyn Syntax) -> String {
+pub(crate) fn path_text(p: &FieldPath, s: &dyn Syntax) -> String {
     text_in(&Logic::Path(p.clone()), s)
 }
 

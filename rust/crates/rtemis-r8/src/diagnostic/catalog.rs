@@ -1015,8 +1015,7 @@ pub static LANG_ENTRIES: &[Entry] = &[
 /// The messages of a session of r8 (`rtemis_r8_shell`): the refusals of a
 /// statement whose form is right, which mark its place in the text as those of
 /// [`LANG_ENTRIES`] do; the warnings of code that runs and is a mistake; and the line of
-/// a binding. [`entries()`] gives them
-/// last.
+/// a binding. [`entries()`] gives them after [`LANG_ENTRIES`].
 pub static SHELL_ENTRIES: &[Entry] = &[
     record("argument_form", Syntax, Severity::Error),
     record("branch_unreached", Syntax, Severity::Warning),
@@ -1042,6 +1041,17 @@ pub static SHELL_ENTRIES: &[Entry] = &[
     record("value_removed", Progress, Severity::Info),
 ];
 
+/// The messages of the run of a workflow ([`super::workflow_step`]), in the order of their
+/// codes. [`entries()`] gives them last.
+pub static RUN_ENTRIES: &[Entry] = &[
+    record("program_missing", File, Severity::Error),
+    record("program_not_executable", File, Severity::Error),
+    record("step_condition_undecided", Operation, Severity::Error),
+    record("step_unsupported", Operation, Severity::Error),
+    record("step_value_absent", Operation, Severity::Error),
+    record("variable_unset", Operation, Severity::Error),
+];
+
 /// The code of each problem that the validator finds in the block `metadata` of a script
 /// ([`crate::script`]), in code-point order. A session of r8 refuses the text by it, as a
 /// syntax error.
@@ -1054,13 +1064,14 @@ pub const METADATA_CODES: &[&str] = &[
 ];
 
 /// Every entry of the catalog: [`ENTRIES`], [`IO_ENTRIES`], [`LANG_ENTRIES`],
-/// then [`SHELL_ENTRIES`].
+/// [`SHELL_ENTRIES`], then [`RUN_ENTRIES`].
 pub fn entries() -> impl Iterator<Item = &'static Entry> {
     ENTRIES
         .iter()
         .chain(IO_ENTRIES)
         .chain(LANG_ENTRIES)
         .chain(SHELL_ENTRIES)
+        .chain(RUN_ENTRIES)
 }
 
 /// The entries of the family of refusals of an argument of the wrong kind of

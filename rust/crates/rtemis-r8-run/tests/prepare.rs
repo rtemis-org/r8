@@ -9,6 +9,7 @@ use std::sync::Arc;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::ir::{IrDocument, WorkflowDef};
 use rtemis_r8::name::Name;
+use rtemis_r8::problem::R8Syntax;
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::NoLookup;
 use rtemis_r8::value::Cell;
@@ -228,14 +229,16 @@ fn what_a_step_cannot_run_with_names_the_step() {
     fs::remove_file(&call).expect("the program goes");
     let e = folder.prepare(false).expect_err("no program");
     assert_eq!(e.step.as_str(), "called");
-    assert!(matches!(e.fault, StepFault::Program { name, .. } if name == "call"));
+    assert!(matches!(&e.fault, StepFault::Program { name, .. } if name == "call"));
+    assert_eq!(e.diagnostic(&R8Syntax).code, "program_missing");
     // The value was read before the file changed.
     let given = folder.call(true);
     fs::write(folder.path.join("a.fq"), "TTTTTT").expect("a file");
     let e = prepare(given, &mut SessionHashes::default(), &mut |_| {}).expect_err("changed");
     assert_eq!(e.step.as_str(), "sorted");
     assert!(matches!(e.fault, StepFault::File(_)));
+    assert_eq!(e.diagnostic(&R8Syntax).code, "file_changed");
     folder.variables.remove(1);
     let e = folder.prepare(true).expect_err("a variable");
-    assert!(matches!(e.fault, StepFault::Variable(x) if x.name == "LICENSE"));
+    assert!(matches!(e.fault, StepFault::Variable { unset, .. } if unset.name == "LICENSE"));
 }

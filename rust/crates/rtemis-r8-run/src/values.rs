@@ -11,7 +11,7 @@ use rtemis_r8::ir::{
 };
 use rtemis_r8::name::Name;
 use rtemis_r8::problem::number_text;
-use rtemis_r8::rules::{self, Computed, ComputedError, Scalar, TypeLookup};
+use rtemis_r8::rules::{self, Computed, ComputedError, EvalError, Scalar, Shown, TypeLookup};
 use rtemis_r8::table::owned::{NamedViews, OwnedView};
 use rtemis_r8::value::Cell;
 
@@ -48,6 +48,8 @@ pub enum ConditionFault {
     Computed(ComputedError),
     /// It is missing.
     Missing,
+    /// Its value is of another type than a logical: the kind in words, such as `a number`.
+    NotLogical(String),
 }
 
 /// The values of the parameters and of the steps so far, by name.
@@ -221,12 +223,23 @@ impl Values {
         let views = NamedViews(views);
         let views = OwnedView::of_names(&views);
         let x = rules::evaluate_computed_access(condition, &fields, lookup, &own, views);
-        match x.map_err(ConditionFault::Computed)? {
-            Some(Computed::Scalar(Scalar::Bool(x))) => Ok(Some(x)),
-            Some(Computed::Value(x)) if !x.is_absent() => {
+        match x {
+            Ok(Some(Computed::Scalar(Scalar::Bool(x)))) => Ok(Some(x)),
+            Ok(Some(Computed::Value(x))) if !x.is_absent() => {
                 Ok(Some(x.logical().map_err(|_| ConditionFault::Missing)?))
             }
-            _ => Err(ConditionFault::Missing),
+            Ok(None | Some(Computed::Value(_) | Computed::Scalar(Scalar::Null))) => {
+                Err(ConditionFault::Missing)
+            }
+            Ok(Some(Computed::Scalar(x))) => Err(ConditionFault::NotLogical(x.kind())),
+            Err(ComputedError::Eval(e)) => Err(match *e {
+                EvalError::Computed {
+                    found: Shown::Kind(kind),
+                    ..
+                } => ConditionFault::NotLogical(kind),
+                e => ConditionFault::Computed(Box::new(e).into()),
+            }),
+            Err(e) => Err(ConditionFault::Computed(e)),
         }
     }
 

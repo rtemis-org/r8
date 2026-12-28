@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rtemis_r8::compiled::Snapshot;
+use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::workflow_step::{StepCause, StepNotRun};
 use rtemis_r8::file_value::OwnedFile;
 use rtemis_r8::identity::Digest;
 use rtemis_r8::identity::step::{
@@ -14,6 +16,7 @@ use rtemis_r8::identity::step::{
 };
 use rtemis_r8::ir::{Action, Branch, FieldPath, ProgramResult, ProgramStep, WorkflowDef};
 use rtemis_r8::name::Name;
+use rtemis_r8::problem::Syntax;
 use rtemis_r8::value::Cell;
 use rtemis_r8::value::workflow_run::{RecordedValue, StepRecord, StepStatus};
 use rtemis_r8_io::records::FileState;
@@ -125,13 +128,56 @@ pub enum StepFault {
     /// The file of a program does not read, or an input is not as its value states.
     File(Box<FileState>),
     /// A variable that a program is handed is not set.
-    Variable(UnsetVariable),
+    Variable {
+        /// The program's name.
+        program: String,
+        /// The variable.
+        unset: UnsetVariable,
+    },
     /// The condition of an `if` does not decide.
     Condition(ConditionFault),
     /// A program gets a value that is absent.
     Absent(FieldPath),
     /// The step calls a function or asks a question, which this runner does not do.
     Unsupported,
+}
+
+impl PrepareError {
+    /// `(error, syntax) -> record`: the error as the core words it.
+    pub fn diagnostic(&self, s: &dyn Syntax) -> Diagnostic {
+        let variable;
+        let cause = match &self.fault {
+            StepFault::Program { name, found } => match found {
+                NotFound::Absent { nearest } => StepCause::ProgramMissing {
+                    program: name,
+                    nearest: nearest.as_deref(),
+                },
+                NotFound::NotExecutable(path) => StepCause::ProgramNotExecutable {
+                    program: name,
+                    path,
+                },
+            },
+            StepFault::File(state) => return Diagnostic::condition(&**state, s),
+            StepFault::Variable { program, unset } => {
+                variable = unset.name.to_string_lossy();
+                StepCause::VariableUnset {
+                    program,
+                    variable: &variable,
+                }
+            }
+            StepFault::Condition(ConditionFault::Missing) => StepCause::ConditionMissing,
+            StepFault::Condition(ConditionFault::NotLogical(kind)) => {
+                StepCause::ConditionNotLogical(kind)
+            }
+            StepFault::Condition(ConditionFault::Computed(e)) => {
+                StepCause::ConditionWithoutValue(e)
+            }
+            StepFault::Absent(path) => StepCause::ValueAbsent(path),
+            StepFault::Unsupported => StepCause::Unsupported,
+        };
+        let step = self.step.as_str();
+        Diagnostic::condition(&StepNotRun { step, cause }, s)
+    }
 }
 
 impl From<FileState> for StepFault {
@@ -164,6 +210,7 @@ pub fn prepare<'a>(
             cell => Given::One(cell.clone()),
         };
         let ty = param.ty().cloned();
+        // A field can be `sensitive`; a parameter has no such mark.
         let sensitive = false;
         values.add(
             name,
@@ -258,7 +305,11 @@ impl<'a> Preparing<'_, 'a> {
         let mut out = Vec::with_capacity(step.commands.len());
         for command in &step.commands {
             let passed: Vec<OsString> = command.pass_env.iter().map(|n| (&**n).into()).collect();
-            Environment::new(own.iter().cloned(), &[], &passed).map_err(StepFault::Variable)?;
+            let given = Environment::new(own.iter().cloned(), &[], &passed);
+            given.map_err(|unset| StepFault::Variable {
+                program: command.program.to_string(),
+                unset,
+            })?;
             if let Some(at) = self.found.get(&*command.program) {
                 out.push(*at);
                 continue;

@@ -188,6 +188,7 @@ fn side(values: &Values, condition: &str, last: &str) -> String {
         Ok(Side::Undecided(sides)) => format!("{} sides", sides.len()),
         Ok(Side::Action(_)) => "action".into(),
         Err(ConditionFault::Missing) => "missing".into(),
+        Err(ConditionFault::NotLogical(kind)) => kind,
         Err(ConditionFault::Computed(e)) => panic!("{e:?}"),
     }
 }
@@ -199,8 +200,9 @@ fn a_condition_takes_a_side_once_each_value_that_it_reads_is_known() {
     values.add(name("b"), number(5.0));
     values.add(name("yes"), logical(true));
     values.add(name("later"), Held::later(program(&tool(""))));
-    let a_file = Held::later(program(&tool(""))).ty;
-    values.add(name("left_out"), Held::absent(a_file));
+    let ty = Held::later(program(&tool(""))).ty;
+    values.add(name("left_out"), Held::absent(ty.clone()));
+    values.add(name("ref"), one(a_file("r.fa"), ty.expect("a type")));
     values.add(name("neither"), Held::absent(Some(FieldType::Logical)));
     let last = r#", "otherwise": {"kind": "earlier", "path": ["b"]}"#;
     let over = |n: u32| format!(r#"{{">": [{{"val": ["a"]}}, {n}]}}"#);
@@ -209,6 +211,9 @@ fn a_condition_takes_a_side_once_each_value_that_it_reads_is_known() {
     assert_eq!(side(&values, &over(4), ""), "absent");
     assert_eq!(side(&values, r#"{"val": ["yes"]}"#, last), "a");
     assert_eq!(side(&values, r#"{"val": ["neither"]}"#, last), "missing");
+    assert_eq!(side(&values, r#"{"val": ["a"]}"#, last), "a number");
+    let is_a_file = r#"{"val": ["ref"]}"#;
+    assert_eq!(side(&values, is_a_file, last), "a file");
     let is_left_out = r#"{"is_null": [{"val": ["left_out"]}]}"#;
     assert_eq!(side(&values, is_left_out, last), "a");
     let later = r#"{"is_null": [{"val": ["later"]}]}"#;

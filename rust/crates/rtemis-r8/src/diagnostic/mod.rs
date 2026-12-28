@@ -90,6 +90,7 @@ pub mod tables;
 pub mod typed_function;
 pub mod types;
 pub mod unquoted;
+pub mod workflow_step;
 
 use crate::problem::{Lit, Syntax, action::HostAction};
 
