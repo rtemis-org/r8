@@ -16,15 +16,13 @@ use rtemis_r8::name::nearest;
 use rtemis_r8::r8d::{FileRefused, R8dError, open_file};
 use rtemis_r8::registry::Registry;
 use rtemis_r8::table::owned::{Notes, TableError, Worded};
-use rtemis_r8_io::arguments::InferTypes;
 use rtemis_r8_io::format::Format;
-use rtemis_r8_io::{
-    Categoricals, Encoding, ReadTableOptions, WriteTableOptions, read_table, write_table,
-};
+use rtemis_r8_io::{WriteTableOptions, write_table};
+use rtemis_r8_run::tables::{self, TableArguments};
 
 use crate::call::Arguments;
 use crate::file_values::{DIRECTORY, FILE};
-use crate::tables::{Made, as_written, settings};
+use crate::tables::Made;
 use crate::value::{Table, Value};
 
 /// The path `path` with the user's home directory in place of `~`, alone or before
@@ -122,73 +120,9 @@ pub(crate) fn write_page(chart: &Chart, a: &Arguments) -> Made {
 /// The table of the file `file`: the one that its descriptor describes, or a raven
 /// whose column types are those of its cells.
 pub(crate) fn read_cells(a: &Arguments) -> Made {
-    let options = ReadTableOptions::default();
-    let options = match a.string("descriptor") {
-        Some(path) => options.descriptor_file(&*expanded(path)),
-        None => options.descriptor(!a.is_written("descriptor") || a.flag("descriptor")),
-    };
-    let options = cell_options(options, a);
-    let options = match a.strings_given("columns") {
-        Some(columns) => options.columns(columns),
-        None => options,
-    };
-    let (options, written) = match a.condition_given("filter") {
-        Some((rule, written)) => (options.filter(rule.clone()), written),
-        None => (options, None),
-    };
-    let file = path(a);
-    let (table, notes) = read_table(&*expanded(file), None, &options, &settings(a))?;
-    Ok((Value::Table(table), as_written(notes, written)))
-}
-
-/// `options` with those of the call that state how the file reads, but its descriptor.
-pub(crate) fn cell_options(mut options: ReadTableOptions, a: &Arguments) -> ReadTableOptions {
-    if let Some(f) = a.string("format").and_then(Format::from_name) {
-        options = options.format(f);
-    }
-    if let Some(h) = a.logical("header") {
-        options = options.header(h);
-    }
-    if let Some(d) = a.string("delimiter") {
-        options = options.delimiter(d);
-    }
-    if let Some(e) = a.string("encoding").and_then(Encoding::from_name) {
-        options = options.encoding(e);
-    }
-    // An option that the call writes is refused where a descriptor states the types.
-    let infer = a
-        .string("infer_types")
-        .filter(|_| a.is_written("infer_types"));
-    if let Some(i) = infer.and_then(InferTypes::from_name) {
-        options = options.infer_types(i);
-    }
-    let most = |name| a.integer(name).map_or(0, |n| n as usize);
-    options = options.categoricals(Categoricals::new(
-        most("categorical_text_max_levels"),
-        most("categorical_integer_max_levels"),
-    ));
-    // A read states the texts `NA` that it made missing where no call names them.
-    if a.is_written("na_strings") {
-        options = options.na_strings(a.strings("na_strings"));
-    }
-    for (column, texts) in a.entries("na_strings_in") {
-        let (Some(column), Logic::Array(texts)) = (column, texts) else {
-            continue;
-        };
-        let texts = texts.iter().filter_map(|t| match t {
-            Logic::String(t) => Some(&**t),
-            _ => None,
-        });
-        options = options.na_strings_in(&**column, texts);
-    }
-    if a.is_written("na_quoted") {
-        options = options.na_quoted(a.flag("na_quoted"));
-    }
-    options = options.keep_text_in(a.strings_given("keep_text_in").unwrap_or_default());
-    if let Some(z) = a.string("time_zone") {
-        options = options.time_zone(z);
-    }
-    options
+    let descriptor = a.string("descriptor").map(expanded);
+    let (table, notes) = tables::read_cells(&expanded(path(a)), descriptor.as_deref(), a)?;
+    Ok((Value::Table(table), notes))
 }
 
 /// The path of the file `file`, which takes the cells of the table `x`.

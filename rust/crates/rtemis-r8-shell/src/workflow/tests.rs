@@ -1,5 +1,6 @@
 use super::*;
 use crate::Transcript;
+use crate::call::of_r8;
 use rtemis_r8::ir::FileCall;
 
 /// The form in one line: a name as itself with what it names, a constant by its text, and a
@@ -50,6 +51,16 @@ fn shown(f: &Form<Constant<'_>>) -> String {
             Some(Literal::Character(t)) => format!("{t:?}"),
             Some(Literal::Integer(i)) => format!("{i}L"),
             Some(Literal::Double(x)) => format!("{x:?}"),
+            Some(Literal::List(items)) => {
+                let string = |l: &Literal| match l {
+                    Literal::Character(t) => format!("{t:?}"),
+                    other => format!("{other:?}"),
+                };
+                format!(
+                    "[{}]",
+                    items.iter().map(string).collect::<Vec<_>>().join(", ")
+                )
+            }
             other => format!("{other:?}"),
         },
         Form::Constant(ConstantSpec::Null) => "nothing".to_string(),
@@ -57,6 +68,15 @@ fn shown(f: &Form<Constant<'_>>) -> String {
             Ok(r) => format!("rule {}", rtemis_r8::rules::text::text(&r.invariant)),
             Err(_) => "rule refused".to_string(),
         },
+        Form::Constant(ConstantSpec::Calc(c)) => match c {
+            Ok(c) => format!("calc {}", rtemis_r8::rules::text::text(&c.expr)),
+            Err(_) => "calc refused".to_string(),
+        },
+        Form::Constant(ConstantSpec::Each(e)) => match e {
+            Ok(e) => rtemis_r8::rules::text::text(e),
+            Err(_) => "each refused".to_string(),
+        },
+        Form::Constant(ConstantSpec::Unheld(why)) => format!("{why:?}"),
         Form::Other(other) => format!("{other:?}"),
         other => panic!("{other:?}"),
     }
@@ -116,7 +136,16 @@ fn a_name_is_what_it_names() {
         ("f(ref.size)", "f<Nothing>(ref.size)"),
         ("cutoff(1)", "cutoff<Object>(1L)"),
         ("system(\"ls\")", "system<System>(\"ls\")"),
-        ("ref |> read_table()", "read_table<HostFunction>(ref)"),
+        ("ref |> read_table()", "read_table<R8::read_table>(ref)"),
+        (
+            "ref |> R8::read_table()",
+            "R8::read_table<R8::read_table>(ref)",
+        ),
+        ("ref |> inspect()", "inspect<HostFunction>(ref)"),
+        (
+            "write_table(ref, \"a.csv\")",
+            "write_table<HostFunction>(ref, \"a.csv\")",
+        ),
         ("lab::clean(ref)", "lab::clean<lab::clean>(ref)"),
     ] {
         assert_eq!(lines(step), [format!("result: {want}")], "{step}");
@@ -248,7 +277,7 @@ fn a_refusal_stands_at_its_part() {
             "ref |> program(\"a\", [\"-c\", other], stdout = output_file(\"a\"))",
             "other",
         ),
-        ("ref: File", "File", "ref |> read_table()", "read_table"),
+        ("ref: File", "File", "ref |> inspect()", "inspect"),
         (
             "ref: File",
             "File",
@@ -270,8 +299,8 @@ fn a_refusal_stands_at_its_part() {
         (
             "ref: File",
             "File",
-            "a = sort(ref)\nref |> program(\"b\", stdout = output_file(\"a\"))",
-            "sort",
+            "a = write(ref, \"b\")\nref |> program(\"b\", stdout = output_file(\"a\"))",
+            "write",
         ),
     ] {
         let text = format!("workflow w({params}) -> {result} {{\n{steps}\n}}");
@@ -369,4 +398,176 @@ fn a_line_for_a_terminal_names_a_file_by_its_whole_path() {
         panic!("a string");
     };
     assert_eq!(*line, *format!("sort -u '{p}' < '{p}' > a.txt"));
+}
+
+/// Each argument of a function of tables is read as its parameter takes it: a bare name is a
+/// column in a condition, a calculation, and a list of columns, also where a parameter of the
+/// workflow has the name, and one name is the list of it.
+#[test]
+fn an_argument_of_a_function_of_tables_is_read_as_its_parameter_takes_it() {
+    let each = r#"each(base_type = "double")"#;
+    for (step, want) in [
+        ("t |> filter(n > 18)", "filter<R8::filter>(t, rule n > 18)"),
+        (
+            "filter(rule = rule { age > 18 && site == \"a\" }, x = t)",
+            r#"filter<R8::filter>(rule = rule age > 18 && site == "a", x = t)"#,
+        ),
+        ("filter(t, age > @n)", "filter<R8::filter>(t, Reads(\"n\"))"),
+        (
+            "filter(t, age > @cutoff)",
+            "filter<R8::filter>(t, rule refused)",
+        ),
+        (
+            "t |> summarize({mean_n: mean(n), n: n()}, by = site)",
+            r#"summarize<R8::summarize>(t, ~[mean_n = calc mean(n), n = calc n()], by = ["site"])"#,
+        ),
+        (
+            "t |> set({b: a + 1}, of = {b: a})",
+            r#"set<R8::set>(t, ~[b = calc a + 1], of = ~[b = "a"])"#,
+        ),
+        (
+            "t |> sort([age, \"site\"], descending = age)",
+            r#"sort<R8::sort>(t, ["age", "site"], descending = ["age"])"#,
+        ),
+        (
+            "join(t, u, by = \"id\")",
+            r#"join<R8::join>(t, u, by = ["id"])"#,
+        ),
+        (
+            "t |> rename(\"a\", \"b\")",
+            r#"rename<R8::rename>(t, ["a"], ["b"])"#,
+        ),
+        (
+            "ref |> read_table(columns = [id, age], filter = age > 1)",
+            r#"read_table<R8::read_table>(ref, columns = ["id", "age"], filter = rule age > 1)"#,
+        ),
+    ] {
+        assert_eq!(lines(step), [format!("result: {want}")], "{step}");
+    }
+    let of = |verb: &str| {
+        format!(
+            "Generic {{ trait_name: {:?}, method: {verb:?} }}",
+            of_r8(verb)
+        )
+    };
+    for (step, verb, want) in [
+        (
+            "t |> select([id, age])",
+            "select",
+            r#"["id", "age"]"#.to_string(),
+        ),
+        ("t |> drop(id)", "drop", r#"["id"]"#.to_string()),
+        (&*format!("t |> select({each})"), "select", each.to_string()),
+        (
+            &*format!("t |> select([id, {each}])"),
+            "select",
+            format!(r#"~[["id"], {each}]"#),
+        ),
+        ("t |> select(@n)", "select", "Reads(\"n\")".to_string()),
+    ] {
+        let want = format!("result: {verb}<{}>(t, {want})", of(verb));
+        assert_eq!(lines(step), [want], "{step}");
+    }
+}
+
+/// A workflow takes steps of tables beside its programs, and `read_table()` reads the file that
+/// a program writes.
+#[test]
+fn a_workflow_of_tables_is_declared() {
+    let text = "workflow summary_of(reads: File, visits: File(format = \"csv\")) -> File {\n\
+                counts = program(\"count_reads\", [reads], stdout = output_file(\"counts.csv\"))\n\
+                labs = read_table(counts)\n\
+                people = read_table(visits, descriptor = false)\n\
+                adults = filter(people, age >= 18)\n\
+                joined = join(adults, labs, by = \"id\")\n\
+                sites = summarize(joined, {mean_n: mean(n)}, by = \"site\")\n\
+                kept = select(sites, [site, each(base_type = \"double\")])\n\
+                program(\"report\", [reads], stdout = output_file(\"sites.txt\"))\n}";
+    let made = declared(text, &Session::new()).unwrap_or_else(|e| panic!("{e:?}"));
+    let steps = &made.workflow.held.def().steps;
+    assert_eq!(steps.len(), 8);
+}
+
+/// A refusal of an argument of a function of tables stands at the argument, whether the core
+/// or the reader of the step gives it.
+#[test]
+fn a_refusal_of_a_step_of_tables_stands_at_its_argument() {
+    let mut session = Session::new();
+    let ran = session.run("cutoff = 10\n", &mut Transcript::default());
+    ran.unwrap_or_else(|f| panic!("{}", f.error.headline));
+    let mut wrong = Vec::new();
+    for (step, at, says) in [
+        (
+            "read_table(\"a.csv\")",
+            "\"a.csv\"",
+            "`data: File = File(\"a.csv\")`",
+        ),
+        (
+            "read_table(path)",
+            "path",
+            "declare the parameter as `path: File`",
+        ),
+        ("read_table(n)", "n", "`file` of `read_table()`"),
+        (
+            "read_table(ref, descriptor = \"a.r8h\")",
+            "\"a.r8h\"",
+            "must be `true` or `false`",
+        ),
+        ("read_table(ref, colums = id)", "id", "`colums`"),
+        (
+            "read_table(ref, limits = 2)",
+            "2",
+            "`limits` must be left out",
+        ),
+        ("t |> filter(age > @n)", "age > @n", "reads `n`"),
+        (
+            "t |> filter(age > @cutoff)",
+            "age > @cutoff",
+            "a value of the session",
+        ),
+        (
+            "t |> filter([a, b])",
+            "[a, b]",
+            "a condition on the columns",
+        ),
+        ("t |> filter(\"a\")", "\"a\"", "`\"a\"`"),
+        ("t |> filter(all(crp > 0))", "all(crp > 0)", "a list"),
+        ("t |> summarize({m: nothing})", "nothing", "a calculation"),
+        (
+            "t |> summarize(mean(crp))",
+            "mean(crp)",
+            "names and calculations",
+        ),
+        ("t |> select([id, 1])", "1", "a name of a column"),
+        ("t |> select(Sepal.Length)", "Sepal.Length", "backticks"),
+        ("t |> select(each(@n))", "each(@n)", "reads `n`"),
+        ("t |> set({a: 1}, convert_zones = true)", "true", "left out"),
+        ("ref |> filter(age > 1)", "ref", "`x` of `filter()`"),
+        (
+            "other |> filter(age > 1)",
+            "other",
+            "a name that the workflow lacks",
+        ),
+        (
+            "t |> filter(age > 1) |> sort(age)",
+            "filter(age > 1)",
+            "a call of `filter()`",
+        ),
+    ] {
+        let text = format!(
+            "workflow w(ref: File, path: string, n: integer) -> File {{\n\
+             t = read_table(ref)\nu = {step}\n\
+             program(\"a\", [ref], stdout = output_file(\"a\"))\n}}"
+        );
+        match declared(&text, &session) {
+            Ok(_) => wrong.push(format!("{step} is declared")),
+            Err((marked, headline)) => {
+                println!("{marked}: {headline}");
+                if marked != at || !headline.contains(says) {
+                    wrong.push(format!("{step}\n  at {marked}\n  {headline}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

@@ -364,6 +364,7 @@ fn a_null_is_a_constant_of_an_option() {
     let mut c = Constants {
         lookup: &both(),
         observed: Observed::R,
+        params: &[],
         faults: Vec::new(),
         conversions: Conversions::default(),
     };

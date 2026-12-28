@@ -735,6 +735,41 @@ fn a_step_with_two_sides_is_refused_by_the_condition_of_its_reader() {
     );
 }
 
+/// `file` of `read_table()` takes a file as a value beside its path, and no folder, no file
+/// that can be missing, and no other parameter does.
+#[test]
+fn a_read_of_a_table_takes_a_file() {
+    let read = |ty: &str, param: &str| {
+        let mut args = vec![("file", source("a"))];
+        match param {
+            "file" => {}
+            _ => {
+                args = vec![
+                    ("file", constant("character", "\"a.csv\"")),
+                    (param, source("a")),
+                ]
+            }
+        }
+        let args: Vec<_> = args.iter().map(|(n, v)| (*n, &**v)).collect();
+        let read = calls("function", "R8::read_table", &args);
+        found(&format!("[{}, {}]", step("a", &asks(ty)), step("b", &read)))
+    };
+    let file = r#"{"kind": "file"}"#;
+    assert_eq!(read(file, "file"), []);
+    assert_eq!(read(r#"{"kind": "file", "format": "csv"}"#, "file"), []);
+    assert_eq!(read(TEXT, "file"), []);
+    for (ty, param) in [
+        (r#"{"kind": "directory"}"#, "file"),
+        (r#"{"kind": "option", "inner": {"kind": "file"}}"#, "file"),
+        (NUMBER, "file"),
+        (file, "delimiter"),
+    ] {
+        let all = read(ty, param);
+        assert_eq!(all.len(), 1, "{ty} {param}: {all:?}");
+        assert_eq!(all[0].0, "workflow_type_mismatch");
+    }
+}
+
 /// A name after a parameter or a step is a field of its value, wherever a step
 /// reads one.
 #[test]

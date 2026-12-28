@@ -12,6 +12,7 @@ mod call;
 mod line;
 #[cfg(all(unix, feature = "program"))]
 mod run;
+mod tables;
 
 use std::cell::OnceCell;
 use std::path::Path;
@@ -27,7 +28,8 @@ use rtemis_r8::ir::build::{
 };
 use rtemis_r8::ir::type_text::{self, TypeFault};
 use rtemis_r8::ir::{
-    DeclError, FieldType, Literal, LiteralRef, Logic, Operator, Param, RuleDef, declaration_refusal,
+    DeclError, FieldType, Literal, LiteralRef, Logic, Operator, Param, ParamDef, RuleDef,
+    declaration_refusal,
 };
 use rtemis_r8::layout::declaration::default_line;
 use rtemis_r8::name::{Name, QualifiedName};
@@ -614,13 +616,7 @@ impl<'a> Walk<'a, '_> {
         Ok(match v.kind() {
             ValueKind::Expression(e) => self.expression(e)?,
             ValueKind::Rule(e) => {
-                Form::Constant(ConstantSpec::Rule(self.logic(e)?.map(|l| RuleDef {
-                    id: None,
-                    invariant: l,
-                    when: None,
-                    description: None,
-                    inherited_from: None,
-                })))
+                Form::Constant(ConstantSpec::Rule(self.logic(e)?.map(tables::rule)))
             }
             ValueKind::Call(c) => self.call(c, None)?,
             ValueKind::List(items) => {
@@ -670,7 +666,13 @@ impl<'a> Walk<'a, '_> {
     fn call(&self, c: &Call, piped: Option<GivenArgument<Constant<'a>>>) -> Read<'a> {
         let found = self.callee(c);
         let of = |a: &Argument| self.given(a.name().map(|n| n.name().to_string()), a.value());
-        let mut args: Vec<_> = c.arguments().iter().map(of).collect::<Result<_, _>>()?;
+        let is_of_r8 = |q: &QualifiedName| q.namespace.as_str() == "R8";
+        let mut args: Vec<_> = match &found {
+            Found::Function(q) | Found::Generic { trait_name: q, .. } if is_of_r8(q) => {
+                self.arguments_of_table(c.name().name(), c.arguments(), piped.is_some())?
+            }
+            _ => c.arguments().iter().map(of).collect::<Result<_, _>>()?,
+        };
         if let Some(mut piped) = piped {
             if found == Found::Program {
                 piped.name = Some("stdin".to_string());
@@ -704,7 +706,7 @@ impl<'a> Walk<'a, '_> {
             OUTPUT_DIRECTORY => Found::OutputDirectory,
             "question" => Found::Question,
             "system" => Found::System,
-            _ if FUNCTIONS.contains(&name) => Found::HostFunction,
+            _ if FUNCTIONS.contains(&name) => tables::found(name, self.session),
             _ => match self.session.get(name) {
                 Some(crate::Value::Workflow(_)) => {
                     let name = QualifiedName::parse(&[NAMESPACE, "::", name].concat());

@@ -62,6 +62,13 @@ pub fn reads_a_value(q: &QualifiedName) -> bool {
     result_rule(q) == ResultRule::Read
 }
 
+/// `(function, parameter) -> whether`: whether the parameter `param` of the function `q` takes
+/// a file as a value beside the path that its type states: `file` of `read_table`, which reads
+/// the file at the value's path.
+pub(crate) fn takes_a_file(q: &str, param: &str) -> bool {
+    q == "R8::read_table" && param == "file"
+}
+
 /// `function -> parameters`: the parameters of R8's own function `q` whose
 /// arguments the body in the host's language reads and checks itself, where
 /// the host has forms of a value that its type states in one form, such as a

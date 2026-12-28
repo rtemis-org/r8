@@ -12,7 +12,7 @@ use rtemis_r8::table::owned::{Aggregate, ArrayValue, Assignment, Settings, Table
 use rtemis_r8_lang::{Call, ParsedExpr, SourceSpan, Value as Written, ValueKind};
 use rtemis_r8_parser::{ParsedExprKind, is_expression_function};
 
-use crate::calculation::{are_values, bare_names, calculated, is_summary, needless_mark};
+use crate::calculation::{are_values, bare_names, calculated, needless_mark};
 use crate::call::{Arguments, MAP};
 use crate::complete::bare;
 use crate::habits::habit;
@@ -20,6 +20,7 @@ use crate::refusal::{self as refuse, Refusal};
 use crate::session::{Run, Session};
 use crate::tables;
 use crate::value::Value;
+use rtemis_r8_run::tables::{TableArguments, is_summary};
 
 /// A call of `map()` or `filter()` over an array.
 struct Step<'a> {
@@ -207,7 +208,7 @@ impl Session {
 
     /// The table of the function `f` of `a` for each column of its table `x`.
     pub(crate) fn map_columns(&self, a: &Arguments, run: &mut Run<'_>) -> tables::Made {
-        let Logic::Call { args, .. } = a.condition("f").0 else {
+        let Logic::Call { args, .. } = a.condition("f").expect("declared").0 else {
             unreachable!()
         };
         let Some(Logic::Closure(f)) = args.last() else {

@@ -12,13 +12,15 @@ use rtemis_r8::canonical::{civil_datetime_text, date_text, datetime_text};
 use rtemis_r8::command_line::TerminalLine;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Diagnostic;
-use rtemis_r8::diagnostic::workflow_step::{ProgramEnd, StepCause, StepError};
+use rtemis_r8::diagnostic::workflow_step::{
+    ProgramEnd, StepCause, StepError, step_function_failed,
+};
 use rtemis_r8::hash::SensitiveMode;
-use rtemis_r8::ir::{FieldType, Output, ProgramResult, ProgramStep, WorkflowDef};
+use rtemis_r8::ir::{FieldPath, FieldType, Output, ProgramResult, ProgramStep, WorkflowDef};
 use rtemis_r8::message::pluralize;
 use rtemis_r8::name::Name;
 use rtemis_r8::problem::{Neutral, Syntax};
-use rtemis_r8::table::owned::{OwnedColumn, OwnedView, Settings};
+use rtemis_r8::table::owned::{Error, OwnedColumn, OwnedView, Settings};
 use rtemis_r8::validate::{Options, ValueError, check_argument_access};
 use rtemis_r8::value::workflow_run::{
     ByName, Moment, Names, ProgramChange, RecordedArgument, RecordedResult, RecordedValue,
@@ -109,6 +111,13 @@ pub enum StepFailure {
         /// The programs of the step for a terminal.
         by_hand: Option<Box<TerminalLine>>,
     },
+    /// r8's function of tables that the step calls refused the call.
+    Function {
+        /// The function's name.
+        name: &'static str,
+        /// Its error.
+        error: Error,
+    },
     /// A result is not of its declared type.
     Type(Vec<ValueError>),
     /// The drive does not take a result.
@@ -194,6 +203,9 @@ impl StepFailure {
                 }
                 state => return Diagnostic::condition(state, s),
             },
+            StepFailure::Function { name, error } => {
+                return step_function_failed(step.as_str(), name, error.diagnostic(s));
+            }
             StepFailure::Type(problems) => StepCause::ResultType(problems),
             StepFailure::Record(Refused::Failed(error)) => return error.diagnostic(s),
             StepFailure::Record(Refused::Invalid(problems)) => StepCause::ResultType(problems),
@@ -331,7 +343,6 @@ pub(crate) fn recorded_arguments(
 ) -> Vec<RecordedArgument> {
     let given: Vec<Input<'_>> = call.inputs.iter().map(InputValue::as_input).collect();
     let mut out = Vec::new();
-    let mut seen: Vec<String> = Vec::new();
     for ((input, source), place) in
         (call.inputs.iter().zip(&call.sources)).zip(input_places(&given))
     {
@@ -341,12 +352,25 @@ pub(crate) fn recorded_arguments(
             place: Some(place),
         });
     }
-    for (.., source) in step.sources() {
+    let sources = step.sources().into_iter().map(|(.., source)| source);
+    let others = sources.filter(|s| !call.sources.contains(s));
+    out.extend(recorded_sources(others, values, steps));
+    out
+}
+
+/// `(sources, values, steps) -> arguments`: what the record of a step holds of each value that
+/// `sources` read, once, without a place.
+pub(crate) fn recorded_sources<'s>(
+    sources: impl Iterator<Item = &'s FieldPath>,
+    values: &Values,
+    steps: &HashSet<&str>,
+) -> Vec<RecordedArgument> {
+    let mut out: Vec<RecordedArgument> = Vec::new();
+    for source in sources {
         let name = source.names().join(".");
-        if call.sources.contains(source) || seen.contains(&name) {
+        if out.iter().any(|a| a.name == name) {
             continue;
         }
-        seen.push(name.clone());
         let held = values.read(source);
         // The standard input is a file without a place.
         let value = recorded(&held.given, held.sensitive, source.names(), steps);
@@ -361,7 +385,7 @@ pub(crate) fn recorded_arguments(
 
 /// `(value, whether sensitive, what it was read by, steps) -> (recorded value, hash)`: a text,
 /// a number, a logical, a file, or a directory as a record holds it, with the content hash of
-/// the last two; `None` for any other value.
+/// the last two, and a table by its extent; `None` for any other value.
 pub(crate) fn recorded(
     given: &Given,
     is_sensitive: bool,
@@ -388,6 +412,13 @@ pub(crate) fn recorded(
             let hash = input.digest().to_string();
             return Some((file_value(&input, source, false, steps), Some(hash)));
         }
+        Cell::Table(x) => RecordedValue::Described {
+            kind: format!(
+                "a table of {} and {}",
+                pluralize(x.rows() as u64, "row", "rows"),
+                pluralize(x.columns().len() as u64, "column", "columns")
+            ),
+        },
         _ => return None,
     };
     Some((value, None))

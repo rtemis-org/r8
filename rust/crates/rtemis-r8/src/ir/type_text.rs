@@ -90,6 +90,17 @@ const DATE_TIMES: [&str; 7] = [
     "time",
 ];
 
+/// The names by which other languages and R call a table, in lowercase. A type in r8's text
+/// describes no table.
+const TABLES: [&str; 6] = [
+    "table",
+    "raven",
+    "dataframe",
+    "data_frame",
+    "tibble",
+    "type_table",
+];
+
 /// The refusal of the text of a type.
 #[derive(Debug, Clone, PartialEq)]
 pub enum TypeFault {
@@ -674,6 +685,15 @@ fn unknown(name: &str, at: SourceSpan) -> TypeFault {
         ];
         return must_be(Part::Words("a date with a time"), hint);
     }
+    if TABLES.contains(&&*lower) {
+        let hint = phrase![
+            "write ",
+            code("File"),
+            " for a file that holds the table, and read it in a step with ",
+            code("read_table()")
+        ];
+        return must_be(Part::Words("a table"), hint);
+    }
     let foreign = FOREIGN.iter().find(|(n, _)| *n == lower).map(|(_, r8)| *r8);
     let hint = match foreign.or_else(|| nearest(name, NAMES)) {
         Some(n) => phrase!["write ", code(n)],
@@ -1039,6 +1059,12 @@ mod tests {
                 "timestamp",
                 "a type must be one of r8's types or a declared one, not a date with \
                  a time; write `string`, and read the text with `parse_instant(x)`",
+            ),
+            (
+                "DataFrame",
+                "a type must be one of r8's types or a declared one, not a table; write \
+                 `File` for a file that holds the table, and read it in a step with \
+                 `read_table()`",
             ),
             (
                 "Array",

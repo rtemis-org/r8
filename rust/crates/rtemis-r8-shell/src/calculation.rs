@@ -20,7 +20,8 @@ use crate::complete::bare;
 use crate::refusal::{self as refuse, Refusal};
 use crate::session::{Run, Session};
 use crate::tables::refused;
-use crate::value::{Value, cell, is_scalar};
+use crate::value::{Value, is_scalar};
+use rtemis_r8_run::tables::{self, constant_of_cell, is_summary};
 
 /// `(expression, session, run) -> value`: the value of `e`, an expression of the
 /// text of `run`, which takes the names that `e` reads. The refusals: a name that the
@@ -155,7 +156,7 @@ fn computed(
         return Err(refuse::not_finite(written, x.is_nan(), at));
     }
     let single = match &made {
-        ArrayValue::Single(x) => cell(x, 0),
+        ArrayValue::Single(x) => constant_of_cell(x, 0),
         ArrayValue::Array(_) => None,
     };
     match single {
@@ -226,65 +227,10 @@ pub(crate) fn with_summaries(
     at: SourceSpan,
     left_out: &mut Vec<ItemsMissing>,
 ) -> Result<Logic, Refusal> {
-    let Logic::Call { op, args } = l else {
-        return Ok(l);
-    };
-    let made = args.into_vec().into_iter();
-    let made = made.map(|x| with_summaries(x, written, at, left_out));
-    let l = Logic::Call {
-        op,
-        args: made.collect::<Result<_, _>>()?,
-    };
-    if !is_summary(op) || !has(&l, &|x| matches!(x, Logic::Array(_))) {
-        return Ok(l);
-    }
-    // `each()` holds the names of columns in an array.
-    let of_columns = |x: &Logic| {
-        matches!(
-            x,
-            Logic::Path(_)
-                | Logic::Call {
-                    op: Operator::Each,
-                    ..
-                }
-        )
-    };
-    if has(&l, &of_columns) {
-        return Ok(l);
-    }
-    let made = computed(&l, &[], written, at, left_out)?;
-    Ok(made.constant().map_or(l, |x| x.into_owned()))
-}
-
-/// Whether `op` summarizes the cells of a column.
-pub(crate) fn is_summary(op: Operator) -> bool {
-    use Operator as O;
-    matches!(
-        op,
-        O::Sum
-            | O::Mean
-            | O::Median
-            | O::Sd
-            | O::Variance
-            | O::Quantile
-            | O::NDistinct
-            | O::NaCount
-            | O::First
-            | O::Last
-            | O::Min
-            | O::Max
-            | O::Cor
-    )
-}
-
-/// Whether a part of `l` passes `test`.
-fn has(l: &Logic, test: &dyn Fn(&Logic) -> bool) -> bool {
-    test(l)
-        || match l {
-            Logic::Call { args, .. } => args.iter().any(|x| has(x, test)),
-            Logic::Closure(c) => has(c.body(), test),
-            _ => false,
-        }
+    tables::with_summaries(l, &mut |l| {
+        let made = computed(l, &[], written, at, left_out)?;
+        Ok(made.constant().map(Cow::into_owned))
+    })
 }
 
 /// `value -> value of a calculation`: a value that has a type, which a calculation reads by

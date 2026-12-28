@@ -33,6 +33,7 @@ use rtemis_r8_lang::{
     Call, Correction, SourceSpan, Statement, Value as Written, ValueKind, corrected,
 };
 use rtemis_r8_parser::{ParsedExpr, ParsedExprKind};
+use rtemis_r8_run::tables::{Entries, TableArguments};
 
 use crate::arrays::{arguments_of, expression_of, function_written};
 use crate::calculation::{bare_names, over_rows, with_names, with_summaries};
@@ -331,7 +332,7 @@ static OF_DISTRIBUTION: LazyLock<[ParamDef; 2]> = LazyLock::new(|| {
 });
 
 /// The qualified name of r8's function `function`.
-fn of_r8(function: &str) -> QualifiedName {
+pub(crate) fn of_r8(function: &str) -> QualifiedName {
     QualifiedName::parse(&format!("R8::{function}")).expect("a name")
 }
 
@@ -386,88 +387,38 @@ impl Arguments {
         let found = self.given.iter().find(|(n, ..)| n == name);
         found.map(|(_, _, at)| *at).filter(|at| *at != self.at)
     }
+}
 
-    /// Whether the call writes the argument `name`, whose value is the default
-    /// otherwise.
-    pub fn is_written(&self, name: &str) -> bool {
-        self.place(name).is_some()
-    }
-
-    /// Whether the parameter `name` is `true`.
-    pub fn flag(&self, name: &str) -> bool {
-        matches!(self.get(name), Some(Given::Literal(Literal::Logical(true))))
-    }
-
-    /// The logical of the parameter `name`; `None` where the call leaves it out.
-    pub fn logical(&self, name: &str) -> Option<bool> {
-        match self.get(name) {
-            Some(Given::Literal(Literal::Logical(b))) => Some(*b),
-            _ => None,
-        }
-    }
-
-    /// The table of the parameter `name`, which the call has checked.
-    pub fn table(&self, name: &str) -> &Table {
+impl TableArguments for Arguments {
+    fn table(&self, name: &str) -> &Table {
         match self.get(name) {
             Some(Given::Value(Value::Table(t))) => t,
             other => unreachable!("`{name}` is a table, not {other:?}"),
         }
     }
 
-    /// The condition of the parameter `name`, and its text in the call.
-    pub fn condition(&self, name: &str) -> (&Logic, Option<&str>) {
-        let given = self.condition_given(name);
-        given.unwrap_or_else(|| unreachable!("`{name}` is a condition"))
+    fn is_written(&self, name: &str) -> bool {
+        self.place(name).is_some()
     }
 
-    /// The condition of the parameter `name`, and its text in the call; `None` where the
-    /// call leaves it out.
-    pub fn condition_given(&self, name: &str) -> Option<(&Logic, Option<&str>)> {
+    fn literal(&self, name: &str) -> Option<&Literal> {
+        match self.get(name) {
+            Some(Given::Literal(l)) => Some(l),
+            _ => None,
+        }
+    }
+
+    fn condition(&self, name: &str) -> Option<(&Logic, Option<&str>)> {
         match self.get(name) {
             Some(Given::Condition(l, text)) => Some((l, text.as_deref())),
             _ => None,
         }
     }
 
-    /// The entries of the parameter `name`, none where the call leaves it out.
-    pub fn entries(&self, name: &str) -> &[(Option<Box<str>>, Logic)] {
+    fn entries(&self, name: &str) -> &Entries {
         match self.get(name) {
             Some(Given::Entries(items)) => items,
             _ => &[],
-        }
-    }
-
-    /// The strings of the parameter `name`, none where the call leaves it out.
-    pub fn strings(&self, name: &str) -> Vec<&str> {
-        self.strings_given(name).unwrap_or_default()
-    }
-
-    /// The strings of the parameter `name`; `None` where the call leaves it out.
-    pub fn strings_given(&self, name: &str) -> Option<Vec<&str>> {
-        let Some(Given::Literal(Literal::List(items))) = self.get(name) else {
-            return None;
-        };
-        let texts = items.iter().filter_map(|l| match l {
-            Literal::Character(s) => Some(&**s),
-            _ => None,
-        });
-        Some(texts.collect())
-    }
-
-    /// The string of the parameter `name`; `None` where the call leaves it out.
-    pub fn string(&self, name: &str) -> Option<&str> {
-        match self.get(name) {
-            Some(Given::Literal(Literal::Character(s))) => Some(s),
-            _ => None,
-        }
-    }
-
-    /// The whole number of the parameter `name`, which its type has checked.
-    pub fn integer(&self, name: &str) -> Option<i64> {
-        match self.get(name) {
-            Some(Given::Literal(Literal::Integer(i))) => Some(i64::from(*i)),
-            Some(Given::Literal(Literal::Double(x))) => Some(x.get() as i64),
-            _ => None,
         }
     }
 }

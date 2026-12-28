@@ -12,14 +12,14 @@ use super::body::{
     Body, ReadAction, ReadArgument, ReadBranch, ReadStep, ReadValue, Target, callee_target,
     read_body,
 };
-use super::body_fault::{BodyFault as Fault, ConstantFault, NoSource, Place, Requires};
+use super::body_fault::{BodyFault as Fault, ConstantFault, NoSource, PathOfFile, Place, Requires};
 use super::function::{BodySpec, FunctionSpec, NamespaceSpec, check_function};
 use super::method::return_type;
 use super::params::{
     ConstantKind, Observed, ParamSpec, ParamsOf, TextSpec, TypeSpec, Unheld, check_params,
     constant_value, mixed_kinds, params_within,
 };
-use super::{BuildError, character, vec};
+use super::{BuildError, character, vec, with_na};
 use crate::access::{Access, infer_column_type};
 use crate::diagnostic::Received;
 use crate::diagnostic::conversions::{Conversions, Named, Subject};
@@ -33,6 +33,7 @@ use crate::ir::{
 use crate::metadata::ColumnKind;
 use crate::name::QualifiedName;
 use crate::problem::Segment;
+use crate::registry::takes_a_file;
 use crate::rules::TypeLookup;
 
 /// A constant of a workflow's body, as the host read it; `V` is the host's
@@ -211,14 +212,16 @@ pub fn workflow<'a, V: Access<'a>>(
     let mut c = Constants {
         lookup,
         observed,
+        params: &built.params,
         faults: Vec::new(),
         conversions: Conversions::default(),
     };
     let steps = (read.into_iter().enumerate())
         .filter_map(|(i, s)| c.step(i, s))
         .collect();
-    if !c.faults.is_empty() {
-        return Err(c.faults);
+    let (faults, conversions) = (c.faults, c.conversions);
+    if !faults.is_empty() {
+        return Err(faults);
     }
     let TextSpec::Text(description) = spec.description else {
         unreachable!("the check of the call refuses another description")
@@ -234,7 +237,7 @@ pub fn workflow<'a, V: Access<'a>>(
             steps,
             reached: Vec::new(),
         },
-        conversions: c.conversions,
+        conversions,
     })
 }
 
@@ -297,6 +300,8 @@ fn column_names(ty: FieldType) -> FieldType {
 struct Constants<'l> {
     lookup: &'l dyn TypeLookup,
     observed: Observed,
+    /// The parameters of the workflow.
+    params: &'l [ParamDef],
     faults: Vec<DeclError>,
     conversions: Conversions,
 }
@@ -449,6 +454,10 @@ impl Constants<'_> {
         let mut out = Vec::with_capacity(n);
         for (j, (name, a)) in args.into_iter().enumerate() {
             let path = format!("{path}/args/{j}/value");
+            if let Some(fault) = self.path_of_file(at, &t.function, &name, &a) {
+                self.push(&path, fault);
+                continue;
+            }
             let read = match a {
                 ReadArgument::Source(p) => Some(Argument::Source(p)),
                 ReadArgument::Function(q) => Some(Argument::Function(q)),
@@ -471,6 +480,62 @@ impl Constants<'_> {
             out.extend(read.map(|a| (name, a)));
         }
         (out.len() == n).then_some(out)
+    }
+
+    /// The refusal of a path for a file that a step of r8 reads. A step there reads the files
+    /// alone that the workflow takes and its programs write, whose contents a run knows. `true`
+    /// and `false` for the file's descriptor state no path.
+    fn path_of_file<'a, V: Access<'a>>(
+        &self,
+        at: &Place,
+        function: &str,
+        param: &str,
+        a: &ReadArgument<'_, ConstantSpec<V>>,
+    ) -> Option<Fault> {
+        if self.observed != Observed::R8 || !takes_a_file(function, "file") {
+            return None;
+        }
+        let (at, function, param) = (at.clone(), function.to_string(), param.to_string());
+        let text = match a {
+            ReadArgument::Constant(ConstantSpec::Value { value, .. }) => value.character().ok(),
+            _ => None,
+        };
+        match (&*param, a, text) {
+            ("file", _, Some(path)) => {
+                let is_free = |n: &&str| self.params.iter().all(|p| p.name() != *n);
+                let free = ["data", "file"].into_iter().find(is_free);
+                let path = PathOfFile::Constant {
+                    path: path.into_owned(),
+                    free: free.unwrap_or("table_file"),
+                };
+                Some(Fault::PathOfFile {
+                    at,
+                    function,
+                    param,
+                    path,
+                })
+            }
+            ("file", ReadArgument::Source(p), _) => {
+                let is_text = |q: &ParamDef| {
+                    q.name() == p.first() && matches!(q.ty(), Some(FieldType::Character(_)))
+                };
+                let is_param = p.names().len() == 1 && self.params.iter().any(is_text);
+                is_param.then(|| Fault::PathOfFile {
+                    at,
+                    function,
+                    param,
+                    path: PathOfFile::Param(p.first().to_string()),
+                })
+            }
+            ("descriptor", _, Some(_)) => Some(Fault::Kind {
+                at,
+                function,
+                param,
+                takes: Requires::Words("`true` or `false`"),
+                given: "a path in double quotes",
+            }),
+            _ => None,
+        }
     }
 
     /// The constant that the argument `a`, no source and no function, gives.
@@ -548,6 +613,8 @@ impl Constants<'_> {
                         Some(ty) if of.names_columns => Some(column_names(ty)),
                         ty => ty,
                     })
+                    // `missing` of r8 states no kind, and is R's `NA`, a logical.
+                    .or_else(|| value.is_absent().then(|| with_na(FieldType::Logical, true)))
                 {
                     return self.value(of, *value, ty, path);
                 } else {

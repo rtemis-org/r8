@@ -256,7 +256,7 @@ pub enum Found {
     Plain(Vec<(String, Option<String>)>),
     /// An object that is none of these.
     Object,
-    /// A function of the host's own that no step can call, such as `read_table()` of r8.
+    /// A function of the host's own that no step can call, such as `inspect()` of r8.
     HostFunction,
     /// A value of an interactive session, in a host whose workflows read none. A host's
     /// mark can stand before the name, `@cutoff`.

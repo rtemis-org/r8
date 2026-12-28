@@ -524,6 +524,8 @@ choice! {
         Aborted,
         /// A condition left the step out.
         Skipped,
+        /// The step calls a function whose value no step that ran reads.
+        NotComputed,
     }
 }
 
@@ -778,8 +780,8 @@ structure! {
         started: Option<Moment>,
         /// When the step ended.
         ended: Option<Moment>,
-        /// The time from the start of the first program to the end of the last process, in
-        /// seconds.
+        /// The time from the start of the first program to the end of the last process, or that
+        /// of the call of a function, in seconds.
         elapsed: Option<f64> = with_na(seconds(), true),
         /// The programs, in the order of the pipe.
         programs: Vec<ProgramRecord>,
@@ -813,6 +815,7 @@ impl StepRecord {
                 programs: self.changed_programs.iter().map(|p| &*p.name).collect(),
             }),
             (StepStatus::Skipped, _) => Some(StepEnd::Skipped),
+            (StepStatus::NotComputed, _) => Some(StepEnd::NotComputed),
             _ => None,
         }
     }

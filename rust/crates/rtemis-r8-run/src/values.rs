@@ -1,5 +1,6 @@
 //! The values that the steps of a workflow read, as a run learns them.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use rtemis_r8::access::Access;
@@ -17,6 +18,7 @@ use rtemis_r8::rules::{self, Computed, ComputedError, EvalError, Scalar, Shown, 
 use rtemis_r8::table::owned::{NamedViews, OwnedView};
 use rtemis_r8::value::Cell;
 
+use crate::calls::action_reads;
 use crate::inputs::Input;
 
 /// The value of a parameter or of a step.
@@ -134,6 +136,15 @@ impl Held {
         }
     }
 
+    /// The value of a step that gives it later, whose type its declaration does not state.
+    pub fn undecided() -> Held {
+        Held {
+            given: Given::Later,
+            ty: None,
+            sensitive: false,
+        }
+    }
+
     /// The value that a step of programs gives once it has run.
     pub fn later(step: &ProgramStep) -> Held {
         Held::result(step, Given::Later)
@@ -199,6 +210,22 @@ impl Values {
     pub fn set(&mut self, name: &Name, held: Held) {
         let found = self.0.iter_mut().find(|(n, _)| n == name);
         found.expect("a step of the plan").1 = held;
+    }
+
+    /// The value of the last step.
+    pub fn last(&self) -> Option<&Given> {
+        self.0.last().map(|(_, held)| &held.given)
+    }
+
+    /// `(value of a step, declarations) -> names`: the parameters and the steps that `value`
+    /// reads before it has its value: those of the programs that it starts, and the step whose
+    /// value it takes. A function reads its own once it is called.
+    pub fn reads_now(&self, value: &StepValue, lookup: &dyn TypeLookup) -> HashSet<String> {
+        match self.side(value, lookup) {
+            Ok(Side::Earlier(path)) => HashSet::from([path.first().to_string()]),
+            Ok(Side::Action(action @ Action::Program(_))) => action_reads(action),
+            _ => HashSet::new(),
+        }
     }
 
     /// `path -> value`: the value of a parameter, of a step before, or of a field of one.

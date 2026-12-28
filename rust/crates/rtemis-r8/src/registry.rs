@@ -32,8 +32,8 @@ use crate::rules::{DocumentSet, TypeLookup};
 
 mod base;
 
-pub(crate) use base::result_rule;
 pub use base::{is_host_body, read_by_body, reads_a_value};
+pub(crate) use base::{result_rule, takes_a_file};
 
 /// Who owns a namespace.
 #[derive(Debug, Clone, PartialEq, Eq)]
