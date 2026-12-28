@@ -901,7 +901,7 @@ impl DeclErrorKind {
                 "parameter `{param}` names columns of `{target}`, and is of a string or a vector of strings"
             ),
             K::ColumnsOfTarget { param, target } => format!(
-                "`{target}`, whose columns parameter `{param}` names, is an earlier parameter of a table type or of `dyn(R8::Table)`"
+                "`{target}`, whose columns parameter `{param}` names, is an earlier parameter of a table type or of `dyn(R8::Table)`, or an earlier dispatched one without a type"
             ),
             K::ParamName { name } => format!("`{name}` is not a syntactic R name"),
             K::ParamNameResult => {
