@@ -6,6 +6,8 @@
 
 use std::borrow::Cow;
 
+use crate::metadata::ColumnKind;
+
 /// The kind of value that a read expects: a type without its parameters, or
 /// a part of a type's form, such as a key of a map or a level of a factor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +46,8 @@ pub enum ValueKind {
     SemiStructured,
     /// A vector.
     Vec,
+    /// A vector of the cells of a column of this kind.
+    Column(ColumnKind),
     /// A list without names.
     UnnamedList,
     /// A list with names: R's form of a map whose values are not scalars.
@@ -140,6 +144,7 @@ impl ValueKind {
             ValueKind::Raw => "bytes",
             ValueKind::SemiStructured => "a free-form value",
             ValueKind::Vec => "a vector",
+            ValueKind::Column(kind) => return Cow::Owned(format!("{} vector", kind.noun())),
             ValueKind::UnnamedList => "a list without names",
             ValueKind::NamedList => "a list with names",
             ValueKind::Map { .. } => "a map",
@@ -218,6 +223,7 @@ fn json_noun(kind: ValueKind) -> Option<Cow<'static, str>> {
         | ValueKind::DenseItems
         | ValueKind::DenseDims(_)
         | ValueKind::Value
+        | ValueKind::Column(_)
         | ValueKind::Cells
         | ValueKind::Extensions => return None,
     }))
@@ -263,7 +269,7 @@ mod tests {
     use super::*;
 
     /// Every kind, with one count of dimensions.
-    const ALL: [ValueKind; 34] = [
+    const ALL: [ValueKind; 35] = [
         ValueKind::Logical,
         ValueKind::Integer,
         ValueKind::Position,
@@ -283,6 +289,7 @@ mod tests {
         ValueKind::Raw,
         ValueKind::SemiStructured,
         ValueKind::Vec,
+        ValueKind::Column(ColumnKind::Character),
         ValueKind::UnnamedList,
         ValueKind::NamedList,
         ValueKind::Map { ordered: false },
@@ -323,6 +330,7 @@ mod tests {
             unnamed(ValueForm::R),
             [
                 ValueKind::SemiStructured,
+                ValueKind::Column(ColumnKind::Character),
                 ValueKind::MapKey,
                 ValueKind::Level,
                 ValueKind::DenseItems,
@@ -340,6 +348,7 @@ mod tests {
                 ValueKind::ZoneAttribute,
                 ValueKind::Atomic,
                 ValueKind::SemiStructured,
+                ValueKind::Column(ColumnKind::Character),
                 ValueKind::UnnamedList,
                 ValueKind::NamedList,
                 ValueKind::MapKey,
@@ -358,6 +367,7 @@ mod tests {
                 ValueKind::Position,
                 ValueKind::ZoneAttribute,
                 ValueKind::Atomic,
+                ValueKind::Column(ColumnKind::Character),
                 ValueKind::UnnamedList,
                 ValueKind::NamedList,
                 ValueKind::Factor { ordered: None },
@@ -376,6 +386,17 @@ mod tests {
             ]
         );
         assert!(unnamed(ValueForm::Literal).is_empty());
+    }
+
+    #[test]
+    fn a_column_is_named_by_the_kind_of_its_cells() {
+        let noun = |kind| ValueKind::Column(kind).noun(None).into_owned();
+        assert_eq!(noun(ColumnKind::Character), "a character vector");
+        assert_eq!(noun(ColumnKind::Integer), "an integer vector");
+        assert_eq!(
+            noun(ColumnKind::Factor { ordered: true }),
+            "an ordered factor vector"
+        );
     }
 
     #[test]

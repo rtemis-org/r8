@@ -133,7 +133,11 @@ fn expressions(v: &Value, take: &mut impl FnMut(&ParsedExpr)) {
         ValueKind::Rule(e) => take(e),
         ValueKind::Call(c) => of_call(c, take),
         ValueKind::List(items) => items.iter().for_each(|v| expressions(v, take)),
-        ValueKind::Pipeline { input, calls } => {
+        ValueKind::Pipeline {
+            expression: Some(e),
+            ..
+        } => take(e),
+        ValueKind::Pipeline { input, calls, .. } => {
             expressions(input, take);
             calls.iter().for_each(|c| of_call(c, take));
         }

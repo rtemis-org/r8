@@ -4277,6 +4277,10 @@
                   "properties": {
                     "ir": {
                       "description": "The tree that the text reads to, as the IR holds it (JSONLogic)."
+                    },
+                    "same": {
+                      "type": "string",
+                      "description": "Another text of the same tree, and of the same digest as a rule."
                     }
                   }
                 },
@@ -4291,6 +4295,10 @@
                     "code": {
                       "type": "string",
                       "description": "The code of the refusal."
+                    },
+                    "instead": {
+                      "type": "string",
+                      "description": "A text that reads, written where the case's text is refused."
                     },
                     "at": {
                       "type": "array",

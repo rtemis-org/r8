@@ -167,9 +167,7 @@ impl<'a> Steps<'a> {
                 continue;
             }
             let param = t.params.iter().find(|p| p.name == &**name);
-            // `by` of `map` names columns where `x` is a table.
-            let of_map = (t.is_map() && &**name == "by").then_some("x");
-            let Some(of) = param.and_then(|p| p.columns_of).or(of_map) else {
+            let Some(of) = param.and_then(|p| p.columns_of) else {
                 continue;
             };
             let Some(Argument::Source(table)) = argument_of(c, of) else {

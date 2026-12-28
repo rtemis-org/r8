@@ -145,6 +145,9 @@ fn expected(e: Expected, place: ExprPlace) -> Phrase {
         Expected::OpeningParenthesisAfterTypedFunction => {
             phrase![Part::Token("("), " after the name of a typed function"]
         }
+        Expected::CallAfterPipe => {
+            phrase!["a call after ", Part::Token("|>")]
+        }
         Expected::Operand => "a value, such as a name, a number, or a string".into(),
         _ => "another part of an expression".into(),
     }
@@ -304,6 +307,23 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
         K::IfOperandUnparenthesized { .. } => {
             must(if_operand(), "must have", "parentheses").hint(write("(if a { b } else { c })"))
         }
+        K::OperatorBeforePipe { .. } => must(
+            Part::Token("|>"),
+            "must have",
+            "one value before it, not an operation",
+        )
+        .hint(phrase![
+            "write the operation in parentheses, as in ",
+            Part::Token("(x + 1) |> abs()")
+        ]),
+        K::PipedNameWithoutCall { name } => must(
+            Part::Name(name.to_string()),
+            "must have",
+            phrase![
+                "parentheses after it, as every function after ",
+                Part::Token("|>")
+            ],
+        ),
         K::PrefixPlus => must(Part::Token("+"), "must stand", "between two values")
             .hint(phrase!["write the value without ", Part::Token("+")]),
         K::ComparisonChained {

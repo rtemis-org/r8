@@ -57,7 +57,7 @@ type Target = { file: string; overwrite: boolean; descriptor?: boolean };
 /** What a table asks of its session. */
 export type Asks = {
   columns(table: Table, part: Part): Promise<{ count: number; columns: SummaryColumn[] }>;
-  page(table: Table, rows: Part, columns: Part): Promise<TableDocument>;
+  page(table: Table, rows: Part, columns: Part): Promise<Omit<TableDocument, "output">>;
   make(
     name:
       | "deduplicate"
@@ -118,9 +118,10 @@ export class Table {
    * `count` rows and columns from the first ones, as `drawDocument()` draws them. A page of the
    * result of `filter()` states no count of missing cells (`missing` is `null`) and no plot,
    * which read whole columns. `summarize()` with `na_count` counts the missing cells of the
-   * columns that it names.
+   * columns that it names. A table is no output of the session, so its page has no `output`, and
+   * `drawDocument()` gives it no buttons.
    */
-  page(rows: Part, columns: Part): Promise<TableDocument> {
+  page(rows: Part, columns: Part): Promise<Omit<TableDocument, "output">> {
     return this.#asks.page(this, rows, columns);
   }
 

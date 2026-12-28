@@ -610,6 +610,7 @@ pub(super) fn form_noun(kind: ValueKind) -> Option<Cow<'static, str>> {
         ValueKind::Cells => "a sequence of `bool`, `int`, `float`, `str`, `date`, or `datetime`",
         ValueKind::DenseDims(n) => return Some(dims_noun(n)),
         ValueKind::Position
+        | ValueKind::Column(_)
         | ValueKind::ZoneAttribute
         | ValueKind::Atomic
         | ValueKind::SemiStructured

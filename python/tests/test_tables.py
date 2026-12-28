@@ -221,8 +221,7 @@ def test_an_open_table_takes_other_columns() -> None:
     assert list(x["mean"]) == [1.0, 2.5]
     assert list(x["flag"]) == [True, False]
     assert x["note"][0] == "a"
-    with pytest.raises(NotImplementedError):
-        x["note"][1]
+    assert x["note"][1] is r8.missing
     with pytest.raises(r8.ValidationError, match="`other"):
         make(id=[1, 2], other=[1, "a"])
     with pytest.raises(r8.ValidationError, match="`other`"):

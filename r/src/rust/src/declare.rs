@@ -812,7 +812,8 @@ fn r8_resolve(
 /// A dispatched parameter whose strings name the columns of another
 /// dispatched parameter (`columns_of`), and which received positions, takes
 /// the suggestion of the names at those positions, as a typed parameter's
-/// check gives it.
+/// check gives it; one whose argument reads columns in place of their names is
+/// refused for that (`crate::caller::unquoted_argument()`).
 ///
 /// @param trait_name Character: The trait's qualified name.
 /// @param method Character: The method.
@@ -864,6 +865,10 @@ fn r8_method_missing_refusal(
                     extendr_ffi::VECTOR_ELT(values.get(), j as isize),
                 )
             };
+            let function = tr.to_string();
+            if let Some(d) = crate::caller::unquoted_argument(&function, p.name(), true, x, table) {
+                return Ok(crate::diagnostic::record_r(&d));
+            }
             if let Some(site) = crate::signature::positions_suggestion(p.name(), x, table) {
                 positions.push(site.suggestion(&rtemis_r8::problem::RSyntax));
             }

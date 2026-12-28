@@ -17,7 +17,8 @@ const REFUSED: &[&str] = &[
     "a\n- b",
     "labs |> head",
     "labs |> 5",
-    "set({a: crp |> log()})",
+    "set({a: crp + 1 |> log()})",
+    "abs(crp |> log)",
     "[labs |> head()]",
     "read_table(\"labs.csv\") + 1",
     "filter(labs, by = \"site\", 5)",
@@ -89,7 +90,7 @@ fn an_expression_keeps_its_code_and_takes_the_kind_of_a_statement() {
     }
 }
 
-/// Twelve of the texts have a corrected line, each of which the parser reads; the
+/// Thirteen of the texts have a corrected line, each of which the parser reads; the
 /// other suggestions are in words.
 #[test]
 fn a_corrected_line_reads() {
@@ -99,7 +100,7 @@ fn a_corrected_line_reads() {
             corrected += usize::from(parse(&s.gloss).is_ok());
         }
     }
-    assert_eq!(corrected, 12);
+    assert_eq!(corrected, 13);
 }
 
 /// The edit of a refusal gives the corrected line of its message. That of a rule with
@@ -118,7 +119,7 @@ fn an_edit_gives_the_corrected_line() {
         assert_eq!(record(text).suggestions[0].gloss, c.line);
         edits += 1;
     }
-    assert_eq!(edits, 11);
+    assert_eq!(edits, 12);
     let rule = "adult = rule { age >= 18 }";
     let error = parse(rule).expect_err(rule);
     assert_eq!(error.correction(rule), None);

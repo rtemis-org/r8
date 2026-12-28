@@ -9,7 +9,9 @@ use std::ops::Range;
 use rtemis_r8_lang::{
     Call, ParsedExpr, SourceSpan, Statement, StatementKind, SyntaxErrorKind, Value, ValueKind,
 };
-use rtemis_r8_parser::{Mode, ParseErrorKind, ParsedExprKind, Token, Tokens};
+use rtemis_r8_parser::{
+    Mode, ParseErrorKind, ParsedExprKind, Token, Tokens, is_expression_function,
+};
 
 use crate::call::FUNCTIONS;
 use crate::parameters::{Parameters, ends_value};
@@ -305,7 +307,11 @@ impl<'a> Names<'a> {
                     self.name(n, SourceSpan { start, ..at });
                 } else if (begins || bound_first) && next.is("|>") {
                     self.name(n, at);
-                } else if before.is("|>") && next.is("(") && !FUNCTIONS.contains(&n.as_str()) {
+                } else if before.is("|>")
+                    && next.is("(")
+                    && !FUNCTIONS.contains(&n.as_str())
+                    && !is_expression_function(n)
+                {
                     self.painted.unknown(at);
                 }
             } else if matches!(token, Token::End) {
@@ -324,7 +330,11 @@ impl<'a> Names<'a> {
             ValueKind::Call(c) => self.call(c),
             ValueKind::List(items) => items.iter().for_each(|v| self.value(v, of_session)),
             ValueKind::Record(entries) => entries.iter().for_each(|e| self.value(e.value(), false)),
-            ValueKind::Pipeline { input, calls } => {
+            ValueKind::Pipeline {
+                expression: Some(e),
+                ..
+            } => self.expression(e, of_session),
+            ValueKind::Pipeline { input, calls, .. } => {
                 self.value(input, true);
                 calls.iter().for_each(|c| self.call(c));
             }
@@ -403,6 +413,14 @@ mod tests {
             ),
             ("rule = 1", "Number 1"),
             (
+                "labs |> filter(crp |> log() > 1)",
+                "Function filter; Function log; Number 1",
+            ),
+            (
+                "y = [mean((cutoff + 1) |> sqrt()), 2]",
+                "Function mean; Number 1; Function sqrt; Number 2",
+            ),
+            (
                 "labs |> filter(|v| v > v.v && any(w, .x > v)) |> sort(v)",
                 "Function filter; Parameter v; Parameter v; Parameter v; Function any; \
                  Parameter .x; Parameter v; Function sort",
@@ -429,6 +447,8 @@ mod tests {
             "labs |> set({a: -crp / 2, `b c`: \"\\u{e9}\\n\"}, by = [\"site\"])",
             "a = 1\na |> join(labs, by = [\"k\"])",
             "high = labs |> filter(crp > 1 || all(doses, |dose| dose > @cutoff))",
+            "high = labs |> filter(crp |> log() > 1 && (age |> sqrt()) > @cutoff)",
+            "y = mean(cutoff |> sqrt()) + (cutoff |> abs())",
         ] {
             for (n, _) in line.char_indices().chain([(line.len(), ' ')]) {
                 let parts = shown_at(&line[..n], Some(n));

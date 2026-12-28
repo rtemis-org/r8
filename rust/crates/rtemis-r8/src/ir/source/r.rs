@@ -17,8 +17,8 @@ use std::collections::HashMap;
 use crate::diagnostic::Diagnostic;
 use crate::diagnostic::messages::declaration::{DeclarationsCycle, VariantStructForeign};
 use crate::diagnostic::messages::r_package::{
-    DefaultNotWritable, ExtensionNotWritable, InheritedFieldChanged, MembersNotRenderable,
-    NamespaceNotImported, RuleNotWritable, TableTypeNotWritable,
+    DefaultNotWritable, ExtensionNotWritable, FileTypeNotWritable, InheritedFieldChanged,
+    MembersNotRenderable, NamespaceNotImported, RuleNotWritable, TableTypeNotWritable,
 };
 use crate::ir::{
     CharacterType, ClassSystem, ColumnDef, EnumDef, FieldDef, FieldType, IrDocument, Literal,
@@ -139,6 +139,11 @@ pub enum SourceError {
         /// The table type's qualified name.
         q: String,
     },
+    /// The type of a file or of a directory, which no function of R declares.
+    FileType {
+        /// The type.
+        ty: FieldType,
+    },
     /// Declarations of the file that name each other in a cycle.
     Cycle {
         /// The names of the cycle, its first repeated at its end.
@@ -223,6 +228,10 @@ impl SourceError {
             ),
             SourceError::TableType { q } => {
                 Diagnostic::message(&TableTypeNotWritable { q: q.clone() }, s)
+            }
+            SourceError::FileType { ty } => {
+                let ty = crate::diagnostic::call::type_text(ty, s);
+                Diagnostic::message(&FileTypeNotWritable { ty }, s)
             }
             SourceError::Cycle { path } => {
                 Diagnostic::message(&DeclarationsCycle { path: path.clone() }, s)
@@ -411,6 +420,9 @@ pub fn type_source(t: &FieldType, cx: &SourceContext) -> Result<String, SourceEr
         FieldType::Position => call("type_position", vec![na]),
         FieldType::CivilDatetime => call("type_civil_datetime", vec![na]),
         FieldType::SemiStructured => call("type_semi_structured", vec![]),
+        FieldType::File { .. } | FieldType::Directory { .. } => {
+            return Err(SourceError::FileType { ty: t.clone() });
+        }
         FieldType::Posixct {
             zone,
             round_to_microsecond,
@@ -1791,6 +1803,19 @@ mod tests {
                 q: None,
             };
             assert_eq!(type_source(&ty(t), &cx).as_deref(), Ok(expected));
+        }
+        // No function of R declares the type of a file or of a directory.
+        for t in [
+            json!({"kind": "file", "format": "bam"}),
+            json!({"kind": "directory"}),
+        ] {
+            let cx = SourceContext {
+                refs,
+                check: &no_check,
+                q: None,
+            };
+            let e = type_source(&ty(t), &cx).unwrap_err();
+            assert_eq!(e.record(&RSyntax).code, "file_type_not_writable");
         }
     }
 

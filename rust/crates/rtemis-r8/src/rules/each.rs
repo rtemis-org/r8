@@ -264,18 +264,11 @@ pub struct MapSignature<'d> {
 impl MapSignature<'_> {
     /// The kind of the vector that collects the results of a map over items,
     /// by the declared return type through `option()`: a scalar's kind; or
-    /// `None`, a list of the values, for any other type, `Self` included.
+    /// `None`, a list of the values, for any other type, `Self` included. A
+    /// date-time of any zone is one of them: each call gives a zone of its own,
+    /// which its value keeps in a list, and a vector has one zone.
     pub fn kind(&self) -> Option<Kind> {
-        Some(match self.returned()? {
-            FieldType::Logical => Kind::Logical,
-            FieldType::Integer(_) => Kind::Integer,
-            FieldType::Double(_) => Kind::Double,
-            FieldType::Character(_) => Kind::Character,
-            FieldType::Date => Kind::Date,
-            FieldType::Posixct { .. } => Kind::DateTime,
-            FieldType::CivilDatetime => Kind::Civil,
-            _ => return None,
-        })
+        kind_of_type(self.returned()?)
     }
 
     /// The zone of the date-times that the function returns
@@ -284,6 +277,23 @@ impl MapSignature<'_> {
     pub fn zone(&self) -> Option<&str> {
         match self.returned()? {
             FieldType::Posixct { zone, .. } => zone.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// The type of the cells of a column that the function returns whole: the element of a
+    /// vector of values of a column, or a factor. `None` for a function that returns one
+    /// value or a value of another type.
+    ///
+    /// The declaration decides between one value and a column, and the length of a
+    /// returned vector does not.
+    pub fn column(&self) -> Option<&FieldType> {
+        let ReturnType::Type(t) = self.returns else {
+            return None;
+        };
+        match t.as_ref() {
+            FieldType::Vec { element, .. } => kind_of_type(element).map(|_| &**element),
+            t @ (FieldType::Factor { .. } | FieldType::FactorOpen { .. }) => Some(t),
             _ => None,
         }
     }
@@ -297,6 +307,41 @@ impl MapSignature<'_> {
             FieldType::Option { inner } => inner,
             t => t,
         })
+    }
+}
+
+/// The kind of a column whose cells are of the scalar type `t`; `None` for another type.
+fn kind_of_type(t: &FieldType) -> Option<Kind> {
+    Some(match t {
+        FieldType::Logical => Kind::Logical,
+        FieldType::Integer(_) => Kind::Integer,
+        FieldType::Double(_) => Kind::Double,
+        FieldType::Character(_) => Kind::Character,
+        FieldType::Date => Kind::Date,
+        FieldType::Posixct { .. } => Kind::DateTime,
+        FieldType::CivilDatetime => Kind::Civil,
+        _ => return None,
+    })
+}
+
+/// `(function, lengths by column) -> rows`: the rows of the table of the columns that the
+/// typed function `function` returned, one for each column of `lengths`, with the number of
+/// its values; 0 for no column. Refuses two columns of different lengths.
+pub fn mapped_rows<'n>(
+    function: &str,
+    lengths: impl IntoIterator<Item = (&'n str, u64)>,
+) -> Result<u64, Box<Relation>> {
+    let mut lengths = lengths.into_iter();
+    let Some((first, rows)) = lengths.next() else {
+        return Ok(0);
+    };
+    match lengths.find(|(_, n)| *n != rows) {
+        Some((other, n)) => Err(Box::new(Relation::MapLengths {
+            function: function.to_string(),
+            first: (first.to_string(), rows),
+            other: (other.to_string(), n),
+        })),
+        None => Ok(rows),
     }
 }
 
@@ -1915,6 +1960,45 @@ mod tests {
         assert_eq!(refused.returns.as_deref(), Some("its own type"));
     }
 
+    /// The declared return type decides whether a function gives a column, and the columns
+    /// of one table have one length.
+    #[test]
+    fn a_function_that_returns_a_vector_gives_a_column() {
+        let column = |t: serde_json::Value| {
+            let def = function(json!({
+                "name": "f",
+                "params": [{"name": "x", "type": {"kind": "double"}}],
+                "return_type": t,
+            }));
+            let sig = map_signature(Some(&def)).unwrap();
+            sig.column().map(|t| format!("{t:?}"))
+        };
+        let vec = |t: &str| json!({"kind": "vec", "element": {"kind": t}});
+        assert_eq!(column(vec("date")), Some(format!("{:?}", FieldType::Date)));
+        assert!(column(json!({"kind": "factor", "levels": ["a"]})).is_some());
+        assert_eq!(column(json!({"kind": "double"})), None);
+        assert_eq!(
+            column(json!({"kind": "option", "inner": vec("double")})),
+            None
+        );
+        assert_eq!(
+            column(json!({"kind": "vec", "element": vec("double")})),
+            None
+        );
+        assert_eq!(column(json!("Self")), None);
+
+        assert_eq!(mapped_rows("f", []).ok(), Some(0));
+        assert_eq!(mapped_rows("f", [("a", 1), ("b", 1)]).ok(), Some(1));
+        let refused = mapped_rows("f", [("a", 1500), ("b", 1500), ("c", 2), ("d", 3)]);
+        use crate::diagnostic::Refusal;
+        let refused = refused.unwrap_err();
+        assert_eq!(refused.code(), "map_lengths");
+        assert_eq!(
+            refused.headline(&crate::problem::Neutral),
+            "`f()` must return as many values for each column, not 1,500 for `a` and 2 for `c`."
+        );
+    }
+
     fn function(v: serde_json::Value) -> FunctionDef {
         crate::ir::json::test_support::from_value(v, &crate::rules::NoLookup).unwrap()
     }
@@ -1945,6 +2029,7 @@ mod tests {
             (json!({"kind": "character"}), Some(Kind::Character)),
             (json!({"kind": "posixct"}), Some(Kind::DateTime)),
             (json!({"kind": "civil_datetime"}), Some(Kind::Civil)),
+            (json!({"kind": "posixct_open"}), None),
             (json!({"kind": "vec", "element": {"kind": "double"}}), None),
             (json!("Self"), None),
         ] {

@@ -350,28 +350,13 @@ pub(crate) fn in_a_second_step(name: &str, reads: &str, steps: Option<String>) -
     }
 }
 
-/// The call after `|>` of `function`, a function of a calculation, whose value stands in its
-/// parentheses, a column where `is_of_table`, with the suggestion `instead`.
-pub(crate) fn piped(function: &str, at: SourceSpan, is_of_table: bool, instead: String) -> Refusal {
-    let what = match is_of_table {
-        true => "a column in its parentheses, not a table before ",
-        false => "its value in its parentheses, not before ",
-    };
-    let name = format!("{function}()");
-    let what = phrase([Part::Words(what), code("|>")]);
-    let sentence = fault::must(code(&name), "must have", what).first_sentence(SYNTAX);
-    let sentence = format!("{sentence}.");
-    let mut error = Diagnostic::new(
-        "pipeline_misplaced",
-        Kind::Syntax,
-        Severity::Error,
-        sentence,
-    );
-    error.suggestions = vec![Suggestion::words(instead)];
-    Refusal::Record {
-        error: Box::new(error),
-        at,
-    }
+/// The call after `|>` of `function`, a function of a calculation, over a table, with the
+/// statement `example`, which gives it a column.
+pub(crate) fn piped_table(function: &str, at: SourceSpan, example: &str) -> Refusal {
+    let what = phrase([Part::Words("a column, not a table before "), code("|>")]);
+    let name = code(&format!("{function}()"));
+    let refusal = must("pipeline_misplaced", at, name, "must have", what);
+    hinted(refusal, write_as_in("give it a column, as in ", example))
 }
 
 /// The suggestion to write `text`.
@@ -444,23 +429,6 @@ pub(crate) fn not_run(name: &str, at: SourceSpan) -> Refusal {
 }
 
 const ARGUMENT: &str = "argument_form";
-
-/// A condition that hands a column to a function with `|>`, which r8 writes as
-/// the call `call`.
-pub(crate) fn piped_column(name: &str, at: SourceSpan, call: &str) -> Refusal {
-    let name = Part::Name(name.to_string());
-    let refusal = must(
-        ARGUMENT,
-        at,
-        name,
-        "must be",
-        phrase([
-            Part::Words("a condition on the rows, without "),
-            Part::Token("|>"),
-        ]),
-    );
-    hinted(refusal, write(call))
-}
 
 /// An argument for which `expected` stands, such as a condition, with an
 /// example of it.
@@ -663,7 +631,7 @@ pub(crate) fn compares_missing(at: SourceSpan) -> Refusal {
 }
 
 /// The table that the session holds as `name`, in a calculation outside a table.
-pub(crate) fn table_in_calculation(name: &str, at: SourceSpan) -> Refusal {
+pub(crate) fn table_in_calculation(name: &str, at: SourceSpan, call: Option<&str>) -> Refusal {
     let refusal = must(
         UNSUPPORTED,
         at,
@@ -672,8 +640,9 @@ pub(crate) fn table_in_calculation(name: &str, at: SourceSpan) -> Refusal {
         "given to a function that takes a table",
     );
     let example = format!(
-        "{} |> summarize({{n: n()}})",
-        SYNTAX.name(name).trim_matches('`')
+        "{} |> {}",
+        SYNTAX.name(name).trim_matches('`'),
+        call.unwrap_or("summarize({n: n()})")
     );
     hinted(refusal, write_as_in("write it as in ", &example))
 }

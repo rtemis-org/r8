@@ -2327,6 +2327,8 @@ fn element_label(ft: &FieldType) -> String {
         FieldType::CivilDatetime => "civil_datetime".into(),
         FieldType::Factor { .. } | FieldType::FactorOpen { .. } => "factor".into(),
         FieldType::SemiStructured => "semi_structured".into(),
+        FieldType::File { .. } => "file".into(),
+        FieldType::Directory { .. } => "directory".into(),
         FieldType::Named { name } => name.to_string(),
         FieldType::Dyn { r#trait } => format!("dyn {}", r#trait),
         FieldType::Subtype { of } => format!("dyn {of}"),

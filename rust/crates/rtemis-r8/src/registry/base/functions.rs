@@ -705,7 +705,7 @@ fn maps(own: &mut Own) {
     let map = params(
         [bare("x"), bare("f")],
         [
-            maybe("by", strings()),
+            maybe("by", strings()).columns_of("x"),
             maybe("args", host_class("list", "", ClassSystem::Implicit)),
             n_threads(),
             verbosity(),

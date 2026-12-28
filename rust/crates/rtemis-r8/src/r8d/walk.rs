@@ -392,6 +392,9 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
                 ))),
             },
             FieldType::HostClass { .. } => self.b.absent(),
+            FieldType::File { .. } | FieldType::Directory { .. } => {
+                Err(self.bad("holds a file or a directory, which a `.r8d` file does not hold"))
+            }
             _ if is_scalar(ft) => self.scalar(ft),
             FieldType::Raw => {
                 let n = self.count()?;

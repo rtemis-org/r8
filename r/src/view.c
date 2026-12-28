@@ -1829,17 +1829,16 @@ static int take(R8Taken *taken, int from, SEXP sym, SEXP v) {
 
 // The argument `sym` of the frame `env` that names the columns of `table`, a
 // parameter declared with `columns_of` or an index of `x[i, j]` and
-// `x[i, j] <- value`, as it forces it, and R8's `columns_hint()`, which a
-// calling handler evaluates in `ns` for an error raised while it forces it:
-// `expr` is the argument's expression; for a parameter, `where` is the frame of
-// its names and `form` is `NULL` for the parameter's name; for an index, `where`
-// is `NULL` for the caller of the method's frame `env`, and `form` is "rule" for
-// an index of rows or the form of an index of columns of a read, "list" or
-// "matrix", which `index` marks.
+// `x[i, j] <- value`, as it forces it, and the function of R8 that a calling
+// handler evaluates in `ns` for an error raised while it forces it. `expr` is
+// the argument's expression, `NULL` for a parameter whose expression the handler
+// reads. For a parameter, `key` is the key of its method or function, and the
+// function is `argument_hint()`. For an index, `key` is `NULL`, the function is
+// `columns_hint()`, and `form` is "rule" for an index of rows or, for an index
+// of columns of a read, "list" or "matrix".
 typedef struct {
-  SEXP sym, env, expr, table, where, ns;
+  SEXP sym, env, expr, table, key, ns;
   const char *form;
-  int index;
 } R8Naming;
 
 static SEXP naming_forced(void *data) {
@@ -1849,37 +1848,45 @@ static SEXP naming_forced(void *data) {
 
 static int names_a_column(SEXP e, SEXP names);
 
-// The handler of an error raised while an argument is forced. R's error of an
-// unbound variable names its symbol only in its translated message, so the
-// handler tests the symbols of the argument's expression against the names of
-// the table, by one scan of the names for each symbol, on this path alone, and
-// `columns_hint()` keeps the columns that no variable binds. Where no symbol is
-// a column, or where `columns_hint()` returns, R raises its own error; an error
-// of R8's own passes without the scan.
+// The handler of an error raised while an argument is forced. The names of the
+// table are scanned for the symbols of the argument's expression, on this path
+// alone, and `argument_hint()` or `columns_hint()` decides whether the error is
+// of a column's name. Where no symbol is a column, or where that function
+// returns, R raises its own error; an error of R8's own passes without the scan.
 static SEXP naming_hint(SEXP cond, void *data) {
   R8Naming *h = (R8Naming *) data;
-  if (Rf_inherits(cond, "r8_error")) {
+  if (Rf_inherits(cond, "r8_error") || !Rf_inherits(h->table, "r8_table")) {
     return R_NilValue;
   }
+  SEXP e = h->expr;
+  if (e == NULL) {
+    // `substitute()` gives the expression while R forces the argument.
+    e = Rf_eval(PROTECT(Rf_lang2(Rf_install("substitute"), h->sym)), h->env);
+    UNPROTECT(1);
+  }
+  PROTECT(e);
   SEXP names = Rf_getAttrib(h->table, R_NamesSymbol);
-  if (TYPEOF(names) != STRSXP || !names_a_column(h->expr, names)) {
+  if (TYPEOF(names) != STRSXP || !names_a_column(e, names)) {
+    UNPROTECT(1);
     return R_NilValue;
   }
-  // The caller's frame of the method, in which `columns_hint()` looks the
-  // names up.
-  SEXP where = h->where != NULL
-                 ? h->where
-                 : Rf_eval(PROTECT(Rf_lang1(Rf_install("parent.frame"))), h->env);
-  PROTECT(where);
-  SEXP form = PROTECT(h->form == NULL ? Rf_ScalarString(PRINTNAME(h->sym)) : Rf_mkString(h->form));
-  SEXP expr = PROTECT(quoted(h->expr));
-  SEXP call = PROTECT(Rf_lang6(Rf_install("columns_hint"), cond, expr, h->table, where, form));
-  if (h->index) {
-    SETCDR(Rf_nthcdr(call, 5), Rf_cons(form, R_NilValue));
+  SEXP expr = PROTECT(quoted(e));
+  SEXP call;
+  if (h->key != NULL) {
+    SEXP key = PROTECT(Rf_ScalarString(PRINTNAME(h->key)));
+    SEXP arg = PROTECT(Rf_ScalarString(PRINTNAME(h->sym)));
+    call = PROTECT(Rf_lang6(Rf_install("argument_hint"), cond, expr, h->table, key, arg));
+  } else {
+    // The caller's frame of the method, in which `columns_hint()` looks the
+    // names up, is that of `parent.frame()` evaluated in the method's frame.
+    SEXP frame = PROTECT(Rf_lang1(Rf_install("parent.frame")));
+    SEXP where = PROTECT(Rf_eval(frame, h->env));
+    SEXP form = PROTECT(Rf_mkString(h->form));
+    call = PROTECT(Rf_lang6(Rf_install("columns_hint"), cond, expr, h->table, where, form));
   }
   // The function raises R8's error or returns, and R raises its own.
   Rf_eval(call, h->ns);
-  UNPROTECT(h->where != NULL ? 4 : 5);
+  UNPROTECT(h->key != NULL ? 5 : 6);
   return R_NilValue;
 }
 
@@ -1919,27 +1926,23 @@ static int names_a_column(SEXP e, SEXP names) {
   return 0;
 }
 
-// The value of the parameter `sym` of the frame `env`, whose strings name
-// columns of the table `table`: forced as `r8_get_var()` forces it, inside a
-// calling handler of R's errors where the argument's expression holds a
-// symbol, so that an error of a name that is a column of the table is R8's
-// `index_reads_column` (`naming_hint()`). Reading a promise's expression is API
-// from R 4.6; on earlier R, R raises its own error.
-static SEXP naming_value(SEXP sym, SEXP env, SEXP table, SEXP dispatch) {
+// The value of the parameter `sym` of the frame `env` of the method or function
+// of the key `key`, whose strings name columns of the table `table`: forced as
+// `r8_get_var()` forces it, inside a calling handler of R's errors, so that an
+// error of a name that is a column of the table is R8's `column_name_unquoted`
+// (`naming_hint()`). From R 4.6, whose API reads a promise's expression, an
+// argument whose expression holds no symbol is forced without the handler.
+static SEXP naming_value(SEXP sym, SEXP env, SEXP key, SEXP table, SEXP dispatch) {
+  SEXP e = NULL;
 #if R_VERSION >= R_Version(4, 6, 0)
-  if (R_GetBindingType(sym, env) == R_BindingTypeDelayed) {
-    SEXP e = PROTECT(R_DelayedBindingExpression(sym, env));
-    if (names_a_column(e, R_NilValue)) {
-      SEXP where = PROTECT(R_DelayedBindingEnvironment(sym, env));
-      R8Naming h = {sym, env, e, table, where, r8_namespace(dispatch), NULL, 0};
-      SEXP v = R_withCallingErrorHandler(naming_forced, &h, naming_hint, &h);
-      UNPROTECT(2);
-      return v;
-    }
-    UNPROTECT(1);
+  if (R_GetBindingType(sym, env) != R_BindingTypeDelayed ||
+      !names_a_column(e = R_DelayedBindingExpression(sym, env), R_NilValue)) {
+    return r8_get_var(sym, env, R_MissingArg);
   }
 #endif
-  return r8_get_var(sym, env, R_MissingArg);
+  // The frame's promise holds `e`.
+  R8Naming h = {sym, env, e, table, key, r8_namespace(dispatch), NULL};
+  return R_withCallingErrorHandler(naming_forced, &h, naming_hint, &h);
 }
 
 // Whether `e` is a call of `rule()` or `R8::rule()`, whose names R8 reads as
@@ -1960,7 +1963,7 @@ static int is_rule_call(SEXP e) {
 // table `x`, whose expression is `written`, forced. Where the expression holds,
 // outside a `rule()` call and the heads of its calls, a symbol, the index is
 // forced inside a calling handler of R's errors, so that an error of a name
-// that is a column of `x` is R8's `index_reads_column` (`naming_hint()`), of
+// that is a column of `x` is R8's `column_name_unquoted` (`naming_hint()`), of
 // the form "rule" for an index of rows and of `index` ("list" or "matrix",
 // `NULL` for none) for one of columns; the handler runs in the method's frame,
 // so that R8's error names the call of the method. Any other error of the
@@ -1970,7 +1973,7 @@ static SEXP index_forced(SEXP x, SEXP sym, SEXP written, SEXP env, const char *i
   if (is_rule_call(written) || !names_a_column(written, R_NilValue)) {
     return r8_get_var(sym, env, R_MissingArg);
   }
-  R8Naming h = {sym, env, written, x, NULL, env, index == NULL ? "rule" : index, index != NULL};
+  R8Naming h = {sym, env, written, x, NULL, env, index == NULL ? "rule" : index};
   return R_withCallingErrorHandler(naming_forced, &h, naming_hint, &h);
 }
 
@@ -2236,7 +2239,7 @@ static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find, SEXP diges
       refuse_missing(required[i], key, symbols[i], env, dispatch);
       // A target is an earlier parameter, forced before.
       values[i] = PROTECT(columns_of[i] >= 0 && columns_of[i] < i
-                            ? naming_value(symbols[i], env, values[columns_of[i]], dispatch)
+                            ? naming_value(symbols[i], env, key, values[columns_of[i]], dispatch)
                             : r8_get_var(symbols[i], env, R_MissingArg));
     }
     int at[3], n_at = 0;
@@ -2546,7 +2549,7 @@ static SEXP native_arguments(SEXP env, SEXP key, SEXP digest, R8MethodFn *call,
     }
     SET_VECTOR_ELT(args, i,
                    table == R_NilValue ? Rf_eval(params[i], env)
-                                       : naming_value(params[i], env, table, R_NilValue));
+                                       : naming_value(params[i], env, key, table, R_NilValue));
   }
   R8Taken taken = {params, n, args, written, 0};
   checked_call(env, key, R_NilValue, 0, digest, &taken);

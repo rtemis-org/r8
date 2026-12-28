@@ -37,7 +37,7 @@ const NAMESPACE: &str = "R8";
 
 /// The field types of R8 whose R constructor is `type_` and the name, but for
 /// `option`, which R names `optional`.
-pub const FIELD_TYPES: [&str; 28] = [
+pub const FIELD_TYPES: [&str; 30] = [
     "logical",
     "integer",
     "position",
@@ -54,6 +54,8 @@ pub const FIELD_TYPES: [&str; 28] = [
     "matrix",
     "array",
     "sparse_matrix",
+    "file",
+    "directory",
     "table",
     "vec",
     "option",
@@ -585,6 +587,7 @@ pub(super) fn form_noun(kind: ValueKind) -> Option<Cow<'static, str>> {
         | ValueKind::DenseItems
         | ValueKind::DenseDims(_)
         | ValueKind::Record
+        | ValueKind::Column(_)
         | ValueKind::Cells
         | ValueKind::Extensions => return None,
     }))

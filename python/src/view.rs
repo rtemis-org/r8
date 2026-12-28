@@ -53,6 +53,7 @@ impl<'a> Ref<'a> {
 fn kind(n: &Node) -> Shown {
     Shown::Kind(match n {
         Node::None => "`None`".into(),
+        Node::Missing => return Shown::Missing,
         Node::Bool(_) => "a `bool`".into(),
         Node::Int(_) | Node::BigInt(..) => "an `int`".into(),
         Node::Float(_) => "a `float`".into(),
@@ -87,13 +88,13 @@ fn kind(n: &Node) -> Shown {
 }
 
 /// `cells -> (the kinds of a column's cells, what was given)`: the refusal of a list whose
-/// first cell that is not `None` has no kind of a column; `None` for a list of `None` alone
+/// first cell that is not absent has no kind of a column; `None` for a list of `None` alone
 /// and for another object.
 pub(crate) fn without_kind(n: &Node) -> Option<Form> {
     let Node::List(items) = n else {
         return None;
     };
-    let class = match items.iter().find(|n| !matches!(n, Node::None))? {
+    let class = match items.iter().find(|n| !n.is_absent_item())? {
         Node::Bytes(_) => "bytes".to_string(),
         Node::List(_) => "list".to_string(),
         Node::Dict(_) => "dict".to_string(),
@@ -110,7 +111,7 @@ pub(crate) fn without_kind(n: &Node) -> Option<Form> {
 
 impl<'a> JsonNode<'a> for Ref<'a> {
     fn is_null(self) -> bool {
-        self.read(|n| matches!(n, Node::None))
+        self.read(Node::is_absent_item)
     }
     fn as_bool(self) -> Option<bool> {
         self.read(|n| match n {
@@ -185,7 +186,7 @@ impl<'a> JsonNode<'a> for Ref<'a> {
     /// mismatches in Python's.
     fn kind(self) -> &'static str {
         self.read(|n| match n {
-            Node::None => "null",
+            Node::None | Node::Missing => "null",
             Node::Bool(_) => "a logical",
             Node::Int(_) | Node::BigInt(..) | Node::Float(_) => "a number",
             Node::Str(_) => "a string",
@@ -248,7 +249,7 @@ impl<'a> PyView<'a> {
         let any = match self.at()? {
             Ref::Node(Node::Array(_)) => return self.storage(),
             Ref::Node(Node::List(v)) => {
-                if let Some(Node::Str(_)) = v.iter().find(|n| !matches!(n, Node::None)) {
+                if let Some(Node::Str(_)) = v.iter().find(|n| !n.is_absent_item()) {
                     return Some(Storage::Atomic);
                 }
                 v.iter().any(is_float)
@@ -279,7 +280,17 @@ impl<'a> PyView<'a> {
     /// `type_mismatch`: the object is not of the kind `want`, named in
     /// Python's words.
     pub fn mismatch(self, want: ValueKind) -> Form {
+        if self.is_missing_member()
+            && let Some(ty) = scalar_of(want)
+        {
+            return Form::na_value(&ty);
+        }
         Form::mismatch_shown(want, Some(ValueForm::Python), self.read(kind))
+    }
+
+    /// Whether the handle names `r8.missing` and no item of a sequence.
+    fn is_missing_member(self) -> bool {
+        matches!(self.0, JsonOf::V(Ref::Node(Node::Missing)))
     }
 
     /// Whether the object is a list or a tuple.
@@ -336,6 +347,22 @@ fn dimnames<'a>(names: Dimnames<JsonOf<Ref<'a>>>) -> Dimnames<PyView<'a>> {
         .collect()
 }
 
+/// The scalar type of the kind `want`; `None` for another kind.
+fn scalar_of(want: ValueKind) -> Option<FieldType> {
+    Some(match want {
+        ValueKind::Logical => FieldType::Logical,
+        ValueKind::Integer => FieldType::Integer(Default::default()),
+        ValueKind::Double => FieldType::Double(Default::default()),
+        ValueKind::Character => FieldType::Character(Default::default()),
+        ValueKind::Date => FieldType::Date,
+        ValueKind::DATETIME => FieldType::PosixctOpen {
+            round_to_microsecond: false,
+        },
+        ValueKind::CIVIL_DATETIME => FieldType::CivilDatetime,
+        _ => return None,
+    })
+}
+
 /// Whether a double holds the whole number `i` exactly.
 fn exact(i: i64) -> bool {
     (-EXACT..=EXACT).contains(&i) || (i as f64) as i128 == i128::from(i)
@@ -374,8 +401,20 @@ impl<'a> Access<'a> for PyView<'a> {
     /// Python counts positions from 0.
     const POSITION_BASE: i64 = 0;
 
+    /// `r8.missing` is absent as an item of a sequence ([`Access::item`]). A member that
+    /// is `r8.missing` is present: the missing value of a scalar type
+    /// ([`Access::is_null_of`]), which another type refuses.
     fn is_absent(self) -> bool {
-        self.0.is_absent()
+        !self.is_missing_member() && self.0.is_absent()
+    }
+
+    /// `r8.missing` is the missing value of the option of a scalar type alone; that of
+    /// another option is `None`.
+    fn is_null_of(self, inner: &FieldType) -> bool {
+        match self.read(|n| matches!(n, Node::Missing)) {
+            true => inner.is_scalar(),
+            false => self.is_absent(),
+        }
     }
 
     fn is_omitted(self) -> bool {
@@ -521,7 +560,11 @@ impl<'a> Access<'a> for PyView<'a> {
     }
 
     fn item(self, i: usize) -> Self {
-        PyView(match self.at().and_then(|n| n.item(i)) {
+        let Some(of) = self.at() else {
+            return PyView(JsonOf::Missing);
+        };
+        PyView(match of.item(i) {
+            Some(Ref::Node(Node::Missing)) => JsonOf::Cell(of, i),
             Some(x) => JsonOf::V(x),
             None => JsonOf::Missing,
         })
@@ -591,7 +634,7 @@ impl<'a> Access<'a> for PyView<'a> {
                 Cells::Bools(_) => None,
             },
             Ref::Node(Node::List(v)) => {
-                let mut held = v.iter().filter(|n| !matches!(n, Node::None)).map(of);
+                let mut held = v.iter().filter(|n| !n.is_absent_item()).map(of);
                 let first = held.next()??;
                 held.all(|s| s == Some(first)).then_some(first)
             }
@@ -620,7 +663,7 @@ impl<'a> Access<'a> for PyView<'a> {
         // An item that is no label is named in Python's words.
         let own = |e: Form| {
             let at = e.suffix.strip_prefix('/').and_then(|i| i.parse().ok());
-            let is_text = |n: &Node| matches!(n, Node::Str(_) | Node::None);
+            let is_text = |n: &Node| matches!(n, Node::Str(_)) || n.is_absent_item();
             match at.map(|i| self.item(i)) {
                 Some(item) if !item.read(is_text) => item.mismatch(ValueKind::Level).at(e.suffix),
                 _ => e,

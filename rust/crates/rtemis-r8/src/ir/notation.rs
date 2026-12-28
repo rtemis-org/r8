@@ -52,6 +52,21 @@ fn written(t: &FieldType, withheld: bool, s: &dyn Syntax) -> String {
         FieldType::TableOf { of } => format!("table with the columns of `{of}`"),
         FieldType::Table { columns, open, .. } => table(columns, *open, s),
         FieldType::SemiStructured => "semi-structured".into(),
+        FieldType::File {
+            format,
+            secondary_files,
+        } => {
+            let format = (format.as_ref()).map_or_else(String::new, |f| format!("{f} "));
+            let with = match secondary_files.is_empty() {
+                true => String::new(),
+                false => format!(" with{}", string_set(secondary_files)),
+            };
+            format!("{format}file{with}")
+        }
+        FieldType::Directory { must_contain } if must_contain.is_empty() => "directory".into(),
+        FieldType::Directory { must_contain } => {
+            format!("directory with{}", string_set(must_contain))
+        }
         FieldType::HostClass { class, .. } => format!("object of class `{class}`"),
         FieldType::Vec {
             element,
@@ -437,6 +452,16 @@ mod tests {
             (
                 json!({"kind": "index_map", "value": {"kind": "semi_structured"}, "keys": {"pattern": "^k"}}),
                 "ordered map of semi-structured with keys matching `^k`",
+            ),
+            (json!({"kind": "file"}), "file"),
+            (
+                json!({"kind": "vec", "element": {"kind": "file", "format": "bam", "secondary_files": [".csi", ".bai"]}}),
+                "vector of bam file with {\".bai\", \".csi\"}",
+            ),
+            (json!({"kind": "directory"}), "directory"),
+            (
+                json!({"kind": "option", "inner": {"kind": "directory", "must_contain": ["quant.sf"]}}),
+                "optional directory with {\"quant.sf\"}",
             ),
             (
                 json!({"kind": "dyn", "trait": "ns::Fit"}),

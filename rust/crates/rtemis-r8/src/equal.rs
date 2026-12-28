@@ -183,6 +183,8 @@ impl Eq<'_> {
             FieldType::CivilDatetime => a.civil_datetime().ok() == b.civil_datetime().ok(),
             FieldType::Raw => a.bytes().ok() == b.bytes().ok(),
             FieldType::HostClass { .. } => a.identical(b),
+            // No value of either is held.
+            FieldType::File { .. } | FieldType::Directory { .. } => false,
             FieldType::Vec { element, .. } => match (a.vec(element), b.vec(element)) {
                 (Ok(n), Ok(m)) if n == m => self.sequence(element, a, b, n),
                 _ => false,

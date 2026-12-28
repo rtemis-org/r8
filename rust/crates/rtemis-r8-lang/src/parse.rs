@@ -7,8 +7,8 @@
 //! whole value or as an operand, which the token after its bracket decides.
 
 use rtemis_r8_parser::{
-    MAX_EXPRESSION_DEPTH, Mode, SourceSpan, Token, Tokens, is_column_name, is_expression_function,
-    is_identifier, is_infix,
+    MAX_EXPRESSION_DEPTH, Mode, Operator, ParseErrorKind, ParsedExpr, ParsedExprKind, SourceSpan,
+    Token, Tokens, is_column_name, is_expression_function, is_identifier, is_infix,
 };
 
 use crate::error::{ExpectedPart, SyntaxError, SyntaxErrorKind as K};
@@ -218,12 +218,14 @@ impl Parser {
 
     /// `value { "|>" call }`.
     fn pipeline(&mut self) -> Parse<Value> {
+        let start = self.tokens.position();
         let input = self.value()?;
-        self.piped(input)
+        self.piped(input, start)
     }
 
-    /// The pipeline that goes on after `input`, or `input` alone.
-    fn piped(&mut self, input: Value) -> Parse<Value> {
+    /// The pipeline that goes on after `input`, which begins at the token `start`, or
+    /// `input` alone. A pipeline whose result an operator takes is an expression.
+    fn piped(&mut self, input: Value, start: usize) -> Parse<Value> {
         let mut calls = Vec::new();
         while self.tokens.peek().0.is("|>") {
             self.tokens.next();
@@ -234,23 +236,55 @@ impl Parser {
             return Ok(input);
         };
         let span = join(input.span, last.span);
-        // `crp |> log() > 1`.
-        if is_infix(self.tokens.peek().0) {
-            return Err(refuse(K::PipelineMisplaced, span));
+        let goes_on = is_infix(self.tokens.peek().0);
+        let mut read = None;
+        if goes_on || calls.iter().any(is_of_dialect) {
+            let end = self.tokens.position();
+            self.tokens.set_position(start);
+            read = match self.tokens.piped_expression() {
+                Ok(e) if goes_on => return Ok(expression(e)),
+                Err(e) if goes_on && is_calculated(&input, &calls) => return Err(e.into()),
+                // `labs |> head() > 1`.
+                Err(_) if goes_on => return Err(refuse(K::PipelineMisplaced, span)),
+                read => read.ok().map(Box::new),
+            };
+            self.tokens.set_position(end);
         }
         let kind = ValueKind::Pipeline {
             input: Box::new(input),
             calls: calls.into(),
+            expression: read,
         };
         Ok(Value { kind, span })
     }
 
-    /// `value`, an item of a list or an entry of a record, which is no pipeline.
+    /// `value`, an item of a list or an entry of a record, whose pipeline is an expression.
     fn item(&mut self) -> Parse<Value> {
+        let start = self.tokens.position();
         let value = self.pipeline()?;
-        match value.kind {
-            ValueKind::Pipeline { .. } => Err(refuse(K::PipelineMisplaced, value.span)),
-            _ => Ok(value),
+        self.calculated(value, start, true)
+    }
+
+    /// `value`, which begins at the token `start`, with a pipeline of functions of the
+    /// dialect as the expression that it is, and every other pipeline refused where
+    /// `is_part`.
+    fn calculated(&mut self, value: Value, start: usize, is_part: bool) -> Parse<Value> {
+        let ValueKind::Pipeline { input, calls, .. } = &value.kind else {
+            return Ok(value);
+        };
+        if !is_part && !calls.iter().any(is_of_dialect) {
+            return Ok(value);
+        }
+        let end = self.tokens.position();
+        self.tokens.set_position(start);
+        match self.tokens.piped_expression() {
+            Ok(e) => Ok(expression(e)),
+            Err(e) if is_calculated(input, calls) => Err(e.into()),
+            Err(_) if is_part => Err(refuse(K::PipelineMisplaced, value.span)),
+            Err(_) => {
+                self.tokens.set_position(end);
+                Ok(value)
+            }
         }
     }
 
@@ -286,6 +320,8 @@ impl Parser {
                 return Ok(list);
             }
             self.tokens.set_position(start);
+        } else if token.is("(") {
+            return self.parenthesized();
         } else if token.is("{") {
             return self.record(false);
         } else if token.is("rule") && after.is("{") {
@@ -299,7 +335,12 @@ impl Parser {
             // A typed function's call is an operand of the dialect too:
             // `stats::scaled(x = crp) > 1.0`.
             let start = self.tokens.position();
-            let read = self.tokens.expression().ok();
+            let read = match self.tokens.expression() {
+                Err(e) if matches!(e.kind(), ParseErrorKind::OperatorBeforePipe { .. }) => {
+                    return Err(e.into());
+                }
+                read => read.ok(),
+            };
             let end = self.tokens.position();
             self.tokens.set_position(start);
             let call = self.call();
@@ -322,7 +363,7 @@ impl Parser {
             let start = self.tokens.position();
             let call = self.call()?;
             // `map(x, sqrt) + 1`: over an array, the call gives an operand.
-            let gives_array = matches!(&*call.name.name, "map" | "filter");
+            let gives_array = is_array_function(&call.name.name);
             if !(gives_array && is_infix(self.tokens.peek().0)) {
                 self.ends(&call)?;
                 return Ok(called_value(call));
@@ -332,6 +373,34 @@ impl Parser {
         let e = self.tokens.expression()?;
         debug_assert!(at.start <= e.span().start);
         Ok(expression(e))
+    }
+
+    /// An expression that begins with a parenthesis, or a call or a pipeline of tables in
+    /// parentheses, `(labs |> head(5))`, which is the value of the call.
+    fn parenthesized(&mut self) -> Parse<Value> {
+        let start = self.tokens.position();
+        let read = self.tokens.expression();
+        let is_step = |e: &ParsedExpr| {
+            matches!(e.kind(), ParsedExprKind::Call { op, .. }
+                if matches!(op, Operator::Map | Operator::Filter))
+        };
+        if matches!(&read, Ok(e) if !is_step(e)) {
+            return Ok(expression(read?));
+        }
+        let end = self.tokens.position();
+        self.tokens.set_position(start);
+        let open = self.tokens.next().1;
+        if let Ok(value) = self.pipeline()
+            && matches!(value.kind, ValueKind::Call(_) | ValueKind::Pipeline { .. })
+            && self.tokens.peek().0.is(")")
+        {
+            let span = join(open, self.tokens.next().1);
+            if !is_infix(self.tokens.peek().0) {
+                return Ok(Value { span, ..value });
+            }
+        }
+        self.tokens.set_position(end);
+        Ok(expression(read?))
     }
 
     /// `[ [value { "," value } [","]] ]`.
@@ -415,7 +484,7 @@ impl Parser {
     fn rule(&mut self) -> Parse<Value> {
         let start = self.tokens.next().1;
         self.tokens.next();
-        let e = self.tokens.expression()?;
+        let e = self.tokens.piped_expression()?;
         let end = self.expect("}", ExpectedPart::ClosingBraceOfRule)?;
         let kind = ValueKind::Rule(e);
         let span = join(start, end);
@@ -499,11 +568,13 @@ impl Parser {
             }
             _ => None,
         };
+        let start = self.tokens.position();
         let input = match self.tokens.peek().0.is("{") {
             true => self.record(true)?,
             false => self.value()?,
         };
-        let value = self.piped(input)?;
+        let value = self.piped(input, start)?;
+        let value = self.calculated(value, start, false)?;
         if let Some(n) = &name {
             let same = |a: &Argument| a.name.as_ref().is_some_and(|b| b.name == n.name);
             if arguments.iter().any(same) {
@@ -518,7 +589,31 @@ impl Parser {
     }
 }
 
-fn expression(e: rtemis_r8_parser::ParsedExpr) -> Value {
+/// Whether `name` is a function of an array and of a table alike, which a statement calls
+/// over either.
+fn is_array_function(name: &str) -> bool {
+    matches!(name, "map" | "filter")
+}
+
+/// Whether `c` calls a function of the dialect.
+fn is_of_dialect(c: &Call) -> bool {
+    c.namespace.is_none() && is_expression_function(&c.name.name)
+}
+
+/// Whether an expression can hold each call of the pipeline of `calls` over `input`:
+/// `read_table("a.csv") |> mean()` calls a function of a table.
+fn is_calculated(input: &Value, calls: &[Call]) -> bool {
+    let is_read =
+        |c: &Call| c.namespace.is_some() || is_of_dialect(c) || is_array_function(&c.name.name);
+    let is_operand = match &input.kind {
+        ValueKind::Expression(_) | ValueKind::List(_) => true,
+        ValueKind::Call(c) => is_read(c),
+        _ => false,
+    };
+    is_operand && calls.iter().all(is_read)
+}
+
+fn expression(e: ParsedExpr) -> Value {
     let span = e.span();
     let kind = ValueKind::Expression(e);
     Value { kind, span }

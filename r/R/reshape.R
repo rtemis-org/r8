@@ -72,6 +72,8 @@
 #' its plan, each without writing a cell, and [r8bench()] records the plan of a
 #' call with the times of its stages.
 #'
+#' @inheritSection r8filter Names of columns
+#'
 #' @param x An R8 table.
 #' @param columns Character, `r8_each`, or List: The stacked columns: their
 #'   names, an [each()], or a named list of either, one value column for each
@@ -217,6 +219,8 @@ r8unpivot <- function(
 #' a call and [r8explain()] gives its plan, each from the same checks, which
 #' read the id columns and the names column, without writing a cell; [r8bench()]
 #' records the plan of a call with the times of its stages.
+#'
+#' @inheritSection r8filter Names of columns
 #'
 #' @param x An R8 table.
 #' @param names_from Character: The names column, whose values name the new

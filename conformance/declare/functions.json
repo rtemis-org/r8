@@ -544,6 +544,52 @@
       }
     },
     {
+      "id": "generic-columns-of-dispatched",
+      "description": "columns_of naming an earlier dispatched parameter without a type, which passes, and naming one that has no type and does not dispatch.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "traits": [
+          {
+            "name": "group",
+            "description": "",
+            "methods": [
+              {
+                "name": "group",
+                "params": [
+                  "x",
+                  "n",
+                  {
+                    "name": "by",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "columns_of": "x"
+                  },
+                  {
+                    "name": "of",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "columns_of": "n"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "param_columns_of",
+            "path": "/traits/0/methods/0/params/3/columns_of"
+          }
+        ]
+      }
+    },
+    {
       "id": "function-columns-of-refused",
       "description": "columns_of on a parameter of doubles, naming a later parameter, and naming a parameter of no table type.",
       "op": "declare",

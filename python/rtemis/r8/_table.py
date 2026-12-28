@@ -293,10 +293,15 @@ class Table(_core.TableValue, metaclass=TableMeta):
 
     @refusing
     def map(
-        self, f: str | Template, *, n_threads: int | None = None, verbosity: int = 1
+        self,
+        f: str | Template | Callable[..., Any],
+        *,
+        return_type: Any = None,
+        n_threads: int | None = None,
+        verbosity: int = 1,
     ) -> Table:
-        """The table of the values that `f`, a text of r8, gives for each column, under the
-        names of the columns::
+        """The table of the values that `f`, a text of r8 or a function of Python, gives for
+        each column, under the names of the columns::
 
             labs.select(["age", "crp"]).map("mean")
             labs.select(["age", "crp"]).map("range(.x, skip_missing = true)")
@@ -306,11 +311,30 @@ class Table(_core.TableValue, metaclass=TableMeta):
         the name of a function, `"mean"`, stands for its call. One value for a column gives
         one row, two give two rows, and a value for each row gives the rows of the table.
         Every column is mapped, and `select()` chooses columns. The new table has no declared
-        class, and a column computed from a sensitive one stays sensitive. `n_threads` is the
-        number of threads that the work may use, and `verbosity=0` silences the messages.
+        class, and a column computed from a sensitive one stays sensitive.
+
+        A function of Python is called once for each column, with its `Vec`, and
+        `return_type` states what it returns: the type of one value, or `r8.type_vec()` of
+        that type for several, as many for each column::
+
+            labs.select(["age", "bmi"]).map(spread, return_type=r8.type_double())
+            labs.select(["age", "bmi"]).map(ranks, return_type=r8.type_vec(r8.type_integer()))
+
+        A value of another type is refused, and so is a missing one. The cells of a factor are
+        one value of its type, `r8.type_factor()`. A table with a sensitive column is refused
+        before the first call. An exception of the function passes with a note of the column. A
+        text of r8 takes no `return_type`.
+
+        `n_threads` is the number of threads that the work may use, and `verbosity=0`
+        silences the messages.
         """
         return _core.table_verb(
-            self, "map", f=f, n_threads=n_threads, verbosity=verbosity
+            self,
+            "map",
+            f=f,
+            return_type=return_type,
+            n_threads=n_threads,
+            verbosity=verbosity,
         )
 
     @refusing

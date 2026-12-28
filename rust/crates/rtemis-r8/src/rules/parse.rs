@@ -775,6 +775,22 @@ mod tests {
                     ExprPlace::Rule,
                     &CorpusSession(&case["input"]["values"]),
                 );
+                let read = |key: &str| {
+                    let text = expect.get(key)?.as_str().expect("a text");
+                    Some(parse(text).unwrap_or_else(|e| panic!("{id}: {text}: {}", e.code)))
+                };
+                if let (Some(same), Ok(p)) = (read("same"), &got) {
+                    let digest = |l: &Logic| {
+                        let rule = json!({"invariant": true});
+                        let mut rule: crate::ir::RuleDef =
+                            serde_json::from_value(rule).expect("a rule");
+                        rule.invariant = l.clone();
+                        rule.when = Some(l.clone());
+                        crate::identity::rule_digest(&rule)
+                    };
+                    assert_eq!((p, digest(p)), (&same, digest(&same)), "{id}");
+                }
+                read("instead");
                 let verdict = match (&got, expect.get("ir")) {
                     (Ok(p), Some(want)) => {
                         (p != &ir(want.clone())).then(|| format!("reads as {:?}", p))

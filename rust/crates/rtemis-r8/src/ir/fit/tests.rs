@@ -503,6 +503,41 @@ fn objects_connect_by_their_declarations() {
     }
 }
 
+/// A file of one format is never one of another, and a file that states less
+/// than the type requires is decided by its value.
+#[test]
+fn files_and_directories_connect() {
+    use crate::ir::build;
+    let owned = |xs: &[&str]| xs.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+    let file = |format, beside: &[&str]| build::file(format, owned(beside)).unwrap();
+    let directory = |paths: &[&str]| build::directory(owned(paths)).unwrap();
+    for (have, want, expected) in [
+        (file(Some("bam"), &[".bai"]), file(None, &[]), Always),
+        (file(Some("bam"), &[".bai"]), file(Some("bam"), &[]), Always),
+        (
+            file(Some("bam"), &[]),
+            file(Some("bam"), &[".bai"]),
+            Depends,
+        ),
+        (file(None, &[]), file(Some("bam"), &[]), Depends),
+        (file(Some("bam"), &[]), file(Some("cram"), &[]), Never),
+        (directory(&["a", "b"]), directory(&["b"]), Always),
+        (directory(&[]), directory(&["b"]), Depends),
+        (directory(&[]), file(None, &[]), Never),
+        (text(&[]), file(None, &[]), Never),
+        (text(&[]), directory(&[]), Never),
+        (option(file(None, &[])), file(None, &[]), Depends),
+        (
+            vec(text(&[]), None, None),
+            vec(file(None, &[]), None, None),
+            Never,
+        ),
+    ] {
+        let found = connection(&NoLookup, &have, &want);
+        assert_eq!(found, expected, "{have:?}\n{want:?}");
+    }
+}
+
 /// `connection()` answers "always" wherever `fits()` does.
 #[test]
 fn a_type_that_fits_always_connects() {

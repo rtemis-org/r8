@@ -416,8 +416,8 @@ pub enum ColumnOf {
 
 /// The form of an index that the caller means, where the index reads a column
 /// of the table as a variable of the host ([`Relation::IndexReadsColumn`]), by
-/// what the caller wrote: a condition on rows, or the names of columns alone,
-/// in `x[i]`, or in `x[, j]`. List-style and matrix-style indexing are R's
+/// what the caller wrote: a condition on rows, or the names of columns in
+/// `x[i]` or in `x[, j]`. List-style and matrix-style indexing are R's
 /// terms for `x[i]` and `x[i, j]` of a data frame (R's `` ?`[.data.frame` ``).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IndexForm {
@@ -428,9 +428,6 @@ pub enum IndexForm {
         /// core writes unchanged inside the rule.
         code: String,
     },
-    /// The names of columns alone, as the argument of a parameter that names
-    /// columns.
-    Names,
     /// The names of columns in `x[i]`, list-style indexing.
     OneIndex,
     /// The names of columns in `x[, j]`, matrix-style indexing.
@@ -438,14 +435,13 @@ pub enum IndexForm {
 }
 
 impl IndexForm {
-    /// The form that the facts `f` give: `form`, one of `rule`, `names`,
+    /// The form that the facts `f` give: `form`, one of `rule`,
     /// `list`, and `matrix`, and for `rule` the index's `code`.
     pub fn of_facts(f: &dyn FactSource) -> Result<IndexForm, FactError> {
         match f.string("form")?.as_str() {
             "rule" => Ok(IndexForm::Rule {
                 code: f.string("code")?,
             }),
-            "names" => Ok(IndexForm::Names),
             "list" => Ok(IndexForm::OneIndex),
             "matrix" => Ok(IndexForm::ColumnIndex),
             _ => Err(FactError {
@@ -468,15 +464,12 @@ impl IndexForm {
                 let rule = call("R8::rule", &[("", source(code))]);
                 return format!("a rule for a condition on columns, {}", s.call(&rule));
             }
-            IndexForm::Names => None,
-            IndexForm::OneIndex => Some(false),
-            IndexForm::ColumnIndex => Some(true),
+            IndexForm::OneIndex => false,
+            IndexForm::ColumnIndex => true,
         };
-        let indexed = matrix.and_then(|matrix| {
-            s.action(&HostAction::IndexByNames {
-                names: names.to_vec(),
-                matrix,
-            })
+        let indexed = s.action(&HostAction::IndexByNames {
+            names: names.to_vec(),
+            matrix,
         });
         let written = indexed.unwrap_or_else(|| s.call(&CallExpr::from(names)));
         format!("the names of columns, {written}")
@@ -545,6 +538,24 @@ pub enum Relation {
     ByOfItems {
         /// `x`, as the host describes it.
         received: Received,
+    },
+    /// `by` for a map over a table's columns of a function that returns a column.
+    ByOfColumns {
+        /// The typed function, by its qualified name.
+        function: String,
+        /// The key columns.
+        keys: Vec<String>,
+        /// `by`, as the host describes it.
+        received: Received,
+    },
+    /// The columns that a mapped function returned differ in length.
+    MapLengths {
+        /// The typed function, by its qualified name.
+        function: String,
+        /// The first column, and the number of the values returned for it.
+        first: (String, u64),
+        /// The first column of another number of values.
+        other: (String, u64),
     },
     /// `columns` of a read of a `.r8d` file whose value is not a table.
     ColumnsOfNoTable {
@@ -1093,6 +1104,13 @@ fn load_or_declare(type_name: &str) -> Suggestion {
     ))
 }
 
+/// The lengths of two columns, `3 for `crp` and 2 for `age``.
+fn lengths_text(first: &(String, u64), other: &(String, u64), s: &dyn Syntax) -> String {
+    let [first, other] = [first, other]
+        .map(|(name, n)| format!("{} for {}", crate::message::group_digits(*n), s.name(name)));
+    format!("{first} and {other}")
+}
+
 impl Refusal for Relation {
     fn code(&self) -> String {
         match self {
@@ -1101,6 +1119,8 @@ impl Refusal for Relation {
             Relation::ColumnNull { .. } => "column_null",
             Relation::ByWithoutAggregate { .. } => "by_without_aggregate",
             Relation::ByOfItems { .. } => "by_of_items",
+            Relation::ByOfColumns { .. } => "by_of_columns",
+            Relation::MapLengths { .. } => "map_lengths",
             Relation::ColumnsOfNoTable { .. } => "columns_of_no_table",
             Relation::ArgsOfTable { .. } => "args_of_table",
             Relation::ArgumentUnnamed { .. } | Relation::ElementUnnamed { .. } => {
@@ -1134,7 +1154,7 @@ impl Refusal for Relation {
             Relation::ValuesCount { .. } => "values_count",
             Relation::ValuesNames { .. } => "values_names",
             Relation::FromImplResult { .. } => "from_impl_result",
-            Relation::IndexReadsColumn { .. } => "index_reads_column",
+            Relation::IndexReadsColumn { .. } => "column_name_unquoted",
             Relation::UnknownVariant { .. } => "unknown_variant",
             Relation::RulesOfEnum { .. } => "rules_of_enum",
             Relation::PendingFields { .. } => "pending_fields",
@@ -1170,6 +1190,7 @@ impl Refusal for Relation {
             | Relation::PackageNotInstalled { .. }
             | Relation::FunctionNotDocumented { .. } => PairKind::Type,
             Relation::FromImplResult { .. }
+            | Relation::MapLengths { .. }
             | Relation::PartialCmpResult { .. }
             | Relation::ReplacementType { .. }
             | Relation::TabularColumnsResult { .. }
@@ -1180,7 +1201,6 @@ impl Refusal for Relation {
             | Relation::UnknownField { .. }
             | Relation::ValuesCount { .. }
             | Relation::ValuesNames { .. }
-            | Relation::IndexReadsColumn { .. }
             | Relation::UnknownVariant { .. }
             | Relation::PendingFields { .. }
             | Relation::ReportInvalid { .. }
@@ -1238,12 +1258,19 @@ impl Refusal for Relation {
             Relation::ByOfItems { .. } => {
                 "`by` groups the rows of a table, and `x` is a list or a vector.".to_string()
             }
+            Relation::ByOfColumns { function, .. } => format!(
+                "`by` must be left out for `{function}()`, which returns a vector of values."
+            ),
+            Relation::MapLengths { function, first, other } => format!(
+                "`{function}()` must return as many values for each column, not {}.",
+                lengths_text(first, other, s)
+            ),
             Relation::ColumnsOfNoTable { type_name, .. } => format!(
                 "`columns` chooses columns of a table, and `file` holds {}.",
                 super::facts::value_words(type_name)
             ),
             Relation::ArgsOfTable { .. } => {
-                "`args` holds the constant arguments of a map over the items of a list or a vector, and `x` is a table."
+                "`args` must be left out for a function that returns one value for a column of a table."
                     .to_string()
             }
             Relation::ArgumentUnnamed {
@@ -1285,7 +1312,7 @@ impl Refusal for Relation {
                     format!("`args` gives the parameter of `{function}` that takes each item.")
                 }
                 MapNeed::ScalarReturn => {
-                    format!("`{function}` returns another type than one value of a column.")
+                    format!("`{function}` returns neither one value nor a vector of values.")
                 }
             },
             Relation::TypeAndRulesNull { .. } => "`type` and `rules` are both null.".to_string(),
@@ -1448,7 +1475,7 @@ impl Refusal for Relation {
                 format!("The From impl of `{target}` for {source} returned no value of `{target}`.")
             }
             Relation::IndexReadsColumn { names, .. } => format!(
-                "The index reads {}, a column of the table and no variable.",
+                "The index reads {} as a variable, and it is a column of the table.",
                 names.first().map_or_else(|| "a name".to_string(), |n| s.name(n))
             ),
             Relation::UnknownVariant {
@@ -1565,6 +1592,10 @@ impl Refusal for Relation {
                 "a calc() entry that aggregates, such as calc(n())".to_string()
             }
             Relation::ByOfItems { .. } => "a table where `by` is given".to_string(),
+            Relation::ByOfColumns { .. } => {
+                "a function that returns one value where `by` is given".to_string()
+            }
+            Relation::MapLengths { .. } => "the same number of values for each column".to_string(),
             Relation::ColumnsOfNoTable { .. } => {
                 "a file of a table where `columns` is given".to_string()
             }
@@ -1625,7 +1656,7 @@ impl Refusal for Relation {
                     s.name(item.as_deref().unwrap_or("x"))
                 ),
                 MapNeed::ScalarReturn => {
-                    "a typed function that returns one logical, integer, double, character, date, date-time, or civil date-time value".to_string()
+                    "a typed function that returns one logical, integer, double, character, date, date-time, or civil date-time value, or a vector of them".to_string()
                 }
             },
             Relation::TypeAndRulesNull { .. } => "`type`, `rules`, or both".to_string(),
@@ -1839,6 +1870,10 @@ impl Refusal for Relation {
                 text: Some(format!("a typed function that returns {r}")),
                 ..Received::of(super::Object::Other)
             },
+            Relation::MapLengths { first, other, .. } => Received {
+                text: Some(lengths_text(first, other, s)),
+                ..Received::of(super::Object::Other)
+            },
             Relation::CallArgumentMissing { .. } => Received {
                 text: Some("none".to_string()),
                 ..Received::of(super::Object::Other)
@@ -1849,6 +1884,7 @@ impl Refusal for Relation {
             | Relation::ColumnNull { received, .. }
             | Relation::ByWithoutAggregate { received }
             | Relation::ByOfItems { received }
+            | Relation::ByOfColumns { received, .. }
             | Relation::ColumnsOfNoTable { received, .. }
             | Relation::ArgsOfTable { received }
             | Relation::ArgumentUnnamed { received, .. }
@@ -2006,6 +2042,17 @@ impl Refusal for Relation {
             )],
             Relation::ByOfItems { .. } => vec![Suggestion::words(
                 "leave out `by`, and the map calls `f` on each element",
+            )],
+            // The columns that group are not mapped, as `by` leaves them out.
+            Relation::ByOfColumns { keys, .. } => vec![Suggestion::words(match &keys[..] {
+                [key] => format!(
+                    "map over the table of each group, as `lapply(split(r8drop(x, {0}), x[[{0}]]), r8map, f)`",
+                    s.string(key)
+                ),
+                _ => "map over the table of each group, which `split()` gives".to_string(),
+            })],
+            Relation::MapLengths { .. } => vec![Suggestion::words(
+                "return one value for each cell of the column, which keeps the rows of the table",
             )],
             Relation::ArgsOfTable { .. } => vec![Suggestion::words(
                 "write each argument in the expression, as r8map(x, calc(f(each(), trim = 0.2)))",
@@ -3082,8 +3129,8 @@ mod tests {
     }
 
     /// An index that reads columns as variables gives the form that the
-    /// caller means: R writes the rule of the index's code, `x[i]`, `x[, j]`,
-    /// and the names alone; the host-neutral syntax, which has no `x[i]`,
+    /// caller means: R writes the rule of the index's code, `x[i]`, and
+    /// `x[, j]`; the host-neutral syntax, which has no `x[i]`,
     /// writes the names alone for each form of names.
     #[test]
     fn an_index_that_reads_columns_gives_the_form_meant() {
@@ -3103,8 +3150,6 @@ mod tests {
             expected(rule(), r),
             "a rule for a condition on columns, rule(Petal.Width > 2)"
         );
-        let names = "the names of columns, c(\"Species\", \"Petal.Width\")";
-        assert_eq!(expected(IndexForm::Names, r), names);
         assert_eq!(
             expected(IndexForm::OneIndex, r),
             "the names of columns, x[c(\"Species\", \"Petal.Width\")]"
@@ -3114,11 +3159,7 @@ mod tests {
             "the names of columns, x[, c(\"Species\", \"Petal.Width\")]"
         );
         let neutral = "the names of columns, [\"Species\", \"Petal.Width\"]";
-        for form in [
-            IndexForm::Names,
-            IndexForm::OneIndex,
-            IndexForm::ColumnIndex,
-        ] {
+        for form in [IndexForm::OneIndex, IndexForm::ColumnIndex] {
             assert_eq!(expected(form, &Neutral), neutral);
         }
         assert_eq!(

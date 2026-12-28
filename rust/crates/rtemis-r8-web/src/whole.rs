@@ -45,7 +45,7 @@ fn is_read_by_parts(file: &str) -> bool {
 fn of_value(value: &Value, files: &mut Vec<String>) {
     match value.kind() {
         ValueKind::Call(call) => of_call(call, files),
-        ValueKind::Pipeline { input, calls } => {
+        ValueKind::Pipeline { input, calls, .. } => {
             of_value(input, files);
             calls.iter().for_each(|call| of_call(call, files));
         }

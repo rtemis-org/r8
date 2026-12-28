@@ -105,6 +105,8 @@ pub enum Expected {
     TypedFunctionName,
     /// `(` after the name of a typed function.
     OpeningParenthesisAfterTypedFunction,
+    /// A call after `|>`.
+    CallAfterPipe,
     /// An operand.
     Operand,
 }
@@ -169,6 +171,17 @@ pub enum ParseErrorKind {
     IfOperandUnparenthesized {
         /// The token after the `if`.
         found: Option<TokenFound>,
+    },
+    /// An operation before `|>`, which takes one value: `x + 1 |> f()`, and `-x |> f()`.
+    OperatorBeforePipe {
+        /// The pipeline of the last operand alone, `1 |> f()`; `None` where its calls are
+        /// refused.
+        piped: Option<SourceSpan>,
+    },
+    /// `x |> name`, without the parentheses of a call.
+    PipedNameWithoutCall {
+        /// The name.
+        name: Box<str>,
     },
     /// A prefix `+`: `+1`.
     PrefixPlus,
@@ -385,6 +398,8 @@ impl ParseErrorKind {
     /// each is an entry of the core's catalog or of its table of a rule's
     /// codes (`rtemis_r8::diagnostic::catalog::RULE_CODES`).
     pub const CODES: &[&str] = &[
+        "pipe_without_call",
+        "pipeline_misplaced",
         "rule_call",
         "rule_comparison_chained",
         "rule_if_without_else",
@@ -404,6 +419,8 @@ impl ParseErrorKind {
         match self {
             K::ComparisonChained { .. } => "rule_comparison_chained",
             K::NegationAmbiguous { .. } => "rule_negation_ambiguous",
+            K::OperatorBeforePipe { .. } => "pipeline_misplaced",
+            K::PipedNameWithoutCall { .. } => "pipe_without_call",
             K::IfWithoutElse { .. } => "rule_if_without_else",
             K::TooDeep | K::RecursionLimitExceeded => "too_deep",
             K::ValCall => "val_in_text",
@@ -512,6 +529,15 @@ mod tests {
             ("1 + if a { b } else { c }", |k| matches!(k, K::IfOperandUnparenthesized { found: None }), "1 + (if a { b } else { c })"),
             ("+1", |k| *k == K::PrefixPlus, "1"),
             ("a < b < c", |k| matches!(k, K::ComparisonChained { next_op: Operator::Lt, .. }), "a < b && b < c"),
+            ("a + 1 |> abs()", |k| matches!(k, K::OperatorBeforePipe { piped: Some(at) } if (at.start, at.end) == (4, 14)), "(a + 1) |> abs()"),
+            ("-a |> abs()", |k| matches!(k, K::OperatorBeforePipe { .. }), "(-a) |> abs()"),
+            ("a |> sum() + 1 |> log()", |k| matches!(k, K::OperatorBeforePipe { .. }), "a |> sum() + 1"),
+            ("a + b |> head()", |k| *k == K::OperatorBeforePipe { piped: None }, "a + abs(b)"),
+            ("a |> abs", |k| matches!(k, K::PipedNameWithoutCall { name } if &**name == "abs"), "a |> abs()"),
+            ("a |> 1", |k| matches!(k, K::Unexpected { expected: Expected::CallAfterPipe, .. }), "a |> abs()"),
+            ("if a { b } else { c } |> abs()", |k| matches!(k, K::IfOperandUnparenthesized { .. }), "(if a { b } else { c }) |> abs()"),
+            ("a |> p::f()", |k| *k == K::TypedCallArgumentPositional, "p::f(p = a)"),
+            ("a |> val()", |k| *k == K::ValCall, "a |> abs()"),
             ("!a == b", |k| matches!(k, K::NegationAmbiguous { op: Operator::StrictEq, .. }), "!(a == b)"),
             ("if a { b } else if c { d }", |k| matches!(k, K::IfWithoutElse { branches } if branches.len() == 2), "if a { b } else if c { d } else { e }"),
             ("val(x)", |k| *k == K::ValCall, "@x"),

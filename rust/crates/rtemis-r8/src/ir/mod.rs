@@ -18,6 +18,7 @@ pub mod dispatch;
 mod document;
 mod double;
 mod failed;
+pub(crate) mod files;
 pub mod fit;
 mod impl_key;
 pub mod json;
@@ -55,6 +56,9 @@ pub use document::{IR_VERSION, IrDocument, ReadError, TypeDef};
 pub use double::{ConstantError, Double};
 pub(crate) use failed::workflow_changed_refusal;
 pub use failed::{RulesOf, declaration_refusal};
+pub use files::FileFault;
+#[doc(hidden)]
+pub use files::no_value as no_file_value;
 pub use fit::{Connection, connection, fits};
 pub use impl_key::ImplKey;
 pub use json::Mirrored;

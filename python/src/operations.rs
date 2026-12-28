@@ -110,7 +110,7 @@ fn column_type(x: &Option<Bound<'_, PyAny>>) -> PyResult<Option<FieldType>> {
 /// column's.
 pub(crate) fn own_type(x: &Node) -> Option<FieldType> {
     let first = match x {
-        Node::List(items) => items.iter().find(|n| !matches!(n, Node::None)),
+        Node::List(items) => items.iter().find(|n| !n.is_absent_item()),
         _ => None,
     };
     if let Some(Node::Instant(_, Zone::Named(zone))) = first {

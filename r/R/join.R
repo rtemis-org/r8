@@ -123,6 +123,8 @@
 #' of `y`. [r8bench()] records the plan of each join that its expression runs,
 #' with the times of its stages.
 #'
+#' @inheritSection r8filter Names of columns
+#'
 #' @param x An R8 table.
 #' @param y An R8 table.
 #' @param ... Must be empty. Marks the end of the positional parameters:
@@ -247,6 +249,8 @@ r8join <- function(
 #' limit, and the path taken in its place, with the time that the sorts in
 #' place took (`join_sort_memory`, of the condition class `r8_cost`). A table
 #' in the order of its keys and its ordered column takes no sort.
+#'
+#' @inheritSection r8filter Names of columns
 #'
 #' @param x An R8 table.
 #' @param y An R8 table.
@@ -390,6 +394,8 @@ r8join_asof <- function(
 #' order of its keys and its start or point takes no sort.
 #'
 #' @inheritParams r8join_asof
+#' @inheritSection r8filter Names of columns
+#'
 #' @param point Optional Character: The column of the points of `x`, with
 #'   `endpoints_y`.
 #' @param point_y Optional Character: The column of the points of `y`, with

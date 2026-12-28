@@ -49,6 +49,17 @@ refused (\code{levels_declared}). A column of \code{\link[=type_factor_open]{typ
 result has the type of \code{x}.
 }
 
+\section{Names of columns}{
+
+An argument that names columns takes strings: \code{r8select(x, c("id", "crp"))}
+and \code{r8sort(x, "crp", descending = "crp")}. A name without quotes has R's
+meaning, a variable, also where the table has a column of that name:
+\code{cols <- c("id", "crp")}, then \code{r8select(x, cols)}. Where no variable has the
+name of the column, or its value is not strings, as for a column \code{time},
+\code{r8select(x, crp)} is refused with the argument to write, \code{columns = "crp"}.
+In \code{\link[=rule]{rule()}} and \code{\link[=calc]{calc()}}, a bare name is a column.
+}
+
 \examples{
 visits <- Raven(patient = 1:3, arm = c("low", "high", "low"))
 visits <- r8set_levels(visits, "arm", c("placebo", "low", "high"))

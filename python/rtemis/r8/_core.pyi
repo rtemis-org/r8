@@ -150,7 +150,7 @@ class TableValue:
 @final
 class Vec[T](Sequence[T]):
     """The items of a vector field or of a column: an immutable sequence, whose
-    missing items read `None`.
+    missing items read `r8.missing`.
 
     `==` compares two of them, and a list, a tuple, an array, or a number raises
     `TypeError`. `np.asarray(x)` reads numbers without a copy, integers in 32 bits, for
@@ -206,6 +206,8 @@ class Ordinal(Labels[Level]):
 
 def refuse_level(label: str, levels: tuple[str, ...], made: bool, /) -> Never: ...
 def refuse_levels() -> Never: ...
+def refuse_missing(operator: str | None, /) -> Never: ...
+def refuse_missing_items(class_: str, /) -> Never: ...
 
 @final
 class Table:

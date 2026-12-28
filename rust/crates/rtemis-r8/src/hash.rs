@@ -1189,6 +1189,8 @@ impl V2<'_, '_> {
                 self.s.u8(SEMI_STRUCTURED);
                 self.semi_structured(v);
             }
+            // No value of either is held.
+            FieldType::File { .. } | FieldType::Directory { .. } => self.s.u8(ABSENT),
             FieldType::HostClass { .. } => unreachable!("written above"),
             FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => {
                 self.s.u8(ARRAY);

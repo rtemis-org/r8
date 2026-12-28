@@ -36,6 +36,7 @@ use rtemis_r8::value::{Cell, OwnedList, OwnedValue, Within};
 
 use crate::categorical::Labels;
 use crate::declare::{redeclared, registry};
+use crate::missing::is_missing;
 use crate::table::Column;
 use crate::tables::TableValue;
 use crate::value::Value;
@@ -57,6 +58,8 @@ pub enum Zone {
 pub enum Node {
     /// `None`.
     None,
+    /// `r8.missing`.
+    Missing,
     /// A `bool`.
     Bool(bool),
     /// An `int` within the range of `i64`.
@@ -103,6 +106,13 @@ pub struct BigInt {
     bits: u64,
     /// The double of the same number, where there is one.
     pub double: Option<f64>,
+}
+
+impl Node {
+    /// Whether an item of a sequence is absent: `None`, or `r8.missing`.
+    pub fn is_absent_item(&self) -> bool {
+        matches!(self, Node::None | Node::Missing)
+    }
 }
 
 impl BigInt {
@@ -358,6 +368,9 @@ fn node(x: &Bound<'_, PyAny>, depth: u32, held: bool) -> Result<Node, Refused> {
             })
             .collect::<Result<_, _>>()
             .map(Node::Dict);
+    }
+    if is_missing(x)? {
+        return Ok(Node::Missing);
     }
     if held && let Some(cell) = held_cell(x) {
         return as_registered(cell).map(Node::Held);

@@ -16,6 +16,7 @@ use super::decl::{
 };
 use super::decl_error::{Bounds, DeclErrorKind, DeclErrorKind as K, Item, Owner};
 use super::document::{IrDocument, TypeDef};
+use super::files;
 use super::types::{FieldType, Resolve};
 use crate::name::{Name, QualifiedName, is_host_keyword, is_syntactic_r_name};
 use crate::rules::{CompiledRule, NotKept, RowRule, TypeLookup, check_computed, kept_parts};
@@ -1132,6 +1133,19 @@ impl Checker<'_> {
                     );
                 }
             }
+            FieldType::File {
+                format,
+                secondary_files,
+            } => {
+                let format = format.as_deref().map(files::check_format);
+                if let Some(Err(fault)) = format {
+                    self.report(&format!("{path}/format"), K::FileType(fault));
+                }
+                self.file_list(files::SECONDARY_FILES, secondary_files, path);
+            }
+            FieldType::Directory { must_contain } => {
+                self.file_list(files::MUST_CONTAIN, must_contain, path);
+            }
             FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => {
                 let ok = element.is_scalar()
                     || matches!(element.as_ref(), FieldType::Option { inner, .. } if inner.is_scalar());
@@ -1218,6 +1232,14 @@ impl Checker<'_> {
         }
     }
 
+    /// The faults of the list `items` of the type of a file or a directory
+    /// at `path`, the argument `argument` of its constructor.
+    fn file_list(&mut self, argument: &'static str, items: &[Box<str>], path: &str) {
+        for (i, fault) in files::list_faults(argument, items) {
+            self.report(&format!("{path}/{argument}/{i}"), K::FileType(fault));
+        }
+    }
+
     fn pattern(&mut self, pattern: Option<&str>, path: &str) {
         if let Some(p) = pattern
             && crate::validate::compiled_pattern(p).is_none()
@@ -1232,13 +1254,15 @@ impl Checker<'_> {
 
     /// The parameters' `columns_of` (`param_columns_of`): the parameter
     /// named is an earlier one, of `dyn(R8::Table)` or of a table type, a
-    /// type of another namespace accepted as the registry holds it, and the
-    /// parameter is of a string, a vector of strings, or `option()` of either,
+    /// type of another namespace accepted as the registry holds it, or a
+    /// dispatched one without a type, as `x` of `map`, which takes a table
+    /// among other values; and the parameter is of a string, a vector of
+    /// strings, or `option()` of either,
     /// or is a parameter without a type, which takes strings among other
     /// forms: a dispatched one, as `columns` of `r8select()`, whose methods
     /// take strings, and one that the body reads, as `columns` of
     /// `r8unpivot()`.
-    fn columns_of(&mut self, params: &[ParamDef], path: &str) {
+    fn columns_of(&mut self, params: &[ParamDef], dispatched: &[usize], path: &str) {
         for (i, p) in params.iter().enumerate() {
             let ParamDef::Full(q) = p else { continue };
             let Some(target) = q.columns_of.as_deref() else {
@@ -1264,7 +1288,10 @@ impl Checker<'_> {
                     },
                 );
             }
-            let earlier = params[..i].iter().find(|o| o.name() == target);
+            let at_target = params[..i].iter().position(|o| o.name() == target);
+            let earlier = at_target.map(|j| &params[j]);
+            let untyped = at_target.is_some_and(|j| dispatched.contains(&j))
+                && earlier.is_some_and(|p| p.ty().is_none());
             let table = earlier.and_then(ParamDef::ty).is_some_and(|t| match t {
                 FieldType::Dyn { r#trait } => {
                     r#trait.namespace.as_str() == "R8" && r#trait.name.as_str() == "Table"
@@ -1277,7 +1304,7 @@ impl Checker<'_> {
                 FieldType::Named { .. } => true,
                 _ => false,
             });
-            if !table {
+            if !table && !untyped {
                 self.report(
                     &at,
                     K::ColumnsOfTarget {
@@ -1323,7 +1350,7 @@ impl Checker<'_> {
                 self.verbosity(p, &ppath);
             }
         }
-        self.columns_of(&m.params, path);
+        self.columns_of(&m.params, &m.dispatch_positions(), path);
         self.positional(&m.params, m.positional, path);
         if let Some(k) = m.positional {
             for i in m.dispatch_positions().into_iter().filter(|&i| i >= k) {
@@ -1892,7 +1919,7 @@ impl Checker<'_> {
                 );
             }
         }
-        self.columns_of(&f.params, path);
+        self.columns_of(&f.params, &[], path);
         self.positional(&f.params, f.positional, path);
         match &f.return_type {
             Some(ReturnType::SelfType(_)) => self.report(

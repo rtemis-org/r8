@@ -304,6 +304,24 @@ r8_write_call <- function(name, values, sensitive) .Call(wrap__r8_write_call, na
 #' @noRd
 r8_written_argument <- function(x) .Call(wrap__r8_written_argument, x)
 
+#' The record of the refusal of an argument whose evaluation raised the error
+#' `said`, or `NULL` where the error is of another source than a column's
+#' name, which R raises: one of a name of `names` that no variable binds, or
+#' of the function `desc()` or the sign before a column (`unquoted()`). For
+#' the parameter `rule`, which takes a `rule()` in every function of R8, the
+#' record gives the rule of the argument's code.
+#'
+#' @param key Character: The key of the method or the function.
+#' @param arg Character: The parameter, whose strings name columns of `x`.
+#' @param e Language object: The argument as written.
+#' @param x The table.
+#' @param names Character: The names in `e` that are columns of `x`.
+#' @param said Character: The message of the error.
+#' @return List: The record, as `r8_message()` returns it, or `NULL`.
+#' @keywords internal
+#' @noRd
+r8_column_unquoted <- function(key, arg, e, x, names, said) .Call(wrap__r8_column_unquoted, key, arg, e, x, names, said)
+
 #' `r8as_civil()`: the civil date-times of `x`. A character vector reads as
 #' the texts of civil date-times (`civil::parse()`), and an
 #' `r8_civil_datetime` is returned as given, each without a zone. A `POSIXct`
@@ -934,7 +952,8 @@ r8_check_upcast <- function(source, target, type) .Call(wrap__r8_check_upcast, s
 #' A dispatched parameter whose strings name the columns of another
 #' dispatched parameter (`columns_of`), and which received positions, takes
 #' the suggestion of the names at those positions, as a typed parameter's
-#' check gives it.
+#' check gives it; one whose argument reads columns in place of their names is
+#' refused for that (`crate::caller::unquoted_argument()`).
 #'
 #' @param trait_name Character: The trait's qualified name.
 #' @param method Character: The method.
@@ -2770,8 +2789,9 @@ r8_text_hash <- function(text) .Call(wrap__r8_text_hash, text)
 r8_set_cells <- function(x, i, j, value, written) .Call(wrap__r8_set_cells, x, i, j, value, written)
 
 #' The checked signature of the typed function `f` of a map over the items
-#' of `x`, a list or an atomic vector, or its refusal, in this order: a `by`
-#' that is not `NULL` (`by_of_items`); the option `r8.math` and `n_threads`
+#' of `x`, a list or an atomic vector, or over the columns of a table, each of which `f`
+#' gives as a vector, or its refusal, in this order: a `by`
+#' that is not `NULL` (`by_of_items`, `by_of_columns`); a table that is out of date or damaged; the option `r8.math` and `n_threads`
 #' (`super::call_threads()`); a function that the map cannot call
 #' (`not_mappable_function`, `rtemis_r8::rules::each::map_signature()`), of
 #' the declaration that `with_declaration()` finds; `args` that is not a
@@ -2782,7 +2802,7 @@ r8_set_cells <- function(x, i, j, value, written) .Call(wrap__r8_set_cells, x, i
 #' orders them; and a constant that the type of its parameter does not take,
 #' checked also where `x` holds no item.
 #'
-#' @param x The list or the atomic vector.
+#' @param x The list, the atomic vector, or the table.
 #' @param f The typed function.
 #' @param by The argument `by`.
 #' @param n_threads The argument `n_threads`.
@@ -2798,6 +2818,40 @@ r8_set_cells <- function(x, i, j, value, written) .Call(wrap__r8_set_cells, x, i
 #' @keywords internal
 #' @noRd
 r8_map_signature <- function(x, f, by, n_threads, args) .Call(wrap__r8_map_signature, x, f, by, n_threads, args)
+
+#' The raven of the vectors that a typed function returned for the columns of a table, each
+#' under the name of its column. The raven has the rows of the vectors, and no type, rule,
+#' unit, or description of the table. A column computed from a sensitive one is sensitive.
+#'
+#' @param x The table mapped.
+#' @param values List: The vector returned for each column, in order.
+#' @param name Character: The typed function's qualified name.
+#' @return The raven; or the refusal, of class `r8_refused`, of vectors that differ in
+#'   length (`map_lengths`), or the problems of the raven, of class `r8_problems`.
+#' @keywords internal
+#' @noRd
+r8_map_table <- function(x, values, name) .Call(wrap__r8_map_table, x, values, name)
+
+#' The columns of the dry run of the map of the typed function `f`, which returns a
+#' vector, over the columns of the table `x`: each new, from the column of its name, of the
+#' type of the values that `f` declares. The rows are those of the values, which a run
+#' alone knows.
+#'
+#' @param x An R8 table.
+#' @param f The typed function.
+#' @return List: `result`, `rows_after`, and `selections`, for R's `changes_of()`.
+#' @keywords internal
+#' @noRd
+r8_map_table_dry_run <- function(x, f) .Call(wrap__r8_map_table_dry_run, x, f)
+
+#' Whether a map of the typed function `f` over the columns of a table gives a column for
+#' each (`rtemis_r8::rules::each::MapSignature::column()`).
+#'
+#' @param f The typed function.
+#' @return Logical.
+#' @keywords internal
+#' @noRd
+r8_returns_column <- function(f) .Call(wrap__r8_returns_column, f)
 
 #' The position `i` of a column among the columns `names`, checked, for `x[[i]]` of a
 #' table, or the refusal of the position. The names are read for the refusal alone, so
@@ -3133,8 +3187,9 @@ r8_converter_text <- function(target, table) .Call(wrap__r8_converter_text, targ
 #' @param values List: The values of the forced parameters.
 #' @return `NULL` when every value is in its stored form; a list, per
 #'   parameter the value in its stored form or `NULL`; the problems, of
-#'   class `r8_problems`; or the refusal of a codec of a parameter's default,
-#'   of class `r8_refused`, which the caller raises (`unwrap()`).
+#'   class `r8_problems`; or, of class `r8_refused`, which the caller raises
+#'   (`unwrap()`), the refusal of a codec of a parameter's default, or of an
+#'   argument that reads columns in place of their names.
 #' @keywords internal
 #' @noRd
 r8_check_args <- function(key, values) .Call(wrap__r8_check_args, key, values)

@@ -127,6 +127,24 @@ pub fn connection(lookup: &dyn TypeLookup, have: &FieldType, want: &FieldType) -
             Never
         }
         (T::Factor { .. }, T::Factor { .. }) => always_or_depends(is_column_within(have, want)),
+        // Two stated formats that differ share no file.
+        (
+            T::File {
+                format: h,
+                secondary_files: hs,
+            },
+            T::File {
+                format: w,
+                secondary_files: ws,
+            },
+        ) => match (h, w) {
+            (Some(h), Some(w)) if h != w => Never,
+            (None, Some(_)) => Depends,
+            _ => always_or_depends(ws.iter().all(|x| hs.contains(x))),
+        },
+        (T::Directory { must_contain: h }, T::Directory { must_contain: w }) => {
+            always_or_depends(w.iter().all(|x| h.contains(x)))
+        }
         (T::FactorOpen { .. }, T::FactorOpen { .. }) => {
             always_or_depends(is_column_within(have, want))
         }
@@ -372,6 +390,8 @@ enum Kind {
     Instant,
     Civil,
     Factor,
+    File,
+    Directory,
     /// A data frame.
     Table,
     /// A value of a struct.
@@ -400,6 +420,8 @@ impl Kind {
                 Some(TypeDef::Struct(_)) => Kind::Struct,
                 _ => Kind::Object,
             },
+            FieldType::File { .. } => Kind::File,
+            FieldType::Directory { .. } => Kind::Directory,
             FieldType::Dyn { .. } => Kind::Object,
             FieldType::Matrix { .. }
             | FieldType::Array { .. }

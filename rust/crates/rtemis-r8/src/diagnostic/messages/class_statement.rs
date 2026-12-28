@@ -357,30 +357,41 @@ messages! {
     |m, _s| "`rename()` must have the old names and the new names as two arguments, not as one dictionary.".to_string(),
     suggests [format!("write `x.rename(\"{}\", \"{}\")`, or two lists of names", m.from, m.to)];
 
-    /// `map()` is called with a function of Python.
+    /// `map()` of a `Vec` is called with a function of Python, or that of a table with one
+    /// that r8 has.
     FunctionNotText = "function_not_text" {
         /// The function's name.
         name: String,
         /// r8 has the function under the same name.
         known: bool,
-        /// A column of the table that is mapped; none for a `Vec`.
-        column: Option<String>,
     }
     |m, _s| match crate::name::is_identifier(&m.name) {
         true => format!("`f` must be an expression of r8 in a string, not the function `{}`.", m.name),
         false => "`f` must be an expression of r8 in a string, not a function.".to_string(),
     },
     suggests [{
-        let f = Some(&*m.name).filter(|n| crate::name::is_identifier(n)).unwrap_or("f");
-        match &m.column {
-            _ if m.known => format!("write its name in a string: `\"{f}\"`"),
-            Some(c) => {
-                let c = format!("{c:?}");
-                format!("call it for each column that it takes: `x.set({{{c}: {f}(x[{c}])}})`")
-            }
-            None => format!("call it for each item: `[{f}(v) for v in x]`"),
+        let f = named(&m.name);
+        match m.known {
+            true => format!("write its name in a string: `\"{f}\"`"),
+            false => format!("call it for each item: `[{f}(v) for v in x]`"),
         }
     }];
+
+    /// `map()` of a table is called with a function of Python and no `return_type`.
+    ReturnTypeMissing = "return_type_missing" {
+        /// The function's name.
+        name: String,
+    }
+    |m, _s| "`return_type` must be given where `f` is a function of Python.".to_string(),
+    suggests [
+        format!("write `x.map({}, return_type=r8.type_double())` for a function that returns one number for a column", named(&m.name)),
+        "write `return_type=r8.type_vec(r8.type_double())` for a function that returns several".to_string()
+    ];
+
+    /// `map()` of a table is called with an expression of r8 and a `return_type`.
+    ReturnTypeOfText = "return_type_of_text" {}
+    |_m, _s| "`return_type` must be left out where `f` is an expression of r8 in a string, whose type r8 finds itself.".to_string(),
+    suggests ["call `x.map(f)`, then `x.set(types={...})` for another type".to_string()];
 
     /// `map()` of a `Vec` whose items are arrays or values of a class.
     VecMapItems = "vec_map_items" {}
@@ -528,6 +539,34 @@ messages! {
     LevelsDiffer = "levels_differ" {}
     |_m, _s| "Two items of an `Ordinal` must have the same levels in the same order to be compared.".to_string(),
     suggests ["make both of the same levels: `r8.Ordinal(list(y), levels=x.levels)`".to_string()];
+
+    /// An operator or a function of numbers of Python is applied to `r8.missing`.
+    MissingOperator = "missing_operator" {
+        /// The operator, or the function, such as `abs()`.
+        operator: String,
+    }
+    |m, _s| {
+        let what = if m.operator.ends_with(')') { "function" } else { "operator" };
+        format!("The {what} `{}` does not apply to `r8.missing`, a missing value.", m.operator)
+    },
+    suggests [
+        "test one value first: `r8.is_missing(x)`".to_string(),
+        "leave the missing items out: `[item for item in x if not r8.is_missing(item)]`".to_string(),
+    ];
+
+    /// `r8.missing` is a condition: of `if`, `while`, `not`, `and`, or `or`, or the argument
+    /// of `bool()`.
+    MissingCondition = "missing_condition" {}
+    |_m, _s| "A condition must be `True` or `False`, not `r8.missing`, a missing value.".to_string(),
+    suggests ["test the value first: `if r8.is_missing(x): ...`".to_string()];
+
+    /// `r8.is_missing()` is given an object of several values.
+    MissingItems = "missing_items" {
+        /// The class of the object.
+        class: String,
+    }
+    |m, _s| format!("`x` of `r8.is_missing()` must be one value, not an object of the class `{}`.", m.class),
+    suggests ["test each item: `[r8.is_missing(item) for item in x]`".to_string()];
 }
 
 /// The class of the values of a factor, with its article.
@@ -626,30 +665,38 @@ pub enum Unbuilt<'a> {
         /// What its class declares.
         of: Declares,
     },
-    /// The missing value of the field `name`.
-    MissingField {
-        /// The field's name.
-        name: &'a str,
-    },
-    /// The missing item of a vector at `index`, from 0.
-    MissingItem {
-        /// The position.
-        index: usize,
-    },
 }
 
 impl FunctionNotText {
-    /// `(name, from a library, column) -> refusal`: the refusal of the function `name`, which
-    /// r8 has too where a library of Python gives it, such as `max` of `numpy`.
-    pub fn of(name: String, is_library: bool, column: Option<String>) -> FunctionNotText {
+    /// `(name, from a library) -> refusal`: the refusal of the function `name`, which r8 has
+    /// too where a library of Python gives it, such as `max` of `numpy`.
+    pub fn of(name: String, is_library: bool) -> FunctionNotText {
         let read = rtemis_r8_parser::parse(&name).ok();
         let same = read.and_then(|e| crate::rules::bare_function(&e));
         FunctionNotText {
             known: is_library && same.is_some(),
             name,
-            column,
         }
     }
+}
+
+/// `name -> name`: the name of a function as a call writes it: `name`, or `f` for one
+/// without a name, such as a `lambda`.
+pub fn named(name: &str) -> &str {
+    match crate::name::is_identifier(name) {
+        true => name,
+        false => "f",
+    }
+}
+
+/// `(function, column, syntax) -> note`: the note of the column on an exception
+/// of the function `function`, which `map()` calls for each column of a table.
+pub fn called_for(function: &str, column: &str, s: &dyn Syntax) -> String {
+    format!(
+        "`map()` called `{}()` for the column {}.",
+        named(function),
+        s.name(column)
+    )
 }
 
 /// `(part, syntax) -> record`: the refusal `python_unbuilt` of a part of the class
@@ -691,19 +738,6 @@ pub fn unbuilt(part: Unbuilt<'_>, s: &dyn Syntax) -> Diagnostic {
                 of.member(),
                 s.name(name),
                 type_text(ty, s)
-            ),
-            in_r(),
-        ),
-        Unbuilt::MissingField { name } => (
-            format!(
-                "The field {} holds a missing value, which Python does not build yet.",
-                s.name(name)
-            ),
-            in_r(),
-        ),
-        Unbuilt::MissingItem { index } => (
-            format!(
-                "The item at index {index} is a missing value, which Python does not build yet."
             ),
             in_r(),
         ),

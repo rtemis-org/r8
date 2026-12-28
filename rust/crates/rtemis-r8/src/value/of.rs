@@ -115,6 +115,9 @@ impl Cell {
                 }
                 _ => return Err(unknown(of)),
             },
+            FieldType::File { .. } | FieldType::Directory { .. } => {
+                return Err(crate::ir::files::no_value(ty).into());
+            }
             FieldType::HostClass { .. } => {
                 let why = "a value of a class of the host cannot be held outside the host";
                 return Err(Form::new("host_only", why).into());

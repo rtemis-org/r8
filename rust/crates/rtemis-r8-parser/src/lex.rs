@@ -91,12 +91,12 @@ impl Token {
 /// The operators and brackets, each before its prefixes.
 const PUNCT: &[&str] = &[
     "==", "!=", "<=", ">=", "&&", "||", "::", "<", ">", "+", "-", "*", "/", "%", "^", "!", "=",
-    "(", ")", "[", "]", "{", "}", ",", ".", "@",
+    "(", ")", "[", "]", "{", "}", ",", ".", "@", "|>",
 ];
 
 /// The operators and brackets that statements add, tried after [`PUNCT`], so
 /// that `::` is one token.
-const STATEMENT_PUNCT: &[&str] = &["|>", "#[", ":"];
+const STATEMENT_PUNCT: &[&str] = &["#[", ":"];
 
 /// The bar on each side of the parameter of a closure, tried last, so that `||` and
 /// `|>` are one token each.

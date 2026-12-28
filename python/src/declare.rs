@@ -25,7 +25,7 @@ use rtemis_r8::diagnostic::messages::class_statement::{
     EnumExtended, EnumUnion, FieldAnnotation, FieldAnnotationMissing, FieldTypeMissing, Unbuilt,
     VariantOutside, unbuilt as unbuilt_part,
 };
-use rtemis_r8::diagnostic::python_text::{MISSING, attribute as attribute_text, unbuilt_text};
+use rtemis_r8::diagnostic::python_text::{attribute as attribute_text, unbuilt_text};
 use rtemis_r8::identity::{Digest, rule_digest};
 use rtemis_r8::ir::build::{
     self, BuildError, ColumnSpec, EnumSpec, FieldDefault, FieldSpec, StructSpec, TableSpec,
@@ -373,7 +373,6 @@ impl Declaration {
             let at = self.at.unwrap_or_default();
             let x = match self.ty.default_of(at, i, &docs) {
                 Some(_) if !self.builds[i] => unbuilt_text(&f.ty).into_bound_py_any(py)?,
-                Some(Cell::Missing) => MISSING.into_bound_py_any(py)?,
                 Some(x) => object(py, &x)?,
                 None if matches!(f.ty, ir::FieldType::Option { .. }) => object(py, &Cell::Absent)?,
                 None => PyEllipsis::get(py).to_owned().into_any(),

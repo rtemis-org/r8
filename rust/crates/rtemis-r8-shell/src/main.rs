@@ -1,9 +1,11 @@
 //! The binary `r8`: a prompt, a file, or the standard input, each run by one
 //! [`Session`]; the language server, `r8 lsp`, and the table of one file for an editor's
-//! tab, `r8 table-server`; or `r8 format` and `r8 lint`, which run no script.
+//! tab, `r8 table-server`; `r8 format` and `r8 lint`, which run no script; or `r8 convert`,
+//! which writes the table of a file to another one.
 
 mod browser;
 mod channel;
+mod convert;
 mod interrupt;
 #[cfg(feature = "kernel")]
 mod kernel;
@@ -44,6 +46,7 @@ Usage: r8 [OPTION] [FILE]
        r8 --allow-changed FILE
        r8 format [--check] FILE...
        r8 lint FILE...
+       r8 convert [--overwrite] FILE [NEW]
        r8 lsp
 
 Runs the statements of FILE. Without FILE, r8 starts a prompt, or runs the
@@ -59,6 +62,13 @@ would change. The exit code is then 1 where a file would change.
 such as a name that has no value, and warnings for code that runs and is a
 mistake, such as `age > age`. The exit code is 1 where it prints an error or a
 warning.
+
+`r8 convert labs.csv labs.r8d` reads the table of FILE and writes it to NEW, and
+says how large both files are and how long each step took. The ending of a name
+gives its format: .csv, .tsv, .parquet, or .r8d, and FILE can also end in
+.csv.gz or .tsv.gz. Without NEW, r8 writes `labs.r8d` beside `labs.csv`. FILE
+stays as it is. Where NEW exists, only `--overwrite` replaces it. The exit code
+is 1 where a file is not converted.
 
 At the prompt:
   :help      explains the functions, and `:help filter` one of them
@@ -299,6 +309,11 @@ fn main() -> ExitCode {
         [a, files @ ..] if a == "lint" && scripts::are_files(files) => {
             return ExitCode::from(scripts::lint(files));
         }
+        [a, rest @ ..] if a == "convert" && convert::asked(rest).is_some() => {
+            let asked = convert::asked(rest).expect("files");
+            listen(&[SIGINT, SIGTERM]);
+            return status(guarded(|| convert::convert(&asked)));
+        }
         [file] if !is_word(file) => {
             std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.to_string_lossy()))
         }
@@ -328,7 +343,15 @@ fn main() -> ExitCode {
         true => Session::new(),
         false => Session::of_file(),
     };
-    match guarded(|| run(&mut session, text, &mut Terminal::default()).is_ok()) {
+    status(guarded(|| {
+        run(&mut session, text, &mut Terminal::default()).is_ok()
+    }))
+}
+
+/// The status of a run: 0 where it succeeded and 1 where it did not. A signal that ended it
+/// gives its number added to 128, and a fault of r8 gives 101.
+fn status(ended: Ended<bool>) -> ExitCode {
+    match ended {
         Ended::Whole(true) => ExitCode::SUCCESS,
         Ended::Whole(false) => ExitCode::FAILURE,
         Ended::Signal(signal) => ExitCode::from(128 + signal as u8),
@@ -341,7 +364,8 @@ fn main() -> ExitCode {
 
 /// Whether the argument `a` is an option or a command of r8, and names no file.
 fn is_word(a: &std::ffi::OsStr) -> bool {
-    a == "format" || a == "lint" || a == "lsp" || a.to_string_lossy().starts_with('-')
+    let commands = ["format", "lint", "convert", "lsp"];
+    commands.iter().any(|c| a == *c) || a.to_string_lossy().starts_with('-')
 }
 
 /// Whether the script `file` of the text `text` may run: one that differs from its record needs

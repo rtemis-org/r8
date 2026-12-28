@@ -1,0 +1,94 @@
+{
+  "$corpus": 1,
+  "description": "Values of a type of a file or a directory: an absent one, and the refusal of each other.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "files",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "T",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "f",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "file",
+                "format": "bam"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "d",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "directory"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "fs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "file"
+              }
+            },
+            "description": ""
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "absent",
+      "description": "An absent file, an absent directory, and no files.",
+      "op": "decode",
+      "type": "files::T",
+      "input": {
+        "f": null,
+        "d": null,
+        "fs": []
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "texts",
+      "description": "A text is no file and no directory.",
+      "op": "decode",
+      "type": "files::T",
+      "input": {
+        "f": "s1.bam",
+        "d": "runs",
+        "fs": [
+          "a.bam"
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "file_value_not_held",
+            "path": "/f"
+          },
+          {
+            "code": "file_value_not_held",
+            "path": "/d"
+          },
+          {
+            "code": "file_value_not_held",
+            "path": "/fs/0"
+          }
+        ]
+      }
+    }
+  ]
+}

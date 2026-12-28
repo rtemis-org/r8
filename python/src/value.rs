@@ -24,9 +24,7 @@ use rtemis_r8::diagnostic::messages::class_statement::{
 };
 use rtemis_r8::diagnostic::messages::sensitive::{exposed_field, read_refusal};
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, value_refusal};
-use rtemis_r8::diagnostic::python_text::{
-    MISSING, member_text, table_text, unbuilt_text, value_text,
-};
+use rtemis_r8::diagnostic::python_text::{member_text, table_text, unbuilt_text, value_text};
 use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::{FieldDef, FieldType, TypeDef};
 use rtemis_r8::layout::LayoutOptions;
@@ -43,6 +41,7 @@ use crate::capture::{Node, Refused, as_shown, capture_held};
 use crate::categorical::column_object;
 use crate::declare::{Declaration, declaration_of, declined_record, registry, unbuilt_error};
 use crate::given::{Arg, Call, Slot};
+use crate::missing::missing;
 use crate::objects::{date, datetime, instant};
 use crate::table::{Column, Items};
 use crate::tables::{TableValue, table_declaration_of, table_instance};
@@ -184,6 +183,7 @@ fn same_form(n: &Node, ty: &FieldType) -> Option<Cell> {
     let whole = |x: i64| i32::try_from(x).ok().filter(|&x| x != i32::MIN);
     Some(match (n, ty) {
         (Node::None, _) if is_option => Cell::Absent,
+        (Node::Missing, ty) if is_option && ty.is_scalar() => Cell::Missing,
         (Node::Bool(x), FieldType::Logical) => Cell::Logical(*x),
         (Node::Int(x), FieldType::Integer(_)) => Cell::integer(whole(*x)?),
         (Node::Int(x), FieldType::Double(_)) if x.unsigned_abs() <= EXACT => {
@@ -416,7 +416,8 @@ fn class_of(py: Python<'_>, ty: &ValueType, at: usize) -> PyResult<Py<PyType>> {
 /// build.
 pub fn object<'py>(py: Python<'py>, x: &Cell) -> PyResult<Bound<'py, PyAny>> {
     match x {
-        Cell::Omitted | Cell::Absent | Cell::Missing => Ok(py.None().into_bound(py)),
+        Cell::Omitted | Cell::Absent => Ok(py.None().into_bound(py)),
+        Cell::Missing => missing(py),
         Cell::Logical(x) => x.into_bound_py_any(py),
         Cell::Integer(x) | Cell::Position(x) => x.into_bound_py_any(py),
         Cell::Double(x) => x.into_bound_py_any(py),
@@ -444,7 +445,6 @@ pub fn object<'py>(py: Python<'py>, x: &Cell) -> PyResult<Bound<'py, PyAny>> {
 /// no code.
 pub fn shown(py: Python<'_>, x: &Cell) -> PyResult<String> {
     match x {
-        Cell::Missing => Ok(MISSING.to_string()),
         Cell::Table(x) => Ok(table_text(x.table_type().name(), x.rows(), x.names().len())),
         x => Ok(object(py, x)?.repr()?.to_string()),
     }
@@ -562,8 +562,7 @@ fn field_object<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let (name, ty, of) = (f.name.as_str(), &f.ty, Declares::Struct);
     match x {
-        Cell::Missing => Err(unbuilt_error(py, Unbuilt::MissingField { name })),
-        Cell::Absent => object(py, x),
+        Cell::Absent | Cell::Missing => object(py, x),
         _ if !builds => Err(unbuilt_error(py, Unbuilt::Read { name, ty, of })),
         _ => object(py, x),
     }

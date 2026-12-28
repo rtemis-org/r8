@@ -647,6 +647,23 @@ pub enum FieldType {
     /// declared type: null, a logical, an integer, a double, a string, a list,
     /// or a map ([`crate::semi_structured`]).
     SemiStructured,
+    /// `type_file(format = , secondary_files = )`: a file, known by its
+    /// contents. Both arguments are checked by [`super::build::file`].
+    File {
+        /// The format of the contents, such as `bam`, where one is required.
+        format: Option<Box<str>>,
+        /// The endings of the files that stand beside it, such as `.bai`,
+        /// each distinct, in the order of their UTF-8 bytes; an ending after
+        /// `^` replaces the last ending of the file's name.
+        secondary_files: Box<[Box<str>]>,
+    },
+    /// `type_directory(must_contain = )`: a directory, known by the contents
+    /// of its files and their paths in it.
+    Directory {
+        /// The relative paths that it holds, with `/` between the names,
+        /// each distinct, in the order of their UTF-8 bytes.
+        must_contain: Box<[Box<str>]>,
+    },
     /// `option(host_class(class))`: a value of a class of another class
     /// system of the host language, such as R's `lm`, held by the host and
     /// absent from documents (host-only); the members of
@@ -969,6 +986,8 @@ impl FieldType {
             FieldType::Table { .. } => "table",
             FieldType::TableOf { .. } => "table_of",
             FieldType::SemiStructured => "semi_structured",
+            FieldType::File { .. } => "file",
+            FieldType::Directory { .. } => "directory",
             FieldType::HostClass { .. } => "host_class",
             FieldType::Vec { .. } => "vec",
             FieldType::Option { .. } => "option",

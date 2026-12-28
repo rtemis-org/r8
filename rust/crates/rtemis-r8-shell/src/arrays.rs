@@ -8,8 +8,8 @@ use rtemis_r8::rules::{
     ExprPlace, ItemsMissing, ParseFault, bare_function, call_with_function, from_parsed,
     operand_counts,
 };
-use rtemis_r8::table::owned::{Aggregate, ArrayValue, Assignment, Settings, Values};
-use rtemis_r8_lang::{Call, ParsedExpr, SourceSpan, StatementKind, Value as Written, ValueKind};
+use rtemis_r8::table::owned::{Aggregate, ArrayValue, Assignment, Settings, Table, Values};
+use rtemis_r8_lang::{Call, ParsedExpr, SourceSpan, Value as Written, ValueKind};
 use rtemis_r8_parser::{ParsedExprKind, is_expression_function};
 
 use crate::calculation::{are_values, bare_names, calculated, is_summary, needless_mark};
@@ -17,7 +17,7 @@ use crate::call::{Arguments, MAP};
 use crate::complete::bare;
 use crate::habits::habit;
 use crate::refusal::{self as refuse, Refusal};
-use crate::session::{Run, SYNTAX, Session};
+use crate::session::{Run, Session};
 use crate::tables;
 use crate::value::Value;
 
@@ -56,7 +56,7 @@ fn steps(v: &Written) -> Option<(&Written, Vec<Step<'_>>)> {
             all.push(Step { op, call, input });
             Some((of, all))
         }
-        ValueKind::Pipeline { input, calls } => {
+        ValueKind::Pipeline { input, calls, .. } => {
             let (of, mut all) = steps(input)?;
             let mut at = input.span();
             for call in calls {
@@ -87,14 +87,24 @@ pub(crate) fn function_written(v: &Written, text: &str) -> Result<Option<ParsedE
     Ok(match v.kind() {
         ValueKind::Expression(e) => Some(e.clone()),
         // `any(x, ...)` and `filter(.x, ...)` are calls of the text and operands here.
-        ValueKind::Call(_) | ValueKind::List(_) => {
-            let (start, end) = (v.span().start as usize, v.span().end as usize);
-            let alone = " ".repeat(start) + &text[start..end];
-            let read = rtemis_r8_parser::parse(&alone);
-            Some(read.map_err(|e| ParseFault::of(&e, ExprPlace::Arrays))?)
+        ValueKind::Call(_) | ValueKind::List(_) | ValueKind::Pipeline { .. } => {
+            Some(expression_of(v, text, ExprPlace::Arrays)?)
         }
         _ => None,
     })
+}
+
+/// `(value, text, place) -> expression`: what `v`, a value of `text`, reads as an expression
+/// at `place`, with its places in `text`, or the refusal of the reader of expressions.
+pub(crate) fn expression_of(
+    v: &Written,
+    text: &str,
+    place: ExprPlace,
+) -> Result<ParsedExpr, Refusal> {
+    let (start, end) = (v.span().start as usize, v.span().end as usize);
+    let alone = " ".repeat(start) + &text[start..end];
+    let read = rtemis_r8_parser::parse(&alone);
+    read.map_err(|e| ParseFault::of(&e, place).into())
 }
 
 impl Session {
@@ -210,39 +220,51 @@ impl Session {
 }
 
 impl Session {
-    /// The refusal of `x |> mean()`, a pipeline `v` whose input is `value`, an array or a
-    /// single value, and that calls a function of a calculation, which takes its value in
-    /// parentheses: `mean(x)`. `None` where the calculation does not run.
-    pub(crate) fn array_piped(&self, v: &Written, value: &Value, run: &Run<'_>) -> Option<Refusal> {
-        let ValueKind::Pipeline { calls, .. } = v.kind() else {
+    /// `(value of the text, run) -> value`: the value of `v` where it is a pipeline that calls
+    /// a function of a calculation over an array or a single value, `x |> mean()`; `None`
+    /// for one whose value before that call is a table.
+    pub(crate) fn piped_calculation(
+        &self,
+        v: &Written,
+        run: &mut Run<'_>,
+    ) -> Option<Result<Value, Refusal>> {
+        let ValueKind::Pipeline { input, calls, .. } = v.kind() else {
             return None;
         };
-        if !matches!(value, Value::Typed(_) | Value::Constant(_)) {
+        let is_named = |c: &Call| c.namespace().is_none();
+        let first = calls
+            .iter()
+            .position(|c| is_named(c) && is_expression_function(c.name().name()))?;
+        let is_of_array = |c: &Call| operator(c).is_some();
+        if self.is_table(input) || !calls[..first].iter().all(is_of_array) {
             return None;
         }
-        let c = calls.iter().find(|c| is_of_calculation(c))?.name();
-        let whole = v.call_form(run.text);
-        let line = match self.read(&whole, ExprPlace::Arrays) {
-            Some(_) => self.corrected_at(v.span(), &whole, run),
-            // A later call is refused for its own reason.
-            None => {
-                let up_to = &run.text[v.span().start as usize..c.span().end as usize];
-                let script = rtemis_r8_lang::parse(&[up_to, "()"].concat()).ok()?;
-                let StatementKind::Value(first) = script.statements().first()?.kind() else {
-                    return None;
-                };
-                let given = first.call_form(&[up_to, "()"].concat());
-                self.read(&given, ExprPlace::Arrays)?;
-                refuse::write(&given).text(SYNTAX)
-            }
+        let read = match v.expression() {
+            Some(e) => Ok(e.clone()),
+            None => expression_of(v, run.text, ExprPlace::Arrays),
         };
-        Some(refuse::piped(c.name(), c.span(), false, line))
+        Some(read.and_then(|e| self.expression(&e, run)))
     }
 
-    /// The refusal of `labs |> mean()`, the call `c` of a function of a calculation after
-    /// the table `value` in the pipeline at `at`, which takes a column in `summarize()` or
-    /// in `set()`. `None` for another value, and where neither runs with one of the first
-    /// columns.
+    /// Whether `v` gives a table, or a value that only a run tells.
+    pub(crate) fn is_table(&self, v: &Written) -> bool {
+        let Some((of, _)) = steps(v) else {
+            return true;
+        };
+        match of.kind() {
+            ValueKind::Expression(e) => matches!(e.kind(), ParsedExprKind::Path(names)
+                if matches!(self.get(&names[0].0), Some(Value::Table(_) | Value::Unknown))),
+            ValueKind::List(_) => false,
+            _ => true,
+        }
+    }
+}
+
+impl Session {
+    /// The refusal of `labs |> head() |> mean()`, the call `c` of a function of a calculation
+    /// after the table `value` in the pipeline at `at`, which takes a column in
+    /// `summarize()` or in `set()`. `None` for another value, and where neither runs with
+    /// one of the first columns.
     pub(crate) fn table_piped(
         &self,
         at: SourceSpan,
@@ -250,12 +272,28 @@ impl Session {
         value: &Value,
         run: &Run<'_>,
     ) -> Option<Refusal> {
-        /// The most columns that the suggestion tries.
-        const TRIED: usize = 20;
         let Value::Table(x) = value else { return None };
         if !is_of_calculation(c) {
             return None;
         }
+        let name = c.name();
+        let arguments = arguments_of(c, run.text);
+        let call = self.with_column(x, |column| given_first(name.name(), column, arguments))?;
+        let before = &run.text[at.start as usize..c.span().start as usize];
+        let example = [before, &call].concat();
+        Some(refuse::piped_table(name.name(), name.span(), &example))
+    }
+
+    /// The call `summarize({mean(crp)})` or `set({log(crp)})` of the calculation that
+    /// `written` gives for a column, written as an expression, of the table `x`: the first
+    /// of its first columns with which the call runs.
+    pub(crate) fn with_column(
+        &self,
+        x: &Table,
+        written: impl Fn(&str) -> String,
+    ) -> Option<String> {
+        /// The most columns that the suggestion tries.
+        const TRIED: usize = 20;
         let of_no_row = x.slice(0..0);
         let settings = Settings::default().with_verbosity(0);
         let runs = |l: &Logic| match is_summary_call(l) {
@@ -270,21 +308,16 @@ impl Session {
                 of_no_row.assign(&one, &[], &settings).is_ok()
             }
         };
-        let c_name = c.name();
-        let call = x.names().iter().take(TRIED).find_map(|column| {
-            let call = given_first(c_name.name(), &bare(column), arguments_of(c, run.text));
+        x.names().iter().take(TRIED).find_map(|column| {
+            let call = written(&bare(column));
             let l = self.read(&call, ExprPlace::Calculation)?;
             runs(&l).then(|| over_column(&call, &l))
-        })?;
-        let before = &run.text[at.start as usize..c.span().start as usize];
-        let example = [before, &call].concat();
-        let example = refuse::write_as_in("give it a column, as in ", &example).text(SYNTAX);
-        Some(refuse::piped(c_name.name(), c_name.span(), true, example))
+        })
     }
 
     /// The refusal of the call after `|>` of `name`, a function of a calculation, with
-    /// `arguments` ([`arguments_of()`]), of a value of which nothing is known, such as the
-    /// table of a file that the linter does not read. `None` for a function of no array.
+    /// `arguments` ([`arguments_of()`]), of a table of which nothing is known, such as that
+    /// of a file that the linter does not read. `None` for a function of no column.
     pub(crate) fn unknown_piped(
         &self,
         name: &str,
@@ -298,9 +331,11 @@ impl Session {
         let l = self.read(&of_array, ExprPlace::Calculation)?;
         shape_of(&l, &[("x", ArrayShape::Array(Some(2)))]).ok()?;
         let of_column = over_column(&given_first(name, "crp", arguments), &l);
-        let example = refuse::write_as_in("write it as in ", &of_array).text(SYNTAX);
-        let example = format!("{example}, or, for a column of a table, `labs |> {of_column}`");
-        Some(refuse::piped(name, at, false, example))
+        Some(refuse::piped_table(
+            name,
+            at,
+            &format!("labs |> {of_column}"),
+        ))
     }
 
     /// The expression `text` in `place`; `None` where it does not read.

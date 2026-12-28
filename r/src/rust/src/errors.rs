@@ -545,7 +545,7 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
                 .map_err(|_| FactError::new(key, "key", FactProblem::Unknown))?;
             Relation::from_impl_result(&impl_key, received()?)
         }
-        "index_reads_column" => Relation::IndexReadsColumn {
+        "column_name_unquoted" => Relation::IndexReadsColumn {
             names: f.strings("names")?,
             form: IndexForm::of_facts(f)?,
             received: received()?,
