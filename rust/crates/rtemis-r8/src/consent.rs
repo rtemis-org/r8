@@ -275,7 +275,8 @@ impl ConsentRequest {
 pub enum OnCodeChange {
     /// It runs the step again.
     Rerun,
-    /// It takes the kept result.
+    /// It takes the kept result. The next run asks again, since no result of the changed
+    /// program is kept.
     Keep,
 }
 
@@ -284,7 +285,8 @@ impl OnCodeChange {
     pub const ALL: [OnCodeChange; 2] = [OnCodeChange::Rerun, OnCodeChange::Keep];
 
     /// What stands after [`ConsentRequest::changed_text()`], before the user's answer.
-    pub const QUESTION: &str = "Run the steps again, or keep their results? `rerun` or `keep`: ";
+    pub const QUESTION: &str =
+        "Run the steps again, or keep their results for this run? `rerun` or `keep`: ";
 
     /// The word of the answer, which the question and an option of a host take.
     pub fn name(self) -> &'static str {
