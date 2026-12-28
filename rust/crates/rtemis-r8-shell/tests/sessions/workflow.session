@@ -66,6 +66,25 @@ r8> workflow high(text: File, n: integer(min = 2) = 1) -> File {
 The default of `n` must be at least 2, not 1. [declaration_failed]
     1 | workflow high(text: File, n: integer(min = 2) = 1) -> File {
       |                                                 ^
+r8> workflow sorted(reads: File) -> File { system("samtools sort -@ 4 -o sorted.bam reads.bam") }
+Step `result` must call a typed function or a program, not `system()`, which gives a line to the system shell; write `program("samtools", ["sort", "-@", "4", "-o", "sorted.bam", reads], result = output_file("sorted.bam"))` in its place. Add to the parameters of the workflow `reads: File` for `reads.bam`; a word that names no file is a text, as `"reads.bam"`. Where a program also needs a file beside `reads.bam`, such as an index `reads.bam.bai`, state it in the type, as in `reads: File(secondary_files = [".bai"])`. `sorted.bam`, which follows `-o`, is taken as the file that the program writes. [declaration_failed]
+    workflow sorted(reads: File) -> File { system("samtools sort -@ 4 -o sorted.bam reads.bam") }
+                                           ^^^^^^
+r8> workflow sorted(reads: File, threads: integer = 4) -> File {
+  >   program("samtools", ["sort", "-@", threads, "-m", "2G", "-o", "sorted.bam", reads], result = output_file("sorted.bam"))
+  > }
+sorted: workflow, 1 step
+r8> sorted
+<r8 workflow global::sorted>
+sorted(reads, threads)
+  reads    file
+  threads  integer
+  -> file, from step result
+1 step:
+  result = program("samtools", ["sort", "-@", threads, "-m", "2G", "-o", "sorted.bam", reads], result = output_file("sorted.bam"))
+    threads  integer
+    reads    file
+    -> bam file
 r8> workflow high(text: File) -> File {
   >   sorted = program("sort", [text])
   >   system("rm sorted.txt")
