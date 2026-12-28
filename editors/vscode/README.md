@@ -158,6 +158,8 @@ Each pane keeps its last 30 charts, and all panes together fewer where the data 
 
 A chart stands under its cell, and so does a table, with a plot of each column in its header after `:distributions on`. The saved notebook holds what its outputs show: the first 20 rows and 20 columns of a table, and the values of the columns that a chart draws. The first chart of a notebook adds about 600 KB, the script that draws the charts in JupyterLab and Quarto. The cells of a sensitive column are in neither. A chart that JupyterLab does not draw, since the notebook is not trusted, says so in its place, and a new run draws it.
 
+**Open viewer** under the cell of a table opens the table in a tab beside the notebook, where it scrolls over all of its rows and is filtered and sorted as in the tab of a script. `:view labs |> filter(age > 60)` in a cell opens a tab too. **New Cell** writes the filter and the order into a new cell. The first tab asks whether r8 can use the notebook's kernel. While a cell runs, the tab waits, and says so. JupyterLab and Notebook 7 have the same viewer after `r8 kernel install`, with the button over the table, and their tabs also answer while a cell runs.
+
 ## Settings
 
 | Setting | Default | What it does |

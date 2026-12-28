@@ -15,6 +15,7 @@ import { type Help, registerHelp } from "./help/view.ts";
 import { LONGEST, Queue } from "./queue.ts";
 import { faultOfVersion, runnable, sent } from "./text.ts";
 import { registerFiles } from "./table/file.ts";
+import { registerNotebooks } from "./table/notebook.ts";
 import { registerTables } from "./table/tabs.ts";
 import { registerTitles } from "./titles.ts";
 import { registerValues } from "./values/view.ts";
@@ -95,6 +96,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(besides);
   registerValues(context, channel, (terminal, statement) => queue.send(terminal, sent(statement)));
   registerTables(context, channel, writeStatement);
+  registerNotebooks(context);
   registerTitles(context, channel);
   registerFiles(context, findRunnable);
   const follow = (editor?: vscode.TextEditor) => {
