@@ -368,6 +368,11 @@ fn the_outline_holds_the_sections_and_the_names_in_them() {
     assert_eq!(outline_of(text), want.map(|(n, c)| (n.to_string(), c)));
     let alone = outline_of("a = 1\nb = 2");
     assert_eq!(alone, ["a", "b"].map(|n| (n.to_string(), Vec::new())));
+    let workflow = outline_of("a = 1\nworkflow sorted(x: File) -> File { f(x) }");
+    assert_eq!(
+        workflow,
+        ["a", "sorted"].map(|n| (n.to_string(), Vec::new()))
+    );
     // The block of a script is no cell of it.
     let block = "metadata {title: \"Labs\"}\n";
     let first = outline_of(&[block, "# %%\na = 1"].concat());

@@ -176,7 +176,10 @@ fn a_workflow_enters_the_declarations_in_place_of_its_earlier_one() {
     assert_eq!(doc.workflows.len(), 1);
     let w = &doc.workflows[0];
     assert_eq!(w.steps[0].name.as_str(), "result");
-    let default = |i: usize| w.params[i].default().cloned();
+    let default = |i: usize| match &w.params[i] {
+        rtemis_r8::ir::ParamDef::Full(p) => p.default.as_deref().cloned(),
+        rtemis_r8::ir::ParamDef::Name(_) => None,
+    };
     assert_eq!(default(0), None);
     assert_eq!(default(1), Some(Literal::Integer(8)));
     assert!(matches!(default(2), Some(Literal::Double(x)) if x.get() == 1.0));
@@ -189,11 +192,17 @@ fn a_refusal_stands_at_its_part() {
     let mut session = Session::new();
     let ran = session.run("cutoff = 10\n", &mut Transcript::default());
     ran.unwrap_or_else(|f| panic!("{}", f.error.headline));
+    let mut wrong = Vec::new();
     let sort = "program(\"sort\", [ref], stdout = output_file(\"a\"))";
     for (params, result, steps, at) in [
         ("ref: Fil", "File", sort, "Fil"),
         ("ref: File", "Fil", sort, "Fil"),
-        ("ref: File, n: integer(min = 2, max = 1)", "File", sort, "1"),
+        (
+            "ref: File, n: integer(min = 2, max = 1)",
+            "File",
+            sort,
+            "integer(min = 2, max = 1)",
+        ),
         ("ref: File, n: integer = \"a\"", "File", sort, "\"a\""),
         ("ref: File, n: integer = cutoff", "File", sort, "cutoff"),
         ("ref: File, n: integer = 1 + 1", "File", sort, "1 + 1"),
@@ -227,7 +236,7 @@ fn a_refusal_stands_at_its_part() {
         (
             "ref: File",
             "File",
-            "ref |> program(\"b/c d\", stdout = output_file(\"../a\"))",
+            "ref |> program(\"b\", stdout = output_file(\"../a\"))",
             "\"../a\"",
         ),
         (
@@ -240,6 +249,9 @@ fn a_refusal_stands_at_its_part() {
         let text = format!("workflow w({params}) -> {result} {{\n{steps}\n}}");
         let (marked, headline) = declared(&text, &session).expect_err(&text);
         println!("{marked}: {headline}");
-        assert_eq!(marked, at, "{text}\n{headline}");
+        if marked != at {
+            wrong.push((marked, at));
+        }
     }
+    assert!(wrong.is_empty(), "{wrong:?}");
 }

@@ -32,7 +32,7 @@ use rtemis_r8_lang::{
 };
 use rtemis_r8_parser::{ParsedExpr, ParsedExprKind, ParsedType, r8_spelling};
 
-use crate::call::FUNCTIONS;
+use crate::call::{FUNCTIONS, takes_doubles, to_doubles};
 use crate::refusal::{self as refuse, Refusal};
 use crate::session::{SYNTAX, Session};
 use crate::value::literal;
@@ -167,7 +167,7 @@ fn place(w: &Workflow, path: &str) -> SourceSpan {
         _ => match i.and_then(|i| w.parameters().get(i)) {
             Some(p) => match (next(), p.default()) {
                 ("type", _) => p.ty().span,
-                ("default", Some(default)) => default.span(),
+                ("default" | "host_default" | "decided_default", Some(default)) => default.span(),
                 _ => p.name().span(),
             },
             None => w.name().span(),
@@ -408,11 +408,7 @@ impl<'a> Walk<'a, '_> {
     /// The parameter `p` with its type and its default, a constant.
     fn parameter(&self, p: &Parameter) -> Result<ParamSpec<LiteralRef<'a>>, Refusal> {
         let ty = declared_type(p.ty(), self.session)?;
-        let is_option = matches!(ty, FieldType::Option { .. });
-        let default = p
-            .default()
-            .map(|v| self.default(v, is_option))
-            .transpose()?;
+        let default = p.default().map(|v| self.default(v, &ty)).transpose()?;
         Ok(ParamSpec::Named {
             name: p.name().name().to_string(),
             value: ParamValue::Arg(Box::new(ArgSpec {
@@ -425,13 +421,27 @@ impl<'a> Walk<'a, '_> {
         })
     }
 
-    /// The default `v`, `missing` as the null of an option.
-    fn default(&self, v: &Value, is_option: bool) -> Result<DefaultSpec<LiteralRef<'a>>, Refusal> {
+    /// The default `v` of a parameter of the type `ty`: `missing` is the null of an option,
+    /// and an integer for a double the double of its value.
+    fn default(&self, v: &Value, ty: &FieldType) -> Result<DefaultSpec<LiteralRef<'a>>, Refusal> {
         let value = match self.value(v)? {
             Form::Constant(ConstantSpec::Value { value, kinds, .. })
             | Form::List(_, Some(ConstantSpec::Value { value, kinds, .. })) => {
                 match value.literal() {
-                    Some(Literal::Null) if is_option => DefaultValue::Null,
+                    Some(Literal::Null) if matches!(ty, FieldType::Option { .. }) => {
+                        DefaultValue::Null
+                    }
+                    Some(l) if takes_doubles(ty) => {
+                        let mut l = l.clone();
+                        to_doubles(&mut l);
+                        let value = LiteralRef::new(self.held.keep(l));
+                        let kinds = kinds.iter().map(|k| match k {
+                            ConstantKind::Integer => ConstantKind::Double,
+                            k => *k,
+                        });
+                        let kinds = kinds.collect();
+                        DefaultValue::Constant { value, kinds }
+                    }
                     _ => DefaultValue::Constant { value, kinds },
                 }
             }

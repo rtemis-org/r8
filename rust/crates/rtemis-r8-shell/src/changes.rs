@@ -1,7 +1,9 @@
 //! What differs between two texts of one script: the statements, and the fields of the block
 //! `metadata`. Comments, layout, and the marks of sections and cells are no difference.
 
-use rtemis_r8_lang::{Entry, Script, Statement, StatementKind, SyntaxError, ValueKind, parse};
+use rtemis_r8_lang::{
+    Entry, Identifier, Script, Statement, StatementKind, SyntaxError, ValueKind, parse,
+};
 
 /// A part of a script in one of its two texts.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -144,7 +146,7 @@ fn statements(old: &Side<Statement>, new: &Side<Statement>) -> Vec<Change> {
     let changed = (0..b.len()).filter(|&j| kept.binary_search_by_key(&j, |k| k.0).is_err());
     let changed = changed.map(|j| {
         let change = Change {
-            name: bound(&b[j]),
+            name: bound(&b[j]).map(|n| n.name().to_string()),
             before: before[j].map(|i| part(old, &a[i])),
             now: Some(part(new, &b[j])),
             is_moved: before[j].is_some_and(|i| is_same(j, i)),
@@ -153,7 +155,7 @@ fn statements(old: &Side<Statement>, new: &Side<Statement>) -> Vec<Change> {
     });
     let removed = left.iter().map(|&i| {
         let change = Change {
-            name: bound(&a[i]),
+            name: bound(&a[i]).map(|n| n.name().to_string()),
             before: Some(part(old, &a[i])),
             now: None,
             is_moved: false,
@@ -170,9 +172,9 @@ fn statements(old: &Side<Statement>, new: &Side<Statement>) -> Vec<Change> {
 fn paired(a: &[Statement], b: &[Statement]) -> Vec<Option<usize>> {
     let mut is_taken = vec![false; a.len()];
     let mut of = |s: &Statement| {
-        let name = bound(s);
+        let name = bound(s).map(|n| n.name());
         let is_its = |o: &Statement| match name {
-            Some(_) => bound(o) == name,
+            Some(_) => bound(o).map(|n| n.name()) == name,
             None => o.is_same(s),
         };
         let i = (0..a.len()).find(|&i| !is_taken[i] && is_its(&a[i]))?;
@@ -204,10 +206,10 @@ fn longest_rising(pairs: &[(usize, usize)]) -> Vec<(usize, usize)> {
 }
 
 /// The name that a statement binds.
-fn bound(s: &Statement) -> Option<String> {
+pub(crate) fn bound(s: &Statement) -> Option<&Identifier> {
     match s.kind() {
-        StatementKind::Binding { name, .. } => Some(name.name().to_string()),
-        StatementKind::Workflow(w) => Some(w.name().name().to_string()),
+        StatementKind::Binding { name, .. } => Some(name),
+        StatementKind::Workflow(w) => Some(w.name()),
         _ => None,
     }
 }

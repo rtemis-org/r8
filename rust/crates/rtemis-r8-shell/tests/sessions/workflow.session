@@ -1,0 +1,122 @@
+Workflows: the statement, its value, and the refusals of its parts.
+
+r8> workflow align(reads: File(format = "fastq"), threads: integer(min = 1) = 4) -> File(format = "sam") {
+  >   log = program("fastqc", [reads], stdout = output_file("qc.txt"))
+  >   program("minimap2", ["-t", threads, "-a", reads], stdout = output_file("aligned.sam"))
+  > }
+align: workflow, 2 steps
+r8> align
+<r8 workflow global::align>
+align(reads, threads)
+  reads    fastq file
+  threads  integer [1, Inf)
+  -> sam file, from step result
+2 steps:
+  log = program("fastqc", [reads], stdout = output_file("qc.txt"))
+    reads  fastq file
+    -> txt file
+  result = program("minimap2", ["-t", threads, "-a", reads], stdout = output_file("aligned.sam"))
+    threads  integer [1, Inf)
+    reads    fastq file
+    -> sam file
+r8> type_of(align)
+workflow
+r8> workflow tally(text: File) -> File {
+  >   text |> program("sort") |> program("uniq", ["-c"], stdout = output_file("counts.txt"))
+  > }
+tally: workflow, 1 step
+r8> tally
+<r8 workflow global::tally>
+tally(text)
+  text  file
+  -> file, from step result
+1 step:
+  result = text |> program("sort") |> program("uniq", "-c", stdout = output_file("counts.txt"))
+    stdin = text  file
+    -> txt file
+r8> workflow tally(text: File, cutoff: double = 1) -> File {
+  >   program("awk", ["-v", cutoff, text], stdout = output_file("counts.txt"))
+  > }
+tally: workflow, 1 step, in place of its earlier value
+r8> cutoff = 10
+cutoff: 10
+r8> workflow high(text: File) -> File {
+  >   sorted = program("sort", [text], stdout = output_file("sorted.txt"))
+  >   program("awk", ["-v", cutoff, sorted], stdout = output_file("high.txt"))
+  > }
+`cutoff`, which step `result` reads, must be a parameter or an earlier step, not a value of the session; make `cutoff` a parameter of the workflow. [declaration_failed]
+    3 |   program("awk", ["-v", cutoff, sorted], stdout = output_file("high.txt"))
+      |                         ^^^^^^
+r8> workflow high(text: Fil) -> File {
+  >   program("sort", [text], stdout = output_file("sorted.txt"))
+  > }
+A type must be one of r8's types or a declared one, not `Fil`. [type_unknown]
+    1 | workflow high(text: Fil) -> File {
+      |                     ^^^
+  Suggestion: write `File`
+r8> workflow high(text: File, n: integer = missing) -> File {
+  >   program("sort", ["-n", n, text], stdout = output_file("sorted.txt"))
+  > }
+The default of `n` must be an integer. [declaration_failed]
+    1 | workflow high(text: File, n: integer = missing) -> File {
+      |                                        ^^^^^^^
+r8> workflow high(text: File, n: integer(min = 2) = 1) -> File {
+  >   program("sort", ["-n", n, text], stdout = output_file("sorted.txt"))
+  > }
+The default of `n` must be at least 2, not 1. [declaration_failed]
+    1 | workflow high(text: File, n: integer(min = 2) = 1) -> File {
+      |                                                 ^
+r8> workflow high(text: File) -> File {
+  >   sorted = program("sort", [text])
+  >   system("rm sorted.txt")
+  > }
+Step `result` must call a typed function or a program, not `system()`, which gives a line to the system shell; write `program("rm", [sorted], result = output_file("..."))` in its place. Give the name of the file that the program writes in place of `...`, and write `stdout` in place of `result` where the program prints its output. Add to the parameters of the workflow `sorted: File` for `sorted.txt`; a word that names no file is a text, as `"sorted.txt"`. Where a program also needs a file beside `sorted.txt`, such as an index `sorted.txt.bai`, state it in the type, as in `sorted: File(secondary_files = [".bai"])`. [declaration_failed]
+    3 |   system("rm sorted.txt")
+      |   ^^^^^^
+r8> workflow high(text: File) -> File {
+  >   text |> read_table()
+  > }
+Step `result` must call `program()`, not `read_table()`, which is a function of r8, and a step can start programs alone; call it outside the workflow, on a file that the workflow gives. [declaration_failed]
+    2 |   text |> read_table()
+      |           ^^^^^^^^^^
+r8> workflow high(text: File) -> File {
+  >   program("sort", [txt], stdout = output_file("sorted.txt"))
+  > }
+`txt`, which step `result` reads, must be a parameter or an earlier step, not a name that the workflow lacks; use `text`, whose name is nearest. [declaration_failed]
+    2 |   program("sort", [txt], stdout = output_file("sorted.txt"))
+      |                    ^^^
+r8> workflow high(text: File) -> File {
+  >   program("sort", [text], stdout = output_file("../sorted.txt"))
+  > }
+A result of step `result` must be the name of a file without its folder, such as "sorted.bam", not "../sorted.txt"; for a program that writes into folders, use `output_directory()`. [declaration_failed]
+    2 |   program("sort", [text], stdout = output_file("../sorted.txt"))
+      |                                                ^^^^^^^^^^^^^^^
+r8> tally("a.txt")
+`tally()` must be left out, since this version of r8 declares a workflow and cannot run it yet. [statement_unsupported]
+    tally("a.txt")
+    ^^^^^^^^^^^^^^
+  Suggestion: delete it
+r8> tally + 1
+`tally` must be a number or a string, not a workflow. [statement_unsupported]
+    tally + 1
+    ^^^^^
+r8> remove(tally)
+Removed `tally`.
+r8> tally
+`tally` was removed. [session_value_unknown]
+    tally
+    ^^^^^
+  Suggestion: give the name a value again
+r8> workflow tally(text: File) -> File {
+  >   program("sort", [text], stdout = output_file("sorted.txt"))
+  > }
+tally: workflow, 1 step
+r8> tally
+<r8 workflow global::tally>
+tally(text)
+  text  file
+  -> file, from step result
+1 step:
+  result = program("sort", [text], stdout = output_file("sorted.txt"))
+    text  file
+    -> txt file
