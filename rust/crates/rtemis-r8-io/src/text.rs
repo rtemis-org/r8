@@ -6,7 +6,7 @@
 //! a number, a logical, or a date are not part of it.
 
 use rtemis_r8::cell_text::{beyond_whole, decimal};
-pub use rtemis_r8::cell_text::{date, datetime, double, logical, trim};
+pub use rtemis_r8::cell_text::{date, datetime, double, is_double, logical, trim};
 pub(crate) use rtemis_r8::cell_text::{in_range, instant, reading};
 
 /// A whole number in the domain of R8's integers, -2147483647 to 2147483647.

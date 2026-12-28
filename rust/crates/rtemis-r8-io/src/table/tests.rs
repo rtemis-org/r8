@@ -1214,10 +1214,15 @@ fn a_read_with_a_condition_is_the_whole_read_filtered() {
         let (whole, _) = read(&path, None, options()).unwrap();
         for text in CONDITIONS {
             let at = format!("{}: {text}", path.display());
-            let (filtered, _) = whole.filter(&condition(text), &settings).unwrap();
+            let (filtered, by_filter) = whole.filter(&condition(text), &settings).unwrap();
             let read_with = |o: ReadTableOptions| {
                 let read = read(&path, None, o.filter(condition(text)));
-                read.unwrap_or_else(|e| panic!("{at}: {e:#}")).0
+                let (x, notes) = read.unwrap_or_else(|e| panic!("{at}: {e:#}"));
+                // A text is read whole, so that its message counts every row.
+                if path.extension().is_some_and(|e| e == "csv") {
+                    assert_eq!(rows_missing(&notes), rows_missing(&by_filter), "{at}");
+                }
+                x
             };
             assert_eq!(read_with(options()), filtered, "{at}");
             let (some, _) = filtered.select(&["site", "id"], &settings).unwrap();

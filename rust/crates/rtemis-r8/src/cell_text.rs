@@ -104,6 +104,17 @@ pub fn double(t: &str, declared: bool) -> Option<f64> {
     Some(v)
 }
 
+/// Whether [`double()`] reads `t`. The value of a number of at most 15 whole digits, without
+/// an exponent, a plus, or a zero before them, is not formed: it is finite, and a double
+/// holds a whole one exactly.
+pub fn is_double(t: &str, declared: bool) -> bool {
+    let is_plain = |d: Decimal<'_>| {
+        let has_zero = d.whole.len() > 1 && d.whole.starts_with('0');
+        !d.exponent && !d.plus && !has_zero && d.whole.len() <= 15
+    };
+    decimal(t).is_some_and(is_plain) || double(t, declared).is_some()
+}
+
 /// `TRUE`, `True`, `true`, and their opposites.
 pub fn logical(t: &str) -> Option<bool> {
     match t {

@@ -5,7 +5,8 @@
 
 # Installs the release build of R8 from this checkout into a library, then
 # r8benchR (bench/r8bench/), whose `spread()` the maps call with its body in
-# Rust, built against the same crates; and writes <library>/r8-build.json, of
+# Rust, built against the same crates, with its tracked Cargo.lock restored after
+# the build; and writes <library>/r8-build.json, of
 # R8's build: the commit, the number of paths under r/
 # and rust/ with uncommitted changes, the seconds of `R CMD INSTALL`,
 # whether its Cargo target directory started empty, and the size of the
@@ -65,6 +66,7 @@ env -u NOT_CRAN -u DEBUG \
 }
 seconds=$(($(date +%s) - start))
 env -u NOT_CRAN -u DEBUG -u R8_ALLOC_STATS R_LIBS="$lib" R8_TARGET_DIR="$target" \
+  sh "$root/r/tools/cargo-locked.sh" "$root/bench/r8bench/r8benchR/src/rust" \
   R CMD INSTALL --no-test-load --library="$lib" "$root/bench/r8bench/r8benchR" > "$work/install-r8benchR.log" 2>&1 || {
   tail -40 "$work/install-r8benchR.log" >&2
   rm -rf "$work"

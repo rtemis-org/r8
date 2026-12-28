@@ -9,12 +9,16 @@ use std::path::Path;
 mod columns;
 use columns::{Column, Texts};
 use rtemis_r8::canonical::{civil_datetime_text, date_text, datetime_text};
+use rtemis_r8::ir::Logic;
+use rtemis_r8::memory::MemoryLimit;
+use rtemis_r8::table::owned::Settings;
+use rtemis_r8_io::memory::{ReadMemory, Source};
 use rtemis_r8_io::records::IoRefusal;
 use rtemis_r8_io::text::Side;
 use rtemis_r8_io::{
-    Categoricals, ColumnSpec, ColumnsRead, Csv, Kind, Limits, MISSING_DATETIME, MISSING_INTEGER,
-    Options, ReadError, ReadOptions, Replacement, Scalar, Stored, Zone, is_missing_double,
-    number_text, read_stored,
+    Categoricals, ColumnSpec, ColumnsRead, Condition, Csv, Kind, Limits, MISSING_DATETIME,
+    MISSING_INTEGER, NotKept, NotRead, Options, ReadError, ReadOptions, Replacement, Scalar,
+    Stored, Zone, is_missing_double, number_text, read_stored,
 };
 use serde_json::{Value, json};
 
@@ -255,6 +259,11 @@ fn outcome(header: &[String], read: &ColumnsRead) -> Value {
         "unread": unread,
         "replaced": replaced,
         "decided": decided,
+        "lines": read
+            .widths
+            .iter()
+            .map(|w| json!({"line": w.line, "cells": w.cells}))
+            .collect::<Vec<_>>(),
         "texts": texts,
     })
 }
@@ -274,6 +283,30 @@ fn multiset(v: &Value) -> Vec<String> {
         .unwrap_or_default();
     out.sort();
     out
+}
+
+/// The cells of the first `taken` columns in the rows that `rule` keeps, or of the columns
+/// of `rule` where these did not read, and the places of the columns.
+fn read_filtered(
+    csv: &Csv<'_>,
+    specs: &[ColumnSpec],
+    taken: usize,
+    options: &ReadOptions,
+    rule: &Logic,
+) -> (Result<ColumnsRead, ReadError>, Vec<usize>) {
+    let limit = MemoryLimit::Unlimited;
+    let mut memory = ReadMemory::new(limit, "R8::read_table", "x.csv", Source::File);
+    let condition = Condition {
+        rule,
+        settings: &Settings::default(),
+        label: "x.csv",
+    };
+    match csv.read_filtered(specs, taken, options, condition, 0, &mut memory) {
+        Ok((_, Ok(read))) => (Ok(read), (0..taken).collect()),
+        Ok((_, Err(NotRead::Cells(e)))) => (Err(e), (0..taken).collect()),
+        Err(NotKept::Cells { columns, error }) => (Err(error), columns),
+        other => panic!("{other:?}"),
+    }
 }
 
 fn run(case: &Value) -> Option<String> {
@@ -301,6 +334,7 @@ fn run(case: &Value) -> Option<String> {
                 })
                 .collect()
         });
+    let rule = (options.get("filter")).map(|v| Logic::from_value(v).expect("a condition"));
     let csv = match &table {
         Some(_) => None,
         None => {
@@ -311,14 +345,15 @@ fn run(case: &Value) -> Option<String> {
                 .map_or(b',', |d| d.as_bytes()[0]);
             match Csv::new(text, Options::default().delimiter(delimiter)) {
                 Ok(c) => Some(match options.get("chosen") {
-                    Some(chosen) => c.choose(&texts(Some(chosen))).expect("names of columns"),
+                    Some(chosen) => (c.choose_for(&texts(Some(chosen)), rule.as_ref()))
+                        .expect("names of columns"),
                     None => c,
                 }),
                 Err(e) => return compare_malformed(case, e.line),
             }
         }
     };
-    let header: Vec<String> = match (&csv, &table) {
+    let mut header: Vec<String> = match (&csv, &table) {
         (Some(c), _) => c.header().to_vec(),
         (None, Some(t)) => t.iter().map(|(name, _)| name.clone()).collect(),
         (None, None) => unreachable!("a text or a table"),
@@ -414,7 +449,16 @@ fn run(case: &Value) -> Option<String> {
                 .unwrap_or(true),
         );
     let read = match (&csv, &table) {
-        (Some(csv), _) => csv.read(&specs, &read_options),
+        (Some(csv), _) => match &rule {
+            None => csv.read(&specs, &read_options),
+            Some(rule) => {
+                let chosen = options.get("chosen").and_then(Value::as_array);
+                let taken = chosen.map_or(header.len(), Vec::len);
+                let (read, columns) = read_filtered(csv, &specs, taken, &read_options, rule);
+                header = columns.into_iter().map(|k| header[k].clone()).collect();
+                read
+            }
+        },
         (None, Some(t)) => read_stored(
             &specs,
             t.first().map_or(0, |(_, c)| c.len()) as u64,
@@ -469,7 +513,7 @@ fn run(case: &Value) -> Option<String> {
     {
         return Some(format!("texts: got {}, expected {want}", got["texts"]));
     }
-    for part in ["unread", "replaced", "decided"] {
+    for part in ["unread", "replaced", "decided", "lines"] {
         if let Some(want) = expect.get(part)
             && multiset(&got[part]) != multiset(want)
         {

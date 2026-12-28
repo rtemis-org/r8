@@ -3966,6 +3966,7 @@
                     "type": "string"
                   }
                 },
+                "filter": true,
                 "keep_text_in": {
                   "type": "array",
                   "uniqueItems": true,
@@ -4103,6 +4104,27 @@
                               "limit",
                               "recoded"
                             ]
+                          }
+                        }
+                      }
+                    },
+                    "lines": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "line",
+                          "cells"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "line": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "cells": {
+                            "type": "integer",
+                            "minimum": 1
                           }
                         }
                       }
