@@ -79,9 +79,9 @@ pub struct ReadTableOptions {
     delimiter: Option<String>,
     encoding: Option<Encoding>,
     infer_types: Option<InferTypes>,
-    na_strings: Option<Vec<String>>,
-    na_strings_in: Vec<(String, Vec<String>)>,
-    na_quoted: Option<bool>,
+    missing_strings: Option<Vec<String>>,
+    missing_strings_in: Vec<(String, Vec<String>)>,
+    missing_if_quoted: Option<bool>,
     recode_in: Vec<(String, Vec<(String, Scalar)>)>,
     limits: Limits,
     limits_in: Vec<(String, Limits)>,
@@ -110,9 +110,9 @@ impl Default for ReadTableOptions {
             delimiter: None,
             encoding: None,
             infer_types: None,
-            na_strings: None,
-            na_strings_in: Vec::new(),
-            na_quoted: None,
+            missing_strings: None,
+            missing_strings_in: Vec::new(),
+            missing_if_quoted: None,
             recode_in: Vec::new(),
             limits: Limits::default(),
             limits_in: Vec::new(),
@@ -183,26 +183,26 @@ impl ReadTableOptions {
     }
 
     /// With the texts of a missing cell of any column.
-    pub fn na_strings<T: Into<String>>(mut self, texts: impl IntoIterator<Item = T>) -> Self {
-        self.na_strings = Some(texts.into_iter().map(Into::into).collect());
+    pub fn missing_strings<T: Into<String>>(mut self, texts: impl IntoIterator<Item = T>) -> Self {
+        self.missing_strings = Some(texts.into_iter().map(Into::into).collect());
         self
     }
 
     /// With further texts of a missing cell of the column `column`.
-    pub fn na_strings_in<T: Into<String>>(
+    pub fn missing_strings_in<T: Into<String>>(
         mut self,
         column: impl Into<String>,
         texts: impl IntoIterator<Item = T>,
     ) -> Self {
         let texts = texts.into_iter().map(Into::into).collect();
-        self.na_strings_in.push((column.into(), texts));
+        self.missing_strings_in.push((column.into(), texts));
         self
     }
 
     /// With whether a text of a missing cell makes a quoted cell of a CSV or TSV file
     /// missing, as it does by default; `false` reads `"NA"` in quotes as a text.
-    pub fn na_quoted(mut self, na_quoted: bool) -> Self {
-        self.na_quoted = Some(na_quoted);
+    pub fn missing_if_quoted(mut self, missing_if_quoted: bool) -> Self {
+        self.missing_if_quoted = Some(missing_if_quoted);
         self
     }
 
@@ -282,9 +282,9 @@ impl ReadTableOptions {
     fn of_cells(&self) -> Vec<&'static str> {
         [
             ("infer_types", self.infer_types.is_some()),
-            ("na_strings", self.na_strings.is_some()),
-            ("na_strings_in", !self.na_strings_in.is_empty()),
-            ("na_quoted", self.na_quoted.is_some()),
+            ("missing_strings", self.missing_strings.is_some()),
+            ("missing_strings_in", !self.missing_strings_in.is_empty()),
+            ("missing_if_quoted", self.missing_if_quoted.is_some()),
             ("recode_in", !self.recode_in.is_empty()),
             ("limits", self.limits != Limits::default()),
             ("limits_in", !self.limits_in.is_empty()),
@@ -359,7 +359,7 @@ impl ReadTableOptions {
 /// row (`header_unclear`); a header
 /// with an unnamed or a repeated column; lines of another number of cells than the
 /// header (`lines_unequal`); cells that are not of their column's type
-/// (`cells_unread`), which `recode_in`, `na_strings_in`, and `limits` complete; the
+/// (`cells_unread`), which `recode_in`, `missing_strings_in`, and `limits` complete; the
 /// problems of the table under `ty` (`value_problems`); and the memory
 /// (`read_memory`).
 ///
@@ -673,7 +673,7 @@ impl<'a> ReadCells<'a> {
     /// The table of the cells, with the notes, as [`read_table()`] gives them. A cell that
     /// does not read is missing in it, so a caller reads [`ReadCells::failure()`] first.
     pub fn into_table(self, settings: &Settings) -> Result<(Table, Notes), Error> {
-        let na_by_default = self.call.options.na_strings.is_none();
+        let na_by_default = self.call.options.missing_strings.is_none();
         let (table, mut notes, mut said) = self.into_table_and_message(settings)?;
         match said.facts.take() {
             Some(facts) => {
@@ -795,7 +795,7 @@ impl<'a> ReadCall<'a> {
             header: o.header,
             delimiter: o.delimiter.as_deref(),
             encoding: o.encoding,
-            na_quoted: o.na_quoted,
+            missing_if_quoted: o.missing_if_quoted,
             ..FormArguments::default()
         };
         let received = |argument: &str| match argument {
@@ -819,7 +819,7 @@ impl<'a> ReadCall<'a> {
         let o = self.options;
         let options = ReadOptions::default()
             .zone(self.zone()?)
-            .na_quoted(o.na_quoted.unwrap_or(true))
+            .missing_if_quoted(o.missing_if_quoted.unwrap_or(true))
             .categoricals(o.categoricals);
         Ok(match o.report {
             Some(limit) => options.profile(true).limit(limit),
@@ -900,7 +900,7 @@ impl<'a> ReadCall<'a> {
         let of_filter = o.filter.as_ref().map_or_else(Vec::new, rules::reads);
         let named = (o.columns.iter().flatten())
             .chain(&of_filter)
-            .chain(o.na_strings_in.iter().map(|(c, _)| c))
+            .chain(o.missing_strings_in.iter().map(|(c, _)| c))
             .chain(o.recode_in.iter().map(|(c, _)| c))
             .chain(o.limits_in.iter().map(|(c, _)| c))
             .chain(&o.keep_text_in);
@@ -910,7 +910,12 @@ impl<'a> ReadCall<'a> {
             names: (of_columns(declared).map(|c| c.name))
                 .chain(named.map(String::as_str))
                 .collect(),
-            missing: o.na_strings.iter().flatten().map(String::as_str).collect(),
+            missing: o
+                .missing_strings
+                .iter()
+                .flatten()
+                .map(String::as_str)
+                .collect(),
         };
         text_form(text, self.label, &stated, is_whole).map_err(Worded::condition)
     }
@@ -1151,7 +1156,7 @@ impl<'a> ReadCall<'a> {
                 .categoricals(Categoricals::default())
                 .profile(false)
                 .limit(cells.limit)
-                .na_quoted(cells.na_quoted),
+                .missing_if_quoted(cells.missing_if_quoted),
             None => options.clone(),
         }
     }
@@ -1176,14 +1181,14 @@ impl<'a> ReadCall<'a> {
             return Ok(taken.map(|k| spec(&declared[columns.place(k)])).collect());
         }
         let o = self.options;
-        let missing: Vec<&str> = match &o.na_strings {
+        let missing: Vec<&str> = match &o.missing_strings {
             Some(given) => given.iter().map(String::as_str).collect(),
             None => vec!["", DEFAULT_MISSING],
         };
         let named: [NamedColumns<'_>; 3] = [
             (
-                "na_strings_in",
-                o.na_strings_in.iter().map(|(c, _)| &**c).collect(),
+                "missing_strings_in",
+                o.missing_strings_in.iter().map(|(c, _)| &**c).collect(),
             ),
             ("recode_in", o.recode_in.iter().map(|(c, _)| &**c).collect()),
             ("limits_in", o.limits_in.iter().map(|(c, _)| &**c).collect()),
@@ -1217,7 +1222,7 @@ impl<'a> ReadCall<'a> {
             .map(|c| (c.name, ColumnSpec::of_declared(&c)))
             .collect();
         let keep: HashSet<&str> = o.keep_text_in.iter().map(String::as_str).collect();
-        let na_strings = by_column(&o.na_strings_in);
+        let missing_strings = by_column(&o.missing_strings_in);
         let recoded = by_column(&o.recode_in);
         let limits_in = by_column(&o.limits_in);
         let spec = |name: &String| {
@@ -1225,7 +1230,7 @@ impl<'a> ReadCall<'a> {
             let spec = spec.unwrap_or_else(|| ColumnSpec::new(undeclared.clone()).declared(false));
             let own_limits = limits_in.get(&**name).and_then(|l| l.first());
             let own_limits = own_limits.map_or(Limits::default(), |l| **l);
-            let own = na_strings.get(&**name).into_iter().flatten();
+            let own = missing_strings.get(&**name).into_iter().flatten();
             let mut recode = Vec::new();
             for (t, v) in recoded
                 .get(&**name)

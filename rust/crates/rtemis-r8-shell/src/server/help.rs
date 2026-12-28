@@ -25,8 +25,8 @@ const MOST_USED: [(&str, &[&str]); 3] = [
         &[
             "file",
             "infer_types",
-            "na_strings",
-            "na_strings_in",
+            "missing_strings",
+            "missing_strings_in",
             "format",
             "delimiter",
         ],

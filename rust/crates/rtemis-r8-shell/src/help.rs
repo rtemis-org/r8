@@ -82,7 +82,7 @@ const HELP: [About; 33] = [
         "reads a CSV, TSV, or Parquet file",
         [
             "labs = read_table(\"labs.csv\")",
-            "read_table(\"labs.csv\", na_strings = [\"\", \"NA\", \"unknown\"])",
+            "read_table(\"labs.csv\", missing_strings = [\"\", \"NA\", \"unknown\"])",
         ],
         "A table with the rows and the columns of the file. Each column has the type that all its cells fit, unless `infer_types` says otherwise.",
     )
@@ -1329,11 +1329,11 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         ("read_table", "infer_types") => {
             "how the type of a column is found: from all of its cells, from most of them, or not at all, so that it stays text"
         }
-        ("read_table", "na_strings") => "the strings that are read as missing",
-        ("read_table", "na_strings_in") => {
+        ("read_table", "missing_strings") => "the strings that are read as missing",
+        ("read_table", "missing_strings_in") => {
             "more strings that are read as missing, for single columns, as in `{age: \"-99\"}`"
         }
-        ("read_table", "na_quoted") => {
+        ("read_table", "missing_if_quoted") => {
             "whether a cell in double quotes, such as `\"NA\"`, is read as missing too"
         }
         ("read_table", "keep_text_in") => {
@@ -1629,7 +1629,7 @@ mod tests {
                 "program" => 60,
                 "syntax" => 45,
                 "differences" => 72,
-                "read_table" => 82,
+                "read_table" => 86,
                 "join" => 46,
                 "set" => 51,
                 "draw_scatter" => 152,

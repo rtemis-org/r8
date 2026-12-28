@@ -1224,8 +1224,8 @@ mod tests {
         }
         assert_eq!(at("join(labs, sites, mustm‸"), ["must_match = "]);
         assert_eq!(
-            at("read_table(\"a.csv\", nas‸"),
-            ["na_strings = ", "na_strings_in = "]
+            at("read_table(\"a.csv\", missings‸"),
+            ["missing_strings = ", "missing_strings_in = "]
         );
         assert_eq!(at("labs |> set(unit = {cr‸"), ["crp: "]);
         assert_eq!(at("labs |> set(of = {site: \"cr‸\"})"), ["\"crp\""]);

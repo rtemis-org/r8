@@ -143,10 +143,10 @@ run_read_case <- function(case) {
         )
     )
   }
-  na_strings <- if (is.null(o[["na_strings"]])) {
+  missing_strings <- if (is.null(o[["missing_strings"]])) {
     c("", "NA")
   } else {
-    as.character(unlist(o[["na_strings"]]))
+    as.character(unlist(o[["missing_strings"]]))
   }
   res <- tryCatch(
     if (is.null(case[["input"]][["table"]])) {
@@ -154,8 +154,10 @@ run_read_case <- function(case) {
         file,
         if (!is.null(o[["chosen"]])) as.character(unlist(o[["chosen"]])),
         o[["infer_types"]] %||% "strict",
-        na_strings,
-        by_column(o[["na_strings_in"]], function(v) as.character(unlist(v))),
+        missing_strings,
+        by_column(o[["missing_strings_in"]], function(v) {
+          as.character(unlist(v))
+        }),
         by_column(o[["recode_in"]], unlist),
         limits_of(o[["limits"]]),
         by_column(o[["limits_in"]], limits_of),
@@ -167,7 +169,7 @@ run_read_case <- function(case) {
         NULL,
         o[["time_zone"]],
         keep_text_in = as.character(unlist(o[["keep_text_in"]])),
-        na_quoted = o[["na_quoted"]] %||% TRUE
+        missing_if_quoted = o[["missing_if_quoted"]] %||% TRUE
       )
       filter <- if (!is.null(o[["filter"]])) {
         corpus_rule(list(invariant = o[["filter"]]))
@@ -178,8 +180,10 @@ run_read_case <- function(case) {
         table,
         declared_columns(type),
         o[["infer_types"]] %||% "strict",
-        na_strings,
-        by_column(o[["na_strings_in"]], function(v) as.character(unlist(v))),
+        missing_strings,
+        by_column(o[["missing_strings_in"]], function(v) {
+          as.character(unlist(v))
+        }),
         by_column(o[["recode_in"]], unlist),
         limits_of(o[["limits"]]),
         by_column(o[["limits_in"]], limits_of),

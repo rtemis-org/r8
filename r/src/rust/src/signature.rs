@@ -1980,7 +1980,7 @@ fn columns_suggestions(sig: &Signature, list: SEXP) -> Vec<SiteSuggestion> {
 /// arguments `errors` refuses, among the forced parameters `list` of the
 /// signature `sig`, which the core decides from the function's qualified
 /// name, whether `by` received a `calc()` value, and the numbers given to
-/// `na_strings`
+/// `missing_strings`
 /// ([`rtemis_r8::diagnostic::problems::call_suggestions()`]).
 fn call_suggestions(
     key: SEXP,
@@ -1997,7 +1997,7 @@ fn call_suggestions(
         Some(unsafe { VECTOR_ELT(list, slot.at as isize) })
     };
     let by_calc = given("by").is_some_and(|x| crate::rview::inherits(x, "r8_calc"));
-    let codes = given("na_strings").map_or_else(GivenArgument::default, given_argument);
+    let codes = given("missing_strings").map_or_else(GivenArgument::default, given_argument);
     rtemis_r8::diagnostic::problems::call_suggestions(&function, errors, by_calc, &codes)
 }
 

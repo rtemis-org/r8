@@ -839,7 +839,7 @@ check_types <- function(types) {
 #' or with two elements of one column
 #'
 #' @param x List: The argument.
-#' @param arg Character: Its name, `"na_strings_in"`, `"recode_in"`,
+#' @param arg Character: Its name, `"missing_strings_in"`, `"recode_in"`,
 #'   `"limits_in"`, or `"types"`.
 #'
 #' @return `NULL`, invisibly; signals `r8_argument_error` (`argument_unnamed`,

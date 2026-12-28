@@ -54,7 +54,7 @@ test_that("a report has every problem of a file, and refuses nothing", {
     file_of(labs_lines),
     Type,
     recode_in = list(lab = c("<0.1" = 0.1, "<0.2" = 0.2)),
-    na_strings_in = list(lab = "hemol")
+    missing_strings_in = list(lab = "hemol")
   )
   expect_identical(
     as.list(r$recoded),

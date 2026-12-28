@@ -238,9 +238,9 @@ test_that("a read by a descriptor refuses each option of a read of the cells, an
   f <- written(x, ".csv")
   options <- list(
     infer_types = "strict",
-    na_strings = "",
-    na_strings_in = list(id = "-99"),
-    na_quoted = TRUE,
+    missing_strings = "",
+    missing_strings_in = list(id = "-99"),
+    missing_if_quoted = TRUE,
     recode_in = list(id = c(a = 1L)),
     limits = limits(below = 0.5),
     limits_in = list(weight = limits(above = 1)),

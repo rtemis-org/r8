@@ -494,7 +494,7 @@ impl Takes {
             (None, "descriptor" | "xlim" | "ylim" | "value_limits" | "landmarks") => {
                 Takes::Constant
             }
-            (None, "na_strings_in") => Takes::Texts,
+            (None, "missing_strings_in") => Takes::Texts,
             (None, "unit" | "description" | "of") => Takes::Facts,
             (None, "sensitive" | "unique") => Takes::Marks,
             (None, "call") => Takes::Program,
@@ -549,7 +549,7 @@ impl Takes {
             (Takes::Entries, _) => (calculations, "summarize({mean_crp: mean(crp)})"),
             (Takes::Texts, _) => (
                 "names of columns, each with a string or a list of strings, in braces",
-                "na_strings_in = {country: \"NA\"}",
+                "missing_strings_in = {country: \"NA\"}",
             ),
             (Takes::Facts, "of") => (
                 "names of columns, each with the name of another column, in braces",

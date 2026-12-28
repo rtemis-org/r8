@@ -363,7 +363,7 @@ fn run(case: &Value) -> Option<String> {
         Some("none") => Kind::Text,
         _ => Kind::Infer,
     };
-    let missing = match options.get("na_strings") {
+    let missing = match options.get("missing_strings") {
         Some(v) => texts(Some(v)),
         None => vec![String::new(), "NA".to_string()],
     };
@@ -419,7 +419,9 @@ fn run(case: &Value) -> Option<String> {
                 .keep_text(keep_text)
                 .infer_texts(table.is_some() && !declared)
                 .missing(missing.clone())
-                .missing_here(texts(options.get("na_strings_in").and_then(|n| n.get(h))))
+                .missing_here(texts(
+                    options.get("missing_strings_in").and_then(|n| n.get(h)),
+                ))
                 .recode(recode)
                 .limits(all_limits)
                 .limits_here(own)
@@ -442,9 +444,9 @@ fn run(case: &Value) -> Option<String> {
             most("categorical_text_max_levels"),
             most("categorical_integer_max_levels"),
         ))
-        .na_quoted(
+        .missing_if_quoted(
             options
-                .get("na_quoted")
+                .get("missing_if_quoted")
                 .and_then(Value::as_bool)
                 .unwrap_or(true),
         );

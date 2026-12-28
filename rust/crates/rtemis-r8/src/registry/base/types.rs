@@ -300,7 +300,7 @@ fn file_report(own: &mut Own) {
             field("columns", of("ColumnProfiles")),
             field("replaced", of("Replaced")),
             field("unread", of("Unread")),
-            field("na_strings_in", host_list()),
+            field("missing_strings_in", host_list()),
         ],
     ));
 }

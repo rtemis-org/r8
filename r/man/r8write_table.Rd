@@ -48,11 +48,11 @@ Character: \code{file}, without names or a class, invisibly.
 \description{
 Writes the columns of a table as a CSV, TSV, or Parquet file, so that
 \code{\link[=r8read_table]{r8read_table()}} with the type of the table reads the same values, a CSV or TSV
-file with \code{na_quoted = FALSE}. Units and descriptions are not written.
+file with \code{missing_if_quoted = FALSE}. Units and descriptions are not written.
 }
 \details{
 A CSV or TSV file is UTF-8. A missing cell is empty and unquoted. A text is quoted
-where it needs to be, and where it is empty or \code{NA}, which \code{na_quoted = FALSE} reads
+where it needs to be, and where it is empty or \code{NA}, which \code{missing_if_quoted = FALSE} reads
 back as texts. A number has the shortest form that reads back
 exactly. A date and a date-time are in ISO 8601, a date-time in UTC, and a civil
 date-time is \verb{2024-01-31 10:00:00}, with the fraction of a second where it has one.

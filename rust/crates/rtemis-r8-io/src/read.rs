@@ -94,7 +94,7 @@ pub struct ReadOptions {
     /// Whether a missing code makes a quoted cell missing, as it does an unquoted
     /// one; where it does not, a quoted `""` or `"NA"` is a text in a column of text
     /// or of a factor, unless [`ColumnSpec::missing_here`] names it.
-    pub na_quoted: bool,
+    pub missing_if_quoted: bool,
 }
 
 impl ReadOptions {
@@ -128,9 +128,9 @@ impl ReadOptions {
         self
     }
 
-    /// With `na_quoted`.
-    pub fn na_quoted(mut self, na_quoted: bool) -> Self {
-        self.na_quoted = na_quoted;
+    /// With `missing_if_quoted`.
+    pub fn missing_if_quoted(mut self, missing_if_quoted: bool) -> Self {
+        self.missing_if_quoted = missing_if_quoted;
         self
     }
 }
@@ -163,7 +163,7 @@ impl Default for ReadOptions {
             every_cell: false,
             categoricals: Categoricals::default(),
             profile: false,
-            na_quoted: true,
+            missing_if_quoted: true,
         }
     }
 }
@@ -1639,8 +1639,8 @@ struct Reading<'s> {
     clocked: bool,
     /// The factors of the limits that the column reads.
     limits_read: Limits,
-    /// Whether a missing code makes a quoted cell missing ([`ReadOptions::na_quoted`]).
-    na_quoted: bool,
+    /// Whether a missing code makes a quoted cell missing ([`ReadOptions::missing_if_quoted`]).
+    missing_if_quoted: bool,
     cells: ColumnBuilder,
     levels: HashMap<&'s str, i32>,
     /// The length of the longest text of a missing cell.
@@ -1750,7 +1750,7 @@ impl<'s> Reading<'s> {
             },
             clocked: false,
             limits_read: spec.effective_limits(),
-            na_quoted: options.na_quoted,
+            missing_if_quoted: options.missing_if_quoted,
             cells: ColumnBuilder::with_rows(&spec.kind, rows)?,
             levels,
             longest_missing: codes().map(String::len).max().unwrap_or(0),
@@ -1852,7 +1852,7 @@ impl<'s> Reading<'s> {
             self.cells,
             ColumnBuilder::Character(_) | ColumnBuilder::Factor { .. }
         );
-        let says_text = !self.na_quoted && quoted && text && (t.is_empty() || t == "NA");
+        let says_text = !self.missing_if_quoted && quoted && text && (t.is_empty() || t == "NA");
         if says_text {
             return None;
         }
@@ -1940,7 +1940,7 @@ impl<'s> Reading<'s> {
     #[inline(always)]
     fn read_text(&mut self, t: &str, quoted: bool, row: u64, limit: usize) -> bool {
         if let Some(code) = self.missing_code(t, quoted) {
-            self.quoted |= !self.na_quoted
+            self.quoted |= !self.missing_if_quoted
                 && quoted
                 && (t.is_empty() || t == "NA")
                 && !self.spec.missing_here.iter().any(|m| m == t);

@@ -3911,13 +3911,13 @@
                     ]
                   }
                 },
-                "na_strings": {
+                "missing_strings": {
                   "type": "array",
                   "items": {
                     "type": "string"
                   }
                 },
-                "na_strings_in": {
+                "missing_strings_in": {
                   "type": "object",
                   "additionalProperties": {
                     "type": "array",
@@ -3957,7 +3957,7 @@
                   "minLength": 1,
                   "maxLength": 1
                 },
-                "na_quoted": {
+                "missing_if_quoted": {
                   "type": "boolean"
                 },
                 "chosen": {

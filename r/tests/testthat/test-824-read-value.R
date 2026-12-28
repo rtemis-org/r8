@@ -72,7 +72,7 @@ test_that("the core's read of a file gives the value of r8read_table()", {
     same(file, Labs, filter = rule(age > 45))
     same(file, stated, columns = c("lab", "mrn"), filter = rule(age > 99))
   }
-  same(csv, na_strings_in = list(mrn = "b"), keep_text_in = "mrn")
+  same(csv, missing_strings_in = list(mrn = "b"), keep_text_in = "mrn")
   same(csv, recode_in = list(stage = c(I = "one")), infer_types = "none")
   same(tsv)
   same(tsv, columns = "age")

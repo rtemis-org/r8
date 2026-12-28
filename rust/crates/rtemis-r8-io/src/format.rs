@@ -78,7 +78,7 @@ pub struct FormArguments<'a> {
     pub encoding: Option<Encoding>,
     /// Whether a quoted cell is read as an unquoted one, as a Parquet file's
     /// texts without quotes are.
-    pub na_quoted: Option<bool>,
+    pub missing_if_quoted: Option<bool>,
     /// Whether a write describes the file by its descriptor.
     pub descriptor: bool,
 }
@@ -129,13 +129,13 @@ fn delimiter_byte(text: &str) -> Option<u8> {
 /// UTF-8, where `given` states none.
 ///
 /// Refused, in this order: a name that ends in no format, without a format
-/// given (`format_unknown`); a header, a delimiter, an encoding, or a false `na_quoted`
+/// given (`format_unknown`); a header, a delimiter, an encoding, or a false `missing_if_quoted`
 /// given for a Parquet file (`argument_of_delimited`); a Parquet file whose name ends in `.gz`
 /// (`parquet_compressed`); a delimiter that sets no cells apart
 /// (`delimiter_invalid`); a write of a CSV or TSV file whose name ends in
 /// `.gz` (`delimited_compressed`); and a delimiter given to a write of a
 /// descriptor (`descriptor_delimiter`). `received` describes the argument of the
-/// name it takes, `file`, `header`, `delimiter`, `encoding`, or `na_quoted`, as the
+/// name it takes, `file`, `header`, `delimiter`, `encoding`, or `missing_if_quoted`, as the
 /// host's caller gave it, and is called for a refusal alone.
 pub fn file_form(
     file: &str,
@@ -161,7 +161,7 @@ pub fn file_form(
                 ("header", given.header.is_some()),
                 ("delimiter", given.delimiter.is_some()),
                 ("encoding", given.encoding.is_some()),
-                ("na_quoted", given.na_quoted == Some(false)),
+                ("missing_if_quoted", given.missing_if_quoted == Some(false)),
             ];
             if let Some((argument, _)) = other.into_iter().find(|(_, is_given)| *is_given) {
                 return Err(Box::new(IoRefusal::ArgumentOfDelimited {
@@ -247,7 +247,7 @@ mod tests {
             header: Some(false),
             delimiter: Some(";"),
             encoding: Some(Encoding::Latin1),
-            na_quoted: Some(false),
+            missing_if_quoted: Some(false),
             descriptor: false,
         };
         assert_eq!(
@@ -290,9 +290,9 @@ mod tests {
         };
         assert_eq!(
             form("a.csv", Access::Read, quoted),
-            Err("argument_of_delimited of na_quoted".into())
+            Err("argument_of_delimited of missing_if_quoted".into())
         );
-        quoted.na_quoted = Some(true);
+        quoted.missing_if_quoted = Some(true);
         assert_eq!(form("a.csv", Access::Read, quoted), Ok(FileForm::Parquet));
     }
 

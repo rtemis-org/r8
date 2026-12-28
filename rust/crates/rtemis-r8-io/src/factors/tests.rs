@@ -325,7 +325,7 @@ fn the_call_decides_over_the_file() {
         .recode_in("stage", [("mid", Scalar::Text("low".into()))]);
     let (x, _) = read_as(&path, None, &merged);
     assert_eq!(kind(&x, "stage"), "low < high < none");
-    let missing = options().na_strings_in("arm", ["a"]);
+    let missing = options().missing_strings_in("arm", ["a"]);
     let (x, _) = read_as(&path, None, &missing);
     assert_eq!(kind(&x, "arm"), "b, a, z");
 

@@ -78,14 +78,14 @@ fn options_of(
     if let Some(infer) = infer {
         o = o.infer_types(infer);
     }
-    if let Some(x) = of("na_strings") {
-        o = o.na_strings(non_na_strings(&x));
+    if let Some(x) = of("missing_strings") {
+        o = o.missing_strings(non_na_strings(&x));
     }
-    for (column, x) in by_column("na_strings_in") {
-        o = o.na_strings_in(column, non_na_strings(&x));
+    for (column, x) in by_column("missing_strings_in") {
+        o = o.missing_strings_in(column, non_na_strings(&x));
     }
-    if let Some(na_quoted) = flag("na_quoted") {
-        o = o.na_quoted(na_quoted);
+    if let Some(missing_if_quoted) = flag("missing_if_quoted") {
+        o = o.missing_if_quoted(missing_if_quoted);
     }
     if let Some(x) = of("limits") {
         o = o.limits(factors(&x));

@@ -147,14 +147,14 @@
     },
     {
       "id": "quoted-codes-are-texts-without-na-quoted",
-      "description": "With `na_quoted` false, a quoted empty cell and a quoted NA are texts of a column of text, also where no other text decides the column.",
+      "description": "With `missing_if_quoted` false, a quoted empty cell and a quoted NA are texts of a column of text, also where no other text decides the column.",
       "op": "read",
       "input": {
         "text": "s,n\n,1\n\"\",2\nNA,3\n\"NA\",4\n"
       },
       "options": {
         "infer_types": "strict",
-        "na_quoted": false
+        "missing_if_quoted": false
       },
       "expect": {
         "columns": {
@@ -258,7 +258,7 @@
     },
     {
       "id": "recode-and-missing-codes",
-      "description": "`recode_in` gives the value of a text, and `na_strings_in` makes a text missing in its column; both are counted as replaced texts.",
+      "description": "`recode_in` gives the value of a text, and `missing_strings_in` makes a text missing in its column; both are counted as replaced texts.",
       "op": "read",
       "input": {
         "text": "lab\n1.2\n<0.1\nhemolyzed\n<0.1\n"
@@ -272,7 +272,7 @@
             "<0.1": 0.1
           }
         },
-        "na_strings_in": {
+        "missing_strings_in": {
           "lab": [
             "hemolyzed"
           ]
@@ -771,7 +771,7 @@
             "<0.1": 0.1
           }
         },
-        "na_strings_in": {
+        "missing_strings_in": {
           "lab": [
             "hemolyzed"
           ]

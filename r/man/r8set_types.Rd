@@ -9,8 +9,8 @@ r8set_types(
   ...,
   types = NULL,
   infer_types = "none",
-  na_strings = c("", "NA"),
-  na_strings_in = NULL,
+  missing_strings = c("", "NA"),
+  missing_strings_in = NULL,
   recode_in = NULL,
   limits = NULL,
   limits_in = NULL,
@@ -40,7 +40,7 @@ of text are read. \code{"none"} leaves them as they are, and refuses
 \code{categorical_text_max_levels} and \code{categorical_integer_max_levels}, which
 limit the levels of an inferred column (\code{categorical_without_inference}).}
 
-\item{na_strings, na_strings_in, recode_in, limits, limits_in, categorical_text_max_levels, categorical_integer_max_levels, keep_text_in, time_zone}{As \code{\link[=r8read_table]{r8read_table()}} takes them.}
+\item{missing_strings, missing_strings_in, recode_in, limits, limits_in, categorical_text_max_levels, categorical_integer_max_levels, keep_text_in, time_zone}{As \code{\link[=r8read_table]{r8read_table()}} takes them.}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message; 1 writes, where
 \code{infer_types} infers a column of text, the types of the columns and the texts
@@ -93,7 +93,7 @@ raw <- data.frame(id = c("1", "2", "3"), glucose = c("5.4", "pending", "6.1"))
 r8set_types(
   raw,
   types = list(id = type_integer(), glucose = type_double(na = TRUE)),
-  na_strings_in = list(glucose = "pending")
+  missing_strings_in = list(glucose = "pending")
 )
 
 }

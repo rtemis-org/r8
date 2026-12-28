@@ -57,7 +57,7 @@ test_that("a table that is written reads back as it was", {
     back <- if (identical(ext, ".parquet")) {
       r8read_table(f, type = Type, verbosity = 0L)
     } else {
-      r8read_table(f, type = Type, na_quoted = FALSE, verbosity = 0L)
+      r8read_table(f, type = Type, missing_if_quoted = FALSE, verbosity = 0L)
     }
     expect_true(r8equal(back, x))
     unlink(f)

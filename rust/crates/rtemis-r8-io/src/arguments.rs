@@ -311,7 +311,7 @@ mod tests {
     fn a_name_that_is_no_column_is_refused_by_its_argument() {
         let columns = names(&["a", "b"]);
         let named = [
-            ("na_strings_in", vec!["b"]),
+            ("missing_strings_in", vec!["b"]),
             ("recode_in", vec!["a", "z"]),
             ("limits_in", vec!["y"]),
         ];

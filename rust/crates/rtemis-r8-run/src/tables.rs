@@ -317,10 +317,10 @@ pub fn cell_options(mut options: ReadTableOptions, a: &dyn TableArguments) -> Re
         most("categorical_integer_max_levels"),
     ));
     // A read states the texts `NA` that it made missing where no call names them.
-    if a.is_written("na_strings") {
-        options = options.na_strings(a.strings("na_strings"));
+    if a.is_written("missing_strings") {
+        options = options.missing_strings(a.strings("missing_strings"));
     }
-    for (column, texts) in a.entries("na_strings_in") {
+    for (column, texts) in a.entries("missing_strings_in") {
         let (Some(column), Logic::Array(texts)) = (column, texts) else {
             continue;
         };
@@ -328,10 +328,10 @@ pub fn cell_options(mut options: ReadTableOptions, a: &dyn TableArguments) -> Re
             Logic::String(t) => Some(&**t),
             _ => None,
         });
-        options = options.na_strings_in(&**column, texts);
+        options = options.missing_strings_in(&**column, texts);
     }
-    if a.is_written("na_quoted") {
-        options = options.na_quoted(a.flag("na_quoted"));
+    if a.is_written("missing_if_quoted") {
+        options = options.missing_if_quoted(a.flag("missing_if_quoted"));
     }
     options = options.keep_text_in(a.strings_given("keep_text_in").unwrap_or_default());
     if let Some(z) = a.string("time_zone") {

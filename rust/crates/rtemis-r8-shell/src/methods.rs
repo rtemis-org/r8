@@ -2,6 +2,7 @@
 //! `labs.filter(crp > 10)`, and a name of R with a dot, `na.omit`: the refusal
 //! alone, with the line that r8 runs.
 
+use rtemis_r8::diagnostic::relations::argument_elsewhere;
 use rtemis_r8::name::is_identifier;
 use rtemis_r8_lang::{Call, SourceSpan, StatementKind, ValueKind, corrected, parse, statements};
 
@@ -169,9 +170,13 @@ impl Session {
                 ));
             }
             Some(function) => {
-                let declared = self.declaration(&function.unwrap_or_default());
+                let function = function.unwrap_or_default();
+                let declared = self.declaration(&function);
                 let has = declared.is_some_and(|(p, ..)| p.iter().any(|p| p.name() == own));
-                has.then(|| written(&own)).flatten()
+                match argument_elsewhere(&["R8::", &*function].concat(), name) {
+                    Some(elsewhere) => written(elsewhere),
+                    None => has.then(|| written(&own)).flatten(),
+                }
             }
         };
         Some(refuse::dotted_name(name, place(end), correction))

@@ -7,10 +7,10 @@
 #'
 #' Writes the columns of a table as a CSV, TSV, or Parquet file, so that
 #' [r8read_table()] with the type of the table reads the same values, a CSV or TSV
-#' file with `na_quoted = FALSE`. Units and descriptions are not written.
+#' file with `missing_if_quoted = FALSE`. Units and descriptions are not written.
 #'
 #' A CSV or TSV file is UTF-8. A missing cell is empty and unquoted. A text is quoted
-#' where it needs to be, and where it is empty or `NA`, which `na_quoted = FALSE` reads
+#' where it needs to be, and where it is empty or `NA`, which `missing_if_quoted = FALSE` reads
 #' back as texts. A number has the shortest form that reads back
 #' exactly. A date and a date-time are in ISO 8601, a date-time in UTC, and a civil
 #' date-time is `2024-01-31 10:00:00`, with the fraction of a second where it has one.

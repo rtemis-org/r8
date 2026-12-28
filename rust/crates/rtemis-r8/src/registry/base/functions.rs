@@ -735,9 +735,9 @@ fn tabular(name: &'static str) -> Arg {
 }
 
 /// The parameters that every function which reads cells of text takes.
-fn na_strings() -> Arg {
+fn missing_strings() -> Arg {
     let codes = ["", "NA"].map(|s| Literal::Character(s.into()));
-    typed("na_strings", strings())
+    typed("missing_strings", strings())
         .or(Literal::List(codes.into()))
         .described("The texts of missing cells.")
 }
@@ -806,8 +806,8 @@ fn conversions(own: &mut Own) {
             given("types", "The types of columns, a list of field types named by the columns."),
             choice("infer_types", ["none", "strict", "smart"])
                 .described("How the other columns of text are read."),
-            na_strings(),
-            given("na_strings_in", "Further texts of missing cells, by column."),
+            missing_strings(),
+            given("missing_strings_in", "Further texts of missing cells, by column."),
             given("recode_in", "The values that texts read as, by column."),
             given("limits", "The factors of the limits of every column of numbers."),
             given("limits_in", "The factors of the limits of columns, by name."),
@@ -857,9 +857,9 @@ fn files(own: &mut Own) {
             given("filter", "The condition of the rows to read, over any column of the file; `NULL` reads every row."),
             choice("infer_types", ["strict", "smart", "none"])
                 .described("How the columns without a declared type are read."),
-            na_strings(),
-            given("na_strings_in", "Further texts of missing cells, by column."),
-            flag("na_quoted", true).described("Whether a missing code makes a quoted cell of a CSV or TSV file missing, as it does an unquoted one."),
+            missing_strings(),
+            given("missing_strings_in", "Further texts of missing cells, by column."),
+            flag("missing_if_quoted", true).described("Whether a missing code makes a quoted cell of a CSV or TSV file missing, as it does an unquoted one."),
             given("recode_in", "The values that texts read as, by column."),
             given("limits", "The factors of the limits of every column of numbers."),
             given("limits_in", "The factors of the limits of columns, by name."),

@@ -1766,8 +1766,8 @@ r8_table_type_columns <- function(type) .Call(wrap__r8_table_type_columns, type)
 #' @param declared List: What R's `declared_columns()` gives, or `NULL` for none.
 #' @param infer_types Character \{"none", "strict", "smart"\}: How the other
 #'   columns read.
-#' @param na_strings Character: The texts of missing cells.
-#' @param na_strings_in List: Those of columns, by name.
+#' @param missing_strings Character: The texts of missing cells.
+#' @param missing_strings_in List: Those of columns, by name.
 #' @param recode_in List: The values of texts of columns, by name, named vectors.
 #' @param limits Double: The factors of a limit below and above, `NA` for none.
 #' @param limits_in List: Those of columns, by name.
@@ -1792,13 +1792,13 @@ r8_table_type_columns <- function(type) .Call(wrap__r8_table_type_columns, type)
 #'   is checked before they are built (`rtemis_r8_io::memory`).
 #' @keywords internal
 #' @noRd
-read_vectors <- function(columns, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, sensitive, open, categoricals, limit, time_zone, label, profile, memory_limit, caller) .Call(wrap__read_vectors, columns, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, sensitive, open, categoricals, limit, time_zone, label, profile, memory_limit, caller)
+read_vectors <- function(columns, declared, infer_types, missing_strings, missing_strings_in, recode_in, limits, limits_in, keep_text_in, sensitive, open, categoricals, limit, time_zone, label, profile, memory_limit, caller) .Call(wrap__read_vectors, columns, declared, infer_types, missing_strings, missing_strings_in, recode_in, limits, limits_in, keep_text_in, sensitive, open, categoricals, limit, time_zone, label, profile, memory_limit, caller)
 
 #' The columns of a table that `r8set_types()` reads
 #' (`rtemis_r8_io::arguments::is_read()`).
 #'
 #' @param columns List: The vectors, by name.
-#' @param declared,infer_types,na_strings,keep_text_in As `read_vectors()`
+#' @param declared,infer_types,missing_strings,keep_text_in As `read_vectors()`
 #'   takes them.
 #' @param named Character: The columns that an argument by column names.
 #' @return Logical: For each column, whether it is read; or a list, `refused`
@@ -1806,7 +1806,7 @@ read_vectors <- function(columns, declared, infer_types, na_strings, na_strings_
 #'   texts is in the table.
 #' @keywords internal
 #' @noRd
-table_columns_read <- function(columns, declared, infer_types, na_strings, keep_text_in, named) .Call(wrap__table_columns_read, columns, declared, infer_types, na_strings, keep_text_in, named)
+table_columns_read <- function(columns, declared, infer_types, missing_strings, keep_text_in, named) .Call(wrap__table_columns_read, columns, declared, infer_types, missing_strings, keep_text_in, named)
 
 #' Reads a CSV, TSV, or Parquet file for its report, with the cells that do not read as
 #' missing cells.
@@ -1884,7 +1884,7 @@ io_record <- function(key, facts) .Call(wrap__io_record, key, facts)
 #' @param write Logical: Whether the call writes the file.
 #' @param format,delimiter,encoding The arguments, any object.
 #' @param header Optional logical: Whether the first line holds the names of the columns.
-#' @param na_quoted Logical: Whether a quoted cell is read as an unquoted one.
+#' @param missing_if_quoted Logical: Whether a quoted cell is read as an unquoted one.
 #' @param descriptor Logical: Whether a write writes a descriptor.
 #' @return List: `format`, and, of a CSV or TSV file, `delimiter`, an
 #'   integer, or `NULL` where the read finds it, and `encoding`; `argument` and `values`, where
@@ -1892,7 +1892,7 @@ io_record <- function(key, facts) .Call(wrap__io_record, key, facts)
 #'   refusal, which `r8_raise()` raises.
 #' @keywords internal
 #' @noRd
-table_file_form <- function(file, write, format, delimiter, encoding, header, na_quoted, descriptor) .Call(wrap__table_file_form, file, write, format, delimiter, encoding, header, na_quoted, descriptor)
+table_file_form <- function(file, write, format, delimiter, encoding, header, missing_if_quoted, descriptor) .Call(wrap__table_file_form, file, write, format, delimiter, encoding, header, missing_if_quoted, descriptor)
 
 #' The record `types_inferred` of the line of `r8set_types()` where it inferred
 #' a column of text (`rtemis_r8_io::message::types_inferred()`): the table, its
