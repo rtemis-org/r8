@@ -965,7 +965,13 @@ fn result(
     at: SourceSpan,
 ) -> Refusal {
     let subject = code(written);
-    let fault = Fault::required(Shape::Form, subject, "must have", expected);
+    // The words between backticks are the names of arguments and values.
+    let parts = expected.split('`').enumerate();
+    let parts = parts.map(|(i, words)| match i % 2 {
+        0 => Part::Words(words),
+        _ => Part::Token(words),
+    });
+    let fault = Fault::required(Shape::Form, subject, "must have", Phrase(parts.collect()));
     let fault = match found {
         Some(found) => fault.found(found),
         None => fault,

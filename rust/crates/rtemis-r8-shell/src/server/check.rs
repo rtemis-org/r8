@@ -7,8 +7,8 @@ use serde_json::{Value as Json, json};
 
 use super::document::Document;
 use super::told;
-use crate::Value;
 use crate::columns::column_summaries;
+use crate::{Session, Value, restore};
 
 /// The columns of a table that the answer names.
 const COLUMNS: usize = 100;
@@ -42,4 +42,39 @@ pub fn check(document: &Document) -> Json {
         given
     });
     json!({"faults": faults.collect::<Vec<_>>(), "statements": statements.collect::<Vec<_>>()})
+}
+
+/// `(document, session, values) -> {text, values, faults, statements}`: the answer of [`check()`]
+/// with the values of the script hidden ([`Session::hide()`]), the text with the marks, and the
+/// values of all marks. `session` is the one before the first statement.
+pub fn check_hidden(document: &Document, session: &Session, mut values: Vec<String>) -> Json {
+    let hidden = session.hide(document.part(document.whole()), &mut values);
+    let mut answer = check(document);
+    let faults = hidden.faults.into_iter().map(|f| {
+        let line = document.position(f.at.start as usize).line + 1;
+        let is_error = f.severity == rtemis_r8::diagnostic::Severity::Error;
+        let message = f.told.clone().map_or_else(|| f.withheld(), told);
+        json!({"line": line, "is_error": is_error, "message": message})
+    });
+    answer["faults"] = faults.collect();
+    answer["text"] = hidden.text.into();
+    answer["values"] = values.into();
+    answer
+}
+
+/// `(text, values) -> {text}`: `text`, which holds marks, with the values that they stand for;
+/// `{refused}`, the reason, where a mark stands for none.
+pub fn restored(text: &str, values: &[String]) -> Json {
+    match restore(text, values) {
+        Ok(text) => json!({"text": text}),
+        Err(reason) => json!({"refused": reason}),
+    }
+}
+
+/// The texts of the array `x` of a request.
+pub fn texts(x: &Json) -> Vec<String> {
+    let items = x.as_array().into_iter().flatten();
+    items
+        .filter_map(|v| Some(v.as_str()?.to_string()))
+        .collect()
 }

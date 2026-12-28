@@ -246,6 +246,17 @@ impl Session {
         matching.into_iter().map(completion).collect()
     }
 
+    /// Whether the text in quotes at `at` of `text` is a word that r8 takes there, such as
+    /// `"left"`, or the name of a column of the table there. The words that the type of a
+    /// workflow's parameter lists are the user's own, and none of r8's.
+    pub(crate) fn takes_word(&self, text: &str, at: std::ops::Range<usize>) -> bool {
+        let before = &text[..at.start];
+        let of_workflow = |f: &str| self.workflow(f).is_some() || self.get(f).is_some();
+        let is_own = self.open_call(before).is_some_and(|c| !of_workflow(&c.0));
+        let found = || self.found(&text[..at.start + 1], at.start, true);
+        is_own && found().is_some_and(|all| all.iter().any(|(word, _)| *word == text[at.clone()]))
+    }
+
     /// What can stand in `text` at the byte `start`, where a word begins, or a
     /// string where `in_string`.
     fn found(&self, text: &str, start: usize, in_string: bool) -> Option<Found> {

@@ -1140,3 +1140,50 @@ fn a_check_gives_faults_and_types_and_no_value() {
     // The text is no open document, whose names the prompt would complete.
     assert!(local.script_names().is_empty());
 }
+
+/// With `values`, `r8/check` gives the text with marks, the values of the marks, and faults
+/// without a value, and `r8/restore` gives a text with marks its values.
+#[test]
+fn a_check_hides_the_values_of_a_text_and_a_restore_gives_them_back() {
+    let mut local = Local::new(unguarded);
+    let mut ask = |method: &str, params: Json| -> Json {
+        let message = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+        let mut told = Vec::new();
+        let taken = local.take(&message.to_string(), &mut |m| told.push(m));
+        taken.expect("a message");
+        let answer: Json = serde_json::from_str(&told.join("\n")).expect("one answer");
+        answer["result"].clone()
+    };
+    ask("initialize", json!({"capabilities": {}}));
+    let text = "k = 4417 # Ada\nlabs = read(\"ada.r8d\")\n\
+                labs |> filter(id == @k && site in [\"Ada\", \"Ada\"])";
+    let document = json!({"uri": "file:///a.r8", "languageId": "r8", "version": 0, "text": text});
+    let answer = ask(
+        "r8/check",
+        json!({"textDocument": document, "values": ["\"Ada\""]}),
+    );
+    let hidden = "k = \"<hidden 2>\" # <hidden 3>\nlabs = read(\"<hidden 4>\")\n\
+                  labs |> filter(id == @k && site in [\"<hidden 1>\", \"<hidden 1>\"])";
+    assert_eq!(answer["text"], hidden);
+    let values = json!(["\"Ada\"", "4417", "# Ada", "\"ada.r8d\""]);
+    assert_eq!(answer["values"], values);
+    let fault = &answer["faults"][0];
+    assert_eq!(
+        [&fault["line"], &fault["is_error"]],
+        [&json!(3), &json!(false)]
+    );
+    let message = fault["message"].as_str().expect("a message");
+    assert!(message.contains("<hidden 1>"), "{message}");
+    assert_eq!(answer["statements"][0]["name"], "k");
+    let told = format!("{} {}", answer["faults"], answer["statements"]);
+    assert!(!told.contains("Ada") && !told.contains("4417"), "{told}");
+
+    let restored = ask("r8/restore", json!({"text": hidden, "values": values}));
+    assert_eq!(restored, json!({"text": text}));
+    let refused = ask(
+        "r8/restore",
+        json!({"text": "x = \"<hidden 9>\"", "values": values}),
+    );
+    let refused = refused["refused"].as_str().expect("a reason");
+    assert!(refused.contains("not a new one"), "{refused}");
+}
