@@ -233,7 +233,7 @@ impl<'a, C> Reader<'a, C> {
     ) -> Vec<ReadArgument<'a, C>> {
         let mut out = Vec::with_capacity(items.len());
         for (j, item) in items.iter().enumerate() {
-            let path = format!("{path}/args/{j}/value");
+            let path = format!("{path}/args/{j}/path");
             out.extend(match &item.form {
                 Form::Constant(c) => Some(ReadArgument::Constant(c)),
                 form => path_of(form)

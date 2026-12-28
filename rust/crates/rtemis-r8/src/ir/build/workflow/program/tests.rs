@@ -127,7 +127,7 @@ fn a_result_has_the_format_of_its_name_or_the_one_stated() {
 fn a_constant_that_is_no_argument_is_refused() {
     let of = |c: Spec| {
         let (code, path, text) = refused(sort(vec![Form::Constant(c)], vec![("", text("a.bam"))]));
-        let at = "/steps/0/value/commands/0/args/0/value";
+        let at = "/steps/0/value/commands/0/args/0/text";
         assert_eq!((code, &*path), ("workflow_program", at));
         text.split_once(", not ").unwrap().1.to_string()
     };

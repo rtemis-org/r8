@@ -504,7 +504,7 @@ fn the_programs_of_a_step_are_checked() {
         )
     };
     let x = r#"["x"]"#;
-    let argument = "/steps/0/value/commands/0/args/0/value";
+    let argument = "/steps/0/value/commands/0/args/0/path";
     for (step, code, path) in [
         (
             step("./run.sh", x, "a.bam"),

@@ -184,6 +184,20 @@ pub(crate) fn format_of_name(name: &str) -> Option<String> {
     is_format(&format).then_some(format)
 }
 
+/// `(name, ending) -> name`: the name of the secondary file `ending` of the
+/// file `name`: `s1.bam.bai` for `.bai` beside `s1.bam`, and `genome.dict` for
+/// `^.dict` beside `genome.fa`. Each `^` removes the last ending of the name,
+/// and a name without one stays whole.
+pub(crate) fn secondary_name(name: &str, ending: &str) -> String {
+    let added = ending.trim_start_matches('^');
+    let mut stem = name;
+    for _ in 0..ending.len() - added.len() {
+        // The point that begins the name of a hidden file starts no ending.
+        stem = (stem.rfind('.').filter(|&at| at > 0)).map_or(stem, |at| &stem[..at]);
+    }
+    format!("{stem}{added}")
+}
+
 /// Whether `format` is a name that r8 uses for a format.
 pub(super) fn check_format(format: &str) -> Result<(), FileFault> {
     let name = known_format(&format.trim_start_matches('.').to_ascii_lowercase());
@@ -369,6 +383,19 @@ mod tests {
             text(FileFault::Path { given: "/a".into() }),
             "`must_contain` must hold paths inside the directory, with `/` between the names, such as \"logs/run.txt\", not \"/a\""
         );
+    }
+
+    #[test]
+    fn a_secondary_file_has_the_name_of_its_ending() {
+        for (name, ending, beside) in [
+            ("s1.bam", ".bai", "s1.bam.bai"),
+            ("genome.fa", "^.dict", "genome.dict"),
+            ("genome.fa.gz", "^^.dict", "genome.dict"),
+            ("genome", "^.dict", "genome.dict"),
+            (".genome", "^.dict", ".genome.dict"),
+        ] {
+            assert_eq!(secondary_name(name, ending), beside);
+        }
     }
 
     #[test]

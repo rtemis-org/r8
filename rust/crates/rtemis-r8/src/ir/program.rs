@@ -8,6 +8,7 @@
 
 use unicode_normalization::UnicodeNormalization;
 
+use super::files::secondary_name;
 use super::logic::FieldPath;
 use super::types::FieldType;
 use crate::diagnostic::call::{CallExpr, call, source, variable};
@@ -94,7 +95,8 @@ impl ProgramStep {
             let env = (c.env.iter().enumerate()).map(|(j, (_, a))| ("env", j, a));
             for (member, j, a) in args.chain(env) {
                 if let ProgramArgument::Source(p) = a {
-                    out.push((format!("/commands/{i}/{member}/{j}/value"), p));
+                    let at = place_of_argument(member, j);
+                    out.push((format!("/commands/{i}{at}/path"), p));
                 }
             }
         }
@@ -137,9 +139,8 @@ impl ProgramStep {
             }
         }
         let printed = matches!(self.result, ProgramResult::Printed(_));
-        let mut names: Vec<(String, &str)> = Vec::new();
+        let mut names: Vec<(String, WrittenFile)> = Vec::new();
         for (path, o) in self.outputs() {
-            let name = o.name.to_string();
             let fits = match &o.ty {
                 FieldType::File {
                     secondary_files, ..
@@ -150,15 +151,20 @@ impl ProgramStep {
             if !fits {
                 out.push((format!("{path}/type"), F::OutputType { printed }));
             }
-            // One file on a drive that does not tell the case of a name.
-            let key = o.name.nfc().collect::<String>().to_lowercase();
             if !is_file_name(&o.name) {
-                out.push((format!("{path}/name"), F::OutputName(name)));
-            } else if let Some((_, first)) = names.iter().find(|(k, _)| *k == key) {
-                let first = first.to_string();
-                out.push((format!("{path}/name"), F::OutputRepeated { name, first }));
-            } else {
-                names.push((key, &o.name));
+                out.push((format!("{path}/name"), F::OutputName(o.name.to_string())));
+                continue;
+            }
+            for file in WrittenFile::all_of(o) {
+                // One file on a drive that does not tell the case of a name.
+                let key = file.name.nfc().collect::<String>().to_lowercase();
+                if let Some((_, first)) = names.iter().find(|(k, _)| *k == key) {
+                    let first = first.clone();
+                    let fault = F::OutputRepeated { file, first };
+                    out.push((format!("{path}/name"), fault));
+                    break;
+                }
+                names.push((key, file));
             }
         }
         out
@@ -185,7 +191,8 @@ impl Command {
         ] {
             for (i, a) in args.into_iter().enumerate() {
                 if matches!(a, ProgramArgument::Text(t) if t.contains('\0')) {
-                    out.push((format!("{path}/{member}/{i}/value"), F::Nul));
+                    let at = place_of_argument(member, i);
+                    out.push((format!("{path}{at}/text"), F::Nul));
                 }
             }
         }
@@ -209,6 +216,15 @@ impl Command {
                 out.push((format!("{path}/{member}/{i}"), fault));
             }
         }
+    }
+}
+
+/// The place of the argument at `j` of `args`, or of the value of the variable
+/// at `j` of `env`, below its command.
+fn place_of_argument(member: &str, j: usize) -> String {
+    match member {
+        "env" => format!("/env/{j}/value"),
+        _ => format!("/{member}/{j}"),
     }
 }
 
@@ -246,6 +262,43 @@ pub fn number_text(x: f64) -> Option<String> {
     }
 }
 
+/// A file that a program writes: a result, or a secondary file of one.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct WrittenFile {
+    name: String,
+    /// The name of the result whose secondary file it is.
+    beside: Option<String>,
+}
+
+impl WrittenFile {
+    /// The file of the result `o` and its secondary files.
+    fn all_of(o: &Output) -> Vec<WrittenFile> {
+        let endings: &[Box<str>] = match &o.ty {
+            FieldType::File {
+                secondary_files, ..
+            } => secondary_files,
+            _ => &[],
+        };
+        let secondary = endings.iter().map(|ending| WrittenFile {
+            name: secondary_name(&o.name, ending),
+            beside: Some(o.name.to_string()),
+        });
+        let own = WrittenFile {
+            name: o.name.to_string(),
+            beside: None,
+        };
+        std::iter::once(own).chain(secondary).collect()
+    }
+
+    fn text(&self, s: &dyn Syntax) -> String {
+        let name = string_literal(s, &self.name);
+        match &self.beside {
+            Some(of) => format!("{name}, a secondary file of {}", string_literal(s, of)),
+            None => name,
+        }
+    }
+}
+
 /// A part of a step of programs that no step can hold.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum ProgramFault {
@@ -261,9 +314,12 @@ pub(crate) enum ProgramFault {
     LabelRepeated(String),
     /// The name of a result that holds a folder or is no name.
     OutputName(String),
-    /// Two results whose names are one on a drive that does not tell their
-    /// case.
-    OutputRepeated { name: String, first: String },
+    /// Two files of the results whose names are one on a drive that does not
+    /// tell their case.
+    OutputRepeated {
+        file: WrittenFile,
+        first: WrittenFile,
+    },
     /// The type of a result that a program does not write, or, where `printed`
     /// holds, that it does not print.
     OutputType { printed: bool },
@@ -396,13 +452,21 @@ impl ProgramFault {
                 text(given),
                 word("R8::output_directory")
             ),
-            F::OutputRepeated { name, first } => format!(
-                "each result of {at} must be a file of its own, not {} beside {}, which some drives keep as one file",
-                text(name),
-                text(first)
-            ),
+            F::OutputRepeated { file, first } => {
+                let case = if file.name == first.name {
+                    ""
+                } else {
+                    ", since some drives do not tell capital letters from small ones and keep one file for both"
+                };
+                format!(
+                    "each result of {at} must be a file of its own, not {} beside {}; choose another name{case}",
+                    file.text(s),
+                    first.text(s)
+                )
+            }
             F::OutputType { printed: true } => format!(
-                "what a program of {at} prints must be kept in one file, without secondary files"
+                "what a program of {at} prints must be kept in one file, not in a directory or a file with {}; leave them out",
+                s.name("secondary_files")
             ),
             F::OutputType { printed: false } => {
                 format!("a result of {at} must be a file or a directory")
@@ -534,7 +598,7 @@ mod tests {
         }
         let args = vec![ProgramArgument::Text("a\0b".into())];
         let c = Command { args, ..command() };
-        let want = ("/commands/0/args/0/value".into(), ProgramFault::Nul);
+        let want = ("/commands/0/args/0/text".into(), ProgramFault::Nul);
         assert_eq!(of_command(c), vec![want]);
         let none = step(Vec::new(), ProgramResult::Written(file("a")));
         assert_eq!(none.faults()[0].1, ProgramFault::NoProgram);
@@ -595,11 +659,30 @@ mod tests {
         assert_eq!(two(("r1", "1.fq"), ("r2", "2.fq")), vec![]);
         let repeated = vec![F::LabelRepeated("r1".into())];
         assert_eq!(two(("r1", "1.fq"), ("r1", "2.fq")), repeated);
-        let one_file = vec![F::OutputRepeated {
-            name: "a.fq".into(),
-            first: "A.fq".into(),
-        }];
-        assert_eq!(two(("r1", "A.fq"), ("r2", "a.fq")), one_file);
+        let must = "each result of step `x` must be a file of its own, not ";
+        let sentence = |found: Vec<F>| {
+            assert_eq!(found.len(), 1, "{found:?}");
+            let text = found[0].sentence("step `x`", &RSyntax);
+            text.strip_prefix(must).unwrap().to_string()
+        };
+        assert_eq!(
+            sentence(two(("r1", "A.fq"), ("r2", "a.fq"))),
+            "\"a.fq\" beside \"A.fq\"; choose another name, since some drives do not tell capital letters from small ones and keep one file for both"
+        );
+        // A secondary file is a file of the step as well.
+        for (ending, index) in [(".bai", "a.bam.bai"), ("^.bai", "a.bai")] {
+            let bam = Output {
+                name: "a.bam".into(),
+                ty: crate::ir::build::file(None, vec![ending.into()]).unwrap(),
+            };
+            let both = vec![(label("bam"), bam), (label("index"), file(index))];
+            assert_eq!(
+                sentence(faults(P::Several(both))),
+                format!(
+                    "\"{index}\" beside \"{index}\", a secondary file of \"a.bam\"; choose another name"
+                )
+            );
+        }
         assert_eq!(faults(P::Several(Vec::new())), vec![F::NoResult]);
     }
 

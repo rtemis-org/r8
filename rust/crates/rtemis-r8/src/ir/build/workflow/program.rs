@@ -33,7 +33,7 @@ impl Constants<'_> {
                 args.extend(match a {
                     ReadArgument::Source(p) => Some(ProgramArgument::Source(p)),
                     ReadArgument::Constant(c) => {
-                        (self.argument_text(at, c, &format!("{path}/args/{j}/value")))
+                        (self.argument_text(at, c, &format!("{path}/args/{j}/text")))
                             .map(ProgramArgument::Text)
                     }
                     _ => None,
