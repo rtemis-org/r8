@@ -1,0 +1,20 @@
+[package]
+name = "rtemis-r8-run"
+description = "Command line programs as steps of an R8 workflow: their start without a system shell, the pipes between them, their environment, and how each ended"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+publish = false
+
+[dependencies]
+rtemis-r8 = { path = "../rtemis-r8" }
+
+# The sessions, the signals, and the resources of the programs, which the standard library
+# does not reach.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
