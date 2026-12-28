@@ -78,6 +78,27 @@ fn declared(params: &str, steps: &[(&str, String)]) -> (WorkflowDef, Registry) {
     (def, r)
 }
 
+/// A registry of the snapshot of another holds its workflow, with its digest, and a
+/// declaration there leaves the snapshot as it is.
+#[test]
+fn a_registry_of_a_snapshot_holds_its_workflow() {
+    let (def, r) = declared(FILE, &cleaning());
+    let host = crate::name::Name::new("r8").unwrap();
+    let of = Registry::of_snapshot(host, r.snapshot());
+    let held = |r: &Registry| workflow_of(&r.snapshot(), &name()).unwrap().clone();
+    assert_eq!(held(&of), held(&r));
+    assert_eq!(workflow_digest(&held(&of)), workflow_digest(&def));
+    let before = r.snapshot();
+    let other = WorkflowDef {
+        name: crate::name::Name::new("other").unwrap(),
+        ..def
+    };
+    let out = of.declare_workflow(&name().namespace, other).unwrap();
+    assert!(out.problems.is_empty(), "{:?}", out.problems);
+    let count = |s: &Snapshot| s.namespace(&name().namespace).unwrap().workflows.len();
+    assert_eq!((count(&before), count(&of.snapshot())), (1, 2));
+}
+
 const FILE: &str = r#"{"name": "file", "type": {"kind": "character"}}"#;
 
 fn name() -> QualifiedName {

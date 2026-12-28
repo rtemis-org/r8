@@ -204,6 +204,14 @@ mod tests {
         assert_eq!(names, [Some("a"), None, Some("c")]);
     }
 
+    #[test]
+    fn a_workflow_is_bound_by_its_statement() {
+        let step = "program(\"sort\", [x], stdout = output_file(\"a\"))";
+        let workflow = format!("workflow sorted(x: File) -> File {{ {step} }}");
+        let session = session(&["a = 1", &workflow]);
+        assert_eq!(session.log().needed_by("sorted"), Some(vec![1]));
+    }
+
     /// A read points to the statement that bound the name at that time.
     #[test]
     fn a_name_that_is_bound_again_keeps_both_statements() {

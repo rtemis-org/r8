@@ -4,9 +4,7 @@
 use crate::{Command, Failure, Followed, Session};
 use gen_lsp_types::{Position, Range, TextDocumentContentChangeEvent as Change};
 use rtemis_r8::diagnostic::Severity;
-use rtemis_r8_lang::{
-    Section, SourceSpan, StatementKind, StatementText, parse, sections, statements,
-};
+use rtemis_r8_lang::{Section, SourceSpan, StatementText, parse, sections, statements};
 
 /// An open document, a script or a cell of a notebook.
 pub struct Document {
@@ -181,9 +179,7 @@ impl Document {
     pub fn names(&self) -> impl Iterator<Item = (Box<str>, usize)> {
         self.statements.iter().filter_map(|s| {
             let script = parse(self.part(s.span())).ok()?;
-            let StatementKind::Binding { name, .. } = script.statements().first()?.kind() else {
-                return None;
-            };
+            let name = crate::changes::bound(script.statements().first()?)?;
             let line = self.position(s.span().start as usize).line as usize + 1;
             Some((name.name().into(), line))
         })

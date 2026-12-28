@@ -227,7 +227,8 @@ impl Session {
             },
             StatementKind::Binding { name, value } => self.bound(name.name(), value, &mut run),
             StatementKind::Metadata(_) => Ok(Value::Unknown),
-            StatementKind::Workflow(_) => Err(refuse::declaration("workflow", s.span())),
+            StatementKind::Workflow(w) => crate::workflow::declare(w, text, self)
+                .map(|d| Value::Workflow(Box::new(d.workflow))),
             _ => Err(refuse::declaration("namespace", s.span())),
         }?;
         let (rows, is_table) = (run.rows, run.is_table);
@@ -276,11 +277,17 @@ impl Session {
 }
 
 /// The name that the statement `text` binds, a refused one too: `labs = $`, R's
-/// `labs <- 1`, and `rule adult { age >= 18 }`.
+/// `labs <- 1`, `rule adult { age >= 18 }`, and `workflow align(reads: File) -> File { … }`.
 fn bound(text: &str) -> Option<&str> {
     if let Some(rest) = text.strip_prefix("rule ") {
         let name = rest.split(|c: char| c.is_whitespace() || c == '{').next()?;
         return is_identifier(name).then_some(name);
+    }
+    if let Some(rest) = text.strip_prefix("workflow ") {
+        let name = rest.split(['(', ' ']).find(|w| !w.is_empty())?;
+        if is_identifier(name) {
+            return Some(name);
+        }
     }
     let (name, rest) = text.split_at(text.find(['=', '<'])?);
     let binds = rest.starts_with("<-") || rest.starts_with('=') && !rest.starts_with("==");

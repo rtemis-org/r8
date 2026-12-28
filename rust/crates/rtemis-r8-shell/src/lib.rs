@@ -59,6 +59,7 @@ mod tests;
 mod value;
 mod view;
 mod words;
+mod workflow;
 
 #[cfg(feature = "program")]
 pub use banner::banner;

@@ -34,6 +34,7 @@ use crate::refusal::{self as refuse, Refusal};
 use crate::remove::Removed;
 use crate::script::Saved;
 use crate::value::{Value, is_scalar};
+use crate::workflow::declare;
 
 /// The syntax in which the shell words its messages.
 pub(crate) const SYNTAX: &dyn Syntax = &R8Syntax;
@@ -270,6 +271,15 @@ impl Session {
     /// that it has, and the line that states it, as a binding does. The log gets an entry
     /// for it, whose text is a comment, so that a later statement reads the value from there.
     pub fn give(&mut self, name: &str, value: Value) -> Diagnostic {
+        let line = self.bound_line(name, value);
+        self.guess(name, &[]);
+        self.log
+            .add(&["# ", name].concat(), Some(name), &[], Vec::new());
+        line
+    }
+
+    /// Binds `name` to `value`, and gives the line that states it.
+    fn bound_line(&mut self, name: &str, value: Value) -> Diagnostic {
         let bound = Bound {
             name,
             value: &value,
@@ -277,9 +287,6 @@ impl Session {
         };
         let line = Diagnostic::message(&bound, SYNTAX);
         self.bind(name, value);
-        self.guess(name, &[]);
-        self.log
-            .add(&["# ", name].concat(), Some(name), &[], Vec::new());
         line
     }
 
@@ -313,10 +320,7 @@ impl Session {
             let mut run = Run::new(text, at, sink);
             let ran = self.statement(s, &mut run);
             ran.map_err(|r| Box::new(r.failure(text)))?;
-            let name = match s.kind() {
-                StatementKind::Binding { name, .. } => Some(name.name()),
-                _ => None,
-            };
+            let name = crate::changes::bound(s).map(|n| n.name());
             let written = &text[at.start as usize..at.end as usize];
             let mut files = run.files;
             for f in &mut files {
@@ -346,16 +350,16 @@ impl Session {
             }
             StatementKind::Binding { name, value } => {
                 let value = self.bound(name.name(), value, run)?;
-                let bound = Bound {
-                    name: name.name(),
-                    value: &value,
-                    replaces: self.get(name.name()).is_some(),
-                };
-                run.sink
-                    .binding(&Diagnostic::message(&bound, SYNTAX), run.at);
-                self.bind(name.name(), value);
+                let told = self.bound_line(name.name(), value);
+                run.sink.binding(&told, run.at);
             }
-            StatementKind::Workflow(_) => return Err(refuse::declaration("workflow", s.span())),
+            StatementKind::Workflow(w) => {
+                let declared = declare(w, run.text, self)?;
+                self.declarations = declared.declarations;
+                let value = Value::Workflow(Box::new(declared.workflow));
+                let told = self.bound_line(w.name().name(), value);
+                run.sink.binding(&told, run.at);
+            }
             _ => return Err(refuse::declaration("namespace", s.span())),
         }
         Ok(())

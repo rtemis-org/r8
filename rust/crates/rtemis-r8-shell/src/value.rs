@@ -1,6 +1,7 @@
 //! The values that a session holds.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use rtemis_r8::access::is_na_real;
@@ -15,6 +16,7 @@ use rtemis_r8::rules::text::text;
 use rtemis_r8::rules::{Fault, NoLookup, Part, SessionValue, mixed_items};
 use rtemis_r8::text::{Role, Text, encode_plain, span_text};
 use rtemis_r8::value::{Cell, OwnedDirectory, OwnedFile};
+use rtemis_r8::workflow_text::HeldWorkflow;
 
 use crate::complete::{bare, columns_of};
 use crate::session::{SYNTAX, Session};
@@ -54,6 +56,8 @@ pub enum Value {
     File(Arc<OwnedFile>),
     /// A directory with the files in it, as `Directory()` gives it.
     Directory(Arc<OwnedDirectory>),
+    /// A workflow that the session declared.
+    Workflow(Box<HeldWorkflow>),
     /// A value that only a run gives, such as the table of a file, in a session that
     /// follows a text ([`Session::follow()`]). No session that runs one holds it.
     Unknown,
@@ -71,7 +75,8 @@ impl Value {
             | Value::Structure(..)
             | Value::Distributions(..)
             | Value::File(_)
-            | Value::Directory(_) => encode_plain(&self.layout(80)),
+            | Value::Directory(_)
+            | Value::Workflow(_) => encode_plain(&self.layout(80)),
             Value::Type(t) => t.clone(),
             Value::Chart(c) => c.to_string(),
             Value::Unknown => String::new(),
@@ -104,6 +109,7 @@ impl Value {
             Value::File(_) | Value::Directory(_) => {
                 file_layout(self, &LayoutOptions::default().width(width).syntax(SYNTAX))
             }
+            Value::Workflow(w) => w.text(&HashMap::new(), true, SYNTAX, width),
             Value::Unknown => Text::default(),
             _ => span_text(&self.text(), Role::Scalar),
         }
@@ -122,6 +128,10 @@ impl Value {
             Value::File(_) | Value::Directory(_) => {
                 let text = self.text();
                 text.split_once(' ').map_or("", |(_, x)| x).to_string()
+            }
+            Value::Workflow(w) => {
+                let steps = pluralize(w.def().steps.len() as u64, "step", "steps");
+                format!("workflow, {steps}")
             }
             _ => self.text(),
         }
@@ -151,6 +161,7 @@ impl Value {
         let of = type_of(self);
         let more = match self {
             Value::Table(t) => extent(t),
+            Value::Workflow(_) => return self.summary(),
             Value::Constant(Logic::Array(items)) if items.is_empty() => return of,
             Value::Constant(Logic::Null) | Value::Structure(..) | Value::Distributions(..) => {
                 return of;
@@ -160,7 +171,8 @@ impl Value {
         [of, more].join(", ")
     }
 
-    /// What a message calls a file, a directory, a chart, and the answer of `type_of()`, `inspect()`, or
+    /// What a message calls a file, a directory, a workflow, a chart, and the answer of
+    /// `type_of()`, `inspect()`, or
     /// `distribution()`, which no function of tables and no calculation takes; `None` for every other value.
     pub(crate) fn printed_kind(&self) -> Option<&'static str> {
         match self {
@@ -170,6 +182,7 @@ impl Value {
             Value::Chart(_) => Some("a chart"),
             Value::File(_) => Some("a file"),
             Value::Directory(_) => Some("a directory"),
+            Value::Workflow(_) => Some("a workflow"),
             _ => None,
         }
     }
@@ -190,7 +203,8 @@ impl Value {
             | Value::Distributions(..)
             | Value::Chart(_)
             | Value::File(_)
-            | Value::Directory(_) => SessionValue::Other(Received {
+            | Value::Directory(_)
+            | Value::Workflow(_) => SessionValue::Other(Received {
                 text: self.printed_kind().map(str::to_string),
                 ..Received::of(Object::Other)
             }),
@@ -343,6 +357,7 @@ pub(crate) fn type_of(x: &Value) -> String {
         Value::Chart(_) => "chart".to_string(),
         Value::File(_) => "file".to_string(),
         Value::Directory(_) => "directory".to_string(),
+        Value::Workflow(_) => "workflow".to_string(),
         Value::Unknown => String::new(),
         Value::Constant(Logic::Null) => "missing".to_string(),
         Value::Typed(x) => {
