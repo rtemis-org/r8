@@ -101,7 +101,7 @@ fn a_statement_binds_a_name_or_gives_a_value() {
 /// The words of the declarations name columns and no value.
 #[test]
 fn a_word_of_a_declaration_names_no_value() {
-    for word in ["const", "fn", "struct", "enum", "trait", "impl"] {
+    for word in ["const", "enum", "fn", "impl", "struct", "trait", "workflow"] {
         for text in [format!("{word} = 1"), format!("`{word}` = 1")] {
             let error = parse(&text).expect_err("a refusal");
             let name = word.into();

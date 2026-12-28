@@ -120,7 +120,11 @@ impl Syntax for R8Syntax {
     fn has(&self, qualified: &str) -> bool {
         !matches!(
             qualified,
-            "R8::calc" | "R8::calcs" | "R8::to_raven" | "R8::read_table(recode_in)"
+            "R8::calc"
+                | "R8::calcs"
+                | "R8::to_raven"
+                | "R8::set_types"
+                | "R8::read_table(recode_in)"
         )
     }
     fn vector_of(&self, items: &str) -> String {

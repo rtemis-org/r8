@@ -5,7 +5,7 @@
 //! repeats an entry's, an argument by position stands before those by name, and
 //! a namespace is the first statement, but for the block `metadata` before it.
 
-use rtemis_r8_parser::{ParsedExpr, SourceSpan};
+use rtemis_r8_parser::{LimitValue, ParsedExpr, ParsedType, ParsedTypeKind, SourceSpan};
 
 /// The statements of a text, in order.
 #[derive(Debug, Clone, PartialEq)]
@@ -49,7 +49,11 @@ impl Statement {
             (K::Binding { name: n, value: a }, K::Binding { name: m, value: b }) => {
                 n.name == m.name && a.is_same(b)
             }
-            (K::Namespace(_) | K::Metadata(_) | K::Value(_) | K::Binding { .. }, _) => false,
+            (K::Workflow(a), K::Workflow(b)) => a.is_same(b),
+            (
+                K::Namespace(_) | K::Metadata(_) | K::Value(_) | K::Binding { .. } | K::Workflow(_),
+                _,
+            ) => false,
         }
     }
 }
@@ -82,8 +86,129 @@ pub enum StatementKind {
         /// The value.
         value: Value,
     },
+    /// `workflow name(parameters) -> type { steps }`, which declares a workflow.
+    Workflow(Workflow),
     /// A value alone, which a prompt prints.
     Value(Value),
+}
+
+/// The declaration of a workflow: its parameters, the type of its result, and its steps.
+///
+/// The parser reads the form alone. Which calls a step can make, and whether each name
+/// that a step reads is a parameter or an earlier step, the core decides.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Workflow {
+    pub(crate) name: Identifier,
+    pub(crate) parameters: Box<[Parameter]>,
+    pub(crate) result: ParsedType,
+    pub(crate) steps: Box<[Statement]>,
+}
+
+impl Workflow {
+    /// The name.
+    pub fn name(&self) -> &Identifier {
+        &self.name
+    }
+
+    /// The parameters, no two of one name, in the text's order.
+    pub fn parameters(&self) -> &[Parameter] {
+        &self.parameters
+    }
+
+    /// The type of the result.
+    pub fn result(&self) -> &ParsedType {
+        &self.result
+    }
+
+    /// The steps, at least one, in the text's order: each a [`StatementKind::Binding`]
+    /// or a [`StatementKind::Value`].
+    pub fn steps(&self) -> &[Statement] {
+        &self.steps
+    }
+
+    fn is_same(&self, other: &Workflow) -> bool {
+        self.name.name == other.name.name
+            && are_same(&self.parameters, &other.parameters, Parameter::is_same)
+            && is_same_type(&self.result, &other.result)
+            && are_same(&self.steps, &other.steps, Statement::is_same)
+    }
+}
+
+/// A parameter of a declaration, `cutoff: double = 0.05`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Parameter {
+    pub(crate) name: Identifier,
+    pub(crate) ty: ParsedType,
+    pub(crate) default: Option<Value>,
+}
+
+impl Parameter {
+    /// The name.
+    pub fn name(&self) -> &Identifier {
+        &self.name
+    }
+
+    /// The type.
+    pub fn ty(&self) -> &ParsedType {
+        &self.ty
+    }
+
+    /// The value after `=`; `None` for a parameter that every call gives.
+    pub fn default(&self) -> Option<&Value> {
+        self.default.as_ref()
+    }
+
+    fn is_same(&self, other: &Parameter) -> bool {
+        let is_same_default = match (&self.default, &other.default) {
+            (Some(a), Some(b)) => a.is_same(b),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        self.name.name == other.name.name && is_same_type(&self.ty, &other.ty) && is_same_default
+    }
+}
+
+/// Whether two types have the same form, wherever they stand in their texts.
+fn is_same_type(a: &ParsedType, b: &ParsedType) -> bool {
+    use ParsedTypeKind as T;
+    match (&a.kind, &b.kind) {
+        (T::Optional(a), T::Optional(b)) => is_same_type(a, b),
+        (
+            T::Named {
+                namespace: a_namespace,
+                name: a_name,
+                members: a_members,
+                n_dims: a_dims,
+                limits: a_limits,
+                ..
+            },
+            T::Named {
+                namespace,
+                name,
+                members,
+                n_dims,
+                limits,
+                ..
+            },
+        ) => {
+            a_namespace == namespace
+                && a_name == name
+                && are_same(a_members, members, is_same_type)
+                && a_dims.map(|(n, _)| n) == n_dims.map(|(n, _)| n)
+                && are_same(a_limits, limits, |a, b| {
+                    a.name == b.name && is_same_limit(&a.value, &b.value)
+                })
+        }
+        (T::Optional(_) | T::Named { .. }, _) => false,
+    }
+}
+
+fn is_same_limit(a: &LimitValue, b: &LimitValue) -> bool {
+    match (a, b) {
+        (LimitValue::List(a), LimitValue::List(b)) => {
+            are_same(a, b, |(a, _), (b, _)| is_same_limit(a, b))
+        }
+        (a, b) => a == b,
+    }
 }
 
 /// A name and its place.

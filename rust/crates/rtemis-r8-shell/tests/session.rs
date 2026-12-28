@@ -150,7 +150,7 @@ const REFUSED: &[(&str, &str, &str, &str)] = &[
         "namespace trial",
         "statement_unsupported",
         "namespace trial",
-        "`namespace` must be left out, since the shell cannot declare types.",
+        "`namespace` must be left out, since this version of r8 cannot run it yet.",
     ),
     (
         "cutoff |> head(5)",

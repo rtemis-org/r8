@@ -86,6 +86,34 @@ test_that("each function that names columns refuses a bare name", {
   )
 })
 
+test_that("the call of a dry run and of an explanation refuses as the call itself", {
+  x <- labs()
+  # `time` is also a function of R, whose value the parameter refuses.
+  expect_identical(
+    refused(r8dry_run(r8select(x, time))),
+    refused(r8select(x, time))
+  )
+  expect_identical(
+    refused(r8dry_run(r8unpivot(x, time))),
+    refused(r8unpivot(x, time))
+  )
+  expect_identical(
+    refused(r8dry_run(r8rename(x, time, "z"))),
+    refused(r8rename(x, time, "z"))
+  )
+  each_median <- calc(median(each()))
+  expect_identical(
+    refused(r8explain(r8map(x, each_median, by = time))),
+    refused(r8map(x, each_median, by = time))
+  )
+  expect_identical(
+    refused(r8explain(r8join(x, x, by = c(time, crp)))),
+    refused(r8join(x, x, by = c(time, crp)))
+  )
+  dry <- function(t) r8dry_run(r8drop(t, time))
+  expect_identical(refused(dry(x)), refused(r8drop(x, time)))
+})
+
 test_that("the values of a column give its name, and no positions", {
   x <- labs()
   expect_identical(
@@ -136,7 +164,7 @@ test_that("a sign and desc() give the call that does what they ask", {
 test_that("a name bound to strings, and an error of another source, are R's", {
   x <- labs()
   crp <- "arm"
-  expect_identical(r8sort(x, crp), r8sort(x, "arm"))
+  expect_identical(r8sort(x, val(crp)), r8sort(x, "arm"))
   not_r8 <- function(expr) {
     e <- tryCatch(expr, error = identity)
     expect_s3_class(e, "error")
@@ -148,7 +176,7 @@ test_that("a name bound to strings, and an error of another source, are R's", {
   # A parameter of a function of the user's, named as a column.
   sorted <- function(x, arm) r8sort(x, arm)
   expect_identical(not_r8(sorted(x, stop("mine"))), "mine")
-  expect_identical(sorted(x, "crp"), r8sort(x, "crp"))
+  expect_identical(suppressMessages(sorted(x, "crp")), r8sort(x, "crp"))
   expect_match(not_r8(sorted(x, nothing_here)), "nothing_here")
   # A name beside another part names its string alone.
   k <- "id"
@@ -242,6 +270,95 @@ test_that("an error that the argument raises keeps R's call", {
   failing <- function() stop("no")
   e <- expect_error(r8sort(x, c(failing(), arm)))
   expect_identical(conditionCall(e), quote(failing()))
+})
+
+# The headline of each message of `expr`, a call that succeeds.
+noted <- function(expr) {
+  found <- character()
+  withCallingHandlers(
+    expr,
+    r8_info_column_name_from_variable = function(m) {
+      found <<- c(found, sub(" \\[.*", "", conditionMessage(m)))
+      invokeRestart("muffleMessage")
+    }
+  )
+  found
+}
+
+test_that("a variable with the name of a column gives a message", {
+  x <- labs()
+  crp <- "arm"
+  expect_identical(
+    noted(r8sort(x, crp)),
+    "`by = crp` takes the column `arm`, the value of the variable `crp`, not the column `crp`."
+  )
+  expect_identical(
+    suppressMessages(r8sort(x, crp)),
+    r8sort(x, "arm")
+  )
+  m <- expect_message(
+    r8sort(x, crp),
+    class = "r8_info_column_name_from_variable"
+  )
+  expect_match(
+    conditionMessage(m),
+    'write by = "crp" for the column `crp`',
+    fixed = TRUE
+  )
+  expect_match(conditionMessage(m), "write by = val(crp)", fixed = TRUE)
+  expect_identical(m[["function_name"]], "R8::sort")
+  # One message for each argument, and one for a function that calls `by` on.
+  time <- c("id", "arm")
+  expect_identical(
+    noted(r8sort(x, time, descending = crp)),
+    c(
+      "`by = time` takes the columns `id` and `arm`, the values of the variable `time`, not the column `time`.",
+      "`descending = crp` takes the column `arm`, the value of the variable `crp`, not the column `crp`."
+    )
+  )
+  for (n in list(
+    noted(r8select(x, crp)),
+    noted(r8drop(x, crp)),
+    noted(r8summarize(x, list(n = calc(n())), by = crp)),
+    noted(r8map(x, calc(median(each())), by = crp)),
+    noted(r8join(x, x, by = time, suffix_y = "_y")),
+    noted(r8rename(x, crp, "z")),
+    noted(r8dry_run(r8select(x, crp)))
+  )) {
+    expect_length(n, 1L)
+  }
+  # A function of the user's, whose parameter has the name of a column.
+  sorted <- function(x, arm) r8sort(x, arm)
+  expect_length(noted(sorted(x, "crp")), 1L)
+})
+
+test_that("a stated variable, a string, and another value give no message", {
+  x <- labs()
+  crp <- "arm"
+  keys <- "arm"
+  id <- c("id", "crp")
+  expect_identical(noted(r8sort(x, val(crp))), character())
+  expect_identical(noted(r8sort(x, "crp")), character())
+  expect_identical(noted(r8sort(x, keys)), character())
+  expect_identical(noted(r8sort(x, c("id", crp))), character())
+  expect_identical(noted(r8sort(x, crp, verbosity = 0)), character())
+  expect_identical(noted(x[, crp]), character())
+  # The value holds the name itself, as in a loop over names of columns.
+  expect_identical(noted(r8select(x, id)), character())
+  # The functions of R8 pass their own argument `by` on, here also a column.
+  y <- Raven(by = c("a", "b", "a"), v = c(1, 2, 3))
+  expect_identical(
+    noted(r8map(y, calc(median(each())), by = "by")),
+    character()
+  )
+  y <- Raven(by = c(1, 2, 3), g = c("a", "b", "a"))
+  expect_identical(noted(r8map(y, calc(median(each())), by = "g")), character())
+  # A value with a string that is no column is refused.
+  arm <- "agee"
+  expect_identical(
+    noted(expect_error(r8sort(x, arm), class = "r8_error")),
+    character()
+  )
 })
 
 test_that("the refusal is read in the language of the session", {

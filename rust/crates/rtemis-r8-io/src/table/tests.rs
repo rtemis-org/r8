@@ -1214,10 +1214,15 @@ fn a_read_with_a_condition_is_the_whole_read_filtered() {
         let (whole, _) = read(&path, None, options()).unwrap();
         for text in CONDITIONS {
             let at = format!("{}: {text}", path.display());
-            let (filtered, _) = whole.filter(&condition(text), &settings).unwrap();
+            let (filtered, by_filter) = whole.filter(&condition(text), &settings).unwrap();
             let read_with = |o: ReadTableOptions| {
                 let read = read(&path, None, o.filter(condition(text)));
-                read.unwrap_or_else(|e| panic!("{at}: {e:#}")).0
+                let (x, notes) = read.unwrap_or_else(|e| panic!("{at}: {e:#}"));
+                // A text is read whole, so that its message counts every row.
+                if path.extension().is_some_and(|e| e == "csv") {
+                    assert_eq!(rows_missing(&notes), rows_missing(&by_filter), "{at}");
+                }
+                x
             };
             assert_eq!(read_with(options()), filtered, "{at}");
             let (some, _) = filtered.select(&["site", "id"], &settings).unwrap();
@@ -1248,6 +1253,40 @@ fn a_condition_leaves_the_types_of_the_whole_file() {
         assert_eq!(x, filtered, "{text}");
         assert_eq!(x.metadata(), filtered.metadata(), "{text}");
     }
+}
+
+/// A condition over a column of whole numbers whose last row makes it one of doubles gives
+/// the rows, the message, and the refusal of the whole table.
+#[test]
+fn a_condition_goes_on_where_whole_numbers_become_doubles() {
+    let dir = Dir::new("condition-late");
+    let path = dir.file(
+        "x.csv",
+        "id,n\n1,1\n2,2\n3,NA\n4,4\n5,2000000000\n6,6\n7,7.5\n",
+    );
+    let settings = Settings::default();
+    let (whole, _) = read(&path, None, options()).unwrap();
+    for text in [
+        "n > 1",
+        "n == 2 || n == 7.5",
+        "n + n > 9",
+        "n * n > 9",
+        "n / 2 > 1",
+        "n % 2 > 0",
+        "-n < -3",
+        "n > id",
+        "!(n < 5)",
+    ] {
+        let (filtered, by_filter) = whole.filter(&condition(text), &settings).unwrap();
+        let (x, notes) = read(&path, None, options().filter(condition(text))).unwrap();
+        assert_eq!(x, filtered, "{text}");
+        assert_eq!(rows_missing(&notes), rows_missing(&by_filter), "{text}");
+    }
+    // Exact in whole numbers, and refused of doubles.
+    let inexact = condition("n * 2 == 4");
+    let refused = whole.filter(&inexact, &settings).unwrap_err();
+    let of_file = read(&path, None, options().filter(inexact)).unwrap_err();
+    assert_eq!(of_file.code(), refused.code());
 }
 
 /// A cell that does not read refuses the read of its row alone, or of any row where the

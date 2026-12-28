@@ -34,6 +34,8 @@ pub enum Progress {
     HeaderOnly,
     /// A column of numbers or of dates in a form that a read leaves as text, `read_as_text`.
     ReadAsText,
+    /// The order of the levels that a file states, `levels_of_file`.
+    LevelsOfFile,
     /// The start of a long map, `map_started`.
     MapStarted,
     /// The end of a long map, `map_completed`.
@@ -45,7 +47,7 @@ pub enum Progress {
 
 impl Progress {
     /// Every line, in the order of this enum.
-    pub const ALL: [Progress; 11] = [
+    pub const ALL: [Progress; 12] = [
         Progress::FileRead,
         Progress::FileWritten,
         Progress::TypesInferred,
@@ -54,6 +56,7 @@ impl Progress {
         Progress::DelimiterFound,
         Progress::HeaderOnly,
         Progress::ReadAsText,
+        Progress::LevelsOfFile,
         Progress::MapStarted,
         Progress::MapCompleted,
         Progress::MapCompletedRepeated,
@@ -70,6 +73,7 @@ impl Progress {
             Progress::DelimiterFound => "delimiter_found",
             Progress::HeaderOnly => "header_only",
             Progress::ReadAsText => "read_as_text",
+            Progress::LevelsOfFile => "levels_of_file",
             Progress::MapStarted => "map_started",
             Progress::MapCompleted => "map_completed",
             Progress::MapCompletedRepeated => "map_completed_repeated",

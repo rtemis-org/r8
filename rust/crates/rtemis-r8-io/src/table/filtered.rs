@@ -10,7 +10,7 @@ use crate::memory::MemoryRefused;
 use crate::message::{RowsOfFile, rows_read};
 use crate::text_column_name;
 
-/// The rows of a file that a condition keeps, which [`Csv::rows_where()`] and
+/// The rows of a file that a condition keeps, which [`Csv::read_filtered()`] and
 /// `Parquet::rows_where()` find, with what a read of them alone does not know.
 #[derive(Debug, Clone)]
 pub struct KeptRows {
@@ -100,46 +100,42 @@ pub struct Condition<'a> {
 }
 
 impl Csv<'_> {
-    /// `(file, specs, options, condition, held, memory) -> rows`: the rows that `condition`
-    /// keeps, of which [`Csv::read_kept()`] reads the cells. The columns that a read takes
+    /// `(file, specs, taken, options, condition, held, memory) -> (rows, columns)`: the rows
+    /// that `condition` keeps, and the cells of the first `taken` columns in them, each
+    /// column of the kind that every cell of the file gives it. The columns that a read takes
     /// ([`Csv::choose_for()`]) hold those of the condition, and are read as `specs` states;
     /// `held` is the number of bytes that the call holds of the text. The rows of an error
     /// are those of the file.
-    pub fn rows_where(
+    ///
+    /// The text is read in one pass, the condition a block of rows at a time. A condition
+    /// that reads every row, such as `x > mean(x)`, and one over a column whose type follows
+    /// from later cells, are taken over the whole text first, with the same result.
+    pub fn read_filtered(
         &self,
         specs: &[ColumnSpec],
+        taken: usize,
         options: &ReadOptions,
         condition: Condition<'_>,
         held: u64,
         memory: &mut ReadMemory,
-    ) -> Result<KeptRows, NotKept> {
-        rows_of(
-            &Text { csv: self, held },
-            self.columns(),
+    ) -> Result<(KeptRows, Result<ColumnsRead, NotRead>), NotKept> {
+        let reads = Reads {
+            file: &Text { csv: self, held },
+            header: self.columns(),
             specs,
             options,
-            condition,
-            memory,
-        )
-    }
-
-    /// [`Csv::read()`] of the rows `kept` alone, each column of the kind that every cell of
-    /// the file gives it.
-    pub fn read_kept(
-        &self,
-        specs: &[ColumnSpec],
-        options: &ReadOptions,
-        kept: &KeptRows,
-    ) -> Result<ColumnsRead, ReadError> {
-        self.read_rows(specs, options, Some(&kept.kept))
+            label: condition.label,
+        };
+        reads.read_filtered(taken, condition, memory)
     }
 }
 
 #[cfg(feature = "parquet")]
 impl Parquet {
     /// `(file, specs, options, condition, memory) -> rows`: the rows that `condition` keeps,
-    /// of which [`Parquet::read_kept_within()`] reads the cells, as [`Csv::rows_where()`]
-    /// gives them. A row group whose statistics exclude the condition is not read.
+    /// of which [`Parquet::read_kept_within()`] reads the cells. The columns that a read
+    /// takes hold those of the condition, and are read as `specs` states. A row group whose
+    /// statistics exclude the condition is not read.
     pub fn rows_where(
         &self,
         specs: &[ColumnSpec],
@@ -147,7 +143,14 @@ impl Parquet {
         condition: Condition<'_>,
         memory: &mut ReadMemory,
     ) -> Result<KeptRows, NotKept> {
-        rows_of(self, self.columns(), specs, options, condition, memory)
+        let reads = Reads {
+            file: self,
+            header: self.columns(),
+            specs,
+            options,
+            label: condition.label,
+        };
+        reads.rows_of(condition, memory)
     }
 
     /// [`Parquet::read_within()`] of the rows `kept` alone, each column of the kind that
@@ -163,53 +166,26 @@ impl Parquet {
     }
 }
 
-/// The rows of `file`, of the columns `header`, that `condition` keeps.
-///
-/// The columns that the condition reads are read in the row groups that the statistics
-/// leave, and are freed once they give the rows.
-fn rows_of(
-    file: &impl FileCells,
-    header: &Header,
-    specs: &[ColumnSpec],
-    options: &ReadOptions,
-    condition: Condition<'_>,
-    memory: &mut ReadMemory,
-) -> Result<KeptRows, NotKept> {
-    let Condition {
-        rule,
-        settings,
-        label,
-    } = condition;
-    let reads = Reads {
-        file,
-        header,
-        specs,
-        options,
-        label,
-    };
-    let columns = reads.columns_of(rule, settings)?;
-    let groups = reads.groups_of(rule, &columns, memory)?;
-    let table = reads.table(&columns, reads.read(&columns, memory, groups.as_ref())?)?;
-    let of_file = |k| groups.as_ref().map_or(k, |read| read.row(k));
-    let (rows, notes) = table
-        .rows_where(rule, settings)
-        .map_err(|e| e.map_rows(of_file))?;
-    let of_file = groups
-        .as_ref()
-        .map_or(table.rows() as u64, RowsKept::of_file);
-    Ok(KeptRows {
-        kept: RowsKept::at(groups.as_ref(), of_file, &rows),
-        skipped: of_file - table.rows() as u64,
-        rows_missing: notes.rows_missing,
-    })
-}
-
 /// Why a file gives no columns.
-pub(super) enum NotRead {
+#[derive(Debug)]
+pub enum NotRead {
     /// The read of its cells.
     Cells(ReadError),
     /// The memory that the read needs, refused before its first cell.
     Memory(Box<MemoryRefused>),
+}
+
+impl NotRead {
+    /// Why the columns at `columns` were not read.
+    fn of_columns(self, columns: &[usize]) -> NotKept {
+        match self {
+            NotRead::Cells(error) => NotKept::Cells {
+                columns: columns.to_vec(),
+                error,
+            },
+            NotRead::Memory(refused) => NotKept::Memory(refused),
+        }
+    }
 }
 
 /// The cells of a file, by the columns of a header.
@@ -236,6 +212,21 @@ pub(super) trait FileCells {
         memory: &mut ReadMemory,
         kept: Option<&RowsKept>,
     ) -> Result<ColumnsRead, NotRead>;
+
+    /// The rows in which a condition over the columns at `of_condition` holds, and the first
+    /// `taken` columns in them, where one pass over the file gives both; `holds` gives the
+    /// rows of a block of the condition's columns. `None` where the rows are found first.
+    fn read_at_once(
+        &self,
+        _specs: &[ColumnSpec],
+        _taken: usize,
+        _options: &ReadOptions,
+        _memory: &mut ReadMemory,
+        _of_condition: &[usize],
+        _holds: impl FnMut(ColumnsRead) -> Option<Vec<u32>>,
+    ) -> Option<(RowsKept, Result<ColumnsRead, ReadError>)> {
+        None
+    }
 }
 
 /// The text of a CSV or TSV file, with the bytes that the call holds of it.
@@ -275,6 +266,26 @@ impl FileCells for Text<'_, '_> {
             .admit(&csv.need(specs, self.held), rows, count)
             .map_err(NotRead::Memory)?;
         csv.read_rows(specs, options, kept).map_err(NotRead::Cells)
+    }
+
+    fn read_at_once(
+        &self,
+        specs: &[ColumnSpec],
+        taken: usize,
+        options: &ReadOptions,
+        memory: &mut ReadMemory,
+        of_condition: &[usize],
+        holds: impl FnMut(ColumnsRead) -> Option<Vec<u32>>,
+    ) -> Option<(RowsKept, Result<ColumnsRead, ReadError>)> {
+        let need = self.csv.need(&specs[..taken], self.held);
+        // The read of the columns of the condition alone states a refusal.
+        memory
+            .admit(&need, self.csv.rows_bound(), taken as u64)
+            .ok()?;
+        let read = self
+            .csv
+            .read_where(specs, taken, options, of_condition, holds);
+        read.map(|(kept, read)| (kept, read.whole()))
     }
 }
 
@@ -320,6 +331,96 @@ struct Reads<'c, F> {
 }
 
 impl<F: FileCells> Reads<'_, F> {
+    /// The rows that `condition` keeps.
+    ///
+    /// The columns that the condition reads are read in the row groups that the statistics
+    /// leave, and are freed once they give the rows.
+    fn rows_of(
+        &self,
+        condition: Condition<'_>,
+        memory: &mut ReadMemory,
+    ) -> Result<KeptRows, NotKept> {
+        let Condition { rule, settings, .. } = condition;
+        let columns = self.columns_of(rule, settings)?;
+        let groups = self.groups_of(rule, &columns, memory)?;
+        let table = self.table(&columns, self.read(&columns, memory, groups.as_ref())?)?;
+        let of_file = |k| groups.as_ref().map_or(k, |read| read.row(k));
+        let (rows, notes) = table
+            .rows_where(rule, settings)
+            .map_err(|e| e.map_rows(of_file))?;
+        let of_file = groups
+            .as_ref()
+            .map_or(table.rows() as u64, RowsKept::of_file);
+        Ok(KeptRows {
+            kept: RowsKept::at(groups.as_ref(), of_file, &rows),
+            skipped: of_file - table.rows() as u64,
+            rows_missing: notes.rows_missing,
+        })
+    }
+
+    /// The rows that `condition` keeps, and the first `taken` columns in them: in one pass
+    /// where the file and the condition allow it ([`FileCells::read_at_once()`]), and
+    /// otherwise the rows first.
+    fn read_filtered(
+        &self,
+        taken: usize,
+        condition: Condition<'_>,
+        memory: &mut ReadMemory,
+    ) -> Result<(KeptRows, Result<ColumnsRead, NotRead>), NotKept> {
+        let columns = self.columns_of(condition.rule, condition.settings)?;
+        if let Some((rows, read)) = self.read_at_once(&columns, taken, condition, memory) {
+            return Ok((rows, read.map_err(NotRead::Cells)));
+        }
+        let rows = self.rows_of(condition, memory)?;
+        let every: Vec<usize> = (0..taken).collect();
+        let (specs, kept) = (&self.specs[..taken], Some(&rows.kept));
+        let read = self.file.read(&every, specs, self.options, memory, kept);
+        Ok((rows, read))
+    }
+
+    /// [`Reads::read_filtered()`] in one pass, of a condition that reads the columns at
+    /// `columns`; `None` where the rows are found first, which also states the refusal of the
+    /// condition.
+    fn read_at_once(
+        &self,
+        columns: &[usize],
+        taken: usize,
+        condition: Condition<'_>,
+        memory: &mut ReadMemory,
+    ) -> Option<(KeptRows, Result<ColumnsRead, ReadError>)> {
+        let Condition { rule, settings, .. } = condition;
+        let mut rows_missing: Option<RowsNote> = None;
+        // The kinds of the columns over which the condition is known to read its row alone.
+        let mut by_row: Vec<ColumnKind> = Vec::new();
+        let holds = |read: ColumnsRead| {
+            let table = self.table(columns, read).ok()?;
+            let kinds: Vec<_> = table.columns().iter().map(|c| c.kind()).collect();
+            if by_row != kinds {
+                let unknown = |_, _: &str| CellBounds::default();
+                table.blocks_where(rule, 1, unknown).ok()??;
+                by_row = kinds;
+            }
+            let (rows, notes) = table.rows_where(rule, settings).ok()?;
+            if let Some(more) = notes.rows_missing {
+                rows_missing = Some(match rows_missing.take() {
+                    Some(before) => before.joined(more),
+                    None => more,
+                });
+            }
+            Some(rows)
+        };
+        let read =
+            (self.file).read_at_once(self.specs, taken, self.options, memory, columns, holds);
+        read.map(|(kept, read)| {
+            let rows = KeptRows {
+                rows_missing: rows_missing.map(|note| note.over(kept.of_file())),
+                kept,
+                skipped: 0,
+            };
+            (rows, read)
+        })
+    }
+
     /// The columns at `columns` of the rows `kept`, or of every one.
     fn read(
         &self,
@@ -329,13 +430,7 @@ impl<F: FileCells> Reads<'_, F> {
     ) -> Result<ColumnsRead, NotKept> {
         let specs = self.specs_of(columns);
         let read = self.file.read(columns, &specs, self.options, memory, kept);
-        read.map_err(|e| match e {
-            NotRead::Cells(error) => NotKept::Cells {
-                columns: columns.to_vec(),
-                error,
-            },
-            NotRead::Memory(refused) => NotKept::Memory(refused),
-        })
+        read.map_err(|e| e.of_columns(columns))
     }
 
     fn specs_of(&self, columns: &[usize]) -> Vec<ColumnSpec> {
@@ -420,8 +515,8 @@ impl<F: FileCells> Reads<'_, F> {
 
 impl Call<'_> {
     /// The cells of the columns `header` of `file` that the options name, read by the
-    /// descriptor `by`, in the rows that the condition of the options keeps, which are found
-    /// first ([`rows_of()`]).
+    /// descriptor `by`, in the rows that the condition of the options keeps
+    /// ([`Reads::read_filtered()`]).
     pub(super) fn read(
         &self,
         file: &impl FileCells,
@@ -443,19 +538,6 @@ impl Call<'_> {
             NotKept::Memory(refused) => Worded::refusal(*refused).error(FUNCTION),
             NotKept::Refused(e) => e,
         };
-        let filtered = match &self.options.filter {
-            None => None,
-            Some(rule) => {
-                let label = self.label;
-                let condition = Condition {
-                    rule,
-                    settings,
-                    label,
-                };
-                let rows = rows_of(file, header, &specs, options, condition, memory);
-                Some(rows.map_err(|e| refused(e, memory))?)
-            }
-        };
         // The columns of the condition alone stand after those that the options name.
         let taken = self.options.columns.as_ref().map_or(specs.len(), Vec::len);
         let every: Vec<usize> = (0..taken).collect();
@@ -466,10 +548,23 @@ impl Call<'_> {
             options,
             label: self.label,
         };
-        let kept = filtered.as_ref().map(|f| &f.kept);
-        let read = reads
-            .read(&every, memory, kept)
-            .map_err(|e| refused(e, memory))?;
+        let read = match &self.options.filter {
+            None => reads.read(&every, memory, None).map(|read| (None, read)),
+            Some(rule) => {
+                let label = self.label;
+                let condition = Condition {
+                    rule,
+                    settings,
+                    label,
+                };
+                let filtered = reads.read_filtered(taken, condition, memory);
+                filtered.and_then(|(rows, read)| {
+                    let read = read.map_err(|e| e.of_columns(&every))?;
+                    Ok((Some(rows), read))
+                })
+            }
+        };
+        let (filtered, read) = read.map_err(|e| refused(e, memory))?;
         let header = match header.is_chosen() {
             true => header.only(&every),
             false => header.clone(),

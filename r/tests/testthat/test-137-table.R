@@ -1742,7 +1742,11 @@ test_that("an index names a column as a variable at any width, and another error
   v300 <- 2L
   expect_identical(names(w[v300]), "v2")
   v300 <- "v2"
-  expect_identical(names(r8select(w, v300)), "v2")
+  expect_message(
+    s <- r8select(w, v300),
+    class = "r8_info_column_name_from_variable"
+  )
+  expect_identical(names(s), "v2")
   # An argument passed on reads its value, and an unbound one is R's error.
   g <- function(k) w[k, ]
   expect_identical(nrow(g(1L)), 1L)

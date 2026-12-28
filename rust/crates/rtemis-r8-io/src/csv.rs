@@ -225,7 +225,7 @@ impl<'a> Csv<'a> {
     }
 
     /// [`Csv::choose()`], with the columns of the file that `condition` reads after those of
-    /// `columns`, for [`Csv::rows_where()`].
+    /// `columns`, for a read of the rows that it keeps.
     pub fn choose_for(
         self,
         columns: &[String],
@@ -303,8 +303,14 @@ impl<'a> Rows<'a> {
     }
 
     /// Reads the cells of the next line; `false` at the end.
+    #[inline]
     pub fn next(&mut self, cells: &mut Vec<Cell<'a>>) -> Result<bool, Malformed> {
         cells.clear();
+        self.append(cells)
+    }
+
+    /// Adds the cells of the next line to `cells`; `false` at the end.
+    pub fn append(&mut self, cells: &mut Vec<Cell<'a>>) -> Result<bool, Malformed> {
         let b = self.text.as_bytes();
         if self.at >= b.len() {
             return Ok(false);

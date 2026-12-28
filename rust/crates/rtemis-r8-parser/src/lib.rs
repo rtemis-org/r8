@@ -6,7 +6,9 @@
 //! its place in the text ([`SourceSpan`]), or its first refusal
 //! ([`ParseError`]), a typed kind without words that `rtemis-r8` words.
 //! [`Tokens`] is the cursor by which a grammar of statements reads the same
-//! expressions among its own tokens ([`Mode::Statements`]). The crate also holds the operators of the rule dialect ([`Operator`]), which
+//! expressions among its own tokens ([`Mode::Statements`]), and the types
+//! ([`Tokens::type_expression`]); [`parse_type()`] gives the form of one type
+//! ([`ParsedType`]). The crate also holds the operators of the rule dialect ([`Operator`]), which
 //! `rtemis-r8` re-exports as `rtemis_r8::ir::Operator`, and their spellings in
 //! r8's text ([`r8_spelling`]) with the parentheses that an operand takes
 //! ([`is_r8_parentheses_required`]); the bounds of a rule's expression
@@ -21,6 +23,7 @@ mod name;
 mod operator;
 mod parse;
 mod spelling;
+mod ty;
 
 pub use error::{Expected, ParseError, ParseErrorKind, TokenFound};
 pub use expr::{ParsedExpr, ParsedExprKind};
@@ -37,6 +40,7 @@ pub use spelling::{
     ArgumentOrder, Form, foreign_function, foreign_replacement, is_na_rm_allowed,
     is_r8_parentheses_required, is_without_counterpart, named_arguments, r8_function, r8_spelling,
 };
+pub use ty::{LimitValue, ParsedLimit, ParsedType, ParsedTypeKind, parse_type};
 
 /// The levels that a rule's expression nests at most: a call, an array, the
 /// function that `all()` and `any()` take, and a leaf are one level each. In JSON a level takes at most two containers

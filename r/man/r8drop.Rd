@@ -52,6 +52,10 @@ meaning, a variable, also where the table has a column of that name:
 \code{cols <- c("id", "crp")}, then \code{r8select(x, cols)}. Where no variable has the
 name of the column, or its value is not strings, as for a column \code{time},
 \code{r8select(x, crp)} is refused with the argument to write, \code{columns = "crp"}.
+Where a variable \code{crp} names other columns, \code{r8select(x, crp)} takes those,
+and a message names them (\code{column_name_from_variable}); \code{val(crp)} states that
+the variable is meant, and gives no message. An expression such as
+\code{c("id", crp)} gives none either.
 In \code{\link[=rule]{rule()}} and \code{\link[=calc]{calc()}}, a bare name is a column.
 }
 

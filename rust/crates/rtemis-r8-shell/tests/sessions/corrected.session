@@ -762,3 +762,19 @@ r8> labs |> filter(range(crp) > 2)
     labs |> filter(range(crp) > 2)
                    ^^^^^^^^^^^^^^
   Suggestion: `min(crp)` and `max(crp)` give the smallest and the largest value
+r8> workflow align(reads: File(format = "fastq")) -> File(format = "sam") {
+  >   program("minimap2", ["-a", reads], stdout = output_file("aligned.sam"))
+  > }
+`workflow` must be left out, since this version of r8 cannot run it yet. [statement_unsupported]
+    1 | workflow align(reads: File(format = "fastq")) -> File(format = "sam") {
+      | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: delete it
+r8> workflow align(reads) -> File { program("minimap2", [reads]) }
+The text must go on with `:` and the type of the parameter, such as `reads: File`, not `)`. [token_unexpected]
+    workflow align(reads) -> File { program("minimap2", [reads]) }
+                        ^
+r8> workflow = 1
+The name `workflow` must be another word, since r8 reserves this one. [name_not_identifier]
+    workflow = 1
+    ^^^^^^^^
+  Suggestion: choose another name

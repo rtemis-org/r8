@@ -59,6 +59,7 @@ use rtemis_r8::diagnostic::host_calls::HostCalls;
 use rtemis_r8::diagnostic::join_rules::JoinRules;
 use rtemis_r8::diagnostic::rules_dropped::RulesDropped;
 use rtemis_r8::diagnostic::types::TypeChanged;
+use rtemis_r8::diagnostic::unquoted::NameFromVariable;
 use rtemis_r8::diagnostic::{Diagnostic, Kind, Severity, summary_key};
 use rtemis_r8::memory::MemoryShare;
 use rtemis_r8::problem::{RSyntax, positioned};
@@ -256,6 +257,8 @@ impl DefaultNote {
 }
 
 /// The messages of a call beside its changes, each of its own kind: the
+/// arguments whose columns a variable names (`column_name_from_variable`, of the
+/// kind `argument`), the
 /// names of a cleaning that lose characters or differ from `like`
 /// (`names_cleaned`, of the kind `conversion`), the
 /// columns that a join or a pivot takes by default (`join_by_default`,
@@ -271,6 +274,9 @@ impl DefaultNote {
 /// this order.
 #[derive(Default)]
 struct Notes {
+    /// The arguments given as the bare name of a column, whose variable names
+    /// other columns (`note_variable()`).
+    variables: Vec<NameFromVariable>,
     /// The facts of a cleaning of names (`note_names_cleaned()`).
     names: Option<rtemis_r8::name::clean::Cleaning>,
     /// The columns that the call takes by default (`note_join()`,
@@ -312,7 +318,8 @@ struct Notes {
 impl Notes {
     /// Whether the call noted no message.
     fn is_empty(&self) -> bool {
-        self.names.is_none()
+        self.variables.is_empty()
+            && self.names.is_none()
             && self.default_keys.is_none()
             && self.rows_missing.is_none()
             && self.endpoints.is_none()
@@ -356,6 +363,8 @@ impl Notes {
             self.memory.take().map(|m| m.record(&RSyntax)),
         ];
         let start = self.built.len();
+        let variables = std::mem::take(&mut self.variables);
+        (self.built).extend(variables.iter().map(|v| v.record(&RSyntax)));
         self.built.extend(records.into_iter().flatten());
         if let Some(note @ RowsNote::Missing(_)) = rows_missing {
             let at = self.built[start..]
@@ -570,6 +579,16 @@ pub(crate) fn note_levels_removed(l: LevelsRemoved) {
         return;
     }
     OWN.with(|p| p.borrow_mut().notes.remarked = Some(TypesNote::Levels(l)));
+}
+
+/// Notes an argument given as the bare name of a column, whose variable names other
+/// columns, for the call's message of the kind `argument`
+/// (`column_name_from_variable`), which the C routine that checks the arguments raises;
+/// `verbosity = 0` adds none.
+pub(crate) fn note_variable(v: NameFromVariable) {
+    if !is_silent() {
+        OWN.with(|p| p.borrow_mut().notes.variables.push(v));
+    }
 }
 
 /// Notes the facts of a cleaning of names by `r8clean_names()`, for the
