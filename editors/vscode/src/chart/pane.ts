@@ -32,6 +32,7 @@ export function registerCharts(context: vscode.ExtensionContext): ShowChart {
     command("r8.splitChartsRight", () => page.change((panes) => panes.split("right"))),
     command("r8.moveChartBelow", () => page.change((panes) => panes.send("below"))),
     command("r8.moveChartRight", () => page.change((panes) => panes.send("right"))),
+    command("r8.deleteChart", () => page.change((panes) => panes.delete())),
     command("r8.lockChart", () => page.change((panes) => panes.lock(true))),
     command("r8.unlockChart", () => page.change((panes) => panes.lock(false))),
     command("r8.closeChartPane", () => page.change((panes) => panes.close())),
@@ -145,6 +146,9 @@ class ChartsPage extends SidePage {
       } else if ("send" in message) {
         panes.activate(message.send);
         panes.send(message.side);
+      } else if ("delete" in message) {
+        panes.activate(message.delete);
+        panes.delete();
       } else {
         panes.activate(message.close);
         panes.close();

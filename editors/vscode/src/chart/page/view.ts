@@ -6,7 +6,7 @@ import { type Box, SIDES } from "../panes.ts";
 import { draw, type Look, type Request, requestOf } from "./draw.ts";
 import { editorLook, unknownText } from "./look.ts";
 
-const EMPTY = "A chart of r8, such as one of draw_scatter(), shows here.";
+const EMPTY = "No chart is shown here. Run a statement that draws one, such as labs |> draw_histogram(age).";
 
 /** The strokes of the icons in a box of 16 × 16. */
 const ICONS = {
@@ -14,6 +14,7 @@ const ICONS = {
   copy: "M5.5 5.5h8v8h-8zM10.5 5.5v-3h-8v8h3",
   copied: "M3 8.5l3.2 3.2l6.8-7.2",
   close: "M4 4l8 8M12 4l-8 8",
+  delete: "M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.6 9h6.8l.6-9M6.7 7v4M9.3 7v4",
   locked: "M3.5 7.5h9v6h-9zM5.5 7.5v-2a2.5 2.5 0 0 1 5 0v2",
   // A pane whose new half takes the arrow.
   below: "M2.5 2.5h11v11h-11zM2.5 6.5h11M8 7.5v4M6.2 9.8l1.8 1.8l1.8-1.8",
@@ -39,6 +40,7 @@ export class PaneView {
   readonly #code: HTMLElement;
   readonly #statements: HTMLElement;
   readonly #copy: HTMLButtonElement;
+  readonly #delete: HTMLButtonElement;
   readonly #sends: HTMLButtonElement[];
   readonly #lock: HTMLButtonElement;
   readonly #close: HTMLButtonElement;
@@ -46,6 +48,7 @@ export class PaneView {
   readonly #surface: HTMLElement;
   readonly #sized: ResizeObserver;
   #isLocked = false;
+  #hasChart = false;
   #request: Request | undefined;
   #drawn: ReturnType<typeof draw> | undefined;
 
@@ -59,6 +62,8 @@ export class PaneView {
     this.#show.type = "button";
     icon(this.#show, "code", "Show Code");
     this.#show.addEventListener("click", () => this.#open(this.#code.hidden !== false));
+    this.#delete = this.#button(header, () => ({ delete: pane }));
+    icon(this.#delete, "delete", "Delete Chart");
     this.#sends = SIDES.map((side) => this.#button(header, () => ({ send: pane, side })));
     this.#lock = this.#button(header, () => ({ lock: pane, isLocked: !this.#isLocked }));
     this.#close = this.#button(header, () => ({ close: pane }));
@@ -103,6 +108,8 @@ export class PaneView {
       this.#open(false);
     }
     this.#show.hidden = code === undefined;
+    // A chart that the page cannot draw is one that the user may delete.
+    this.#delete.hidden = !this.#hasChart;
     // The same text is not written again, since the user may have selected a part of it.
     if (this.#statements.textContent !== (code ?? "")) {
       this.#statements.textContent = code ?? "";
@@ -202,6 +209,7 @@ export class PaneView {
   /** Takes the document `text`, or none, and draws it. */
   #take(text: string | null): void {
     this.#request = undefined;
+    this.#hasChart = text !== null;
     let fault = text === null ? EMPTY : "";
     try {
       this.#request = text === null ? undefined : requestOf(text, unknownText);

@@ -201,6 +201,12 @@
         "enablement": "r8.hasChart && r8.canSplitChartsRight"
       },
       {
+        "command": "r8.deleteChart",
+        "title": "Delete Chart",
+        "category": "r8",
+        "enablement": "r8.hasChart"
+      },
+      {
         "command": "r8.lockChart",
         "title": "Lock Chart",
         "category": "r8",

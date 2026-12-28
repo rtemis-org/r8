@@ -124,6 +124,14 @@ export class Panes {
     return sent;
   }
 
+  /** Takes the shown chart out of the active pane, which then shows the one before it, or else
+   * the next. An empty pane is unlocked. */
+  delete(): void {
+    const pane = this.#pane(this.active);
+    pane.history.take();
+    pane.isLocked &&= pane.history.current !== undefined;
+  }
+
   /** Sets whether the active pane keeps its chart from the charts of other statements. An empty
    * pane stays unlocked. */
   lock(isLocked: boolean): void {

@@ -158,3 +158,25 @@ test("the panes share 200 MB of documents, and each keeps the chart that it show
     [undefined, 200_000_001],
   ]);
 });
+
+test("a deleted chart gives its place to the one before it, or else to the next", () => {
+  const panes = new Panes();
+  panes.size = { width: 900, height: 700 };
+  const other = panes.split("right") as number;
+  panes.activate(0);
+  for (const document of ["1", "2", "3"]) {
+    panes.add({ document });
+  }
+  panes.lock(true);
+  panes.delete();
+  assert.deepEqual([panes.history.current?.document, panes.history.place], ["2", "2 of 2"]);
+  panes.history.move(-1);
+  panes.delete();
+  assert.deepEqual([panes.history.current?.document, panes.isLocked], ["2", true]);
+  panes.delete();
+  assert.deepEqual([panes.history.current, panes.isLocked], [undefined, false]);
+  panes.delete();
+  assert.deepEqual([panes.active, panes.all.map(({ pane }) => pane)], [0, [0, other]]);
+  // The empty pane takes the next chart.
+  assert.equal(panes.add({ document: "4" }), 0);
+});
