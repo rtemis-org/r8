@@ -149,6 +149,27 @@ fn expected(e: Expected, place: ExprPlace) -> Phrase {
             phrase!["a call after ", Part::Token("|>")]
         }
         Expected::Operand => "a value, such as a name, a number, or a string".into(),
+        Expected::Type => phrase![
+            "the name of a type, such as ",
+            Part::Token("double"),
+            " or ",
+            Part::Token("Array<double>")
+        ],
+        Expected::CommaOrClosingAngle => phrase![Part::Token(","), " or ", Part::Token(">")],
+        Expected::LimitName => phrase![
+            "the name of a limit, such as ",
+            Part::Token("min"),
+            " in ",
+            Part::Token("double(min = 0.0)")
+        ],
+        Expected::EqualsAfterLimit => phrase![Part::Token("="), " and the value of the limit"],
+        Expected::LimitValue => phrase![
+            "a number, a string, ",
+            Part::Token("true"),
+            ", ",
+            Part::Token("false"),
+            ", or a list of them"
+        ],
         _ => "another part of an expression".into(),
     }
 }
@@ -288,6 +309,20 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
             "must end with",
             "the mark that it starts with",
         ),
+        K::Unexpected {
+            expected: Expected::EndOfType,
+            found: f,
+        } => must("the text", "must end", "after the type")
+            .found(phrase!["go on with ", Part::from(f)]),
+        K::Unexpected {
+            expected:
+                e @ (Expected::Type
+                | Expected::CommaOrClosingAngle
+                | Expected::LimitName
+                | Expected::EqualsAfterLimit
+                | Expected::LimitValue),
+            found: f,
+        } => must("a type", "must go on with", expected(*e, place)).found(f),
         K::Unexpected {
             expected: e,
             found: f,
