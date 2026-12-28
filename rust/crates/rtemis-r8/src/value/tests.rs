@@ -50,6 +50,16 @@ fn docs(limit: i32) -> Snapshot {
             {"name": "x", "type": {"kind": "subtype", "of": "t::Box"}},
             {"name": "secret", "type": named("t::Box"), "sensitive": true},
         ]},
+        {"kind": "struct", "name": "Reads", "version": 1, "fields": [
+            {"name": "bam", "type": {"kind": "file", "format": "bam", "secondary_files": [".bai"]}},
+            {"name": "notes", "type": optional(vec(serde_json::json!({"kind": "file"})))},
+            {"name": "once", "type": optional(serde_json::json!(
+                {"kind": "vec", "element": {"kind": "file"}, "unique": true}
+            ))},
+            {"name": "by_name", "type": optional(serde_json::json!(
+                {"kind": "btree_map", "value": {"kind": "file"}}
+            ))},
+        ]},
         {"kind": "table", "name": "Visits", "version": 1, "columns": [
             {"name": "mean sbp", "type": {"kind": "integer"}},
         ]},
@@ -504,4 +514,185 @@ fn a_notebook_shows_each_text_escaped_and_no_sensitive_content() {
         assert!(!html.contains("<script"), "{html}");
         assert!(!html.contains("hunter2"), "{html}");
     }
+}
+
+/// The file `name` of the contents `text`, with the secondary file `.bai` where `is_indexed`.
+fn read(name: &str, text: &str, is_indexed: bool) -> OwnedFile {
+    let contents = |name: &str, text: &str| FileContents {
+        basename: name.into(),
+        digest: crate::identity::Digest::of(text.as_bytes()),
+        size: text.len() as u64,
+    };
+    let beside = is_indexed.then(|| (".bai".into(), contents(&format!("{name}.bai"), "index")));
+    let path = Some(format!("/data/{name}").into());
+    let beside = Vec::from_iter(beside);
+    OwnedFile::new(contents(name, text), path, Some("bam".into()), beside).unwrap()
+}
+
+fn held(x: OwnedFile) -> Cell {
+    Cell::File(Arc::new(x))
+}
+
+/// A list of files, each given by its name and its contents.
+fn files(of: &[(&str, &str)]) -> Cell {
+    let of = of.iter().map(|(name, text)| held(read(name, text, false)));
+    Cell::List(Arc::new(OwnedList::new(of.collect()).unwrap()))
+}
+
+fn reads(bam: Cell, notes: Cell, docs: &Snapshot) -> OwnedValue {
+    let cells = vec![bam, notes, Cell::Omitted, Cell::Omitted];
+    make("t::Reads", cells, docs).unwrap().0
+}
+
+/// Two files of the same contents are one value, whatever their names, on every path.
+#[test]
+fn a_file_is_known_by_its_contents() {
+    let docs = docs(10);
+    let bam = |name: &str, text: &str| held(read(name, text, true));
+    let of =
+        |name: &str, text: &str, note: &str| reads(bam(name, text), files(&[(note, "a")]), &docs);
+    let x = of("s1.bam", "contents", "n.txt");
+    let (renamed, other) = (
+        of("s2.bam", "contents", "m.txt"),
+        of("s1.bam", "more", "n.txt"),
+    );
+    let hash = |x: &OwnedValue| {
+        x.content_hash(SensitiveMode::Refuse, &Settings::default())
+            .unwrap()
+    };
+    assert_eq!(x, renamed);
+    assert_eq!(hash(&x), hash(&renamed));
+    assert_ne!(x, other);
+    assert_ne!(hash(&x), hash(&other));
+
+    let list = |x: &OwnedValue| x.cells().to_vec();
+    assert!(equal_cells(&list(&x), &list(&renamed)));
+    assert!(!equal_cells(&list(&x), &list(&other)));
+    let in_process = |x: &OwnedValue| {
+        let mut h = std::hash::DefaultHasher::new();
+        hash_cells(&list(x), &mut h);
+        std::hash::Hasher::finish(&h)
+    };
+    assert_eq!(in_process(&x), in_process(&renamed));
+
+    // A file with its index is another value than the file alone.
+    assert_ne!(
+        read("s1.bam", "contents", true),
+        read("s1.bam", "contents", false)
+    );
+
+    // The hash that a step of a workflow reads tells the names apart.
+    let named = |x: &OwnedValue| {
+        let options = crate::hash::HashOptions {
+            file_names: true,
+            ..Default::default()
+        };
+        let name = x.value_type().name();
+        crate::hash::content_hash(OwnedView::of_value(x), name, &docs, &options).unwrap()
+    };
+    assert_ne!(named(&x), named(&renamed));
+    assert_ne!(named(&x), hash(&x));
+    assert_eq!(named(&x), named(&of("s1.bam", "contents", "n.txt")));
+}
+
+/// The bytes that the hash reads of a file: `R8V2`, the type, its declaration, and the
+/// tag 22.
+#[test]
+fn the_hash_of_a_file_reads_its_digests() {
+    let docs = docs(10);
+    let x = reads(held(read("s1.bam", "contents", true)), Cell::Absent, &docs);
+    let digest = |t: &str| *crate::identity::Digest::of(t.as_bytes()).bytes();
+    let text = |out: &mut Vec<u8>, t: &str| {
+        out.extend((t.len() as u64).to_le_bytes());
+        out.extend(t.as_bytes());
+    };
+    let mut bytes = b"R8V2".to_vec();
+    text(&mut bytes, "t::Reads");
+    let declared = crate::identity::declaration_hash(x.value_type().name(), &docs);
+    bytes.extend(declared.bytes());
+    bytes.push(17);
+    bytes.extend(4_u32.to_le_bytes());
+    bytes.extend([22, 0]);
+    bytes.extend(digest("contents"));
+    bytes.extend(1_u32.to_le_bytes());
+    text(&mut bytes, ".bai");
+    bytes.extend(digest("index"));
+    bytes.extend([0, 0, 0]);
+    let hash = x.content_hash(SensitiveMode::Refuse, &Settings::default());
+    assert_eq!(
+        hash.unwrap(),
+        crate::identity::Digest::of(&bytes).to_string()
+    );
+}
+
+/// The construction and each write of a field refuse a file that the type does not take,
+/// and a string.
+#[test]
+fn a_file_is_checked_at_construction_and_at_a_write() {
+    let docs = docs(10);
+    let good = || held(read("s1.bam", "contents", true));
+    let x = reads(good(), Cell::Omitted, &docs);
+    let text = || Cell::Text("s1.bam".into());
+    let one = |x: Cell| Cell::List(Arc::new(OwnedList::new(vec![x]).unwrap()));
+    let map = |x: Cell| {
+        Cell::Map(Arc::new(
+            OwnedMap::new(
+                vec!["a".into()],
+                Cell::List(Arc::new(OwnedList::new(vec![x]).unwrap())),
+            )
+            .unwrap(),
+        ))
+    };
+    let twice = files(&[("a.txt", "a"), ("b.txt", "a")]);
+    for (field, cell, code) in [
+        (
+            0,
+            held(read("s1.bam", "contents", false)),
+            "secondary_file_missing",
+        ),
+        (0, text(), "type_mismatch"),
+        (0, Cell::integer(1), "type_mismatch"),
+        (0, Cell::Absent, "missing_value"),
+        (1, one(text()), "type_mismatch"),
+        (2, twice, "not_unique"),
+        (3, map(text()), "type_mismatch"),
+    ] {
+        let mut cells = vec![good(), Cell::Omitted, Cell::Omitted, Cell::Omitted];
+        cells[field] = cell.clone();
+        assert_eq!(
+            codes(make("t::Reads", cells, &docs)),
+            [code],
+            "{field}: {cell:?}"
+        );
+        let written = x.with_fields(vec![(field, cell.clone())], &docs, Options::default());
+        assert_eq!(codes(written), [code], "{field}: {cell:?}");
+    }
+    let named = map(held(read("n.txt", "a", false)));
+    let cells = vec![
+        good(),
+        Cell::Absent,
+        files(&[("a", "a"), ("b", "b")]),
+        named,
+    ];
+    let x = make("t::Reads", cells, &docs).unwrap().0;
+    // A conversion shares the file that the core holds.
+    let again = Cell::of_named(
+        OwnedView::of_value(&x),
+        x.value_type().name(),
+        &Within::session(&docs),
+    );
+    assert!(matches!(again.unwrap(), Cell::Value(y) if y == x));
+}
+
+#[test]
+fn a_file_prints_its_name_and_its_size() {
+    let docs = docs(10);
+    let x = reads(
+        held(read("s1.bam", "contents", true)),
+        files(&[("n.txt", "a")]),
+        &docs,
+    );
+    let shown = x.layout(&LayoutOptions::default()).to_string();
+    assert!(shown.contains("file s1.bam (8 B)"), "{shown}");
+    assert!(!shown.contains("/data"), "{shown}");
 }

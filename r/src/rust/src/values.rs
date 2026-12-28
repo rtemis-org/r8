@@ -812,6 +812,7 @@ fn value_hash(
         declaration_hash: Some(&declaration),
         host_only: &[],
         sensitive: rtemis_r8::hash::SensitiveMode::Include,
+        file_names: false,
     };
     let hash = rtemis_r8::hash::content_hash(v, q, lookup, &options);
     hash.unwrap_or_else(|_| unreachable!())

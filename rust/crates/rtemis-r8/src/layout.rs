@@ -2168,6 +2168,17 @@ fn described<'a, A: Access<'a>>(ft: &FieldType, x: A, options: &LayoutOptions) -
             let n = x.bytes().map(|b| b.len()).unwrap_or(0);
             Described::of("raw", Role::TypeOther, count(n))
         }
+        FieldType::File { .. } => {
+            let d = Described::of("file", Role::TypeOther, String::new());
+            let Ok(x) = x.file(ft) else {
+                return d;
+            };
+            let x = x.contents();
+            Described {
+                note: format!("({})", crate::text::format_size(x.size)),
+                ..d.items(vec![words.cell(x.basename.to_string())], 1)
+            }
+        }
         FieldType::HostClass { class, .. } => {
             Described::of(class.clone(), Role::TypeOther, String::new())
         }

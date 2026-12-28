@@ -2132,7 +2132,10 @@ impl<'l> Validator<'l, '_> {
             }
             FieldType::SemiStructured => self.semi_structured(v, path, MAX_NESTING - self.nesting),
             FieldType::File { .. } | FieldType::Directory { .. } => {
-                self.form(crate::ir::files::no_value(ft), path);
+                let fault = v.file(ft).map_or_else(Some, |x| x.fault(ft));
+                if let Some(f) = fault {
+                    self.form(f, path);
+                }
             }
             FieldType::HostClass {
                 host,
@@ -5074,7 +5077,7 @@ pub fn constrains(ty: &QualifiedName, lookup: &dyn TypeLookup) -> bool {
             // A stated or an unset zone constrains a date-time; levels
             // constrain a factor.
             FieldType::Posixct { .. } | FieldType::Factor { .. } | FieldType::Position => true,
-            // Each value of either is refused.
+            // Each value is read against the format and the secondary files.
             FieldType::File { .. } | FieldType::Directory { .. } => true,
             FieldType::Character(c) => c.pattern.is_some() || c.values.is_some(),
             FieldType::Matrix {

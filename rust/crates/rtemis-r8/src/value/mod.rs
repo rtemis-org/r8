@@ -9,6 +9,7 @@
 //! - [`OwnedList`], [`OwnedMap`], [`OwnedDense`], [`OwnedSparse`], and [`OwnedTree`]: the
 //!   cells that hold others, each made by a constructor that checks its parts and the
 //!   levels that they nest;
+//! - [`OwnedFile`]: the value of a file, with the digest of its contents;
 //! - [`equal_cells()`] and [`hash_cells()`]: the equality and the hash of the items of a
 //!   vector that a host holds apart from its value;
 //! - [`ValueType`]: the type of a value with its whole definition.
@@ -30,6 +31,7 @@ mod stored;
 mod value_type;
 mod whole;
 
+pub use crate::file_value::{FileContents, FileProblem, OwnedFile, secondary_name};
 pub use alike::{equal_cells, hash_cells, hash_column};
 pub use cell::{Cell, Instant};
 pub use document::JsonContent;

@@ -138,7 +138,7 @@ fn is_format(name: &str) -> bool {
 
 /// `name -> name`: the name that r8 uses for the format `name`, also for the
 /// format inside a compressed one: `fastq.gz` for `fq.gz`.
-fn known_format(name: &str) -> String {
+pub(crate) fn known_format(name: &str) -> String {
     let of = |n: &str| ALIASES.iter().find(|(a, _)| *a == n).map(|(_, k)| *k);
     match (of(name), name.strip_suffix(".gz").and_then(of)) {
         (Some(known), _) => known.to_string(),
@@ -182,7 +182,7 @@ fn is_inner_path(path: &str) -> bool {
 /// The faults of the list `items` of `argument`, each with its position. Two
 /// paths that are one text in the normalization form C of Unicode are one
 /// path.
-pub(super) fn list_faults(argument: &'static str, items: &[Box<str>]) -> Vec<(usize, FileFault)> {
+pub(crate) fn list_faults(argument: &'static str, items: &[Box<str>]) -> Vec<(usize, FileFault)> {
     let mut seen = std::collections::HashSet::new();
     let endings = argument == SECONDARY_FILES;
     let mut out: Vec<(usize, FileFault)> = (items.iter().enumerate())
@@ -209,7 +209,7 @@ pub(super) fn list_faults(argument: &'static str, items: &[Box<str>]) -> Vec<(us
 }
 
 /// The argument of the endings of the files beside a file.
-pub(super) const SECONDARY_FILES: &str = "secondary_files";
+pub(crate) const SECONDARY_FILES: &str = "secondary_files";
 /// The argument of the entries that a directory holds.
 pub(super) const MUST_CONTAIN: &str = "must_contain";
 
@@ -219,8 +219,8 @@ pub(crate) fn sorted(mut items: Box<[Box<str>]>) -> Box<[Box<str>]> {
     items
 }
 
-/// The refusal of a value of the type `ty` of a file or a directory, which
-/// no host holds.
+/// The refusal of a value of the type `ty` of a file or a directory in a form
+/// that holds none, such as a JSON document.
 pub fn no_value(ty: &FieldType) -> Form {
     let what = match ty {
         FieldType::Directory { .. } => "directory",

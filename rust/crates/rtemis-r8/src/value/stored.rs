@@ -25,7 +25,8 @@ impl Cell {
             | (FieldType::Date, Cell::Date(_))
             | (FieldType::CivilDatetime, Cell::CivilDatetime(_))
             | (FieldType::PosixctOpen { .. }, Cell::Datetime(_))
-            | (FieldType::SemiStructured, Cell::SemiStructured(_)) => true,
+            | (FieldType::SemiStructured, Cell::SemiStructured(_))
+            | (FieldType::File { .. }, Cell::File(_)) => true,
             (FieldType::Posixct { zone, .. }, Cell::Datetime(x)) => {
                 x.zone.as_deref() == zone.as_deref()
             }

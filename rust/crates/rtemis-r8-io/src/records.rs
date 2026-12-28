@@ -927,6 +927,15 @@ pub enum FileState {
         /// Whether the path names a directory.
         directory: bool,
     },
+    /// A secondary file that does not exist.
+    SecondaryMissing {
+        /// The path of the secondary file.
+        file: String,
+        /// The name of the file beside which it is looked for.
+        of: String,
+        /// The ending that the call gives for it.
+        ending: String,
+    },
     /// A file that does not read, with the reader's reason.
     Unreadable {
         /// The file's name.
@@ -1021,7 +1030,7 @@ fn is_excel(file: &str) -> bool {
 impl Condition for FileState {
     fn code(&self) -> String {
         match self {
-            FileState::Missing { .. } => "file_missing",
+            FileState::Missing { .. } | FileState::SecondaryMissing { .. } => "file_missing",
             FileState::Unreadable { .. }
             | FileState::ParquetLeftOut { .. }
             | FileState::Compressed { .. } => "file_unreadable",
@@ -1045,6 +1054,9 @@ impl Condition for FileState {
         match self {
             FileState::Missing { file, directory } => {
                 rtemis_r8::file::no_file_text(&format!("`{file}`"), *directory)
+            }
+            FileState::SecondaryMissing { file, of, ending } => {
+                format!("There is no file `{file}`, the secondary file `{ending}` of `{of}`.")
             }
             FileState::Unreadable { file, why, .. } => format!("`{file}` does not read: {why}."),
             FileState::ParquetLeftOut { file } => {
@@ -1155,6 +1167,10 @@ impl Condition for FileState {
             FileState::Missing { file, .. } => {
                 Vec::from_iter(rtemis_r8::file::escaped_path_suggestion(file, s))
             }
+            FileState::SecondaryMissing { ending, .. } => vec![Suggestion::words(format!(
+                "make the file, or leave {} out of `secondary_files`",
+                s.string(ending)
+            ))],
             FileState::Compressed { .. } => vec![Suggestion::words(
                 "decompress the file, such as with gunzip, and read the file that it gives",
             )],
@@ -1409,6 +1425,11 @@ mod tests {
             received: r(),
         });
         let states = vec![
+            FileState::SecondaryMissing {
+                file: "f.bai".into(),
+                of: "f".into(),
+                ending: ".bai".into(),
+            },
             FileState::Missing {
                 file: "f".into(),
                 directory: false,
@@ -1483,6 +1504,7 @@ mod tests {
         for x in &states {
             match x {
                 FileState::Missing { .. }
+                | FileState::SecondaryMissing { .. }
                 | FileState::Unreadable { .. }
                 | FileState::ParquetLeftOut { .. }
                 | FileState::Compressed { .. }
