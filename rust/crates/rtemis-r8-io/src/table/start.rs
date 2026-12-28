@@ -21,7 +21,9 @@ pub struct TableStart {
 
 /// `(path, options, size) -> start`: the table that [`read_table()`] gives of the file,
 /// without its rows, from the first `size` bytes of the text of a CSV or TSV file, and
-/// from what a Parquet file or a descriptor states. No cell of a Parquet file is read.
+/// from what a Parquet file or a descriptor states. Of a Parquet file, the cells of a
+/// column written as a factor are read where its list of levels may not hold them all, and
+/// no other cell.
 ///
 /// The names of the columns are those of a read: a header that `size` bytes do not hold
 /// whole is refused. A last line that `size` cuts is left out. The types of a CSV or TSV
@@ -128,9 +130,14 @@ impl Call<'_> {
         }
         let header = file.columns().clone();
         let specs = self.specs(&header, by.as_ref())?;
+        let limit = Settings::default().memory_limit;
+        let mut memory = ReadMemory::new(limit, FUNCTION, self.label, Source::File);
         let read = file
-            .read_no_rows(&specs, options)
-            .map_err(|e| self.unreadable(e, false))?;
+            .read_no_rows(&specs, options, &mut memory)
+            .map_err(|e| match e {
+                ReadError::Parquet(e) => self.parquet_refused(e),
+                e => self.unreadable(e, false),
+            })?;
         let is_guessed = by.is_none();
         Ok((self.without_filter(header, specs, read, by)?, is_guessed))
     }

@@ -22,8 +22,8 @@ test_that("a Parquet file of arrow reads as the types it stores", {
   expect_identical(df$s, c("a", NA, ""))
   expect_identical(df$b, c(TRUE, NA, FALSE))
   expect_identical(df$dt, as.Date(c("2020-01-31", NA, "1969-12-31")))
-  # The factor of R is a text without a type, and INT64 is an integer where it fits.
-  expect_identical(df$f, c("lo", "hi", NA))
+  # The factor of R is a factor, and INT64 is an integer where it fits.
+  expect_identical(df$f, factor(c("lo", "hi", NA), levels = c("lo", "hi")))
   expect_identical(df$i64, c(1L, 2L, NA))
   expect_identical(df$big, c(2^40, 1, 2))
   # A timestamp adjusted to UTC is an instant whose zone is unset.
@@ -368,4 +368,69 @@ test_that("a string of a Parquet file is a text, and its nulls are missing", {
     r8read_table(f, na_strings = c("", "NA", "NULL"), verbosity = 0L)$s,
     c("", "NA", NA, NA, "x")
   )
+})
+
+test_that("the factors of arrow, pandas, and Polars keep the order of their levels", {
+  stage <- factor(
+    c("mid", NA, "high", "low"),
+    levels = c("low", "mid", "high", "none"),
+    ordered = TRUE
+  )
+  for (writer in c("arrow", "pandas", "polars")) {
+    file <- fixture(paste0("factors_", writer, ".parquet"))
+    m <- expect_message(
+      x <- r8read_table(file),
+      "`stage` is an ordered factor: \"low\" < \"mid\" < \"high\" < \"none\".",
+      fixed = TRUE
+    )
+    expect_s3_class(m, "r8_info_file_read")
+    expect_identical(x$stage, stage)
+    last <- if (writer == "polars") "c" else "z"
+    expect_identical(levels(x$arm), c("b", "a", last))
+    # The order is that of a sort, and of a filter while the file is read.
+    expect_identical(r8sort(x, "stage")$id, c(4L, 1L, 3L, 2L))
+    late <- r8read_table(file, filter = rule(stage >= "mid"), verbosity = 0L)
+    expect_identical(late$id, c(1L, 3L))
+    expect_identical(levels(late$stage), levels(stage))
+    texts <- r8read_table(file, infer_types = "none", verbosity = 0L)
+    expect_identical(texts$stage, as.character(stage))
+  }
+})
+
+test_that("a type that turns the order of a file's levels is refused", {
+  of <- function(levels) {
+    type_table(
+      columns = list(stage = type_factor(levels, ordered = TRUE, na = TRUE)),
+      open = TRUE
+    )
+  }
+  file <- fixture("factors_arrow.parquet")
+  e <- expect_error(
+    r8read_table(file, type = of(c("high", "mid", "low"))),
+    class = "r8_error_levels_reversed"
+  )
+  expect_match(
+    conditionMessage(e),
+    "`type` must list the levels of `stage` in the order in which the file lists them",
+    fixed = TRUE
+  )
+  x <- r8read_table(
+    file,
+    type = of(c("low", "mid", "high", "highest")),
+    verbosity = 0L
+  )
+  expect_identical(levels(x$stage), c("low", "mid", "high", "highest"))
+})
+
+test_that("a call of a message makes a factor of a column that was read as text", {
+  file <- fixture("factors_groups.parquet")
+  m <- expect_message(x <- r8read_table(file), "`grade` was read as text")
+  call <- regmatches(
+    conditionMessage(m),
+    regexpr("r8set_types\\([^`]*", conditionMessage(m))
+  )
+  levels <- c("mid", "low", "high")
+  y <- eval(parse(text = call))
+  expect_identical(levels(y$grade), levels)
+  expect_true(is.ordered(y$grade))
 })

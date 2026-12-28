@@ -94,6 +94,13 @@ fn read_parquet(
             &keep_text_in,
             open
         ));
+        if !is_described(&declared) {
+            match file.order_refusal(&specs, &mut memory) {
+                Ok(None) => {}
+                Ok(Some(r)) => return Ok(argument_record(&*r)),
+                Err(e) => return Ok(parquet_refusal(e, label)),
+            }
+        }
         let rows = file.rows();
         let settings = settings_of(&memory_limit);
         let kept = match &rule {

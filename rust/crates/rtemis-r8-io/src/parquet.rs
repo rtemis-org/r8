@@ -9,7 +9,7 @@
 //! read would take such a column, with every one named ([`ParquetError::Columns`]),
 //! and a read can name the others ([`Parquet::open_columns()`]).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs::File;
 use std::io::Write;
@@ -17,9 +17,10 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use parquet::basic::{
-    ColumnOrder, Compression, ConvertedType, LogicalType, Repetition, SortOrder, TimeUnit,
-    TimestampType, Type as PhysicalType,
+    ColumnOrder, Compression, ConvertedType, Encoding, EncodingMask, LogicalType, Repetition,
+    SortOrder, TimeUnit, TimestampType, Type as PhysicalType,
 };
+use parquet::column::page::Page;
 use parquet::column::reader::{ColumnReader, ColumnReaderImpl};
 use parquet::column::writer::ColumnWriter;
 use parquet::data_type::{ByteArray, DataType, FixedLenByteArray};
@@ -37,12 +38,13 @@ use rtemis_r8::problem::ArrowType;
 use rtemis_r8::progress;
 use rtemis_r8::rules::{CellBounds, Scalar};
 
+use crate::arrow_schema::{self, marked_factors};
+use crate::factors::{FactorNote, StatedLevels, levels_in_order};
 use crate::kept::RowsKept;
 use crate::load::unread_text;
 use crate::memory::{self as need, MemoryRefused, ReadMemory, Source};
-use crate::read::{
-    MISSING_DATETIME, MISSING_INTEGER, StoredColumn, read_stored, read_stored_columns,
-};
+use crate::read::{MISSING_DATETIME, MISSING_INTEGER, StoredColumn, read_stored_columns};
+use crate::records::IoRefusal;
 use crate::{
     Categoricals, ColumnSpec, ColumnsRead, Header, Kind, ReadError, ReadOptions, Stored,
     is_missing_double,
@@ -191,6 +193,8 @@ struct Stock {
     at: Vec<Option<u32>>,
     /// Whether the timestamps hold a fraction of a microsecond.
     sub_micros: bool,
+    /// The levels of a column that the file marks as a factor, where the read takes them.
+    levels: Option<StatedLevels>,
     /// The rows of the file whose cells these are, by row group, where the column is read
     /// for some of its rows; `None` for every row.
     part: Option<Vec<Range<u64>>>,
@@ -205,6 +209,9 @@ pub struct Parquet {
     leaves: Vec<usize>,
     /// How the values of each column taken are read.
     of: Vec<Of>,
+    /// Whether the levels are ordered of each column taken that the file marks as a factor
+    /// ([`crate::arrow_schema`]).
+    marks: Vec<Option<bool>>,
 }
 
 impl Parquet {
@@ -286,12 +293,21 @@ impl Parquet {
                 unread,
             }));
         }
-        Ok(Parquet {
+        let mut file = Parquet {
             reader: Arc::new(reader),
             header,
             leaves,
             of: kinds,
-        })
+            marks: Vec::new(),
+        };
+        let marked = file.key(arrow_schema::KEY).map(marked_factors);
+        let marked = marked.flatten().unwrap_or_default();
+        let mark = |(name, of): (&String, &Of)| {
+            let mark = marked.get(name).copied();
+            mark.filter(|_| *of == Of::Text)
+        };
+        file.marks = file.header().iter().zip(&file.of).map(mark).collect();
+        Ok(file)
     }
 
     /// The file, of which a read takes the columns at `columns` of those of this one.
@@ -301,6 +317,7 @@ impl Parquet {
             header: self.header.only(columns),
             leaves: columns.iter().map(|&k| self.leaves[k]).collect(),
             of: columns.iter().map(|&k| self.of[k]).collect(),
+            marks: columns.iter().map(|&k| self.marks[k]).collect(),
         }
     }
 
@@ -382,8 +399,9 @@ impl Parquet {
     /// categorical where few are distinct; timestamps of nanoseconds, which are texts
     /// where one holds a fraction of a microsecond; clock readings that a zone reads; and
     /// whole numbers and timestamps whose range the statistics of the row groups leave
-    /// open ([`Parquet::is_within()`]). The kind of every other column is that of its
-    /// type.
+    /// open ([`Parquet::is_within()`]); and a column marked as a factor whose lists of levels
+    /// may not hold every cell ([`Parquet::is_listed()`]), or make no factor. The kind of
+    /// every other column is that of its type.
     pub(crate) fn reads_every_cell(
         &self,
         taken: usize,
@@ -395,6 +413,15 @@ impl Parquet {
             && per_second > 1_000_000
         {
             return true;
+        }
+        if let Some(is_ordered) = self.marks[taken].filter(|_| spec.takes_levels()) {
+            if !self.is_listed(taken) {
+                return true;
+            }
+            // Lists that differ make no ordered factor.
+            if !is_ordered || self.reader.num_row_groups() == 1 {
+                return false;
+            }
         }
         let is_smart = match spec.kind {
             Kind::FactorOpen { .. } => return true,
@@ -659,13 +686,22 @@ impl Parquet {
             .admit(&columns_need(most, 0), rows, columns)
             .map_err(refused)?;
         let mut texts = 0u64;
+        let mut factors = Vec::new();
         let column = |k: usize| {
-            let stock = self
+            let mut stock = self
                 .stock(k, kept, parts[k].is_none())
                 .map_err(|e| match e {
                     StockError::Parquet(e) => ReadError::Parquet(e),
                     StockError::Memory(e) => refused(Box::new(memory.refused(e, rows, columns))),
                 })?;
+            let admit = &mut |lists: u64| {
+                let need = columns_need(stored_bytes(k), texts.saturating_add(lists));
+                memory
+                    .admit(&need, rows, columns)
+                    .map_err(ParquetError::Memory)
+            };
+            self.take_levels(k, &mut stock, &specs[k], &mut factors, admit)
+                .map_err(ReadError::Parquet)?;
             let of_column = stock.text_bytes(&specs[k]);
             if of_column > 0 {
                 texts = texts.saturating_add(of_column);
@@ -674,16 +710,188 @@ impl Parquet {
             }
             Ok(stock)
         };
-        read_stored_columns(specs, of_file, kept, column, options).map_err(|e| match e {
+        let read = read_stored_columns(specs, of_file, kept, column, options);
+        let mut read = read.map_err(|e| match e {
             ReadError::Memory(m) => refused(Box::new(memory.refused(m, rows, columns))),
             e => e,
+        })?;
+        read.factors = factors;
+        Ok(read)
+    }
+
+    /// Gives `stock`, the cells of the column `taken`, the levels that the file states, where
+    /// the file marks the column as a factor and `spec` takes them, and adds to `notes` what
+    /// the read states of it. `admit` is that of [`Parquet::levels()`].
+    fn take_levels(
+        &self,
+        taken: usize,
+        stock: &mut Stock,
+        spec: &ColumnSpec,
+        notes: &mut Vec<(usize, FactorNote)>,
+        admit: &mut dyn FnMut(u64) -> Result<(), ParquetError>,
+    ) -> Result<(), ParquetError> {
+        let Some(is_ordered) = self.marks[taken].filter(|_| spec.takes_levels()) else {
+            return Ok(());
+        };
+        let found = self.levels(taken, is_ordered, admit)?;
+        let is_listed = self.is_listed(taken);
+        let found =
+            found.and_then(
+                |levels| match !is_listed && stock.holds_other(&levels.levels) {
+                    true => Err(FactorNote::NoLevels { is_empty: false }),
+                    false => Ok(levels),
+                },
+            );
+        match found {
+            Ok(levels) => {
+                notes.extend(levels.note(spec).map(|note| (taken, note)));
+                stock.levels = Some(levels);
+            }
+            // An open factor that a type declares has the levels of its cells.
+            Err(_) if spec.declared => {}
+            Err(note) => notes.push((taken, note)),
+        }
+        Ok(())
+    }
+
+    /// Whether the lists of levels of the column `taken` hold every cell of it: each column
+    /// chunk with a value stores all its values by their places in its list, as its
+    /// statistics of pages state.
+    fn is_listed(&self, taken: usize) -> bool {
+        let k = self.leaves[taken];
+        self.reader.metadata().row_groups().iter().all(|g| {
+            let chunk = g.column(k);
+            let nulls = chunk.statistics().and_then(Statistics::null_count_opt);
+            let by_place = |mask: &EncodingMask| {
+                mask.is_only(Encoding::RLE_DICTIONARY) || mask.is_only(Encoding::PLAIN_DICTIONARY)
+            };
+            (nulls.is_some() && nulls == u64::try_from(chunk.num_values()).ok())
+                || chunk.page_encoding_stats_mask().is_some_and(by_place)
         })
     }
 
+    /// The levels of the column `taken`, which the file marks as a factor: the list that each
+    /// row group of the file states, unused levels included. Lists that differ give the
+    /// levels of an unordered factor in the order in which the file first holds them, and
+    /// none of an ordered one. The list is the same for a read of some rows, which reads the
+    /// lists of the other row groups too. `admit` takes the most bytes that the lists read
+    /// so far and the next one need, before that one is read and before it is split into its
+    /// texts, and refuses those above the limit of the memory.
+    pub(crate) fn levels(
+        &self,
+        taken: usize,
+        is_ordered: bool,
+        admit: &mut dyn FnMut(u64) -> Result<(), ParquetError>,
+    ) -> Result<Result<StatedLevels, FactorNote>, ParquetError> {
+        let mut levels: Vec<String> = Vec::new();
+        let mut held: HashSet<String> = HashSet::new();
+        let mut differ = false;
+        // A level is held twice, each with its header.
+        const LEVEL: u64 = 2 * std::mem::size_of::<String>() as u64;
+        let mut bytes_held = 0u64;
+        for g in 0..self.reader.num_row_groups() {
+            let group = self.reader.get_row_group(g)?;
+            let chunk = group.metadata().column(self.leaves[taken]);
+            let of_chunk = chunk.uncompressed_size().max(0) as u64;
+            admit(bytes_held.saturating_add(of_chunk))?;
+            let mut pages = group.get_column_page_reader(self.leaves[taken])?;
+            let Some(Page::DictionaryPage {
+                buf, num_values, ..
+            }) = pages.get_next_page()?
+            else {
+                continue;
+            };
+            // Each text takes 4 bytes of the page or more.
+            let (page, count) = (buf.len() as u64, u64::from(num_values));
+            let texts = bytes(
+                count.min(page / 4),
+                LEVEL + std::mem::size_of::<&str>() as u64,
+            );
+            admit(bytes_held.saturating_add(page * 3).saturating_add(texts))?;
+            let Some(list) = texts_of_page(&buf, num_values) else {
+                return Ok(Err(FactorNote::NoLevels { is_empty: false }));
+            };
+            // The list of a row group without a value can be empty.
+            if list.is_empty() || list == levels {
+                continue;
+            }
+            if is_ordered && !levels.is_empty() {
+                let lists = [levels_in_order(&levels), levels_in_order(&list)];
+                return Ok(Err(FactorNote::OrdersDiffer { lists }));
+            }
+            differ |= !levels.is_empty();
+            for level in list {
+                progress::tick();
+                if held.insert(level.to_string()) {
+                    bytes_held += LEVEL + 2 * level.len() as u64;
+                    levels.push(level.to_string());
+                }
+            }
+        }
+        Ok(match levels.is_empty() {
+            true => Err(FactorNote::NoLevels {
+                is_empty: self.rows() == 0,
+            }),
+            false => Ok(StatedLevels {
+                levels,
+                is_ordered,
+                differ,
+            }),
+        })
+    }
+
+    /// `(file, specs) -> refusal`: that of a type whose ordered factor has levels in another
+    /// order than the ordered factor of the file, by which every comparison would turn. A read
+    /// by a descriptor, whose levels are those of the table, asks for none. The lists of the
+    /// file are read under the memory of the read `memory`.
+    pub fn order_refusal(
+        &self,
+        specs: &[ColumnSpec],
+        memory: &mut ReadMemory,
+    ) -> Result<Option<Box<IoRefusal>>, ParquetError> {
+        for (k, spec) in specs.iter().enumerate() {
+            let Kind::Factor {
+                levels,
+                ordered: true,
+            } = &spec.kind
+            else {
+                continue;
+            };
+            if self.marks[k] != Some(true) || !spec.declared {
+                continue;
+            }
+            let Ok(stated) = self.levels(k, true, &mut |lists| self.admit_lists(lists, memory))?
+            else {
+                continue;
+            };
+            let place: HashMap<&str, usize> =
+                (levels.iter().map(String::as_str)).zip(0..).collect();
+            let places = stated.levels.iter().filter_map(|l| place.get(&**l));
+            if !places.is_sorted() {
+                return Ok(Some(Box::new(IoRefusal::OrderOfFile {
+                    column: self.header()[k].clone(),
+                    orders: (!spec.sensitive)
+                        .then(|| [levels_in_order(&stated.levels), levels_in_order(levels)]),
+                    levels: levels.len(),
+                })));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Admits `lists` bytes of lists of levels, which a read holds beside no cell.
+    fn admit_lists(&self, lists: u64, memory: &mut ReadMemory) -> Result<(), ParquetError> {
+        let need = Need::default().part(need::TEXTS, lists);
+        memory
+            .admit(&need, self.rows(), self.of.len() as u64)
+            .map_err(ParquetError::Memory)
+    }
+
     /// The columns of `specs`, one for each name of the header, without a cell, as the
-    /// schema types them. None of the file's cells is read, so a column of timestamps
-    /// whose cells hold a fraction of a microsecond, which a read gives as text, has the
-    /// kind of its type.
+    /// schema types them, and a factor with the levels that the file states. The cells of a
+    /// factor are read where its lists of levels may not hold them all, and no other one, so
+    /// a column of timestamps whose cells hold a fraction of a microsecond, which a read
+    /// gives as text, has the kind of its type. What is read is admitted by `memory`.
     ///
     /// # Panics
     ///
@@ -692,10 +900,35 @@ impl Parquet {
         &self,
         specs: &[ColumnSpec],
         options: &ReadOptions,
+        memory: &mut ReadMemory,
     ) -> Result<ColumnsRead, ReadError> {
         assert_eq!(specs.len(), self.of.len(), "one column for each name");
-        let kind = |k: usize| self.of[k].kind(false);
-        read_stored(specs, 0, |_| std::iter::empty(), kind, options)
+        let mut factors = Vec::new();
+        let column = |k: usize| {
+            let is_read = self.marks[k].is_some() && specs[k].takes_levels() && !self.is_listed(k);
+            let stored = match is_read {
+                true => self.stored_bytes(k, |_| true),
+                false => 0,
+            };
+            let admit = &mut |lists: u64| self.admit_lists(stored.saturating_add(lists), memory);
+            admit(0).map_err(ReadError::Parquet)?;
+            let mut stock = match is_read {
+                true => self.stock(k, None, true).map_err(|e| match e {
+                    StockError::Parquet(e) => ReadError::Parquet(e),
+                    StockError::Memory(e) => ReadError::Memory(e),
+                })?,
+                false => Stock::empty(self.of[k]),
+            };
+            self.take_levels(k, &mut stock, &specs[k], &mut factors, admit)
+                .map_err(ReadError::Parquet)?;
+            Ok(Stock {
+                levels: stock.levels,
+                ..Stock::empty(self.of[k])
+            })
+        };
+        let mut read = read_stored_columns(specs, 0, None, column, options)?;
+        read.factors = factors;
+        Ok(read)
     }
 
     /// The cells of the column `taken` of a read, in every row group where `is_every`, and
@@ -832,6 +1065,7 @@ impl Parquet {
             values,
             at,
             sub_micros,
+            levels: None,
             part: part.map(|_| groups.into_iter().map(|(_, rows)| rows).collect()),
         })
     }
@@ -1093,13 +1327,52 @@ impl StoredColumn for Stock {
         let rows = of_groups.iter().cloned().chain(every);
         (rows.flatten(), self.part.is_none())
     }
+
+    fn levels(&self) -> Option<&StatedLevels> {
+        self.levels.as_ref()
+    }
+}
+
+/// The texts of the page of a dictionary, `count` of them, each its length in 4 bytes and
+/// its bytes of UTF-8; `None` for a page that holds others.
+fn texts_of_page(mut page: &[u8], count: u32) -> Option<Vec<&str>> {
+    let mut texts = Vec::new();
+    for _ in 0..count {
+        let (length, rest) = page.split_first_chunk::<4>()?;
+        let (text, rest) = rest.split_at_checked(u32::from_le_bytes(*length) as usize)?;
+        texts.push(std::str::from_utf8(text).ok()?);
+        page = rest;
+    }
+    Some(texts)
 }
 
 impl Stock {
+    /// A column without a cell.
+    fn empty(of: Of) -> Stock {
+        Stock {
+            of,
+            values: Values::Bool(Vec::new()),
+            at: Vec::new(),
+            sub_micros: false,
+            levels: None,
+            part: None,
+        }
+    }
+
+    /// Whether a value of the column is a text that is none of `levels`.
+    fn holds_other(&self, levels: &[String]) -> bool {
+        let levels: HashSet<&[u8]> = levels.iter().map(|l| l.as_bytes()).collect();
+        matches!(&self.values, Values::Bytes(v) if v.iter().any(|t| !levels.contains(t.data())))
+    }
+
     /// The bytes of the texts that a read of the column as `spec` builds, 0 for a column
     /// that holds none: those of its values, or the most of each cell's text for values of
     /// another type.
     fn text_bytes(&self, spec: &ColumnSpec) -> u64 {
+        if let Some(stated) = self.levels.as_ref().filter(|_| !spec.keep_text) {
+            let bytes = |l: &String| (l.len() + std::mem::size_of::<String>()) as u64;
+            return stated.levels.iter().map(bytes).sum();
+        }
         let reads_text = spec.keep_text
             || matches!(
                 spec.kind,

@@ -754,6 +754,7 @@ fn read_to_list(
         let unread = rtemis_r8_io::unread_forms(header, specs, &read);
         inference.extend(unread.iter().map(|f| f.sentence(&s)));
     }
+    inference.extend(rtemis_r8_io::factor_sentences(header, &read.factors, &s));
     // The kinds of the columns whose texts a message states.
     let forms: Vec<Option<&str>> = read
         .columns

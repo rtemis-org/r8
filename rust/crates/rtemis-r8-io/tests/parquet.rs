@@ -3,7 +3,7 @@
 #![cfg(feature = "parquet")]
 
 mod columns;
-use columns::{Column, codes, date_time, logical};
+use columns::{Column, codes, date_time, factor, logical};
 use rtemis_r8_io::parquet::{Column as Out, Parquet, ParquetError, TextCells, write_parquet};
 use rtemis_r8_io::{
     ColumnSpec, ColumnsRead, Kind, MISSING_DATETIME, MISSING_INTEGER, ReadError, ReadOptions,
@@ -84,8 +84,7 @@ fn the_files_of_arrow_read_as_their_types() {
             *column(&c, "ts"),
             date_time(vec![TS, MISSING_DATETIME, TS + 500_000])
         );
-        // A dictionary is an encoding: the factor of R is a text.
-        assert_eq!(texts(column(&c, "f")), [Some("lo"), Some("hi"), None]);
+        assert_eq!(*column(&c, "f"), factor(vec![1, 2, NA], &["lo", "hi"]));
         assert_eq!(*column(&c, "i64"), Column::Integer(vec![1, 2, NA].into()));
         // 2^40 is beyond R8's integers and within 2^53.
         assert_eq!(
@@ -109,7 +108,7 @@ fn the_files_of_arrow_read_as_their_types() {
 fn the_files_of_nanoparquet_and_duckdb_read() {
     let c = inferred(&fixture("nano.parquet"));
     assert_eq!(*column(&c, "i"), Column::Integer(vec![1, NA, 3].into()));
-    assert_eq!(texts(column(&c, "f")), [Some("lo"), Some("hi"), None]);
+    assert_eq!(*column(&c, "f"), factor(vec![1, 2, NA], &["lo", "hi"]));
     assert_eq!(
         *column(&c, "ts"),
         date_time(vec![TS, MISSING_DATETIME, TS + 500_000])
