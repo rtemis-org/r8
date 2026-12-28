@@ -218,7 +218,7 @@ fn of_code(e: &ValueError, context: &GivenContext, s: &dyn Syntax) -> Option<Opt
         // one value and in a cell.
         "nan_value" if is_time_nan(e) => {
             let words = HostAction::NanToNa.text(s);
-            let na = on(s, "na");
+            let na = on(s, "allow_missing");
             Some(match s.action(&HostAction::NanToNa) {
                 Some(_) => format!("{words}, a missing value that `{na}` in the type admits"),
                 None => format!("{words}, which `{na}` in the type admits"),
@@ -226,15 +226,15 @@ fn of_code(e: &ValueError, context: &GivenContext, s: &dyn Syntax) -> Option<Opt
         }
         "nan_value" => Some(format!(
             "admit NaN as a missing value with `{}` in the type",
-            on(s, "na")
+            on(s, "allow_missing")
         )),
-        // The host's missing values of no levels are no factor, whatever `na` of
+        // The host's missing values of no levels are no factor, whatever `allow_missing` of
         // `type_factor_open()` admits among the codes of one.
         "na_value" if matches!(&e.problem, Some(Problem::Present(t)) if matches!(**t, crate::ir::FieldType::FactorOpen { .. })) => {
             None
         }
         // `optional()` of a type whose value is a whole object, whose
-        // missing value is the host's null, and `na = TRUE` of an atomic type
+        // missing value is the host's null, and `allow_missing = TRUE` of an atomic type
         // and in a factor column.
         "na_value" | "missing_value" => {
             let whole = match &e.problem {
@@ -247,7 +247,7 @@ fn of_code(e: &ValueError, context: &GivenContext, s: &dyn Syntax) -> Option<Opt
                 if whole {
                     s.function("R8::option")
                 } else {
-                    on(s, "na")
+                    on(s, "allow_missing")
                 }
             ))
         }
@@ -393,7 +393,7 @@ fn of_object(
 /// problem and `None` where no object is given, in the context `context`;
 /// `None` where no suggestion applies. Each is written in the syntax `s`:
 ///
-/// - `na = TRUE` in the type for a missing value, or `optional()` where the
+/// - `allow_missing = TRUE` in the type for a missing value, or `optional()` where the
 ///   value is a whole object, such as a vector or a struct, unless the type
 ///   is R8's own; `x[is.nan(x)] <- NA` for the NaN of
 ///   a date or a date-time;
@@ -458,7 +458,7 @@ pub fn flags_closing(errors: &[ValueError], calc: bool, s: &dyn Syntax) -> Optio
     if columns.is_empty() {
         return None;
     }
-    let na = on(s, "na");
+    let na = on(s, "allow_missing");
     // A computed column without `type` admits NaN, so a refusal comes from the
     // type given, whose other parts the line keeps.
     if calc {
@@ -552,8 +552,8 @@ mod tests {
         assert_eq!(
             both(&nan, None, NONE),
             [
-                Some("admit NaN as a missing value with `na = TRUE` in the type".into()),
-                Some("admit NaN as a missing value with `na = true` in the type".into()),
+                Some("admit NaN as a missing value with `allow_missing = TRUE` in the type".into()),
+                Some("admit NaN as a missing value with `allow_missing = true` in the type".into()),
             ]
         );
         let time = problem(
@@ -566,14 +566,14 @@ mod tests {
         assert_eq!(
             both(&time, None, NONE),
             [
-                Some("give NA for NaN with `x[is.nan(x)] <- NA`, a missing value that `na = TRUE` in the type admits".into()),
-                Some("give a missing value for NaN, which `na = true` in the type admits".into()),
+                Some("give NA for NaN with `x[is.nan(x)] <- NA`, a missing value that `allow_missing = TRUE` in the type admits".into()),
+                Some("give a missing value for NaN, which `allow_missing = true` in the type admits".into()),
             ]
         );
         for code in ["na_value", "missing_value"] {
             assert_eq!(
                 one(problem(code, None), None, NONE, &RSyntax).as_deref(),
-                Some("admit a missing value with `na = TRUE` in the type")
+                Some("admit a missing value with `allow_missing = TRUE` in the type")
             );
         }
         // An absent value of an atomic type, and one of a type whose value is a
@@ -585,7 +585,11 @@ mod tests {
             unique: false,
         };
         for (ty, r, neutral) in [
-            (FieldType::Logical, "na = TRUE", "na = true"),
+            (
+                FieldType::Logical,
+                "allow_missing = TRUE",
+                "allow_missing = true",
+            ),
             (vector, "optional()", "R8::option()"),
         ] {
             assert_eq!(
@@ -692,7 +696,7 @@ mod tests {
             one(left_out(), None, NONE, &RSyntax).as_deref(),
             Some("give `NA`, or declare the field with `default = NA`")
         );
-        // A factor's missing code takes no `na = TRUE` in R8's own type.
+        // A factor's missing code takes no `allow_missing = TRUE` in R8's own type.
         assert_eq!(
             one(
                 problem("missing_value", Some(Problem::PresentCode)),
@@ -702,7 +706,7 @@ mod tests {
             ),
             None
         );
-        // `NA` for `type_factor_open()`, which `na = TRUE` refuses as well.
+        // `NA` for `type_factor_open()`, which `allow_missing = TRUE` refuses as well.
         for (levels, suggested) in [(None, false), (Some("a"), true)] {
             let ty = match levels {
                 None => FieldType::FactorOpen {
@@ -768,8 +772,8 @@ mod tests {
         assert_eq!(
             both(&code, None, NONE),
             [
-                Some("admit a missing code with `na = TRUE` in the factor type".into()),
-                Some("admit a missing code with `na = true` in the factor type".into()),
+                Some("admit a missing code with `allow_missing = TRUE` in the factor type".into()),
+                Some("admit a missing code with `allow_missing = true` in the factor type".into()),
             ]
         );
     }
@@ -974,12 +978,12 @@ mod tests {
         assert_eq!(
             flags_closing(&errors, false, &RSyntax).as_deref(),
             Some(
-                "`na = TRUE` in the type of `a` and `na = TRUE` in the type of `b` in `types` admits these values"
+                "`allow_missing = TRUE` in the type of `a` and `allow_missing = TRUE` in the type of `b` in `types` admits these values"
             )
         );
         assert_eq!(
             flags_closing(&errors, true, &RSyntax).as_deref(),
-            Some("the type of calc(expr, type = ) admits these values with `na = TRUE`")
+            Some("the type of calc(expr, type = ) admits these values with `allow_missing = TRUE`")
         );
         let date = ValueError {
             code: "nan_value",

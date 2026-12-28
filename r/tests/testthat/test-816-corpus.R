@@ -69,19 +69,19 @@ corpus_type <- function(kind) {
     ordered <- isTRUE(kind[["ordered"]])
     levels <- kind[["factor"]]
     if (is.null(levels)) {
-      return(type_factor_open(ordered = ordered, na = TRUE))
+      return(type_factor_open(ordered = ordered, allow_missing = TRUE))
     }
-    return(type_factor(unlist(levels), ordered = ordered, na = TRUE))
+    return(type_factor(unlist(levels), ordered = ordered, allow_missing = TRUE))
   }
   switch(
     kind,
-    logical = type_logical(na = TRUE),
-    integer = type_integer(na = TRUE),
-    double = type_double(na = TRUE),
-    date = type_date(na = TRUE),
-    posixct = type_posixct(na = TRUE),
-    civil_datetime = type_civil_datetime(na = TRUE),
-    type_character(na = TRUE)
+    logical = type_logical(allow_missing = TRUE),
+    integer = type_integer(allow_missing = TRUE),
+    double = type_double(allow_missing = TRUE),
+    date = type_date(allow_missing = TRUE),
+    posixct = type_posixct(allow_missing = TRUE),
+    civil_datetime = type_civil_datetime(allow_missing = TRUE),
+    type_character(allow_missing = TRUE)
   )
 } # /corpus_type
 

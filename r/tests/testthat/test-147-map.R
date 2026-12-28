@@ -1045,7 +1045,7 @@ test_that("a map of no item to date-times has the zone of the return type", {
     at <- declared(new_function(
       "at",
       function(v = arg(type_double())) .POSIXct(v, tz = zone %||% ""),
-      return_type = type_posixct(zone = zone, na = TRUE)
+      return_type = type_posixct(zone = zone, allow_missing = TRUE)
     ))
     some <- r8map(c(0, 1), at)
     expect_identical(some, .POSIXct(c(0, 1), tz = zone %||% ""))

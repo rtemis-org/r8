@@ -12,7 +12,7 @@ type_double(
   exclusive_max = NULL,
   values = NULL,
   integers = FALSE,
-  na = FALSE
+  allow_missing = FALSE
 )
 }
 \arguments{
@@ -39,7 +39,7 @@ breaks the rule \code{max_side} and raises \code{value_problems_argument}.}
 \item{integers}{Logical: If TRUE, an integer vector is a form of the value,
 stored as doubles without a message.}
 
-\item{na}{Logical: If TRUE, admit the missing value, \code{NA_real_}, and \code{NaN},
+\item{allow_missing}{Logical: If TRUE, admit the missing value, \code{NA_real_}, and \code{NaN},
 whatever the bounds and \code{values} are.}
 }
 \value{
@@ -51,7 +51,7 @@ are scalars: \code{type_vec(type_double())} declares a vector of doubles. \code{
 \code{-Inf} are numbers, which the bounds admit or exclude: \code{type_double(min = 0)}
 is \verb{[0, Inf]}, \code{type_double(min = 0, exclusive_max = Inf)} is \verb{[0, Inf)}, and
 \code{type_double(exclusive_min = -Inf, exclusive_max = Inf)} admits every finite
-number. \code{na = TRUE} admits the missing value, \code{NA_real_}, as for every atomic type, and \code{NaN}, the result of a
+number. \code{allow_missing = TRUE} admits the missing value, \code{NA_real_}, as for every atomic type, and \code{NaN}, the result of a
 calculation that is undefined, which is a missing value too. An integer is
 stored as a double, and the change prints an \code{r8_conversion} message
 (\code{stored_as_double}); \code{integers = TRUE} declares the conversion, which is
@@ -65,6 +65,6 @@ where it enters a field, a column, an argument, or a result that declares one.
 type_double(exclusive_min = 0)
 type_double(min = 0, exclusive_max = Inf)
 type_double(min = 0, integers = TRUE)
-type_double(min = 0, na = TRUE)
+type_double(min = 0, allow_missing = TRUE)
 
 }

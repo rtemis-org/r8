@@ -1340,7 +1340,7 @@ pub(crate) fn unit_problems(x: SEXP, ty: &FieldType, lookup: &dyn TypeLookup) ->
 
 /// The columns `columns`, a named list, with each column of `NA` alone whose
 /// type in `given` is an option of a scalar type, or a factor type of declared
-/// levels with `na = TRUE`, in the stored form of that type, or `None` where no
+/// levels with `allow_missing = TRUE`, in the stored form of that type, or `None` where no
 /// column is: R's logical `NA` is the missing value of each of them, which a
 /// column of no other value holds as a logical vector, as `read.csv()` reads an
 /// empty column.
@@ -1383,7 +1383,7 @@ fn missing_columns(columns: SEXP, given: &HashMap<String, FieldType>) -> Option<
 }
 
 /// Whether `type` declares a column type (`rtemis_r8::ir::is_column_type()`): an
-/// atomic type or a factor, with `na = TRUE` or without it, that passes the
+/// atomic type or a factor, with `allow_missing = TRUE` or without it, that passes the
 /// checks of a field's type (`rtemis_r8::ir::check_column_type()`).
 ///
 /// @param type Any object.

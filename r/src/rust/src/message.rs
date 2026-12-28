@@ -128,7 +128,7 @@ fn known<T>(found: Option<T>, key: &str) -> Result<T> {
 /// (`rtemis_r8::diagnostic::facts::Takes`): its code is `not_<expected>`, its
 /// Received describes `x`, and its suggestions give what the function takes
 /// from what `x` is: for `optional()` of a factor type refused as a column
-/// type, the factor type with `na = TRUE`
+/// type, the factor type with `allow_missing = TRUE`
 /// (`rtemis_r8::diagnostic::facts::column_type_suggestion()`). The record's
 /// `function` comes from the call (`r8_raise()`).
 ///

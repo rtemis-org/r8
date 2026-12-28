@@ -70,7 +70,7 @@
 #' double vector of length 1 in R, and `type_vec(type_double())` declares a
 #' vector of doubles ([type_vec()]). A factor, a matrix, a table, and a map are
 #' each one value of their type, and a column's type is the type of one cell.
-#' `na = TRUE` in the constructor of an atomic type or a factor type admits R's
+#' `allow_missing = TRUE` in the constructor of an atomic type or a factor type admits R's
 #' typed `NA`, such as `NA_real_`, and [optional()] of any other type admits
 #' `NULL`.
 #'

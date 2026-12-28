@@ -987,7 +987,7 @@ cell_arguments <- function(
     time_zone <- .argument_value(
       time_zone,
       "time_zone",
-      type_character(na = TRUE)
+      type_character(allow_missing = TRUE)
     )
   }
   categoricals <- c(

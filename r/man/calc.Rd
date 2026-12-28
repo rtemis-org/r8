@@ -15,7 +15,7 @@ refused, naming the parameter to use.}
 
 \item{type}{Optional \code{r8_field_type}: The column type of the computed column,
 as \code{\link[=r8columns]{r8columns()}} lists column types: an atomic type or a factor
-type, with \code{na = TRUE} where its cells may be missing. A date-time type of
+type, with \code{allow_missing = TRUE} where its cells may be missing. A date-time type of
 another zone than the one zone of the date-times that the expression reads
 is refused (\code{zone_mismatch}).}
 
@@ -160,11 +160,11 @@ in the rows of each group, or of the table without \code{by}; a scalar parameter
 takes a constant or \code{val()}; an omitted parameter takes its constant default,
 and a default written in R is an error.
 \item The function returns one logical, integer, double, string, date, date-time,
-or civil date-time, of a type with \code{na = TRUE} or without it, and its value
+or civil date-time, of a type with \code{allow_missing = TRUE} or without it, and its value
 has no unit.
 \item Each call is checked as a direct call: a missing cell for a parameter of
 \code{type_vec(type_double())} is the call's error, with the group's keys, and a
-parameter of \code{type_vec(type_double(na = TRUE))} receives the missing cells.
+parameter of \code{type_vec(type_double(allow_missing = TRUE))} receives the missing cells.
 \item A function whose body is \code{\link[=rust]{rust()}} is called from R8's Rust code through the
 body that its package registers, with the cells of each group as an R vector,
 and its body runs at most once for each call: a call whose arguments the
@@ -179,7 +179,7 @@ a direct call raises.
 \section{Types}{
 
 A computed column takes the type of its kind that admits every value of the
-kind, each with \code{na = TRUE}:
+kind, each with \code{allow_missing = TRUE}:
 \itemize{
 \item \code{type_logical()}, \code{type_integer()}, \code{type_character()}, \code{type_date()}, or
 \code{type_posixct()}.

@@ -84,7 +84,7 @@ jobs:
             for (const codec of ['snappy', 'gzip', 'zstd']) {
               await run(codec, `
                 type <- type_table(
-                  columns = list(d = type_double(na = TRUE)),
+                  columns = list(d = type_double(allow_missing = TRUE)),
                   open = TRUE
                 )
                 x <- r8read_table("/r8-files/arrow_${codec}.parquet", type = type, verbosity = 0L)

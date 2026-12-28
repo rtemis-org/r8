@@ -14,7 +14,7 @@ sharing_types <- function(ns) {
         fields = list(
           d = type_vec(type_double(min = 0)),
           i = optional(type_vec(type_integer())),
-          l = optional(type_vec(type_logical(na = TRUE))),
+          l = optional(type_vec(type_logical(allow_missing = TRUE))),
           s = optional(type_vec(type_character())),
           r = optional(type_raw()),
           f = optional(type_factor(c("a", "b"))),

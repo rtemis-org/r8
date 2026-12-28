@@ -86,7 +86,7 @@ fn zone_from_name(
 }
 
 /// The problems of the values of `x` against a vector of `element` with
-/// `na = TRUE`, whose attributes, such as names, the conversion keeps and the check
+/// `allow_missing = TRUE`, whose attributes, such as names, the conversion keeps and the check
 /// does not read, and whose zone it does not read where `zone_unread`, for
 /// `r8as_civil()`, which replaces the zone with its argument `zone` or reads it
 /// and refuses a name outside the IANA database with its own refusal

@@ -236,7 +236,7 @@ vb_types <- function(ns) {
       D = new_struct(
         "D",
         fields = list(
-          n = field(type_integer(na = TRUE), context = TRUE)
+          n = field(type_integer(allow_missing = TRUE), context = TRUE)
         )
       )
     )
@@ -557,7 +557,7 @@ test_that("a parameter verbosity is a count that admits whole doubles", {
     quote(type_integer(whole_doubles = TRUE)),
     quote(type_integer(min = -1L, whole_doubles = TRUE)),
     quote(type_double(min = 0)),
-    quote(type_integer(min = 0L, whole_doubles = TRUE, na = TRUE))
+    quote(type_integer(min = 0L, whole_doubles = TRUE, allow_missing = TRUE))
   )) {
     default <- if (identical(type[[1L]], quote(optional))) NA else 1L
     fn <- eval(bquote(function(verbosity = arg(.(type), .(default))) 1))
@@ -1021,7 +1021,7 @@ test_that("a method of a package and a body in R run without the permissions of 
 })
 
 test_that("convert_zones states one change for each column, and none at verbosity 0", {
-  utc <- type_posixct(zone = "UTC", na = TRUE)
+  utc <- type_posixct(zone = "UTC", allow_missing = TRUE)
   x <- data.frame(
     a = .POSIXct(c(0, NA), tz = "Asia/Tokyo"),
     b = .POSIXct(c(0, 1), tz = "")
@@ -1054,7 +1054,7 @@ test_that("convert_zones states one change for each column, and none at verbosit
 })
 
 test_that("a refusal of a zone suggests convert_zones only in a function that takes it", {
-  utc <- type_posixct(zone = "UTC", na = TRUE)
+  utc <- type_posixct(zone = "UTC", allow_missing = TRUE)
   types <- declare_in("cm31", {
     list(
       Tb = new_table_type("Tb", columns = list(t = utc)),
@@ -1127,7 +1127,7 @@ test_that("a construction inside a call with convert_zones is without it", {
 })
 
 test_that("a column converted to an unset zone is that of a vector whose zone is unset", {
-  open <- list(t = type_posixct(na = TRUE))
+  open <- list(t = type_posixct(allow_missing = TRUE))
   cells <- c(0, NA, 60)
   given <- data.frame(t = .POSIXct(cells, tz = "UTC"))
   unset <- r8to_raven(data.frame(t = .POSIXct(cells, tz = "")))

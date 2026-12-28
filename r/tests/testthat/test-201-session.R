@@ -101,7 +101,7 @@ scenario(
         "Point",
         fields = list(
           x = type_double(min = 5),
-          z = field(type_double(na = TRUE), default = NA)
+          z = field(type_double(allow_missing = TRUE), default = NA)
         )
       )
     })
@@ -482,7 +482,7 @@ scenario(
         "S",
         fields = list(
           w = type_vec(type_double()),
-          site = field(type_character(na = TRUE), default = NA)
+          site = field(type_character(allow_missing = TRUE), default = NA)
         )
       )
     )

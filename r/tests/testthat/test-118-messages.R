@@ -973,13 +973,13 @@ test_that("an R object gets a hint for a lossless conversion", {
         "`n` [na_value]\n",
         "    Expected: an integer, as type_integer() requires\n",
         "    Received: NA\n",
-        "  Suggestion: admit a missing value with `na = TRUE` in the type"
+        "  Suggestion: admit a missing value with `allow_missing = TRUE` in the type"
       ),
       fixed = TRUE
     )
     expect_identical(
       e$problems$hint,
-      "admit a missing value with `na = TRUE` in the type"
+      "admit a missing value with `allow_missing = TRUE` in the type"
     )
     # R's logical NA, the missing value of every atomic type: the same
     # refusal at a field that admits none.
@@ -987,17 +987,17 @@ test_that("an R object gets a hint for a lossless conversion", {
     expect_identical(e$problems$code, "na_value")
     expect_identical(
       e$problems$hint,
-      "admit a missing value with `na = TRUE` in the type"
+      "admit a missing value with `allow_missing = TRUE` in the type"
     )
-    # A missing element of a vector of a type without `na = TRUE`.
+    # A missing element of a vector of a type without `allow_missing = TRUE`.
     V <- new_struct("V", fields = list(v = type_vec(type_double())))
     e <- tryCatch(V(v = c(1, NA)), error = identity)
     expect_identical(e$problems$code, "missing_value")
     expect_identical(
       e$problems$hint,
-      "admit a missing value with `na = TRUE` in the type"
+      "admit a missing value with `allow_missing = TRUE` in the type"
     )
-    # A missing cell of a column of a type without `na = TRUE`.
+    # A missing cell of a column of a type without `allow_missing = TRUE`.
     e <- tryCatch(
       r8to_raven(
         data.frame(r = c(1, NA)),
@@ -1007,7 +1007,7 @@ test_that("an R object gets a hint for a lossless conversion", {
     )
     expect_match(
       conditionMessage(e),
-      "types = list(r = type_double(na = TRUE))) admits the missing values",
+      "types = list(r = type_double(allow_missing = TRUE))) admits the missing values",
       fixed = TRUE
     )
     e <- tryCatch(P(n = 1L, s = factor("a")), error = identity)
@@ -1040,7 +1040,7 @@ test_that("a long type is its one-line text in Expected and whole or in words in
   # A missing cell of a factor column whose stated type admits none: Expected
   # lists the first 5 levels; where the call holds no expression of the type,
   # as through do.call(), the suggestion writes the call whole up to 50
-  # values, `na = TRUE` among them, and states the action in words past them.
+  # values, `allow_missing = TRUE` among them, and states the action in words past them.
   refusal <- function(n) {
     lv <- sprintf("L%03d", seq_len(n))
     x <- r8to_raven(data.frame(id = 1:3))
@@ -1064,7 +1064,7 @@ test_that("a long type is its one-line text in Expected and whole or in words in
       "    Expected: a level in every row, as type_factor(levels = ",
       "c(\"L001\", \"L002\", \"L003\", \"L004\", \"L005\", and 195 more)) requires\n",
       "    Received: NA\n",
-      "  Suggestion: state the type of `site` with `na = TRUE`, which admits the missing values"
+      "  Suggestion: state the type of `site` with `allow_missing = TRUE`, which admits the missing values"
     ),
     fixed = TRUE
   )
@@ -1076,7 +1076,7 @@ test_that("a long type is its one-line text in Expected and whole or in words in
   )
   expect_match(
     conditionMessage(e),
-    "\"L049\"), na = TRUE))) admits the missing values",
+    "\"L049\"), allow_missing = TRUE))) admits the missing values",
     fixed = TRUE
   )
 })
@@ -1092,7 +1092,7 @@ test_that("a suggestion writes the call with the caller's expressions of its arg
     sub("^  Suggestion: ", "", grep("Suggestion", lines, value = TRUE))
   }
   refused <- function(expr) suggested(tryCatch(expr, error = identity))
-  full <- "type_factor(levels = c(\"L001\", \"L002\", \"L003\"), na = TRUE)"
+  full <- "type_factor(levels = c(\"L001\", \"L002\", \"L003\"), allow_missing = TRUE)"
   admits <- function(x, ty = full) {
     sprintf(
       "r8set(%s, types = list(site = %s)) admits the missing values",
@@ -1100,7 +1100,7 @@ test_that("a suggestion writes the call with the caller's expressions of its arg
       ty
     )
   }
-  # A constructor's call in a list() written in the call takes `na = TRUE`;
+  # A constructor's call in a list() written in the call takes `allow_missing = TRUE`;
   # the type that a name or another call gives is written in full.
   expect_identical(
     refused(r8set(
@@ -1108,7 +1108,7 @@ test_that("a suggestion writes the call with the caller's expressions of its arg
       list(site = site),
       types = list(site = type_factor(levels = lv))
     )),
-    admits("dat", "type_factor(levels = lv, na = TRUE)")
+    admits("dat", "type_factor(levels = lv, allow_missing = TRUE)")
   )
   expect_identical(
     refused(r8set(dat, list(site = site), types = tys)),
@@ -1354,7 +1354,7 @@ test_that("the problems of one kind in a vector are one group", {
   )
   expect_match(
     m,
-    "Suggestion: admit NaN as a missing value with `na = TRUE` in the type",
+    "Suggestion: admit NaN as a missing value with `allow_missing = TRUE` in the type",
     fixed = TRUE
   )
   e <- tryCatch(out(x = c(-1, -2), y = 1, z = 1), error = identity)
@@ -2400,12 +2400,18 @@ test_that("a refusal names the side, the way to a value, and the document's writ
       )
     )
     has(
-      of_n(quote(arg(type_double(na = TRUE), sqrt(2)))),
+      of_n(quote(arg(type_double(allow_missing = TRUE), sqrt(2)))),
       "write `arg(type, NA, description = \"...\")`, and `if (is.na(n)) n <- sqrt(2)` in the body ["
     )
     decided <- new_function(
       "decided",
-      function(n = arg(type_double(na = TRUE), NA, description = "The root.")) {
+      function(
+        n = arg(
+          type_double(allow_missing = TRUE),
+          NA,
+          description = "The root."
+        )
+      ) {
         if (is.na(n)) {
           n <- sqrt(2)
         }

@@ -18,7 +18,7 @@ use rtemis_r8::diagnostic::messages::class_statement::{
 };
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, value_refusal};
 use rtemis_r8::identity::Digest;
-use rtemis_r8::ir::build::with_na;
+use rtemis_r8::ir::build::with_missing;
 use rtemis_r8::ir::{ColumnDef, FieldType};
 use rtemis_r8::layout::LayoutOptions;
 use rtemis_r8::layout::declaration::type_text;
@@ -239,7 +239,7 @@ fn type_of_cells(py: Python<'_>, d: &TableType, name: &str, n: &Node) -> PyResul
         return Ok(ty);
     }
     let Some(f) = without_kind(n) else {
-        return Ok(with_na(FieldType::Logical, true));
+        return Ok(with_missing(FieldType::Logical, true));
     };
     let path = vec![Segment::Field(name.into())];
     Err(refused_table(py, d, &[ValueError::of_form(f, path)]))

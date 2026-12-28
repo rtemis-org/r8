@@ -24,7 +24,7 @@ decides requires it, to state the rule.}
 
 \item{columns_of}{Optional Character: The name of an earlier parameter, of a
 table type or of \code{type_dyn(Table)}, whose column names this parameter
-takes. The parameter is of a string, with \code{na = TRUE} or without it, a
+takes. The parameter is of a string, with \code{allow_missing = TRUE} or without it, a
 vector of strings, or an option of the vector, as in
 \code{arg(type_vec(type_character()), columns_of = "x")}, or is a parameter
 without a type that takes strings among other forms, as \code{columns} of
@@ -74,7 +74,7 @@ function decides: \code{mtry = arg(type_integer(min = 1L), NULL, description = "
 the argument or gives \code{NULL}, and decides the value, as in \code{if (is.null(mtry)) mtry <- ...}; a value given is checked against the type,
 so \code{mtry = NA_integer_} is refused.
 \item At an option of a scalar type, its missing value \code{NA}, or a value of the
-type: \code{min_gain = arg(type_double(na = TRUE), NA)} shows \code{min_gain = NA_real_}, and the body tests it with \code{is.na()}. At an option of another
+type: \code{min_gain = arg(type_double(allow_missing = TRUE), NA)} shows \code{min_gain = NA_real_}, and the body tests it with \code{is.na()}. At an option of another
 type, such as \code{optional(type_vec(type_double()))}, the one default is
 \code{NULL}, the option's value null.
 }
@@ -88,7 +88,7 @@ default. A parameter of \code{\link[=optional]{optional()}} takes \code{NULL} as
 default where it states none: \code{arg(optional(T))} and
 \code{arg(optional(T), NULL)} are one declaration.
 
-At an atomic type with \code{na = TRUE} whose default is a value, such as \code{gain = arg(type_double(na = TRUE), 0.5)}, R's \code{NULL} and Python's \code{None}
+At an atomic type with \code{allow_missing = TRUE} whose default is a value, such as \code{gain = arg(type_double(allow_missing = TRUE), 0.5)}, R's \code{NULL} and Python's \code{None}
 differ. In R, an omitted argument and \code{NULL} give \code{0.5}, and \code{NA} gives the
 missing value; in Python, an omitted argument gives \code{0.5}, and \code{None} gives
 the missing value. Each host's null is the argument not given where the
@@ -111,8 +111,8 @@ params(
     NULL,
     description = "The square root of the number of columns, rounded down."
   ),
-  min_gain = arg(type_double(na = TRUE), NA),
-  gain = arg(type_double(na = TRUE), 0.5),
+  min_gain = arg(type_double(allow_missing = TRUE), NA),
+  gain = arg(type_double(allow_missing = TRUE), 0.5),
   weights = arg(optional(type_vec(type_double())))
 )
 

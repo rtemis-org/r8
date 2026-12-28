@@ -270,7 +270,7 @@ pub enum Problem {
     /// an option, worded by [`present_text`].
     Present(Box<crate::ir::FieldType>),
     /// A code of one of the levels of a factor, not the missing code, which
-    /// the factor type admits with `na = TRUE` ([`missing_code_remedy`]).
+    /// the factor type admits with `allow_missing = TRUE` ([`missing_code_remedy`]).
     PresentCode,
     /// A value of the kind `kind`, named in the words of the form in which it
     /// was read, or in R8's words where `form` is `None`
@@ -639,7 +639,7 @@ fn admitted_words(ty: &crate::ir::FieldType, s: &dyn Syntax) -> Option<String> {
 pub fn missing_code_remedy(s: &dyn Syntax) -> String {
     let on = crate::diagnostic::messages::named_argument(
         s,
-        "na",
+        "allow_missing",
         &crate::diagnostic::call::logical(true),
     );
     format!("admit a missing code with `{on}` in the factor type")
@@ -2081,11 +2081,11 @@ mod tests {
         let code = Problem::PresentCode;
         assert_eq!(
             code.sentence(&at, None, None, None, &RSyntax),
-            "`f` must be a value; admit a missing code with `na = TRUE` in the factor type."
+            "`f` must be a value; admit a missing code with `allow_missing = TRUE` in the factor type."
         );
         assert_eq!(
             code.sentence(&at, None, None, None, &Neutral),
-            "`/f` must be a value; admit a missing code with `na = true` in the factor type."
+            "`/f` must be a value; admit a missing code with `allow_missing = true` in the factor type."
         );
         // The nearest zone is the problem's; a nearest value given beside it
         // is no zone of the database.

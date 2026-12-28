@@ -10,7 +10,7 @@ fixture <- function(name) testthat::test_path("fixtures", name)
 test_that("a Parquet file of arrow reads as the types it stores", {
   # The column `d` holds NaN, which a declared type admits.
   t <- type_table(
-    columns = list(d = type_double(na = TRUE)),
+    columns = list(d = type_double(allow_missing = TRUE)),
     open = TRUE
   )
   x <- r8read_table(fixture("arrow_zstd.parquet"), type = t, verbosity = 0L)
@@ -51,8 +51,8 @@ test_that("a value of another type is reported by its text and recoded", {
   Type <- new_table_type(
     "Counts",
     columns = list(
-      d = type_integer(na = TRUE),
-      dec = type_integer(na = TRUE)
+      d = type_integer(allow_missing = TRUE),
+      dec = type_integer(allow_missing = TRUE)
     ),
     open = TRUE
   )
@@ -400,7 +400,9 @@ test_that("the factors of arrow, pandas, and Polars keep the order of their leve
 test_that("a type that turns the order of a file's levels is refused", {
   of <- function(levels) {
     type_table(
-      columns = list(stage = type_factor(levels, ordered = TRUE, na = TRUE)),
+      columns = list(
+        stage = type_factor(levels, ordered = TRUE, allow_missing = TRUE)
+      ),
       open = TRUE
     )
   }

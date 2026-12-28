@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use super::super::ColumnNames;
 use super::super::test_support::{every_kind, made, snapshot};
 use super::*;
-use crate::ir::build::with_na;
+use crate::ir::build::with_missing;
 use crate::ir::{FieldType, Logic};
 use crate::memory::MemoryLimit;
 
@@ -34,7 +34,7 @@ fn a_summary_keeps_its_stated_type() {
             panic!("a missing cell is refused")
         };
         assert_eq!(found[0].code, "missing_value");
-        let (made, _) = made(by, with_na(integer.clone(), true)).unwrap();
+        let (made, _) = made(by, with_missing(integer.clone(), true)).unwrap();
         assert_eq!(made.columns().len(), by.len() + 1);
         assert_eq!(made.rows() == 1, by.is_empty());
     }

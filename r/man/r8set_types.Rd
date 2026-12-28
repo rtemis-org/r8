@@ -32,7 +32,7 @@ refused, naming the parameter to use.}
 
 \item{types}{Optional named list: The types of columns, by name, as
 \code{columns} of \code{\link[=new_table_type]{new_table_type()}} takes them, or \verb{$types} of \code{\link[=r8infer]{r8infer()}}:
-\code{list(id = type_integer(), glucose = type_double(min = 0, na = TRUE))}.
+\code{list(id = type_integer(), glucose = type_double(min = 0, allow_missing = TRUE))}.
 A call of \code{\link[=optional]{optional()}}, \code{\link[=host_class]{host_class()}}, or a \verb{type_*()} function written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::optional()} states R8's.}
 
 \item{infer_types}{Character \{"none", "strict", "smart"\}: How the other columns
@@ -92,7 +92,7 @@ table that \code{r8set_types()} then takes.
 raw <- data.frame(id = c("1", "2", "3"), glucose = c("5.4", "pending", "6.1"))
 r8set_types(
   raw,
-  types = list(id = type_integer(), glucose = type_double(na = TRUE)),
+  types = list(id = type_integer(), glucose = type_double(allow_missing = TRUE)),
   missing_strings_in = list(glucose = "pending")
 )
 

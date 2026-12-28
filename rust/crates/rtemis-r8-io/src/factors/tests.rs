@@ -271,7 +271,7 @@ fn typed(stage: FieldType) -> TableType {
 fn typed_as(stage: FieldType, sensitive: bool) -> TableType {
     let mut field = FieldDef::new(
         Name::new("stage").unwrap(),
-        rtemis_r8::ir::build::with_na(stage, true),
+        rtemis_r8::ir::build::with_missing(stage, true),
     );
     field.sensitive = sensitive;
     let def = TypeDef::from(TableDef {

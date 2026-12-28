@@ -106,7 +106,7 @@ pub enum Takes {
     SelectItem,
     /// A field type: a `type_*()` call or an R8 type object.
     FieldType,
-    /// A column type: an atomic type or a factor type, with `na = TRUE` or
+    /// A column type: an atomic type or a factor type, with `allow_missing = TRUE` or
     /// without it.
     ColumnType,
     /// A character type, `type_character()`.
@@ -454,7 +454,7 @@ impl Takes {
                 "a list of vectors, each named by its column, and calc() values, such as list(flag = flags, bmi = calc(weight / height^2))"
             }
             Takes::ColumnTypes => {
-                "a named list of column types by column, such as list(ratio = type_double(na = TRUE))"
+                "a named list of column types by column, such as list(ratio = type_double(allow_missing = TRUE))"
             }
             Takes::Schema => "an R8 type, a typed function of new_function(), or an R8 value",
             Takes::Json => {
@@ -1506,12 +1506,12 @@ impl Condition for LeavesStale {
 
 /// The suggestion for the field type `ty` given where a column type is
 /// taken and refused, in the syntax `s`: for `optional()` of a factor type,
-/// the factor type with `na = TRUE`, the one spelling of a factor column with
+/// the factor type with `allow_missing = TRUE`, the one spelling of a factor column with
 /// missing cells ([`crate::ir::is_column_type`]); `None` for another type.
 pub fn column_type_suggestion(ty: &crate::ir::FieldType, s: &dyn Syntax) -> Option<Suggestion> {
     let factor = match ty {
         crate::ir::FieldType::Option { inner } if inner.is_factor() => {
-            crate::ir::build::with_na((**inner).clone(), true)
+            crate::ir::build::with_missing((**inner).clone(), true)
         }
         _ => return None,
     };
@@ -1522,7 +1522,7 @@ pub fn column_type_suggestion(ty: &crate::ir::FieldType, s: &dyn Syntax) -> Opti
             Some(c) => Suggestion::call(c, "declares a factor column whose cells may be missing"),
             None => Suggestion::words(format!(
                 "declare a factor column whose cells may be missing with `{}` in the factor type, without `{}`",
-                super::messages::named_argument(s, "na", &super::call::logical(true)),
+                super::messages::named_argument(s, "allow_missing", &super::call::logical(true)),
                 s.function("R8::option")
             )),
         },
@@ -1693,7 +1693,7 @@ mod tests {
     }
 
     /// `optional()` of a factor type as a column type suggests the factor
-    /// type with `na = TRUE`, and the argument alone where the type holds more
+    /// type with `allow_missing = TRUE`, and the argument alone where the type holds more
     /// than `SUGGESTED` values.
     #[test]
     fn an_option_of_a_factor_suggests_the_argument_na() {
@@ -1712,14 +1712,14 @@ mod tests {
             assert_eq!(
                 text(&option(2, missing)).as_deref(),
                 Some(
-                    "type_factor(levels = c(\"L1\", \"L2\"), na = TRUE) declares a factor column whose cells may be missing"
+                    "type_factor(levels = c(\"L1\", \"L2\"), allow_missing = TRUE) declares a factor column whose cells may be missing"
                 )
             );
         }
         assert_eq!(
             text(&option(60, false)).as_deref(),
             Some(
-                "declare a factor column whose cells may be missing with `na = TRUE` in the factor type, without `optional()`"
+                "declare a factor column whose cells may be missing with `allow_missing = TRUE` in the factor type, without `optional()`"
             )
         );
         assert_eq!(text(&FieldType::Logical), None);

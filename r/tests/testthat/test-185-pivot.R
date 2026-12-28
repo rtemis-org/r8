@@ -987,7 +987,7 @@ test_that("a new column takes the unit and the description of its value column",
       patient_id = type_integer(),
       test = type_character(),
       value = column(
-        type_double(na = TRUE),
+        type_double(allow_missing = TRUE),
         unit = "mmol/L",
         description = "The result."
       )

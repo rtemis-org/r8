@@ -1549,7 +1549,7 @@ impl ColumnsRead {
             },
             Kind::Text | Kind::Infer | Kind::Smart => FieldType::Character(Default::default()),
         };
-        rtemis_r8::ir::build::with_na(base, any_missing(cells))
+        rtemis_r8::ir::build::with_missing(base, any_missing(cells))
     }
 }
 

@@ -379,8 +379,8 @@ pub fn typed_function(
 
 /// The call document of the field type `ty`, a call of R8's type
 /// constructors with each member that the type states, such as
-/// `R8::vec(R8::double(min = 0, na = true))`: an option of an atomic
-/// type is the type's call with the argument `na`, as is a factor type whose
+/// `R8::vec(R8::double(min = 0, allow_missing = true))`: an option of an atomic
+/// type is the type's call with the argument `allow_missing`, as is a factor type whose
 /// codes may be missing.
 /// `None` for a type that
 /// is neither a column's type nor a vector or an option of one, such as a
@@ -500,12 +500,12 @@ fn type_call(ty: &FieldType, whole: bool) -> Option<CallExpr> {
                 CallExpr::Vector(levels.iter().map(|l| CallExpr::from(&**l)).collect()),
             ));
             flag(&mut a, "ordered", *ordered);
-            flag(&mut a, "na", *missing);
+            flag(&mut a, "allow_missing", *missing);
             "R8::factor"
         }
         FieldType::FactorOpen { ordered, missing } => {
             flag(&mut a, "ordered", *ordered);
-            flag(&mut a, "na", *missing);
+            flag(&mut a, "allow_missing", *missing);
             "R8::factor_open"
         }
         FieldType::Vec {
@@ -527,7 +527,7 @@ fn type_call(ty: &FieldType, whole: bool) -> Option<CallExpr> {
         FieldType::Option { inner } if inner.is_scalar() => {
             let mut atomic = type_call(inner, whole)?;
             if let CallExpr::Call { arguments, .. } = &mut atomic {
-                arguments.push(("na".to_string(), logical(true)));
+                arguments.push(("allow_missing".to_string(), logical(true)));
             }
             return Some(atomic);
         }
@@ -970,7 +970,7 @@ fn identifier(n: &str) -> bool {
 }
 
 /// The neutral syntax of calls, the shell's typed calls: `to_raven(x, types =
-/// {ratio: double(min = 0, na = true)})`. Literals are JSON, a record
+/// {ratio: double(min = 0, allow_missing = true)})`. Literals are JSON, a record
 /// is `{name: value}`, a hole is `?`, and a spliced list is `f(...x)`.
 impl Writer for crate::problem::Neutral {
     fn function(&self, qualified: &str) -> String {
@@ -1214,18 +1214,21 @@ mod tests {
                     "types",
                     CallExpr::record([(
                         "ratio",
-                        call("R8::double", &[("min", 0.0.into()), ("na", true.into())]),
+                        call(
+                            "R8::double",
+                            &[("min", 0.0.into()), ("allow_missing", true.into())],
+                        ),
                     )]),
                 ),
             ],
         );
         assert_eq!(
             Neutral.call(&doc),
-            "to_raven(x, types = {ratio: double(min = 0, na = true)})"
+            "to_raven(x, types = {ratio: double(min = 0, allow_missing = true)})"
         );
         assert_eq!(
             crate::problem::RSyntax.call(&doc),
-            "r8to_raven(x, types = list(ratio = type_double(min = 0, na = TRUE)))"
+            "r8to_raven(x, types = list(ratio = type_double(min = 0, allow_missing = TRUE)))"
         );
         assert_eq!(
             Neutral.call(&CallExpr::Record {
@@ -1270,7 +1273,10 @@ mod tests {
                     "types",
                     CallExpr::Record {
                         members: vec![
-                            ("b".into(), call("R8::double", &[("na", true.into())])),
+                            (
+                                "b".into(),
+                                call("R8::double", &[("allow_missing", true.into())]),
+                            ),
                             ("a".into(), vec![1, 2].into()),
                             (
                                 "c".into(),
@@ -1292,7 +1298,7 @@ mod tests {
                 "arguments": {
                     "x": {"$ref": "x"},
                     "types": {
-                        "b": {"$function": "R8::double", "arguments": {"na": true}},
+                        "b": {"$function": "R8::double", "arguments": {"allow_missing": true}},
                         "a": [1, 2],
                         "c": [2.5, null],
                         "d": {"$hole": "value"},

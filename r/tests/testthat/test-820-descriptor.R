@@ -35,8 +35,8 @@ every_kind <- function() {
       stringsAsFactors = FALSE
     ),
     types = list(
-      tokyo = type_posixct_open(na = TRUE),
-      open = type_factor_open(na = TRUE)
+      tokyo = type_posixct_open(allow_missing = TRUE),
+      open = type_factor_open(allow_missing = TRUE)
     )
   )
 }
@@ -47,12 +47,12 @@ visits_type <- function() {
     columns = list(
       id = column(type_integer(), unique = TRUE),
       weight = column(
-        type_double(min = 0, na = TRUE),
+        type_double(min = 0, allow_missing = TRUE),
         unit = "kg",
         description = "The weight at the visit."
       ),
       site = type_factor_open(),
-      seen = type_posixct_open(na = TRUE)
+      seen = type_posixct_open(allow_missing = TRUE)
     ),
     rules = list(light = rule(weight < 500))
   )
@@ -619,7 +619,7 @@ scenario(
     r8write_table(x, files[[2L]], descriptor = TRUE, verbosity = 0L)
     r8write(x, files[[3L]], verbosity = 0L)
     Later <- declare_visits(list(
-      arm = column(type_character(na = TRUE), required = FALSE)
+      arm = column(type_character(allow_missing = TRUE), required = FALSE)
     ))
     held <- r8read(files[[3L]], verbosity = 0L)
     for (file in files[1:2]) {
@@ -633,7 +633,7 @@ scenario(
       # The type of the session is another declaration than the descriptor's.
       refused(r8read_table(file, type = Later), "descriptor_type")
     }
-    declare_visits(list(arm = type_character(na = TRUE)))
+    declare_visits(list(arm = type_character(allow_missing = TRUE)))
     for (file in files[1:2]) {
       expect_message(
         v <- r8read_table(file),

@@ -11,7 +11,7 @@ type_array(..., type = NULL, dim = NULL)
 every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
 
-\item{type}{An \code{r8_field_type} of an atomic type, with \code{na = TRUE} for
+\item{type}{An \code{r8_field_type} of an atomic type, with \code{allow_missing = TRUE} for
 missing cells; \code{NULL} for any element, in a dispatched position.}
 
 \item{dim}{Optional Integer: The dimensions.}

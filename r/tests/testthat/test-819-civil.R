@@ -77,7 +77,7 @@ test_that("a declared column reads the date-times of its kind alone", {
   rep <- r8check_file(
     file_of("at", "2024-01-31T10:00:00Z"),
     type_table(
-      columns = list(at = type_civil_datetime(na = TRUE))
+      columns = list(at = type_civil_datetime(allow_missing = TRUE))
     )
   )
   expect_identical(
@@ -87,7 +87,7 @@ test_that("a declared column reads the date-times of its kind alone", {
   rep <- r8check_file(
     file_of("at", "2024-01-31 10:00"),
     type_table(
-      columns = list(at = type_posixct_open(na = TRUE))
+      columns = list(at = type_posixct_open(allow_missing = TRUE))
     )
   )
   expect_identical(
@@ -101,7 +101,7 @@ test_that("a civil date-time of a table in memory keeps its type", {
   raw <- data.frame(n = 1:2)
   raw$at <- civ
   rep <- r8infer(raw, time_zone = "America/New_York")
-  same_type(rep$types$at, type_civil_datetime(na = TRUE))
+  same_type(rep$types$at, type_civil_datetime(allow_missing = TRUE))
   expect_identical(
     r8set_types(raw, time_zone = "America/New_York", verbosity = 0L)$at,
     civ
@@ -110,11 +110,11 @@ test_that("a civil date-time of a table in memory keeps its type", {
   txt <- data.frame(at = c(rep("2024-06-01 08:15", 10L), NA))
   same_type(
     r8infer(txt)$types$at,
-    type_civil_datetime(na = TRUE)
+    type_civil_datetime(allow_missing = TRUE)
   )
   same_type(
     r8infer(txt, time_zone = "UTC")$types$at,
-    type_posixct(zone = "UTC", na = TRUE)
+    type_posixct(zone = "UTC", allow_missing = TRUE)
   )
 })
 

@@ -2663,7 +2663,7 @@ impl Compiler<'_> {
                     "must return",
                     phrase![
                         "one logical, integer, double, string, date, date-time, or civil date-time, with ",
-                        Part::Argument("na", Box::new(crate::diagnostic::call::logical(true))),
+                        Part::Argument("allow_missing", Box::new(crate::diagnostic::call::logical(true))),
                         " or without it",
                     ],
                 )

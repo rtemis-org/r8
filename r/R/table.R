@@ -37,7 +37,7 @@
 #' @param columns Named list: The columns, each a field type, such as
 #'   `type_double(min = 0)`, or a [column()], which takes a unit, a description,
 #'   and whether the values are distinct. The cells of a column may be missing
-#'   where its type has `na = TRUE`. A column's name is not empty, does not
+#'   where its type has `allow_missing = TRUE`. A column's name is not empty, does not
 #'   begin with `$`, and holds no control character.
 #'   `r words_help("columns")`
 #' @param open Logical: If `TRUE`, a value of the type may hold columns besides
@@ -2415,10 +2415,10 @@ subset.r8_table <- function(x, ...) {
 #' list(age = c(40.5, 52)), types = list(age = type_double()))`, and
 #' `calc(type = )` the new type of an expression. A name of `types` that no
 #' entry of `values` sets converts that column of `x` to the type:
-#' `r8set(x, types = list(age = type_double(na = TRUE)))` is
-#' `r8set(x, list(age = x$age), types = list(age = type_double(na = TRUE)))`,
+#' `r8set(x, types = list(age = type_double(allow_missing = TRUE)))` is
+#' `r8set(x, list(age = x$age), types = list(age = type_double(allow_missing = TRUE)))`,
 #' with the same checks and messages. A column with missing values converts to
-#' a type with `na = TRUE` alone. A column of texts converted to another kind
+#' a type with `allow_missing = TRUE` alone. A column of texts converted to another kind
 #' is refused; `r8set_types()` reads texts as the values of their types.
 #' A name of `types` that is neither a vector of `values` nor such a column is
 #' refused (`types_without_vector`). A column that the call adds takes the type
@@ -2993,7 +2993,7 @@ r8summarize <- function(
 #' Rust is called from R8's Rust code, and a body in R in one loop of R for each
 #' column. Its arguments are checked as those of a direct call: a group with a
 #' missing cell is an error unless the type of the parameter's
-#' elements has `na = TRUE`.
+#' elements has `allow_missing = TRUE`.
 #' Moving its body from R to Rust changes no call.
 #'
 #' @section Expressions:
@@ -4199,7 +4199,7 @@ r8pairwise_cor <- function(
 #' @param x An R8 table.
 #'
 #' @section Base types:
-#' A column's base type is its R8 type without `na = TRUE` and without its
+#' A column's base type is its R8 type without `allow_missing = TRUE` and without its
 #' constraints, such as bounds, levels, and a zone, named by its constructor
 #' without `type_` and `_open`: `"logical"`, `"integer"`, `"double"`,
 #' `"character"`, `"factor"`, `"date"`, `"posixct"`, or `"civil_datetime"`.

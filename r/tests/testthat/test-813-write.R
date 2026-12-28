@@ -23,13 +23,13 @@ test_that("a table that is written reads back as it was", {
   Type <- new_table_type(
     "Back",
     columns = list(
-      d = type_double(na = TRUE),
-      i = type_integer(na = TRUE),
-      l = type_logical(na = TRUE),
-      s = type_character(na = TRUE),
-      f = type_factor(texts, na = TRUE),
-      u = type_date(na = TRUE),
-      t = type_posixct(zone = "UTC", na = TRUE)
+      d = type_double(allow_missing = TRUE),
+      i = type_integer(allow_missing = TRUE),
+      l = type_logical(allow_missing = TRUE),
+      s = type_character(allow_missing = TRUE),
+      f = type_factor(texts, allow_missing = TRUE),
+      u = type_date(allow_missing = TRUE),
+      t = type_posixct(zone = "UTC", allow_missing = TRUE)
     )
   )
   x <- Type(

@@ -48,9 +48,9 @@ every_field_types <- function(ns) {
         cv = type_civil_datetime(),
         f = type_factor(levels = c("lo", "hi")),
         fd = type_factor_open(),
-        m = type_matrix(type = type_double(na = TRUE)),
+        m = type_matrix(type = type_double(allow_missing = TRUE)),
         a = type_array(type = type_integer()),
-        v = type_vec(type_integer(na = TRUE)),
+        v = type_vec(type_integer(allow_missing = TRUE)),
         vs = type_vec(type_character()),
         hm = type_btree_map(type_double()),
         hv = type_btree_map(type_vec(type_integer())),
@@ -61,11 +61,11 @@ every_field_types <- function(ns) {
         figs = type_vec(Figure),
         inner = field(Inner),
         inners = type_vec(Inner),
-        opt = type_double(na = TRUE),
+        opt = type_double(allow_missing = TRUE),
         tb = type_table(
           columns = list(
             id = column(type_character(), unique = TRUE),
-            n = type_integer(na = TRUE)
+            n = type_integer(allow_missing = TRUE)
           ),
           open = TRUE
         )
@@ -282,7 +282,7 @@ scenario(
     on.exit(unlink(file), add = TRUE)
     r8write(Fit(coef = c(1, 2)), file, verbosity = 0L)
     declare_fit(list(
-      note = field(type_character(na = TRUE), default = NA)
+      note = field(type_character(allow_missing = TRUE), default = NA)
     ))
     expect_message(
       v <- r8read(file),
@@ -333,7 +333,7 @@ scenario(
       files[[2L]],
       verbosity = 0L
     )
-    declare_colors("Red", list(n = type_integer(na = TRUE)))
+    declare_colors("Red", list(n = type_integer(allow_missing = TRUE)))
     expect_message(
       first <- r8read(files[[1L]]),
       "was made with another declaration of"
@@ -525,7 +525,9 @@ test_that("a read states each declaration that is not the registered one on a li
   on.exit(unlink(file), add = TRUE)
   x <- first$Visit(site = first$Site(id = 1L), lab = first$Lab(id = 2L))
   r8write(x, file, verbosity = 0L)
-  declared(list(arm = field(type_character(na = TRUE), default = NA)))
+  declared(list(
+    arm = field(type_character(allow_missing = TRUE), default = NA)
+  ))
   m <- expect_message(r8read(file), class = "r8_info_file_read")
   lines <- strsplit(conditionMessage(m), "\n", fixed = TRUE)[[1L]]
   expect_length(lines, 3L)
@@ -583,7 +585,7 @@ test_that("a value of another declaration keeps its ancestors through a .r8d fil
   declare_site(
     "r8d_kin",
     "Place",
-    list(arm = field(type_character(na = TRUE), default = NA))
+    list(arm = field(type_character(allow_missing = TRUE), default = NA))
   )
   kin <- c("r8d_kin::Site", "r8d_kin::Place", "r8d_kin::Area", "r8_value")
   for (x in list(trip, readRDS(rds), r8read(file, verbosity = 0L))) {

@@ -11,7 +11,7 @@ use super::{
 use super::{OwnedView, TableError, TextBuilder, TextColumn};
 use crate::abi::NA_DOUBLE_BITS;
 use crate::access::{ColumnFacts, Form, is_na_real};
-use crate::ir::build::with_na;
+use crate::ir::build::with_missing;
 use crate::ir::{ColumnDef, FieldType};
 use crate::memory::{MemoryRefusal, try_collect, try_vec};
 use crate::metadata::{ColumnKind, Distinct, TableMetadata, column_order, is_default};
@@ -120,7 +120,7 @@ pub(super) fn limits(x: &OwnedColumn, name: &str, sensitive: bool) -> Result<(),
         return Ok(());
     }
     let ty = match x {
-        OwnedColumn::DateTime(t) => with_na(
+        OwnedColumn::DateTime(t) => with_missing(
             FieldType::Posixct {
                 zone: t.zone().map(Box::from),
                 round_to_microsecond: false,

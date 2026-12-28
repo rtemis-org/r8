@@ -604,7 +604,7 @@ fn pivot(x: &Table, a: &Arguments<'_, '_>, settings: &Settings) -> PyResult<Done
     };
     let fill = a.given("fill")?;
     // The missing value alone states no kind of a column, and fits each.
-    let missing = is_missing(&fill)?.then(|| build::with_na(FieldType::Logical, true));
+    let missing = is_missing(&fill)?.then(|| build::with_missing(FieldType::Logical, true));
     let fill = match fill.is_none() {
         true => None,
         // A list keeps its number of values, which the core refuses beyond one.

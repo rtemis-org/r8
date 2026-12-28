@@ -75,7 +75,7 @@ test_that("a field of a stated zone keeps it, and refuses another", {
         t = type_vec(type_posixct(zone = "Asia/Tokyo")),
         o = optional(type_vec(type_posixct(
           zone = "Asia/Tokyo",
-          na = TRUE
+          allow_missing = TRUE
         )))
       )
     )
@@ -105,7 +105,10 @@ test_that("a field of a stated zone keeps it, and refuses another", {
 
 test_that("a field of an unset zone keeps \"\" and an absent tzone as given", {
   S <- declare_in("tz3", {
-    new_struct("S", fields = list(t = type_vec(type_posixct(na = TRUE))))
+    new_struct(
+      "S",
+      fields = list(t = type_vec(type_posixct(allow_missing = TRUE)))
+    )
   })
   empty <- .POSIXct(c(1.5, NA), tz = "")
   absent <- no_tzone(empty)
@@ -518,7 +521,7 @@ test_that("r8dry_run() gives a computed date-time the zone that the call gives i
       one = calc(t1),
       stated = calc(
         if (late) t1 else tokyo,
-        type = type_posixct(zone = "Asia/Tokyo", na = TRUE)
+        type = type_posixct(zone = "Asia/Tokyo", allow_missing = TRUE)
       ),
       any = calc(if (late) t1 else tokyo, type = type_posixct_open()),
       u = calc(unset)

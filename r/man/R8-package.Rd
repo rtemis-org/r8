@@ -78,7 +78,7 @@ Each of R8's types describes one value: \code{\link[=type_double]{type_double()}
 double vector of length 1 in R, and \code{type_vec(type_double())} declares a
 vector of doubles (\code{\link[=type_vec]{type_vec()}}). A factor, a matrix, a table, and a map are
 each one value of their type, and a column's type is the type of one cell.
-\code{na = TRUE} in the constructor of an atomic type or a factor type admits R's
+\code{allow_missing = TRUE} in the constructor of an atomic type or a factor type admits R's
 typed \code{NA}, such as \code{NA_real_}, and \code{\link[=optional]{optional()}} of any other type admits
 \code{NULL}.
 }

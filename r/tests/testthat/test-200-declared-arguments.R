@@ -27,7 +27,10 @@ test_that("the refusal of a wrong argument states what it must be and what was g
     dyn_of_enum = type_dyn(E),
     dyn_generic_dispatch = type_dyn(pair),
     return_type_invalid = new_function("f", function(x) x, return_type = 1),
-    argument_not_calc = field(type_double(na = TRUE), compute = a / 1000),
+    argument_not_calc = field(
+      type_double(allow_missing = TRUE),
+      compute = a / 1000
+    ),
     type_name_invalid = new_struct("2a"),
     type_name_invalid = new_struct(c("a", "b")),
     trait_name_invalid = new_trait("2a"),

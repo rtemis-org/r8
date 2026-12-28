@@ -83,7 +83,7 @@ limits <- function(..., below = NULL, above = NULL) {
 #'   list of the type of each column, the narrowest type that holds every cell: a
 #'   double without bounds, a factor of its levels
 #'   with its ordered flag, a date-time of its zone (section "Time zones" of
-#'   [r8read_table()]), with `na = TRUE` where
+#'   [r8read_table()]), with `allow_missing = TRUE` where
 #'   the column has a missing cell or `NaN`; `columns`, a table of each column's type, the
 #'   basis of the type, `type_basis` (`inferred`, `kept`, `few cells`, `text again`,
 #'   `identifiers`, or `few values`), its cells, its missing cells, the share of its
@@ -200,7 +200,7 @@ r8infer <- function(
 #'   refused, naming the parameter to use.
 #' @param types Optional named list: The types of columns, by name, as
 #'   `columns` of [new_table_type()] takes them, or `$types` of [r8infer()]:
-#'   `list(id = type_integer(), glucose = type_double(min = 0, na = TRUE))`.
+#'   `list(id = type_integer(), glucose = type_double(min = 0, allow_missing = TRUE))`.
 #'   `r words_help("types")`
 #' @param infer_types Character \{"none", "strict", "smart"\}: How the other columns
 #'   of text are read. `"none"` leaves them as they are, and refuses
@@ -228,7 +228,7 @@ r8infer <- function(
 #' raw <- data.frame(id = c("1", "2", "3"), glucose = c("5.4", "pending", "6.1"))
 #' r8set_types(
 #'   raw,
-#'   types = list(id = type_integer(), glucose = type_double(na = TRUE)),
+#'   types = list(id = type_integer(), glucose = type_double(allow_missing = TRUE)),
 #'   missing_strings_in = list(glucose = "pending")
 #' )
 #'
@@ -572,7 +572,10 @@ whole_instants <- function(columns, types) {
     types = if (length(rounds) > 0L) {
       stats::setNames(
         rep(
-          list(type_posixct_open(round_to_microsecond = TRUE, na = TRUE)),
+          list(type_posixct_open(
+            round_to_microsecond = TRUE,
+            allow_missing = TRUE
+          )),
           length(rounds)
         ),
         rounds

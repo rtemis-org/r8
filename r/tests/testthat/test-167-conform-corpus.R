@@ -34,7 +34,7 @@ conform_type <- function(t, na = isTRUE(t[["missing"]])) {
     ) {
       optional(conform_type(t[["inner"]]))
     } else {
-      conform_type(t[["inner"]], na = TRUE)
+      conform_type(t[["inner"]], allow_missing = TRUE)
     },
     integer = type_integer(na = na),
     double = type_double(na = na),

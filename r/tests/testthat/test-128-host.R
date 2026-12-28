@@ -1089,7 +1089,7 @@ test_that("each object names its dispatched position, or is refused under its co
       type = type_double(),
       nrow = 2L
     ),
-    dispatched_position_constrained = type_double(na = TRUE),
+    dispatched_position_constrained = type_double(allow_missing = TRUE),
     host_class_s4_old_class = methods::getClass("data.frame"),
     dispatched_position_null = NULL
   )

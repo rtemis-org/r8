@@ -77,7 +77,7 @@
       "description": "The text is that of the type.",
       "op": "type_text",
       "input": {
-        "text": "logical(missing = true)"
+        "text": "logical(allow_missing = true)"
       },
       "expect": {
         "type": {
@@ -86,7 +86,7 @@
             "kind": "logical"
           }
         },
-        "text": "logical(missing = true)"
+        "text": "logical(allow_missing = true)"
       }
     },
     {
@@ -94,7 +94,7 @@
       "description": "The text is that of the type.",
       "op": "type_text",
       "input": {
-        "text": "date(missing = true)"
+        "text": "date(allow_missing = true)"
       },
       "expect": {
         "type": {
@@ -103,7 +103,7 @@
             "kind": "date"
           }
         },
-        "text": "date(missing = true)"
+        "text": "date(allow_missing = true)"
       }
     },
     {
@@ -111,7 +111,7 @@
       "description": "The type has another text, which reads to the same type.",
       "op": "type_text",
       "input": {
-        "text": "double(missing = false)"
+        "text": "double(allow_missing = false)"
       },
       "expect": {
         "type": {
@@ -142,7 +142,7 @@
       "description": "The text is that of the type.",
       "op": "type_text",
       "input": {
-        "text": "integer(values = [1, -2], missing = true)"
+        "text": "integer(values = [1, -2], allow_missing = true)"
       },
       "expect": {
         "type": {
@@ -155,7 +155,7 @@
             ]
           }
         },
-        "text": "integer(values = [1, -2], missing = true)"
+        "text": "integer(values = [1, -2], allow_missing = true)"
       }
     },
     {
@@ -230,7 +230,7 @@
       "description": "The text is that of the type.",
       "op": "type_text",
       "input": {
-        "text": "string(values = [\"a\", \"b \\\"c\\\"\"], missing = true)"
+        "text": "string(values = [\"a\", \"b \\\"c\\\"\"], allow_missing = true)"
       },
       "expect": {
         "type": {
@@ -243,7 +243,7 @@
             ]
           }
         },
-        "text": "string(values = [\"a\", \"b \\\"c\\\"\"], missing = true)"
+        "text": "string(values = [\"a\", \"b \\\"c\\\"\"], allow_missing = true)"
       }
     },
     {
@@ -286,7 +286,7 @@
       "description": "The text is that of the type.",
       "op": "type_text",
       "input": {
-        "text": "ordinal(levels = [\"low\", \"high\"], missing = true)"
+        "text": "ordinal(levels = [\"low\", \"high\"], allow_missing = true)"
       },
       "expect": {
         "type": {
@@ -298,7 +298,7 @@
           "ordered": true,
           "missing": true
         },
-        "text": "ordinal(levels = [\"low\", \"high\"], missing = true)"
+        "text": "ordinal(levels = [\"low\", \"high\"], allow_missing = true)"
       }
     },
     {
@@ -320,7 +320,7 @@
       "description": "The text is that of the type.",
       "op": "type_text",
       "input": {
-        "text": "ordinal(missing = true)"
+        "text": "ordinal(allow_missing = true)"
       },
       "expect": {
         "type": {
@@ -328,7 +328,7 @@
           "ordered": true,
           "missing": true
         },
-        "text": "ordinal(missing = true)"
+        "text": "ordinal(allow_missing = true)"
       }
     },
     {
@@ -353,7 +353,7 @@
       "description": "The text is that of the type.",
       "op": "type_text",
       "input": {
-        "text": "Array<double(missing = true)>"
+        "text": "Array<double(allow_missing = true)>"
       },
       "expect": {
         "type": {
@@ -365,7 +365,7 @@
             }
           }
         },
-        "text": "Array<double(missing = true)>"
+        "text": "Array<double(allow_missing = true)>"
       }
     },
     {

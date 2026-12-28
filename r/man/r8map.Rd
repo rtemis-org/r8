@@ -162,7 +162,7 @@ selection or another argument is written in \code{\link[=calc]{calc()}}:
 Rust is called from R8's Rust code, and a body in R in one loop of R for each
 column. Its arguments are checked as those of a direct call: a group with a
 missing cell is an error unless the type of the parameter's
-elements has \code{na = TRUE}.
+elements has \code{allow_missing = TRUE}.
 Moving its body from R to Rust changes no call.
 }
 

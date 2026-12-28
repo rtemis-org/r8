@@ -6,7 +6,7 @@ use super::assign::{not_computed, without_calls};
 use super::host::{OwnedColumns, gathered, unpivoted};
 use super::results::table;
 use super::{Error, Notes, OwnedColumn, OwnedView, Settings, Table, TableError};
-use crate::ir::build::with_na;
+use crate::ir::build::with_missing;
 use crate::memory::Budget;
 use crate::rules::calc::{Computed, NoFunctions, NotComputed, OwnColumns};
 use crate::table::reshape::pivot::{
@@ -85,7 +85,7 @@ impl Table {
         let sensitive = self.has_sensitive();
         let stored = |computed: Vec<Computed>, absent: bool| {
             let columns = computed.into_iter().zip(entries).map(|(c, e)| {
-                let ty = e.ty.map(|t| with_na(t.clone(), absent));
+                let ty = e.ty.map(|t| with_missing(t.clone(), absent));
                 OwnedColumn::from_computed(c, e.name, ty.as_ref(), sensitive)
             });
             columns.collect::<Result<Vec<_>, _>>()

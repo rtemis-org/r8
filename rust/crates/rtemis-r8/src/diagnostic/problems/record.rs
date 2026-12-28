@@ -1436,7 +1436,7 @@ mod tests {
             ),
             (
                 vec![below(), e("missing_value", whole, Shown::Missing)],
-                Some("type_integer(na = TRUE)"),
+                Some("type_integer(allow_missing = TRUE)"),
             ),
             (
                 vec![e("above_max", real, Shown::number(f64::INFINITY))],

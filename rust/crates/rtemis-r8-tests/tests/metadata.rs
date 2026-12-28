@@ -15,7 +15,7 @@ use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::record::{self, RecordError};
 
 fn opt(t: FieldType) -> FieldType {
-    rtemis_r8::ir::build::with_na(t, true)
+    rtemis_r8::ir::build::with_missing(t, true)
 }
 
 fn finite() -> FieldType {

@@ -32,7 +32,7 @@ openness of it: a table type that holds rules, or that is open, needs
 \item{columns}{Named list: The columns, each a field type, such as
 \code{type_double(min = 0)}, or a \code{\link[=column]{column()}}, which takes a unit, a description,
 and whether the values are distinct. The cells of a column may be missing
-where its type has \code{na = TRUE}. A column's name is not empty, does not
+where its type has \code{allow_missing = TRUE}. A column's name is not empty, does not
 begin with \code{$}, and holds no control character.
 A call of \code{\link[=column]{column()}}, \code{\link[=field]{field()}}, \code{\link[=optional]{optional()}}, \code{\link[=host_class]{host_class()}}, or a \verb{type_*()} function written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::column()} states R8's.}
 

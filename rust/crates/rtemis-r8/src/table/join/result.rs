@@ -401,7 +401,7 @@ pub(super) fn joined_table(
 /// The optional form of the type `ty`, `None` for the default of its kind,
 /// which is optional: the cells of `ty` and the missing cell.
 pub fn optional(ty: Option<FieldType>) -> Option<FieldType> {
-    ty.map(|t| crate::ir::build::with_na(t, true))
+    ty.map(|t| crate::ir::build::with_missing(t, true))
 }
 
 /// The least type of one kind that admits every cell of `a` and every cell of
@@ -474,7 +474,7 @@ pub fn union(a: Option<FieldType>, b: Option<FieldType>) -> Option<FieldType> {
         },
         (a, _) => a,
     };
-    Some(crate::ir::build::with_na(u, missing))
+    Some(crate::ir::build::with_missing(u, missing))
 }
 
 /// The lower bound of a union: the lesser of two, exclusive where both are

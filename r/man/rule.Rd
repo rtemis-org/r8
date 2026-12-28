@@ -59,7 +59,7 @@ A rule holds when a field it reads is absent, so a rule over a field that
 admits an absent value applies once the field is present. \code{is.null(x)} tests
 an absent field, of a type \code{optional(T)}, and is not a read:
 \code{is.null(a) || !is.null(b)} requires \code{b} whenever \code{a} is present. \code{is.na(x)}
-tests a missing value, of an atomic type with \code{na = TRUE}, and \code{is.nan(x)}
+tests a missing value, of an atomic type with \code{allow_missing = TRUE}, and \code{is.nan(x)}
 tests \code{NaN}. \code{is.null()} of a field whose missing value is \code{NA}, and
 \code{is.na()} of a field of \code{optional(T)}, are errors that name the other test.
 }

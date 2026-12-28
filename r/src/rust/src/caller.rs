@@ -520,7 +520,7 @@ extendr_module! {
     fn r8_column_unquoted;
 }
 
-/// The constructors of a column's type, each of which takes `na`.
+/// The constructors of a column's type, each of which takes `allow_missing`.
 const COLUMN_CONSTRUCTORS: [&str; 10] = [
     "type_logical",
     "type_integer",
@@ -535,9 +535,9 @@ const COLUMN_CONSTRUCTORS: [&str; 10] = [
 ];
 
 /// The element `column` of the caller's argument `types` with
-/// `na = TRUE`: the caller's own call of a type's constructor in a `list()`
+/// `allow_missing = TRUE`: the caller's own call of a type's constructor in a `list()`
 /// written in the call, `type_factor(levels = lv)`, with the argument added,
-/// `type_factor(levels = lv, na = TRUE)`; `None` for any other expression,
+/// `type_factor(levels = lv, allow_missing = TRUE)`; `None` for any other expression,
 /// such as `tys$site`, the value that `do.call()` gives, and a call that holds
 /// a data object ([`is_data()`]), whose type the core writes in full.
 fn stated_type(column: &str, user: &User) -> Option<CallExpr> {
@@ -548,12 +548,12 @@ fn stated_type(column: &str, user: &User) -> Option<CallExpr> {
     }
     let elements = crate::params::pairs(unsafe { CDR(x) });
     let (_, e) = elements.into_iter().find(|(k, _)| k == column)?;
-    code(&with_na(e)?)
+    code(&with_missing(e)?)
 }
 
 /// The caller's argument `type`, a call of `type_table()` whose `columns` is a
-/// `list()`, with `na = TRUE` in the type of each column of which `errors`
-/// holds a missing value ([`with_na()`]); `None` for any other expression.
+/// `list()`, with `allow_missing = TRUE` in the type of each column of which `errors`
+/// holds a missing value ([`with_missing()`]); `None` for any other expression.
 fn corrected_type(errors: &[ValueError], user: &User) -> Option<CallExpr> {
     let ty = language("type", user)?;
     let x = unsafe { ty.get() };
@@ -569,7 +569,7 @@ fn corrected_type(errors: &[ValueError], user: &User) -> Option<CallExpr> {
     let columns = |list: SEXP| {
         let is_list =
             sexptype(list) == SEXPTYPE::LANGSXP && is_symbol(unsafe { CAR(list) }, "list");
-        is_list.then(|| replaced(list, &missing, &with_na))?
+        is_list.then(|| replaced(list, &missing, &with_missing))?
     };
     code(&replaced(x, &|k| k == "columns", &columns)?)
 }
@@ -598,17 +598,17 @@ fn replaced(
 }
 
 /// The call `e` of a constructor of a column's type with the argument
-/// `na = TRUE`; `None` for any other expression.
-fn with_na(e: SEXP) -> Option<Robj> {
+/// `allow_missing = TRUE`; `None` for any other expression.
+fn with_missing(e: SEXP) -> Option<Robj> {
     if sexptype(e) != SEXPTYPE::LANGSXP || !names_one(unsafe { CAR(e) }, &COLUMN_CONSTRUCTORS) {
         return None;
     }
     let mut parts: Vec<(String, Robj)> = crate::params::pairs(e)
         .into_iter()
-        .filter(|(k, _)| k != "na")
+        .filter(|(k, _)| k != "allow_missing")
         .map(|(k, a)| (k, unsafe { Robj::from_sexp(a) }))
         .collect();
-    parts.push(("na".to_string(), true.into()));
+    parts.push(("allow_missing".to_string(), true.into()));
     call!("as.call", List::from_pairs(parts)).ok()
 }
 

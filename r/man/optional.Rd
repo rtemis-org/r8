@@ -25,16 +25,16 @@ package exports a function \code{optional()}, the call is \code{R8::optional()}.
 \details{
 One value of an atomic type, a logical, an integer, a double, a character, a
 date, a date-time, or a civil date-time, is missing as R's typed \code{NA}, such
-as \code{NA_real_}, which \code{na = TRUE} in the type's constructor admits:
-\code{type_double(min = 0, na = TRUE)}. A logical \code{NA} given for it is stored as
+as \code{NA_real_}, which \code{allow_missing = TRUE} in the type's constructor admits:
+\code{type_double(min = 0, allow_missing = TRUE)}. A logical \code{NA} given for it is stored as
 the typed \code{NA}. \code{optional()} of an atomic type is refused with that call
 (\code{option_atomic}). The elements of a vector, the values of a map, and the
 cells of a table's column of such a type may be \code{NA}, and
-\code{type_factor(levels, na = TRUE)} admits \code{NA} among a factor's codes.
+\code{type_factor(levels, allow_missing = TRUE)} admits \code{NA} among a factor's codes.
 }
 \examples{
 optional(type_vec(type_double()))
-type_integer(min = 1L, na = TRUE)
+type_integer(min = 1L, allow_missing = TRUE)
 try(optional(type_integer(min = 1L)))
 
 }

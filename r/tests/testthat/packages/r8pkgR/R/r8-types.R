@@ -133,7 +133,7 @@ Probe <- R8::new_struct(
       description = "A lowercase label."
     ),
     seed = R8::field(
-      R8::type_integer(na = TRUE),
+      R8::type_integer(allow_missing = TRUE),
       default = NA,
       description = "An optional seed."
     ),
@@ -187,7 +187,7 @@ Interval <- R8::new_struct(
       description = "The upper end."
     ),
     unit = R8::field(
-      R8::type_character(na = TRUE),
+      R8::type_character(allow_missing = TRUE),
       default = NA,
       description = "The unit of the ends."
     )
@@ -427,7 +427,7 @@ Tally <- R8::new_struct(
   fields = list(
     count = R8::field(R8::type_subtype(Count), description = "The count."),
     note = R8::field(
-      R8::type_character(na = TRUE),
+      R8::type_character(allow_missing = TRUE),
       default = NA,
       description = "A note, a field that holds no value."
     )
@@ -518,7 +518,7 @@ Marks <- R8::new_struct(
       description = "The logicals."
     ),
     part = R8::field(
-      R8::type_double(na = TRUE),
+      R8::type_double(allow_missing = TRUE),
       description = "The part, where there is one."
     )
   ),

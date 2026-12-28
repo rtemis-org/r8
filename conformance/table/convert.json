@@ -634,7 +634,7 @@
           "expected": "a column that is not sensitive",
           "received": "a sensitive column",
           "suggestions": [
-            "declare `w` in `tab::Open` as `field(type_double(na = TRUE), sensitive = TRUE)`",
+            "declare `w` in `tab::Open` as `field(type_double(allow_missing = TRUE), sensitive = TRUE)`",
             "r8convert(r8set(r8to_raven(x), sensitive = c(\"w\" = FALSE)), type = Open) gives a `tab::Open` that shows the values of `w`"
           ]
         }
@@ -881,7 +881,7 @@
           "headline": "`tab::Sites` has 1 invalid value in 1 column.",
           "detail": "  `site`: 1 `NA` value at row 2 [missing_value]\n    Expected: a level in every row, as type_factor(levels = c(\"s1\", \"s2\", \"s3\", \"s4\", \"s5\", and 1 more)) requires\n    Received: NA",
           "suggestions": [
-            "admit a missing value with `na = TRUE` in the type"
+            "admit a missing value with `allow_missing = TRUE` in the type"
           ]
         }
       }

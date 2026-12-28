@@ -80,7 +80,7 @@ pub fn read_as_text(label: &str, line: &str) -> Diagnostic {
 
 impl UnreadForm {
     /// What the read left as text, and the call that converts it, of the first column where
-    /// there are several. The call states the type of the new values, with `na = TRUE` where
+    /// there are several. The call states the type of the new values, with `allow_missing = TRUE` where
     /// the column has a missing cell, since a column keeps its type otherwise. A host without
     /// `calc()` states no type, and its call adds a column under a free name. The other columns
     /// take a call of the same form.
@@ -277,7 +277,7 @@ mod tests {
             [
                 "The column `crp` holds numbers with a decimal comma, and was read as text. \
               `r8set(x, values = list(crp = calc(parse_double(replace(crp, \",\", \".\")), \
-              type = type_double(na = TRUE))))` gives the numbers."
+              type = type_double(allow_missing = TRUE))))` gives the numbers."
             ]
         );
         // r8's text states no type of a calculation: a new column, under a free name.

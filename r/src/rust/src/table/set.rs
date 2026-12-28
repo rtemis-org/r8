@@ -594,7 +594,7 @@ impl Call {
     /// the name of the one column of a call of one column, whose type `types`
     /// does not state; and `table`, `TRUE`, since the inputs are columns. A
     /// missing value of a column whose type `types` states takes the
-    /// suggestion of its type with `na = TRUE` in the user's call, of
+    /// suggestion of its type with `allow_missing = TRUE` in the user's call, of
     /// `r8set()` or of the function of R8 that called it
     /// (`crate::caller::with_stated_types()`).
     fn problems(

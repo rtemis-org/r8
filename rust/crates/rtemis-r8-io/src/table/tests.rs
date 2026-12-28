@@ -54,7 +54,7 @@ fn labs(sensitive: bool) -> TableType {
 /// `labs()`, whose `id` states `unique`.
 fn labs_of(sensitive: bool, unique: bool) -> TableType {
     let column = |name: &str, ty: FieldType, sensitive: bool| {
-        let ty = build::with_na(ty, true);
+        let ty = build::with_missing(ty, true);
         let mut field = FieldDef::new(Name::new(name).unwrap(), ty);
         field.sensitive = sensitive;
         let mut column = ColumnDef::new(field);

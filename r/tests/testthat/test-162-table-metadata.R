@@ -238,7 +238,7 @@ test_that("R's own column types are the types of a column given none", {
   )
   expect_match(
     conditionMessage(e),
-    "`na = TRUE` in the type of `x` and `na = TRUE` in the type of `y` in `types` admits these values",
+    "`allow_missing = TRUE` in the type of `x` and `allow_missing = TRUE` in the type of `y` in `types` admits these values",
     fixed = TRUE
   )
   Strict <- declare_in("meta9", {
@@ -275,7 +275,10 @@ test_that("a document that lists a column's default type stores none", {
 
 test_that("a column given a type keeps it through the operations on rows and columns", {
   d <- data.frame(ratio = c(0.5, NA, 0.25), n = c(3, 4, 5))
-  x <- r8to_raven(d, types = list(ratio = type_double(min = 0, na = TRUE)))
+  x <- r8to_raven(
+    d,
+    types = list(ratio = type_double(min = 0, allow_missing = TRUE))
+  )
   r_double <- "double or NA"
   given <- "double [0, Inf] or NA"
   expect_identical(r8columns(x)$type, c(given, r_double))
@@ -307,7 +310,7 @@ test_that("a column given a type keeps it through the operations on rows and col
   expect_error(
     r8to_raven(
       data.frame(ratio = c(0.5, -1)),
-      types = list(ratio = type_double(min = 0, na = TRUE))
+      types = list(ratio = type_double(min = 0, allow_missing = TRUE))
     ),
     class = "r8_error_value_problems"
   )
@@ -338,8 +341,8 @@ test_that("an open column holds the open type, and its vector holds its levels o
     seen = .POSIXct(c(0, 3600), tz = "Asia/Tokyo")
   )
   open <- list(
-    grade = type_factor_open(na = TRUE),
-    seen = type_posixct_open(na = TRUE)
+    grade = type_factor_open(allow_missing = TRUE),
+    seen = type_posixct_open(allow_missing = TRUE)
   )
   x <- r8to_raven(d, types = open)
   expect_identical(

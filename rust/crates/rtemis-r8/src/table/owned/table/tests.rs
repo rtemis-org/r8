@@ -157,7 +157,7 @@ fn a_column_of_another_kind_than_its_type_is_refused() {
     assert!(one(None, days.clone(), Some(integer())).is_err());
     assert!(one(None, days, Some(FieldType::Date)).is_ok());
     // An option.
-    let option = build::with_na(integer(), true);
+    let option = build::with_missing(integer(), true);
     assert!(one(None, OwnedColumn::Integer(vec![1, 2].into()), Some(option)).is_ok());
 }
 

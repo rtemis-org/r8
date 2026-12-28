@@ -508,7 +508,7 @@ test_that("missing cells are the texts that are given", {
     "M",
     columns = list(
       a = type_integer(),
-      s = type_character(na = TRUE)
+      s = type_character(allow_missing = TRUE)
     )
   )
   expect_error(
@@ -863,7 +863,7 @@ test_that("an inferred column of doubles reads NaN and the infinite values", {
     y = c("1", "-Inf", as.character(2:13))
   )
   rep <- r8infer(raw)
-  same_type(rep$types$x, type_double(na = TRUE))
+  same_type(rep$types$x, type_double(allow_missing = TRUE))
   same_type(rep$types$y, type_double())
   expect_identical(
     rep$columns$type[[1L]],
@@ -915,7 +915,7 @@ test_that("a factor keeps its ordered flag, and a factor of no levels is refused
     class = "r8_error_factor_no_levels"
   )
   open <- type_table(
-    columns = list(f = type_factor_open(na = TRUE))
+    columns = list(f = type_factor_open(allow_missing = TRUE))
   )
   expect_error(
     r8read_table(file_of("f,n", ",1", ",2"), type = open, verbosity = 0L),
@@ -929,7 +929,7 @@ test_that("a date-time keeps its zone, and the report states it", {
   rep <- r8infer(raw)
   same_type(
     rep$types$at,
-    type_posixct(zone = "Europe/Paris", na = TRUE)
+    type_posixct(zone = "Europe/Paris", allow_missing = TRUE)
   )
   expect_identical(r8set_types(raw, types = rep$types)$at, at)
   # An inferred column of instants of a file, and of texts in memory, is unset
@@ -1007,7 +1007,7 @@ test_that("a read and r8set_types() give each column the facts that its column s
     columns = list(
       n = type_integer(),
       w = column(
-        type_double(na = TRUE),
+        type_double(allow_missing = TRUE),
         unit = "kg",
         required = FALSE
       )

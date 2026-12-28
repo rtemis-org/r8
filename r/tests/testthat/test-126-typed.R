@@ -149,7 +149,11 @@ test_that("an argument of optional() that a call leaves out is NULL", {
     class = "r8_error_declaration_failed"
   )
   e <- expect_error(optional(type_double()), class = "r8_error_option_atomic")
-  expect_match(conditionMessage(e), "type_double(na = TRUE)", fixed = TRUE)
+  expect_match(
+    conditionMessage(e),
+    "type_double(allow_missing = TRUE)",
+    fixed = TRUE
+  )
   # A result and an element.
   first <- declare_in("opt4", {
     new_function(
@@ -170,7 +174,7 @@ test_that("NULL is no argument where the type holds no NULL", {
       params(
         x,
         n = arg(type_integer(min = 1L), 2L),
-        gain = arg(type_double(na = TRUE), NA),
+        gain = arg(type_double(allow_missing = TRUE), NA),
         mtry = arg(
           type_integer(min = 1L),
           NULL,
@@ -403,7 +407,7 @@ test_that("a vector argument passes the test of its elements as a field does", {
     d_min = type_vec(type_double(min = 0)),
     d_open = type_vec(type_double(exclusive_min = 0, exclusive_max = 1)),
     d_finite = type_vec(type_double(exclusive_min = -Inf, exclusive_max = Inf)),
-    d_na = type_vec(type_double(na = TRUE)),
+    d_na = type_vec(type_double(allow_missing = TRUE)),
     d_set = type_vec(type_double(values = c(0.5, 1))),
     i = type_vec(type_integer()),
     i_range = type_vec(type_integer(min = 1L, max = 3L)),
@@ -666,7 +670,7 @@ test_that("a result is checked, converted, and keeps its visibility", {
     maybe <- generic(
       "maybe",
       params(x),
-      return_type = type_double(na = TRUE)
+      return_type = type_double(allow_missing = TRUE)
     )
     implement(maybe, A) <- function(x) NULL
     list(f = f, quiet = quiet, both = both, maybe = maybe, a = A())

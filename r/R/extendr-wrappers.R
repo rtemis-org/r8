@@ -1413,12 +1413,12 @@ r8_column_types_of_record <- function(record) .Call(wrap__r8_column_types_of_rec
 #' `"position"`, `"date"`, or else `"civil_datetime"`.
 #' @keywords internal
 #' @noRd
-r8_ft_atomic <- function(kind, na) .Call(wrap__r8_ft_atomic, kind, na)
+r8_ft_atomic <- function(kind, allow_missing) .Call(wrap__r8_ft_atomic, kind, allow_missing)
 
 #' `type_integer()`.
 #' @keywords internal
 #' @noRd
-r8_ft_integer <- function(min, max, values, whole_doubles, na) .Call(wrap__r8_ft_integer, min, max, values, whole_doubles, na)
+r8_ft_integer <- function(min, max, values, whole_doubles, allow_missing) .Call(wrap__r8_ft_integer, min, max, values, whole_doubles, allow_missing)
 
 #' `field()`: the field type, as given or as the `named` type of an R8 type
 #' object, and the field's facts; `has_default` is `!missing(default)`.
@@ -1429,12 +1429,12 @@ r8_field <- function(type, default, has_default, description, sensitive, unit, c
 #' `type_double()`.
 #' @keywords internal
 #' @noRd
-r8_ft_double <- function(min, max, exclusive_min, exclusive_max, values, integers, na) .Call(wrap__r8_ft_double, min, max, exclusive_min, exclusive_max, values, integers, na)
+r8_ft_double <- function(min, max, exclusive_min, exclusive_max, values, integers, allow_missing) .Call(wrap__r8_ft_double, min, max, exclusive_min, exclusive_max, values, integers, allow_missing)
 
 #' `type_character()`.
 #' @keywords internal
 #' @noRd
-r8_ft_character <- function(pattern, values, na) .Call(wrap__r8_ft_character, pattern, values, na)
+r8_ft_character <- function(pattern, values, allow_missing) .Call(wrap__r8_ft_character, pattern, values, allow_missing)
 
 #' `type_file()`.
 #' @keywords internal
@@ -1449,17 +1449,17 @@ r8_ft_directory <- function(must_contain) .Call(wrap__r8_ft_directory, must_cont
 #' `type_factor()`: `levels` required, a factor's levels being part of its
 #' type; `NULL` is refused with `factor_levels_missing`, which names
 #' `type_factor_open()` and `type_character()`, and levels that are none or
-#' repeat one fail the argument's type (`levels`). With `na`, the codes may be
+#' repeat one fail the argument's type (`levels`). With `allow_missing`, the codes may be
 #' missing.
 #' @keywords internal
 #' @noRd
-r8_ft_factor <- function(levels, ordered, na) .Call(wrap__r8_ft_factor, levels, ordered, na)
+r8_ft_factor <- function(levels, ordered, allow_missing) .Call(wrap__r8_ft_factor, levels, ordered, allow_missing)
 
 #' `type_factor_open()`: a factor whose levels each value carries; with
-#' `na`, the codes may be missing.
+#' `allow_missing`, the codes may be missing.
 #' @keywords internal
 #' @noRd
-r8_ft_factor_open <- function(ordered, na) .Call(wrap__r8_ft_factor_open, ordered, na)
+r8_ft_factor_open <- function(ordered, allow_missing) .Call(wrap__r8_ft_factor_open, ordered, allow_missing)
 
 #' `type_posixct()`: an instant whose zone is `zone`, a name of the IANA
 #' database bundled in R8, spelled as it spells it, or unset where `zone`
@@ -1468,14 +1468,14 @@ r8_ft_factor_open <- function(ordered, na) .Call(wrap__r8_ft_factor_open, ordere
 #' nearest whole count of microseconds.
 #' @keywords internal
 #' @noRd
-r8_ft_posixct <- function(zone, round_to_microsecond, na) .Call(wrap__r8_ft_posixct, zone, round_to_microsecond, na)
+r8_ft_posixct <- function(zone, round_to_microsecond, allow_missing) .Call(wrap__r8_ft_posixct, zone, round_to_microsecond, allow_missing)
 
 #' `type_posixct_open()`: an instant in any zone, which keeps its zone. With
 #' `round_to_microsecond`, a date-time below the microsecond is read as the
 #' nearest whole count of microseconds.
 #' @keywords internal
 #' @noRd
-r8_ft_posixct_open <- function(round_to_microsecond, na) .Call(wrap__r8_ft_posixct_open, round_to_microsecond, na)
+r8_ft_posixct_open <- function(round_to_microsecond, allow_missing) .Call(wrap__r8_ft_posixct_open, round_to_microsecond, allow_missing)
 
 #' `type_vec()`.
 #' @keywords internal
@@ -1483,7 +1483,7 @@ r8_ft_posixct_open <- function(round_to_microsecond, na) .Call(wrap__r8_ft_posix
 r8_ft_vec <- function(type, min_length, max_length, unique) .Call(wrap__r8_ft_vec, type, min_length, max_length, unique)
 
 #' `optional()`, which refuses an atomic type with its own call and
-#' `na = TRUE` (`option_atomic`, `rtemis_r8::ir::build::check_option()`). Only a
+#' `allow_missing = TRUE` (`option_atomic`, `rtemis_r8::ir::build::check_option()`). Only a
 #' type of an atomic kind is read, since a container may hold a large type.
 #' @keywords internal
 #' @noRd
@@ -2069,7 +2069,7 @@ r8_self_problems <- function(type_text, value) .Call(wrap__r8_self_problems, typ
 #' (`rtemis_r8::diagnostic::facts::Takes`): its code is `not_<expected>`, its
 #' Received describes `x`, and its suggestions give what the function takes
 #' from what `x` is: for `optional()` of a factor type refused as a column
-#' type, the factor type with `na = TRUE`
+#' type, the factor type with `allow_missing = TRUE`
 #' (`rtemis_r8::diagnostic::facts::column_type_suggestion()`). The record's
 #' `function` comes from the call (`r8_raise()`).
 #'
@@ -2464,7 +2464,7 @@ r8_types_refusal <- function(types, columns) .Call(wrap__r8_types_refusal, types
 r8_table_convert <- function(x, type_name) .Call(wrap__r8_table_convert, x, type_name)
 
 #' Whether `type` declares a column type (`rtemis_r8::ir::is_column_type()`): an
-#' atomic type or a factor, with `na = TRUE` or without it, that passes the
+#' atomic type or a factor, with `allow_missing = TRUE` or without it, that passes the
 #' checks of a field's type (`rtemis_r8::ir::check_column_type()`).
 #'
 #' @param type Any object.

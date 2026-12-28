@@ -12,7 +12,7 @@ vitals <- function(ns) {
       columns = list(
         age = column(type_double(min = 0), unit = "a", description = "Age"),
         sbp = type_double(min = 0, max = 400),
-        grp = type_factor(c("a", "b"), na = TRUE)
+        grp = type_factor(c("a", "b"), allow_missing = TRUE)
       ),
       open = TRUE,
       rules = list(rule(age < 130, id = "OLD"))
@@ -309,7 +309,7 @@ test_that("r8to_raven() of a named list makes the columns of a raven", {
   r <- r8to_raven(
     list(ratio = c(0.5, NA), grade = factor(c("b", "a"))),
     types = list(
-      ratio = type_double(na = TRUE),
+      ratio = type_double(allow_missing = TRUE),
       grade = type_factor_open()
     ),
     rules = list(POSITIVE = rule(ratio > 0))
@@ -821,7 +821,11 @@ test_that("rbind() binds values of one table", {
     rbind(Raven(x = 1, f = factor("a")), Raven(x = 1L, f = factor("b"))),
     "bind_column"
   )
-  expect_match(conditionMessage(e), "type_integer(na = TRUE)", fixed = TRUE)
+  expect_match(
+    conditionMessage(e),
+    "type_integer(allow_missing = TRUE)",
+    fixed = TRUE
+  )
   refuses(
     rbind(
       Raven(x = 1),
@@ -932,12 +936,12 @@ test_that("r8columns() gives each column's base type, which each() selects", {
       "civil_datetime"
     )
   )
-  # The base type leaves out `na = TRUE`, the bounds, the levels, and the
+  # The base type leaves out `allow_missing = TRUE`, the bounds, the levels, and the
   # zone; a declared column takes the base type of its declared type.
   V <- new_table_type(
     "BaseTypes",
     columns = list(
-      age = type_double(min = 0, max = 130, na = TRUE),
+      age = type_double(min = 0, max = 130, allow_missing = TRUE),
       n = type_integer(min = 1L),
       ward = type_factor(c("ED", "ICU")),
       open = type_factor_open(),
@@ -1180,7 +1184,7 @@ test_that("equality and the hash cover the order and the units, not descriptions
     Raven(b = c("x", "y"), a = c(1, NA)),
     r8to_raven(
       data.frame(a = c(1, NaN), b = c("x", "y")),
-      types = list(a = type_double(na = TRUE))
+      types = list(a = type_double(allow_missing = TRUE))
     ),
     Raven(a = c(1L, NA), b = c("x", "y")),
     r8set(r, unit = c(a = "kg"))
@@ -1501,7 +1505,7 @@ test_that("a table of another declaration is refused and updated", {
       columns = list(
         sbp = type_double(min = 0, max = 400),
         age = column(type_double(min = 0), unit = "a"),
-        grp = type_factor(c("a", "b"), na = TRUE)
+        grp = type_factor(c("a", "b"), allow_missing = TRUE)
       ),
       open = TRUE,
       rules = list(rule(age < 130, id = "OLD"))
@@ -2315,7 +2319,7 @@ test_that("a raven's column of doubles admits Inf and NaN", {
   plain <- Raven(ratio = c(1, NA, 3), b = c(2, 3, 4))
   same <- r8to_raven(
     plain,
-    types = list(ratio = type_double(na = TRUE))
+    types = list(ratio = type_double(allow_missing = TRUE))
   )
   expect_identical(r8hash(same), r8hash(plain))
   # It converts the numbers of the other storage, a change that the type
@@ -2341,16 +2345,19 @@ test_that("a raven's column of doubles admits Inf and NaN", {
   }
   integers <- data.frame(x = c(1L, NA), k = 1:2)
   doubles <- data.frame(x = c(1, NA), k = 1:2)
-  widest <- type_double(na = TRUE)
+  widest <- type_double(allow_missing = TRUE)
   for (given in list(integers, r8to_raven(integers))) {
     retyped(given, type_r_double(), doubles)
     retyped(given, widest, doubles)
   }
   for (given in list(doubles, r8to_raven(doubles))) {
-    retyped(given, type_integer(na = TRUE), integers)
+    retyped(given, type_integer(allow_missing = TRUE), integers)
   }
   # A default of another kind than the cells is refused.
-  for (type in list(type_date(na = TRUE), type_posixct(na = TRUE))) {
+  for (type in list(
+    type_date(allow_missing = TRUE),
+    type_posixct(allow_missing = TRUE)
+  )) {
     for (x in list(1L, 1)) {
       expect_error(
         r8to_raven(Raven(x = x), types = list(x = type)),
@@ -2423,7 +2430,11 @@ test_that("a raven keeps a column type that says less than its vector's", {
   # A type of finite numbers refuses them; operations, documents, saved values,
   # and the hash keep it.
   finite <- list(
-    ratio = type_double(exclusive_min = -Inf, exclusive_max = Inf, na = TRUE)
+    ratio = type_double(
+      exclusive_min = -Inf,
+      exclusive_max = Inf,
+      allow_missing = TRUE
+    )
   )
   less <- "double (-Inf, Inf) or NA"
   expect_error(r8to_raven(d, types = finite), class = "r8_error_value_problems")

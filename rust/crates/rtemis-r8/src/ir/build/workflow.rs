@@ -21,7 +21,7 @@ use super::params::{
     ConstantKind, Observed, ParamSpec, ParamsOf, TextSpec, TypeSpec, Unheld, check_params,
     constant_value, mixed_kinds, params_within,
 };
-use super::{BuildError, character, vec, with_na};
+use super::{BuildError, character, vec, with_missing};
 use crate::access::{Access, infer_column_type};
 use crate::diagnostic::Received;
 use crate::diagnostic::conversions::{Conversions, Named, Subject};
@@ -684,7 +684,11 @@ impl Constants<'_> {
                         ty => ty,
                     })
                     // `missing` of r8 states no kind, and is R's `NA`, a logical.
-                    .or_else(|| value.is_absent().then(|| with_na(FieldType::Logical, true)))
+                    .or_else(|| {
+                        value
+                            .is_absent()
+                            .then(|| with_missing(FieldType::Logical, true))
+                    })
                 {
                     return self.value(of, *value, ty, path);
                 } else {

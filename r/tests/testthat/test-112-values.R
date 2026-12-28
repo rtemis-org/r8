@@ -45,7 +45,7 @@ svm_types <- function() {
           description = "Case weights."
         ),
         mtry = field(
-          type_integer(min = 1L, na = TRUE),
+          type_integer(min = 1L, allow_missing = TRUE),
           context = TRUE,
           description = "Variables per split."
         )
@@ -189,9 +189,12 @@ test_that("a field write runs the rules whose invariant or condition reads the f
       "Fit",
       fields = list(
         n_trees = type_integer(min = 1L),
-        stop_at = field(type_integer(min = 1L, na = TRUE), default = NA),
+        stop_at = field(
+          type_integer(min = 1L, allow_missing = TRUE),
+          default = NA
+        ),
         verbose = type_logical(),
-        log_file = field(type_character(na = TRUE), default = NA)
+        log_file = field(type_character(allow_missing = TRUE), default = NA)
       ),
       rules = list(
         rule(
@@ -278,8 +281,8 @@ test_that("every field type has an R form that round trips through JSON", {
         t = type_posixct(zone = "UTC"),
         f = type_factor(levels = c("lo", "hi")),
         fd = type_factor_open(),
-        m = type_matrix(type = type_double(na = TRUE)),
-        v = type_vec(type_integer(na = TRUE)),
+        m = type_matrix(type = type_double(allow_missing = TRUE)),
+        v = type_vec(type_integer(allow_missing = TRUE)),
         hm = type_btree_map(type_double()),
         om = type_index_map(type_character()),
         j = type_semi_structured(),
@@ -288,7 +291,7 @@ test_that("every field type has an R form that round trips through JSON", {
         tb = type_table(
           columns = list(
             id = column(type_character(), unique = TRUE),
-            n = type_integer(na = TRUE)
+            n = type_integer(allow_missing = TRUE)
           ),
           open = TRUE
         ),
@@ -371,7 +374,7 @@ test_that("a sparse matrix field is a dgCMatrix and round trips", {
 test_that("a stored value of a sparse matrix is missing where the element type admits it", {
   skip_if_not_installed("Matrix")
   out <- declare_in("sparse_missing", {
-    admits <- type_sparse_matrix(type = type_double(na = TRUE))
+    admits <- type_sparse_matrix(type = type_double(allow_missing = TRUE))
     list(
       Counts = new_struct("Counts", fields = list(x = admits)),
       Strict = new_struct("Strict", fields = list(x = type_sparse_matrix()))
@@ -408,7 +411,7 @@ test_that("a stored value of a sparse matrix is missing where the element type a
   # The default admits neither, and names the argument that does.
   for (x in given[-1L]) {
     e <- expect_error(Strict(x = of(x)), class = "r8_error_value_problems")
-    expect_match(conditionMessage(e), "`na = TRUE`", fixed = TRUE)
+    expect_match(conditionMessage(e), "`allow_missing = TRUE`", fixed = TRUE)
   }
 })
 
@@ -777,7 +780,7 @@ test_that("a constructor forces its arguments in order and reports a missing one
       "T",
       fields = list(
         a = type_integer(),
-        b = field(type_integer(na = TRUE), default = NA),
+        b = field(type_integer(allow_missing = TRUE), default = NA),
         c = field(type_double(), default = 0.5)
       )
     )
@@ -806,7 +809,7 @@ test_that("a constructor forces its arguments in order and reports a missing one
         V = variant(
           fields = list(
             x = type_double(),
-            y = field(type_double(na = TRUE), default = NA)
+            y = field(type_double(allow_missing = TRUE), default = NA)
           )
         )
       )
