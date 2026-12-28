@@ -304,6 +304,24 @@ r8_write_call <- function(name, values, sensitive) .Call(wrap__r8_write_call, na
 #' @noRd
 r8_written_argument <- function(x) .Call(wrap__r8_written_argument, x)
 
+#' The record of the refusal of an argument whose evaluation raised the error
+#' `said`, or `NULL` where the error is of another source than a column's
+#' name, which R raises: one of a name of `names` that no variable binds, or
+#' of the function `desc()` or the sign before a column (`unquoted()`). For
+#' the parameter `rule`, which takes a `rule()` in every function of R8, the
+#' record gives the rule of the argument's code.
+#'
+#' @param key Character: The key of the method or the function.
+#' @param arg Character: The parameter, whose strings name columns of `x`.
+#' @param e Language object: The argument as written.
+#' @param x The table.
+#' @param names Character: The names in `e` that are columns of `x`.
+#' @param said Character: The message of the error.
+#' @return List: The record, as `r8_message()` returns it, or `NULL`.
+#' @keywords internal
+#' @noRd
+r8_column_unquoted <- function(key, arg, e, x, names, said) .Call(wrap__r8_column_unquoted, key, arg, e, x, names, said)
+
 #' `r8as_civil()`: the civil date-times of `x`. A character vector reads as
 #' the texts of civil date-times (`civil::parse()`), and an
 #' `r8_civil_datetime` is returned as given, each without a zone. A `POSIXct`
@@ -934,7 +952,8 @@ r8_check_upcast <- function(source, target, type) .Call(wrap__r8_check_upcast, s
 #' A dispatched parameter whose strings name the columns of another
 #' dispatched parameter (`columns_of`), and which received positions, takes
 #' the suggestion of the names at those positions, as a typed parameter's
-#' check gives it.
+#' check gives it; one whose argument reads columns in place of their names is
+#' refused for that (`crate::caller::unquoted_argument()`).
 #'
 #' @param trait_name Character: The trait's qualified name.
 #' @param method Character: The method.
@@ -3168,8 +3187,9 @@ r8_converter_text <- function(target, table) .Call(wrap__r8_converter_text, targ
 #' @param values List: The values of the forced parameters.
 #' @return `NULL` when every value is in its stored form; a list, per
 #'   parameter the value in its stored form or `NULL`; the problems, of
-#'   class `r8_problems`; or the refusal of a codec of a parameter's default,
-#'   of class `r8_refused`, which the caller raises (`unwrap()`).
+#'   class `r8_problems`; or, of class `r8_refused`, which the caller raises
+#'   (`unwrap()`), the refusal of a codec of a parameter's default, or of an
+#'   argument that reads columns in place of their names.
 #' @keywords internal
 #' @noRd
 r8_check_args <- function(key, values) .Call(wrap__r8_check_args, key, values)

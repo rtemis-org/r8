@@ -1117,7 +1117,7 @@ test_that("x[i, j] <- value refuses a column that the table lacks, no columns, a
 
 test_that("x[i, j] <- value refuses an index that reads a column as a variable, and another error of the index is R's own, from the write's call", {
   r <- Raven(n = c(1L, 2L, 3L), w = c(60, 72, 81))
-  e <- refuses_write(r, r[w > 70, "w"] <- 70, "index_reads_column")
+  e <- refuses_write(r, r[w > 70, "w"] <- 70, "column_name_unquoted")
   expect_match(conditionMessage(e), "rule(w > 70)", fixed = TRUE)
   w <- 1L
   r[w, "w"] <- 70

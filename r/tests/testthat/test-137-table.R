@@ -1663,12 +1663,12 @@ test_that("a slip in an index is an error that gives the form", {
   r <- r8to_raven(iris)
   refuses(
     r[Petal.Width > 2, ],
-    "index_reads_column"
+    "column_name_unquoted"
   )
-  refuses(r[Species], "index_reads_column")
+  refuses(r[Species], "column_name_unquoted")
   refuses(
     r[, c(Species, Petal.Width)],
-    "index_reads_column"
+    "column_name_unquoted"
   )
   wide <- rule(Petal.Width > 2)
   refuses(r[wide], "rule_after_comma")
@@ -1706,11 +1706,9 @@ test_that("an error inside the index of a read names the method's call", {
 })
 
 test_that("the refusal of a column read as a variable receives the expression", {
-  # Reading a promise's expression is API from R 4.6.
-  skip_if(getRversion() < "4.6.0", "R before 4.6")
   r <- r8to_raven(iris)
   received <- function(expr) {
-    e <- tryCatch(expr, r8_error_index_reads_column = identity)
+    e <- tryCatch(expr, r8_error_column_name_unquoted = identity)
     sub(".*Received: *([^\n]*).*", "\\1", conditionMessage(e))
   }
   expect_identical(
@@ -1731,11 +1729,9 @@ test_that("an index names a column as a variable at any width, and another error
   w <- r8to_raven(stats::setNames(rep(list(1:2), 300L), paste0("v", 1:300)))
   # An unbound name that is a column is R8's refusal, in an index and in a
   # typed parameter; an unbound name that is no column is R's error.
-  refuses(w[v300], "index_reads_column")
-  refuses(w[, c(v1, v300)], "index_reads_column")
-  if (getRversion() >= "4.6.0") {
-    refuses(r8select(w, v300), "index_reads_column")
-  }
+  refuses(w[v300], "column_name_unquoted")
+  refuses(w[, c(v1, v300)], "column_name_unquoted")
+  refuses(r8select(w, v300), "column_name_unquoted")
   not_r8 <- function(expr) {
     e <- tryCatch(expr, error = identity)
     inherits(e, "error") && !inherits(e, "r8_error")
@@ -1766,11 +1762,11 @@ test_that("an index names a column as a variable at any width, and another error
   # that column.
   r <- r8to_raven(iris)
   e <- tryCatch(r[c(stop("e"), Species), ], error = identity)
-  expect_s3_class(e, "r8_error_index_reads_column")
+  expect_s3_class(e, "r8_error_column_name_unquoted")
   expect_identical(
     conditionMessage(e),
     paste0(
-      "The index reads `Species`, a column of the table and no variable. [index_reads_column]\n",
+      "The index reads `Species` as a variable, and it is a column of the table. [column_name_unquoted]\n",
       "    Expected: a rule for a condition on columns, rule(c(stop(\"e\"), Species))\n",
       "    Received: the expression c(stop(\"e\"), Species)"
     )

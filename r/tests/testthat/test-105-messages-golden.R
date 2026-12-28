@@ -296,6 +296,13 @@ is_build <- function(x) inherits(x, "r8_golden_build")
 golden_recipes <- function() {
   kept <- function(recipe) structure(recipe, traits = TRUE)
   raised <- function(recipe) structure(recipe, record = TRUE)
+  # The call `f` of a table whose argument reads columns in place of their
+  # names.
+  unquoted <- function(f) {
+    raised(function() {
+      f(Raven(id = 1:3, arm = c("a", "b", "a"), crp = c(1.5, 2, 3)))
+    })
+  }
   range <- function() {
     declare_in("bounds", {
       new_struct(
@@ -663,6 +670,14 @@ golden_recipes <- function() {
         c(R8_MEMORY_LIMIT = "lots")
       )
     },
+    column_bare_name = unquoted(function(x) r8sort(x, crp)),
+    column_bare_names = unquoted(function(x) {
+      r8summarize(x, list(n = calc(n())), by = c(arm, crp))
+    }),
+    column_values = unquoted(function(x) r8sort(x, x$id)),
+    column_negated = unquoted(function(x) r8sort(x, -crp)),
+    column_kept = unquoted(function(x) r8select(x, -crp)),
+    column_bare_part = unquoted(function(x) r8sort(x, c(paste("id"), crp))),
     memory_limit_negative = function() {
       setting(list(r8.memory_limit = -1), "memory_limit")
     },

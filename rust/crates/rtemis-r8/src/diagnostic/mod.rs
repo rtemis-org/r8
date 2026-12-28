@@ -89,6 +89,7 @@ pub mod styled;
 pub mod tables;
 pub mod typed_function;
 pub mod types;
+pub mod unquoted;
 
 use crate::problem::{Lit, Syntax, action::HostAction};
 

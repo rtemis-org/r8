@@ -1342,49 +1342,70 @@ refuse_read <- function(dropped, x, cols = NULL) {
 } # /R8::refuse_read
 
 
-# %% columns_hint ----
-#' Raise the error of a name that is a column, in the argument of a parameter
-#' that names columns
+# %% argument_hint ----
+#' Raise the error of an argument that reads columns in place of their names
 #'
 #' Called by R8's C routines from a calling handler of an error raised while they
-#' force the argument of a parameter declared with `columns_of`, or an index of
-#' a table's read or write, whose expression holds a name that is a column of
-#' the table (`naming_value()` and `index_forced()` in `r/src/view.c`): where
-#' that name is no variable where the argument is evaluated, raises
-#' `index_reads_column`, whose form is the names alone, or, for the parameter
-#' `rule`, which takes a `rule()` in every function of R8, and for the rows of
-#' an index, a rule of the argument's code, or, for the columns of a read's
-#' index, `index`; otherwise returns, and R raises its own error.
+#' force the argument of a parameter declared with `columns_of`, whose
+#' expression holds a name that is a column of the table (`naming_value()` in
+#' `r/src/view.c`). Raises `column_name_unquoted` where the binding reads the
+#' error as one of a column's name (`r8_column_unquoted()`); otherwise returns,
+#' and R raises its own error.
 #'
 #' @param cond The condition raised.
 #' @param e Language object: The argument as written.
 #' @param x The table whose columns the argument names.
-#' @param env Environment: Where the argument is evaluated.
-#' @param arg Character: The parameter, or "rule" for the rows of an index.
-#' @param index Character or `NULL`: The form of the columns of a read's index,
-#'   "list" for `x[i]` and "matrix" for `x[, j]`, which the core writes
-#'   (`IndexForm`).
+#' @param key Character: The key of the method or the function.
+#' @param arg Character: The parameter.
 #'
 #' @return `NULL`, invisibly, where the error is R's; otherwise does not return.
 #'
 #' @keywords internal
 #' @noRd
-columns_hint <- function(cond, e, x, env, arg, index = NULL) {
-  if (inherits(cond, "r8_error")) {
-    return(invisible(NULL))
+argument_hint <- function(cond, e, x, key, arg) {
+  names <- intersect(index_names(e), names(x))
+  record <- r8_column_unquoted(key, arg, e, x, names, conditionMessage(cond))
+  if (!is.null(record)) {
+    r8_raise(record)
   }
-  names <- index_names(e)
-  names <- names[names %in% base::names(x)]
+  invisible(NULL)
+} # /R8::argument_hint
+
+
+# %% columns_hint ----
+#' Raise the error of a name that is a column, in an index of a table
+#'
+#' Called by R8's C routines from a calling handler of an error raised while they
+#' force an index of a table's read or write, whose expression holds a name that
+#' is a column of the table (`index_forced()` in `r/src/view.c`): where that
+#' name is no variable where the index is evaluated, raises
+#' `column_name_unquoted`; otherwise returns, and R raises its own error.
+#'
+#' @param cond The condition raised.
+#' @param e Language object: The index as written.
+#' @param x The table.
+#' @param env Environment: Where the index is evaluated.
+#' @param form Character: "rule" for the rows of an index, whose error gives a
+#'   rule of the index's code, and for the columns of a read's index "list" for
+#'   `x[i]` and "matrix" for `x[, j]`, which the core writes (`IndexForm`).
+#'
+#' @return `NULL`, invisibly, where the error is R's; otherwise does not return.
+#'
+#' @keywords internal
+#' @noRd
+columns_hint <- function(cond, e, x, env, form) {
+  names <- intersect(index_names(e), names(x))
   lost <- names[!vapply(names, exists, NA, envir = env)]
   if (length(lost) == 0L) {
     return(invisible(NULL))
   }
-  rule <- identical(arg, "rule")
   r8_fail(
-    "index_reads_column",
+    "column_name_unquoted",
     names = lost,
-    form = index %||% if (rule) "rule" else "names",
-    code = if (rule) paste(deparse(e, width.cutoff = 60L), collapse = " "),
+    form = form,
+    code = if (form == "rule") {
+      paste(deparse(e, width.cutoff = 60L), collapse = " ")
+    },
     received = e
   )
 } # /R8::columns_hint

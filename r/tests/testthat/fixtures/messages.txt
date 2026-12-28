@@ -551,6 +551,90 @@ kind: argument
     Expected: the name of a new column
     Received: the text "mpg"
 
+## column_name_unquoted (error)
+class: r8_error_column_name_unquoted r8_argument_error r8_value_error r8_error error condition
+kind: argument
+The index reads `Petal.Width` as a variable, and it is a column of the table. [column_name_unquoted]
+    Expected: a rule for a condition on columns, rule(Petal.Width > 2)
+    Received: the expression Petal.Width > 2
+
+## column_name_unquoted (error)
+class: r8_error_column_name_unquoted r8_argument_error r8_value_error r8_error error condition
+kind: argument
+The index reads `Species` as a variable, and it is a column of the table. [column_name_unquoted]
+    Expected: the names of columns, x[c("Species")]
+    Received: the expression Species
+
+## column_name_unquoted (error)
+class: r8_error_column_name_unquoted r8_argument_error r8_value_error r8_error error condition
+kind: argument
+The index reads `Species` as a variable, and it is a column of the table. [column_name_unquoted]
+    Expected: the names of columns, x[, c("Species", "Petal.Width")]
+    Received: the expression c(Species, Petal.Width)
+
+## column_name_unquoted (error)
+class: r8_error_column_name_unquoted r8_argument_error r8_value_error r8_error error condition
+kind: argument
+The index reads `age` as a variable, and it is a column of the table. [column_name_unquoted]
+    Expected: a rule for a condition on columns, rule(age >= 18)
+    Received: the expression age >= 18
+
+## column_name_unquoted (error)
+class: r8_error_column_name_unquoted r8_argument_error r8_value_error r8_error error condition
+kind: argument
+The index reads `score` as a variable, and it is a column of the table. [column_name_unquoted]
+    Expected: a rule for a condition on columns, rule(score > 1)
+    Received: the expression score > 1
+
+## column_name_unquoted (error)
+class: r8_error_column_name_unquoted r8_argument_error r8_value_error r8_error error condition
+kind: argument
+`by` must be a character vector, not the bare name `crp`. [column_name_unquoted]
+    Expected: a character vector
+    Received: the expression crp
+  Suggestion: write by = "crp"
+
+## column_name_unquoted (error)
+class: r8_error_column_name_unquoted r8_argument_error r8_value_error r8_error error condition
+kind: argument
+`by` must be a character vector, not the bare names `arm` and `crp`. [column_name_unquoted]
+    Expected: a character vector
+    Received: the expression c(arm, crp)
+  Suggestion: write by = c("arm", "crp")
+
+## column_name_unquoted (error)
+class: r8_error_column_name_unquoted r8_argument_error r8_value_error r8_error error condition
+kind: argument
+`by` must be a character vector, not the values of the column, `x$id`. [column_name_unquoted]
+    Expected: a character vector
+    Received: the expression x$id
+  Suggestion: write by = "id"
+
+## column_name_unquoted (error)
+class: r8_error_column_name_unquoted r8_argument_error r8_value_error r8_error error condition
+kind: argument
+`by` must be a character vector, not the expression -crp. [column_name_unquoted]
+    Expected: a character vector
+    Received: the expression -crp
+  Suggestion: write by = "crp", descending = "crp"
+
+## column_name_unquoted (error)
+class: r8_error_column_name_unquoted r8_argument_error r8_value_error r8_error error condition
+kind: argument
+`columns` must be a character vector, not the expression -crp. [column_name_unquoted]
+    Expected: a character vector
+    Received: the expression -crp
+  Suggestion: r8drop(x, "crp") keeps the other columns
+suggestion: list(call = "r8drop(x, \"crp\")")
+
+## column_name_unquoted (error)
+class: r8_error_column_name_unquoted r8_argument_error r8_value_error r8_error error condition
+kind: argument
+`by` must be a character vector, not an expression with the bare name `crp`. [column_name_unquoted]
+    Expected: a character vector
+    Received: the expression c(paste("id"), crp)
+  Suggestion: write "crp" in place of the bare name
+
 ## column_without_name (error)
 class: r8_error_column_without_name r8_value_error r8_error error condition
 kind: value
@@ -1426,83 +1510,6 @@ kind: declaration
 class: r8_error_implement_not_generic r8_declaration_error r8_error error condition
 kind: declaration
 This function is not a generic; declare one with generic(), such as describe <- generic("describe", params(x)). [implement_not_generic]
-
-## index_reads_column (error)
-class: r8_error_index_reads_column r8_value_error r8_error error condition
-kind: value
-The index reads `Species`, a column of the table and no variable. [index_reads_column]
-    Expected: the names of columns, c("Species", "Petal.Width")
-    Received: the expression c(Species, Petal.Width)
-
-## index_reads_column (error)
-class: r8_error_index_reads_column r8_value_error r8_error error condition
-kind: value
-The index reads `Petal.Width`, a column of the table and no variable. [index_reads_column]
-    Expected: a rule for a condition on columns, rule(Petal.Width > 2)
-    Received: the expression Petal.Width > 2
-
-## index_reads_column (error)
-class: r8_error_index_reads_column r8_value_error r8_error error condition
-kind: value
-The index reads `Species`, a column of the table and no variable. [index_reads_column]
-    Expected: the names of columns, x[c("Species")]
-    Received: the expression Species
-
-## index_reads_column (error)
-class: r8_error_index_reads_column r8_value_error r8_error error condition
-kind: value
-The index reads `Species`, a column of the table and no variable. [index_reads_column]
-    Expected: the names of columns, x[, c("Species", "Petal.Width")]
-    Received: the expression c(Species, Petal.Width)
-
-## index_reads_column (error)
-class: r8_error_index_reads_column r8_value_error r8_error error condition
-kind: value
-The index reads `Species`, a column of the table and no variable. [index_reads_column]
-    Expected: the names of columns, c("Species")
-    Received: the expression Species
-
-## index_reads_column (error)
-class: r8_error_index_reads_column r8_value_error r8_error error condition
-kind: value
-The index reads `age`, a column of the table and no variable. [index_reads_column]
-    Expected: a rule for a condition on columns, rule(age >= 18)
-    Received: the expression age >= 18
-
-## index_reads_column (error)
-class: r8_error_index_reads_column r8_value_error r8_error error condition
-kind: value
-The index reads `age`, a column of the table and no variable. [index_reads_column]
-    Expected: the names of columns, c("age")
-    Received: the expression age
-
-## index_reads_column (error)
-class: r8_error_index_reads_column r8_value_error r8_error error condition
-kind: value
-The index reads `b`, a column of the table and no variable. [index_reads_column]
-    Expected: the names of columns, c("b")
-    Received: the expression b
-
-## index_reads_column (error)
-class: r8_error_index_reads_column r8_value_error r8_error error condition
-kind: value
-The index reads `a`, a column of the table and no variable. [index_reads_column]
-    Expected: the names of columns, c("a")
-    Received: the expression a
-
-## index_reads_column (error)
-class: r8_error_index_reads_column r8_value_error r8_error error condition
-kind: value
-The index reads `dbp_v1`, a column of the table and no variable. [index_reads_column]
-    Expected: the names of columns, c("dbp_v1", "dbp_v2")
-    Received: the expression c(dbp_v1, dbp_v2)
-
-## index_reads_column (error)
-class: r8_error_index_reads_column r8_value_error r8_error error condition
-kind: value
-The index reads `score`, a column of the table and no variable. [index_reads_column]
-    Expected: a rule for a condition on columns, rule(score > 1)
-    Received: the expression score > 1
 
 ## info_print_implemented (info)
 class: r8_info_print_implemented r8_info message condition
