@@ -225,7 +225,7 @@ impl<'a> Csv<'a> {
     }
 
     /// [`Csv::choose()`], with the columns of the file that `condition` reads after those of
-    /// `columns`, for [`Csv::rows_where()`].
+    /// `columns`, for a read of the rows that it keeps.
     pub fn choose_for(
         self,
         columns: &[String],
