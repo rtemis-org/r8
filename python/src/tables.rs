@@ -256,7 +256,8 @@ fn undeclared_column(py: Python<'_>, d: &TableType, name: &str, n: Node) -> PyRe
 }
 
 /// The `rows` cells `n` of the column `name` of a table of the type `d`, stored as the
-/// type `ty`, with the changes of storage.
+/// type `ty`, or of its elements where `ty` is a `type_vec()`, whose limits the cells then
+/// keep, with the changes of storage.
 fn column_of(
     py: Python<'_>,
     d: &TableType,
@@ -269,6 +270,7 @@ fn column_of(
     // The cells of a factor are one value of its type.
     let whole = match ty.factor_parts() {
         Some(_) => ty,
+        None if matches!(ty, FieldType::Vec { .. }) => ty,
         None => FieldType::Vec {
             element: Box::new(ty),
             min_length: None,
@@ -293,7 +295,8 @@ fn column_of(
 /// The cells `x` that a call sets as the column `name` of the table `of`, with the
 /// changes of storage: of the type that the column has in the table's type, of the type
 /// `stated` by the call, of the type that it has in the table, or of their own class. The
-/// changes in the cells are those that `options` admits.
+/// changes in the cells are those that `options` admits. A `Vec` gives its cells as they
+/// are, which the caller checks, except where `stated` is a `type_vec()`.
 pub(crate) fn cells_of(
     of: &Table,
     name: &str,
@@ -304,9 +307,12 @@ pub(crate) fn cells_of(
     let (py, d) = (x.py(), of.table_type());
     let n = captured(d, name, x)?;
     let def = d.def().columns.iter().find(|c| c.name.as_str() == name);
-    if let Node::Held(Cell::Column(x)) = n {
-        return Ok((Arc::unwrap_or_clone(x), Vec::new()));
-    }
+    let n = match n {
+        Node::Held(Cell::Column(x)) if !matches!(stated, Some(FieldType::Vec { .. })) => {
+            return Ok((Arc::unwrap_or_clone(x), Vec::new()));
+        }
+        n => n,
+    };
     let held = || {
         let i = of.names().find(name).first()?;
         let stored = of.metadata().stored_type(i).cloned();
