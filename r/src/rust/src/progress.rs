@@ -872,11 +872,12 @@ pub(crate) struct ReadShown<'p> {
 impl<'p> ReadShown<'p> {
     /// The line of a read of `path`, of `size` bytes where they are known. It is drawn where
     /// the progress line of a map is: in the console of the facts `facts`
-    /// ([`console_of()`]), unless the option `r8.progress` is `FALSE`.
+    /// ([`console_of()`]), unless the option `r8.progress` is `FALSE`, and where `facts` is
+    /// not `NULL`, which a call at `verbosity` 0 gives.
     pub(crate) fn new(path: &'p str, size: Option<u64>, facts: &Robj) -> Result<ReadShown<'p>> {
         Ok(ReadShown {
             line: rtemis_r8::progress::ReadLine::new(path, size, Instant::now()),
-            is_drawn: !off(&option()) && console_of(facts)?.is_some(),
+            is_drawn: !facts.is_null() && !off(&option()) && console_of(facts)?.is_some(),
             width: 0,
         })
     }

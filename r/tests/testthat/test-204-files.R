@@ -149,6 +149,46 @@ test_that("a name whose contents are of no such format is a message", {
     expect_no_error()
 })
 
+test_that("a read at `verbosity` 0 signals no condition", {
+  root <- folder(a.bam = "abc")
+  path <- file.path(root, "a.bam")
+  expect_no_condition(x <- r8file(path, verbosity = 0L))
+  expect_no_condition(r8directory(root, verbosity = 0L))
+  expect_true(x == suppressMessages(r8file(path, verbosity = 2L)))
+  for (read in list(r8file, r8directory)) {
+    expect_error(read(root, verbosity = -1L), "`verbosity`", class = "r8_error")
+    expect_error(read(root, 0L), class = "r8_argument_error")
+  }
+})
+
+test_that("a long read shows its line, and none at `verbosity` 0", {
+  shown <- function(size, verbosity) {
+    # A new file of zeros, whose hash R8 does not keep yet.
+    path <- file.path(folder(), "large.bin")
+    file <- file(path, "wb")
+    seek(file, size - 1, rw = "write")
+    writeBin(raw(1L), file)
+    close(file)
+    on.exit(unlink(path))
+    paste(
+      capture.output(
+        x <- r8file(path, verbosity = verbosity),
+        type = "message"
+      ),
+      collapse = ""
+    )
+  }
+  r8_progress_force(80L, FALSE)
+  on.exit(r8_progress_force(NULL, FALSE))
+  # A line appears after half a second, in which a machine reads a size of its own.
+  size <- 2^26
+  while (!nzchar(text <- shown(size, 1L)) && size < 2^34) {
+    size <- size * 2
+  }
+  expect_match(text, "Reading `", fixed = TRUE)
+  expect_identical(shown(size + 1, 0L), "")
+})
+
 test_that("a value whose record or path was changed is refused", {
   root <- folder(a.txt = "abc", b.txt = "abd")
   x <- r8file(file.path(root, "a.txt"))

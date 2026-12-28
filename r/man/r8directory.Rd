@@ -4,11 +4,18 @@
 \alias{r8directory}
 \title{A directory as a value}
 \usage{
-r8directory(path)
+r8directory(path, ..., verbosity = 1L)
 }
 \arguments{
 \item{path}{Character: The path of the directory, a relative one from the working
 directory; \code{~} at its start is the home directory.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
+\item{verbosity}{Integer [0, Inf): 0 writes no message and shows no progress; 1 and above
+write the messages of the read and show its progress.}
 }
 \value{
 An \code{r8_directory}.

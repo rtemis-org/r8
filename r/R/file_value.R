@@ -32,7 +32,8 @@
 #' R8 keeps the hash of each file that it reads in the user's folder of data, or in the
 #' folder that the environment variable `R8_DATA_DIR` names, and reads the file again only
 #' where it has changed, also in a later session. A read that takes longer than half a
-#' second shows its progress in an interactive session.
+#' second shows its progress in an interactive session. A name that states another format
+#' than the contents, such as a text file named `s1.bam`, gives a message.
 #'
 #' `saveRDS()` keeps a value for the same major and minor version of R8: another one refuses
 #' its members. A `.r8d` file ([r8write()]) of a value with such a field is the form to keep.
@@ -45,6 +46,8 @@
 #' @param secondary_files Optional Character: The files beside it that belong to it, by the
 #'   endings of their names: `".bai"` is `s1.bam.bai` beside `s1.bam`, and `"^.dict"`, with
 #'   one `^` for each ending replaced, is `genome.dict` beside `genome.fa`.
+#' @param verbosity Integer \[0, Inf): 0 writes no message and shows no progress; 1 and above
+#'   write the messages of the read and show its progress.
 #'
 #' @return An `r8_file`.
 #'
@@ -60,17 +63,19 @@
 #' visits == r8file(path)
 #'
 #' @export
-r8file <- function(path, ..., secondary_files = NULL) {
+r8file <- function(path, ..., secondary_files = NULL, verbosity = 1L) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
   check_path(path, "path")
-  file_value(r8_file(
+  verbosity <- verbosity_of(verbosity)
+  res <- r8_file(
     enc2utf8(path.expand(path)),
     enc2utf8(path),
     secondary_files,
-    progress_console()
-  ))
+    if (verbosity >= 1L) progress_console()
+  )
+  file_value(res, verbosity)
 } # /R8::r8file
 
 
@@ -98,6 +103,11 @@ r8file <- function(path, ..., secondary_files = NULL) {
 #'
 #' @param path Character: The path of the directory, a relative one from the working
 #'   directory; `~` at its start is the home directory.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param verbosity Integer \[0, Inf): 0 writes no message and shows no progress; 1 and above
+#'   write the messages of the read and show its progress.
 #'
 #' @return An `r8_directory`.
 #'
@@ -112,13 +122,18 @@ r8file <- function(path, ..., secondary_files = NULL) {
 #' names(run$entries)
 #'
 #' @export
-r8directory <- function(path) {
+r8directory <- function(path, ..., verbosity = 1L) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   check_path(path, "path", "directory")
-  file_value(r8_directory(
+  verbosity <- verbosity_of(verbosity)
+  res <- r8_directory(
     enc2utf8(path.expand(path)),
     enc2utf8(path),
-    progress_console()
-  ))
+    if (verbosity >= 1L) progress_console()
+  )
+  file_value(res, verbosity)
 } # /R8::r8directory
 
 
@@ -127,15 +142,18 @@ r8directory <- function(path) {
 #'
 #' @param res List of `value` and `messages`, records that `r8_raise()` raises, or what
 #'   refused the read.
+#' @param verbosity Integer: The verbosity of the call, whose messages 0 silences.
 #'
 #' @return `value`.
 #'
 #' @keywords internal
 #' @noRd
-file_value <- function(res) {
+file_value <- function(res, verbosity) {
   res <- type_result(res)
-  for (record in res[["messages"]]) {
-    r8_raise(record)
+  if (verbosity >= 1L) {
+    for (record in res[["messages"]]) {
+      r8_raise(record)
+    }
   }
   res[["value"]]
 } # /R8::file_value

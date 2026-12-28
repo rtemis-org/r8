@@ -165,6 +165,17 @@ def test_the_messages_of_a_read(place: Path, messages: list[str]) -> None:
     (place / "reads.bam").write_text("no BAM file")
     r8.File("reads.bam")
     assert len(messages) == 1 and "`bam`" in messages[0]
+    r8.File("reads.bam", verbosity=0)
+    assert len(messages) == 1
+
+
+def test_the_verbosity_of_a_read_is_a_count(place: Path) -> None:
+    for call, path in ((r8.File, "s1.txt"), (r8.Directory, "run")):
+        assert call(path, verbosity=0) == call(path, verbosity=2)
+        for wrong, kind in ((-1, ValueError), ("no", TypeError), (True, TypeError)):
+            given: Any = wrong
+            with pytest.raises(kind, match="`verbosity`"):
+                call(path, verbosity=given)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="signals of POSIX")
@@ -333,12 +344,12 @@ def test_a_long_read_shows_its_line_in_a_terminal_alone(
         def isatty(self) -> bool:
             return self.terminal
 
-    def shown(size: int, terminal: bool) -> str:
+    def shown(size: int, terminal: bool, verbosity: int = 1) -> str:
         with open("large.bin", "wb") as f:
             f.truncate(size)
         stream = Stream(terminal)
         monkeypatch.setattr(sys, "stderr", stream)
-        r8.File("large.bin")
+        r8.File("large.bin", verbosity=verbosity)
         return stream.getvalue()
 
     # A line appears after half a second, in which a machine reads a size of its own.
@@ -349,3 +360,4 @@ def test_a_long_read_shows_its_line_in_a_terminal_alone(
     # The end of the read takes the line away.
     assert text.endswith(" \r")
     assert shown(size + 1, False) == ""
+    assert shown(size + 2, True, verbosity=0) == ""

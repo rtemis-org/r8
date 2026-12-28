@@ -27,6 +27,7 @@ use rtemis_r8_io::{
 };
 
 use crate::files::{path_of, refused, report};
+use crate::verbs::verbosity_of;
 use crate::{argument_problem, exception};
 
 /// The hashes of files that the user's computer keeps between sessions.
@@ -120,17 +121,18 @@ fn is_terminal(py: Python<'_>) -> bool {
 /// What one read gives: the value, and its messages.
 type Made<T> = Result<(T, Vec<Diagnostic>), FileState>;
 
-/// `(path, label, size, read) -> value`: what `read` gives, with its messages reported. The
+/// `(path, label, size, verbosity, read) -> value`: what `read` gives, with its messages reported. The
 /// interpreter runs its other threads meanwhile, and a signal ends the read. `label` is the
-/// path as the call gives it.
+/// path as the call gives it. At `verbosity` 0 no message is reported and no line is shown.
 fn read_value<T: Send>(
     py: Python<'_>,
     place: &Path,
     label: &str,
     size: Option<u64>,
+    verbosity: u32,
     read: impl FnOnce(&mut dyn KeptHashes, &mut dyn FnMut(u64)) -> Made<T> + Send,
 ) -> PyResult<T> {
-    let is_terminal = is_terminal(py);
+    let is_terminal = verbosity > 0 && is_terminal(py);
     let made: Result<Made<T>, Box<dyn Any + Send>> = py.detach(|| {
         let earlier = set_hook(Some(check_signals));
         let made = catch_unwind(AssertUnwindSafe(|| {
@@ -156,8 +158,10 @@ fn read_value<T: Send>(
         d.suggestions.extend(state.other_call(label, &PythonSyntax));
         refused(py, &d, place)
     })?;
-    for d in &messages {
-        report(py, d)?;
+    if verbosity > 0 {
+        for d in &messages {
+            report(py, d)?;
+        }
     }
     Ok(value)
 }
@@ -270,7 +274,9 @@ impl FileContents {
 /// Two objects are equal where the contents are, and those of the secondary files; no name
 /// or path counts. A later change of the file changes no object, and `r8.File()` gives a new
 /// one. r8 keeps the hash of each file that it reads, and reads the file again only
-/// where it has changed, also in a later session.
+/// where it has changed, also in a later session. A name that states another format than the
+/// contents gives a message, and a long read shows its progress in a terminal;
+/// `verbosity=0` silences both.
 ///
 /// The object is a path to Python: `open(reads)` and `pathlib.Path(reads)` take it. A
 /// field of the type `r8.type_file()` holds one.
@@ -305,14 +311,19 @@ impl File {
 #[pymethods]
 impl File {
     #[new]
-    #[pyo3(signature = (path, *, secondary_files = None))]
-    fn new(path: &Bound<'_, PyAny>, secondary_files: Option<&Bound<'_, PyAny>>) -> PyResult<File> {
+    #[pyo3(signature = (path, *, secondary_files = None, verbosity = None))]
+    fn new(
+        path: &Bound<'_, PyAny>,
+        secondary_files: Option<&Bound<'_, PyAny>>,
+        verbosity: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<File> {
         let py = path.py();
         let (place, label) = path_of("path", path, false)?;
         let (endings, written) = (endings_of(secondary_files)?, text_of(&place));
         let here = Path::new("");
         let size = read_size(&written, here, &endings);
-        let value = read_value(py, &place, &label, size, |hashes, report| {
+        let verbosity = verbosity_of(verbosity)?;
+        let value = read_value(py, &place, &label, size, verbosity, |hashes, report| {
             read_file(&written, here, &endings, hashes, report)
         })?;
         Ok(File::of(Arc::new(value)))
@@ -386,7 +397,8 @@ impl File {
 ///
 /// Two objects are equal where they hold the same relative paths and the same contents; the
 /// name and the path of the directory do not count. A later change in the directory changes
-/// no object, and `r8.Directory()` gives a new one.
+/// no object, and `r8.Directory()` gives a new one. A long read shows its progress in a
+/// terminal, and `verbosity=0` silences it with the messages.
 ///
 /// The object is a path to Python: `os.listdir(run)` and `pathlib.Path(run)` take it. A
 /// field of the type `r8.type_directory()` holds one.
@@ -421,12 +433,19 @@ impl Directory {
 #[pymethods]
 impl Directory {
     #[new]
-    fn new(path: &Bound<'_, PyAny>) -> PyResult<Directory> {
+    #[pyo3(signature = (path, *, verbosity = None))]
+    fn new(path: &Bound<'_, PyAny>, verbosity: Option<&Bound<'_, PyAny>>) -> PyResult<Directory> {
         let (place, label) = path_of("path", path, true)?;
         let written = text_of(&place);
-        let value = read_value(path.py(), &place, &label, None, |hashes, report| {
-            read_directory(&written, Path::new(""), hashes, report)
-        })?;
+        let verbosity = verbosity_of(verbosity)?;
+        let value = read_value(
+            path.py(),
+            &place,
+            &label,
+            None,
+            verbosity,
+            |hashes, report| read_directory(&written, Path::new(""), hashes, report),
+        )?;
         Ok(Directory::of(Arc::new(value)))
     }
 

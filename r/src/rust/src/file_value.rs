@@ -141,7 +141,7 @@ fn made(
 /// @param path Character: The path, expanded.
 /// @param label Character: The path as the call gave it.
 /// @param secondary_files Optional Character: The endings of the files beside it.
-/// @param console List: The facts of `progress_console()`.
+/// @param console Optional List: The facts of `progress_console()`; `NULL` shows no progress.
 /// @return `list(value =, messages = <records>)`, or an object of class `r8_refused` or
 ///   `r8_problems`.
 /// @keywords internal

@@ -420,6 +420,11 @@ fn map_function(
     }))
 }
 
+/// `argument -> verbosity`: the argument `verbosity` of a call, 1 where it is left out.
+pub fn verbosity_of(x: Option<&Bound<'_, PyAny>>) -> PyResult<u32> {
+    x.map_or(Ok(1), |n| checked("verbosity", "count", n)?.extract())
+}
+
 /// The value of the function `f`, a text, for each item of `x`.
 pub fn map_items(
     x: &Column,
@@ -427,9 +432,7 @@ pub fn map_items(
     verbosity: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Column> {
     let py = f.py();
-    let verbosity = verbosity.map_or(Ok(1), |n| {
-        checked("verbosity", "count", n)?.extract::<u32>()
-    })?;
+    let verbosity = verbosity_of(verbosity)?;
     if f.is_callable() {
         return Err(raised::<PyTypeError>(py, &not_text(f)));
     }

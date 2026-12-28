@@ -4,7 +4,7 @@
 \alias{r8file}
 \title{A file as a value}
 \usage{
-r8file(path, ..., secondary_files = NULL)
+r8file(path, ..., secondary_files = NULL, verbosity = 1L)
 }
 \arguments{
 \item{path}{Character: The path of the file, a relative one from the working directory; \code{~}
@@ -17,6 +17,9 @@ refused, naming the parameter to use.}
 \item{secondary_files}{Optional Character: The files beside it that belong to it, by the
 endings of their names: \code{".bai"} is \code{s1.bam.bai} beside \code{s1.bam}, and \code{"^.dict"}, with
 one \code{^} for each ending replaced, is \code{genome.dict} beside \code{genome.fa}.}
+
+\item{verbosity}{Integer [0, Inf): 0 writes no message and shows no progress; 1 and above
+write the messages of the read and show its progress.}
 }
 \value{
 An \code{r8_file}.
@@ -47,7 +50,8 @@ state none, as those of a text file.
 R8 keeps the hash of each file that it reads in the user's folder of data, or in the
 folder that the environment variable \code{R8_DATA_DIR} names, and reads the file again only
 where it has changed, also in a later session. A read that takes longer than half a
-second shows its progress in an interactive session.
+second shows its progress in an interactive session. A name that states another format
+than the contents, such as a text file named \code{s1.bam}, gives a message.
 
 \code{saveRDS()} keeps a value for the same major and minor version of R8: another one refuses
 its members. A \code{.r8d} file (\code{\link[=r8write]{r8write()}}) of a value with such a field is the form to keep.
