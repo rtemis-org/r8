@@ -2,7 +2,7 @@
   "compilerOptions": {
     "module": "nodenext",
     "target": "es2023",
-    "lib": ["es2023", "dom", "dom.iterable"],
+    "lib": ["es2023", "es2024.arraybuffer", "dom", "dom.iterable"],
     "allowImportingTsExtensions": true,
     "types": ["node"],
     "strict": true,

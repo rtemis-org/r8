@@ -11,6 +11,13 @@ let content = new Uint8Array(SIZE).map((_, i) => i % 251);
 /** The bytes of each read of the disk but those that compare its ends, and the number of copies. */
 let reads: number[] = [];
 let copies = 0;
+/** The memory of the copies that `transfer()` gave back. */
+let freed = 0;
+const { transfer } = ArrayBuffer.prototype;
+ArrayBuffer.prototype.transfer = function (this: ArrayBuffer, size?: number) {
+  freed += this.byteLength - (size ?? this.byteLength);
+  return transfer.call(this, size);
+};
 
 /** The part of a file that the reader of a worker reads at once. */
 type Part = { start: number; end: number };
@@ -53,14 +60,15 @@ beforeEach(() => {
   const blob = {
     size: SIZE,
     slice: (start: number, end: number) => ({ start, end }),
-    arrayBuffer: async () => {
+    stream: () => {
       copies++;
-      return content.slice().buffer;
+      return new Blob([content]).stream();
     },
   };
   place(files, "/files", "a", blob as unknown as Blob);
   reads = [];
   copies = 0;
+  freed = 0;
 });
 
 test("small reads that go forward take more at a time, and a read elsewhere one block", () => {
@@ -75,12 +83,38 @@ test("small reads that go forward take more at a time, and a read elsewhere one 
 
 test("a call that reads a file whole and by parts copies it once, and leaves no copy", async () => {
   await copyDuring(files, ["/files/a", "/files/none", "/files/a"], () => {
-    read(0, SIZE);
+    // The footer of a Parquet file, the file by parts from its start, and the footer again.
     read(SIZE - 8, 8);
+    for (let at = 0; at < SIZE - (1 << 20); at += 1 << 20) read(at, 1 << 20);
+    read(SIZE - 8, 8);
+    assert.equal(freed, 0);
   });
-  assert.deepEqual([copies, reads.length], [1, 0]);
+  assert.deepEqual([copies, reads.length, freed], [1, 0, SIZE]);
   read(0, 8);
   assert.equal(reads.length, 1);
+});
+
+test("a copy that is read from its first byte to its last goes before the call ends", async () => {
+  await copyDuring(files, ["/files/a"], () => {
+    read(0, 2);
+    for (let at = 0; at < SIZE; at += 1 << 20) {
+      assert.equal(freed, 0);
+      read(at, 1 << 20);
+    }
+    assert.deepEqual([freed, reads.length], [SIZE, 0]);
+    read(8, 8);
+    assert.equal(reads.length, 1);
+  });
+  // The same call reads a file that changed after its copy went.
+  const changed = copyDuring(files, ["/files/a"], () => {
+    read(0, SIZE);
+    content[5] = 255;
+    const node = files.nodes.get("/files/a") as Node;
+    node.stream_ops.open?.({ node });
+    node.stream_ops.close?.({ node });
+    read(SIZE / 2, 8);
+  });
+  await assert.rejects(changed);
 });
 
 test("a call that fails leaves no copy", async () => {
