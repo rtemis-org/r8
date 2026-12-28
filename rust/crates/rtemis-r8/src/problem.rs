@@ -374,6 +374,8 @@ pub enum Problem {
     },
     /// A map key that is not empty.
     NonEmptyKey,
+    /// A file, read with the secondary files or in the format that its type states.
+    File(Box<crate::file_value::FileProblem>),
     /// A required field, column, or argument is absent; `na` where a field's
     /// type admits a missing value, so that a default of one would let a value
     /// leave the field out.
@@ -708,8 +710,10 @@ pub fn s4_object_text(class: &str, package: &str) -> String {
 impl Problem {
     /// Puts the text without the content in the place of a text that quotes it.
     pub(crate) fn withhold(&mut self) {
-        if let Problem::Quoted { text, withheld } = self {
-            text.clone_from(withheld);
+        match self {
+            Problem::Quoted { text, withheld } => text.clone_from(withheld),
+            Problem::File(p) => p.withhold(),
+            _ => {}
         }
     }
 }
@@ -1340,6 +1344,7 @@ impl Problem {
             Problem::WholeDays => "a whole number of days".to_string(),
             Problem::WholeMicroseconds => "a whole number of microseconds".to_string(),
             Problem::AtLeastOneLevel => "a factor of at least one level".to_string(),
+            Problem::File(p) => p.noun(hides_content(s)),
             Problem::OneZone => "date-times in one zone, which the map's vector holds".to_string(),
             Problem::OneZoneVector => "date-times in one zone, which the vector holds".to_string(),
             Problem::HostClass { class, package } => {
@@ -1441,6 +1446,7 @@ impl Problem {
             | Problem::AtLeastOneLevel
             | Problem::OneZone
             | Problem::OneZoneVector
+            | Problem::File(_)
             | Problem::HostClass { .. } => format!("be {}", self.kind_words(s)?),
             Problem::SemiStructured { forms, .. } => format!("be {forms}"),
             Problem::OneValue(_) => "be one value".to_string(),
@@ -1582,6 +1588,7 @@ impl Problem {
             | Problem::AtLeastOneLevel
             | Problem::OneZone
             | Problem::OneZoneVector
+            | Problem::File(_)
             | Problem::HostClass { .. } => match noun {
                 Some(n) => n.to_string(),
                 None => self.kind_words(s)?,

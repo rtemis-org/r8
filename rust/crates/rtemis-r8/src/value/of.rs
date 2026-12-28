@@ -115,7 +115,8 @@ impl Cell {
                 }
                 _ => return Err(unknown(of)),
             },
-            FieldType::File { .. } | FieldType::Directory { .. } => {
+            FieldType::File { .. } => Cell::File(v.file(ty)?),
+            FieldType::Directory { .. } => {
                 return Err(crate::ir::files::no_value(ty).into());
             }
             FieldType::HostClass { .. } => {

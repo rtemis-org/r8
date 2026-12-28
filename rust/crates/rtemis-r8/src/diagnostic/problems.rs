@@ -136,6 +136,7 @@ fn fix_of(
             }
             .text(s),
         ),
+        Problem::File(p) => p.fix(s),
         Problem::OneValue(Some(ft)) => {
             let vec = crate::ir::FieldType::Vec {
                 element: ft.clone(),

@@ -35,6 +35,7 @@
 //! | 19 | a value of a `dyn()` or `type_subtype()` field | its concrete type's qualified name (string) and declaration hash (digest), then the value |
 //! | 20 | civil date-time | `i64` microseconds since the civil reading 1970-01-01T00:00:00 |
 //! | 21 | position | `i32`, from 0, in every host |
+//! | 22 | a file | flags (`u8`), the SHA-256 of the contents, then a `u32` count and, for each secondary file in the order of the UTF-8 bytes of its ending, the ending (string) and the SHA-256 of its contents; bit 0 of the flags states that the name of each file (string) stands before its SHA-256 ([`HashOptions::file_names`]) |
 //!
 //! # Runs of cells
 //!
@@ -112,6 +113,10 @@ const ENUM: u8 = 18;
 const CONCRETE: u8 = 19;
 const CIVIL_DATETIME: u8 = 20;
 const POSITION: u8 = 21;
+const FILE: u8 = 22;
+
+/// The bit of the flags of a file that states that its names follow.
+const FILE_NAMES: u8 = 1;
 
 /// What a content hash does with the content of a sensitive field or column.
 ///
@@ -143,6 +148,9 @@ pub struct HashOptions<'h> {
     pub host_only: &'h [String],
     /// What the hash does with sensitive content.
     pub sensitive: SensitiveMode,
+    /// Whether the name of each file enters, which a program that takes the file sees.
+    /// The hash of a value leaves it out, as equality does.
+    pub file_names: bool,
 }
 
 impl Default for HashOptions<'_> {
@@ -152,6 +160,7 @@ impl Default for HashOptions<'_> {
             declaration_hash: None,
             host_only: &[],
             sensitive: SensitiveMode::Refuse,
+            file_names: false,
         }
     }
 }
@@ -962,6 +971,7 @@ impl<'l> Digests<'l> {
             path: String::new(),
             numbers: self.numbers,
             refuses: false,
+            file_names: false,
             sensitive: Sensitive::default(),
         };
         w.value(ft, v);
@@ -986,6 +996,7 @@ struct V2<'l, 'h> {
     numbers: bool,
     /// Whether sensitive content ends the walk ([`SensitiveMode::Refuse`]).
     refuses: bool,
+    file_names: bool,
     /// The sensitive content that ended the walk.
     sensitive: Sensitive,
 }
@@ -1002,6 +1013,7 @@ impl<'l, 'h> V2<'l, 'h> {
             path: String::new(),
             numbers: false,
             refuses: options.sensitive == SensitiveMode::Refuse,
+            file_names: options.file_names,
             sensitive: Sensitive::default(),
         }
     }
@@ -1082,6 +1094,24 @@ impl V2<'_, '_> {
                     self.semi_structured(x);
                 }
             }
+        }
+    }
+
+    fn file(&mut self, x: &crate::file_value::OwnedFile) {
+        let names = self.file_names;
+        let contents = |s: &mut Stream, x: &crate::file_value::FileContents| {
+            if names {
+                s.str(&x.basename);
+            }
+            s.put(x.digest.bytes());
+        };
+        self.s.u8(FILE);
+        self.s.u8(if names { FILE_NAMES } else { 0 });
+        contents(&mut self.s, x.contents());
+        self.s.u32(x.secondary_files().len());
+        for (ending, x) in x.secondary_files() {
+            self.s.str(ending);
+            contents(&mut self.s, x);
         }
     }
 
@@ -1189,8 +1219,12 @@ impl V2<'_, '_> {
                 self.s.u8(SEMI_STRUCTURED);
                 self.semi_structured(v);
             }
-            // No value of either is held.
-            FieldType::File { .. } | FieldType::Directory { .. } => self.s.u8(ABSENT),
+            FieldType::File { .. } => match v.file(ft) {
+                Ok(x) => self.file(&x),
+                Err(_) => self.s.u8(ABSENT),
+            },
+            // No value is held.
+            FieldType::Directory { .. } => self.s.u8(ABSENT),
             FieldType::HostClass { .. } => unreachable!("written above"),
             FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => {
                 self.s.u8(ARRAY);

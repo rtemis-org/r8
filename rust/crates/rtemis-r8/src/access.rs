@@ -1200,6 +1200,12 @@ pub trait Access<'a>: Copy + 'a {
     /// package defines the class, as an S4 object of R does.
     fn host_class(self, host: &str, class: &str, package: Option<&str>) -> Read<()>;
 
+    /// A file, or the refusal of another value given for one of the type `ty`. The default
+    /// refuses each value: it serves a form that holds no file.
+    fn file(self, ty: &FieldType) -> Read<std::sync::Arc<crate::file_value::OwnedFile>> {
+        Err(crate::ir::files::no_value(ty))
+    }
+
     /// A `vec()` of `element`: the number of items.
     fn vec(self, element: &FieldType) -> Read<usize>;
     /// Item `i` of a sequence: a `vec()`, the data of a matrix, or a column.

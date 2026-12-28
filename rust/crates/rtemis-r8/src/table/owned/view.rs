@@ -11,6 +11,7 @@ use crate::access::{
     MISSING_CODE, Names, Read, SemiNode, Sparse, Storage, TextTest, Unnamed, count_where,
     integer_of_double, is_na_real,
 };
+use crate::file_value::{OwnedFile, not_a_file};
 use crate::ir::{Column, EnumDef, FieldDef, FieldType, Literal};
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::QualifiedName;
@@ -455,6 +456,18 @@ impl<'a> Access<'a> for OwnedView<'a> {
                 return Err(Form::new("not_semi_structured", why));
             }
         })
+    }
+
+    fn file(self, ty: &FieldType) -> Read<Arc<OwnedFile>> {
+        if let At::Held(Cell::File(x)) = self.0 {
+            return Ok(x.clone());
+        }
+        let text = self.character().ok();
+        let found = match &text {
+            Some(t) => Shown::string(t),
+            None => Shown::Kind(self.found()),
+        };
+        Err(not_a_file(ty, text.as_deref(), found))
     }
 
     fn host_class(self, _host: &str, _class: &str, _package: Option<&str>) -> Read<()> {

@@ -722,13 +722,13 @@ pub fn print(ty: &FieldType) -> Option<String> {
             "double".to_string()
         }
         FieldType::Character(t) => {
-            limits.strings(t);
+            limits.of_string(t);
             "string".to_string()
         }
         FieldType::Factor {
             levels, ordered, ..
         } => {
-            limits.add("levels", Some(texts(levels)));
+            limits.add("levels", Some(strings(levels)));
             factor(*ordered)
         }
         FieldType::FactorOpen { ordered, .. } => factor(*ordered),
@@ -737,11 +737,11 @@ pub fn print(ty: &FieldType) -> Option<String> {
             secondary_files,
         } => {
             limits.add("format", format.as_deref().map(quoted));
-            limits.add_texts(files::SECONDARY_FILES, secondary_files);
+            limits.add_strings(files::SECONDARY_FILES, secondary_files);
             "File".to_string()
         }
         FieldType::Directory { must_contain } => {
-            limits.add_texts(files::MUST_CONTAIN, must_contain);
+            limits.add_strings(files::MUST_CONTAIN, must_contain);
             "Directory".to_string()
         }
         FieldType::Vec {
@@ -814,13 +814,13 @@ impl Printed {
         self.add(name, value.then(|| "true".to_string()));
     }
 
-    fn add_texts(&mut self, name: &str, items: &[Box<str>]) {
-        self.add(name, (!items.is_empty()).then(|| texts(items)));
+    fn add_strings(&mut self, name: &str, items: &[Box<str>]) {
+        self.add(name, (!items.is_empty()).then(|| strings(items)));
     }
 
-    fn strings(&mut self, t: &CharacterType) {
+    fn of_string(&mut self, t: &CharacterType) {
         self.add("pattern", t.pattern_text().map(quoted));
-        self.add("values", t.values.as_deref().map(texts));
+        self.add("values", t.values.as_deref().map(strings));
     }
 
     fn after(self, name: String) -> String {
@@ -833,7 +833,7 @@ impl Printed {
 
 fn map(name: &str, value: &FieldType, keys: &CharacterType) -> Option<String> {
     let mut limits = Printed::default();
-    limits.strings(keys);
+    limits.of_string(keys);
     let key = limits.after("string".to_string());
     Some(format!("{name}<{key}, {}>", print(value)?))
 }
@@ -855,7 +855,7 @@ fn quoted(s: &str) -> String {
     Syntax::string(&Neutral, s)
 }
 
-fn texts(items: &[Box<str>]) -> String {
+fn strings(items: &[Box<str>]) -> String {
     list(items.iter().map(|s| quoted(s)))
 }
 

@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use super::{OwnedDense, OwnedList, OwnedMap, OwnedSparse, OwnedTree, OwnedValue, check_length};
+use super::{
+    OwnedDense, OwnedFile, OwnedList, OwnedMap, OwnedSparse, OwnedTree, OwnedValue, check_length,
+};
 use crate::access::{Read, is_na_real};
 use crate::ir::Double;
 use crate::table::owned::{OwnedColumn, Table};
@@ -54,6 +56,8 @@ pub enum Cell {
     Sparse(Arc<OwnedSparse>),
     /// A value of `type_semi_structured()`.
     SemiStructured(Arc<OwnedTree>),
+    /// A file.
+    File(Arc<OwnedFile>),
     /// A table. That of a field that declares its columns, `type_table()` or
     /// `type_table_of()`, has no type of its own, and [`Table::table_type()`] panics for it.
     Table(Arc<Table>),
@@ -165,6 +169,7 @@ impl Cell {
             Cell::Dense(_) => "a matrix",
             Cell::Sparse(_) => "a sparse matrix",
             Cell::SemiStructured(_) => "a semi-structured value",
+            Cell::File(_) => "a file",
             Cell::Table(_) => "a table",
             Cell::Value(_) => "a value of an R8 type",
         }

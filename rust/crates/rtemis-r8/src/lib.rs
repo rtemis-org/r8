@@ -198,6 +198,8 @@ mod emit;
 pub mod equal;
 pub mod exports;
 pub mod file;
+pub mod file_format;
+pub mod file_value;
 pub mod hash;
 pub mod identity;
 pub mod impl_signature;
