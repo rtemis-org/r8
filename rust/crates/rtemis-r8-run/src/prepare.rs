@@ -9,7 +9,7 @@ use std::sync::Arc;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::consent::{ConsentRequest, RequestedProgram, RequestedStep, RequestedWorkflow};
 use rtemis_r8::diagnostic::Diagnostic;
-use rtemis_r8::diagnostic::workflow_step::{StepCause, StepNotRun};
+use rtemis_r8::diagnostic::workflow_step::{StepCause, StepError};
 use rtemis_r8::file_value::OwnedFile;
 use rtemis_r8::identity::Digest;
 use rtemis_r8::identity::step::{
@@ -206,7 +206,7 @@ impl PrepareError {
             StepFault::Unsupported => StepCause::Unsupported,
         };
         let step = self.step.as_str();
-        Diagnostic::condition(&StepNotRun { step, cause }, s)
+        Diagnostic::condition(&StepError { step, cause }, s)
     }
 }
 

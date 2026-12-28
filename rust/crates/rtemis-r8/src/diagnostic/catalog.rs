@@ -1045,9 +1045,16 @@ pub static SHELL_ENTRIES: &[Entry] = &[
 /// The messages of the run of a workflow ([`super::workflow_step`]), in the order of their
 /// codes. [`entries()`] gives them last.
 pub static RUN_ENTRIES: &[Entry] = &[
+    record("input_changed", File, Severity::Error),
+    record("program_changed", File, Severity::Error),
+    record("program_failed", Operation, Severity::Error),
     record("program_missing", File, Severity::Error),
     record("program_not_executable", File, Severity::Error),
+    record("result_missing", File, Severity::Error),
+    record("result_type_differs", Operation, Severity::Error),
     record("step_condition_undecided", Operation, Severity::Error),
+    record("step_stopped", Operation, Severity::Error),
+    record("step_system", Operation, Severity::Error),
     record("step_unsupported", Operation, Severity::Error),
     record("step_value_absent", Operation, Severity::Error),
     record("variable_unset", Operation, Severity::Error),
