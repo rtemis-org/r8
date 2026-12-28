@@ -1,9 +1,10 @@
 //! The rows of a file that a read keeps.
 
+use std::cell::OnceCell;
 use std::ops::Range;
 
 /// The rows of a file that a read keeps, by their places from 0, one bit a row.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(crate) struct RowsKept {
     /// The bit `r % 64` of the word `r / 64` is the row `r`.
     words: Vec<u64>,
@@ -11,6 +12,8 @@ pub(crate) struct RowsKept {
     of_file: u64,
     /// The rows kept.
     count: u64,
+    /// [`RowsKept::places()`], listed once.
+    places: OnceCell<Vec<u32>>,
 }
 
 impl RowsKept {
@@ -21,7 +24,17 @@ impl RowsKept {
             words: vec![0; words],
             of_file,
             count: 0,
+            places: OnceCell::new(),
         }
+    }
+
+    /// The rows of a file of `of_file` rows, where a bound of them made
+    /// [`RowsKept::none()`].
+    pub(crate) fn of_rows(mut self, of_file: u64) -> RowsKept {
+        assert!(of_file <= self.of_file, "at most the bound of the rows");
+        self.words.truncate(of_file.div_ceil(64) as usize);
+        self.of_file = of_file;
+        self
     }
 
     /// The rows of `rows`, or every one of a file of `of_file` rows, at `places`, positions
@@ -44,6 +57,7 @@ impl RowsKept {
     /// Keeps the row `row` of the file.
     pub(crate) fn keep(&mut self, row: u64) {
         assert!(row < self.of_file, "a row of the file");
+        debug_assert!(self.places.get().is_none(), "the rows are not listed");
         let (word, bit) = ((row / 64) as usize, 1 << (row % 64));
         self.count += u64::from(self.words[word] & bit == 0);
         self.words[word] |= bit;
@@ -107,6 +121,15 @@ impl RowsKept {
     pub(crate) fn rows(&self) -> impl Iterator<Item = u64> {
         std::iter::successors(self.next(0), |r| self.next(r + 1))
     }
+
+    /// The rows kept as the places of cells, one list for every column that a read cuts to
+    /// them.
+    pub(crate) fn places(&self) -> &[u32] {
+        self.places.get_or_init(|| {
+            let place = |r| u32::try_from(r).expect("a file of at most 2^31 - 1 rows");
+            self.rows().map(place).collect()
+        })
+    }
 }
 
 #[cfg(test)]
@@ -131,6 +154,10 @@ mod tests {
         assert_eq!(some.rows().collect::<Vec<_>>(), [63, 199]);
         let of_every = RowsKept::at(None, 200, &[1, 4]);
         assert_eq!(of_every.rows().collect::<Vec<_>>(), [1, 4]);
+        assert_eq!(of_every.places(), [1, 4]);
+        // A bound of the rows, and the rows themselves.
+        let of_bound = of_every.clone().of_rows(70);
+        assert_eq!((of_bound.of_file(), of_bound.row(2)), (70, 70));
         // A file without a row.
         assert_eq!(RowsKept::none(0).rows().count(), 0);
     }

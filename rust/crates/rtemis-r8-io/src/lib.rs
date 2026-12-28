@@ -15,9 +15,12 @@
 //! allocates by the file ([`memory`]).
 
 pub mod arguments;
+#[cfg(feature = "parquet")]
+mod arrow_schema;
 mod csv;
 mod decode;
 pub mod descriptor;
+mod factors;
 mod first_lines;
 pub mod format;
 mod header;
@@ -41,6 +44,7 @@ mod write;
 
 pub use csv::{Cell, Csv, Malformed, MalformedKind, Options};
 pub use decode::{Encoding, NotText, decode};
+pub use factors::{FactorNote, StatedLevels, factor_records, factor_sentences};
 pub use first_lines::{StatedForm, TextForm, text_form};
 pub use header::Header;
 pub use load::{NotLoaded, load_bytes};
@@ -54,8 +58,8 @@ pub use rtemis_r8::civil::Zone;
 pub use smart::Places;
 pub use stored::{Stored, number_text};
 pub use table::{
-    Condition, KeptRows, NotKept, ReadTableOptions, TableStart, WriteTableOptions, read_table,
-    read_table_start, unread_columns, write_table,
+    Condition, KeptRows, NotKept, NotRead, ReadTableOptions, TableStart, WriteTableOptions,
+    read_table, read_table_start, unread_columns, write_table,
 };
 pub use unread_forms::{UnreadForm, read_as_text, unread_forms};
 pub use write::{Cells, write};

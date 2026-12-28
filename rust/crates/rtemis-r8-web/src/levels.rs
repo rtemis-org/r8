@@ -1,6 +1,7 @@
 //! The levels of the factors of a Parquet file whose writer stores factors as texts, as a
 //! database does: a page gives them, and a descriptor beside the file states them, by
 //! which `read_table()` reads the factors. A call that opens the file takes them without one.
+//! A column that the file marks as a factor itself takes them too, in place of its own.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -8,7 +9,7 @@ use std::path::Path;
 use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::problem::{R8Syntax, Syntax};
 use rtemis_r8::r8d::describe;
-use rtemis_r8::table::owned::{FactorColumn, OwnedColumn, OwnedView, Settings, Table, TextColumn};
+use rtemis_r8::table::owned::{FactorColumn, OwnedColumn, OwnedView, Settings, Table};
 use rtemis_r8_io::descriptor::path_beside;
 use rtemis_r8_io::{ReadTableOptions, read_table};
 use rtemis_r8_shell::message_text;
@@ -63,8 +64,9 @@ pub(crate) fn write_levels(path: &str, name: &str, fields: &str) -> Result<(), S
     std::fs::write(Path::new(&path_beside(path)), described.bytes).map_err(|e| e.to_string())
 }
 
-/// `(table, name, levels) -> table`: the table of the file `name` with the text columns of
-/// `given` as factors of their levels. A column that lacks, one that holds no text, and a
+/// `(table, name, levels) -> table`: the table of the file `name` with the columns of
+/// `given`, texts or factors, as factors of their levels, by the text of each cell. A
+/// column that lacks, one that holds no text, and a
 /// cell that is none of the levels are refused.
 pub(crate) fn with_levels(table: &Table, name: &str, given: &[Levels]) -> Result<Table, String> {
     let mut texts = (given.iter()).flat_map(|of| of.levels.iter().chain([&of.column]));
@@ -80,13 +82,21 @@ pub(crate) fn with_levels(table: &Table, name: &str, given: &[Levels]) -> Result
                 "{file} has no column {column}, for which levels were given."
             ));
         };
-        let OwnedColumn::Character(texts) = &columns[i] else {
-            let held = columns[i].kind().base_type();
-            return Err(format!(
-                "The column {column} of {file} must hold text to have levels, not {held}."
-            ));
+        let made = match &columns[i] {
+            OwnedColumn::Character(texts) => factor(texts.iter(), of, &file)?,
+            OwnedColumn::Factor(f) => {
+                let level = |code: &i32| f.levels().get((*code as usize).wrapping_sub(1));
+                let texts = f.codes().iter().map(|code| level(code).map(|l| &**l));
+                factor(texts, of, &file)?
+            }
+            other => {
+                let held = other.kind().base_type();
+                return Err(format!(
+                    "The column {column} of {file} must hold text to have levels, not {held}."
+                ));
+            }
         };
-        columns[i] = OwnedColumn::Factor(factor(texts, of, &file)?);
+        columns[i] = OwnedColumn::Factor(made);
     }
     let mut meta = TableMetadata::builder(columns.len());
     for (i, c) in columns.iter().enumerate() {
@@ -100,7 +110,11 @@ pub(crate) fn with_levels(table: &Table, name: &str, given: &[Levels]) -> Result
 
 /// The factor of the cells `texts` by the levels `of`, or the message of a cell that is none
 /// of them.
-fn factor(texts: &TextColumn, of: &Levels, file: &str) -> Result<FactorColumn, String> {
+fn factor<'a>(
+    texts: impl Iterator<Item = Option<&'a str>>,
+    of: &Levels,
+    file: &str,
+) -> Result<FactorColumn, String> {
     let column = R8Syntax.name(of.column);
     let mut code = HashMap::with_capacity(of.levels.len());
     for (k, level) in of.levels.iter().enumerate() {
@@ -111,7 +125,7 @@ fn factor(texts: &TextColumn, of: &Levels, file: &str) -> Result<FactorColumn, S
             ));
         }
     }
-    let codes: Result<Vec<i32>, &str> = (texts.iter())
+    let codes: Result<Vec<i32>, &str> = texts
         .map(|text| text.map_or(Ok(i32::MIN), |t| code.get(t).copied().ok_or(t)))
         .collect();
     let codes = codes.map_err(|text| {

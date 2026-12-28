@@ -18,8 +18,8 @@ use rtemis_r8_io::arguments::{
 use rtemis_r8_io::memory::{Layout, MemoryRefused, ReadMemory, Source};
 use rtemis_r8_io::{
     Categoricals, ColumnSpec, ColumnsRead, Condition, Csv, Encoding, Header, KeptRows, Kind,
-    Limits, NotKept, NotLoaded, Placed, ReadError, ReadOptions, Replacement, Scalar, StatedForm,
-    TextForm, Zone, decode, load_bytes, number_text, read_stored, text_form,
+    Limits, NotKept, NotLoaded, NotRead, Placed, ReadError, ReadOptions, Replacement, Scalar,
+    StatedForm, TextForm, Zone, decode, load_bytes, number_text, read_stored, text_form,
 };
 
 use super::declared::Declaring;
@@ -519,17 +519,29 @@ fn read_delimited(
         ));
         let rows = csv.rows_bound();
         let settings = settings_of(&memory_limit);
-        let kept = match &rule {
-            None => None,
+        // The columns of the condition alone stand after those that the call names.
+        let taken = columns.map_or(specs.len(), |c| c.len());
+        let (kept, read) = match &rule {
+            None => {
+                // The columns' need, from the bound of the rows, before they are built.
+                let columns_need = csv.need(&specs, held_bytes);
+                if let Err(r) = memory.admit(&columns_need, rows, specs.len() as u64) {
+                    return Ok(memory_refusal(&r));
+                }
+                (None, csv.read(&specs, &options))
+            }
             Some(rule) => {
                 let condition = Condition {
                     rule,
                     settings: &settings,
                     label,
                 };
-                let kept = csv.rows_where(&specs, &options, condition, held_bytes, &mut memory);
-                match kept {
-                    Ok(kept) => Some(kept),
+                let read =
+                    csv.read_filtered(&specs, taken, &options, condition, held_bytes, &mut memory);
+                match read {
+                    Ok((kept, Ok(read))) => (Some(kept), Ok(read)),
+                    Ok((kept, Err(NotRead::Cells(e)))) => (Some(kept), Err(e)),
+                    Ok((_, Err(NotRead::Memory(r)))) => return Ok(memory_refusal(&r)),
                     Err(e) => {
                         let form = Some(form);
                         return not_kept(e, &header, &specs, label, &mut memory, rows, form);
@@ -537,21 +549,10 @@ fn read_delimited(
                 }
             }
         };
-        // The columns of the condition alone stand after those that the call names.
-        let taken: Vec<usize> = (0..columns.map_or(specs.len(), |c| c.len())).collect();
-        specs.truncate(taken.len());
-        let (csv, header) = match header.is_chosen() {
-            true => (csv.only(&taken), header.only(&taken)),
-            false => (csv, header),
-        };
-        // The columns' need, from the bound of the rows, before they are built.
-        let columns_need = csv.need(&specs, held_bytes);
-        if let Err(r) = memory.admit(&columns_need, rows, specs.len() as u64) {
-            return Ok(memory_refusal(&r));
-        }
-        let read = match &kept {
-            Some(kept) => csv.read_kept(&specs, &options, kept),
-            None => csv.read(&specs, &options),
+        specs.truncate(taken);
+        let header = match header.is_chosen() {
+            true => header.only(&(0..taken).collect::<Vec<_>>()),
+            false => header,
         };
         // The text is freed before R's vectors are built.
         drop(csv);
@@ -754,6 +755,7 @@ fn read_to_list(
         let unread = rtemis_r8_io::unread_forms(header, specs, &read);
         inference.extend(unread.iter().map(|f| f.sentence(&s)));
     }
+    inference.extend(rtemis_r8_io::factor_sentences(header, &read.factors, &s));
     // The kinds of the columns whose texts a message states.
     let forms: Vec<Option<&str>> = read
         .columns

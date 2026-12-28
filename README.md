@@ -41,6 +41,8 @@ The R package builds against the `rtemis-r8` of this checkout: its `justfile` se
 
 ```sh
 just rust-check            # workspace: rustfmt, clippy, tests
+just install-shell         # build and install the program r8
+cd editors/vscode && just install   # build and install the extension of VS Code
 cd r && just deps          # the R packages that the build and the tests use
 cd r && just install       # build and install the package
 cd r && just document      # build, regenerate R/extendr-wrappers.R, run roxygen2

@@ -30,9 +30,26 @@ pub struct Decimal<'t> {
     pub exponent: bool,
 }
 
+/// The number of ASCII digits at the start of `t`, read eight at a time.
+fn digits(t: &str) -> usize {
+    const EACH: u64 = u64::from_ne_bytes([1; 8]);
+    let mut n = 0;
+    let (words, rest) = t.as_bytes().as_chunks::<8>();
+    for word in words {
+        // A digit gives 0 to 9, and 0x76 more sets the high bit of a byte from 10 on. The
+        // high bits are kept apart, so that no byte carries into the next.
+        let v = u64::from_le_bytes(*word) ^ (EACH * 0x30);
+        let other = (((v & (EACH * 0x7F)) + EACH * 0x76) | v) & (EACH * 0x80);
+        if other != 0 {
+            return n + other.trailing_zeros() as usize / 8;
+        }
+        n += 8;
+    }
+    n + rest.iter().take_while(|b| b.is_ascii_digit()).count()
+}
+
 /// The parts of the text of a decimal number, `None` for another text.
 pub fn decimal(t: &str) -> Option<Decimal<'_>> {
-    let digits = |t: &str| t.bytes().take_while(u8::is_ascii_digit).count();
     let plus = t.starts_with('+');
     let t = t.strip_prefix(['-', '+']).unwrap_or(t);
     let n = digits(t);
@@ -102,6 +119,17 @@ pub fn double(t: &str, declared: bool) -> Option<f64> {
         return None;
     }
     Some(v)
+}
+
+/// Whether [`double()`] reads `t`. The value of a number of at most 15 whole digits, without
+/// an exponent, a plus, or a zero before them, is not formed: it is finite, and a double
+/// holds a whole one exactly.
+pub fn is_double(t: &str, declared: bool) -> bool {
+    let is_plain = |d: Decimal<'_>| {
+        let has_zero = d.whole.len() > 1 && d.whole.starts_with('0');
+        !d.exponent && !d.plus && !has_zero && d.whole.len() <= 15
+    };
+    decimal(t).is_some_and(is_plain) || double(t, declared).is_some()
 }
 
 /// `TRUE`, `True`, `true`, and their opposites.
@@ -243,4 +271,96 @@ fn clock_part(t: &str) -> Option<(i64, usize)> {
         (days * 86_400 + h * 3600 + m * 60 + s) * 1_000_000 + micros,
         at,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The number of digits at the start of `t`, one byte at a time.
+    fn by_byte(t: &str) -> usize {
+        t.bytes().take_while(u8::is_ascii_digit).count()
+    }
+
+    #[test]
+    fn digits_stop_at_every_other_byte() {
+        for at in 0..20 {
+            for c in (0..=255u8).map(char::from) {
+                let t = format!("{}{c}{}", "7".repeat(at), "0".repeat(20 - at));
+                assert_eq!(digits(&t), by_byte(&t), "{t:?}");
+            }
+            let t = "9".repeat(at);
+            assert_eq!(digits(&t), at);
+        }
+    }
+
+    /// Random numbers of 1 to 24 digits on each side of the point, with zeros before them, a
+    /// sign, and an exponent, read as the double that `str::parse()` gives, bit by bit; one
+    /// changed character is read as the grammar of a decimal number states.
+    #[test]
+    fn random_numbers_read_as_parse_reads_them() {
+        let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut next = |n: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 33) as usize % n
+        };
+        let mut read = 0;
+        for _ in 0..200_000 {
+            let mut t = String::from(["", "", "-", "+"][next(4)]);
+            t.push_str(&"0".repeat([0, 0, 1, 9][next(4)]));
+            let mut add = |t: &mut String, most: usize| {
+                for _ in 0..next(most) {
+                    t.push(char::from(b'0' + next(10) as u8));
+                }
+            };
+            add(&mut t, 25);
+            let has_point = t.len() % 3 != 0;
+            if has_point {
+                t.push('.');
+                add(&mut t, 25);
+            }
+            if t.len() % 5 == 0 {
+                t.push_str(["e", "E-", "e+"][next(3)]);
+                t.push_str(&next(340).to_string());
+            }
+            if next(8) == 0 && !t.is_empty() {
+                let at = next(t.len());
+                let other = ["x", "/", ":", ".", " ", "e", "é", "-", ""][next(9)];
+                t.replace_range(at..=at, other);
+            }
+
+            let parts = decimal(&t);
+            let unsigned = t.strip_prefix(['-', '+']).unwrap_or(&t);
+            let whole = &unsigned[..by_byte(unsigned)];
+            if let Some(d) = &parts {
+                assert_eq!(d.whole, whole, "{t:?}");
+                if d.point {
+                    let after = &unsigned[whole.len() + 1..];
+                    assert_eq!(d.fraction, &after[..by_byte(after)], "{t:?}");
+                }
+            }
+            // `str::parse()` also reads the names of the infinite values and of `NaN`, which
+            // no text here holds.
+            let parsed = t.parse::<f64>().ok();
+            assert_eq!(parts.is_some(), parsed.is_some(), "{t:?}");
+            if let Some(v) = double(&t, true) {
+                assert_eq!(Some(v.to_bits()), parsed.map(f64::to_bits), "{t:?}");
+                read += 1;
+            } else if let Some(v) = parsed {
+                // Refused: an infinite value, or a whole number that no double holds.
+                let digits = whole.trim_start_matches('0');
+                assert!(
+                    v.is_infinite() || format!("{:.0}", v.abs()) != digits,
+                    "{t:?}"
+                );
+            }
+            for declared in [false, true] {
+                let is_read = double(&t, declared).is_some();
+                assert_eq!(is_double(&t, declared), is_read, "{t:?}");
+            }
+        }
+        assert!(read > 100_000, "{read}");
+    }
 }

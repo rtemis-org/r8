@@ -129,6 +129,13 @@
             "parse"
           ],
           "skips": {}
+        },
+        "rtemis-r8-types": {
+          "path": "rust/crates/rtemis-r8/src/ir/type_text.rs",
+          "runs": [
+            "type_text"
+          ],
+          "skips": {}
         }
       }
     },

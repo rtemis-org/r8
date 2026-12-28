@@ -1907,7 +1907,7 @@ mod tests {
         );
         assert_eq!(
             text(file(None, owned(&["s1.bai"]))),
-            "`secondary_files` must hold endings of file names, not \"s1.bai\"; \".bai\" stands for `s1.bam.bai` beside `s1.bam`, and \"^.dict\", whose `^` removes the ending `.fa`, for `genome.dict` beside `genome.fa`."
+            "`secondary_files` must hold endings of file names, not \"s1.bai\"; write \".bai\" for `s1.bam.bai` beside `s1.bam`, and \"^.dict\" for `genome.dict` beside `genome.fa`, where `^` drops the ending `.fa`."
         );
         assert_eq!(
             text(file(None, owned(&[".bai", ".bai"]))),

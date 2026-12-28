@@ -99,7 +99,7 @@ impl FileFault {
                 text(given)
             ),
             FileFault::Ending { given } => format!(
-                "`secondary_files` must hold endings of file names, not {}; {} stands for `s1.bam.bai` beside `s1.bam`, and {}, whose `^` removes the ending `.fa`, for `genome.dict` beside `genome.fa`",
+                "`secondary_files` must hold endings of file names, not {}; write {} for `s1.bam.bai` beside `s1.bam`, and {} for `genome.dict` beside `genome.fa`, where `^` drops the ending `.fa`",
                 text(given),
                 text(".bai"),
                 text("^.dict")
