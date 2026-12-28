@@ -86,6 +86,34 @@ test_that("each function that names columns refuses a bare name", {
   )
 })
 
+test_that("the call of a dry run and of an explanation refuses as the call itself", {
+  x <- labs()
+  # `time` is also a function of R, whose value the parameter refuses.
+  expect_identical(
+    refused(r8dry_run(r8select(x, time))),
+    refused(r8select(x, time))
+  )
+  expect_identical(
+    refused(r8dry_run(r8unpivot(x, time))),
+    refused(r8unpivot(x, time))
+  )
+  expect_identical(
+    refused(r8dry_run(r8rename(x, time, "z"))),
+    refused(r8rename(x, time, "z"))
+  )
+  each_median <- calc(median(each()))
+  expect_identical(
+    refused(r8explain(r8map(x, each_median, by = time))),
+    refused(r8map(x, each_median, by = time))
+  )
+  expect_identical(
+    refused(r8explain(r8join(x, x, by = c(time, crp)))),
+    refused(r8join(x, x, by = c(time, crp)))
+  )
+  dry <- function(t) r8dry_run(r8drop(t, time))
+  expect_identical(refused(dry(x)), refused(r8drop(x, time)))
+})
+
 test_that("the values of a column give its name, and no positions", {
   x <- labs()
   expect_identical(
