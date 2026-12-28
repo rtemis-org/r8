@@ -261,9 +261,7 @@ impl FileCells for Text<'_, '_> {
         kept: Option<&RowsKept>,
     ) -> Result<ColumnsRead, NotRead> {
         let csv = self.csv.only(columns);
-        let (rows, count) = (csv.rows_bound(), specs.len() as u64);
-        memory
-            .admit(&csv.need(specs, self.held), rows, count)
+        csv.admit(specs, self.held, memory)
             .map_err(NotRead::Memory)?;
         csv.read_rows(specs, options, kept).map_err(NotRead::Cells)
     }

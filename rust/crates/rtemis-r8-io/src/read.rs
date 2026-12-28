@@ -19,7 +19,7 @@ use rtemis_r8::zone;
 use crate::csv::{Cell, Csv, Malformed};
 use crate::factors::{FactorNote, StatedLevels};
 use crate::kept::RowsKept;
-use crate::memory::{self as need, Layout};
+use crate::memory::{self as need, Layout, MemoryRefused, ReadMemory};
 use crate::smart::{self, Decider, Places};
 use crate::stored::Stored;
 use crate::text::{self, Side};
@@ -425,6 +425,37 @@ impl ColumnSpec {
     pub fn infer_texts(mut self, infer_texts: bool) -> Self {
         self.infer_texts = infer_texts;
         self
+    }
+
+    /// Whether a read of the column can build the texts of its cells.
+    fn holds_text(&self) -> bool {
+        self.keep_text
+            || matches!(
+                self.kind,
+                Kind::Text | Kind::FactorOpen { .. } | Kind::Infer | Kind::Smart
+            )
+    }
+
+    /// Whether the cell `t` leaves a column whose kind the read infers without texts: it is
+    /// missing, or a number that inference reads. A quoted cell that is missing can make a
+    /// column text.
+    fn stays_number(&self, t: &str, quoted: bool) -> bool {
+        let is_missing = || {
+            self.missing
+                .iter()
+                .chain(&self.missing_here)
+                .any(|m| m == t)
+        };
+        text::is_double(text::trim(t), false) || (!quoted && is_missing())
+    }
+
+    /// The bytes of the longest text that the cell `t` gives: its own, or one of `recode`.
+    fn longest_text(&self, t: &str) -> u64 {
+        let recoded = self.recode.iter().filter_map(|(from, v)| match v {
+            Scalar::Text(v) if from == t => Some(v.len()),
+            _ => None,
+        });
+        recoded.fold(t.len(), usize::max) as u64
     }
 
     /// Whether the column takes the levels that a file states: its type is inferred, or an
@@ -2875,14 +2906,7 @@ impl Csv<'_> {
     /// an inferred one at the widest ([`crate::memory::row_bytes()`]); and the
     /// texts of the cells, at most the text.
     pub fn need(&self, specs: &[ColumnSpec], held: u64) -> Need {
-        let holds_text = |s: &ColumnSpec| {
-            s.keep_text
-                || matches!(
-                    s.kind,
-                    Kind::Text | Kind::FactorOpen { .. } | Kind::Infer | Kind::Smart
-                )
-        };
-        let texts = if specs.iter().any(holds_text) {
+        let texts = if specs.iter().any(ColumnSpec::holds_text) {
             self.text_len()
         } else {
             0
@@ -2891,6 +2915,69 @@ impl Csv<'_> {
             .part(need::TEXT, held)
             .part(need::COLUMNS, need::columns_bytes(specs, self.rows_bound()))
             .part(need::TEXTS, texts)
+    }
+
+    /// Admits [`Csv::need()`] to `memory`. Where the limit refuses it for the texts of the
+    /// cells alone, one pass over the cells bounds those texts by column, at most the text
+    /// of the file, and the need with that bound decides.
+    pub fn admit(
+        &self,
+        specs: &[ColumnSpec],
+        held: u64,
+        memory: &mut ReadMemory,
+    ) -> Result<(), Box<MemoryRefused>> {
+        let (rows, columns) = (self.rows_bound(), specs.len() as u64);
+        let most = self.need(specs, held);
+        let Err(refused) = memory.admit(&most, rows, columns) else {
+            return Ok(());
+        };
+        let without = Need::default()
+            .part(need::TEXT, held)
+            .part(need::COLUMNS, need::columns_bytes(specs, rows));
+        // No bound of the texts admits a read whose other parts are refused.
+        let mut trial = memory.clone();
+        if most.total() == without.total() || trial.admit(&without, rows, columns).is_err() {
+            return Err(refused);
+        }
+        let texts = self.texts_bound(specs).min(self.text_len());
+        memory.admit(&without.part(need::TEXTS, texts), rows, columns)
+    }
+
+    /// A bound of the memory of the texts that a read of the cells as the columns of
+    /// `specs` builds. A column whose kind the read infers builds none where each cell is a
+    /// number or missing, and otherwise one text for each cell, as a declared column of
+    /// text does. The bytes of a column of text double as they grow, and a growth holds the
+    /// earlier ones, so the bound is twice the bytes, and the bytes of the longest column.
+    fn texts_bound(&self, specs: &[ColumnSpec]) -> u64 {
+        let mut bytes = vec![0u64; specs.len()];
+        let mut builds: Vec<bool> = specs
+            .iter()
+            .map(|s| s.holds_text() && (s.kind != Kind::Infer || s.keep_text))
+            .collect();
+        let mut rows = self.rows();
+        let mut cells = Vec::with_capacity(self.width());
+        // A read ends at the line at which this pass ends.
+        while let Ok(true) = rows.next(&mut cells) {
+            progress::tick();
+            if cells.len() != self.width() {
+                continue;
+            }
+            for (k, (spec, cell)) in specs.iter().zip(self.taken(&cells)).enumerate() {
+                let t = cell.text();
+                bytes[k] += spec.longest_text(&t);
+                if !builds[k] && spec.kind == Kind::Infer {
+                    builds[k] = !spec.stays_number(&t, cell.quoted);
+                }
+            }
+        }
+        let built = || {
+            bytes
+                .iter()
+                .zip(&builds)
+                .filter_map(|(n, is)| is.then_some(*n))
+        };
+        let longest = built().max().unwrap_or(0);
+        built().fold(longest, |t, n| t.saturating_add(n.saturating_mul(2)))
     }
 
     /// The cells, as the columns of `specs`, one for each name of the header, with
