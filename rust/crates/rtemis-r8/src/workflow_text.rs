@@ -321,26 +321,33 @@ fn output_call(o: &Output) -> CallExpr {
 }
 
 /// `reads |> program("p") |> program("q", result = ...)`, or, where the host
-/// has no such pipe, `program("q", stdin = program("p", stdin = reads), ...)`.
+/// has no such pipe, `program("q", stdin = program("p", stdin = reads), ...)`. Each call holds
+/// every argument, so that the text is code to run.
 pub(crate) fn program_text(program: &ProgramStep, s: &dyn Syntax) -> String {
     let pipes = s.pipes_programs();
     let mut before = program.stdin.as_ref().map(|p| source(&path_text(p, s)));
     let mut parts: Vec<String> = Vec::new();
     if pipes {
-        parts.extend(before.take().map(|p| s.call_line(&p)));
+        parts.extend(before.take().map(|p| s.call(&p)));
     }
     for (i, c) in program.commands.iter().enumerate() {
         let last = i + 1 == program.commands.len();
         let result = last.then_some(&program.result);
         let call = command(c, before.take(), result, s);
         if pipes {
-            parts.push(s.call_line(&call));
+            parts.push(s.call(&call));
         } else {
             before = Some(call);
         }
     }
-    parts.extend(before.map(|call| s.call_line(&call)));
+    parts.extend(before.map(|call| s.call(&call)));
     parts.join(" |> ")
+}
+
+/// `(command, syntax) -> line`: the call of `program()` that starts `c`, without what it reads
+/// as its standard input and what its step gives. It holds every argument.
+pub(crate) fn command_line(c: &Command, s: &dyn Syntax) -> String {
+    s.call(&command(c, None, None, s))
 }
 
 /// The call of `program()` that starts `c`, which reads `stdin`, with the

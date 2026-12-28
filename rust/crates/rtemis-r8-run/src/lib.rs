@@ -14,10 +14,13 @@
 //! run's record that the system states, and [`process_state()`] whether the process of a
 //! record still runs.
 //!
-//! The crate starts processes, makes those folders, and decides nothing else. Which
-//! programs a step calls, whether they may start, and what a record holds of them, its
-//! caller decides. A failure is typed, with its facts and without words.
+//! [`ConsentStore`] keeps the programs that the user has allowed at each place.
+//!
+//! The crate starts processes, makes those folders, keeps those answers, and decides nothing
+//! else. Which programs a step calls, whether they may start, and what a record holds of
+//! them, its caller decides. A failure is typed, with its facts and without words.
 
+mod consent;
 mod environment;
 mod find;
 mod folder;
@@ -36,6 +39,7 @@ mod signals;
 mod system;
 mod values;
 
+pub use consent::ConsentStore;
 pub use environment::{Environment, UnsetVariable, is_language, is_library_path};
 pub use find::{NotFound, find};
 pub use folder::{RunFolder, StepFolder, pointer};
