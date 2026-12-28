@@ -446,7 +446,7 @@ impl ColumnSpec {
                 .chain(&self.missing_here)
                 .any(|m| m == t)
         };
-        text::double(text::trim(t), false).is_some() || (!quoted && is_missing())
+        text::is_double(text::trim(t), false) || (!quoted && is_missing())
     }
 
     /// The bytes of the longest text that the cell `t` gives: its own, or one of `recode`.
@@ -2965,7 +2965,9 @@ impl Csv<'_> {
             for (k, (spec, cell)) in specs.iter().zip(self.taken(&cells)).enumerate() {
                 let t = cell.text();
                 bytes[k] += spec.longest_text(&t);
-                builds[k] = builds[k] || (spec.holds_text() && !spec.stays_number(&t, cell.quoted));
+                if !builds[k] && spec.kind == Kind::Infer {
+                    builds[k] = !spec.stays_number(&t, cell.quoted);
+                }
             }
         }
         let built = || {
