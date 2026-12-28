@@ -6,7 +6,7 @@ use std::path::Path;
 use super::{Condition, Diagnostic, Kind, Severity, StateKind, Suggestion};
 use crate::consent::time_taken;
 use crate::ir::FieldPath;
-use crate::problem::Syntax;
+use crate::problem::{Syntax, and_list};
 use crate::progress::clock;
 use crate::rules::ComputedError;
 use crate::text::escape_controls;
@@ -299,13 +299,20 @@ impl Condition for StepError<'_> {
 }
 
 /// How a step ended whose workflow goes on.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum StepEnd<'a> {
     /// Its programs ran for these seconds; `None` for a step that gives the value of an
     /// earlier one, which starts no program.
     Completed(Option<f64>),
     /// Its results are those of the run of this name.
     Reused(&'a str),
+    /// The user kept its results, although its programs have changed since.
+    Kept {
+        /// The name of the run that gave them.
+        run: &'a str,
+        /// The names of the programs that have changed.
+        programs: Vec<&'a str>,
+    },
     /// Its condition does not hold.
     Skipped,
 }
@@ -318,12 +325,37 @@ pub fn step_ended(step: &str, end: StepEnd<'_>, number: usize, steps: usize) -> 
         StepEnd::Completed(Some(seconds)) => format!("completed in {}", time_taken(seconds)),
         StepEnd::Completed(None) => "completed".into(),
         StepEnd::Reused(run) => {
-            format!("r8 used the result of run `{}` again", escape_controls(run))
+            let run = escape_controls(run);
+            format!("not started again, since r8 has its result from the earlier run `{run}`")
+        }
+        StepEnd::Kept { run, programs } => {
+            let its = match programs.len() {
+                1 => "program",
+                _ => "programs",
+            };
+            let names: Vec<_> = programs
+                .iter()
+                .map(|p| format!("`{}`", escape_controls(p)))
+                .collect();
+            let (names, run) = (and_list(&names), escape_controls(run));
+            format!(
+                "not started again, although its {its} {names} changed; its result is from the earlier run `{run}`"
+            )
         }
         StepEnd::Skipped => "skipped, since its condition does not hold".into(),
     };
     let text = format!("{}: {end}.", step_text(step, number, steps));
     told("step_ended", text)
+}
+
+/// `(step, reason, number, steps) -> message`: why a step starts its programs although
+/// an earlier run had completed it:
+///
+/// ``Step 1 of 3, `sorted`: runs again, since its input `reads.bam` changed.``
+pub fn step_rerun(step: &str, reason: &str, number: usize, steps: usize) -> Diagnostic {
+    let step = step_text(step, number, steps);
+    let text = format!("{step}: runs again, since {reason}.");
+    told("step_rerun", text)
 }
 
 /// `(step, number, steps, seconds) -> line`: the line of a step that runs for `seconds`:
@@ -449,7 +481,14 @@ mod tests {
             (StepEnd::Completed(None), "completed"),
             (
                 StepEnd::Reused("r-1"),
-                "r8 used the result of run `r-1` again",
+                "not started again, since r8 has its result from the earlier run `r-1`",
+            ),
+            (
+                StepEnd::Kept {
+                    run: "r-1",
+                    programs: vec!["bwa", "samtools"],
+                },
+                "not started again, although its programs `bwa` and `samtools` changed; its result is from the earlier run `r-1`",
             ),
             (
                 StepEnd::Skipped,
@@ -458,6 +497,10 @@ mod tests {
         ] {
             assert_eq!(text(end), says(words));
         }
+        assert_eq!(
+            step_rerun("sorted", "its input `a` changed", 1, 3).headline,
+            says("runs again, since its input `a` changed")
+        );
         assert_eq!(
             step_running_text("sorted", 1, 3, 12.0),
             "Step 1 of 3, `sorted`: running (0:12 elapsed)"

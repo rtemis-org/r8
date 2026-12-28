@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use rtemis_r8::consent::OnCodeChange;
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::{Diagnostic, Severity};
 use rtemis_r8::problem::{Syntax, and_list};
@@ -46,6 +47,13 @@ pub trait Sink {
         None
     }
 
+    /// `text -> answer`: shows `text`, the programs that have changed since they gave results
+    /// that r8 keeps, and asks the user whether their steps run again.
+    fn ask_change(&mut self, text: &str) -> ChangeAnswer {
+        let _ = text;
+        ChangeAnswer::NoTerminal
+    }
+
     /// The statements that follow are those of `text`, which the file at the absolute path
     /// `path` holds without a byte-order mark. They are until [`crate::Session::run_file`]
     /// returns, also where one of them fails; a sink that takes other statements afterwards
@@ -64,6 +72,17 @@ pub trait Sink {
     fn ended(&mut self, session: &Session, at: SourceSpan) {
         let _ = (session, at);
     }
+}
+
+/// What a host gives for the question about changed programs ([`Sink::ask_change()`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChangeAnswer {
+    /// The user's answer.
+    Given(OnCodeChange),
+    /// The user ended the question without one.
+    Ended,
+    /// No terminal can answer, and nothing is shown.
+    NoTerminal,
 }
 
 /// One output of a session.

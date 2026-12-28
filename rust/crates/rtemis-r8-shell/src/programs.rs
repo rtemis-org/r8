@@ -8,8 +8,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rtemis_r8::consent::{ConsentRecord, ConsentRequest, ProgramsNotAllowed, answer_not_kept};
+use rtemis_r8::consent::{
+    ConsentRecord, ConsentRequest, OnCodeChange, ProgramsChanged, ProgramsNotAllowed,
+    answer_not_kept, change_not_answered,
+};
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
+use rtemis_r8::name::QualifiedName;
 use rtemis_r8::value::workflow_run::{ConsentSource, Moment, RunConsent};
 use rtemis_r8_lang::{SourceSpan, StatementKind, Value, ValueKind, parse, shown, statements};
 use rtemis_r8_run::{ConsentStore, WorkflowCall, requested};
@@ -18,7 +22,7 @@ use crate::records::nothing_ran;
 use crate::script::quoted;
 use crate::session::SYNTAX;
 use crate::workflow::DeclaredWorkflow;
-use crate::{Session, Sink, message_text};
+use crate::{ChangeAnswer, Session, Sink, message_text};
 
 /// The variable that names the folder of every run.
 const RUNS: &str = "R8_RUNS_DIR";
@@ -31,6 +35,11 @@ pub struct ProgramOptions {
     pub allows_all: bool,
     /// The folder of the runs, in place of the one that `R8_RUNS_DIR` names.
     pub runs: Option<PathBuf>,
+    /// Whether each step of a workflow runs again, also where an earlier run has its result.
+    pub rerun_all: bool,
+    /// The answer about programs that have changed since their kept results; without it, each
+    /// run asks.
+    pub on_code_change: Option<OnCodeChange>,
     /// The user's answers; without them, each session asks.
     pub store: Option<ConsentStore>,
     /// What runs the statements, which the refusal of a run without a terminal names.
@@ -187,6 +196,51 @@ impl Session {
             true => consent(ConsentSource::Answer, time),
             false => consent(ConsentSource::KeptAnswer, time),
         }
+    }
+
+    /// `(request, workflow, sink) -> answer`: what a run does for the steps whose programs have
+    /// changed since their kept results: the option, or the answer to the question that `sink`
+    /// asks; `None` for a request that names no changed program.
+    pub(crate) fn on_code_change(
+        &self,
+        request: &ConsentRequest,
+        workflow: &QualifiedName,
+        sink: &mut dyn Sink,
+    ) -> Result<Option<OnCodeChange>, Box<Diagnostic>> {
+        let options = &self.programs.options;
+        if request.changed.is_empty() {
+            return Ok(None);
+        }
+        if options.on_code_change.is_some() {
+            return Ok(options.on_code_change);
+        }
+        match sink.ask_change(&request.changed_text(SYNTAX)) {
+            ChangeAnswer::Given(answer) => Ok(Some(answer)),
+            ChangeAnswer::Ended => Err(Box::new(change_not_answered(workflow, SYNTAX))),
+            ChangeAnswer::NoTerminal => Err(Box::new(self.change_refused(request))),
+        }
+    }
+
+    /// The refusal of a request whose changed programs no terminal can ask about.
+    fn change_refused(&self, request: &ConsentRequest) -> Diagnostic {
+        let mut error = Diagnostic::condition(&ProgramsChanged { request }, SYNTAX);
+        let [rerun, keep] = OnCodeChange::ALL.map(|a| format!("--on-code-change={}", a.name()));
+        let hint = match &self.programs.options.caller {
+            ProgramCaller::Script(file) => {
+                let file = quoted(file);
+                format!(
+                    "run the steps again with `r8 {rerun} {file}`, or keep their results for this run with `r8 {keep} {file}`"
+                )
+            }
+            ProgramCaller::Input => format!(
+                "run the steps again with the option `{rerun}`, or keep their results for this run with `{keep}`"
+            ),
+            ProgramCaller::Prompt => {
+                "write `:rerun-all` before the statement, which runs each step again".to_string()
+            }
+        };
+        error.suggestions.push(Suggestion::words(hint));
+        error
     }
 
     /// The script, or the working folder where the statements are those of no file. A pipe that

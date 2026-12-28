@@ -31,7 +31,7 @@ use crate::interrupt::{Ended, guarded, listen, or_else, within_terminal};
 use crate::menu::Completions;
 use crate::question::ask;
 use crate::system::System;
-use crate::{Terminal, fault_text, print_line, print_message, run};
+use crate::{Terminal, fault_text, print_line, print_message, told};
 
 /// What stands before the first line of a statement.
 const FIRST: &str = "r8> ";
@@ -42,13 +42,14 @@ const SHELL: &str = "shell> ";
 /// What stands before a question for help.
 const HELP: &str = "help> ";
 /// The commands of the prompt, each with what it does.
-const COMMANDS: [(&str, &str); 11] = [
+const COMMANDS: [(&str, &str); 12] = [
     (":help", "explains the functions"),
     (":values", "lists the names and their values"),
     (":view", "shows a table in a tab of VS Code"),
     (":log", "lists the statements that ran"),
     (":save", "writes the statements to a file"),
     (":run", "runs the statements of a file"),
+    (":rerun-all", "runs a workflow's steps again"),
     (":hash", "records a file, to tell when it changes"),
     (":title", "gives the session a title"),
     (":reset", "removes every value and starts over"),
@@ -484,7 +485,11 @@ fn answer(session: &mut Session, system: &mut System, channel: &mut Channel, tex
                 channel,
                 text,
             };
-            if let Err(failure) = within_terminal(|| run(session, text, &mut sink)) {
+            let ran = within_terminal(|| match command {
+                Some(Command::RerunAll(_)) => told(session.rerun_all(text, &mut sink)),
+                _ => told(session.run(text, &mut sink)),
+            });
+            if let Err(failure) = ran {
                 channel.failed(text, &failure);
             }
             // A block `metadata` in the text can state another one.
@@ -528,12 +533,14 @@ fn view(session: &Session, channel: &mut Channel, text: &str) {
     }
 }
 
-/// `":view labs" -> 6`: where the table stands in a command that shows one.
-fn start_of_view(text: &str) -> Option<usize> {
-    let Some(Command::View(_)) = Command::of(text) else {
-        return None;
+/// `":view labs" -> 6`: where the text of r8 stands in a command that takes one.
+fn start_of_code(text: &str) -> Option<usize> {
+    let name = match Command::of(text)? {
+        Command::View(_) => ":view",
+        Command::RerunAll(_) => ":rerun-all",
+        _ => return None,
     };
-    let after = text.find(":view")? + ":view".len();
+    let after = text.find(name)? + name.len();
     let space = text[after..].chars().next()?.len_utf8();
     Some(after + space)
 }
@@ -546,6 +553,10 @@ fn question(topic: &str) -> String {
 /// Whether `text` is a command of the prompt, or statements that no further line
 /// continues.
 fn is_whole(text: &str) -> bool {
+    let text = match Command::of(text) {
+        Some(Command::RerunAll(statement)) => statement,
+        _ => text,
+    };
     is_command(text)
         || or_else(true, || {
             !rtemis_r8_lang::parse(text).is_err_and(|e| e.is_incomplete())
@@ -646,7 +657,7 @@ fn suggestions(session: &Session, text: &str, cursor: usize) -> Vec<Suggestion> 
             let of = COMMANDS.into_iter().filter(|(c, _)| c.starts_with(typed));
             return of.map(command).collect();
         }
-        let from = start_of_view(text).filter(|from| *from <= cursor);
+        let from = start_of_code(text).filter(|from| *from <= cursor);
         let from = from.unwrap_or_default();
         let suggestion = |c: rtemis_r8_shell::Completion| Suggestion {
             // The menu removes the closing quote after the cursor.
@@ -893,7 +904,7 @@ impl Highlighter for Colors {
             _ if self.1.reads() == Reads::Shell => vec![(Highlight::Plain, text)],
             _ if self.1.reads() == Reads::Help => vec![(Highlight::Word, text)],
             command if command.starts_with(';') => vec![(Highlight::Plain, text)],
-            _ if let Some(from) = start_of_view(text) => {
+            _ if let Some(from) = start_of_code(text) => {
                 let (command, table) = text.split_at(from);
                 let mut parts = vec![(Highlight::Word, command)];
                 parts.extend(or_else(vec![(Highlight::Plain, table)], || {
@@ -1130,6 +1141,7 @@ mod tests {
                 ":log",
                 ":save",
                 ":run",
+                ":rerun-all",
                 ":hash",
                 ":title",
                 ":reset",

@@ -26,8 +26,8 @@ use rtemis_r8::progress;
 use rtemis_r8::table::owned::{PageOptions, Settings};
 use rtemis_r8_lang::{SourceSpan, parse};
 use rtemis_r8_shell::{
-    Arrangement, Entry, Failure, FunctionHelp, Session, Sink, Table, Transcript, Value,
-    call_fault_text, document, message_text, server::help,
+    Arrangement, ChangeAnswer, Entry, Failure, FunctionHelp, Session, Sink, Table, Transcript,
+    Value, call_fault_text, document, message_text, server::help,
 };
 use serde_json::{Value as Json, json};
 
@@ -446,6 +446,10 @@ impl Sink for Told<'_> {
         self.terminal.ask(text)
     }
 
+    fn ask_change(&mut self, text: &str) -> ChangeAnswer {
+        self.terminal.ask_change(text)
+    }
+
     fn ended(&mut self, session: &Session, at: SourceSpan) {
         self.channel.gave(session, self.text, at);
     }
@@ -490,6 +494,10 @@ impl Sink for Ran<'_> {
 
     fn ask(&mut self, text: &str) -> Option<bool> {
         self.terminal.ask(text)
+    }
+
+    fn ask_change(&mut self, text: &str) -> ChangeAnswer {
+        self.terminal.ask_change(text)
     }
 
     fn script(&mut self, path: &Path, text: &str) {

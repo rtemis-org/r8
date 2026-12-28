@@ -317,6 +317,9 @@ impl OnCodeChange {
     pub const QUESTION: &str =
         "Run the steps again, or keep their results for this run? `rerun` or `keep`: ";
 
+    /// The message about an answer that is neither.
+    pub const NEITHER: &str = "The answer must be `rerun` or `keep`.";
+
     /// The word of the answer, which the question and an option of a host take.
     pub fn name(self) -> &'static str {
         match self {
@@ -356,6 +359,18 @@ pub fn programs_declined(workflow: &QualifiedName, s: &dyn Syntax) -> Diagnostic
     );
     error.suggestions = vec![Suggestion::words(format!(
         "to run {name}, call it again and answer yes"
+    ))];
+    error
+}
+
+/// `workflow -> error`: the user gave no answer to the question about the changed programs of
+/// `workflow` ([`OnCodeChange::QUESTION`]).
+pub fn change_not_answered(workflow: &QualifiedName, s: &dyn Syntax) -> Diagnostic {
+    let name = s.name(workflow.name.as_str());
+    let text = format!("You chose neither `rerun` nor `keep`, so r8 did not start {name}.");
+    let mut error = Diagnostic::new("programs_changed", Kind::Operation, Severity::Error, text);
+    error.suggestions = vec![Suggestion::words(format!(
+        "to run {name}, call it again, and answer `rerun` or `keep` when r8 asks"
     ))];
     error
 }
@@ -470,7 +485,7 @@ impl Condition for ProgramsNotAllowed<'_> {
     }
     fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
         vec![Suggestion::words(
-            "run it once in a terminal, where r8 asks whether it may start them",
+            "run this code once in a terminal, where r8 asks whether it may start them",
         )]
     }
 }
@@ -512,7 +527,7 @@ impl Condition for ProgramsChanged<'_> {
     }
     fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
         vec![Suggestion::words(
-            "run it once in a terminal, where r8 asks whether to run the steps again or to keep their results",
+            "run this code once in a terminal, where r8 asks whether to run the steps again or to keep their results",
         )]
     }
 }

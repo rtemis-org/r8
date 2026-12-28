@@ -21,6 +21,7 @@ use std::fmt::Display;
 use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
 
+use rtemis_r8::consent::OnCodeChange;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::layout::display_width;
 use rtemis_r8::message::cut_text;
@@ -32,8 +33,8 @@ use rtemis_r8_io::UserHashes;
 use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_run::ConsentStore;
 use rtemis_r8_shell::{
-    Failure, ProgramCaller, ProgramOptions, Session, Sink, Value, changed_script, fault_text,
-    message_text, server,
+    ChangeAnswer, Failure, ProgramCaller, ProgramOptions, Session, Sink, Value, changed_script,
+    fault_text, message_text, server,
 };
 use signal_hook::consts::{SIGINT, SIGTERM};
 
@@ -83,6 +84,7 @@ At the prompt:
   :log       lists the statements that ran
   :save      writes them to a file, such as `:save clean.r8`
   :run       runs the statements of a file and takes the names that it binds
+  :rerun-all runs a statement and each step of its workflows again
   :hash      records a file, to tell when it changes, such as `:hash clean.r8`
   :title     gives the session a title, such as `:title Cleaning of the labs`
   :reset     removes every value and starts the session over
@@ -106,11 +108,27 @@ beside FILE. Where r8 makes `r8_runs`, it adds a `.gitignore`, so that git
 leaves the runs out. The name of a run holds the time of its start on your
 clock.
 
+A later run starts only the steps that differ. A step is the same where an
+earlier run in the folder had the same programs, arguments, input files, and
+variables of `env`; r8 then takes its result from that run. r8 does not compare
+the libraries that a program loads, files that no step names, other variables,
+what a program reads from the network, or an output that differs each time, as
+one of random numbers or of several threads. `--rerun-all` starts every step.
+
+Where a program has changed since a step ran, r8 asks once, when the workflow is
+called, whether to run such steps again or to keep their results. Where no
+terminal can answer, the run ends there and the exit code is 2.
+
 Options, in any order before FILE:
   --allow-changed      runs a changed FILE without a question, and says what
                        differs
   --allow-programs     lets the workflows of this run start programs without a
                        question, and keeps no answer
+  --rerun-all          runs each step of a workflow, also where r8 has its result
+  --on-code-change=rerun
+                       runs a step again where its program has changed
+  --on-code-change=keep
+                       keeps the result of such a step for this run
   --runs-dir FOLDER    writes the runs into FOLDER in place of `r8_runs`
   -q, --quiet          starts the prompt without the logo and the versions
   --help               prints this text
@@ -246,6 +264,13 @@ impl Sink for Terminal {
 
     fn ask(&mut self, text: &str) -> Option<bool> {
         question::can_ask().then(|| question::start(text))
+    }
+
+    fn ask_change(&mut self, text: &str) -> ChangeAnswer {
+        match question::can_ask() {
+            true => question::change(text),
+            false => ChangeAnswer::NoTerminal,
+        }
     }
 
     /// Draws the line on the terminal at the standard error, over the one before.
@@ -403,9 +428,14 @@ fn main() -> ExitCode {
     }
     // A signal ends the statement that runs, which removes its unfinished file.
     listen(&[SIGINT, SIGTERM]);
-    status(interrupt::by_signal(guarded(|| {
-        run(&mut session, text, &mut Terminal::default()).is_ok()
-    })))
+    let mut is_open = false;
+    let ended = status(interrupt::by_signal(guarded(|| {
+        let ran = told(session.run(text, &mut Terminal::default()));
+        // A question that no one answered is the run's to settle, by an option.
+        is_open = matches!(&ran, Err(f) if f.error.code == "programs_changed");
+        ran.is_ok()
+    })));
+    if is_open { ExitCode::from(2) } else { ended }
 }
 
 /// What the options before a command or a file state.
@@ -427,6 +457,10 @@ fn options(arguments: &mut Vec<OsString>, is_terminal: bool) -> Option<Options> 
             "-q" | "--quiet" => options.quiet = true,
             "--allow-changed" => options.allows_changed = true,
             "--allow-programs" => options.programs.allows_all = true,
+            "--rerun-all" => options.programs.rerun_all = true,
+            word if let Some(answer) = word.strip_prefix("--on-code-change=") => {
+                options.programs.on_code_change = Some(OnCodeChange::of(answer)?);
+            }
             "--runs-dir" => {
                 let folder = arguments.get(1).filter(|f| !f.is_empty())?;
                 options.programs.runs = Some(std::path::absolute(folder).ok()?);
@@ -441,11 +475,12 @@ fn options(arguments: &mut Vec<OsString>, is_terminal: bool) -> Option<Options> 
         programs,
         ..
     } = &options;
+    let of_run = programs.allows_all || programs.rerun_all || programs.on_code_change.is_some();
     let belongs = match &arguments[..] {
         [file] if !is_word(file) => true,
         // The prompt asks, and the standard input is no script with a record.
-        [] => !allows_changed && !(programs.allows_all && is_terminal),
-        _ => !allows_changed && !programs.allows_all && programs.runs.is_none(),
+        [] => !allows_changed && !(of_run && is_terminal),
+        _ => !allows_changed && !of_run && programs.runs.is_none(),
     };
     belongs.then_some(options)
 }
@@ -486,9 +521,8 @@ fn allowed(file: &std::path::Path, text: &str, allows_changed: bool) -> Result<(
     }
 }
 
-/// Runs `text`, whose outputs `sink` takes, and prints the error that ends it.
-fn run(session: &mut Session, text: &str, sink: &mut dyn Sink) -> Result<(), Box<Failure>> {
-    let ran = session.run(text, sink);
+/// Prints the error that ended a text, and gives `ran` back.
+fn told(ran: Result<(), Box<Failure>>) -> Result<(), Box<Failure>> {
     if let Err(failure) = &ran {
         print_message(message_text(&failure.error));
     }

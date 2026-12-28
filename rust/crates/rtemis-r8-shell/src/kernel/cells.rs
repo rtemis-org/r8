@@ -4,7 +4,9 @@
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::text::notebook_html;
 use rtemis_r8_lang::SourceSpan;
-use rtemis_r8_shell::{Command, Session, Sink, Value, fault_text, message_text, stopped_text};
+use rtemis_r8_shell::{
+    Command, Failure, Session, Sink, Value, fault_text, message_text, stopped_text,
+};
 use serde_json::{Value as Json, json};
 
 use super::charts::Charts;
@@ -116,9 +118,11 @@ impl Cells {
 /// Runs a cell, which holds statements or one command, such as `:values`.
 fn cell(session: &mut Session, code: &str, outputs: &mut Outputs) -> Result<(), Failed> {
     let refused = |message| Failed("command".into(), message);
+    let ran = |ran: Result<(), Box<Failure>>| {
+        ran.map_err(|f| Failed(f.error.code.to_string(), message_text(&f.error)))
+    };
     let Some(command) = Command::of(code) else {
-        let ran = session.run(code, outputs);
-        return ran.map_err(|f| Failed(f.error.code.to_string(), message_text(&f.error)));
+        return ran(session.run(code, outputs));
     };
     if let Some(help) = command.help(session) {
         let help = help.map_err(refused)?;
@@ -126,6 +130,7 @@ fn cell(session: &mut Session, code: &str, outputs: &mut Outputs) -> Result<(), 
         return Ok(());
     }
     let done = match command {
+        Command::RerunAll(_) => return ran(session.rerun_all(code, outputs)),
         Command::Values => {
             outputs.stream("stdout", &session.values(WIDTH));
             return Ok(());
