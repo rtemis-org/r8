@@ -4,7 +4,8 @@
 import { type Chart, History } from "./history.ts";
 
 /** Where a split puts the new pane. */
-export type Side = "below" | "right";
+export const SIDES = ["below", "right"] as const;
+export type Side = (typeof SIDES)[number];
 
 /** One pane, or two parts beside or above each other, of which `share` of the space belongs to
  * the first. Panes and splits are known by numbers, each given once. */
@@ -83,9 +84,9 @@ export class Panes {
     return pane;
   }
 
-  /** Whether both halves of the active pane are large enough. */
-  canSplit(side: Side): boolean {
-    const box = boxesOf(this.#layout, this.size).panes.get(this.active);
+  /** Whether both halves of `pane` are large enough. */
+  canSplit(side: Side, pane = this.active): boolean {
+    const box = boxesOf(this.#layout, this.size).panes.get(pane);
     const extent = extentOf(side);
     return box !== undefined && (box[extent] - BORDER) / 2 >= LEAST[extent];
   }
@@ -103,6 +104,24 @@ export class Panes {
     );
     this.#panes.set(pane, { history: new History(), isLocked: false });
     return pane;
+  }
+
+  /** Moves the shown chart of the active pane, with its lock, to a new pane at `side`, and gives
+   * the number of the new pane, or nothing where there is no chart or no room. The active pane
+   * stays active, so that the next chart appears beside the moved one. */
+  send(side: Side): number | undefined {
+    const { active } = this;
+    const from = this.#pane(active);
+    const sent = from.history.current && this.split(side);
+    const chart = sent && from.history.take();
+    if (sent && chart) {
+      const to = this.#pane(sent);
+      to.history.add(chart);
+      to.isLocked = from.isLocked;
+      from.isLocked = false;
+      this.activate(active);
+    }
+    return sent;
   }
 
   /** Sets whether the active pane keeps its chart from the charts of other statements. An empty

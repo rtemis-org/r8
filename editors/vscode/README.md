@@ -73,6 +73,7 @@ r8 starts in a trusted workspace alone. In any other one, its scripts have no co
 | Show Charts | | opens the view of charts |
 | Previous Chart, Next Chart | the arrows of the view | shows the chart before or after the shown one in the active pane |
 | Split Charts Below, Split Charts Right | the split buttons of the view | adds an empty pane and makes it active |
+| Move Chart to New Pane Below, Move Chart to New Pane at Right | the arrows of a pane | moves the shown chart to a new pane beside its own |
 | Lock Chart, Unlock Chart | the lock of a pane | keeps the pane's chart when another statement draws |
 | Close Chart Pane | the cross of a pane | closes the pane with its charts |
 | Save Chart | the save button of the view | writes the chart of the active pane as an SVG or a PNG image |
@@ -145,9 +146,9 @@ When the file changes on the disk, the tab reads it again and keeps the filter a
 
 ## Charts
 
-Charts appear in the view Charts at the right of the window, below Help, in the colors of the editor. The two views share the height at first. Each collapses at its title and takes the height that its edge is dragged to, and one opens without closing the other. An editor that keeps that place for itself, such as Cursor, shows them in a tab beside the script. A view that is moved elsewhere in the window stays there, and the command View: Reset View Locations puts it back. A saved chart has a white background.
+Charts appear in the view Charts at the right of the window, below Help, in the colors of the editor. The two views share the height at first. Each collapses at its title and takes the height that its edge is dragged to, and one opens without closing the other. An editor that keeps that place for itself, such as Cursor, shows them in a tab beside the script. A view that is moved elsewhere in the window stays there, and the command View: Reset View Locations puts it back. The button `</>` of a pane shows the code of its chart, the statement that drew it after those that its values come from, and copies it. The code draws the same chart in a new session, from any folder: it writes the path of each file whole, from `~` in your home folder. A saved chart has a white background.
 
-The view holds several charts at once: the split buttons divide the active pane, down to 200 × 150 pixels for each part, and the border between two panes moves by the pointer or by the arrow keys. A click makes a pane active, and its border shows it. A new chart goes to the active pane, or, where that pane is locked, to the unlocked one that was active last. Where every pane is locked, the active one is split. A statement of a script that runs again draws in the pane that shows its chart, also in a locked one. So does a statement of a file that `:run` reads, as long as its text and its lines are the same. The charts of a statement typed in the terminal go to the active pane each time.
+The view holds several charts at once: the split buttons divide the active pane, down to 200 × 150 pixels for each part, and the border between two panes moves by the pointer or by the arrow keys. A click makes a pane active, and its border shows it. A new chart goes to the active pane, or, where that pane is locked, to the unlocked one that was active last. Where every pane is locked, the active one is split. The arrows of a pane move its chart, with its lock, to a new pane: the pane shows the chart before it, and takes the next one, so that the two stand beside each other. A statement of a script that runs again draws in the pane that shows its chart, also in a locked one. So does a statement of a file that `:run` reads, as long as its text and its lines are the same. The charts of a statement typed in the terminal go to the active pane each time.
 
 Each pane keeps its last 30 charts, and all panes together fewer where the data exceed 200 MB. After a reload of the window, the view has one empty pane.
 

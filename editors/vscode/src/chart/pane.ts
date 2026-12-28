@@ -6,7 +6,7 @@ import * as vscode from "vscode";
 import { type Place, SidePage } from "../side.ts";
 import type { Chart } from "./history.ts";
 import type { Format, FromPage, Shown, ToPage } from "./messages.ts";
-import { Panes } from "./panes.ts";
+import { Panes, SIDES } from "./panes.ts";
 
 /** The view's name, and the tab's. */
 const VIEW = "r8.charts";
@@ -30,6 +30,8 @@ export function registerCharts(context: vscode.ExtensionContext): ShowChart {
     command("r8.saveChart", () => page.save()),
     command("r8.splitChartsBelow", () => page.change((panes) => panes.split("below"))),
     command("r8.splitChartsRight", () => page.change((panes) => panes.split("right"))),
+    command("r8.moveChartBelow", () => page.change((panes) => panes.send("below"))),
+    command("r8.moveChartRight", () => page.change((panes) => panes.send("right"))),
     command("r8.lockChart", () => page.change((panes) => panes.lock(true))),
     command("r8.unlockChart", () => page.change((panes) => panes.lock(false))),
     command("r8.closeChartPane", () => page.change((panes) => panes.close())),
@@ -106,6 +108,9 @@ class ChartsPage extends SidePage {
     webview.onDidReceiveMessage((message: FromPage) => {
       if ("saved" in message || "fault" in message) {
         this.#saved?.(message);
+      } else if ("copy" in message) {
+        const { history } = this.#panes.all.find(({ pane }) => pane === message.copy) ?? this.#panes;
+        void vscode.env.clipboard.writeText(history.current?.code ?? "");
       } else {
         this.#take(message);
       }
@@ -119,7 +124,7 @@ class ChartsPage extends SidePage {
   }
 
   /** Takes what the page tells of itself, or what the user did in it. */
-  #take(message: Exclude<FromPage, { saved: string } | { fault: string }>): void {
+  #take(message: Exclude<FromPage, { saved: string } | { fault: string } | { copy: number }>): void {
     if ("ready" in message || "size" in message) {
       if ("size" in message) {
         this.#panes.size = message.size;
@@ -137,6 +142,9 @@ class ChartsPage extends SidePage {
       } else if ("lock" in message) {
         panes.activate(message.lock);
         panes.lock(message.isLocked);
+      } else if ("send" in message) {
+        panes.activate(message.send);
+        panes.send(message.side);
       } else {
         panes.activate(message.close);
         panes.close();
@@ -150,7 +158,8 @@ class ChartsPage extends SidePage {
     if (this.webview !== undefined) {
       const panes = all.map(({ pane, history: { current, place }, isLocked }): Shown => {
         const isDrawn = this.#drawn.has(pane) && this.#drawn.get(pane) === current;
-        const shown = { pane, title: current?.title, place, isLocked };
+        const sides = SIDES.filter((side) => this.#panes.canSplit(side, pane));
+        const shown = { pane, title: current?.title, code: current?.code, place, isLocked, sides };
         return isDrawn ? shown : { ...shown, document: current?.document ?? null };
       });
       this.#drawn = new Map(all.map(({ pane, history: { current } }) => [pane, current]));
@@ -192,13 +201,18 @@ body { background: var(--vscode-${place}-background); }
 .pane.active { border-color: var(--vscode-focusBorder); }
 .pane:focus-visible { border-color: var(--vscode-focusBorder); }
 header { display: flex; align-items: center; min-height: 24px; padding: 0 4px 0 11px; color: var(--vscode-descriptionForeground); }
-.title { flex: 1; min-width: 0; font: 12px var(--vscode-editor-font-family); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place { flex: 1; min-width: 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button { padding: 2px; border: 0; border-radius: 4px; color: var(--vscode-icon-foreground); background: none; cursor: pointer; }
-button:hover { background: var(--vscode-toolbar-hoverBackground); }
+button:disabled { opacity: 0.4; cursor: default; }
+button:hover:enabled { background: var(--vscode-toolbar-hoverBackground); }
+button[aria-expanded="true"] { background: var(--vscode-toolbar-activeBackground); }
 button:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
 svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.1; }
 .text { padding: 8px 11px; overflow-wrap: anywhere; }
 .empty { color: var(--vscode-descriptionForeground); }
+.code { position: absolute; inset: 24px 0 0 0; background: var(--vscode-${place}-background); }
+.code pre { box-sizing: border-box; height: 100%; margin: 0 32px 0 0; padding: 8px 0 8px 11px; overflow: auto; color: var(--vscode-editor-foreground); font: var(--vscode-editor-font-size, 12px) / 1.5 var(--vscode-editor-font-family); user-select: text; }
+.code button { position: absolute; top: 6px; right: 6px; }
 .chart { flex: 1; min-height: 0; }
 .border { position: absolute; background: var(--vscode-widget-border, var(--vscode-editorGroup-border, transparent)) content-box; box-sizing: border-box; outline: none; touch-action: none; }
 .border.right { padding: 0 2px; cursor: ew-resize; }

@@ -26,6 +26,8 @@ export type Drawn = {
   script?: { path: string; lines: [number, number] } | null;
   /** The text of the statement. */
   title?: string;
+  /** The statement after those that its values come from, which draw the chart again. */
+  code?: string;
   document: string;
 };
 

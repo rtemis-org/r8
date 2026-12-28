@@ -448,6 +448,7 @@ fn answer(session: &mut Session, system: &mut System, channel: &mut Channel, tex
                 terminal,
                 channel: &mut *channel,
                 script: None,
+                drawn: None,
             };
             let ran = session.log().entries().len();
             match within_terminal(|| session.run_file(file, &mut sink, &mut ask)) {
@@ -484,6 +485,7 @@ fn answer(session: &mut Session, system: &mut System, channel: &mut Channel, tex
                 terminal,
                 channel,
                 text,
+                drawn: None,
             };
             let ran = within_terminal(|| match command {
                 Some(Command::RerunAll(_)) => told(session.rerun_all(text, &mut sink)),

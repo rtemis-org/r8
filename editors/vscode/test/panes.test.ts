@@ -66,6 +66,33 @@ test("a statement that runs again draws in the pane that shows its chart, also a
   assert.equal(panes.history.place, "3 of 3");
 });
 
+test("a chart moves to a new pane with its lock, and the next one appears beside it", () => {
+  const panes = panesOf(400, 700);
+  assert.equal(panes.send("below"), undefined, "an empty pane has no chart to move");
+  for (const document of ["a", "b", "c"]) {
+    panes.add({ document });
+  }
+  panes.history.move(-1);
+  panes.lock(true);
+  const below = panes.send("below") as number;
+  assert.deepEqual([panes.active, shown(panes), panes.history.place], [0, { 0: "a", [below]: "b" }, "1 of 2"]);
+  assert.deepEqual(panes.all.map((p) => [p.pane, p.isLocked]), [[0, false], [below, true]]);
+  assert.equal(panes.add({ document: "d" }), 0);
+  assert.deepEqual([panes.canSplit("below"), panes.send("below")], [true, below + 2]);
+  assert.equal(panes.canSplit("below"), false);
+  assert.equal(panes.send("below"), undefined, "no room");
+  assert.deepEqual(shown(panes), { 0: "c", [below]: "b", [below + 2]: "d" });
+});
+
+test("the only chart of a pane leaves it empty and active", () => {
+  const panes = panesOf(900, 400);
+  panes.add({ document: "a" });
+  const right = panes.send("right") as number;
+  assert.deepEqual([panes.active, shown(panes), panes.history.hasPrevious], [0, { 0: undefined, [right]: "a" }, false]);
+  panes.add({ document: "b" });
+  assert.deepEqual(shown(panes), { 0: "b", [right]: "a" });
+});
+
 test("a split leaves no pane below the least size", () => {
   const least = { width: 2 * LEAST.width + BORDER, height: 2 * LEAST.height + BORDER };
   const panes = panesOf(least.width, least.height - 1);

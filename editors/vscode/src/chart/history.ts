@@ -4,6 +4,8 @@
 export type Chart = {
   document: string;
   title?: string;
+  /** The statements that draw it in a new session. */
+  code?: string;
   /** What tells the statement of a script from others, the same for each of its runs. */
   statement?: string;
 };
@@ -44,6 +46,13 @@ export class History {
     if (this.#charts.length > MOST_CHARTS) {
       this.drop();
     }
+  }
+
+  /** Takes the shown chart out, after which the one before it is shown, or else the next. */
+  take(): Chart | undefined {
+    const [chart] = this.#charts.splice(this.#at, 1);
+    this.#at = Math.min(Math.max(0, this.#at - 1), this.#charts.length - 1);
+    return chart;
   }
 
   /** Drops the oldest chart that is not shown, and gives whether there was one. */

@@ -189,6 +189,18 @@
         "enablement": "r8.canSplitChartsRight"
       },
       {
+        "command": "r8.moveChartBelow",
+        "title": "Move Chart to New Pane Below",
+        "category": "r8",
+        "enablement": "r8.hasChart && r8.canSplitChartsBelow"
+      },
+      {
+        "command": "r8.moveChartRight",
+        "title": "Move Chart to New Pane at Right",
+        "category": "r8",
+        "enablement": "r8.hasChart && r8.canSplitChartsRight"
+      },
+      {
         "command": "r8.lockChart",
         "title": "Lock Chart",
         "category": "r8",
