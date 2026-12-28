@@ -731,12 +731,25 @@ structure! {
     }
 }
 
+choice! {
+    /// What allowed the programs of a run.
+    ConsentSource {
+        /// The user's answer to the question at the start of the run.
+        Answer,
+        /// The user's answer to the question of an earlier run, which the user's settings keep.
+        KeptAnswer,
+        /// The option of the call, `--allow-programs` in the shell or the argument of R and
+        /// Python.
+        CallOption,
+    }
+}
+
 structure! {
     /// The consent to the programs of a run.
     RunConsent {
-        /// Who allowed them.
-        by: String,
-        /// When.
+        /// What allowed them.
+        by: ConsentSource,
+        /// When the answer was given, or the call with the option made.
         at: Moment,
     }
 }
@@ -829,6 +842,7 @@ pub(crate) fn declarations() -> Vec<TypeDef> {
         StepPointer::declaration(),
         RunMachine::declaration(),
         StepRecord::declaration(),
+        ConsentSource::declaration(),
         RunConsent::declaration(),
         RunProcess::declaration(),
         RunFailure::declaration(),

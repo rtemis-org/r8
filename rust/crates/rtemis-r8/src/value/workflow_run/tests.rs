@@ -174,7 +174,7 @@ fn a_run(status: RunStatus, steps: Vec<StepRecord>) -> WorkflowRun {
         script: None,
         arguments: Vec::new(),
         consent: Some(RunConsent {
-            by: "--allow-programs".into(),
+            by: ConsentSource::CallOption,
             at: Moment(0),
         }),
         process: RunProcess {
@@ -271,6 +271,13 @@ fn each_state_reads_back() {
         StepStatus::Aborted,
         StepStatus::Skipped,
     ];
+    for x in [
+        ConsentSource::Answer,
+        ConsentSource::KeptAnswer,
+        ConsentSource::CallOption,
+    ] {
+        assert_eq!(ConsentSource::of(&x.value(docs).unwrap()), Ok(x));
+    }
     for x in steps {
         assert_eq!(StepStatus::of(&x.value(docs).unwrap()), Ok(x));
     }
