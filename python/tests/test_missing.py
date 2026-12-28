@@ -4,7 +4,9 @@ import copy
 import operator
 import pickle
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pytest
@@ -12,6 +14,14 @@ import pytest
 from rtemis import r8
 
 missing: Any = r8.missing
+AT = datetime(2026, 7, 1, 9, 30, tzinfo=ZoneInfo("Europe/Athens"))
+
+
+class Visit(r8.Struct, namespace="missing"):
+    age: int = r8.field(r8.type_integer(min=0), default=1)
+    crp: float = r8.field(r8.type_double(nan=True), default=1.0)
+    site: str = r8.field(r8.type_character(values=["a", "b"]), default="a")
+    at: datetime = r8.field(r8.type_posixct(zone="Europe/Athens"), default=AT)
 
 
 class Visits(r8.Table, namespace="missing", open=True):
@@ -79,6 +89,22 @@ def test_is_missing_tests_one_value() -> None:
     for several in ([missing], (missing,), np.array([1]), x["age"], labels):
         text = refused("missing_items", r8.is_missing, several)
         assert "[r8.is_missing(item) for item in x]" in text
+
+
+@pytest.mark.parametrize(
+    ("name", "stated"),
+    [
+        ("age", "r8.type_integer(min=0)"),
+        ("crp", "r8.type_double(nan=True)"),
+        ("site", 'r8.type_character(values=["a", "b"])'),
+        ("at", 'r8.type_posixct(zone="Europe/Athens")'),
+    ],
+)
+def test_a_refused_missing_field_names_its_type_with_the_arguments(
+    name: str, stated: str
+) -> None:
+    text = refused("na_value", Visit, **{name: missing})
+    assert f"as {stated} requires" in text
 
 
 def test_a_column_that_admits_no_missing_value_refuses_it() -> None:

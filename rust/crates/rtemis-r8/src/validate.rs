@@ -1725,10 +1725,13 @@ impl<'l> Validator<'l, '_> {
 
     /// [`Validator::form`] of a scalar of the type `ft`: a vector given for
     /// one value (`scalar_length`) holds `ft` in its problem, whose vector a
-    /// message suggests.
+    /// message suggests, and a missing value (`na_value`) holds `ft` with its
+    /// arguments, where the host's read knows the kind alone.
     fn scalar_form(&mut self, mut f: Form, ft: &FieldType, path: &P) {
-        if let (Problem::OneValue(of @ None), _) = &mut *f.parts {
-            *of = Some(Box::new(ft.clone()));
+        match &mut *f.parts {
+            (Problem::OneValue(of @ None), _) => *of = Some(Box::new(ft.clone())),
+            (Problem::Present(of), _) => **of = ft.clone(),
+            _ => {}
         }
         self.form(f, path)
     }
