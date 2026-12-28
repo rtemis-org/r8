@@ -1676,11 +1676,28 @@ fn a_host_admits_its_vectors_and_words_the_message_after_them() {
     let settings = Settings::default();
     let mut cells = call.cells(&settings).unwrap();
     cells.admit(Layout::R).unwrap();
-    let said = cells.message();
-    let (x, notes) = cells.into_table_alone(&settings).unwrap();
+    let (x, notes, said) = cells.into_table_and_message(&settings).unwrap();
     assert!(notes.is_empty());
-    let d = said.record(x.table_type(), 2, 1, &["A line.".to_string()]);
+    let d = said.record(
+        x.table_type(),
+        (2, 1),
+        Some("A line.".to_string()),
+        &RSyntax,
+    );
     assert!(d.headline.contains("labs.csv"), "{}", d.headline);
+    // What the read found of the file stands in the one message, and in the notes of a
+    // host without it.
+    let semicolons = dir.file("semicolons.csv", "id;crp\na;0.5\n");
+    let of = ReadCall {
+        path: &semicolons,
+        ..call
+    };
+    let read = || of.cells(&settings).unwrap();
+    let (y, notes, said) = read().into_table_and_message(&settings).unwrap();
+    assert!(notes.is_empty());
+    let one = said.record(y.table_type(), (1, 1), None, &RSyntax);
+    assert!(format!("{one:?}").contains(';'), "{one:?}");
+    assert_eq!(read().into_table(&settings).unwrap().1.worded.len(), 1);
     let columns = x.into_columns();
     assert!(matches!(&columns[..], [OwnedColumn::Double(v)] if v.to_vec() == [0.5, 1.5]));
 
