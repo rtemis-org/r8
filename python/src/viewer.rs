@@ -1,5 +1,5 @@
-//! The tables that a notebook shows in viewers: their pages, and their rows in an order, as
-//! the core's [`Viewers`] answers them. `_viewer.py` holds the connection to the front end.
+//! The tables that a notebook shows in viewers: their pages, and their rows of a condition
+//! in an order, as the core's [`Viewers`] answers them. `_viewer.py` holds the connection to the front end.
 //!
 //! What a viewer asks and is told are the documents of the core's viewers, as Python's
 //! dictionaries.
@@ -12,6 +12,8 @@ use pythonize::{depythonize, pythonize};
 use rtemis_r8::diagnostic::call::CallExpr;
 use rtemis_r8::diagnostic::messages::class_statement::NoNotebook;
 use rtemis_r8::problem::{PythonSyntax, Syntax};
+use rtemis_r8::rules::ExprPlace;
+use rtemis_r8::rules::template::TextGiven;
 use rtemis_r8::table::owned::{Settings, Table};
 use rtemis_r8::table::view::{self, Arrangement, Rows, document};
 
@@ -65,6 +67,12 @@ impl Viewers {
         (output, text)
     }
 
+    /// The condition that the field of the table `output` shows before one is written,
+    /// `age > 10`; `None` for a table without a column of numbers.
+    fn example(&self, output: usize) -> Option<String> {
+        view::example(&self.0.table(output)?.0)
+    }
+
     /// Lets the table `output` go.
     fn close(&self, output: usize) {
         self.0.close(output);
@@ -107,7 +115,8 @@ impl Viewers {
     }
 }
 
-/// Finds the rows of an order. A viewer of Python has no condition.
+/// Finds the rows of a condition in an order. The condition is the text that `filter()` takes,
+/// which reads the columns alone.
 struct Order {
     /// Whether a variable holds the table, which a statement then names.
     is_named: bool,
@@ -121,42 +130,82 @@ impl Rows for Order {
         arrangement: &mut Arrangement,
         is_new: bool,
     ) -> Result<(Vec<u32>, String), String> {
-        arrangement.condition.clear();
-        let told = match is_new {
-            true => arrangement.keep_columns_of(table),
-            false => String::new(),
+        let mut said = String::new();
+        let mut find = |of: &Arrangement| rows_of(table, of, &mut said);
+        let (rows, told) = match is_new {
+            true => arrangement.find_again(table, find)?,
+            false => (find(arrangement)?, String::new()),
         };
-        if arrangement.by.is_empty() {
-            return Ok(((0..table.rows() as u32).collect(), told));
-        }
-        let [by, down] = columns_of(arrangement);
-        let rows = table.row_order(&texts(&by), &texts(&down), &Settings::default());
-        let rows = rows.map_err(|e| e.diagnostic(&PythonSyntax).render(&PythonSyntax))?;
-        Ok((rows, told))
+        Ok((rows, told + &said))
     }
 
-    /// `labs.sort(by=["sex", "crp"], descending="crp")`.
+    /// `labs.filter("age > 60").sort(by=["sex", "crp"], descending="crp")`.
     fn statement(&self, text: &str, arrangement: &Arrangement) -> Option<String> {
-        if !self.is_named || arrangement.by.is_empty() {
+        let condition = arrangement.condition.trim();
+        if !self.is_named || (condition.is_empty() && arrangement.by.is_empty()) {
             return None;
         }
+        let call = |function: &str, x, arguments: Vec<(&str, CallExpr)>| CallExpr::Call {
+            function: function.to_string(),
+            arguments: [("x", x)]
+                .into_iter()
+                .chain(arguments)
+                .map(|(name, value)| (name.to_string(), value))
+                .collect(),
+        };
         let names = |names: Vec<String>| match <[String; 1]>::try_from(names) {
             Ok([name]) => CallExpr::Text(name),
             Err(names) => CallExpr::Vector(names.into_iter().map(CallExpr::Text).collect()),
         };
-        let [by, down] = columns_of(arrangement);
-        let mut arguments = vec![
-            ("x".to_string(), CallExpr::Variable(text.to_string())),
-            ("by".to_string(), names(by)),
-        ];
-        if !down.is_empty() {
-            arguments.push(("descending".to_string(), names(down)));
+        let mut made = CallExpr::Variable(text.to_string());
+        if !condition.is_empty() {
+            let rule = CallExpr::Text(condition.to_string());
+            made = call("R8::filter", made, vec![("", rule)]);
         }
-        Some(PythonSyntax.call(&CallExpr::Call {
-            function: "R8::sort".to_string(),
-            arguments,
-        }))
+        let [by, down] = columns_of(arrangement);
+        if !by.is_empty() {
+            let mut arguments = vec![("by", names(by))];
+            if !down.is_empty() {
+                arguments.push(("descending", names(down)));
+            }
+            made = call("R8::sort", made, arguments);
+        }
+        Some(PythonSyntax.call(&made))
     }
+}
+
+/// The positions in `table` of the rows of `arrangement`, as `filter()` and then `sort()` give
+/// them. `said` takes the messages of `filter()`. The error is a refusal of either.
+fn rows_of(
+    table: &Table,
+    arrangement: &Arrangement,
+    said: &mut String,
+) -> Result<Vec<u32>, String> {
+    const S: &PythonSyntax = &PythonSyntax;
+    let in_field = |d| view::field_text(d, table, S);
+    let settings = Settings::default();
+    let condition = arrangement.condition.trim();
+    let kept = if condition.is_empty() {
+        None
+    } else {
+        let text = TextGiven::plain(condition);
+        let rule = text.parse(ExprPlace::Filter, S);
+        let rule = rule.map_err(|e| in_field(text.refused("filter", &e, S)))?;
+        let kept = table.rows_where(&rule, &settings);
+        let (kept, mut notes) = kept.map_err(|e| in_field(e.diagnostic(S)))?;
+        let missing = notes.rows_missing.take();
+        notes.rows_missing = missing.map(|n| n.with_written(Some(condition.to_string())));
+        for d in notes.diagnostics(S) {
+            *said += &in_field(d);
+            said.push('\n');
+        }
+        Some(kept)
+    };
+    let [by, down] = columns_of(arrangement);
+    arrangement.sorted(table, kept, S, |keys| {
+        let order = keys.row_order(&texts(&by), &texts(&down), &settings);
+        order.map_err(|e| e.diagnostic(S).render(S))
+    })
 }
 
 /// The columns of an order, and those of them that descend.

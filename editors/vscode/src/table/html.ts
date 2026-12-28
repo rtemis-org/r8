@@ -24,11 +24,13 @@ body { display: flex; flex-direction: column; background: var(--vscode-editor-ba
 #note { color: var(--vscode-descriptionForeground); }
 #note:empty, #message:empty { display: none; }
 #bar { display: flex; align-items: center; gap: 1ch; padding: 2px 12px 4px; }
-.no-filter #field, .no-filter [for="filter"] { display: none; }
 #field { position: relative; flex: 0 1 60ch; min-width: 10ch; color: var(--vscode-input-foreground); }
-/* The text of the field is drawn by the layer over it, in its colors. */
+/* The text of the field is drawn by the layer over it, in its colors, and by a plain field
+ * itself. */
 #filter { box-sizing: border-box; width: 100%; padding: 2px 6px; font: inherit; color: transparent; caret-color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); }
 #filter::selection { color: transparent; background: var(--vscode-editor-selectionBackground); }
+.plain-filter #filter, .plain-filter #filter::selection { color: var(--vscode-input-foreground); }
+.plain-filter #layer { display: none; }
 #layer { position: absolute; inset: 3px 7px; overflow: hidden; pointer-events: none; white-space: pre; }
 #colors { width: max-content; }
 /* The colors of the terminal, where r8's prompt has the same ones. */

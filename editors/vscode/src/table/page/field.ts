@@ -5,6 +5,8 @@ import type { Completion, Condition } from "../messages.ts";
 import { completionEdit, type Edit, type Keys, keysAfter, pairEdit, recolored } from "./edits.ts";
 
 export class Field {
+  /** Whether r8 states nothing of the text, which the field then draws itself. */
+  isPlain = false;
   readonly #input: HTMLInputElement;
   readonly #layer: HTMLElement;
   readonly #list: HTMLElement;
@@ -135,6 +137,9 @@ export class Field {
 
   /** Asks r8 for the text as it is, one question at a time. */
   #question(opens: "no" | "word" | "all"): void {
+    if (this.isPlain) {
+      return;
+    }
     this.#opens = opens;
     this.#seen = { text: this.#input.value, cursor: this.#selection()[1] };
     if (opens === "no") {
