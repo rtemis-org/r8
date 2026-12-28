@@ -8,6 +8,7 @@ Command line programs as steps of an R8 workflow.
 - A `Stop` ends the programs of `run()` from another thread, and a `SignalHold` keeps a signal that asks R8 to end until the caller has written its records.
 - `Outcome::failed()` names the program that made a step fail, and `Outcome::is_cut_short()` tells a program that ended because the next one had read enough.
 - `RunFolder::create()` makes the folder of a run, and `RunFolder::step()` one in it for each attempt at a step, with the folder `work/` of its programs. Each is made once, so that a later run or attempt changes no file of an earlier one.
+- `StepFolder::link_inputs()` links the inputs of a step in `inputs/`, beside `work/`, each by the name that the user gave it, and gives the paths by which a program reads them, such as `../inputs/1/reads.fq`. `LinkedInputs::changed()` names an input that changed while the step ran.
 
 Programs run on macOS and Linux. On Windows, `run()` refuses every step.
 

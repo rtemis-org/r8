@@ -4,7 +4,8 @@
 //! gets, and [`run()`] starts the programs of one step and waits for them. No system shell
 //! reads an argument: each is one argument of the program, whatever its characters.
 //!
-//! [`RunFolder`] makes the folders of a run and of its steps, in which the programs work.
+//! [`RunFolder`] makes the folders of a run and of its steps, in which the programs work,
+//! and links the inputs of a step beside them.
 //!
 //! [`Outcome::records()`], [`this_machine()`], and [`this_process()`] give the parts of a
 //! run's record that the system states, and [`process_state()`] whether the process of a
@@ -17,6 +18,7 @@
 mod environment;
 mod find;
 mod folder;
+mod inputs;
 #[cfg(unix)]
 mod record;
 mod results;
@@ -32,6 +34,7 @@ mod system;
 pub use environment::{Environment, UnsetVariable, is_language, is_library_path};
 pub use find::{NotFound, find};
 pub use folder::{RunFolder, StepFolder, pointer};
+pub use inputs::{Input, LinkError, LinkedInputs, input_places};
 #[cfg(unix)]
 pub use record::{Called, ProcessState, process_state, this_machine, this_process};
 pub use results::{DriveError, ResultFiles};
