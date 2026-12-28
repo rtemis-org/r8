@@ -27,7 +27,7 @@
 18	host:r/src:wording
 24	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-28: a workflow named like a function of r8
 1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
-1290	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-28: the question before a script starts programs, and a program inside an if in the body of a workflow
+1291	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-28: a program inside an if in the body of a workflow, and the logo of the kernel
 1	host:rust/crates/rtemis-r8-web/src:codes  # raised 2026-12-28: the directories that a web page has not
 0	host:rust/crates/rtemis-r8-web/src:descriptions
 0	host:rust/crates/rtemis-r8-web/src:raises
@@ -149,7 +149,7 @@
 13	rust/crates/rtemis-r8-shell/src/kernel/connection.rs  # raised 2026-12-25: the refusals of a Jupyter kernel's connection and messages
 1	rust/crates/rtemis-r8-shell/src/kernel/front.rs  # raised 2026-12-26: the kernel for Jupyter that `r8 kernel` starts
 2	rust/crates/rtemis-r8-shell/src/kernel/help.rs  # raised 2026-12-26: `r8 kernel install`, and completions and help in a notebook
-26	rust/crates/rtemis-r8-shell/src/kernel/install.rs  # raised 2026-12-26: `r8 kernel install`, and completions and help in a notebook
+27	rust/crates/rtemis-r8-shell/src/kernel/install.rs  # raised 2026-12-28: the refusal of a logo that cannot be written, in the words of the file beside it
 3	rust/crates/rtemis-r8-shell/src/kernel/message.rs  # raised 2026-12-25: the refusals of a Jupyter kernel's connection and messages
 6	rust/crates/rtemis-r8-shell/src/kernel/mod.rs  # raised 2026-12-26: the kernel for Jupyter that `r8 kernel` starts
 2	rust/crates/rtemis-r8-shell/src/known.rs  # raised 2026-12-25: the columns of files

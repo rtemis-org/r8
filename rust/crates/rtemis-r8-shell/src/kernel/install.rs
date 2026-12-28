@@ -1,4 +1,4 @@
-//! `r8 kernel install`: names r8 to Jupyter, by a file in the user's own Jupyter folder.
+//! `r8 kernel install`: names r8 to Jupyter, by files in the user's own Jupyter folder.
 
 use std::ffi::OsStr;
 use std::io::ErrorKind;
@@ -8,8 +8,15 @@ use rtemis_r8::file::WriteError;
 use rtemis_r8_shell::write_whole;
 use serde_json::{Map, Value as Json, json};
 
-/// Writes the file `kernel.json` that names the program to Jupyter, and gives the message
-/// that says where it is, or why it is not written.
+/// The logo that Jupyter shows for the kernel, by the names under which it looks for one: the
+/// drawing, and a picture for a page that shows no SVG.
+const LOGOS: [(&str, &[u8]); 2] = [
+    ("logo-svg.svg", include_bytes!("logo/logo-svg.svg")),
+    ("logo-64x64.png", include_bytes!("logo/logo-64x64.png")),
+];
+
+/// Writes the file `kernel.json` that names the program to Jupyter, and the logo beside it,
+/// and gives the message that says where the file is, or why one is not written.
 pub fn install() -> Result<String, String> {
     let program = program().ok_or(
         "r8 must be started by its whole path here, since it could not find its own file.\n  \
@@ -27,13 +34,14 @@ pub fn install() -> Result<String, String> {
 fn install_in(folder: &Path, program: &Path) -> Result<String, String> {
     let folder = folder.join("kernels").join("r8");
     let file = folder.join("kernel.json");
-    let failed = |why: &str| {
+    let failed_at = |file: &Path, why: &str| {
         format!(
             "r8 could not write {}: {why}.\n  Suggestion: set the variable `JUPYTER_DATA_DIR` to a \
              folder that you can write to, for r8 and for Jupyter",
             file.display()
         )
     };
+    let failed = |why: &str| failed_at(&file, why);
     let program = program.to_str().ok_or_else(|| {
         format!(
             "Jupyter cannot start r8 from {}, whose name is not in Unicode.\n  Suggestion: move \
@@ -66,6 +74,10 @@ fn install_in(folder: &Path, program: &Path) -> Result<String, String> {
         WriteError::Io(_, why) => failed(&why),
         _ => failed("it is no file"),
     })?;
+    for (name, logo) in LOGOS {
+        let file = folder.join(name);
+        std::fs::write(&file, logo).map_err(|e| failed_at(&file, &e.to_string()))?;
+    }
     Ok(format!(
         "Jupyter has the kernel r8, which starts {program}.\nr8 wrote {}.",
         file.display()
@@ -154,6 +166,10 @@ mod tests {
             json!(["/old/r8", "kernel", "{connection_file}"])
         );
         assert_eq!(file["interrupt_mode"], "message");
+        for (name, logo) in LOGOS {
+            let written = std::fs::read(folder.0.join("kernels/r8").join(name));
+            assert_eq!(written.expect("a logo"), logo);
+        }
         file["env"] = json!({"NO_COLOR": "1"});
         file["display_name"] = json!("r8 of the clinic");
         let place = folder.0.join("kernels").join("r8").join("kernel.json");
