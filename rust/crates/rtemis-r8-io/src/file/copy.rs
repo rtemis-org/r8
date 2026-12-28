@@ -141,10 +141,10 @@ pub fn write_file(
     };
     let refused = |e: WriteError| CopyRefusal::Target(NotWritten::of(&e, named));
     if target.is_dir() {
-        let new = Path::new(label).join(basename);
+        // A slash, which every system reads and which no text has to escape.
+        let folder = label.trim_end_matches(std::path::is_separator);
         let why = format!(
-            "the path names a directory; give the path of the new file, such as `{}`",
-            new.display()
+            "the path names a directory; give the path of the new file, such as `{folder}/{basename}`"
         );
         return Err(failed(label, &why));
     }
