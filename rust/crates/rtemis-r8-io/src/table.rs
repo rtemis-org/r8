@@ -11,6 +11,7 @@ use rtemis_r8::access::ColumnFacts;
 use rtemis_r8::access::base64_decode;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::declared::of_columns;
+use rtemis_r8::diagnostic::rules_dropped::RulesDropped;
 use rtemis_r8::diagnostic::tables::IndexRefusal;
 use rtemis_r8::diagnostic::{Diagnostic, Object, Received, Suggestion};
 use rtemis_r8::ir::Logic;
@@ -31,7 +32,7 @@ use crate::descriptor::{
 use crate::first_lines::{StatedForm, TextForm, text_form};
 use crate::format::{Access, FileForm, FormArguments, Format, file_form};
 use crate::load::{NotLoaded, load_bytes};
-use crate::memory::{ReadMemory, Source};
+use crate::memory::{Layout, ReadMemory, Source};
 use crate::message::{UnreadRow, inference_lines, texts_missing, types_inferred};
 use crate::outcome::{Outcome, ReportCall};
 #[cfg(feature = "parquet")]
@@ -441,8 +442,38 @@ pub struct ReadCall<'a> {
 pub struct ReadCells<'a> {
     call: ReadCall<'a>,
     cells: Cells,
-    share: Option<MemoryShare>,
+    memory: ReadMemory,
     start: Instant,
+}
+
+/// The message of a read that gave a table, but for the table and the time, which
+/// [`ReadMessage::record()`] takes at the end of the read.
+#[derive(Debug)]
+pub struct ReadMessage {
+    label: String,
+    /// The descriptor that the read takes, as the message names it.
+    by: Option<String>,
+    /// The columns of the file, where the read takes some of them.
+    of: Option<u64>,
+    start: Instant,
+}
+
+impl ReadMessage {
+    /// `(message, type, rows, columns, lines) -> diagnostic`: the message `file_read` of the
+    /// table of the type `ty` and of the shape `rows` and `columns`, with the time since the
+    /// read began, and `lines` below it, such as one on the declaration of `ty`.
+    pub fn record(&self, ty: &TableType, rows: u64, columns: u64, lines: &[String]) -> Diagnostic {
+        let value = (!ty.is_raven()).then(|| ty.name().to_string());
+        r8d::read_message(
+            &self.label,
+            value.as_deref(),
+            self.by.as_deref(),
+            Some((rows, columns)),
+            self.of,
+            self.start.elapsed().as_secs_f64(),
+            lines,
+        )
+    }
 }
 
 impl<'a> ReadCells<'a> {
@@ -483,7 +514,7 @@ impl<'a> ReadCells<'a> {
             ..ColumnsRead::default()
         };
         let (label, limits) = (self.call.label.to_string(), self.call.options.limits);
-        let ty = self.call.ty.map(|t| t.name().to_string());
+        let ty = self.call.ty.cloned();
         let (header, specs) = (&self.cells.header, self.cells.specs.clone());
         let (names, width) = (header.names().to_vec(), header.of_file().len());
         let report = report.map(|r| r.suggestion());
@@ -491,6 +522,10 @@ impl<'a> ReadCells<'a> {
             let mut read = read.clone();
             read.withhold(&specs, hides_content(s));
             let report = report.clone();
+            let ty = ty.as_ref().map(|t| match t.is_unnamed() {
+                true => s.function(&t.name().to_string()),
+                false => t.name().to_string(),
+            });
             unread(
                 &label,
                 ty.as_deref(),
@@ -503,20 +538,62 @@ impl<'a> ReadCells<'a> {
         }))
     }
 
+    /// Admits the memory of the host's vectors of the columns in the layout `layout`, for a
+    /// host that frees each column once its vector is built
+    /// ([`ColumnsRead::result_need()`]), or gives the message of its refusal
+    /// (`read_memory`). The notes of the table state the largest need of the read.
+    pub fn admit(&mut self, layout: Layout) -> Result<(), Worded> {
+        let read = &self.cells.read;
+        let (need, columns) = (read.result_need(layout), read.columns.len() as u64);
+        let admitted = self.memory.admit(&need, read.rows, columns);
+        admitted.map_err(|r| Worded::refusal(*r))
+    }
+
+    /// The columns of the file, how each column was read, the cells, and the form of a CSV or
+    /// TSV file, for a host that reports a read without a table.
+    pub fn into_read(self) -> (Header, Vec<ColumnSpec>, ColumnsRead, Option<TextForm>) {
+        let c = self.cells;
+        (c.header, c.specs, c.read, c.form)
+    }
+
+    /// The message of the read, which [`ReadCells::into_table_alone()`] leaves out.
+    pub fn message(&self) -> ReadMessage {
+        let c = &self.cells;
+        ReadMessage {
+            label: self.call.label.to_string(),
+            by: c.described.as_ref().map(|by| by.found().by()),
+            of: (c.header.is_chosen()).then(|| c.header.of_file().len() as u64),
+            start: self.start,
+        }
+    }
+
     /// The table of the cells, with the notes, as [`read_table()`] gives them. A cell that
     /// does not read is missing in it, so a caller reads [`ReadCells::failure()`] first.
     pub fn into_table(self, settings: &Settings) -> Result<(Table, Notes), Error> {
+        let said = (self.cells.described.is_some()).then(|| self.message());
+        let (table, mut notes) = self.into_table_alone(settings)?;
+        if let Some(said) = said {
+            let (rows, columns) = (table.rows() as u64, table.columns().len() as u64);
+            let said = said.record(table.table_type(), rows, columns, &[]);
+            notes.worded.push(Worded::new(move |_| said.clone()));
+        }
+        Ok((table, notes))
+    }
+
+    /// [`ReadCells::into_table()`] without the message of the read, which a host that
+    /// converts the columns states after it ([`ReadCells::message()`]).
+    pub fn into_table_alone(self, settings: &Settings) -> Result<(Table, Notes), Error> {
         let ReadCells {
             call,
             cells,
-            share,
-            start,
+            memory,
+            ..
         } = self;
         if cells.described.is_some() {
-            return call.described(cells, share.as_ref(), settings, start);
+            return call.described(cells, memory.share(), settings);
         }
         let kept = cells.filtered.clone();
-        let (raven, notes) = call.raven(cells, share.as_ref())?;
+        let (raven, notes) = call.raven(cells, memory.share())?;
         let Some(ty) = call.ty else {
             return Ok((raven, notes));
         };
@@ -528,6 +605,14 @@ impl<'a> ReadCells<'a> {
                 Some(kept) => e.map_rows(|k| kept.row(k)),
                 None => e,
             })?;
+        let made = match ty.is_unnamed() {
+            true => {
+                let (made, dropped) = as_raven(&made, &raven, settings)?;
+                converted.rules_dropped = dropped;
+                made
+            }
+            false => made,
+        };
         converted.replaced = None;
         converted.memory_share = notes.memory_share;
         converted.rows_missing = notes.rows_missing;
@@ -575,7 +660,7 @@ impl<'a> ReadCall<'a> {
         Ok(ReadCells {
             call: *self,
             cells,
-            share: memory.share().cloned(),
+            memory,
             start,
         })
     }
@@ -910,10 +995,10 @@ impl<'a> ReadCall<'a> {
             && (*ty.name() != contents.type_name || ty.hash() != contents.declaration_hash)
         {
             let (given, described) = (ty.name().to_string(), contents.type_name.clone());
-            let (label, file) = (self.label.to_string(), by.file);
+            let (label, file, is_named) = (self.label.to_string(), by.file, !ty.is_unnamed());
             return Err(Worded::new(move |s| {
                 let refused = TypeRefused {
-                    given: Some(&given),
+                    given: is_named.then_some(&*given),
                     described: &described,
                     file: &label,
                     found: &file.as_deref().map_or(Found::Key, Found::File),
@@ -1084,14 +1169,12 @@ impl<'a> ReadCall<'a> {
         })
     }
 
-    /// The table that the descriptor of the cells `cells` describes, with the message
-    /// that names it.
+    /// The table that the descriptor of the cells `cells` describes.
     fn described(
         &self,
         cells: Cells,
         share: Option<&MemoryShare>,
         settings: &Settings,
-        start: Instant,
     ) -> Result<(Table, Notes), Error> {
         let by = cells.described.expect("the descriptor of the read");
         let part = DescribedPart {
@@ -1120,24 +1203,6 @@ impl<'a> ReadCall<'a> {
         if let Some(filtered) = cells.filtered {
             filtered.add_to(&mut notes, self.label, true);
         }
-        let value = (!made.table_type().is_raven()).then(|| made.type_name().to_string());
-        let shape = Some((rows, made.columns().len() as u64));
-        let of = cells
-            .header
-            .is_chosen()
-            .then(|| cells.header.of_file().len() as u64);
-        let seconds = start.elapsed().as_secs_f64();
-        let how = Some(by.found().by());
-        let said = r8d::read_message(
-            self.label,
-            value.as_deref(),
-            how.as_deref(),
-            shape,
-            of,
-            seconds,
-            &[],
-        );
-        notes.worded.push(Worded::new(move |_| said.clone()));
         Ok((made, notes))
     }
 
@@ -1209,6 +1274,23 @@ impl<'a> ReadCall<'a> {
         }
         Ok((raven, notes))
     }
+}
+
+/// `(made, read, settings) -> (raven, rules)`: the table `made`, of the type that a call states
+/// without a name, as a raven with the types, the facts, and the rules of that type, and with
+/// its columns in the order of `read`, the raven of the file; and the rules that read a
+/// column that the file lacks, which a raven does not keep.
+fn as_raven(
+    made: &Table,
+    read: &Table,
+    settings: &Settings,
+) -> Result<(Table, Option<RulesDropped>), Error> {
+    let (raven, notes) = made.convert(TableType::raven(), &ConvertOptions::default(), settings)?;
+    if raven.names().iter().eq(read.names().iter()) {
+        return Ok((raven, notes.rules_dropped));
+    }
+    let names: Vec<&str> = read.names().iter().collect();
+    Ok((raven.select(&names, settings)?.0, notes.rules_dropped))
 }
 
 /// Whether the cells `read` of the columns `header` of the file `label` make a table: each

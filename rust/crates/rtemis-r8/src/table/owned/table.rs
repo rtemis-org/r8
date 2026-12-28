@@ -306,6 +306,13 @@ impl Table {
         &self.columns
     }
 
+    /// `table -> columns`: the columns, in order, of a table that the caller is done with,
+    /// so that a host that converts them frees each one after its conversion. Cells that
+    /// another table shares stay.
+    pub fn into_columns(self) -> Vec<OwnedColumn> {
+        Arc::unwrap_or_clone(self.columns)
+    }
+
     /// The metadata: the type that each column stores, the facts of the
     /// columns, and the table's own rules.
     pub fn metadata(&self) -> &Arc<TableMetadata> {

@@ -7,10 +7,10 @@ use crate::diagnostic::call::{call, reference};
 use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
 use crate::identity::{Digest, declaration_hash};
 use crate::ir::dispatch::RAVEN;
-use crate::ir::{IR_VERSION, IrDocument, TableDef, TypeDef};
+use crate::ir::{FieldType, IR_VERSION, IrDocument, TableDef, TypeDef};
 use crate::marks::marked;
 use crate::message::group_digits;
-use crate::name::QualifiedName;
+use crate::name::{Name, QualifiedName};
 use crate::name_index::NameIndex;
 use crate::problem::{Neutral, Syntax};
 use crate::rules::{DocumentSet, TypeLookup};
@@ -35,6 +35,24 @@ struct Held {
     /// The rules of the definition, compiled against its columns.
     compiled: CompiledType,
     hash: OnceLock<Digest>,
+}
+
+/// The name of the types that [`TableType::unnamed()`] makes, that of the function by
+/// which a host states one.
+const UNNAMED: &str = "R8::type_table";
+
+/// The declarations that hold `def` of the namespace `namespace` alone.
+fn alone(namespace: &Name, def: TypeDef) -> Snapshot {
+    let document = IrDocument {
+        ir_version: IR_VERSION,
+        namespace: namespace.clone(),
+        types: vec![def],
+        traits: Vec::new(),
+        impls: Vec::new(),
+        functions: Vec::new(),
+        workflows: Vec::new(),
+    };
+    Snapshot::new(Arc::new(DocumentSet::from(vec![document])))
 }
 
 impl TableType {
@@ -62,6 +80,33 @@ impl TableType {
         }))
     }
 
+    /// `field type -> table type`: the type of a table that satisfies `ty`, the columns and
+    /// the rules that a call states without a name; `None` where `ty` states no columns. A
+    /// read by it ([`TableType::is_unnamed()`]) gives a raven with these types and rules.
+    pub fn unnamed(ty: &FieldType) -> Option<TableType> {
+        let FieldType::Table {
+            columns,
+            open,
+            rules,
+        } = ty
+        else {
+            return None;
+        };
+        let q = QualifiedName::parse(UNNAMED).expect("a qualified name");
+        let def = TableDef {
+            open: *open,
+            rules: rules.to_vec(),
+            ..TableDef::new(q.name.clone(), columns.to_vec())
+        };
+        alone(&q.namespace, def.into()).find_table_type(&q)
+    }
+
+    /// Whether the type is one that a call states without a name
+    /// ([`TableType::unnamed()`]).
+    pub fn is_unnamed(&self) -> bool {
+        self.name().to_string() == UNNAMED
+    }
+
     /// The qualified name.
     pub fn name(&self) -> &QualifiedName {
         &self.0.name
@@ -87,16 +132,7 @@ impl TableType {
     /// `type -> declarations`: the type alone, by which a host makes a table of it after
     /// a session declares its name otherwise, or of a type that a file alone declares.
     pub fn snapshot(&self) -> Snapshot {
-        let document = IrDocument {
-            ir_version: IR_VERSION,
-            namespace: self.name().namespace.clone(),
-            types: vec![self.0.def.clone()],
-            traits: Vec::new(),
-            impls: Vec::new(),
-            functions: Vec::new(),
-            workflows: Vec::new(),
-        };
-        Snapshot::new(Arc::new(DocumentSet::from(vec![document])))
+        alone(&self.name().namespace, self.0.def.clone())
     }
 
     /// The index of the names of the declared columns, which every table of the type
@@ -143,11 +179,7 @@ impl TableType {
     /// `docs` adds; `None` where it adds none, and for a raven.
     pub(crate) fn marked(&self, docs: &Snapshot) -> Option<TableType> {
         let def = marked(&self.0.def, docs.find(self.name())?)?;
-        let document = IrDocument {
-            types: vec![def],
-            ..self.snapshot().document_set().documents()[0].clone()
-        };
-        let own = Snapshot::new(Arc::new(DocumentSet::from(vec![document])));
+        let own = alone(&self.name().namespace, def);
         // `None` would show the columns.
         Some(own.find_table_type(self.name()).expect("the same name"))
     }
