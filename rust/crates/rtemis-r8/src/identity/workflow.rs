@@ -227,7 +227,7 @@ impl Form {
         }
     }
 
-    fn constant(&mut self, constant: &Constant) {
+    pub(super) fn constant(&mut self, constant: &Constant) {
         match constant {
             Constant::Value { ty, value } => {
                 self.u8(0);

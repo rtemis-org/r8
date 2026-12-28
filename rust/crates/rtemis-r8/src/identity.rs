@@ -152,7 +152,9 @@
 //!   `"R8FT"` and the type ([`type_digest`]).
 //! - The key of a step that starts programs is the SHA-256 of `"R8SK"` and what the
 //!   programs get, and the hash of its programs that of `"R8SP"` and their files, whose
-//!   forms [`step`] states ([`step::step_key`], [`step::programs_hash`]).
+//!   forms [`step`] states ([`step::step_key`], [`step::programs_hash`]). That of a step that
+//!   calls a function of tables is the SHA-256 of `"R8SF"` and what the function gets
+//!   ([`step::function_key`]).
 //!
 //! Two declarations whose forms are equal are equal by `==` once stripped
 //! ([`same_declaration`]), and the reverse: the tests of the module check

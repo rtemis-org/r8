@@ -128,6 +128,8 @@ impl Session {
                 environment: std::env::vars_os().collect(),
                 docs: self.declarations.clone(),
                 rerun_all: false,
+                build: None,
+                hash_tables: false,
                 zone: None,
             };
             let mut hashes = self.hashes.lock().unwrap_or_else(PoisonError::into_inner);

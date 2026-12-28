@@ -151,6 +151,17 @@ fn flag(name: &'static str, default: bool) -> Arg {
     typed(name, logical()).or(Literal::Logical(default))
 }
 
+/// The parameters of R8's functions that change how a call works and what it prints, and
+/// neither its result nor its refusal.
+const WITHOUT_RESULT: [&str; 2] = ["n_threads", "verbosity"];
+
+/// Whether the argument of the parameter `name` of one of R8's functions of tables can change
+/// the result. The key of a workflow's step reads those that can
+/// ([`crate::identity::step::function_key()`]).
+pub fn changes_result(name: &str) -> bool {
+    !WITHOUT_RESULT.contains(&name)
+}
+
 fn n_threads() -> Arg {
     typed(
         "n_threads",

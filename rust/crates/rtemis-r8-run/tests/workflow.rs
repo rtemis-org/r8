@@ -116,6 +116,8 @@ impl Folder {
             ],
             docs: self.docs.clone(),
             rerun_all: self.rerun_all,
+            build: None,
+            hash_tables: false,
             zone: None,
         };
         prepare(call, &mut hashes, &mut |_| {}).expect("a plan")

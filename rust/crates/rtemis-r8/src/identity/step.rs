@@ -1,7 +1,7 @@
-//! The identity of a step that starts programs: the key by which a later run finds its
-//! results, and the hash of its programs.
+//! The identity of a step: the key by which a later run finds its results, and the hash of the
+//! programs that it starts.
 //!
-//! The key reads what the programs get and what the step takes from them, so that two steps
+//! The key of a step that starts programs reads what they get and what the step takes from them, so that two steps
 //! of one key and one hash of programs give the same results, as far as the programs depend
 //! on nothing else. It is the SHA-256 of `"R8SK"` and, in the conventions of
 //! [`super::Form`], where a list is its count and its items:
@@ -22,13 +22,28 @@
 //! variables that a step hands over, those of `PATH`, `HOME`, and the folder of temporary
 //! files, and each file that no input names.
 //!
+//! A step that calls one of r8's functions of tables has one key, the SHA-256 of `"R8SF"` and:
+//!
+//! | Part | Written |
+//! |---|---|
+//! | the build of r8: the version of a release, or its commit | a string |
+//! | the function | its qualified name |
+//! | the settings | a list: the name and the value of each that can change a result |
+//! | the arguments | a list: the name of the parameter, then 0 and a constant of the call; 1 and a literal, the value of a parameter or of a step; 2, the name of a file, its digest, and the optional digest of its descriptor; or 3 and the key of the step that made a table |
+//!
+//! The key of a table is its origin: it reads the key of the step that made the table, and no
+//! cell, so that it is known before the table is computed and holds nothing of a sensitive
+//! column. The settings and the arguments stand in the order of their names, and a parameter
+//! that changes no result stays out ([`crate::registry::changes_result()`]).
+//!
 //! The hash of the programs is the SHA-256 of `"R8SP"`, the digests of the files of the
 //! programs in the order of the pipe, and the library paths, each a name and a value, in the
 //! order of their names.
 
 use super::{Digest, Form, Strip};
 use crate::file_value::{OwnedDirectory, OwnedFile};
-use crate::ir::ProgramResult;
+use crate::ir::{Constant, Literal, ProgramResult};
+use crate::name::QualifiedName;
 
 /// What the programs of a step get, and what the step takes from them. No part of it holds the
 /// value of a sensitive parameter: a step that gets one has no key.
@@ -134,6 +149,89 @@ pub fn programs_hash(programs: &[Digest], library_paths: &[(String, String)]) ->
     w.seq(programs, Form::put_digest);
     w.by_name(library_paths);
     w.digest()
+}
+
+/// What a step that calls one of r8's functions of tables gets. No part of it holds a sensitive
+/// value.
+#[derive(Debug, Clone, Copy)]
+pub struct FunctionParts<'a> {
+    /// The build of r8 that computes the table: the version of a release, or its commit.
+    pub build: &'a str,
+    /// The function.
+    pub function: &'a QualifiedName,
+    /// The settings that can change a result, by name.
+    pub settings: &'a [(String, String)],
+    /// The arguments, each with the name of its parameter.
+    pub arguments: &'a [(&'a str, FunctionArgument<'a>)],
+}
+
+/// An argument of a function of tables.
+#[derive(Debug, Clone, Copy)]
+pub enum FunctionArgument<'a> {
+    /// A constant of the call.
+    Constant(&'a Constant),
+    /// The value of a parameter or of a step.
+    Value(&'a Literal),
+    /// A file that the function reads.
+    File {
+        /// Its name, whose ending can state its format and its compression.
+        name: &'a str,
+        /// The digest of its contents.
+        digest: Digest,
+        /// The digest of the file that describes it, where the read takes one.
+        descriptor: Option<Digest>,
+    },
+    /// A table that the step of this key made.
+    Made(Digest),
+}
+
+/// `parts -> key`: the key of the step, which is the origin of its table.
+pub fn function_key(parts: &FunctionParts<'_>) -> Digest {
+    Digest::of(&function_key_preimage(parts))
+}
+
+/// The bytes that [`function_key()`] hashes.
+pub fn function_key_preimage(parts: &FunctionParts<'_>) -> Vec<u8> {
+    let FunctionParts {
+        build,
+        function,
+        settings,
+        arguments,
+    } = parts;
+    let mut w = Form::new(b"R8SF", Strip::Declaration);
+    w.str(build);
+    w.str(&function.to_string());
+    w.by_name(settings);
+    let mut arguments: Vec<_> = arguments.iter().collect();
+    arguments.sort_by_key(|(name, _)| *name);
+    w.seq(&arguments, |w, (name, argument)| {
+        w.str(name);
+        match argument {
+            FunctionArgument::Constant(c) => {
+                w.u8(0);
+                w.constant(c);
+            }
+            FunctionArgument::Value(l) => {
+                w.u8(1);
+                w.literal(l);
+            }
+            FunctionArgument::File {
+                name,
+                digest,
+                descriptor,
+            } => {
+                w.u8(2);
+                w.str(name);
+                w.put_digest(digest);
+                w.option(descriptor.as_ref(), Form::put_digest);
+            }
+            FunctionArgument::Made(key) => {
+                w.u8(3);
+                w.put_digest(key);
+            }
+        }
+    });
+    w.into_bytes()
 }
 
 impl Form {

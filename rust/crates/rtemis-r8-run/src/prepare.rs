@@ -34,6 +34,7 @@ use crate::environment::{Environment, UnsetVariable, is_language, is_library_pat
 use crate::find::{NotFound, find};
 use crate::folder::{kept_step, kept_steps};
 use crate::inputs::input_places;
+use crate::keys::settings;
 use crate::values::{
     ArgumentValue, ConditionFault, Given, Held, InputValue, Side, StepCall, Values,
 };
@@ -59,6 +60,12 @@ pub struct WorkflowCall<'a> {
     pub docs: Arc<Snapshot>,
     /// Whether every step runs, and takes no result of an earlier run.
     pub rerun_all: bool,
+    /// The build of r8 that computes its functions, whose steps have a key where it is stated
+    /// ([`crate::build_id()`]).
+    pub build: Option<&'a str>,
+    /// Whether the record of a step holds the content hash of the table that it computes, by
+    /// which a later run can state that it gave the same one. A sensitive table has none.
+    pub hash_tables: bool,
     /// The time zone in which the name of the run's folder states its start; `None` is UTC.
     pub zone: Option<Zone>,
 }
@@ -96,8 +103,9 @@ pub enum StepPlan {
     /// ([`OnCodeChange`]).
     Changed(StepIdentity, Box<ChangedStep>),
     /// It calls one of r8's functions of tables, once a step that runs reads the table, or at
-    /// the end of the run where no step reads it.
-    Compute,
+    /// the end of the run where no step reads it. The key is `None` where the step reads
+    /// a sensitive value, or one that a step gives later.
+    Compute(Option<Digest>),
     /// It starts nothing: an `if` gives the value of an earlier step, or none.
     NoProgram,
     /// The condition of its `if` reads a step that runs before it.
@@ -136,6 +144,8 @@ pub struct PreparedRun<'a> {
     pub steps: Vec<PreparedStep<'a>>,
     /// The parameters, and the results that the run reuses.
     pub(crate) values: Values,
+    /// The settings that can change a table, as the plan read them.
+    pub(crate) settings: Vec<(String, String)>,
 }
 
 /// Why a step of a workflow cannot run.
@@ -312,6 +322,7 @@ pub fn prepare<'a>(
                 given,
                 ty,
                 sensitive,
+                origin: None,
             },
         );
     }
@@ -322,6 +333,7 @@ pub fn prepare<'a>(
         hashes,
         report,
         on_code_change: None,
+        settings: settings(),
     };
     let mut steps = Vec::with_capacity(call.def.steps.len());
     for step in &call.def.steps {
@@ -338,11 +350,13 @@ pub fn prepare<'a>(
         });
     }
     let (programs, values) = (preparing.programs, preparing.values);
+    let settings = preparing.settings;
     Ok(PreparedRun {
         call,
         programs,
         steps,
         values,
+        settings,
     })
 }
 
@@ -365,6 +379,7 @@ pub fn requested(
         hashes,
         report,
         on_code_change: None,
+        settings: settings(),
     };
     let mut steps = Vec::new();
     for step in &call.def.steps {
@@ -397,6 +412,8 @@ pub(crate) struct Preparing<'c, 'a> {
     pub report: &'c mut dyn FnMut(u64),
     /// The answer of the user to a changed program; `None` before the question.
     pub on_code_change: Option<OnCodeChange>,
+    /// The settings that can change a table, read once for the whole run.
+    pub settings: Vec<(String, String)>,
 }
 
 impl<'a> Preparing<'_, 'a> {
@@ -409,7 +426,8 @@ impl<'a> Preparing<'_, 'a> {
         Ok(match side.map_err(StepFault::Condition)? {
             Side::Action(Action::Call(call)) => {
                 self.check_call(call)?;
-                (Held::undecided(), Vec::new(), StepPlan::Compute)
+                let key = self.function_key(call)?;
+                (Held::table(key), Vec::new(), StepPlan::Compute(key))
             }
             Side::Action(action) => {
                 let step = programs_of(action)?;

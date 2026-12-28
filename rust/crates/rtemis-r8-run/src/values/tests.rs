@@ -41,6 +41,7 @@ fn one(cell: Cell, ty: FieldType) -> Held {
         given: Given::One(cell),
         ty: Some(ty),
         sensitive: false,
+        origin: None,
     }
 }
 
@@ -60,6 +61,7 @@ fn a_list(names: &[&str]) -> Held {
         given: Given::One(Cell::List(Arc::new(list))),
         ty: None,
         sensitive: false,
+        origin: None,
     }
 }
 
@@ -129,6 +131,7 @@ fn a_step_reads_one_of_several_results_and_waits_for_one_that_has_not_run() {
         given: Given::Several(results),
         ty: None,
         sensitive: false,
+        origin: None,
     };
     values.add(name("aligned"), several);
     values.add(name("sorted"), Held::later(program(&tool(""))));

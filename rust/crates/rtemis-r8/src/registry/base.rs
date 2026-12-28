@@ -27,6 +27,8 @@ mod functions;
 mod traits;
 mod types;
 
+pub use functions::changes_result;
+
 /// R8's namespace, and the package that owns it.
 pub(super) const NAMESPACE: &str = "R8";
 

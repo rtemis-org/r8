@@ -46,6 +46,8 @@ mod folder;
 #[cfg(feature = "program")]
 mod inputs;
 #[cfg(feature = "program")]
+mod keys;
+#[cfg(feature = "program")]
 mod prepare;
 #[cfg(all(unix, feature = "program"))]
 mod record;
@@ -82,6 +84,8 @@ pub use find::{NotFound, find};
 pub use folder::{RunFolder, StepFolder, pointer};
 #[cfg(feature = "program")]
 pub use inputs::{Input, LinkError, LinkedInputs, input_places};
+#[cfg(feature = "program")]
+pub use keys::build_id;
 #[cfg(feature = "program")]
 pub use prepare::{
     ChangedStep, FoundProgram, PrepareError, PreparedRun, PreparedStep, StepFault, StepIdentity,

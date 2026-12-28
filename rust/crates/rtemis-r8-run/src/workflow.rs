@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::consent::OnCodeChange;
 use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::hash::SensitiveMode;
 use rtemis_r8::identity::{workflow_digest, workflow_hash, workflow_preimage};
 use rtemis_r8::ir::{Action, Branch, Step, StepCall, StepValue, WorkflowDef};
 use rtemis_r8::name::Name;
@@ -26,7 +27,7 @@ use rtemis_r8::problem::{Neutral, Syntax};
 use rtemis_r8::progress;
 use rtemis_r8::r8d::R8dError;
 use rtemis_r8::rules;
-use rtemis_r8::table::owned::{Error, Notes};
+use rtemis_r8::table::owned::{Error, Notes, Settings};
 use rtemis_r8::value::workflow_run::{
     ByName, RecordedResult, RerunReason, RunConsent, RunFailure, RunMachine, RunStatus, StepRecord,
     StepStatus, WorkflowRun,
@@ -275,6 +276,9 @@ struct Work {
     environment: Vec<(OsString, OsString)>,
     programs: Vec<FoundProgram>,
     values: Values,
+    settings: Vec<(String, String)>,
+    build: Option<String>,
+    hash_tables: bool,
     folder: RunFolder,
     machine: RunMachine,
     record: WorkflowRun,
@@ -380,6 +384,7 @@ impl PreparedRun<'_> {
             name: folder.name(),
             status: RunStatus::Running,
             r8_version: env!("CARGO_PKG_VERSION").to_string(),
+            settings: ByName(self.settings.clone()),
             started,
             ended: None,
             workflow: call.name.to_string(),
@@ -406,6 +411,9 @@ impl PreparedRun<'_> {
             environment: call.environment,
             programs: self.programs,
             values: self.values,
+            settings: self.settings,
+            build: call.build.map(str::to_string),
+            hash_tables: call.hash_tables,
             folder,
             machine,
             record,
@@ -453,6 +461,8 @@ impl Work {
             environment: std::mem::take(&mut self.environment),
             docs: self.docs.clone(),
             rerun_all: self.rerun_all,
+            build: self.build.as_deref(),
+            hash_tables: self.hash_tables,
             zone: None,
         };
         let names: HashSet<&str> = self.def.steps.iter().map(|s| s.name.as_str()).collect();
@@ -474,6 +484,7 @@ impl Work {
             hashes,
             report: &mut no_report,
             on_code_change: Some(self.on_code_change),
+            settings: std::mem::take(&mut self.settings),
         };
         // Read once a step runs.
         let earlier = OnceCell::new();
@@ -608,21 +619,46 @@ impl<'a> Preparing<'_, 'a> {
             let end = self.compute(runner, &step.name, call, names, &mut record, tell);
             record.elapsed = Some(started.elapsed().as_secs_f64());
             record.ended = Some(now());
+            let end = end.and_then(|held| {
+                let hash = self.hash_of(&held);
+                let stopped = || RunError::Step {
+                    step: step.name.clone(),
+                    failure: StepFailure::Stopped,
+                };
+                Ok((held, hash.ok_or_else(stopped)?))
+            });
             match &end {
-                Ok(held) => {
+                Ok((held, hash)) => {
                     let name = step.name.to_string();
                     let source = [name.as_str().into()];
                     let value = recorded(&held.given, held.sensitive, &source, names);
-                    let result = |(value, hash)| RecordedResult { name, value, hash };
+                    let result = |(value, _)| RecordedResult {
+                        name,
+                        value,
+                        hash: hash.clone(),
+                    };
                     record.results.extend(value.map(result));
                 }
                 Err(e) => e.end(&mut record),
             }
             tell(Event::StepEnded(Box::new(record.clone())));
             records[position] = record;
-            self.values.set(&step.name, end?);
+            self.values.set(&step.name, end?.0);
         }
         Ok(())
+    }
+
+    /// The content hash of a table that a step computed, where the call asks for it; the inner
+    /// `None` for a sensitive one, and the outer one where a stop ended the hashing.
+    fn hash_of(&self, held: &Held) -> Option<Option<String>> {
+        let Given::One(Cell::Table(table)) = &held.given else {
+            return Some(None);
+        };
+        if !self.call.hash_tables || held.sensitive {
+            return Some(None);
+        }
+        let settings = Settings::default();
+        until_halt(|| table.content_hash(SensitiveMode::Refuse, &settings).ok())
     }
 
     /// The call of a step that calls a function.
@@ -657,6 +693,9 @@ impl<'a> Preparing<'_, 'a> {
         }
         let checked = until_halt(|| self.check_call(call)).ok_or_else(stopped)?;
         checked.map_err(|fault| refused(name, fault))?;
+        let key = until_halt(|| self.function_key(call)).ok_or_else(stopped)?;
+        let key = key.map_err(|fault| refused(name, fault))?;
+        record.key = key.map(|k| k.hex());
         let made = until_halt(|| table_of(call, &self.values, runner.docs)).ok_or_else(stopped)?;
         let (table, notes) = made.map_err(|error| {
             let name = table_function(&call.callee).expect("a function that the plan takes");
@@ -674,6 +713,15 @@ impl<'a> Preparing<'_, 'a> {
             },
             fault => refused(name, fault),
         })?;
+        // So does the file that describes it.
+        let again = until_halt(|| self.function_key(call)).ok_or_else(stopped)?;
+        if again.map_err(|fault| refused(name, fault))? != key {
+            let path = self.descriptor(call).unwrap_or_default();
+            return Err(of_step(StepFailure::InputChanged {
+                path,
+                is_started: true,
+            }));
+        }
         if notes != Notes::default() {
             tell(Event::StepNoted {
                 step: name.clone(),
@@ -685,6 +733,7 @@ impl<'a> Preparing<'_, 'a> {
             sensitive: paths().any(is_sensitive) || !table.sensitive_columns().is_empty(),
             given: Given::One(Cell::Table(Arc::new(table))),
             ty: None,
+            origin: key,
         })
     }
 
@@ -733,9 +782,13 @@ impl<'a> Preparing<'_, 'a> {
             plan => (plan, Vec::new()),
         };
         let mut record = match plan {
-            StepPlan::Compute => {
+            StepPlan::Compute(key) => {
                 self.values.set(name, held);
-                return (new(StepStatus::NotComputed), Ok(()));
+                let record = StepRecord {
+                    key: key.map(|k| k.hex()),
+                    ..new(StepStatus::NotComputed)
+                };
+                return (record, Ok(()));
             }
             StepPlan::NoProgram => {
                 let value = recorded(&held.given, held.sensitive, &[name.as_str().into()], steps);
