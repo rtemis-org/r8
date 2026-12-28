@@ -3,7 +3,9 @@
 
 use std::path::Path;
 
+use super::call::CallExpr;
 use super::{Condition, Diagnostic, Kind, Severity, StateKind, Suggestion};
+use crate::command_line::{TerminalLine, WITHHELD};
 use crate::consent::time_taken;
 use crate::ir::FieldPath;
 use crate::problem::{Syntax, and_list};
@@ -63,12 +65,18 @@ pub enum StepCause<'a> {
     ProgramFailed {
         /// The program's name.
         program: &'a str,
+        /// Its number in the pipe, from 1, and the number of programs there.
+        place: (usize, usize),
         /// How it ended.
         end: ProgramEnd,
         /// The last lines that it printed as its errors, without a line break at the end.
         last: &'a str,
         /// The file that holds all of them.
         errors: &'a Path,
+        /// The user's environment variables that the program did not get.
+        held_back: &'a HeldBack,
+        /// The programs of the step for a terminal.
+        by_hand: Option<&'a TerminalLine>,
     },
     /// The file of a program is another than the one that the run was allowed to start:
     /// `program_changed`.
@@ -82,7 +90,12 @@ pub enum StepCause<'a> {
         is_started: bool,
     },
     /// The programs did not write a result: `result_missing`.
-    ResultMissing(&'a Path),
+    ResultMissing {
+        /// The path of the result.
+        path: &'a Path,
+        /// The programs of the step for a terminal.
+        by_hand: Option<&'a TerminalLine>,
+    },
     /// A result is not of its declared type: `result_type_differs`.
     ResultType(&'a [ValueError]),
     /// The system refuses what the step needs, at the path where it states one:
@@ -93,6 +106,15 @@ pub enum StepCause<'a> {
         /// The error of the system.
         error: &'a std::io::Error,
     },
+}
+
+/// The user's environment variables that a program did not get, for the message of its failure.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HeldBack {
+    /// The names that the message lists.
+    pub names: Vec<String>,
+    /// How many others there are.
+    pub others: usize,
 }
 
 /// How a program that failed ended.
@@ -121,7 +143,7 @@ impl Condition for StepError<'_> {
             StepCause::ProgramFailed { .. } => "program_failed",
             StepCause::ProgramChanged(_) => "program_changed",
             StepCause::InputChanged { .. } => "input_changed",
-            StepCause::ResultMissing(_) => "result_missing",
+            StepCause::ResultMissing { .. } => "result_missing",
             StepCause::ResultType(_) => "result_type_differs",
             StepCause::System { .. } => "step_system",
         }
@@ -134,7 +156,7 @@ impl Condition for StepError<'_> {
             | StepCause::ProgramNotExecutable { .. }
             | StepCause::ProgramChanged(_)
             | StepCause::InputChanged { .. }
-            | StepCause::ResultMissing(_) => StateKind::File,
+            | StepCause::ResultMissing { .. } => StateKind::File,
             _ => StateKind::Operation,
         }
     }
@@ -173,7 +195,12 @@ impl Condition for StepError<'_> {
                 "The {step} cannot run: a step can start command line programs, and not call a function or ask a question."
             ),
             StepCause::Stopped => format!("The {step} was stopped before it completed."),
-            StepCause::ProgramFailed { program, end, .. } => {
+            StepCause::ProgramFailed {
+                program,
+                place,
+                end,
+                ..
+            } => {
                 let end = match end {
                     ProgramEnd::Code(code) => format!("failed with exit code {code}"),
                     ProgramEnd::Signal(signal) => format!("was ended by signal {signal}"),
@@ -181,7 +208,14 @@ impl Condition for StepError<'_> {
                         "ended, but a process that it had started did not, and r8 stopped it".into()
                     }
                 };
-                format!("The program `{program}` of the {step} {end}.")
+                match place {
+                    (_, 1) => format!("The program `{program}` of the {step} {end}."),
+                    (number, of) => {
+                        format!(
+                            "The program `{program}`, number {number} of {of} in the {step}, {end}."
+                        )
+                    }
+                }
             }
             StepCause::ProgramChanged(path) => format!(
                 "The {step} did not start: the program `{}` changed after the run had begun.",
@@ -198,7 +232,7 @@ impl Condition for StepError<'_> {
                 "The {step} did not start: its input `{}` changed after the run had begun.",
                 path.display()
             ),
-            StepCause::ResultMissing(path) => format!(
+            StepCause::ResultMissing { path, .. } => format!(
                 "The programs of the {step} ended without writing `{}`.",
                 name_of(path)
             ),
@@ -221,9 +255,20 @@ impl Condition for StepError<'_> {
             StepCause::ConditionWithoutValue(ComputedError::Eval(e)) => {
                 vec![line(&e.sentence(s))]
             }
-            StepCause::ProgramFailed { last, .. } => {
-                last.lines().map(|x| line(&escape_controls(x))).collect()
+            StepCause::ProgramFailed {
+                program,
+                last,
+                held_back,
+                by_hand,
+                ..
+            } => {
+                let last = last.lines().map(|x| line(&escape_controls(x)));
+                let held_back = held_back.text(program).map(|x| line(&x));
+                last.chain(held_back)
+                    .chain(terminal_lines(by_hand))
+                    .collect()
             }
+            StepCause::ResultMissing { by_hand, .. } => terminal_lines(by_hand),
             StepCause::ResultType(problems) => (problems.iter())
                 .map(|p| line(&p.sentence(s).unwrap_or_else(|| p.message.clone())))
                 .collect(),
@@ -232,7 +277,7 @@ impl Condition for StepError<'_> {
         (!lines.is_empty()).then(|| lines.join("\n"))
     }
 
-    fn suggestions(&self, _: &dyn Syntax) -> Vec<Suggestion> {
+    fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
         let words = match self.cause {
             StepCause::ProgramMissing { program, nearest } => {
                 let mut out = Vec::new();
@@ -262,6 +307,7 @@ impl Condition for StepError<'_> {
                 program,
                 end: ProgramEnd::LeftProcesses,
                 errors,
+                held_back,
                 ..
             } => {
                 let words = [
@@ -271,12 +317,22 @@ impl Condition for StepError<'_> {
                     ),
                     format!("read `{}`, which holds its errors", errors.display()),
                 ];
-                return words.into_iter().map(Suggestion::words).collect();
+                let words = words.into_iter().map(Suggestion::words);
+                return words.chain(held_back.suggestion(program, s)).collect();
             }
-            StepCause::ProgramFailed { errors, .. } => format!(
-                "read `{}`, which holds what the program printed as its errors",
-                errors.display()
-            ),
+            StepCause::ProgramFailed {
+                program,
+                errors,
+                held_back,
+                ..
+            } => {
+                let read = Suggestion::words(format!(
+                    "read `{}`, which holds what the program printed as its errors",
+                    errors.display()
+                ));
+                let given = held_back.suggestion(program, s);
+                return std::iter::once(read).chain(given).collect();
+            }
             StepCause::ProgramChanged(_) => "run the workflow again to use the new program".into(),
             StepCause::InputChanged {
                 is_started: false, ..
@@ -284,7 +340,7 @@ impl Condition for StepError<'_> {
             StepCause::InputChanged { .. } => {
                 "check the file, since a program of the step can have written into it".into()
             }
-            StepCause::ResultMissing(path) => format!(
+            StepCause::ResultMissing { path, .. } => format!(
                 "compare `{}` with the name of the file that the program writes",
                 name_of(path)
             ),
@@ -296,6 +352,58 @@ impl Condition for StepError<'_> {
         };
         vec![Suggestion::words(words)]
     }
+}
+
+impl HeldBack {
+    fn text(&self, program: &str) -> Option<String> {
+        let names: Vec<_> = self.names.iter().map(|n| escape_controls(n)).collect();
+        let others = match self.others {
+            0 => String::new(),
+            n => format!(", and {n} more"),
+        };
+        (!names.is_empty()).then(|| {
+            format!(
+                "`{program}` ran without these variables of your environment, which can be the cause: {}{others}",
+                names.join(", ")
+            )
+        })
+    }
+
+    fn suggestion(&self, program: &str, s: &dyn Syntax) -> Option<Suggestion> {
+        let name = self.names.first()?;
+        let call = s.argument(
+            "pass_env",
+            &CallExpr::Vector(vec![CallExpr::Text(name.clone())]),
+        );
+        Some(Suggestion::words(format!(
+            "where `{program}` needs one of these variables, name it in the call, such as `{call}`"
+        )))
+    }
+}
+
+/// The lines of a message that give the programs of a step for a terminal.
+fn terminal_lines(by_hand: Option<&TerminalLine>) -> Vec<String> {
+    let Some(x) = by_hand else {
+        return Vec::new();
+    };
+    let head = match x.is_withheld {
+        true => format!(
+            "To try the step in a terminal, first put the secret value, which r8 does not print, in place of `{WITHHELD}`:"
+        ),
+        false => "To try the step in a terminal:".to_string(),
+    };
+    // An argument can hold line breaks and tabs, which stay, so that the line runs as it stands.
+    let as_is = |c: &str| {
+        let parts = c.split_inclusive(['\n', '\t']).map(|part| {
+            let text = part.trim_end_matches(['\n', '\t']);
+            format!("{}{}", escape_controls(text), &part[text.len()..])
+        });
+        parts.collect::<String>()
+    };
+    let commands = x.commands().map(|c| format!("    {}", as_is(&c)));
+    let mut out = vec![format!("  {head}")];
+    out.extend(commands);
+    out
 }
 
 /// How a step ended whose workflow goes on.
@@ -420,15 +528,24 @@ mod tests {
         let compile = ComputedError::Compile(faults);
         let program = "samtols";
         let missing = |nearest| StepCause::ProgramMissing { program, nearest };
+        let none = HeldBack::default();
         let failed = |end, last| StepCause::ProgramFailed {
             program: "samtools",
+            place: (1, 1),
             end,
             last,
             errors: Path::new("/runs/r/01-sorted/errors-1.txt"),
+            held_back: &none,
+            by_hand: None,
         };
         let changed = |is_started| StepCause::InputChanged {
             path: Path::new("/data/reads.fq"),
             is_started,
+        };
+        let by_hand = TerminalLine {
+            folder: "/runs/r/01-sorted/work".into(),
+            line: "samtools sort ../inputs/1/a.bam > s.bam".into(),
+            is_withheld: false,
         };
         let types = [ValueError {
             code: "file_format_differs",
@@ -458,7 +575,10 @@ mod tests {
             StepCause::ProgramChanged(bam),
             changed(true),
             changed(false),
-            StepCause::ResultMissing(Path::new("/runs/r/01-sorted/work/s.bam")),
+            StepCause::ResultMissing {
+                path: Path::new("/runs/r/01-sorted/work/s.bam"),
+                by_hand: Some(&by_hand),
+            },
             StepCause::ResultType(&types),
             StepCause::System {
                 path: Some(Path::new("/runs/r")),
@@ -470,6 +590,29 @@ mod tests {
             },
         ];
         assert_eq!(causes.map(text).join("\n"), EXPECTED);
+    }
+
+    #[test]
+    fn a_failed_program_states_its_variables_and_its_line() {
+        let held_back = HeldBack {
+            names: vec!["HF_TOKEN".into(), "TZ".into()],
+            others: 3,
+        };
+        let by_hand = TerminalLine {
+            folder: "/my runs/01-called/work".into(),
+            line: "fetch -k <withheld> | awk '{\n\tprint \u{1b}}'".into(),
+            is_withheld: true,
+        };
+        let failed = StepCause::ProgramFailed {
+            program: "awk",
+            place: (2, 2),
+            end: ProgramEnd::Code(1),
+            last: "HF_TOKEN is not set",
+            errors: Path::new("/my runs/01-called/errors-2.txt"),
+            held_back: &held_back,
+            by_hand: Some(&by_hand),
+        };
+        assert_eq!(text(failed), FAILED);
     }
 
     #[test]
@@ -507,6 +650,16 @@ mod tests {
         );
     }
 
+    const FAILED: &str = r#"The program `awk`, number 2 of 2 in the step `sorted`, failed with exit code 1. [program_failed]
+  HF_TOKEN is not set
+  `awk` ran without these variables of your environment, which can be the cause: HF_TOKEN, TZ, and 3 more
+  To try the step in a terminal, first put the secret value, which r8 does not print, in place of `<withheld>`:
+    cd '/my runs/01-called/work'
+    fetch -k <withheld> | awk '{
+	print \u{1b}}'
+  Suggestion: read `/my runs/01-called/errors-2.txt`, which holds what the program printed as its errors;
+              where `awk` needs one of these variables, name it in the call, such as `pass_env = ["HF_TOKEN"]`"#;
+
     const EXPECTED: &str = r#"The step `sorted` cannot start `samtols`: no folder of `PATH` holds a program of this name. [program_missing]
   Suggestion: write `samtools`, the program whose name is nearest;
               install `samtols`, or, where it is installed, add its folder to `PATH`
@@ -542,6 +695,9 @@ The input `/data/reads.fq` changed while the step `sorted` read it. [input_chang
 The step `sorted` did not start: its input `/data/reads.fq` changed after the run had begun. [input_changed]
   Suggestion: run the workflow again to use the new contents
 The programs of the step `sorted` ended without writing `s.bam`. [result_missing]
+  To try the step in a terminal:
+    cd /runs/r/01-sorted/work
+    samtools sort ../inputs/1/a.bam > s.bam
   Suggestion: compare `s.bam` with the name of the file that the program writes
 A result of the step `sorted` does not have its declared type. [result_type_differs]
   `s.bam` must be a BAM file, not a SAM file

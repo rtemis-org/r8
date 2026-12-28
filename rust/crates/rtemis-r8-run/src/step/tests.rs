@@ -89,7 +89,12 @@ impl Folder {
             path: self.path.join("tool"),
             digest: tool.contents().digest,
         };
-        let environment = [("PATH", "/bin:/usr/bin"), ("LICENSE", "one")];
+        let environment = [
+            ("PATH", "/bin:/usr/bin"),
+            ("LICENSE", "one"),
+            ("TERM", "dumb"),
+            ("MODE", "fast"),
+        ];
         let environment = environment.map(|(n, x)| (n.into(), x.into()));
         let job = StepJob {
             name: &self.def.steps[0].name,
@@ -207,21 +212,35 @@ fn a_step_gives_what_its_program_prints_and_several_results_by_name() {
 fn a_step_that_fails_keeps_how_its_programs_ended() {
     let folder = Folder::new("failed", "echo no >&2; exit 3", WRITTEN);
     let (record, failure) = folder.fails();
-    let StepFailure::Program { exit, errors, .. } = failure else {
+    let StepFailure::Program { exit, errors, .. } = &failure else {
         panic!("{failure:?}");
     };
-    assert_eq!(exit, Exit::Code(3));
-    assert_eq!(fs::read_to_string(&errors).expect("a file"), "no\n");
+    assert_eq!(*exit, Exit::Code(3));
+    assert_eq!(fs::read_to_string(errors).expect("a file"), "no\n");
     let message = record.failure.as_ref().expect("a failure");
     assert_eq!(
         message.message,
         "The program `tool` of the step `sorted` failed with exit code 3."
     );
-    assert_eq!(last_lines(&errors), "no");
+    assert_eq!(last_lines(&last_text(errors)), "no");
+    let words = StepFailure::diagnostic(&failure, &folder.def.steps[0].name, &Neutral);
+    let detail = words.detail.expect("the errors and the line");
+    let work = folder.at(&record, "work");
+    let expected = format!(
+        "  no\n  `tool` ran without these variables of your environment, which can be the cause: MODE\n  To try the step in a \
+         terminal, first put the secret value, which r8 does not print, in place of \
+         `<withheld>`:\n    \
+         cd {}\n    tool ../inputs/1/a.txt <withheld>",
+        work.display()
+    );
+    assert_eq!(detail, expected);
+    assert!(!format!("{failure:?}").contains("s3cret"));
     assert!(folder.at(&record, "exits.r8d").exists());
     folder.program("exit 0");
     let (_, failure) = folder.fails();
-    assert!(matches!(failure, StepFailure::Result { path, .. } if path.ends_with("out.txt")));
+    assert!(
+        matches!(failure, StepFailure::Result { path, by_hand: Some(_), .. } if path.ends_with("out.txt"))
+    );
 }
 
 #[test]
@@ -274,7 +293,7 @@ fn the_last_lines_of_a_progress_bar_are_its_last_states() {
     let path = folder.path.join("errors-1.txt");
     let states: String = (0..100_000).map(|i| format!("{i} reads\r")).collect();
     fs::write(&path, format!("start\n{states}\r\n{}\n", "x".repeat(300))).expect("a file");
-    let last = last_lines(&path);
+    let last = last_lines(&last_text(&path));
     let lines: Vec<&str> = last.lines().collect();
     assert_eq!(lines.len(), LAST_LINES);
     assert_eq!(lines[0], "99991 reads");

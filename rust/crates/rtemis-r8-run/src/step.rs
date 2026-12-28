@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rtemis_r8::canonical::{civil_datetime_text, date_text, datetime_text};
+use rtemis_r8::command_line::TerminalLine;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::workflow_step::{ProgramEnd, StepCause, StepError};
@@ -29,14 +30,14 @@ use rtemis_r8_io::{
     KeptHashes, SessionHashes, check_directory, check_file, read_directory, read_file,
 };
 
-use crate::environment::{Environment, UnsetVariable};
+use crate::environment::{self, Environment, UnsetVariable};
 use crate::folder::{RunFolder, StepFolder};
 use crate::inputs::{Input, LinkError, input_places};
 use crate::prepare::{FoundProgram, StepIdentity};
 use crate::record::Called;
 use crate::results::{DriveError, ResultFiles};
 use crate::run::{Exit, Pipeline, Program, StartError, Stop, run};
-use crate::values::{ArgumentValue, Given, InputValue, StepCall, Values};
+use crate::values::{ArgumentValue, Given, InputValue, StepCall, Values, call_line};
 use crate::workflow::until_halt;
 
 /// The time between two looks at the request to stop.
@@ -76,12 +77,18 @@ pub enum StepFailure {
     Program {
         /// The program's name.
         name: String,
+        /// Its number in the pipe, from 1, and the number of programs there.
+        place: (usize, usize),
         /// How it ended.
         exit: Exit,
         /// Whether R8 stopped a process that it had left.
         left_processes: bool,
         /// The file that holds what it printed as its errors.
         errors: PathBuf,
+        /// The names of the caller's variables that it did not get, in order.
+        held_back: Box<[OsString]>,
+        /// The programs of the step for a terminal.
+        by_hand: Option<Box<TerminalLine>>,
     },
     /// A file that the step reads changed.
     InputChanged {
@@ -99,6 +106,8 @@ pub enum StepFailure {
         path: PathBuf,
         /// What stands there.
         state: Box<FileState>,
+        /// The programs of the step for a terminal.
+        by_hand: Option<Box<TerminalLine>>,
     },
     /// A result is not of its declared type.
     Type(Vec<ValueError>),
@@ -111,7 +120,7 @@ pub enum StepFailure {
 impl StepFailure {
     /// `(failure, step, syntax) -> record`: the error as the core words it.
     pub fn diagnostic(&self, step: &Name, s: &dyn Syntax) -> Diagnostic {
-        let last;
+        let (last, printed, told);
         let cause = match self {
             StepFailure::Stopped => StepCause::Stopped,
             StepFailure::Folder(error) => StepCause::System { path: None, error },
@@ -142,11 +151,20 @@ impl StepFailure {
                 ..
             } => StepCause::Stopped,
             StepFailure::Program {
-                name, exit, errors, ..
+                name,
+                place,
+                exit,
+                errors,
+                held_back,
+                by_hand,
+                ..
             } => {
-                last = last_lines(errors);
+                printed = last_text(errors);
+                last = last_lines(&printed);
+                told = environment::told(held_back, &printed);
                 StepCause::ProgramFailed {
                     program: name,
+                    place: *place,
                     end: match exit {
                         Exit::Signal(signal) => ProgramEnd::Signal(*signal),
                         Exit::Code(code) if *code != 0 => ProgramEnd::Code(*code),
@@ -154,6 +172,8 @@ impl StepFailure {
                     },
                     last: &last,
                     errors,
+                    held_back: &told,
+                    by_hand: by_hand.as_deref(),
                 }
             }
             StepFailure::InputChanged { path, is_started } => StepCause::InputChanged {
@@ -161,9 +181,16 @@ impl StepFailure {
                 is_started: *is_started,
             },
             StepFailure::Input(state) => return Diagnostic::condition(&**state, s),
-            StepFailure::Result { path, state } => match &**state {
+            StepFailure::Result {
+                path,
+                state,
+                by_hand,
+            } => match &**state {
                 FileState::Missing { .. } | FileState::NoDirectory { .. } => {
-                    StepCause::ResultMissing(path)
+                    StepCause::ResultMissing {
+                        path,
+                        by_hand: by_hand.as_deref(),
+                    }
                 }
                 state => return Diagnostic::condition(state, s),
             },
@@ -206,10 +233,8 @@ impl StepFailure {
     }
 }
 
-/// The last [`LAST_LINES`] lines of the file `path` that hold text, from its last
-/// [`LAST_BYTES`] bytes, each cut at [`LINE_WIDTH`] characters. A carriage return ends a line
-/// as well: a progress bar writes one for each state it shows.
-fn last_lines(path: &Path) -> String {
+/// The text of the last [`LAST_BYTES`] bytes of the file `path`.
+fn last_text(path: &Path) -> String {
     let read = || -> io::Result<Vec<u8>> {
         let mut file = File::open(path)?;
         let size = file.metadata()?.len();
@@ -218,8 +243,13 @@ fn last_lines(path: &Path) -> String {
         file.take(LAST_BYTES).read_to_end(&mut out)?;
         Ok(out)
     };
-    let text = read().unwrap_or_default();
-    let text = String::from_utf8_lossy(&text);
+    String::from_utf8_lossy(&read().unwrap_or_default()).into_owned()
+}
+
+/// The last [`LAST_LINES`] lines of `text` that are not blank, each cut at [`LINE_WIDTH`]
+/// characters. A carriage return ends a line as well: a progress bar writes one for each state
+/// it shows.
+fn last_lines(text: &str) -> String {
     let lines = text.split(['\n', '\r']).filter(|x| !x.trim().is_empty());
     let lines: Vec<String> = lines
         .map(|line| match line.char_indices().nth(LINE_WIDTH) {
@@ -574,7 +604,17 @@ impl StepRunner<'_> {
         // After the facts are taken, so that no change escapes both.
         let checked = until_halt(|| self.check_inputs(job.call, hashes));
         checked.unwrap_or(Err(StepFailure::Stopped))?;
-        let pipeline = self.pipeline(job, &folder, &linked.places)?;
+        let (pipeline, mut held_back) = self.pipeline(job, &folder, &linked.places)?;
+        let by_hand = || {
+            let place = |i: usize| linked.places[i].clone();
+            let (line, is_withheld) = call_line(job.step, job.call, place);
+            let folder = std::path::absolute(folder.work()).ok()?;
+            Some(Box::new(TerminalLine {
+                folder,
+                line,
+                is_withheld,
+            }))
+        };
         let outcome = run(&pipeline, self.stop).map_err(StepFailure::Start)?;
         record.elapsed = Some(outcome.elapsed.as_secs_f64());
         let hidden = job.call.commands.iter().map(|c| {
@@ -609,9 +649,12 @@ impl StepRunner<'_> {
                 true => StepFailure::Stopped,
                 false => StepFailure::Program {
                     name: job.programs[i].name.clone(),
+                    place: (i + 1, job.programs.len()),
                     exit: outcome.programs[i].exit,
                     left_processes: outcome.programs[i].left_processes,
                     errors: folder.errors(i),
+                    held_back: std::mem::take(&mut held_back[i]).into(),
+                    by_hand: by_hand(),
                 },
             })
         } else {
@@ -620,11 +663,14 @@ impl StepRunner<'_> {
                 is_started: true,
             })
         };
-        let results = match failure {
+        let mut results = match failure {
             Some(failure) => Err(failure),
             None => until_halt(|| self.results(job, &folder, record, hashes))
                 .unwrap_or(Err(StepFailure::Stopped)),
         };
+        if let Err(StepFailure::Result { by_hand: line, .. }) = &mut results {
+            *line = by_hand();
+        }
         if let Err(failure) = &results {
             failure.end(record, job.name);
             // Also in place of the file that states the end of the programs alone. The failure
@@ -665,14 +711,16 @@ impl StepRunner<'_> {
         }
     }
 
-    /// The programs with what each gets, where `places` holds the path of each input.
+    /// The programs with what each gets, and the names of the caller's variables that it does
+    /// not get. `places` holds the path of each input.
     fn pipeline(
         &self,
         job: &StepJob<'_>,
         folder: &StepFolder,
         places: &[String],
-    ) -> Result<Pipeline, StepFailure> {
+    ) -> Result<(Pipeline, Vec<Vec<OsString>>), StepFailure> {
         let mut programs = Vec::with_capacity(job.programs.len());
+        let mut held_back = Vec::with_capacity(job.programs.len());
         for (i, command) in job.step.commands.iter().enumerate() {
             let given = &job.call.commands[i];
             let set: Vec<(OsString, OsString)> = (given.env.iter())
@@ -695,9 +743,10 @@ impl StepRunner<'_> {
                 environment: environment.given,
                 errors: folder.errors(i),
             });
+            held_back.push(environment.held_back);
         }
         let stdin = job.call.stdin.as_ref();
-        Ok(Pipeline {
+        let pipeline = Pipeline {
             programs,
             directory: folder.work(),
             input: stdin.and_then(|x| x.path()).map(PathBuf::from),
@@ -705,7 +754,8 @@ impl StepRunner<'_> {
                 ProgramResult::Printed(o) => folder.work().join(&*o.name),
                 _ => folder.output(),
             },
-        })
+        };
+        Ok((pipeline, held_back))
     }
 
     /// The value of the step, from the files that the programs left in `folder`.
@@ -799,6 +849,7 @@ impl StepRunner<'_> {
         read.map_err(|state| StepFailure::Result {
             path: path.to_path_buf(),
             state: Box::new(state),
+            by_hand: None,
         })
     }
 

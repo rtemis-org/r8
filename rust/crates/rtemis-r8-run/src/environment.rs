@@ -1,6 +1,9 @@
 //! The environment variables that a program gets.
 
+use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
+
+use rtemis_r8::diagnostic::workflow_step::HeldBack;
 
 /// The variables that every program gets beside those of the language and of the libraries:
 /// where programs, the home folder, and temporary files are.
@@ -18,6 +21,83 @@ const LIBRARY_PATHS: [&str; 8] = [
     "PYTHONPATH",
     "PERL5LIB",
 ];
+
+/// The variables that a terminal, a login, or a system sets for itself, which the message of a
+/// failure leaves out.
+const OF_TERMINAL: [&str; 28] = [
+    "SHELL",
+    "USER",
+    "LOGNAME",
+    "PWD",
+    "OLDPWD",
+    "SHLVL",
+    "_",
+    "TERM",
+    "COLORTERM",
+    "COLUMNS",
+    "LINES",
+    "CLICOLOR",
+    "LSCOLORS",
+    "LS_COLORS",
+    "EDITOR",
+    "VISUAL",
+    "PAGER",
+    "LESS",
+    "LESSOPEN",
+    "HOSTNAME",
+    "HOST",
+    "MAIL",
+    "MANPATH",
+    "INFOPATH",
+    "DISPLAY",
+    "WINDOWID",
+    "COMMAND_MODE",
+    "SECURITYSESSIONID",
+];
+
+/// The beginnings of the names of further ones.
+const OF_TERMINAL_BEGIN: [&str; 14] = [
+    "TERM_",
+    "SSH_",
+    "XDG_",
+    "XPC_",
+    "__CF",
+    "DBUS_",
+    "HIST",
+    "ITERM_",
+    "TMUX",
+    "VSCODE_",
+    "BASH_FUNC_",
+    "LMOD_",
+    "__LMOD_",
+    "R8_",
+];
+
+/// The most names of variables that the message of a failure lists.
+const LISTED: usize = 10;
+
+/// `(names, printed) -> list`: the variables `names`, which a program did not get, as the
+/// message of its failure lists them, where `printed` is what it printed as its errors. Those
+/// that it names there stand first. Of the others, those that a terminal sets are left out, and
+/// [`LISTED`] names at most are listed.
+pub(crate) fn told(names: &[OsString], printed: &str) -> HeldBack {
+    let is_part = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let words: HashSet<&str> = printed.split(|c| !is_part(c)).collect();
+    let is_of_terminal = |name: &str| {
+        OF_TERMINAL.contains(&name) || OF_TERMINAL_BEGIN.iter().any(|b| name.starts_with(b))
+    };
+    let names = names.iter().map(|n| n.to_string_lossy().into_owned());
+    let (mut told, rest): (Vec<String>, Vec<String>) =
+        names.partition(|n| n != "_" && words.contains(&**n));
+    let rest: Vec<String> = rest.into_iter().filter(|n| !is_of_terminal(n)).collect();
+    let listed = LISTED.saturating_sub(told.len()).min(rest.len());
+    let others = rest.len() - listed;
+    told.extend(rest.into_iter().take(listed));
+    HeldBack {
+        names: told,
+        others,
+    }
+}
 
 /// Whether the variable `name` holds the folders of a program's libraries. A program gets
 /// these variables, and a result can depend on them, so a record holds their values.
@@ -125,6 +205,25 @@ mod tests {
         ];
         assert_eq!(e.given, pairs(&want));
         assert_eq!(e.held_back, ["AWS_KEY", "TZ"]);
+    }
+
+    #[test]
+    fn a_message_lists_the_variables_that_a_program_can_need() {
+        let names = |of: &[&str]| -> Vec<OsString> { of.iter().map(OsString::from).collect() };
+        let own = names(&["AWS_KEY", "SHELL", "SSH_TTY", "TERM", "TZ", "_"]);
+        let list = told(&own, "a_b _ TERMS");
+        assert_eq!(
+            (list.names, list.others),
+            (vec!["AWS_KEY".into(), "TZ".into()], 0)
+        );
+        // The program names one that a terminal sets.
+        let list = told(&own, "error: $TERM is unknown; set TZ");
+        assert_eq!(list.names, ["TERM", "TZ", "AWS_KEY"]);
+        let many: Vec<String> = (10..30).map(|i| format!("A{i}")).collect();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        let list = told(&names(&many), "no A29");
+        assert_eq!((list.names.len(), list.others), (10, 10));
+        assert_eq!(list.names[..2], ["A29", "A10"]);
     }
 
     #[test]

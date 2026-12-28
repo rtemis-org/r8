@@ -3,6 +3,8 @@
 //! The line holds for sh, bash, and zsh: a word with a character that one of them reads as more
 //! than itself stands in single quotes, where no character but the quote has a meaning.
 
+use std::path::PathBuf;
+
 use super::KEYWORDS;
 
 /// A program of a line.
@@ -12,12 +14,33 @@ pub struct ShellCommand<'a> {
     pub program: &'a str,
     /// Its arguments, in order; `None` for one whose value a record withholds.
     pub arguments: Vec<Option<String>>,
-    /// The variables that the call sets, each with its value.
-    pub env: Vec<(&'a str, String)>,
+    /// The variables that the call sets, each with its value; `None` for one that a record
+    /// withholds.
+    pub env: Vec<(&'a str, Option<String>)>,
+}
+
+/// The programs of a step as a user starts them in a terminal: the folder in which they work,
+/// and their line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TerminalLine {
+    /// The whole path of the folder.
+    pub folder: PathBuf,
+    /// The line, as [`shell_line()`] writes it.
+    pub line: String,
+    /// Whether the line withholds a value, so that it does not run as it stands.
+    pub is_withheld: bool,
+}
+
+impl TerminalLine {
+    /// The command that goes to the folder, and the line.
+    pub(crate) fn commands(&self) -> [String; 2] {
+        let folder = self.folder.to_string_lossy();
+        [format!("cd {}", word(&folder, false)), self.line.clone()]
+    }
 }
 
 /// What stands in a line for a value that a record withholds.
-const WITHHELD: &str = "<withheld>";
+pub(crate) const WITHHELD: &str = "<withheld>";
 
 /// `(programs, stdin, stdout) -> line`: the pipe of `programs`, whose first one reads the file
 /// `stdin` and whose last one prints into the file `stdout`. A line with a value that a record
@@ -27,19 +50,22 @@ pub fn shell_line(
     stdin: Option<&str>,
     stdout: Option<&str>,
 ) -> String {
-    let withheld = || WITHHELD.to_string();
+    let value = |x: &Option<String>| {
+        x.as_deref()
+            .map_or_else(|| WITHHELD.to_string(), |x| word(x, false))
+    };
     let mut line = String::new();
     for (i, p) in programs.iter().enumerate() {
         if i > 0 {
             line += " | ";
         }
-        for (name, value) in &p.env {
-            line += &format!("{name}={} ", word(value, false));
+        for (name, x) in &p.env {
+            line += &format!("{name}={} ", value(x));
         }
         line += &word(p.program, true);
         for x in &p.arguments {
             line.push(' ');
-            line += &x.as_deref().map_or_else(withheld, |x| word(x, false));
+            line += &value(x);
         }
         if let Some(file) = stdin.filter(|_| i == 0) {
             line += &format!(" < {}", word(file, false));
@@ -77,7 +103,7 @@ mod tests {
     #[test]
     fn a_pipe_is_one_line() {
         let mut bwa = program("bwa", &["mem", "/data/study/ref.fa"]);
-        bwa.env = vec![("THREADS", "4".into()), ("NOTE", "a b".into())];
+        bwa.env = vec![("THREADS", Some("4".into())), ("NOTE", Some("a b".into()))];
         let sort = program("samtools", &["sort", "-"]);
         assert_eq!(
             shell_line(&[bwa, sort], Some("/data/s 1.fq"), Some("s1.bam")),
@@ -90,7 +116,9 @@ mod tests {
     fn a_withheld_value_leaves_no_trace() {
         let mut fetch = program("fetch", &["-k"]);
         fetch.arguments.push(None);
-        assert_eq!(shell_line(&[fetch], None, None), "fetch -k <withheld>");
+        fetch.env.push(("KEY", None));
+        let line = shell_line(&[fetch], None, None);
+        assert_eq!(line, "KEY=<withheld> fetch -k <withheld>");
     }
 
     #[test]
@@ -131,7 +159,7 @@ mod tests {
         let print = program("printf", &arguments);
         let mut variable = program("printenv", &["R8_NOTE"]);
         let value = "it's a\n$HOME";
-        variable.env = vec![("R8_NOTE", value.into())];
+        variable.env = vec![("R8_NOTE", Some(value.into()))];
         let lines = [&print, &variable].map(|p| shell_line(std::slice::from_ref(p), None, None));
         let mut ran = 0;
         for shell in ["sh", "bash", "zsh"] {

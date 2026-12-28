@@ -403,30 +403,49 @@ pub fn format_step(
         );
     }
     let call = held.call(step)?.expect("each value is given");
-    let file = |x: &OwnedFile| x.path().unwrap_or(&x.contents().basename).to_string();
+    let whole = |i: usize| match &call.inputs[i] {
+        InputValue::File(x) => path_text(x),
+        InputValue::Directory(x) => x.path().unwrap_or(x.basename()).to_string(),
+    };
+    Ok(call_line(step, &call, whole).0)
+}
+
+fn path_text(x: &OwnedFile) -> String {
+    x.path().unwrap_or(&x.contents().basename).to_string()
+}
+
+/// `(step, call, place) -> (line, whether a value is withheld)`: the programs of `step` as one
+/// line of the system shell, where `place` gives the path by which they read an input. A
+/// sensitive value is withheld.
+pub(crate) fn call_line(
+    step: &ProgramStep,
+    call: &StepCall<'_>,
+    place: impl Fn(usize) -> String,
+) -> (String, bool) {
+    let given = |text: &String, is_sensitive: bool| (!is_sensitive).then(|| text.clone());
     let text = |x: &ArgumentValue| match x {
-        ArgumentValue::Text(_, true) => None,
-        ArgumentValue::Text(text, false) => Some(text.clone()),
-        ArgumentValue::Input(i) => Some(match &call.inputs[*i] {
-            InputValue::File(x) => file(x),
-            InputValue::Directory(x) => x.path().unwrap_or(x.basename()).to_string(),
-        }),
+        ArgumentValue::Text(text, is_sensitive) => given(text, *is_sensitive),
+        ArgumentValue::Input(i) => Some(place(*i)),
     };
     let programs: Vec<_> = (step.commands.iter().zip(&call.commands))
-        .map(|(command, given)| ShellCommand {
+        .map(|(command, own)| ShellCommand {
             program: &command.program,
-            arguments: given.arguments.iter().map(text).collect(),
-            env: (given.env.iter())
-                .map(|(n, x, _)| (*n, x.clone()))
+            arguments: own.arguments.iter().map(text).collect(),
+            env: (own.env.iter())
+                .map(|(n, x, is_sensitive)| (*n, given(x, *is_sensitive)))
                 .collect(),
         })
         .collect();
-    let stdin = call.stdin.as_deref().map(file);
+    let is_withheld = |p: &ShellCommand<'_>| {
+        p.arguments.iter().any(Option::is_none) || p.env.iter().any(|(_, x)| x.is_none())
+    };
+    let is_withheld = programs.iter().any(is_withheld);
+    let stdin = call.stdin.as_deref().map(path_text);
     let stdout = match &step.result {
         ProgramResult::Printed(o) => Some(&*o.name),
         _ => None,
     };
-    Ok(shell_line(&programs, stdin.as_deref(), stdout))
+    (shell_line(&programs, stdin.as_deref(), stdout), is_withheld)
 }
 
 /// What gives a step its value in a run.
