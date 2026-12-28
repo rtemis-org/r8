@@ -35,7 +35,7 @@ test_that("r8file() states what the contents of a file are", {
   x <- r8file(file.path(root, "s1.csv"), secondary_files = c("^.dict", ".bai"))
   expect_s3_class(x, "r8_file", exact = TRUE)
   expect_identical(x$basename, "s1.csv")
-  expect_identical(x$path, file.path(root, "s1.csv"))
+  expect_identical(x$path, normalizePath(file.path(root, "s1.csv")))
   expect_identical(x$digest, abc)
   expect_identical(x$size, 3)
   expect_null(x$format)
@@ -82,7 +82,10 @@ test_that("R's own readers take the path of a value", {
   expect_identical(readLines(x), c("id,age", "1,61"))
   expect_identical(utils::read.csv(x), data.frame(id = 1L, age = 61L))
   expect_true(file.exists(x))
-  expect_identical(as.character(x), file.path(root, "visits.csv"))
+  expect_identical(
+    as.character(x),
+    normalizePath(file.path(root, "visits.csv"))
+  )
   expect_identical(format(x), as.character(x))
   expect_identical(list.files(r8directory(root)), "visits.csv")
   expect_equal(nrow(r8read_table(x, verbosity = 0L)), 1L)
