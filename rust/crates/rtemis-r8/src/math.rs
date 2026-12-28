@@ -292,9 +292,192 @@ impl FloatControl {
     }
 }
 
+/// The powers of ten that a double holds exactly, from 10^0 to 10^22.
+const TENS: [f64; 23] = [
+    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16,
+    1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
+];
+
+/// `x` rounded to `digits` decimal places, or for negative `digits` to a multiple of a
+/// power of ten: the double nearest to the decimal number nearest to `x`. The number that
+/// the double holds decides, and an exact half goes to the even digit: `(2.675, 2)` gives
+/// 2.67, since the double is below 2.675, `(0.125, 2)` 0.12, and `(250.0, -2)` 200. A
+/// `NaN`, with its bits, and an infinity stay as they are, and the result keeps the sign
+/// of `x`. A result beyond the largest double is an infinity.
+#[inline]
+pub fn round_to(x: f64, digits: i32) -> f64 {
+    let Some(&scale) = TENS.get(digits.unsigned_abs() as usize) else {
+        return round_to_far(x, digits);
+    };
+    let up = digits >= 0;
+    let scaled = if up { x * scale } else { x / scale };
+    // From 2^53 on, the doubles around `x` lie farther apart than the decimal numbers, so
+    // `x` is the double nearest to its own rounding.
+    if scaled.is_nan() || scaled.abs() >= 9_007_199_254_740_992.0 {
+        return x;
+    }
+    let low = scaled.floor();
+    let mut whole = scaled.round_ties_even();
+    if scaled - low == 0.5 {
+        // `scaled` is rounded, so its half can stand for a number just beside one.
+        let beside = if up {
+            product(x, scale).1
+        } else {
+            let (back, error) = product(scaled, scale);
+            (x - back) - error
+        };
+        if beside != 0.0 {
+            whole = if beside > 0.0 { low + 1.0 } else { low };
+        }
+    }
+    // Both numbers are exact, so the one operation gives the double nearest to the result.
+    let rounded = if up { whole / scale } else { whole * scale };
+    rounded.copysign(x)
+}
+
+/// [`round_to()`] of more than 22 digits on either side, whose power of ten no double
+/// holds exactly: by the decimal digits of `x`, of a whole one for negative `digits`, since
+/// a smaller number is far from a half.
+#[cold]
+fn round_to_far(x: f64, digits: i32) -> f64 {
+    // The least double above 0 is 4.9e-324, and the largest one 1.8e308.
+    if !x.is_finite() || digits > 323 {
+        return x;
+    }
+    if digits < -308 {
+        return 0f64.copysign(x);
+    }
+    let read = |text: String| text.parse::<f64>().expect("a decimal number");
+    if digits > 0 {
+        return read(format!("{x:.*}", digits as usize));
+    }
+    let places = digits.unsigned_abs() as usize;
+    let whole = format!("{:0>width$.0}", x.abs(), width = places + 1);
+    let (head, tail) = whole.split_at(whole.len() - places);
+    // From 2^53 multiples on, `x` is the double nearest to its own rounding.
+    let Some(head) = head.parse::<u64>().ok().filter(|h| *h < 1 << 53) else {
+        return x;
+    };
+    let half = format!("5{}", "0".repeat(places - 1));
+    let above = match tail.cmp(half.as_str()) {
+        std::cmp::Ordering::Less => 0,
+        std::cmp::Ordering::Equal => head % 2,
+        std::cmp::Ordering::Greater => 1,
+    };
+    read(format!("{}e{places}", head + above)).copysign(x)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each `(x, digits, the result)`, where the double of `x` decides.
+    #[test]
+    fn a_number_rounds_by_what_its_double_holds() {
+        let cases = [
+            (2.675, 2, 2.67),
+            (1.005, 2, 1.0),
+            (2322.455, 2, 2322.45),
+            (0.125, 2, 0.12),
+            (0.375, 2, 0.38),
+            (-0.125, 2, -0.12),
+            (-0.375, 2, -0.38),
+            (0.15, 1, 0.1),
+            (0.25, 1, 0.2),
+            (0.35, 1, 0.3),
+            (2.5, 0, 2.0),
+            (250.0, -2, 200.0),
+            (350.0, -2, 400.0),
+            (-250.0, -2, -200.0),
+            (250.000_000_000_000_03, -2, 300.0),
+            (249.999_999_999_999_97, -2, 200.0),
+            (5e22, -23, 0.0),
+            (1.5e23, -23, 2e23),
+            (2.5e24, -24, 3e24),
+            (4e-324, 323, 0.0),
+            (1.7e308, -308, f64::INFINITY),
+            (1.7e308, -309, 0.0),
+            (1e300, -2, 1e300),
+            (1e300, 2, 1e300),
+            (1.5e-30, 30, 1e-30),
+            (0.1, i32::MAX, 0.1),
+            (0.1, i32::MIN, 0.0),
+        ];
+        for (x, digits, expected) in cases {
+            let found = round_to(x, digits);
+            assert_eq!(
+                found.to_bits(),
+                f64::to_bits(expected),
+                "{x} to {digits}: {found}"
+            );
+        }
+        for digits in [-400, -23, -2, 0, 2, 23, 400] {
+            assert_eq!(round_to(f64::INFINITY, digits), f64::INFINITY);
+            assert_eq!(round_to(f64::NEG_INFINITY, digits), f64::NEG_INFINITY);
+            let missing = f64::from_bits(0x7FF0_0000_0000_07A2);
+            assert_eq!(round_to(missing, digits).to_bits(), missing.to_bits());
+            assert!(round_to(-0.0, digits).is_sign_negative());
+            assert!(round_to(-1e-9, -digits.abs()).is_sign_negative());
+        }
+    }
+
+    /// The decimal digits that the standard library writes, exact and with a half to the
+    /// even digit, give the same number as the scaling, over numbers beside a half among
+    /// others.
+    #[test]
+    fn rounding_agrees_with_the_decimal_digits() {
+        let mut state = 7u64;
+        let mut next = || {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963);
+            state >> 11
+        };
+        for i in 0..200_000u64 {
+            let digits = (next() % 23) as i32;
+            let whole = (next() % 20_000_001) as f64 - 1e7;
+            let x = match i % 4 {
+                // A number that ends in 5 behind the last digit kept, and its neighbors.
+                0 | 1 => {
+                    let digits = digits % 9;
+                    let x = (whole * 10.0 + 5.0) / TENS[digits as usize + 1];
+                    let x = f64::from_bits(x.to_bits() + next() % 3 - 1);
+                    let expected = format!("{x:.*}", digits as usize).parse::<f64>().unwrap();
+                    assert_eq!(
+                        round_to(x, digits).to_bits(),
+                        expected.to_bits(),
+                        "{x} to {digits}"
+                    );
+                    // The same distance from a multiple of a power of ten.
+                    let y = whole * 10.0 + 5.0;
+                    let by_text = round_to_far(y, -1);
+                    assert_eq!(round_to(y, -1).to_bits(), by_text.to_bits(), "{y} to -1");
+                    continue;
+                }
+                2 => whole / 8.0,
+                // Of any exponent.
+                _ => f64::from_bits((next() << 11) ^ next()),
+            };
+            if !x.is_finite() {
+                continue;
+            }
+            let expected = format!("{x:.*}", digits as usize).parse::<f64>().unwrap();
+            assert_eq!(
+                round_to(x, digits).to_bits(),
+                expected.to_bits(),
+                "{x} to {digits}"
+            );
+            if digits > 0 {
+                let x = x.trunc();
+                let by_text = round_to_far(x, -digits);
+                assert_eq!(
+                    round_to(x, -digits).to_bits(),
+                    by_text.to_bits(),
+                    "{x} to -{digits}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn each_library_gives_its_results() {

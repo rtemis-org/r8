@@ -89,7 +89,9 @@ operators! {
     Floor = "floor",
     /// `ceiling`.
     Ceiling = "ceiling",
-    /// `round`.
+    /// `round`: a number rounded to a whole one, or to the decimal places that the
+    /// second operand, a whole constant, states. The number that the double holds
+    /// decides, and an exact half goes to the even digit.
     Round = "round",
     /// `nrow`.
     Nrow = "nrow",

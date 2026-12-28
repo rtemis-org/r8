@@ -1125,7 +1125,7 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         O::NonDecreasing => (Op::NonDecreasing, 1..=1),
         O::Floor => (Op::Floor, 1..=1),
         O::Ceiling => (Op::Ceiling, 1..=1),
-        O::Round => (Op::Round, 1..=1),
+        O::Round => (Op::Round, 1..=2),
         O::Nrow => (Op::Nrow, 1..=1),
         O::Ncol => (Op::Ncol, 1..=1),
         O::Dim => (Op::Dim, 1..=1),
@@ -1379,11 +1379,6 @@ impl Compiler<'_> {
             phrase![Part::Integer(lo as i128), " to ", operands(hi)]
         };
         let hint = match (op, args) {
-            (Operator::Round, [x, digits]) => rounded_to(x, digits).map(|(e, to)| {
-                let mut hint = phrase!["write ", Part::Expr(Box::new(e)), " to round to "];
-                hint.0.extend(to.0);
-                hint
-            }),
             (Operator::RowNumber, [x]) => {
                 let rank = crate::ir::build::call(Operator::Rank, vec![(*x).clone()]);
                 Some(phrase![
@@ -3424,6 +3419,7 @@ impl Compiler<'_> {
             | Operator::ParseCivilDatetime => {
                 return self.parse_text(op, args, path);
             }
+            Operator::Round if args.len() == 2 => return self.round_to(op, args, path),
             Operator::InBounds => return self.in_bounds(args, path),
             Operator::Disjoint => return self.disjoint(args, path),
             Operator::If => {
@@ -4622,6 +4618,45 @@ impl Compiler<'_> {
         (Expr::Op(code, operands), Ty::String)
     }
 
+    /// `round(x, digits)`, whose `digits` is a constant: a whole number of decimal
+    /// places, or for a negative one the power of ten that the result is a multiple of.
+    /// Without decimal places the call is `round(x)`.
+    fn round_to(&mut self, op: Operator, args: &[&Logic], path: &str) -> (Expr, Ty) {
+        let refused = (Expr::Lit(Scalar::Null), Ty::Any);
+        let before = self.errors.len();
+        let mut parts = self.operands(args, path);
+        if self.errors.len() > before {
+            return refused;
+        }
+        let digits = parts.pop().map(|(digits, _)| digits);
+        let (Some((x, t)), Some(digits)) = (parts.pop(), digits) else {
+            return refused;
+        };
+        self.expect_number(&t, &format!("{path}/0"), || expr(args[0]));
+        let places = match digits {
+            Expr::Lit(Scalar::Num(k)) if k.fract() == 0.0 && k.abs() <= f64::from(i32::MAX) => k,
+            ref digits => {
+                let expected = match digits {
+                    Expr::Lit(_) => "a whole number",
+                    _ => "a whole number, the same for every row",
+                };
+                let at = format!("{path}/1");
+                self.argument((op, "digits", &at), expected, expr(args[1]), None);
+                return refused;
+            }
+        };
+        let ty = Ty::Number {
+            unit: unit_of(&t).map(str::to_string),
+            exact: places <= 0.0 || exact_of(&t),
+            int: false,
+        };
+        let mut operands = vec![x];
+        if places != 0.0 {
+            operands.push(digits);
+        }
+        (Expr::Op(Op::Round, operands), ty)
+    }
+
     /// The refusal of the argument `argument` of `op`, at `at`, which must be
     /// `expected`.
     fn argument(
@@ -5263,42 +5298,6 @@ fn values_of(e: &Logic) -> Phrase {
         Logic::Path(_) => phrase!["the values of ", expr(e)],
         _ => phrase!["the values"],
     }
-}
-
-/// `x` rounded to `digits` decimal places, and what that rounds to: 2 gives
-/// `round(x * 100) / 100`, 0 `round(x)`, and -2 `round(x / 100) * 100`. `None`
-/// for digits that are no constant from -9 to 9.
-fn rounded_to(x: &Logic, digits: &Logic) -> Option<(Logic, Phrase)> {
-    let digits = match digits {
-        Logic::Integer(d) => f64::from(*d),
-        Logic::Double(d) => d.get(),
-        _ => return None,
-    };
-    let places = (-9_i32..=9).find(|p| f64::from(*p) == digits)?;
-    let scale = || Logic::Integer(10_i32.pow(places.unsigned_abs()));
-    let call = crate::ir::build::call;
-    let (before, after, to) = match places {
-        0 => {
-            return Some((
-                call(Operator::Round, vec![x.clone()]),
-                phrase!["a whole number"],
-            ));
-        }
-        1.. => (Operator::Mul, Operator::Div, phrase!["decimal places"]),
-        _ => (
-            Operator::Div,
-            Operator::Mul,
-            phrase![
-                "a multiple of ",
-                Part::Integer(10_i128.pow(places.unsigned_abs()))
-            ],
-        ),
-    };
-    let rounded = call(
-        Operator::Round,
-        vec![call(before, vec![x.clone(), scale()])],
-    );
-    Some((call(after, vec![rounded, scale()]), to))
 }
 
 /// Compiles the conditions of a rule, or of a filter, over the rows of a

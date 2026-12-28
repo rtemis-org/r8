@@ -4066,7 +4066,14 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     Op::Sub => x.numbers_each(n, |x| -x),
                     Op::Floor => x.numbers_each(n, f64::floor),
                     Op::Ceiling => x.numbers_each(n, f64::ceil),
-                    Op::Round => x.numbers_each(n, f64::round_ties_even),
+                    Op::Round => match args.get(1) {
+                        // The compiler takes a constant alone.
+                        Some(Expr::Lit(Scalar::Num(digits))) => {
+                            let digits = *digits as i32;
+                            x.numbers_each(n, |x| crate::math::round_to(x, digits))
+                        }
+                        _ => x.numbers_each(n, f64::round_ties_even),
+                    },
                     Op::Trunc => x.numbers_each(n, f64::trunc),
                     Op::Abs => x.numbers_each(n, f64::abs),
                     Op::Sign => x.numbers_each(n, super::eval::sign),

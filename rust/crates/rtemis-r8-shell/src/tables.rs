@@ -399,8 +399,8 @@ pub(crate) mod tests {
                 "a constant or `@name`, not the values of `age`",
             ),
             (
-                "labs |> set({a: round(crp, 2)})",
-                "write `round(crp * 100) / 100` to round to decimal places",
+                "labs |> set({a: round(crp, age)})",
+                "`digits` of `round()` must be a whole number, the same for every row, not `age`",
             ),
             (
                 "labs |> filter([1, 2] > crp)",

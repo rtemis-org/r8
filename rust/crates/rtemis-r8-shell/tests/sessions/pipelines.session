@@ -185,10 +185,7 @@ r8> x |> mean
          ^^^^
   Suggestion: x |> mean()
 r8> x |> map(.x + 1) |> mean() |> round(1)
-`round()` must take 1 argument, not 2. [rule_arity]
-    x |> map(.x + 1) |> mean() |> round(1)
-    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  Suggestion: write `round(5.666666666666667 * 10) / 10` to round to decimal places
+5.7
 r8> m = x |> quantile(0.5)
 m: 4.0
 r8> labs |> mean()

@@ -359,25 +359,22 @@ The rule does not fit the table's columns. [expression_problems]
     Received: `crpp`, `cutof`
   Suggestion: write `filter(crp > @cutoff)` for the value that you named `cutoff`;
               use `crp`, whose name is nearest
-r8> labs |> set({a: round(crp, 2)})
-`a` cannot be computed: `round()` must take 1 argument, not 2. [expression_problems]
-    labs |> set({a: round(crp, 2)})
-                    ^^^^^^^^^^^^^
-  Suggestion: write `round(crp * 100) / 100` to round to decimal places
-r8> labs |> set({a: round(crp, 0)})
-`a` cannot be computed: `round()` must take 1 argument, not 2. [expression_problems]
-    labs |> set({a: round(crp, 0)})
-                    ^^^^^^^^^^^^^
-  Suggestion: write `round(crp)` to round to a whole number
-r8> labs |> set({a: round(crp, -1)})
-`a` cannot be computed: `round()` must take 1 argument, not 2. [expression_problems]
-    labs |> set({a: round(crp, -1)})
-                    ^^^^^^^^^^^^^^
-  Suggestion: write `round(crp / 10) * 10` to round to a multiple of 10
+r8> labs |> set({a: round(crp / 7, digits = 2)}) |> select([crp, a]) |> inspect(head = 3)
+<raven table> 8 rows × 2 columns
+  crp  double  4.2 18.5 missing ...
+  a    double  0.6 2.64 missing ...
 r8> labs |> set({a: round(crp, age)})
-`a` cannot be computed: `round()` must take 1 argument, not 2. [expression_problems]
+`a` cannot be computed: `digits` of `round()` must be a whole number, the same for every row, not `age`. [expression_problems]
     labs |> set({a: round(crp, age)})
                     ^^^^^^^^^^^^^^^
+r8> labs |> set({a: round(crp, 1.5)})
+`a` cannot be computed: `digits` of `round()` must be a whole number, not `1.5`. [expression_problems]
+    labs |> set({a: round(crp, 1.5)})
+                    ^^^^^^^^^^^^^^^
+r8> labs |> set({a: round(crp, 1, 2)})
+`a` cannot be computed: `round()` must take 1 to 2 arguments, not 3. [expression_problems]
+    labs |> set({a: round(crp, 1, 2)})
+                    ^^^^^^^^^^^^^^^^
 r8> labs |> summarize({m: mean(crp, na.rm = FALSE)})
 `na.rm` must be left out, since missing values stay unless a call takes `skip_missing = true`. [argument_form]
     labs |> summarize({m: mean(crp, na.rm = FALSE)})

@@ -87,6 +87,13 @@ impl Word {
                 (a.is_required, a.is_by_name_alone) = (false, i > 0);
             }
         }
+        // The operands that a call can leave out follow the others.
+        let least = op
+            .and_then(operand_counts)
+            .map_or(out.len(), |c| *c.start());
+        for a in out.iter_mut().skip(least) {
+            a.is_required = false;
+        }
         if let [first, ..] = &mut out[..] {
             first.is_repeated = matches!(&*first.name, "values" | "parts" | "names");
         }
@@ -353,12 +360,16 @@ const OF_EACH_ROW: [Word; 39] = [
     .arguments(&[("values", "two or more columns or numbers")]),
     word(
         "round",
-        "the nearest whole number",
-        "labs |> set({rounded: round(crp)})",
+        "the number rounded to a whole one, or to `digits` decimal places",
+        "labs |> set({ratio: round(crp / age, 2)})",
     )
     .note(
-        "A half goes to the even number: 2.5 to 2. For one decimal place: `round(crp * 10) / 10`.",
-    ),
+        "A half goes to the even digit: 2.5 to 2. The double held decides: `round(2.675, 2)` is 2.67.",
+    )
+    .arguments(&[
+        ("x", "the numbers to round"),
+        ("digits", "a whole number, 0 where it is left out; -2 rounds to hundreds"),
+    ]),
     word(
         "floor",
         "the number rounded down to a whole number",
@@ -763,7 +774,8 @@ mod tests {
                 let is_whole = matches!(word.name, "min" | "max");
                 assert_eq!(is_repeated || is_whole, *counts.end() > 3, "{}", word.name);
                 if !is_repeated {
-                    assert_eq!(operands.len(), *counts.start(), "{}", word.name);
+                    let required = operands.iter().filter(|a| a.is_required).count();
+                    assert_eq!(required, *counts.start(), "{}", word.name);
                 }
                 let has_named = is_na_rm_allowed(op) || named_arguments(op).is_some();
                 assert_eq!(!named.is_empty(), has_named, "{}", word.name);
@@ -778,7 +790,7 @@ mod tests {
             ("n", "n()"),
             ("mean", "mean(x, skip_missing = optional)"),
             ("quantile", "quantile(x, p, skip_missing = optional)"),
-            ("round", "round(x)"),
+            ("round", "round(x, digits = optional)"),
             (
                 "extract_match",
                 "extract_match(x, pattern, group = optional)",
@@ -814,7 +826,7 @@ is_missing 7 age integer 41 63 70 missing 66 35 52
 coalesce 8 filled double 4.2 18.5 15.95714 27.1 9.8 33.4 6 12.7
 pmin 8 at_most_20 double 4.2 18.5 missing 20 9.8 20 6 12.7
 pmax 8 at_least_5 double 5 18.5 missing 27.1 9.8 33.4 6 12.7
-round 8 rounded double 4 18 missing 27 10 33 6 13
+round 8 ratio double 0.1 0.29 missing 0.39 missing 0.51 0.17 0.24
 floor 8 decade double 40 60 50 70 missing 60 30 50
 ceiling 8 rounded_up double 5 19 missing 28 10 34 6 13
 trunc 8 whole double -15 -1 missing 7 -10 13 -14 -7
@@ -871,7 +883,11 @@ each 1 age_mean double 55
     fn each_note_holds() {
         for (calculation, value) in [
             ("round(2.5)", "2"),
-            ("round(2.36 * 10) / 10", "2.4"),
+            ("round(2.36, 1)", "2.4"),
+            ("round(2.675, 2)", "2.67"),
+            ("round(0.125, 2)", "0.12"),
+            ("round(250, -2)", "200"),
+            ("round(crp + 0.05, 1) == 4.2", "true"),
             ("trunc(-1.7)", "-1"),
             ("floor(-1.7)", "-2"),
             ("floor_div(-1, 7)", "-1"),

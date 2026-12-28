@@ -2613,8 +2613,14 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
         }
         Op::Floor => Ok(Scalar::Num(want_number(&a[0], op)?.floor())),
         Op::Ceiling => Ok(Scalar::Num(want_number(&a[0], op)?.ceil())),
-        // R's round(): halves to even (IEC 60559).
-        Op::Round => Ok(Scalar::Num(want_number(&a[0], op)?.round_ties_even())),
+        // A half goes to the even number (IEC 60559), to `digits` places where stated.
+        Op::Round => {
+            let x = want_number(&a[0], op)?;
+            Ok(Scalar::Num(match a.get(1) {
+                Some(digits) => crate::math::round_to(x, want_number(digits, op)? as i32),
+                None => x.round_ties_even(),
+            }))
+        }
         Op::In => match (&a[0], &a[1]) {
             (needle, Scalar::Array(hay)) => bool_(hay.iter().any(|i| scalar_eq(i, needle))),
             (_, other) => Err(operand_error(Operator::In, Takes::Searchable, other)),

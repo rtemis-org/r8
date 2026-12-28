@@ -89,6 +89,7 @@ test_that("functions of one value give what R gives", {
     "nchar(s); nchar(s) + 1L; abs(x); abs(i); sign(x); sqrt(p); sqrt(abs(x))",
     "log(p); log10(p); log2(p); log1p(p); exp(x); exp(-p)",
     "floor(x); ceiling(x); trunc(x); round(x); round(p); trunc(-p)",
+    "round(p, 1); round(x, 2); round(i, 0); round(y, -2); round(q, digits = 2); round(p, 2L)",
     "pmin(x, p); pmax(x, p); pmin(i, j); pmax(i, j, 2L); pmin(p, q, 1)",
     "paste0(u, '-', j); paste0(u, u); paste0(j); paste0('a', p)",
     "if (l) p else q; if (x > 0) i else j; if (l) u else 'z'; if (is.na(l)) 0 else 1"
@@ -133,6 +134,11 @@ test_that("each known difference from R is stated with its reason", {
     paste0("a", 1 / 3),
     "a0.3333333333333333",
     "a double has the digits that read back"
+  )
+  differs(
+    round(p * 0 + 2322.455, 2),
+    2322.45,
+    "the double for 2322.455 is below it, so 2322.45 is nearer"
   )
   differs(sum(big), 1, "a sum is exact, rounded once")
   differs(median(i), NA_real_, "a median is a double for every count of cells")

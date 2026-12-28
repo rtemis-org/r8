@@ -1858,6 +1858,9 @@ fn expression(x: SEXP, within: &mut Closures) -> Built<Logic> {
                         "probs" if op == Operator::Quantile && operands.len() == 1 => {
                             operands.push(expression(*v, within)?)
                         }
+                        "digits" if op == Operator::Round && operands.len() == 1 => {
+                            operands.push(expression(*v, within)?)
+                        }
                         "na.rm" => {
                             let value = literal(*v).and_then(Result::ok);
                             let repeated = std::mem::replace(&mut na_rm_given, true);

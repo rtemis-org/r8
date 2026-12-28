@@ -692,6 +692,10 @@ impl Tokens {
                     return Err(refuse(K::NaRmNotLast { op }, na_rm.unwrap_or(a.at)));
                 }
                 None => positional.push(a.value),
+                // The one operand that a call can name, as in R.
+                Some("digits") if op == Operator::Round && positional.len() == 1 => {
+                    positional.push(a.value);
+                }
                 Some(NA_RM) if na_rm.is_some() => {
                     return Err(refuse(K::NaRmRepeated { op }, a.at));
                 }
