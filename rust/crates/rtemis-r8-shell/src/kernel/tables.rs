@@ -11,9 +11,8 @@
 //! VS Code lets an extension run the text of a cell and nothing else, so its extension asks by
 //! the text [`QUESTION`] and `{method, params}`, and the output of that text is the answer.
 
-use std::sync::mpsc::{Sender, channel, sync_channel};
+use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::thread;
 
 use lsp_server::Request as Question;
 use rtemis_r8::table::owned::Table;
@@ -23,7 +22,7 @@ use serde_json::{Value as Json, json};
 
 use super::front::{Asked, Front};
 use super::zmtp::locked;
-use crate::channel::{Held, MOST_WAITING, answer, held};
+use crate::channel::{Held, answer, held};
 
 /// The name that a page states when it opens a comm for a viewer.
 const TARGET: &str = "r8.table";
@@ -57,15 +56,18 @@ enum Hearer {
 
 impl Tables {
     pub fn new(front: Arc<Front>) -> Arc<Tables> {
-        let (queue, told) = sync_channel(MOST_WAITING);
         let tables = Arc::new(Tables {
             front,
             held: Held::default(),
             viewers: Mutex::default(),
         });
-        held(&tables.held).queue = Some(queue);
-        let own = Arc::clone(&tables);
-        thread::spawn(move || told.iter().for_each(|n| own.arranged(n.params)));
+        let own = Arc::downgrade(&tables);
+        let tell = move |told| {
+            if let Some(tables) = own.upgrade() {
+                tables.arranged(told);
+            }
+        };
+        held(&tables.held).viewers.tell_by(Some(Arc::new(tell)));
         tables
     }
 

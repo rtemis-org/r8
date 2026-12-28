@@ -47,6 +47,8 @@
 //!   its key columns and its computed columns, each with its type and its
 //!   facts, the result of `r8summarize()` and `r8map()`;
 //! - [`owned`]: the tables and the columns that the core holds in its own memory;
+//! - [`view`]: the tables that a host shows in viewers, by the pages of their cells and the
+//!   rows of a condition in an order;
 //! - [`argument_missing`]: the refusal of a call that omits a required
 //!   argument, which words `bounds` of `r8join_overlap()` apart.
 //!
@@ -84,6 +86,7 @@ pub mod sets;
 pub mod sort;
 pub mod summary;
 pub mod text_marks;
+pub mod view;
 
 /// The position of no row: the partner of a row of a join that matches none,
 /// and the cell of a pivot that no row gives. A gather writes the column's

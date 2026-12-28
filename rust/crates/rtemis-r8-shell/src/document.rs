@@ -9,10 +9,10 @@
 
 use rtemis_r8::chart::Chart;
 use rtemis_r8::diagnostic::{Diagnostic, Severity, styled};
-use rtemis_r8::layout::Decimals;
 use rtemis_r8::message::cut_text;
-use rtemis_r8::table::owned::{Cells, OwnedColumn, PageColumn, TablePage};
-use rtemis_r8::text::{self, Line, Role, Span, Text};
+use rtemis_r8::table::owned::{OwnedColumn, TablePage};
+use rtemis_r8::table::view::document::{lines, page, spans};
+use rtemis_r8::text::{self, Role, Text};
 use rtemis_r8_lang::SourceSpan;
 use serde_json::{Value as Json, json};
 
@@ -133,14 +133,6 @@ impl OutputDocument<'_> {
 /// number `output`.
 pub fn page_json(output: usize, page: &TablePage) -> String {
     self::page(output, page).to_string()
-}
-
-/// `(output, page) -> document`: a page of the table that the host keeps under the number
-/// `output`, as [`page_json()`] writes it.
-pub fn page(output: usize, page: &TablePage) -> Json {
-    let mut of = table(page);
-    of["output"] = json!(output);
-    of
 }
 
 /// `help -> json`: a help in its lines, each part with what it is.
@@ -386,55 +378,6 @@ pub fn role_styles_json() -> String {
     of_kind("role_styles", json!({"styles": role_styles()})).to_string()
 }
 
-fn table(page: &TablePage) -> Json {
-    let columns: Json = page.page.iter().map(column).collect();
-    json!({
-        "kind": "table",
-        "header": spans(&page.header.spans),
-        "rows": page.rows,
-        "columns": page.columns,
-        "first_row": page.row_range.start,
-        "first_column": page.first_column,
-        "first_number": page.first_number,
-        "missing_word": page.missing_word,
-        "page": columns,
-        "rules": lines(&page.rules),
-    })
-}
-
-/// A column of a page: a sensitive one has no cells, and a missing cell is `null`.
-fn column(c: &PageColumn) -> Json {
-    let mut of = json!({
-        "name": c.name,
-        "type": c.ty,
-        "role": c.role.name(),
-        "unit": c.unit,
-        "qualifier": c.qualifier,
-        "description": c.description,
-        "missing": c.missing,
-        "missing_text": c.missing_text,
-        "is_number": c.is_number,
-    });
-    match c.decimals {
-        Some(Decimals::Each) => of["decimals"] = json!("each"),
-        Some(Decimals::Same(d)) => of["decimals"] = json!(d),
-        None => {}
-    }
-    if let Some(lines) = &c.plot {
-        of["plot"] = json!(lines);
-    }
-    match &c.cells {
-        Cells::Withheld => of["sensitive"] = json!(true),
-        Cells::Texts { shown, exact } => {
-            of["cells"] = json!(shown);
-            if !exact.is_empty() {
-                of["exact"] = json!(exact);
-            }
-        }
-    }
-    of
-}
-
 fn message(kind: &str, m: &Diagnostic) -> Json {
     json!({
         "kind": kind,
@@ -480,22 +423,6 @@ fn severity_name(severity: Severity) -> &'static str {
         Severity::Warning => "warning",
         Severity::Info => "info",
     }
-}
-
-fn lines(lines: &[Line]) -> Json {
-    let line = |l: &Line| match l.indent() {
-        indent if indent.is_empty() => spans(&l.spans),
-        indent => {
-            let all = [&[Span::new(indent, Role::Plain)], &l.spans[..]].concat();
-            spans(&all)
-        }
-    };
-    lines.iter().map(line).collect()
-}
-
-fn spans(spans: &[Span]) -> Json {
-    let span = |s: &Span| json!([s.text, s.role.name()]);
-    spans.iter().map(span).collect()
 }
 
 fn part_name(part: HelpPart) -> &'static str {

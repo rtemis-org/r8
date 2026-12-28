@@ -90,4 +90,4 @@ pub use records::{ChangedScript, changed_script};
 pub use script::write_whole;
 pub use session::{Failure, Session};
 pub use value::{Table, Value};
-pub use view::{Arrangement, no_editor_text, reading};
+pub use view::{no_editor_text, reading};
