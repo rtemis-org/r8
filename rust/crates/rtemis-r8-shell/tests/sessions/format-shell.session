@@ -57,7 +57,7 @@ r8> format_shell(program("ls", [threads.count, flags], stdout = output_file("fil
                                 ^^^^^^^^^^^^^
   Suggestion: give the name a value on a line before this one
 r8> format_shell(program("ls", [flags], stdout = output_file("files.txt")))
-`flags` must be a file, a directory, a string, or a number, not a list. [argument_form]
+`flags` must be a file, a directory, a string, or a number, not an array. [argument_form]
     format_shell(program("ls", [flags], stdout = output_file("files.txt")))
                                 ^^^^^
 r8> format_shell(program("ls", ["-l"], stdout = output_file("files.txt")), 2)

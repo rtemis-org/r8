@@ -282,8 +282,7 @@ enum Read<'p> {
 }
 
 /// The line of a read of the contents of a file, of a directory, or of the files of a run, or
-/// of a copy,
-/// which a host shows for a long read alone.
+/// of a copy, which a host shows for a long one alone.
 pub struct ReadLine<'p> {
     of: Read<'p>,
     read: u64,
