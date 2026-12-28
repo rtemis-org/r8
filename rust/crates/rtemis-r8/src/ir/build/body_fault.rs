@@ -480,6 +480,9 @@ pub(crate) enum BodyFault {
         takes: Box<FieldType>,
         given: Box<Given>,
     },
+    /// The last step `step`, which has no value in a run where a condition does not hold,
+    /// under a `return_type` that takes a value alone.
+    ResultAbsent { step: String },
     /// A field or a column `name` that the value `of` does not have, with those
     /// that it has.
     Field {
@@ -834,7 +837,7 @@ impl BodyFault {
             B::Results { at: None, .. } => "workflow_result",
             B::Source { .. } | B::Field { .. } | B::Results { .. } => "workflow_source",
             B::Mismatch { .. } | B::ProgramInput { .. } => "workflow_type_mismatch",
-            B::Result { .. } => "workflow_result",
+            B::Result { .. } | B::ResultAbsent { .. } => "workflow_result",
             B::ListHolds { .. }
             | B::Constant { .. }
             | B::ValReads { .. }
@@ -1148,6 +1151,11 @@ impl BodyFault {
                 let results = and_list(&listed_names(names, s));
                 let shown = s.name(step);
                 match (at, name) {
+                    // A step of r8's text makes no value of a struct.
+                    (None, _) if s.pipes_programs() => format!(
+                        "the workflow must give one value, not the results {results} of its last step, {shown}; give one directory that holds them, with {}",
+                        called("R8::output_directory", s)
+                    ),
                     (None, _) => {
                         let field = |n: &String| (n.clone(), member(variable(step), n));
                         let code = CallExpr::Call {
@@ -1187,6 +1195,10 @@ impl BodyFault {
                     given.part_of(&format!("its last step, `{}`,", path_text(&given.path, s)))
                 )
             }
+            B::ResultAbsent { step } => format!(
+                "the workflow must give a value in every run, and its last step, {}, gives none where its condition does not hold; add an `else` that gives one, or make the type of the result optional",
+                s.name(step)
+            ),
             B::Field {
                 at,
                 name,
