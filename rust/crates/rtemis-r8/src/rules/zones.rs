@@ -291,13 +291,16 @@ fn fault(found: &[(Supply, Source)], stateable: bool) -> Fault {
             })
             .unwrap_or_else(|| "UTC".to_string());
         let stated = call("R8::posixct", &[("zone", CallExpr::Text(zone))]);
-        phrase![
+        let convert = "convert one operand to the zone of the other";
+        let state = phrase![
             "state the zone of the result with ",
             Part::Argument("type", Box::new(stated)),
             " in ",
             Part::Function("R8::calc"),
-            ", or convert one operand to the zone of the other",
-        ]
+            ", or ",
+            convert,
+        ];
+        phrase![Part::Where("R8::calc", Box::new([state, phrase![convert]]))]
     } else {
         phrase!["convert one operand to the zone of the other"]
     };
