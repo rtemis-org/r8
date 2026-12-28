@@ -17,9 +17,7 @@
               "type": {
                 "kind": "option",
                 "inner": {
-                  "kind": "double",
-                  "nan": true,
-                  "infinite": true
+                  "kind": "double"
                 }
               },
               "description": ""

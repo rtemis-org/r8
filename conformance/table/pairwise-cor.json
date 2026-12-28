@@ -27,9 +27,7 @@
               "type": {
                 "kind": "option",
                 "inner": {
-                  "kind": "double",
-                  "nan": true,
-                  "infinite": true
+                  "kind": "double"
                 }
               },
               "description": ""
@@ -39,8 +37,7 @@
               "type": {
                 "kind": "option",
                 "inner": {
-                  "kind": "double",
-                  "nan": true
+                  "kind": "double"
                 }
               },
               "description": ""
@@ -169,9 +166,7 @@
               "correlation": {
                 "kind": "option",
                 "inner": {
-                  "kind": "double",
-                  "nan": true,
-                  "infinite": true
+                  "kind": "double"
                 }
               },
               "n_used": {
@@ -269,9 +264,7 @@
               "correlation": {
                 "kind": "option",
                 "inner": {
-                  "kind": "double",
-                  "nan": true,
-                  "infinite": true
+                  "kind": "double"
                 }
               },
               "n_used": {
@@ -379,9 +372,7 @@
               "correlation": {
                 "kind": "option",
                 "inner": {
-                  "kind": "double",
-                  "nan": true,
-                  "infinite": true
+                  "kind": "double"
                 }
               },
               "n_used": {
@@ -488,9 +479,7 @@
               "correlation": {
                 "kind": "option",
                 "inner": {
-                  "kind": "double",
-                  "nan": true,
-                  "infinite": true
+                  "kind": "double"
                 }
               },
               "n_used": {
@@ -589,9 +578,7 @@
               "correlation": {
                 "kind": "option",
                 "inner": {
-                  "kind": "double",
-                  "nan": true,
-                  "infinite": true
+                  "kind": "double"
                 }
               },
               "n_used": {
@@ -690,9 +677,7 @@
               "correlation": {
                 "kind": "option",
                 "inner": {
-                  "kind": "double",
-                  "nan": true,
-                  "infinite": true
+                  "kind": "double"
                 }
               },
               "n_used": {
@@ -791,9 +776,7 @@
               "correlation": {
                 "kind": "option",
                 "inner": {
-                  "kind": "double",
-                  "nan": true,
-                  "infinite": true
+                  "kind": "double"
                 }
               },
               "n_used": {
@@ -891,9 +874,7 @@
               "correlation": {
                 "kind": "option",
                 "inner": {
-                  "kind": "double",
-                  "nan": true,
-                  "infinite": true
+                  "kind": "double"
                 }
               },
               "n_used": {
@@ -992,9 +973,7 @@
               "correlation": {
                 "kind": "option",
                 "inner": {
-                  "kind": "double",
-                  "nan": true,
-                  "infinite": true
+                  "kind": "double"
                 }
               },
               "n_used": {
@@ -1094,9 +1073,7 @@
               "correlation": {
                 "kind": "option",
                 "inner": {
-                  "kind": "double",
-                  "nan": true,
-                  "infinite": true
+                  "kind": "double"
                 }
               },
               "n_used": {

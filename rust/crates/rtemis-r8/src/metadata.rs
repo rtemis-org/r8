@@ -33,7 +33,7 @@ use std::sync::Arc;
 
 use crate::access::ColumnFacts;
 use crate::diagnostic::{Object, Received};
-use crate::ir::{ColumnDef, DoubleType, FieldType, RuleDef, TableDef};
+use crate::ir::{ColumnDef, FieldType, RuleDef, TableDef};
 use crate::name::Name;
 use crate::name_index::{NameIndex, find_at};
 
@@ -87,10 +87,9 @@ impl ColumnKind {
     }
 
     /// The type of a column of this kind that stores none, R's own type of
-    /// the kind: an option of a logical, an integer, a double that
-    /// admits infinite values and NaN, a text of any value, a date, a
-    /// date-time of an unset zone, or a civil date-time. `None` for a factor,
-    /// whose type states its levels and is stored.
+    /// the kind: an option of a logical, an integer, a double, a text of any
+    /// value, a date, a date-time of an unset zone, or a civil date-time. `None`
+    /// for a factor, whose type states its levels and is stored.
     pub fn default_type(self) -> Option<FieldType> {
         self.default_of().cloned()
     }
@@ -105,11 +104,7 @@ impl ColumnKind {
             [
                 option(FieldType::Logical),
                 option(FieldType::Integer(Default::default())),
-                option(FieldType::Double(DoubleType {
-                    infinite: true,
-                    nan: true,
-                    ..Default::default()
-                })),
+                option(FieldType::Double(Default::default())),
                 option(FieldType::Character(Default::default())),
                 option(FieldType::Date),
                 option(FieldType::Posixct {
@@ -1819,6 +1814,7 @@ impl Builder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ir::DoubleType;
 
     fn double(min: f64) -> FieldType {
         FieldType::Double(DoubleType {

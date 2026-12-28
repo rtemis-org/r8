@@ -285,14 +285,13 @@ test_that("nan_value: NaN in a date, a date-time, or a civil date-time", {
     )
   }
   # A raven's column given no type refuses it too, with the suggestion of
-  # `NA`; a double's flag `nan = TRUE` admits no NaN of a date.
+  # `NA`.
   e <- expect_error(
     r8to_raven(data.frame(seen = as.Date(c(0, NaN)))),
     class = "r8_error_value_problems"
   )
   expect_identical(e[["problems"]][["code"]], "nan_value")
   expect_match(conditionMessage(e), "x[is.nan(x)] <- NA", fixed = TRUE)
-  expect_no_match(conditionMessage(e), "nan = TRUE", fixed = TRUE)
 })
 
 test_that("missing_value: a missing cell of a factor type without `na = TRUE`", {

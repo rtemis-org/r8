@@ -365,7 +365,8 @@ fn type_attrs(attrs: &[Attribute]) -> Result<TypeAttrs> {
     Ok(out)
 }
 
-/// A numeric attribute value, a literal number with an optional `-`.
+/// A numeric attribute value, a literal number or `f64::INFINITY`, with an
+/// optional `-`, or `f64::NEG_INFINITY`.
 fn number_attr(e: &Expr) -> Result<f64> {
     let (negative, number) = match e {
         Expr::Unary(u) if matches!(u.op, UnOp::Neg(_)) => (true, &*u.expr),
@@ -377,6 +378,15 @@ fn number_attr(e: &Expr) -> Result<f64> {
             Lit::Float(f) => f.base10_digits().parse::<f64>().ok(),
             _ => None,
         },
+        Expr::Path(p) => p.path.segments.last().and_then(|s| {
+            if s.ident == "INFINITY" {
+                Some(f64::INFINITY)
+            } else if s.ident == "NEG_INFINITY" {
+                Some(f64::NEG_INFINITY)
+            } else {
+                None
+            }
+        }),
         _ => None,
     };
     x.map(|x| if negative { -x } else { x })
@@ -392,7 +402,7 @@ fn constraint(
 ) -> Result<bool> {
     let k = match key {
         "min" | "max" | "exclusive_min" | "exclusive_max" | "min_length" | "max_length"
-        | "pattern" | "infinite" | "nan" | "unique" | "whole_doubles" | "integers" => {
+        | "pattern" | "unique" | "whole_doubles" | "integers" => {
             format_ident!("{}", key)
         }
         _ => return Ok(false),
@@ -400,7 +410,12 @@ fn constraint(
     let value = match key {
         "min" | "max" | "exclusive_min" | "exclusive_max" => {
             let e: Expr = meta.value()?.parse()?;
-            let x = number_attr(&e)?;
+            // A token of a number is finite.
+            let x = match number_attr(&e)? {
+                f64::INFINITY => quote! { ::std::primitive::f64::INFINITY },
+                f64::NEG_INFINITY => quote! { ::std::primitive::f64::NEG_INFINITY },
+                x => quote! { #x },
+            };
             quote! { ::std::option::Option::Some(#x) }
         }
         "min_length" | "max_length" => {

@@ -11,7 +11,7 @@
 //!
 //! ```text
 //! The join changes the types of 2 columns. [join_types]
-//!   `age` of `y`: double [0, Inf) to double [0, Inf) or NA
+//!   `age` of `y`: double [0, Inf] to double [0, Inf] or NA
 //!   `id`, a key: integer [1, Inf) to integer [0, Inf)
 //!   1 row of `x` matches no row of `y`, and 2 rows of `y` match no row of `x`.
 //!   Suggestion: r8join(x, y, by, how = "full", must_match = "both") requires every row of both tables to match, and keeps the types

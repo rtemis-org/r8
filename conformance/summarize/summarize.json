@@ -90,8 +90,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "nan": true
+                "kind": "double"
               }
             },
             "description": ""
@@ -176,9 +175,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             },
             "description": ""
@@ -188,9 +185,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             },
             "description": ""
@@ -385,33 +380,41 @@
           {
             "name": "sbp_mean",
             "expr": {
-              "mean": [{
-                "na_rm": [{
-                  "val": [
-                    "sbp"
+              "mean": [
+                {
+                  "na_rm": [
+                    {
+                      "val": [
+                        "sbp"
+                      ]
+                    }
                   ]
-                }]
-              }]
+                }
+              ]
             }
           },
           {
             "name": "sbp_mean_strict",
             "expr": {
-              "mean": [{
-                "val": [
-                  "sbp"
-                ]
-              }]
+              "mean": [
+                {
+                  "val": [
+                    "sbp"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "age_median",
             "expr": {
-              "median": [{
-                "val": [
-                  "age"
-                ]
-              }]
+              "median": [
+                {
+                  "val": [
+                    "age"
+                  ]
+                }
+              ]
             }
           }
         ]
@@ -430,9 +433,9 @@
         "types": {
           "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
           "n": "integer or missing",
-          "sbp_mean": "double [-Inf, Inf], NaN, or missing",
-          "sbp_mean_strict": "double [-Inf, Inf], NaN, or missing",
-          "age_median": "double [-Inf, Inf], NaN, or missing"
+          "sbp_mean": "double or missing",
+          "sbp_mean_strict": "double or missing",
+          "age_median": "double or missing"
         },
         "first": [
           0,
@@ -576,11 +579,13 @@
           {
             "name": "weight_max",
             "expr": {
-              "max": [{
-                "val": [
-                  "weight"
-                ]
-              }]
+              "max": [
+                {
+                  "val": [
+                    "weight"
+                  ]
+                }
+              ]
             }
           }
         ]
@@ -614,7 +619,7 @@
           "sex": "character",
           "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
           "n": "integer or missing",
-          "weight_max": "double [-Inf, Inf], NaN, or missing"
+          "weight_max": "double or missing"
         },
         "first": [
           0,
@@ -712,11 +717,13 @@
           {
             "name": "x_max",
             "expr": {
-              "max": [{
-                "val": [
-                  "x"
-                ]
-              }]
+              "max": [
+                {
+                  "val": [
+                    "x"
+                  ]
+                }
+              ]
             }
           }
         ]
@@ -740,7 +747,7 @@
         "types": {
           "g": "character",
           "n": "integer or missing",
-          "x_max": "double [-Inf, Inf], NaN, or missing"
+          "x_max": "double or missing"
         },
         "first": [
           4,
@@ -874,45 +881,36 @@
           {
             "name": "weight_sum",
             "expr": {
-              "sum": [{
-                "val": [
-                  "weight"
-                ]
-              }]
+              "sum": [
+                {
+                  "val": [
+                    "weight"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "first_day",
             "expr": {
-              "min": [{
-                "na_rm": [{
-                  "val": [
-                    "day"
+              "min": [
+                {
+                  "na_rm": [
+                    {
+                      "val": [
+                        "day"
+                      ]
+                    }
                   ]
-                }]
-              }]
+                }
+              ]
             }
           },
           {
             "name": "high",
             "expr": {
-              "count": [{
-                ">": [
-                  {
-                    "val": [
-                      "sbp"
-                    ]
-                  },
-                  130
-                ]
-              }]
-            }
-          },
-          {
-            "name": "high_present",
-            "expr": {
-              "count": [{
-                "na_rm": [{
+              "count": [
+                {
                   ">": [
                     {
                       "val": [
@@ -921,8 +919,29 @@
                     },
                     130
                   ]
-                }]
-              }]
+                }
+              ]
+            }
+          },
+          {
+            "name": "high_present",
+            "expr": {
+              "count": [
+                {
+                  "na_rm": [
+                    {
+                      ">": [
+                        {
+                          "val": [
+                            "sbp"
+                          ]
+                        },
+                        130
+                      ]
+                    }
+                  ]
+                }
+              ]
             }
           }
         ]
@@ -930,7 +949,7 @@
       "expect": {
         "types": {
           "n": "integer or missing",
-          "weight_sum": "double [-Inf, Inf], NaN, or missing",
+          "weight_sum": "double or missing",
           "first_day": "date or missing",
           "high": "integer or missing",
           "high_present": "integer or missing"
@@ -996,21 +1015,25 @@
           {
             "name": "weight_sum",
             "expr": {
-              "sum": [{
-                "val": [
-                  "weight"
-                ]
-              }]
+              "sum": [
+                {
+                  "val": [
+                    "weight"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "weight_mean",
             "expr": {
-              "mean": [{
-                "val": [
-                  "weight"
-                ]
-              }]
+              "mean": [
+                {
+                  "val": [
+                    "weight"
+                  ]
+                }
+              ]
             }
           }
         ]
@@ -1018,8 +1041,8 @@
       "expect": {
         "types": {
           "n": "integer or missing",
-          "weight_sum": "double [-Inf, Inf], NaN, or missing",
-          "weight_mean": "double [-Inf, Inf], NaN, or missing"
+          "weight_sum": "double or missing",
+          "weight_mean": "double or missing"
         },
         "columns": {
           "n": {
@@ -1125,11 +1148,13 @@
           {
             "name": "total",
             "expr": {
-              "sum": [{
-                "val": [
-                  "v"
-                ]
-              }]
+              "sum": [
+                {
+                  "val": [
+                    "v"
+                  ]
+                }
+              ]
             }
           }
         ]
@@ -1144,9 +1169,9 @@
           }
         },
         "types": {
-          "k": "double, NaN, or missing",
+          "k": "double or missing",
           "n": "integer or missing",
-          "total": "double [-Inf, Inf], NaN, or missing"
+          "total": "double or missing"
         },
         "first": [
           0,
@@ -1204,11 +1229,13 @@
           {
             "name": "total",
             "expr": {
-              "sum": [{
-                "val": [
-                  "v"
-                ]
-              }]
+              "sum": [
+                {
+                  "val": [
+                    "v"
+                  ]
+                }
+              ]
             }
           }
         ]
@@ -1223,9 +1250,9 @@
           }
         },
         "types": {
-          "k": "double, NaN, or missing",
+          "k": "double or missing",
           "n": "integer or missing",
-          "total": "double [-Inf, Inf], NaN, or missing"
+          "total": "double or missing"
         },
         "first": [
           0,
@@ -1285,11 +1312,13 @@
           {
             "name": "total",
             "expr": {
-              "sum": [{
-                "val": [
-                  "v"
-                ]
-              }]
+              "sum": [
+                {
+                  "val": [
+                    "v"
+                  ]
+                }
+              ]
             }
           }
         ]
@@ -1305,9 +1334,9 @@
           }
         },
         "types": {
-          "k": "double, NaN, or missing",
+          "k": "double or missing",
           "n": "integer or missing",
-          "total": "double [-Inf, Inf], NaN, or missing"
+          "total": "double or missing"
         },
         "first": [
           2,
@@ -1558,13 +1587,17 @@
                   ]
                 },
                 {
-                  "mean": [{
-                    "na_rm": [{
-                      "val": [
-                        "sbp"
+                  "mean": [
+                    {
+                      "na_rm": [
+                        {
+                          "val": [
+                            "sbp"
+                          ]
+                        }
                       ]
-                    }]
-                  }]
+                    }
+                  ]
                 }
               ]
             }
@@ -1945,11 +1978,13 @@
             "expr": {
               "^": [
                 {
-                  "-": [{
-                    "val": [
-                      "weight"
-                    ]
-                  }]
+                  "-": [
+                    {
+                      "val": [
+                        "weight"
+                      ]
+                    }
+                  ]
                 },
                 0.5
               ]
@@ -2047,9 +2082,11 @@
           {
             "name": "n",
             "expr": {
-              "n": [{
-                "na_rm": []
-              }]
+              "n": [
+                {
+                  "na_rm": []
+                }
+              ]
             }
           }
         ]
@@ -2242,15 +2279,17 @@
         "entries": [
           {
             "expr": {
-              "median": [{
-                "each": [
-                  "names",
-                  [
-                    "age",
-                    "weight"
+              "median": [
+                {
+                  "each": [
+                    "names",
+                    [
+                      "age",
+                      "weight"
+                    ]
                   ]
-                ]
-              }]
+                }
+              ]
             }
           }
         ]
@@ -2268,8 +2307,8 @@
         },
         "types": {
           "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
-          "age": "double [-Inf, Inf], NaN, or missing",
-          "weight": "double [-Inf, Inf], NaN, or missing"
+          "age": "double or missing",
+          "weight": "double or missing"
         },
         "first": [
           0,
@@ -2394,11 +2433,13 @@
         "entries": [
           {
             "expr": {
-              "mean": [{
-                "val": [
-                  "age"
-                ]
-              }]
+              "mean": [
+                {
+                  "val": [
+                    "age"
+                  ]
+                }
+              ]
             }
           }
         ]
@@ -2563,11 +2604,11 @@
         "types": {
           "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
           "n": "integer or missing",
-          "weight_mean": "double [-Inf, Inf], NaN, or missing",
-          "height_mean": "double [-Inf, Inf], NaN, or missing",
-          "sbp_mean": "double [-Inf, Inf], NaN, or missing",
-          "weight_cv": "double [-Inf, Inf], NaN, or missing",
-          "height_cv": "double [-Inf, Inf], NaN, or missing"
+          "weight_mean": "double or missing",
+          "height_mean": "double or missing",
+          "sbp_mean": "double or missing",
+          "weight_cv": "double or missing",
+          "height_cv": "double or missing"
         },
         "first": [
           0,
@@ -2804,11 +2845,11 @@
       },
       "expect": {
         "types": {
-          "weight_max": "double [-Inf, Inf], NaN, or missing",
+          "weight_max": "double or missing",
           "age_max": "integer or missing",
-          "lightest": "double [-Inf, Inf], NaN, or missing",
+          "lightest": "double or missing",
           "youngest": "integer or missing",
-          "sbp_mean": "double [-Inf, Inf], NaN, or missing"
+          "sbp_mean": "double or missing"
         },
         "columns": {
           "weight_max": {
@@ -3217,8 +3258,8 @@
       },
       "expect": {
         "types": {
-          "weight_share": "double [-Inf, Inf], NaN, or missing",
-          "height_share": "double [-Inf, Inf], NaN, or missing"
+          "weight_share": "double or missing",
+          "height_share": "double or missing"
         },
         "columns": {
           "weight_share": {
@@ -3373,9 +3414,9 @@
         },
         "types": {
           "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
-          "weight": "double [-Inf, Inf], NaN, or missing",
-          "height": "double [-Inf, Inf], NaN, or missing",
-          "sbp": "double [-Inf, Inf], NaN, or missing"
+          "weight": "double or missing",
+          "height": "double or missing",
+          "sbp": "double or missing"
         },
         "first": [
           0,
@@ -7462,21 +7503,25 @@
           {
             "name": "weight_sd",
             "expr": {
-              "sd": [{
-                "val": [
-                  "weight"
-                ]
-              }]
+              "sd": [
+                {
+                  "val": [
+                    "weight"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "weight_var",
             "expr": {
-              "variance": [{
-                "val": [
-                  "weight"
-                ]
-              }]
+              "variance": [
+                {
+                  "val": [
+                    "weight"
+                  ]
+                }
+              ]
             }
           },
           {
@@ -7495,115 +7540,141 @@
           {
             "name": "sexes",
             "expr": {
-              "n_distinct": [{
-                "val": [
-                  "sex"
-                ]
-              }]
+              "n_distinct": [
+                {
+                  "val": [
+                    "sex"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "sbp_values",
             "expr": {
-              "n_distinct": [{
-                "val": [
-                  "sbp"
-                ]
-              }]
+              "n_distinct": [
+                {
+                  "val": [
+                    "sbp"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "sbp_values_rm",
             "expr": {
-              "n_distinct": [{
-                "na_rm": [{
-                  "val": [
-                    "sbp"
+              "n_distinct": [
+                {
+                  "na_rm": [
+                    {
+                      "val": [
+                        "sbp"
+                      ]
+                    }
                   ]
-                }]
-              }]
+                }
+              ]
             }
           },
           {
             "name": "sbp_missing",
             "expr": {
-              "na_count": [{
-                "val": [
-                  "sbp"
-                ]
-              }]
+              "na_count": [
+                {
+                  "val": [
+                    "sbp"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "sbp_first",
             "expr": {
-              "first": [{
-                "val": [
-                  "sbp"
-                ]
-              }]
+              "first": [
+                {
+                  "val": [
+                    "sbp"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "sbp_last",
             "expr": {
-              "last": [{
-                "val": [
-                  "sbp"
-                ]
-              }]
+              "last": [
+                {
+                  "val": [
+                    "sbp"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "sbp_last_rm",
             "expr": {
-              "last": [{
-                "na_rm": [{
-                  "val": [
-                    "sbp"
+              "last": [
+                {
+                  "na_rm": [
+                    {
+                      "val": [
+                        "sbp"
+                      ]
+                    }
                   ]
-                }]
-              }]
+                }
+              ]
             }
           },
           {
             "name": "age_first",
             "expr": {
-              "first": [{
-                "val": [
-                  "age"
-                ]
-              }]
+              "first": [
+                {
+                  "val": [
+                    "age"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "day_first",
             "expr": {
-              "first": [{
-                "val": [
-                  "day"
-                ]
-              }]
+              "first": [
+                {
+                  "val": [
+                    "day"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "day_last",
             "expr": {
-              "last": [{
-                "val": [
-                  "day"
-                ]
-              }]
+              "last": [
+                {
+                  "val": [
+                    "day"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "sex_last",
             "expr": {
-              "last": [{
-                "val": [
-                  "sex"
-                ]
-              }]
+              "last": [
+                {
+                  "val": [
+                    "sex"
+                  ]
+                }
+              ]
             }
           }
         ]
@@ -7621,16 +7692,16 @@
         },
         "types": {
           "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
-          "weight_sd": "double [-Inf, Inf], NaN, or missing",
-          "weight_var": "double [-Inf, Inf], NaN, or missing",
-          "age_q90": "double [-Inf, Inf], NaN, or missing",
+          "weight_sd": "double or missing",
+          "weight_var": "double or missing",
+          "age_q90": "double or missing",
           "sexes": "integer or missing",
           "sbp_values": "integer or missing",
           "sbp_values_rm": "integer or missing",
           "sbp_missing": "integer or missing",
-          "sbp_first": "double [-Inf, Inf], NaN, or missing",
-          "sbp_last": "double [-Inf, Inf], NaN, or missing",
-          "sbp_last_rm": "double [-Inf, Inf], NaN, or missing",
+          "sbp_first": "double or missing",
+          "sbp_last": "double or missing",
+          "sbp_last_rm": "double or missing",
           "age_first": "integer or missing",
           "day_first": "date or missing",
           "day_last": "date or missing",
@@ -7861,21 +7932,25 @@
           {
             "name": "weight_sd",
             "expr": {
-              "sd": [{
-                "val": [
-                  "weight"
-                ]
-              }]
+              "sd": [
+                {
+                  "val": [
+                    "weight"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "weight_var",
             "expr": {
-              "variance": [{
-                "val": [
-                  "weight"
-                ]
-              }]
+              "variance": [
+                {
+                  "val": [
+                    "weight"
+                  ]
+                }
+              ]
             }
           },
           {
@@ -7950,24 +8025,26 @@
           {
             "name": "ward_last",
             "expr": {
-              "last": [{
-                "val": [
-                  "ward"
-                ]
-              }]
+              "last": [
+                {
+                  "val": [
+                    "ward"
+                  ]
+                }
+              ]
             }
           }
         ]
       },
       "expect": {
         "types": {
-          "weight_sd": "double [-Inf, Inf], NaN, or missing",
-          "weight_var": "double [-Inf, Inf], NaN, or missing",
-          "weight_q0": "double [-Inf, Inf], NaN, or missing",
-          "weight_q25": "double [-Inf, Inf], NaN, or missing",
-          "weight_q100": "double [-Inf, Inf], NaN, or missing",
-          "sbp_q50": "double [-Inf, Inf], NaN, or missing",
-          "sbp_q50_strict": "double [-Inf, Inf], NaN, or missing",
+          "weight_sd": "double or missing",
+          "weight_var": "double or missing",
+          "weight_q0": "double or missing",
+          "weight_q25": "double or missing",
+          "weight_q100": "double or missing",
+          "sbp_q50": "double or missing",
+          "sbp_q50_strict": "double or missing",
           "ward_last": "character or missing"
         },
         "columns": {
@@ -8048,11 +8125,13 @@
           {
             "name": "weight_sd",
             "expr": {
-              "sd": [{
-                "val": [
-                  "weight"
-                ]
-              }]
+              "sd": [
+                {
+                  "val": [
+                    "weight"
+                  ]
+                }
+              ]
             }
           },
           {
@@ -8071,49 +8150,57 @@
           {
             "name": "sexes",
             "expr": {
-              "n_distinct": [{
-                "val": [
-                  "sex"
-                ]
-              }]
+              "n_distinct": [
+                {
+                  "val": [
+                    "sex"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "sbp_missing",
             "expr": {
-              "na_count": [{
-                "val": [
-                  "sbp"
-                ]
-              }]
+              "na_count": [
+                {
+                  "val": [
+                    "sbp"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "sex_first",
             "expr": {
-              "first": [{
-                "val": [
-                  "sex"
-                ]
-              }]
+              "first": [
+                {
+                  "val": [
+                    "sex"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "day_last",
             "expr": {
-              "last": [{
-                "val": [
-                  "day"
-                ]
-              }]
+              "last": [
+                {
+                  "val": [
+                    "day"
+                  ]
+                }
+              ]
             }
           }
         ]
       },
       "expect": {
         "types": {
-          "weight_sd": "double [-Inf, Inf], NaN, or missing",
-          "age_q90": "double [-Inf, Inf], NaN, or missing",
+          "weight_sd": "double or missing",
+          "age_q90": "double or missing",
           "sexes": "integer or missing",
           "sbp_missing": "integer or missing",
           "sex_first": "character or missing",
@@ -8247,21 +8334,25 @@
           {
             "name": "age_first",
             "expr": {
-              "first": [{
-                "val": [
-                  "age"
-                ]
-              }]
+              "first": [
+                {
+                  "val": [
+                    "age"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "sexes",
             "expr": {
-              "n_distinct": [{
-                "val": [
-                  "sex"
-                ]
-              }]
+              "n_distinct": [
+                {
+                  "val": [
+                    "sex"
+                  ]
+                }
+              ]
             }
           }
         ]
@@ -8333,81 +8424,93 @@
           {
             "name": "k_log10",
             "expr": {
-              "log10": [{
-                "val": [
-                  "k"
-                ]
-              }]
+              "log10": [
+                {
+                  "val": [
+                    "k"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "v_log2",
             "expr": {
-              "log2": [{
-                "val": [
-                  "v"
-                ]
-              }]
+              "log2": [
+                {
+                  "val": [
+                    "v"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "v_log1p",
             "expr": {
-              "log1p": [{
-                "-": [
-                  {
-                    "val": [
-                      "v"
-                    ]
-                  },
-                  1
-                ]
-              }]
+              "log1p": [
+                {
+                  "-": [
+                    {
+                      "val": [
+                        "v"
+                      ]
+                    },
+                    1
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "v_sign",
             "expr": {
-              "sign": [{
-                "-": [
-                  {
-                    "val": [
-                      "v"
-                    ]
-                  },
-                  1
-                ]
-              }]
+              "sign": [
+                {
+                  "-": [
+                    {
+                      "val": [
+                        "v"
+                      ]
+                    },
+                    1
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "v_trunc",
             "expr": {
-              "trunc": [{
-                "-": [
-                  {
-                    "*": [
-                      {
-                        "val": [
-                          "v"
-                        ]
-                      },
-                      3
-                    ]
-                  },
-                  5
-                ]
-              }]
+              "trunc": [
+                {
+                  "-": [
+                    {
+                      "*": [
+                        {
+                          "val": [
+                            "v"
+                          ]
+                        },
+                        3
+                      ]
+                    },
+                    5
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "k_finite",
             "expr": {
-              "is_finite": [{
-                "val": [
-                  "k"
-                ]
-              }]
+              "is_finite": [
+                {
+                  "val": [
+                    "k"
+                  ]
+                }
+              ]
             }
           },
           {
@@ -8540,16 +8643,18 @@
           {
             "name": "d",
             "expr": {
-              "log2": [{
-                "-": [
-                  {
-                    "val": [
-                      "v"
-                    ]
-                  },
-                  1
-                ]
-              }]
+              "log2": [
+                {
+                  "-": [
+                    {
+                      "val": [
+                        "v"
+                      ]
+                    },
+                    1
+                  ]
+                }
+              ]
             }
           }
         ]
@@ -8766,13 +8871,17 @@
           {
             "name": "m",
             "expr": {
-              "na_count": [{
-                "na_rm": [{
-                  "val": [
-                    "sbp"
+              "na_count": [
+                {
+                  "na_rm": [
+                    {
+                      "val": [
+                        "sbp"
+                      ]
+                    }
                   ]
-                }]
-              }]
+                }
+              ]
             }
           }
         ]
@@ -8811,33 +8920,41 @@
           {
             "name": "values",
             "expr": {
-              "n_distinct": [{
-                "val": [
-                  "k"
-                ]
-              }]
+              "n_distinct": [
+                {
+                  "val": [
+                    "k"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "present",
             "expr": {
-              "n_distinct": [{
-                "na_rm": [{
-                  "val": [
-                    "k"
+              "n_distinct": [
+                {
+                  "na_rm": [
+                    {
+                      "val": [
+                        "k"
+                      ]
+                    }
                   ]
-                }]
-              }]
+                }
+              ]
             }
           },
           {
             "name": "missing",
             "expr": {
-              "na_count": [{
-                "val": [
-                  "k"
-                ]
-              }]
+              "na_count": [
+                {
+                  "val": [
+                    "k"
+                  ]
+                }
+              ]
             }
           }
         ]
@@ -9512,13 +9629,17 @@
           {
             "name": "root",
             "expr": {
-              "sqrt": [{
-                "abs": [{
-                  "val": [
-                    "x"
+              "sqrt": [
+                {
+                  "abs": [
+                    {
+                      "val": [
+                        "x"
+                      ]
+                    }
                   ]
-                }]
-              }]
+                }
+              ]
             }
           }
         ]
@@ -9656,71 +9777,85 @@
           {
             "name": "sum",
             "expr": {
-              "sum": [{
-                "val": [
-                  "x"
-                ]
-              }]
+              "sum": [
+                {
+                  "val": [
+                    "x"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "mean",
             "expr": {
-              "mean": [{
-                "val": [
-                  "x"
-                ]
-              }]
+              "mean": [
+                {
+                  "val": [
+                    "x"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "min",
             "expr": {
-              "min": [{
-                "val": [
-                  "x"
-                ]
-              }]
+              "min": [
+                {
+                  "val": [
+                    "x"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "max",
             "expr": {
-              "max": [{
-                "val": [
-                  "x"
-                ]
-              }]
+              "max": [
+                {
+                  "val": [
+                    "x"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "sd",
             "expr": {
-              "sd": [{
-                "val": [
-                  "x"
-                ]
-              }]
+              "sd": [
+                {
+                  "val": [
+                    "x"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "var",
             "expr": {
-              "variance": [{
-                "val": [
-                  "x"
-                ]
-              }]
+              "variance": [
+                {
+                  "val": [
+                    "x"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "median",
             "expr": {
-              "median": [{
-                "val": [
-                  "x"
-                ]
-              }]
+              "median": [
+                {
+                  "val": [
+                    "x"
+                  ]
+                }
+              ]
             }
           },
           {
@@ -9739,60 +9874,74 @@
           {
             "name": "first",
             "expr": {
-              "first": [{
-                "val": [
-                  "x"
-                ]
-              }]
+              "first": [
+                {
+                  "val": [
+                    "x"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "last",
             "expr": {
-              "last": [{
-                "val": [
-                  "x"
-                ]
-              }]
+              "last": [
+                {
+                  "val": [
+                    "x"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "sum_y",
             "expr": {
-              "sum": [{
-                "*": [
-                  {
-                    "val": [
-                      "y"
-                    ]
-                  },
-                  1
-                ]
-              }]
+              "sum": [
+                {
+                  "*": [
+                    {
+                      "val": [
+                        "y"
+                      ]
+                    },
+                    1
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "sum_present",
             "expr": {
-              "sum": [{
-                "na_rm": [{
-                  "val": [
-                    "x"
+              "sum": [
+                {
+                  "na_rm": [
+                    {
+                      "val": [
+                        "x"
+                      ]
+                    }
                   ]
-                }]
-              }]
+                }
+              ]
             }
           },
           {
             "name": "mean_present",
             "expr": {
-              "mean": [{
-                "na_rm": [{
-                  "val": [
-                    "x"
+              "mean": [
+                {
+                  "na_rm": [
+                    {
+                      "val": [
+                        "x"
+                      ]
+                    }
                   ]
-                }]
-              }]
+                }
+              ]
             }
           }
         ]
@@ -9809,19 +9958,19 @@
         },
         "types": {
           "g": "character",
-          "sum": "double [-Inf, Inf], NaN, or missing",
-          "mean": "double [-Inf, Inf], NaN, or missing",
-          "min": "double [-Inf, Inf], NaN, or missing",
-          "max": "double [-Inf, Inf], NaN, or missing",
-          "sd": "double [-Inf, Inf], NaN, or missing",
-          "var": "double [-Inf, Inf], NaN, or missing",
-          "median": "double [-Inf, Inf], NaN, or missing",
-          "q50": "double [-Inf, Inf], NaN, or missing",
-          "first": "double [-Inf, Inf], NaN, or missing",
-          "last": "double [-Inf, Inf], NaN, or missing",
-          "sum_y": "double [-Inf, Inf], NaN, or missing",
-          "sum_present": "double [-Inf, Inf], NaN, or missing",
-          "mean_present": "double [-Inf, Inf], NaN, or missing"
+          "sum": "double or missing",
+          "mean": "double or missing",
+          "min": "double or missing",
+          "max": "double or missing",
+          "sd": "double or missing",
+          "var": "double or missing",
+          "median": "double or missing",
+          "q50": "double or missing",
+          "first": "double or missing",
+          "last": "double or missing",
+          "sum_y": "double or missing",
+          "sum_present": "double or missing",
+          "mean_present": "double or missing"
         },
         "first": [
           0,
@@ -10761,21 +10910,25 @@
           {
             "name": "age_sum",
             "expr": {
-              "sum": [{
-                "val": [
-                  "age"
-                ]
-              }]
+              "sum": [
+                {
+                  "val": [
+                    "age"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "age_mean",
             "expr": {
-              "mean": [{
-                "val": [
-                  "age"
-                ]
-              }]
+              "mean": [
+                {
+                  "val": [
+                    "age"
+                  ]
+                }
+              ]
             }
           }
         ]
@@ -10783,7 +10936,7 @@
       "expect": {
         "types": {
           "age_sum": "integer or missing",
-          "age_mean": "double [-Inf, Inf], NaN, or missing"
+          "age_mean": "double or missing"
         },
         "columns": {
           "age_sum": {
@@ -11377,14 +11530,14 @@
         },
         "types": {
           "g": "character",
-          "one_to_sum": "double [-Inf, Inf], NaN, or missing",
-          "mean_to_zero": "double [-Inf, Inf], NaN, or missing",
-          "min_to_sum": "double [-Inf, Inf], NaN, or missing",
-          "sum_to_n": "double [-Inf, Inf], NaN, or missing",
-          "sum_to_sum": "double [-Inf, Inf], NaN, or missing",
-          "sum_to_five": "double [-Inf, Inf], NaN, or missing",
-          "sum_to_two": "double [-Inf, Inf], NaN, or missing",
-          "inside": "double [-Inf, Inf], NaN, or missing"
+          "one_to_sum": "double or missing",
+          "mean_to_zero": "double or missing",
+          "min_to_sum": "double or missing",
+          "sum_to_n": "double or missing",
+          "sum_to_sum": "double or missing",
+          "sum_to_five": "double or missing",
+          "sum_to_two": "double or missing",
+          "inside": "double or missing"
         },
         "first": [
           0,

@@ -185,8 +185,8 @@ new_table_type <- function(
 #'
 #' A column is a logical, an integer, a double, a character vector, a factor, a
 #' `Date`, a `POSIXct`, or an `r8_civil_datetime` ([r8as_civil()]). A column
-#' without a stated type has that of its vector: its cells may be missing, and a
-#' column of doubles takes `Inf` and `NaN`. The name of a column is any text that
+#' without a stated type has that of its vector: its cells may be missing, `NaN` among
+#' them, and a column of doubles takes `Inf`. The name of a column is any text that
 #' does not begin with `$` and holds no control character.
 #'
 #' @param ... The columns, by name.

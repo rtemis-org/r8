@@ -1092,15 +1092,15 @@ impl Checker<'_> {
             }
             FieldType::Position => {}
             FieldType::Double(c) => {
-                for (bound, v) in [
-                    ("min", c.min()),
-                    ("max", c.max()),
-                    ("exclusive_min", c.exclusive_min()),
-                    ("exclusive_max", c.exclusive_max()),
-                ] {
-                    if let Some(v) = v
-                        && !v.is_finite()
+                let sides = [
+                    (c.lower, true, ["min", "exclusive_min"]),
+                    (c.upper, false, ["max", "exclusive_max"]),
+                ];
+                for (b, lower, names) in sides {
+                    if let Some(b) = b
+                        && !super::types::DoubleType::is_bound(b, lower)
                     {
+                        let bound = names[usize::from(b.exclusive)];
                         self.report(&format!("{path}/{bound}"), K::BoundNotFinite { bound });
                     }
                 }
@@ -1113,14 +1113,6 @@ impl Checker<'_> {
                     && lo > hi
                 {
                     self.report(path, K::BoundsInverted(Bounds::Double(lo, hi)));
-                }
-                if c.infinite && (c.values.is_some() || (c.lower.is_some() && c.upper.is_some())) {
-                    self.report(
-                        path,
-                        K::InfiniteUnused {
-                            listed: c.values.is_some(),
-                        },
-                    );
                 }
             }
             FieldType::Character(c) => self.pattern(c.pattern_text(), path),
@@ -1208,7 +1200,13 @@ impl Checker<'_> {
                 self.field_type(inner, &format!("{path}/inner"), false);
             }
             FieldType::SparseMatrix { element, .. } => {
-                if !matches!(element.as_ref(), FieldType::Double(_) | FieldType::Logical) {
+                // An option admits a missing stored value; an entry that is not
+                // stored is zero.
+                let item = match element.as_ref() {
+                    FieldType::Option { inner } => inner,
+                    item => item,
+                };
+                if !matches!(item, FieldType::Double(_) | FieldType::Logical) {
                     let ty = element.clone();
                     self.report(&format!("{path}/element"), K::SparseElement { ty });
                 }

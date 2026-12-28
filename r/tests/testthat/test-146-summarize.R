@@ -187,10 +187,10 @@ test_that("the keys of a summary keep their units, descriptions, and flags", {
     "`zz` is not a column of the table",
     class = "r8_error_unknown_column"
   )
-  # A key that holds an infinite value keeps the flag that admits it.
+  # A key may hold an infinite value.
   w <- r8set(
     Raven(v = c(1, 10, 10)),
-    list(g = calc(v * 1e308, type = type_double(infinite = TRUE)))
+    list(g = calc(v * 1e308, type = type_double()))
   )
   k <- r8summarize(w, list(n = calc(n())), by = "g")
   expect_identical(k$g, c(1e308, Inf))
@@ -215,7 +215,7 @@ test_that("the keys of a summary keep their types, as the id columns of a pivot 
     value = c(1.5, 2, 3)
   )
   s <- r8summarize(x, calcs(n = n()), by = c("id", "day"))
-  expect_identical(r8columns(s)$type[1:2], c("integer", "double [0, Inf)"))
+  expect_identical(r8columns(s)$type[1:2], c("integer", "double [0, Inf]"))
   w <- r8pivot(x, "test", by = c("id", "day"), values_from = "value", fill = 0)
   expect_identical(r8columns(w)$type[1:2], r8columns(s)$type[1:2])
   # The dry run states the types that the result keeps.
@@ -262,7 +262,7 @@ test_that("a summary by many keys finds each by its name and keeps its type and 
   expect_identical(cs$name, c(keys, "n"))
   expect_identical(
     cs$type[match(c("c2", "c38"), cs$name)],
-    c("double [0, Inf)", "double [-Inf, Inf], NaN, or NA")
+    c("double [0, Inf]", "double or NA")
   )
   expect_identical(cs$unit[match("c4", cs$name)], "kg")
   expect_identical(cs$description[[1L]], "Last")
@@ -1084,8 +1084,8 @@ test_that("the refusal of an R function in calc() declares a typed function to p
   }
   # A function of a package is called by its qualified name, one parameter
   # for each argument of the call.
-  double_cells <- "type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE))"
-  double_result <- "type_double(infinite = TRUE, nan = TRUE, na = TRUE)"
+  double_cells <- "type_vec(type_double(na = TRUE))"
+  double_result <- "type_double(na = TRUE)"
   expect_identical(
     declared(
       r8summarize(x, calcs(m = stats::mad(dbl, constant = 1)), by = "ward")
@@ -1656,7 +1656,7 @@ test_that("a column of numbers computed on several threads is the column of one 
   expect_identical(e4$e, exp(w * 10))
   expect_identical(
     r8columns(e4)$type[[4L]],
-    "double [-Inf, Inf], NaN, or NA"
+    "double or NA"
   )
 })
 

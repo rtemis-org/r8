@@ -409,9 +409,8 @@ pub fn optional(ty: Option<FieldType>) -> Option<FieldType> {
 /// which admits every cell of it: optional where either is; the bounds of
 /// numbers the least bound below and the greatest above, a bound that one
 /// lacks lacking; the values of a closed set their union, where both state
-/// one; the infinities and `NaN` of doubles where either admits them; the
-/// pattern of texts where both state it; and of date-times, the zone of `a`
-/// and the rounding to the microsecond where both declare it. A factor's
+/// one; the pattern of texts where both state it; and of date-times, the zone
+/// of `a` and the rounding to the microsecond where both declare it. A factor's
 /// levels are those of `a`, which a right and a full join require of `b`.
 pub fn union(a: Option<FieldType>, b: Option<FieldType>) -> Option<FieldType> {
     // The default of a date-time has a zone, the unset one.
@@ -432,8 +431,6 @@ pub fn union(a: Option<FieldType>, b: Option<FieldType>) -> Option<FieldType> {
         (FieldType::Double(p), FieldType::Double(q)) => FieldType::Double(DoubleType {
             lower: below(p.lower, q.lower),
             upper: above(p.upper, q.upper),
-            infinite: p.infinite || q.infinite,
-            nan: p.nan || q.nan,
             values: values(p.values, q.values),
             integers: p.integers,
         }),
@@ -564,21 +561,6 @@ mod tests {
         );
         // The default of the kind admits every cell.
         assert_eq!(union(Some(integer(Some(1), None)), None), None);
-    }
-
-    #[test]
-    fn doubles_unite_their_infinities_and_nan() {
-        let d = |infinite, nan| {
-            FieldType::Double(DoubleType {
-                infinite,
-                nan,
-                ..Default::default()
-            })
-        };
-        assert_eq!(
-            union(Some(d(true, false)), Some(d(false, true))),
-            Some(d(true, true))
-        );
     }
 
     #[test]

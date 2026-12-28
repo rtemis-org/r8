@@ -1784,6 +1784,43 @@
       }
     },
     {
+      "id": "sparse-option-of-integer",
+      "description": "An option of an integer is no element of a sparse matrix.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {
+                "name": "m",
+                "type": {
+                  "kind": "sparse_matrix",
+                  "element": {
+                    "kind": "option",
+                    "inner": {"kind": "integer"}
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "sparse_element",
+            "path": "/types/0/fields/0/type/element"
+          }
+        ]
+      }
+    },
+    {
       "id": "ordered-map",
       "description": "An ordered map of doubles.",
       "op": "declare",
@@ -4179,8 +4216,8 @@
       }
     },
     {
-      "id": "infinite-within-two-bounds",
-      "description": "Two bounds leave no infinity to admit.",
+      "id": "a-lower-bound-of-infinity",
+      "description": "No finite number is at least infinity.",
       "op": "declare",
       "input": {
         "$ir": 1,
@@ -4196,9 +4233,7 @@
                 "name": "x",
                 "type": {
                   "kind": "double",
-                  "min": 0.0,
-                  "max": 1.0,
-                  "infinite": true
+                  "min": "Infinity"
                 },
                 "description": ""
               }
@@ -4209,15 +4244,15 @@
       "expect": {
         "errors": [
           {
-            "code": "infinite_unused",
-            "path": "/types/0/fields/0/type"
+            "code": "bound_not_finite",
+            "path": "/types/0/fields/0/type/min"
           }
         ]
       }
     },
     {
-      "id": "infinite-with-values",
-      "description": "The listed values are finite.",
+      "id": "an-exclusive-lower-bound-of-infinity",
+      "description": "No number is above infinity.",
       "op": "declare",
       "input": {
         "$ir": 1,
@@ -4233,10 +4268,7 @@
                 "name": "x",
                 "type": {
                   "kind": "double",
-                  "values": [
-                    1.0
-                  ],
-                  "infinite": true
+                  "exclusive_min": "Infinity"
                 },
                 "description": ""
               }
@@ -4247,15 +4279,15 @@
       "expect": {
         "errors": [
           {
-            "code": "infinite_unused",
-            "path": "/types/0/fields/0/type"
+            "code": "bound_not_finite",
+            "path": "/types/0/fields/0/type/exclusive_min"
           }
         ]
       }
     },
     {
-      "id": "infinite-within-one-bound",
-      "description": "The range ends at infinity.",
+      "id": "an-exclusive-upper-bound-of-infinity",
+      "description": "The bound excludes infinity alone.",
       "op": "declare",
       "input": {
         "$ir": 1,
@@ -4272,42 +4304,7 @@
                 "type": {
                   "kind": "double",
                   "min": 0.0,
-                  "infinite": true
-                },
-                "description": ""
-              }
-            ]
-          }
-        ]
-      },
-      "expect": {
-        "errors": []
-      }
-    },
-    {
-      "id": "nan-with-bounds-and-values",
-      "description": "NaN is outside the bounds and the values.",
-      "op": "declare",
-      "input": {
-        "$ir": 1,
-        "namespace": "ns",
-        "types": [
-          {
-            "kind": "struct",
-            "name": "S",
-            "description": "",
-            "version": 1,
-            "fields": [
-              {
-                "name": "x",
-                "type": {
-                  "kind": "double",
-                  "min": 0.0,
-                  "max": 3.0,
-                  "values": [
-                    1.0
-                  ],
-                  "nan": true
+                  "exclusive_max": "Infinity"
                 },
                 "description": ""
               }

@@ -487,8 +487,7 @@ test_that("the name of a rule in a list is its ID", {
 test_that("an argument that is TRUE or FALSE takes nothing else", {
   for (x in list(NA, "yes", 1, c(TRUE, TRUE), NULL)) {
     for (f in list(
-      function() type_double(infinite = x),
-      function() type_double(nan = x),
+      function() type_double(integers = x),
       function() type_factor("a", ordered = x),
       function() type_vec(type_double(), unique = x),
       function() field(type_double(), sensitive = x),

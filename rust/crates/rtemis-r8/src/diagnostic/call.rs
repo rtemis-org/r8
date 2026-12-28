@@ -379,12 +379,12 @@ pub fn typed_function(
 
 /// The call document of the field type `ty`, a call of R8's type
 /// constructors with each member that the type states, such as
-/// `R8::vec(R8::double(infinite = true, na = true))`: an option of an atomic
+/// `R8::vec(R8::double(min = 0, na = true))`: an option of an atomic
 /// type is the type's call with the argument `na`, as is a factor type whose
 /// codes may be missing.
 /// `None` for a type that
 /// is neither a column's type nor a vector or an option of one, such as a
-/// matrix, a map, or a struct, and for a bound or a value that is not finite.
+/// matrix, a map, or a struct, and for a bound or a value that is `NaN`.
 pub fn field_type(ty: &FieldType) -> Option<CallExpr> {
     type_call(ty, false)
 }
@@ -410,7 +410,7 @@ pub fn type_text(ty: &FieldType, s: &dyn crate::problem::Syntax) -> String {
 
 /// The call of `ty`; with `whole`, that of a type outside the columns as well.
 fn type_call(ty: &FieldType, whole: bool) -> Option<CallExpr> {
-    let number = |x: f64| x.is_finite().then_some(CallExpr::Double(x));
+    let number = |x: f64| (!x.is_nan()).then_some(CallExpr::Double(x));
     let numbers = |xs: &[f64]| -> Option<CallExpr> {
         xs.iter()
             .map(|x| number(*x))
@@ -453,8 +453,6 @@ fn type_call(ty: &FieldType, whole: bool) -> Option<CallExpr> {
                     a.push((name, number(v)?));
                 }
             }
-            flag(&mut a, "infinite", t.infinite);
-            flag(&mut a, "nan", t.nan);
             if let Some(v) = &t.values {
                 a.push(("values", numbers(v)?));
             }
@@ -651,7 +649,7 @@ pub trait Writer {
     fn string(&self, s: &str) -> String;
     /// A number literal.
     fn number(&self, x: f64) -> String {
-        crate::emit::number_text(x)
+        crate::problem::number_text(x)
     }
     /// An integer literal: the number by default.
     fn integer(&self, n: i64) -> String {
@@ -972,7 +970,7 @@ fn identifier(n: &str) -> bool {
 }
 
 /// The neutral syntax of calls, the shell's typed calls: `to_raven(x, types =
-/// {ratio: double(infinite = true, nan = true)})`. Literals are JSON, a record
+/// {ratio: double(min = 0, na = true)})`. Literals are JSON, a record
 /// is `{name: value}`, a hole is `?`, and a spliced list is `f(...x)`.
 impl Writer for crate::problem::Neutral {
     fn function(&self, qualified: &str) -> String {
@@ -1216,21 +1214,18 @@ mod tests {
                     "types",
                     CallExpr::record([(
                         "ratio",
-                        call(
-                            "R8::double",
-                            &[("infinite", true.into()), ("nan", true.into())],
-                        ),
+                        call("R8::double", &[("min", 0.0.into()), ("na", true.into())]),
                     )]),
                 ),
             ],
         );
         assert_eq!(
             Neutral.call(&doc),
-            "to_raven(x, types = {ratio: double(infinite = true, nan = true)})"
+            "to_raven(x, types = {ratio: double(min = 0, na = true)})"
         );
         assert_eq!(
             crate::problem::RSyntax.call(&doc),
-            "r8to_raven(x, types = list(ratio = type_double(infinite = TRUE, nan = TRUE)))"
+            "r8to_raven(x, types = list(ratio = type_double(min = 0, na = TRUE)))"
         );
         assert_eq!(
             Neutral.call(&CallExpr::Record {
@@ -1275,7 +1270,7 @@ mod tests {
                     "types",
                     CallExpr::Record {
                         members: vec![
-                            ("b".into(), call("R8::double", &[("nan", true.into())])),
+                            ("b".into(), call("R8::double", &[("na", true.into())])),
                             ("a".into(), vec![1, 2].into()),
                             (
                                 "c".into(),
@@ -1297,7 +1292,7 @@ mod tests {
                 "arguments": {
                     "x": {"$ref": "x"},
                     "types": {
-                        "b": {"$function": "R8::double", "arguments": {"nan": true}},
+                        "b": {"$function": "R8::double", "arguments": {"na": true}},
                         "a": [1, 2],
                         "c": [2.5, null],
                         "d": {"$hole": "value"},

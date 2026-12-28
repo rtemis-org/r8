@@ -72,10 +72,10 @@ test_that("a missing operand beside a NaN gives the missing value, in either ord
   expect_identical(kinds(r$m), rep("NaN", 6L))
 })
 
-test_that("a column whose type admits no NaN refuses a computed NaN", {
+test_that("a column whose type admits no missing value refuses a computed NaN", {
   t <- nan_table()
   e <- expect_error(
-    r8set(t, list(z = calc(y - y, type = type_double(na = TRUE)))),
+    r8set(t, list(z = calc(y - y, type = type_double()))),
     class = "r8_error_value_problems"
   )
   expect_match(conditionMessage(e), "rows 2, 3, 5 [nan_value]", fixed = TRUE)
@@ -84,7 +84,7 @@ test_that("a column whose type admits no NaN refuses a computed NaN", {
     list(
       z = calc(
         y - y,
-        type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)
+        type = type_double(na = TRUE)
       )
     )
   )
@@ -165,11 +165,11 @@ test_that("a typed function that gives NaN gives NaN to the table", {
   undefined <- new_function(
     "undefined",
     function(
-      v = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))
+      v = arg(type_vec(type_double(na = TRUE)))
     ) {
       if (anyNA(v[!is.nan(v)])) NA_real_ else NaN
     },
-    return_type = type_double(nan = TRUE, na = TRUE)
+    return_type = type_double(na = TRUE)
   )
   s <- ran_in_r(r8summarize(t, calcs(u = undefined(x)), by = "g"))
   expect_identical(kinds(s$u), c("NaN", "NA", "NaN"))

@@ -57,17 +57,13 @@
           "a": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "b": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           }
         },
@@ -122,17 +118,13 @@
           "a": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "b": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           }
         },
@@ -165,17 +157,13 @@
           "a": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "b": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           }
         },
@@ -236,17 +224,13 @@
           "a": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "b": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           }
         },
@@ -312,17 +296,13 @@
           "a": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "b": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           }
         },
@@ -382,17 +362,13 @@
           "a": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "b": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           }
         },
@@ -489,17 +465,13 @@
           "a": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "b": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           }
         },
@@ -569,17 +541,13 @@
           "a": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "b": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           }
         },
@@ -651,17 +619,13 @@
           "a": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "b": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           }
         },
@@ -718,9 +682,7 @@
           "x": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           }
         },
@@ -770,9 +732,7 @@
           "x": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           }
         },

@@ -183,7 +183,7 @@ kind, each with \code{na = TRUE}:
 \itemize{
 \item \code{type_logical()}, \code{type_integer()}, \code{type_character()}, \code{type_date()}, or
 \code{type_posixct()}.
-\item \code{type_double(infinite = TRUE, nan = TRUE)}.
+\item \code{type_double()}.
 }
 
 \code{type} states another:

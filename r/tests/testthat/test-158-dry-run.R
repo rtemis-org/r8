@@ -75,8 +75,8 @@ test_that("the dry runs of a selection, a drop, a set, a rename, a cleaning, and
     )
   }
   id <- "x|id|id|kept|integer|integer"
-  w <- "x|w|w|kept|double [0, Inf)|double [0, Inf)"
-  a <- "double [-Inf, Inf], NaN, or NA"
+  w <- "x|w|w|kept|double [0, Inf]|double [0, Inf]"
+  a <- "double or NA"
   extra <- paste0("x|Extra A|Extra A|kept|", a, "|", a)
   note <- "x|note|note|kept|character or NA|character or NA"
   renamed <- paste0("x|Extra A|extra_a|renamed|", a, "|", a)
@@ -263,7 +263,7 @@ test_that("r8dry_run() of a summary and a map leaves the rows it cannot know, an
   expect_identical(ch$change, c("kept", "dropped", "dropped", "added", "added"))
   expect_identical(
     ch$type_to[4:5],
-    c("integer or NA", "double [-Inf, Inf], NaN, or NA")
+    c("integer or NA", "double or NA")
   )
   expect_identical(
     r8dry_run(r8summarize(r, list(n = calc(n()))))$rows_after,

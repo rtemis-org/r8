@@ -797,7 +797,7 @@ test_that("the messages name the id columns taken by default, the optional types
   )
   expect_match(
     out$types,
-    "`v2` of `sbp`: double [0, Inf) to double [0, Inf) or NA",
+    "`v2` of `sbp`: double [0, Inf] to double [0, Inf] or NA",
     fixed = TRUE
   )
   expect_length(out$rules, 1L)
@@ -839,8 +839,8 @@ test_that("an entry of a count or a sum keeps its stated type where a cell has n
       "integer or NA",
       "integer [0, Inf)",
       "integer [0, Inf)",
-      "double [0, Inf)",
-      "double [0, Inf) or NA"
+      "double [0, Inf]",
+      "double [0, Inf] or NA"
     )
   )
   expect_identical(out$value$n_b, c(1L, 0L))
@@ -920,8 +920,11 @@ test_that("a pivot converts and refuses the stated type of an entry as a summary
     calc(first(s), type = type_factor("lo")),
     c("`a`: 1 value at row 2 [not_a", "`b`: 1 value at row 1 [not_a")
   )
-  # The suggestion of an infinite sum is the type that admits it.
-  refusal(calc(sum(v * 1e308), type = type_double()), "`infinite = TRUE`")
+  # An exclusive bound refuses an infinite sum.
+  refusal(
+    calc(sum(v * 1e308), type = type_double(exclusive_max = Inf)),
+    "above_max"
+  )
   # The aggregate of no rows is checked too, a count of 0 below the bound,
   # and is not computed where the call gives `fill`.
   bound <- calc(n(), type = type_integer(min = 1L))

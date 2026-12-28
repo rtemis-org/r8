@@ -417,44 +417,88 @@
               "const": "double"
             },
             "min": {
-              "type": [
-                "number",
-                "null"
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "enum": [
+                        "Infinity",
+                        "-Infinity"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
               ],
-              "format": "double",
               "description": "The smallest value."
             },
             "max": {
-              "type": [
-                "number",
-                "null"
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "enum": [
+                        "Infinity",
+                        "-Infinity"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
               ],
-              "format": "double",
               "description": "The largest value."
             },
             "exclusive_min": {
-              "type": [
-                "number",
-                "null"
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "enum": [
+                        "Infinity",
+                        "-Infinity"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
               ],
-              "format": "double",
               "description": "Values are above this."
             },
             "exclusive_max": {
-              "type": [
-                "number",
-                "null"
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "enum": [
+                        "Infinity",
+                        "-Infinity"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
               ],
-              "format": "double",
               "description": "Values are below this."
-            },
-            "infinite": {
-              "type": "boolean",
-              "description": "The infinities within the bounds are values."
-            },
-            "nan": {
-              "type": "boolean",
-              "description": "`NaN` is a value."
             },
             "values": {
               "type": [

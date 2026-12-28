@@ -460,13 +460,8 @@ impl Decoder<'_> {
             .into()
         };
         let x: Robj = match v.get("data") {
-            Some(d) => match d.f64_slice() {
-                Some(run) => Robj::from(run),
-                None => Doubles::from_values(
-                    items(d).map(|x| Rfloat::from(x.number().unwrap_or(f64::NAN))),
-                )
-                .into(),
-            },
+            // A `null` is `NA_real_`, as in a vector of doubles.
+            Some(d) => self.sequence(d, &FieldType::Double(Default::default()))?,
             None => Doubles::from_values(std::iter::empty::<Rfloat>()).into(),
         };
         let f = R!("R8:::new_dgc")?;

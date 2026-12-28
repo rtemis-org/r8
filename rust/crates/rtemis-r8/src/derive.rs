@@ -948,8 +948,6 @@ pub struct Constraints {
     pub exclusive_min: Option<f64>,
     pub exclusive_max: Option<f64>,
     pub pattern: Option<&'static str>,
-    pub infinite: bool,
-    pub nan: bool,
     pub min_length: Option<u32>,
     pub max_length: Option<u32>,
     pub unique: bool,
@@ -1048,14 +1046,11 @@ pub fn constrain(mut ft: FieldType, c: Constraints, filled: bool) -> Result<Fiel
             if c.max.is_some() || c.exclusive_max.is_some() {
                 d.upper = bound(c.max, c.exclusive_max, ("max", "exclusive_max"))?;
             }
-            d.infinite |= c.infinite;
-            d.nan |= c.nan;
+            (d.lower, d.upper) = crate::ir::DoubleType::sides(d.lower, d.upper);
         }
         FieldType::Integer(i) => {
-            if c.pattern.is_some() || c.infinite || c.nan {
-                return Err(
-                    "`pattern`, `infinite`, and `nan` do not apply to an integer field".to_string(),
-                );
+            if c.pattern.is_some() {
+                return Err("`pattern` does not apply to an integer field".to_string());
             }
             i.whole_doubles |= c.whole_doubles;
             // An integer's bounds are inclusive: `exclusive_min = k` is
@@ -1080,7 +1075,7 @@ pub fn constrain(mut ft: FieldType, c: Constraints, filled: bool) -> Result<Fiel
             }
         }
         FieldType::Character(ch) => {
-            if numeric || c.infinite || c.nan {
+            if numeric {
                 return Err("numeric constraints do not apply to a String field".to_string());
             }
             if let Some(p) = c.pattern {
@@ -1088,7 +1083,7 @@ pub fn constrain(mut ft: FieldType, c: Constraints, filled: bool) -> Result<Fiel
             }
         }
         _ => {
-            if numeric || c.infinite || c.nan || c.pattern.is_some() {
+            if numeric || c.pattern.is_some() {
                 return Err("value constraints apply to a number or a String field".to_string());
             }
         }

@@ -65,7 +65,7 @@ fn integer(min: Option<i32>) -> FieldType {
     })
 }
 
-/// A finite double from `lo` to `hi`, both included where given, that admits
+/// A double from `lo` to `hi`, both included where given, that admits
 /// integers (`integers`): `1L` for `1` is stored as a double without a message.
 fn double_from(lo: Option<f64>, hi: Option<f64>) -> FieldType {
     FieldType::Double(DoubleType {
@@ -116,7 +116,8 @@ fn strings(unique: bool) -> FieldType {
 ///
 /// - `flag`, `TRUE` or `FALSE`: `type_logical()`;
 /// - the arguments of the type constructors: `bound`, a bound of
-///   `type_double()`, a finite number, `type_double()`; `integer_bound`, a bound
+///   `type_double()`, `type_double()`, whose constructor refuses an infinity
+///   that leaves no finite number; `integer_bound`, a bound
 ///   of `type_integer()`, `type_integer()`; `length`, a length or a dimension,
 ///   `type_integer(min = 0L)`; `lengths`, the dimensions of an array,
 ///   `type_vec(type_integer(min = 0L))`; `numbers`, the values of
@@ -127,7 +128,7 @@ fn strings(unique: bool) -> FieldType {
 /// - `count`, a whole number at least 0: `type_integer(min = 0L)`, the type of
 ///   a parameter `verbosity` (`ir::check`);
 /// - `bytes`, a number of bytes at least 0, `Inf` for no limit:
-///   `type_double(min = 0, infinite = TRUE)`, the setting `memory_limit`;
+///   `type_double(min = 0)`, the setting `memory_limit`;
 /// - `string`, one string: `type_character()`;
 /// - `strings`, such as the paths of files, and `column_names`, the names of
 ///   a table's columns:
@@ -172,7 +173,6 @@ pub fn field_type(key: &str) -> Option<FieldType> {
         "count" => integer(Some(0)),
         "bytes" => FieldType::Double(DoubleType {
             lower: Some(Bound::inclusive(0.0)),
-            infinite: true,
             integers: true,
             ..DoubleType::default()
         }),

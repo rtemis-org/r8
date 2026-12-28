@@ -1284,9 +1284,7 @@
                     "element": {
                       "kind": "option",
                       "inner": {
-                        "kind": "double",
-                        "infinite": true,
-                        "nan": true
+                        "kind": "double"
                       }
                     }
                   },
@@ -1304,9 +1302,7 @@
                   "type": {
                     "kind": "sparse_matrix",
                     "element": {
-                      "kind": "double",
-                      "infinite": true,
-                      "nan": true
+                      "kind": "double"
                     }
                   },
                   "description": ""

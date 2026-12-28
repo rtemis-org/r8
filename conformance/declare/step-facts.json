@@ -2505,9 +2505,7 @@
                     "type": {
                       "kind": "option",
                       "inner": {
-                        "kind": "double",
-                        "infinite": true,
-                        "nan": true
+                        "kind": "double"
                       }
                     },
                     "always": true
@@ -2554,9 +2552,7 @@
                     "type": {
                       "kind": "option",
                       "inner": {
-                        "kind": "double",
-                        "infinite": true,
-                        "nan": true
+                        "kind": "double"
                       }
                     },
                     "always": true

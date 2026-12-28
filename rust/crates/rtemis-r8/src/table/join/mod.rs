@@ -2016,7 +2016,7 @@ mod tests {
         let j = typed_join(true, How::Left, MustMatch::None);
         assert_eq!(stored(&j, 0), None);
         assert_eq!(stored(&j, 1), None);
-        assert_eq!(stored(&j, 2).as_deref(), Some("double [0, Inf) or missing"));
+        assert_eq!(stored(&j, 2).as_deref(), Some("double [0, Inf] or missing"));
         // `must_match` of `x` leaves no row of `x` alone.
         let (x, _, y, yv) = typed(false);
         let xv = json!({"$length": 2, "id": [3, 1], "age": [60, 40]});
@@ -2027,7 +2027,7 @@ mod tests {
             ..call(&["id"], How::Left)
         };
         let j = join(Json::new(&xv), &x, Json::new(&yv), &y, &c).unwrap();
-        assert_eq!(stored(&j, 2).as_deref(), Some("double [0, Inf)"));
+        assert_eq!(stored(&j, 2).as_deref(), Some("double [0, Inf]"));
         // A full join fills both tables; its key holds the union of the keys'
         // types, the integer or missing of `y` without the bound of `x`.
         let j = typed_join(true, How::Full, MustMatch::None);
@@ -2036,12 +2036,12 @@ mod tests {
             stored(&j, 1).as_deref(),
             Some("integer [0, Inf) or missing")
         );
-        assert_eq!(stored(&j, 2).as_deref(), Some("double [0, Inf) or missing"));
+        assert_eq!(stored(&j, 2).as_deref(), Some("double [0, Inf] or missing"));
         // An inner join fills neither; a raven stores the declared types.
         let j = typed_join(false, How::Inner, MustMatch::None);
         assert!(!j.table.keeps_type);
         assert_eq!(stored(&j, 0).as_deref(), Some("integer [1, Inf)"));
-        assert_eq!(stored(&j, 2).as_deref(), Some("double [0, Inf)"));
+        assert_eq!(stored(&j, 2).as_deref(), Some("double [0, Inf]"));
     }
 
     #[test]
@@ -2143,7 +2143,7 @@ mod tests {
         let j = typed_join(true, How::Left, MustMatch::None);
         assert_eq!(
             listed(&j),
-            ["y crp: double [0, Inf) to double [0, Inf) or missing"]
+            ["y crp: double [0, Inf] to double [0, Inf] or missing"]
         );
         assert_eq!(j.table.types.x_unmatched, 1);
         // A full join changes the key, which takes the lab of patient 9, and
@@ -2154,7 +2154,7 @@ mod tests {
             [
                 "key id: integer [1, Inf) to integer or missing",
                 "x age: integer [0, Inf) to integer [0, Inf) or missing",
-                "y crp: double [0, Inf) to double [0, Inf) or missing",
+                "y crp: double [0, Inf] to double [0, Inf] or missing",
             ]
         );
         // An inner join, and a join whose `must_match` leaves no row alone,
@@ -3215,7 +3215,7 @@ mod tests {
                 "x id retyped id | integer [1, Inf) -> integer or missing",
                 "x age retyped age | integer [0, Inf) -> integer [0, Inf) or missing",
                 "y patient merged id | integer or missing -> integer or missing",
-                "y crp retyped crp | double [0, Inf) -> double [0, Inf) or missing",
+                "y crp retyped crp | double [0, Inf] -> double [0, Inf] or missing",
             ]
         );
         // Patient 2 has no lab, and the lab of patient 9 no patient.

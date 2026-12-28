@@ -256,7 +256,7 @@ test_that("a document round trips to an identical value", {
   json <- r8to_json(x)
   expect_identical(
     json,
-    '{"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:94d2bfdb8fe3192ac9457d75d47f2054de1236864edf5d1f18d55f0b00652e36","rtemis::Svm":"sha256:822b18c0630ce03c14d9fea6e1eb18fee36b064bbfdf3d931b79c4ecf86edc74"},"cost":2,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":[1,2.5],"mtry":null}'
+    '{"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:787ecbd5b3505150f6aee81cc1abbb9a3de19ff27378d81141ed412221e7e33b","rtemis::Svm":"sha256:cd0e2ecb0b92ec352d2113a352adb090fdede618582289f598490eafd907b1ed"},"cost":2,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":[1,2.5],"mtry":null}'
   )
   expect_identical(r8from_json(t[["Svm"]], json), x)
   expect_error(
@@ -366,6 +366,50 @@ test_that("a sparse matrix field is a dgCMatrix and round trips", {
   expect_identical(as.matrix(v$x), as.matrix(m))
   expect_identical(r8from_json(Counts, r8to_json(v)), v)
   expect_error(Counts(x = as.matrix(m)), class = "r8_error_value_problems")
+})
+
+test_that("a stored value of a sparse matrix is missing where the element type admits it", {
+  skip_if_not_installed("Matrix")
+  out <- declare_in("sparse_missing", {
+    admits <- type_sparse_matrix(type = type_double(na = TRUE))
+    list(
+      Counts = new_struct("Counts", fields = list(x = admits)),
+      Strict = new_struct("Strict", fields = list(x = type_sparse_matrix()))
+    )
+  })
+  Counts <- out[["Counts"]]
+  Strict <- out[["Strict"]]
+  of <- function(x) {
+    Matrix::sparseMatrix(
+      i = c(1L, 3L, 2L),
+      j = c(1L, 1L, 2L),
+      x = x,
+      dims = 3:2
+    )
+  }
+  given <- list(whole = c(1.5, 2, 3), na = c(1.5, NA, 3), nan = c(1.5, NaN, 3))
+  values <- lapply(given, function(x) Counts(x = of(x)))
+  file <- tempfile(fileext = ".r8d")
+  rds <- tempfile(fileext = ".rds")
+  on.exit(unlink(c(file, rds)), add = TRUE)
+  for (k in names(values)) {
+    v <- values[[k]]
+    expect_identical(v$x@x, given[[k]])
+    expect_identical(r8from_json(Counts, r8to_json(v)), v)
+    r8write(v, file, overwrite = TRUE, verbosity = 0L)
+    expect_identical(r8read(file, verbosity = 0L)$x@x, given[[k]])
+    saveRDS(v, rds)
+    expect_true(r8equal(readRDS(rds), v))
+    expect_identical(r8hash(readRDS(rds)), r8hash(v))
+  }
+  # A missing value and `NaN` are two values.
+  expect_false(r8equal(values$na, values$nan))
+  expect_length(unique(vapply(values, r8hash, "")), 3L)
+  # The default admits neither, and names the argument that does.
+  for (x in given[-1L]) {
+    e <- expect_error(Strict(x = of(x)), class = "r8_error_value_problems")
+    expect_match(conditionMessage(e), "`na = TRUE`", fixed = TRUE)
+  }
 })
 
 test_that("a sparse matrix keeps the names of its rows and columns", {

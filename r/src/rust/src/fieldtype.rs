@@ -32,6 +32,7 @@ type Built<T> = std::result::Result<T, BuildError>;
 const NA_INTEGER: i32 = i32::MIN;
 
 /// One number, or `NULL`; integers read as doubles, and `NA` is not a number.
+/// An infinity is one, which the builder of the type admits or refuses.
 fn number(x: SEXP, arg: &'static str) -> Built<Option<f64>> {
     if is_null(x) {
         return Ok(None);
@@ -44,10 +45,10 @@ fn number(x: SEXP, arg: &'static str) -> Built<Option<f64>> {
         },
         _ => return Err(BuildError::NotOneNumber { arg: arg.into() }),
     };
-    if v.is_finite() {
-        Ok(Some(v))
-    } else {
+    if v.is_nan() {
         Err(BuildError::NotOneNumber { arg: arg.into() })
+    } else {
+        Ok(Some(v))
     }
 }
 
@@ -415,8 +416,6 @@ fn r8_ft_double(
     max: Robj,
     exclusive_min: Robj,
     exclusive_max: Robj,
-    infinite: Robj,
-    nan: Robj,
     values: Robj,
     integers: Robj,
     na: Robj,
@@ -425,8 +424,6 @@ fn r8_ft_double(
         let b = bounds(&min, &max, &exclusive_min, &exclusive_max)?;
         let v = numbers(unsafe { values.get() }, "values")?;
         build::double(DoubleSpec {
-            infinite: flag(unsafe { infinite.get() }, "infinite")?,
-            nan: flag(unsafe { nan.get() }, "nan")?,
             values: v.as_deref(),
             integers: flag(unsafe { integers.get() }, "integers")?,
             ..b
@@ -457,16 +454,6 @@ fn r8_ft_double(
                         name: "exclusive_max",
                         key: "bound",
                         value: &exclusive_max,
-                    },
-                    Arg {
-                        name: "infinite",
-                        key: "flag",
-                        value: &infinite,
-                    },
-                    Arg {
-                        name: "nan",
-                        key: "flag",
-                        value: &nan,
                     },
                     Arg {
                         name: "values",

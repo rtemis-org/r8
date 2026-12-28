@@ -402,7 +402,7 @@ test_that("a written column has no unit and no description but its declaration's
   expect_no_message(kept$i <- c(4L, 5L, 6L))
   expect_identical(
     r8columns(r)$type[[3L]],
-    "double [-Inf, Inf], NaN, or NA"
+    "double or NA"
   )
 })
 
@@ -467,7 +467,7 @@ test_that("a write of cells keeps the unit, the description, and `of`", {
 test_that("calc(type = ) gives a computed column its type, which later writes keep", {
   r <- Raven(x = c(1.5, 2, 3), k = 1:3)
   s <- r8set(r, list(z = calc(x * 2, type = type_double(min = 0))))
-  expect_identical(r8columns(s)$type[[3L]], "double [0, Inf)")
+  expect_identical(r8columns(s)$type[[3L]], "double [0, Inf]")
   refuses_write(s, s$z <- c(-1, 0, 1), "value_problems")
   e <- expect_error(
     r8set(r, list(z = calc(x * -2, type = type_double(min = 0)))),
@@ -491,7 +491,7 @@ test_that("calc(type = ) gives a computed column its type, which later writes ke
   )
   # A summary and a map store it too.
   m <- r8summarize(r, list(m = calc(mean(x), type = type_double(min = 0))))
-  expect_identical(r8columns(m)$type, "double [0, Inf)")
+  expect_identical(r8columns(m)$type, "double [0, Inf]")
   # A summary that its stated type refuses is a problem of the raven that the
   # summary makes.
   e <- expect_error(
@@ -505,10 +505,10 @@ test_that("calc(type = ) gives a computed column its type, which later writes ke
     fixed = TRUE
   )
   mapped <- r8map(r, calc(max(each()), type = type_double(min = 0)))
-  expect_identical(r8columns(mapped)$type, rep("double [0, Inf)", 2L))
+  expect_identical(r8columns(mapped)$type, rep("double [0, Inf]", 2L))
   # A dry run states it.
   p <- r8dry_run(r8set(r, list(z = calc(x, type = type_double(min = 0)))))
-  expect_identical(as.data.frame(p$columns)$type_to[[3L]], "double [0, Inf)")
+  expect_identical(as.data.frame(p$columns)$type_to[[3L]], "double [0, Inf]")
   expect_error(
     calc(x, type = type_vec(type_double())),
     class = "r8_error_not_column_type"
@@ -525,7 +525,7 @@ test_that("calc(type = ) of a declared column is its declaration's type", {
     class = "r8_error_value_problems"
   )
   expect_identical(codes(e), "calc_type_declared")
-  expect_match(conditionMessage(e), "double [0, Inf)", fixed = TRUE)
+  expect_match(conditionMessage(e), "double [0, Inf]", fixed = TRUE)
   expect_match(conditionMessage(e), "`a` [calc_type_declared]", fixed = TRUE)
   # The dry run refuses what the call refuses, of a computed column and of a
   # vector.

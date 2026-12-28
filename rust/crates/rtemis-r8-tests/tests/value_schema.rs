@@ -83,7 +83,6 @@ const STRUCTURAL: &[&str] = &[
     "unknown_column",
     "unknown_variant",
     "missing_tag",
-    "not_finite",
     "host_only",
     "dimension_mismatch",
 ];

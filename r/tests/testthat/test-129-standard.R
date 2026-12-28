@@ -51,7 +51,7 @@ test_that("PartialOrd orders values; without it, ordering is an error", {
 
 test_that("PartialOrd's result is -1L, 0L, 1L, or NA, and NA orders nothing", {
   declare_in("po2", {
-    Score <- new_struct("Score", fields = list(v = type_double(nan = TRUE)))
+    Score <- new_struct("Score", fields = list(v = type_double(na = TRUE)))
     impl(
       PartialOrd,
       target = Score,
@@ -420,7 +420,7 @@ test_that("format_line() gives the print of a declaration that has one line", {
   )
   expect_identical(
     format_line(type_double(min = 0)),
-    "<r8 field type> double [0, Inf)"
+    "<r8 field type> double [0, Inf]"
   )
   # A host class is a field type too, and keeps its own print.
   one_line <- list(
@@ -479,10 +479,10 @@ test_that("format_line() of a type, a function, and a trait is its header and it
     environment()
   })
   lines <- list(
-    "<r8 struct clinic::Patient v1> mrn: character, weight: double [0, Inf)" = t$Patient,
+    "<r8 struct clinic::Patient v1> mrn: character, weight: double [0, Inf]" = t$Patient,
     "<r8 table type clinic::Visits v1> age: integer" = t$Visits,
     "<r8 table type clinic::Open v1> age: integer, sex: character, and other columns" = t$Open,
-    "<r8 variant clinic::Kernel@Rbf> gamma: double [0, Inf)" = t$Kernel@Rbf,
+    "<r8 variant clinic::Kernel@Rbf> gamma: double [0, Inf]" = t$Kernel@Rbf,
     "<r8 function clinic::bmi v1> (weight: double, height: double) -> double" = t$bmi,
     "<r8 generic clinic::describe> (x)" = t$describe,
     "<r8 trait clinic::Area> area(x) -> double, resize(x, by: double)" = t$Area,
@@ -501,13 +501,13 @@ test_that("format_line() of a type, a function, and a trait is its header and it
   # A line past the width leaves out whole members and counts them.
   expect_identical(
     format_line(t$Kernel),
-    "<r8 enum clinic::Kernel v1> Linear, Rbf(gamma: double [0, Inf)), and 1 more"
+    "<r8 enum clinic::Kernel v1> Linear, Rbf(gamma: double [0, Inf]), and 1 more"
   )
   options(width = 100L)
   expect_identical(
     format_line(t$Kernel),
     paste0(
-      "<r8 enum clinic::Kernel v1> Linear, Rbf(gamma: double [0, Inf)), ",
+      "<r8 enum clinic::Kernel v1> Linear, Rbf(gamma: double [0, Inf]), ",
       "Held(clinic::Patient)"
     )
   )

@@ -232,13 +232,13 @@ scenario(
         columns = list(
           weight = column(type_double(exclusive_min = 0), unit = "kg"),
           height = column(type_double(exclusive_min = 0), unit = "m"),
-          auc = type_double(min = 0, max = 1, nan = TRUE)
+          auc = type_double(min = 0, max = 1, na = TRUE)
         ),
         open = TRUE,
         rules = list(rule(auc >= 0.5))
       )
     })
-    # NaN is in no range, and a rule on it has no answer.
+    # NaN is a missing value, and a rule on it has no answer.
     p <- Patients(weight = c(60, 80), height = c(1.6, 1.8), auc = c(0.7, NaN))
     z <- (p$weight - mean(p$weight)) / sd(p$weight)
     p <- r8set(

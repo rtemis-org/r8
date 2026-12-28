@@ -24,12 +24,7 @@ const HIGH: &str = "dose <= 9";
 /// The type `Visits` with the column `dose`, a double in `mg` that `facts` changes,
 /// and the `rules`.
 fn visits(facts: impl Fn(&mut ColumnDef), open: bool, rules: &[&str]) -> TypeDef {
-    let every = build::DoubleSpec {
-        infinite: true,
-        nan: true,
-        ..Default::default()
-    };
-    let double = build::double(every).unwrap();
+    let double = build::double(Default::default()).unwrap();
     let mut dose = ColumnDef::new(FieldDef::new(Name::new("dose").unwrap(), double));
     dose.field.unit = Some("mg".into());
     facts(&mut dose);

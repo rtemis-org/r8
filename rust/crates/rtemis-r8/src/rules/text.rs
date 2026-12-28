@@ -320,9 +320,13 @@ fn is_na_rm(e: &Logic) -> bool {
 /// beyond it is written by its digits and an exponent (`3e9`, `1.5e10`,
 /// `1e21`), since its digits alone are an integer outside that range; any
 /// other number is its text in ECMAScript's form (`0.05`, `1.5e-7`), an
-/// exponent written without `+`. `x` is finite, as every double of the IR
-/// is ([`crate::ir::Double::constant`]).
+/// exponent written without `+`. An infinity is `Inf` or `-Inf`, a bound of a
+/// type; every other double of the IR is finite
+/// ([`crate::ir::Double::constant`]).
 pub(crate) fn double(x: f64) -> String {
+    if x.is_infinite() {
+        return crate::problem::number_text(x);
+    }
     let t = crate::emit::number_text(x);
     if t.contains(['.', 'e']) {
         return t.replacen("e+", "e", 1);

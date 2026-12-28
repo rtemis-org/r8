@@ -505,13 +505,13 @@ test_that("the signatures of compiled impls are those of their traits", {
       # Another declaration of a generic that Rust declares.
       "status <- function() { x <- R8:::r8_exports_compare(ptr, 'pkgr'); x$status[x$type_name == 'pkgr::shifted'] }",
       "cat('before', status(), '\\n')",
-      "shifted <- generic('shifted', params(x, by = arg(type_double(infinite = TRUE), 2)), return_type = 'Self')",
+      "shifted <- generic('shifted', params(x, by = arg(type_double(), 2)), return_type = 'Self')",
       "cat('after', status(), '\\n')",
-      "shifted <- generic('shifted', params(x, by = arg(type_double(infinite = TRUE), 1)), description = 'Another text.', return_type = 'Self')",
+      "shifted <- generic('shifted', params(x, by = arg(type_double(), 1)), description = 'Another text.', return_type = 'Self')",
       "cat('described', status(), '\\n')",
       # The registration compares the exports with the declarations, with
       # `shifted` declared without its default and no type stored in Rust.
-      "shifted <- generic('shifted', params(x, by = arg(type_double(infinite = TRUE))), return_type = 'Self')",
+      "shifted <- generic('shifted', params(x, by = arg(type_double())), return_type = 'Self')",
       "e <- tryCatch(R8:::check_exports('r8pkgR', ptr, 'pkgr', character()), error = identity)",
       "cat('refused', class(e)[1], '\\n')",
       "cat(conditionMessage(e), '\\n')"

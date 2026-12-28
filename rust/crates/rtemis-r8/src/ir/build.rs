@@ -863,9 +863,11 @@ fn side<T: PartialOrd + Copy>(
     }
 }
 
-fn finite(x: Option<f64>, arg: &'static str) -> Built<Option<f64>> {
+/// The bound `x` of a double, a finite number or `far`, the infinity of its
+/// side; the other infinity would leave no finite number.
+fn bound(x: Option<f64>, arg: &'static str, far: f64) -> Built<Option<f64>> {
     match x {
-        Some(v) if !v.is_finite() => Err(BuildError::NotOneNumber { arg: arg.into() }),
+        Some(v) if !v.is_finite() && v != far => Err(BuildError::NotOneNumber { arg: arg.into() }),
         other => Ok(other),
     }
 }
@@ -890,7 +892,7 @@ pub fn count(x: f64, arg: &'static str) -> Built<u32> {
 }
 
 /// The arguments of `type_double()`, as given; by default, those of a type of every
-/// finite number.
+/// number, the infinities included.
 ///
 /// ```
 /// use rtemis_r8::ir::build::{DoubleSpec, double};
@@ -909,10 +911,6 @@ pub struct DoubleSpec<'v> {
     pub exclusive_min: Option<f64>,
     /// `exclusive_max`.
     pub exclusive_max: Option<f64>,
-    /// `infinite`: the infinities are values.
-    pub infinite: bool,
-    /// `nan`: `NaN` is a value.
-    pub nan: bool,
     /// `values`: the admitted values.
     pub values: Option<&'v [f64]>,
     /// `integers`: integers are stored as doubles without a message.
@@ -922,10 +920,10 @@ pub struct DoubleSpec<'v> {
 impl DoubleSpec<'_> {
     fn check(self) -> Built<Self> {
         Ok(DoubleSpec {
-            min: finite(self.min, "min")?,
-            max: finite(self.max, "max")?,
-            exclusive_min: finite(self.exclusive_min, "exclusive_min")?,
-            exclusive_max: finite(self.exclusive_max, "exclusive_max")?,
+            min: bound(self.min, "min", f64::NEG_INFINITY)?,
+            max: bound(self.max, "max", f64::INFINITY)?,
+            exclusive_min: bound(self.exclusive_min, "exclusive_min", f64::NEG_INFINITY)?,
+            exclusive_max: bound(self.exclusive_max, "exclusive_max", f64::INFINITY)?,
             ..self
         })
     }
@@ -961,12 +959,12 @@ pub fn integer(
     }))
 }
 
-/// `type_double(min, max, exclusive_min, exclusive_max, infinite, nan, values,
-/// integers)`.
+/// `type_double(min, max, exclusive_min, exclusive_max, values, integers)`.
 pub fn double(spec: DoubleSpec<'_>) -> Built<FieldType> {
     let b = spec.check()?;
     let lower = side(b.min, b.exclusive_min, ("min", "exclusive_min"))?;
     let upper = side(b.max, b.exclusive_max, ("max", "exclusive_max"))?;
+    let (lower, upper) = DoubleType::sides(lower, upper);
     if b.values.is_some_and(|v| v.iter().any(|x| !x.is_finite())) {
         return Err(BuildError::NotFinite {
             arg: "values".into(),
@@ -975,8 +973,6 @@ pub fn double(spec: DoubleSpec<'_>) -> Built<FieldType> {
     Ok(FieldType::Double(DoubleType {
         lower,
         upper,
-        infinite: b.infinite,
-        nan: b.nan,
         values: b.values.map(Box::from),
         integers: b.integers,
     }))
@@ -2020,11 +2016,16 @@ mod tests {
             double(b(Some(f64::INFINITY), None)).unwrap_err(),
             BuildError::NotOneNumber { arg: "min".into() }
         );
+        // An infinity on its own side is no bound, and an exclusive one is.
+        let open = double(DoubleSpec::default()).unwrap();
+        assert_eq!(double(b(Some(f64::NEG_INFINITY), None)).unwrap(), open);
+        assert_ne!(double(b(None, Some(f64::NEG_INFINITY))).unwrap(), open);
+        assert!(double(b(None, Some(f64::INFINITY))).is_err());
+        assert!(double(b(None, Some(f64::NAN))).is_err());
         let FieldType::Double(d) = double(b(None, Some(0.0))).unwrap() else {
             panic!()
         };
         assert_eq!(d.exclusive_min(), Some(0.0));
-        assert!(!d.infinite && !d.nan);
     }
 
     #[test]

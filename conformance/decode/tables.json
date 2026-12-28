@@ -201,17 +201,13 @@
           "Sepal.Length": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "if": {
@@ -566,17 +562,13 @@
           "Sepal.Length": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           }
         },
@@ -623,17 +615,13 @@
           "Sepal.Length": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "if": {
@@ -684,17 +672,13 @@
           "Sepal.Length": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "if": {
@@ -742,17 +726,13 @@
           "Sepal.Length": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "if": {
@@ -804,17 +784,13 @@
           "Sepal.Length": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "if": {
@@ -867,17 +843,13 @@
           "Sepal.Length": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "if": {
@@ -925,17 +897,13 @@
           "Sepal.Length": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "if": {
@@ -988,17 +956,13 @@
           "Sepal.Length": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "if": {
@@ -1050,17 +1014,13 @@
           "Sepal.Length": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "if": {
@@ -1175,17 +1135,13 @@
           "Sepal.Length": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "if": {
@@ -1233,17 +1189,13 @@
           "Sepal.Length": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "if": {
@@ -1295,17 +1247,13 @@
           "Sepal.Length": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "if": {
@@ -1358,17 +1306,13 @@
           "Sepal.Length": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "if": {
@@ -1421,17 +1365,13 @@
           "Sepal.Length": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "Age (years)": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "if": {
@@ -1484,17 +1424,13 @@
             "Sepal.Length": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             },
             "Age (years)": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             },
             "if": {
@@ -1928,9 +1864,7 @@
           "x": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           }
         },
@@ -1969,9 +1903,7 @@
           "x": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           }
         },
@@ -2016,9 +1948,7 @@
           "x": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           }
         },
@@ -2048,9 +1978,7 @@
           "x": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           }
         },
@@ -2097,9 +2025,7 @@
           "x": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           }
         },
@@ -2147,9 +2073,7 @@
           "x": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           }
         },
@@ -2194,9 +2118,7 @@
           "x": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           }
         },
@@ -2294,9 +2216,7 @@
             "x": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           },

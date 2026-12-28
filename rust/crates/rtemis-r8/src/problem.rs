@@ -47,9 +47,13 @@ pub const SUGGESTED: usize = 50;
 pub const LISTED_NAMES: usize = 5;
 
 /// A number in its shortest decimal form that reads back exactly, as a
-/// message writes a bound or an allowed value.
+/// message writes a bound or an allowed value, and `Inf` or `-Inf`.
 pub fn number_text(x: f64) -> String {
-    crate::emit::number_text(x)
+    match x {
+        f64::INFINITY => "Inf".to_string(),
+        f64::NEG_INFINITY => "-Inf".to_string(),
+        x => crate::emit::number_text(x),
+    }
 }
 
 /// One step of a problem's path.
@@ -199,8 +203,6 @@ pub enum Problem {
     /// A position from the host's base to [`crate::access::MAX_POSITION`]
     /// in the host's convention.
     PositionRange,
-    /// A finite number.
-    Finite,
     /// A number, which `NaN` is not.
     Number,
     /// One of the allowed values, of which `total` exist.
@@ -1392,7 +1394,6 @@ impl Problem {
                 s.base(),
                 crate::access::MAX_POSITION as u64 + s.base()
             ),
-            Problem::Finite => "be finite".to_string(),
             Problem::Number => "be a number".to_string(),
             Problem::OneOf { values, total } => {
                 format!("be one of {}", one_of(values, *total, &lit))
@@ -1516,7 +1517,6 @@ impl Problem {
                 s.base(),
                 crate::access::MAX_POSITION as u64 + s.base()
             ),
-            Problem::Finite => "a finite number".to_string(),
             Problem::Number => "a number".to_string(),
             Problem::OneOf { values, total } => format!("one of {}", one_of(values, *total, &lit)),
             Problem::Level { levels, total } => {
@@ -1780,7 +1780,7 @@ impl Syntax for Neutral {
     }
     fn lit(&self, x: &Lit) -> String {
         match x {
-            Lit::Num(n) => crate::emit::number_text(*n),
+            Lit::Num(n) => number_text(*n),
             Lit::Str(t) => crate::emit::string_text(t),
         }
     }

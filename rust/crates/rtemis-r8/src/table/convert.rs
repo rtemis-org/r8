@@ -611,7 +611,7 @@ mod tests {
         assert_eq!(
             d.detail.as_deref(),
             Some(
-                "  `sbp`: the type double [0, 300] becomes double; the description \"Systolic\" becomes \"Systolic pressure\"\n  `dbp`: the type double [10, 200] becomes double [0, Inf)\n  rule `AGE` of the table is renamed `AGE_2`, since `demo::Visits` has its own rule `AGE`"
+                "  `sbp`: the type double [0, 300] becomes double; the description \"Systolic\" becomes \"Systolic pressure\"\n  `dbp`: the type double [10, 200] becomes double [0, Inf]\n  rule `AGE` of the table is renamed `AGE_2`, since `demo::Visits` has its own rule `AGE`"
             )
         );
         assert_eq!(d.kind.classes(d.severity), &["r8_types"]);
@@ -696,13 +696,17 @@ mod tests {
         let option = |t: Value| json!({"kind": "option", "inner": t});
         let integer = json!({"kind": "integer"});
         let percent = json!({"kind": "integer", "min": 0, "max": 100});
-        let any = json!({"kind": "double", "infinite": true, "nan": true});
+        let any = json!({"kind": "double"});
         let text = json!({"kind": "character"});
         let cases = [
             (integer.clone(), option(integer.clone()), true),
             (option(integer.clone()), integer.clone(), false),
             (option(any.clone()), json!({"kind": "double"}), false),
-            (json!({"kind": "double"}), any.clone(), true),
+            (
+                json!({"kind": "double", "exclusive_max": "Infinity"}),
+                any.clone(),
+                true,
+            ),
             (option(any.clone()), percent.clone(), false),
             (percent.clone(), any.clone(), true),
             (

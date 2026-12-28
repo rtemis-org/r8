@@ -63,7 +63,7 @@ fn raven() -> Value {
         "Age (years)": [40.0, null],
         "if": ["a", null],
         "$columns": {
-            "Sepal.Length": {"kind": "option", "inner": {"kind": "double", "infinite": true, "nan": true}},
+            "Sepal.Length": {"kind": "option", "inner": {"kind": "double"}},
             "Age (years)": {"kind": "option", "inner": {"kind": "double"}},
             "if": {"kind": "option", "inner": {"kind": "character"}}
         },
@@ -455,7 +455,7 @@ fn a_unique_column_of_each_kind_refuses_each_repeat_at_its_row() {
                 "kind": "table", "name": "Keys", "description": "", "version": 1,
                 "columns": [
                     {"name": "n", "type": {"kind": "integer"}, "unique": true},
-                    {"name": "x", "type": {"kind": "double", "nan": true}, "unique": true},
+                    {"name": "x", "type": {"kind": "option", "inner": {"kind": "double"}}, "unique": true},
                     {"name": "s", "type": {"kind": "character"}, "unique": true},
                     {"name": "b", "type": {"kind": "logical"}, "unique": true}
                 ]

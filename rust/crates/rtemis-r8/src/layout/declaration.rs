@@ -841,7 +841,7 @@ mod tests {
                 {"name": "id", "type": text, "unique": true, "description": "The patient."},
                 {"name": "mrn", "type": text, "unique": true, "required": false,
                  "sensitive": true},
-                {"name": "crp", "type": {"kind": "double", "nan": false}, "unit": "mg/L",
+                {"name": "crp", "type": {"kind": "double"}, "unit": "mg/L",
                  "sensitive": true}
             ],
             "rules": [

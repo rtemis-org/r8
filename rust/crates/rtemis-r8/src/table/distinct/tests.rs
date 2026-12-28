@@ -21,7 +21,7 @@ fn def() -> TableDef {
     };
     let types = [
         json!({"kind": "integer"}),
-        json!({"kind": "double", "nan": true}),
+        json!({"kind": "double"}),
         json!({"kind": "logical"}),
         json!({"kind": "factor", "levels": ["z", "a"], "missing": true}),
         json!({"kind": "character"}),

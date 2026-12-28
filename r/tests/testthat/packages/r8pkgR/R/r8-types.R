@@ -582,7 +582,7 @@ Score <- R8::new_struct(
 #' @export
 shifted <- R8::generic(
   "shifted",
-  R8::params(x, by = R8::arg(R8::type_double(infinite = TRUE), 1)),
+  R8::params(x, by = R8::arg(R8::type_double(), 1)),
   description = "Moves a value.",
   return_type = "Self"
 )

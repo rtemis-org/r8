@@ -378,7 +378,7 @@ test_that("r8update() writes no message, and at verbosity 2 lists what differs",
     paste0(
       "Updated 3 values made with other declarations of their 2 types. [updated]\n",
       "  `up15::S`: `f` was factor {\"a\", \"b\"}, and is factor {\"b\"} [constraint_changed]\n",
-      "  `up15::P`: `x` was double, and is double [0, Inf) [constraint_changed]\n"
+      "  `up15::P`: `x` was double, and is double [0, Inf] [constraint_changed]\n"
     )
   )
   # A value of the registered declaration writes nothing.

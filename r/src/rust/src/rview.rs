@@ -1165,8 +1165,7 @@ fn atomic_kind(x: SEXP, ft: &FieldType) -> Read<()> {
 /// The problem of `NaN` in a date, a date-time, or a civil date-time, one of
 /// [`ValueKind::TIMES`], named in R8's words: R's `NA_real_` is the missing
 /// cell, and any other `NaN`, such as the `mean()` of no dates, is refused
-/// (`nan_value`). Their types admit no `NaN`, so the suggestion of a
-/// double's, `nan = TRUE`, does not apply (`rtemis_r8::diagnostic::given`).
+/// (`nan_value`), also where the type admits a missing value.
 fn time_nan(kind: ValueKind) -> Form {
     Form::problem(
         "nan_value",
@@ -2719,11 +2718,13 @@ impl<'a> Access<'a> for RView<'a> {
         if let FieldType::Character(c) = ty {
             return c.pattern.is_none() && c.values.is_none() && ascii_or_missing(x);
         }
-        // A double type without bounds or a closed set of values admits every
-        // number, which a column known to be finite holds alone.
+        // A double type without a closed set of values, whose bounds are absent
+        // or an infinity, admits every finite number, and a column known to be
+        // finite holds no other.
         let finite_suffices = matches!(
             ty,
-            FieldType::Double(c) if c.lower.is_none() && c.upper.is_none() && c.values.is_none()
+            FieldType::Double(c) if c.values.is_none()
+                && [c.lower, c.upper].iter().flatten().all(|b| b.value.is_infinite())
         );
         held && (rtemis_r8::validate::is_unconstrained(ty)
             || (finite_suffices && is_known_finite(x)))

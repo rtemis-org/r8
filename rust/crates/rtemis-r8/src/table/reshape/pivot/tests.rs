@@ -186,7 +186,7 @@ fn a_column_with_a_cell_that_no_row_gives_stores_the_optional_form() {
         d.detail
             .as_deref()
             .unwrap()
-            .starts_with("  `hba1c` of `score`: double [0, Inf) to "),
+            .starts_with("  `hba1c` of `score`: double [0, Inf] to "),
         "{:?}",
         d.detail
     );
@@ -196,7 +196,7 @@ fn a_column_with_a_cell_that_no_row_gives_stores_the_optional_form() {
         .types
         .record(&crate::problem::ValuesHidden { syntax, hidden });
     let detail = d.unwrap().detail.unwrap();
-    assert!(detail.starts_with("  1 new column of `score`: double [0, Inf) to "));
+    assert!(detail.starts_with("  1 new column of `score`: double [0, Inf] to "));
 }
 
 #[test]
@@ -580,9 +580,9 @@ fn the_dry_run_describes_each_column_and_the_cells() {
     );
     assert_eq!(
         d.columns[6].ty_to.as_deref(),
-        Some("double [0, Inf) or missing")
+        Some("double [0, Inf] or missing")
     );
-    assert_eq!(d.columns[7].ty_to.as_deref(), Some("double [0, Inf)"));
+    assert_eq!(d.columns[7].ty_to.as_deref(), Some("double [0, Inf]"));
     assert_eq!(
         d.rules.iter().map(|r| r.kept).collect::<Vec<_>>(),
         [true, false]
@@ -686,10 +686,10 @@ fn a_stated_type_of_a_count_or_a_sum_holds_where_a_cell_has_no_row() {
         [
             "integer [0, Inf)",
             "integer [0, Inf)",
-            "double [0, Inf)",
-            "double [0, Inf)",
-            "double [0, Inf) or missing",
-            "double [0, Inf)",
+            "double [0, Inf]",
+            "double [0, Inf]",
+            "double [0, Inf] or missing",
+            "double [0, Inf]",
         ]
     );
     // The message lists the column of `max()` alone.

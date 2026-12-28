@@ -194,106 +194,106 @@ kind: called
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `stats::mad(weight)`: calc() cannot call `stats::mad()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
-  Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))) stats::mad(x), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type and the type of `x`
-suggestion: list(call = "mad <- new_function(\"mad\", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))) stats::mad(x), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
+  Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_double(na = TRUE)))) stats::mad(x), return_type = type_double(na = TRUE)) declares it as a typed function; check its return type and the type of `x`
+suggestion: list(call = "mad <- new_function(\"mad\", function(x = arg(type_vec(type_double(na = TRUE)))) stats::mad(x), return_type = type_double(na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `cells(dbl)`: calc() cannot call `cells()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
-  Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
-suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
+  Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_double(na = TRUE)))) as.double(length(v)), return_type = type_double(na = TRUE)) declares it as a typed function; check its return type
+suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_double(na = TRUE)))) as.double(length(v)), return_type = type_double(na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `cells(int)`: calc() cannot call `cells()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
-  Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_integer(na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
-suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_integer(na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
+  Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_integer(na = TRUE)))) as.double(length(v)), return_type = type_double(na = TRUE)) declares it as a typed function; check its return type
+suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_integer(na = TRUE)))) as.double(length(v)), return_type = type_double(na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `cells(chr)`: calc() cannot call `cells()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
-  Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_character(na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
-suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_character(na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
+  Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_character(na = TRUE)))) as.double(length(v)), return_type = type_double(na = TRUE)) declares it as a typed function; check its return type
+suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_character(na = TRUE)))) as.double(length(v)), return_type = type_double(na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `cells(lgl)`: calc() cannot call `cells()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
-  Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_logical(na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
-suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_logical(na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
+  Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_logical(na = TRUE)))) as.double(length(v)), return_type = type_double(na = TRUE)) declares it as a typed function; check its return type
+suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_logical(na = TRUE)))) as.double(length(v)), return_type = type_double(na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `cells(fct)`: calc() cannot call `cells()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
-  Suggestion: cells <- new_function("cells", function(v = arg(type_factor_open(na = TRUE))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
-suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_factor_open(na = TRUE))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
+  Suggestion: cells <- new_function("cells", function(v = arg(type_factor_open(na = TRUE))) as.double(length(v)), return_type = type_double(na = TRUE)) declares it as a typed function; check its return type
+suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_factor_open(na = TRUE))) as.double(length(v)), return_type = type_double(na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `cells(day)`: calc() cannot call `cells()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
-  Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_date(na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
-suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_date(na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
+  Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_date(na = TRUE)))) as.double(length(v)), return_type = type_double(na = TRUE)) declares it as a typed function; check its return type
+suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_date(na = TRUE)))) as.double(length(v)), return_type = type_double(na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `cells(at)`: calc() cannot call `cells()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
-  Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_posixct(zone = "UTC", na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
-suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_posixct(zone = \"UTC\", na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
+  Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_posixct(zone = "UTC", na = TRUE)))) as.double(length(v)), return_type = type_double(na = TRUE)) declares it as a typed function; check its return type
+suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_posixct(zone = \"UTC\", na = TRUE)))) as.double(length(v)), return_type = type_double(na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `stats::mad(dbl, constant = 1)`: calc() cannot call `stats::mad()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
-  Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE))), constant = arg(type_double())) stats::mad(x, constant = constant), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
-suggestion: list(call = "mad <- new_function(\"mad\", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE))), constant = arg(type_double())) stats::mad(x, constant = constant), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
+  Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_double(na = TRUE))), constant = arg(type_double())) stats::mad(x, constant = constant), return_type = type_double(na = TRUE)) declares it as a typed function; check its return type
+suggestion: list(call = "mad <- new_function(\"mad\", function(x = arg(type_vec(type_double(na = TRUE))), constant = arg(type_double())) stats::mad(x, constant = constant), return_type = type_double(na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `spread(dbl)`: calc() cannot call `spread()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
-  Suggestion: spread <- new_function("spread", function(v = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE))), trim = arg(type_double(), default = 0.1)) sd(v)/mean(v, trim = trim), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
-suggestion: list(call = "spread <- new_function(\"spread\", function(v = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE))), trim = arg(type_double(), default = 0.1)) sd(v)/mean(v, trim = trim), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
+  Suggestion: spread <- new_function("spread", function(v = arg(type_vec(type_double(na = TRUE))), trim = arg(type_double(), default = 0.1)) sd(v)/mean(v, trim = trim), return_type = type_double(na = TRUE)) declares it as a typed function; check its return type
+suggestion: list(call = "spread <- new_function(\"spread\", function(v = arg(type_vec(type_double(na = TRUE))), trim = arg(type_double(), default = 0.1)) sd(v)/mean(v, trim = trim), return_type = type_double(na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `mad(each(base_type = "double"))`: calc() cannot call `mad()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
-  Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))) stats::mad(x), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
-suggestion: list(call = "mad <- new_function(\"mad\", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))) stats::mad(x), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
+  Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_double(na = TRUE)))) stats::mad(x), return_type = type_double(na = TRUE)) declares it as a typed function; check its return type
+suggestion: list(call = "mad <- new_function(\"mad\", function(x = arg(type_vec(type_double(na = TRUE)))) stats::mad(x), return_type = type_double(na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `stats::mad(dbl)`: calc() cannot call `stats::mad()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
-  Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))) stats::mad(x), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type and the type of `x`
-suggestion: list(call = "mad <- new_function(\"mad\", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))) stats::mad(x), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
+  Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_double(na = TRUE)))) stats::mad(x), return_type = type_double(na = TRUE)) declares it as a typed function; check its return type and the type of `x`
+suggestion: list(call = "mad <- new_function(\"mad\", function(x = arg(type_vec(type_double(na = TRUE)))) stats::mad(x), return_type = type_double(na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `mode_of(arm)`: calc() cannot call `mode_of()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
-  Suggestion: mode_of <- new_function("mode_of", function(x = arg(type_factor_open(na = TRUE))) names(which.max(table(x))), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
-suggestion: list(call = "mode_of <- new_function(\"mode_of\", function(x = arg(type_factor_open(na = TRUE))) names(which.max(table(x))), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
+  Suggestion: mode_of <- new_function("mode_of", function(x = arg(type_factor_open(na = TRUE))) names(which.max(table(x))), return_type = type_double(na = TRUE)) declares it as a typed function; check its return type
+suggestion: list(call = "mode_of <- new_function(\"mode_of\", function(x = arg(type_factor_open(na = TRUE))) names(which.max(table(x))), return_type = type_double(na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `type_double()`: calc() cannot call `type_double()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
-  Suggestion: type_double <- new_function("type_double", function() R8::type_double(), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
-suggestion: list(call = "type_double <- new_function(\"type_double\", function() R8::type_double(), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
+  Suggestion: type_double <- new_function("type_double", function() R8::type_double(), return_type = type_double(na = TRUE)) declares it as a typed function; check its return type
+suggestion: list(call = "type_double <- new_function(\"type_double\", function() R8::type_double(), return_type = type_double(na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `stats::weighted.mean(sbp, trim = 0.1)`: calc() cannot call `stats::weighted.mean()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
-  Suggestion: weighted.mean <- new_function("weighted.mean", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE))), trim = arg(type_double())) stats::weighted.mean(x, trim = trim), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type and the type of `x`
-suggestion: list(call = "weighted.mean <- new_function(\"weighted.mean\", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE))), trim = arg(type_double())) stats::weighted.mean(x, trim = trim), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
+  Suggestion: weighted.mean <- new_function("weighted.mean", function(x = arg(type_vec(type_double(na = TRUE))), trim = arg(type_double())) stats::weighted.mean(x, trim = trim), return_type = type_double(na = TRUE)) declares it as a typed function; check its return type and the type of `x`
+suggestion: list(call = "weighted.mean <- new_function(\"weighted.mean\", function(x = arg(type_vec(type_double(na = TRUE))), trim = arg(type_double())) stats::weighted.mean(x, trim = trim), return_type = type_double(na = TRUE))")
 
 ## calcs_calc (error)
 class: r8_error_calcs_calc r8_declaration_error r8_error error condition
@@ -3564,12 +3564,11 @@ kind: argument
     Expected: an integer in every element, as type_integer(whole_doubles = TRUE) requires
     Received: NA
 
-## value_problems_argument (error)
-class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
-kind: argument
-`min` must be a finite number, not Inf. [value_problems_argument]
-  `min` [not_finite]
-    Expected: a finite number
+## number_invalid (error)
+class: r8_error_number_invalid r8_declaration_error r8_error error condition
+kind: declaration
+`min` must be one finite number, not Inf. [number_invalid]
+    Expected: one finite number
     Received: Inf
 
 ## value_problems_argument (error)
@@ -3593,16 +3592,8 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`infinite` must be TRUE or FALSE, not NA. [value_problems_argument]
-  `infinite` [na_value]
-    Expected: TRUE or FALSE, as type_logical() requires
-    Received: NA
-
-## value_problems_argument (error)
-class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
-kind: argument
-`nan` must be TRUE or FALSE, not NA. [value_problems_argument]
-  `nan` [na_value]
+`integers` must be TRUE or FALSE, not NA. [value_problems_argument]
+  `integers` [na_value]
     Expected: TRUE or FALSE, as type_logical() requires
     Received: NA
 
@@ -3665,16 +3656,8 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`infinite` must be TRUE or FALSE, not a character vector. [value_problems_argument]
-  `infinite` [type_mismatch]
-    Expected: TRUE or FALSE
-    Received: a character vector
-
-## value_problems_argument (error)
-class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
-kind: argument
-`nan` must be TRUE or FALSE, not a character vector. [value_problems_argument]
-  `nan` [type_mismatch]
+`integers` must be TRUE or FALSE, not a character vector. [value_problems_argument]
+  `integers` [type_mismatch]
     Expected: TRUE or FALSE
     Received: a character vector
 

@@ -4,7 +4,7 @@
 //! once validation fails, the context of the call ([`GivenContext`]), and the
 //! one function that words each problem's suggestion through the host's
 //! [`Syntax`] ([`suggestions_of_given()`]), with the closing line of the flags
-//! of a type that admit NaN and infinite values ([`flags_closing()`]).
+//! of a type that admits NaN ([`flags_closing()`]).
 
 use crate::access::HostAttribute;
 use crate::diagnostic::call::{CallExpr, call, logical, reference};
@@ -59,8 +59,7 @@ fn expected_kind(e: &ValueError) -> Option<ValueKind> {
 }
 
 /// Whether the problem `e` is the NaN of a date, a date-time, or a civil
-/// date-time, a kind of [`ValueKind::TIMES`], whose types no flag lets admit
-/// NaN.
+/// date-time, a kind of [`ValueKind::TIMES`], whose types admit no NaN.
 pub fn is_time_nan(e: &ValueError) -> bool {
     e.code == "nan_value"
         && matches!(
@@ -198,8 +197,8 @@ fn of_code(e: &ValueError, context: &GivenContext, s: &dyn Syntax) -> Option<Opt
             })
         }
         "nan_value" => Some(format!(
-            "admit NaN with `{}` in the type, where a calculation may give no number",
-            on(s, "nan")
+            "admit NaN as a missing value with `{}` in the type",
+            on(s, "na")
         )),
         // The host's missing values of no levels are no factor, whatever `na` of
         // `type_factor_open()` admits among the codes of one.
@@ -367,8 +366,8 @@ fn of_object(
 /// `None` where no suggestion applies. Each is written in the syntax `s`:
 ///
 /// - `na = TRUE` in the type for a missing value, or `optional()` where the
-///   value is a whole object, such as a vector or a struct, and `nan = TRUE`
-///   for NaN, unless the type is R8's own; `x[is.nan(x)] <- NA` for the NaN of
+///   value is a whole object, such as a vector or a struct, unless the type
+///   is R8's own; `x[is.nan(x)] <- NA` for the NaN of
 ///   a date or a date-time;
 /// - `NA`, or `default = NA` in the declaration, for a field left out whose
 ///   type admits a missing value;
@@ -405,20 +404,17 @@ pub fn suggestions_of_given(
 }
 
 /// The closing line of the problems of a table whose columns of doubles hold
-/// infinite values (`not_finite`) or NaN (`nan_value`) that their types do
-/// not admit: the flags in the type of each column within `types`, which
+/// `NaN` (`nan_value`) that their types do not admit: the argument that admits
+/// a missing value, in the type of each column within `types`, which
 /// `to_raven(x, types = )` gives, or, where `calc` holds, in the type of a
 /// computed column, `calc(type = )`; `None` where no problem is of these. The
-/// NaN of a date or a date-time, which no flag admits, is left out.
+/// NaN of a date or a date-time, which its type refuses, is left out.
 pub fn flags_closing(errors: &[ValueError], calc: bool, s: &dyn Syntax) -> Option<String> {
-    let mut columns: Vec<(String, bool, bool)> = Vec::new();
+    let mut columns: Vec<String> = Vec::new();
     for e in errors {
-        let (infinite, nan) = match e.code {
-            "not_finite" => (true, false),
-            "nan_value" if is_time_nan(e) => continue,
-            "nan_value" => (false, true),
-            _ => continue,
-        };
+        if e.code != "nan_value" || is_time_nan(e) {
+            continue;
+        }
         let column = e
             .path
             .trim_start_matches('/')
@@ -427,36 +423,24 @@ pub fn flags_closing(errors: &[ValueError], calc: bool, s: &dyn Syntax) -> Optio
             .unwrap_or_default()
             .replace("~1", "/")
             .replace("~0", "~");
-        match columns.iter_mut().find(|(c, _, _)| *c == column) {
-            Some(c) => {
-                c.1 |= infinite;
-                c.2 |= nan;
-            }
-            None => columns.push((column, infinite, nan)),
+        if !columns.contains(&column) {
+            columns.push(column);
         }
     }
     if columns.is_empty() {
         return None;
     }
-    let flag = |infinite: bool, nan: bool| match (infinite, nan) {
-        (true, true) => format!("`{}, {}`", on(s, "infinite"), on(s, "nan")),
-        (true, false) => format!("`{}`", on(s, "infinite")),
-        _ => format!("`{}`", on(s, "nan")),
-    };
-    // A computed column without `type` admits both, so a refusal comes from
-    // the type given, whose other parts the line keeps.
+    let na = on(s, "na");
+    // A computed column without `type` admits NaN, so a refusal comes from the
+    // type given, whose other parts the line keeps.
     if calc {
-        let (infinite, nan) = columns
-            .iter()
-            .fold((false, false), |a, c| (a.0 | c.1, a.1 | c.2));
         return Some(format!(
-            "the type of calc(expr, type = ) admits these values with {}",
-            flag(infinite, nan)
+            "the type of calc(expr, type = ) admits these values with `{na}`"
         ));
     }
     let listed: Vec<String> = columns
         .iter()
-        .map(|(c, i, n)| format!("{} in the type of `{c}`", flag(*i, *n)))
+        .map(|c| format!("`{na}` in the type of `{c}`"))
         .collect();
     Some(format!(
         "{} in `types` admits these values",
@@ -540,8 +524,8 @@ mod tests {
         assert_eq!(
             both(&nan, None, NONE),
             [
-                Some("admit NaN with `nan = TRUE` in the type, where a calculation may give no number".into()),
-                Some("admit NaN with `nan = true` in the type, where a calculation may give no number".into()),
+                Some("admit NaN as a missing value with `na = TRUE` in the type".into()),
+                Some("admit NaN as a missing value with `na = true` in the type".into()),
             ]
         );
         let time = problem(
@@ -958,22 +942,16 @@ mod tests {
             problem: Some(Problem::Number),
             ..Default::default()
         };
-        let errors = [
-            at("not_finite", "a"),
-            at("nan_value", "a"),
-            at("nan_value", "b"),
-        ];
+        let errors = [at("nan_value", "a"), at("nan_value", "b")];
         assert_eq!(
             flags_closing(&errors, false, &RSyntax).as_deref(),
             Some(
-                "`infinite = TRUE, nan = TRUE` in the type of `a` and `nan = TRUE` in the type of `b` in `types` admits these values"
+                "`na = TRUE` in the type of `a` and `na = TRUE` in the type of `b` in `types` admits these values"
             )
         );
         assert_eq!(
             flags_closing(&errors, true, &RSyntax).as_deref(),
-            Some(
-                "the type of calc(expr, type = ) admits these values with `infinite = TRUE, nan = TRUE`"
-            )
+            Some("the type of calc(expr, type = ) admits these values with `na = TRUE`")
         );
         let date = ValueError {
             code: "nan_value",

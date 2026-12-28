@@ -683,7 +683,7 @@ test_that("a table that becomes a raven keeps what its columns of doubles admit"
     new_table_type(
       "W",
       columns = list(
-        a = column(type_double(infinite = TRUE, nan = TRUE)),
+        a = column(type_double(na = TRUE)),
         b = column(type_double())
       )
     )
@@ -793,7 +793,7 @@ test_that("a table type states its columns' facts, which .set_facts() gives a ta
 test_that("a stated unit keeps what a column of doubles admits", {
   w <- r8set(
     Raven(v = c(1, 10)),
-    list(g = calc(v * 1e308, type = type_double(infinite = TRUE)))
+    list(g = calc(v * 1e308, type = type_double()))
   )
   a <- r8set(w, unit = c(g = "m", v = "s"))
   expect_no_error(r8validate(a))
@@ -813,7 +813,7 @@ test_that("r8to_raven() of a table is the raven that its columns give", {
         l = column(type_logical()),
         i = column(type_integer(min = 0L), unit = "n"),
         d = column(
-          type_double(infinite = TRUE),
+          type_double(),
           unit = "kg",
           description = "Mass"
         ),
@@ -840,7 +840,7 @@ test_that("r8to_raven() of a table is the raven that its columns give", {
   # A type that a column has changes nothing.
   for (x in list(v, r8to_raven(v))) {
     expect_identical(
-      r8to_raven(x, types = list(d = type_double(infinite = TRUE))),
+      r8to_raven(x, types = list(d = type_double())),
       r8to_raven(x)
     )
   }

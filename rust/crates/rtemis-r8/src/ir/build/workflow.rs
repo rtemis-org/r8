@@ -259,7 +259,7 @@ pub(crate) fn untyped_param(p: &ParamDef, path: &str) -> Option<DeclError> {
 /// |---|---|---|
 /// | `TRUE` | `True` | an option of a logical |
 /// | `1L` | `1` | an option of an integer |
-/// | `1` | `1.0` | an option of a double that admits infinite values and NaN |
+/// | `1` | `1.0` | an option of a double |
 /// | `"a"` | `"a"` | an option of a text |
 /// | a `Date` | a `date` | an option of a date |
 /// | a `POSIXct` | a `datetime` with a zone | an option of a date-time of the zone that the value states |

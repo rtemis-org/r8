@@ -16,9 +16,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             },
             "description": ""
@@ -162,9 +160,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -283,9 +279,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -303,9 +297,7 @@
           ".x": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           }
         },
@@ -422,9 +414,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -547,9 +537,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -667,9 +655,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -786,9 +772,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -915,9 +899,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -1043,9 +1025,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -1162,9 +1142,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -1281,9 +1259,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -1400,9 +1376,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -1519,9 +1493,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -1654,9 +1626,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -1795,9 +1765,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -1935,9 +1903,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -2070,9 +2036,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -2205,9 +2169,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -2326,9 +2288,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -2450,9 +2410,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -2571,9 +2529,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -2694,9 +2650,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -2819,9 +2773,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -2948,9 +2900,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -3075,9 +3025,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -3191,9 +3139,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -3312,9 +3258,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -3434,9 +3378,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -3666,9 +3608,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -3789,9 +3729,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -3910,9 +3848,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -4034,9 +3970,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -4160,9 +4094,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -4289,9 +4221,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -4422,9 +4352,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -4563,9 +4491,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -4689,9 +4615,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -4819,9 +4743,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -4951,9 +4873,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -5077,9 +4997,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -5222,9 +5140,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -5366,9 +5282,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -5496,9 +5410,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -5623,9 +5535,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -5749,9 +5659,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -5875,9 +5783,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -6014,9 +5920,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -6153,9 +6057,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -6278,9 +6180,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -6403,9 +6303,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -6544,9 +6442,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -6667,9 +6563,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -6790,9 +6684,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -6914,9 +6806,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -7037,9 +6927,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -7160,9 +7048,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -7282,9 +7168,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -7409,9 +7293,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -7538,9 +7420,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -7672,9 +7552,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -7825,9 +7703,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {
@@ -7955,9 +7831,7 @@
           "Petal.Width": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "site": {

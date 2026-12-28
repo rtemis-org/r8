@@ -13,7 +13,7 @@
         "columns": [
           {
             "name": "x",
-            "type": {"kind": "option", "inner": {"kind": "double", "infinite": true, "nan": true}},
+            "type": {"kind": "option", "inner": {"kind": "double"}},
             "description": "",
             "unit": "mg/L"
           },

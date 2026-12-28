@@ -285,7 +285,7 @@ fn a_functions_own_digest_is_pinned() {
     );
     assert_eq!(
         function_own_digest(&f).hex(),
-        "03b3bf15864366b315dea1cf0b7fc2cceb2eb9d7f711f3ed86b5b78cc158faef"
+        "fbac41446352e3eda75da610108d716714c489cd63a282695a4c9976cc37c3bc"
     );
 }
 

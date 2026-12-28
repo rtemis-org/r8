@@ -227,9 +227,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           },
@@ -238,9 +236,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           },
@@ -249,9 +245,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           }
@@ -278,7 +272,7 @@
           }
         ],
         "stored_types": [
-          "double [-Inf, Inf], NaN, or missing"
+          "double or missing"
         ],
         "keeps_identity": true,
         "types": [
@@ -315,9 +309,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           },
@@ -326,9 +318,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           },
@@ -337,9 +327,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           }
@@ -367,7 +355,7 @@
           }
         ],
         "stored_types": [
-          "double [-Inf, Inf], NaN, or missing"
+          "double or missing"
         ],
         "keeps_identity": false,
         "types": [
@@ -404,9 +392,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             },
             "unit": "mg"
@@ -416,9 +402,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             },
             "unit": "kg"
@@ -444,7 +428,7 @@
           }
         ],
         "stored_types": [
-          "double [-Inf, Inf], NaN, or missing"
+          "double or missing"
         ],
         "keeps_identity": false,
         "types": [
@@ -487,9 +471,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             },
             "unit": "mg",
@@ -528,7 +510,7 @@
           }
         ],
         "stored_types": [
-          "double [-Inf, Inf], NaN, or missing"
+          "double or missing"
         ],
         "keeps_identity": true,
         "types": [
@@ -566,9 +548,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             },
             "unit": "mg",
@@ -604,7 +584,7 @@
           }
         ],
         "stored_types": [
-          "double [-Inf, Inf], NaN, or missing"
+          "double or missing"
         ],
         "keeps_identity": false,
         "types": [
@@ -654,9 +634,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           },
@@ -665,9 +643,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           }
@@ -701,9 +677,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           },
@@ -712,9 +686,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           }
@@ -748,9 +720,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           },
@@ -759,9 +729,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           }
@@ -793,9 +761,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           },
@@ -804,9 +770,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           }
@@ -845,9 +809,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           },
@@ -856,9 +818,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           }
@@ -893,9 +853,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           },
@@ -904,9 +862,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           }
@@ -937,9 +893,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           }
@@ -1297,9 +1251,7 @@
             "computed_type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           }
@@ -1512,9 +1464,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           },
@@ -1523,9 +1473,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           }
@@ -1587,9 +1535,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             },
             "unit": "mg"
@@ -1599,9 +1545,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           }
@@ -1631,7 +1575,7 @@
           }
         ],
         "stored_types": [
-          "double [-Inf, Inf], NaN, or missing"
+          "double or missing"
         ],
         "keeps_identity": false,
         "types": [
@@ -1745,9 +1689,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           }
@@ -2205,9 +2147,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           }
@@ -2246,9 +2186,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           }
@@ -2277,7 +2215,7 @@
           }
         ],
         "stored_types": [
-          "double [-Inf, Inf], NaN, or missing"
+          "double or missing"
         ],
         "keeps_identity": true,
         "types": [
@@ -2310,9 +2248,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           }
@@ -2361,9 +2297,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           }
@@ -2390,7 +2324,7 @@
           }
         ],
         "stored_types": [
-          "double [-Inf, Inf], NaN, or missing"
+          "double or missing"
         ],
         "keeps_identity": true,
         "types": [
@@ -2423,9 +2357,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           }
@@ -2687,9 +2619,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           }
@@ -2748,9 +2678,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true,
-                "nan": true
+                "kind": "double"
               }
             }
           }
@@ -2797,7 +2725,7 @@
           }
         ],
         "stored_types": [
-          "double [-Inf, Inf], NaN, or missing"
+          "double or missing"
         ],
         "keeps_identity": true,
         "types": [

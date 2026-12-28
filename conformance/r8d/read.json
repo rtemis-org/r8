@@ -11,7 +11,7 @@
       },
       "expect": {
         "type": "files::Visits",
-        "hash": "sha256:4369192806db1356053cdb5cdef2b7093f4c408eaab30361cd0b21407cea326b",
+        "hash": "sha256:ac396626b2ca5eca39821b051ce396a03ef4a08136a08f7264b0673bce233c37",
         "rows": 3,
         "columns": [
           {
@@ -269,7 +269,7 @@
       },
       "expect": {
         "type": "files::Scalars",
-        "hash": "sha256:383d3dfff5cf4c94294d7f356110ba58a00f46aab5584ff713b8d437629262ed"
+        "hash": "sha256:177aed28c099139e52bd9964d5fd5662c0ffeb2202fa347b3f96524cf64a55e5"
       }
     },
     {
@@ -277,11 +277,11 @@
       "description": "The file of the write case `vectors-of-every-kind`, read back.",
       "op": "r8d_read",
       "input": {
-        "bytes": "iVI4RA0KGgoBAAAAAQAAAAEAAQAAAAIAAAADAAAAAAAAAAAA4D+iBwAAAADwfwAAAAAAAPB/AgFhAWIBAAAAAAAAgAEAAAACAAAAAQAAAAIAAAAAAAAAAAAAAAAAAAAAAPQ/CkFzaWEvVG9reW8AAAAAAAAkQAAAAAAAADRAAAAAAAAAAABAQg8AAAAAAAMAAAABAAAAAwF4AXkBegIAAAACAAAAAQAAAAABAv8FZmlsZXMHVmVjdG9ycwEFZmlsZXMAB1ZlY3RvcnMAAQALBWZsYWdzABAAAAAGY291bnRzABABAAAAB3dlaWdodHMAEBECIAAABmxhYmVscwAQEQMAAAAEZGF5cwAQBQAABnN0YW1wcwAQBgEDVVRDAAAFb3BlbnMAEBgAAAAFY2l2aWwAEBkAAAVncmFkZQAHAQMDbG93A21pZARoaWdoAAR0YWdzABcAAARibG9iAAQAAAALAqXvw+IMGhJL6hgb4QSLFSKGbIsILOxzehDdoJAmG3YIxVEQgOuOFAhbnymKE5BL1AAEBroeZwIDAwQCFAIFAgUCAgMEAPsAAAAAAAAAlipcsIlSOEQNChoK"
+        "bytes": "iVI4RA0KGgoBAAAAAQAAAAEAAQAAAAIAAAADAAAAAAAAAAAA4D+iBwAAAADwfwAAAAAAAPB/AgFhAWIBAAAAAAAAgAEAAAACAAAAAQAAAAIAAAAAAAAAAAAAAAAAAAAAAPQ/CkFzaWEvVG9reW8AAAAAAAAkQAAAAAAAADRAAAAAAAAAAABAQg8AAAAAAAMAAAABAAAAAwF4AXkBegIAAAACAAAAAQAAAAABAv8FZmlsZXMHVmVjdG9ycwEFZmlsZXMAB1ZlY3RvcnMAAQALBWZsYWdzABAAAAAGY291bnRzABABAAAAB3dlaWdodHMAEBECAAAABmxhYmVscwAQEQMAAAAEZGF5cwAQBQAABnN0YW1wcwAQBgEDVVRDAAAFb3BlbnMAEBgAAAAFY2l2aWwAEBkAAAVncmFkZQAHAQMDbG93A21pZARoaWdoAAR0YWdzABcAAARibG9iAAQAAAALAqXvw+IMGhJL6hgb4QSLFSKGbIsILOxzehDdoJAmG3YIxVEQgOuOFAhbnymKE5BL1AAEBroeZwIDAwQCFAIFAgUCAgMEAPsAAAAAAAAAyo43J4lSOEQNChoK"
       },
       "expect": {
         "type": "files::Vectors",
-        "hash": "sha256:c809f1db15fbc06fb47648c0ec050b6e6537cf896a9a7f156e1c62fcb8432f66"
+        "hash": "sha256:413762ccef7ec25b4bb31ade9ec23a71950fda138dfb0b2e26115ac50ae98761"
       }
     },
     {
@@ -293,7 +293,7 @@
       },
       "expect": {
         "type": "files::Maps",
-        "hash": "sha256:a49e806d4b0a3f7991656d7c8c3abdfd92bb265a67db5b7f323d91480e18a261"
+        "hash": "sha256:da216abcf99597bc5382d394605789de2675851b427946c7a282b81c9374e69a"
       }
     },
     {
@@ -305,7 +305,7 @@
       },
       "expect": {
         "type": "files::Maps",
-        "hash": "sha256:a49e806d4b0a3f7991656d7c8c3abdfd92bb265a67db5b7f323d91480e18a261"
+        "hash": "sha256:da216abcf99597bc5382d394605789de2675851b427946c7a282b81c9374e69a"
       }
     },
     {
@@ -317,7 +317,7 @@
       },
       "expect": {
         "type": "files::Maps",
-        "hash": "sha256:a49e806d4b0a3f7991656d7c8c3abdfd92bb265a67db5b7f323d91480e18a261"
+        "hash": "sha256:da216abcf99597bc5382d394605789de2675851b427946c7a282b81c9374e69a"
       }
     },
     {
@@ -329,7 +329,7 @@
       },
       "expect": {
         "type": "files::Grids",
-        "hash": "sha256:7e181ede428668714d4fc111270b669ac554c1d9583d46f86f82887e6399d22f"
+        "hash": "sha256:7c74d28e844b8bf4756c05fb622fa9b6011dca591f5064ce0085852e57c4d131"
       }
     },
     {
@@ -341,7 +341,7 @@
       },
       "expect": {
         "type": "files::Grids",
-        "hash": "sha256:3615195f78e9bb802e3509cecf01ce097ad37c56436d6250a48b18174ee601f6"
+        "hash": "sha256:c8d649b8ff39918642050f8a0cf21c06531c995247a9afb89042c6cb34ba2507"
       }
     },
     {
@@ -353,7 +353,7 @@
       },
       "expect": {
         "type": "files::Study",
-        "hash": "sha256:243cc068eee2b13fa7467d1df7e72bd236317037f1be96457ae30e076a415336"
+        "hash": "sha256:a80b2599980299cb7e9873e13b422879d2229efc56a29e96ab70d88e97bc69ed"
       }
     },
     {
@@ -365,7 +365,7 @@
       },
       "expect": {
         "type": "files::Shape",
-        "hash": "sha256:b4e8a1a32e06b7b2a93c6e062c157a39771d32ee15f6a57ff459eae63202483a"
+        "hash": "sha256:1c3eb01e15312bf0ca2f057de51cdd61ad458a55558f34d966fc97dd3fb6ae97"
       }
     },
     {
@@ -377,7 +377,7 @@
       },
       "expect": {
         "type": "files::Holder",
-        "hash": "sha256:2c75e2e101dae3f6bdbc01f117288800a712219a747a9b1acaad07c419448aab"
+        "hash": "sha256:e1d432595845979ffe603969573253e16257b4406b2f60a2b87a46cb0056e2bc"
       }
     },
     {
@@ -449,7 +449,7 @@
       },
       "expect": {
         "type": "files::Defaulted",
-        "hash": "sha256:18a5eff9ffe535135bbbc5dd5bec537cd94902207c7c7adbf670bb0a7c311b5e"
+        "hash": "sha256:52b1f15749fd272f1ed7255a01b35af5d9255ceb357776fff3a519f662710e02"
       }
     },
     {
@@ -461,7 +461,7 @@
       },
       "expect": {
         "type": "files::Defaulted",
-        "hash": "sha256:003ad438f0a26c3af2f61d93a67e23b2e2c94e42eee92c1402ab724638b65dfd"
+        "hash": "sha256:dd6a91d8a70f6dd280b5ca10447642bb3a7a04643c616dc4874c38b3a993a704"
       }
     },
     {

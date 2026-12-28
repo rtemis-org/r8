@@ -1661,8 +1661,8 @@ pub trait Access<'a>: Copy + 'a {
     fn holds_only(self, _ty: &FieldType) -> bool {
         false
     }
-    /// Whether none of the `n` items of a sequence is missing, from a scan of
-    /// its host form, such as a comparison of each element of an R character
+    /// Whether none of the `n` items of a sequence is missing, a `NaN` of
+    /// doubles included, from a scan of its host form, such as a comparison of each element of an R character
     /// vector with `NA`; `None` where the host form gives no such scan. With
     /// [`Access::holds_only`], it settles a sequence of a type that refuses a
     /// missing item without a read of each item.
@@ -1928,9 +1928,6 @@ pub fn extra_columns<'a, A: Access<'a>, C: crate::ir::Column>(
     extra
 }
 
-/// The exponent field of a double, all ones for an infinity and a `NaN`.
-const EXPONENT: u64 = 0x7FF0_0000_0000_0000;
-
 /// Whether `v`, at a position of the type `ft`, is absent: the `null` of
 /// `ft`'s option where `ft` is an option
 /// ([`Access::is_null_of`]), and [`Access::is_absent`] otherwise.
@@ -1951,26 +1948,11 @@ pub fn takes_default<'a, A: Access<'a>>(v: A, f: &FieldDef) -> bool {
     f.default.is_some() && v.is_omitted()
 }
 
-/// Whether `cells` hold a double whose exponent is all ones: an infinity, a
-/// `NaN`, or R's missing value. One test per item, OR'd without a branch,
-/// which a compiler vectorizes.
+/// Whether `cells` hold a missing double, R's missing value or another `NaN`.
+/// One test per item, OR'd without a branch, which a compiler vectorizes.
 #[inline(always)]
-pub fn has_non_finite(cells: &[f64]) -> bool {
-    cells.iter().fold(0u64, |f, &x| {
-        f | u64::from((x.to_bits() & EXPONENT) == EXPONENT)
-    }) != 0
-}
-
-/// Whether every double of `cells` that is not a finite number is R's missing
-/// value, tested as [`has_non_finite`] tests.
-#[inline(always)]
-pub fn non_finite_are_missing(cells: &[f64]) -> bool {
-    cells.iter().fold(0u64, |f, &x| {
-        let u = x.to_bits();
-        f | u64::from(
-            ((u & EXPONENT) == EXPONENT) & ((u & 0x7FF0_0000_FFFF_FFFF) != 0x7FF0_0000_0000_07A2),
-        )
-    }) == 0
+pub fn has_nan(cells: &[f64]) -> bool {
+    cells.iter().fold(0u64, |f, x| f | u64::from(x.is_nan())) != 0
 }
 
 /// R's `NA_real_`: a `NaN` whose low word is 1954. The test compares the

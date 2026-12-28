@@ -9,7 +9,7 @@
 //!
 //! ```text
 //! `mad(alpha)`: calc() cannot call `mad()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
-//!   Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))) stats::mad(x), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
+//!   Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_double(na = TRUE)))) stats::mad(x), return_type = type_double(na = TRUE)) declares it as a typed function; check its return type
 //! ```
 //!
 //! The host gives the function's parameters, what each takes in the call, and
@@ -18,12 +18,11 @@
 //! column, or the columns that an `each()` selects, takes their cells
 //! ([`cells_type`]); a parameter that takes a constant is of the constant's
 //! type. Any other parameter takes the cells of a computed double column, and
-//! the result is of that column's type, `double(infinite = true, nan =
-//! true, na = true)`: the suggestion names each of them to check.
+//! the result is of that column's type, `double(na = true)`: the suggestion names each of them to check.
 
 use super::call::{field_type, typed_function};
 use super::{Condition, Severity, StateKind, Suggestion};
-use crate::ir::{DoubleType, FieldType, Logic};
+use crate::ir::{FieldType, Logic};
 use crate::metadata::ColumnKind;
 use crate::problem::{Syntax, and_list};
 use crate::rules::each;
@@ -112,11 +111,7 @@ pub fn cells_type(column: &FieldType) -> Option<FieldType> {
     Some(match &*inner {
         FieldType::Logical => vec(FieldType::Logical),
         FieldType::Integer(_) => vec(FieldType::Integer(Default::default())),
-        FieldType::Double(d) => vec(FieldType::Double(DoubleType {
-            infinite: d.infinite,
-            nan: d.nan,
-            ..Default::default()
-        })),
+        FieldType::Double(_) => vec(FieldType::Double(Default::default())),
         FieldType::Character(_) => vec(FieldType::Character(Default::default())),
         FieldType::Date => vec(FieldType::Date),
         FieldType::Posixct { zone, .. } => vec(FieldType::Posixct {
@@ -250,6 +245,7 @@ impl Condition for CalcHostFunction {
 mod tests {
     use super::*;
     use crate::diagnostic::Diagnostic;
+    use crate::ir::DoubleType;
     use crate::problem::{Neutral, RSyntax};
     use serde_json::json;
 
@@ -261,22 +257,8 @@ mod tests {
 
     fn columns() -> Vec<(String, FieldType)> {
         vec![
-            (
-                "alpha".into(),
-                raven(FieldType::Double(DoubleType {
-                    infinite: true,
-                    nan: true,
-                    ..Default::default()
-                })),
-            ),
-            (
-                "beta".into(),
-                raven(FieldType::Double(DoubleType {
-                    infinite: true,
-                    nan: true,
-                    ..Default::default()
-                })),
-            ),
+            ("alpha".into(), raven(FieldType::Double(Default::default()))),
+            ("beta".into(), raven(FieldType::Double(Default::default()))),
             ("n".into(), FieldType::Integer(Default::default())),
             (
                 "ward".into(),
@@ -314,7 +296,7 @@ mod tests {
         assert_eq!(
             d.render(&RSyntax),
             "`mad(alpha, constant = 1)`: calc() cannot call `mad()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]\n  \
-             Suggestion: mad <- new_function(\"mad\", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE))), constant = arg(type_double())) stats::mad(x, constant = constant), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type"
+             Suggestion: mad <- new_function(\"mad\", function(x = arg(type_vec(type_double(na = TRUE))), constant = arg(type_double())) stats::mad(x, constant = constant), return_type = type_double(na = TRUE)) declares it as a typed function; check its return type"
         );
         assert_eq!(
             Diagnostic::condition(&f, &Neutral).headline,
@@ -322,7 +304,7 @@ mod tests {
         );
         assert_eq!(
             d.suggestions[0].text(&Neutral),
-            "mad = new_function(\"mad\", fn(x: vec(double(infinite = true, nan = true, na = true)), constant: double()) stats::mad(x, constant = constant), return_type = double(infinite = true, nan = true, na = true)) declares it as a typed function; check its return type"
+            "mad = new_function(\"mad\", fn(x: vec(double(na = true)), constant: double()) stats::mad(x, constant = constant), return_type = double(na = true)) declares it as a typed function; check its return type"
         );
     }
 
@@ -349,7 +331,7 @@ mod tests {
         let doubles = each(json!(["base_type", ["double"]]));
         assert_eq!(
             declared(Takes::Each(doubles.clone()), Some(columns())),
-            "cv = new_function(\"cv\", fn(x: vec(double(infinite = true, nan = true, na = true))) sd(x) / mean(x), return_type = double(infinite = true, nan = true, na = true)) declares it as a typed function; check its return type"
+            "cv = new_function(\"cv\", fn(x: vec(double(na = true))) sd(x) / mean(x), return_type = double(na = true)) declares it as a typed function; check its return type"
         );
         // Columns of two types, no table, and an expression leave the type to
         // check.
@@ -362,7 +344,7 @@ mod tests {
         ] {
             assert_eq!(
                 declared(takes, columns),
-                "cv = new_function(\"cv\", fn(x: vec(double(infinite = true, nan = true, na = true))) sd(x) / mean(x), return_type = double(infinite = true, nan = true, na = true)) declares it as a typed function; check its return type and the type of `x`"
+                "cv = new_function(\"cv\", fn(x: vec(double(na = true))) sd(x) / mean(x), return_type = double(na = true)) declares it as a typed function; check its return type and the type of `x`"
             );
         }
     }
@@ -390,20 +372,20 @@ mod tests {
         };
         assert_eq!(
             Diagnostic::condition(&f, &RSyntax).suggestions[0].text(&RSyntax),
-            "top <- new_function(\"top\", function(f = arg(type_factor_open(na = TRUE)), k = arg(type_integer(), default = 1L)) {\n    names(sort(table(f), decreasing = TRUE))[k]\n}, return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type"
+            "top <- new_function(\"top\", function(f = arg(type_factor_open(na = TRUE)), k = arg(type_integer(), default = 1L)) {\n    names(sort(table(f), decreasing = TRUE))[k]\n}, return_type = type_double(na = TRUE)) declares it as a typed function; check its return type"
         );
     }
 
     /// A declaration of more than `SUGGESTED` values is a suggestion in
-    /// words, where it was none: 30 parameters of a column of doubles that
-    /// admit the infinities and NaN, each type of two values.
+    /// words, where it was none: 60 parameters of a column of doubles that
+    /// admit NaN, each type of two values.
     #[test]
     fn a_declaration_past_the_bound_is_in_words() {
         let f = CalcHostFunction {
             expr: "top(alpha)".into(),
             callee: "top".into(),
             name: "top".into(),
-            parameters: (1..=30)
+            parameters: (1..=60)
                 .map(|i| Parameter {
                     name: format!("a{i}"),
                     takes: Takes::Name("alpha".into()),
@@ -504,7 +486,7 @@ mod tests {
         assert_eq!(
             field_type(&FieldType::Double(DoubleType {
                 upper: Some(Bound {
-                    value: f64::INFINITY,
+                    value: f64::NAN,
                     exclusive: false,
                 }),
                 ..Default::default()

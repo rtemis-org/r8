@@ -561,7 +561,7 @@ mod tests {
         assert!(found(by(bounded.clone()), by(bounded.clone())).is_empty());
         assert_eq!(
             found(by(bounded), by(double.clone())),
-            ["its parameter `by` is double [0, Inf), and in the declaration double"]
+            ["its parameter `by` is double [0, Inf], and in the declaration double"]
         );
         let option = json!({"kind": "option", "inner": {"kind": "double", "max": 1}});
         let bare_option = json!({"kind": "option", "inner": {"kind": "double"}});

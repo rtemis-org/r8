@@ -40,10 +40,10 @@ of the memory of the read where it needs more than half the setting
 \value{
 A value of the struct \code{R8::InferenceReport}: \code{rows}; \code{types}, the named
 list of the type of each column, the narrowest type that holds every cell: a
-double that admits \code{Inf} or \code{NaN} where a cell holds one, a factor of its levels
+double without bounds, a factor of its levels
 with its ordered flag, a date-time of its zone (section "Time zones" of
 \code{\link[=r8read_table]{r8read_table()}}), with \code{na = TRUE} where
-the column has a missing cell; \code{columns}, a table of each column's type, the
+the column has a missing cell or \code{NaN}; \code{columns}, a table of each column's type, the
 basis of the type, \code{type_basis} (\code{inferred}, \code{kept}, \verb{few cells}, \verb{text again},
 \code{identifiers}, or \verb{few values}), its cells, its missing cells, the share of its
 cells that fit, and its distinct values;

@@ -40,7 +40,7 @@ every_field_types <- function(ns) {
       fields = list(
         l = type_logical(),
         i = type_integer(),
-        d = type_double(infinite = TRUE),
+        d = type_double(),
         s = type_character(),
         dt = type_date(),
         t = type_posixct(zone = "UTC"),

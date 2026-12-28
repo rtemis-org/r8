@@ -395,7 +395,7 @@ test_that("a rule tests an absent field, a missing value, and NaN apart", {
   Marked <- declare_in("miss6", {
     new_struct(
       "F",
-      fields = list(x = type_double(na = TRUE, nan = TRUE), n = type_double()),
+      fields = list(x = type_double(na = TRUE), n = type_double()),
       rules = list(nan = rule(is.nan(x) == (n == 1)))
     )
   })

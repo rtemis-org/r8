@@ -201,9 +201,12 @@ impl schemars::JsonSchema for IntegerType {
     }
 }
 
-/// Constraints of `type_double()`. A number is finite, unless `infinite`
-/// admits the infinities, which the bounds hold for; `NaN` lies outside the
-/// bounds and the admitted values, and `nan` admits it. A bound and an
+/// Constraints of `type_double()`. The infinities are numbers, which the bounds
+/// admit or exclude: an exclusive upper bound of infinity excludes it alone.
+/// `NaN` is a missing value: an option of the type admits it, and the type
+/// alone does not. A side without a bound has none: an inclusive bound that
+/// admits every number, such as an upper one of infinity, is no bound
+/// ([`DoubleType::sides`]). A bound and an
 /// admitted value are the `f64` as given, `-0.0` included: `==` and the
 /// identity's hash take `-0.0` as `0.0`, and the declaration record keeps its
 /// bits.
@@ -213,10 +216,6 @@ pub struct DoubleType {
     pub lower: Option<Bound<f64>>,
     /// The upper bound.
     pub upper: Option<Bound<f64>>,
-    /// The infinities within the bounds are values.
-    pub infinite: bool,
-    /// `NaN` is a value.
-    pub nan: bool,
     /// The admitted values.
     pub values: Option<Box<[f64]>>,
     /// Integers are a form of the value, stored as doubles without a change to
@@ -245,27 +244,103 @@ impl DoubleType {
         self.upper.filter(|b| b.exclusive).map(|b| b.value)
     }
 
+    /// The lower and the upper bound as the type holds them: an inclusive one
+    /// that admits every number, a lower one of negative infinity or an upper
+    /// one of infinity, is no bound.
+    pub fn sides(
+        lower: Option<Bound<f64>>,
+        upper: Option<Bound<f64>>,
+    ) -> (Option<Bound<f64>>, Option<Bound<f64>>) {
+        (
+            lower.filter(|b| b.exclusive || b.value != f64::NEG_INFINITY),
+            upper.filter(|b| b.exclusive || b.value != f64::INFINITY),
+        )
+    }
+
+    /// Whether the lower bound (`lower`) or the upper bound `b` leaves numbers
+    /// on its side: a finite number, or the infinity that it alone excludes.
+    pub(crate) fn is_bound(b: Bound<f64>, lower: bool) -> bool {
+        let far = if lower {
+            f64::NEG_INFINITY
+        } else {
+            f64::INFINITY
+        };
+        b.value.is_finite() || (b.exclusive && b.value == far)
+    }
+
     /// Whether `x` lies within both bounds.
     #[inline(always)]
     pub fn in_range(&self, x: f64) -> bool {
         self.lower.is_none_or(|b| b.admits_above(x)) && self.upper.is_none_or(|b| b.admits_below(x))
     }
 
-    /// Whether `x`, which is not a missing value, is a value of the type.
+    /// Whether `x` is a value of the type. `NaN` is a missing value, and a value
+    /// of no type.
     #[inline(always)]
     pub fn admits(&self, x: f64) -> bool {
-        if x.is_nan() {
-            return self.nan;
-        }
-        (self.infinite || x.is_finite())
-            && self.in_range(x)
-            && self.values.as_ref().is_none_or(|v| v.contains(&x))
+        !x.is_nan() && self.in_range(x) && self.values.as_ref().is_none_or(|v| v.contains(&x))
     }
 }
 
-/// Constraints of `type_double()`. A number is finite, unless `infinite`
-/// admits the infinities, which the bounds hold for; `NaN` lies outside the
-/// bounds and the admitted values, and `nan` admits it.
+/// A bound of `type_double()` in a document: a number, or the text `"Infinity"`
+/// or `"-Infinity"`, which JSON's numbers do not hold.
+#[derive(Clone, Copy)]
+struct BoundJson(f64);
+
+/// The texts of the infinities in a document.
+#[derive(Serialize, Deserialize)]
+enum InfinityText {
+    #[serde(rename = "Infinity")]
+    Positive,
+    #[serde(rename = "-Infinity")]
+    Negative,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum NumberOrText {
+    Number(f64),
+    Text(InfinityText),
+}
+
+impl Serialize for BoundJson {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self.0 {
+            f64::INFINITY => InfinityText::Positive.serialize(s),
+            f64::NEG_INFINITY => InfinityText::Negative.serialize(s),
+            x => s.serialize_f64(x),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for BoundJson {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(BoundJson(match NumberOrText::deserialize(d)? {
+            NumberOrText::Number(x) => x,
+            NumberOrText::Text(InfinityText::Positive) => f64::INFINITY,
+            NumberOrText::Text(InfinityText::Negative) => f64::NEG_INFINITY,
+        }))
+    }
+}
+
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for BoundJson {
+    fn inline_schema() -> bool {
+        true
+    }
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Bound".into()
+    }
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "anyOf": [{"type": "number"}, {"enum": ["Infinity", "-Infinity"]}]
+        })
+    }
+}
+
+/// Constraints of `type_double()`. The infinities are numbers, which the bounds
+/// admit or exclude. `NaN` is a missing value, which an option of the type
+/// admits.
 #[derive(Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "DoubleType"))]
@@ -273,22 +348,16 @@ impl DoubleType {
 struct DoubleTypeJson<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     /// The smallest value.
-    min: Option<f64>,
+    min: Option<BoundJson>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     /// The largest value.
-    max: Option<f64>,
+    max: Option<BoundJson>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     /// Values are above this.
-    exclusive_min: Option<f64>,
+    exclusive_min: Option<BoundJson>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     /// Values are below this.
-    exclusive_max: Option<f64>,
-    #[serde(default, skip_serializing_if = "is_false")]
-    /// The infinities within the bounds are values.
-    infinite: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
-    /// `NaN` is a value.
-    nan: bool,
+    exclusive_max: Option<BoundJson>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     /// The admitted values.
     values: Option<Cow<'a, [f64]>>,
@@ -300,11 +369,14 @@ struct DoubleTypeJson<'a> {
 impl TryFrom<DoubleTypeJson<'_>> for DoubleType {
     type Error = String;
     fn try_from(j: DoubleTypeJson<'_>) -> Result<Self, String> {
+        let x = |b: Option<BoundJson>| b.map(|b| b.0);
+        let (lower, upper) = DoubleType::sides(
+            side(x(j.min), x(j.exclusive_min), ("min", "exclusive_min"))?,
+            side(x(j.max), x(j.exclusive_max), ("max", "exclusive_max"))?,
+        );
         Ok(DoubleType {
-            lower: side(j.min, j.exclusive_min, ("min", "exclusive_min"))?,
-            upper: side(j.max, j.exclusive_max, ("max", "exclusive_max"))?,
-            infinite: j.infinite,
-            nan: j.nan,
+            lower,
+            upper,
             values: j.values.map(|v| v.into_owned().into_boxed_slice()),
             integers: j.integers,
         })
@@ -317,12 +389,10 @@ impl<'a> From<&'a DoubleType> for DoubleTypeJson<'a> {
         let (min, exclusive_min) = members(t.lower);
         let (max, exclusive_max) = members(t.upper);
         DoubleTypeJson {
-            min,
-            max,
-            exclusive_min,
-            exclusive_max,
-            infinite: t.infinite,
-            nan: t.nan,
+            min: min.map(BoundJson),
+            max: max.map(BoundJson),
+            exclusive_min: exclusive_min.map(BoundJson),
+            exclusive_max: exclusive_max.map(BoundJson),
             values: t.values.as_deref().map(Cow::Borrowed),
             integers: t.integers,
         }

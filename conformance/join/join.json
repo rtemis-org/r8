@@ -230,8 +230,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "nan": true
+                "kind": "double"
               }
             },
             "description": ""
@@ -1454,7 +1453,7 @@
                   "columns": 4,
                   "path": "rust",
                   "format": 1,
-                  "plan_hash": "sha256:de9e2948603c225dd9c7f184c1fbc1a1407b0e6cbfc84e0d1bb49632a9402991",
+                  "plan_hash": "sha256:70e23c021f32391c025339d6c1f5238309807a061fb5e71fb0d6abacd2476bdf",
                   "n_threads": 1
                 }
               },
@@ -2328,7 +2327,7 @@
                   "columns": 5,
                   "path": "rust",
                   "format": 1,
-                  "plan_hash": "sha256:73fd11eb3944083f78abe3d85109e32e5f4f6c4465dfe3550c3903f4b615be2b",
+                  "plan_hash": "sha256:1d5e208cd32fddb83717688a484c22132ca042ce7f5d844388d1560b6e764b2a",
                   "n_threads": 1
                 }
               },
@@ -2650,7 +2649,7 @@
                   "columns": 5,
                   "path": "rust",
                   "format": 1,
-                  "plan_hash": "sha256:313e3d54f8844f2ef61bca2a540f4e9590dbab3b2ccb2fbaa3541524b18d8d4b",
+                  "plan_hash": "sha256:4b6febb90801c669d3bf87d5a43425506b752a480a18604579f41d5eaf9fdbe3",
                   "n_threads": 1
                 }
               },
@@ -3411,7 +3410,7 @@
               "column": "patient_id",
               "to": "patient_id",
               "change": "merged",
-              "type": "double, NaN, or missing",
+              "type": "double or missing",
               "type_to": "integer or missing"
             },
             {
@@ -3564,7 +3563,7 @@
           ]
         },
         "types": {
-          "patient_id": "double, NaN, or missing",
+          "patient_id": "double or missing",
           "label": "character or missing",
           "label_y": "character or missing"
         },
@@ -4695,7 +4694,7 @@
                   "columns": 6,
                   "path": "rust",
                   "format": 1,
-                  "plan_hash": "sha256:4e8aaf876d1bf73ebd3b830988418749d860688535640532f8a6b2cdf59ebb13",
+                  "plan_hash": "sha256:f9dad88b3a3ac623c04ec23545b54dc510903d56b67ee17e5965ee7c323cb638",
                   "n_threads": 1
                 }
               },

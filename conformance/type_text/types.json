@@ -163,33 +163,32 @@
       "description": "The text is that of the type.",
       "op": "type_text",
       "input": {
-        "text": "double(min = 0.0, exclusive_max = 1.0, nan = true)"
+        "text": "double(min = 0.0, exclusive_max = 1.0)"
       },
       "expect": {
         "type": {
           "kind": "double",
           "min": 0.0,
-          "exclusive_max": 1.0,
-          "nan": true
+          "exclusive_max": 1.0
         },
-        "text": "double(min = 0.0, exclusive_max = 1.0, nan = true)"
+        "text": "double(min = 0.0, exclusive_max = 1.0)"
       }
     },
     {
-      "id": "double-exclusive-infinite",
+      "id": "double-below-infinity",
       "description": "The text is that of the type.",
       "op": "type_text",
       "input": {
-        "text": "double(exclusive_min = 0.0, infinite = true, integers = true)"
+        "text": "double(exclusive_min = 0.0, exclusive_max = Inf, integers = true)"
       },
       "expect": {
         "type": {
           "kind": "double",
           "exclusive_min": 0.0,
-          "infinite": true,
+          "exclusive_max": "Infinity",
           "integers": true
         },
-        "text": "double(exclusive_min = 0.0, infinite = true, integers = true)"
+        "text": "double(exclusive_min = 0.0, exclusive_max = Inf, integers = true)"
       }
     },
     {

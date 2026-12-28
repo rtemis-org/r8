@@ -601,8 +601,8 @@ type_diagnostic_problems <- NULL
 #'   `"value_problems_option"` for options, and `"value_problems_result"` for a
 #'   result.
 #' @param flags Optional character \{"raven", "calc"\}: Where a table's extra
-#'   columns of doubles took a type that refuses non-finite values, which a
-#'   closing admits: `r8to_raven(x, types = )` or `calc(type = )`.
+#'   columns of doubles took a type that refuses `NaN`, which a closing
+#'   admits: `r8to_raven(x, types = )` or `calc(type = )`.
 #' @param column,column_of Optional character: The column that an assignment
 #'   replaces, and the type of its table, whose declared column a closing
 #'   names.

@@ -139,12 +139,11 @@ fn item(t: &FieldType, s: &dyn Syntax) -> String {
 }
 
 /// The notation of the atomic type or the factor type `t`, which admits the
-/// missing value `missing`: the type with its constraints, the other values it
-/// admits, and its clauses. A factor whose levels are `withheld` has their
+/// missing value `missing`: the type with its constraints, the missing value,
+/// and its clauses. A factor whose levels are `withheld` has their
 /// number, `factor of 2 levels`.
 fn atom(t: &FieldType, missing: Option<&str>, withheld: bool) -> String {
     let mut clauses = "";
-    let mut nan = None;
     let mut out = match t {
         FieldType::Logical => "logical".into(),
         FieldType::Integer(i) => {
@@ -154,7 +153,6 @@ fn atom(t: &FieldType, missing: Option<&str>, withheld: bool) -> String {
             integer(i)
         }
         FieldType::Double(d) => {
-            nan = d.nan.then_some("NaN");
             if d.integers {
                 clauses = ", integers admitted";
             }
@@ -194,10 +192,8 @@ fn atom(t: &FieldType, missing: Option<&str>, withheld: bool) -> String {
         // `split_missing()` and `notation()` give an atomic type or a factor.
         _ => return String::new(),
     };
-    match (nan, missing) {
-        (Some(a), Some(b)) => out.push_str(&format!(", {a}, or {b}")),
-        (Some(a), None) | (None, Some(a)) => out.push_str(&format!(" or {a}")),
-        (None, None) => {}
+    if let Some(missing) = missing {
+        out.push_str(&format!(" or {missing}"));
     }
     out.push_str(clauses);
     out
@@ -214,8 +210,8 @@ fn interval(
     upper: Option<(String, bool)>,
     infinite: bool,
 ) -> String {
-    // An end without a bound admits every finite number, and the infinity
-    // when the type admits it.
+    // An end without a bound admits every number of the type, and the infinity
+    // where the type holds it, as a double's does.
     let open = if infinite { ('[', ']') } else { ('(', ')') };
     let (a, a_open) = match lower {
         Some((t, excluded)) => (t, if excluded { '(' } else { '[' }),
@@ -260,11 +256,11 @@ fn integer(t: &IntegerType) -> String {
 fn double(t: &DoubleType) -> String {
     let mut out = String::from("double");
     let bounded = t.lower.is_some() || t.upper.is_some();
-    if bounded || t.infinite {
+    if bounded {
         out.push_str(&interval(
             t.lower.map(|b| (number_text(b.value), b.exclusive)),
             t.upper.map(|b| (number_text(b.value), b.exclusive)),
-            t.infinite,
+            true,
         ));
     }
     if let Some(v) = &t.values {
@@ -355,22 +351,19 @@ mod tests {
                 "double (0, 1]",
             ),
             (
-                json!({"kind": "double", "infinite": true, "nan": true}),
-                "double [-Inf, Inf] or NaN",
+                json!({"kind": "double", "exclusive_min": "-Infinity", "exclusive_max": "Infinity"}),
+                "double (-Inf, Inf)",
+            ),
+            (json!({"kind": "double", "max": "Infinity"}), "double"),
+            (json!({"kind": "double", "min": 0.5}), "double [0.5, Inf]"),
+            (
+                json!({"kind": "double", "min": 0.0, "max": 1.0}),
+                "double [0, 1]",
             ),
             (
-                json!({"kind": "double", "min": 0.5, "infinite": true}),
-                "double [0.5, Inf]",
+                json!({"kind": "double", "values": [1.0, 2.0]}),
+                "double {1, 2}",
             ),
-            (
-                json!({"kind": "double", "min": 0.0, "max": 1.0, "nan": true}),
-                "double [0, 1] or NaN",
-            ),
-            (
-                json!({"kind": "double", "values": [1.0, 2.0], "nan": true}),
-                "double {1, 2} or NaN",
-            ),
-            (json!({"kind": "double", "nan": true}), "double or NaN"),
             (
                 json!({"kind": "character", "values": ["a", "b"]}),
                 "character {\"a\", \"b\"}",
@@ -398,8 +391,8 @@ mod tests {
                 "integer [0, Inf), whole doubles admitted",
             ),
             (
-                json!({"kind": "double", "nan": true, "integers": true}),
-                "double or NaN, integers admitted",
+                json!({"kind": "double", "integers": true}),
+                "double, integers admitted",
             ),
             (json!({"kind": "factor_open"}), "factor of any levels"),
             (
@@ -443,7 +436,7 @@ mod tests {
             ),
             (
                 json!({"kind": "vec", "element": {"kind": "double", "min": 0.0}, "min_length": 1, "unique": true}),
-                "vector of double [0, Inf), length 1 or more, distinct",
+                "vector of double [0, Inf], length 1 or more, distinct",
             ),
             (
                 json!({"kind": "option", "inner": {"kind": "subtype", "of": "ns::R"}}),
@@ -470,11 +463,11 @@ mod tests {
             (json!({"kind": "named", "name": "ns::R"}), "`ns::R`"),
             (
                 json!({"kind": "option", "inner": {"kind": "double", "min": 0.0}}),
-                "double [0, Inf) or missing",
+                "double [0, Inf] or missing",
             ),
             (
-                json!({"kind": "option", "inner": {"kind": "double", "nan": true, "integers": true}}),
-                "double, NaN, or missing, integers admitted",
+                json!({"kind": "option", "inner": {"kind": "double", "integers": true}}),
+                "double or missing, integers admitted",
             ),
             (
                 json!({"kind": "option", "inner": {"kind": "integer", "whole_doubles": true}}),

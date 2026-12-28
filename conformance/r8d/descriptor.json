@@ -276,8 +276,7 @@
               "element": {
                 "kind": "option",
                 "inner": {
-                  "kind": "double",
-                  "infinite": true
+                  "kind": "double"
                 }
               }
             },
@@ -1160,9 +1159,7 @@
           "x": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           },
           "t": {
@@ -1229,9 +1226,7 @@
           "score": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
+              "kind": "double"
             }
           }
         }
@@ -1484,7 +1479,7 @@
       },
       "expect": {
         "type": "files::Visits",
-        "hash": "sha256:4369192806db1356053cdb5cdef2b7093f4c408eaab30361cd0b21407cea326b",
+        "hash": "sha256:ac396626b2ca5eca39821b051ce396a03ef4a08136a08f7264b0673bce233c37",
         "rows": 3,
         "columns": [
           {

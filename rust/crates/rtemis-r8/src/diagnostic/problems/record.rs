@@ -18,7 +18,7 @@ use crate::diagnostic::given::{
 };
 use crate::diagnostic::messages::{FactError, FactProblem, FactSource, named_argument};
 use crate::diagnostic::{Diagnostic, ProblemRow, Received, Suggestion, catalog};
-use crate::ir::{DoubleType, FieldType, TableDef, TypeDef, VariantKind};
+use crate::ir::{FieldType, TableDef, TypeDef, VariantKind};
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::QualifiedName;
 use crate::name_index::NameIndex;
@@ -178,7 +178,7 @@ impl Attempt {
 }
 
 /// The flags that a closing names, where a table's extra columns of doubles
-/// took a type that refuses non-finite values ([`flags_closing()`]).
+/// took a type that refuses `NaN` ([`flags_closing()`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TypesArgument {
     /// The types of a raven's columns, `to_raven(x, types = )`.
@@ -1002,16 +1002,12 @@ fn type_of_values(errors: &[ValueError]) -> Option<FieldType> {
     let ty = match first {
         ColumnKind::Logical => FieldType::Logical,
         ColumnKind::Integer => FieldType::Integer(Default::default()),
-        ColumnKind::Double => FieldType::Double(DoubleType {
-            nan: has("nan_value"),
-            infinite: has("not_finite"),
-            ..Default::default()
-        }),
+        ColumnKind::Double => FieldType::Double(Default::default()),
         ColumnKind::Character => FieldType::Character(Default::default()),
         ColumnKind::Date => FieldType::Date,
         _ => return None,
     };
-    Some(match has("missing_value") {
+    Some(match has("missing_value") || has("nan_value") {
         true => FieldType::Option {
             inner: Box::new(ty),
         },
@@ -1443,8 +1439,8 @@ mod tests {
                 Some("type_integer(na = TRUE)"),
             ),
             (
-                vec![e("not_finite", real, number())],
-                Some("type_double(infinite = TRUE)"),
+                vec![e("above_max", real, Shown::number(f64::INFINITY))],
+                Some("type_double()"),
             ),
             (vec![e("type_mismatch", None, kind("a factor"))], None),
             (vec![below(), e("above_max", real, number())], None),
