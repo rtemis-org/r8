@@ -180,6 +180,122 @@
       }
     },
     {
+      "id": "quoted-strings-of-the-call-are-texts",
+      "description": "With `missing_if_quoted` false, a quoted cell of a column of text is a text for every string of `missing_strings`. A quoted cell of a column of numbers is missing.",
+      "op": "read",
+      "input": {
+        "text": "s,n\na,1\nND,ND\n\"ND\",\"ND\"\n\"N/A\",\"N/A\"\n\"\",4\n"
+      },
+      "options": {
+        "infer_types": "strict",
+        "missing_strings": [
+          "",
+          "ND",
+          "N/A"
+        ],
+        "missing_if_quoted": false
+      },
+      "expect": {
+        "columns": {
+          "s": {
+            "kind": "character",
+            "cells": [
+              "a",
+              null,
+              "ND",
+              "N/A",
+              ""
+            ]
+          },
+          "n": {
+            "kind": "integer",
+            "cells": [
+              1,
+              null,
+              null,
+              null,
+              4
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "quoted-strings-of-the-call-alone-make-a-column-of-text",
+      "description": "With `missing_if_quoted` false, a column whose other cells are missing holds its quoted cells as texts.",
+      "op": "read",
+      "input": {
+        "text": "s,n\n,1\n\"ND\",2\nND,3\n"
+      },
+      "options": {
+        "infer_types": "strict",
+        "missing_strings": [
+          "",
+          "ND"
+        ],
+        "missing_if_quoted": false
+      },
+      "expect": {
+        "columns": {
+          "s": {
+            "kind": "character",
+            "cells": [
+              null,
+              "ND",
+              null
+            ]
+          },
+          "n": {
+            "kind": "integer",
+            "cells": [
+              1,
+              2,
+              3
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "a-string-of-one-column-matches-quoted-cells",
+      "description": "A string of `missing_strings_in` makes a quoted cell of its column missing, also with `missing_if_quoted` false.",
+      "op": "read",
+      "input": {
+        "text": "s,t\n\"ND\",\"ND\"\na,b\n"
+      },
+      "options": {
+        "infer_types": "strict",
+        "missing_strings": [
+          "",
+          "ND"
+        ],
+        "missing_strings_in": {
+          "s": [
+            "ND"
+          ]
+        },
+        "missing_if_quoted": false
+      },
+      "expect": {
+        "columns": {
+          "s": {
+            "kind": "character",
+            "cells": [
+              null,
+              "a"
+            ]
+          },
+          "t": {
+            "kind": "character",
+            "cells": [
+              "ND",
+              "b"
+            ]
+          }
+        }
+      }
+    },
+    {
       "id": "beyond-two-to-the-53",
       "description": "A whole number beyond 2^53 is text by its digits; 2^53 is a double.",
       "op": "read",

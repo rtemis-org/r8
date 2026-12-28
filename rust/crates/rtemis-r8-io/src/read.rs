@@ -92,9 +92,13 @@ pub struct ReadOptions {
     /// Whether the read describes each column in [`ColumnsRead::profiles`].
     pub profile: bool,
     /// Whether a missing code makes a quoted cell missing, as it does an unquoted
-    /// one; where it does not, a quoted `""` or `"NA"` is a text in a column of text
-    /// or of a factor, unless [`ColumnSpec::missing_here`] names it.
+    /// one; where it does not, a quoted cell is a text in a column of text or of a factor,
+    /// unless [`ColumnSpec::missing_here`] names it.
     pub missing_if_quoted: bool,
+    /// Whether the file has nulls of its own, as a Parquet file has: without
+    /// `missing_if_quoted`, `""` and `"NA"` are then texts, and the other missing codes, which
+    /// the call gives, make a cell missing.
+    pub(crate) has_nulls: bool,
 }
 
 impl ReadOptions {
@@ -164,6 +168,7 @@ impl Default for ReadOptions {
             categoricals: Categoricals::default(),
             profile: false,
             missing_if_quoted: true,
+            has_nulls: false,
         }
     }
 }
@@ -287,7 +292,7 @@ pub struct ColumnSpec {
     /// What its cells are.
     pub kind: Kind,
     /// The texts of a missing cell of any column. In a column of text or of a
-    /// factor, a quoted empty cell and a quoted `NA` are texts.
+    /// factor, a quoted cell is a text where [`ReadOptions::missing_if_quoted`] is false.
     pub missing: Vec<String>,
     /// The texts of a missing cell of this column, where it is quoted too.
     pub missing_here: Vec<String>,
@@ -1641,6 +1646,8 @@ struct Reading<'s> {
     limits_read: Limits,
     /// Whether a missing code makes a quoted cell missing ([`ReadOptions::missing_if_quoted`]).
     missing_if_quoted: bool,
+    /// Whether the file has nulls of its own ([`ReadOptions::has_nulls`]).
+    has_nulls: bool,
     cells: ColumnBuilder,
     levels: HashMap<&'s str, i32>,
     /// The length of the longest text of a missing cell.
@@ -1653,8 +1660,8 @@ struct Reading<'s> {
     typed: bool,
     /// Whether a cell was read that is not missing.
     seen: bool,
-    /// Whether a missing cell was a quoted `""` or `"NA"`, which is a text in a
-    /// column of text.
+    /// Whether a missing cell was a quoted one that is a text in a column of text
+    /// ([`Reading::stays_text()`]).
     quoted: bool,
     /// Whether the column is read again as text.
     again: bool,
@@ -1751,6 +1758,7 @@ impl<'s> Reading<'s> {
             clocked: false,
             limits_read: spec.effective_limits(),
             missing_if_quoted: options.missing_if_quoted,
+            has_nulls: options.has_nulls,
             cells: ColumnBuilder::with_rows(&spec.kind, rows)?,
             levels,
             longest_missing: codes().map(String::len).max().unwrap_or(0),
@@ -1839,6 +1847,12 @@ impl<'s> Reading<'s> {
         self.smart = !matches!(self.spec.kind, Kind::Infer | Kind::Text);
     }
 
+    /// Whether the cell `t`, a string of [`ColumnSpec::missing`], is a text in a column of
+    /// text: it is quoted, and [`ReadOptions::missing_if_quoted`] is false.
+    fn stays_text(&self, t: &str, quoted: bool) -> bool {
+        !self.missing_if_quoted && quoted && (!self.has_nulls || t.is_empty() || t == "NA")
+    }
+
     /// The place of the missing code that `t` is, in the order of `missing` and
     /// then `missing_here`.
     fn missing_code(&self, t: &str, quoted: bool) -> Option<usize> {
@@ -1852,8 +1866,7 @@ impl<'s> Reading<'s> {
             self.cells,
             ColumnBuilder::Character(_) | ColumnBuilder::Factor { .. }
         );
-        let says_text = !self.missing_if_quoted && quoted && text && (t.is_empty() || t == "NA");
-        if says_text {
+        if text && self.stays_text(t, quoted) {
             return None;
         }
         self.spec.missing.iter().position(|m| m == t)
@@ -1940,10 +1953,8 @@ impl<'s> Reading<'s> {
     #[inline(always)]
     fn read_text(&mut self, t: &str, quoted: bool, row: u64, limit: usize) -> bool {
         if let Some(code) = self.missing_code(t, quoted) {
-            self.quoted |= !self.missing_if_quoted
-                && quoted
-                && (t.is_empty() || t == "NA")
-                && !self.spec.missing_here.iter().any(|m| m == t);
+            self.quoted |=
+                self.stays_text(t, quoted) && !self.spec.missing_here.iter().any(|m| m == t);
             if !t.is_empty() {
                 self.count_code(code, row);
             }
@@ -2866,8 +2877,8 @@ type Decisions = Vec<Option<(Kind, u64, u64, bool)>>;
 /// The columns that read again as text what they read in the first pass.
 fn mark_again(columns: &mut [Reading<'_>]) {
     for c in columns {
-        // An inferred column whose cells are missing but for a quoted `""` or
-        // `"NA"` is text, which holds those cells as texts.
+        // An inferred column whose cells are missing but for quoted ones is text, which
+        // holds those cells as texts.
         if c.spec.kind == Kind::Infer && !c.seen && c.quoted {
             c.again = true;
         }

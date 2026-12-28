@@ -402,7 +402,7 @@ fn a_missing_cell_and_a_text_are_apart() {
     // A missing code makes a quoted cell missing, as it does an unquoted one.
     let r = read(t, &[Kind::Infer, Kind::Infer]);
     assert_eq!(texts(&r.columns[0]), [None, None, None, None, Some("a")]);
-    // Where it does not, a quoted `""` and `"NA"` are texts of a column of text.
+    // Where it does not, a quoted cell is a text of a column of text.
     let r = read_quoted(t, &[Kind::Infer, Kind::Infer]);
     assert_eq!(
         texts(&r.columns[0]),

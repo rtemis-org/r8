@@ -191,8 +191,9 @@
 #' read it: a quoted `""` is missing under the default codes. A report counts the texts of
 #' missing cells other than the empty one, such as `NA`, among the replaced texts.
 #' `missing_strings = ""` keeps the text `"NA"`. With `missing_if_quoted = FALSE`, a quoted
-#' `""` or `"NA"` is a text in a column of text, unless `missing_strings_in` names it, as
-#' `data.table::fread()` reads it: the files of `write.csv()`, of PostgreSQL, and of
+#' cell of a column of text is a text for every string of `missing_strings`, such as `""`,
+#' `"NA"`, or the `"ND"` of `missing_strings = c("", "ND")`; `missing_strings_in` makes a
+#' quoted cell of its column missing. The files of `write.csv()`, of PostgreSQL, and of
 #' [r8write_table()] quote a text and leave a missing cell unquoted. A string `""` or
 #' `"NA"` of a Parquet file is a text, and the file's nulls are its missing cells.
 #'

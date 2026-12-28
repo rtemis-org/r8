@@ -200,7 +200,8 @@ impl ReadTableOptions {
     }
 
     /// With whether a text of a missing cell makes a quoted cell of a CSV or TSV file
-    /// missing, as it does by default; `false` reads `"NA"` in quotes as a text.
+    /// missing, as it does by default; with `false`, a quoted cell of a column of text is a
+    /// text, unless [`ReadTableOptions::missing_strings_in()`] names it.
     pub fn missing_if_quoted(mut self, missing_if_quoted: bool) -> Self {
         self.missing_if_quoted = Some(missing_if_quoted);
         self
