@@ -316,7 +316,7 @@ fn as_list(l: Literal, ty: Option<&FieldType>) -> Literal {
 }
 
 /// The constant of a cell of the types that a parameter of these functions takes.
-fn literal(cell: &Cell) -> Literal {
+pub(crate) fn literal(cell: &Cell) -> Literal {
     match cell {
         Cell::Logical(x) => Literal::Logical(*x),
         Cell::Integer(x) => Literal::Integer(*x),

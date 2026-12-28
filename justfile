@@ -67,10 +67,16 @@ prune days="2" max_gb="15":
 
 # Cargo installs into ~/.cargo/bin, which stands on PATH where rustup set it up.
 # `just install` in editors/vscode installs the extension, which starts it.
+# R8_BUILD_ID, by which a workflow takes the results of an earlier run, is the
+# commit of a tree without changes, unless the caller states it. A build of
+# another tree has none, and computes the steps of r8's functions in every run.
 # Build the shell and install its program r8 in ~/.cargo/bin
 [working-directory: "rust"]
 install-shell:
-    cargo install --locked --path crates/rtemis-r8-shell
+    if [ -z "${R8_BUILD_ID:-}" ] && [ -z "$(git status --porcelain)" ]; then \
+        R8_BUILD_ID="$(git rev-parse --short=12 HEAD)"; \
+    fi; \
+    R8_BUILD_ID="${R8_BUILD_ID:-}" cargo install --locked --path crates/rtemis-r8-shell
 
 # Format the workspace crates
 [working-directory: "rust"]

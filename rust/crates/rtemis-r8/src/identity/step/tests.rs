@@ -1,8 +1,8 @@
 use super::*;
 use crate::file_value::{DirectoryEntry, FileContents};
 use crate::ir::build::file;
-use crate::ir::{FieldType, Output};
-use crate::name::Name;
+use crate::ir::{FieldType, Literal, Output};
+use crate::name::{Name, QualifiedName};
 
 fn digest(of: &str) -> Digest {
     Digest::of(of.as_bytes())
@@ -252,4 +252,68 @@ fn the_hash_of_the_programs_reads_their_files_and_the_library_paths() {
     assert_ne!(own, programs_hash(&[b, a], &paths));
     assert_ne!(own, programs_hash(&[a], &paths));
     assert_ne!(own, programs_hash(&[a, b], &paths[..1]));
+}
+
+/// The bytes are the form that the module states, written here by hand.
+#[test]
+fn the_preimage_of_a_function_is_the_stated_form() {
+    let count = |n: u64| n.to_le_bytes().to_vec();
+    let text = |s: &str| [count(s.len() as u64), s.as_bytes().to_vec()].concat();
+    let constant = Constant::Value {
+        ty: FieldType::Logical,
+        value: Literal::Logical(true),
+    };
+    let value = Literal::Character(",".into());
+    let mut arguments = vec![
+        ("x", FunctionArgument::Made(digest("labs"))),
+        (
+            "file",
+            FunctionArgument::File {
+                name: "a.csv",
+                digest: digest("cells"),
+                descriptor: Some(digest("types")),
+            },
+        ),
+        ("delimiter", FunctionArgument::Value(&value)),
+        ("header", FunctionArgument::Constant(&constant)),
+    ];
+    let function = QualifiedName::parse("R8::read_table").unwrap();
+    let settings = pairs(&[("system", "macos aarch64"), ("math_library", "platform")]);
+    let preimage = |arguments: &[(&str, FunctionArgument<'_>)]| {
+        function_key_preimage(&FunctionParts {
+            build: "1.0.0",
+            function: &function,
+            settings: &settings,
+            arguments,
+        })
+    };
+    let expected = [
+        b"R8SF".to_vec(),
+        text("1.0.0"),
+        text("R8::read_table"),
+        count(2),
+        text("math_library"),
+        text("platform"),
+        text("system"),
+        text("macos aarch64"),
+        count(4),
+        text("delimiter"),
+        vec![1, 4],
+        text(","),
+        text("file"),
+        vec![2],
+        text("a.csv"),
+        digest("cells").0.to_vec(),
+        vec![1],
+        digest("types").0.to_vec(),
+        text("header"),
+        // A constant that is a value, of the type of a logical, and the logical.
+        vec![0, 0, 1, 1, 1],
+        text("x"),
+        vec![3],
+        digest("labs").0.to_vec(),
+    ];
+    assert_eq!(preimage(&arguments), expected.concat());
+    arguments.reverse();
+    assert_eq!(preimage(&arguments), expected.concat());
 }

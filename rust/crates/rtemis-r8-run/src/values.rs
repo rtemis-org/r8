@@ -42,6 +42,9 @@ pub(crate) struct Held {
     pub ty: Option<FieldType>,
     /// Whether it is that of a `sensitive` field.
     pub sensitive: bool,
+    /// The key of the step that makes it, for the table of a step that has one: also before the
+    /// step is computed, and for a sensitive table, since the key reads no cell.
+    pub origin: Option<Digest>,
 }
 
 /// Why a condition does not decide.
@@ -133,6 +136,15 @@ impl Held {
             given: Given::Absent,
             ty: ty.map(|t| with_na(t, true)),
             sensitive: false,
+            origin: None,
+        }
+    }
+
+    /// The table that the step of the key `origin` makes later.
+    pub fn table(origin: Option<Digest>) -> Held {
+        Held {
+            origin,
+            ..Held::undecided()
         }
     }
 
@@ -142,6 +154,7 @@ impl Held {
             given: Given::Later,
             ty: None,
             sensitive: false,
+            origin: None,
         }
     }
 
@@ -160,6 +173,7 @@ impl Held {
             given,
             ty,
             sensitive: false,
+            origin: None,
         }
     }
 
@@ -184,6 +198,7 @@ impl Held {
             Given::Later => {
                 return Held {
                     ty: None,
+                    origin: None,
                     ..self.clone()
                 };
             }
@@ -197,6 +212,7 @@ impl Held {
             given,
             ty,
             sensitive: sensitive || self.sensitive,
+            origin: None,
         }
     }
 }
@@ -426,6 +442,7 @@ pub fn format_step(
                 given,
                 ty: None,
                 sensitive: false,
+                origin: None,
             },
         );
     }

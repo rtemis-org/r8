@@ -100,6 +100,8 @@ impl Folder {
             environment: own.map(|(n, x)| (n.into(), x.into())).collect(),
             docs: self.docs.clone(),
             rerun_all: false,
+            build: None,
+            hash_tables: false,
             zone: None,
         }
     }

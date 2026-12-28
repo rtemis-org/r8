@@ -85,6 +85,8 @@ impl Session {
             docs: Arc::clone(&self.declarations),
             zone: user_zone(),
             rerun_all: self.programs.options.rerun_all || self.is_rerun,
+            build: rtemis_r8_run::build_id(),
+            hash_tables: false,
         };
         let prepared = prepare(call, &mut **hashes, report);
         drop(line);
@@ -458,6 +460,8 @@ mod tests {
             docs: Arc::clone(&session.declarations),
             zone: None,
             rerun_all: false,
+            build: Some("1.0.0"),
+            hash_tables: true,
         };
         let mut hashes = SessionHashes::default();
         let prepared = prepare(call, &mut hashes, &mut |_| {})?;
@@ -585,6 +589,54 @@ mod tests {
         let input = |i: usize| (&*steps[i].inputs[0].name, &steps[i].inputs[0].value);
         assert!(matches!(input(0), ("a", RecordedValue::File { .. })));
         assert_eq!(input(3), ("open", &withheld));
+    }
+
+    /// The record of a step holds the key that its table has as its origin, that of a sensitive
+    /// table included, and the content hash of a table that is not sensitive where the call
+    /// asks for it.
+    #[test]
+    fn a_record_holds_the_key_and_the_hash_of_a_table() {
+        let place = Folder::new("workflow-keys");
+        let text = format!(
+            "workflow marked(a: File) -> File {{\n\
+             labs = read_table(a)\n\
+             high = filter(labs, crp > 5)\n\
+             own = set(labs, sensitive = {{id: true}})\n\
+             open = drop(own, id)\n\
+             {LAST}\n}}\nx = marked(@a)"
+        );
+        let (session, _, end) = ran_in(&place, "id,crp\n1,4\n2,12\n", &text);
+        end.unwrap_or_else(|f| panic!("{:?}", f.error));
+        let steps = &record(&place, "marked").steps;
+        assert!(steps[..4].iter().all(|s| s.key.is_none()));
+
+        let mut def = (session.workflow("marked").expect("declared").held.def()).clone();
+        def.steps.pop();
+        def.return_type = None;
+        let Some(Value::File(a)) = session.get("x") else {
+            panic!("a file")
+        };
+        let run = || {
+            let arguments = vec![Cell::File(a.clone())];
+            let end = ran_as(&session, &place, &def, arguments).expect("a plan");
+            assert!(end.result.is_ok());
+            end.record
+        };
+        let record = run();
+        let names: Vec<_> = record.settings.0.iter().map(|(n, _)| &**n).collect();
+        assert_eq!(names, ["math_library", "system"]);
+        let of = |record: &WorkflowRun| -> Vec<_> {
+            let steps = record.steps.iter();
+            steps
+                .map(|s| (s.key.clone(), s.results[0].hash.clone()))
+                .collect()
+        };
+        let own = of(&record);
+        assert!(own.iter().all(|(key, _)| key.is_some()));
+        let is_hashed: Vec<_> = own.iter().map(|(_, hash)| hash.is_some()).collect();
+        assert_eq!(is_hashed, [true, true, false, false]);
+        assert_ne!(own[0], own[1]);
+        assert_eq!(of(&run()), own);
     }
 
     /// The refusal of a function ends the run with the function's own words and the step. A

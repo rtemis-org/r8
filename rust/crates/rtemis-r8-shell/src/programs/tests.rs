@@ -195,6 +195,8 @@ fn the_consent_of_a_run_states_what_gave_it() {
             environment: std::env::vars_os().collect(),
             docs: session.declarations.clone(),
             rerun_all: false,
+            build: None,
+            hash_tables: false,
             zone: None,
         };
         let mut hashes = rtemis_r8_io::SessionHashes::default();

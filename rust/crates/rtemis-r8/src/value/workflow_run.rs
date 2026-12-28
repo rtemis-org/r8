@@ -772,7 +772,8 @@ structure! {
         folder: Option<String>,
         /// The state of the step.
         status: StepStatus,
-        /// The key by which a later run finds the results.
+        /// The key by which a later run finds the results, which a table has as its origin;
+        /// absent where the step reads a sensitive value.
         key: Option<String>,
         /// The name of the run whose results the step took.
         reused_from: Option<String>,
@@ -865,6 +866,8 @@ structure! {
         status: RunStatus,
         /// The version of R8.
         r8_version: String,
+        /// The settings of R8 that can change a result, by name.
+        settings: ByName<String>,
         /// When the run started.
         started: Moment,
         /// When the run ended.

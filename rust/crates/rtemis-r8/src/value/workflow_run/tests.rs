@@ -179,6 +179,7 @@ fn a_run(status: RunStatus, steps: Vec<StepRecord>) -> WorkflowRun {
         name: "20261228-101500-align-7f3a".into(),
         status,
         r8_version: "0.1.0".into(),
+        settings: ByName(vec![("math_library".into(), "portable".into())]),
         started: Moment(1_798_452_900_000_000),
         ended: None,
         workflow: "rna::align".into(),
