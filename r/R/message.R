@@ -7,7 +7,7 @@
 #'
 #' Writes a line of the progress of a function of R8, or of a package built on
 #' R8: `x` is a record of a progress line, as a function of R8 gives it, such
-#' as the `message` of [.descriptor_value()], or a text of the caller's own.
+#' as the message of a read, or a text of the caller's own.
 #' The line goes to the function `message(event)` of the progress hook
 #' `r8.progress` where it has one, and otherwise to [message()] as the line
 #' `<timestamp> <text> [<caller>]`, so that every message of R8 reaches one

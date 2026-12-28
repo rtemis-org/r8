@@ -9,6 +9,8 @@
 //! a workflow gives the same result in every session.
 
 mod call;
+#[cfg(all(unix, feature = "program"))]
+mod run;
 
 use std::cell::OnceCell;
 use std::path::Path;
@@ -54,6 +56,19 @@ const STEP_FUNCTIONS: [&str; 5] = [
     "question",
     "system",
 ];
+
+/// Whether `function` is `program()` or a function of its arguments.
+pub(crate) fn is_of_program(function: &str) -> bool {
+    matches!(function, "program" | "output_file" | "output_directory")
+}
+
+/// Whether the place `at` stands in the body of a workflow of `text`, whose statement cannot be
+/// read: after a line that begins one, and before a line that ends it.
+pub(crate) fn is_in_workflow(text: &str, at: SourceSpan) -> bool {
+    let mut lines = text[..at.start as usize].lines().rev();
+    let edge = lines.find(|l| l.starts_with("workflow ") || l.starts_with('}'));
+    edge.is_some_and(|l| l.starts_with('w'))
+}
 
 /// What the help of a workflow says of it, after its name.
 pub(crate) const WORKFLOW: &str = "a workflow of this session";

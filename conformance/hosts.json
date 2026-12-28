@@ -143,6 +143,7 @@
       "description": "The R package R8.",
       "without": {
         "array": "R calculates over its own vectors, and R8 has no function in R that takes an expression over arrays",
+        "descriptor_read": "R reads the descriptor of a file alone, and a case holds a descriptor and cells in memory; the tests of `r8read_table()` hold the refusals of the cases",
         "map_columns": "`r8map()` takes a typed function, and no expression"
       },
       "may_skip": [],
@@ -157,7 +158,6 @@
             "document_read",
             "r8d_read",
             "descriptor_write",
-            "descriptor_read",
             "join",
             "unpivot",
             "pivot",
@@ -199,7 +199,8 @@
     "python": {
       "description": "The Python binding, a probe without a public interface.",
       "without": {
-        "array": "the binding has no function that takes an expression over arrays"
+        "array": "the binding has no function that takes an expression over arrays",
+        "descriptor_read": "the binding reads no file of a table by its descriptor"
       },
       "may_skip": [
         "sub_microsecond",

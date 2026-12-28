@@ -200,4 +200,8 @@ impl Sink for Outputs<'_> {
     fn message(&mut self, message: &Diagnostic, _: SourceSpan) {
         self.stream("stderr", &message_text(message));
     }
+
+    fn is_interrupted(&mut self) -> bool {
+        interrupt::is_asked()
+    }
 }

@@ -356,8 +356,11 @@ impl Server {
         const HELP: &str = "r8/help";
         // A request of r8's own: what the text of `textDocument` gives in the place of the open
         // document, which stays as it is. It takes the parameters of the notification that opens
-        // a document.
+        // a document. With `values`, an array of texts, the answer hides the values of the text,
+        // and `values` are those that the marks before stand for.
         const CHECK: &str = "r8/check";
+        // A request of r8's own: `text` with the `values` in the place of their marks.
+        const RESTORE: &str = "r8/restore";
         let id = r.id.clone();
         let open = |d: TextDocumentIdentifier| self.documents.get(&d.uri);
         let answer = match r.method.as_str() {
@@ -452,18 +455,29 @@ impl Server {
                 let help = help.map(|h| json!({"name": h.function, "html": help::page(&h)}));
                 return Response::new_ok(id, help);
             }
-            CHECK => r
-                .extract(CHECK)
-                .map(|(id, p): (_, DidOpenTextDocumentParams)| {
-                    let d = p.text_document;
-                    let session = || self.session_of(&d.uri);
-                    let mut document = Document::new(d.text, d.version, session());
-                    // The first pass has a browser read the files that the text names.
-                    if self.reads.is_some() {
-                        document.follow(session());
-                    }
-                    Response::new_ok(id, check::check(&document))
-                }),
+            RESTORE => {
+                let text = r.params["text"].as_str().unwrap_or_default();
+                let values = check::texts(&r.params["values"]);
+                return Response::new_ok(id, check::restored(text, &values));
+            }
+            CHECK => {
+                let values = r.params.get("values").map(check::texts);
+                r.extract(CHECK)
+                    .map(|(id, p): (_, DidOpenTextDocumentParams)| {
+                        let d = p.text_document;
+                        let session = || self.session_of(&d.uri);
+                        let mut document = Document::new(d.text, d.version, session());
+                        // The first pass has a browser read the files that the text names.
+                        if self.reads.is_some() {
+                            document.follow(session());
+                        }
+                        let answer = match values {
+                            Some(values) => check::check_hidden(&document, &session(), values),
+                            None => check::check(&document),
+                        };
+                        Response::new_ok(id, answer)
+                    })
+            }
             other => {
                 let told = format!("r8 answers no request `{other}`.");
                 return refused(id, ErrorCode::MethodNotFound, told);

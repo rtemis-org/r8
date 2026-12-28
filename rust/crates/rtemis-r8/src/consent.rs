@@ -344,6 +344,22 @@ pub fn reuse_text(s: &dyn Syntax) -> String {
 /// What stands after [`ConsentRequest::text()`], before the user's answer.
 pub const QUESTION: &str = "Start them? `yes` or `no`: ";
 
+/// `workflow -> error`: the user answered `no` to the question about the programs of `workflow`.
+pub fn programs_declined(workflow: &QualifiedName, s: &dyn Syntax) -> Diagnostic {
+    let name = s.name(workflow.name.as_str());
+    let text = format!("You answered no, so r8 did not start the programs that {name} runs.");
+    let mut error = Diagnostic::new(
+        "programs_not_allowed",
+        Kind::Operation,
+        Severity::Error,
+        text,
+    );
+    error.suggestions = vec![Suggestion::words(format!(
+        "to run {name}, call it again and answer yes"
+    ))];
+    error
+}
+
 /// `why -> message`: that an answer was not kept, so that a later run asks again. The programs
 /// start all the same.
 pub fn answer_not_kept(why: &str) -> Diagnostic {
@@ -400,7 +416,7 @@ fn lines(calls: &[NotAllowed], s: &dyn Syntax) -> String {
 }
 
 /// `seconds -> text`: the time that a step took: `45 s`, `12 min`, `2 h 5 min`.
-fn time_taken(seconds: f64) -> String {
+pub(crate) fn time_taken(seconds: f64) -> String {
     if seconds < 60.0 {
         return crate::message::duration(seconds);
     }

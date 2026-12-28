@@ -468,36 +468,6 @@ argument_rules <- function(fun, values) {
 } # /R8::.fail
 
 
-# %% .raise_record ----
-#' Raise the condition of a record of R8
-#'
-#' For packages of R8's runtime that raise a record that one of R8's functions
-#' gives, such as the message `descriptor_large` of [.descriptor()]: raises
-#' `record` with the classes of its code and kind, the call and the function of
-#' the user's call. A record of the severity `info` is signaled to every handler
-#' and printed at the first call of its function and code in the top-level
-#' command, as R8's own messages are, and counted at the others.
-#'
-#' @param record List: The record, as R8's function gives it.
-#'
-#' @return `NULL`, invisibly, for a warning and a message; an error does not
-#'   return.
-#'
-#' @examples
-#' labels <- sprintf("level-%06d", seq_len(90000L))
-#' x <- R8::r8to_raven(
-#'   data.frame(label = factor(labels, levels = labels)),
-#'   types = list(label = type_factor_open())
-#' )
-#' d <- .descriptor(x, "x.parquet", key = TRUE)
-#' .raise_record(d[["message"]])
-#'
-#' @keywords internal
-#' @export
-.raise_record <- function(record) {
-  r8_raise(record)
-} # /R8::.raise_record
-
 # %% r8diagnostic ----
 #' The record of an R8 error or warning
 #'

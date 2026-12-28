@@ -1,4 +1,4 @@
-//! The read of a file as a value of R: `rtemis_r8_io::ReadCall` reads, checks, and makes the
+//! The reads of a file as a value of R and for its report: `rtemis_r8_io::ReadCall` reads, checks, and makes the
 //! table, and this module gives it R's arguments and R the value, whose columns it frees one
 //! by one as their vectors are made.
 
@@ -20,7 +20,7 @@ use rtemis_r8_io::{
     Categoricals, ColumnSpec, Encoding, Kind, ReadCall, ReadMessage, ReadTableOptions,
 };
 
-use super::read::{OfRows, admitted, condition_of, read_to_list, settings_of};
+use super::read::{admitted, condition_of, read_to_list, settings_of};
 use super::records::{argument_record, record_refusal};
 use super::vectors::{factors, named_elements, non_na_strings, scalar, strings, vector};
 use crate::declare::registry;
@@ -258,8 +258,7 @@ fn read_table_value(
             let read = match reports {
                 true => {
                     let (header, specs, columns, form) = read.into_read();
-                    let of = (label, OfRows::Every, form);
-                    read_to_list(&header, &specs, columns, true, None, of)?
+                    read_to_list(&header, &specs, columns, true, None, form)?
                 }
                 false => ().into(),
             };
@@ -279,7 +278,53 @@ fn read_table_value(
     })
 }
 
+/// Reads a CSV, TSV, or Parquet file for its report, with the cells that do not read as
+/// missing cells.
+///
+/// @param path,label,type,given,filter,memory_limit As `read_table_value()` takes them.
+/// @param limit Integer: The cells that do not read that each column lists.
+/// @return List: What was read, with `memory`, the record of the message `memory_share`, or
+///   `NULL`; or `refused` and `record`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn read_table_cells(
+    path: &str,
+    label: &str,
+    r#type: Robj,
+    given: List,
+    filter: Robj,
+    limit: i32,
+    memory_limit: Robj,
+) -> Result<Robj> {
+    interruptible_if(true, move || {
+        let s = refusal_syntax();
+        let ty = or_refused!(type_of(&r#type));
+        let filter = or_refused!(condition_of(&filter));
+        let options = or_refused!(options_of(&given, ty.as_ref(), filter));
+        let options = options.report(usize::try_from(limit).unwrap_or(0));
+        let call = ReadCall {
+            function: "R8::check_file",
+            path: Path::new(path),
+            label,
+            ty: ty.as_ref(),
+            options: &options,
+        };
+        let mut read = match call.cells(&settings_of(&memory_limit)) {
+            Ok(read) => read,
+            Err(e) => return refusal_of(&e, ty.as_ref()),
+        };
+        if let Err(r) = read.admit(Layout::R) {
+            return Ok(record_refusal("memory", &r.diagnostic(&s)));
+        }
+        let share = read.memory_share().map(|m| record_r(&m.record(&s)));
+        let (header, specs, columns, form) = read.into_read();
+        read_to_list(&header, &specs, columns, true, share, form)
+    })
+}
+
 extendr_module! {
     mod read_value;
+    fn read_table_cells;
     fn read_table_value;
 }

@@ -18,6 +18,8 @@
 //! run's record that the system states, and [`process_state()`] whether the process of a
 //! record still runs.
 //!
+//! [`user_zone()`] gives the zone in which the name of a run's folder states its start.
+//!
 //! [`ConsentStore`] keeps the programs that the user has allowed at each place.
 //!
 //! The crate starts processes, makes those folders, keeps those answers, and decides nothing
@@ -48,6 +50,7 @@ mod system;
 mod values;
 #[cfg(unix)]
 mod workflow;
+mod zone;
 
 pub use consent::ConsentStore;
 pub use environment::{Environment, UnsetVariable, is_language, is_library_path};
@@ -68,3 +71,4 @@ pub use step::StepFailure;
 pub use values::ConditionFault;
 #[cfg(unix)]
 pub use workflow::{Event, Run, RunEnd, RunError, RunValue, StartFault, StartRefused, run_to_end};
+pub use zone::user_zone;

@@ -246,6 +246,20 @@ impl Session {
         matching.into_iter().map(completion).collect()
     }
 
+    /// The texts in quotes that r8 knows at the byte `start` of `text`: words that it takes there,
+    /// such as `"left"`, and the names of the columns of the table there. The words that the type
+    /// of a workflow's parameter lists are the user's own, and none of r8's.
+    pub(crate) fn words_at(&self, text: &str, start: usize) -> Vec<String> {
+        let of_workflow = |f: &str| self.workflow(f).is_some() || self.get(f).is_some();
+        let call = self.open_call(&text[..start]);
+        if call.is_none_or(|c| of_workflow(&c.0)) {
+            return Vec::new();
+        }
+        let found = self.found(&text[..start + 1], start, true);
+        let words = found.into_iter().flatten().map(|(word, _)| word);
+        words.filter(|w| w.starts_with('"')).collect()
+    }
+
     /// What can stand in `text` at the byte `start`, where a word begins, or a
     /// string where `in_string`.
     fn found(&self, text: &str, start: usize, in_string: bool) -> Option<Found> {

@@ -27,7 +27,7 @@ marks.}
 \description{
 Writes a line of the progress of a function of R8, or of a package built on
 R8: \code{x} is a record of a progress line, as a function of R8 gives it, such
-as the \code{message} of \code{\link[=.descriptor_value]{.descriptor_value()}}, or a text of the caller's own.
+as the message of a read, or a text of the caller's own.
 The line goes to the function \code{message(event)} of the progress hook
 \code{r8.progress} where it has one, and otherwise to \code{\link[=message]{message()}} as the line
 \verb{<timestamp> <text> [<caller>]}, so that every message of R8 reaches one

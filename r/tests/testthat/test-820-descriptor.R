@@ -171,8 +171,66 @@ test_that("cells other than those that the descriptor describes are refused, by 
   edit(sub(",x,lo,", ",w,lo,", lines, fixed = TRUE))
   e <- refused(r8read_table(f), "descriptor_cells")
   expect_match(conditionMessage(e), "in the column `fct`", fixed = TRUE)
+  # Each column whose cells differ is named, a date-time among them.
+  edit(sub("^1,1.5,", "2,2.5,", lines))
+  e <- refused(r8read_table(f), "descriptor_cells")
+  expect_match(
+    conditionMessage(e),
+    "the columns `int` and `dbl`",
+    fixed = TRUE
+  )
+  edit(sub("10:00:00", "10:00:01", lines, fixed = TRUE))
+  e <- refused(r8read_table(f), "descriptor_cells")
+  expect_match(conditionMessage(e), "in the column `utc`", fixed = TRUE)
+  # An open factor's label that the descriptor lacks, and another of its levels.
+  for (label in c("chr9", "chrX")) {
+    edit(sub("chr2", label, lines, fixed = TRUE))
+    e <- refused(r8read_table(f), "descriptor_cells")
+    expect_match(conditionMessage(e), "in the column `open`", fixed = TRUE)
+  }
+  # The columns in another order, one of them missing, and one more.
+  edit(sub("^([^,]*),([^,]*),", "\\2,\\1,", lines))
+  refused(r8read_table(f), "descriptor_columns")
+  edit(sub("^[^,]*,", "", lines))
+  refused(r8read_table(f), "descriptor_columns")
+  edit(paste0(lines, c(",more", rep(",1", length(lines) - 1L))))
+  refused(r8read_table(f), "descriptor_columns")
   edit(lines)
   expect_identical(r8read_table(f, verbosity = 0L), x)
+})
+
+# The cells of these cases are read by the crate's runner alone, since R reads the
+# descriptor of a file.
+test_that("a file beside a damaged descriptor of the corpus is refused with the code of its case", {
+  dir <- corpus_dir("r8d")
+  skip_if(is.null(dir), "the conformance corpus is not in a source package")
+  f <- tempfile(fileext = ".csv")
+  beside <- paste0(f, ".r8h")
+  on.exit(unlink(c(f, beside)), add = TRUE)
+  writeLines(c("id", "1"), f)
+  of_cells <- c("descriptor_rows", "descriptor_columns", "descriptor_cells")
+  n <- 0L
+  for (case in corpus_suites(dir)[["descriptor.json"]][["cases"]]) {
+    code <- case[["expect"]][["refused"]]
+    if (
+      !identical(case[["op"]], "descriptor_read") ||
+        is.null(code) ||
+        code %in% of_cells
+    ) {
+      next
+    }
+    writeBin(corpus_bytes(case[["input"]][["bytes"]]), beside)
+    e <- refused(r8read_table(f), code)
+    expect_s3_class(e, "r8_file_error")
+    expect_match(
+      conditionMessage(e),
+      paste0("`", basename(beside), "`"),
+      fixed = TRUE,
+      info = case[["id"]]
+    )
+    n <- n + 1L
+  }
+  expect_gte(n, 14L)
 })
 
 test_that("a read by a descriptor refuses each option of a read of the cells, and another type", {

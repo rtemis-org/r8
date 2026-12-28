@@ -438,6 +438,10 @@ impl Sink for Told<'_> {
         self.terminal.progress(line);
     }
 
+    fn is_interrupted(&mut self) -> bool {
+        self.terminal.is_interrupted()
+    }
+
     fn ask(&mut self, text: &str) -> Option<bool> {
         self.terminal.ask(text)
     }
@@ -478,6 +482,10 @@ impl Sink for Ran<'_> {
 
     fn progress(&mut self, line: &str) {
         self.terminal.progress(line);
+    }
+
+    fn is_interrupted(&mut self) -> bool {
+        self.terminal.is_interrupted()
     }
 
     fn ask(&mut self, text: &str) -> Option<bool> {

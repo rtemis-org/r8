@@ -350,6 +350,43 @@ fn a_signal_ends_a_script_and_leaves_no_unfinished_file() {
     std::fs::remove_dir_all(&dir).expect("the directory");
 }
 
+/// Ctrl-C ends the program that a workflow runs, and with it the script, by the signal's status.
+#[cfg(unix)]
+#[test]
+fn a_signal_ends_the_program_of_a_workflow() {
+    let directory = std::env::temp_dir().join(format!("r8-stopped-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let script = r#"workflow slow() -> File {
+  program("sh", ["-c", "echo started > ../../../started; exec sleep 60"], stdout = output_file("s"))
+}
+slow()
+"#;
+    std::fs::write(directory.join("s.r8"), script).expect("a script");
+    let child = Command::new(env!("CARGO_BIN_EXE_r8"))
+        .args(["--allow-programs", "s.r8"])
+        .current_dir(&directory)
+        .env("R8_DATA_DIR", directory.join("data"))
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the binary");
+    let start = std::time::Instant::now();
+    // The program runs in `r8_runs/<run>/<step>/work`.
+    let started = directory.join("r8_runs").join("started");
+    while !started.exists() && start.elapsed().as_secs() < 20 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let kill = Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status();
+    assert!(kill.expect("kill").success());
+    let ended = child.wait_with_output().expect("an end");
+    let told = text(&ended.stderr);
+    assert!(told.contains("[step_stopped]"), "{told}");
+    assert_eq!(ended.status.code(), Some(130));
+    assert!(start.elapsed().as_secs() < 50, "{told}");
+    std::fs::remove_dir_all(&directory).expect("the directory");
+}
+
 /// The language server frames each message by its length, and writes nothing else.
 #[test]
 fn the_language_server_speaks_over_its_streams() {

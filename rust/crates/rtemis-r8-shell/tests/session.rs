@@ -290,6 +290,10 @@ fn a_refused_calculation_says_what_to_write() {
             "`cutoff / 0` must have a finite result, and a division by zero has none. [expression_no_value]",
         ),
         (
+            "parse_date(\"May\")",
+            "must have a text that is a date as `date_format` states it, or as 2026-01-31",
+        ),
+        (
             "1e308 * 10",
             "must have a finite result, not an infinite one.",
         ),

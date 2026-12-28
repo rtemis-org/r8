@@ -264,6 +264,10 @@ impl Sink for Terminal {
         self.shown = new;
         let _ = io::stderr().write_all(text.as_bytes());
     }
+
+    fn is_interrupted(&mut self) -> bool {
+        interrupt::is_asked()
+    }
 }
 
 fn main() -> ExitCode {
@@ -399,9 +403,9 @@ fn main() -> ExitCode {
     }
     // A signal ends the statement that runs, which removes its unfinished file.
     listen(&[SIGINT, SIGTERM]);
-    status(guarded(|| {
+    status(interrupt::by_signal(guarded(|| {
         run(&mut session, text, &mut Terminal::default()).is_ok()
-    }))
+    })))
 }
 
 /// What the options before a command or a file state.
