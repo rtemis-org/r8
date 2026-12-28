@@ -25,7 +25,7 @@ const fn syntax(form: &'static str, means: &'static str, example: &'static str) 
 }
 
 /// The forms, in the order in which a session meets them.
-pub(crate) const FORMS: [Syntax; 9] = [
+pub(crate) const FORMS: [Syntax; 10] = [
     syntax(
         "high = ...",
         "gives a value the name `high`, for the statements after it",
@@ -35,6 +35,11 @@ pub(crate) const FORMS: [Syntax; 9] = [
         "labs |> sort(crp)",
         "gives `labs` to `sort()`, as `sort(labs, crp)` does; steps follow one another",
         "labs |> filter(crp > 10) |> sort(crp)",
+    ),
+    syntax(
+        "crp |> log()",
+        "one value and one call, also in a calculation, here `log(crp) > 1`; an operation before `|>` takes parentheses",
+        "labs |> filter(crp |> log() > 1)",
     ),
     syntax(
         "[id, crp]",

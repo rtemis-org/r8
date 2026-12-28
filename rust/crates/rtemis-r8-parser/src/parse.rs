@@ -36,7 +36,7 @@ const EACH_KEYS: &[&str] = &[
 /// refusal.
 pub fn parse(text: &str) -> Result<ParsedExpr, ParseError> {
     let mut p = Tokens::new(text, Mode::Expression)?;
-    let expr = p.expression()?;
+    let expr = p.piped_expression()?;
     let (tok, at) = p.peek();
     if *tok != Token::End {
         return Err(unexpected(at, Expected::OperatorOrEnd, tok));
@@ -86,6 +86,19 @@ pub struct Tokens {
     recursion: u32,
     /// The parameters of the closures around the position, the nearest last.
     parameters: Vec<String>,
+    around: Around,
+}
+
+/// The expression around the position up to its bracket, its comma, or its end, which
+/// decides what `|>` takes: one value, and no operation.
+#[derive(Debug, Clone, Copy)]
+struct Around {
+    /// Its first token.
+    start: SourceSpan,
+    /// Whether an operator, a sign and `!` included, stands before the position.
+    has_operator: bool,
+    /// Whether the expression ends before a `|>`, which the grammar around it reads.
+    ends_at_pipe: bool,
 }
 
 impl Tokens {
@@ -97,17 +110,52 @@ impl Tokens {
             pos: 0,
             recursion: 0,
             parameters: Vec::new(),
+            around: Around {
+                start: SourceSpan { start: 0, end: 0 },
+                has_operator: false,
+                ends_at_pipe: false,
+            },
         })
     }
 
+    /// [`Tokens::piped_expression()`] up to a `|>` outside its brackets, which the grammar
+    /// around it reads. An operation before that `|>` is refused.
+    pub fn expression(&mut self) -> Result<ParsedExpr, ParseError> {
+        self.outermost(true)
+    }
+
     /// The expression at the position, which moves past it to the first token
-    /// that continues no expression, or its first refusal. The end of one line
+    /// that continues no expression, or its first refusal. `x |> f(1)` is the tree of
+    /// `f(x, 1)`: one value stands before `|>`, and the operators after the call take its
+    /// result, so that `x |> f(1) + 2` is `f(x, 1) + 2`. The end of one line
     /// stands before an operand, so that an operator at the end of a line takes
     /// its right operand from the next one; an empty line does not.
-    pub fn expression(&mut self) -> Result<ParsedExpr, ParseError> {
+    pub fn piped_expression(&mut self) -> Result<ParsedExpr, ParseError> {
+        self.outermost(false)
+    }
+
+    fn outermost(&mut self, ends_at_pipe: bool) -> Result<ParsedExpr, ParseError> {
         self.recursion = 0;
         self.parameters.clear();
-        self.full().map(|built| built.0)
+        self.within(ends_at_pipe, Tokens::full_at)
+            .map(|built| built.0)
+    }
+
+    /// What `read` reads at the position as an expression of its own.
+    fn within(
+        &mut self,
+        ends_at_pipe: bool,
+        read: impl Fn(&mut Tokens) -> Parse<Built>,
+    ) -> Parse<Built> {
+        let own = Around {
+            start: self.peek().1,
+            has_operator: false,
+            ends_at_pipe,
+        };
+        let around = std::mem::replace(&mut self.around, own);
+        let built = read(self);
+        self.around = around;
+        built
     }
 
     /// The token at the position and its place; [`Token::End`] at the end of
@@ -199,6 +247,10 @@ impl Tokens {
     /// An expression where an `if` stands bare: the whole text, an argument,
     /// an item, a branch's value, or the inside of parentheses.
     fn full(&mut self) -> Parse<Built> {
+        self.within(false, Tokens::full_at)
+    }
+
+    fn full_at(&mut self) -> Parse<Built> {
         if !self.peek().0.is("if") {
             return self.expr(1);
         }
@@ -209,7 +261,7 @@ impl Tokens {
         let built = built?;
         let (tok, at) = self.peek();
         let ends = matches!(tok, Token::End | Token::LineEnd);
-        if !(ends || [")", "]", "}", ",", "|>"].iter().any(|p| tok.is(p))) {
+        if !(ends || [")", "]", "}", ","].iter().any(|p| tok.is(p))) {
             let found = Some(tok.found());
             return Err(refuse(K::IfOperandUnparenthesized { found }, at));
         }
@@ -223,6 +275,15 @@ impl Tokens {
         // operand.
         let mut negation = self.peek().0.is("!");
         let mut left = self.operand()?;
+        while self.peek().0.is("|>") {
+            if self.around.has_operator {
+                return Err(self.operator_before_pipe(start, left));
+            }
+            if self.around.ends_at_pipe {
+                break;
+            }
+            left = self.piped(left, start)?;
+        }
         loop {
             let (tok, at) = self.peek();
             if tok.is("|") {
@@ -236,6 +297,7 @@ impl Tokens {
                 break;
             }
             self.next();
+            self.around.has_operator = true;
             // R's `%/%`, whose first `%` is r8's operator.
             if op == Operator::FloorMod && self.peek().0.is("/") && self.peek_second().is("%") {
                 self.next();
@@ -287,6 +349,53 @@ impl Tokens {
         Ok(left)
     }
 
+    /// `|>` and the call after it, whose first argument is `value`, which begins at
+    /// `start`.
+    fn piped(&mut self, value: Built, start: SourceSpan) -> Parse<Built> {
+        let at = start.to(self.previous_end());
+        self.next();
+        if *self.peek().0 == Token::LineEnd {
+            self.next();
+        }
+        let (tok, name_at) = self.next();
+        let Token::Name(name) = tok else {
+            return Err(unexpected(name_at, Expected::CallAfterPipe, &tok));
+        };
+        let name_of = |name: String| name.into();
+        let value = Arg {
+            name: None,
+            value,
+            at,
+        };
+        match self.peek().0 {
+            t if t.is("::") => self.typed_call(name, name_at, Some(value)),
+            t if !t.is("(") => {
+                let name = name_of(name);
+                Err(refuse(K::PipedNameWithoutCall { name }, name_at))
+            }
+            _ if name == "val" => Err(refuse(K::ValCall, name_at)),
+            _ => self.function(name, name_at, Some(value)),
+        }
+    }
+
+    /// The refusal of the operation before the `|>` at the position, whose last operand is
+    /// `operand`, from `start`.
+    fn operator_before_pipe(&mut self, start: SourceSpan, operand: Built) -> ParseError {
+        let whole = self.around.start.to(self.previous_end());
+        // The end of a line stands before an operand on the next one.
+        let first = |t: &&(Token, SourceSpan)| t.1.start >= start.start && t.0 != Token::LineEnd;
+        let start = self.toks.iter().find(first).map_or(start, |t| t.1);
+        let mut piped = Ok(operand);
+        while self.peek().0.is("|>") {
+            piped = match piped {
+                Ok(value) => self.piped(value, start),
+                Err(_) => break,
+            };
+        }
+        let piped = piped.ok().map(|_| start.to(self.previous_end()));
+        refuse(K::OperatorBeforePipe { piped }, whole)
+    }
+
     fn operand(&mut self) -> Parse<Built> {
         if *self.peek().0 == Token::LineEnd {
             self.next();
@@ -296,6 +405,7 @@ impl Tokens {
             Token::Number(text, double) => number(&text, double, false, at),
             Token::String(s) => Ok(leaf(ParsedExprKind::String(s.into()), at)),
             Token::Punctuation("-") | Token::Punctuation("!") => {
+                self.around.has_operator = true;
                 let negative = tok.is("-");
                 if negative
                     && let Token::Number(text, double) = self.peek().0.clone()
@@ -356,8 +466,8 @@ impl Tokens {
             Token::Name(n) if n == "if" => {
                 Err(refuse(K::IfOperandUnparenthesized { found: None }, at))
             }
-            Token::Name(n) if self.peek().0.is("::") => self.typed_call(n, at),
-            Token::Name(n) if self.peek().0.is("(") => self.function(n, at),
+            Token::Name(n) if self.peek().0.is("::") => self.typed_call(n, at, None),
+            Token::Name(n) if self.peek().0.is("(") => self.function(n, at, None),
             Token::Name(n) | Token::QuotedName(n) => {
                 bare_or_ticked(&n, self.is_ticked(), true, at)?;
                 self.path(n, at)
@@ -490,7 +600,7 @@ impl Tokens {
         let start = self.next().1;
         let mut args = Vec::new();
         loop {
-            args.push(self.expr(1)?);
+            args.push(self.within(false, |t| t.expr(1))?);
             self.expect("{", Expected::OpeningBraceAfterCondition)?;
             args.push(self.full()?);
             self.expect("}", Expected::ClosingBrace)?;
@@ -517,11 +627,13 @@ impl Tokens {
     }
 
     /// A call of the dialect's function `name`, `each()`, or the refused
-    /// `skip_missing()`.
-    fn function(&mut self, name: String, at: SourceSpan) -> Parse<Built> {
+    /// `skip_missing()`. `piped` is the value before `|>`, its first argument.
+    fn function(&mut self, name: String, at: SourceSpan, piped: Option<Arg>) -> Parse<Built> {
         self.next();
-        let args = self.list(")")?;
-        let whole = at.to(self.previous_end());
+        let start = piped.as_ref().map_or(at, |a| a.at);
+        let mut args = self.list(")")?;
+        args.splice(0..0, piped);
+        let whole = start.to(self.previous_end());
         if name == "each" {
             return self.each(args, whole);
         }
@@ -832,15 +944,22 @@ impl Tokens {
         self.node(Operator::Each, all, whole, whole)
     }
 
-    /// A typed function's call, `pkg::f(p = v, ...)`.
-    fn typed_call(&mut self, namespace: String, at: SourceSpan) -> Parse<Built> {
+    /// A typed function's call, `pkg::f(p = v, ...)`, which refuses the value `piped`
+    /// before `|>` as an argument without a name.
+    fn typed_call(
+        &mut self,
+        namespace: String,
+        at: SourceSpan,
+        piped: Option<Arg>,
+    ) -> Parse<Built> {
         self.next();
         let (tok, f_at) = self.next();
         let Token::Name(f) = tok else {
             return Err(unexpected(f_at, Expected::TypedFunctionName, &tok));
         };
         self.expect("(", Expected::OpeningParenthesisAfterTypedFunction)?;
-        let args = self.list(")")?;
+        let mut args = self.list(")")?;
+        args.splice(0..0, piped);
         let whole = at.to(self.previous_end());
         let named = |n: &str, at: SourceSpan| {
             check_name(n).map_err(|reason| {
@@ -1113,9 +1232,10 @@ mod tests {
     #[test]
     fn an_expression_ends_where_its_statement_goes_on() {
         assert_eq!(
-            read("a + 1 |> b"),
+            read("(a + 1) |> b"),
             Ok(vec!["a + 1".into(), "|>".into(), "b".into()])
         );
+        assert!(read("a + 1 |> b").is_err());
         assert_eq!(read("a\nb"), Ok(vec!["a".into(), "\n".into(), "b".into()]));
         assert_eq!(
             read("crp > 2.0 {"),
@@ -1130,7 +1250,48 @@ mod tests {
                 "d".into()
             ])
         );
-        assert!(read("if a { b } else { c } |> d").is_ok());
+        assert!(read("(if a { b } else { c }) |> d").is_ok());
+    }
+
+    /// `|>` gives one value to the call after it as its first argument, in every place that
+    /// takes an expression, and the operators after the call take its result.
+    #[test]
+    fn a_pipeline_is_the_tree_of_its_calls() {
+        for (piped, call) in [
+            ("a |> log() > 1", "log(a) > 1"),
+            ("a |> sum() + 1", "sum(a) + 1"),
+            ("a |> abs() ^ 2 * b", "abs(a) ^ 2 * b"),
+            ("(a + 1) |> abs()", "abs(a + 1)"),
+            ("(-a) |> abs()", "abs(-a)"),
+            ("a.b |> round(1) |> abs()", "abs(round(a.b, 1))"),
+            ("[1, 2] |> sum()", "sum([1, 2])"),
+            ("@a |> abs()", "abs(@a)"),
+            (
+                "a |> sum(skip_missing = true)",
+                "sum(a, skip_missing = true)",
+            ),
+            ("mean(a |> map(.x + 1))", "mean(map(a, .x + 1))"),
+            ("map(a, .x |> sqrt())", "map(a, sqrt(.x))"),
+            ("a |> map(|v| v |> sqrt())", "map(a, |v| sqrt(v))"),
+            (
+                "a |> map(sqrt) |> filter(.x > 1)",
+                "filter(map(a, sqrt), .x > 1)",
+            ),
+            ("(a |> abs()) * 2", "abs(a) * 2"),
+            ("[a |> abs(), b]", "[abs(a), b]"),
+            (
+                "if a |> sum() > 1 { b |> abs() } else { 0 }",
+                "if sum(a) > 1 { abs(b) } else { 0 }",
+            ),
+            ("\"b\" |> each() |> mean()", "mean(each(\"b\"))"),
+        ] {
+            let read = |t: &str| parse(t).unwrap_or_else(|e| panic!("{t}: {e:?}"));
+            assert!(read(piped).is_same(&read(call)), "{piped}");
+        }
+        // The place of a call is that of its value too, and of the whole pipeline.
+        let e = parse("b + 0 * (a |> abs())").unwrap();
+        let at = e.at(&[1, 1]).unwrap().span();
+        assert_eq!((at.start, at.end), (9, 19));
     }
 
     /// An operator at the end of a line takes the next line's operand, past a

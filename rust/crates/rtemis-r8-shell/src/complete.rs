@@ -257,9 +257,7 @@ impl Session {
             return Some(self.held(|_| true));
         }
         if last.is("|>") && !in_string {
-            let is_step = |f: &&&str| !f.starts_with("read") && **f != REMOVE;
-            let steps = FUNCTIONS.iter().filter(is_step);
-            return Some(steps.map(|f| function(f)).collect());
+            return Some(self.after_pipe(&open, text));
         }
         // An operator, and no value, follows a value.
         if ends_value(&last) {
@@ -375,6 +373,47 @@ impl Session {
             found.extend(names.map(named));
         }
         Some(found)
+    }
+
+    /// The functions that take the value before the last `|>` of `text`, where `open` are the
+    /// brackets around it: the steps of a table, and the functions of a calculation for an
+    /// array, a single value, and a column.
+    fn after_pipe(&self, open: &[Open], text: &str) -> Found {
+        let calls = open.iter().rev().find_map(|o| match &o.of {
+            Within::Call(c) => Some(c),
+            _ => None,
+        });
+        let reads_columns = calls.is_some_and(|c| {
+            let declared = self.parameters_of(&c.function);
+            let p = declared.and_then(|(params, n)| Some((params, c.parameter(params, n)?)));
+            p.is_some_and(|(params, p)| {
+                matches!(Takes::of(p), Takes::Condition | Takes::Entries)
+                    && !self.is_function(c, params, p)
+            })
+        });
+        if reads_columns {
+            let mut found = functions(false);
+            found.retain(|(f, _)| f.strip_suffix('(') != Some(EACH));
+            return found;
+        }
+        let piped = open
+            .last()
+            .and_then(|o| self.value_of(text[o.start..o.pipe?].trim()));
+        let is_within = matches!(open.last(), Some(o) if matches!(o.of, Within::Function(_)));
+        let of_values = || {
+            let mut found = functions(true);
+            found.extend(["filter", MAP].map(function));
+            found
+        };
+        match piped {
+            Some(v) if v.is_constant() => of_values(),
+            None if is_within => of_values(),
+            _ => {
+                let is_step = |f: &&&str| !f.starts_with("read") && **f != REMOVE;
+                let steps = FUNCTIONS.iter().filter(is_step);
+                steps.map(|f| function(f)).collect()
+            }
+        }
     }
 
     /// The parameters of the function `name` of the shell, and how many of them take an
@@ -1158,6 +1197,22 @@ mod tests {
             at("labs |> filter(any(crp, |v| v‸ > 1))"),
             ["visit", "variance(", "is_variant("]
         );
+    }
+
+    /// After `|>` stand the functions that take the value before it, in brackets too.
+    #[test]
+    fn a_pipe_takes_the_functions_of_its_value() {
+        assert_eq!(at("doses |> medi‸"), ["median("]);
+        assert_eq!(at("y = (doses |> medi‸"), ["median("]);
+        assert_eq!(at("[cutoff |> sq‸"), ["sqrt("]);
+        assert_eq!(at("sqrt(doses |> me‸"), ["mean(", "median("]);
+        assert_eq!(at("doses |> filt‸"), ["filter("]);
+        assert_eq!(at("labs |> filter((crp |> sq‸"), ["sqrt("]);
+        assert_eq!(at("labs |> filter(crp |> sq‸"), ["sqrt("]);
+        assert_eq!(at("labs |> summarize({m: crp |> medi‸"), ["median("]);
+        assert_eq!(at("labs |> join(sites |> filt‸"), ["filter("]);
+        assert_eq!(at("(labs |> filt‸"), ["filter("]);
+        assert_eq!(at("(labs |> medi‸"), [""; 0]);
     }
 
     /// The columns are those that the steps before the cursor give.

@@ -7,7 +7,7 @@
 
 use std::collections::HashSet;
 
-use rtemis_r8_parser::{Mode, Token, Tokens, infix_precedence};
+use rtemis_r8_parser::{Mode, Token, Tokens, infix_precedence, is_expression_function};
 
 use crate::error::SyntaxError;
 use crate::parse::parse;
@@ -24,7 +24,9 @@ const STEP: usize = 2;
 ///
 /// - A call or a list that fits in 80 characters stands on one line. Otherwise each part
 ///   has its own line, with a comma after the last one where the grammar takes it.
-/// - `|>` ends its line, and each step of a pipeline has its own.
+/// - `|>` ends its line, and each step of a pipeline has its own. A pipeline within a
+///   calculation, or within brackets, stays on one line where it fits, but for one over a
+///   table that is an argument of a function of tables.
 /// - Each entry of braces, `{n: n()}`, has its own line. The braces of an `if` and of a
 ///   rule hold one value, which stays on their line where it fits.
 /// - A long calculation goes on after its operators of the lowest precedence.
@@ -75,6 +77,9 @@ struct Part<'a> {
     /// Whether it is a brace around one value, `rule { a > 1 }`, and not around names
     /// with values, `{a: 1}`.
     is_block: bool,
+    /// Whether it is a `|>` that ends its line, whatever the width: one of a statement
+    /// that is a pipeline and no calculation with one, or of an argument that is a table.
+    ends_line: bool,
 }
 
 impl Part<'_> {
@@ -100,6 +105,7 @@ impl Part<'_> {
 fn parts(text: &str) -> Result<Vec<Part<'_>>, SyntaxError> {
     let script = parse(text)?;
     let mut takes_comma = HashSet::new();
+    let mut steps = HashSet::new();
     let mut firsts = HashSet::new();
     // The start of the braces of the block `metadata`, which follow a name and hold entries.
     let mut metadata = None;
@@ -108,6 +114,7 @@ fn parts(text: &str) -> Result<Vec<Part<'_>>, SyntaxError> {
         match s.kind() {
             StatementKind::Binding { value, .. } | StatementKind::Value(value) => {
                 brackets_of(value, &mut takes_comma);
+                steps_of(value, &mut steps);
             }
             StatementKind::Metadata(record) => {
                 brackets_of(record, &mut takes_comma);
@@ -162,7 +169,11 @@ fn parts(text: &str) -> Result<Vec<Part<'_>>, SyntaxError> {
             close: count,
             takes_comma: takes_comma.contains(&at.end),
             is_block: false,
+            ends_line: false,
         };
+        if let Some(pipe) = parts.last_mut().filter(|_| steps.contains(&at.start)) {
+            pipe.ends_line = true;
+        }
         if part.is_open() {
             let follows = |p: &Part| !p.comma && (p.ends_operand() || p.token.is("else"));
             part.is_block = part.token.is("{")
@@ -188,7 +199,7 @@ fn parts(text: &str) -> Result<Vec<Part<'_>>, SyntaxError> {
 fn brackets_of(value: &Value, ends: &mut HashSet<u32>) {
     match value.kind() {
         ValueKind::Call(call) => brackets_of_call(call, ends),
-        ValueKind::Pipeline { input, calls } => {
+        ValueKind::Pipeline { input, calls, .. } => {
             brackets_of(input, ends);
             calls.iter().for_each(|c| brackets_of_call(c, ends));
         }
@@ -209,6 +220,34 @@ fn brackets_of_call(call: &Call, ends: &mut HashSet<u32>) {
         ends.insert(call.span().end);
         let values = call.arguments().iter().map(|a| a.value());
         values.for_each(|v| brackets_of(v, ends));
+    }
+}
+
+/// Adds to `starts` the start of each step of the pipelines over tables that are arguments
+/// of a function of tables in `value`, `join(labs |> drop(age), sites)`: each keeps its line.
+fn steps_of(value: &Value, starts: &mut HashSet<u32>) {
+    let is_of_tables = |c: &Call| !is_expression_function(c.name().name());
+    let mut of_call = |c: &Call| {
+        for a in c.arguments() {
+            if let ValueKind::Pipeline { calls, .. } = a.value().kind()
+                && is_of_tables(c)
+                && calls.iter().any(is_of_tables)
+            {
+                let first = |c: &Call| c.namespace().unwrap_or(c.name()).span().start;
+                starts.extend(calls.iter().map(first));
+            }
+            steps_of(a.value(), starts);
+        }
+    };
+    match value.kind() {
+        ValueKind::Call(call) => of_call(call),
+        ValueKind::Pipeline { input, calls, .. } => {
+            calls.iter().for_each(of_call);
+            steps_of(input, starts);
+        }
+        ValueKind::List(items) => items.iter().for_each(|v| steps_of(v, starts)),
+        ValueKind::Record(entries) => entries.iter().for_each(|e| steps_of(e.value(), starts)),
+        ValueKind::Expression(_) | ValueKind::Rule(_) | ValueKind::Nothing => {}
     }
 }
 
@@ -253,6 +292,7 @@ fn lay_out(text: &str) -> Result<String, SyntaxError> {
         }
         l.begin(start, start > 0);
         if start < last {
+            l.mark_steps(start, end);
             l.lay(start, end, 0, 0);
         }
         start = end;
@@ -387,8 +427,27 @@ impl Layout<'_> {
         std::iter::successors(Some(start), next).take_while(move |i| *i < end)
     }
 
+    /// Marks each `|>` between the steps of the statement from `start` to `end`.
+    fn mark_steps(&mut self, start: usize, end: usize) {
+        let outer: Vec<usize> = self.outer(start, end).collect();
+        let is_calculated = |i: &usize| self.precedence(*i).is_some();
+        if !self.parts[start].token.is("if") && !outer.iter().any(is_calculated) {
+            for i in outer {
+                self.parts[i].ends_line = self.parts[i].token.is("|>");
+            }
+        }
+    }
+
+    /// The precedence of the part `i` where it is an operator between two operands.
+    fn precedence(&self, i: usize) -> Option<u8> {
+        match self.is_prefix(i) {
+            true => None,
+            false => infix_precedence(&self.parts[i].token),
+        }
+    }
+
     /// The parts from `start` to `end` on one line, where no comment stands between them
-    /// and no pipeline and no braces with entries are among them.
+    /// and no `|>` that ends its line and no braces with entries are among them.
     fn flat(&self, start: usize, end: usize) -> Option<String> {
         let mut line = String::new();
         for i in start..end {
@@ -397,7 +456,7 @@ impl Layout<'_> {
                 return None;
             }
             let has_entries = part.token.is("{") && !part.is_block && part.close > i + 1;
-            if has_entries || part.token.is("|>") {
+            if has_entries || part.ends_line {
                 return None;
             }
             if i > start && self.is_spaced(i) {
@@ -434,21 +493,19 @@ impl Layout<'_> {
         let of = |test: &dyn Fn(usize) -> bool| -> Vec<usize> {
             self.outer(start, end).filter(|i| test(*i)).collect()
         };
-        let pipes = of(&|i| self.parts[i].token.is("|>"));
-        if !pipes.is_empty() {
-            return self.lay_between(&pipes, start, end, indent, tail);
-        }
         if self.parts[start].token.is("if") {
             let braces = of(&|i| self.parts[i].is_block);
             return self.lay_branches(&braces, start, indent);
         }
-        let precedence = |i: usize| match self.is_prefix(i) {
-            true => None,
-            false => infix_precedence(&self.parts[i].token),
-        };
-        if let Some(lowest) = self.outer(start, end).filter_map(precedence).min() {
-            let operators = of(&|i| precedence(i) == Some(lowest));
+        // An operator after a pipeline works on its result, so it divides first.
+        let precedences = self.outer(start, end).filter_map(|i| self.precedence(i));
+        if let Some(lowest) = precedences.min() {
+            let operators = of(&|i| self.precedence(i) == Some(lowest));
             return self.lay_between(&operators, start, end, indent, tail);
+        }
+        let pipes = of(&|i| self.parts[i].token.is("|>"));
+        if !pipes.is_empty() {
+            return self.lay_between(&pipes, start, end, indent, tail);
         }
         let mut i = start;
         while i < end {

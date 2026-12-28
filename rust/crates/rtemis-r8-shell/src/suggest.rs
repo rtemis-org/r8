@@ -215,8 +215,9 @@ impl Session {
             ValueKind::List(items) => items.iter().all(|v| self.reads(v) && self.is_held(v)),
             ValueKind::Record(entries) => entries.iter().all(|e| self.reads(e.value())),
             ValueKind::Call(c) => self.fits(c, false),
-            ValueKind::Pipeline { input, calls } => {
-                self.reads(input) && calls.iter().all(|c| self.fits(c, true))
+            ValueKind::Pipeline { input, calls, .. } => {
+                v.expression().is_some_and(expression)
+                    || self.reads(input) && calls.iter().all(|c| self.fits(c, true))
             }
             ValueKind::Nothing => true,
             _ => false,

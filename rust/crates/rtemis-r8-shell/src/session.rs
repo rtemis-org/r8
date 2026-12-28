@@ -10,13 +10,17 @@ use rtemis_r8::ir::{Logic, RuleDef};
 use rtemis_r8::name::{is_identifier, is_one_edit};
 use rtemis_r8::problem::{R8Syntax, Syntax};
 use rtemis_r8::registry::Registry;
-use rtemis_r8::rules::{ExprPlace, ItemsMissing, SessionValue, SessionValues, from_parsed};
+use rtemis_r8::rules::{
+    ExprPlace, ItemsMissing, ParseFault, SessionValue, SessionValues, from_parsed,
+};
 use rtemis_r8::table::owned::ArrayValue;
 use rtemis_r8_lang::{
     Correction, ParsedExpr, SourceSpan, Statement, StatementKind, SyntaxError, SyntaxErrorKind,
     ValueKind, corrected, parse,
 };
-use rtemis_r8_parser::{Form, Operator, ParsedExprKind, is_expression_function, r8_spelling};
+use rtemis_r8_parser::{
+    Form, Operator, ParseErrorKind, ParsedExprKind, is_expression_function, r8_spelling,
+};
 
 use crate::block::Block;
 use crate::calculation::{calculate, marked_names, needless_mark};
@@ -467,11 +471,11 @@ impl Session {
                     .map_err(|(at, fault)| refuse::mixed_items(items[at].span(), fault))
             }
             ValueKind::Call(c) => self.call(c, None, run),
-            ValueKind::Pipeline { input, calls } => {
-                let mut value = (self.any_value(input, run)?, input.span());
-                if let Some(refused) = self.array_piped(v, &value.0, run) {
-                    return Err(refused);
+            ValueKind::Pipeline { input, calls, .. } => {
+                if let Some(made) = self.piped_calculation(v, run) {
+                    return made;
                 }
+                let mut value = (self.any_value(input, run)?, input.span());
                 for c in calls {
                     if let Some(refused) = self.table_piped(v.span(), c, &value.0, run) {
                         return Err(refused);
@@ -488,7 +492,7 @@ impl Session {
 
     /// The value of the expression `e`, where no call reads columns: that of the name
     /// `labs`, or that of a calculation. A name with the mark `@` is refused.
-    fn expression(&self, e: &ParsedExpr, run: &mut Run<'_>) -> Result<Value, Refusal> {
+    pub(crate) fn expression(&self, e: &ParsedExpr, run: &mut Run<'_>) -> Result<Value, Refusal> {
         if let Some(refused) = needless_mark(e, self, run.text) {
             return Err(refused);
         }
@@ -554,17 +558,56 @@ impl Session {
         // Most functions of the shell need an argument beside the piped one. With
         // parentheses, a name of no function would be refused.
         if let SyntaxErrorKind::PipedNameWithoutCall { name } = e.kind() {
-            let Some(example) = crate::help::example(name) else {
-                if let Some(refused) = self.unknown_piped(name, at, ")") {
+            match crate::help::example(name) {
+                Some(example) => {
+                    if !example.ends_with(&[&**name, "()"].concat()) {
+                        correction = None;
+                    }
+                    let example = format!("write it as in `{example}`");
+                    error.suggestions = vec![Suggestion::words(example)];
+                }
+                // `x |> mean` lacks its parentheses alone.
+                None if correction
+                    .as_ref()
+                    .is_some_and(|c| self.calculates(text, c).is_some()) => {}
+                None => {
+                    let of_table = self.unknown_piped(name, at, ")");
+                    let refused = of_table.unwrap_or_else(|| self.unknown_after_pipe(name, at));
                     return refused.failure(text);
                 }
-                return self.unknown_after_pipe(name, at).failure(text);
-            };
-            if !example.ends_with(&[&**name, "()"].concat()) {
-                correction = None;
             }
-            let example = format!("write it as in `{example}`");
-            error.suggestions = vec![Suggestion::words(example)];
+        }
+        // `1 + x |> mean()` has two meanings, each with parentheses of its own.
+        if let SyntaxErrorKind::Expression(e) = e.kind()
+            && let ParseErrorKind::OperatorBeforePipe { piped } = e.kind()
+        {
+            let meant = [Some(at), *piped].into_iter().flatten().filter_map(|at| {
+                let range = at.start as usize..at.end as usize;
+                let new = ["(", &text[range.clone()], ")"].concat();
+                // Of columns without a known type, `(a > 1 && b) |> log()` is less likely
+                // meant than `a > 1 && (b |> log())`.
+                let is_condition = matches!(
+                    rtemis_r8_parser::parse(&text[range.clone()])
+                        .as_ref()
+                        .map(ParsedExpr::kind),
+                    Ok(ParsedExprKind::Call {
+                        op: Operator::And | Operator::Or,
+                        ..
+                    })
+                );
+                corrected(text, range, &new).filter(|c| match self.calculates(text, c) {
+                    Some(is_known) => is_known || !is_condition,
+                    None => false,
+                })
+            });
+            let mut meant: Vec<_> = meant.collect();
+            let mut lines: Vec<_> = meant.iter().map(|c| c.line.to_string()).collect();
+            if meant.is_empty() {
+                let refused = ParseFault::of(e, ExprPlace::Arrays);
+                lines.extend(refused.fault.hint_text(&R8Syntax));
+            }
+            error.suggestions = lines.into_iter().map(Suggestion::words).collect();
+            correction = meant.pop().filter(|_| meant.is_empty());
         }
         // R's `read.csv()` is one name, for which the parser has r8's own.
         if error.suggestions.is_empty()

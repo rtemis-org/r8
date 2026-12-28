@@ -23,7 +23,7 @@ use rtemis_r8::name::{
 use rtemis_r8::name_index::Found;
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::calc::NotComputed;
-use rtemis_r8::rules::{ExprPlace, TypeLookup, call_with_function, from_parsed, parse};
+use rtemis_r8::rules::{ExprPlace, TypeLookup, call_with_function, from_parsed};
 use rtemis_r8::table::argument_missing;
 use rtemis_r8::table::join::How;
 use rtemis_r8::table::owned::{Assignment, OwnedColumn, Settings, TableError, Values};
@@ -32,9 +32,9 @@ use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
 use rtemis_r8_lang::{
     Call, Correction, SourceSpan, Statement, Value as Written, ValueKind, corrected,
 };
-use rtemis_r8_parser::{ParsedExpr, ParsedExprKind, is_expression_function};
+use rtemis_r8_parser::{ParsedExpr, ParsedExprKind};
 
-use crate::arrays::{arguments_of, function_written};
+use crate::arrays::{arguments_of, expression_of, function_written};
 use crate::calculation::{bare_names, over_rows, with_names, with_summaries};
 use crate::complete::bare;
 use crate::files;
@@ -1595,19 +1595,20 @@ impl Session {
             let (expected, example) = takes.form(name).expect("a form");
             refuse::argument(name, at, expected, example)
         };
+        // The reader of expressions words the refusal of a function that has no meaning in
+        // one, at its place in the text.
+        let alone = |v: &Written, place| {
+            let read = expression_of(v, run.text, place)?;
+            self.logic(&read, place)
+        };
         let read = |v: &Written, place| match v.kind() {
             ValueKind::Expression(e) => Some(self.logic(e, place)),
             ValueKind::Call(c) => Some(match c.expression() {
                 // The call of a typed function on columns.
                 Some(e) => self.logic(e, place),
-                // The reader of expressions words the refusal of any other
-                // function, at its place in the text.
-                None => {
-                    let (start, end) = (v.span().start as usize, v.span().end as usize);
-                    let alone = format!("{}{}", " ".repeat(start), &run.text[start..end]);
-                    parse(&alone, place, self).map_err(Refusal::from)
-                }
+                None => alone(v, place),
             }),
+            ValueKind::Pipeline { input, .. } if !self.is_table(input) => Some(alone(v, place)),
             _ => None,
         };
         let summarized = |l: Logic, at: SourceSpan| {
@@ -1642,14 +1643,6 @@ impl Session {
             (Takes::Condition, Source::Written(v)) => {
                 if let Some(refused) = over(v) {
                     return Err(refused);
-                }
-                // `filter(crp |> is_missing())`, a pipeline over a column.
-                if let ValueKind::Pipeline { calls, .. } = v.kind()
-                    && calls
-                        .iter()
-                        .all(|c| is_expression_function(c.name().name()))
-                {
-                    return Err(refuse::piped_column(name, at, &v.call_form(run.text)));
                 }
                 let read = match v.kind() {
                     ValueKind::Rule(e) => {
@@ -2492,7 +2485,7 @@ mod tests {
         let run = &mut Run::new(text, at, sink);
         let arguments = match v.kind() {
             ValueKind::Call(c) => session.arguments(c, None, run),
-            ValueKind::Pipeline { input, calls } => {
+            ValueKind::Pipeline { input, calls, .. } => {
                 let value = session.value(input, run).expect(text);
                 session.arguments(&calls[0], Some((value, input.span())), run)
             }
@@ -2586,7 +2579,7 @@ mod tests {
             };
             let found = match v.kind() {
                 ValueKind::Call(c) => written(c, None, &params, name, text),
-                ValueKind::Pipeline { input, calls } => {
+                ValueKind::Pipeline { input, calls, .. } => {
                     written(&calls[0], Some(input.span()), &params, name, text)
                 }
                 _ => panic!("{text}"),

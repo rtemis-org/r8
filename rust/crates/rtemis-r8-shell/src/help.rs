@@ -1383,6 +1383,7 @@ mod tests {
             // every function and command.
             let most = match topic {
                 "" => 55,
+                "syntax" => 45,
                 "differences" => 72,
                 "read_table" => 82,
                 "join" => 46,

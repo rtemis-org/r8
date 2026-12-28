@@ -123,9 +123,21 @@ impl Value {
         self.span
     }
 
+    /// The value as an expression: an expression, or a pipeline that is one.
+    pub fn expression(&self) -> Option<&ParsedExpr> {
+        match &self.kind {
+            ValueKind::Expression(e) => Some(e),
+            ValueKind::Pipeline { expression, .. } => expression.as_deref(),
+            _ => None,
+        }
+    }
+
     /// Whether `other` is the same value, as [`Statement::is_same()`] compares two statements.
     pub fn is_same(&self, other: &Value) -> bool {
         use ValueKind as K;
+        if let (Some(a), Some(b)) = (self.expression(), other.expression()) {
+            return a.is_same(b);
+        }
         match (&self.kind, &other.kind) {
             (K::Expression(a), K::Expression(b)) | (K::Rule(a), K::Rule(b)) => a.is_same(b),
             (K::Call(a), K::Call(b)) => a.is_same(b),
@@ -134,9 +146,14 @@ impl Value {
                 is_same_name(a.name(), b.name()) && a.value.is_same(&b.value)
             }),
             (K::Nothing, K::Nothing) => true,
-            (K::Pipeline { input: a, calls: f }, K::Pipeline { input: b, calls: g }) => {
-                a.is_same(b) && are_same(f, g, Call::is_same)
-            }
+            (
+                K::Pipeline {
+                    input: a, calls: f, ..
+                },
+                K::Pipeline {
+                    input: b, calls: g, ..
+                },
+            ) => a.is_same(b) && are_same(f, g, Call::is_same),
             (
                 K::Expression(_)
                 | K::Rule(_)
@@ -148,24 +165,6 @@ impl Value {
                 _,
             ) => false,
         }
-    }
-
-    /// The value as `text`, from which it was read, writes it, and a pipeline as
-    /// calls inside one another: `f(a, 1)` for `a |> f(1)`.
-    pub fn call_form(&self, text: &str) -> String {
-        let of = |at: SourceSpan| &text[at.start as usize..at.end as usize];
-        let ValueKind::Pipeline { input, calls } = &self.kind else {
-            return of(self.span).to_string();
-        };
-        calls.iter().fold(input.call_form(text), |value, c| {
-            let name_end = (c.name.span.end - c.span.start) as usize;
-            let (name, rest) = of(c.span).split_at(name_end);
-            let rest = rest.trim_start();
-            // `x |> mean` has no parentheses.
-            let rest = rest.strip_prefix('(').unwrap_or(")");
-            let comma = if c.arguments.is_empty() { "" } else { ", " };
-            format!("{name}({value}{comma}{rest}")
-        })
     }
 }
 
@@ -196,6 +195,9 @@ pub enum ValueKind {
         input: Box<Value>,
         /// The calls, at least one, in order.
         calls: Box<[Call]>,
+        /// The pipeline as an expression, where a call of it is one of a function of the
+        /// dialect: `mean(x)` of `x |> mean()`. A table before that call has none.
+        expression: Option<Box<ParsedExpr>>,
     },
 }
 

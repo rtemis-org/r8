@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use rtemis_r8::message::pluralize;
 use rtemis_r8::name::is_identifier;
-use rtemis_r8_lang::{StatementKind, StatementText, parse, statements};
+use rtemis_r8_lang::{Correction, StatementKind, StatementText, parse, statements};
 
 use crate::Transcript;
 use crate::complete::open_word;
@@ -187,6 +187,27 @@ impl Session {
         followed.map_or_else(String::new, |f| f.type_line())
     }
 
+    /// Whether the value of the statement of `text` that the edit `c` changes is then known
+    /// before a run, after the statements before it; `None` where the statement has an error.
+    pub(crate) fn calculates(&self, text: &str, c: &Correction) -> Option<bool> {
+        /// The most columns of a table that the check reads.
+        const COLUMNS: usize = 5_000;
+        let mut text = text.to_string();
+        text.replace_range(c.at.start as usize..c.at.end as usize, &c.new);
+        let mut session = match self.follows {
+            true => self.clone(),
+            false => self.without_rows(COLUMNS),
+        };
+        for s in statements(&text) {
+            let followed = session.follow(&s, &text);
+            if c.at.start < s.span().end {
+                let is_known = !matches!(followed.value, Value::Unknown);
+                return followed.failure.is_none().then_some(is_known);
+            }
+        }
+        None
+    }
+
     /// What the statement `text` gives.
     fn followed(&self, text: &str) -> Result<Followed, Refusal> {
         let script = parse(text).ok();
@@ -340,6 +361,33 @@ mod tests {
             let text = [read, line].concat();
             assert_eq!(failures(&text), ["rule_syntax: $"], "{line}");
         }
+    }
+
+    /// The corrections of a text that is refused come from following it: no statement of
+    /// the text runs.
+    #[test]
+    fn a_correction_runs_no_statement() {
+        let folder = Folder::new("correction");
+        let at = folder.0.display();
+        let mut session = Session::new();
+        let read = format!("labs = read_table(\"{at}/labs.csv\")\nx = [1, 4]");
+        let sink = &mut Transcript::default();
+        session.run(&read, sink).expect("a table");
+        let (names, printed) = (session.names().count(), format!("{sink:?}"));
+        for effect in [
+            format!("labs |> write_table(\"{at}/copy.csv\")"),
+            format!("labs |> draw_bar(id) |> write(\"{at}/chart.html\")"),
+            "remove(labs)".to_string(),
+            "y = 1".to_string(),
+        ] {
+            let text = format!("{effect}\nx + 1 |> map(.x * 10)");
+            let failure = session.run(&text, sink).expect_err(&text);
+            let corrected = failure.correction.expect("one correction");
+            assert_eq!(corrected.new, "(x + 1)", "{text}");
+        }
+        assert_eq!(session.names().count(), names);
+        assert_eq!(format!("{sink:?}"), printed);
+        assert_eq!(std::fs::read_dir(&folder.0).expect("a folder").count(), 5);
     }
 
     /// A directory with files, which its drop removes and which a followed text knows.

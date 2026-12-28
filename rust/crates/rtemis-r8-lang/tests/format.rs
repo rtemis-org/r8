@@ -34,6 +34,21 @@ const LAID_OUT: &[(&str, &str)] = &[
     ("f([ ],{ })\r\n# é\r\nb", "f([], {})\r\n# é\r\nb\r\n"),
     ("labs|>head(5)", "labs |>\n  head(5)\n"),
     ("labs|>f()|>g()", "labs |>\n  f() |>\n  g()\n"),
+    // A pipeline within brackets or a calculation stays on its line.
+    ("mean(x|>map(.x+1))", "mean(x |> map(.x + 1))\n"),
+    ("y=x|>mean()+1", "y = x |> mean() + 1\n"),
+    ("(x+1)|>abs()", "(x + 1) |>\n  abs()\n"),
+    ("(labs|>head(5))", "(labs |> head(5))\n"),
+    ("[x|>mean(),1]", "[x |> mean(), 1]\n"),
+    (
+        "labs|>filter(crp|>log()>1)",
+        "labs |>\n  filter(crp |> log() > 1)\n",
+    ),
+    (
+        "if x|>mean()>1{x|>sum()}else{2}",
+        "if x |> mean() > 1 { x |> sum() } else { 2 }\n",
+    ),
+    ("map(x,|v|v|>abs())", "map(x, |v| v |> abs())\n"),
     // An empty line keeps the parts in a bracket apart, but for the first.
     ("f(\n\n  a, # b\n\n  c\n\n)", "f(\n  a,  # b\n\n  c,\n)\n"),
     (

@@ -39,7 +39,7 @@ fn show(text: &str, value: &Value) -> String {
         }
         ValueKind::Rule(e) => format!("rule <{}>", at(text, e.span())),
         ValueKind::Nothing => "nothing".into(),
-        ValueKind::Pipeline { input, calls } => {
+        ValueKind::Pipeline { input, calls, .. } => {
             let calls = calls.iter().map(|c| format!(" |> {}", show_call(text, c)));
             show(text, input) + &calls.collect::<String>()
         }
@@ -466,22 +466,73 @@ fn calls_nest_to_a_limit() {
     assert!(parse(&qualified).is_err());
 }
 
+/// A pipeline that calls a function of the dialect is the expression of its calls, in every
+/// place of a value, and one of tables stays a pipeline.
 #[test]
-fn a_pipeline_has_a_form_of_calls() {
-    for (text, calls) in [
-        ("a", "a"),
-        ("a |> f()", "f(a)"),
+fn a_pipeline_of_calculations_is_an_expression() {
+    for (piped, calls) in [
+        ("x |> mean()", "mean(x)"),
+        ("x |> mean() + 1", "mean(x) + 1"),
+        ("x |>\n  map(.x + 1) |>\n  mean()", "mean(map(x, .x + 1))"),
+        ("map(x, sqrt) |> mean()", "mean(map(x, sqrt))"),
         (
-            "a + 1 |> f(b, n = 2) |> io::g ( )",
-            "io::g(f(a + 1, b, n = 2) )",
+            "[1, 4] |> map(sqrt) |> sum() > 2",
+            "sum(map([1, 4], sqrt)) > 2",
         ),
-        ("a |> f(b |> g())", "f(a, b |> g())"),
+        ("x |> map(.x + 1) * 2", "map(x, .x + 1) * 2"),
+        ("y = x |> mean()", "y = mean(x)"),
+        ("f(crp |> log() > 1)", "f(log(crp) > 1)"),
+        ("f(n = crp |> log())", "f(n = log(crp))"),
+        ("s({crp |> mean()})", "s({mean(crp)})"),
+        ("s({n: crp |> mean() / 2})", "s({n: mean(crp) / 2})"),
+        ("rule { crp |> log() > 1 }", "rule { log(crp) > 1 }"),
+        ("[x |> mean(), 2]", "[mean(x), 2]"),
+    ] {
+        let read = |t: &str| parse(t).unwrap_or_else(|e| panic!("{t}: {e}"));
+        let (a, b) = (read(piped), read(calls));
+        assert!(a.statements()[0].is_same(&b.statements()[0]), "{piped}");
+    }
+    for (within, alone) in [
+        ("(labs |> head(5))", "labs |> head(5)"),
+        ("(labs |> filter(crp > 10))", "labs |> filter(crp > 10)"),
+        ("((head(labs, 5)))", "head(labs, 5)"),
+    ] {
+        let read = |t: &str| parse(t).unwrap_or_else(|e| panic!("{t}: {e}"));
+        let (a, b) = (read(within), read(alone));
+        assert!(a.statements()[0].is_same(&b.statements()[0]), "{within}");
+        assert_eq!(a.statements()[0].span().end as usize, within.len());
+    }
+    assert!(parse("(labs |> filter(crp > 10)) |> head(5)").is_ok());
+    for text in [
+        "labs |> head() |> mean()",
+        "read_table(\"a.csv\") |> mean()",
     ] {
         let script = parse(text).expect(text);
-        let StatementKind::Value(v) = script.statements()[0].kind() else {
-            panic!("{text}");
-        };
-        assert_eq!(v.call_form(text), calls);
+        let kind = script.statements()[0].kind();
+        assert!(
+            matches!(kind, StatementKind::Value(v)
+            if matches!(v.kind(), ValueKind::Pipeline { expression: None, .. })),
+            "{text}"
+        );
+    }
+    let before = |text: &str| match parse(text).expect_err(text).kind() {
+        K::Expression(e) => matches!(
+            e.kind(),
+            rtemis_r8_parser::ParseErrorKind::OperatorBeforePipe { .. }
+        ),
+        _ => false,
+    };
+    for text in [
+        "x + 1 |> map(.x * 10)",
+        "1 + x |> mean()",
+        "-x |> abs()",
+        "!x |> any()",
+        "x |> mean() + 1 |> log()",
+        "labs + 1 |> head()",
+        "f(x + 1 |> log())",
+        "p::f(x = 1) + 1 |> log()",
+    ] {
+        assert!(before(text), "{text}");
     }
 }
 
