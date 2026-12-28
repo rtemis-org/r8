@@ -284,3 +284,100 @@ fn the_type_of_a_constant_is_part_of_the_digest() {
         distinct(&constants.into_iter().map(constant).collect::<Vec<_>>());
     }
 }
+
+/// `program(name, [text, path], env = {T: "4"}, pass_env = ["K"])`.
+fn command(name: &str) -> Command {
+    Command {
+        program: name.into(),
+        args: vec![
+            ProgramArgument::Text("-n".into()),
+            ProgramArgument::Source(path(&["x", "bam"])),
+        ],
+        env: vec![("T".into(), ProgramArgument::Text("4".into()))],
+        pass_env: vec!["K".into()],
+    }
+}
+
+fn output(name: &str, format: Option<&str>) -> Output {
+    Output {
+        name: name.into(),
+        ty: FieldType::File {
+            format: format.map(Box::from),
+            secondary_files: [].into(),
+        },
+    }
+}
+
+fn of_program(program: ProgramStep) -> WorkflowDef {
+    let action = StepValue::Always(Action::Program(program));
+    workflow(vec![step("a", action)])
+}
+
+#[test]
+fn the_form_of_programs_is_its_tagged_bytes() {
+    let def = of_program(ProgramStep {
+        stdin: Some(path(&["x"])),
+        commands: vec![
+            command("p"),
+            Command {
+                args: Vec::new(),
+                env: Vec::new(),
+                pass_env: Vec::new(),
+                ..command("q")
+            },
+        ],
+        result: ProgramResult::Written(output("a.bam", Some("bam"))),
+    });
+    let want = [
+        b"R8WD".to_vec(),
+        s("w"),
+        [n(1), vec![0], s("x"), vec![0, 0], n(0), n(1), s("a")].concat(),
+        // Always, programs, no flag, and the standard input `x`.
+        [vec![0, 3, 0, 1], n(1), s("x"), n(2)].concat(),
+        // `p` without a flag, its two arguments, and its variables.
+        [vec![0], s("p"), n(2), vec![0], s("-n")].concat(),
+        [vec![1], n(2), s("x"), s("bam")].concat(),
+        [n(1), s("T"), vec![0], s("4"), n(1), s("K")].concat(),
+        [vec![0], s("q"), n(0), n(0), n(0)].concat(),
+        // One file that the last program writes, of the format `bam`.
+        [vec![0], s("a.bam"), vec![28, 1], s("bam"), n(0)].concat(),
+    ]
+    .concat();
+    assert_eq!(workflow_preimage(&def), want);
+}
+
+/// Each part of a step of programs, and the kind of each argument and result,
+/// is part of the digest.
+#[test]
+fn the_digest_reads_each_part_of_programs() {
+    let base = ProgramStep {
+        stdin: None,
+        commands: vec![command("p"), command("q")],
+        result: ProgramResult::Written(output("a", None)),
+    };
+    let changed = |f: &dyn Fn(&mut ProgramStep)| {
+        let mut step = base.clone();
+        f(&mut step);
+        of_program(step)
+    };
+    let labeled = |l: &str| ProgramResult::Several(vec![(name(l), output("a", None))]);
+    distinct(&[
+        of_program(base.clone()),
+        changed(&|p| p.stdin = Some(path(&["x"]))),
+        changed(&|p| p.commands.reverse()),
+        changed(&|p| p.commands.truncate(1)),
+        changed(&|p| p.commands[0].args.reverse()),
+        changed(&|p| p.commands[0].args[0] = ProgramArgument::Text("8".into())),
+        changed(&|p| p.commands[0].args[0] = ProgramArgument::Source(path(&["x"]))),
+        changed(&|p| p.commands[0].env[0].0 = "U".into()),
+        changed(&|p| p.commands[0].env[0].1 = ProgramArgument::Text("8".into())),
+        changed(&|p| p.commands[0].env.clear()),
+        changed(&|p| p.commands[0].pass_env[0] = "L".into()),
+        changed(&|p| p.commands[1].pass_env.clear()),
+        changed(&|p| p.result = ProgramResult::Written(output("b", None))),
+        changed(&|p| p.result = ProgramResult::Written(output("a", Some("bam")))),
+        changed(&|p| p.result = ProgramResult::Printed(output("a", None))),
+        changed(&|p| p.result = labeled("r1")),
+        changed(&|p| p.result = labeled("r2")),
+    ]);
+}

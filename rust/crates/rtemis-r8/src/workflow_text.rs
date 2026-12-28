@@ -16,13 +16,14 @@ use std::sync::Arc;
 use crate::callable::{Signature, header, header_name, rows, rule_lines, usage};
 use crate::compiled::Snapshot;
 use crate::diagnostic::call::{CallExpr, field_type};
+use crate::diagnostic::messages::string_literal;
 use crate::identity::{Digest, workflow_digest};
 use crate::ir::build::{Facts, Produced, generic_method};
 use crate::ir::fit::{Connection, connection};
 use crate::ir::json::Chain;
 use crate::ir::{
     Action, Argument, Branch, Callee, CharacterType, Constant, FieldPath, FieldType, Literal,
-    Logic, ParamDef, RuleDef, StepCall, StepValue, TypeDef, WorkflowDef,
+    Logic, ParamDef, ProgramStep, RuleDef, StepCall, StepValue, TypeDef, WorkflowDef,
 };
 use crate::layout::cut;
 use crate::layout::declaration::{literal_text, plain};
@@ -498,6 +499,7 @@ impl<'a> Reader<'a> {
     fn action(&self, a: &Action, known: &Known<'a>) -> Source {
         match a {
             Action::Call(c) => self.call(c, known),
+            Action::Program(p) => self.program(p),
             Action::Question(q) => {
                 let mut inner = match &q.ty {
                     FieldType::Named { name } => self.name(name),
@@ -526,6 +528,29 @@ impl<'a> Reader<'a> {
                     unheld: false,
                 }
             }
+        }
+    }
+
+    /// The start of `program`, by the names of its programs.
+    fn program(&self, program: &ProgramStep) -> Source {
+        let names = (program.commands.iter())
+            .map(|c| self.word("R8::program", &string_literal(self.s, &c.program)));
+        let mut reads = Vec::new();
+        for (_, p) in program.sources() {
+            add(&mut reads, self.read(p));
+        }
+        Source {
+            text: vec![Span::new(
+                names.collect::<Vec<_>>().join(" |> "),
+                Role::Plain,
+            )],
+            question: false,
+            inputs: Vec::new(),
+            rules: Vec::new(),
+            ensures: Vec::new(),
+            reads,
+            map: None,
+            unheld: false,
         }
     }
 

@@ -7,8 +7,8 @@ use super::{
 };
 use crate::identity::{Digest, Provider, Reached, ReachedKind};
 use crate::ir::{
-    Action, Argument, Branch, CalcDef, Callee, Constant, QuestionDef, Step, StepCall, StepValue,
-    WorkflowDef,
+    Action, Argument, Branch, CalcDef, Callee, Command, Constant, Output, ProgramArgument,
+    ProgramResult, ProgramStep, QuestionDef, Step, StepCall, StepValue, WorkflowDef,
 };
 
 pub(super) fn w_workflow(w: &mut W, def: &WorkflowDef) {
@@ -109,7 +109,75 @@ fn w_action(w: &mut W, action: &Action) {
             }
             w.u8(QuestionDef::FLAGS);
         }
+        Action::Program(program) => {
+            w.u8(3);
+            w_program(w, program);
+        }
     }
+}
+
+fn w_program(w: &mut W, step: &ProgramStep) {
+    let ProgramStep {
+        stdin,
+        commands,
+        result,
+    } = step;
+    w.u8(ProgramStep::FLAGS);
+    w.u8(u8::from(stdin.is_some()));
+    if let Some(path) = stdin {
+        w_strs(w, path.names());
+    }
+    w.seq(commands, |w, command| {
+        let Command {
+            program,
+            args,
+            env,
+            pass_env,
+        } = command;
+        w.u8(Command::FLAGS);
+        w.str(program);
+        w.seq(args, w_program_argument);
+        w.seq(env, |w, (name, value)| {
+            w.str(name);
+            w_program_argument(w, value);
+        });
+        w_strs(w, pass_env);
+    });
+    match result {
+        ProgramResult::Written(output) => {
+            w.u8(0);
+            w_output(w, output);
+        }
+        ProgramResult::Printed(output) => {
+            w.u8(1);
+            w_output(w, output);
+        }
+        ProgramResult::Several(outputs) => {
+            w.u8(2);
+            w.seq(outputs, |w, (label, output)| {
+                w.name(label);
+                w_output(w, output);
+            });
+        }
+    }
+}
+
+fn w_program_argument(w: &mut W, argument: &ProgramArgument) {
+    match argument {
+        ProgramArgument::Text(text) => {
+            w.u8(0);
+            w.str(text);
+        }
+        ProgramArgument::Source(path) => {
+            w.u8(1);
+            w_strs(w, path.names());
+        }
+    }
+}
+
+fn w_output(w: &mut W, Output { name, ty }: &Output) {
+    w.str(name);
+    w_type(w, ty);
 }
 
 fn w_callee(w: &mut W, callee: &Callee) {
@@ -289,7 +357,52 @@ fn r_action(r: &mut R, tag: u8) -> Res<Action> {
             r.flags(QuestionDef::FLAGS, "question")?;
             Action::Question(QuestionDef { ty, show })
         }
+        3 => Action::Program(r_program(r)?),
         t => return Err(RecordError::Tag("action", t)),
+    })
+}
+
+fn r_program(r: &mut R) -> Res<ProgramStep> {
+    r.flags(ProgramStep::FLAGS, "program")?;
+    let stdin = if r.flags(1, "program")? != 0 {
+        Some(r_path(r)?)
+    } else {
+        None
+    };
+    let commands = r.seq(5, |r| {
+        r.flags(Command::FLAGS, "command")?;
+        Ok(Command {
+            program: r.str()?.into(),
+            args: r.seq(2, r_program_argument)?,
+            env: r.seq(3, |r| Ok((r.str()?.into(), r_program_argument(r)?)))?,
+            pass_env: r.seq(1, |r| Ok(r.str()?.into()))?,
+        })
+    })?;
+    let result = match r.u8()? {
+        0 => ProgramResult::Written(r_output(r)?),
+        1 => ProgramResult::Printed(r_output(r)?),
+        2 => ProgramResult::Several(r.seq(3, |r| Ok((r.name()?, r_output(r)?)))?),
+        t => return Err(RecordError::Tag("program result", t)),
+    };
+    Ok(ProgramStep {
+        stdin,
+        commands,
+        result,
+    })
+}
+
+fn r_program_argument(r: &mut R) -> Res<ProgramArgument> {
+    Ok(match r.u8()? {
+        0 => ProgramArgument::Text(r.str()?.into()),
+        1 => ProgramArgument::Source(r_path(r)?),
+        t => return Err(RecordError::Tag("program argument", t)),
+    })
+}
+
+fn r_output(r: &mut R) -> Res<Output> {
+    Ok(Output {
+        name: r.str()?.into(),
+        ty: r_type(r)?,
     })
 }
 

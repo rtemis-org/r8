@@ -489,6 +489,36 @@ fn function(name: &str) -> FunctionDef {
     doc.functions.into_iter().next().unwrap()
 }
 
+/// A path of a program that nothing gives is refused at its place, and so is a
+/// field that the value does not have.
+#[test]
+fn the_programs_of_a_step_are_checked() {
+    let r = Registry::new();
+    let ns = Name::new("pa").unwrap();
+    let step = |program: &str, path: &str, output: &str| {
+        format!(
+            r#"{{"kind": "program", "commands": [{{"program": "{program}",
+                "args": [{{"kind": "source", "path": {path}}}]}}],
+                "result": {{"kind": "written", "name": "{output}", "type": {{"kind": "file"}}}}}}"#
+        )
+    };
+    let x = r#"["x"]"#;
+    let argument = "/steps/0/value/commands/0/args/0/value";
+    for (step, code, path) in [
+        (step("p", r#"["b"]"#, "a.bam"), "workflow_source", argument),
+        (
+            step("p", r#"["x", "y"]"#, "a.bam"),
+            "workflow_source",
+            argument,
+        ),
+    ] {
+        let out = r.declare_workflow(&ns, workflow("w", &step)).unwrap();
+        assert_eq!(codes(&out), [(code, path)]);
+    }
+    let out = r.declare_workflow(&ns, workflow("w", &step("p", x, "a.bam")));
+    assert!(out.unwrap().problems.is_empty());
+}
+
 fn codes(out: &Outcome) -> Vec<(&str, &str)> {
     (out.problems.iter())
         .map(|p| (p.code, p.path.as_str()))

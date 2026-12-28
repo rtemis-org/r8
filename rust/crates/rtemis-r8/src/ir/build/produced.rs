@@ -14,7 +14,7 @@ use std::sync::Arc;
 use crate::ir::dispatch::{RAVEN, TABLE};
 use crate::ir::{
     Action, Argument, Branch, Callee, ColumnDef, Constant, FieldDef, FieldPath, FieldType, Literal,
-    Logic, ReturnType, StepCall, StepValue, TableDef, TypeDef, WorkflowDef,
+    Logic, ProgramResult, ReturnType, StepCall, StepValue, TableDef, TypeDef, WorkflowDef,
 };
 use crate::metadata::{ColumnKind, satisfies};
 use crate::name::{Name, QualifiedName};
@@ -540,6 +540,11 @@ impl<'a> Facts<'a> {
         match action {
             Action::Question(q) => vec![self.side(&q.ty)],
             Action::Call(c) => self.call(c),
+            Action::Program(p) => vec![match &p.result {
+                ProgramResult::Written(o) | ProgramResult::Printed(o) => self.side(&o.ty),
+                // Several files have no type as a whole.
+                ProgramResult::Several(_) => Side::default(),
+            }],
         }
     }
 

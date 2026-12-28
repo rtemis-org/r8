@@ -1,5 +1,6 @@
 //! The declaration of a workflow: a function whose body is held as a graph of
-//! steps, each a call, a question, or a choice between two of these.
+//! steps, each a call, a question, the start of command line programs, or a
+//! choice between two of these.
 //!
 //! A step reads the workflow's parameters and the steps before it by their
 //! names, so the order of the steps is an order in which they can run. The
@@ -9,6 +10,7 @@
 use super::decl::{FunctionDef, ParamDef, ReturnType, RuleDef, Typed};
 use super::literal::Literal;
 use super::logic::{FieldPath, Logic};
+use super::program::ProgramStep;
 use super::types::FieldType;
 use crate::identity::Reached;
 use crate::name::{Name, QualifiedName};
@@ -81,7 +83,7 @@ pub struct Step {
 /// What gives a step its value.
 #[derive(Debug, Clone, PartialEq)]
 pub enum StepValue {
-    /// One action, which every run takes: a call or a question.
+    /// One action, which every run takes.
     Always(Action),
     /// `if (condition) then else otherwise`.
     If {
@@ -99,7 +101,7 @@ pub enum StepValue {
 /// A side of a condition: what gives the step its value there.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Branch {
-    /// A call or a question.
+    /// An action.
     Action(Action),
     /// The value of an earlier step or of a field of one.
     Earlier(FieldPath),
@@ -112,6 +114,8 @@ pub enum Action {
     Call(StepCall),
     /// `question()`: a value that a person or a model gives.
     Question(QuestionDef),
+    /// `program()`: the files that command line programs write.
+    Program(ProgramStep),
 }
 
 /// A call that a step makes.

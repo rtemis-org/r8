@@ -680,6 +680,23 @@ fn sample_table() -> TypeDef {
     .unwrap()
 }
 
+/// A step of two programs with each optional member present, whose result is
+/// `result`.
+fn sample_programs(result: Value) -> Value {
+    json!({
+        "kind": "program",
+        "stdin": ["x", "reads"],
+        "commands": [
+            {"program": "samtools",
+                "args": [{"kind": "text", "text": "sort"}, {"kind": "source", "path": ["x"]}],
+                "env": [{"name": "OMP_NUM_THREADS", "value": {"kind": "text", "text": "4"}}],
+                "pass_env": ["HF_TOKEN"]},
+            {"program": "gzip"}
+        ],
+        "result": result
+    })
+}
+
 /// A workflow of every kind of step, callee, argument, and constant, with each
 /// optional member present and absent.
 fn sample_workflow() -> WorkflowDef {
@@ -731,6 +748,20 @@ fn sample_workflow() -> WorkflowDef {
                 {"name": "built", "value": {"kind": "if", "condition": {"val": ["bare"]},
                     "then": call("struct", "ns::Sample", json!([])),
                     "otherwise": {"kind": "earlier", "path": ["kept", "age"]}}},
+                {"name": "sorted", "value": sample_programs(json!({"kind": "written",
+                    "name": "a.bam", "type": {"kind": "file", "format": "bam",
+                        "secondary_files": [".bai"]}}))},
+                {"name": "index", "value": {"kind": "if", "condition": {"val": ["strict"]},
+                    "then": {"kind": "program", "commands": [{"program": "STAR"}],
+                        "result": {"kind": "written", "name": "index",
+                            "type": {"kind": "directory", "must_contain": ["SA"]}}}}},
+                {"name": "printed", "value": sample_programs(json!({"kind": "printed",
+                    "name": "a.txt", "type": {"kind": "file"}}))},
+                {"name": "trimmed", "value": sample_programs(json!({"kind": "several",
+                    "outputs": [
+                        {"label": "r1", "name": "1.fq", "type": {"kind": "file"}},
+                        {"label": "r2", "name": "2.fq", "type": {"kind": "file"}}
+                    ]}))},
                 {"name": "last", "value": {"kind": "call",
                     "callee": {"kind": "variant", "name": "ns::E", "variant": "V"}}}
             ]
@@ -1286,6 +1317,39 @@ fn the_reserved_flags_of_a_question_are_refused() {
             record::decode(&reseal(b)),
             Err(RecordError::Tag("question", flags))
         );
+    }
+}
+
+/// The flags of a step of programs and of a command that this version of the
+/// record does not define are refused, and so is the tag reserved for an
+/// argument joined of several.
+#[test]
+fn the_reserved_bytes_of_programs_are_refused() {
+    let def: WorkflowDef = common::from_value(
+        json!({"name": "w", "params": [], "steps": [
+            {"name": "a", "value": {"kind": "program",
+                "commands": [{"program": "p", "args": [{"kind": "text", "text": "z"}]}],
+                "result": {"kind": "printed", "name": "a", "type": {"kind": "file"}}}}
+        ]}),
+        &rtemis_r8::rules::NoLookup,
+    )
+    .unwrap();
+    let ns = name("ns");
+    let bytes = record::encode([(&ns, DeclarationRef::Workflow(&def))]);
+    // The step's flags, no standard input, one command, its flags, its name,
+    // one argument, and that argument's tag.
+    let form = [0, 0, 1, 0, 1, b'p', 1, 0, 1, b'z'];
+    let at = (bytes.windows(form.len())).position(|w| w == form).unwrap();
+    for (offset, what, tag) in [
+        (0, "program", 1),
+        (3, "command", 1),
+        (3, "command", 2),
+        (7, "program argument", 2),
+    ] {
+        let mut b = bytes.clone();
+        b[at + offset] = tag;
+        let refused = Err(RecordError::Tag(what, tag));
+        assert_eq!(record::decode(&reseal(b)), refused, "{what}");
     }
 }
 

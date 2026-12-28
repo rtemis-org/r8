@@ -206,6 +206,12 @@ impl<'a> Steps<'a> {
                 }
                 return;
             }
+            Action::Program(program) => {
+                for (at, p) in program.sources() {
+                    self.fields(i, p, &format!("{path}{at}"));
+                }
+                return;
+            }
             Action::Call(c) => c,
         };
         let Ok(t) = callee_target(&c.callee, self.lookup) else {
@@ -425,6 +431,14 @@ impl<'a> Steps<'a> {
                 self.ty(i, &q.ty, &format!("{path}/type"));
                 if let Some(p) = &q.show {
                     self.source(i, p, &format!("{path}/show"));
+                }
+            }
+            Action::Program(program) => {
+                for (below, o) in program.outputs() {
+                    self.ty(i, &o.ty, &format!("{path}{below}/type"));
+                }
+                for (below, p) in program.sources() {
+                    self.source(i, p, &format!("{path}{below}"));
                 }
             }
             // The phase before refuses a callee without a target.
