@@ -4,7 +4,7 @@ use std::os::unix::fs::PermissionsExt;
 use rtemis_r8::ir::{Action, IrDocument, StepValue, WorkflowDef};
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::NoLookup;
-use rtemis_r8::value::workflow_run::Arguments;
+use rtemis_r8::value::workflow_run::{Arguments, ProgramExit};
 use rtemis_r8_io::SessionHashes;
 
 use super::*;
@@ -222,7 +222,9 @@ fn a_step_that_fails_keeps_how_its_programs_ended() {
 fn a_program_that_writes_into_an_input_fails_the_step() {
     let folder = Folder::new("input", r#"echo c >> "$1"; echo > out.txt"#, WRITTEN);
     let (record, failure) = folder.fails();
-    assert!(matches!(failure, StepFailure::InputChanged(p) if p.ends_with("a.txt")));
+    assert!(
+        matches!(failure, StepFailure::InputChanged { path, is_started: true } if path.ends_with("a.txt"))
+    );
     let kept: StepRecord =
         read_record(&folder.at(&record, "exits.r8d"), &folder.docs).expect("the record of the end");
     let failure = kept.failure.expect("a failure");
@@ -271,4 +273,28 @@ fn the_last_lines_of_a_progress_bar_are_its_last_states() {
     assert_eq!(lines.len(), LAST_LINES);
     assert_eq!(lines[0], "99991 reads");
     assert_eq!(lines[9], format!("{}…", "x".repeat(200)));
+}
+
+#[test]
+fn a_result_of_another_format_fails_the_step_and_its_record_says_so() {
+    let bam = WRITTEN.replace("\"txt\"", "\"bam\"");
+    let folder = Folder::new("format", "echo text > out.txt", &bam);
+    let (record, _) = folder.fails();
+    let kept: StepRecord =
+        read_record(&folder.at(&record, "exits.r8d"), &folder.docs).expect("the record of the end");
+    assert_eq!(kept.status, StepStatus::Failed);
+    assert_eq!(kept.programs[0].exit, ProgramExit::Code { code: 0 });
+    assert!(kept.failure.is_some() && !kept.written.is_empty());
+}
+
+#[test]
+fn an_input_that_changed_since_its_key_starts_no_program() {
+    let folder = Folder::new("begun", "echo > out.txt", WRITTEN);
+    let change = || fs::write(folder.path.join("a.txt"), "c\n").expect("a file");
+    let (record, end) = folder.run(&Stop::default(), change);
+    assert!(record.programs.is_empty());
+    let Err(StepFailure::InputChanged { path, is_started }) = end else {
+        panic!("{end:?}");
+    };
+    assert!(path.ends_with("a.txt") && !is_started);
 }

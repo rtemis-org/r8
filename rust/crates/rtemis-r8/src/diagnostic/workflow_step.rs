@@ -71,9 +71,14 @@ pub enum StepCause<'a> {
     /// The file of a program is another than the one that the run was allowed to start:
     /// `program_changed`.
     ProgramChanged(&'a Path),
-    /// A file of the user that the step reads changed while its programs ran:
-    /// `input_changed`.
-    InputChanged(&'a Path),
+    /// A file that the step reads changed: `input_changed`.
+    InputChanged {
+        /// The path.
+        path: &'a Path,
+        /// Whether the programs of the step had started. Otherwise the file changed after the
+        /// run had begun, and none has started.
+        is_started: bool,
+    },
     /// The programs did not write a result: `result_missing`.
     ResultMissing(&'a Path),
     /// A result is not of its declared type: `result_type_differs`.
@@ -113,7 +118,7 @@ impl Condition for StepError<'_> {
             StepCause::Stopped => "step_stopped",
             StepCause::ProgramFailed { .. } => "program_failed",
             StepCause::ProgramChanged(_) => "program_changed",
-            StepCause::InputChanged(_) => "input_changed",
+            StepCause::InputChanged { .. } => "input_changed",
             StepCause::ResultMissing(_) => "result_missing",
             StepCause::ResultType(_) => "result_type_differs",
             StepCause::System { .. } => "step_system",
@@ -126,7 +131,7 @@ impl Condition for StepError<'_> {
             StepCause::ProgramMissing { .. }
             | StepCause::ProgramNotExecutable { .. }
             | StepCause::ProgramChanged(_)
-            | StepCause::InputChanged(_)
+            | StepCause::InputChanged { .. }
             | StepCause::ResultMissing(_) => StateKind::File,
             _ => StateKind::Operation,
         }
@@ -180,8 +185,15 @@ impl Condition for StepError<'_> {
                 "The {step} did not start: the program `{}` changed after the run had begun.",
                 path.display()
             ),
-            StepCause::InputChanged(path) => format!(
+            StepCause::InputChanged {
+                path,
+                is_started: true,
+            } => format!(
                 "The input `{}` changed while the {step} read it.",
+                path.display()
+            ),
+            StepCause::InputChanged { path, .. } => format!(
+                "The {step} did not start: its input `{}` changed after the run had begun.",
                 path.display()
             ),
             StepCause::ResultMissing(path) => format!(
@@ -247,14 +259,27 @@ impl Condition for StepError<'_> {
             StepCause::ProgramFailed {
                 program,
                 end: ProgramEnd::LeftProcesses,
+                errors,
                 ..
-            } => format!("call `{program}` so that it waits for each process that it starts"),
+            } => {
+                let words = [
+                    format!(
+                        "where `{program}` is a script of yours, write `wait` as its last line, so \
+                         that each program that it starts with `&` ends first"
+                    ),
+                    format!("read `{}`, which holds its errors", errors.display()),
+                ];
+                return words.into_iter().map(Suggestion::words).collect();
+            }
             StepCause::ProgramFailed { errors, .. } => format!(
                 "read `{}`, which holds what the program printed as its errors",
                 errors.display()
             ),
             StepCause::ProgramChanged(_) => "run the workflow again to use the new program".into(),
-            StepCause::InputChanged(_) => {
+            StepCause::InputChanged {
+                is_started: false, ..
+            } => "run the workflow again to use the new contents".into(),
+            StepCause::InputChanged { .. } => {
                 "check the file, since a program of the step can have written into it".into()
             }
             StepCause::ResultMissing(path) => format!(
@@ -313,6 +338,10 @@ mod tests {
             last,
             errors: Path::new("/runs/r/01-sorted/errors-1.txt"),
         };
+        let changed = |is_started| StepCause::InputChanged {
+            path: Path::new("/data/reads.fq"),
+            is_started,
+        };
         let types = [ValueError {
             code: "file_format_differs",
             message: "`s.bam` must be a BAM file, not a SAM file".into(),
@@ -339,7 +368,8 @@ mod tests {
             failed(ProgramEnd::Signal(9), ""),
             failed(ProgramEnd::LeftProcesses, ""),
             StepCause::ProgramChanged(bam),
-            StepCause::InputChanged(Path::new("/data/reads.fq")),
+            changed(true),
+            changed(false),
             StepCause::ResultMissing(Path::new("/runs/r/01-sorted/work/s.bam")),
             StepCause::ResultType(&types),
             StepCause::System {
@@ -380,11 +410,14 @@ The program `samtools` of the step `sorted` failed with exit code 1. [program_fa
 The program `samtools` of the step `sorted` was ended by signal 9. [program_failed]
   Suggestion: read `/runs/r/01-sorted/errors-1.txt`, which holds what the program printed as its errors
 The program `samtools` of the step `sorted` ended, but a process that it had started did not, and r8 stopped it. [program_failed]
-  Suggestion: call `samtools` so that it waits for each process that it starts
+  Suggestion: where `samtools` is a script of yours, write `wait` as its last line, so that each program that it starts with `&` ends first;
+              read `/runs/r/01-sorted/errors-1.txt`, which holds its errors
 The step `sorted` did not start: the program `/opt/samtools` changed after the run had begun. [program_changed]
   Suggestion: run the workflow again to use the new program
 The input `/data/reads.fq` changed while the step `sorted` read it. [input_changed]
   Suggestion: check the file, since a program of the step can have written into it
+The step `sorted` did not start: its input `/data/reads.fq` changed after the run had begun. [input_changed]
+  Suggestion: run the workflow again to use the new contents
 The programs of the step `sorted` ended without writing `s.bam`. [result_missing]
   Suggestion: compare `s.bam` with the name of the file that the program writes
 A result of the step `sorted` does not have its declared type. [result_type_differs]
