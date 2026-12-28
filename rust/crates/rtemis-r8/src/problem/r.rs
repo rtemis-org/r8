@@ -70,6 +70,9 @@ pub const FIELD_TYPES: [&str; 30] = [
     "r_date",
 ];
 
+/// The functions that give the value of a path, by their names in Python.
+const FILE_VALUES: [&str; 2] = ["File", "Directory"];
+
 /// The functions of R8 that declare, whose R name is the name itself;
 /// every other function of theirs in lower case is `r8` and the name in R.
 pub const DECLARING: [&str; 23] = [
@@ -484,7 +487,8 @@ pub fn shown_value(s: &Shown) -> Option<String> {
 /// R's name of the function `qualified`: `optional` for `R8::option`; for
 /// another function of R8, `type_` and the name for a field type, the name for a declaring function and a generic of a standard trait's
 /// method, `new_*`, `arg_*`, and a name with a capital letter, and `r8` and
-/// the name otherwise; for a function of another namespace, its name.
+/// the name otherwise, in lower case for a value of a file or of a directory: `r8file` for
+/// `R8::File`; for a function of another namespace, its name.
 pub fn r_function(qualified: &str) -> String {
     let (ns, name) = qualified.rsplit_once("::").unwrap_or(("", qualified));
     if ns != NAMESPACE {
@@ -492,6 +496,8 @@ pub fn r_function(qualified: &str) -> String {
     }
     if qualified == "R8::option" {
         "optional".to_string()
+    } else if FILE_VALUES.contains(&name) {
+        format!("r8{}", name.to_ascii_lowercase())
     } else if FIELD_TYPES.contains(&name) {
         format!("type_{name}")
     } else if DECLARING.contains(&name)
@@ -521,6 +527,8 @@ pub fn qualified_name(namespace: &str, name: &str) -> String {
     }
     let short = match name.strip_prefix("type_") {
         _ if name == "optional" => "option",
+        _ if name == "r8file" => "File",
+        _ if name == "r8directory" => "Directory",
         Some(t) if FIELD_TYPES.contains(&t) => t,
         _ => name
             .strip_prefix("r8")

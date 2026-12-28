@@ -82,7 +82,7 @@ use crate::record::{FORMAT, R, W};
 use crate::rules::{DocumentSet, TypeLookup};
 
 mod descriptor;
-mod files;
+pub(crate) mod files;
 mod read;
 mod walk;
 mod write;

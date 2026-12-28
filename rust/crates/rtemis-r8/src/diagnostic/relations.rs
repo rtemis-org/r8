@@ -2348,13 +2348,15 @@ pub enum Operation {
     OperatorOfRule,
     /// An operator other than a comparison on civil date-times.
     OperatorOfCivil,
+    /// An operator other than `==` and `!=` on files and directories.
+    OperatorOfFile,
     /// `bench()` inside another.
     BenchNested,
 }
 
 impl Operation {
     /// Every operation without facts of its own.
-    const PLAIN: [Operation; 21] = [
+    const PLAIN: [Operation; 22] = [
         Operation::CbindOfTable,
         Operation::RbindOfTable,
         Operation::TransformOfTable,
@@ -2375,6 +2377,7 @@ impl Operation {
         Operation::InPlaceWriteOfField,
         Operation::OperatorOfRule,
         Operation::OperatorOfCivil,
+        Operation::OperatorOfFile,
         Operation::BenchNested,
     ];
 
@@ -2539,6 +2542,7 @@ impl Condition for OperationRefused {
             Operation::InPlaceWriteOfField => "in_place_write_of_field",
             Operation::OperatorOfRule => "operator_of_rule",
             Operation::OperatorOfCivil => "operator_of_civil",
+            Operation::OperatorOfFile => "operator_of_file",
             Operation::BenchNested => "bench_nested",
         }
         .to_string()
@@ -2628,6 +2632,9 @@ impl Condition for OperationRefused {
             }
             Operation::OperatorOfCivil => format!(
                 "Civil date-times take the comparisons `==`, `!=`, `<`, `<=`, `>`, and `>=`, and `{what}` is none of them."
+            ),
+            Operation::OperatorOfFile => format!(
+                "Files and directories take the comparisons `==` and `!=`, and `{what}` is none of them."
             ),
             Operation::BenchNested => {
                 "r8bench() measures one expression at a time, outside another.".to_string()
@@ -2787,7 +2794,7 @@ impl Condition for OperationRefused {
             Operation::InPlaceWriteOfField => vec![Suggestion::words(
                 "write into a copy of the field's vector, and replace the field with `$<-`, which validates the value",
             )],
-            Operation::OperatorOfRule => Vec::new(),
+            Operation::OperatorOfRule | Operation::OperatorOfFile => Vec::new(),
             Operation::OperatorOfCivil => one(
                 call(
                     "R8::as_instant",

@@ -29,6 +29,12 @@ pub enum RecordHolder<'a> {
     FunctionEntry(&'a str),
     /// A record of declarations that compiled code pins (`R8Api.pin`).
     Pin,
+    /// The object of a host that holds a file, or a directory
+    /// ([`crate::record::encode_file_value`]).
+    FileValue {
+        /// Whether the object is of a directory.
+        is_directory: bool,
+    },
 }
 
 impl RecordHolder<'_> {
@@ -63,6 +69,10 @@ impl RecordHolder<'_> {
                 "does not read",
             ),
             RecordHolder::Pin => ("The record to pin".to_string(), "does not read"),
+            RecordHolder::FileValue { is_directory } => {
+                let what = if *is_directory { "directory" } else { "file" };
+                (format!("The record of the {what}"), "does not read")
+            }
         }
     }
 
@@ -82,6 +92,10 @@ impl RecordHolder<'_> {
                 "reinstall the package against the installed R8".to_string()
             }
             RecordHolder::Pin => "reinstall the caller's package".to_string(),
+            RecordHolder::FileValue { is_directory } => {
+                let what = if *is_directory { "directory" } else { "file" };
+                format!("read the {what} again by its path")
+            }
         }
     }
 }

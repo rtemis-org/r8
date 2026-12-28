@@ -40,9 +40,11 @@ use crate::name::{MethodName, Name, QualifiedName};
 use crate::rules::read::{PathFound, ReadFault};
 
 mod consent;
+mod file_value;
 mod workflow;
 
 pub use consent::{decode_consent, encode_consent};
+pub use file_value::{FileValue, decode_file_value, encode_file_value};
 
 /// The magic bytes that open a record.
 pub const MAGIC: [u8; 4] = *b"R8D\0";
@@ -199,6 +201,16 @@ pub enum RecordError {
     ColumnTypesWriter(String),
     /// A record of column types breaks a rule of its form, stated.
     ColumnTypesForm(String),
+    /// The bytes do not start with the magic of the record of a file or of a directory
+    /// ([`encode_file_value`]).
+    FileMagic,
+    /// The record of a file or of a directory has another format than [`FORMAT`].
+    FileFormat(u32),
+    /// The record of a file or of a directory was written by `rtemis-r8` of another major
+    /// or minor version, the version named ([`reads_writer`]).
+    FileWriter(String),
+    /// The record of a file or of a directory breaks a rule of its form, stated.
+    FileForm(&'static str),
 }
 
 impl fmt::Display for RecordError {
@@ -265,6 +277,17 @@ impl fmt::Display for RecordError {
             RecordError::ColumnTypesForm(why) => {
                 write!(f, "the record of column types is invalid: {why}")
             }
+            RecordError::FileMagic => {
+                f.write_str("the bytes are not the record of a file or of a directory")
+            }
+            RecordError::FileFormat(format) => write!(
+                f,
+                "the record has format {format}; this rtemis-r8 {} reads format {FORMAT}",
+                env!("CARGO_PKG_VERSION")
+            ),
+            // The words of a declaration's record of another writer.
+            RecordError::FileWriter(writer) => RecordError::Writer(writer.clone()).fmt(f),
+            RecordError::FileForm(why) => write!(f, "the record is invalid: {why}"),
         }
     }
 }
@@ -285,8 +308,12 @@ impl RecordError {
             | RecordError::TableMagic
             | RecordError::TableFormat(_)
             | RecordError::ColumnTypesMagic
-            | RecordError::ColumnTypesFormat(_) => "record_format",
-            RecordError::Writer(_) | RecordError::ColumnTypesWriter(_) => "record_writer_version",
+            | RecordError::ColumnTypesFormat(_)
+            | RecordError::FileMagic
+            | RecordError::FileFormat(_) => "record_format",
+            RecordError::Writer(_)
+            | RecordError::ColumnTypesWriter(_)
+            | RecordError::FileWriter(_) => "record_writer_version",
             _ => "record_damaged",
         }
     }
@@ -327,6 +354,60 @@ pub fn reads_writer(writer: &str) -> bool {
 }
 
 pub(crate) type Res<T> = Result<T, RecordError>;
+
+/// The frame of a record that states its writer: the magic bytes, [`FORMAT`], the version of
+/// `rtemis-r8` that writes it, the CRC-32C of the payload, four bytes little-endian, and the
+/// payload.
+struct Frame {
+    magic: [u8; 4],
+    /// The fault of bytes with another magic.
+    other: RecordError,
+    /// The fault of another format.
+    format: fn(u32) -> RecordError,
+    /// The fault of a writer of another major or minor version ([`reads_writer`]).
+    writer: fn(String) -> RecordError,
+}
+
+impl Frame {
+    /// `payload -> bytes`: the record of `payload`.
+    fn around(&self, payload: W) -> Vec<u8> {
+        let mut out = W(Vec::with_capacity(payload.0.len() + 20));
+        out.0.extend_from_slice(&self.magic);
+        out.u32(FORMAT);
+        out.str(env!("CARGO_PKG_VERSION"));
+        out.0.extend_from_slice(&crc32c(&payload.0).to_le_bytes());
+        out.0.extend_from_slice(&payload.0);
+        out.0
+    }
+
+    /// `bytes -> payload`: a reader of the payload, once the frame is checked.
+    fn payload<'a>(&self, bytes: &'a [u8]) -> Res<R<'a>> {
+        let rest = bytes.strip_prefix(&self.magic);
+        let b = rest.ok_or_else(|| self.other.clone())?;
+        let mut r = R { b, depth: 0 };
+        let format = r.u32()?;
+        if format != FORMAT {
+            return Err((self.format)(format));
+        }
+        let writer = r.str()?;
+        if !reads_writer(writer) {
+            return Err((self.writer)(writer.to_string()));
+        }
+        let (crc, b) = r.b.split_first_chunk::<4>().ok_or(RecordError::Truncated)?;
+        if u32::from_le_bytes(*crc) != crc32c(b) {
+            return Err(RecordError::Checksum);
+        }
+        Ok(R { b, depth: 0 })
+    }
+}
+
+/// The frame of a record of column types.
+const COLUMN_TYPES: Frame = Frame {
+    magic: COLUMN_TYPES_MAGIC,
+    other: RecordError::ColumnTypesMagic,
+    format: RecordError::ColumnTypesFormat,
+    writer: RecordError::ColumnTypesWriter,
+};
 
 // ---------------------------------------------------------------- CRC-32C
 
@@ -1533,13 +1614,7 @@ pub fn encode_column_types<'a>(
         w.str(name);
         w_type(w, ty);
     });
-    let mut out = W(Vec::with_capacity(payload.0.len() + 12));
-    out.0.extend_from_slice(&COLUMN_TYPES_MAGIC);
-    out.u32(FORMAT);
-    out.str(env!("CARGO_PKG_VERSION"));
-    out.0.extend_from_slice(&crc32c(&payload.0).to_le_bytes());
-    out.0.extend_from_slice(&payload.0);
-    out.0
+    COLUMN_TYPES.around(payload)
 }
 
 // ---------------------------------------------------------------- reader
@@ -2668,26 +2743,7 @@ pub fn decode_table_metadata(
 /// name and type, the names not empty and distinct, and each type a column
 /// type that its checks admit ([`crate::ir::check_column_type`]).
 pub fn decode_column_types(bytes: &[u8]) -> Result<Vec<(String, FieldType)>, RecordError> {
-    let rest = bytes
-        .strip_prefix(&COLUMN_TYPES_MAGIC)
-        .ok_or(RecordError::ColumnTypesMagic)?;
-    let mut r = R { b: rest, depth: 0 };
-    let format = r.u32()?;
-    if format != FORMAT {
-        return Err(RecordError::ColumnTypesFormat(format));
-    }
-    let writer = r.str()?;
-    if !reads_writer(writer) {
-        return Err(RecordError::ColumnTypesWriter(writer.to_string()));
-    }
-    let (crc, payload) = r.b.split_first_chunk::<4>().ok_or(RecordError::Truncated)?;
-    if u32::from_le_bytes(*crc) != crc32c(payload) {
-        return Err(RecordError::Checksum);
-    }
-    let mut r = R {
-        b: payload,
-        depth: 0,
-    };
+    let mut r = COLUMN_TYPES.payload(bytes)?;
     let columns = r.seq(2, |r| Ok((r.str()?.to_owned(), r_type(r)?)))?;
     if !r.b.is_empty() {
         return Err(RecordError::Trailing);

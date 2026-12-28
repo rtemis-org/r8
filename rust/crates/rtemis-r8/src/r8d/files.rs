@@ -24,7 +24,7 @@ pub(super) const LEAST_FILE: usize = 38;
 pub(super) const LEAST_DIRECTORY: usize = 4;
 
 /// Why a node does not read.
-pub(super) enum Fault {
+pub(crate) enum Fault {
     Record(RecordError),
     /// The rule that the node breaks, as a clause on the value.
     Rule(&'static str),
@@ -114,7 +114,7 @@ fn r_contents(r: &mut R<'_>) -> Result<FileContents, Fault> {
 /// Writes the node of a file: its path, its name, size, and digest, the position of its
 /// format in [`FileFormat::ALL`] from 1, 0 for none, and each secondary file, its ending
 /// first. A path inside `folder` is written relative to it.
-pub(super) fn w_file(w: &mut W, x: &OwnedFile, folder: Option<&Path>) {
+pub(crate) fn w_file(w: &mut W, x: &OwnedFile, folder: Option<&Path>) {
     w_path(w, x.path(), folder);
     w_contents(w, x.contents());
     let at = |f| FileFormat::ALL.iter().position(|x| *x == f);
@@ -127,7 +127,7 @@ pub(super) fn w_file(w: &mut W, x: &OwnedFile, folder: Option<&Path>) {
 }
 
 /// Reads the node that [`w_file()`] writes, a relative path from `folder`.
-pub(super) fn r_file(r: &mut R<'_>, folder: Option<&Path>) -> Result<OwnedFile, Fault> {
+pub(crate) fn r_file(r: &mut R<'_>, folder: Option<&Path>) -> Result<OwnedFile, Fault> {
     let path = r_path(r, folder)?;
     let contents = r_contents(r)?;
     let format = match usize::from(r.u8()?) {
@@ -151,7 +151,7 @@ pub(super) fn r_file(r: &mut R<'_>, folder: Option<&Path>) -> Result<OwnedFile, 
 /// Writes the node of a directory: its path, its name, and each entry, its relative path,
 /// then 0, the size, and the digest for a file, and 1 for a directory. The digest of the
 /// directory follows from them.
-pub(super) fn w_directory(w: &mut W, x: &OwnedDirectory, folder: Option<&Path>) {
+pub(crate) fn w_directory(w: &mut W, x: &OwnedDirectory, folder: Option<&Path>) {
     w_path(w, x.path(), folder);
     w.str(x.basename());
     w.len(x.entries().len());
@@ -169,7 +169,7 @@ pub(super) fn w_directory(w: &mut W, x: &OwnedDirectory, folder: Option<&Path>) 
 }
 
 /// Reads the node that [`w_directory()`] writes, a relative path from `folder`.
-pub(super) fn r_directory(r: &mut R<'_>, folder: Option<&Path>) -> Result<OwnedDirectory, Fault> {
+pub(crate) fn r_directory(r: &mut R<'_>, folder: Option<&Path>) -> Result<OwnedDirectory, Fault> {
     let path = r_path(r, folder)?;
     let basename = r_basename(r)?;
     let n = r.len(3)?;
