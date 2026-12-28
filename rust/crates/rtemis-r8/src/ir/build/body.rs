@@ -20,6 +20,10 @@ use crate::name::{Name, QualifiedName, nearest};
 use crate::registry::result_rule;
 use crate::rules::TypeLookup;
 
+pub(super) mod program;
+
+use program::ReadProgram;
+
 /// A line of a workflow's body; `C` is the host's value of a constant.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Line<C> {
@@ -231,6 +235,13 @@ pub enum Found {
     Variant(QualifiedName, Name),
     /// `question()`.
     Question,
+    /// `program()`.
+    Program,
+    /// `output_file()`, which names a result of a program.
+    OutputFile,
+    /// The function of the host that gives a line to the system shell, such as
+    /// `system()`, where the host has `program()`.
+    System,
     /// A workflow.
     Workflow(QualifiedName),
     /// A function without types: its parameters, each with its default in the
@@ -268,7 +279,7 @@ pub(crate) enum ReadBranch<'a, C> {
     Earlier(FieldPath),
 }
 
-/// A call or a question.
+/// A call, a question, or a step of programs.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum ReadAction<'a, C> {
     /// A call, with its arguments in the order of the callee's parameters,
@@ -279,6 +290,7 @@ pub(crate) enum ReadAction<'a, C> {
         ty: ReadArgument<'a, C>,
         show: Option<FieldPath>,
     },
+    Program(ReadProgram<'a, C>),
 }
 
 /// An argument.
@@ -460,6 +472,9 @@ fn target<'a>(found: &Found, lookup: &'a dyn TypeLookup) -> Result<Target<'a>, N
                 dots: false,
             })
         }
+        Found::Program => Err(NoStep::Program),
+        Found::OutputFile => Err(NoStep::OutputFile),
+        Found::System => Err(NoStep::System),
         Found::Workflow(_) => Err(NoStep::Workflow),
         Found::Plain(params) => Err(NoStep::Plain(params.clone())),
         Found::Object => Err(NoStep::NoFunction),
@@ -670,7 +685,7 @@ impl<'a, C> Reader<'a, C> {
             let path = format!("/steps/{i}/value");
             let before = self.faults.0.len();
             match &line.form {
-                Form::Call { args, .. } => self.arguments_form(i, args, &path),
+                Form::Call { found, args, .. } => self.call_form(i, found, args, &path),
                 Form::If {
                     then, otherwise, ..
                 } => {
@@ -710,9 +725,27 @@ impl<'a, C> Reader<'a, C> {
 
     fn branch_form(&mut self, i: usize, site: Site, form: &Form<C>, path: &str) {
         match form {
-            Form::Call { args, .. } => self.arguments_form(i, args, path),
+            Form::Call { found, args, .. } => self.call_form(i, found, args, path),
             f if path_of(f).is_some() => {}
             other => self.form(i, site, other, path),
+        }
+    }
+
+    fn call_form(&mut self, i: usize, found: &Found, args: &[GivenArgument<C>], path: &str) {
+        match found {
+            Found::Program => self.program_form(i, args, path),
+            // Its refusal gives the call to write, whatever its arguments are
+            // and also where the line has no name.
+            Found::System => {
+                let fault = Fault::Callee {
+                    at: self.at(i),
+                    function: Written::Host("system".to_string()),
+                    mapped: false,
+                    why: NoStep::System,
+                };
+                self.faults.push(&format!("{path}/callee"), fault);
+            }
+            _ => self.arguments_form(i, args, path),
         }
     }
 
@@ -767,6 +800,7 @@ impl<'a, C> Reader<'a, C> {
                 if let Form::Call {
                     function, found, ..
                 } = form
+                    && *found != Found::Program
                     && let Err(why) = target(found, self.lookup)
                 {
                     let fault = Fault::Callee {
@@ -820,6 +854,9 @@ impl<'a, C> Reader<'a, C> {
         let Form::Call { found, args, .. } = form else {
             return None;
         };
+        if *found == Found::Program {
+            return self.program(i, args, path).map(ReadAction::Program);
+        }
         let t = target(found, self.lookup).ok()?;
         let at = self.at(i);
         let given = matched(&t, &at, args, path, None, &mut self.faults);

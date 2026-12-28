@@ -10,8 +10,8 @@ use unicode_normalization::UnicodeNormalization;
 
 use super::logic::FieldPath;
 use super::types::FieldType;
-use crate::diagnostic::call::call;
-use crate::diagnostic::messages::string_literal;
+use crate::diagnostic::call::{CallExpr, call, source, variable};
+use crate::diagnostic::messages::{named_argument, string_literal};
 use crate::name::Name;
 use crate::problem::Syntax;
 
@@ -275,6 +275,100 @@ pub(crate) enum ProgramFault {
     VariableRepeated(String),
     /// The names of this member out of the order of their bytes.
     Unordered(&'static str),
+    /// A value among the arguments that is no argument.
+    Argument(NoArgument),
+    /// A `result` that is no call of `output_file()`, with the code of the
+    /// constant that stands in its place.
+    Result(Option<String>),
+    /// A `result` of a program whose output the next one reads.
+    EarlierResult,
+    /// A value for the parameter `param` of `function` that is no text.
+    NoText { function: String, param: String },
+}
+
+/// Why a value is no argument of a program.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum NoArgument {
+    /// An expression that joins values.
+    Joined,
+    /// A list, or a vector of several values or of none.
+    Several,
+    /// An item of this name.
+    Named(String),
+    /// A call of `output_file()`.
+    Output,
+    /// A logical, which each program writes in its own way.
+    Logical(bool),
+    /// The host's null or a missing value.
+    Missing,
+    /// An infinite number or NaN.
+    NotFinite,
+    /// A value of another kind.
+    Other,
+}
+
+/// `program("samtools", ["sort", reads], result = output_file("sorted.bam"))`.
+pub(crate) fn example_program() -> CallExpr {
+    let text = |t: &str| CallExpr::Text(t.to_string());
+    let args = CallExpr::Vector(vec![text("sort"), variable("reads")]);
+    let result = call("R8::output_file", &[("", text("sorted.bam"))]);
+    call(
+        "R8::program",
+        &[("", text("samtools")), ("", args), ("result", result)],
+    )
+}
+
+impl NoArgument {
+    /// `syntax -> (what the value is, what to do)`.
+    fn words(&self, s: &dyn Syntax) -> (String, String) {
+        let text = |t: &str| string_literal(s, t);
+        let (found, fix) = match self {
+            NoArgument::Joined => (
+                "an expression that joins several",
+                "give an option and its value as two arguments; where the program takes only the two joined, start it in a script that joins them".to_string(),
+            ),
+            NoArgument::Several => (
+                "several together",
+                "write each one as an item of the list".to_string(),
+            ),
+            NoArgument::Named(name) => {
+                let fix = format!(
+                    "write the option as an item of its own, such as {}",
+                    text(&format!("--{name}"))
+                );
+                return (format!("an item with the name {}", s.name(name)), fix);
+            }
+            NoArgument::Output => {
+                let file = s.call(&call("R8::output_file", &[]));
+                let fix = format!(
+                    "write the name of the file as a text here, such as {}, and give `{file}` as {}",
+                    text("sorted.bam"),
+                    s.name("result")
+                );
+                return (format!("a call of `{file}`"), fix);
+            }
+            NoArgument::Logical(x) => (
+                "a logical",
+                format!(
+                    "write the text that the program takes, such as {}",
+                    text(if *x { "true" } else { "false" })
+                ),
+            ),
+            NoArgument::Missing => (
+                "a missing value",
+                "give a value, or leave the argument out".to_string(),
+            ),
+            NoArgument::NotFinite => (
+                "a number that is not finite",
+                format!("write the text that the program takes, such as {}", text("inf")),
+            ),
+            NoArgument::Other => (
+                "a value of another kind",
+                "write the text that the program takes".to_string(),
+            ),
+        };
+        (found.to_string(), fix)
+    }
 }
 
 impl ProgramFault {
@@ -324,6 +418,32 @@ impl ProgramFault {
             F::VariableRepeated(name) => format!(
                 "`env` and `pass_env` of {at} must name each variable once; {} is given twice",
                 text(name)
+            ),
+            F::Argument(why) => {
+                let (found, fix) = why.words(s);
+                format!(
+                    "each argument of a program in {at} must be one text, one number, one file, or one directory, not {found}; {fix}"
+                )
+            }
+            F::Result(given) => {
+                let code = given.as_deref().unwrap_or("\"sorted.bam\"");
+                let file = call("R8::output_file", &[("", source(code))]);
+                let not = given.as_ref().map(|g| format!(", not {g}"));
+                format!(
+                    "the result of {at} must be named by {}{}; write `{}`",
+                    word("R8::output_file"),
+                    not.unwrap_or_default(),
+                    named_argument(s, "result", &file)
+                )
+            }
+            F::EarlierResult => format!(
+                "in {at}, only the last program must have a {}; remove it from the program before, whose output the next program reads",
+                s.name("result")
+            ),
+            F::NoText { function, param } => format!(
+                "{} of {} in {at} must be a constant text; write the text itself",
+                s.name(param),
+                word(function)
             ),
             F::Unordered(member) => {
                 format!("`{member}` of {at} must be in the order of the bytes of its names")

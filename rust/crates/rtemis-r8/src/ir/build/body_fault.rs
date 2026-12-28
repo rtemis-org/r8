@@ -7,6 +7,7 @@ use crate::diagnostic::messages::named_argument;
 use crate::diagnostic::relations::{Relation, Unmatched, unmatched_received};
 use crate::diagnostic::{Received, Refusal};
 use crate::ir::decl_error::name_sentence;
+use crate::ir::program::example_program;
 use crate::ir::{FieldType, ProgramFault};
 use crate::name::{Name, NameError, QualifiedName, nearest, nearest_clause};
 use crate::problem::{Syntax, and_list, listed_names, or_list};
@@ -78,6 +79,12 @@ pub(crate) enum NoStep {
     NoReturnType,
     /// A workflow.
     Workflow,
+    /// `program()`, given as the function of `map`.
+    Program,
+    /// `output_file()`.
+    OutputFile,
+    /// `system()`.
+    System,
     /// A table type.
     TableType,
     /// An enum, by the code of its first variant with a constructor, or `None`
@@ -662,6 +669,22 @@ impl NoStep {
                 "which is a workflow",
                 "write the lines of that workflow here".to_string(),
             ),
+            NoStep::Program => (
+                "which starts a program once",
+                "write a step for each file, or give the program the whole list of files"
+                    .to_string(),
+            ),
+            NoStep::OutputFile => (
+                "which names a file that a program writes",
+                format!("give it to a program, as `{}`", s.call(&example_program())),
+            ),
+            NoStep::System => (
+                "which gives a line to the system shell",
+                format!(
+                    "name the program, give each of its arguments as an item of the list, and name the file that it writes: `{}`",
+                    s.call(&example_program())
+                ),
+            ),
             NoStep::TableType => (
                 "which is a table type",
                 "declare a function with new_function() that returns the table".to_string(),
@@ -860,6 +883,8 @@ impl BodyFault {
                 let requirement = if *mapped {
                     let map = called("R8::map", s);
                     format!("{} of {map} in {at} must be a typed function", s.name("f"))
+                } else if matches!(why, NoStep::OutputFile | NoStep::System) {
+                    format!("{at} must call a typed function or a program")
                 } else {
                     format!("{at} must call a typed function, a generic, or a constructor")
                 };
