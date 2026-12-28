@@ -3537,7 +3537,7 @@ class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_erro
 kind: argument
 `min` must be an integer, not NA. [value_problems_argument]
   `min` [na_value]
-    Expected: an integer, as type_integer() requires
+    Expected: an integer, as type_integer(whole_doubles = TRUE) requires
     Received: NA
 
 ## value_problems_argument (error)
@@ -3545,7 +3545,7 @@ class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_erro
 kind: argument
 `max` must be a number, not NA. [value_problems_argument]
   `max` [na_value]
-    Expected: a number, as type_double() requires
+    Expected: a number, as type_double(integers = TRUE) requires
     Received: NA
 
 ## value_problems_argument (error)
