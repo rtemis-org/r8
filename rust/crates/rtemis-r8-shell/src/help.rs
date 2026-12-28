@@ -1,6 +1,7 @@
 //! The help of the prompt: the functions, the commands, and how a name reads, and
 //! for one function its arguments, as the core declares them.
 
+use rtemis_r8::ir::notation::notation;
 use rtemis_r8::ir::{FieldType, Literal, Logic, ParamDef};
 use rtemis_r8::name::{nearest, sharing_word};
 use rtemis_r8::problem::series;
@@ -17,6 +18,7 @@ use crate::remove::REMOVE;
 use crate::session::{SYNTAX, Session};
 use crate::syntax;
 use crate::words;
+use crate::workflow::{WORKFLOW, default_text};
 
 /// The characters in a line of the help.
 const WIDTH: usize = 80;
@@ -581,6 +583,9 @@ impl Session {
         if let Some(help) = self.function_help(topic) {
             return Ok(help.text().named(help.function, &help.about));
         }
+        if let Some(help) = self.workflow_help(topic) {
+            return Ok(help);
+        }
         let near = match habit(topic) {
             Some(Habit::Function { name, .. }) => vec![name],
             Some(Habit::Groups) => vec!["summarize", "set"],
@@ -617,6 +622,48 @@ impl Session {
             .collect();
         found.sort_by_key(|(fit, _)| *fit);
         found.into_iter().map(|(_, topic)| topic).collect()
+    }
+
+    /// The help of the parameter `p` of `function`, one of the shell or a workflow of the
+    /// session. The type of a workflow's parameter states what it takes.
+    pub(crate) fn argument_help(&self, function: &str, p: &ParamDef) -> ArgumentHelp {
+        let ParamDef::Full(d) = p else {
+            return argument_help(function, p, false);
+        };
+        let (Some(_), Some(ty)) = (self.workflow(function), &d.ty) else {
+            return argument_help(function, p, false);
+        };
+        ArgumentHelp {
+            name: d.name.clone(),
+            meaning: d.description.to_string(),
+            takes: notation(ty, SYNTAX),
+            default: default_text(d),
+            is_required: is_required(p),
+            is_by_name_alone: false,
+            is_repeated: false,
+        }
+    }
+
+    /// The help of the workflow `name` of the session: its call, and what each argument takes.
+    fn workflow_help(&self, name: &str) -> Option<HelpText> {
+        let w = self.workflow(name)?;
+        let params = w.held.def().params.iter();
+        let arguments: Vec<_> = params.map(|p| self.argument_help(name, p)).collect();
+        let plain = |text: &str| (HelpPart::Plain, text.to_string());
+        let mut help = HelpText::default();
+        let mut usage = vec![(HelpPart::Function, name.to_string()), plain("(")];
+        for (i, a) in arguments.iter().enumerate() {
+            usage.push(plain(if i > 0 { ", " } else { "" }));
+            usage.push((HelpPart::Argument, a.name.clone()));
+            usage.extend(a.default.iter().map(|d| plain(&[" = ", d].concat())));
+        }
+        usage.push(plain(")"));
+        help.line(usage);
+        for a in &arguments {
+            let name = (HelpPart::Argument, a.name.clone());
+            help.paragraph(vec![space(2), name, space(2)], &a.line());
+        }
+        Some(help.named(name, WORKFLOW))
     }
 
     /// The parameters of `function` that the shell reads; `None` for no function of it.
@@ -721,6 +768,8 @@ impl ArgumentHelp {
         let ArgumentHelp { meaning, takes, .. } = self;
         match &self.default {
             _ if takes.is_empty() => meaning.clone(),
+            Some(value) if meaning.is_empty() => format!("{takes}; default `{value}`"),
+            None if meaning.is_empty() => takes.clone(),
             Some(value) => format!("{meaning}: {takes}; default `{value}`"),
             None => format!("{meaning}: {takes}"),
         }

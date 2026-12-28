@@ -290,7 +290,7 @@ fn a_default_of_a_file_is_the_call_that_makes_it() {
                 File(\"a.fa\", secondary_files = [\".fai\"]), out: Directory = Directory(\"d\")) \
                 -> File {\nprogram(\"a\", [ref, out], stdout = output_file(\"a\"))\n}";
     let made = declared(text, &Session::new()).unwrap_or_else(|e| panic!("{e:?}"));
-    let call = |i: usize| match &made.workflow.def().params[i] {
+    let call = |i: usize| match &made.workflow.held.def().params[i] {
         rtemis_r8::ir::ParamDef::Full(p) => {
             let ty = p.ty.as_ref().expect("a type");
             FileCall::of(ty, p.default.as_deref().expect("a default"))
@@ -317,4 +317,16 @@ fn a_workflow_has_a_name_of_its_own() {
         assert_eq!(at, name);
         assert!(headline.contains("must be another word"), "{headline}");
     }
+}
+
+/// The option of a type of one value is refused with the type that admits a missing value.
+#[test]
+fn an_option_of_one_value_is_refused_with_its_type() {
+    let text = "workflow w(label: optional(string) = missing) -> File {\n\
+                program(\"a\", [label], stdout = output_file(\"a\"))\n}";
+    let failure = Session::new().run(text, &mut Transcript::default());
+    let error = failure.expect_err("refused").error;
+    assert_eq!(error.code, "option_atomic");
+    let says = format!("{:?}", error.suggestions);
+    assert!(says.contains("string(missing = true)"), "{says}");
 }

@@ -8,7 +8,10 @@
 //! step can read. A step reads the workflow's parameters and its earlier steps alone, so that
 //! a workflow gives the same result in every session.
 
+mod call;
+
 use std::cell::OnceCell;
+use std::path::Path;
 use std::sync::Arc;
 
 use rtemis_r8::compiled::Snapshot;
@@ -21,11 +24,12 @@ use rtemis_r8::ir::build::{
 };
 use rtemis_r8::ir::type_text::{self, TypeFault};
 use rtemis_r8::ir::{
-    DeclError, FieldType, Literal, LiteralRef, Logic, Operator, RuleDef, declaration_refusal,
+    DeclError, FieldType, Literal, LiteralRef, Logic, Operator, Param, RuleDef, declaration_refusal,
 };
+use rtemis_r8::layout::declaration::default_line;
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::registry::Registry;
-use rtemis_r8::rules::{ExprPlace, TypeLookup};
+use rtemis_r8::rules::{ExprPlace, NoLookup, TypeLookup};
 use rtemis_r8::workflow_text::HeldWorkflow;
 use rtemis_r8_lang::{
     Argument, Call, Parameter, SourceSpan, Statement, StatementKind, Value, ValueKind, Workflow,
@@ -51,13 +55,33 @@ const STEP_FUNCTIONS: [&str; 5] = [
     "system",
 ];
 
+/// What the help of a workflow says of it, after its name.
+pub(crate) const WORKFLOW: &str = "a workflow of this session";
+
+/// A workflow that a session holds.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct DeclaredWorkflow {
+    /// The workflow with its declaration.
+    pub held: HeldWorkflow,
+    /// The folder from which the files of its defaults are read: that of the script which
+    /// declares it, or the working folder for a statement of the prompt.
+    pub folder: Arc<Path>,
+}
+
+/// The default of the parameter `p` of a workflow, as r8 writes it.
+pub(crate) fn default_text(p: &Param) -> Option<String> {
+    let default = p.default.as_deref()?;
+    Some(default_line(default, p.ty.as_ref()?, &NoLookup, SYNTAX))
+}
+
 /// What a statement `workflow` changes.
 #[derive(Debug)]
 pub(crate) struct Declared {
     /// The declarations of the session with the workflow.
     pub declarations: Arc<Snapshot>,
     /// The workflow, which its name then holds.
-    pub workflow: HeldWorkflow,
+    pub workflow: DeclaredWorkflow,
 }
 
 /// `(workflow, text, session) -> declarations`: the declaration of `w`, a statement of `text`,
@@ -115,7 +139,10 @@ pub(crate) fn declare(w: &Workflow, text: &str, session: &Session) -> Result<Dec
     let workflow = HeldWorkflow::of(&registry, &name, Some(&digest), None);
     Ok(Declared {
         declarations: registry.snapshot(),
-        workflow: workflow.expect("workflow"),
+        workflow: DeclaredWorkflow {
+            held: workflow.expect("workflow"),
+            folder: call::folder_of(session.script.as_deref()),
+        },
     })
 }
 

@@ -7,7 +7,7 @@ r8> workflow align(reads: File(format = "fastq"), threads: integer(min = 1) = 4)
 align: workflow, 2 steps
 r8> align
 <r8 workflow global::align>
-align(reads, threads)
+align(reads, threads = 4)
   reads    fastq file
   threads  integer [1, Inf)
   -> sam file, from step result
@@ -76,7 +76,7 @@ r8> workflow sorted(reads: File, threads: integer = 4) -> File {
 sorted: workflow, 1 step
 r8> sorted
 <r8 workflow global::sorted>
-sorted(reads, threads)
+sorted(reads, threads = 4)
   reads    file
   threads  integer
   -> file, from step result
@@ -110,11 +110,68 @@ r8> workflow high(text: File) -> File {
 A result of step `result` must be the name of a file without its folder, such as "sorted.bam", not "../sorted.txt"; for a program that writes into folders, use `output_directory()`. [declaration_failed]
     2 |   program("sort", [text], stdout = output_file("../sorted.txt"))
       |                                                ^^^^^^^^^^^^^^^
-r8> tally("a.txt")
+r8> tally("labs.csv")
+`text` must be a value of the type `file`, not a string. [argument_form]
+    tally("labs.csv")
+          ^^^^^^^^^^
+  Suggestion: write `File("labs.csv")`
+r8> tally(File("labs.csv"), 0.5)
 `tally()` must be left out, since this version of r8 declares a workflow and cannot run it yet. [statement_unsupported]
-    tally("a.txt")
-    ^^^^^^^^^^^^^^
+    tally(File("labs.csv"), 0.5)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: delete it
+r8> tally(File("labs.csv"), cutof = 0.5)
+`cutof` is not a parameter of `tally()`. [call_arguments_unmatched]
+    tally(File("labs.csv"), cutof = 0.5)
+                            ^^^^^^^^^^^
+    Expected: arguments of the parameters `text` and `cutoff`
+    Received: the argument `cutof = 0.5`
+  Suggestion: use the parameter `cutoff`, whose name is nearest
+r8> tally(File("labs.csv"), cutoff = "a")
+`cutoff` must be a number, not a string. [value_problems_argument]
+    tally(File("labs.csv"), cutoff = "a")
+                                     ^^^
+  `cutoff` [type_mismatch]
+    Expected: a number
+    Received: a string
+r8> tally(cutoff = 0.5)
+`text` is not given, and `tally()` takes no default for it. [call_argument_missing]
+    tally(cutoff = 0.5)
+    ^^^^^
+    Expected: file
+    Received: none
+r8> File("labs.csv") |> tally()
+`tally()` must be left out, since this version of r8 declares a workflow and cannot run it yet. [statement_unsupported]
+    File("labs.csv") |> tally()
+                        ^^^^^^^
+  Suggestion: delete it
+r8> align(File("labs.csv"))
+`reads` has an invalid value. [value_problems_argument]
+    align(File("labs.csv"))
+          ^^^^^^^^^^^^^^^^
+  `reads` [file_format_differs]
+    Expected: a file in the format `fastq`
+    Received: `labs.csv`, whose name does not end in `.fastq`
+r8> workflow plot(table: File, script: File = File("plot.R")) -> File {
+  >   program("Rscript", [script, table], stdout = output_file("plot.txt"))
+  > }
+plot: workflow, 1 step
+r8> plot
+<r8 workflow global::plot>
+plot(table, script = File("plot.R"))
+  table   file
+  script  file
+  -> file, from step result
+1 step:
+  result = program("Rscript", [script, table], stdout = output_file("plot.txt"))
+    script  file
+    table   file
+    -> txt file
+r8> plot(File("labs.csv"))
+There is no file `/data/study/plot.R`. [file_missing]
+    plot(File("labs.csv"))
+    ^^^^
+  Suggestion: put the default file of `script` in the folder of the script that declares the workflow, or give another file for it in the call
 r8> tally + 1
 `tally` must be a number or a string, not a workflow. [statement_unsupported]
     tally + 1
