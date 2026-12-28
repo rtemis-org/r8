@@ -577,9 +577,13 @@ impl Ty {
                     Ty::Date => "dates",
                     Ty::Posixct => "date-times",
                     Ty::Civil => "civil date-times",
+                    Ty::File => "files",
+                    Ty::Directory => "directories",
                     _ => "values",
                 };
-                format!("a {}", s.vector_of(items))
+                let array = s.vector_of(items);
+                let article = if array.starts_with('a') { "an" } else { "a" };
+                format!("{article} {array}")
             }
             Ty::Table { .. } => "a table".into(),
             Ty::Matrix(_) => "a matrix".into(),

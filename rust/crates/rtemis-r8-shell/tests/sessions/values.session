@@ -133,7 +133,7 @@ r8> 1 != ["a"]
     1 != ["a"]
     ^^^^^^^^^^
 r8> x == ["a"]
-`==` must compare two values of one type, not a list of numbers and a list of strings, which are never equal. [rule_type]
+`==` must compare two values of one type, not an array of numbers and an array of strings, which are never equal. [rule_type]
     x == ["a"]
     ^^^^^^^^^^
 r8> y = 1

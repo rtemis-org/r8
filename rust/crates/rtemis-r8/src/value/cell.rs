@@ -137,7 +137,7 @@ impl Cell {
     }
 
     /// The item of `x` at `i`; a cell of a factor is a factor of one cell.
-    pub(crate) fn item_of(x: &OwnedColumn, i: usize) -> Cell {
+    pub fn item_of(x: &OwnedColumn, i: usize) -> Cell {
         match x {
             OwnedColumn::Logical(x) => match x.cells()[i] {
                 i32::MIN => Cell::Missing,
@@ -154,7 +154,7 @@ impl Cell {
     }
 
     /// What the cell holds, as a refusal names the value found.
-    pub(crate) fn noun(&self) -> &'static str {
+    pub fn noun(&self) -> &'static str {
         match self {
             Cell::Omitted | Cell::Absent | Cell::Missing => "a missing value",
             Cell::Logical(_) => "a logical",

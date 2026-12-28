@@ -27,6 +27,14 @@ pub struct Cells {
 struct Failed(String, String);
 
 impl Cells {
+    /// The cells of a new session, which keeps the hashes of files in the user's store.
+    pub fn new() -> Cells {
+        let mut cells = Cells::default();
+        let hashes = rtemis_r8_io::UserHashes::of_user();
+        cells.session.keep_hashes(Box::new(hashes));
+        cells
+    }
+
     /// The reply to a request that asks about the text of a cell; `None` for every other
     /// request, and where r8 itself fails.
     pub fn answer(&self, asked: &Asked) -> Option<Json> {

@@ -111,7 +111,7 @@ r8> ["a", "b"] + ["c", "d"]
     ["a", "b"] + ["c", "d"]
     ^^^^^^^^^^^^^^^^^^^^^^^
 r8> x != ["a"]
-`!=` must compare two values of one type, not a list of numbers and a list of strings, which are never equal. [rule_type]
+`!=` must compare two values of one type, not an array of numbers and an array of strings, which are never equal. [rule_type]
     x != ["a"]
     ^^^^^^^^^^
 r8> [] + 1
@@ -171,7 +171,7 @@ The items of `[1, "a"]` must have one type, not a number and a string. [rule_typ
     labs |> set({d: crp - mean([1, "a"])})
                     ^^^^^^^^^^^^^^^^^^^^
 r8> labs |> set({d: crp * @x})
-`d` cannot be computed: `[1, 2, 4]` must be a number, not a list of numbers. [expression_problems]
+`d` cannot be computed: `[1, 2, 4]` must be a number, not an array of numbers. [expression_problems]
     labs |> set({d: crp * @x})
                     ^^^^^^^^
 r8> x |> mean() + 1
