@@ -14,6 +14,7 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use rtemis_r8::progress;
+use rtemis_r8::value::workflow_run::Moment;
 
 use crate::run::{Ended, Exit, Outcome, Pipeline, SIGPIPE, StartError};
 use crate::signals::Hold;
@@ -384,6 +385,105 @@ fn peak_of(child: &Child) -> u64 {
         line.split_whitespace().next()?.parse::<u64>().ok()
     };
     status.ok().as_ref().and_then(line).unwrap_or(0) * 1024
+}
+
+/// `() -> [host, system, release, processor]`: the names that the system has.
+pub(crate) fn names() -> io::Result<[String; 4]> {
+    let mut x = MaybeUninit::<libc::utsname>::zeroed();
+    // SAFETY: `uname` writes one `utsname`, which begins as zeros, a value of the type.
+    let x = unsafe {
+        if libc::uname(x.as_mut_ptr()) != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        x.assume_init()
+    };
+    let text = |field: &[libc::c_char]| {
+        let bytes: Vec<u8> = field.iter().map(|c| *c as u8).collect();
+        let end = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
+        String::from_utf8_lossy(&bytes[..end]).into_owned()
+    };
+    Ok([&x.nodename[..], &x.sysname, &x.release, &x.machine].map(text))
+}
+
+/// The memory of the machine, in bytes.
+pub(crate) fn memory() -> io::Result<u64> {
+    let size = |name| {
+        // SAFETY: `sysconf` takes a number alone.
+        let size = unsafe { libc::sysconf(name) };
+        u64::try_from(size).map_err(|_| io::Error::last_os_error())
+    };
+    Ok(size(libc::_SC_PHYS_PAGES)? * size(libc::_SC_PAGESIZE)?)
+}
+
+/// The microseconds by which two looks at the start of one process can differ. Linux counts
+/// the start from that of the machine, whose instant it corrects as the clock is set.
+pub(crate) const START_TOLERANCE: i64 = if cfg!(target_os = "macos") {
+    0
+} else {
+    2_000_000
+};
+
+/// `process ID -> start`: when the process started; `None` where no process has the ID.
+#[cfg(target_os = "macos")]
+pub(crate) fn start_of(id: i32) -> io::Result<Option<Moment>> {
+    let mut info = MaybeUninit::<libc::proc_bsdinfo>::zeroed();
+    let size = size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    // SAFETY: `proc_pidinfo` writes at most `size` bytes, those of one `proc_bsdinfo`.
+    let written = unsafe {
+        libc::proc_pidinfo(
+            id,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            info.as_mut_ptr().cast(),
+            size,
+        )
+    };
+    if written != size {
+        let error = io::Error::last_os_error();
+        return match error.raw_os_error() {
+            Some(libc::ESRCH) => Ok(None),
+            _ => Err(error),
+        };
+    }
+    // SAFETY: the call has written all of it.
+    let info = unsafe { info.assume_init() };
+    let micros = info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec;
+    Ok(Some(Moment(micros as i64)))
+}
+
+/// `process ID -> start`: when the process started; `None` where no process has the ID.
+#[cfg(target_os = "linux")]
+pub(crate) fn start_of(id: i32) -> io::Result<Option<Moment>> {
+    let stat = match std::fs::read(format!("/proc/{id}/stat")) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        stat => stat?,
+    };
+    // The name of the process, in parentheses, can hold any byte. The start is the 20th field
+    // after it, in ticks since the start of the machine.
+    let end = stat.iter().rposition(|b| *b == b')').unwrap_or(0);
+    let rest = String::from_utf8_lossy(&stat[end..]).into_owned();
+    let ticks = rest
+        .split_whitespace()
+        .nth(20)
+        .and_then(|t| t.parse::<i64>().ok());
+    let machine = std::fs::read_to_string("/proc/stat")?;
+    let machine = machine.lines().find_map(|l| l.strip_prefix("btime "));
+    let machine = machine.and_then(|t| t.trim().parse::<i64>().ok());
+    // SAFETY: `sysconf` takes a number alone.
+    let per_second = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+    match (ticks, machine) {
+        (Some(ticks), Some(machine)) if per_second > 0 => {
+            let since = ticks * 1_000_000 / per_second;
+            Ok(Some(Moment(machine * 1_000_000 + since)))
+        }
+        _ => Err(io::ErrorKind::InvalidData.into()),
+    }
+}
+
+/// `process ID -> start`: another system does not state it.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub(crate) fn start_of(_: i32) -> io::Result<Option<Moment>> {
+    Err(io::ErrorKind::Unsupported.into())
 }
 
 #[cfg(test)]
