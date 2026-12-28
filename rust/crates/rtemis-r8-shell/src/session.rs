@@ -33,6 +33,7 @@ use crate::refusal::{self as refuse, Refusal};
 use crate::remove::Removed;
 use crate::script::Saved;
 use crate::value::{Value, is_scalar};
+use crate::workflow::declare;
 
 /// The syntax in which the shell words its messages.
 pub(crate) const SYNTAX: &dyn Syntax = &R8Syntax;
@@ -342,19 +343,29 @@ impl Session {
             }
             StatementKind::Binding { name, value } => {
                 let value = self.bound(name.name(), value, run)?;
-                let bound = Bound {
-                    name: name.name(),
-                    value: &value,
-                    replaces: self.get(name.name()).is_some(),
-                };
-                run.sink
-                    .binding(&Diagnostic::message(&bound, SYNTAX), run.at);
-                self.bind(name.name(), value);
+                self.give(name.name(), value, run);
             }
-            StatementKind::Workflow(_) => return Err(refuse::declaration("workflow", s.span())),
+            StatementKind::Workflow(w) => {
+                let declared = declare(w, run.text, self)?;
+                self.declarations = declared.declarations;
+                let value = Value::Workflow(Box::new(declared.workflow));
+                self.give(w.name().name(), value, run);
+            }
             _ => return Err(refuse::declaration("namespace", s.span())),
         }
         Ok(())
+    }
+
+    /// Binds `name` to `value`, and tells it.
+    fn give(&mut self, name: &str, value: Value, run: &mut Run<'_>) {
+        let bound = Bound {
+            name,
+            value: &value,
+            replaces: self.get(name).is_some(),
+        };
+        run.sink
+            .binding(&Diagnostic::message(&bound, SYNTAX), run.at);
+        self.bind(name, value);
     }
 
     /// The value of `v`, which the name `name` takes. An array in which no item states a

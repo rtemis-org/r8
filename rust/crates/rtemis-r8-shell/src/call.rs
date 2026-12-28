@@ -1165,6 +1165,11 @@ impl Session {
         let name = c.name().name();
         let function = FUNCTIONS.iter().find(|f| **f == name);
         let (Some(function), None) = (function, c.namespace()) else {
+            if c.namespace().is_none()
+                && let Some(Value::Workflow(_)) = self.get(name)
+            {
+                return Err(refuse::workflow_call(name, c.span()));
+            }
             if piped.is_some()
                 && c.namespace().is_none()
                 && let Some(refused) =

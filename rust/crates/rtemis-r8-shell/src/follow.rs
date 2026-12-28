@@ -227,7 +227,8 @@ impl Session {
             },
             StatementKind::Binding { name, value } => self.bound(name.name(), value, &mut run),
             StatementKind::Metadata(_) => Ok(Value::Unknown),
-            StatementKind::Workflow(_) => Err(refuse::declaration("workflow", s.span())),
+            StatementKind::Workflow(w) => crate::workflow::declare(w, text, self)
+                .map(|d| Value::Workflow(Box::new(d.workflow))),
             _ => Err(refuse::declaration("namespace", s.span())),
         }?;
         let (rows, is_table) = (run.rows, run.is_table);

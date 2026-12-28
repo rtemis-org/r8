@@ -1,6 +1,7 @@
 //! The values that a session holds.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 
 use rtemis_r8::access::is_na_real;
 use rtemis_r8::chart::Chart;
@@ -13,6 +14,7 @@ use rtemis_r8::message::{cut_text, pluralize};
 use rtemis_r8::rules::text::text;
 use rtemis_r8::rules::{Fault, Part, SessionValue, mixed_items};
 use rtemis_r8::text::{Role, Text, encode_plain, span_text};
+use rtemis_r8::workflow_text::HeldWorkflow;
 
 use crate::complete::{bare, columns_of};
 use crate::session::{SYNTAX, Session};
@@ -48,6 +50,8 @@ pub enum Value {
     Distributions(Box<Distributions>, String),
     /// A chart, which a host draws or shows as its one line.
     Chart(Chart),
+    /// A workflow that the session declared.
+    Workflow(Box<HeldWorkflow>),
     /// A value that only a run gives, such as the table of a file, in a session that
     /// follows a text ([`Session::follow()`]). No session that runs one holds it.
     Unknown,
@@ -61,7 +65,10 @@ impl Value {
             Value::Constant(l) => text(l),
             Value::Typed(x) => text(&logic(x, usize::MAX)),
             Value::Rule(r) => format!("rule {{ {} }}", text(&r.invariant)),
-            Value::Table(_) | Value::Structure(..) | Value::Distributions(..) => {
+            Value::Table(_)
+            | Value::Structure(..)
+            | Value::Distributions(..)
+            | Value::Workflow(_) => {
                 encode_plain(&self.layout(80))
             }
             Value::Type(t) => t.clone(),
@@ -93,6 +100,7 @@ impl Value {
             Value::Distributions(d, table) => {
                 d.layout(table, &LayoutOptions::default().width(width).syntax(SYNTAX))
             }
+            Value::Workflow(w) => w.text(&HashMap::new(), true, SYNTAX, width),
             Value::Unknown => Text::default(),
             _ => span_text(&self.text(), Role::Scalar),
         }
@@ -108,6 +116,10 @@ impl Value {
             Value::Typed(ArrayValue::Array(x)) => pluralize(x.len() as u64, "value", "values"),
             Value::Table(t) => extent(t),
             Value::Structure(..) | Value::Distributions(..) => type_of(self),
+            Value::Workflow(w) => {
+                let steps = pluralize(w.def().steps.len() as u64, "step", "steps");
+                format!("workflow, {steps}")
+            }
             _ => self.text(),
         }
     }
@@ -136,6 +148,7 @@ impl Value {
         let of = type_of(self);
         let more = match self {
             Value::Table(t) => extent(t),
+            Value::Workflow(_) => return self.summary(),
             Value::Constant(Logic::Array(items)) if items.is_empty() => return of,
             Value::Constant(Logic::Null) | Value::Structure(..) | Value::Distributions(..) => {
                 return of;
@@ -145,7 +158,7 @@ impl Value {
         [of, more].join(", ")
     }
 
-    /// What a message calls a chart and the answer of `type_of()`, `inspect()`, or
+    /// What a message calls a workflow, a chart, and the answer of `type_of()`, `inspect()`, or
     /// `distribution()`, which no function of tables and no calculation takes; `None` for every other value.
     pub(crate) fn printed_kind(&self) -> Option<&'static str> {
         match self {
@@ -153,6 +166,7 @@ impl Value {
             Value::Structure(..) => Some("a structure"),
             Value::Distributions(..) => Some("a distribution"),
             Value::Chart(_) => Some("a chart"),
+            Value::Workflow(_) => Some("a workflow"),
             _ => None,
         }
     }
@@ -168,7 +182,11 @@ impl Value {
                 text: Some(format!("a table of {}", extent(t).replace(" × ", " and "))),
                 ..Received::of(Object::Other)
             }),
-            Value::Type(_) | Value::Structure(..) | Value::Distributions(..) | Value::Chart(_) => {
+            Value::Type(_)
+            | Value::Structure(..)
+            | Value::Distributions(..)
+            | Value::Chart(_)
+            | Value::Workflow(_) => {
                 SessionValue::Other(Received {
                     text: self.printed_kind().map(str::to_string),
                     ..Received::of(Object::Other)
@@ -321,6 +339,7 @@ pub(crate) fn type_of(x: &Value) -> String {
         Value::Structure(..) => "structure".to_string(),
         Value::Distributions(..) => crate::call::DISTRIBUTION.to_string(),
         Value::Chart(_) => "chart".to_string(),
+        Value::Workflow(_) => "workflow".to_string(),
         Value::Unknown => String::new(),
         Value::Constant(Logic::Null) => "missing".to_string(),
         Value::Typed(x) => {

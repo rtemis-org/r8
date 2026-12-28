@@ -157,7 +157,6 @@ fn a_workflow_enters_the_declarations_in_place_of_its_earlier_one() {
                 -> File {\n  program(\"minimap2\", [\"-t\", n, reads], stdout = output_file(\"a.sam\"))\n}";
     for text in [text.to_string(), text.replace("= 4", "= 8")] {
         let out = declared(&text, &session).unwrap_or_else(|e| panic!("{e:?}"));
-        assert!(out.conversions.is_empty());
         session.declarations = out.declarations;
     }
     let ns = Name::new(NAMESPACE).expect("a name");

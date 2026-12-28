@@ -30,7 +30,7 @@ use crate::layout::cut;
 use crate::layout::declaration::{literal_text, plain};
 use crate::layout::declaration_line::callable_line;
 use crate::name::{Name, QualifiedName};
-use crate::problem::Syntax;
+use crate::problem::{Notation, Syntax};
 use crate::record::RecordError;
 use crate::registry::Registry;
 use crate::rules::text::text_in;
@@ -96,19 +96,23 @@ impl StepText {
         sources.filter(|s| s.question).count()
     }
 
-    /// `name <- call`.
-    fn head(&self) -> Vec<Span> {
+    /// `name <- call`, or `name = call` in r8's notation.
+    fn head(&self, s: &dyn Syntax) -> Vec<Span> {
+        let gives = match s.notation() {
+            Notation::R => " <- ",
+            Notation::R8 => " = ",
+        };
         let mut spans = vec![
             Span::new(self.name.clone(), Role::Strong),
-            Span::new(" <- ", Role::Plain),
+            Span::new(gives, Role::Plain),
         ];
         spans.extend(self.source.text.iter().cloned());
         spans
     }
 
     /// `name <- call -> type, if condition, otherwise call`.
-    fn line(&self, width: usize) -> Line {
-        let mut spans = self.head();
+    fn line(&self, s: &dyn Syntax, width: usize) -> Line {
+        let mut spans = self.head(s);
         spans.push(Span::new(" -> ", Role::Muted));
         spans.push(Span::new(self.returns.clone(), Role::TypeName));
         if let Some(c) = &self.condition {
@@ -126,7 +130,7 @@ impl StepText {
     /// result, and the rules and the guarantees of what it calls. The lines of
     /// each side of an `else` stand below it.
     fn lines(&self, s: &dyn Syntax) -> Vec<Line> {
-        let mut out = vec![Line::new(1, self.head())];
+        let mut out = vec![Line::new(1, self.head(s))];
         if let Some(c) = &self.condition {
             out.push(Line::new(
                 2,
@@ -845,6 +849,11 @@ impl HeldWorkflow {
         })
     }
 
+    /// The workflow's declaration.
+    pub fn def(&self) -> &WorkflowDef {
+        &self.def
+    }
+
     /// `(defaults, full, syntax, width) -> text`: the print of the workflow: each
     /// step with its lines, or, above [`LONG`] steps and without `full`, one line
     /// for each, and the call that prints every line. `defaults` holds the
@@ -874,7 +883,7 @@ impl HeldWorkflow {
         if full || steps.len() <= LONG {
             lines.extend(steps.iter().flat_map(|t| t.lines(s)));
         } else {
-            lines.extend(steps.iter().map(|t| t.line(width)));
+            lines.extend(steps.iter().map(|t| t.line(s, width)));
             let every = s.call_line(&CallExpr::Call {
                 function: "print".to_string(),
                 arguments: vec![

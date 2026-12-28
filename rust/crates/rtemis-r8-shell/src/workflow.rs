@@ -12,8 +12,8 @@ use std::cell::OnceCell;
 use std::sync::Arc;
 
 use rtemis_r8::compiled::Snapshot;
-use rtemis_r8::diagnostic::conversions::Conversions;
 use rtemis_r8::diagnostic::{Object, Received};
+use rtemis_r8::identity::workflow_digest;
 use rtemis_r8::ir::build::{
     ArgSpec, Body, BodySpec, ConstantKind, ConstantSpec, DefaultSpec, DefaultValue, Form, Found,
     GivenArgument, Line, NamespaceSpec, Observed, OtherForm, ParamSpec, ParamValue, TextSpec,
@@ -26,6 +26,7 @@ use rtemis_r8::ir::{
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::{ExprPlace, TypeLookup};
+use rtemis_r8::workflow_text::HeldWorkflow;
 use rtemis_r8_lang::{
     Argument, Call, Parameter, SourceSpan, Statement, StatementKind, Value, ValueKind, Workflow,
 };
@@ -44,8 +45,8 @@ const NAMESPACE: &str = "global";
 pub(crate) struct Declared {
     /// The declarations of the session with the workflow.
     pub declarations: Arc<Snapshot>,
-    /// The changes of storage of the constants of its steps.
-    pub conversions: Conversions,
+    /// The workflow, which its name then holds.
+    pub workflow: HeldWorkflow,
 }
 
 /// `(workflow, text, session) -> declarations`: the declaration of `w`, a statement of `text`,
@@ -82,9 +83,11 @@ pub(crate) fn declare(w: &Workflow, text: &str, session: &Session) -> Result<Dec
     let built = rtemis_r8::ir::build::workflow(spec, Observed::R8, &*session.declarations)
         .map_err(|problems| refused(w, &problems))?;
     let own = |name| Name::new(name).expect("a name");
+    let name = QualifiedName::new(own(NAMESPACE), built.decl.name.clone());
+    let digest = workflow_digest(&built.decl);
     let registry = Registry::of_snapshot(own("r8"), Arc::clone(&session.declarations));
     let outcome = registry
-        .declare_workflow(&own(NAMESPACE), built.decl)
+        .declare_workflow(&name.namespace, built.decl)
         .map_err(|e| Refusal::Record {
             error: Box::new(e.record(SYNTAX)),
             at: w.name().span(),
@@ -92,9 +95,10 @@ pub(crate) fn declare(w: &Workflow, text: &str, session: &Session) -> Result<Dec
     if !outcome.problems.is_empty() {
         return Err(refused(w, &outcome.problems));
     }
+    let workflow = HeldWorkflow::of(&registry, &name, Some(&digest), None);
     Ok(Declared {
         declarations: registry.snapshot(),
-        conversions: built.conversions,
+        workflow: workflow.expect("the workflow that the registry took"),
     })
 }
 
@@ -527,8 +531,14 @@ impl<'a> Walk<'a, '_> {
             "question" => Found::Question,
             "system" => Found::System,
             _ if FUNCTIONS.contains(&name) => Found::HostFunction,
-            _ if self.session.get(name).is_some() => Found::Object,
-            _ => Found::Nothing,
+            _ => match self.session.get(name) {
+                Some(crate::Value::Workflow(_)) => {
+                    let name = QualifiedName::parse(&[NAMESPACE, "::", name].concat());
+                    name.map_or(Found::Object, Found::Workflow)
+                }
+                Some(_) => Found::Object,
+                None => Found::Nothing,
+            },
         }
     }
 
