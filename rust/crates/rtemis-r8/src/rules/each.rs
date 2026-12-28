@@ -264,7 +264,9 @@ pub struct MapSignature<'d> {
 impl MapSignature<'_> {
     /// The kind of the vector that collects the results of a map over items,
     /// by the declared return type through `option()`: a scalar's kind; or
-    /// `None`, a list of the values, for any other type, `Self` included.
+    /// `None`, a list of the values, for any other type, `Self` included. A
+    /// date-time of any zone is one of them: each call gives a zone of its own,
+    /// which its value keeps in a list, and a vector has one zone.
     pub fn kind(&self) -> Option<Kind> {
         Some(match self.returned()? {
             FieldType::Logical => Kind::Logical,
@@ -1945,6 +1947,7 @@ mod tests {
             (json!({"kind": "character"}), Some(Kind::Character)),
             (json!({"kind": "posixct"}), Some(Kind::DateTime)),
             (json!({"kind": "civil_datetime"}), Some(Kind::Civil)),
+            (json!({"kind": "posixct_open"}), None),
             (json!({"kind": "vec", "element": {"kind": "double"}}), None),
             (json!("Self"), None),
         ] {
