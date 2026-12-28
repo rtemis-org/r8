@@ -31,7 +31,7 @@ pub fn serve(path: &str) -> Result<(), String> {
     let (connection, _threads) = Connection::stdio();
     let tables = Held::default();
     let (queue, told) = sync_channel(MOST_WAITING);
-    held(&tables).queue = Some(queue);
+    held(&tables).tell_to(queue);
     let sender = connection.sender.clone();
     thread::spawn(move || {
         for notification in told {

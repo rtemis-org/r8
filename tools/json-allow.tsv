@@ -13,6 +13,8 @@ document	rust/crates/rtemis-r8/src/ir/document.rs  # IR documents, which r8to_js
 document	rust/crates/rtemis-r8/src/ir/json.rs  # IR documents, which r8to_json() writes and the corpus holds
 document	rust/crates/rtemis-r8/src/ir/json/forms.rs  # the members of an IR document, and their JSON Schema
 document	rust/crates/rtemis-r8/src/value_schema.rs  # the JSON Schema of a type's values
+document	rust/crates/rtemis-r8/src/table/view.rs  # what a viewer asks of a table, and the answers  # raised 2026-12-28: the script of a page reads JSON, in each host that shows tables
+document	rust/crates/rtemis-r8/src/table/view/document.rs  # the page of a table  # raised 2026-12-28: the script of a page reads JSON, in each host that shows tables
 document	rust/crates/rtemis-r8-shell/src/channel.rs  # the messages of r8's prompt to an editor  # raised 2026-12-25: an editor reads JSON-RPC, as from the language server
 document	rust/crates/rtemis-r8-shell/src/document.rs  # what a statement gives, for the script of a page  # raised 2026-12-25: a page's script reads JSON
 document	rust/crates/rtemis-r8-shell/src/document/typed.rs  # what the script of a page asks of tables, and the answers  # raised 2026-12-26: a page's script reads and writes JSON

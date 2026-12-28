@@ -6,11 +6,9 @@
 //! and a second one answers what the session holds, over a connection of its own. Without the
 //! two variables there is no thread and no message.
 
-use std::cell::RefCell;
 use std::io::{self, BufReader, Read, Write};
-use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, SyncSender, channel, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
@@ -19,15 +17,12 @@ use std::time::Duration;
 use lsp_server::{Message, Notification, Request, Response};
 use rtemis_r8::chart::Chart;
 use rtemis_r8::diagnostic::Diagnostic;
-use rtemis_r8::layout::Decimals;
 use rtemis_r8::message::cut_text;
-use rtemis_r8::problem::R8Syntax;
-use rtemis_r8::progress;
-use rtemis_r8::table::owned::{PageOptions, Settings};
+use rtemis_r8::table::view::Viewers;
 use rtemis_r8_lang::{SourceSpan, parse};
 use rtemis_r8_shell::{
-    Arrangement, ChangeAnswer, Entry, Failure, FunctionHelp, Session, Sink, Table, Transcript,
-    Value, call_fault_text, document, message_text, server::help,
+    ChangeAnswer, Entry, Failure, FunctionHelp, Session, Sink, Table, Value, document,
+    message_text, server::help,
 };
 use serde_json::{Value as Json, json};
 
@@ -46,8 +41,6 @@ const WIDEST: usize = 80;
 const LAST_WAIT: Duration = Duration::from_secs(1);
 /// The columns of a table that one answer holds at most.
 const MOST_COLUMNS: usize = 500;
-/// The rows and the columns of a page of a table at most.
-const LARGEST_PAGE: (usize, usize) = (200, 50);
 /// How often, and how many times, an r8 whose editor has closed the connection asks for it
 /// again while no statement runs. A window that is loaded again takes a few seconds.
 const AGAIN: (Duration, usize) = (Duration::from_secs(1), 30);
@@ -81,57 +74,23 @@ pub type Held = Arc<Mutex<Holding>>;
 pub struct Holding {
     input: usize,
     pub session: Session,
-    /// The tables of the editor's tabs, each with its number `output`.
-    views: Vec<(usize, View)>,
-    /// The number of the last one, from 1.
-    last: usize,
-    /// Takes what the thread of an arrangement tells, until the channel closes.
-    pub queue: Option<SyncSender<Notification>>,
-}
-
-/// A table of a tab, with the rows that the tab shows of it.
-struct View {
-    table: Table,
-    /// What gave the table, `labs |> filter(age >= 18)`.
-    text: String,
-    /// What the messages call the table.
-    name: String,
-    /// The number of the arrangement that the tab asked for last, [`GONE`] once the tab has
-    /// closed. The thread of an earlier one ends.
-    asked: Arc<AtomicU64>,
-    /// The number of the arrangement that the pages have, and the positions of its rows;
-    /// `None` for the table as it is.
-    rows: Option<(u64, Arc<Vec<u32>>)>,
-}
-
-/// The number of no arrangement, which ends that of a tab that has closed.
-const GONE: u64 = u64::MAX;
-
-impl Drop for View {
-    fn drop(&mut self) {
-        self.asked.store(GONE, Relaxed);
-    }
+    pub viewers: Viewers,
 }
 
 impl Holding {
     /// Keeps `table`, which `text` gave, for a tab of the editor, and gives its number.
-    pub fn keep(&mut self, text: &str, table: Table) -> usize {
-        self.last += 1;
+    pub fn keep(&self, text: &str, table: Table) -> usize {
         let is_name = self.session.get(text).is_some();
-        let view = View {
-            table,
-            text: text.to_string(),
-            name: if is_name { text } else { "table" }.to_string(),
-            asked: Arc::default(),
-            rows: None,
-        };
-        self.views.push((self.last, view));
-        self.last
+        let name = if is_name { text } else { "table" };
+        self.viewers.keep(text, name, table)
     }
 
-    fn view(&mut self, output: usize) -> Option<&mut View> {
-        let view = self.views.iter_mut().find(|(n, _)| *n == output);
-        view.map(|(_, view)| view)
+    /// Sends the answers to the arrangements to `queue`.
+    pub fn tell_to(&self, queue: SyncSender<Notification>) {
+        let tell = move |told| {
+            let _ = queue.try_send(Notification::new("r8/arranged".to_string(), told));
+        };
+        self.viewers.tell_by(Some(Arc::new(tell)));
     }
 }
 
@@ -158,7 +117,7 @@ impl Channel {
         let held = Held::default();
         let queue = editor.map(|(address, secret)| {
             let (queue, messages) = sync_channel(MOST_WAITING);
-            self::held(&held).queue = Some(queue.clone());
+            self::held(&held).tell_to(queue.clone());
             let held = Arc::clone(&held);
             std::thread::spawn(move || {
                 write_to(Editor { address, secret }, &messages, &held);
@@ -310,7 +269,7 @@ impl Channel {
 
     /// Waits for the last messages, for [`LAST_WAIT`] at most.
     pub fn close(mut self) {
-        held(&self.held).queue = None;
+        held(&self.held).viewers.tell_by(None);
         if self.queue.take().is_some() {
             let _ = self.written.recv_timeout(LAST_WAIT);
         }
@@ -610,7 +569,7 @@ fn answer_to(editor: &Editor, held: &Held) {
             }
         }
         // The tabs of a window that is gone went with it.
-        self::held(held).views.clear();
+        self::held(held).viewers.close_all();
         std::thread::sleep(AGAIN.0);
     }
 }
@@ -619,6 +578,7 @@ fn answer_to(editor: &Editor, held: &Held) {
 /// which r8 has a fault.
 pub fn answer(asked: &Request, held: &Held) -> Option<Json> {
     let of = &asked.params;
+    let viewers = self::held(held).viewers.clone();
     let number = |name: &str| of[name].as_u64().unwrap_or_default() as usize;
     match &*asked.method {
         "r8/values" => {
@@ -637,7 +597,7 @@ pub fn answer(asked: &Request, held: &Held) -> Option<Json> {
         "r8/role_styles" => Some(document::role_styles()),
         // The table that a name holds, for a tab of its own; no number for another value.
         "r8/open" => {
-            let mut held = self::held(held);
+            let held = self::held(held);
             let table = match held.session.get(of["name"].as_str()?) {
                 Some(Value::Table(table)) => Some(table.clone()),
                 _ => None,
@@ -647,187 +607,30 @@ pub fn answer(asked: &Request, held: &Held) -> Option<Json> {
         }
         "r8/close" => {
             let output = number("output");
-            self::held(held).views.retain(|(n, _)| *n != output);
+            viewers.close(output);
             Some(json!({"output": output}))
         }
         "r8/page" => {
-            let output = number("output");
             // No statement waits for the page.
-            let (table, rows) = {
-                let mut held = self::held(held);
-                let view = held.view(output)?;
-                (view.table.clone(), view.rows.clone())
-            };
-            let mut page = page(&table, rows, output, of)?;
-            page["line"] = json!(Value::Table(table).line());
-            Some(page)
+            viewers.page(number("output"), of)
         }
         // What the field of a tab's condition shows at the place `cursor`, in UTF-16 units.
         "r8/condition" => {
-            let (session, table, name) = {
-                let mut held = self::held(held);
-                let session = held.session.clone();
-                let view = held.view(number("output"))?;
-                (session, view.table.clone(), view.name.clone())
-            };
+            let (table, name) = viewers.table(number("output"))?;
             let text = of["text"].as_str()?;
             let cursor = document::offset(text, 0, number("cursor"));
             let find = || {
-                let (session, call) = session.at_condition(table, &name);
+                let (session, call) = last(held).1.at_condition(table, &name);
                 document::condition(&session, &call, text, cursor)
             };
             catch_unwind(AssertUnwindSafe(find)).ok()
         }
         "r8/arrange" => {
-            arrange(held, number("output"), of)?;
+            viewers.arrange(number("output"), of, last(held).1)?;
             Some(json!({"output": number("output"), "request": of["request"]}))
         }
         _ => None,
     }
-}
-
-thread_local! {
-    /// The arrangement that this thread finds: the number that its tab asked for last, and
-    /// its own.
-    static FINDS: RefCell<Option<(Arc<AtomicU64>, u64)>> = const { RefCell::new(None) };
-}
-
-/// Ends the walk of an arrangement once its tab has asked for another one or has closed.
-fn end_if_late() {
-    let is_late = |f: &Option<(Arc<AtomicU64>, u64)>| {
-        (f.as_ref()).is_some_and(|(asked, own)| asked.load(Relaxed) != *own)
-    };
-    if FINDS.with_borrow(is_late) {
-        resume_unwind(Box::new(()));
-    }
-}
-
-/// Finds, on a thread of its own, the rows that the tab `output` asks for by `of`: `request`,
-/// a number above that of its last question; `condition`, a text of r8, or `null`; and `by`,
-/// the columns that order the rows, `{"name": "crp", "descending": true}` each. A table that
-/// `is_new` takes what it can of them, those of the table before it in the tab. The
-/// notification `r8/arranged` then gives the number of the rows, or `null` where the
-/// condition is refused: r8 then filtered nothing, and the pages keep the rows that they had; the `condition` and the
-/// order `by` that gave them; the `total` of the table's rows; what r8 says; and the
-/// `statement` that gives the rows in a script. A question that a later one follows gets
-/// none. Without a condition and a column, the pages are those of the table as it is.
-fn arrange(held: &Held, output: usize, of: &Json) -> Option<()> {
-    let request = of["request"].as_u64().filter(|n| *n != GONE)?;
-    let columns = of["by"].as_array().into_iter().flatten();
-    let column = |c: &Json| Some((c["name"].as_str()?.to_string(), c["descending"] == true));
-    let is_new = of["is_new"] == true;
-    let mut arrangement = Arrangement {
-        condition: of["condition"].as_str().unwrap_or_default().to_string(),
-        by: columns.map(column).collect::<Option<_>>()?,
-    };
-    let (session, table, name, text, asked) = {
-        let mut held = self::held(held);
-        let session = held.session.clone();
-        let view = held.view(output)?;
-        view.asked.store(request, Relaxed);
-        let asked = Arc::clone(&view.asked);
-        let text = view.text.clone();
-        (session, view.table.clone(), view.name.clone(), text, asked)
-    };
-    let held = Arc::clone(held);
-    std::thread::spawn(move || {
-        FINDS.set(Some((asked, request)));
-        progress::set_hook(Some(end_if_late));
-        let mut said = Transcript::default();
-        let find = || match is_new {
-            true => session.arranged_rows_again(&table, &name, &mut arrangement, &mut said),
-            false => (session.arranged_rows(&table, &name, &arrangement, &mut said))
-                .map(|rows| (rows, String::new())),
-        };
-        let found = catch_unwind(AssertUnwindSafe(find));
-        let mut held = self::held(&held);
-        let Some(view) = held.view(output) else {
-            return;
-        };
-        if view.asked.load(Relaxed) != request {
-            return;
-        }
-        let is_as_it_is = arrangement == Arrangement::default();
-        let (rows, message) = match found {
-            Ok(Ok((rows, told))) => (Some(rows.len()), {
-                view.rows = (!is_as_it_is).then(|| (request, Arc::new(rows)));
-                told + &said.text()
-            }),
-            Ok(Err(message)) => (None, message),
-            Err(_) => (None, call_fault_text("channel.rs:arrange")),
-        };
-        let Arrangement { condition, by } = &arrangement;
-        let by = by
-            .iter()
-            .map(|(name, down)| json!({"name": name, "descending": down}));
-        let told = json!({
-            "output": output, "request": request, "rows": rows, "total": table.rows(),
-            "condition": Some(condition).filter(|c| !c.is_empty()), "by": by.collect::<Json>(),
-            "message": message.trim(),
-            "statement": rows.and_then(|_| arrangement.statement(&text)),
-        });
-        if let Some(queue) = &held.queue {
-            let _ = queue.try_send(Notification::new("r8/arranged".to_string(), told));
-        }
-    });
-    Some(())
-}
-
-/// The page of `table` that the editor asks for by `of`: `rows` and `columns`, each a first
-/// position and one after the last, at most [`LARGEST_PAGE`]; `decimals`, those that an
-/// earlier page gave each of these columns, or `null`; and whether to `count_missing`, over
-/// every row of the table, and to give the `distributions`, a `plot` of each whole column. Where the tab shows an arrangement, `rows` are positions in it,
-/// `request` is its number, and `numbers` are those of its rows in the table, from 1.
-/// The answer has in `line` the type and the size of the whole table, as [`Value::line()`]
-/// words them. A cell of a table leaves r8 here alone, and none of a sensitive column does.
-fn page(
-    table: &Table,
-    arranged: Option<(u64, Arc<Vec<u32>>)>,
-    output: usize,
-    of: &Json,
-) -> Option<Json> {
-    let range = |name: &str, most: usize| {
-        let [from, to] = [0, 1].map(|i| of[name][i].as_u64().unwrap_or_default() as usize);
-        from..to.clamp(from, from.saturating_add(most))
-    };
-    let decimals = |d: &Json| match d.as_str() {
-        Some("each") => Some(Decimals::Each),
-        _ => Some(Decimals::Same(d.as_u64()?.try_into().ok()?)),
-    };
-    let given = of["decimals"].as_array();
-    let given = given.map(|d| d.iter().map(decimals).collect());
-    let options = PageOptions::default()
-        .syntax(&R8Syntax)
-        .base(1)
-        .exact(true)
-        .decimals(given.unwrap_or_default());
-    let whole = options
-        .clone()
-        .count_missing(of["count_missing"] == true)
-        .distributions(of["distributions"] == true);
-    let (rows, columns) = LARGEST_PAGE;
-    let (rows, columns) = (range("rows", rows), range("columns", columns));
-    let find = || {
-        let Some((request, found)) = arranged else {
-            return Some(document::page(output, &table.page(rows, columns, &whole)));
-        };
-        let rows = rows.start.min(found.len())..rows.end.min(found.len());
-        let shown = &found[rows.clone()];
-        // The header is that of the table, and the cells are those of the rows shown.
-        let mut page = table.page(0..0, columns, &whole);
-        let names: Vec<&str> = page.page.iter().map(|c| &*c.name).collect();
-        let (cells, _) = table.index(shown, &names, &Settings::default()).ok()?;
-        let cells = cells.page(0..shown.len(), 0..names.len(), &options);
-        for (column, of) in page.page.iter_mut().zip(cells.page) {
-            (column.cells, column.decimals) = (of.cells, of.decimals);
-        }
-        (page.rows, page.row_range) = (found.len(), rows);
-        let mut page = document::page(output, &page);
-        page["request"] = json!(request);
-        page["numbers"] = shown.iter().map(|r| u64::from(*r) + 1).collect();
-        Some(page)
-    };
-    catch_unwind(AssertUnwindSafe(find)).ok()?
 }
 
 /// The session after the last input that ended, and the number of that input.
@@ -892,6 +695,7 @@ mod tests {
     use rtemis_r8::name::{Name, QualifiedName};
     use rtemis_r8::registry::Registry;
     use rtemis_r8::table::owned::{ArcSlice, ConvertOptions, FactorColumn, OwnedColumn, Settings};
+    use rtemis_r8_shell::Transcript;
 
     use super::*;
     use crate::prompt::enter;
@@ -1385,11 +1189,11 @@ mod tests {
         assert_eq!(gone, Json::Null);
         let none = ask(&mut stream, "r8/open", json!({"name": "lab"}));
         assert_eq!(none["output"], Json::Null);
-        assert_eq!(held(&editor.channel.held).views.len(), 2);
+        assert_eq!(held(&editor.channel.held).viewers.count(), 2);
         // The tabs of a window that is loaded again are gone.
         close(stream);
         editor.connected(true);
-        assert!(held(&editor.channel.held).views.is_empty());
+        assert_eq!(held(&editor.channel.held).viewers.count(), 0);
     }
 
     /// The next `r8/arranged`, among the notifications of the inputs.
@@ -1577,18 +1381,12 @@ mod tests {
         }
         editor.enter("big = 1");
         assert_eq!(arranged(&mut told)["request"], 5);
-        let asked = Arc::clone(&held(&editor.channel.held).views[0].1.asked);
         ask(
             &mut stream,
             "r8/arrange",
             json!({"output": 1, "request": 6, "by": by}),
         );
         ask(&mut stream, "r8/close", json!({"output": 1}));
-        assert_eq!(asked.load(Relaxed), GONE);
-        // Each thread lets the number of its tab go.
-        while Arc::strong_count(&asked) > 1 {
-            std::thread::sleep(Duration::from_millis(5));
-        }
         editor.enter("b = 1");
         loop {
             let (method, of) = next(&mut told);

@@ -14,6 +14,7 @@ use rtemis_r8::layout::{LayoutOptions, display_width, layout_field, layout_items
 use rtemis_r8::message::{cut_text, pluralize};
 use rtemis_r8::rules::text::text;
 use rtemis_r8::rules::{Fault, NoLookup, Part, SessionValue, mixed_items};
+use rtemis_r8::table::view::{self, extent};
 use rtemis_r8::text::{Role, Text, encode_plain, span_text};
 use rtemis_r8::value::{Cell, OwnedDirectory, OwnedFile};
 
@@ -160,7 +161,7 @@ impl Value {
     pub fn line(&self) -> String {
         let of = type_of(self);
         let more = match self {
-            Value::Table(t) => extent(t),
+            Value::Table(t) => return view::line(t),
             Value::Workflow(_) => return self.summary(),
             Value::Constant(Logic::Array(items)) if items.is_empty() => return of,
             Value::Constant(Logic::Null) | Value::Structure(..) | Value::Distributions(..) => {
@@ -429,12 +430,6 @@ fn file_layout(x: &Value, options: &LayoutOptions) -> Text {
         options,
         &mut |_, _, _| None,
     )
-}
-
-/// The rows and the columns of `t`: `212 rows × 9 columns`.
-fn extent(t: &Table) -> String {
-    let rows = pluralize(t.rows() as u64, "row", "rows");
-    format!("{rows} × {}", columns_count(t))
 }
 
 /// The number of the columns of `t`: `9 columns`.
