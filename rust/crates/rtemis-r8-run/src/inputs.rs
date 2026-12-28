@@ -42,11 +42,21 @@ pub enum LinkError {
 pub struct LinkedInputs {
     /// The place of each input, as [`input_places()`] gives it.
     pub places: Vec<String>,
-    /// Each file that has a link, with its facts when the link was made.
+    /// Each file that has a link, with its facts when the link was made, and each that
+    /// [`LinkedInputs::watch()`] added.
     files: Vec<(PathBuf, FileFacts)>,
 }
 
 impl LinkedInputs {
+    /// Takes the facts of a file that the step reads without a link, the standard input of its
+    /// first program, so that [`LinkedInputs::changed()`] compares it as well.
+    pub fn watch(&mut self, file: &OwnedFile) -> Result<(), LinkError> {
+        let path = path_of(file.path(), &file.contents().basename)?;
+        let facts = file_facts(path).map_err(|e| system(path, e))?;
+        self.files.push((path.to_path_buf(), facts));
+        Ok(())
+    }
+
     /// The first file whose size, times, or inode differ from those that it had when its link
     /// was made, or that has gone. A program can write through a link into the user's file,
     /// so a step whose inputs have changed fails. The facts do not tell who changed the file.
@@ -208,11 +218,11 @@ fn system(path: &Path, error: io::Error) -> LinkError {
 }
 
 #[cfg(unix)]
-fn symlink(target: &Path, at: &Path) -> io::Result<()> {
+pub(crate) fn symlink(target: &Path, at: &Path) -> io::Result<()> {
     std::os::unix::fs::symlink(target, at)
 }
 
 #[cfg(not(unix))]
-fn symlink(_: &Path, _: &Path) -> io::Result<()> {
+pub(crate) fn symlink(_: &Path, _: &Path) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }

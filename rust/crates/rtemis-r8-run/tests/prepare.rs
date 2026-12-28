@@ -97,7 +97,8 @@ impl Folder {
             runs: &self.path,
             directory: &self.path,
             environment: own.map(|(n, x)| (n.into(), x.into())).collect(),
-            docs: &self.docs,
+            docs: self.docs.clone(),
+            zone: None,
         }
     }
 

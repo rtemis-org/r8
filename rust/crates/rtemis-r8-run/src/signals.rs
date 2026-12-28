@@ -56,8 +56,13 @@ impl SignalHold {
 
     /// Whether a signal has asked this process to end.
     pub fn has_arrived(&self) -> bool {
-        ARRIVED.load(Ordering::Relaxed) != 0
+        has_arrived()
     }
+}
+
+/// Whether a signal that a [`SignalHold`] holds has arrived.
+pub(crate) fn has_arrived() -> bool {
+    ARRIVED.load(Ordering::Relaxed) != 0
 }
 
 impl Drop for SignalHold {
