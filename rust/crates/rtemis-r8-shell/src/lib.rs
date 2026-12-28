@@ -58,6 +58,8 @@ mod tests;
 mod value;
 mod view;
 mod words;
+#[cfg_attr(not(test), expect(dead_code, reason = "no statement reads a body yet"))]
+mod workflow;
 
 #[cfg(feature = "program")]
 pub use banner::banner;

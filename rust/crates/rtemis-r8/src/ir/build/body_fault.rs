@@ -95,6 +95,8 @@ pub(crate) enum NoStep {
     Enum(Option<String>),
     /// An object that is no function.
     NoFunction,
+    /// A function of the host's own.
+    HostFunction,
     /// A function that `map` does not call for each item: a generic or a
     /// constructor.
     NotMapped,
@@ -273,6 +275,8 @@ pub(crate) enum NoSource {
     Unknown(Option<String>),
     /// An object of the host outside the workflow.
     Outside,
+    /// A value of the host's session, which no step reads.
+    Session,
     /// A function.
     Function,
 }
@@ -725,6 +729,10 @@ impl NoStep {
                 "which is not the name of a function",
                 "give the name of a function declared with new_function()".to_string(),
             ),
+            NoStep::HostFunction => (
+                "which is a function of r8, and a step can start programs alone",
+                "call it outside the workflow, on a file that the workflow gives".to_string(),
+            ),
             NoStep::NotMapped => (
                 "which is a generic or a constructor",
                 "declare a function with new_function() that calls it, and give that one as `f`"
@@ -768,7 +776,7 @@ fn nearest_declared(
 impl NoSource {
     /// `(name, step, syntax) -> (what the name is, what to do)`.
     fn words(&self, name: &str, at: &Place, s: &dyn Syntax) -> (String, String) {
-        let shown = s.name(name);
+        let shown = s.name(name.trim_start_matches('@'));
         let param = format!("make {shown} a parameter of the workflow");
         match self {
             NoSource::Itself => (
@@ -793,6 +801,10 @@ impl NoSource {
                     format!("write `{val}` to use the value that it has now, or {param}"),
                 )
             }
+            NoSource::Session => (
+                "a value of the session".to_string(),
+                param,
+            ),
             NoSource::Function => (
                 "a function".to_string(),
                 format!(
@@ -906,6 +918,8 @@ impl BodyFault {
                 let requirement = if *mapped {
                     let map = called("R8::map", s);
                     format!("{} of {map} in {at} must be a typed function", s.name("f"))
+                } else if *why == NoStep::HostFunction {
+                    format!("{at} must call {}", called("R8::program", s))
                 } else if matches!(
                     why,
                     NoStep::OutputFile | NoStep::OutputDirectory | NoStep::System(_)
