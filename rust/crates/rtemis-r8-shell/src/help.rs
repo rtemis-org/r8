@@ -18,7 +18,9 @@ use crate::remove::REMOVE;
 use crate::session::{SYNTAX, Session};
 use crate::syntax;
 use crate::words;
-use crate::workflow::{FORMAT_SHELL, WORKFLOW, default_text};
+use crate::workflow::{
+    FORMAT_SHELL, OUTPUT_DIRECTORY, OUTPUT_FILE, WORKFLOW, default_text, is_of_program,
+};
 
 /// The characters in a line of the help.
 const WIDTH: usize = 80;
@@ -30,6 +32,9 @@ const HEADING: usize = 10;
 /// What stands for the value of an argument that a call may leave out and that has no
 /// default.
 const OPTIONAL: &str = "optional";
+
+/// The heading of the functions of [`STEP_HELP`].
+const OF_WORKFLOWS: &str = "Functions of a workflow";
 
 /// The longest name that shares its line with its explanation.
 const NAME_WIDTH: usize = 16;
@@ -449,11 +454,130 @@ const HELP: [About; 33] = [
     ),
 ];
 
+/// The functions that a step of a workflow calls, whose calls stand in the body of one alone.
+/// Each example declares a workflow.
+const STEP_HELP: [About; 3] = [
+    about(
+        "program",
+        "starts a program of the command line, as a step of a workflow",
+        [
+            "workflow sorted(text: File) -> File {\n  program(\"sort\", [text], stdout = output_file(\"sorted.txt\"))\n}",
+            "workflow top(text: File, n: integer = 5) -> File {\n  program(\"sort\", [text]) |>\n    program(\"head\", [\"-n\", n], stdout = output_file(\"top.txt\"))\n}",
+        ],
+        "The file or the directory of `stdout` or `result`, one of which the last program names. A later step reads it by the name of this step. The program runs in the step's own folder, without a system shell, so `*`, `>`, and `$HOME` reach it as they are.",
+    ),
+    about(
+        OUTPUT_FILE,
+        "names a file that a program of a workflow writes",
+        [
+            "workflow sorted(text: File) -> File {\n  program(\"sort\", [text], stdout = output_file(\"sorted.txt\"))\n}",
+            "workflow aligned(reads: File) -> File {\n  program(\n    \"samtools\",\n    [\"sort\", \"-o\", \"a.bam\", reads],\n    result = output_file(\"a.bam\"),\n  )\n}",
+        ],
+        "The file, once the program has written it. The step fails where the file is not there.",
+    ),
+    about(
+        OUTPUT_DIRECTORY,
+        "names a directory that a program of a workflow writes",
+        [
+            "workflow unpacked(zip: File) -> Directory {\n  program(\"unzip\", [zip, \"-d\", \"a\"], result = output_directory(\"a\"))\n}",
+            "workflow counts(reads: File) -> Directory {\n  program(\n    \"salmon\",\n    [\"quant\", \"-r\", reads, \"-o\", \"counts\"],\n    result = output_directory(\"counts\", must_contain = \"quant.sf\"),\n  )\n}",
+        ],
+        "The directory, once the program has written it. The step fails where the directory, or a path of `must_contain`, is not there.",
+    ),
+];
+
+/// The arguments of `function`, one of [`STEP_HELP`], in the order of its declaration in the
+/// core, which reads them without a type.
+fn step_arguments(function: &str) -> Vec<ArgumentHelp> {
+    let given = |name: &str, meaning: &str, takes: &str| ArgumentHelp {
+        name: name.into(),
+        meaning: meaning.into(),
+        takes: takes.into(),
+        default: None,
+        is_required: name == "name",
+        is_by_name_alone: !matches!(name, "name" | "args"),
+        is_repeated: false,
+    };
+    const ENDINGS: &str = "a string or a list of strings";
+    match function {
+        OUTPUT_FILE => vec![
+            given(
+                "name",
+                "the name that the program gives the file, without a folder",
+                "a string",
+            ),
+            given(
+                "format",
+                "the format of the file, such as `\"bam\"`",
+                "a string; by default, that of the file's name",
+            ),
+            given(
+                "secondary_files",
+                "the files that the program writes beside it, each by its ending, such as `\".bai\"`",
+                ENDINGS,
+            ),
+        ],
+        OUTPUT_DIRECTORY => vec![
+            given(
+                "name",
+                "the name that the program gives the directory, without a folder",
+                "a string",
+            ),
+            given(
+                "must_contain",
+                "the paths in the directory that the program must have written",
+                ENDINGS,
+            ),
+        ],
+        _ => vec![
+            given(
+                "name",
+                "the name of the program, without a folder; `PATH` tells where it is",
+                "a string",
+            ),
+            given(
+                "args",
+                "the arguments of the program, each an item of its own: `[\"-n\", 5]`, where a terminal takes `-n 5`",
+                "strings, numbers, files, directories, and lists of files, each by its value or by the name of a parameter or of an earlier step",
+            ),
+            given(
+                "result",
+                "what the program writes itself, under the name that `args` gives it",
+                "`output_file()`, `output_directory()`, or several in braces, each with a name, `{bam: output_file(\"a.bam\")}`",
+            ),
+            given(
+                "stdout",
+                "the file in which r8 keeps what the program prints",
+                "`output_file()`",
+            ),
+            given(
+                "stdin",
+                "what the program reads as its standard input; by default, nothing",
+                "a file or a call of `program()`, which `|>` can give",
+            ),
+            given(
+                "env",
+                "the environment variables to set for the program. A run saves each value, so a name whose last word is `TOKEN`, `SECRET`, `PASSWORD`, or `API_KEY`, and the value of a sensitive field, are refused",
+                "names with a string or a number, `{OMP_NUM_THREADS: 4}`",
+            ),
+            given(
+                "pass_env",
+                "the variables of your own environment that the program gets, such as `HF_TOKEN`; a run saves their names alone",
+                ENDINGS,
+            ),
+        ],
+    }
+}
+
+/// The help of `function`, one of the shell or of a step of a workflow.
+fn about_of(function: &str) -> Option<&'static About> {
+    HELP.iter().chain(&STEP_HELP).find(|a| a.name == function)
+}
+
 /// The purpose of `function`, after its name: "keeps the rows where a condition is
 /// true".
 pub(crate) fn purpose(function: &str) -> &'static str {
-    let about = HELP.iter().find(|a| a.name == function);
-    about.map_or("", |a| a.does)
+    about_of(function).map_or("", |a| a.does)
 }
 
 /// The first example of the help of `function`, without the name that it binds.
@@ -485,6 +609,10 @@ pub(crate) fn example(function: &str) -> Option<String> {
 const SEE_ALSO: &[(&str, &str)] = &[
     ("read", "read_table"),
     (FILE, DIRECTORY),
+    ("program", OUTPUT_FILE),
+    ("program", OUTPUT_DIRECTORY),
+    ("program", FORMAT_SHELL),
+    (OUTPUT_FILE, OUTPUT_DIRECTORY),
     ("read", "write"),
     ("read_table", "write_table"),
     ("write", "write_table"),
@@ -559,7 +687,7 @@ fn see_also(function: &str) -> Vec<(&'static str, String)> {
         f if f == b => Some(a),
         _ => None,
     };
-    let about = |name| match HELP.iter().find(|a| a.name == name) {
+    let about = |name| match about_of(name) {
         Some(about) => Some((name, about.does.to_string())),
         None => words::help_of(name).map(|h| (name, h.about)),
     };
@@ -602,7 +730,12 @@ impl Session {
             Some(Habit::Function { name, .. }) => vec![name],
             Some(Habit::Groups) => vec!["summarize", "set"],
             _ => {
-                let all = || (FUNCTIONS.into_iter()).chain(words::words().map(|w| w.name));
+                let steps = STEP_HELP.iter().map(|a| a.name);
+                let all = || {
+                    (FUNCTIONS.into_iter())
+                        .chain(steps.clone())
+                        .chain(words::words().map(|w| w.name))
+                };
                 nearest(topic, all()).map_or_else(|| sharing_word(topic, FUNCTIONS), |f| vec![f])
             }
         };
@@ -623,13 +756,14 @@ impl Session {
     pub fn help_topics(&self, typed: &str) -> Vec<(&'static str, String)> {
         let words = words::words().filter(|_| !typed.is_empty());
         let words = words.map(|w| (w.name, w.gives.replace('`', "")));
-        let topics = FUNCTIONS.map(|f| (f, purpose(f).to_string()));
+        let steps = STEP_HELP.iter().map(|a| a.name);
+        let topics = (FUNCTIONS.into_iter().chain(steps)).map(|f| (f, purpose(f).to_string()));
         let forms = [
             (syntax::TOPIC, syntax::PURPOSE),
             (syntax::DIFFERENCES_TOPIC, syntax::DIFFERENCES_PURPOSE),
         ];
         let forms = forms.map(|(topic, purpose)| (topic, purpose.to_string()));
-        let mut found: Vec<_> = (topics.into_iter().chain(forms).chain(words))
+        let mut found: Vec<_> = (topics.chain(forms).chain(words))
             .filter_map(|topic| Some((fit(topic.0, typed)?, topic)))
             .collect();
         found.sort_by_key(|(fit, _)| *fit);
@@ -687,10 +821,10 @@ impl Session {
         Some(params.iter().filter(move |p| is_read(function, p)))
     }
 
-    /// The help of each function of the shell, in the order of `:help`, then of each
-    /// function of a calculation.
+    /// The help of each function of the shell, in the order of `:help`, then of each function
+    /// of a workflow's step, and of each function of a calculation.
     pub fn function_helps(&self) -> impl Iterator<Item = FunctionHelp> {
-        let names = HELP.iter().map(|a| a.name);
+        let names = HELP.iter().chain(&STEP_HELP).map(|a| a.name);
         let names = names.chain(words::words().map(|w| w.name));
         names.filter_map(|name| self.function_help(name))
     }
@@ -699,11 +833,24 @@ impl Session {
     /// its examples, and its arguments, for a program that lays them out; `None` for a name
     /// of neither.
     pub fn function_help(&self, function: &str) -> Option<FunctionHelp> {
-        let Some(about) = HELP.iter().find(|a| a.name == function) else {
+        let Some(about) = about_of(function) else {
             let help = words::help_of(function)?;
             let see_also = see_also(function);
             return Some(FunctionHelp { see_also, ..help });
         };
+        let of = |group, arguments| FunctionHelp {
+            function: about.name,
+            group,
+            about: about.does.into(),
+            examples: &about.examples,
+            more: about.more,
+            returns: about.returns.into(),
+            arguments,
+            see_also: see_also(function),
+        };
+        if is_of_program(function) {
+            return Some(of(OF_WORKFLOWS, step_arguments(function)));
+        }
         let (params, positional, _) = self.declaration(function)?;
         let first = positional.unwrap_or(params.len());
         let read = params
@@ -714,16 +861,7 @@ impl Session {
             .map(|(i, p)| argument_help(function, p, i >= first || p.name() == DATA))
             .collect();
         arguments.sort_by_key(|a| (a.name == "verbosity", a.is_by_name_alone));
-        Some(FunctionHelp {
-            function: about.name,
-            group: "Functions",
-            about: about.does.into(),
-            examples: &about.examples,
-            more: about.more,
-            returns: about.returns.into(),
-            arguments,
-            see_also: see_also(function),
-        })
+        Some(of("Functions", arguments))
     }
 }
 
@@ -1313,6 +1451,11 @@ fn overview() -> HelpText {
     }
     out.line(line);
     out.blank();
+    out.heading(&[OF_WORKFLOWS, ":"].concat());
+    for a in &STEP_HELP {
+        out.entry((HelpPart::Function, a.name), widest, a.does);
+    }
+    out.blank();
     for text in [
         "On a table, `filter(crp > @limit)` reads the column `crp` and the value `limit`.",
         "A cell without a value is `missing`, and `is_missing(crp)` tests for it.",
@@ -1469,6 +1612,7 @@ mod tests {
         for topic in FUNCTIONS
             .into_iter()
             .chain(["", "syntax", "differences"])
+            .chain(STEP_HELP.iter().map(|a| a.name))
             .chain(words)
         {
             let text = session.help(topic).expect("a help").to_string();
@@ -1477,7 +1621,8 @@ mod tests {
             // `draw_survival()` more, and `draw_scatter()` thirty-five; the overview lists
             // every function and command.
             let most = match topic {
-                "" => 58,
+                "" => 63,
+                "program" => 60,
                 "syntax" => 45,
                 "differences" => 72,
                 "read_table" => 82,
@@ -1665,6 +1810,54 @@ mod tests {
         assert_eq!(example("read_table"), None);
     }
 
+    /// Each example of a step's function declares its workflow in r8's one style, and the core
+    /// reads each argument that the help names.
+    #[test]
+    fn the_help_of_a_step_states_what_a_workflow_takes() {
+        let mut session = Session::new();
+        let mut declares = |text: &str| {
+            let ran = session.run(text, &mut crate::Transcript::default());
+            ran.unwrap_or_else(|e| panic!("{text}: {:?}", e.error));
+        };
+        for example in STEP_HELP.iter().flat_map(|a| a.examples) {
+            assert_eq!(
+                rtemis_r8_lang::format(example)
+                    .as_deref()
+                    .map(str::trim_end),
+                Ok(example)
+            );
+            declares(example);
+        }
+        declares(
+            "workflow both(reads: File) -> File {
+  first = program(
+    name = \"a\",
+    args = [\"-n\", 5, reads],
+    result = {
+      bam: output_file(name = \"a.bam\", format = \"bam\", secondary_files = \".bai\"),
+      logs: output_directory(name = \"logs\", must_contain = [\"a.log\"]),
+    },
+    stdin = reads,
+    env = {OMP_NUM_THREADS: 4},
+    pass_env = \"HF_TOKEN\",
+  )
+  program(\"sort\", [first.bam], stdout = output_file(\"b\"))
+}",
+        );
+        let names = |f| {
+            step_arguments(f)
+                .into_iter()
+                .map(|a| a.name)
+                .collect::<Vec<_>>()
+        };
+        let of_program = [
+            "name", "args", "result", "stdout", "stdin", "env", "pass_env",
+        ];
+        assert_eq!(names("program"), of_program);
+        assert_eq!(names(OUTPUT_FILE), ["name", "format", "secondary_files"]);
+        assert_eq!(names(OUTPUT_DIRECTORY), ["name", "must_contain"]);
+    }
+
     #[test]
     fn the_topic_of_the_forms_is_found_by_its_name() {
         let session = Session::new();
@@ -1686,6 +1879,7 @@ mod tests {
         for (topic, expected) in [
             ("fitler", "write `:help filter`"),
             ("meen", "write `:help mean`"),
+            ("progam", "write `:help program`"),
             ("arrange", "write `:help sort`"),
             ("group_by", "write `:help summarize` or `:help set`"),
             ("plot", "write `:help draw_scatter`"),

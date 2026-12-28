@@ -1198,6 +1198,34 @@ pub(crate) fn program_inside(at: SourceSpan) -> Refusal {
     hinted(refusal, hint)
 }
 
+/// A call of `function`, `program()` or a function of its arguments, outside a workflow.
+pub(crate) fn program_outside(function: &str, at: SourceSpan) -> Refusal {
+    let refusal = must(
+        UNSUPPORTED,
+        at,
+        code(&[function, "()"].concat()),
+        "must be written",
+        "inside a workflow, between its braces",
+    );
+    let help = code(&[":help ", function].concat());
+    let hint = match function {
+        "program" => phrase([
+            Part::Words("read "),
+            help,
+            Part::Words(
+                ", which shows such a workflow; for the call as one line for a terminal, give it to ",
+            ),
+            Part::Token("format_shell()"),
+        ]),
+        _ => phrase([
+            Part::Words("read "),
+            help,
+            Part::Words(", which shows such a workflow"),
+        ]),
+    };
+    hinted(refusal, hint)
+}
+
 /// The call of `name`, a workflow, at `at`, where r8 starts no program.
 #[cfg(not(all(unix, feature = "program")))]
 pub(crate) fn workflow_call(name: &str, at: SourceSpan) -> Refusal {

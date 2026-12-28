@@ -587,8 +587,8 @@ fn a_question_completes_and_its_help_has_bold_names() {
     let shown = screen.wait_for("r8 has no help for `plot`.");
     assert!(!shown.contains("NO RECORDS"), "{shown}");
     screen.wait_for("r8> ");
-    screen.press("? fil");
-    screen.wait_for("fil");
+    screen.press("? filt");
+    screen.wait_for("filt");
     screen.press("\t");
     screen.wait_for("filter");
     screen.press("\r");

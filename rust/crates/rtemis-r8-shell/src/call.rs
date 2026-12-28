@@ -53,7 +53,7 @@ use crate::session::{Run, SYNTAX, Session};
 use crate::tables;
 use crate::value::{Table, Value, literal, type_of};
 use crate::workflow::DeclaredWorkflow;
-use crate::workflow::FORMAT_SHELL;
+use crate::workflow::{FORMAT_SHELL, is_of_program};
 
 /// Whether `error` states nothing but a column that a table lacks. The columns of a file
 /// are known before a run, and their types, which the first cells of a file can give, are
@@ -1256,6 +1256,9 @@ impl Session {
         let name = c.name().name();
         let function = FUNCTIONS.iter().find(|f| **f == name);
         let (Some(function), None) = (function, c.namespace()) else {
+            if c.namespace().is_none() && is_of_program(name) {
+                return Err(refuse::program_outside(name, c.name().span()));
+            }
             if piped.is_some()
                 && c.namespace().is_none()
                 && let Some(refused) =
