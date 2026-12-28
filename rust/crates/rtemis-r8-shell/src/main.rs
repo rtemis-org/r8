@@ -361,9 +361,13 @@ fn main() -> ExitCode {
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     // A signal ends the statement that runs, which removes its unfinished file.
     listen(&[SIGINT, SIGTERM]);
-    let mut session = match arguments.is_empty() {
-        true => Session::new(),
-        false => Session::of_file(),
+    let mut session = match &arguments[..] {
+        [] => Session::new(),
+        [file, ..] => {
+            let mut session = Session::of_file();
+            session.set_script(file.as_ref());
+            session
+        }
     };
     status(guarded(|| {
         run(&mut session, text, &mut Terminal::default()).is_ok()

@@ -16,11 +16,10 @@ use rtemis_r8::rules::text::text;
 use rtemis_r8::rules::{Fault, NoLookup, Part, SessionValue, mixed_items};
 use rtemis_r8::text::{Role, Text, encode_plain, span_text};
 use rtemis_r8::value::{Cell, OwnedDirectory, OwnedFile};
-use rtemis_r8::workflow_text::HeldWorkflow;
 
 use crate::complete::{bare, columns_of};
 use crate::session::{SYNTAX, Session};
-use crate::workflow::default_text;
+use crate::workflow::{DeclaredWorkflow, default_text};
 
 /// The rows up to which a print shows a table whole.
 const ROWS: usize = 20;
@@ -58,7 +57,7 @@ pub enum Value {
     /// A directory with the files in it, as `Directory()` gives it.
     Directory(Arc<OwnedDirectory>),
     /// A workflow that the session declared.
-    Workflow(Box<HeldWorkflow>),
+    Workflow(Box<DeclaredWorkflow>),
     /// A value that only a run gives, such as the table of a file, in a session that
     /// follows a text ([`Session::follow()`]). No session that runs one holds it.
     Unknown,
@@ -110,7 +109,7 @@ impl Value {
             Value::File(_) | Value::Directory(_) => {
                 file_layout(self, &LayoutOptions::default().width(width).syntax(SYNTAX))
             }
-            Value::Workflow(w) => w.text(&defaults(w), true, SYNTAX, width),
+            Value::Workflow(w) => w.held.text(&defaults(w), true, SYNTAX, width),
             Value::Unknown => Text::default(),
             _ => span_text(&self.text(), Role::Scalar),
         }
@@ -131,7 +130,7 @@ impl Value {
                 text.split_once(' ').map_or("", |(_, x)| x).to_string()
             }
             Value::Workflow(w) => {
-                let steps = pluralize(w.def().steps.len() as u64, "step", "steps");
+                let steps = pluralize(w.held.def().steps.len() as u64, "step", "steps");
                 format!("workflow, {steps}")
             }
             _ => self.text(),
@@ -337,12 +336,12 @@ impl Session {
 }
 
 /// The default of each parameter of `w` that has one, by name.
-fn defaults(w: &HeldWorkflow) -> HashMap<String, String> {
+fn defaults(w: &DeclaredWorkflow) -> HashMap<String, String> {
     let default = |p: &ParamDef| match p {
         ParamDef::Full(d) => Some((d.name.clone(), default_text(d)?)),
         ParamDef::Name(_) => None,
     };
-    w.def().params.iter().filter_map(default).collect()
+    w.held.def().params.iter().filter_map(default).collect()
 }
 
 /// The notation of the type of the constant `l`; `None` for `missing`, which states

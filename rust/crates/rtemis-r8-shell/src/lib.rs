@@ -61,6 +61,8 @@ mod view;
 mod words;
 mod workflow;
 
+pub use workflow::DeclaredWorkflow;
+
 #[cfg(feature = "program")]
 pub use banner::banner;
 pub use columns::{ColumnSummary, column_summaries};

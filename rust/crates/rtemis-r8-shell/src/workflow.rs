@@ -8,7 +8,10 @@
 //! step can read. A step reads the workflow's parameters and its earlier steps alone, so that
 //! a workflow gives the same result in every session.
 
+mod call;
+
 use std::cell::OnceCell;
+use std::path::Path;
 use std::sync::Arc;
 
 use rtemis_r8::compiled::Snapshot;
@@ -52,6 +55,17 @@ const STEP_FUNCTIONS: [&str; 5] = [
     "system",
 ];
 
+/// A workflow that a session holds.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct DeclaredWorkflow {
+    /// The workflow with its declaration.
+    pub held: HeldWorkflow,
+    /// The folder from which the files of its defaults are read: that of the script which
+    /// declares it, or the working folder for a statement of the prompt.
+    pub folder: Arc<Path>,
+}
+
 /// The default of the parameter `p` of a workflow, as r8 writes it.
 pub(crate) fn default_text(p: &Param) -> Option<String> {
     let default = p.default.as_deref()?;
@@ -64,7 +78,7 @@ pub(crate) struct Declared {
     /// The declarations of the session with the workflow.
     pub declarations: Arc<Snapshot>,
     /// The workflow, which its name then holds.
-    pub workflow: HeldWorkflow,
+    pub workflow: DeclaredWorkflow,
 }
 
 /// `(workflow, text, session) -> declarations`: the declaration of `w`, a statement of `text`,
@@ -122,7 +136,10 @@ pub(crate) fn declare(w: &Workflow, text: &str, session: &Session) -> Result<Dec
     let workflow = HeldWorkflow::of(&registry, &name, Some(&digest), None);
     Ok(Declared {
         declarations: registry.snapshot(),
-        workflow: workflow.expect("workflow"),
+        workflow: DeclaredWorkflow {
+            held: workflow.expect("workflow"),
+            folder: call::folder_of(session.script.as_deref()),
+        },
     })
 }
 

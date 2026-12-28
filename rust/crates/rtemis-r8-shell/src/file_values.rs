@@ -122,7 +122,6 @@ impl Session {
         run: &mut Run<'_>,
     ) -> Result<(Value, Vec<Diagnostic>), Refusal> {
         let written = a.string("path").expect("a path");
-        let path = &*expanded(written);
         let at = |name: &str| a.place(name).unwrap_or(a.at);
         let refused = |state: FileState| refused(&state, written, &at);
         let endings = a.strings("secondary_files");
@@ -134,27 +133,40 @@ impl Session {
             Ok(_) => unreachable!("the type of a file"),
             Err(why) => return Err(ending_refused(&why, at("secondary_files"))),
         };
+        let read = self.read_path(function, written, &endings, Path::new(""), run);
+        read.map_err(refused)
+    }
+
+    /// `(function, path, endings, folder) -> (value, messages)`: the file, with the files
+    /// beside it of the endings `endings`, or the directory at the path `written`, a relative
+    /// one from `folder`.
+    pub(crate) fn read_path(
+        &self,
+        function: &str,
+        written: &str,
+        endings: &[Box<str>],
+        folder: &Path,
+        run: &mut Run<'_>,
+    ) -> Result<(Value, Vec<Diagnostic>), FileState> {
+        let path = &*expanded(written);
         // A read that Ctrl-C ends has kept whole files alone.
         let mut hashes = (self.hashes.lock()).unwrap_or_else(PoisonError::into_inner);
         let mut line = ReadLine {
             sink: &mut *run.sink,
             path: written,
             size: (function == FILE)
-                .then(|| size_of(Path::new(path), &endings))
+                .then(|| size_of(&folder.join(path), endings))
                 .flatten(),
             read: 0,
             start: Instant::now(),
             shown: None,
         };
         let report = &mut |bytes| line.add(bytes, Instant::now());
-        let here = Path::new("");
         if function == DIRECTORY {
-            let read = read_directory(path, here, &mut *hashes, report);
-            let (x, messages) = read.map_err(refused)?;
+            let (x, messages) = read_directory(path, folder, &mut *hashes, report)?;
             return Ok((Value::Directory(Arc::new(x)), messages));
         }
-        let read = read_file(path, here, &endings, &mut *hashes, report);
-        let (x, messages) = read.map_err(refused)?;
+        let (x, messages) = read_file(path, folder, endings, &mut *hashes, report)?;
         Ok((Value::File(Arc::new(x)), messages))
     }
 }

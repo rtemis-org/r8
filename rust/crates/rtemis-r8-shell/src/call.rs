@@ -52,6 +52,7 @@ use crate::select::{a_pair_matched, with_each};
 use crate::session::{Run, SYNTAX, Session};
 use crate::tables;
 use crate::value::{Table, Value, literal, type_of};
+use crate::workflow::DeclaredWorkflow;
 
 /// Whether `error` states nothing but a column that a table lacks. The columns of a file
 /// are known before a run, and their types, which the first cells of a file can give, are
@@ -180,7 +181,8 @@ pub(crate) const DATA: &str = "data";
 /// the second where `|>` gives the first, and after the table of a chart, which no argument
 /// without a name gives.
 pub(crate) fn first_position(params: &[ParamDef], is_piped: bool) -> usize {
-    usize::from(is_piped || params.first().is_some_and(|p| p.name() == DATA))
+    let is_data = |p: &ParamDef| p.name() == DATA && p.ty().is_none();
+    usize::from(is_piped || params.first().is_some_and(is_data))
 }
 
 /// Whether the call `c` of `text` selects columns by their types, as
@@ -617,7 +619,7 @@ impl Takes {
 
 /// An argument before it is read: written in the call, or the value before
 /// `|>`.
-enum Source<'a> {
+pub(crate) enum Source<'a> {
     Written(&'a Written),
     Piped(Value),
 }
@@ -634,6 +636,11 @@ impl Session {
         let input = piped.as_ref().map(|(_, at)| *at);
         if c.name().name() == REMOVE {
             return Err(self.misused(c, input, c.name().span(), run));
+        }
+        if c.namespace().is_none()
+            && let Some(w) = self.workflow(c.name().name())
+        {
+            return self.workflow_value(w, c, piped, run);
         }
         let params = self.declaration(c.name().name());
         let params = params.map(|(p, ..)| p).unwrap_or_default();
@@ -656,12 +663,27 @@ impl Session {
         Ok(value)
     }
 
+    /// The workflow that a call of `name` starts. A call of a function of r8 never reaches
+    /// one that a binding gave its name.
+    pub(crate) fn workflow(&self, name: &str) -> Option<&DeclaredWorkflow> {
+        if FUNCTIONS.contains(&name) {
+            return None;
+        }
+        match self.get(name)? {
+            Value::Workflow(w) => Some(w),
+            _ => None,
+        }
+    }
+
     /// The parameters of the shell's function `function`, as [`Session::declared()`] gives
-    /// them.
+    /// them, or those of a workflow of the session.
     pub(crate) fn declaration(
         &self,
         function: &str,
     ) -> Option<(&[ParamDef], Option<usize>, Option<&str>)> {
+        if let Some(w) = self.workflow(function) {
+            return Some((&w.held.def().params, None, None));
+        }
         let namespace = Name::new("R8").ok()?;
         self.declared(&QualifiedName::new(namespace, Name::new(function).ok()?))
     }
@@ -1205,11 +1227,6 @@ impl Session {
         let name = c.name().name();
         let function = FUNCTIONS.iter().find(|f| **f == name);
         let (Some(function), None) = (function, c.namespace()) else {
-            if c.namespace().is_none()
-                && let Some(Value::Workflow(_)) = self.get(name)
-            {
-                return Err(refuse::workflow_call(name, c.span()));
-            }
             if piped.is_some()
                 && c.namespace().is_none()
                 && let Some(refused) =
@@ -1248,14 +1265,20 @@ impl Session {
             return Err(refused);
         }
         let columns = self.columns_of(c, piped.as_ref().map(|(v, _)| v));
-        let mut given = matched(c, piped, params, positional, &qualified, run.text).map_err(
-            |mut refused| {
-                if let Refusal::Record { error, .. } = &mut refused {
-                    self.own_form(c, function, params, &columns, is_piped, run.text, error);
-                }
-                refused
-            },
-        )?;
+        let mut given = matched(
+            c,
+            piped,
+            params,
+            positional,
+            &qualified.to_string(),
+            run.text,
+        )
+        .map_err(|mut refused| {
+            if let Refusal::Record { error, .. } = &mut refused {
+                self.own_form(c, function, params, &columns, is_piped, run.text, error);
+            }
+            refused
+        })?;
         let mut read: Vec<(String, Given, SourceSpan)> = Vec::with_capacity(params.len());
         for (i, p) in params.iter().enumerate() {
             // The table is the first argument, and the others name its columns.
@@ -1357,7 +1380,14 @@ impl Session {
         let qualified = of_r8(function);
         let (params, positional, _) = self.declared(&qualified).expect("declared");
         let piped = piped.map(|at| (Value::Unknown, at));
-        let matched = matched(c, piped, params, positional, &qualified, run.text)?;
+        let matched = matched(
+            c,
+            piped,
+            params,
+            positional,
+            &qualified.to_string(),
+            run.text,
+        )?;
         let example = match function {
             MAP => "map([1, 4], sqrt)",
             _ => "filter([1, 4], .x > 2)",
@@ -2381,14 +2411,15 @@ fn one_key(before: &[(String, Given, SourceSpan)]) -> String {
 /// The arguments of `c` by the positions of `params`: the piped value and the
 /// arguments by position in their order, then those by name. The record of
 /// each argument that matches no parameter is that of a typed function's call.
-fn matched<'a>(
+pub(crate) fn matched<'a>(
     c: &'a Call,
     piped: Option<(Value, SourceSpan)>,
     params: &[ParamDef],
     positional: Option<usize>,
-    function: &QualifiedName,
+    function: &str,
     text: &str,
 ) -> Result<Vec<Option<(Source<'a>, SourceSpan)>>, Refusal> {
+    let is_ours = function.starts_with("R8::");
     let positional = positional.unwrap_or(params.len());
     let mut given: Vec<Option<(Source, SourceSpan)>> = params.iter().map(|_| None).collect();
     let mut unmatched: Vec<(Unmatched, SourceSpan)> = Vec::new();
@@ -2422,7 +2453,9 @@ fn matched<'a>(
                 let call = match &given[i] {
                     // The first argument by position was meant for the next one.
                     Some((Source::Written(first), _))
-                        if i == 0 && (!is_value_of_name(first) || is_column(first, v)) =>
+                        if i == 0
+                            && is_ours
+                            && (!is_value_of_name(first) || is_column(first, v)) =>
                     {
                         table_first(text, c, at, v.span())
                     }
@@ -2447,7 +2480,7 @@ fn matched<'a>(
     };
     // The refusal lists the parameters that the shell reads.
     let is_read = |p: &&ParamDef| {
-        files::is_carried(function.name.as_str(), p) && !matches!(Takes::of(p), Takes::Unread)
+        files::is_carried(c.name().name(), p) && !matches!(Takes::of(p), Takes::Unread)
     };
     let names = |of: &[ParamDef]| {
         let read = of.iter().filter(is_read);

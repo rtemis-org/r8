@@ -290,7 +290,7 @@ fn a_default_of_a_file_is_the_call_that_makes_it() {
                 File(\"a.fa\", secondary_files = [\".fai\"]), out: Directory = Directory(\"d\")) \
                 -> File {\nprogram(\"a\", [ref, out], stdout = output_file(\"a\"))\n}";
     let made = declared(text, &Session::new()).unwrap_or_else(|e| panic!("{e:?}"));
-    let call = |i: usize| match &made.workflow.def().params[i] {
+    let call = |i: usize| match &made.workflow.held.def().params[i] {
         rtemis_r8::ir::ParamDef::Full(p) => {
             let ty = p.ty.as_ref().expect("a type");
             FileCall::of(ty, p.default.as_deref().expect("a default"))
