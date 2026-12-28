@@ -310,7 +310,7 @@ fn each_fact_that_changes_writes_one_line() {
         to: to.map(str::to_string),
     };
     let c = Changes {
-        call: "r8set(r, list(sbp = calc(sbp / 10)), unit = c(dbp = \"mm[Hg]\"))".into(),
+        call: "r8set(r, list(sbp = calc(sbp / 10)), unit = c(dbp = \"mmHg\"))".into(),
         rows: 2,
         rows_after: Some(2),
         columns: vec![
@@ -325,18 +325,18 @@ fn each_fact_that_changes_writes_one_line() {
             kept("dbp", DOUBLE),
         ],
         facts: vec![
-            fact("sbp", "unit", Some("mm[Hg]"), None),
+            fact("sbp", "unit", Some("mmHg"), None),
             fact("sbp", "description", Some("Systolic \"pressure\""), None),
-            fact("dbp", "unit", None, Some("mm[Hg]")),
+            fact("dbp", "unit", None, Some("mmHg")),
         ],
         ..Changes::default()
     };
     assert_eq!(
         lines(&c, &ascii())[5..],
         [
-            "unit of sbp: \"mm[Hg]\" -> none",
+            "unit of sbp: \"mmHg\" -> none",
             "description of sbp: \"Systolic \\\"pressure\\\"\" -> none",
-            "unit of dbp: none -> \"mm[Hg]\"",
+            "unit of dbp: none -> \"mmHg\"",
         ]
     );
 }

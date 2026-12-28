@@ -295,7 +295,7 @@
             "string",
             "null"
           ],
-          "description": "A unit code, by convention UCUM, such as `\"mg\"`."
+          "description": "The unit as it is written for a reader, such as `\"mg/L\"` or `\"mmHg\"`."
         },
         "resolve": {
           "anyOf": [
@@ -1120,7 +1120,7 @@
             "string",
             "null"
           ],
-          "description": "A unit code, by convention UCUM, such as `\"mg\"`."
+          "description": "The unit as it is written for a reader, such as `\"mg/L\"` or `\"mmHg\"`."
         },
         "unique": {
           "type": "boolean",

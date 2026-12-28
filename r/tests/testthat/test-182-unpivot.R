@@ -679,17 +679,17 @@ test_that("the value column takes the facts that its stacked columns share", {
       patient_id = column(type_integer(min = 1L), unique = TRUE),
       sbp_v1 = column(
         type_double(min = 0, max = 300, na = TRUE),
-        unit = "mm[Hg]",
+        unit = "mmHg",
         description = "Systolic blood pressure."
       ),
       sbp_v2 = column(
         type_double(min = 0, max = 300, na = TRUE),
-        unit = "mm[Hg]",
+        unit = "mmHg",
         description = "Systolic blood pressure."
       ),
       sbp_v3 = column(
         type_double(min = 50, max = 250, na = TRUE),
-        unit = "mm[Hg]",
+        unit = "mmHg",
         description = "Systolic blood pressure at the third visit."
       )
     ),
@@ -704,7 +704,7 @@ test_that("the value column takes the facts that its stacked columns share", {
   run <- said(r8unpivot(v, c("sbp_v1", "sbp_v2"), values_to = "sbp"))
   facts <- r8columns(run$value)
   expect_identical(facts$name, c("patient_id", "sbp_v3", "name", "sbp"))
-  expect_identical(facts$unit, c(NA, "mm[Hg]", NA, "mm[Hg]"))
+  expect_identical(facts$unit, c(NA, "mmHg", NA, "mmHg"))
   expect_identical(
     facts$description,
     c(

@@ -232,11 +232,12 @@ class Table(_core.TableValue, metaclass=TableMeta):
         `types` gives the type of a column of `values`, or converts a column of the table,
         which keeps its facts; `reorder_levels` then puts the levels of a factor in the
         order of the type, and `convert_zones` gives date-times its zone at the same
-        instants, each refused otherwise. `unit` is the unit, a UCUM code by convention,
-        `description` a text, and `of` the column whose original texts the column holds;
-        `None` removes each. `True` in `sensitive` marks a column, so that no print and no
-        message shows its values, and in `unique` one whose values are all distinct, which
-        every later table of it then checks; `False` removes the mark. A column that the class
+        instants, each refused otherwise. `unit` is the unit as it is written for a
+        reader, such as "mg/L" or "mmHg", `description` a text, and `of` the column whose
+        original texts the column holds; `None` removes each. `True` in `sensitive` marks a
+        column, so that no print and no message shows its values, and in `unique` one whose
+        values are all distinct, which every later table of it then checks; `False` removes
+        the mark. A column that the class
         declares has its type and its facts from the class, and a call that states them is
         refused.
 

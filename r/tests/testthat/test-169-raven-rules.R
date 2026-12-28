@@ -531,7 +531,7 @@ test_that("a table of a named type becomes a raven with its column types, facts,
       "Labs",
       columns = list(
         sbp = type_double(min = 0),
-        dbp = column(type_double(min = 0), unit = "mm[Hg]"),
+        dbp = column(type_double(min = 0), unit = "mmHg"),
         arm = type_factor(c("a", "b"))
       ),
       rules = list(rule(dbp < sbp, id = "PRESSURES"))
@@ -542,7 +542,7 @@ test_that("a table of a named type becomes a raven with its column types, facts,
   r <- r8to_raven(v)
   expect_s3_class(r, "R8::Raven")
   expect_identical(r8columns(r)$type, types)
-  expect_identical(r8columns(r)$unit, c(NA, "mm[Hg]", NA))
+  expect_identical(r8columns(r)$unit, c(NA, "mmHg", NA))
   expect_identical(rule_ids(r), "PRESSURES")
   refused(r, r$sbp <- c(-1, 135))
   refused(r, r$dbp <- c(200, 85))
@@ -779,7 +779,7 @@ scenario(
         "Labs",
         columns = list(
           sbp = type_double(min = 0),
-          dbp = column(type_double(min = 0), unit = "mm[Hg]")
+          dbp = column(type_double(min = 0), unit = "mmHg")
         ),
         rules = list(rule(dbp < sbp, id = "PRESSURES"))
       )
@@ -788,7 +788,7 @@ scenario(
     r <- r8to_raven(v)
     refused(r, r$sbp <- c(-120, 135))
     expect_identical(rule_ids(r), "PRESSURES")
-    expect_identical(r8columns(r)$unit, c(NA, "mm[Hg]"))
+    expect_identical(r8columns(r)$unit, c(NA, "mmHg"))
     expect_identical(rule_ids(r8to_raven(r8to_data_frame(v))), character())
     expect_identical(rule_ids(r8to_raven(r, rules = list())), character())
   }

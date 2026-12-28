@@ -1022,13 +1022,13 @@ test_that("the columns of a table have units and descriptions", {
   expect_identical(r8columns(r[2:1, c("sbp", "age")])$unit, c(NA, "a"))
   r <- r8set(
     r,
-    unit = c(sbp = "mm[Hg]"),
+    unit = c(sbp = "mmHg"),
     description = c(sbp = "Pressure")
   )
-  expect_match(format(r), "[mm[Hg]]", fixed = TRUE, all = FALSE)
+  expect_match(format(r), "mmHg", fixed = TRUE, all = FALSE)
   expect_identical(r8columns(r)$description[1:2], c("Age", "Pressure"))
   r <- r8set(r, unit = c(age = NA), description = c(age = NA, sbp = NA))
-  expect_identical(r8columns(r)$unit, c(NA, "mm[Hg]", NA, NA))
+  expect_identical(r8columns(r)$unit, c(NA, "mmHg", NA, NA))
   expect_identical(r8columns(r)$description, rep(NA_character_, 4L))
   expect_identical(r8set(r), r)
   # A replaced column and a removed one take their facts along; the others keep
@@ -1393,7 +1393,7 @@ test_that("a table prints as a grid that says what it leaves out", {
       "<raven table> 3 rows x 2 columns",
       "        a  b",
       "   double  character",
-      "     [kg]",
+      "       kg",
       "     1 NA  1 NA",
       "1    1.25  x",
       "2      NA  <NA>",
@@ -1794,7 +1794,7 @@ test_that("a table prints in a box, a missing text as <NA>, by display widths", 
       "\u250c\u2500\u2500\u2500\u252c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u252c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510",
       "\u2502   \u2502      a \u2502 b                               \u2502",
       "\u2502   \u2502 double \u2502 character                       \u2502",
-      "\u2502   \u2502   [kg] \u2502                                 \u2502",
+      "\u2502   \u2502     kg \u2502                                 \u2502",
       "\u2502   \u2502   1 NA \u2502 1 NA                            \u2502",
       "\u251c\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2524",
       "\u2502 1 \u2502   1.25 \u2502 x                               \u2502",
@@ -1864,12 +1864,12 @@ test_that("a header states each date-time's zone and each factor's levels", {
   in_new_york <- lines(z)
   Sys.setenv(TZ = "Asia/Kolkata")
   expect_identical(lines(z), in_new_york)
-  # Brackets mark a unit.
+  # A unit has no brackets on a row of its own.
   w <- r8set(
     Raven(w = c(60.5, 72), at = .POSIXct(c(0, 1), tz = "UTC")),
     unit = c(w = "kg")
   )
-  expect_identical(lines(w)[3:4], c("   double  POSIXct", "     [kg]  UTC"))
+  expect_identical(lines(w)[3:4], c("   double  POSIXct", "       kg  UTC"))
 })
 
 test_that("a raven's own rules print below it, three at most", {
@@ -2110,7 +2110,7 @@ test_that("r8schema() of a table gives its columns, which declare a table type",
     expect_s3_class(r8convert(d, Iris), "schema1::Iris")
     expect_identical(r8schema(Iris), Iris)
     expect_true(
-      "  Sepal.Length: double [-Inf, Inf], NaN, or NA [cm]" %in%
+      "  Sepal.Length: double [-Inf, Inf], NaN, or NA (cm)" %in%
         format(Iris)
     )
     expect_true("    The species." %in% format(Iris))

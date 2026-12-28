@@ -21,6 +21,10 @@ export type Question = {
 export type Column = {
   name: string;
   type: string;
+  /** The unit, as `mg/L`. A page writes it in parentheses where it shares a line with the
+   * name or the type, and without them on a row of its own. */
+  unit: string | null;
+  /** The zone of a date-time or the count of a factor's levels: `UTC`, `3 levels`. */
   qualifier: string | null;
   description: string | null;
   /** The missing cells of the whole column, where r8 counted them. */

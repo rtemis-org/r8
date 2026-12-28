@@ -10,6 +10,7 @@ use crate::access::{is_sensitive, valid_date};
 use crate::canonical::date_days;
 use crate::civil;
 use crate::ir::{Double, FieldDef, Literal, LiteralRef, ParamDef};
+use crate::layout::unit_beside;
 use crate::name_index::{NameIndex, find_at};
 use crate::problem::Neutral;
 use crate::table::chart::refusal::{
@@ -377,7 +378,7 @@ impl Table {
             _ => None,
         };
         match unit.or(zone) {
-            Some(of) => format!("{label} ({of})"),
+            Some(of) => format!("{label} {}", unit_beside(of)),
             None => label.to_string(),
         }
     }

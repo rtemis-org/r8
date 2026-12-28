@@ -166,7 +166,7 @@ pub struct FieldForm {
     /// The value is withheld in prints, problems, rule violations, and
     /// messages; the declaration record keeps the flag.
     pub sensitive: bool,
-    /// A unit code, by convention UCUM, such as `"mg"`.
+    /// The unit as it is written for a reader, such as `"mg/L"` or `"mmHg"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unit: Option<Box<str>>,
     /// Who fills the absent value of a struct field of type `option()`.
@@ -218,7 +218,7 @@ pub struct ColumnForm {
     /// and messages; the declaration record keeps the flag.
     #[serde(default, skip_serializing_if = "is_false")]
     pub sensitive: bool,
-    /// A unit code, by convention UCUM, such as `"mg"`.
+    /// The unit as it is written for a reader, such as `"mg/L"` or `"mmHg"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unit: Option<Box<str>>,
     /// The column's values are distinct.

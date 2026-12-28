@@ -2470,7 +2470,8 @@ subset.r8_table <- function(x, ...) {
 #' @param by Optional Character: The columns whose equal values form the groups
 #'   over which aggregates are computed.
 #' @param unit Optional named Character: The units of columns, by the names of the
-#'   columns, UCUM codes by convention. `NA` removes a unit.
+#'   columns, each as it is written for a reader, such as `"mg/L"` or `"mmHg"`. `NA`
+#'   removes a unit.
 #' @param description Optional named Character: The descriptions of columns, by the
 #'   names of the columns. `NA` removes a description.
 #' @param of Optional named Character: The column whose original texts a column

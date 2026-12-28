@@ -16,8 +16,8 @@ class Visits(
     rules=r8.rule("dbp < sbp", id="PRESSURES"),
 ):
     id: r8.Vec[int] = r8.column(r8.type_integer(min=1), unique=True)
-    sbp: r8.Vec[float] = r8.column(r8.type_double(min=0), unit="mm[Hg]")
-    dbp: r8.Vec[float] = r8.column(r8.type_double(min=0), unit="mm[Hg]")
+    sbp: r8.Vec[float] = r8.column(r8.type_double(min=0), unit="mmHg")
+    dbp: r8.Vec[float] = r8.column(r8.type_double(min=0), unit="mmHg")
 
 
 class Study(r8.Struct, namespace="table_fields_test"):

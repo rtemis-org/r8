@@ -307,9 +307,18 @@ fn a_table_is_shown_as_html_and_as_text() {
         html.contains("&lt;b&gt;") && !html.contains("<b>"),
         "{html}"
     );
+    // The box of the prompt, whose lines join.
+    let pre = "<pre class=\"r8\" style=\"line-height:normal\">";
+    assert!(html.starts_with(pre) && html.contains('┌'), "{html}");
     let plain = results[0]["data"]["text/plain"].as_str().expect("a text");
     assert!(plain.contains("2 rows × 2 columns"), "{plain}");
-    assert_eq!(results[1]["data"], json!({"text/plain": "2"}));
+    let two = &results[1]["data"];
+    assert_eq!(two["text/plain"], "2");
+    let html = two["text/html"].as_str().expect("HTML");
+    assert!(
+        html.starts_with(pre) && html.contains(">2</span>"),
+        "{html}"
+    );
     assert_eq!(results[1]["execution_count"], 1);
     // The next cell has the names of this one, and the next number.
     let (outputs, reply) = kernel.run("labs |> filter(crp > 1)");

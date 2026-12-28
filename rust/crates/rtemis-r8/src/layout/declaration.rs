@@ -11,6 +11,7 @@ use crate::ir::{
     BaseShape, ColumnDef, FieldDef, FieldType, Literal, Logic, Resolve, RuleDef, TypeDef, TypeRef,
     VariantKind,
 };
+use crate::layout::unit_beside;
 use crate::name::QualifiedName;
 use crate::problem::Syntax;
 use crate::report::rule_text;
@@ -175,7 +176,7 @@ fn kind_and_size(d: &Literal, s: &dyn Syntax) -> String {
 }
 
 /// `(indent, field, default, syntax) -> line`: the line of a field, `name:
-/// type [unit] = default`, then `sensitive` where it is; its description and how it is
+/// type (unit) = default`, then `sensitive` where it is; its description and how it is
 /// filled, `computed: expression` or `filled from the context`, are on the next lines,
 /// indented by two more spaces.
 pub fn field_line(indent: &str, f: &FieldDef, default: Option<String>, s: &dyn Syntax) -> String {
@@ -197,7 +198,7 @@ fn member_line(
         plain(&f.ty, s)
     );
     if let Some(u) = f.unit.as_deref().filter(|u| !u.is_empty()) {
-        line.push_str(&format!(" [{u}]"));
+        line.push_str(&format!(" {}", unit_beside(u)));
     }
     if let Some(d) = default {
         line.push_str(&format!(" = {d}"));
@@ -784,7 +785,7 @@ mod tests {
         let none = &crate::rules::NoLookup;
         assert_eq!(
             field_line("  ", &f, default_text(&f, none, &RSyntax), &RSyntax),
-            "  mass: integer [kg] = 2L\n    Mass."
+            "  mass: integer (kg) = 2L\n    Mass."
         );
         assert_eq!(default_text(&f, none, &Neutral).as_deref(), Some("2"));
         // A value other than a scalar is its kind and its size without a host,
@@ -857,7 +858,7 @@ mod tests {
                 "  id: character, unique",
                 "    The patient.",
                 "  mrn: character, unique, may be absent, sensitive",
-                "  crp: double [mg/L], sensitive",
+                "  crp: double (mg/L), sensitive",
                 "  rule LOW: crp < 5",
                 "    CRP is low.",
                 "  rule: crp > 0",

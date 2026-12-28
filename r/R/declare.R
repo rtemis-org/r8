@@ -45,8 +45,8 @@
 #'   [r8to_json()] and [r8call_to_json()] unless the call states
 #'   `sensitive = "write"`. An `.r8d` file, an RDS file, and a typed function
 #'   that takes the value hold it.
-#' @param unit Optional Character: A unit code, by convention UCUM, such as
-#'   `"mg"`; `NULL` for no unit.
+#' @param unit Optional Character: The unit as it is written for a reader, such
+#'   as `"mg/L"` or `"mmHg"`; `NULL` for no unit.
 #' @param compute Optional `r8_calc`: For a field that admits an absent value,
 #'   its value as an expression over the other fields, a [calc()], which
 #'   `r8resolve()` fills. A bare `calc()` here is R8's, also where another
@@ -169,8 +169,8 @@ calc_call <- function(e, env, arg) {
 #'   A result keeps the mark, also a [Raven], as that of `r8to_raven()`, and a
 #'   column that an expression computes from a sensitive one takes it. [r8set()]
 #'   removes the mark from a column that no type declares.
-#' @param unit Optional Character: A unit code, by convention UCUM, such as
-#'   `"mg"`; `NULL` for no unit.
+#' @param unit Optional Character: The unit as it is written for a reader, such
+#'   as `"mg/L"` or `"mmHg"`; `NULL` for no unit.
 #' @param unique Logical: The column's values are distinct.
 #' @param required Logical: Every table holds the column.
 #' @param extensions Optional named list: Namespaced extensions, which R8

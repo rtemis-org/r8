@@ -1028,7 +1028,7 @@ test_that("table_field_metadata, table_field_type: a table value that holds more
       "Labs",
       columns = list(
         sbp = type_double(min = 0),
-        dbp = column(type_double(min = 0), unit = "mm[Hg]")
+        dbp = column(type_double(min = 0), unit = "mmHg")
       )
     )
   )

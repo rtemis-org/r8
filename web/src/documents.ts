@@ -13,6 +13,10 @@ export type PageColumn = {
   name: string;
   type: string;
   role: string;
+  /** The unit, as `mg/L`. A page writes it in parentheses where it shares a line with the
+   * name or the type, and without them on a row of its own. */
+  unit: string | null;
+  /** The zone of a date-time or the count of a factor's levels: `UTC`, `3 levels`. */
   qualifier: string | null;
   description: string | null;
   /** The missing cells of the whole column; `null` where r8 has not counted them. */

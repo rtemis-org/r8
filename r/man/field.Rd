@@ -38,8 +38,8 @@ place. \code{\link[=r8expose]{r8expose()}} alone reads the field: \code{x$name} 
 \code{sensitive = "write"}. An \code{.r8d} file, an RDS file, and a typed function
 that takes the value hold it.}
 
-\item{unit}{Optional Character: A unit code, by convention UCUM, such as
-\code{"mg"}; \code{NULL} for no unit.}
+\item{unit}{Optional Character: The unit as it is written for a reader, such
+as \code{"mg/L"} or \code{"mmHg"}; \code{NULL} for no unit.}
 
 \item{compute}{Optional \code{r8_calc}: For a field that admits an absent value,
 its value as an expression over the other fields, a \code{\link[=calc]{calc()}}, which

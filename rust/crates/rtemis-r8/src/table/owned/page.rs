@@ -1,5 +1,5 @@
 //! A page of a table: a range of its rows and columns, as the texts that its print
-//! shows, for a host that lays them out itself, such as a web page or a notebook.
+//! shows, for a host that lays them out itself, such as a web page or an editor.
 
 use std::ops::Range;
 
@@ -10,19 +10,13 @@ use crate::layout::{
     COUNTED_CELLS, Decimals, GridColumn, LayoutOptions, SHOWN_RULES, Words, grid_column, plots,
     rule_lines, table_header,
 };
-use crate::message::{group_digits, pluralize};
 use crate::metadata::declared_facts;
 use crate::problem::Syntax;
-use crate::text::{HtmlStyle, Line, Role, Span, Theme, span_html};
+use crate::text::{Line, Role};
 
-/// The rows and the columns of a table that a notebook shows, from the first ones.
-const SHOWN: (usize, usize) = (20, 20);
 /// The characters of a line of a column's plot, whatever the width that a host gives the
 /// column.
 const PLOT_WIDTH: usize = 16;
-
-/// The style of a plot: its characters have one width, and its two lines touch.
-const PLOT_STYLE: &str = "style=\"font-family:monospace;line-height:1\"";
 
 /// The settings of a page. A host builds it from `default()` and its setters.
 #[derive(Debug, Clone)]
@@ -135,8 +129,11 @@ pub struct PageColumn {
     pub ty: String,
     /// The role of the type's text.
     pub role: Role,
-    /// The unit in brackets, the zone of a date-time, or the count of a factor's
-    /// levels, as the print words them: `[mg/L]`, `UTC`, `3 levels`.
+    /// The unit, as `mg/L`. A host writes it in parentheses where it shares a line with the
+    /// name or the type, and without them on a row of its own.
+    pub unit: Option<String>,
+    /// The zone of a date-time or the count of a factor's levels, as the print words
+    /// them: `UTC`, `3 levels`.
     pub qualifier: Option<String>,
     /// The description that the table's type or its metadata states.
     pub description: Option<String>,
@@ -328,7 +325,7 @@ impl Table {
         } = grid_column(
             name,
             ty,
-            facts.unit,
+            None,
             sensitive,
             cells,
             shown,
@@ -341,6 +338,7 @@ impl Table {
             name,
             ty,
             role,
+            unit: facts.unit,
             qualifier,
             description: facts.description,
             missing: counted.then_some(missing),
@@ -401,112 +399,6 @@ fn exact_texts(
     match exact.iter().any(Option::is_some) {
         true => exact,
         false => Vec::new(),
-    }
-}
-
-impl Table {
-    /// `(table, syntax, distributions) -> html`: the first 20 rows and columns of the table as a
-    /// notebook shows them ([`TablePage::html()`]), with the count of those left out. The
-    /// rows count from the base of `s`, and the head holds the plots of the columns where
-    /// `distributions` holds. Every host with notebooks sends it as `text/html`.
-    pub fn notebook_html(&self, s: &'static dyn Syntax, distributions: bool) -> String {
-        let options = PageOptions::default().syntax(s).base(s.base());
-        let options = options.distributions(distributions);
-        let page = self.page(0..SHOWN.0, 0..SHOWN.1, &options);
-        page.html(&Theme::rtemis(), HtmlStyle::Inline)
-    }
-}
-
-impl TablePage {
-    /// `(page, theme, style) -> html`: the page as a `div` element of class
-    /// `r8`: the header of the print, a `table` element of class `dataframe`, whose head
-    /// holds the names, the types, the qualifiers, the missing cells, and the plots, and whose
-    /// rows start with their numbers, then the rows and the columns that the page leaves out,
-    /// and the table's rules. Every text is escaped, and a missing or a withheld cell
-    /// has the role that the print gives it.
-    pub fn html(&self, theme: &Theme, style: HtmlStyle) -> String {
-        let span = |text: String, role: Role| span_html(&Span::new(text, role), theme, style);
-        let line = |l: &Line| -> String {
-            let spans = l.spans.iter().map(|s| span_html(s, theme, style));
-            format!("<div>{}</div>", spans.collect::<String>())
-        };
-        let cell = |c: &PageColumn, tag: &str, html: &str| {
-            let side = if c.is_number { "right" } else { "left" };
-            format!("<{tag} style=\"text-align:{side}\">{html}</{tag}>")
-        };
-        let head = |of: &dyn Fn(&PageColumn) -> Option<(String, Role)>| -> String {
-            let texts: Vec<_> = self.page.iter().map(of).collect();
-            if texts.iter().all(Option::is_none) {
-                return String::new();
-            }
-            let cells = self.page.iter().zip(texts).map(|(c, text)| {
-                let html = text.map_or_else(String::new, |(t, role)| span(t, role));
-                cell(c, "th", &html)
-            });
-            format!("<tr><th></th>{}</tr>", cells.collect::<String>())
-        };
-        let mut out = format!("<div class=\"r8\">{}", line(&self.header));
-        if !self.page.is_empty() {
-            out.push_str("<table class=\"dataframe\"><thead>");
-            out.push_str(&head(&|c| Some((c.name.clone(), Role::ColumnName))));
-            out.push_str(&head(&|c| Some((c.ty.clone(), c.role))));
-            out.push_str(&head(&|c| Some((c.qualifier.clone()?, Role::Summary))));
-            out.push_str(&head(&|c| {
-                let count = c.missing.filter(|m| *m > 0)?;
-                Some((
-                    format!("{} {}", group_digits(count), self.missing_word),
-                    Role::Missing,
-                ))
-            }));
-            if self.page.iter().any(|c| c.plot.is_some()) {
-                let cells = self.page.iter().map(|c| {
-                    let lines = c.plot.iter().flatten();
-                    // Quarto writes the table anew, with one space for a line's end and
-                    // for spaces in a row: a line is an element, and its spaces keep
-                    // their number. An empty line keeps its height.
-                    let line = |l: &String| {
-                        let text = if l.is_empty() { " " } else { l };
-                        span(text.replace(' ', "\u{a0}"), c.role)
-                    };
-                    let lines = lines.map(|l| format!("<div>{}</div>", line(l)));
-                    let lines: String = lines.collect();
-                    cell(c, "th", &format!("<div {PLOT_STYLE}>{lines}</div>"))
-                });
-                out.push_str(&format!("<tr><th></th>{}</tr>", cells.collect::<String>()));
-            }
-            out.push_str("</thead><tbody>");
-            for r in 0..self.row_range.len() {
-                let number = group_digits(self.first_number + r as u64);
-                out.push_str(&format!("<tr><th>{}</th>", span(number, Role::Muted)));
-                for c in &self.page {
-                    let (text, role) = match &c.cells {
-                        Cells::Withheld => ("<sensitive>", Role::Muted),
-                        Cells::Texts { shown, .. } => match &shown[r] {
-                            Some(t) => (t.as_str(), Role::Plain),
-                            None => (c.missing_text, Role::Missing),
-                        },
-                    };
-                    out.push_str(&cell(c, "td", &span(text.to_string(), role)));
-                }
-                out.push_str("</tr>");
-            }
-            out.push_str("</tbody></table>");
-        }
-        let left_out = [
-            (self.rows - self.row_range.len(), "row", "rows"),
-            (self.columns - self.page.len(), "column", "columns"),
-        ];
-        for (n, one, several) in left_out {
-            if n > 0 {
-                let text = format!("{} not shown", pluralize(n as u64, one, several));
-                out.push_str(&format!("<div>{}</div>", span(text, Role::Muted)));
-            }
-        }
-        for rule in &self.rules {
-            out.push_str(&line(rule));
-        }
-        out.push_str("</div>");
-        out
     }
 }
 

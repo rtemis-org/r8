@@ -8,7 +8,8 @@ import { nameAt, nameOf } from "../src/text.ts";
 const COLUMN: Column = {
   name: "crp",
   type: "double",
-  qualifier: "[mg/L]",
+  unit: "mg/L",
+  qualifier: null,
   description: null,
   missing: null,
   missing_text: "missing",
