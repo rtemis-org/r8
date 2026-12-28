@@ -467,7 +467,7 @@ pub(crate) fn identity(
     };
     let language = chosen(is_language);
     let argument = |x: &ArgumentValue| match x {
-        ArgumentValue::Text(text) => text.clone(),
+        ArgumentValue::Text(text, _) => text.clone(),
         ArgumentValue::Input(i) => places[*i].clone(),
     };
     let arguments: Vec<Vec<String>> = (call.commands.iter())
@@ -475,8 +475,8 @@ pub(crate) fn identity(
         .collect();
     let variables: Vec<Vec<(String, String)>> = (call.commands.iter())
         .map(|c| {
-            let set = c.env.iter().map(|(n, x)| (n.to_string(), x.clone()));
-            let is_set = |n: &str| c.env.iter().any(|(own, _)| *own == n);
+            let set = c.env.iter().map(|(n, x, _)| (n.to_string(), x.clone()));
+            let is_set = |n: &str| c.env.iter().any(|(own, ..)| *own == n);
             let other = language.iter().filter(|(n, _)| !is_set(n)).cloned();
             set.chain(other).collect()
         })
