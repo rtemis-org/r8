@@ -641,13 +641,16 @@ class Table(_core.TableValue, metaclass=TableMeta):
 
     @refusing
     def view(self) -> None:
-        """Opens the table in a tab beside the notebook, where a click on a header sorts it::
+        """Opens the table in a tab beside the notebook, with a field for a filter,
+        and a click on a header sorts it::
 
             visits.view()
 
         The cell shows the table as a print does, which the notebook keeps. The tab reads
         the rows in sight alone, holds the table as it is at the call, and withholds the
-        cells of a sensitive column. "New Cell" adds the sort to the notebook. The tab opens
+        cells of a sensitive column. The filter is a condition as
+        `filter()` takes it, such as `age > 60`. "New Cell" adds the filter and the sort to
+        the notebook. The tab opens
         in JupyterLab and Notebook, and in VS Code with the extension of r8. Outside a
         notebook the call raises `RuntimeError`.
         """

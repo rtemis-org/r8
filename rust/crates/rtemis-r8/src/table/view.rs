@@ -12,11 +12,15 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Value as Json, json};
 
-use super::owned::{PageOptions, Settings, Table};
+use super::owned::{OwnedColumn, PageOptions, Settings, Table};
+use crate::diagnostic::tables::BY_TEMPLATE;
+use crate::diagnostic::{Diagnostic, Severity};
 use crate::layout::Decimals;
 use crate::message::{call_fault_text, pluralize};
+use crate::name::is_identifier;
 use crate::problem::{R8Syntax, Syntax};
 use crate::progress;
+use crate::rules::template;
 
 pub mod document;
 
@@ -49,6 +53,82 @@ impl Arrangement {
         });
         told
     }
+
+    /// `(table, find) -> (positions, message)`: the rows that `find` gives of the arrangement
+    /// of an earlier table in the new table `table`. The arrangement loses the columns of its
+    /// order that `table` lacks, and a condition that `find` refuses, each of which the message
+    /// states.
+    pub fn find_again(
+        &mut self,
+        table: &Table,
+        mut find: impl FnMut(&Arrangement) -> Result<Vec<u32>, String>,
+    ) -> Result<(Vec<u32>, String), String> {
+        let mut told = self.keep_columns_of(table);
+        let mut rows = find(self);
+        if let Err(refused) = &rows
+            && !self.condition.trim().is_empty()
+        {
+            told.push_str(&format!(
+                "The filter was turned off: it does not fit the new table of this tab.\n{}\n",
+                refused.trim_end()
+            ));
+            self.condition.clear();
+            rows = find(self);
+        }
+        Ok((rows?, told))
+    }
+
+    /// `(table, kept, sort) -> positions`: the positions in `table` of the rows `kept` by the
+    /// condition, `None` for every row, in the order of `sort`. `sort` takes the table of the
+    /// rows kept, which has the columns of the order alone, and gives its positions. No other
+    /// column is copied.
+    pub fn sorted(
+        &self,
+        table: &Table,
+        kept: Option<Vec<u32>>,
+        s: &dyn Syntax,
+        sort: impl FnOnce(Table) -> Result<Vec<u32>, String>,
+    ) -> Result<Vec<u32>, String> {
+        if self.by.is_empty() {
+            return Ok(kept.unwrap_or_else(|| (0..table.rows() as u32).collect()));
+        }
+        let Some(kept) = kept else {
+            return sort(table.clone());
+        };
+        let by: Vec<&str> = self.by.iter().map(|(name, _)| &**name).collect();
+        let keys = table.index(&kept, &by, &Settings::default());
+        let (keys, _) = keys.map_err(|e| e.diagnostic(s).render(s))?;
+        let order = sort(keys)?;
+        Ok(order.into_iter().map(|r| kept[r as usize]).collect())
+    }
+}
+
+/// `(message, table, syntax) -> text`: what a viewer of `table` says of `d`, a message on the
+/// condition of its field, which takes no template string. A message that is no refusal is
+/// without its code.
+pub fn field_text(mut d: Diagnostic, table: &Table, s: &dyn Syntax) -> String {
+    if d.code == template::CODE {
+        let example = example(table).map_or(String::new(), |e| format!(", such as `{e}`"));
+        return format!(
+            "The filter must read the columns of the table alone, not a value of the session.\n  \
+             Suggestion: write the value itself in the filter{example}"
+        );
+    }
+    d.suggestions.retain(|t| !t.gloss.starts_with(BY_TEMPLATE));
+    let text = d.render(s);
+    match d.severity {
+        Severity::Info => text.replacen(&format!(" [{}]", d.code), "", 1),
+        _ => text,
+    }
+}
+
+/// `table -> condition`: a condition that shows the form of one, `age > 10`, on the first column
+/// of numbers whose name stands without backticks; `None` for a table without one.
+pub fn example(table: &Table) -> Option<String> {
+    let is_number = |c: &OwnedColumn| matches!(c, OwnedColumn::Double(_) | OwnedColumn::Integer(_));
+    let mut columns = table.names().iter().zip(table.columns());
+    let (name, _) = columns.find(|(name, c)| is_number(c) && is_identifier(name))?;
+    Some(format!("{name} > 10"))
 }
 
 /// How a host finds the rows of an arrangement, and what it says of them.
@@ -191,8 +271,9 @@ impl Viewers {
     /// `count_missing`, over every row of the table, and to give the `distributions`, a `plot`
     /// of each whole column. Where the viewer shows an arrangement, `rows` are positions in it,
     /// `request` is its number, and `numbers` are those of its rows in the table, from 1 or
-    /// from 0 as the host counts. The answer has in `line` the type and the size of the whole table, as [`line()`] words them.
-    /// No cell of a sensitive column is in it. `None` for a table that is let go.
+    /// from 0 as the host counts. The answer has in `line` the type and the size of the whole
+    /// table, as [`line()`] words them. No cell of a sensitive column is in it. `None` for a
+    /// table that is let go.
     pub fn page(&self, output: usize, of: &Json) -> Option<Json> {
         // No other question waits for the page.
         let (table, rows, syntax) = {

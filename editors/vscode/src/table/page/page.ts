@@ -91,14 +91,16 @@ function show(next: Shown): void {
     grid.focus();
   }
   tellLines(note, next.note);
-  const hasFilter = next.has_filter ?? true;
-  document.body.classList.toggle("no-filter", !hasFilter);
+  const { plain_filter } = next;
+  field.isPlain = plain_filter !== undefined;
+  document.body.classList.toggle("plain-filter", field.isPlain);
+  filter.placeholder = plain_filter ?? filter.placeholder;
   if (next.reads !== undefined) {
     write.textContent = "New Script";
     write.title = "Opens a new script that reads this file, with this filter and this order. Nothing runs.";
   } else if (next.ofNotebook) {
     write.textContent = "New Cell";
-    write.title = `Adds ${hasFilter ? "this filter and this order" : "this order"} to the notebook in a new cell, below the cell at the cursor. Nothing runs.`;
+    write.title = "Adds this filter and this order to the notebook in a new cell, below the cell at the cursor. Nothing runs.";
   }
   tiles = new Tiles();
   measured = new Set();

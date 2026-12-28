@@ -3,9 +3,8 @@
 
 use rtemis_r8::ir::Logic;
 use rtemis_r8::name::clean::{Style, clean_name};
-use rtemis_r8::name::is_identifier;
-use rtemis_r8::table::owned::{ArrayValue, OwnedColumn, Settings, Table};
-use rtemis_r8::table::view::{Arrangement, Rows};
+use rtemis_r8::table::owned::{ArrayValue, Table};
+use rtemis_r8::table::view::{Arrangement, Rows, example};
 use rtemis_r8_lang::{Call, Statement, StatementKind, ValueKind, format, parse};
 
 use crate::call::FUNCTIONS;
@@ -143,7 +142,6 @@ impl Session {
         sink: &mut dyn Sink,
     ) -> Result<Vec<u32>, String> {
         let condition = arrangement.condition.trim();
-        let by: Vec<&str> = arrangement.by.iter().map(|(n, _)| &**n).collect();
         let kept = match filter_call(arrangement) {
             None => None,
             Some(call) => {
@@ -151,19 +149,10 @@ impl Session {
                 Some(self.positions(table.clone(), name, &call, sink)?)
             }
         };
-        let Some(call) = sort_call(arrangement) else {
-            return Ok(kept.unwrap_or_else(|| (0..table.rows() as u32).collect()));
-        };
-        let keys = match &kept {
-            Some(rows) => table.index(rows, &by, &Settings::default()).map(|(t, _)| t),
-            None => Ok(table.clone()),
-        };
-        let keys = keys.map_err(|e| message_text(&e.diagnostic(SYNTAX)))?;
-        let mut order = self.positions(keys, name, &call, sink)?;
-        if let Some(kept) = kept {
-            order.iter_mut().for_each(|r| *r = kept[*r as usize]);
-        }
-        Ok(order)
+        arrangement.sorted(table, kept, SYNTAX, |keys| {
+            let call = sort_call(arrangement).unwrap_or_default();
+            self.positions(keys, name, &call, sink)
+        })
     }
 
     /// `(table, name, arrangement) -> (positions, message)`: the rows of `arrangement`, that of
@@ -177,19 +166,7 @@ impl Session {
         arrangement: &mut Arrangement,
         sink: &mut dyn Sink,
     ) -> Result<(Vec<u32>, String), String> {
-        let mut told = arrangement.keep_columns_of(table);
-        let mut rows = self.arranged_rows(table, name, arrangement, sink);
-        if let Err(refused) = &rows
-            && !arrangement.condition.trim().is_empty()
-        {
-            told.push_str(&format!(
-                "The filter was turned off: it does not fit the table.\n{}\n",
-                refused.trim_end()
-            ));
-            arrangement.condition.clear();
-            rows = self.arranged_rows(table, name, arrangement, sink);
-        }
-        Ok((rows?, told))
+        arrangement.find_again(table, |of| self.arranged_rows(table, name, of, sink))
     }
 
     /// `(table, name) -> (session, call)`: the session in which a user writes a condition on
@@ -268,13 +245,7 @@ fn is_one_condition(session: &Session, table: &Table, condition: &str) -> Result
     {
         return Ok(());
     }
-    // A column of numbers whose name stands without backticks.
-    let is_number = |c: &OwnedColumn| matches!(c, OwnedColumn::Double(_) | OwnedColumn::Integer(_));
-    let mut columns = table.names().iter().zip(table.columns());
-    let named = columns.find(|(name, c)| is_number(c) && is_identifier(name));
-    let example = named.map_or(String::new(), |(name, _)| {
-        format!(", such as `{name} > 10`")
-    });
+    let example = example(table).map_or(String::new(), |e| format!(", such as `{e}`"));
     Err(format!(
         "The filter must be one condition on the columns{example}."
     ))
@@ -324,6 +295,9 @@ pub fn no_editor_text(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use rtemis_r8::name::is_identifier;
+    use rtemis_r8::table::owned::Settings;
+
     use super::*;
     use crate::Transcript;
 

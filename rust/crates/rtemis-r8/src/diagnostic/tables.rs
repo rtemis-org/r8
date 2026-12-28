@@ -338,6 +338,9 @@ impl ExpressionNoValue {
     }
 }
 
+/// How the suggestion of a template string begins, which a field of a viewer leaves out.
+pub(crate) const BY_TEMPLATE: &str = "write a template string";
+
 /// The suggestions for a text that does not read for the reason `cause`: a calculation
 /// that gives a missing value for the texts that the user names, and one for every text
 /// that holds another character than those of a number, or has another form than a date
@@ -969,7 +972,7 @@ pub fn expression_problems(
                 let template = s.template(&["... ".into(), " ...".into()], &[v.to_string()]);
                 let t = match template.filter(|_| is_name) {
                     Some(code) => Suggestion::words(format!(
-                        "write a template string, `{code}`, for the value of a variable named {}",
+                        "{BY_TEMPLATE}, `{code}`, for the value of a variable named {}",
                         s.name(v)
                     )),
                     None => Suggestion::call(

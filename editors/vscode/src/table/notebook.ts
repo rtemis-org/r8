@@ -17,7 +17,7 @@ type Kernel = {
 type Jupyter = { kernels: { getKernel(notebook: vscode.Uri): Thenable<Kernel | undefined> } };
 
 type Of = { name: string } | { output: number };
-type Opened = { output: number; text: string; has_filter?: boolean } | { message: string };
+type Opened = { output: number; text: string; plain_filter?: string } | { message: string };
 
 export function registerNotebooks(context: vscode.ExtensionContext): void {
   const tabs = new Map<string, Tab>();

@@ -4,7 +4,7 @@ The extension `@rtemis/r8-viewer` of JupyterLab and Notebook, which the distribu
 installs, opens a tab for an output whose metadata hold `{"r8": {"view": 1}}`. The tab opens
 a comm of the target `r8.table` with `{"output": 1}`, and hears `{"opened": ...}`. It asks
 `{"id": 1, "method": "r8/page", "params": {...}}`, whose answer is `{"id": 1, "result": ...}`,
-and hears `{"arranged": ...}` once the rows of a sort are found.
+and hears `{"arranged": ...}` once the rows of a filter and a sort are found.
 
 VS Code lets an extension run code and nothing else, so r8's extension runs `question()`, whose
 output is the answer.
@@ -46,14 +46,16 @@ class Viewers:
         )
 
     def ask(self, method: str, params: dict[str, Any], hearer: Hearer) -> Any:
-        """The answer to a question of a viewer. `hearer` hears of the rows of a sort."""
+        """The answer to a question of a viewer. `hearer` hears of the rows of a filter and a
+        sort."""
         output = params.get("output", 0)
         if method == "r8/open":
             texts = (text for text, n in self._opened.items() if n == output)
             text = next(texts, None)
             if text is None:
                 return {"message": _core.table_not_held()}
-            return {"output": output, "text": text, "has_filter": False}
+            example = self._tables.example(output)
+            return {"output": output, "text": text, "plain_filter": example or ""}
         if method == "r8/close":
             self._close(output)
             return None
@@ -94,7 +96,7 @@ class Viewers:
 
     def answer(self, text: str) -> None:
         """Gives the answer to `{"method": ..., "params": ...}` as an output of JSON. That of
-        a sort comes once its rows are found."""
+        a filter and a sort comes once its rows are found."""
         of = json.loads(text)
         rows: queue.SimpleQueue[dict[str, Any]] = queue.SimpleQueue()
         found = self.ask(of["method"], of["params"], rows.put)

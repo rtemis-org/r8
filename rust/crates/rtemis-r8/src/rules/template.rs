@@ -23,7 +23,7 @@ use rtemis_r8_parser::{ParsedExpr, ParsedExprKind, SourceSpan};
 
 /// The code of a value that stands where the text takes none, or that the text
 /// asks for by a form that the host lacks.
-const CODE: &str = "template_value";
+pub(crate) const CODE: &str = "template_value";
 
 /// The place of a refusal of a value, which the text does not hold.
 const NOWHERE: SourceSpan = SourceSpan { start: 0, end: 0 };

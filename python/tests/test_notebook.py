@@ -11,7 +11,7 @@ import sys
 from collections.abc import Callable
 from html import unescape
 from types import MethodType, SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -186,7 +186,7 @@ def test_a_viewer_pages_and_sorts(shell: Shell) -> None:
     output, text = view(shell, KEYS)
     assert text == "keys"
     comm = shell.open(output)
-    opened = {"output": output, "text": "keys", "has_filter": False}
+    opened = {"output": output, "text": "keys", "plain_filter": "n > 10"}
     assert comm.told.get(timeout=20) == {"opened": opened}
     page = comm.ask("r8/page", **ALL)
     assert page["line"] == "notebook_test::Keys, 2 rows × 3 columns"
@@ -213,6 +213,58 @@ def test_a_viewer_pages_and_sorts(shell: Shell) -> None:
     assert gone.closed["message"].startswith(
         "The session does not hold the table of this tab."
     )
+
+
+class Visits(r8.Table, namespace="notebook_test", open=True):
+    site: r8.Vec[str] = r8.column(r8.type_character())
+
+
+VISITS = cast(Any, Visits)(site=["b", "a", "b", "a"], age=[40, None, 72, 65])
+
+
+def test_a_viewer_filters_as_the_call_does(shell: Shell) -> None:
+    shell.user_ns = {"visits": VISITS}
+    comm = shell.open(view(shell, VISITS)[0])
+    assert comm.told.get(timeout=20)["opened"]["plain_filter"] == "age > 10"
+
+    def arrange(request: int, condition: str, by: list[dict[str, Any]]) -> Any:
+        comm.ask("r8/arrange", request=request, condition=condition, by=by)
+        return comm.told.get(timeout=20)["arranged"]
+
+    by = [{"name": "age", "descending": False}]
+    rows = arrange(1, " age > 60 ", by)
+    assert (rows["rows"], rows["total"]) == (2, 4)
+    assert comm.ask("r8/page", **ALL)["numbers"] == [3, 2]
+    assert rows["statement"] == 'visits.filter("age > 60").sort(by="age")'
+    made = eval(rows["statement"], {"visits": VISITS})
+    assert list(made["age"]) == [65, 72]
+    # The missing age is stated, as `filter()` states it.
+    missing = "1 of 4 rows was left out because `age` is missing in it.\n"
+    assert rows["message"].startswith(missing)
+    rows = arrange(2, 'site == "a"', [])
+    assert (rows["rows"], rows["message"]) == (2, "")
+    assert eval(rows["statement"], {"visits": VISITS}).rows == 2
+
+    # A refusal leaves the rows that the tab shows.
+    for request, condition, said in [
+        (3, "agee > 60", "`agee`"),
+        (4, "age >", "filter"),
+        (5, "age > @limit", "write the value itself in the filter, such as"),
+        (6, "age", "age"),
+    ]:
+        rows = arrange(request, condition, [])
+        assert (rows["rows"], rows["statement"]) == (None, None)
+        assert said in rows["message"] and "template" not in rows["message"]
+        assert comm.ask("r8/page", **ALL)["numbers"] == [1, 3]
+
+    # A new table of the name drops a filter that does not fit it.
+    shell.user_ns = {"visits": (fewer := VISITS.select("site"))}
+    comm = shell.open(view(shell, fewer)[0])
+    assert comm.told.get(timeout=20)["opened"]["plain_filter"] == ""
+    comm.ask("r8/arrange", request=1, condition="age > 60", by=[], is_new=True)
+    rows = comm.told.get(timeout=20)["arranged"]
+    assert (rows["rows"], rows["condition"]) == (4, None)
+    assert rows["message"].startswith("The filter was turned off: it does not fit")
 
 
 def test_a_table_without_a_name_has_no_statement(shell: Shell) -> None:
@@ -251,6 +303,8 @@ def test_vs_code_asks_by_code(shell: Shell) -> None:
     by = [{"name": "n", "descending": True}]
     assert ask("r8/arrange", output=output, request=1, by=by)["rows"] == 2
     assert ask("r8/page", output=output, **ALL)["numbers"] == [1, 0]
+    rows = ask("r8/arrange", output=output, request=2, condition="n > 1", by=[])
+    assert (rows["rows"], rows["total"]) == (1, 2)
     assert ask("r8/close", output=output) is None
-    assert ask("r8/arrange", output=output, request=2, by=by) is None
+    assert ask("r8/arrange", output=output, request=3, by=by) is None
     assert "message" in ask("r8/open", output=output)
