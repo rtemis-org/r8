@@ -941,6 +941,42 @@ fn a_program_takes_values_of_these_types() {
     );
 }
 
+/// The value of a `sensitive` field is refused for a variable, which the record of a run
+/// holds, and taken as an argument.
+#[test]
+fn a_variable_takes_no_sensitive_value() {
+    let of = |command: &str| {
+        let text = format!(
+            r#"{{"$ir": 1, "namespace": "demo", "types": [
+                {{"kind": "struct", "name": "Login", "version": 1, "fields": [
+                    {{"name": "user", "type": {TEXT}}},
+                    {{"name": "key", "type": {TEXT}, "sensitive": true}}]}}],
+            "workflows": [{{"name": "w", "steps": [{{"name": "a", "value": {{"kind": "program",
+                "commands": [{{"program": "p", {command}}}], "result": {BAM}}}}}],
+                "params": [{{"name": "login", "type": {{"kind": "named", "name": "demo::Login"}}}}]}}]}}"#
+        );
+        let doc = IrDocument::from_json(&text, &both()).unwrap();
+        let lookup = beside(DocumentSet::from_json(&[&text], &both()).unwrap());
+        let all = check_steps(&doc.workflows[0], &doc, &lookup, "").into_iter();
+        let all = all.map(|e| (e.code, e.path.clone(), e.message_in(&RSyntax)));
+        all.collect::<Vec<_>>()
+    };
+    let env = |name: &str, path: &str| {
+        let value = at_path(path);
+        of(&format!(
+            r#""env": [{{"name": "{name}", "value": {value}}}]"#
+        ))
+    };
+    assert_eq!(env("MODE", "login.user"), []);
+    assert_eq!(of(&format!(r#""args": [{}]"#, at_path("login.key"))), []);
+    let text = "the variable `MODE` of a program must be left out of `env`, since it gets the value of a field marked `sensitive`, and r8 saves the values of `env` with each run; set it in the terminal before you start r8, and write `pass_env = c(\"MODE\")` (step `a`)";
+    let path = "/steps/0/value/commands/0/env/0/value/path";
+    let refused = ("workflow_program", path.to_string(), text.to_string());
+    assert_eq!(env("MODE", "login.key"), [refused]);
+    // The name alone is reported where it says the same.
+    assert_eq!(env("A_TOKEN", "login.key").len(), 1);
+}
+
 /// A later step reads one of several results by its name, and each has the
 /// type of its file.
 #[test]

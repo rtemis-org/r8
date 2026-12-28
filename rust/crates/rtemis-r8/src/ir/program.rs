@@ -39,9 +39,13 @@ pub struct Command {
     pub args: Vec<ProgramArgument>,
     /// The environment variables that the call sets, each with its value, in
     /// the order of the bytes of their names.
+    /// A run saves each value, so that a name whose last word is `TOKEN`,
+    /// `SECRET`, `PASSWORD`, or `API_KEY`, and the value of a `sensitive`
+    /// field, are refused.
     pub env: Vec<(Box<str>, ProgramArgument)>,
     /// The names of the user's own environment variables that the program
     /// gets, in the order of their bytes.
+    /// A run saves the names and no value, so that a secret is given here.
     pub pass_env: Vec<Box<str>>,
 }
 
@@ -262,6 +266,11 @@ impl Command {
                 } else if names[..i].contains(name) || (member == "pass_env" && set.contains(name))
                 {
                     F::VariableRepeated(given)
+                } else if member == "env" && is_secret_variable(name) {
+                    F::Secret {
+                        name: given,
+                        sensitive: false,
+                    }
                 } else if i > 0 && names[i - 1] > *name {
                     F::Unordered(member)
                 } else {
@@ -296,6 +305,16 @@ pub(crate) fn is_file_name(name: &str) -> bool {
 pub(crate) fn is_variable(name: &str) -> bool {
     let rest = name.trim_start_matches(|c: char| c.is_ascii_alphabetic() || c == '_');
     rest.len() < name.len() && (rest.bytes()).all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+/// Whether the environment variable `name` holds a secret by its name, whose last word is
+/// `TOKEN`, `SECRET`, `PASSWORD`, or `API_KEY` in any case: `HF_TOKEN`, and not `MAX_TOKENS`.
+pub fn is_secret_variable(name: &str) -> bool {
+    let name = name.to_ascii_uppercase();
+    ["TOKEN", "SECRET", "PASSWORD", "API_KEY"]
+        .iter()
+        .filter_map(|word| name.strip_suffix(word))
+        .any(|before| before.is_empty() || before.ends_with('_'))
 }
 
 /// `number -> text`: the argument that a program gets for the number `x`, in
@@ -383,6 +402,10 @@ pub(crate) enum ProgramFault {
     SearchPath,
     /// A variable that a command names twice, in `env` or `pass_env`.
     VariableRepeated(String),
+    /// The variable `name` of `env`, whose value no record may hold: by its name
+    /// ([`is_secret_variable()`]), or, where `sensitive` holds, as the value of a
+    /// `sensitive` field.
+    Secret { name: String, sensitive: bool },
     /// The names of this member out of the order of their bytes.
     Unordered(&'static str),
     /// A value among the arguments that is no argument.
@@ -567,6 +590,26 @@ impl ProgramFault {
                 "`env` and `pass_env` of {at} must name each variable once; {} is given twice",
                 text(name)
             ),
+            F::Secret { name, sensitive } => {
+                let why = match sensitive {
+                    true => format!(
+                        "it gets the value of a field marked {}, and ",
+                        s.name("sensitive")
+                    ),
+                    false => String::new(),
+                };
+                let step = match s.shows_place() {
+                    true => String::new(),
+                    false => format!(" ({at})"),
+                };
+                let names = CallExpr::Vector(vec![CallExpr::Text(name.clone())]);
+                format!(
+                    "the variable {} of a program must be left out of {}, since {why}r8 saves the values of {1} with each run; set it in the terminal before you start r8, and write `{}`{step}",
+                    s.name(name),
+                    s.name("env"),
+                    named_argument(s, "pass_env", &names)
+                )
+            }
             F::Argument(why) => {
                 let (found, fix) = why.words(s);
                 format!(
@@ -754,6 +797,42 @@ mod tests {
     }
 
     #[test]
+    fn a_variable_that_holds_a_secret_is_handed_over_by_its_name() {
+        let of = |env: &str, pass: &str| {
+            of_command(Command {
+                env: vec![(env.into(), ProgramArgument::Text("s3cret".into()))],
+                pass_env: vec![pass.into()],
+                ..command()
+            })
+        };
+        for name in [
+            "HF_TOKEN",
+            "TOKEN",
+            "aws_secret",
+            "DB_Password",
+            "API_KEY",
+            "X_API_KEY",
+        ] {
+            let fault = ProgramFault::Secret {
+                name: name.into(),
+                sensitive: false,
+            };
+            assert_eq!(of(name, "A"), [("/commands/0/env/0".to_string(), fault)]);
+            assert_eq!(of("A", name), []);
+        }
+        for name in [
+            "MAX_TOKENS",
+            "NOTOKEN",
+            "TOKEN_FILE",
+            "KEY",
+            "API_KEYS",
+            "SECRETS",
+        ] {
+            assert_eq!(of(name, "A"), [], "{name}");
+        }
+    }
+
+    #[test]
     fn a_result_is_a_file_or_a_directory_of_its_own() {
         use ProgramFault as F;
         use ProgramResult as P;
@@ -818,6 +897,13 @@ mod tests {
         assert_eq!(
             text(ProgramFault::OutputName("out/a.bam".into())),
             "a result of step `sorted` must be the name of a file without its folder, such as \"sorted.bam\", not \"out/a.bam\"; for a program that writes into folders, use `output_directory()`"
+        );
+        assert_eq!(
+            text(ProgramFault::Secret {
+                name: "HF_TOKEN".into(),
+                sensitive: false
+            }),
+            "the variable `HF_TOKEN` of a program must be left out of `env`, since r8 saves the values of `env` with each run; set it in the terminal before you start r8, and write `pass_env = c(\"HF_TOKEN\")` (step `sorted`)"
         );
         assert_eq!(
             text(ProgramFault::VariableRepeated("HF_TOKEN".into())),

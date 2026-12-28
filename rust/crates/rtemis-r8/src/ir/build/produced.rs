@@ -79,6 +79,8 @@ pub struct Side<'a> {
     /// The results by name of a step of programs that gives several, which has
     /// no type as a whole.
     pub results: Option<&'a [(Name, Output)]>,
+    /// Whether it is the value of a `sensitive` field, or lies in one.
+    pub sensitive: bool,
 }
 
 /// The columns of a table: known where it has no others, open where it holds
@@ -431,6 +433,7 @@ impl<'a> Facts<'a> {
             ty: Some(ty.clone()),
             columns: columns.unwrap_or_default(),
             results: None,
+            sensitive: false,
         }
     }
 
@@ -541,7 +544,10 @@ impl<'a> Facts<'a> {
             Some(TypeDef::Struct(s)) => s.fields.iter().find(|f| f.name.as_str() == name),
             _ => None,
         };
-        field.map_or_else(Side::default, |f| self.side(&f.ty))
+        field.map_or_else(Side::default, |f| Side {
+            sensitive: of.sensitive || f.sensitive,
+            ..self.side(&f.ty)
+        })
     }
 
     fn action(&self, action: &'a Action) -> Vec<Side<'a>> {
@@ -572,6 +578,7 @@ impl<'a> Facts<'a> {
                 ty: x.kept(self.lookup, &|_| true, raven()),
                 columns: x.columns.clone(),
                 results: None,
+                sensitive: x.sensitive,
             }),
             (_, ResultRule::Selected) => of_x(&|x| self.selected(x, c, false)),
             (_, ResultRule::Dropped) => of_x(&|x| self.selected(x, c, true)),
@@ -580,6 +587,7 @@ impl<'a> Facts<'a> {
                 ty: x.ty.as_ref().map(|t| present(t).clone()),
                 columns: x.columns.clone(),
                 results: None,
+                sensitive: x.sensitive,
             }),
             (_, ResultRule::OfType) => vec![match given(c, "type") {
                 Some(Argument::Constant(Constant::Type(t))) => self.side(t),
@@ -608,6 +616,7 @@ impl<'a> Facts<'a> {
                     ty: Some(raven()),
                     columns,
                     results: None,
+                    sensitive: false,
                 }
             }),
             (Callee::Function(q), ResultRule::Declared) => {
@@ -688,6 +697,7 @@ impl<'a> Facts<'a> {
             ty,
             columns,
             results: None,
+            sensitive: false,
         }
     }
 
@@ -736,6 +746,7 @@ impl<'a> Facts<'a> {
                     ty: Some(raven()),
                     columns,
                     results: None,
+                    sensitive: false,
                 }
             }
         }

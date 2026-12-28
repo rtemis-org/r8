@@ -312,6 +312,16 @@ impl<'w> Part<'w> {
                 let list = self.named("args").or_else(|| self.item(1));
                 (list.and_then(|list| list.item(number(k)?)), &[][..])
             }
+            // The core sorts the variables by their names.
+            [key @ ("env" | "pass_env"), k, ref rest @ ..] => {
+                let part = self.named(key);
+                let variable = part.and_then(|p| p.variable(number(k)?));
+                match (variable, rest) {
+                    (Some((_, value)), ["value", rest @ ..]) => (Some(value), rest),
+                    (Some((name, _)), _) => return name,
+                    (None, _) => return self.span(),
+                }
+            }
             ["args", k, ref rest @ ..] => (number(k).and_then(|k| self.item(k)), rest),
             [key, ref rest @ ..] => match number(key) {
                 Some(k) => (self.item(k), rest),
@@ -323,6 +333,40 @@ impl<'w> Part<'w> {
             Some(inner) => inner.at(rest),
             None => self.span(),
         }
+    }
+
+    /// The place of the name of the variable `k` of `env` or `pass_env`, in the order of the
+    /// bytes of the names, and its value.
+    fn variable(self, k: usize) -> Option<(SourceSpan, Part<'w>)> {
+        let of_text = |e: &'w ParsedExpr| match e.kind() {
+            ParsedExprKind::String(name) => Some((&**name, e.span(), Part::Expression(e))),
+            _ => None,
+        };
+        let of_item = |v: &'w Value| match v.kind() {
+            ValueKind::Expression(e) => of_text(e),
+            _ => None,
+        };
+        let mut all: Vec<_> = match self {
+            Part::Expression(e) => match e.kind() {
+                ParsedExprKind::Array(items) => items.iter().filter_map(of_text).collect(),
+                _ => of_text(e).into_iter().collect(),
+            },
+            Part::Value(v) => match v.kind() {
+                ValueKind::Record(entries) => (entries.iter())
+                    .filter_map(|e| {
+                        let name = e.name()?;
+                        Some((name.name(), name.span(), Part::of(e.value())))
+                    })
+                    .collect(),
+                ValueKind::List(items) => items.iter().filter_map(of_item).collect(),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        all.sort_by_key(|(name, ..)| *name);
+        (k < all.len())
+            .then(|| all.swap_remove(k))
+            .map(|(_, at, v)| (at, v))
     }
 
     /// The program `k` of a step, whose first one can stand before the first `|>`.

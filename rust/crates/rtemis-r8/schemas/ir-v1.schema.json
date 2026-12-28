@@ -2657,14 +2657,14 @@
           "items": {
             "$ref": "#/$defs/Variable"
           },
-          "description": "The environment variables that the call sets, in the order of the bytes\nof their names."
+          "description": "The environment variables that the call sets, in the order of the bytes\nof their names.\nA run saves each value, so that a name whose last word is `TOKEN`,\n`SECRET`, `PASSWORD`, or `API_KEY`, and the value of a `sensitive`\nfield, are refused."
         },
         "pass_env": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "The names of the user's own environment variables that the program\ngets, in the order of their bytes."
+          "description": "The names of the user's own environment variables that the program\ngets, in the order of their bytes.\nA run saves the names and no value, so that a secret is given here."
         }
       },
       "required": [

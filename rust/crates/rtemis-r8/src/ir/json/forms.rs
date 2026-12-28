@@ -782,10 +782,14 @@ pub struct CommandForm {
     pub args: Vec<ProgramArgumentForm>,
     /// The environment variables that the call sets, in the order of the bytes
     /// of their names.
+    /// A run saves each value, so that a name whose last word is `TOKEN`,
+    /// `SECRET`, `PASSWORD`, or `API_KEY`, and the value of a `sensitive`
+    /// field, are refused.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env: Vec<VariableForm>,
     /// The names of the user's own environment variables that the program
     /// gets, in the order of their bytes.
+    /// A run saves the names and no value, so that a secret is given here.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pass_env: Vec<Box<str>>,
 }

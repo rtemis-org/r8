@@ -71,3 +71,17 @@ The shell has no function `program`. [function_unknown]
     program("ls", ["-l"], stdout = output_file("files.txt"))
     ^^^^^^^
   Suggestion: write one of `Directory`, `File`, `deduplicate`, `distribution`, `draw_bar`, `draw_boxplot`, `draw_density`, `draw_heatmap`, `draw_histogram`, `draw_line`, `draw_scatter`, `draw_survival`, `draw_violin`, `drop`, `filter`, `format_shell`, `inspect`, `join`, `map`, `pairwise_cor`, `read`, `read_table`, `remove`, `rename`, `rename_levels`, `select`, `set`, `set_levels`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
+r8> format_shell(program("fetch", ["-v"], env = {N: 1, HF_TOKEN: "hf_abc"}, stdout = output_file("a.txt")))
+The variable `HF_TOKEN` of a program must be left out of `env`, since r8 saves the values of `env` with each run; set it in the terminal before you start r8, and write `pass_env = ["HF_TOKEN"]`. [declaration_failed]
+    format_shell(program("fetch", ["-v"], env = {N: 1, HF_TOKEN: "..."}, stdout = output_file("a.txt")))
+                                                       ^^^^^^^^
+r8> format_shell(program("fetch", ["-v"], pass_env = ["B", "2A"], stdout = output_file("a.txt")))
+An environment variable of step `result` must have a name of letters, digits, and `_`, such as "OMP_NUM_THREADS", not "2A". [declaration_failed]
+    format_shell(program("fetch", ["-v"], pass_env = ["B", "2A"], stdout = output_file("a.txt")))
+                                                           ^^^^
+r8> workflow fetch(token: string) -> File {
+  >   program("fetch", ["-v"], env = {API_KEY: token, A: 1}, stdout = output_file("a.txt"))
+  > }
+The variable `API_KEY` of a program must be left out of `env`, since r8 saves the values of `env` with each run; set it in the terminal before you start r8, and write `pass_env = ["API_KEY"]`. [declaration_failed]
+    2 |   program("fetch", ["-v"], env = {API_KEY: token, A: 1}, stdout = output_file("a.txt"))
+      |                                   ^^^^^^^
