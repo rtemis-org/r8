@@ -154,11 +154,7 @@ set(
     crp: \"mg/L\",
   },
 )
-join(
-  labs |>
-    filter(rule { crp > 10 }),
-  sites,
-)
+join(labs |> filter(rule { crp > 10 }), sites)
 set(labs, {})
 ";
     let on_one_line = "\

@@ -7,7 +7,7 @@
 
 use std::collections::HashSet;
 
-use rtemis_r8_parser::{Mode, Token, Tokens, infix_precedence, is_expression_function};
+use rtemis_r8_parser::{Mode, Token, Tokens, infix_precedence};
 
 use crate::error::SyntaxError;
 use crate::parse::parse;
@@ -25,8 +25,7 @@ const STEP: usize = 2;
 /// - A call or a list that fits in 80 characters stands on one line. Otherwise each part
 ///   has its own line, with a comma after the last one where the grammar takes it.
 /// - `|>` ends its line, and each step of a pipeline has its own. A pipeline within a
-///   calculation, or within brackets, stays on one line where it fits, but for one over a
-///   table that is an argument of a function of tables.
+///   calculation, or within brackets, stays on one line where it fits.
 /// - Each entry of braces, `{n: n()}`, has its own line. The braces of an `if` and of a
 ///   rule hold one value, which stays on their line where it fits.
 /// - A long calculation goes on after its operators of the lowest precedence.
@@ -78,7 +77,7 @@ struct Part<'a> {
     /// with values, `{a: 1}`.
     is_block: bool,
     /// Whether it is a `|>` that ends its line, whatever the width: one of a statement
-    /// that is a pipeline and no calculation with one, or of an argument that is a table.
+    /// that is a pipeline and no calculation with one.
     ends_line: bool,
 }
 
@@ -105,7 +104,6 @@ impl Part<'_> {
 fn parts(text: &str) -> Result<Vec<Part<'_>>, SyntaxError> {
     let script = parse(text)?;
     let mut takes_comma = HashSet::new();
-    let mut steps = HashSet::new();
     let mut firsts = HashSet::new();
     // The start of the braces of the block `metadata`, which follow a name and hold entries.
     let mut metadata = None;
@@ -114,7 +112,6 @@ fn parts(text: &str) -> Result<Vec<Part<'_>>, SyntaxError> {
         match s.kind() {
             StatementKind::Binding { value, .. } | StatementKind::Value(value) => {
                 brackets_of(value, &mut takes_comma);
-                steps_of(value, &mut steps);
             }
             StatementKind::Metadata(record) => {
                 brackets_of(record, &mut takes_comma);
@@ -171,9 +168,6 @@ fn parts(text: &str) -> Result<Vec<Part<'_>>, SyntaxError> {
             is_block: false,
             ends_line: false,
         };
-        if let Some(pipe) = parts.last_mut().filter(|_| steps.contains(&at.start)) {
-            pipe.ends_line = true;
-        }
         if part.is_open() {
             let follows = |p: &Part| !p.comma && (p.ends_operand() || p.token.is("else"));
             part.is_block = part.token.is("{")
@@ -220,34 +214,6 @@ fn brackets_of_call(call: &Call, ends: &mut HashSet<u32>) {
         ends.insert(call.span().end);
         let values = call.arguments().iter().map(|a| a.value());
         values.for_each(|v| brackets_of(v, ends));
-    }
-}
-
-/// Adds to `starts` the start of each step of the pipelines over tables that are arguments
-/// of a function of tables in `value`, `join(labs |> drop(age), sites)`: each keeps its line.
-fn steps_of(value: &Value, starts: &mut HashSet<u32>) {
-    let is_of_tables = |c: &Call| !is_expression_function(c.name().name());
-    let mut of_call = |c: &Call| {
-        for a in c.arguments() {
-            if let ValueKind::Pipeline { calls, .. } = a.value().kind()
-                && is_of_tables(c)
-                && calls.iter().any(is_of_tables)
-            {
-                let first = |c: &Call| c.namespace().unwrap_or(c.name()).span().start;
-                starts.extend(calls.iter().map(first));
-            }
-            steps_of(a.value(), starts);
-        }
-    };
-    match value.kind() {
-        ValueKind::Call(call) => of_call(call),
-        ValueKind::Pipeline { input, calls, .. } => {
-            calls.iter().for_each(of_call);
-            steps_of(input, starts);
-        }
-        ValueKind::List(items) => items.iter().for_each(|v| steps_of(v, starts)),
-        ValueKind::Record(entries) => entries.iter().for_each(|e| steps_of(e.value(), starts)),
-        ValueKind::Expression(_) | ValueKind::Rule(_) | ValueKind::Nothing => {}
     }
 }
 
