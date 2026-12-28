@@ -1155,6 +1155,7 @@ dependencies = [
  "rtemis-r8-io",
  "rtemis-r8-lang",
  "rtemis-r8-parser",
+ "rtemis-r8-run",
  "serde_json",
  "sha2",
  "signal-hook",

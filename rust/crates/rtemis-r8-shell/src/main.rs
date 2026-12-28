@@ -240,6 +240,10 @@ impl Sink for Terminal {
         self.shown = new;
         let _ = io::stderr().write_all(text.as_bytes());
     }
+
+    fn is_interrupted(&mut self) -> bool {
+        interrupt::is_asked()
+    }
 }
 
 fn main() -> ExitCode {
@@ -369,9 +373,9 @@ fn main() -> ExitCode {
             session
         }
     };
-    status(guarded(|| {
+    status(interrupt::by_signal(guarded(|| {
         run(&mut session, text, &mut Terminal::default()).is_ok()
-    }))
+    })))
 }
 
 /// The status of a run: 0 where it succeeded and 1 where it did not. A signal that ended it

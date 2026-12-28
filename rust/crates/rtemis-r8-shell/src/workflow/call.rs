@@ -53,8 +53,17 @@ impl Session {
         run: &mut Run<'_>,
     ) -> Result<Value, Refusal> {
         run.reads.push(c.name().name().into());
-        self.workflow_arguments(w, c, piped, run)?;
-        Err(refuse::workflow_call(c.name().name(), c.span()))
+        let arguments = self.workflow_arguments(w, c, piped, run)?;
+        if self.follows {
+            return Err(Refusal::NotKnown);
+        }
+        #[cfg(all(unix, feature = "program"))]
+        return self.workflow_run(w, arguments, c.span(), run);
+        #[cfg(not(all(unix, feature = "program")))]
+        {
+            let _ = arguments;
+            Err(refuse::workflow_call(c.name().name(), c.span()))
+        }
     }
 
     /// `(workflow, call, value before |>) -> arguments`: one value for each parameter of `w`,

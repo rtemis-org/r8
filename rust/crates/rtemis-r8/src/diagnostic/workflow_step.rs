@@ -1,11 +1,13 @@
-//! The errors of a step of a workflow: those found before a run starts anything, and those
-//! that end a step of the run.
+//! The messages of the run of a workflow: the errors of a step, those found before a run starts
+//! anything and those that end a step of the run, and what a run tells as it goes on.
 
 use std::path::Path;
 
-use super::{Condition, Severity, StateKind, Suggestion};
+use super::{Condition, Diagnostic, Kind, Severity, StateKind, Suggestion};
+use crate::consent::time_taken;
 use crate::ir::FieldPath;
 use crate::problem::Syntax;
+use crate::progress::clock;
 use crate::rules::ComputedError;
 use crate::text::escape_controls;
 use crate::validate::ValueError;
@@ -296,6 +298,61 @@ impl Condition for StepError<'_> {
     }
 }
 
+/// How a step ended whose workflow goes on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum StepEnd<'a> {
+    /// Its programs ran for these seconds; `None` for a step that gives the value of an
+    /// earlier one, which starts no program.
+    Completed(Option<f64>),
+    /// Its results are those of the run of this name.
+    Reused(&'a str),
+    /// Its condition does not hold.
+    Skipped,
+}
+
+/// `(step, end, number, steps) -> message`: how the step `number` of `steps`, from 1, ended:
+///
+/// ``Step 1 of 3, `sorted`: completed in 12 min.``
+pub fn step_ended(step: &str, end: StepEnd<'_>, number: usize, steps: usize) -> Diagnostic {
+    let end = match end {
+        StepEnd::Completed(Some(seconds)) => format!("completed in {}", time_taken(seconds)),
+        StepEnd::Completed(None) => "completed".into(),
+        StepEnd::Reused(run) => {
+            format!("r8 used the result of run `{}` again", escape_controls(run))
+        }
+        StepEnd::Skipped => "skipped, since its condition does not hold".into(),
+    };
+    let text = format!("{}: {end}.", step_text(step, number, steps));
+    told("step_ended", text)
+}
+
+/// `(step, number, steps, seconds) -> line`: the line of a step that runs for `seconds`:
+///
+/// ``Step 1 of 3, `sorted`: running (0:12 elapsed)``
+pub fn step_running_text(step: &str, number: usize, steps: usize, seconds: f64) -> String {
+    let step = step_text(step, number, steps);
+    format!("{step}: running ({} elapsed)", clock(seconds))
+}
+
+/// `path -> message`: where the files of a run are, its records, its results, and what its
+/// programs printed.
+pub fn run_folder(path: &Path) -> Diagnostic {
+    let path = path.to_string_lossy();
+    let path = escape_controls(&path);
+    told(
+        "run_folder",
+        format!("The files of this run are in `{path}`."),
+    )
+}
+
+fn step_text(step: &str, number: usize, steps: usize) -> String {
+    format!("Step {number} of {steps}, `{step}`")
+}
+
+fn told(code: &'static str, text: String) -> Diagnostic {
+    Diagnostic::new(code, Kind::Progress, Severity::Info, text)
+}
+
 /// The name of the file `path`.
 fn name_of(path: &Path) -> String {
     let name = path.file_name().unwrap_or(path.as_os_str());
@@ -305,7 +362,6 @@ fn name_of(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::diagnostic::Diagnostic;
     use crate::ir::{FieldDef, FieldType, Logic};
     use crate::name::Name;
     use crate::problem::R8Syntax;
@@ -382,6 +438,30 @@ mod tests {
             },
         ];
         assert_eq!(causes.map(text).join("\n"), EXPECTED);
+    }
+
+    #[test]
+    fn a_step_that_ended_states_how() {
+        let text = |end| step_ended("sorted", end, 1, 3).headline;
+        let says = |end: &str| format!("Step 1 of 3, `sorted`: {end}.");
+        for (end, words) in [
+            (StepEnd::Completed(Some(720.0)), "completed in 12 min"),
+            (StepEnd::Completed(None), "completed"),
+            (
+                StepEnd::Reused("r-1"),
+                "r8 used the result of run `r-1` again",
+            ),
+            (
+                StepEnd::Skipped,
+                "skipped, since its condition does not hold",
+            ),
+        ] {
+            assert_eq!(text(end), says(words));
+        }
+        assert_eq!(
+            step_running_text("sorted", 1, 3, 12.0),
+            "Step 1 of 3, `sorted`: running (0:12 elapsed)"
+        );
     }
 
     const EXPECTED: &str = r#"The step `sorted` cannot start `samtols`: no folder of `PATH` holds a program of this name. [program_missing]

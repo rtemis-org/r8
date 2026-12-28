@@ -315,7 +315,7 @@ fn lines(calls: &[NotAllowed], s: &dyn Syntax) -> String {
 }
 
 /// `seconds -> text`: the time that a step took: `45 s`, `12 min`, `2 h 5 min`.
-fn time_taken(seconds: f64) -> String {
+pub(crate) fn time_taken(seconds: f64) -> String {
     if seconds < 60.0 {
         return crate::message::duration(seconds);
     }

@@ -2,9 +2,11 @@
 
 use std::path::Path;
 
+use rtemis_r8::consent::ConsentRequest;
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::{Diagnostic, Severity};
 use rtemis_r8::problem::{Syntax, and_list};
+use rtemis_r8::value::workflow_run::ConsentSource;
 use rtemis_r8_lang::{SourceSpan, shown};
 
 use crate::session::{SYNTAX, Session};
@@ -30,6 +32,19 @@ pub trait Sink {
     /// one where the read has ended. A host without a line that it can draw again leaves it.
     fn progress(&mut self, line: &str) {
         let _ = line;
+    }
+
+    /// `request -> consent`: whether a run may start the programs of `request`, and by what. A
+    /// host that asks nobody leaves it, and starts none.
+    fn consent(&mut self, request: &ConsentRequest) -> Option<ConsentSource> {
+        let _ = request;
+        None
+    }
+
+    /// Whether the user has asked to stop the run of a workflow since the last call. The first
+    /// request lets its programs end by themselves, and the second ends them at once.
+    fn is_interrupted(&mut self) -> bool {
+        false
     }
 
     /// The statements that follow are those of `text`, which the file at the absolute path

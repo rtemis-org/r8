@@ -438,6 +438,10 @@ impl Sink for Told<'_> {
         self.terminal.progress(line);
     }
 
+    fn is_interrupted(&mut self) -> bool {
+        self.terminal.is_interrupted()
+    }
+
     fn ended(&mut self, session: &Session, at: SourceSpan) {
         self.channel.gave(session, self.text, at);
     }
@@ -474,6 +478,10 @@ impl Sink for Ran<'_> {
 
     fn progress(&mut self, line: &str) {
         self.terminal.progress(line);
+    }
+
+    fn is_interrupted(&mut self) -> bool {
+        self.terminal.is_interrupted()
     }
 
     fn script(&mut self, path: &Path, text: &str) {

@@ -15,7 +15,7 @@ use rtemis_r8::rules::{
     ExprPlace, ItemsMissing, ParseFault, SessionValue, SessionValues, from_parsed,
 };
 use rtemis_r8::table::owned::ArrayValue;
-use rtemis_r8_io::SessionHashes;
+use rtemis_r8_io::{KeptHashes, SessionHashes};
 use rtemis_r8_lang::{
     Correction, ParsedExpr, SourceSpan, Statement, StatementKind, SyntaxError, SyntaxErrorKind,
     ValueKind, corrected, parse,
@@ -35,7 +35,7 @@ use crate::refusal::{self as refuse, Refusal};
 use crate::remove::Removed;
 use crate::script::Saved;
 use crate::value::{Value, is_scalar};
-use crate::workflow::declare;
+use crate::workflow::{declare, is_in_workflow, is_of_program};
 
 /// The syntax in which the shell words its messages.
 pub(crate) const SYNTAX: &dyn Syntax = &R8Syntax;
@@ -126,7 +126,7 @@ pub struct Session {
     /// files.
     guessed: Vec<(Box<str>, Vec<Box<str>>)>,
     /// The hashes of the files that `File()` and `Directory()` read. A copy shares them.
-    pub(crate) hashes: Arc<Mutex<SessionHashes>>,
+    pub(crate) hashes: Arc<Mutex<Box<dyn KeptHashes + Send>>>,
     /// The names that `remove()` took out and no statement has bound since.
     pub(crate) removed: Vec<Removed>,
     /// The rows of the tables that a followed text names, where they are known.
@@ -180,7 +180,7 @@ impl Session {
             known: None,
             guessed: Vec::new(),
             rows: Vec::new(),
-            hashes: Arc::default(),
+            hashes: Arc::new(Mutex::new(Box::new(SessionHashes::default()))),
             removed: Vec::new(),
             is_of_file: false,
             script: None,
@@ -564,6 +564,19 @@ impl Session {
         }
         let mut error = e.record(text, SYNTAX);
         let mut correction = e.correction(text);
+        if let SyntaxErrorKind::Expression(e) = e.kind() {
+            match e.kind() {
+                ParseErrorKind::FunctionUnknown { name } if is_of_program(name) => {
+                    return refuse::program_inside(at).failure(text);
+                }
+                // `else { missing }`, which other texts take, is no step.
+                ParseErrorKind::IfWithoutElse { .. } if is_in_workflow(text, at) => {
+                    error.suggestions = vec![Suggestion::words(refuse::ELSE_OF_STEP)];
+                    correction = None;
+                }
+                _ => {}
+            }
+        }
         // `set({crp: null})`: a column of `missing` alone has no type, so the
         // corrected line would be refused.
         let (before, after) = (&text[..at.start as usize], &text[at.end as usize..]);

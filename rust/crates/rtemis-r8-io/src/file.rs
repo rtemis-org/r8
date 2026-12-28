@@ -43,7 +43,7 @@ pub struct KeptContents {
 
 /// A store of the hashes of files, by which a file whose facts are as they were is read no
 /// second time.
-pub trait KeptHashes {
+pub trait KeptHashes: std::fmt::Debug {
     /// What is kept for the file at the absolute path `path`, where its facts are `facts`.
     fn find(&self, path: &str, facts: &FileFacts) -> Option<KeptContents>;
 

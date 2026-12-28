@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use super::{Cell, OwnedDirectory, OwnedFile, OwnedList, OwnedMap, OwnedValue, Refused};
 use crate::compiled::Snapshot;
+use crate::diagnostic::workflow_step::StepEnd;
 use crate::file::flush_entry;
 use crate::ir::build::{
     DoubleSpec, character, directory, double, file, index_map, integer, named_type, posixct, vec,
@@ -740,6 +741,18 @@ structure! {
         machine: Option<RunMachine>,
         /// The error that ended the step.
         failure: Option<RunFailure>,
+    }
+}
+
+impl StepRecord {
+    /// How the step ended; `None` for a step that waits, runs, or failed.
+    pub fn end(&self) -> Option<StepEnd<'_>> {
+        match (&self.status, &self.reused_from) {
+            (StepStatus::Completed, _) => Some(StepEnd::Completed(self.elapsed)),
+            (StepStatus::Reused, Some(run)) => Some(StepEnd::Reused(run)),
+            (StepStatus::Skipped, _) => Some(StepEnd::Skipped),
+            _ => None,
+        }
     }
 }
 

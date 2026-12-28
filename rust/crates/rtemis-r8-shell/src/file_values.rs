@@ -65,20 +65,34 @@ const QUIET: Duration = Duration::from_millis(500);
 const GAP: Duration = Duration::from_millis(100);
 
 /// The line of a read. A read that ends, by Ctrl-C as well, takes its line away.
-struct ReadLine<'r> {
+pub(crate) struct ReadLine<'r> {
     sink: &'r mut dyn Sink,
-    path: &'r str,
-    /// The bytes to read, where they are known before the read.
-    size: Option<u64>,
+    /// The line for the bytes read and the seconds since the start.
+    text: &'r dyn Fn(u64, f64) -> String,
     read: u64,
     start: Instant,
     /// The time of the last line; `None` before the first.
     shown: Option<Instant>,
 }
 
-impl ReadLine<'_> {
+impl<'r> ReadLine<'r> {
+    /// A read that begins at the time `start`.
+    pub fn new(
+        sink: &'r mut dyn Sink,
+        text: &'r dyn Fn(u64, f64) -> String,
+        start: Instant,
+    ) -> ReadLine<'r> {
+        ReadLine {
+            sink,
+            text,
+            read: 0,
+            start,
+            shown: None,
+        }
+    }
+
     /// Counts `bytes` more, read by the time `now`, and shows a line where one is due.
-    fn add(&mut self, bytes: u64, now: Instant) {
+    pub fn add(&mut self, bytes: u64, now: Instant) {
         self.read += bytes;
         let time = now.duration_since(self.start);
         let is_due = match self.shown {
@@ -87,7 +101,7 @@ impl ReadLine<'_> {
         };
         if is_due {
             self.shown = Some(now);
-            let line = read_text(self.path, self.read, self.size, time.as_secs_f64());
+            let line = (self.text)(self.read, time.as_secs_f64());
             self.sink.progress(&line);
         }
     }
@@ -151,22 +165,17 @@ impl Session {
         let path = &*expanded(written);
         // A read that Ctrl-C ends has kept whole files alone.
         let mut hashes = (self.hashes.lock()).unwrap_or_else(PoisonError::into_inner);
-        let mut line = ReadLine {
-            sink: &mut *run.sink,
-            path: written,
-            size: (function == FILE)
-                .then(|| size_of(&folder.join(path), endings))
-                .flatten(),
-            read: 0,
-            start: Instant::now(),
-            shown: None,
-        };
+        let size = (function == FILE)
+            .then(|| size_of(&folder.join(path), endings))
+            .flatten();
+        let text = |read, seconds| read_text(written, read, size, seconds);
+        let mut line = ReadLine::new(&mut *run.sink, &text, Instant::now());
         let report = &mut |bytes| line.add(bytes, Instant::now());
         if function == DIRECTORY {
-            let (x, messages) = read_directory(path, folder, &mut *hashes, report)?;
+            let (x, messages) = read_directory(path, folder, &mut **hashes, report)?;
             return Ok((Value::Directory(Arc::new(x)), messages));
         }
-        let (x, messages) = read_file(path, folder, endings, &mut *hashes, report)?;
+        let (x, messages) = read_file(path, folder, endings, &mut **hashes, report)?;
         Ok((Value::File(Arc::new(x)), messages))
     }
 }
@@ -244,14 +253,8 @@ mod tests {
     fn lines(times: &[u64]) -> Vec<String> {
         let mut sink = Lines::default();
         let start = Instant::now();
-        let mut line = ReadLine {
-            sink: &mut sink,
-            path: "s1.bam",
-            size: Some(100 * MIB),
-            read: 0,
-            start,
-            shown: None,
-        };
+        let text = |read, seconds| read_text("s1.bam", read, Some(100 * MIB), seconds);
+        let mut line = ReadLine::new(&mut sink, &text, start);
         for t in times {
             line.add(10 * MIB, start + Duration::from_millis(*t));
         }
@@ -282,14 +285,8 @@ mod tests {
     fn a_read_that_is_stopped_takes_its_line_away() {
         let mut sink = Lines::default();
         let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let mut line = ReadLine {
-                sink: &mut sink,
-                path: "s1.bam",
-                size: None,
-                read: 0,
-                start: Instant::now(),
-                shown: None,
-            };
+            let text = |read, seconds| read_text("s1.bam", read, None, seconds);
+            let mut line = ReadLine::new(&mut sink, &text, Instant::now());
             line.add(MIB, line.start + QUIET);
             std::panic::resume_unwind(Box::new(()));
         }));
@@ -302,7 +299,7 @@ mod tests {
     fn bytes_read(session: &Session, path: &str) -> u64 {
         let mut hashes = session.hashes.lock().expect("the hashes");
         let mut bytes = 0;
-        let read = read_file(path, Path::new(""), &[], &mut *hashes, &mut |n| bytes += n);
+        let read = read_file(path, Path::new(""), &[], &mut **hashes, &mut |n| bytes += n);
         read.expect("a file");
         bytes
     }

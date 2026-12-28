@@ -251,6 +251,15 @@ pub fn read_text(path: &str, read: u64, size: Option<u64>, seconds: f64) -> Stri
     }
 }
 
+/// `(workflow, read, seconds) -> line`: the line of the read of the files that a run of
+/// `workflow` needs, before it starts:
+///
+/// ``Reading the files of `sorted`: 1.20 GiB (0:12 elapsed)``
+pub fn run_files_text(workflow: &str, read: u64, seconds: f64) -> String {
+    let (elapsed, done) = (clock(seconds), crate::text::format_size(read));
+    format!("Reading the files of `{workflow}`: {done} ({elapsed} elapsed)")
+}
+
 /// A level as the line shows it: its label, or none where the line is
 /// shortened, and its steps, `37/100`.
 struct Shown<'a> {

@@ -118,11 +118,6 @@ r8> tally("labs.csv")
     Expected: a file
     Received: "labs.csv"
   Suggestion: give the file with `File("labs.csv")`
-r8> tally(File("labs.csv"), 0.5)
-`tally()` must be left out, since this version of r8 declares a workflow and cannot run it yet. [statement_unsupported]
-    tally(File("labs.csv"), 0.5)
-    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  Suggestion: delete it
 r8> tally(File("labs.csv"), cutof = 0.5)
 `cutof` is not a parameter of `tally()`. [call_arguments_unmatched]
     tally(File("labs.csv"), cutof = 0.5)
@@ -143,11 +138,6 @@ r8> tally(cutoff = 0.5)
     ^^^^^
     Expected: file
     Received: none
-r8> File("labs.csv") |> tally()
-`tally()` must be left out, since this version of r8 declares a workflow and cannot run it yet. [statement_unsupported]
-    File("labs.csv") |> tally()
-                        ^^^^^^^
-  Suggestion: delete it
 r8> align(File("labs.csv"))
 `reads` has an invalid value. [value_problems_argument]
     align(File("labs.csv"))
@@ -199,3 +189,24 @@ tally(text)
   result = program("sort", [text], stdout = output_file("sorted.txt"))
     text  file
     -> txt file
+r8> workflow kept(text: File, is_kept: logical) -> File {
+  >   sorted = program("sort", [text], stdout = output_file("sorted.txt"))
+  >   if is_kept { sorted }
+  > }
+`if` must have an `else` with its last value. [rule_if_without_else]
+    3 |   if is_kept { sorted }
+      |   ^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: add an `else` that names the step or the parameter for a run in which no condition holds
+r8> workflow kept(text: File, is_kept: logical) -> File {
+  >   if is_kept { program("sort", [text], stdout = output_file("sorted.txt")) } else { text }
+  > }
+`program()` must be a statement of its own, not a part of an `if` or of a calculation. [statement_unsupported]
+    2 |   if is_kept { program("sort", [text], stdout = output_file("sorted.txt")) } else { text }
+      |                                                 ^^^^^^^^^^^
+  Suggestion: give each program a name in a statement of its own, and then choose between their results with `if`. Both programs then run
+r8> workflow parted(text: File) -> File {
+  >   program("split", [text], result = {a: output_file("xaa"), b: output_file("xab")})
+  > }
+The workflow must give one value, not the results `a` and `b` of its last step, `result`; give one directory that holds them, with `output_directory()`. [declaration_failed]
+    2 |   program("split", [text], result = {a: output_file("xaa"), b: output_file("xab")})
+      |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
