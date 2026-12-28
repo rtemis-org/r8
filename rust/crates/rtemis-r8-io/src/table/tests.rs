@@ -1481,3 +1481,110 @@ fn the_notes_state_what_a_read_leaves() {
         ["delimiter_found", "read_as_text", "read_as_text"]
     );
 }
+
+#[test]
+fn limits_in_gives_a_column_its_own_factors() {
+    let dir = Dir::new("limits-in");
+    let path = dir.file("labs.csv", "id,crp,site\na,<4,b\nb,>8,a\n");
+    let ty = labs(false);
+    let own = Limits::new(Some(1.0), None).unwrap();
+    let every = Limits::new(Some(0.5), Some(2.0)).unwrap();
+    // The factor of the other side is that of every column.
+    let crp = |o: ReadTableOptions| {
+        let (x, _) = read(&path, Some(&ty), o).unwrap();
+        match &x.columns()[1] {
+            OwnedColumn::Double(v) => v.to_vec(),
+            c => panic!("{c:?}"),
+        }
+    };
+    assert_eq!(crp(options().limits(every)), [2.0, 16.0]);
+    assert_eq!(
+        crp(options().limits(every).limits_in("crp", own)),
+        [4.0, 16.0]
+    );
+
+    // A column that the file lacks, and a file whose descriptor states how its cells read.
+    let e = read(&path, None, options().limits_in("ldl", own)).unwrap_err();
+    let d = e.diagnostic(&RSyntax);
+    assert_eq!(
+        (&*d.code, d.argument.as_deref()),
+        ("unknown_column", Some("limits_in"))
+    );
+    let (x, _) = read(&path, None, options()).unwrap();
+    let described = dir.0.join("described.csv");
+    let o = WriteTableOptions::default().descriptor(true);
+    write_table(&x, &described, &o).unwrap();
+    let e = read(&described, None, options().limits_in("crp", own)).unwrap_err();
+    assert_eq!(e.diagnostic(&RSyntax).code, "descriptor_option");
+}
+
+#[test]
+fn a_read_in_two_steps_keeps_the_cells_of_a_failure() {
+    let dir = Dir::new("two-steps");
+    let path = dir.file("labs.csv", "id,crp,site\na,1.5,a\nb,low,b\nc,high,b\n");
+    let ty = labs(false);
+    let o = options().report(1);
+    let call = ReadCall {
+        function: "R8::check_file",
+        path: &path,
+        label: "~/labs.csv",
+        ty: Some(&ty),
+        options: &o,
+    };
+    let settings = Settings::default();
+    let cells = call.cells(&settings).unwrap();
+    assert_eq!(cells.header().names(), ["id", "crp", "site"]);
+    assert_eq!(cells.specs().len(), 3);
+    let found = cells.columns();
+    // Every row, two texts that do not read, one of their cells by the limit, and a profile
+    // of each column.
+    assert_eq!(
+        (found.rows, found.unread.len(), found.unread_cells.len()),
+        (3, 2, 1)
+    );
+    assert_eq!(found.profiles.len(), 3);
+    let report = ReportCall::CheckFile {
+        file: "files[[1]]",
+        ty: "Labs",
+    };
+    let with = |report| cells.failure(report).unwrap().error(call.function);
+    let d = with(Some(report)).diagnostic(&RSyntax);
+    assert!(d.headline.contains("~/labs.csv"), "{}", d.headline);
+    let calls: Vec<String> = d.suggestions.iter().map(|s| s.text(&RSyntax)).collect();
+    let call_of_report = "r8check_file(files[[1]], Labs) gives a report";
+    assert!(calls.iter().any(|s| s == call_of_report), "{calls:?}");
+    // read_table() gives the same error without the call.
+    let e = read(&path, Some(&ty), options()).unwrap_err();
+    let said = e.diagnostic(&RSyntax).headline;
+    assert_eq!(
+        said.replace(&path.display().to_string(), "~/labs.csv"),
+        with(None).diagnostic(&RSyntax).headline
+    );
+
+    // The refusal of the memory names the function of the call.
+    let mut little = Settings::default();
+    little.memory_limit = MemoryLimit::Bytes(1);
+    let d = call.cells(&little).unwrap_err().diagnostic(&RSyntax);
+    assert_eq!(d.function.as_deref(), Some(call.function));
+
+    // Cells of the condition that do not read: the columns of the condition alone.
+    let near = options().filter(condition("crp > 1")).report(5);
+    let call_near = ReadCall {
+        options: &near,
+        ..call
+    };
+    let cells = call_near.cells(&settings).unwrap();
+    assert_eq!(cells.header().names(), ["crp"]);
+    assert_eq!(cells.columns().unread_cells.len(), 2);
+
+    // A file whose every cell reads has no failure, and gives the table of read_table().
+    let path = dir.file("labs.csv", "id,crp,site\na,1.5,a\n");
+    let call = ReadCall {
+        path: &path,
+        ..call
+    };
+    let cells = call.cells(&settings).unwrap();
+    assert!(cells.failure(None).is_none());
+    let (x, _) = cells.into_table(&settings).unwrap();
+    assert!(x == read(&path, Some(&ty), options()).unwrap().0);
+}

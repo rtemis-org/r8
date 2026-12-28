@@ -511,10 +511,11 @@ impl<F: FileCells> Reads<'_, F> {
     }
 }
 
-impl Call<'_> {
+impl ReadCall<'_> {
     /// The cells of the columns `header` of `file` that the options name, read by the
     /// descriptor `by`, in the rows that the condition of the options keeps
-    /// ([`Reads::read_filtered()`]).
+    /// ([`Reads::read_filtered()`]). Where cells of the condition do not read, the result
+    /// holds the columns of the condition alone.
     pub(super) fn read(
         &self,
         file: &impl FileCells,
@@ -525,16 +526,17 @@ impl Call<'_> {
     ) -> Result<Cells, Error> {
         let mut specs = self
             .specs(header, by.as_ref())
-            .map_err(|w| w.error(FUNCTION))?;
-        let refused = |e: NotKept, memory: &ReadMemory| match e {
+            .map_err(|w| w.error(self.function))?;
+        let of = |w: Worded| w.error(self.function);
+        let not_read = |e: NotKept, memory: &ReadMemory| match e {
             NotKept::Cells { columns, error } => {
                 let of_columns = columns.iter().map(|&k| specs[k].clone()).collect();
                 let (header, rows) = (header.only(&columns), file.rows_bound());
-                self.failed(&header, of_columns, error, memory, rows, by.as_ref())
-                    .error(FUNCTION)
+                self.incomplete(header, of_columns, error, memory, rows, by.as_ref())
+                    .map_err(of)
             }
-            NotKept::Memory(refused) => Worded::refusal(*refused).error(FUNCTION),
-            NotKept::Refused(e) => e,
+            NotKept::Memory(refused) => Err(of(Worded::refusal(*refused))),
+            NotKept::Refused(e) => Err(e),
         };
         // The columns of the condition alone stand after those that the options name.
         let taken = self.options.columns.as_ref().map_or(specs.len(), Vec::len);
@@ -562,13 +564,16 @@ impl Call<'_> {
                 })
             }
         };
-        let (filtered, read) = read.map_err(|e| refused(e, memory))?;
+        let (filtered, read) = match read {
+            Ok(read) => read,
+            Err(e) => return not_read(e, memory),
+        };
         let header = match header.is_chosen() {
             true => header.only(&every),
             false => header.clone(),
         };
         specs.truncate(taken);
-        whole(self.label, header.names(), &specs, &read).map_err(|w| w.error(FUNCTION))?;
+        whole(self.label, header.names(), &specs, &read).map_err(of)?;
         Ok(Cells {
             header,
             specs,

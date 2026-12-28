@@ -57,7 +57,8 @@ pub fn read_table_start(
         filter: None,
         ..options.clone()
     };
-    let call = Call {
+    let call = ReadCall {
+        function: FUNCTION,
         path: path.as_ref(),
         label: &label,
         ty: None,
@@ -75,7 +76,7 @@ pub fn read_table_start(
     Ok(TableStart { table, is_guessed })
 }
 
-impl Call<'_> {
+impl ReadCall<'_> {
     /// The cells of the lines that end in the first `size` bytes, and whether the file
     /// has others that decide a type.
     fn first_cells(&self, size: usize) -> Result<(Cells, bool), Worded> {
