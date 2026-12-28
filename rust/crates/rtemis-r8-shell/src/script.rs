@@ -499,12 +499,12 @@ impl Session {
             ));
         }
         if ran == 0 {
-            *self = Session::new();
+            self.start_over();
             return Ok("The session started over.".to_string());
         }
         let values = pluralize(self.names().count() as u64, "value", "values");
         let statements = pluralize(ran as u64, "statement", "statements");
-        *self = Session::new();
+        self.start_over();
         Ok(format!(
             "The session started over. {values} and {statements} were removed."
         ))

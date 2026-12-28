@@ -14,7 +14,7 @@ use rtemis_r8::rules::{
     ExprPlace, ItemsMissing, ParseFault, SessionValue, SessionValues, from_parsed,
 };
 use rtemis_r8::table::owned::ArrayValue;
-use rtemis_r8_io::SessionHashes;
+use rtemis_r8_io::{KeptHashes, SessionHashes};
 use rtemis_r8_lang::{
     Correction, ParsedExpr, SourceSpan, Statement, StatementKind, SyntaxError, SyntaxErrorKind,
     ValueKind, corrected, parse,
@@ -125,7 +125,7 @@ pub struct Session {
     /// files.
     guessed: Vec<(Box<str>, Vec<Box<str>>)>,
     /// The hashes of the files that `File()` and `Directory()` read. A copy shares them.
-    pub(crate) hashes: Arc<Mutex<SessionHashes>>,
+    pub(crate) hashes: Arc<Mutex<Box<dyn KeptHashes + Send>>>,
     /// The names that `remove()` took out and no statement has bound since.
     pub(crate) removed: Vec<Removed>,
     /// The rows of the tables that a followed text names, where they are known.
@@ -159,6 +159,19 @@ impl Session {
         self.script_names = names;
     }
 
+    /// Keeps the hashes of files in `store`, such as [`rtemis_r8_io::UserHashes`], from which a
+    /// later session takes them, in place of the memory of this session.
+    pub fn keep_hashes(&mut self, store: Box<dyn KeptHashes + Send>) {
+        self.hashes = Arc::new(Mutex::new(store));
+    }
+
+    /// Starts over: a session that holds no value, with the hashes that this one keeps.
+    pub(crate) fn start_over(&mut self) {
+        let hashes = self.hashes.clone();
+        *self = Session::new();
+        self.hashes = hashes;
+    }
+
     /// A session that holds no value.
     pub fn new() -> Session {
         Session {
@@ -171,7 +184,7 @@ impl Session {
             known: None,
             guessed: Vec::new(),
             rows: Vec::new(),
-            hashes: Arc::default(),
+            hashes: Arc::new(Mutex::new(Box::new(SessionHashes::default()))),
             removed: Vec::new(),
             is_of_file: false,
             script_names: Vec::new(),

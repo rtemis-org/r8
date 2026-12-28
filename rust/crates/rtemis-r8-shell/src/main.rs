@@ -27,6 +27,7 @@ use rtemis_r8::progress;
 use rtemis_r8::text::{
     ColorDepth, Facts, HostKind, OutputType, Theme, determine, encode_ansi, encode_plain,
 };
+use rtemis_r8_io::UserHashes;
 use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_shell::{
     Failure, Session, Sink, Value, changed_script, fault_text, message_text, server,
@@ -365,6 +366,7 @@ fn main() -> ExitCode {
         true => Session::new(),
         false => Session::of_file(),
     };
+    session.keep_hashes(Box::new(UserHashes::of_user()));
     status(guarded(|| {
         run(&mut session, text, &mut Terminal::default()).is_ok()
     }))

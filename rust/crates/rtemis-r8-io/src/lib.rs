@@ -41,6 +41,7 @@ mod stored;
 mod table;
 pub mod text;
 mod unread_forms;
+mod user_hashes;
 mod write;
 
 pub use csv::{Cell, Csv, Malformed, MalformedKind, Options};
@@ -67,6 +68,7 @@ pub use table::{
     WriteTableOptions, read_table, read_table_start, unread_columns, write_table,
 };
 pub use unread_forms::{UnreadForm, read_as_text, unread_forms};
+pub use user_hashes::UserHashes;
 pub use write::{Cells, write};
 
 /// Whether a double is R's missing value, a NaN whose low word is 1954, which is apart

@@ -149,11 +149,11 @@ impl Session {
         let report = &mut |bytes| line.add(bytes, Instant::now());
         let here = Path::new("");
         if function == DIRECTORY {
-            let read = read_directory(path, here, &mut *hashes, report);
+            let read = read_directory(path, here, &mut **hashes, report);
             let (x, messages) = read.map_err(refused)?;
             return Ok((Value::Directory(Arc::new(x)), messages));
         }
-        let read = read_file(path, here, &endings, &mut *hashes, report);
+        let read = read_file(path, here, &endings, &mut **hashes, report);
         let (x, messages) = read.map_err(refused)?;
         Ok((Value::File(Arc::new(x)), messages))
     }
@@ -290,7 +290,7 @@ mod tests {
     fn bytes_read(session: &Session, path: &str) -> u64 {
         let mut hashes = session.hashes.lock().expect("the hashes");
         let mut bytes = 0;
-        let read = read_file(path, Path::new(""), &[], &mut *hashes, &mut |n| bytes += n);
+        let read = read_file(path, Path::new(""), &[], &mut **hashes, &mut |n| bytes += n);
         read.expect("a file");
         bytes
     }
@@ -308,6 +308,26 @@ mod tests {
         ran.unwrap_or_else(|f| panic!("{}", f.error.headline));
         assert_eq!(bytes_read(&session, &path), 0);
         assert_eq!(bytes_read(&copy, &path), 0);
+    }
+
+    /// A store that a session is given keeps the hashes for the next session, and through a
+    /// `:reset`.
+    #[test]
+    fn a_session_with_a_store_leaves_its_hashes_to_the_next() {
+        let place = Folder::new("file-store");
+        let kept = place.file("hashes/kept");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions/files/labs.csv");
+        let path = crate::tests::path_text(path);
+        let of = || {
+            let mut session = Session::new();
+            session.keep_hashes(Box::new(rtemis_r8_io::UserHashes::new(&kept)));
+            session
+        };
+        let mut first = of();
+        assert!(bytes_read(&first, &path) > 0);
+        first.reset(false).expect("an empty session");
+        assert_eq!(bytes_read(&first, &path), 0);
+        assert_eq!(bytes_read(&of(), &path), 0);
     }
 
     /// A value holds the contents of its own read, also where a later write gives the file
