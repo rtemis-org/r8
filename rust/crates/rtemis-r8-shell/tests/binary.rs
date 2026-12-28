@@ -134,6 +134,7 @@ fn a_changed_script_needs_an_answer_or_the_option() {
 /// No function of tables reads the zone of the user: a clock time without a zone stays one, and
 /// the zone of an instant comes from the call or the text alone. So two users in two zones get
 /// one table, and the key of a step need not state the zone.
+#[cfg(unix)]
 #[test]
 fn a_table_does_not_depend_on_the_zone_of_the_user() {
     let directory = std::env::temp_dir().join(format!("r8-zones-{}", std::process::id()));
