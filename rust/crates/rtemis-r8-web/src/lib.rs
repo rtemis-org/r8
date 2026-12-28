@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use rtemis_r8::diagnostic::{Diagnostic, Severity};
+use rtemis_r8::diagnostic::{Diagnostic, Severity, Suggestion};
 use rtemis_r8::problem::R8Syntax;
 use rtemis_r8::table::owned::PageOptions;
 use rtemis_r8_lang::SourceSpan;
@@ -38,6 +38,10 @@ const WIDTH: usize = 80;
 /// The answer for an output whose table the page let go.
 const GONE: &str = "This output was cleared, so that r8 cannot show more of its table. Each name \
                     keeps its value.\n  Suggestion: run the statement again";
+
+/// What a page has in the place of a directory that is not there.
+const NO_DIRECTORIES: &str = "name one of the files added to this page with `File()`; in the \
+                              browser, r8 has these files, and no directories";
 
 /// The answer to a call of the page while another call goes on.
 const BUSY: &str = "r8 still runs a statement.\n  \
@@ -82,6 +86,14 @@ pub struct Host {
     shown: usize,
 }
 
+/// Adds to the refusal of a directory that is not there what a page has in its place, where
+/// the refusal suggests nothing nearer.
+fn suggest_file(error: &mut Diagnostic) {
+    if error.code == "directory_missing" && error.suggestions.is_empty() {
+        error.suggestions.push(Suggestion::words(NO_DIRECTORIES));
+    }
+}
+
 impl Host {
     /// Runs the statements of `text`, and gives `send` a document for each output as it
     /// comes, and one at the end of each statement. A stop, a fault, and an error end the
@@ -107,7 +119,10 @@ impl Host {
             table: None,
             send,
         };
-        let ran = guarded(|| self.session.run(text, &mut page));
+        let mut ran = guarded(|| self.session.run(text, &mut page));
+        if let Ended::Whole(Err(failure)) = &mut ran {
+            suggest_file(&mut failure.error);
+        }
         match &ran {
             Ended::Whole(Ok(())) => {}
             Ended::Whole(Err(failure)) => {

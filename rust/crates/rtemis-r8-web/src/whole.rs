@@ -8,7 +8,8 @@ use rtemis_r8_shell::document::typed::file_asked;
 
 /// `text -> files`: those that the calls of `read_table()` and `read()` in a text of
 /// statements name by a text and read whole, each once. A name that the text computes is
-/// left out, as is every file of a text that does not parse.
+/// left out, as is every file of a text that does not parse, and that of `File()`, which
+/// reads its contents part by part for their hash and holds none of them.
 pub fn files_of_text(text: &str) -> Vec<String> {
     let mut files = Vec::new();
     let Ok(script) = parse(text) else {
@@ -104,6 +105,7 @@ mod tests {
                  c = read_table(\"a.parquet\")",
                 &["b.r8d", "a.parquet"],
             ),
+            (r#"File("a.csv")"#, &[]),
             (r#"name = "a.csv""#, &[]),
             ("read_table(name)", &[]),
             (r#"read_table("a.csv""#, &[]),

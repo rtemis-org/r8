@@ -28,7 +28,7 @@ type Node = ReturnType<Files["createFile"]>;
 const files = {
   nodes: new Map<string, Node>(),
   createFile(folder: string, name: string) {
-    const node = { usedBytes: 0, stream_ops: { read: () => 0 } };
+    const node = { usedBytes: 0, mtime: 0, ctime: 0, stream_ops: { read: () => 0 } };
     this.nodes.set(`${folder}/${name}`, node);
     return node;
   },
@@ -114,4 +114,12 @@ test("a file that changed is refused where the browser reads it as it stands", a
     at.close?.({ node });
     content = kept;
   }
+});
+
+test("a file states its own time, and a change that is never past", () => {
+  const lastModified = Date.UTC(2026, 0, 2);
+  place(files, "/files", "b", new File(["ACGT"], "b", { lastModified }));
+  const node = files.nodes.get("/files/b") as Node;
+  assert.equal(node.mtime, lastModified);
+  assert.ok(new Date(node.ctime).getTime() > Date.now() + 1e12);
 });
