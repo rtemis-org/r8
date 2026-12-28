@@ -328,7 +328,7 @@ const OF_MANY_ROWS: [Word; 17] = [
     .missing("If that value is missing, so is the result. `skip_missing = true` takes the last one that is not."),
 ];
 
-const OF_EACH_ROW: [Word; 39] = [
+const OF_EACH_ROW: [Word; 42] = [
     word(
         "is_missing",
         "whether the value is missing",
@@ -583,6 +583,28 @@ const OF_EACH_ROW: [Word; 39] = [
         "labs |> set({seen: parse_civil_datetime(concat(visit, \" 08:30\"))})",
     )
     .note("It reads `2026-01-31 10:00`, and seconds. Another string is an error, also with an offset."),
+    word(
+        "with_time_zone",
+        "the same instant, by the clocks of another time zone",
+        "labs |> set({seen: parse_instant(concat(visit, \"T08:30Z\"))}) |> set({tokyo: with_time_zone(seen, \"Asia/Tokyo\")})",
+    )
+    .note("`date()` and `hour()` of the result read those clocks.")
+    .arguments(&[
+        ("x", "the date-times"),
+        ("time_zone", "the name of the zone, `\"Europe/Oslo\"`"),
+    ]),
+    word(
+        "date",
+        "the date of a date-time, by the clocks of its time zone",
+        "labs |> set({day: date(parse_civil_datetime(concat(visit, \" 08:30\")))})",
+    )
+    .note("A column that states no time zone takes one: `date(with_time_zone(x, \"Europe/Oslo\"))`."),
+    word(
+        "hour",
+        "the hour of a date-time, 0 to 23, by the clocks of its time zone",
+        "labs |> set({hour: hour(parse_civil_datetime(concat(visit, \" 08:30\")))})",
+    )
+    .note("A column that states no time zone takes one: `hour(with_time_zone(x, \"Europe/Oslo\"))`."),
     word(
         "parse_logical",
         "true or false, as the string writes it",
@@ -855,6 +877,9 @@ parse_double 8 number double 1 2 3 4 5 6 7 8
 parse_date 8 day date 2026-01-12 2026-01-13 2026-01-13 2026-01-15 2026-01-16 ...
 parse_instant 8 seen POSIXct (zone unset) 2026-01-12 08:30:00Z 2026-01-13 08:30:00Z ...
 parse_civil_datetime 8 seen civil_datetime 2026-01-12 08:30:00 2026-01-13 08:30:00 ...
+with_time_zone 8 tokyo POSIXct (Asia/Tokyo) 2026-01-12 17:30:00 +09:00 ...
+date 8 day date 2026-01-12 2026-01-13 2026-01-13 2026-01-15 2026-01-16 ...
+hour 8 hour integer 8 8 8 8 8 8 8 8
 parse_logical 8 high logical false true missing true false true false true
 concat 8 key character "north-p01" "south-p02" "north-p03" "east-p04" ...
 as_integer 8 rounded integer 4 18 missing 27 10 33 6 13
@@ -940,6 +965,15 @@ each 1 age_mean double 55
                 "parse_civil_datetime(\"2026-01-31T10:00\") == parse_civil_datetime(\"2026-01-31 10:00:00\")",
                 "true",
             ),
+            (
+                "date(with_time_zone(parse_instant(\"2026-01-31T20:00Z\"), time_zone = \"Asia/Tokyo\")) == \"2026-02-01\"",
+                "true",
+            ),
+            (
+                "hour(parse_instant(\"2026-03-29T01:00Z\", time_zone = \"Europe/Oslo\"))",
+                "3",
+            ),
+            ("date(\"2026-01-12\") == visit", "true"),
             ("parse_logical(\" True \")", "true"),
             (
                 "parse_logical(\"N\", false_strings = \"N\", true_strings = [\"Y\", \"J\"])",
@@ -990,6 +1024,10 @@ each 1 age_mean double 55
             "parse_instant(site, time_zone = site)",
             "parse_civil_datetime(concat(visit, \"T10:00Z\"))",
             "parse_civil_datetime(visit)",
+            "date(parse_instant(\"2026-01-31T20:00Z\"))",
+            "date(visit)",
+            "hour(visit)",
+            "with_time_zone(parse_civil_datetime(\"2026-01-31 10:00\"), \"UTC\")",
             "parse_logical(site)",
             "parse_logical(crp)",
             "parse_logical(crp > 10)",

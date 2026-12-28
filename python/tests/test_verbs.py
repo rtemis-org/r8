@@ -406,6 +406,19 @@ def test_round_gives_what_round_of_python_gives() -> None:
         assert np.asarray(made).tolist() == expected, digits
 
 
+def test_date_and_hour_read_the_clock_of_the_zone() -> None:
+    texts = ["2026-03-29 00:59Z", "2026-03-29 01:00Z", "2026-10-25 23:30Z"]
+    x = labs().set({"site": texts}, verbosity=0)
+    zone = zoneinfo.ZoneInfo("Europe/Oslo")
+    clocks = [datetime.datetime.fromisoformat(t).astimezone(zone) for t in texts]
+    at = 'parse_instant(site, time_zone = "Europe/Oslo")'
+    made = x.set({"day": f"date({at})", "hour": f"hour({at})"})
+    assert list(made["day"]) == [t.date() for t in clocks]
+    assert list(made["hour"]) == [t.hour for t in clocks]
+    text = raised(r8.ValidationError, x.set, {"h": "hour(parse_instant(site))"})
+    assert "with_time_zone(" in text
+
+
 def test_set_computes_over_groups() -> None:
     x = labs().set({"site": ["n", "s", "n"]})
     made = x.set({"mean": "mean(age)"}, by="site", memory_limit=1e9)

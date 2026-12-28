@@ -43,6 +43,11 @@ fn fields() -> Vec<FieldDef> {
         ("t", option(json!({"kind": "character"}))),
         ("d", option(json!({"kind": "date"}))),
         ("e", option(json!({"kind": "date"}))),
+        (
+            "u",
+            option(json!({"kind": "posixct", "zone": "Asia/Kathmandu"})),
+        ),
+        ("c", option(json!({"kind": "civil_datetime"}))),
     ]
     .into_iter()
     .map(|(name, ty)| {
@@ -74,6 +79,17 @@ fn table(r: &mut Random) -> Value {
         json!("2021-06-01"),
         json!("1969-12-31"),
     ];
+    let instants = [
+        json!(null),
+        json!("2026-01-31T18:14:59.000000Z"),
+        json!("2026-01-31T18:15:00.000000Z"),
+        json!("1969-12-31T18:29:59.999999Z"),
+    ];
+    let civil = [
+        json!(null),
+        json!("2024-02-29T23:30:00.000000"),
+        json!("1969-12-31T00:00:00.000000"),
+    ];
     let texts = [json!(null), json!("a"), json!("b"), json!("ab"), json!("é")];
     let whole = [json!(null), json!(-2), json!(0), json!(1), json!(7)];
     let flags = [json!(null), json!(true), json!(false)];
@@ -83,6 +99,7 @@ fn table(r: &mut Random) -> Value {
         "a": column(&numbers), "b": column(&numbers), "i": column(&whole),
         "p": column(&flags), "s": column(&texts), "t": column(&texts),
         "d": column(&dates), "e": column(&dates),
+        "u": column(&instants), "c": column(&civil),
     })
 }
 
@@ -94,7 +111,7 @@ fn number(r: &mut Random, depth: usize) -> Value {
         };
     }
     let d = depth - 1;
-    match r.next(13) {
+    match r.next(14) {
         0 => json!({"+": [number(r, d), number(r, d)]}),
         1 => json!({"-": [number(r, d), number(r, d)]}),
         2 => json!({"*": [number(r, d), number(r, d)]}),
@@ -104,6 +121,7 @@ fn number(r: &mut Random, depth: usize) -> Value {
         6 => json!({"pmax": [number(r, d), number(r, d)]}),
         7 => json!({*r.of(&["abs", "floor", "ceiling", "round", "-"]): [number(r, d)]}),
         12 => json!({"round": [number(r, d), r.next(5) as i64 - 2]}),
+        13 => json!({"hour": [{"val": [*r.of(&["u", "c"])]}]}),
         8 => json!({*r.of(&["sqrt", "log", "exp"]): [number(r, d)]}),
         9 => json!({"nchar": [text(r, d)]}),
         10 => json!({"if": [logical(r, d), number(r, d), number(r, d)]}),

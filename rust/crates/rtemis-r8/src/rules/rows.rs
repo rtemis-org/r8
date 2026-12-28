@@ -30,6 +30,7 @@ use super::compile::{
     has_value_of_each_row,
 };
 use super::correlation::{Coefficient, correlation_of};
+use super::date_parts::{date_of, hour_of};
 use super::diagnose::{Diagnosis, ValueRead, is_comparison, reads_any, shown_scalar};
 use super::eval::{
     INTEGER_MAX, Scalar, extreme, floor_div, floored_mod, median, one_or, power_of,
@@ -840,6 +841,42 @@ pub(crate) fn row_rule<'a, A: Access<'a>>(
     let meta = table.table_metadata(&def.columns, &t).map_err(unread)?;
     let held = Held::new(&def.columns, table, &t, &meta);
     RowRule::filter(condition, &held, lookup).map_err(NotChosen::Rule)
+}
+
+/// The date, or for `Op::Hour` the hour, of each of the `n` date-times of `x`: of an instant
+/// as a clock of `zone` reads it, and of a civil date-time, without a zone, as it is written.
+fn part_of_times<'e, 'a>(
+    op: Op,
+    x: &Block<'_, '_>,
+    zone: Option<&Zone>,
+    n: usize,
+) -> Block<'e, 'a> {
+    let clock = zone.map(|zone| zone.clone().clocks());
+    let read = |t: i64| clock.as_ref().map_or(Some(t), |clock| clock(t));
+    let mut states: States = None;
+    let mut parts = |i: usize| {
+        let reading = x.time(i).and_then(|t| read(t).ok_or(MISSING));
+        reading.map_or_else(
+            |state| {
+                states.get_or_insert_with(|| vec![0; n])[i] = state;
+                None
+            },
+            |t| {
+                Some(if op == Op::Date {
+                    date_of(t)
+                } else {
+                    hour_of(t)
+                })
+            },
+        )
+    };
+    if op == Op::Date {
+        let days = (0..n).map(|i| parts(i).unwrap_or(0)).collect();
+        return Block::Time(days, states, Instant::Date);
+    }
+    let hours = (0..n).map(|i| parts(i).map_or(f64::NAN, |hour| hour as f64));
+    let hours = hours.collect();
+    Block::Number(Numbers::Own(hours), states)
 }
 
 /// The states of the cells of a block; `None` where each has a value.
@@ -3899,6 +3936,15 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 let (times, states) = self.number_of_text(e, &args[0], lo, hi, micros)?;
                 let times = times.into_iter().map(|t| t as i64).collect();
                 Ok(Block::Time(times, states, instant))
+            }
+            // The zone of the result is a fact of the whole column (`super::zones`).
+            Op::WithTimeZone => one(0),
+            Op::Date | Op::Hour => {
+                let zone = match args.get(1) {
+                    Some(Expr::Lit(Scalar::Zone(zone))) => Some(&**zone),
+                    _ => None,
+                };
+                Ok(part_of_times(op, &one(0)?, zone, n))
             }
             Op::ParseLogical => {
                 let words = match args.get(1) {

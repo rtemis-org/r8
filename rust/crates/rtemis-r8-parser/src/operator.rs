@@ -271,4 +271,11 @@ operators! {
     /// `row_number`: the place of each row among the rows of a group, in their order, from
     /// 1. It takes no operand.
     RowNumber = "row_number",
+    /// `with_time_zone`: an instant, whose clock is that of the zone that the second operand
+    /// names.
+    WithTimeZone = "with_time_zone",
+    /// `date`: the date of a date-time, of an instant as a clock of its zone reads it.
+    Date = "date",
+    /// `hour`: the hour of a date-time, 0 to 23, of an instant as a clock of its zone reads it.
+    Hour = "hour",
 }

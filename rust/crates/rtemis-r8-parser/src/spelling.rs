@@ -175,6 +175,7 @@ const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
         ("avg", O::Mean, Same),
         ("ceil", O::Ceiling, Same),
         ("concat_ws", O::Cat, Other),
+        ("convert_time_zone", O::WithTimeZone, Same),
         ("corr", O::Cor, Same),
         ("correlation", O::Cor, Same),
         ("dmy", O::ParseDate, Other),
@@ -238,6 +239,7 @@ const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
         ("upper", O::ToUppercase, Same),
         ("var", O::Variance, Same),
         ("var_samp", O::Variance, Same),
+        ("with_tz", O::WithTimeZone, Same),
         ("ymd", O::ParseDate, Other),
         ("ymd_hm", O::ParseInstant, Same),
         ("ymd_hms", O::ParseInstant, Same),
@@ -393,7 +395,10 @@ fn is_function(op: Operator) -> bool {
         | O::Filter
         | O::Rank
         | O::RowNumber
-        | O::Range => true,
+        | O::Range
+        | O::WithTimeZone
+        | O::Date
+        | O::Hour => true,
         O::StrictEq
         | O::StrictNe
         | O::LooseEq

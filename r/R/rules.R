@@ -91,6 +91,7 @@
 #' `contains()`, `starts_with()`, `ends_with()`, `matches()`,
 #' `trim()`, `to_lowercase()`, `to_uppercase()`, `replace()`, `replace_matches()`,
 #' `extract_match()`, `extract_part()`, `parse_double()`, `parse_date()`, `parse_logical()`,
+#' `parse_instant()`, `parse_civil_datetime()`, `with_time_zone()`, `date()`, `hour()`,
 #' `nrow()`, `ncol()`,
 #' `dim()`, `colnames()`, `rownames()`, `column_types()`, `levels()`,
 #' `abs()`, `sign()`, `sqrt()`, `log()`, `log10()`,
@@ -148,6 +149,13 @@
 #' the call in their place, exactly in their case, and a call gives both lists or none. Every other
 #' string is an error of its row, where `x == "yes"` gives `FALSE`.
 #' These seven stand in a filter and in [calc()], and a rule of a type refuses them.
+#'
+#' `date(x)` and `hour(x)` give the date and the hour, 0 to 23, of a date-time as the clocks of
+#' its time zone read it, and of a civil date-time as it is written. A column whose time zone is
+#' unset is refused: `hour(with_time_zone(x, "Europe/Oslo"))` states the zone, and
+#' `with_time_zone(x, time_zone)` keeps the instants. `date("2026-01-31")` is that date. In a rule
+#' of a type, the type of the column states the zone.
+#'
 #' `paste0()`, or `concat()`, joins strings, numbers, and dates, without anything between them.
 #'
 #' Rules follow the strict semantics of R8's rule language, which is the

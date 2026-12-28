@@ -1,0 +1,296 @@
+{
+  "$corpus": 1,
+  "description": "The date and the hour of a date-time in a calculation, and the zone whose clock they read.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "ns",
+    "types": [
+      {
+        "kind": "table",
+        "name": "Seen",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {"name": "g", "type": {"kind": "character"}, "description": ""},
+          {
+            "name": "oslo",
+            "type": {"kind": "option", "inner": {"kind": "posixct", "zone": "Europe/Oslo"}},
+            "description": ""
+          },
+          {
+            "name": "kathmandu",
+            "type": {"kind": "option", "inner": {"kind": "posixct", "zone": "Asia/Kathmandu"}},
+            "description": ""
+          },
+          {"name": "unset", "type": {"kind": "option", "inner": {"kind": "posixct"}}, "description": ""},
+          {"name": "civil", "type": {"kind": "option", "inner": {"kind": "civil_datetime"}}, "description": ""},
+          {"name": "day", "type": {"kind": "date"}, "description": ""}
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "parts-in-the-zone-of-the-column",
+      "description": "`date` and `hour` read the clock of the column's zone: 2026-03-29 in Oslo has no hour 2, 2026-10-25 has it twice, and Kathmandu is 5 hours and 45 minutes ahead of UTC. A missing cell gives a missing part.",
+      "op": "calc",
+      "type": "ns::Seen",
+      "input": {
+        "$length": 6,
+        "g": ["a", "a", "b", "b", "c", "c"],
+        "oslo": ["2026-03-29T00:59:59.000000Z", "2026-03-29T01:00:00.000000Z", "2026-10-25T00:30:00.000000Z", "2026-10-25T01:30:00.000000Z", null, "1969-12-31T22:59:59.000000Z"],
+        "kathmandu": ["2026-01-31T18:15:00.000000Z", "2026-01-31T18:14:59.000000Z", null, "1969-12-31T18:30:00.000000Z", "2026-02-28T18:15:00.000000Z", "2024-02-28T18:15:00.000000Z"],
+        "unset": ["2026-03-29T00:59:59.000000Z", "2026-03-29T01:00:00.000000Z", "2026-10-25T00:30:00.000000Z", "2026-10-25T01:30:00.000000Z", null, "1969-12-31T22:59:59.000000Z"],
+        "civil": ["2024-02-29T23:59:59.999999", "1968-02-29T00:00:00.000000", null, "1969-12-31T23:59:59.500000", "2026-01-31T10:00:00.000000", "1970-01-01T00:00:00.000000"],
+        "day": ["2026-01-31", "2026-01-31", "2026-01-31", "2026-01-31", "2026-01-31", "2026-01-31"]
+      },
+      "options": {
+        "entries": [
+          {"name": "oslo_date", "expr": {"date": [{"val": ["oslo"]}]}},
+          {"name": "oslo_hour", "expr": {"hour": [{"val": ["oslo"]}]}},
+          {"name": "kathmandu_date", "expr": {"date": [{"val": ["kathmandu"]}]}},
+          {"name": "kathmandu_hour", "expr": {"hour": [{"val": ["kathmandu"]}]}}
+        ]
+      },
+      "expect": {
+        "columns": {
+          "oslo_date": {"kind": "date", "cells": ["2026-03-29", "2026-03-29", "2026-10-25", "2026-10-25", null, "1969-12-31"]},
+          "oslo_hour": {"kind": "integer", "cells": [1, 3, 2, 2, null, 23]},
+          "kathmandu_date": {"kind": "date", "cells": ["2026-02-01", "2026-01-31", null, "1970-01-01", "2026-03-01", "2024-02-29"]},
+          "kathmandu_hour": {"kind": "integer", "cells": [0, 23, null, 0, 0, 0]}
+        }
+      }
+    },
+    {
+      "id": "parts-of-a-civil-date-time",
+      "description": "A civil date-time has the date and the hour that it states.",
+      "op": "calc",
+      "type": "ns::Seen",
+      "input": {
+        "$length": 6,
+        "g": ["a", "a", "b", "b", "c", "c"],
+        "oslo": ["2026-03-29T00:59:59.000000Z", "2026-03-29T01:00:00.000000Z", "2026-10-25T00:30:00.000000Z", "2026-10-25T01:30:00.000000Z", null, "1969-12-31T22:59:59.000000Z"],
+        "kathmandu": ["2026-01-31T18:15:00.000000Z", "2026-01-31T18:14:59.000000Z", null, "1969-12-31T18:30:00.000000Z", "2026-02-28T18:15:00.000000Z", "2024-02-28T18:15:00.000000Z"],
+        "unset": ["2026-03-29T00:59:59.000000Z", "2026-03-29T01:00:00.000000Z", "2026-10-25T00:30:00.000000Z", "2026-10-25T01:30:00.000000Z", null, "1969-12-31T22:59:59.000000Z"],
+        "civil": ["2024-02-29T23:59:59.999999", "1968-02-29T00:00:00.000000", null, "1969-12-31T23:59:59.500000", "2026-01-31T10:00:00.000000", "1970-01-01T00:00:00.000000"],
+        "day": ["2026-01-31", "2026-01-31", "2026-01-31", "2026-01-31", "2026-01-31", "2026-01-31"]
+      },
+      "options": {
+        "entries": [{"name": "d", "expr": {"date": [{"val": ["civil"]}]}}, {"name": "h", "expr": {"hour": [{"val": ["civil"]}]}}]
+      },
+      "expect": {
+        "columns": {
+          "d": {"kind": "date", "cells": ["2024-02-29", "1968-02-29", null, "1969-12-31", "2026-01-31", "1970-01-01"]},
+          "h": {"kind": "integer", "cells": [23, 0, null, 23, 10, 0]}
+        }
+      }
+    },
+    {
+      "id": "a-stated-zone",
+      "description": "`with_time_zone` keeps the instants and gives the result its zone, also over the zone of a column.",
+      "op": "calc",
+      "type": "ns::Seen",
+      "input": {
+        "$length": 6,
+        "g": ["a", "a", "b", "b", "c", "c"],
+        "oslo": ["2026-03-29T00:59:59.000000Z", "2026-03-29T01:00:00.000000Z", "2026-10-25T00:30:00.000000Z", "2026-10-25T01:30:00.000000Z", null, "1969-12-31T22:59:59.000000Z"],
+        "kathmandu": ["2026-01-31T18:15:00.000000Z", "2026-01-31T18:14:59.000000Z", null, "1969-12-31T18:30:00.000000Z", "2026-02-28T18:15:00.000000Z", "2024-02-28T18:15:00.000000Z"],
+        "unset": ["2026-03-29T00:59:59.000000Z", "2026-03-29T01:00:00.000000Z", "2026-10-25T00:30:00.000000Z", "2026-10-25T01:30:00.000000Z", null, "1969-12-31T22:59:59.000000Z"],
+        "civil": ["2024-02-29T23:59:59.999999", "1968-02-29T00:00:00.000000", null, "1969-12-31T23:59:59.500000", "2026-01-31T10:00:00.000000", "1970-01-01T00:00:00.000000"],
+        "day": ["2026-01-31", "2026-01-31", "2026-01-31", "2026-01-31", "2026-01-31", "2026-01-31"]
+      },
+      "options": {
+        "entries": [
+          {"name": "tokyo", "expr": {"with_time_zone": [{"val": ["unset"]}, "Asia/Tokyo"]}},
+          {"name": "d", "expr": {"date": [{"with_time_zone": [{"val": ["unset"]}, "Asia/Tokyo"]}]}},
+          {"name": "h", "expr": {"hour": [{"with_time_zone": [{"val": ["unset"]}, "Asia/Tokyo"]}]}},
+          {"name": "moved", "expr": {"hour": [{"with_time_zone": [{"val": ["oslo"]}, "Asia/Tokyo"]}]}},
+          {
+            "name": "latest",
+            "expr": {
+              "hour": [
+                {
+                  "with_time_zone": [{"if": [{"is_na": [{"val": ["oslo"]}]}, {"val": ["kathmandu"]}, {"val": ["oslo"]}]}, "UTC"]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "columns": {
+          "tokyo": {
+            "kind": "posixct",
+            "cells": ["2026-03-29T00:59:59.000000Z", "2026-03-29T01:00:00.000000Z", "2026-10-25T00:30:00.000000Z", "2026-10-25T01:30:00.000000Z", null, "1969-12-31T22:59:59.000000Z"],
+            "zone": "Asia/Tokyo"
+          },
+          "d": {"kind": "date", "cells": ["2026-03-29", "2026-03-29", "2026-10-25", "2026-10-25", null, "1970-01-01"]},
+          "h": {"kind": "integer", "cells": [9, 10, 9, 10, null, 7]},
+          "moved": {"kind": "integer", "cells": [9, 10, 9, 10, null, 7]},
+          "latest": {"kind": "integer", "cells": [0, 1, 0, 1, 18, 22]}
+        }
+      }
+    },
+    {
+      "id": "a-date-of-a-text",
+      "description": "`date` of a constant text is that date.",
+      "op": "calc",
+      "type": "ns::Seen",
+      "input": {
+        "$length": 6,
+        "g": ["a", "a", "b", "b", "c", "c"],
+        "oslo": ["2026-03-29T00:59:59.000000Z", "2026-03-29T01:00:00.000000Z", "2026-10-25T00:30:00.000000Z", "2026-10-25T01:30:00.000000Z", null, "1969-12-31T22:59:59.000000Z"],
+        "kathmandu": ["2026-01-31T18:15:00.000000Z", "2026-01-31T18:14:59.000000Z", null, "1969-12-31T18:30:00.000000Z", "2026-02-28T18:15:00.000000Z", "2024-02-28T18:15:00.000000Z"],
+        "unset": ["2026-03-29T00:59:59.000000Z", "2026-03-29T01:00:00.000000Z", "2026-10-25T00:30:00.000000Z", "2026-10-25T01:30:00.000000Z", null, "1969-12-31T22:59:59.000000Z"],
+        "civil": ["2024-02-29T23:59:59.999999", "1968-02-29T00:00:00.000000", null, "1969-12-31T23:59:59.500000", "2026-01-31T10:00:00.000000", "1970-01-01T00:00:00.000000"],
+        "day": ["2026-01-31", "2026-01-31", "2026-01-31", "2026-01-31", "2026-01-31", "2026-01-31"]
+      },
+      "options": {"entries": [{"name": "d", "expr": {"date": ["2024-02-29"]}}]},
+      "expect": {
+        "columns": {
+          "d": {
+            "kind": "date",
+            "cells": ["2024-02-29", "2024-02-29", "2024-02-29", "2024-02-29", "2024-02-29", "2024-02-29"]
+          }
+        }
+      }
+    },
+    {
+      "id": "parts-of-a-group",
+      "description": "The latest hour of the instants of a group, and the hour of its earliest instant.",
+      "op": "summarize",
+      "type": "ns::Seen",
+      "input": {
+        "$length": 6,
+        "g": ["a", "a", "b", "b", "c", "c"],
+        "oslo": ["2026-03-29T00:59:59.000000Z", "2026-03-29T01:00:00.000000Z", "2026-10-25T00:30:00.000000Z", "2026-10-25T01:30:00.000000Z", null, "1969-12-31T22:59:59.000000Z"],
+        "kathmandu": ["2026-01-31T18:15:00.000000Z", "2026-01-31T18:14:59.000000Z", null, "1969-12-31T18:30:00.000000Z", "2026-02-28T18:15:00.000000Z", "2024-02-28T18:15:00.000000Z"],
+        "unset": ["2026-03-29T00:59:59.000000Z", "2026-03-29T01:00:00.000000Z", "2026-10-25T00:30:00.000000Z", "2026-10-25T01:30:00.000000Z", null, "1969-12-31T22:59:59.000000Z"],
+        "civil": ["2024-02-29T23:59:59.999999", "1968-02-29T00:00:00.000000", null, "1969-12-31T23:59:59.500000", "2026-01-31T10:00:00.000000", "1970-01-01T00:00:00.000000"],
+        "day": ["2026-01-31", "2026-01-31", "2026-01-31", "2026-01-31", "2026-01-31", "2026-01-31"]
+      },
+      "options": {
+        "by": ["g"],
+        "entries": [
+          {"name": "latest", "expr": {"max": [{"na_rm": [{"hour": [{"val": ["oslo"]}]}]}]}},
+          {"name": "of_first", "expr": {"hour": [{"min": [{"na_rm": [{"val": ["oslo"]}]}]}]}}
+        ]
+      },
+      "expect": {
+        "keys": {"g": {"cells": ["a", "b", "c"]}},
+        "first": [0, 2, 4],
+        "columns": {"latest": {"kind": "integer", "cells": [3, 2, 23]}, "of_first": {"kind": "integer", "cells": [1, 2, 23]}},
+        "types": {"g": "character", "latest": "integer or missing", "of_first": "integer or missing"}
+      }
+    },
+    {
+      "id": "no-rows",
+      "description": "Over no rows, each column has its type and its zone.",
+      "op": "calc",
+      "type": "ns::Seen",
+      "input": {"$length": 0, "g": [], "oslo": [], "kathmandu": [], "unset": [], "civil": [], "day": []},
+      "options": {
+        "entries": [
+          {"name": "z", "expr": {"with_time_zone": [{"val": ["unset"]}, "Asia/Tokyo"]}},
+          {"name": "d", "expr": {"date": [{"val": ["oslo"]}]}},
+          {"name": "h", "expr": {"hour": [{"val": ["civil"]}]}}
+        ]
+      },
+      "expect": {
+        "columns": {
+          "z": {"kind": "posixct", "cells": [], "zone": "Asia/Tokyo"},
+          "d": {"kind": "date", "cells": []},
+          "h": {"kind": "integer", "cells": []}
+        }
+      }
+    },
+    {
+      "id": "unset-zone",
+      "description": "An instant of an unset zone has no clock to read.",
+      "op": "calc",
+      "type": "ns::Seen",
+      "input": {"$length": 0, "g": [], "oslo": [], "kathmandu": [], "unset": [], "civil": [], "day": []},
+      "options": {"entries": [{"name": "r", "expr": {"hour": [{"val": ["unset"]}]}}]},
+      "expect": {"errors": [{"code": "rule_zone", "path": "/hour/0"}]}
+    },
+    {
+      "id": "two-zones",
+      "description": "The values of `if` in two zones have no one clock to read.",
+      "op": "calc",
+      "type": "ns::Seen",
+      "input": {"$length": 0, "g": [], "oslo": [], "kathmandu": [], "unset": [], "civil": [], "day": []},
+      "options": {
+        "entries": [
+          {
+            "name": "r",
+            "expr": {"date": [{"if": [{"is_na": [{"val": ["oslo"]}]}, {"val": ["kathmandu"]}, {"val": ["oslo"]}]}]}
+          }
+        ]
+      },
+      "expect": {"errors": [{"code": "rule_zone", "path": "/date/0"}]}
+    },
+    {
+      "id": "hour-of-a-date",
+      "description": "A date holds no hour.",
+      "op": "calc",
+      "type": "ns::Seen",
+      "input": {"$length": 0, "g": [], "oslo": [], "kathmandu": [], "unset": [], "civil": [], "day": []},
+      "options": {"entries": [{"name": "r", "expr": {"hour": [{"val": ["day"]}]}}]},
+      "expect": {"errors": [{"code": "rule_type", "path": "/hour/0"}]}
+    },
+    {
+      "id": "date-of-a-date",
+      "description": "A date is one already.",
+      "op": "calc",
+      "type": "ns::Seen",
+      "input": {"$length": 0, "g": [], "oslo": [], "kathmandu": [], "unset": [], "civil": [], "day": []},
+      "options": {"entries": [{"name": "r", "expr": {"date": [{"val": ["day"]}]}}]},
+      "expect": {"errors": [{"code": "rule_type", "path": "/date/0"}]}
+    },
+    {
+      "id": "hour-of-a-text",
+      "description": "A text is read before its hour is.",
+      "op": "calc",
+      "type": "ns::Seen",
+      "input": {"$length": 0, "g": [], "oslo": [], "kathmandu": [], "unset": [], "civil": [], "day": []},
+      "options": {"entries": [{"name": "r", "expr": {"hour": [{"val": ["g"]}]}}]},
+      "expect": {"errors": [{"code": "rule_type", "path": "/hour/0"}]}
+    },
+    {
+      "id": "date-of-another-text",
+      "description": "A constant text is a date as YYYY-MM-DD.",
+      "op": "calc",
+      "type": "ns::Seen",
+      "input": {"$length": 0, "g": [], "oslo": [], "kathmandu": [], "unset": [], "civil": [], "day": []},
+      "options": {"entries": [{"name": "r", "expr": {"date": ["31/01/2026"]}}]},
+      "expect": {"errors": [{"code": "rule_date", "path": "/date/0"}]}
+    },
+    {
+      "id": "zone-of-a-civil-date-time",
+      "description": "A civil date-time is no instant, and has no zone.",
+      "op": "calc",
+      "type": "ns::Seen",
+      "input": {"$length": 0, "g": [], "oslo": [], "kathmandu": [], "unset": [], "civil": [], "day": []},
+      "options": {"entries": [{"name": "r", "expr": {"with_time_zone": [{"val": ["civil"]}, "UTC"]}}]},
+      "expect": {"errors": [{"code": "rule_type", "path": "/with_time_zone/0"}]}
+    },
+    {
+      "id": "unknown-zone",
+      "description": "A zone is a name of the IANA database, in its spelling.",
+      "op": "calc",
+      "type": "ns::Seen",
+      "input": {"$length": 0, "g": [], "oslo": [], "kathmandu": [], "unset": [], "civil": [], "day": []},
+      "options": {"entries": [{"name": "r", "expr": {"with_time_zone": [{"val": ["oslo"]}, "europe/oslo"]}}]},
+      "expect": {"errors": [{"code": "rule_type", "path": "/with_time_zone/1"}]}
+    },
+    {
+      "id": "without-a-zone",
+      "description": "`with_time_zone` takes two arguments.",
+      "op": "calc",
+      "type": "ns::Seen",
+      "input": {"$length": 0, "g": [], "oslo": [], "kathmandu": [], "unset": [], "civil": [], "day": []},
+      "options": {"entries": [{"name": "r", "expr": {"with_time_zone": [{"val": ["oslo"]}]}}]},
+      "expect": {"errors": [{"code": "rule_arity", "path": "/with_time_zone"}]}
+    }
+  ]
+}

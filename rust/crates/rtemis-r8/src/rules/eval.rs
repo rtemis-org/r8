@@ -35,6 +35,7 @@ use std::sync::{Arc, LazyLock};
 
 use super::compile::{Collection, Expr, Op, Root, Step, VariantTag};
 use super::date_format::DateFormat;
+use super::date_parts::{date_of, hour_of};
 use super::diagnose::shown_scalar;
 use super::eval_error::{Condition, EvalError, Misplaced, Takes, Undefined};
 use super::exact::ExactSum;
@@ -108,7 +109,8 @@ pub enum Scalar {
     DateFormat(Arc<DateFormat>),
     /// The strings that `parse_logical()` reads, its second operand alone.
     LogicalStrings(Arc<LogicalStrings>),
-    /// The zone of `parse_instant()`, its second operand alone.
+    /// The zone of `parse_instant()`, `with_time_zone()`, `date()`, and `hour()`, their
+    /// second operand alone.
     Zone(Arc<Zone>),
 }
 
@@ -2555,6 +2557,22 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
             Scalar::Str(s) => Ok(Scalar::Civil(super::read_text::civil(s)?)),
             other => Err(operand_error(op.operator(), Takes::String, other)),
         },
+        Op::WithTimeZone => match &a[0] {
+            Scalar::DateTime(t) => Ok(Scalar::DateTime(*t)),
+            other => Err(operand_error(op.operator(), Takes::Instant, other)),
+        },
+        Op::Date | Op::Hour => {
+            let clock = match (&a[0], a.get(1)) {
+                (Scalar::DateTime(t), Some(Scalar::Zone(zone))) => zone.clock(*t),
+                (Scalar::Civil(t), _) => Some(*t),
+                _ => None,
+            };
+            match clock {
+                Some(t) if op == Op::Date => Ok(Scalar::Date(date_of(t))),
+                Some(t) => Ok(Scalar::Num(hour_of(t) as f64)),
+                None => Err(operand_error(op.operator(), Takes::ClockTime, &a[0])),
+            }
+        }
         Op::ParseLogical => match (&a[0], a.get(1)) {
             (Scalar::Str(s), Some(Scalar::LogicalStrings(words))) => {
                 bool_(super::read_text::logical(s, Some(words))?)

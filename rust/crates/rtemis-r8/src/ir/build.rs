@@ -1492,6 +1492,9 @@ pub fn foreign_call(of: &str, args: Vec<(&str, Logic)>) -> Option<Logic> {
             ("group", x) if op == O::ExtractMatch && operands.len() == 2 => operands.push(x),
             ("format", x) if op == O::ParseDate && operands.len() == 1 => operands.push(x),
             ("tz", x) if op == O::ParseInstant && operands.len() == 1 => operands.push(x),
+            ("tzone" | "time_zone", x) if op == O::WithTimeZone && operands.len() == 1 => {
+                operands.push(x);
+            }
             ("method" | "coefficient", x) if op == O::Cor && operands.len() == 2 => {
                 operands.push(x);
             }

@@ -122,6 +122,7 @@ same as \code{&&} and \code{||}), \code{\%in\%}, \code{if}, \code{is.na()}, \cod
 \code{contains()}, \code{starts_with()}, \code{ends_with()}, \code{matches()},
 \code{trim()}, \code{to_lowercase()}, \code{to_uppercase()}, \code{replace()}, \code{replace_matches()},
 \code{extract_match()}, \code{extract_part()}, \code{parse_double()}, \code{parse_date()}, \code{parse_logical()},
+\code{parse_instant()}, \code{parse_civil_datetime()}, \code{with_time_zone()}, \code{date()}, \code{hour()},
 \code{nrow()}, \code{ncol()},
 \code{dim()}, \code{colnames()}, \code{rownames()}, \code{column_types()}, \code{levels()},
 \code{abs()}, \code{sign()}, \code{sqrt()}, \code{log()}, \code{log10()},
@@ -179,6 +180,13 @@ also with spaces around them.
 the call in their place, exactly in their case, and a call gives both lists or none. Every other
 string is an error of its row, where \code{x == "yes"} gives \code{FALSE}.
 These seven stand in a filter and in \code{\link[=calc]{calc()}}, and a rule of a type refuses them.
+
+\code{date(x)} and \code{hour(x)} give the date and the hour, 0 to 23, of a date-time as the clocks of
+its time zone read it, and of a civil date-time as it is written. A column whose time zone is
+unset is refused: \code{hour(with_time_zone(x, "Europe/Oslo"))} states the zone, and
+\code{with_time_zone(x, time_zone)} keeps the instants. \code{date("2026-01-31")} is that date. In a rule
+of a type, the type of the column states the zone.
+
 \code{paste0()}, or \code{concat()}, joins strings, numbers, and dates, without anything between them.
 
 Rules follow the strict semantics of R8's rule language, which is the

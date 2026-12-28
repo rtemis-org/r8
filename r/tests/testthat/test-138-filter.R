@@ -197,6 +197,42 @@ test_that("parse_date() reads the dates of a text and of a factor column", {
   )
 })
 
+test_that("date() and hour() read the clocks of the zone of a column", {
+  at <- as.POSIXct("2026-03-28 22:30:00", tz = "UTC") + 3600 * 0:4
+  attr(at, "tzone") <- "Europe/Oslo"
+  x <- Raven(oslo = at, unset = as.POSIXct(as.numeric(at), tz = ""))
+  z <- r8set(
+    x,
+    calcs(
+      day = date(oslo),
+      hour = hour(oslo),
+      tokyo = with_time_zone(unset, "Asia/Tokyo"),
+      tokyo_hour = hour(with_time_zone(unset, time_zone = "Asia/Tokyo"))
+    ),
+    verbosity = 0L
+  )
+  clock <- as.POSIXlt(at)
+  expect_equal(as.Date(z$day), as.Date(format(at, "%Y-%m-%d")))
+  expect_identical(as.integer(z$hour), clock$hour)
+  expect_identical(attr(z$tokyo, "tzone"), "Asia/Tokyo")
+  expect_equal(as.numeric(z$tokyo), as.numeric(at))
+  expect_identical(
+    as.integer(z$tokyo_hour),
+    as.POSIXlt(at, tz = "Asia/Tokyo")$hour
+  )
+  y <- r8filter(x, rule(hour(oslo) >= 23), verbosity = 0L)
+  expect_identical(nrow(y), 1L)
+  e <- expect_error(
+    r8set(x, calcs(h = hour(unset))),
+    class = "r8_error_expression_problems"
+  )
+  expect_match(
+    conditionMessage(e),
+    'as in `hour(with_time_zone(unset, "Europe/Oslo"))`',
+    fixed = TRUE
+  )
+})
+
 test_that("parse_logical() reads the logicals of a text and of a factor column", {
   x <- Raven(
     a = c("TRUE", NA, " false "),

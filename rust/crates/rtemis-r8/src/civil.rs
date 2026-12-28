@@ -144,21 +144,29 @@ impl Zone {
 
     /// The civil date-time at which the instant `micros` reads in the zone.
     pub fn civil(&self, micros: i64) -> Result<i64, Refusal> {
-        let secs = micros.div_euclid(1_000_000);
-        let at = jiff::Timestamp::from_second(secs).map_err(|_| Refusal::OutOfRange)?;
-        let offset = i64::from(self.tz.to_offset(at).seconds());
-        let out = micros + offset * 1_000_000;
-        if out.abs() > POSIXCT_MICROS {
-            return Err(Refusal::OutOfRange);
-        }
-        Ok(out)
+        let reading = self.clock(micros);
+        let reading = reading.filter(|out| out.abs() <= POSIXCT_MICROS);
+        reading.ok_or(Refusal::OutOfRange)
+    }
+
+    /// What a clock of the zone reads at the instant `micros`, in microseconds from the
+    /// reading 1970-01-01T00:00:00: [`Zone::civil()`], also past the range of a civil
+    /// date-time. Every instant of the type has one.
+    pub(crate) fn clock(&self, micros: i64) -> Option<i64> {
+        let at = jiff::Timestamp::from_second(micros.div_euclid(1_000_000)).ok()?;
+        Some(micros + i64::from(self.tz.to_offset(at).seconds()) * 1_000_000)
     }
 
     /// `() -> function`: [`Zone::civil()`] for many instants, `None` where it refuses one.
-    /// The offset of a span between two changes of the zone is looked up once, since the
+    pub(crate) fn readings(self) -> impl Fn(i64) -> Option<i64> {
+        let clock = self.clocks();
+        move |micros| clock(micros).filter(|out| out.abs() <= POSIXCT_MICROS)
+    }
+
+    /// `() -> function`: [`Zone::clock()`] for many instants. The offset of a span between two changes of the zone is looked up once, since the
     /// rule that follows the last change of the database costs more than the rest of a
     /// cell's work.
-    pub(crate) fn readings(self) -> impl Fn(i64) -> Option<i64> {
+    pub(crate) fn clocks(self) -> impl Fn(i64) -> Option<i64> {
         // The spans found, in ascending order, each with its first second, the second after
         // its last one, and its offset; and the one that holds the latest instant.
         let spans: RefCell<Vec<[i64; 3]>> = RefCell::default();
@@ -177,8 +185,7 @@ impl Zone {
                 }
                 latest.set(span);
             }
-            let out = micros + span[2] * 1_000_000;
-            (out.abs() <= POSIXCT_MICROS).then_some(out)
+            Some(micros + span[2] * 1_000_000)
         }
     }
 

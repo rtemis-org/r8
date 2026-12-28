@@ -652,6 +652,7 @@ operator_tags! {
     86 ExtractMatch, 87 ExtractPart, 88 ParseDouble, 89 ParseDate,
     90 Cor, 91 Rank, 92 Map, 93 Filter, 94 RowNumber, 95 Range,
     96 ParseLogical, 97 ParseInstant, 98 ParseCivilDatetime,
+    99 WithTimeZone, 100 Date, 101 Hour,
 }
 
 /// A literal of the IR ([`crate::ir::Literal`]), each arm at its own tag: 0
