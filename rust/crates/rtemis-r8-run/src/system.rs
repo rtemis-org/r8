@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 
 use rtemis_r8::progress;
 
-use crate::run::{Ended, Exit, Outcome, Pipeline, SIGPIPE, StartError};
-use crate::signals::Hold;
+use crate::run::{Ended, Exit, Outcome, Pipeline, SIGPIPE, StartError, Stop};
+use crate::signals::SignalHold;
 
 /// The longest time between two looks at the programs.
 const LOOK: Duration = Duration::from_millis(20);
@@ -45,12 +45,14 @@ enum State {
 }
 
 /// The programs of a step, which end with this value.
-struct Programs {
+struct Programs<'a> {
     programs: Vec<Running>,
+    /// What the caller asks.
+    stop: &'a Stop,
     grace: Duration,
 }
 
-impl Drop for Programs {
+impl Drop for Programs<'_> {
     /// Ends the programs where the run does not go on: a start failed, or the hook of the
     /// host unwinds.
     fn drop(&mut self) {
@@ -65,15 +67,16 @@ impl Drop for Programs {
 
 pub(crate) fn run(
     pipeline: &Pipeline,
+    stop: &Stop,
     wait_limit: Duration,
     grace: Duration,
 ) -> Result<Outcome, StartError> {
     // The memory that a process inherits at its start counts as its own on Linux.
     let own_peak = peak_of_this_process();
     // Dropped after the programs, which have ended when the signal takes its effect.
-    let signals = Hold::new();
+    let signals = SignalHold::new();
     let started = Instant::now();
-    let mut running = start(pipeline, grace)?;
+    let mut running = start(pipeline, stop, grace)?;
     loop {
         let look = Instant::now();
         if !running.look() {
@@ -81,7 +84,8 @@ pub(crate) fn run(
         }
         // A look can read every process of the machine, so it takes a tenth of the time.
         let cost = look.elapsed() * 10;
-        if running.has_failed() || running.has_left(wait_limit) || signals.has_arrived() {
+        let is_asked = stop.is_asked() || signals.has_arrived();
+        if running.has_failed() || running.has_left(wait_limit) || is_asked {
             running.stop();
             break;
         }
@@ -116,7 +120,11 @@ pub(crate) fn run(
     Ok(Outcome { programs, elapsed })
 }
 
-fn start(pipeline: &Pipeline, grace: Duration) -> Result<Programs, StartError> {
+fn start<'a>(
+    pipeline: &Pipeline,
+    stop: &'a Stop,
+    grace: Duration,
+) -> Result<Programs<'a>, StartError> {
     let new = |path: &Path| opened(path, File::create_new(path));
     let mut input = match &pipeline.input {
         Some(path) => Stdio::from(opened(path, File::open(path))?),
@@ -127,6 +135,7 @@ fn start(pipeline: &Pipeline, grace: Duration) -> Result<Programs, StartError> {
     let errors = errors.collect::<Result<Vec<_>, _>>()?;
     let mut started = Programs {
         programs: Vec::new(),
+        stop,
         grace,
     };
     let last = pipeline.programs.len() - 1;
@@ -144,12 +153,21 @@ fn start(pipeline: &Pipeline, grace: Duration) -> Result<Programs, StartError> {
                 Some(file) => Stdio::from(file),
                 None => Stdio::piped(),
             });
+        // A program inherits the signals that the thread which starts it blocks, and one that
+        // blocks SIGTERM could not be asked to end. Signals that this process ignores stay
+        // ignored, but for SIGPIPE, which `Command` gives its usual effect.
+        //
         // SAFETY: the closure runs in the new process before the program, where it may call
-        // functions that are safe in a signal's handler alone, as `setsid` is.
+        // functions that are safe in a signal's handler alone, as these three are.
         unsafe {
-            command.pre_exec(|| match libc::setsid() {
-                -1 => Err(io::Error::last_os_error()),
-                _ => Ok(()),
+            command.pre_exec(|| {
+                let mut none = MaybeUninit::<libc::sigset_t>::zeroed();
+                libc::sigemptyset(none.as_mut_ptr());
+                let set = libc::sigprocmask(libc::SIG_SETMASK, none.as_ptr(), std::ptr::null_mut());
+                match set != 0 || libc::setsid() == -1 {
+                    true => Err(io::Error::last_os_error()),
+                    false => Ok(()),
+                }
             });
         }
         let spawned = command.spawn();
@@ -179,7 +197,7 @@ fn opened(path: &Path, file: io::Result<File>) -> Result<File, StartError> {
     })
 }
 
-impl Programs {
+impl Programs<'_> {
     /// Notes which programs have ended, and gives whether a process still runs.
     fn look(&mut self) -> bool {
         let mut runs = false;
@@ -246,7 +264,7 @@ impl Programs {
             signal(&p.child, libc::SIGTERM);
         }
         let asked = Instant::now();
-        while self.look() && asked.elapsed() < self.grace {
+        while self.look() && asked.elapsed() < self.grace && !self.stop.is_killed() {
             std::thread::sleep(LOOK);
         }
         for p in &self.programs {
@@ -413,7 +431,7 @@ mod tests {
             output: folder.join("output"),
         };
         let grace = Duration::from_millis(300);
-        let o = run(&pipeline, grace, grace).expect("a start");
+        let o = run(&pipeline, &Stop::default(), grace, grace).expect("a start");
         assert_eq!(o.programs[0].exit, Exit::Stopped);
         assert_eq!(o.failed(), Some(1));
         assert!(o.elapsed >= grace && o.elapsed < Duration::from_secs(10));
@@ -424,7 +442,7 @@ mod tests {
             output: folder.join("left"),
             ..pipeline
         };
-        let o = run(&pipeline, grace, grace).expect("a start");
+        let o = run(&pipeline, &Stop::default(), grace, grace).expect("a start");
         assert_eq!((o.programs[0].exit, o.failed()), (Exit::Code(0), Some(0)));
         assert!(o.programs[0].waited >= grace);
         let left: Vec<bool> = o.programs.iter().map(|p| p.left_processes).collect();

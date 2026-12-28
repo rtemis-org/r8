@@ -16,10 +16,14 @@ mod folder;
 mod run;
 #[cfg(unix)]
 mod signals;
+#[cfg(not(unix))]
+#[path = "signals_none.rs"]
+mod signals;
 #[cfg(unix)]
 mod system;
 
 pub use environment::{Environment, UnsetVariable, is_library_path};
 pub use find::{NotFound, find};
 pub use folder::{RunFolder, StepFolder};
-pub use run::{Ended, Exit, GRACE, Outcome, Pipeline, Program, StartError, WAIT, run};
+pub use run::{Ended, Exit, GRACE, Outcome, Pipeline, Program, StartError, Stop, WAIT, run};
+pub use signals::SignalHold;
