@@ -6,11 +6,14 @@ use std::sync::{Arc, LazyLock, PoisonError};
 use std::time::Instant;
 
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
+use rtemis_r8::ir::Logic;
 use rtemis_r8::ir::build::{self, BuildError};
 use rtemis_r8::ir::{CharacterType, FieldType, Literal, Param, ParamDef};
 use rtemis_r8::progress::ReadLine;
 use rtemis_r8_io::records::FileState;
-use rtemis_r8_io::{read_directory, read_file, read_size};
+use rtemis_r8_io::{
+    CopyRefusal, CopyStep, read_directory, read_file, read_size, write_directory, write_file,
+};
 use rtemis_r8_lang::SourceSpan;
 
 use crate::call::{Arguments, parameter};
@@ -64,11 +67,18 @@ pub(crate) struct ShownLine<'r> {
     pub line: ReadLine<'r>,
 }
 
-impl ShownLine<'_> {
+impl<'r> ShownLine<'r> {
     /// Counts `bytes` more, read by the time `now`, and shows a line where one is due.
     pub fn add(&mut self, bytes: u64, now: Instant) {
         if let Some(line) = self.line.add(bytes, now) {
             self.sink.progress(&line);
+        }
+    }
+
+    /// Takes the line away, and goes on with `line`.
+    fn renew(&mut self, line: ReadLine<'r>) {
+        if std::mem::replace(&mut self.line, line).is_shown() {
+            self.sink.progress("");
         }
     }
 }
@@ -133,6 +143,64 @@ impl Session {
         }
         let (x, messages) = read_file(path, folder, endings, &mut **hashes, report)?;
         Ok((Value::File(Arc::new(x)), messages))
+    }
+}
+
+impl Session {
+    /// `(value, arguments) -> (path, messages)`: writes the file or the directory `x` to the
+    /// path of the call, and gives that path as the call writes it, as every write does.
+    pub(crate) fn write_value(
+        &self,
+        x: &Value,
+        a: &Arguments,
+        run: &mut Run<'_>,
+    ) -> Result<(Value, Vec<Diagnostic>), Refusal> {
+        let written = a.string("file").expect("checked");
+        let (place, is_told) = (expanded(written), a.integer("verbosity") != Some(0));
+        let target = Path::new(&*place);
+        let mut hashes = (self.hashes.lock()).unwrap_or_else(PoisonError::into_inner);
+        let (source, size) = match x {
+            Value::File(x) => {
+                let beside = x.secondary_files().iter().map(|(_, f)| f.size);
+                let size = x.contents().size + beside.sum::<u64>();
+                (&*x.contents().basename, size)
+            }
+            Value::Directory(x) => (x.basename(), x.files().1),
+            _ => unreachable!("checked"),
+        };
+        let at = run.at;
+        let mut line = ShownLine {
+            sink: &mut *run.sink,
+            line: ReadLine::new(source, Some(size), Instant::now()),
+        };
+        let told = &mut |step| match step {
+            CopyStep::Checked(n) | CopyStep::Copied(n) => line.add(n, Instant::now()),
+            CopyStep::Unshared(size, message) => {
+                line.renew(ReadLine::of_copy(written, size, Instant::now()));
+                if let Some(message) = message.filter(|_| is_told) {
+                    line.sink.message(&message, at);
+                }
+            }
+        };
+        let made = match x {
+            Value::File(x) => {
+                let overwrite = a.flag("overwrite");
+                write_file(x, target, written, overwrite, &mut **hashes, told)
+            }
+            Value::Directory(x) => write_directory(x, target, written, &mut **hashes, told),
+            _ => unreachable!("checked"),
+        };
+        made.map_err(|why| {
+            let (error, argument) = match &why {
+                CopyRefusal::Source(state) => (Diagnostic::condition(state, SYNTAX), "x"),
+                CopyRefusal::Target(state) => (Diagnostic::condition(state, SYNTAX), "file"),
+            };
+            Refusal::Record {
+                error: Box::new(error),
+                at: a.place(argument).unwrap_or(a.at),
+            }
+        })?;
+        Ok((Value::Constant(Logic::String(written.into())), Vec::new()))
     }
 }
 

@@ -48,8 +48,9 @@ pub use csv::{Cell, Csv, Malformed, MalformedKind, Options};
 pub use decode::{Encoding, NotText, decode};
 pub use factors::{FactorNote, StatedLevels, factor_records, factor_sentences};
 pub use file::{
-    KeptContents, KeptHashes, SessionHashes, check_directory, check_file, file_facts, no_path,
-    read_directory, read_file, read_size, settles_in,
+    CopyRefusal, CopyStep, KeptContents, KeptHashes, SessionHashes, check_directory, check_file,
+    file_facts, no_path, read_directory, read_file, read_size, settles_in, write_directory,
+    write_file,
 };
 pub use first_lines::{StatedForm, TextForm, text_form};
 pub use header::Header;

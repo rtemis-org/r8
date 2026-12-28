@@ -787,6 +787,16 @@ impl Session {
         if drawn.is_some() {
             return Err(refuse::no_page(arguments.place("x").unwrap_or(c.span())));
         }
+        if let Some(Given::Value(x @ (Value::File(_) | Value::Directory(_)))) = arguments.get("x")
+            && c.name().name() == "write"
+        {
+            if self.follows {
+                return Ok((Value::Unknown, Vec::new()));
+            }
+            let made = self.write_value(x, &arguments, run)?;
+            run.files.extend(file_use(&arguments, "file", true));
+            return Ok(made);
+        }
         for (name, given, at) in &arguments.given {
             if let Given::Value(v) = given
                 && drawn.is_none()

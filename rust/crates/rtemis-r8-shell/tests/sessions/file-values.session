@@ -124,3 +124,43 @@ r8> File("s1.csv")
 file s1.csv (241 B)
 r8> s1
 file s1.csv (35 B)
+r8> genome |> write("new.fa")
+"new.fa"
+r8> File("new.fa", secondary_files = ".fai")
+file new.fa (11 B, with .fai)
+r8> genome |> write("new.fa")
+`new.fa` and `new.fa.fai` exist, and a write without `overwrite` leaves them as they are. [file_exists]
+    genome |> write("new.fa")
+                    ^^^^^^^^
+  Suggestion: repeat the call with `overwrite = true` to replace the files
+r8> genome |> write("new.fa", overwrite = true)
+"new.fa"
+r8> genome |> write("genome.fa", overwrite = true)
+`genome.fa` is not written: it is a file that the call copies; write the copy under another name. [file_not_written]
+    genome |> write("genome.fa", overwrite = true)
+                    ^^^^^^^^^^^
+r8> genome |> write("runs")
+`runs` is not written: the path names a directory; give the path of the new file, such as `runs/genome.fa`. [file_not_written]
+    genome |> write("runs")
+                    ^^^^^^
+r8> genome |> write("none/new.fa")
+`none/new.fa` is not written: No such file or directory (os error 2). [file_not_written]
+    genome |> write("none/new.fa")
+                    ^^^^^^^^^^^^^
+r8> runs |> write("copies/")
+"copies/"
+r8> Directory("copies")
+directory copies (2 files, 27 B)
+r8> runs |> write("copies", overwrite = true)
+`copies` exists, and a directory was not written in its place. [file_exists]
+    runs |> write("copies", overwrite = true)
+                  ^^^^^^^^
+  Suggestion: write the directory under a new name; `overwrite = true` does not replace a directory either, since that would delete every file that you added to it
+r8> runs |> write("runs/s2")
+`runs/s2` is not written: it is inside the directory that the call copies; write the copy outside it. [file_not_written]
+    runs |> write("runs/s2")
+                  ^^^^^^^^^
+r8> runs |> write("runs", overwrite = true)
+`runs` is not written: it is the directory that the call copies; write the copy under another name. [file_not_written]
+    runs |> write("runs", overwrite = true)
+                  ^^^^^^

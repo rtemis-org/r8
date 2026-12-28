@@ -175,13 +175,15 @@ pub(crate) fn format_of_name(name: &str) -> Option<String> {
     let (stem, last) = name.rsplit_once('.').filter(|(stem, _)| !stem.is_empty())?;
     let inner = (stem.rsplit_once('.')).filter(|(s, _)| !s.is_empty() && last.ends_with("gz"));
     let two = inner.map(|(_, inner)| known_format(&format!("{inner}.{last}")));
-    let is_known = |two: &String| {
-        two.strip_suffix(".gz").is_some_and(|inner| {
-            COMPRESSED.contains(&inner) || ALIASES.iter().any(|(_, known)| *known == inner)
-        })
-    };
+    let is_known = |two: &String| two.ends_with(".gz") && is_known_text(two);
     let format = two.filter(is_known).unwrap_or_else(|| known_format(last));
     is_format(&format).then_some(format)
+}
+
+/// Whether r8 knows `format`, or the format that `format` compresses, by a name of its own.
+pub(crate) fn is_known_text(format: &str) -> bool {
+    let inner = format.strip_suffix(".gz").unwrap_or(format);
+    COMPRESSED.contains(&inner) || ALIASES.iter().any(|(_, known)| *known == inner)
 }
 
 /// `(name, ending) -> name`: the name of the secondary file `ending` of the

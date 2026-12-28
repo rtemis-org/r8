@@ -20,6 +20,10 @@ use rtemis_r8::value::{
 use crate::load::unread_text;
 use crate::records::FileState;
 
+mod copy;
+
+pub use copy::{CopyRefusal, CopyStep, write_directory, write_file};
+
 /// The bytes that are read at a time.
 const PART: usize = 1 << 20;
 

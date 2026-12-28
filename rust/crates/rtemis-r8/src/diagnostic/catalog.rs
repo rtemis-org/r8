@@ -825,6 +825,7 @@ pub static ENTRIES: &[Entry] = &[
     record("updated", OtherDeclaration, Severity::Info),
     record("file_read", Progress, Severity::Info),
     record("file_written", Progress, Severity::Info),
+    record("file_copied", Progress, Severity::Info),
     record("types_inferred", Progress, Severity::Info),
     record("texts_missing", Progress, Severity::Info),
     record("rows_read", Progress, Severity::Info),

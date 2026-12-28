@@ -239,15 +239,26 @@ pub fn clock(seconds: f64) -> String {
 /// The time left assumes that the rest is read at the same rate. Without `size`, the number
 /// of the bytes to read, the line states the elapsed time alone.
 pub fn read_text(path: &str, read: u64, size: Option<u64>, seconds: f64) -> String {
+    transfer_text("Reading", path, read, size, seconds)
+}
+
+/// [`read_text()`] of the copy of the contents of `path`:
+///
+/// ``Copying `s1.bam`: 1.20 GiB of 4.80 GiB (0:12 elapsed, 0:36 left)``
+pub fn copy_text(path: &str, copied: u64, size: u64, seconds: f64) -> String {
+    transfer_text("Copying", path, copied, Some(size), seconds)
+}
+
+fn transfer_text(does: &str, path: &str, read: u64, size: Option<u64>, seconds: f64) -> String {
     let path = crate::text::escape_controls(path);
     let (elapsed, done) = (clock(seconds), crate::text::format_size(read));
     match size.filter(|size| (1..=*size).contains(&read)) {
         Some(size) => {
             let left = clock(seconds * (size - read) as f64 / read as f64);
             let size = crate::text::format_size(size);
-            format!("Reading `{path}`: {done} of {size} ({elapsed} elapsed, {left} left)")
+            format!("{does} `{path}`: {done} of {size} ({elapsed} elapsed, {left} left)")
         }
-        None => format!("Reading `{path}`: {done} ({elapsed} elapsed)"),
+        None => format!("{does} `{path}`: {done} ({elapsed} elapsed)"),
     }
 }
 
@@ -264,11 +275,14 @@ pub fn run_files_text(workflow: &str, read: u64, seconds: f64) -> String {
 enum Read<'p> {
     /// A file or a directory, by its path, and its size where it is known.
     Path(&'p str, Option<u64>),
+    /// The copy of a file or a directory, by its path and its size.
+    Copy(&'p str, u64),
     /// The files that a run of this workflow needs.
     Run(&'p str),
 }
 
-/// The line of a read of the contents of a file, of a directory, or of the files of a run,
+/// The line of a read of the contents of a file, of a directory, or of the files of a run, or
+/// of a copy,
 /// which a host shows for a long read alone.
 pub struct ReadLine<'p> {
     of: Read<'p>,
@@ -297,6 +311,12 @@ impl<'p> ReadLine<'p> {
         ReadLine::of(Read::Run(workflow), start)
     }
 
+    /// `(path, size, start) -> line`: the line of the copy of `path`, of `size` bytes, which
+    /// begins at `start`.
+    pub fn of_copy(path: &'p str, size: u64, start: Instant) -> ReadLine<'p> {
+        ReadLine::of(Read::Copy(path, size), start)
+    }
+
     fn of(of: Read<'p>, start: Instant) -> ReadLine<'p> {
         ReadLine {
             of,
@@ -320,6 +340,7 @@ impl<'p> ReadLine<'p> {
             let seconds = time.as_secs_f64();
             match self.of {
                 Read::Path(path, size) => read_text(path, self.read, size, seconds),
+                Read::Copy(path, size) => copy_text(path, self.read, size, seconds),
                 Read::Run(workflow) => run_files_text(workflow, self.read, seconds),
             }
         })
@@ -562,6 +583,9 @@ mod tests {
         assert_eq!(
             read_text("s1.bam", 25 * mib, Some(100 * mib), 12.0),
             "Reading `s1.bam`: 25.0 MiB of 100 MiB (0:12 elapsed, 0:36 left)"
+        );
+        assert!(
+            super::copy_text("s1.bam", mib, mib, 1.0).starts_with("Copying `s1.bam`: 1.00 MiB of")
         );
         // Without a size, before the first byte, and in a file that grew after its size was read.
         for (read, size) in [(25, None), (0, Some(100)), (101, Some(100))] {

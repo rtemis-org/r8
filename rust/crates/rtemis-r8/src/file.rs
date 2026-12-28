@@ -314,6 +314,64 @@ impl Drop for Replacement {
     }
 }
 
+/// `(from, new) -> ()`: gives the file `new`, which exists, the contents of `from` without a
+/// copy: the two share their blocks on the drive until one of them changes. `new` keeps its
+/// permissions, and its time of change is that of this call.
+///
+/// APFS shares on macOS, and Btrfs and XFS on Linux. The error is that of a drive that does
+/// not, of two drives, of another system, and of a build without the feature `resources`;
+/// `new` is then as it was.
+pub fn share(from: &Path, new: &Path) -> io::Result<()> {
+    #[cfg(all(feature = "resources", target_os = "macos"))]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let text = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes());
+        // The call makes its target, so a file beside `new` takes the contents first.
+        let mut beside = new.as_os_str().to_owned();
+        beside.push(".shared");
+        let beside = PathBuf::from(beside);
+        let (source, to) = (text(from)?, text(&beside)?);
+        // SAFETY: both are strings that end in a null byte, and live during the call.
+        if unsafe { libc::clonefile(source.as_ptr(), to.as_ptr(), 0) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let placed = fs::metadata(new).and_then(|own| {
+            fs::set_permissions(&beside, own.permissions())?;
+            let file = OpenOptions::new().write(true).open(&beside)?;
+            file.set_modified(std::time::SystemTime::now())?;
+            fs::rename(&beside, new)
+        });
+        if placed.is_err() {
+            let _ = fs::remove_file(&beside);
+        }
+        placed
+    }
+    #[cfg(all(feature = "resources", target_os = "linux"))]
+    {
+        use std::os::fd::AsRawFd;
+        let (source, to) = (File::open(from)?, OpenOptions::new().write(true).open(new)?);
+        // SAFETY: both descriptors are open during the call, which reads no memory.
+        match unsafe { libc::ioctl(to.as_raw_fd(), libc::FICLONE, source.as_raw_fd()) } {
+            0 => Ok(()),
+            _ => Err(io::Error::last_os_error()),
+        }
+    }
+    #[cfg(not(all(feature = "resources", any(target_os = "macos", target_os = "linux"))))]
+    {
+        let _ = (from, new);
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
+/// The message of the copy `path`, as the host names it, that takes `size` bytes of its own.
+pub fn copy_message(path: &str, size: u64) -> Diagnostic {
+    let size = crate::text::format_size(size);
+    let text = format!(
+        "`{path}` takes {size} of the drive, since its contents cannot be shared with the original."
+    );
+    Progress::FileCopied.record(text, None)
+}
+
 /// Puts the file `new`, written and closed, in place of `target`, and gives
 /// its size in bytes: with `overwrite`, by a rename, which replaces a file at
 /// `target`, after `new`'s data is forced to the drive (`flush()`), and
@@ -529,6 +587,22 @@ pub enum NotWritten {
         /// The files.
         files: Vec<String>,
     },
+    /// A directory that takes the place of no file and of no directory (`file_exists`). A
+    /// write never replaces it, since that would delete what the user added.
+    DirectoryExists {
+        /// What stands there.
+        directory: String,
+    },
+    /// A file whose name states a format that its contents are not in
+    /// (`file_not_written`).
+    Named {
+        /// The file.
+        file: String,
+        /// The format of the name.
+        named: String,
+        /// The name of the format of the contents.
+        found: String,
+    },
     /// A file that is not written, and why (`file_not_written`).
     Failed {
         /// The file.
@@ -604,8 +678,8 @@ pub fn overwrite_suggestion(n: usize, s: &dyn Syntax) -> Suggestion {
 impl Condition for NotWritten {
     fn code(&self) -> String {
         match self {
-            NotWritten::Exists { .. } => "file_exists",
-            NotWritten::Failed { .. } => "file_not_written",
+            NotWritten::Exists { .. } | NotWritten::DirectoryExists { .. } => "file_exists",
+            NotWritten::Named { .. } | NotWritten::Failed { .. } => "file_not_written",
         }
         .to_string()
     }
@@ -620,12 +694,32 @@ impl Condition for NotWritten {
             NotWritten::Exists { files } => {
                 exists_headline(&files.iter().map(|f| format!("`{f}`")).collect::<Vec<_>>())
             }
+            NotWritten::DirectoryExists { directory } => {
+                format!("`{directory}` exists, and a directory was not written in its place.")
+            }
+            NotWritten::Named { file, named, found } => format!(
+                "`{file}` is not written: its name ends in the format `{named}`, and its contents are in the format `{found}`."
+            ),
             NotWritten::Failed { file, why } => format!("`{file}` is not written: {why}."),
         }
     }
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
         match self {
             NotWritten::Exists { files } => vec![overwrite_suggestion(files.len(), s)],
+            NotWritten::DirectoryExists { .. } => vec![Suggestion::words(format!(
+                "write the directory under a new name; `{}` does not replace a directory either, since that would delete every file that you added to it",
+                s.argument(
+                    "overwrite",
+                    &crate::diagnostic::call::CallExpr::Logical(true)
+                )
+            ))],
+            NotWritten::Named { file, found, .. } => {
+                let name = Path::new(file).with_extension(found);
+                vec![Suggestion::words(format!(
+                    "give the file a name that ends in its format, such as {}",
+                    s.string(&name.to_string_lossy())
+                ))]
+            }
             NotWritten::Failed { .. } => Vec::new(),
         }
     }

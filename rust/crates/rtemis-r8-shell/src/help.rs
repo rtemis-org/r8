@@ -96,7 +96,7 @@ const HELP: [About; 33] = [
     ),
     about(
         "write",
-        "writes a table with its types to an R8 data file (.r8d)",
+        "writes a table (.r8d), a chart (.html), a file, or a directory",
         [
             "write(labs, \"labs.r8d\")",
             "labs |> write(\"labs.r8d\", overwrite = true)",
@@ -104,8 +104,11 @@ const HELP: [About; 33] = [
         "The path of the file, as a string.",
     )
     .more(
-        "A chart takes a page (.html), which any browser draws. The page holds the values of the chart, and so gives them to whoever has the file:",
-        &["labs |> draw_scatter(age, crp) |> write(\"crp.html\")"],
+        "A chart takes a page (.html), which any browser draws. The page holds the values of the chart, and so gives them to whoever has the file. A file takes any path, with its secondary files beside it, and a directory takes a new one. The drive shares their contents with the originals where it can, so that a copy takes no space:",
+        &[
+            "labs |> draw_scatter(age, crp) |> write(\"crp.html\")",
+            "File(\"genome.fa\", secondary_files = \".fai\") |> write(\"copy.fa\")",
+        ],
     ),
     about(
         "read",
@@ -1029,7 +1032,7 @@ pub(crate) fn argument_help(function: &str, p: &ParamDef, is_by_name_alone: bool
             "`true`, `false`, or the path of a file, in double quotes".to_string()
         }
         (Takes::Table, _) if function == "write" => {
-            "a table or a chart, which `|>` can give".to_string()
+            "a table, a chart, a file, or a directory, which `|>` can give".to_string()
         }
         (Takes::Table, _) if matches!(p.name(), "x" | DATA) => "a table, which `|>` can give".to_string(),
         (Takes::Table, _) => "a table".to_string(),
