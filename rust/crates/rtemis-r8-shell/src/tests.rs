@@ -312,6 +312,8 @@ fn each_session_prints_what_its_file_holds() {
     let update = std::env::var_os("R8_UPDATE_SESSIONS").is_some();
     let (mut files, mut followed) = (0, (0, 0));
     let place = std::env::temp_dir().join(format!("r8-sessions-{}", std::process::id()));
+    // A run that failed leaves its folder, and a later process can have its number.
+    let _ = std::fs::remove_dir_all(&place);
     std::fs::create_dir_all(&place).expect("a directory");
     for entry in std::fs::read_dir(directory.join("files")).expect("the files") {
         let file = entry.expect("an entry");

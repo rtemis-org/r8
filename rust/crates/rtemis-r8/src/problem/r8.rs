@@ -134,8 +134,8 @@ impl Syntax for R8Syntax {
     }
     fn vector_of(&self, items: &str) -> String {
         match items {
-            "character" => "list of strings".to_string(),
-            items => format!("list of {items}"),
+            "character" => "array of strings".to_string(),
+            items => format!("array of {items}"),
         }
     }
     fn missing_value(&self) -> &'static str {

@@ -3,11 +3,11 @@
 
 use rtemis_r8::diagnostic::call::{CallExpr, source};
 use rtemis_r8::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
-use rtemis_r8::ir::{Logic, Operator};
+use rtemis_r8::ir::{FieldType, Logic, Operator};
 use rtemis_r8::name::nearest;
 use rtemis_r8::rules::fault::{self, code, phrase_of as phrase};
 use rtemis_r8::rules::text::text as rules_text;
-use rtemis_r8::rules::{Fault, ParseFault, Part, Phrase, Shape, Undefined};
+use rtemis_r8::rules::{Fault, ParseFault, Part, Phrase, Shape, Ty, Undefined};
 use rtemis_r8::table::owned::OwnedColumn;
 use rtemis_r8_lang::{Correction, SourceSpan, corrected, marked, refusal};
 
@@ -1104,10 +1104,15 @@ pub(crate) fn name_of_function(name: &str, at: SourceSpan) -> Refusal {
     hinted(refusal, "choose another name")
 }
 
-/// A value of the kind `found`, such as `a chart`, for the argument `name` of the type `ty`, in
-/// the words of the core.
-pub(crate) fn not_of_type(name: &str, at: SourceSpan, ty: &str, found: &'static str) -> Refusal {
-    let expected = phrase([Part::Words("a value of the type "), code(ty)]);
+/// A value of the kind `found`, such as `a chart`, for the argument `name` of the type `ty`,
+/// which the core describes.
+pub(crate) fn not_of_type(
+    name: &str,
+    at: SourceSpan,
+    ty: &FieldType,
+    found: &'static str,
+) -> Refusal {
+    let expected = phrase([Part::Type(Ty::of(ty, None))]);
     let refusal = must(
         ARGUMENT,
         at,
@@ -1118,8 +1123,8 @@ pub(crate) fn not_of_type(name: &str, at: SourceSpan, ty: &str, found: &'static 
     found_as(refusal, found)
 }
 
-/// The suggestion for one value given where a list is taken.
-pub(crate) const IN_BRACKETS: &str = "put the value in square brackets, which make a list of it";
+/// The suggestion for one value given where an array is taken.
+pub(crate) const IN_BRACKETS: &str = "put the value in square brackets, which make an array of it";
 
 /// The suggestion for the default of the parameter `name` whose file is not read.
 pub(crate) fn default_file(name: &str) -> Phrase {
