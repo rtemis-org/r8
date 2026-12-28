@@ -6,8 +6,8 @@ use crate::diagnostic::call::{member, typed_function, variable};
 use crate::diagnostic::messages::named_argument;
 use crate::diagnostic::relations::{Relation, Unmatched, unmatched_received};
 use crate::diagnostic::{Received, Refusal};
-use crate::ir::FieldType;
 use crate::ir::decl_error::name_sentence;
+use crate::ir::{FieldType, ProgramFault};
 use crate::name::{Name, NameError, QualifiedName, nearest, nearest_clause};
 use crate::problem::{Syntax, and_list, listed_names, or_list};
 use crate::rules::TypeLookup;
@@ -492,6 +492,8 @@ pub(crate) enum BodyFault {
     /// A type that a step names and that is not declared, by its qualified
     /// name.
     TypeUndeclared { at: Place, name: String },
+    /// A part of the programs of a step that no step can hold.
+    Program { at: Place, why: ProgramFault },
 }
 
 /// The call `f()` of the qualified name `function`, as code in `s`.
@@ -784,6 +786,7 @@ impl BodyFault {
             | B::ValReads { .. }
             | B::ConditionFailed { .. } => "workflow_constant",
             B::ParamUntyped { .. } => "workflow_param_untyped",
+            B::Program { .. } => "workflow_program",
         }
     }
 
@@ -1132,6 +1135,7 @@ impl BodyFault {
                 "the type in {} must be a declared type, not `{name}`, which is not declared; declare it before the workflow",
                 at.text(s)
             ),
+            B::Program { at, why } => why.sentence(&at.text(s), s),
         }
     }
 }

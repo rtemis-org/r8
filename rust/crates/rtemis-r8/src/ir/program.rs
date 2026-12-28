@@ -6,9 +6,14 @@
 //! text. The output of each program is the input of the next one, and is not
 //! kept.
 
+use unicode_normalization::UnicodeNormalization;
+
 use super::logic::FieldPath;
 use super::types::FieldType;
+use crate::diagnostic::call::call;
+use crate::diagnostic::messages::string_literal;
 use crate::name::Name;
+use crate::problem::Syntax;
 
 /// `program()`, and the programs that `|>` joins to it.
 #[derive(Debug, Clone, PartialEq)]
@@ -108,6 +113,56 @@ impl ProgramStep {
                 .collect(),
         }
     }
+
+    /// What the step holds that no step can, each with its place below the
+    /// step. The types of its outputs are checked with the other types.
+    pub(crate) fn faults(&self) -> Vec<(String, ProgramFault)> {
+        use ProgramFault as F;
+        let mut out = Vec::new();
+        if self.commands.is_empty() {
+            out.push(("/commands".into(), F::NoProgram));
+        }
+        for (i, c) in self.commands.iter().enumerate() {
+            c.faults(&format!("/commands/{i}"), &mut out);
+        }
+        if let ProgramResult::Several(outputs) = &self.result {
+            if outputs.is_empty() {
+                out.push(("/result/outputs".into(), F::NoResult));
+            }
+            for (i, (label, _)) in outputs.iter().enumerate() {
+                if outputs[..i].iter().any(|(l, _)| l == label) {
+                    let fault = F::LabelRepeated(label.to_string());
+                    out.push((format!("/result/outputs/{i}/label"), fault));
+                }
+            }
+        }
+        let printed = matches!(self.result, ProgramResult::Printed(_));
+        let mut names: Vec<(String, &str)> = Vec::new();
+        for (path, o) in self.outputs() {
+            let name = o.name.to_string();
+            let fits = match &o.ty {
+                FieldType::File {
+                    secondary_files, ..
+                } => !printed || secondary_files.is_empty(),
+                FieldType::Directory { .. } => !printed,
+                _ => false,
+            };
+            if !fits {
+                out.push((format!("{path}/type"), F::OutputType { printed }));
+            }
+            // One file on a drive that does not tell the case of a name.
+            let key = o.name.nfc().collect::<String>().to_lowercase();
+            if !is_file_name(&o.name) {
+                out.push((format!("{path}/name"), F::OutputName(name)));
+            } else if let Some((_, first)) = names.iter().find(|(k, _)| *k == key) {
+                let first = first.to_string();
+                out.push((format!("{path}/name"), F::OutputRepeated { name, first }));
+            } else {
+                names.push((key, &o.name));
+            }
+        }
+        out
+    }
 }
 
 impl Command {
@@ -116,6 +171,61 @@ impl Command {
     /// software that provides the program, and bit 1 for the number of
     /// processors.
     pub const FLAGS: u8 = 0;
+
+    fn faults(&self, path: &str, out: &mut Vec<(String, ProgramFault)>) {
+        use ProgramFault as F;
+        if !is_file_name(&self.program) {
+            let fault = F::Program(self.program.to_string());
+            out.push((format!("{path}/program"), fault));
+        }
+        let env = self.env.iter().map(|(_, a)| a);
+        for (member, args) in [
+            ("args", self.args.iter().collect::<Vec<_>>()),
+            ("env", env.collect()),
+        ] {
+            for (i, a) in args.into_iter().enumerate() {
+                if matches!(a, ProgramArgument::Text(t) if t.contains('\0')) {
+                    out.push((format!("{path}/{member}/{i}/value"), F::Nul));
+                }
+            }
+        }
+        let set: Vec<&str> = self.env.iter().map(|(n, _)| &**n).collect();
+        let passed: Vec<&str> = self.pass_env.iter().map(|n| &**n).collect();
+        for (member, names) in [("env", &set), ("pass_env", &passed)] {
+            for (i, name) in names.iter().enumerate() {
+                let given = name.to_string();
+                let fault = if !is_variable(name) {
+                    F::Variable(given)
+                } else if *name == "PATH" {
+                    F::SearchPath
+                } else if names[..i].contains(name) || (member == "pass_env" && set.contains(name))
+                {
+                    F::VariableRepeated(given)
+                } else if i > 0 && names[i - 1] > *name {
+                    F::Unordered(member)
+                } else {
+                    continue;
+                };
+                out.push((format!("{path}/{member}/{i}"), fault));
+            }
+        }
+    }
+}
+
+/// Whether `name` is the name of a file or of a program, without a folder, that
+/// a program cannot read as an option.
+fn is_file_name(name: &str) -> bool {
+    !matches!(name, "" | "." | "..")
+        && !name.starts_with('-')
+        && !name.contains(['/', '\\'])
+        && !name.contains(char::is_control)
+}
+
+/// Whether `name` is a name of an environment variable: letters of ASCII,
+/// digits, and `_`, not beginning with a digit.
+fn is_variable(name: &str) -> bool {
+    let rest = name.trim_start_matches(|c: char| c.is_ascii_alphabetic() || c == '_');
+    rest.len() < name.len() && (rest.bytes()).all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 /// `number -> text`: the argument that a program gets for the number `x`, in
@@ -136,9 +246,132 @@ pub fn number_text(x: f64) -> Option<String> {
     }
 }
 
+/// A part of a step of programs that no step can hold.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum ProgramFault {
+    /// No program.
+    NoProgram,
+    /// The name of a program that holds a folder or is no name.
+    Program(String),
+    /// An argument or a variable's value with the character NUL.
+    Nul,
+    /// A record of results without one.
+    NoResult,
+    /// Two results of one label.
+    LabelRepeated(String),
+    /// The name of a result that holds a folder or is no name.
+    OutputName(String),
+    /// Two results whose names are one on a drive that does not tell their
+    /// case.
+    OutputRepeated { name: String, first: String },
+    /// The type of a result that a program does not write, or, where `printed`
+    /// holds, that it does not print.
+    OutputType { printed: bool },
+    /// A name that no environment variable has.
+    Variable(String),
+    /// `PATH`, by which the machine finds the programs.
+    SearchPath,
+    /// A variable that a command names twice, in `env` or `pass_env`.
+    VariableRepeated(String),
+    /// The names of this member out of the order of their bytes.
+    Unordered(&'static str),
+}
+
+impl ProgramFault {
+    /// The sentence of the refusal for the step `at`, in the syntax `s`.
+    pub(crate) fn sentence(&self, at: &str, s: &dyn Syntax) -> String {
+        use ProgramFault as F;
+        let text = |t: &str| string_literal(s, t);
+        let word = |f: &str| format!("`{}`", s.call(&call(f, &[])));
+        match self {
+            F::NoProgram => format!("{at} must start at least one program"),
+            F::Program(given) => format!(
+                "the program of {at} must be a name that the terminal finds, such as {}, not {}; for a script, name the program that runs it, and give the script as a parameter of the workflow",
+                text("samtools"),
+                text(given)
+            ),
+            F::Nul => format!("a text for a program of {at} must hold no NUL character"),
+            F::NoResult => format!("{at} must name at least one result"),
+            F::LabelRepeated(label) => format!(
+                "each result of {at} must have a name of its own; {} is given twice",
+                s.name(label)
+            ),
+            F::OutputName(given) => format!(
+                "a result of {at} must be the name of a file without its folder, such as {}, not {}; for a program that writes into folders, use {}",
+                text("sorted.bam"),
+                text(given),
+                word("R8::output_directory")
+            ),
+            F::OutputRepeated { name, first } => format!(
+                "each result of {at} must be a file of its own, not {} beside {}, which some drives keep as one file",
+                text(name),
+                text(first)
+            ),
+            F::OutputType { printed: true } => format!(
+                "what a program of {at} prints must be kept in one file, without secondary files"
+            ),
+            F::OutputType { printed: false } => {
+                format!("a result of {at} must be a file or a directory")
+            }
+            F::Variable(given) => format!(
+                "an environment variable of {at} must have a name of letters, digits, and `_`, such as {}, not {}",
+                text("OMP_NUM_THREADS"),
+                text(given)
+            ),
+            F::SearchPath => format!(
+                "{at} must leave the variable `PATH` out, by which r8 finds the programs; every program gets the `PATH` of r8"
+            ),
+            F::VariableRepeated(name) => format!(
+                "`env` and `pass_env` of {at} must name each variable once; {} is given twice",
+                text(name)
+            ),
+            F::Unordered(member) => {
+                format!("`{member}` of {at} must be in the order of the bytes of its names")
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::problem::RSyntax;
+
+    fn file(name: &str) -> Output {
+        Output {
+            name: name.into(),
+            ty: FieldType::File {
+                format: None,
+                secondary_files: [].into(),
+            },
+        }
+    }
+
+    fn command() -> Command {
+        Command {
+            program: "samtools".into(),
+            args: vec![ProgramArgument::Text("sort".into())],
+            env: Vec::new(),
+            pass_env: Vec::new(),
+        }
+    }
+
+    fn step(commands: Vec<Command>, result: ProgramResult) -> ProgramStep {
+        ProgramStep {
+            stdin: None,
+            commands,
+            result,
+        }
+    }
+
+    /// The faults of a step of `commands` with a file as its result.
+    fn of_command(c: Command) -> Vec<(String, ProgramFault)> {
+        step(vec![c], ProgramResult::Written(file("a.bam"))).faults()
+    }
+
+    fn of_result(result: ProgramResult) -> Vec<(String, ProgramFault)> {
+        step(vec![command()], result).faults()
+    }
 
     #[test]
     fn a_number_has_one_text() {
@@ -163,5 +396,103 @@ mod tests {
         }
         assert_eq!(number_text(f64::NAN), None);
         assert_eq!(number_text(f64::INFINITY), None);
+    }
+
+    #[test]
+    fn a_program_has_a_name_without_a_folder() {
+        assert_eq!(of_command(command()), vec![]);
+        for name in ["", ".", "..", "./run.sh", "/usr/bin/sort", "-x", "a\nb"] {
+            let c = Command {
+                program: name.into(),
+                ..command()
+            };
+            let want = (
+                "/commands/0/program".into(),
+                ProgramFault::Program(name.into()),
+            );
+            assert_eq!(of_command(c), vec![want]);
+        }
+        let args = vec![ProgramArgument::Text("a\0b".into())];
+        let c = Command { args, ..command() };
+        let want = ("/commands/0/args/0/value".into(), ProgramFault::Nul);
+        assert_eq!(of_command(c), vec![want]);
+        let none = step(Vec::new(), ProgramResult::Written(file("a")));
+        assert_eq!(none.faults()[0].1, ProgramFault::NoProgram);
+    }
+
+    #[test]
+    fn a_variable_is_named_once() {
+        let of = |env: &[&str], pass: &[&str]| {
+            let one = |n: &&str| (Box::from(*n), ProgramArgument::Text("1".into()));
+            let found = of_command(Command {
+                env: env.iter().map(one).collect(),
+                pass_env: pass.iter().map(|n| Box::from(*n)).collect(),
+                ..command()
+            });
+            found.into_iter().map(|(_, f)| f).collect::<Vec<_>>()
+        };
+        use ProgramFault as F;
+        assert_eq!(of(&["A", "B_2"], &["C", "_D"]), vec![]);
+        for name in ["", "2A", "A-B", "A B", "é", "A=B"] {
+            assert_eq!(of(&[name], &[]), vec![F::Variable(name.into())]);
+            assert_eq!(of(&[], &[name]), vec![F::Variable(name.into())]);
+        }
+        assert_eq!(of(&["PATH"], &[]), vec![F::SearchPath]);
+        assert_eq!(of(&["A"], &["A"]), vec![F::VariableRepeated("A".into())]);
+        assert_eq!(of(&["A", "A"], &[]), vec![F::VariableRepeated("A".into())]);
+        assert_eq!(of(&["B", "A"], &[]), vec![F::Unordered("env")]);
+    }
+
+    #[test]
+    fn a_result_is_a_file_or_a_directory_of_its_own() {
+        use ProgramFault as F;
+        use ProgramResult as P;
+        let label = |s: &str| Name::new(s).unwrap();
+        let faults = |r| of_result(r).into_iter().map(|(_, f)| f).collect::<Vec<_>>();
+        for name in ["", "..", "out/a.bam", "/a.bam", "-a.bam", "a\\b"] {
+            let want = vec![F::OutputName(name.into())];
+            assert_eq!(faults(P::Written(file(name))), want);
+        }
+        let directory = || Output {
+            name: "index".into(),
+            ty: FieldType::Directory {
+                must_contain: [].into(),
+            },
+        };
+        assert_eq!(faults(P::Written(directory())), vec![]);
+        let printed = vec![F::OutputType { printed: true }];
+        assert_eq!(faults(P::Printed(directory())), printed);
+        let text = Output {
+            ty: FieldType::Logical,
+            ..file("a")
+        };
+        let written = vec![F::OutputType { printed: false }];
+        assert_eq!(faults(P::Written(text)), written);
+
+        let two = |a: (&str, &str), b: (&str, &str)| {
+            faults(P::Several([a, b].map(|(l, n)| (label(l), file(n))).into()))
+        };
+        assert_eq!(two(("r1", "1.fq"), ("r2", "2.fq")), vec![]);
+        let repeated = vec![F::LabelRepeated("r1".into())];
+        assert_eq!(two(("r1", "1.fq"), ("r1", "2.fq")), repeated);
+        let one_file = vec![F::OutputRepeated {
+            name: "a.fq".into(),
+            first: "A.fq".into(),
+        }];
+        assert_eq!(two(("r1", "A.fq"), ("r2", "a.fq")), one_file);
+        assert_eq!(faults(P::Several(Vec::new())), vec![F::NoResult]);
+    }
+
+    #[test]
+    fn sentences() {
+        let text = |f: ProgramFault| f.sentence("step `sorted`", &RSyntax);
+        assert_eq!(
+            text(ProgramFault::OutputName("out/a.bam".into())),
+            "a result of step `sorted` must be the name of a file without its folder, such as \"sorted.bam\", not \"out/a.bam\"; for a program that writes into folders, use `output_directory()`"
+        );
+        assert_eq!(
+            text(ProgramFault::VariableRepeated("HF_TOKEN".into())),
+            "`env` and `pass_env` of step `sorted` must name each variable once; \"HF_TOKEN\" is given twice"
+        );
     }
 }

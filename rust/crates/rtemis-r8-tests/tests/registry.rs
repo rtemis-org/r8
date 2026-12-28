@@ -489,8 +489,9 @@ fn function(name: &str) -> FunctionDef {
     doc.functions.into_iter().next().unwrap()
 }
 
-/// A path of a program that nothing gives is refused at its place, and so is a
-/// field that the value does not have.
+/// The step of a program holds what each step does: the refusal of a part that
+/// no step holds, of a path that nothing gives, and of a field that a file does
+/// not have, each at its place.
 #[test]
 fn the_programs_of_a_step_are_checked() {
     let r = Registry::new();
@@ -505,6 +506,16 @@ fn the_programs_of_a_step_are_checked() {
     let x = r#"["x"]"#;
     let argument = "/steps/0/value/commands/0/args/0/value";
     for (step, code, path) in [
+        (
+            step("./run.sh", x, "a.bam"),
+            "workflow_program",
+            "/steps/0/value/commands/0/program",
+        ),
+        (
+            step("p", x, "out/a.bam"),
+            "workflow_program",
+            "/steps/0/value/result/name",
+        ),
         (step("p", r#"["b"]"#, "a.bam"), "workflow_source", argument),
         (
             step("p", r#"["x", "y"]"#, "a.bam"),

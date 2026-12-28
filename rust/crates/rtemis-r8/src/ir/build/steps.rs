@@ -434,6 +434,11 @@ impl<'a> Steps<'a> {
                 }
             }
             Action::Program(program) => {
+                for (below, why) in program.faults() {
+                    let at = self.at(i);
+                    self.faults
+                        .push(&format!("{path}{below}"), Fault::Program { at, why });
+                }
                 for (below, o) in program.outputs() {
                     self.ty(i, &o.ty, &format!("{path}{below}/type"));
                 }

@@ -73,6 +73,7 @@ pub use lower::{
     InheritedChange, check_default_cycles, check_defaults, check_extends, extend, find_parent,
 };
 pub use number::{EXACT_DOUBLE, Number};
+pub(crate) use program::ProgramFault;
 pub use program::{Command, Output, ProgramArgument, ProgramResult, ProgramStep, number_text};
 pub use references::Reference;
 pub use tags::check_tags;
