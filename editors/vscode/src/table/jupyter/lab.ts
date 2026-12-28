@@ -13,7 +13,7 @@ export type Comm = {
   close(): unknown;
 };
 
-export type Kernel = { createComm(target: string): Comm };
+export type Kernel = { name: string; createComm(target: string): Comm };
 
 type Output = { metadata: { r8?: OfTable } };
 

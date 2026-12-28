@@ -1,0 +1,11 @@
+{
+  "name": "@rtemis/r8-viewer",
+  "version": "1.0.0",
+  "jupyterlab": {
+    "extension": true,
+    "_build": {
+      "load": "static/remoteEntry.aa23723c564e8eb6.js",
+      "extension": "./extension"
+    }
+  }
+}

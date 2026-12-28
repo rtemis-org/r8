@@ -107,7 +107,24 @@ export function activate(context: vscode.ExtensionContext): void {
   help = registerHelp(context, () => running?.client, start);
   context.subscriptions.push(channel.onDidAskHelp((html) => void help?.show(html)));
   // VS Code fills the extension's views once this function has returned.
-  void start();
+  if (isForNotebook()) {
+    const first = vscode.workspace.onDidOpenTextDocument(({ languageId }) => {
+      if (languageId === LANGUAGE) {
+        first.dispose();
+        void start();
+      }
+    });
+    context.subscriptions.push(first);
+  } else {
+    void start();
+  }
+}
+
+/** Whether a notebook without a cell of r8, such as one of Python, started the extension. Its
+ * tables open in tabs without the program r8, which the user may lack. */
+function isForNotebook(): boolean {
+  const { notebookDocuments, textDocuments } = vscode.workspace;
+  return notebookDocuments.length > 0 && !textDocuments.some((d) => d.languageId === LANGUAGE);
 }
 
 export async function deactivate(): Promise<void> {

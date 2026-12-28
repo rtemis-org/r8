@@ -64,6 +64,7 @@ mod view;
 mod words;
 mod workflow;
 
+pub use rtemis_r8::message::call_fault_text;
 pub use workflow::DeclaredWorkflow;
 
 #[cfg(feature = "program")]
@@ -79,8 +80,7 @@ pub use highlight::{Highlight, highlight_tokens};
 pub use known::{FileColumns, FileRead, KnownFiles, files_beside};
 pub use log::{Entry, Log};
 pub use output::{
-    ChangeAnswer, Output, Sink, Transcript, call_fault_text, fault_text, message_text,
-    restarted_text, stopped_text,
+    ChangeAnswer, Output, Sink, Transcript, fault_text, message_text, restarted_text, stopped_text,
 };
 #[cfg(feature = "program")]
 pub use page::{chart_element, chart_page};

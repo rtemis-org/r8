@@ -12,7 +12,7 @@ from collections.abc import Buffer, Callable, Mapping, Sequence
 from string.templatelib import Template
 from typing import Any, Literal, Self, cast, dataclass_transform
 
-from rtemis.r8 import _core, _struct, _types
+from rtemis.r8 import _core, _struct, _types, _viewer
 from rtemis.r8._core import Rule
 
 type How = Literal["left", "inner", "right", "full", "semi", "anti"]
@@ -638,6 +638,20 @@ class Table(_core.TableValue, metaclass=TableMeta):
             n_threads=n_threads,
             verbosity=verbosity,
         )
+
+    @refusing
+    def view(self) -> None:
+        """Opens the table in a tab beside the notebook, where a click on a header sorts it::
+
+            visits.view()
+
+        The cell shows the table as a print does, which the notebook keeps. The tab reads
+        the rows in sight alone, holds the table as it is at the call, and withholds the
+        cells of a sensitive column. "New Cell" adds the sort to the notebook. The tab opens
+        in JupyterLab and Notebook, and in VS Code with the extension of r8. Outside a
+        notebook the call raises `RuntimeError`.
+        """
+        _viewer.view(self)
 
     @refusing
     def deduplicate(

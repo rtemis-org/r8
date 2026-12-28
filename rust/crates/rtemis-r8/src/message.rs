@@ -424,6 +424,23 @@ pub fn duration(x: f64) -> String {
     }
 }
 
+/// The message of a fault of r8 itself at `place` where no statement ran, such as one of a
+/// help that a page asks for.
+pub fn call_fault_text(place: &str) -> String {
+    faulted(
+        " and gave no answer. Each name keeps its value.",
+        "ask again, and report ",
+        place,
+    )
+}
+
+/// The message of a fault, which `more` ends: its suggestion is `what` and the place.
+pub fn faulted(more: &str, what: &str, place: &str) -> String {
+    let repository = env!("CARGO_PKG_REPOSITORY");
+    let report = format!("{what}`{place}`, where r8's code failed, at {repository}/issues");
+    format!("r8 failed by a fault of its own{more}\n  Suggestion: {report}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

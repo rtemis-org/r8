@@ -1,11 +1,11 @@
 // The viewer of tables for JupyterLab and Notebook, an extension of one file: a button on the
-// output of a table opens the table in a tab beside the notebook, and so does `:view`. The tab
+// output of a table opens the table in a tab beside the notebook, and so do `:view` and Python's `view()`. The tab
 // asks r8's kernel for the cells in sight, over a comm.
 
 import { answer } from "../answer.ts";
 import { pageOf } from "../html.ts";
 import type { Arranged, FromPage, ToPage } from "../messages.ts";
-import { ENDED, NOT_RUNNING, type OfTable } from "../outputs.ts";
+import { ENDED, NOT_RUNNING, type OfTable, PATIENCE, titleOf, WAITS } from "../outputs.ts";
 import type { Actions, App, Cell, Modules, Panel, Tracker, Widget } from "./lab.ts";
 
 /** The script of the page, which the build puts here. */
@@ -98,7 +98,8 @@ class Tab {
   /** Shows the table that `of` names to the kernel of `panel`. */
   open(panel: Panel, of: { name: string } | { output: number }): void {
     this.#close();
-    const comm = panel.sessionContext.session?.kernel?.createComm("r8.table");
+    const kernel = panel.sessionContext.session?.kernel;
+    const comm = kernel?.createComm("r8.table");
     if (comm === undefined) {
       this.#show({ refused: NOT_RUNNING, isText: false });
       return;
@@ -111,7 +112,14 @@ class Tab {
           resolve(undefined);
           return;
         }
-        waiting.set(++last, resolve);
+        // r8's own kernel answers while a cell runs.
+        const isLate = () => kernel?.name !== "r8" && this.#tell({ note: WAITS });
+        const slow = setTimeout(isLate, PATIENCE);
+        waiting.set(++last, (result) => {
+          clearTimeout(slow);
+          this.#tell({ note: "" });
+          resolve(result);
+        });
         comm.send({ id: last, method, params });
       });
     this.#close = () => {
@@ -230,19 +238,17 @@ function activate(app: App, tracker: Tracker, { NotebookActions }: { NotebookAct
     const panel = tracker.find((p) => p.content === notebook);
     const { outputs } = (cell as Cell).model;
     for (let i = 0; panel !== undefined && i < (outputs?.length ?? 0); i++) {
-      const output = outputs?.get(i).metadata.r8?.view;
-      const text = output === undefined ? undefined : textOf(cell);
-      if (output !== undefined && text !== undefined) {
-        open(panel, text, { output });
+      const of = outputs?.get(i).metadata.r8;
+      if (of?.view !== undefined) {
+        open(panel, titleOf(of, sourceOf(cell)), { output: of.view });
       }
     }
   });
 }
 
-/** `:view labs -> labs`: what the command of a cell views. */
-function textOf(cell: Cell): string {
+function sourceOf(cell: Cell): string {
   const { sharedModel } = cell.model as unknown as { sharedModel: { source: string } };
-  return sharedModel.source.trim().replace(/^:view\s+/, "");
+  return sharedModel.source;
 }
 
 type Shared = Record<string, Record<string, { get(): Promise<() => unknown> }>>;

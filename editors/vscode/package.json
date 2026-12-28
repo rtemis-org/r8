@@ -42,6 +42,9 @@
       "description": "r8 runs in a terminal of your computer, which holds no file of a virtual workspace."
     }
   },
+  "activationEvents": [
+    "onNotebook:jupyter-notebook"
+  ],
   "contributes": {
     "notebookRenderer": [
       {

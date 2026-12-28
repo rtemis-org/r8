@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 
 use lsp_server::Request as Question;
 use rtemis_r8::table::owned::Table;
+use rtemis_r8::table::view::not_held;
 use rtemis_r8_lang::shown;
 use rtemis_r8_shell::Session;
 use serde_json::{Value as Json, json};
@@ -148,14 +149,8 @@ impl Tables {
             None => named(of["name"].as_str().unwrap_or_default()),
         };
         let (output, text) = found.ok_or_else(|| {
-            let table = of["name"].as_str();
-            let table = table.map_or("this table".to_string(), |n| {
-                format!("a table `{}`", shown(n))
-            });
-            format!(
-                "The session does not hold {table}.\n  Suggestion: run the cell that makes the \
-                 table, and open the viewer again"
-            )
+            let name = of["name"].as_str().map(shown);
+            not_held(name.as_deref())
         })?;
         self.add(output, &text, hearer);
         Ok(json!({"output": output, "text": text}))

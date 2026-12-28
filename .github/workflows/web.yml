@@ -16,6 +16,7 @@ on:
       - editors/vscode/src/table/**
       - editors/vscode/notebook.ts
       - editors/vscode/notices.ts
+      - python/jupyter/**
       - editors/vscode/package-lock.json
       - rust/crates/**
       - rust/Cargo.toml

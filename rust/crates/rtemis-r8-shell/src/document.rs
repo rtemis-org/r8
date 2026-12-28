@@ -11,8 +11,9 @@ use rtemis_r8::chart::Chart;
 use rtemis_r8::diagnostic::{Diagnostic, Severity, styled};
 use rtemis_r8::message::cut_text;
 use rtemis_r8::table::owned::{OwnedColumn, TablePage};
+pub use rtemis_r8::table::view::document::role_styles;
 use rtemis_r8::table::view::document::{lines, page, spans};
-use rtemis_r8::text::{self, Role, Text};
+use rtemis_r8::text::Text;
 use rtemis_r8_lang::SourceSpan;
 use serde_json::{Value as Json, json};
 
@@ -359,18 +360,6 @@ fn column_members(c: &ColumnSummary) -> Json {
         "unit": c.unit,
         "description": c.description,
     })
-}
-
-/// The CSS declarations of each styled role on a light and on a dark page, by the names that
-/// the spans and the columns of a document state.
-pub fn role_styles() -> Json {
-    let of = |(role, [light, dark]): (Role, [String; 2])| {
-        (
-            role.name().to_string(),
-            json!({"light": light, "dark": dark}),
-        )
-    };
-    Json::Object(text::role_styles().map(of).collect())
 }
 
 /// The document of [`role_styles()`], for a page that draws the other documents.
