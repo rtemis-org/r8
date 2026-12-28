@@ -22,6 +22,7 @@ mod parquet;
 #[cfg(not(feature = "parquet"))]
 mod parquet_left_out;
 mod read;
+mod read_value;
 mod records;
 mod vectors;
 mod write;
@@ -32,6 +33,7 @@ extendr_module! {
     use declared;
     use parquet;
     use read;
+    use read_value;
     use records;
     use write;
 }
@@ -42,6 +44,7 @@ extendr_module! {
     use declared;
     use parquet_left_out;
     use read;
+    use read_value;
     use records;
     use write;
 }

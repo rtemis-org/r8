@@ -39,7 +39,7 @@ fn named_columns<'a>(of: &[(&'a str, &'a [(String, Robj)])]) -> Vec<NamedColumns
 /// Refuses the element `i` of `v`, which `recode_in` gives the text `of` of
 /// `column`, where it is no value of the column's type
 /// (`rtemis_r8_io::arguments::recode_not_admitted()`).
-fn admitted(
+pub(super) fn admitted(
     column: &str,
     of: &str,
     v: &Robj,
@@ -719,7 +719,7 @@ fn read_vectors(
 /// `memory`, the record of the message `memory_share`, or `NULL`. `inference` begins with what
 /// `form` states of a delimited text. Each column of the read is freed once
 /// its vector is built, as `ColumnsRead::result_need()` counts.
-fn read_to_list(
+pub(super) fn read_to_list(
     of_file: &Header,
     specs: &[ColumnSpec],
     mut read: ColumnsRead,

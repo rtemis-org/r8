@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 116 files of 1623 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 117 files of 1626 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -124,6 +124,7 @@ What each feature does, in 116 files of 1623 tests. The runtime has its own test
 | `test-821-keyword-parameters.R` | Keyword-only parameters of the functions of table files. `test-180-keyword-parameters.R` checks every export of R8. | 1 |
 | `test-822-memory.R` | The memory of a read: each read states the memory it needs, from the file's size and metadata, from the rows that the line ends bound, and from the vectors of the result, and is refused with `read_memory` above the setting `memory_limit`; above half of it, the read signals `memory_share`. | 3 |
 | `test-823-read-filter.R` | `r8read_table(filter = )` reads the rows of a file where a rule is true: the value that r8filter() gives of the whole table, of a CSV and of a Parquet file. | 11 |
+| `test-824-read-value.R` | `read_table_value()`, the read of a file as a value by the core: the value is the one that `r8read_table()` gives, and a refusal and the messages are records. | 3 |
 
 ## Scenarios
 

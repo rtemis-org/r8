@@ -11,6 +11,7 @@ use rtemis_r8::access::ColumnFacts;
 use rtemis_r8::access::base64_decode;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::declared::of_columns;
+use rtemis_r8::diagnostic::rules_dropped::RulesDropped;
 use rtemis_r8::diagnostic::tables::IndexRefusal;
 use rtemis_r8::diagnostic::{Diagnostic, Object, Received, Suggestion};
 use rtemis_r8::ir::Logic;
@@ -31,7 +32,7 @@ use crate::descriptor::{
 use crate::first_lines::{StatedForm, TextForm, text_form};
 use crate::format::{Access, FileForm, FormArguments, Format, file_form};
 use crate::load::{NotLoaded, load_bytes};
-use crate::memory::{ReadMemory, Source};
+use crate::memory::{Layout, ReadMemory, Source};
 use crate::message::{UnreadRow, inference_lines, texts_missing, types_inferred};
 use crate::outcome::{Outcome, ReportCall};
 #[cfg(feature = "parquet")]
@@ -44,7 +45,8 @@ use crate::records::{
 };
 use crate::{
     Categoricals, ColumnSpec, ColumnsRead, Csv, Encoding, Header, Limits, Placed, ReadError,
-    ReadOptions, Replacement, Scalar, Zone, decode, factor_records, read_as_text, unread_forms,
+    ReadOptions, Replacement, Scalar, UnreadForm, Zone, decode, factor_records, factor_sentences,
+    read_as_text, unread_forms,
 };
 
 mod filtered;
@@ -441,8 +443,138 @@ pub struct ReadCall<'a> {
 pub struct ReadCells<'a> {
     call: ReadCall<'a>,
     cells: Cells,
-    share: Option<MemoryShare>,
+    memory: ReadMemory,
     start: Instant,
+}
+
+/// The one message of a read that gave a table, but for the table and the time, which
+/// [`ReadMessage::record()`] takes at the end of the read.
+#[derive(Debug)]
+pub struct ReadMessage {
+    label: String,
+    /// The descriptor that the read takes, as the message names it.
+    by: Option<String>,
+    /// The columns of the file, where the read takes some of them.
+    of: Option<u64>,
+    /// What the read found, `None` for a read by a descriptor.
+    facts: Option<ReadFacts>,
+    start: Instant,
+}
+
+impl ReadMessage {
+    /// `(message, type, shape, line, syntax) -> diagnostic`: the message `file_read` of the
+    /// table of the type `ty` and of the rows and the columns `shape`, with the time since
+    /// the read began. Below it stand what the read found of the file, such as the types that
+    /// samples decided, in one message, so that a host that counts repeated messages shows
+    /// them whole with the file; and `line`, such as one on the declaration of `ty`.
+    pub fn record(
+        &self,
+        ty: &TableType,
+        (rows, columns): (u64, u64),
+        line: Option<String>,
+        s: &dyn Syntax,
+    ) -> Diagnostic {
+        let mut lines = self.facts.as_ref().map_or_else(Vec::new, |f| f.lines(s));
+        lines.extend(line);
+        let value = (!ty.is_raven()).then(|| ty.name().to_string());
+        r8d::read_message(
+            &self.label,
+            value.as_deref(),
+            self.by.as_deref(),
+            Some((rows, columns)),
+            self.of,
+            self.start.elapsed().as_secs_f64(),
+            &lines,
+        )
+    }
+}
+
+/// What a read without a descriptor found of a file, which its messages state.
+#[derive(Debug)]
+struct ReadFacts {
+    header: Vec<String>,
+    specs: Vec<ColumnSpec>,
+    /// The read with a column of each kind without a cell.
+    read: ColumnsRead,
+    form: Option<TextForm>,
+    /// The columns of a CSV or TSV file whose form stayed text.
+    unread: Vec<UnreadForm>,
+}
+
+impl ReadFacts {
+    /// The lines of the one message of the read.
+    fn lines(&self, s: &dyn Syntax) -> Vec<String> {
+        let mut read = self.read.clone();
+        read.withhold(&self.specs, hides_content(s));
+        let mut lines = self.form.map_or_else(Vec::new, |f| f.sentences(s));
+        lines.extend(inference_lines(&self.header, &read, s));
+        lines.extend(self.unread.iter().map(|f| f.sentence(s)));
+        lines.extend(factor_sentences(&self.header, &read.factors, s));
+        lines
+    }
+
+    /// The messages of the read, each on its own, for a host that states no message of a read
+    /// without a descriptor; `kept` are those of its condition, and `na_by_default` is
+    /// whether the call leaves the texts of a missing cell to the default.
+    fn apart(self, label: &str, kept: Vec<Worded>, na_by_default: bool) -> Vec<Worded> {
+        let ReadFacts {
+            header,
+            specs,
+            mut read,
+            form,
+            unread,
+        } = self;
+        let mut out = Vec::new();
+        let factors = std::mem::take(&mut read.factors);
+        for k in 0..factor_records(label, &header, &factors, &Neutral).len() {
+            let (label, header, factors) = (label.to_string(), header.clone(), factors.clone());
+            let said =
+                move |s: &dyn Syntax| factor_records(&label, &header, &factors, s).swap_remove(k);
+            out.push(Worded::new(said));
+        }
+        out.extend(kept);
+        if let Some(form) = form {
+            for k in 0..form.records(label, &Neutral).len() {
+                let label = label.to_string();
+                let said = move |s: &dyn Syntax| form.records(&label, s).swap_remove(k);
+                out.push(Worded::new(said));
+            }
+        }
+        for form in unread {
+            let label = label.to_string();
+            let said = move |s: &dyn Syntax| read_as_text(&label, &form.sentence(s));
+            out.push(Worded::new(said));
+        }
+        // The cells of texts and of factors that hold the default text, which a call
+        // that names the text has asked for.
+        let of_text = |k: usize| {
+            matches!(
+                read.columns[k].kind(),
+                ColumnKind::Character | ColumnKind::Factor { .. }
+            ) && !specs[k].missing_here.iter().any(|t| t == DEFAULT_MISSING)
+        };
+        let made_missing: Vec<(String, u64)> = (read.replaced.iter())
+            .filter(|r| r.why == Replacement::Missing && of_text(r.column))
+            .filter(|r| r.text.as_deref() == Some(DEFAULT_MISSING))
+            .map(|r| (header[r.column].clone(), r.cells))
+            .collect();
+        if !read.decided.is_empty() {
+            let (label, header, read) = (label.to_string(), header.clone(), read.clone());
+            out.push(Worded::new(move |s| {
+                let mut read = read.clone();
+                read.withhold(&specs, hides_content(s));
+                types_inferred(&label, read.rows, &inference_lines(&header, &read, s))
+                    .expect("the lines of the columns that samples decided")
+            }));
+        }
+        if na_by_default && !made_missing.is_empty() {
+            let label = label.to_string();
+            out.push(Worded::new(move |s| {
+                texts_missing(&label, DEFAULT_MISSING, &made_missing, s)
+            }));
+        }
+        out
+    }
 }
 
 impl<'a> ReadCells<'a> {
@@ -484,7 +616,7 @@ impl<'a> ReadCells<'a> {
             ..ColumnsRead::default()
         };
         let (label, limits) = (self.call.label.to_string(), self.call.options.limits);
-        let ty = self.call.ty.map(|t| t.name().to_string());
+        let ty = self.call.ty.cloned();
         let (header, specs) = (&self.cells.header, self.cells.specs.clone());
         let (names, width) = (header.names().to_vec(), header.of_file().len());
         let report = report.map(|r| r.suggestion());
@@ -492,6 +624,10 @@ impl<'a> ReadCells<'a> {
             let mut read = read.clone();
             read.withhold(&specs, hides_content(s));
             let report = report.clone();
+            let ty = ty.as_ref().map(|t| match t.is_unnamed() {
+                true => s.function(&t.name().to_string()),
+                false => t.name().to_string(),
+            });
             unread(
                 &label,
                 ty.as_deref(),
@@ -504,22 +640,72 @@ impl<'a> ReadCells<'a> {
         }))
     }
 
+    /// Admits the memory of the host's vectors of the columns in the layout `layout`, for a
+    /// host that frees each column once its vector is built
+    /// ([`ColumnsRead::result_need()`]), or gives the message of its refusal
+    /// (`read_memory`). The notes of the table state the largest need of the read.
+    pub fn admit(&mut self, layout: Layout) -> Result<(), Worded> {
+        let read = &self.cells.read;
+        let (need, columns) = (read.result_need(layout), read.columns.len() as u64);
+        let admitted = self.memory.admit(&need, read.rows, columns);
+        admitted.map_err(|r| Worded::refusal(*r))
+    }
+
+    /// The columns of the file, how each column was read, the cells, and the form of a CSV or
+    /// TSV file, for a host that reports a read without a table.
+    pub fn into_read(self) -> (Header, Vec<ColumnSpec>, ColumnsRead, Option<TextForm>) {
+        let c = self.cells;
+        (c.header, c.specs, c.read, c.form)
+    }
+
     /// The table of the cells, with the notes, as [`read_table()`] gives them. A cell that
     /// does not read is missing in it, so a caller reads [`ReadCells::failure()`] first.
     pub fn into_table(self, settings: &Settings) -> Result<(Table, Notes), Error> {
+        let na_by_default = self.call.options.na_strings.is_none();
+        let (table, mut notes, mut said) = self.into_table_and_message(settings)?;
+        match said.facts.take() {
+            Some(facts) => {
+                let kept = std::mem::take(&mut notes.worded);
+                notes.worded = facts.apart(&said.label, kept, na_by_default);
+            }
+            None => {
+                let shape = (table.rows() as u64, table.columns().len() as u64);
+                let said = said.record(table.table_type(), shape, None, &Neutral);
+                notes.worded.push(Worded::new(move |_| said.clone()));
+            }
+        }
+        Ok((table, notes))
+    }
+
+    /// [`ReadCells::into_table()`] for a host that states one message of each read: the notes
+    /// leave out what the message states, and the host words it once its own columns are made.
+    pub fn into_table_and_message(
+        self,
+        settings: &Settings,
+    ) -> Result<(Table, Notes, ReadMessage), Error> {
         let ReadCells {
             call,
             cells,
-            share,
+            memory,
             start,
         } = self;
+        let of = &cells.header;
+        let mut said = ReadMessage {
+            label: call.label.to_string(),
+            by: cells.described.as_ref().map(|by| by.found().by()),
+            of: of.is_chosen().then(|| of.of_file().len() as u64),
+            facts: None,
+            start,
+        };
         if cells.described.is_some() {
-            return call.described(cells, share.as_ref(), settings, start);
+            let (table, notes) = call.described(cells, memory.share(), settings)?;
+            return Ok((table, notes, said));
         }
         let kept = cells.filtered.clone();
-        let (raven, notes) = call.raven(cells, share.as_ref())?;
+        let (raven, notes, facts) = call.raven(cells, memory.share())?;
+        said.facts = Some(facts);
         let Some(ty) = call.ty else {
-            return Ok((raven, notes));
+            return Ok((raven, notes, said));
         };
         // The raven is no table of the caller, so the notes state none of what the type
         // replaces in it.
@@ -529,11 +715,19 @@ impl<'a> ReadCells<'a> {
                 Some(kept) => e.map_rows(|k| kept.row(k)),
                 None => e,
             })?;
+        let made = match ty.is_unnamed() {
+            true => {
+                let (made, dropped) = as_raven(&made, &raven, settings)?;
+                converted.rules_dropped = dropped;
+                made
+            }
+            false => made,
+        };
         converted.replaced = None;
         converted.memory_share = notes.memory_share;
         converted.rows_missing = notes.rows_missing;
         converted.worded = notes.worded;
-        Ok((made, converted))
+        Ok((made, converted, said))
     }
 }
 
@@ -576,7 +770,7 @@ impl<'a> ReadCall<'a> {
         Ok(ReadCells {
             call: *self,
             cells,
-            share: memory.share().cloned(),
+            memory,
             start,
         })
     }
@@ -911,10 +1105,10 @@ impl<'a> ReadCall<'a> {
             && (*ty.name() != contents.type_name || ty.hash() != contents.declaration_hash)
         {
             let (given, described) = (ty.name().to_string(), contents.type_name.clone());
-            let (label, file) = (self.label.to_string(), by.file);
+            let (label, file, is_named) = (self.label.to_string(), by.file, !ty.is_unnamed());
             return Err(Worded::new(move |s| {
                 let refused = TypeRefused {
-                    given: Some(&given),
+                    given: is_named.then_some(&*given),
                     described: &described,
                     file: &label,
                     found: &file.as_deref().map_or(Found::Key, Found::File),
@@ -1085,14 +1279,12 @@ impl<'a> ReadCall<'a> {
         })
     }
 
-    /// The table that the descriptor of the cells `cells` describes, with the message
-    /// that names it.
+    /// The table that the descriptor of the cells `cells` describes.
     fn described(
         &self,
         cells: Cells,
         share: Option<&MemoryShare>,
         settings: &Settings,
-        start: Instant,
     ) -> Result<(Table, Notes), Error> {
         let by = cells.described.expect("the descriptor of the read");
         let part = DescribedPart {
@@ -1121,29 +1313,16 @@ impl<'a> ReadCall<'a> {
         if let Some(filtered) = cells.filtered {
             filtered.add_to(&mut notes, self.label, true);
         }
-        let value = (!made.table_type().is_raven()).then(|| made.type_name().to_string());
-        let shape = Some((rows, made.columns().len() as u64));
-        let of = cells
-            .header
-            .is_chosen()
-            .then(|| cells.header.of_file().len() as u64);
-        let seconds = start.elapsed().as_secs_f64();
-        let how = Some(by.found().by());
-        let said = r8d::read_message(
-            self.label,
-            value.as_deref(),
-            how.as_deref(),
-            shape,
-            of,
-            seconds,
-            &[],
-        );
-        notes.worded.push(Worded::new(move |_| said.clone()));
         Ok((made, notes))
     }
 
-    /// The raven of the cells `cells`, with the messages of the read.
-    fn raven(&self, cells: Cells, share: Option<&MemoryShare>) -> Result<(Table, Notes), Error> {
+    /// The raven of the cells `cells`, with the notes of the condition, and what the read
+    /// found.
+    fn raven(
+        &self,
+        cells: Cells,
+        share: Option<&MemoryShare>,
+    ) -> Result<(Table, Notes, ReadFacts), Error> {
         let Cells {
             header,
             specs,
@@ -1157,59 +1336,35 @@ impl<'a> ReadCall<'a> {
         let raven = table_of(&header, &specs, &mut read)?;
         let mut notes = Notes::default();
         notes.memory_share = share.cloned();
-        let label = self.label;
-        let factors = std::mem::take(&mut read.factors);
-        for k in 0..factor_records(label, &header, &factors, &Neutral).len() {
-            let (label, header, factors) = (label.to_string(), header.clone(), factors.clone());
-            let said =
-                move |s: &dyn Syntax| factor_records(&label, &header, &factors, s).swap_remove(k);
-            notes.worded.push(Worded::new(said));
-        }
         if let Some(filtered) = filtered {
-            filtered.add_to(&mut notes, label, false);
+            filtered.add_to(&mut notes, self.label, false);
         }
-        if let Some(form) = form {
-            for k in 0..form.records(label, &Neutral).len() {
-                let label = label.to_string();
-                let said = move |s: &dyn Syntax| form.records(&label, s).swap_remove(k);
-                notes.worded.push(Worded::new(said));
-            }
-        }
-        for form in unread {
-            let label = label.to_string();
-            let said = move |s: &dyn Syntax| read_as_text(&label, &form.sentence(s));
-            notes.worded.push(Worded::new(said));
-        }
-        // The cells of texts and of factors that hold the default text, which a call
-        // that names the text has asked for.
-        let of_text = |k: usize| {
-            matches!(
-                read.columns[k].kind(),
-                ColumnKind::Character | ColumnKind::Factor { .. }
-            ) && !specs[k].missing_here.iter().any(|t| t == DEFAULT_MISSING)
+        let facts = ReadFacts {
+            header,
+            specs,
+            read,
+            form,
+            unread,
         };
-        let made_missing: Vec<(String, u64)> = (read.replaced.iter())
-            .filter(|r| r.why == Replacement::Missing && of_text(r.column))
-            .filter(|r| r.text.as_deref() == Some(DEFAULT_MISSING))
-            .map(|r| (header[r.column].clone(), r.cells))
-            .collect();
-        if !read.decided.is_empty() {
-            let (label, header, read) = (self.label.to_string(), header.clone(), read.clone());
-            notes.worded.push(Worded::new(move |s| {
-                let mut read = read.clone();
-                read.withhold(&specs, hides_content(s));
-                types_inferred(&label, read.rows, &inference_lines(&header, &read, s))
-                    .expect("the lines of the columns that samples decided")
-            }));
-        }
-        if self.options.na_strings.is_none() && !made_missing.is_empty() {
-            let label = self.label.to_string();
-            notes.worded.push(Worded::new(move |s| {
-                texts_missing(&label, DEFAULT_MISSING, &made_missing, s)
-            }));
-        }
-        Ok((raven, notes))
+        Ok((raven, notes, facts))
     }
+}
+
+/// `(made, read, settings) -> (raven, rules)`: the table `made`, of the type that a call states
+/// without a name, as a raven with the types, the facts, and the rules of that type, and with
+/// its columns in the order of `read`, the raven of the file; and the rules that read a
+/// column that the file lacks, which a raven does not keep.
+fn as_raven(
+    made: &Table,
+    read: &Table,
+    settings: &Settings,
+) -> Result<(Table, Option<RulesDropped>), Error> {
+    let (raven, notes) = made.convert(TableType::raven(), &ConvertOptions::default(), settings)?;
+    if raven.names().iter().eq(read.names().iter()) {
+        return Ok((raven, notes.rules_dropped));
+    }
+    let names: Vec<&str> = read.names().iter().collect();
+    Ok((raven.select(&names, settings)?.0, notes.rules_dropped))
 }
 
 /// Whether the cells `read` of the columns `header` of the file `label` make a table: each
