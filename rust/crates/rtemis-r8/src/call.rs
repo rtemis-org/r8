@@ -61,6 +61,8 @@ fn has_default(p: &ParamDef) -> bool {
 /// the parameter's description, which states its rule, one written in a
 /// host's language is the annotation `x-r8.host_default`, and the parameter
 /// whose columns a parameter names `x-r8.columns_of`.
+/// A double is a number, and `"Infinity"` or `"-Infinity"` as well where the
+/// default is one that JSON's numbers do not hold.
 /// The function's rules, its return type, and its guarantees, `x-r8.ensures`, are
 /// annotations under `x-r8`. With
 /// `closed`, `dyn()` and `subtype()` types are the closed lists of
@@ -83,7 +85,7 @@ pub fn arguments_schema(
     for p in &def.params {
         let ParamDef::Full(q) = p else { continue };
         let Some(ty) = &q.ty else { continue };
-        let mut s = w.ty(ty);
+        let mut s = w.argument(ty, q.default.as_deref());
         if !q.description.is_empty() {
             s["description"] = json!(&*q.description);
         }
@@ -721,6 +723,9 @@ impl CallExpr {
             CallExpr::Nothing => Value::Null,
             CallExpr::Logical(b) => Value::Bool(*b),
             CallExpr::Integer(n) => Value::from(*n),
+            // JSON's numbers hold no infinity.
+            CallExpr::Double(f64::INFINITY) => Value::from("Infinity"),
+            CallExpr::Double(f64::NEG_INFINITY) => Value::from("-Infinity"),
             CallExpr::Double(x) => Value::from(*x),
             CallExpr::Text(s) => Value::from(s.as_str()),
             CallExpr::Vector(items) => {

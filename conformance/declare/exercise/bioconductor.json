@@ -481,8 +481,7 @@
                       "element": {
                         "kind": "option",
                         "inner": {
-                          "kind": "double",
-                          "infinite": true
+                          "kind": "double"
                         }
                       }
                     }
@@ -498,12 +497,8 @@
                     "type": {
                       "kind": "sparse_matrix",
                       "element": {
-                        "kind": "option",
-                        "inner": {
-                          "kind": "double",
-                          "infinite": true
+                          "kind": "double"
                         }
-                      }
                     }
                   }
                 ]

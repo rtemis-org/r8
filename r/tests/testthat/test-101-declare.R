@@ -750,7 +750,7 @@ test_that("field-type arguments are checked at their call, with the core's messa
   )
   expect_error(
     type_double(min = Inf),
-    class = "r8_error_value_problems_argument"
+    class = "r8_error_number_invalid"
   )
   expect_error(
     type_double(min = 0, exclusive_min = 0),
@@ -1036,7 +1036,7 @@ test_that("a default is an R value of its type, held as a literal of its type", 
           type_posixct(zone = "UTC"),
           default = as.POSIXct("2026-01-02", tz = "UTC")
         ),
-        limit = field(type_double(infinite = TRUE), default = Inf),
+        limit = field(type_double(), default = Inf),
         bytes = field(type_raw(), default = as.raw(1:3)),
         cells = field(type_vec(type_double(na = TRUE)), default = c(1, NA)),
         weights = field(

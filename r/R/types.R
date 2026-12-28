@@ -216,12 +216,12 @@ type_position <- function(..., na = FALSE) {
 # %% type_double ----
 #' Double field type
 #'
-#' One double: a finite number within the bounds, a double vector of length 1
-#' in R. R8's types are scalars: `type_vec(type_double())` declares a vector of
-#' doubles. `infinite = TRUE` admits the
-#' infinities that the bounds do not exclude, so that
-#' `type_double(min = 0, infinite = TRUE)` is `[0, Inf]`. `na = TRUE` admits the
-#' missing value, `NA_real_`, as for every atomic type, and `NaN`, the result of a
+#' One double within the bounds, a double vector of length 1 in R. R8's types
+#' are scalars: `type_vec(type_double())` declares a vector of doubles. `Inf` and
+#' `-Inf` are numbers, which the bounds admit or exclude: `type_double(min = 0)`
+#' is `[0, Inf]`, `type_double(min = 0, exclusive_max = Inf)` is `[0, Inf)`, and
+#' `type_double(exclusive_min = -Inf, exclusive_max = Inf)` admits every finite
+#' number. `na = TRUE` admits the missing value, `NA_real_`, as for every atomic type, and `NaN`, the result of a
 #' calculation that is undefined, which is a missing value too. An integer is
 #' stored as a double, and the change prints an `r8_conversion` message
 #' (`stored_as_double`); `integers = TRUE` declares the conversion, which is
@@ -233,17 +233,16 @@ type_position <- function(..., na = FALSE) {
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
-#' @param min Optional Numeric: Smallest admitted value; `NULL` for no lower
-#'   bound.
-#' @param max Optional Numeric: Largest admitted value; `NULL` for no upper
-#'   bound.
-#' @param exclusive_min Optional Numeric: The value must be above it; `NULL`
-#'   for no such bound. Given with `min`, it breaks the rule `min_side` and
-#'   raises `value_problems_argument`.
-#' @param exclusive_max Optional Numeric: The value must be below it; `NULL`
-#'   for no such bound. Given with `max`, it breaks the rule `max_side` and
-#'   raises `value_problems_argument`.
-#' @param infinite Logical: If TRUE, admit `Inf` and `-Inf` within the bounds.
+#' @param min Optional Numeric: Smallest admitted value; `NULL` or `-Inf` for
+#'   no lower bound.
+#' @param max Optional Numeric: Largest admitted value; `NULL` or `Inf` for no
+#'   upper bound.
+#' @param exclusive_min Optional Numeric: The value must be above it, and
+#'   `-Inf` excludes `-Inf` alone; `NULL` for no such bound. Given with `min`, it
+#'   breaks the rule `min_side` and raises `value_problems_argument`.
+#' @param exclusive_max Optional Numeric: The value must be below it, and
+#'   `Inf` excludes `Inf` alone; `NULL` for no such bound. Given with `max`, it
+#'   breaks the rule `max_side` and raises `value_problems_argument`.
 #' @param values Optional Numeric: The admitted values.
 #' @param integers Logical: If TRUE, an integer vector is a form of the value,
 #'   stored as doubles without a message.
@@ -254,6 +253,7 @@ type_position <- function(..., na = FALSE) {
 #'
 #' @examples
 #' type_double(exclusive_min = 0)
+#' type_double(min = 0, exclusive_max = Inf)
 #' type_double(min = 0, integers = TRUE)
 #' type_double(min = 0, na = TRUE)
 #'
@@ -264,7 +264,6 @@ type_double <- function(
   max = NULL,
   exclusive_min = NULL,
   exclusive_max = NULL,
-  infinite = FALSE,
   values = NULL,
   integers = FALSE,
   na = FALSE
@@ -277,7 +276,6 @@ type_double <- function(
     max,
     exclusive_min,
     exclusive_max,
-    infinite,
     values,
     integers,
     na
@@ -919,7 +917,7 @@ optional <- function(type) {
 #' A factor's type states its levels ([type_factor()]) and a date-time's its
 #' zone ([type_posixct()]), so neither kind has a constructor here. Messages,
 #' prints, and the R source that R8 writes state the type itself, such as
-#' `double [-Inf, Inf] or NA`. Each is a field type like any other:
+#' `double or NA`. Each is a field type like any other:
 #' `type_r_double()` admits a missing value, `type_double()` does not.
 #'
 #' @return An `r8_field_type`.

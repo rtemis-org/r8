@@ -2650,7 +2650,7 @@ mod tests {
             json!({"kind": "integer", "min": 0, "whole_doubles": true}),
             json!({"kind": "integer", "values": [1, 2, 3, 4, 5, 6, 7]}),
             json!({"kind": "position"}),
-            json!({"kind": "double", "infinite": true}),
+            json!({"kind": "double", "exclusive_max": "Infinity"}),
             json!({"kind": "double", "integers": true}),
             json!({"kind": "character", "values": ["a, b", "c"]}),
             json!({"kind": "character", "pattern": "^[a-z]+$"}),

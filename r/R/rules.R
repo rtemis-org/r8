@@ -1048,7 +1048,7 @@ each_call <- function(s) {
 #'
 #' * `type_logical()`, `type_integer()`, `type_character()`, `type_date()`, or
 #'   `type_posixct()`.
-#' * `type_double(infinite = TRUE)`.
+#' * `type_double()`.
 #'
 #' `type` states another:
 #'

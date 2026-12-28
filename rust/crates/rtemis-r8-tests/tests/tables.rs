@@ -63,7 +63,7 @@ fn raven() -> Value {
         "Age (years)": [40.0, null],
         "if": ["a", null],
         "$columns": {
-            "Sepal.Length": {"kind": "option", "inner": {"kind": "double", "infinite": true}},
+            "Sepal.Length": {"kind": "option", "inner": {"kind": "double"}},
             "Age (years)": {"kind": "option", "inner": {"kind": "double"}},
             "if": {"kind": "option", "inner": {"kind": "character"}}
         },

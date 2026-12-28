@@ -33,7 +33,7 @@ impl Random {
 
 fn fields() -> Vec<FieldDef> {
     let option = |t: Value| json!({"kind": "option", "inner": t});
-    let number = option(json!({"kind": "double", "infinite": true}));
+    let number = option(json!({"kind": "double"}));
     [
         ("a", number.clone()),
         ("b", number),

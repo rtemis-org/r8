@@ -285,6 +285,9 @@ test_that("R unpivots the tables of the corpus as the crate unpivots them", {
       types <- expect[["types"]]
       if (!is.null(types)) {
         cols <- r8columns(run$value)
+        # `null` is the type of a column that stores none, a double here.
+        none <- vapply(types, is.null, NA)
+        types[none] <- "double or missing"
         expect_identical(
           stats::setNames(cols[["type"]], cols[["name"]])[names(types)],
           r_types(unlist(types)),

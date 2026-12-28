@@ -1022,11 +1022,11 @@ mod tests {
             let FieldType::Double(d) = &**inner else {
                 panic!("{f:?}");
             };
-            (f.name.as_str(), d.min(), d.max(), d.infinite)
+            (f.name.as_str(), d.min(), d.max(), d.exclusive_max())
         });
         let (low, high) = LIMITS_BELOW;
-        let below = ("below", Some(low), Some(high), false);
-        let above = ("above", Some(LIMITS_ABOVE_MIN), None, false);
+        let below = ("below", Some(low), Some(high), None);
+        let above = ("above", Some(LIMITS_ABOVE_MIN), None, Some(f64::INFINITY));
         assert_eq!(sides.collect::<Vec<_>>(), [below, above]);
     }
 

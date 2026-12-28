@@ -19,7 +19,10 @@ fn opt(t: FieldType) -> FieldType {
 }
 
 fn finite() -> FieldType {
-    FieldType::Double(DoubleType::default())
+    FieldType::Double(DoubleType {
+        upper: Some(Bound::exclusive(f64::INFINITY)),
+        ..Default::default()
+    })
 }
 
 fn at_least(min: f64) -> FieldType {

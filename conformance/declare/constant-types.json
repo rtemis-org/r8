@@ -57,8 +57,7 @@
         "type": {
           "kind": "option",
           "inner": {
-            "kind": "double",
-            "infinite": true
+            "kind": "double"
           }
         }
       }
@@ -174,8 +173,7 @@
           "element": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true
+              "kind": "double"
             }
           }
         }
@@ -207,8 +205,7 @@
           "element": {
             "kind": "option",
             "inner": {
-              "kind": "double",
-              "infinite": true
+              "kind": "double"
             }
           }
         }

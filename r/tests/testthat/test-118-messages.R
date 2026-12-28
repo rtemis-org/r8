@@ -1331,7 +1331,7 @@ test_that("the problems of one kind in a vector are one group", {
       fields = list(
         x = type_vec(type_double(min = 0)),
         y = type_vec(type_double()),
-        z = field(type_double(na = TRUE), default = NA)
+        z = type_double()
       )
     )
   })
@@ -1357,7 +1357,7 @@ test_that("the problems of one kind in a vector are one group", {
     "Suggestion: admit NaN as a missing value with `na = TRUE` in the type",
     fixed = TRUE
   )
-  e <- tryCatch(out(x = c(-1, -2), y = 1), error = identity)
+  e <- tryCatch(out(x = c(-1, -2), y = 1, z = 1), error = identity)
   expect_identical(e$problems$where, c("x[1]", "x[2]"))
 })
 

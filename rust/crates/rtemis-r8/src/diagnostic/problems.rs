@@ -274,14 +274,13 @@ fn is_evaluated(code: &str) -> bool {
 
 /// The codes of a value whose requirement and whose value given are each one
 /// phrase, which a headline states ([`Item::type_headline`]).
-const STATED: [&str; 15] = [
+const STATED: [&str; 14] = [
     "above_max",
     "below_min",
     "missing_value",
     "na_value",
     "nan_value",
     "not_a_level",
-    "not_finite",
     "not_implementor",
     "not_in_values",
     "not_integer",
@@ -1807,14 +1806,14 @@ mod tests {
         let items: Vec<Item> = (1..=8)
             .map(|r| {
                 let v = if r % 3 == 0 { "-Inf" } else { "Inf" };
-                cell("a", r, "not_finite", "a finite number", v)
+                cell("a", r, "above_max", "a number below Inf", v)
             })
             .collect();
         let g = group(&items);
         assert_eq!(
             detail(&g),
-            "  `a`: 8 values at rows 1, 2, 3, 4, 5, … (8 in total) [not_finite]\n    \
-             Expected: a finite number\n    \
+            "  `a`: 8 values at rows 1, 2, 3, 4, 5, … (8 in total) [above_max]\n    \
+             Expected: a number below Inf\n    \
              Received: Inf (6), -Inf (2)"
         );
     }

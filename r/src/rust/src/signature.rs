@@ -274,14 +274,13 @@ enum Element {
         lo: i32,
         hi: i32,
     },
-    /// Doubles within bounds, each included or excluded, finite unless
-    /// `infinite`; an absent bound is an infinity, included.
+    /// Doubles within bounds, each included or excluded; an absent bound is an
+    /// infinity, included.
     DoubleRange {
         lo: f64,
         hi: f64,
         lo_excluded: bool,
         hi_excluded: bool,
-        infinite: bool,
     },
     /// Integers of a set of admitted values, read element by element.
     Integer(IntegerType),
@@ -319,7 +318,6 @@ impl Element {
                 hi: t.upper.map_or(f64::INFINITY, |b| b.value),
                 lo_excluded: t.lower.is_some_and(|b| b.exclusive),
                 hi_excluded: t.upper.is_some_and(|b| b.exclusive),
-                infinite: t.infinite,
             },
             FieldType::Double(t) => Element::Double(t.clone()),
             FieldType::Character(t) if t.pattern.is_none() => Element::Character(t.values.clone()),
@@ -386,24 +384,18 @@ impl VectorTest {
                 hi,
                 lo_excluded,
                 hi_excluded,
-                infinite,
-            } => data::<f64>(x).is_some_and(|s| match (lo_excluded, hi_excluded, infinite) {
-                (false, false, false) => doubles_in::<false, false, false>(s, lo, hi),
-                (false, false, true) => doubles_in::<false, false, true>(s, lo, hi),
-                (false, true, false) => doubles_in::<false, true, false>(s, lo, hi),
-                (false, true, true) => doubles_in::<false, true, true>(s, lo, hi),
-                (true, false, false) => doubles_in::<true, false, false>(s, lo, hi),
-                (true, false, true) => doubles_in::<true, false, true>(s, lo, hi),
-                (true, true, false) => doubles_in::<true, true, false>(s, lo, hi),
-                (true, true, true) => doubles_in::<true, true, true>(s, lo, hi),
+            } => data::<f64>(x).is_some_and(|s| match (lo_excluded, hi_excluded) {
+                (false, false) => doubles_in::<false, false>(s, lo, hi),
+                (false, true) => doubles_in::<false, true>(s, lo, hi),
+                (true, false) => doubles_in::<true, false>(s, lo, hi),
+                (true, true) => doubles_in::<true, true>(s, lo, hi),
             }),
             Element::Integer(t) => {
                 data::<i32>(x).is_some_and(|s| s.iter().all(|&v| t.admits(i64::from(v))))
             }
             Element::Double(t) => data::<f64>(x).is_some_and(|s| {
-                s.iter().all(|&v| {
-                    v.to_bits() != NEGATIVE_ZERO && t.admits(v)
-                })
+                s.iter()
+                    .all(|&v| v.to_bits() != NEGATIVE_ZERO && t.admits(v))
             }),
             Element::Character(values) => {
                 strings_in(x, n, values.as_deref()) && (!self.unique || distinct_strings(x, n))
@@ -454,9 +446,9 @@ fn all_in<T: Copy>(s: &[T], ok: impl Fn(T) -> bool) -> bool {
 }
 
 /// Whether every element of `s` lies within `lo` and `hi`, each excluded by
-/// its flag, is finite unless `INFINITE`, and is no negative zero. A `NaN`,
+/// its flag, and is no negative zero. A `NaN`,
 /// `NA` among them, fails every comparison.
-fn doubles_in<const LO_EXCLUDED: bool, const HI_EXCLUDED: bool, const INFINITE: bool>(
+fn doubles_in<const LO_EXCLUDED: bool, const HI_EXCLUDED: bool>(
     s: &[f64],
     lo: f64,
     hi: f64,
@@ -464,7 +456,7 @@ fn doubles_in<const LO_EXCLUDED: bool, const HI_EXCLUDED: bool, const INFINITE: 
     all_in(s, |v| {
         let above = if LO_EXCLUDED { v > lo } else { v >= lo };
         let below = if HI_EXCLUDED { v < hi } else { v <= hi };
-        above & below & (INFINITE | v.is_finite()) & (v.to_bits() != NEGATIVE_ZERO)
+        above & below & (v.to_bits() != NEGATIVE_ZERO)
     })
 }
 

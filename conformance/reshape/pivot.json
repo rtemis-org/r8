@@ -582,7 +582,7 @@
               "column": "score",
               "to": null,
               "change": "spread",
-              "type": "double [0, Inf)",
+              "type": "double [0, Inf]",
               "type_to": null
             },
             {
@@ -604,21 +604,21 @@
               "to": "hba1c",
               "change": "added",
               "type": null,
-              "type_to": "double [0, Inf) or missing"
+              "type_to": "double [0, Inf] or missing"
             },
             {
               "column": null,
               "to": "ldl",
               "change": "added",
               "type": null,
-              "type_to": "double [0, Inf)"
+              "type_to": "double [0, Inf]"
             },
             {
               "column": null,
               "to": "tg",
               "change": "added",
               "type": null,
-              "type_to": "double [0, Inf) or missing"
+              "type_to": "double [0, Inf] or missing"
             }
           ],
           "names": [

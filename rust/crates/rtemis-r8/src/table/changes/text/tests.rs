@@ -64,7 +64,7 @@ fn rule(table: Option<&str>, position: i64, id: Option<&str>, kept: bool) -> Rul
     }
 }
 
-const DOUBLE: &str = "double [-Inf, Inf], NaN, or NA";
+const DOUBLE: &str = "double or NA";
 const TEXT: &str = "character or NA";
 const INTEGER: &str = "integer or NA";
 
@@ -514,7 +514,7 @@ fn an_unpivot_and_a_pivot_write_their_parts() {
                 Some("value"),
                 "stacked",
                 Some(DOUBLE),
-                Some("double [-Inf, Inf] or NaN"),
+                Some("double or NaN"),
             ),
             col(
                 Some("x"),
@@ -522,10 +522,10 @@ fn an_unpivot_and_a_pivot_write_their_parts() {
                 Some("value"),
                 "stacked",
                 Some(DOUBLE),
-                Some("double [-Inf, Inf] or NaN"),
+                Some("double or NaN"),
             ),
             added("name", "factor {\"sbp_v1\", \"sbp_v2\"}"),
-            added("value", "double [-Inf, Inf] or NaN"),
+            added("value", "double or NaN"),
         ],
         unpivot: Some(UnpivotPart {
             levels: vec!["sbp_v1".into(), "sbp_v2".into()],

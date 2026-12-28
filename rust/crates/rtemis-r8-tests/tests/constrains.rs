@@ -55,12 +55,13 @@ fn field_constrains(ty: serde_json::Value) -> bool {
 
 #[test]
 fn a_number_constrains_where_its_storage_holds_a_value_that_the_type_refuses() {
-    let every = json!({"kind": "double", "infinite": true});
+    let every = json!({"kind": "double"});
     let optional = |inner: serde_json::Value| json!({"kind": "option", "inner": inner});
     let vec = |element: serde_json::Value| json!({"kind": "vec", "element": element});
-    // The infinities, which need their flag.
-    assert!(field_constrains(json!({"kind": "double"})));
-    assert!(field_constrains(optional(json!({"kind": "double"}))));
+    // The infinities, where a bound excludes them.
+    let finite = json!({"kind": "double", "exclusive_max": "Infinity"});
+    assert!(field_constrains(finite.clone()));
+    assert!(field_constrains(optional(finite)));
     // R's missing value and `NaN`, which an optional field admits.
     for ty in [every, json!({"kind": "integer"})] {
         assert!(field_constrains(ty.clone()), "{ty}");

@@ -263,7 +263,7 @@ The table has 1 invalid column. [value_problems]
     labs |> set({crp: missing}) |> select([id, crp])
             ^^^
   `crp` [column_type_changed]
-    Expected: double [-Inf, Inf] or NaN, the column's type
+    Expected: double, the column's type
     Received: a logical computed by the expression
   Suggestion: give the result a new name, such as `crp_new`, since a column keeps its type
 r8> labs |> set({age: "old"}) |> select([id, age]) |> filter(id == "p01")

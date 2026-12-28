@@ -392,8 +392,8 @@ mod baseline;
 #[derive(R8, Debug, Clone, PartialEq)]
 #[r8(namespace = "demo", version = 1)]
 struct Odd {
-    #[r8(infinite)]
     a: f64,
+    #[r8(exclusive_min = -f64::INFINITY, exclusive_max = f64::INFINITY)]
     b: f64,
     #[r8(default = Some(1.0))]
     w: Option<f64>,
@@ -569,6 +569,7 @@ fn the_baseline_holds() {
         ("odd b nan", 1.0, f64::NAN, None),
         ("odd w nan", 1.0, 1.0, Some(f64::NAN)),
         ("odd inf", f64::INFINITY, -0.0, None),
+        ("odd b inf", 1.0, f64::NEG_INFINITY, None),
     ] {
         b.write(name, &Odd { a, b: bb, w }, None);
     }

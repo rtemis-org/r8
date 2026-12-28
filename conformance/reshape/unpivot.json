@@ -512,9 +512,9 @@
         "types": {
           "patient_id": "integer",
           "sex": "factor {\"f\", \"m\"}",
-          "dbp_v1": "double or missing",
-          "dbp_v2": "double or missing",
-          "dbp_v3": "double or missing",
+          "dbp_v1": null,
+          "dbp_v2": null,
+          "dbp_v3": null,
           "name": "factor {\"sbp_v1\", \"sbp_v2\", \"sbp_v3\"}",
           "value": "double [0, 300] or missing"
         },
@@ -646,7 +646,7 @@
                   "columns": 7,
                   "path": "rust",
                   "format": 1,
-                  "plan_hash": "sha256:4f4fc02941ab4ed99e96bc3041493954b2d82b3f36592af342baa45a29ed906e",
+                  "plan_hash": "sha256:a122eb5e89f33f35b9fcc3e0fd063b48155b38cf70fdcc31be5686c83ed1332a",
                   "n_threads": 1
                 }
               },
@@ -870,9 +870,9 @@
         "types": {
           "patient_id": "integer",
           "sex": "factor {\"f\", \"m\"}",
-          "dbp_v1": "double or missing",
-          "dbp_v2": "double or missing",
-          "dbp_v3": "double or missing",
+          "dbp_v1": null,
+          "dbp_v2": null,
+          "dbp_v3": null,
           "name": "factor {\"sbp_v1\", \"sbp_v2\", \"sbp_v3\"}",
           "value": "double [0, 300] or missing"
         },
@@ -1004,7 +1004,7 @@
                   "columns": 7,
                   "path": "rust",
                   "format": 1,
-                  "plan_hash": "sha256:88506a9f3b32e8d74d0c39bd928a0f2defb8c1be7369e3d94469ebeec0ce061f",
+                  "plan_hash": "sha256:7d948ab82292dcdc3eeec95e8602ac907757a04630b8f6dc70bdfc5b1ae5e0e6",
                   "n_threads": 1
                 }
               },
@@ -1339,9 +1339,9 @@
         "types": {
           "patient_id": "integer",
           "sex": "factor {\"f\", \"m\"}",
-          "dbp_v1": "double or missing",
-          "dbp_v2": "double or missing",
-          "dbp_v3": "double or missing",
+          "dbp_v1": null,
+          "dbp_v2": null,
+          "dbp_v3": null,
           "name": "factor {\"sbp_v1\", \"sbp_v2\", \"sbp_v3\"}",
           "value": "double [0, 300]"
         },
@@ -1493,7 +1493,7 @@
           "sex": "factor {\"f\", \"m\"}",
           "visit": "factor {\"v1\", \"v2\", \"v3\"}",
           "sbp": "double [0, 300] or missing",
-          "dbp": "double or missing"
+          "dbp": null
         },
         "widened": [
           [
@@ -1740,7 +1740,7 @@
           "sex": "factor {\"f\", \"m\"}",
           "name": "factor {\"v1\", \"v2\", \"v3\"}",
           "sbp": "double [0, 300] or missing",
-          "dbp": "double or missing"
+          "dbp": null
         },
         "dry_run": {
           "rows": 3,
@@ -1860,7 +1860,7 @@
                   "columns": 5,
                   "path": "rust",
                   "format": 1,
-                  "plan_hash": "sha256:b822ce5012148ab43e196cb9ad378c0746f080f54804f0ec7a02694adbd6ba0f",
+                  "plan_hash": "sha256:41e887d33838fa1f680505fb2192625891482d53b401b8c2561077d50442b5f6",
                   "n_threads": 1
                 }
               },
@@ -2078,7 +2078,7 @@
           "sex": "factor {\"f\", \"m\"}",
           "name": "factor {\"v1\", \"v2\", \"v3\"}",
           "sbp": "double [0, 300] or missing",
-          "dbp": "double or missing"
+          "dbp": null
         },
         "dry_run": {
           "rows": 3,

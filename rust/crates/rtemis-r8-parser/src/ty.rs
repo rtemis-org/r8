@@ -198,12 +198,17 @@ impl Tokens {
             Token::Name(n) if n == "true" => LimitValue::Logical(true),
             Token::Name(n) if n == "false" => LimitValue::Logical(false),
             Token::Name(n) if n == "_" => LimitValue::AnySize,
+            Token::Name(n) if n == "Inf" => LimitValue::Double(f64::INFINITY),
+            Token::Name(n) if n == "NaN" => LimitValue::Double(f64::NAN),
             Token::String(s) => LimitValue::String(s.as_str().into()),
             Token::Number(text, double) => limit_number(text, *double, false, at)?,
             Token::Punctuation("-") => match self.next() {
                 (Token::Number(text, double), end) => {
                     let at = at.to(end);
                     return Ok((limit_number(&text, double, true, at)?, at));
+                }
+                (Token::Name(n), end) if n == "Inf" => {
+                    return Ok((LimitValue::Double(f64::NEG_INFINITY), at.to(end)));
                 }
                 (other, at) => return Err(unexpected(at, Expected::LimitValue, &other)),
             },

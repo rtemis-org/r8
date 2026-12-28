@@ -49,12 +49,13 @@ fn count() -> FieldType {
     whole(0.0)
 }
 
-/// A number from `min`, up to `max` where it is given; `integers` for a whole
+/// A finite number from `min`, up to `max` where it is given; `integers` for a whole
 /// one.
 fn number(min: f64, max: Option<f64>, integers: bool) -> FieldType {
     let spec = DoubleSpec {
         min: Some(min),
         max,
+        exclusive_max: max.is_none().then_some(f64::INFINITY),
         integers,
         ..DoubleSpec::default()
     };

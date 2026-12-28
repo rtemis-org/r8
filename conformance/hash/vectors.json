@@ -68,8 +68,7 @@
               "element": {
                 "kind": "option",
                 "inner": {
-                  "kind": "double",
-                  "infinite": true
+                  "kind": "double"
                 }
               }
             },
@@ -129,7 +128,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:8df47ab3850eb4cd35e4726ccf4d1bd4accfda97451ff4e678e470d7551af141"
+        "hash": "sha256:19113dada4244953b6f3cfe51dfe04cccb7aecc046fde45b7a9ddff37e3d3ab4"
       }
     },
     {
@@ -147,7 +146,7 @@
         "s": []
       },
       "expect": {
-        "hash": "sha256:480fc56b318458e7f0783a4eacddd6c1bdc5973e4efc1015a82ab451b07dab72"
+        "hash": "sha256:3e8e177a6cfd5eb5a166d600a15c592953e85d582c4da2df58be00bb83e85235"
       }
     },
     {
@@ -189,7 +188,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:8df47ab3850eb4cd35e4726ccf4d1bd4accfda97451ff4e678e470d7551af141"
+        "hash": "sha256:19113dada4244953b6f3cfe51dfe04cccb7aecc046fde45b7a9ddff37e3d3ab4"
       }
     },
     {

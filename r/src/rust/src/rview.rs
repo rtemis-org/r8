@@ -2718,11 +2718,13 @@ impl<'a> Access<'a> for RView<'a> {
         if let FieldType::Character(c) = ty {
             return c.pattern.is_none() && c.values.is_none() && ascii_or_missing(x);
         }
-        // A double type without bounds or a closed set of values admits every
-        // number, which a column known to be finite holds alone.
+        // A double type without a closed set of values, whose bounds are absent
+        // or an infinity, admits every finite number, and a column known to be
+        // finite holds no other.
         let finite_suffices = matches!(
             ty,
-            FieldType::Double(c) if c.lower.is_none() && c.upper.is_none() && c.values.is_none()
+            FieldType::Double(c) if c.values.is_none()
+                && [c.lower, c.upper].iter().flatten().all(|b| b.value.is_infinite())
         );
         held && (rtemis_r8::validate::is_unconstrained(ty)
             || (finite_suffices && is_known_finite(x)))

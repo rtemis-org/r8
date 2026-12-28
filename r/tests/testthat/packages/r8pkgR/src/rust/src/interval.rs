@@ -90,7 +90,7 @@ pub trait Shifted {
     fn shifted(
         &self,
         /// The distance, in the unit of the value.
-        #[r8(infinite, default = 1.0)]
+        #[r8(default = 1.0)]
         by: f64,
     ) -> r8::Result<Self>
     where

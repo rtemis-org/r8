@@ -2,7 +2,7 @@
 //! contents, as the one-line text of a value is its header and its fields.
 //!
 //! - A type: its fields, columns, or variants, `<r8 struct ns::Patient v1>
-//!   mrn: character, weight: double [0, Inf)`. A variant of an enum is its name,
+//!   mrn: character, weight: double [0, Inf]`. A variant of an enum is its name,
 //!   with its fields, or the struct that it holds, in parentheses:
 //!   `Rbf(gamma: double)`. A table type open to other columns ends in `and other
 //!   columns`.

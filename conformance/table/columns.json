@@ -200,7 +200,7 @@
           {
             "name": "w",
             "base_type": "double",
-            "type": "double [0, Inf)",
+            "type": "double [0, Inf]",
             "unit": "kg",
             "description": "Weight.",
             "of": null,

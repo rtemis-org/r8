@@ -91,13 +91,13 @@ become the raven's own. \code{types} and \code{rules} then change them; a unique
 \code{\link[=r8set]{r8set()}} removes the mark of a column that it converts. A rule that reads an optional column that
 the table lacks is dropped, which a message states (\code{rules_dropped}).
 
-A column of any other value takes the type of its R vector, which is optional. A
-factor's type holds its levels, in their order, and its ordered flag; a
-date-time's type holds its zone, or an unset zone; and the type of doubles
-admits \code{Inf} and \code{NaN}.
+A column of any other value takes the type of its R vector, which admits a
+missing value, \code{NaN} among them. A factor's type holds its levels, in their
+order, and its ordered flag; a date-time's type holds its zone, or an unset
+zone; and the type of doubles admits \code{Inf}.
 
 \code{types} gives a column another column type, such as \code{type_double(na = TRUE)},
-which refuses \code{Inf} and \code{NaN}, or \code{type_factor_open()}, a factor of any levels.
+which refuses \code{Inf}, or \code{type_factor_open()}, a factor of any levels.
 The column's cells are checked against it, and the raven keeps it through
 operations, documents, and saved values. A type equal to that of the vector's
 kind, such as \code{type_r_double()}, is the type the column has without it.

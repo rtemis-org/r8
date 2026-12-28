@@ -76,16 +76,23 @@ test_that("a bound, an element, and a default state what the type must be", {
     )
     expect_problem(struct_of(a = type_integer(min = 5, max = 1)), order)
     expect_problem(struct_of(a = type_double(min = 5, max = 1)), order)
-    expect_problem(
-      struct_of(a = type_double(min = 0, max = 1, infinite = TRUE)),
-      paste0(
-        "field `a`: `infinite` must be left out: `min` and `max` bound the type, ",
-        "so it holds no infinite value"
-      )
+    # An infinity bounds its own side alone, where an inclusive one is none.
+    for (bad in list(
+      quote(type_double(min = Inf)),
+      quote(type_double(max = -Inf)),
+      quote(type_double(exclusive_min = Inf)),
+      quote(type_double(exclusive_max = -Inf))
+    )) {
+      expect_error(eval(bad), class = "r8_error_number_invalid")
+    }
+    expect_error(
+      type_double(exclusive_max = NaN),
+      class = "r8_error_value_problems_argument"
     )
-    expect_problem(
-      struct_of(a = type_double(values = c(1, 2), infinite = TRUE)),
-      "field `a`: `infinite` must be left out: `values` lists the values of the type, "
+    expect_identical(type_double(min = -Inf, max = Inf), type_double())
+    expect_identical(
+      format(type_double(exclusive_min = -Inf, exclusive_max = Inf)),
+      "<r8 field type> double (-Inf, Inf)"
     )
     expect_error(
       type_double(min = 0, exclusive_min = 0),

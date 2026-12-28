@@ -31,8 +31,8 @@ and \code{r8to_raven(x)} a raven of that value. The guide compares the two:
 
 A column is a logical, an integer, a double, a character vector, a factor, a
 \code{Date}, a \code{POSIXct}, or an \code{r8_civil_datetime} (\code{\link[=r8as_civil]{r8as_civil()}}). A column
-without a stated type has that of its vector: its cells may be missing, and a
-column of doubles takes \code{Inf} and \code{NaN}. The name of a column is any text that
+without a stated type has that of its vector: its cells may be missing, \code{NaN} among
+them, and a column of doubles takes \code{Inf}. The name of a column is any text that
 does not begin with \code{$} and holds no control character.
 }
 \examples{

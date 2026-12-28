@@ -461,7 +461,7 @@ test_that("a left join keeps the type of x where each row of x appears once", {
   facts <- r8columns(left)
   expect_identical(
     facts$type,
-    c("integer [1, Inf)", "double [0, 400]", "double [0, Inf) or NA")
+    c("integer [1, Inf)", "double [0, 400]", "double [0, Inf] or NA")
   )
   expect_identical(facts$unit, c(NA, "mmHg", "a"))
   expect_identical(facts$description[[3L]], "Age.")
@@ -772,7 +772,7 @@ test_that("a join that changes column types lists them, with the rows that match
     conditionMessage(m),
     paste0(
       "The join changes the type of 1 column. [join_types]\n",
-      "  `age` of `y`: double [0, Inf) to double [0, Inf) or NA\n",
+      "  `age` of `y`: double [0, Inf] to double [0, Inf] or NA\n",
       "  1 row of `x` matches no row of `y`.\n",
       "  Suggestion: r8join(v, y = p, by = \"patient_id\", must_match = \"x\") ",
       "requires every row of `x` to match a row of `y`, and keeps the types;\n",
@@ -800,7 +800,7 @@ test_that("a join that changes column types lists them, with the rows that match
   )
   expect_match(
     conditionMessage(m),
-    "`age` of `x`: double [0, Inf) to double [0, Inf) or NA",
+    "`age` of `x`: double [0, Inf] to double [0, Inf] or NA",
     fixed = TRUE
   )
   expect_match(
@@ -971,7 +971,7 @@ test_that("a dry run refuses as the join refuses, and gives the types, the resul
   expect_identical(ch$change, c("kept", "kept", "merged", "retyped"))
   expect_identical(
     ch$type_to[[4L]],
-    "double [0, Inf) or NA"
+    "double [0, Inf] or NA"
   )
   expect_identical(d$join$result_type, value_type(tv))
   expect_match(d$join$result_type, "::DryVisits", fixed = TRUE)
@@ -1494,7 +1494,7 @@ scenario(
     )
     expect_match(
       conditionMessage(m),
-      "`age` of `y`: double [0, Inf) to double [0, Inf) or NA",
+      "`age` of `y`: double [0, Inf] to double [0, Inf] or NA",
       fixed = TRUE
     )
     expect_match(
@@ -1502,10 +1502,10 @@ scenario(
       "2 rows of `x` match no row of `y`.",
       fixed = TRUE
     )
-    expect_identical(r8columns(out)$type[[3L]], "double [0, Inf) or NA")
+    expect_identical(r8columns(out)$type[[3L]], "double [0, Inf] or NA")
     v <- Raven(patient_id = c(1L, 2L), sbp = c(120, 118))
     kept <- expect_silent(r8join(v, p, by = "patient_id", must_match = "x"))
-    expect_identical(r8columns(kept)$type[[3L]], "double [0, Inf)")
+    expect_identical(r8columns(kept)$type[[3L]], "double [0, Inf]")
   }
 )
 

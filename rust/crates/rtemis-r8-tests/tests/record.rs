@@ -265,7 +265,6 @@ fn sample_types() -> Vec<FieldType> {
         FieldType::Double(DoubleType {
             lower: Some(Bound::exclusive(0.0)),
             upper: Some(Bound::inclusive(1e300)),
-            infinite: true,
             values: Some(Box::new([0.5, -0.0])),
             integers: true,
         }),

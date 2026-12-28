@@ -225,7 +225,7 @@
               "b"
             ]
           },
-          "hash": "sha256:f215dbab7578355f1c7fd9ffe769d80f43bfd2d3b13e11ca2f0a62ca5b119364"
+          "hash": "sha256:1e99ec1d7504b8aef2b0077de368e27fb3b7d1db1089958fb713f2fbae8accdb"
         }
       }
     },
@@ -286,7 +286,7 @@
               "b"
             ]
           },
-          "hash": "sha256:f215dbab7578355f1c7fd9ffe769d80f43bfd2d3b13e11ca2f0a62ca5b119364"
+          "hash": "sha256:1e99ec1d7504b8aef2b0077de368e27fb3b7d1db1089958fb713f2fbae8accdb"
         }
       }
     },
@@ -342,7 +342,7 @@
               3.5
             ]
           },
-          "hash": "sha256:fd3d1f2d3025a62634df325413730099aa4e5a061f3b30044452d3cdaae24966"
+          "hash": "sha256:d35a8f76d575c30694bd402b65e8a21823c41d0296d13a8eb0e87cdb84a0f0e7"
         }
       }
     },
@@ -670,7 +670,7 @@
           "expected": "the first value's type, type_integer()",
           "received": "the type type_double()",
           "suggestions": [
-            "r8to_raven(x, types = list(a = type_double(infinite = TRUE, nan = TRUE, na = TRUE))) gives the column of each value one type"
+            "r8to_raven(x, types = list(a = type_double(na = TRUE))) gives the column of each value one type"
           ]
         }
       },
@@ -1136,7 +1136,7 @@
           "expected": "the first value's type, type_double(min = 0)",
           "received": "the type type_double(max = 10)",
           "suggestions": [
-            "r8to_raven(x, types = list(a = type_double(infinite = TRUE, na = TRUE))) gives the column of each value one type"
+            "r8to_raven(x, types = list(a = type_double(na = TRUE))) gives the column of each value one type"
           ]
         }
       },

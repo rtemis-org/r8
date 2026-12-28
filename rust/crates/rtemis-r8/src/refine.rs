@@ -245,7 +245,6 @@ pub(crate) fn double_within(have: &DoubleType, want: &DoubleType) -> bool {
             .all(|x| want.admits(*x));
     }
     want.values.is_none()
-        && (!have.infinite || want.infinite)
         && lower_within(have.lower, want.lower)
         && upper_within(have.upper, want.upper)
 }
@@ -308,12 +307,6 @@ pub(crate) fn loosens(held: &FieldType, to: &FieldType) -> bool {
         (T::Integer(h), T::Double(t)) => {
             let h = as_double(h);
             let states = h.lower.is_some() || h.upper.is_some() || h.values.is_some();
-            // Beside the kind of its numbers, an integer type states its bounds
-            // and its values alone.
-            let h = DoubleType {
-                infinite: true,
-                ..h
-            };
             states && !double_within(t, &h)
         }
         (T::Character(h), T::Character(t)) => !character_within(t, h),

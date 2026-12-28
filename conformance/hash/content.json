@@ -4,7 +4,7 @@
     {
       "description": "The Svm defaults.",
       "expect": {
-        "hash": "sha256:311470a5a139cd94e1529a2615a6c56b1d2ba0688b49198369bdd7fa30ae1427"
+        "hash": "sha256:0d4f5fcd4e2872f0873c762490f9bfb815b5ec298977ec6ab332b00016912c07"
       },
       "id": "svm-defaults",
       "input": {},
@@ -14,7 +14,7 @@
     {
       "description": "The same value with defaults written out and members in another order hashes the same.",
       "expect": {
-        "hash": "sha256:311470a5a139cd94e1529a2615a6c56b1d2ba0688b49198369bdd7fa30ae1427"
+        "hash": "sha256:0d4f5fcd4e2872f0873c762490f9bfb815b5ec298977ec6ab332b00016912c07"
       },
       "id": "svm-defaults-explicit",
       "input": {
@@ -30,7 +30,7 @@
     {
       "description": "A struct variant.",
       "expect": {
-        "hash": "sha256:b86fbe0a68dcc0ac8f087f817db8ddc01dad78938137c1c3040e5c070a824b40"
+        "hash": "sha256:b705a27fca4b5ccfbe0ad065ba39d9530971d8685aa8101f62a6c27de4c43eb6"
       },
       "id": "svm-rbf",
       "input": {
@@ -47,7 +47,7 @@
     {
       "description": "A matrix with a missing cell, an infinity, and dimnames; a date and a date-time.",
       "expect": {
-        "hash": "sha256:9a09aa59d80bb129fd31b84853a4f8957f0027cb7b800832527d5f0eb397ed8b"
+        "hash": "sha256:923727e8da1e25bd121a52df3c24dc8566a1c9ee73aef1f252d6e1cc3201d58b"
       },
       "id": "matrix-dates",
       "input": {
@@ -79,7 +79,7 @@
     {
       "description": "A table with a declared factor, a missing cell, a date column, and an extra column.",
       "expect": {
-        "hash": "sha256:17708c2b039301c7407c915f617c6bcbdafb442c8b7230cd9dc7565fa41b2bb3"
+        "hash": "sha256:1c71a7449d5303b375b4107acf4a5eb24eb55e7914309272ad548674fa81414a"
       },
       "id": "table",
       "input": {
@@ -126,7 +126,7 @@
     {
       "description": "A sparse matrix.",
       "expect": {
-        "hash": "sha256:39112409073ea907cd285fafb697b28a4bfb4a3dd41b7033c904e12b2aa83700"
+        "hash": "sha256:da79b88b5aff09211ba07196ffc301710e410569b5c122b4248d5d94325bed9f"
       },
       "id": "sparse",
       "input": {
@@ -158,7 +158,7 @@
     {
       "description": "The names of the rows and of the columns of a sparse matrix are part of the value.",
       "expect": {
-        "hash": "sha256:152e86a4a17253f84eb0c699b1f3a4c862e2e8210d5b351d17725ced59b1b8b4"
+        "hash": "sha256:b5c9d07ee489afd25d372f84bac071f02e2d6945e12071755dd01109d8ad017a"
       },
       "id": "sparse-names",
       "input": {
@@ -201,7 +201,7 @@
     {
       "description": "The names of one dimension alone.",
       "expect": {
-        "hash": "sha256:e837259e0f404698c17ab3759779d666add9650d340e5f955738baa6dea01cef"
+        "hash": "sha256:37c7d85cbad9794064e721e44f9b42d452992272de4b4011ffe126da68f4afb6"
       },
       "id": "sparse-column-names",
       "input": {
@@ -240,7 +240,7 @@
     {
       "description": "Names of no dimension are no names: the hash of `sparse`.",
       "expect": {
-        "hash": "sha256:39112409073ea907cd285fafb697b28a4bfb4a3dd41b7033c904e12b2aa83700"
+        "hash": "sha256:da79b88b5aff09211ba07196ffc301710e410569b5c122b4248d5d94325bed9f"
       },
       "id": "sparse-no-names",
       "input": {
@@ -315,7 +315,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:d188c21c5212057533ce1510513026d34a24cc1303a4b63e8fe217620b112936"
+        "hash": "sha256:b3e45db3d9287d49f2574f9691a36518e90d0af6fb0694d696aacdf4a8b1de51"
       }
     }
   ],
@@ -499,8 +499,7 @@
                 "element": {
                   "kind": "option",
                   "inner": {
-                    "kind": "double",
-                    "infinite": true
+                    "kind": "double"
                   }
                 }
               },

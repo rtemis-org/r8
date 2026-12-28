@@ -167,13 +167,11 @@ pub(crate) enum DeclErrorKind {
     ExtensionNamespace { key: String },
     /// A lower bound above the upper.
     BoundsInverted(Bounds),
-    /// A bound of a double that is not finite.
+    /// A bound of a double that is no number, or an infinity that leaves no
+    /// finite number within it.
     BoundNotFinite { bound: &'static str },
     /// An item of a double's `values`, at `index` from 0, that is not finite.
     ValueNotFinite { index: usize },
-    /// `infinite` on a double whose values are listed (`listed`) or whose
-    /// range is bounded on both sides.
-    InfiniteUnused { listed: bool },
     /// A factor without levels.
     FactorNoLevels,
     /// A zone that the bundled database does not name, with its nearest name.
@@ -642,7 +640,6 @@ impl DeclErrorKind {
             K::BoundsInverted(_) => "bounds_inverted",
             K::BoundNotFinite { .. } => "bound_not_finite",
             K::ValueNotFinite { .. } => "value_not_finite",
-            K::InfiniteUnused { .. } => "infinite_unused",
             K::FactorNoLevels => "factor_no_levels",
             K::ZoneUnknown { .. } => "zone_unknown",
             K::FileType(fault) => fault.code(),
@@ -815,14 +812,6 @@ impl DeclErrorKind {
             K::ValueNotFinite { index } => {
                 format!("item {} of `values` must be a finite number", index + 1)
             }
-            K::InfiniteUnused { listed } => format!(
-                "`infinite` must be left out: {}, so it holds no infinite value",
-                if *listed {
-                    "`values` lists the values of the type"
-                } else {
-                    "`min` and `max` bound the type"
-                }
-            ),
             K::FactorNoLevels => "a factor has at least one level".to_string(),
             K::ZoneUnknown { zone, nearest } => format!(
                 "{} names no time zone of {}{}",

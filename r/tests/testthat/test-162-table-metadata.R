@@ -116,7 +116,7 @@ test_that("a column of another kind holds the default of its kind", {
     c(
       "logical or NA",
       "integer or NA",
-      "double [-Inf, Inf] or NA",
+      "double or NA",
       "character or NA",
       "date or NA"
     )
@@ -208,7 +208,7 @@ test_that("R's own column types are the types of a column given none", {
     c(
       l = "<r8 field type> logical or NA",
       i = "<r8 field type> integer or NA",
-      x = "<r8 field type> double [-Inf, Inf] or NA",
+      x = "<r8 field type> double or NA",
       s = "<r8 field type> character or NA",
       day = "<r8 field type> date or NA"
     )
@@ -223,35 +223,35 @@ test_that("R's own column types are the types of a column given none", {
   expect_identical(r8columns(given), r8columns(plain))
   # R's double admits a missing value; the IR's double does not.
   expect_error(
-    r8to_raven(d, types = list(x = type_double(infinite = TRUE))),
+    r8to_raven(d, types = list(x = type_double())),
     class = "r8_error_value_problems"
   )
-  # A raven's column refuses a non-finite value only under a type given in
-  # `types`, so the closing names the flag in that type and keeps its other
-  # parts; a declared column's refusal names no `types`.
+  # A raven's column refuses `NaN` only under a type given in `types`, so the
+  # closing names the flag in that type and keeps its other parts; a declared
+  # column's refusal names no `types`.
   e <- expect_error(
     r8to_raven(
-      data.frame(x = c(1, Inf), y = c(NaN, 2)),
-      types = list(x = type_double(na = TRUE), y = type_double(min = 0))
+      data.frame(x = c(1, NaN), y = c(NaN, 2)),
+      types = list(x = type_double(), y = type_double(min = 0))
     ),
     class = "r8_error_value_problems"
   )
   expect_match(
     conditionMessage(e),
-    "`infinite = TRUE` in the type of `x` and `na = TRUE` in the type of `y` in `types` admits these values",
+    "`na = TRUE` in the type of `x` and `na = TRUE` in the type of `y` in `types` admits these values",
     fixed = TRUE
   )
-  Finite <- declare_in("meta9", {
-    new_table_type("Finite", columns = list(x = type_double()))
+  Strict <- declare_in("meta9", {
+    new_table_type("Strict", columns = list(x = type_double()))
   })
-  e <- expect_error(Finite(x = c(1, Inf)), class = "r8_error_value_problems")
+  e <- expect_error(Strict(x = c(1, NaN)), class = "r8_error_value_problems")
   expect_no_match(conditionMessage(e), "types", fixed = TRUE)
 })
 
 test_that("a document that lists a column's default type stores none", {
   doc <- raven_json(
     c(
-      x = '{"kind":"option","inner":{"kind":"double","infinite":true,"nan":true}}'
+      x = '{"kind":"option","inner":{"kind":"double"}}'
     ),
     c(x = "[1.5]")
   )
@@ -261,23 +261,24 @@ test_that("a document that lists a column's default type stores none", {
   expect_identical(r8hash(read), r8hash(plain))
   # A listed type that says less is stored, and the document writes it.
   doc <- raven_json(
-    c(x = '{"kind":"option","inner":{"kind":"double"}}'),
+    c(x = '{"kind":"option","inner":{"kind":"double","min":0}}'),
     c(x = "[1.5]")
   )
   read <- r8from_json(R8::Raven, doc)
-  expect_identical(r8columns(read)$type, "double or NA")
+  expect_identical(r8columns(read)$type, "double [0, Inf] or NA")
   expect_match(
     r8to_json(read),
-    '"$columns":{"x":{"kind":"option","inner":{"kind":"double"}}}',
+    '"$columns":{"x":{"kind":"option","inner":{"kind":"double","min":0}}}',
     fixed = TRUE
   )
 })
 
 test_that("a column given a type keeps it through the operations on rows and columns", {
   d <- data.frame(ratio = c(0.5, NA, 0.25), n = c(3, 4, 5))
-  x <- r8to_raven(d, types = list(ratio = type_double(na = TRUE)))
-  r_double <- "double [-Inf, Inf] or NA"
-  expect_identical(r8columns(x)$type, c("double or NA", r_double))
+  x <- r8to_raven(d, types = list(ratio = type_double(min = 0, na = TRUE)))
+  r_double <- "double or NA"
+  given <- "double [0, Inf] or NA"
+  expect_identical(r8columns(x)$type, c(given, r_double))
   kept <- list(
     filter = x[c(TRUE, FALSE, TRUE), ],
     sort = r8sort(x, "n", descending = "n"),
@@ -287,26 +288,26 @@ test_that("a column given a type keeps it through the operations on rows and col
   )
   for (k in names(kept)) {
     ty <- r8columns(kept[[k]])
-    expect_identical(ty$type[ty$name == "ratio"], "double or NA", info = k)
+    expect_identical(ty$type[ty$name == "ratio"], given, info = k)
   }
   renamed <- r8rename(x, "ratio", "share")
-  expect_identical(r8columns(renamed)$type, c("double or NA", r_double))
+  expect_identical(r8columns(renamed)$type, c(given, r_double))
   # A new column takes the type of its vector; a replaced column keeps its
   # type.
   added <- r8set(x, list(half = calc(n / 2)))
   expect_identical(
     r8columns(added)$type,
-    c("double or NA", r_double, r_double)
+    c(given, r_double, r_double)
   )
   replaced <- r8set(x, list(ratio = c(1, 2, 3)))
-  expect_identical(r8columns(replaced)$type[[1L]], "double or NA")
+  expect_identical(r8columns(replaced)$type[[1L]], given)
   # A raven of a raven keeps its types.
   expect_true(r8equal(r8to_raven(x), x))
   # Its cells are checked against the type.
   expect_error(
     r8to_raven(
-      data.frame(ratio = c(0.5, Inf)),
-      types = list(ratio = type_double(na = TRUE))
+      data.frame(ratio = c(0.5, -1)),
+      types = list(ratio = type_double(min = 0, na = TRUE))
     ),
     class = "r8_error_value_problems"
   )

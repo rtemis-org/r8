@@ -100,6 +100,8 @@ fn text() -> FieldType {
 fn number(min: Option<f64>, integers: bool) -> FieldType {
     valid(double(DoubleSpec {
         min,
+        exclusive_min: min.is_none().then_some(f64::NEG_INFINITY),
+        exclusive_max: Some(f64::INFINITY),
         integers,
         ..DoubleSpec::default()
     }))

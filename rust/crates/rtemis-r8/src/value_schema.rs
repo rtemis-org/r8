@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
 
-use crate::ir::{DoubleType, FieldDef, FieldType, RuleDef, TypeDef, VariantKind};
+use crate::ir::{DoubleType, FieldDef, FieldType, Literal, RuleDef, TypeDef, VariantKind};
 use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
 use crate::semi_structured::INTEGER_TAG;
@@ -38,6 +38,9 @@ pub(crate) struct Writer<'a> {
     /// implementors, and a `subtype` field as the struct and its
     /// registered descendants.
     closed: bool,
+    /// Write the texts of the infinities and of `NaN` beside the numbers of a
+    /// double.
+    texts: bool,
 }
 
 fn reference(q: &QualifiedName) -> Value {
@@ -48,7 +51,8 @@ fn nullable(s: Value) -> Value {
     json!({"anyOf": [s, {"type": "null"}]})
 }
 
-/// The schema of the finite numbers of `c`.
+/// The schema of the finite numbers of `c`. A bound that excludes an infinity
+/// alone is left out, since JSON's numbers are finite.
 fn double(c: &DoubleType) -> Value {
     let mut n = json!({"type": "number"});
     let m = n.as_object_mut().unwrap();
@@ -58,7 +62,7 @@ fn double(c: &DoubleType) -> Value {
         ("exclusiveMinimum", c.exclusive_min()),
         ("exclusiveMaximum", c.exclusive_max()),
     ] {
-        if let Some(x) = v {
+        if let Some(x) = v.filter(|x| x.is_finite()) {
             m.insert(k.into(), json!(x));
         }
     }
@@ -110,6 +114,7 @@ pub(crate) fn writer(lookup: &dyn TypeLookup, closed: bool) -> Writer<'_> {
         lookup,
         defs: BTreeMap::new(),
         closed,
+        texts: true,
     }
 }
 
@@ -122,12 +127,25 @@ impl Writer<'_> {
     /// The schema of an option of `inner`: its values and `null`, and of a double
     /// the text of `NaN`, a missing value.
     fn optional(&mut self, inner: &FieldType) -> Value {
-        let FieldType::Double(c) = inner else {
-            return nullable(self.ty(inner));
-        };
-        let mut texts = double_texts(c);
-        texts.push("NaN");
-        nullable(number_or(double(c), texts))
+        match inner {
+            FieldType::Double(c) if self.texts => {
+                let mut texts = double_texts(c);
+                texts.push("NaN");
+                nullable(number_or(double(c), texts))
+            }
+            _ => nullable(self.ty(inner)),
+        }
+    }
+
+    /// The schema of the type `ty` of a tool's argument whose default is
+    /// `default`. A double is a number alone, which a caller writes, unless the
+    /// default is a double that JSON's numbers do not hold; a named type that
+    /// `ty` reaches keeps its whole schema in `$defs`.
+    pub(crate) fn argument(&mut self, ty: &FieldType, default: Option<&Literal>) -> Value {
+        self.texts = matches!(default, Some(Literal::Double(x)) if !x.get().is_finite());
+        let s = self.ty(ty);
+        self.texts = true;
+        s
     }
 
     /// The schema of a field type, for a present value.
@@ -154,7 +172,8 @@ impl Writer<'_> {
                 "maximum": crate::access::MAX_POSITION,
                 "description": "a position, from 0"
             }),
-            FieldType::Double(c) => number_or(double(c), double_texts(c)),
+            FieldType::Double(c) if self.texts => number_or(double(c), double_texts(c)),
+            FieldType::Double(c) => double(c),
             FieldType::Character(c) => {
                 let mut s = json!({"type": "string"});
                 let m = s.as_object_mut().unwrap();
@@ -534,7 +553,9 @@ impl Writer<'_> {
             return;
         }
         self.defs.insert(key.clone(), Value::Null);
+        let texts = std::mem::replace(&mut self.texts, true);
         let schema = self.named_type(q, &[]);
+        self.texts = texts;
         self.defs.insert(key, schema);
     }
 
@@ -635,6 +656,7 @@ pub fn json_schema_with(ty: &QualifiedName, lookup: &dyn TypeLookup, closed: boo
         lookup,
         defs: BTreeMap::new(),
         closed,
+        texts: true,
     };
     let envelope = [
         ("$type", json!({"type": "string"})),

@@ -1,8 +1,8 @@
 == svm
-  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:94d2bfdb8fe3192ac9457d75d47f2054de1236864edf5d1f18d55f0b00652e36","rtemis::Svm":"sha256:822b18c0630ce03c14d9fea6e1eb18fee36b064bbfdf3d931b79c4ecf86edc74"},"cost":2,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":[1,2.5],"mtry":null}
+  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:787ecbd5b3505150f6aee81cc1abbb9a3de19ff27378d81141ed412221e7e33b","rtemis::Svm":"sha256:cd0e2ecb0b92ec352d2113a352adb090fdede618582289f598490eafd907b1ed"},"cost":2,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":[1,2.5],"mtry":null}
 == svm read
   value Svm { cost: 2.0, kernel: Rbf { gamma: 0.5 }, weights: Some([1.0, 2.5]), mtry: None }
-  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:94d2bfdb8fe3192ac9457d75d47f2054de1236864edf5d1f18d55f0b00652e36","rtemis::Svm":"sha256:822b18c0630ce03c14d9fea6e1eb18fee36b064bbfdf3d931b79c4ecf86edc74"},"cost":2,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":[1,2.5],"mtry":null}
+  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:787ecbd5b3505150f6aee81cc1abbb9a3de19ff27378d81141ed412221e7e33b","rtemis::Svm":"sha256:cd0e2ecb0b92ec352d2113a352adb090fdede618582289f598490eafd907b1ed"},"cost":2,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":[1,2.5],"mtry":null}
 == svm gamma
   error rule_violation at "" rule Some("RBF_GAMMA") index Some(0): gamma is at most 10.
     sentence None
@@ -21,10 +21,10 @@
     fix None
 == svm mtry 2.0
   value Svm { cost: 2.0, kernel: Linear, weights: None, mtry: Some(2) }
-  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:94d2bfdb8fe3192ac9457d75d47f2054de1236864edf5d1f18d55f0b00652e36","rtemis::Svm":"sha256:822b18c0630ce03c14d9fea6e1eb18fee36b064bbfdf3d931b79c4ecf86edc74"},"cost":2,"kernel":{"type":"Linear"},"weights":null,"mtry":2}
+  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:787ecbd5b3505150f6aee81cc1abbb9a3de19ff27378d81141ed412221e7e33b","rtemis::Svm":"sha256:cd0e2ecb0b92ec352d2113a352adb090fdede618582289f598490eafd907b1ed"},"cost":2,"kernel":{"type":"Linear"},"weights":null,"mtry":2}
 == svm members reordered
   value Svm { cost: 2.0, kernel: Rbf { gamma: 1.0 }, weights: None, mtry: Some(3) }
-  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:94d2bfdb8fe3192ac9457d75d47f2054de1236864edf5d1f18d55f0b00652e36","rtemis::Svm":"sha256:822b18c0630ce03c14d9fea6e1eb18fee36b064bbfdf3d931b79c4ecf86edc74"},"cost":2,"kernel":{"gamma":1,"type":"Rbf"},"weights":null,"mtry":3}
+  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:787ecbd5b3505150f6aee81cc1abbb9a3de19ff27378d81141ed412221e7e33b","rtemis::Svm":"sha256:cd0e2ecb0b92ec352d2113a352adb090fdede618582289f598490eafd907b1ed"},"cost":2,"kernel":{"gamma":1,"type":"Rbf"},"weights":null,"mtry":3}
 == svm member repeated
   error document_json at "" rule None index None: the text must be a JSON document: members 3 and 4 of an object have one name; the members of an object have distinct names at line 1 column 97
     sentence None
@@ -42,10 +42,10 @@
     sentence Some("`/kernel/type` must be a variant of `rtemis::Kernel`: \"Linear\" or \"Rbf\"; found \"Poly\".")
     fix None
 == svm in its declarations
-  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:94d2bfdb8fe3192ac9457d75d47f2054de1236864edf5d1f18d55f0b00652e36","rtemis::Svm":"sha256:822b18c0630ce03c14d9fea6e1eb18fee36b064bbfdf3d931b79c4ecf86edc74"},"cost":2,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":[1,2.5],"mtry":null}
+  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:787ecbd5b3505150f6aee81cc1abbb9a3de19ff27378d81141ed412221e7e33b","rtemis::Svm":"sha256:cd0e2ecb0b92ec352d2113a352adb090fdede618582289f598490eafd907b1ed"},"cost":2,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":[1,2.5],"mtry":null}
 == svm read in its declarations
   value Svm { cost: 2.0, kernel: Rbf { gamma: 0.5 }, weights: Some([1.0, 2.5]), mtry: None }
-  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:94d2bfdb8fe3192ac9457d75d47f2054de1236864edf5d1f18d55f0b00652e36","rtemis::Svm":"sha256:822b18c0630ce03c14d9fea6e1eb18fee36b064bbfdf3d931b79c4ecf86edc74"},"cost":2,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":[1,2.5],"mtry":null}
+  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:787ecbd5b3505150f6aee81cc1abbb9a3de19ff27378d81141ed412221e7e33b","rtemis::Svm":"sha256:cd0e2ecb0b92ec352d2113a352adb090fdede618582289f598490eafd907b1ed"},"cost":2,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":[1,2.5],"mtry":null}
 == svm in no declarations
   error unknown_type at "" rule None index None: the declarations do not hold `rtemis::Svm`
     sentence None
@@ -69,13 +69,13 @@
     sentence None
     fix None
 == every
-  document {"$type":"demo::Every","$types":{"demo::Every":2,"demo::Figure":1},"$declarations":{"demo::Every":"sha256:3db9e02dd4405dd8945b13e2388c2a0eb9c62254547e1aa6b03b8540566e32d3","demo::Figure":"sha256:0456fa5632e12d5f84fb2037dd9d345b65e1c9420ab9d6f2a884f1dd2d015be2"},"flag":false,"small":7,"big":9007199254740991,"word":"leaf","tags":["a"],"counts":{"x":1,"y":2},"shape":"Square","blob":"AAEC+g==","meta":{"any":[1,"two",2.5,null,{"b":true}]},"inner":{"flag":false,"small":7,"big":9007199254740991,"word":"leaf","tags":["a"],"counts":{"x":1,"y":2},"shape":"Square","blob":"AAEC+g==","meta":{"any":[1,"two",2.5,null,{"b":true}]},"inner":null}}
+  document {"$type":"demo::Every","$types":{"demo::Every":2,"demo::Figure":1},"$declarations":{"demo::Every":"sha256:b8a7f5b3515f7faca4642f49ee700c657fceb92fc75d1c6814294427a1783f12","demo::Figure":"sha256:0456fa5632e12d5f84fb2037dd9d345b65e1c9420ab9d6f2a884f1dd2d015be2"},"flag":false,"small":7,"big":9007199254740991,"word":"leaf","tags":["a"],"counts":{"x":1,"y":2},"shape":"Square","blob":"AAEC+g==","meta":{"any":[1,"two",2.5,null,{"b":true}]},"inner":{"flag":false,"small":7,"big":9007199254740991,"word":"leaf","tags":["a"],"counts":{"x":1,"y":2},"shape":"Square","blob":"AAEC+g==","meta":{"any":[1,"two",2.5,null,{"b":true}]},"inner":null}}
 == every read
   value Every { flag: false, small: 7, big: 9007199254740991, word: "leaf", tags: ["a"], counts: {"x": 1, "y": 2}, shape: Square, blob: Bytes([0, 1, 2, 250]), meta: SemiStructured(Map([("any", List([Double(1.0), Character("two"), Double(2.5), Null, Map([("b", Logical(true))])]))])), inner: Some(Every { flag: false, small: 7, big: 9007199254740991, word: "leaf", tags: ["a"], counts: {"x": 1, "y": 2}, shape: Square, blob: Bytes([0, 1, 2, 250]), meta: SemiStructured(Map([("any", List([Double(1.0), Character("two"), Double(2.5), Null, Map([("b", Logical(true))])]))])), inner: None }) }
-  document {"$type":"demo::Every","$types":{"demo::Every":2,"demo::Figure":1},"$declarations":{"demo::Every":"sha256:3db9e02dd4405dd8945b13e2388c2a0eb9c62254547e1aa6b03b8540566e32d3","demo::Figure":"sha256:0456fa5632e12d5f84fb2037dd9d345b65e1c9420ab9d6f2a884f1dd2d015be2"},"flag":false,"small":7,"big":9007199254740991,"word":"leaf","tags":["a"],"counts":{"x":1,"y":2},"shape":"Square","blob":"AAEC+g==","meta":{"any":[1,"two",2.5,null,{"b":true}]},"inner":{"flag":false,"small":7,"big":9007199254740991,"word":"leaf","tags":["a"],"counts":{"x":1,"y":2},"shape":"Square","blob":"AAEC+g==","meta":{"any":[1,"two",2.5,null,{"b":true}]},"inner":null}}
+  document {"$type":"demo::Every","$types":{"demo::Every":2,"demo::Figure":1},"$declarations":{"demo::Every":"sha256:b8a7f5b3515f7faca4642f49ee700c657fceb92fc75d1c6814294427a1783f12","demo::Figure":"sha256:0456fa5632e12d5f84fb2037dd9d345b65e1c9420ab9d6f2a884f1dd2d015be2"},"flag":false,"small":7,"big":9007199254740991,"word":"leaf","tags":["a"],"counts":{"x":1,"y":2},"shape":"Square","blob":"AAEC+g==","meta":{"any":[1,"two",2.5,null,{"b":true}]},"inner":{"flag":false,"small":7,"big":9007199254740991,"word":"leaf","tags":["a"],"counts":{"x":1,"y":2},"shape":"Square","blob":"AAEC+g==","meta":{"any":[1,"two",2.5,null,{"b":true}]},"inner":null}}
 == every counts reordered
   value Every { flag: false, small: 7, big: 9007199254740991, word: "leaf", tags: ["a"], counts: {"x": 1, "y": 2}, shape: Square, blob: Bytes([0, 1, 2, 250]), meta: SemiStructured(Map([("any", List([Double(1.0), Character("two"), Double(2.5), Null, Map([("b", Logical(true))])]))])), inner: Some(Every { flag: false, small: 7, big: 9007199254740991, word: "leaf", tags: ["a"], counts: {"x": 1, "y": 2}, shape: Square, blob: Bytes([0, 1, 2, 250]), meta: SemiStructured(Map([("any", List([Double(1.0), Character("two"), Double(2.5), Null, Map([("b", Logical(true))])]))])), inner: None }) }
-  document {"$type":"demo::Every","$types":{"demo::Every":2,"demo::Figure":1},"$declarations":{"demo::Every":"sha256:3db9e02dd4405dd8945b13e2388c2a0eb9c62254547e1aa6b03b8540566e32d3","demo::Figure":"sha256:0456fa5632e12d5f84fb2037dd9d345b65e1c9420ab9d6f2a884f1dd2d015be2"},"flag":false,"small":7,"big":9007199254740991,"word":"leaf","tags":["a"],"counts":{"x":1,"y":2},"shape":"Square","blob":"AAEC+g==","meta":{"any":[1,"two",2.5,null,{"b":true}]},"inner":{"flag":false,"small":7,"big":9007199254740991,"word":"leaf","tags":["a"],"counts":{"x":1,"y":2},"shape":"Square","blob":"AAEC+g==","meta":{"any":[1,"two",2.5,null,{"b":true}]},"inner":null}}
+  document {"$type":"demo::Every","$types":{"demo::Every":2,"demo::Figure":1},"$declarations":{"demo::Every":"sha256:b8a7f5b3515f7faca4642f49ee700c657fceb92fc75d1c6814294427a1783f12","demo::Figure":"sha256:0456fa5632e12d5f84fb2037dd9d345b65e1c9420ab9d6f2a884f1dd2d015be2"},"flag":false,"small":7,"big":9007199254740991,"word":"leaf","tags":["a"],"counts":{"x":1,"y":2},"shape":"Square","blob":"AAEC+g==","meta":{"any":[1,"two",2.5,null,{"b":true}]},"inner":{"flag":false,"small":7,"big":9007199254740991,"word":"leaf","tags":["a"],"counts":{"x":1,"y":2},"shape":"Square","blob":"AAEC+g==","meta":{"any":[1,"two",2.5,null,{"b":true}]},"inner":null}}
 == every invalid
   error pattern_mismatch at "/word" rule None index None: `/word` must match the pattern "^[a-z]+$"; found "Leaf".
     sentence Some("`/word` must match the pattern \"^[a-z]+$\"; found \"Leaf\".")
@@ -101,31 +101,43 @@
 == rows named
   document {"$type":"demo::Rows","$types":{"demo::Rows":1},"$declarations":{"demo::Rows":"sha256:62b5904511e294680cf2a5edb1e0ae2ff512804a34d97a009f1bef44f8a33390"},"names":["a"],"kind":"Named"}
 == admits
-  document {"$type":"demo::Admits","$types":{"demo::Admits":1},"$declarations":{"demo::Admits":"sha256:f2f951de1b5175410e05439291e3d412ba5269ee51cc79becdaeeec84acf6b07"},"count":3,"amount":[1,2.5]}
+  document {"$type":"demo::Admits","$types":{"demo::Admits":1},"$declarations":{"demo::Admits":"sha256:53fd3c4841eeaf12cee0b0d951ee63e4eb33010ec2e8099ee891c1fea33cb6d0"},"count":3,"amount":[1,2.5]}
 == odd nan
-  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:1b22bde8cac5eb0eae48fa74a27fe1fcc6f2fa16801e97ac948782904d617c54"},"a":"NaN","b":1,"w":null}
+  error nan_value at "/a" rule None index None: `/a` must be a number; found NaN.
+    sentence Some("`/a` must be a number; found NaN.")
+    fix None
 == odd b nan
   error nan_value at "/b" rule None index None: `/b` must be a number; found NaN.
     sentence Some("`/b` must be a number; found NaN.")
     fix None
+== odd w nan
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:bce65d2d891e50904bce3d5a5d281a40580ccea73b5408cd3fbbf345c27ae917"},"a":1,"b":1,"w":"NaN"}
 == odd inf
-  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:1b22bde8cac5eb0eae48fa74a27fe1fcc6f2fa16801e97ac948782904d617c54"},"a":"Infinity","b":0,"w":null}
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:bce65d2d891e50904bce3d5a5d281a40580ccea73b5408cd3fbbf345c27ae917"},"a":"Infinity","b":0,"w":null}
+== odd b inf
+  error below_min at "/b" rule None index None: `/b` must be above -Inf; found -Inf.
+    sentence Some("`/b` must be above -Inf; found -Inf.")
+    fix None
 == odd read nan at a
-  value Odd { a: NaN, b: 1.0, w: Some(1.0) }
-  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:1b22bde8cac5eb0eae48fa74a27fe1fcc6f2fa16801e97ac948782904d617c54"},"a":"NaN","b":1,"w":1}
+  error nan_value at "/a" rule None index None: `/a` must be a number; found NaN.
+    sentence Some("`/a` must be a number; found NaN.")
+    fix None
 == odd read nan at b
   error nan_value at "/b" rule None index None: `/b` must be a number; found NaN.
     sentence Some("`/b` must be a number; found NaN.")
     fix None
 == odd read negative zero
   value Odd { a: -0.0, b: -0.0, w: Some(1.0) }
-  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:1b22bde8cac5eb0eae48fa74a27fe1fcc6f2fa16801e97ac948782904d617c54"},"a":0,"b":0,"w":1}
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:bce65d2d891e50904bce3d5a5d281a40580ccea73b5408cd3fbbf345c27ae917"},"a":0,"b":0,"w":1}
 == odd read w null
   value Odd { a: 1.0, b: 1.0, w: None }
-  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:1b22bde8cac5eb0eae48fa74a27fe1fcc6f2fa16801e97ac948782904d617c54"},"a":1,"b":1,"w":null}
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:bce65d2d891e50904bce3d5a5d281a40580ccea73b5408cd3fbbf345c27ae917"},"a":1,"b":1,"w":null}
+== odd read w nan
+  value Odd { a: 1.0, b: 1.0, w: Some(NaN) }
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:bce65d2d891e50904bce3d5a5d281a40580ccea73b5408cd3fbbf345c27ae917"},"a":1,"b":1,"w":"NaN"}
 == odd read w absent
   value Odd { a: 1.0, b: 1.0, w: Some(1.0) }
-  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:1b22bde8cac5eb0eae48fa74a27fe1fcc6f2fa16801e97ac948782904d617c54"},"a":1,"b":1,"w":1}
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:bce65d2d891e50904bce3d5a5d281a40580ccea73b5408cd3fbbf345c27ae917"},"a":1,"b":1,"w":1}
 == i8 -128
   literal Integer(-128)
 == i16 32767

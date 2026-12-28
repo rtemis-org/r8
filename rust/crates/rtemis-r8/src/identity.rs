@@ -46,7 +46,7 @@
 //! | 1 | logical | |
 //! | 2 | integer | optional `min` and `max` (`i32`), optional `values` (a count, each `i32`), the flag `whole_doubles` |
 //! | 3 | position | |
-//! | 4 | double | optional lower and upper bounds (the double, then the flag `exclusive`), the flag `infinite`, optional `values` (a count, each double), the flag `integers` |
+//! | 4 | double | optional lower and upper bounds (the double, then the flag `exclusive`), optional `values` (a count, each double), the flag `integers` |
 //! | 5 | character | the constraints of a string: an optional pattern (its text), optional `values` (a count, each string) |
 //! | 6 | raw | |
 //! | 7 | date | |
@@ -494,14 +494,12 @@ impl Form {
             FieldType::Double(DoubleType {
                 lower,
                 upper,
-                infinite,
                 values,
                 integers,
             }) => {
                 self.u8(4);
                 self.bound(*lower);
                 self.bound(*upper);
-                self.flag(*infinite);
                 self.option(values.as_deref(), |w, v| w.seq(v, |w, x| w.double(*x)));
                 self.flag(*integers);
             }

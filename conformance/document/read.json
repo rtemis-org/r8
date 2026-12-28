@@ -61,11 +61,11 @@
       "op": "document_read",
       "type": "doc::T",
       "input": {
-        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:34042adb7cd8af7701382d9f374fcecc9ab84b0e8294cf0c55b57620ef9e1846\"},\"a\":1.5}"
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:8a4baf8ebb4db7c591b7cdc2a63e910df4c1a4eb35248acc8f001e3a51f334c9\"},\"a\":1.5}"
       },
       "expect": {
         "valid": true,
-        "hash": "sha256:fef31f40534151aa5f385cada51f287f6a771c86027b0dee61c1fc7220dd6454"
+        "hash": "sha256:d6086daf25566433e6e81e608011de986198a5340eb73d5b038c7218135d4e51"
       }
     },
     {
@@ -78,7 +78,7 @@
       },
       "expect": {
         "valid": true,
-        "hash": "sha256:fef31f40534151aa5f385cada51f287f6a771c86027b0dee61c1fc7220dd6454"
+        "hash": "sha256:d6086daf25566433e6e81e608011de986198a5340eb73d5b038c7218135d4e51"
       }
     },
     {
@@ -87,7 +87,7 @@
       "op": "document_read",
       "type": "doc::T",
       "input": {
-        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:005c1e849d6893e0154eebd597928ddca0bb6368ee70a67ff261474dad9f8237\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\"}}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},{\"$integer\":10}]}}]}]}],\"a\":1.5}"
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:d96a6faead476f9ad9b5209a8aba42eb1210d7eab5ed344e4d59eea6b308b5b4\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\"}}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},{\"$integer\":10}]}}]}]}],\"a\":1.5}"
       },
       "options": {
         "made": {
@@ -128,7 +128,7 @@
       },
       "expect": {
         "valid": true,
-        "hash": "sha256:fef31f40534151aa5f385cada51f287f6a771c86027b0dee61c1fc7220dd6454"
+        "hash": "sha256:d6086daf25566433e6e81e608011de986198a5340eb73d5b038c7218135d4e51"
       }
     },
     {
@@ -137,7 +137,7 @@
       "op": "document_read",
       "type": "doc::T",
       "input": {
-        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:005c1e849d6893e0154eebd597928ddca0bb6368ee70a67ff261474dad9f8237\"},\"a\":1.5}"
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:d96a6faead476f9ad9b5209a8aba42eb1210d7eab5ed344e4d59eea6b308b5b4\"},\"a\":1.5}"
       },
       "options": {
         "made": {
@@ -191,7 +191,7 @@
       "op": "document_read",
       "type": "doc::T",
       "input": {
-        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:005c1e849d6893e0154eebd597928ddca0bb6368ee70a67ff261474dad9f8237\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\"}}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},10.0]}}]}]}],\"a\":1.5}"
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:d96a6faead476f9ad9b5209a8aba42eb1210d7eab5ed344e4d59eea6b308b5b4\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\"}}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},10.0]}}]}]}],\"a\":1.5}"
       },
       "options": {
         "made": {
@@ -245,7 +245,7 @@
       "op": "document_read",
       "type": "doc::T",
       "input": {
-        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:8e0d9530d432fd44928eb1155a17e27368603f6898f66391514ca5f19562d624\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\",\"min\":0.0}}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},{\"$integer\":10}]}}]}]}],\"a\":1.5}"
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:77ea434306ebb8829f8beffbac8d2459da046da50bf9ea26181dec93ab033f51\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\",\"min\":0.0}}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},{\"$integer\":10}]}}]}]}],\"a\":1.5}"
       },
       "options": {
         "made": {
@@ -298,7 +298,7 @@
       "op": "document_read",
       "type": "doc::T",
       "input": {
-        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:8e0d9530d432fd44928eb1155a17e27368603f6898f66391514ca5f19562d624\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\",\"min\":0.0}}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},10]}}]}]}],\"a\":1.5}"
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:77ea434306ebb8829f8beffbac8d2459da046da50bf9ea26181dec93ab033f51\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\",\"min\":0.0}}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},10]}}]}]}],\"a\":1.5}"
       },
       "options": {
         "made": {
@@ -338,7 +338,7 @@
       },
       "expect": {
         "valid": true,
-        "hash": "sha256:fef31f40534151aa5f385cada51f287f6a771c86027b0dee61c1fc7220dd6454"
+        "hash": "sha256:d6086daf25566433e6e81e608011de986198a5340eb73d5b038c7218135d4e51"
       }
     },
     {
@@ -347,7 +347,7 @@
       "op": "document_read",
       "type": "doc::T",
       "input": {
-        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:8e0d9530d432fd44928eb1155a17e27368603f6898f66391514ca5f19562d624\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\",\"min\":0.0}}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},10.0]}}]}]}],\"a\":1.5}"
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:77ea434306ebb8829f8beffbac8d2459da046da50bf9ea26181dec93ab033f51\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\",\"min\":0.0}}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},10.0]}}]}]}],\"a\":1.5}"
       },
       "options": {
         "made": {
@@ -387,7 +387,7 @@
       },
       "expect": {
         "valid": true,
-        "hash": "sha256:fef31f40534151aa5f385cada51f287f6a771c86027b0dee61c1fc7220dd6454"
+        "hash": "sha256:d6086daf25566433e6e81e608011de986198a5340eb73d5b038c7218135d4e51"
       }
     },
     {
@@ -396,7 +396,7 @@
       "op": "document_read",
       "type": "doc::T",
       "input": {
-        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:8e0d9530d432fd44928eb1155a17e27368603f6898f66391514ca5f19562d624\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\",\"min\":0.0}}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},1e1]}}]}]}],\"a\":1.5}"
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:77ea434306ebb8829f8beffbac8d2459da046da50bf9ea26181dec93ab033f51\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\",\"min\":0.0}}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},1e1]}}]}]}],\"a\":1.5}"
       },
       "options": {
         "made": {
@@ -436,7 +436,7 @@
       },
       "expect": {
         "valid": true,
-        "hash": "sha256:fef31f40534151aa5f385cada51f287f6a771c86027b0dee61c1fc7220dd6454"
+        "hash": "sha256:d6086daf25566433e6e81e608011de986198a5340eb73d5b038c7218135d4e51"
       }
     },
     {
@@ -445,7 +445,7 @@
       "op": "document_read",
       "type": "doc::T",
       "input": {
-        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:7ef7cdf2859fc298482b83bd9bc398b49b10001ffddc7a6b4ea74c1ec72c2a51\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\"},\"unit\":\"kg\"}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},10.0]}}]}]}],\"a\":1.5}"
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:0f33f11132902a3f9559938418538e7b8bc406369606dafda5c9f74b0cbc877b\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\"},\"unit\":\"kg\"}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},10.0]}}]}]}],\"a\":1.5}"
       },
       "options": {
         "made": {
@@ -498,7 +498,7 @@
       "op": "document_read",
       "type": "doc::T",
       "input": {
-        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:8e0d9530d432fd44928eb1155a17e27368603f6898f66391514ca5f19562d624\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\",\"min\":0.0},\"extensions\":{\"lab:limit\":{\"$integer\":10},\"lab:scale\":10.0}}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},10.0]}}]}]}],\"a\":1.5}"
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:77ea434306ebb8829f8beffbac8d2459da046da50bf9ea26181dec93ab033f51\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\",\"min\":0.0},\"extensions\":{\"lab:limit\":{\"$integer\":10},\"lab:scale\":10.0}}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},10.0]}}]}]}],\"a\":1.5}"
       },
       "options": {
         "made": {
@@ -544,7 +544,7 @@
       },
       "expect": {
         "valid": true,
-        "hash": "sha256:fef31f40534151aa5f385cada51f287f6a771c86027b0dee61c1fc7220dd6454"
+        "hash": "sha256:d6086daf25566433e6e81e608011de986198a5340eb73d5b038c7218135d4e51"
       }
     },
     {
@@ -553,7 +553,7 @@
       "op": "document_read",
       "type": "doc::T",
       "input": {
-        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:8e0d9530d432fd44928eb1155a17e27368603f6898f66391514ca5f19562d624\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\",\"min\":0.0},\"extensions\":{\"lab:limit\":{\"$integer\":1.5},\"lab:scale\":10.0}}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},10.0]}}]}]}],\"a\":1.5}"
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:77ea434306ebb8829f8beffbac8d2459da046da50bf9ea26181dec93ab033f51\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\",\"min\":0.0},\"extensions\":{\"lab:limit\":{\"$integer\":1.5},\"lab:scale\":10.0}}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},10.0]}}]}]}],\"a\":1.5}"
       },
       "options": {
         "made": {
@@ -612,7 +612,7 @@
       "op": "document_read",
       "type": "doc::T",
       "input": {
-        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:8e0d9530d432fd44928eb1155a17e27368603f6898f66391514ca5f19562d624\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\",\"min\":0.0}}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},{\"$integer\":10.5}]}}]}]}],\"a\":1.5}"
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:77ea434306ebb8829f8beffbac8d2459da046da50bf9ea26181dec93ab033f51\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\",\"min\":0.0}}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},{\"$integer\":10.5}]}}]}]}],\"a\":1.5}"
       },
       "options": {
         "made": {
@@ -665,11 +665,11 @@
       "op": "document_read",
       "type": "doc::T",
       "input": {
-        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:34042adb7cd8af7701382d9f374fcecc9ab84b0e8294cf0c55b57620ef9e1846\"},\"$ir\":[{\"$ir\":9}],\"a\":1.5}"
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:8a4baf8ebb4db7c591b7cdc2a63e910df4c1a4eb35248acc8f001e3a51f334c9\"},\"$ir\":[{\"$ir\":9}],\"a\":1.5}"
       },
       "expect": {
         "valid": true,
-        "hash": "sha256:fef31f40534151aa5f385cada51f287f6a771c86027b0dee61c1fc7220dd6454"
+        "hash": "sha256:d6086daf25566433e6e81e608011de986198a5340eb73d5b038c7218135d4e51"
       }
     },
     {
@@ -678,7 +678,7 @@
       "op": "document_read",
       "type": "doc::T",
       "input": {
-        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:8e0d9530d432fd44928eb1155a17e27368603f6898f66391514ca5f19562d624\"},\"$ir\":[{\"$ir\":9}],\"a\":1.5}"
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:77ea434306ebb8829f8beffbac8d2459da046da50bf9ea26181dec93ab033f51\"},\"$ir\":[{\"$ir\":9}],\"a\":1.5}"
       },
       "options": {
         "made": {
@@ -731,7 +731,7 @@
       "op": "document_read",
       "type": "doc::T",
       "input": {
-        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:8e0d9530d432fd44928eb1155a17e27368603f6898f66391514ca5f19562d624\"},\"$ir\":{},\"a\":1.5}"
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:77ea434306ebb8829f8beffbac8d2459da046da50bf9ea26181dec93ab033f51\"},\"$ir\":{},\"a\":1.5}"
       },
       "options": {
         "made": {
@@ -784,7 +784,7 @@
       "op": "document_read",
       "type": "doc::T",
       "input": {
-        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:8e0d9530d432fd44928eb1155a17e27368603f6898f66391514ca5f19562d624\"},\"$ir\":[],\"a\":1.5}"
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:77ea434306ebb8829f8beffbac8d2459da046da50bf9ea26181dec93ab033f51\"},\"$ir\":[],\"a\":1.5}"
       },
       "options": {
         "made": {
@@ -939,7 +939,7 @@
       "op": "document_read",
       "type": "doc::T",
       "input": {
-        "text": "{\"$type\":\"doc::Outer\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:34042adb7cd8af7701382d9f374fcecc9ab84b0e8294cf0c55b57620ef9e1846\"},\"a\":1.5}"
+        "text": "{\"$type\":\"doc::Outer\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:8a4baf8ebb4db7c591b7cdc2a63e910df4c1a4eb35248acc8f001e3a51f334c9\"},\"a\":1.5}"
       },
       "expect": {
         "errors": [
@@ -956,7 +956,7 @@
       "op": "document_read",
       "type": "doc::T",
       "input": {
-        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":0},\"$declarations\":{\"doc::T\":\"sha256:34042adb7cd8af7701382d9f374fcecc9ab84b0e8294cf0c55b57620ef9e1846\"},\"a\":1.5}"
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":0},\"$declarations\":{\"doc::T\":\"sha256:8a4baf8ebb4db7c591b7cdc2a63e910df4c1a4eb35248acc8f001e3a51f334c9\"},\"a\":1.5}"
       },
       "expect": {
         "errors": [
@@ -973,7 +973,7 @@
       "op": "document_read",
       "type": "doc::T",
       "input": {
-        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":2},\"$declarations\":{\"doc::T\":\"sha256:34042adb7cd8af7701382d9f374fcecc9ab84b0e8294cf0c55b57620ef9e1846\"},\"a\":1.5}"
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":2},\"$declarations\":{\"doc::T\":\"sha256:8a4baf8ebb4db7c591b7cdc2a63e910df4c1a4eb35248acc8f001e3a51f334c9\"},\"a\":1.5}"
       },
       "expect": {
         "errors": [
@@ -990,7 +990,7 @@
       "op": "document_read",
       "type": "doc::Outer",
       "input": {
-        "text": "{\"$type\":\"doc::Outer\",\"$types\":{\"doc::Outer\":1,\"doc::T\":1},\"$declarations\":{\"doc::Outer\":\"sha256:69ff0116767c15c57c7c83ea40edde2898c29eeb8e691bc6e443815504114397\"},\"t\":{\"a\":1.5}}"
+        "text": "{\"$type\":\"doc::Outer\",\"$types\":{\"doc::Outer\":1,\"doc::T\":1},\"$declarations\":{\"doc::Outer\":\"sha256:c356f83b871566d82a7a49c2e04e15e0e3301f2aeda8d0596d58c6d0c8d36de7\"},\"t\":{\"a\":1.5}}"
       },
       "expect": {
         "errors": [
@@ -1007,11 +1007,11 @@
       "op": "document_read",
       "type": "doc::Outer",
       "input": {
-        "text": "{\"$type\":\"doc::Outer\",\"$types\":{\"doc::Outer\":1,\"doc::T\":1},\"$declarations\":{\"doc::Outer\":\"sha256:69ff0116767c15c57c7c83ea40edde2898c29eeb8e691bc6e443815504114397\",\"doc::T\":\"sha256:34042adb7cd8af7701382d9f374fcecc9ab84b0e8294cf0c55b57620ef9e1846\"},\"t\":{\"a\":1.5}}"
+        "text": "{\"$type\":\"doc::Outer\",\"$types\":{\"doc::Outer\":1,\"doc::T\":1},\"$declarations\":{\"doc::Outer\":\"sha256:c356f83b871566d82a7a49c2e04e15e0e3301f2aeda8d0596d58c6d0c8d36de7\",\"doc::T\":\"sha256:8a4baf8ebb4db7c591b7cdc2a63e910df4c1a4eb35248acc8f001e3a51f334c9\"},\"t\":{\"a\":1.5}}"
       },
       "expect": {
         "valid": true,
-        "hash": "sha256:2103121388ea8e29ae25c67ef69f6ff3fd34019bab94bafb590fbb6a4e39f53f"
+        "hash": "sha256:bb08943dfd25ac96c1db8f3666952356cd2705814cc3c3c26e8e62863c3824eb"
       }
     },
     {
@@ -1071,7 +1071,7 @@
       "op": "document_read",
       "type": "doc::T",
       "input": {
-        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:34042adb7cd8af7701382d9f374fcecc9ab84b0e8294cf0c55b57620ef9e1846\"},\"a\":12.5}"
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:8a4baf8ebb4db7c591b7cdc2a63e910df4c1a4eb35248acc8f001e3a51f334c9\"},\"a\":12.5}"
       },
       "expect": {
         "errors": [

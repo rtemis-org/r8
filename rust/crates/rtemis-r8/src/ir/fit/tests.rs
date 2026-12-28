@@ -106,7 +106,6 @@ fn scalars() -> Vec<FieldType> {
             ..Default::default()
         }),
         FieldType::Double(DoubleType {
-            infinite: true,
             ..Default::default()
         }),
         FieldType::Double(DoubleType {

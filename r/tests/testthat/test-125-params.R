@@ -526,7 +526,7 @@ test_that("a constant default is checked against its type at the declaration", {
       "f2",
       params(
         x,
-        w = arg(type_double(infinite = TRUE), -Inf),
+        w = arg(type_double(), -Inf),
         v = arg(type_vec(type_double(na = TRUE)), c(1, NA)),
         h = arg(
           host_class("function"),

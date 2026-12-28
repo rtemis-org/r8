@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "Doubles: finite numbers, the infinities within the bounds, and NaN, which lies outside the bounds and the listed values.",
+  "description": "Doubles: the numbers and the infinities within the bounds, and NaN, a missing value, which an option admits whatever the bounds and the listed values are.",
   "ir": {
     "$ir": 1,
     "namespace": "ns",
@@ -28,7 +28,7 @@
               "kind": "option",
               "inner": {
                 "kind": "double",
-                "infinite": true
+                "exclusive_min": "-Infinity"
               }
             },
             "default": null,
@@ -64,8 +64,7 @@
               "kind": "option",
               "inner": {
                 "kind": "double",
-                "min": 1.0,
-                "infinite": true
+                "min": 1.0
               }
             },
             "default": null,
@@ -77,8 +76,7 @@
               "kind": "option",
               "inner": {
                 "kind": "double",
-                "max": 0.0,
-                "infinite": true
+                "max": 0.0
               }
             },
             "default": null,
@@ -90,8 +88,7 @@
               "kind": "option",
               "inner": {
                 "kind": "double",
-                "exclusive_min": 0.0,
-                "infinite": true
+                "exclusive_min": 0.0
               }
             },
             "default": null,
@@ -142,12 +139,27 @@
             "description": ""
           }
         ]
+      },
+      {
+        "kind": "struct",
+        "name": "R",
+        "description": "A required double.",
+        "version": 1,
+        "fields": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          }
+        ]
       }
     ]
   },
   "cases": [
     {
-      "id": "plain-is-finite",
+      "id": "plain-is-a-number",
       "op": "decode",
       "type": "ns::D",
       "input": {
@@ -158,39 +170,45 @@
       }
     },
     {
-      "id": "plain-refuses-nan",
+      "id": "a-required-double-refuses-nan",
       "op": "decode",
-      "type": "ns::D",
+      "type": "ns::R",
       "input": {
-        "plain": "NaN"
+        "x": "NaN"
       },
       "expect": {
         "errors": [
           {
             "code": "nan_value",
-            "path": "/plain"
+            "path": "/x"
           }
         ]
       }
     },
     {
-      "id": "plain-refuses-infinity",
+      "id": "a-required-double-admits-infinity",
+      "op": "decode",
+      "type": "ns::R",
+      "input": {
+        "x": "Infinity"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "plain-admits-infinity",
       "op": "decode",
       "type": "ns::D",
       "input": {
         "plain": "Infinity"
       },
       "expect": {
-        "errors": [
-          {
-            "code": "not_finite",
-            "path": "/plain"
-          }
-        ]
+        "valid": true
       }
     },
     {
-      "id": "infinite-admits-both",
+      "id": "an-exclusive-bound-admits-the-other-infinity",
       "op": "decode",
       "type": "ns::D",
       "input": {
@@ -201,30 +219,30 @@
       }
     },
     {
-      "id": "infinite-admits-the-least",
+      "id": "an-exclusive-bound-refuses-its-infinity",
       "op": "decode",
       "type": "ns::D",
       "input": {
         "inf": "-Infinity"
       },
       "expect": {
-        "valid": true
+        "errors": [
+          {
+            "code": "below_min",
+            "path": "/inf"
+          }
+        ]
       }
     },
     {
-      "id": "infinite-refuses-nan",
+      "id": "an-exclusive-bound-admits-nan",
       "op": "decode",
       "type": "ns::D",
       "input": {
         "inf": "NaN"
       },
       "expect": {
-        "errors": [
-          {
-            "code": "nan_value",
-            "path": "/inf"
-          }
-        ]
+        "valid": true
       }
     },
     {
@@ -239,19 +257,14 @@
       }
     },
     {
-      "id": "nan-refuses-infinity",
+      "id": "nan-admits-infinity",
       "op": "decode",
       "type": "ns::D",
       "input": {
         "nan": "Infinity"
       },
       "expect": {
-        "errors": [
-          {
-            "code": "not_finite",
-            "path": "/nan"
-          }
-        ]
+        "valid": true
       }
     },
     {
@@ -291,7 +304,7 @@
       "expect": {
         "errors": [
           {
-            "code": "not_finite",
+            "code": "above_max",
             "path": "/auc"
           }
         ]
@@ -432,7 +445,7 @@
       }
     },
     {
-      "id": "a-cell-is-not-infinite",
+      "id": "a-cell-is-infinite",
       "op": "decode",
       "type": "ns::D",
       "input": {
@@ -442,12 +455,7 @@
         ]
       },
       "expect": {
-        "errors": [
-          {
-            "code": "not_finite",
-            "path": "/cells/1"
-          }
-        ]
+        "valid": true
       }
     },
     {
@@ -471,10 +479,6 @@
           {
             "code": "missing_value",
             "path": "/strict/2"
-          },
-          {
-            "code": "not_finite",
-            "path": "/strict/3"
           }
         ]
       }

@@ -687,12 +687,13 @@ fn choice(values: &[&str]) -> FieldType {
     character(None, Some(values)).expect("the type of a choice")
 }
 
-/// Numbers from `min`, or above `above`, up to `max`.
+/// Finite numbers from `min`, or above `above`, up to `max`.
 fn number(min: Option<f64>, above: Option<f64>, max: Option<f64>) -> FieldType {
     let spec = DoubleSpec {
         min,
         max,
-        exclusive_min: above,
+        exclusive_min: above.or(min.is_none().then_some(f64::NEG_INFINITY)),
+        exclusive_max: max.is_none().then_some(f64::INFINITY),
         integers: true,
         ..Default::default()
     };

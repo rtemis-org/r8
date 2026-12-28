@@ -715,7 +715,7 @@
                   "columns": 5,
                   "path": "rust",
                   "format": 1,
-                  "plan_hash": "sha256:edf4b7e2e3ac6187bb4e897d988c16313a66b6f40548ab34e289808a2b540675",
+                  "plan_hash": "sha256:26fa88eecd6c955837247c1265dc3c600c055a995cba888b58783538ee1a25e2",
                   "n_threads": 1
                 }
               },
@@ -3865,9 +3865,9 @@
         },
         "types": {
           "id": "integer",
-          "t": "double, NaN, or missing",
+          "t": "double or missing",
           "value": "double or missing",
-          "at": "double, NaN, or missing",
+          "at": "double or missing",
           "mark": "character or missing"
         },
         "keeps_type": false,
@@ -3967,9 +3967,9 @@
         },
         "types": {
           "id": "integer",
-          "t": "double, NaN, or missing",
+          "t": "double or missing",
           "value": "double or missing",
-          "at": "double, NaN, or missing",
+          "at": "double or missing",
           "mark": "character or missing"
         },
         "keeps_type": false,
@@ -4036,9 +4036,9 @@
         },
         "types": {
           "id": "integer",
-          "t": "double, NaN, or missing",
+          "t": "double or missing",
           "value": "double or missing",
-          "at": "double, NaN, or missing",
+          "at": "double or missing",
           "mark": "character or missing"
         },
         "keeps_type": false,
@@ -4123,9 +4123,9 @@
         },
         "types": {
           "id": "integer",
-          "t": "double, NaN, or missing",
+          "t": "double or missing",
           "value": "double or missing",
-          "at": "double, NaN, or missing",
+          "at": "double or missing",
           "mark": "character or missing"
         },
         "keeps_type": false,
@@ -4221,7 +4221,7 @@
         },
         "types": {
           "id": "integer",
-          "t": "double, NaN, or missing",
+          "t": "double or missing",
           "value": "double or missing",
           "tick": "integer or missing",
           "code": "character or missing"
@@ -4311,7 +4311,7 @@
           "id": "integer",
           "tick": "integer or missing",
           "code": "character or missing",
-          "t": "double, NaN, or missing",
+          "t": "double or missing",
           "value": "double or missing"
         },
         "keeps_type": false,
@@ -4450,7 +4450,7 @@
         },
         "types": {
           "id": "integer",
-          "t": "double, NaN, or missing",
+          "t": "double or missing",
           "value": "double or missing",
           "at": "double or missing",
           "rate": "double or missing"

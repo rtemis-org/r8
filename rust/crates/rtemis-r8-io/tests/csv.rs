@@ -727,7 +727,7 @@ fn a_text_without_an_offset_is_civil_without_a_zone_and_an_instant_with_one() {
 
 #[test]
 fn a_column_reads_as_the_type_of_its_cells() {
-    use rtemis_r8::ir::{DoubleType, FieldType};
+    use rtemis_r8::ir::FieldType;
     let t = "o,x,d,f\nb,1.5,2024-06-01T08:15:00Z,\na,Inf,,\nb,2,2024-06-02T08:15:00Z,\n";
     let csv = Csv::new(t, Options::default()).unwrap();
     let specs = vec![
@@ -758,14 +758,8 @@ fn a_column_reads_as_the_type_of_its_cells() {
             missing: false,
         }
     );
-    // An inferred column of doubles admits infinite values where it holds one.
-    assert_eq!(
-        r.column_type(1),
-        FieldType::Double(DoubleType {
-            infinite: true,
-            ..Default::default()
-        })
-    );
+    // An inferred column of doubles has no bounds, and holds infinite values.
+    assert_eq!(r.column_type(1), FieldType::Double(Default::default()));
     // A date-time column states its spec's zone, optional where a cell is missing.
     assert_eq!(
         r.column_type(2),

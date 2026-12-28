@@ -1686,7 +1686,7 @@
       "type": "ns::T"
     },
     {
-      "description": "`infinite` and `nan` admit the non-finite strings.",
+      "description": "The string of an infinity is a double.",
       "expect": {
         "valid": true
       },
@@ -1698,16 +1698,11 @@
       "type": "ns::T"
     },
     {
-      "description": "The default domain is finite.",
+      "description": "The string of `NaN` is a missing value of an optional double.",
       "expect": {
-        "errors": [
-          {
-            "code": "nan_value",
-            "path": "/fin"
-          }
-        ]
+        "valid": true
       },
-      "id": "non-finite-refused",
+      "id": "nan-of-an-option",
       "input": {
         "fin": "NaN"
       },
@@ -2352,8 +2347,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "double",
-                "infinite": true
+                "kind": "double"
               }
             },
             "default": null,

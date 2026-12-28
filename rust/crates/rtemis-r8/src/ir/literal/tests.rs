@@ -14,7 +14,7 @@ const DOC: &str = r#"{
       {"name": "b", "type": {"kind": "logical"}},
       {"name": "i", "type": {"kind": "integer"}},
       {"name": "pos", "type": {"kind": "position"}},
-      {"name": "d", "type": {"kind": "double", "infinite": true}},
+      {"name": "d", "type": {"kind": "double"}},
       {"name": "s", "type": {"kind": "character"}},
       {"name": "raw", "type": {"kind": "raw"}},
       {"name": "day", "type": {"kind": "date"}},

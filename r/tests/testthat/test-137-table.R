@@ -39,7 +39,7 @@ test_that("a table is declared, and its values hold its columns", {
     format(V)[1:3],
     c(
       "<r8 table type tb1::Vitals v1>",
-      "  age: double [0, Inf) (unit a)  # Age",
+      "  age: double [0, Inf] (unit a)  # Age",
       "  sbp: double [0, 400]"
     )[1:3] |>
       (\(x) c(x[[1L]], format(V)[2:3]))()
@@ -1013,7 +1013,7 @@ test_that("the columns of a table have units and descriptions", {
   expect_identical(
     r8columns(r8to_raven(iris))$type,
     c(
-      rep("double [-Inf, Inf] or NA", 4L),
+      rep("double or NA", 4L),
       "factor {\"setosa\", \"versicolor\", \"virginica\"} or NA"
     )
   )
@@ -2110,7 +2110,7 @@ test_that("r8schema() of a table gives its columns, which declare a table type",
     expect_s3_class(r8convert(d, Iris), "schema1::Iris")
     expect_identical(r8schema(Iris), Iris)
     expect_true(
-      "  Sepal.Length: double [-Inf, Inf] or NA (cm)" %in%
+      "  Sepal.Length: double or NA (cm)" %in%
         format(Iris)
     )
     expect_true("    The species." %in% format(Iris))
@@ -2304,7 +2304,7 @@ test_that("a table holds no row names, and r8to_raven() keeps or drops them", {
 
 test_that("a raven's column of doubles admits Inf and NaN", {
   d <- data.frame(ratio = c(1, Inf, NaN), b = c(2, 3, 4))
-  permissive <- "double [-Inf, Inf] or NA"
+  permissive <- "double or NA"
   r <- r8to_raven(d)
   expect_identical(r$ratio, d$ratio)
   expect_identical(r8columns(r)[["type"]], rep(permissive, 2L))
@@ -2315,7 +2315,7 @@ test_that("a raven's column of doubles admits Inf and NaN", {
   plain <- Raven(ratio = c(1, NA, 3), b = c(2, 3, 4))
   same <- r8to_raven(
     plain,
-    types = list(ratio = type_double(infinite = TRUE, na = TRUE))
+    types = list(ratio = type_double(na = TRUE))
   )
   expect_identical(r8hash(same), r8hash(plain))
   # It converts the numbers of the other storage, a change that the type
@@ -2341,7 +2341,7 @@ test_that("a raven's column of doubles admits Inf and NaN", {
   }
   integers <- data.frame(x = c(1L, NA), k = 1:2)
   doubles <- data.frame(x = c(1, NA), k = 1:2)
-  widest <- type_double(infinite = TRUE, na = TRUE)
+  widest <- type_double(na = TRUE)
   for (given in list(integers, r8to_raven(integers))) {
     retyped(given, type_r_double(), doubles)
     retyped(given, widest, doubles)
@@ -2373,7 +2373,7 @@ test_that("a raven's column of doubles admits Inf and NaN", {
   expect_identical(enc2utf8(r$s[[2L]]), "caf\u00e9")
   s <- r8summarize(
     Raven(g = c("a", "a", "b"), v = c(1, 1000, 2)),
-    list(m = calc(max(exp(v)), type = type_double(infinite = TRUE))),
+    list(m = calc(max(exp(v)), type = type_double())),
     by = "g"
   )
   expect_identical(s$m, c(Inf, exp(2)))
@@ -2419,17 +2419,20 @@ test_that("a raven's column of doubles admits Inf and NaN", {
 
 test_that("a raven keeps a column type that says less than its vector's", {
   d <- data.frame(ratio = c(1, Inf, NaN), b = c(2, 3, 4))
-  permissive <- "double [-Inf, Inf] or NA"
-  # A type that says less refuses them; operations, documents, saved values,
+  permissive <- "double or NA"
+  # A type of finite numbers refuses them; operations, documents, saved values,
   # and the hash keep it.
-  finite <- list(ratio = type_double(na = TRUE))
+  finite <- list(
+    ratio = type_double(exclusive_min = -Inf, exclusive_max = Inf, na = TRUE)
+  )
+  less <- "double (-Inf, Inf) or NA"
   expect_error(r8to_raven(d, types = finite), class = "r8_error_value_problems")
   f <- r8to_raven(
     data.frame(ratio = c(1, NA, 3), b = c(2, 3, 4)),
     types = finite
   )
-  expect_identical(r8columns(f)[["type"]], c("double or NA", permissive))
-  expect_identical(r8columns(f[2:3, ])[["type"]][[1L]], "double or NA")
+  expect_identical(r8columns(f)[["type"]], c(less, permissive))
+  expect_identical(r8columns(f[2:3, ])[["type"]][[1L]], less)
   expect_true(r8equal(r8from_json(R8::Raven, r8to_json(f)), f))
   expect_true(r8equal(unserialize(serialize(f, NULL)), f))
   plain <- Raven(ratio = c(1, NA, 3), b = c(2, 3, 4))

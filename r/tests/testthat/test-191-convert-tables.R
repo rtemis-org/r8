@@ -67,7 +67,7 @@ test_that("a conversion keeps the columns and the rules that the type does not d
   about <- r8columns(y)
   expect_identical(
     about$type,
-    c("double", "double [0, Inf)", "double [0, 1]")
+    c("double", "double [0, Inf]", "double [0, 1]")
   )
   expect_identical(about$description, c("Systolic pressure", NA, "A share"))
   expect_identical(about$unit, c(NA, NA, "1"))

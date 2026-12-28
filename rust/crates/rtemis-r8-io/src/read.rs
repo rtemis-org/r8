@@ -1518,27 +1518,16 @@ impl ColumnsRead {
 
     /// The R8 type of the column at place `k`, the narrowest type
     /// of R8 that holds every cell, as a report states it. A logical, an integer,
-    /// a text, or a date; a double that admits the infinities where a cell holds
-    /// one; a date-time of the zone of [`ColumnsRead::zone_of`]; a civil date-time; a
-    /// factor of its levels, in order, with its ordered flag, or the open factor
-    /// where it has no level; each within an option where a cell is
-    /// missing.
+    /// a double, a text, or a date; a date-time of the zone of
+    /// [`ColumnsRead::zone_of`]; a civil date-time; a factor of its levels, in
+    /// order, with its ordered flag, or the open factor where it has no level;
+    /// each within an option where a cell is missing.
     pub fn column_type(&self, k: usize) -> FieldType {
-        use rtemis_r8::ir::DoubleType;
         let cells = &self.columns[k];
         let base = match self.kind_of(k) {
             Kind::Logical => FieldType::Logical,
             Kind::Integer => FieldType::Integer(Default::default()),
-            Kind::Double => {
-                let x: &[f64] = match cells {
-                    OwnedColumn::Double(x) => x,
-                    _ => &[],
-                };
-                FieldType::Double(DoubleType {
-                    infinite: x.iter().any(|v| v.is_infinite()),
-                    ..Default::default()
-                })
-            }
+            Kind::Double => FieldType::Double(Default::default()),
             Kind::Date => FieldType::Date,
             Kind::DateTime => FieldType::Posixct {
                 zone: self.zone_of(k).map(Into::into),

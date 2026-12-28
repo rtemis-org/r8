@@ -55,7 +55,7 @@ test_that("a typed argument is checked and converted as in construction", {
   refused(f(a, n = 1:2), "value_problems_argument")
   refused(f(a, n = c(a = 1L)), "value_problems_argument")
   refused(f(a, n = "1"), "value_problems_argument")
-  refused(f(a, tol = Inf), "value_problems_argument")
+  refused(f(a, tol = 0), "value_problems_argument")
   refused(f(a, tol = NA_real_), "value_problems_argument")
   refused(f(a, tol = Sys.Date()), "value_problems_argument")
   refused(f(a, flag = NA), "value_problems_argument")
@@ -402,7 +402,7 @@ test_that("a vector argument passes the test of its elements as a field does", {
     d = type_vec(type_double()),
     d_min = type_vec(type_double(min = 0)),
     d_open = type_vec(type_double(exclusive_min = 0, exclusive_max = 1)),
-    d_inf = type_vec(type_double(infinite = TRUE)),
+    d_finite = type_vec(type_double(exclusive_min = -Inf, exclusive_max = Inf)),
     d_na = type_vec(type_double(na = TRUE)),
     d_set = type_vec(type_double(values = c(0.5, 1))),
     i = type_vec(type_integer()),
@@ -1025,7 +1025,7 @@ test_that("print() of a generic and of a trait shows types, defaults, and return
       "  y     any",
       "  n     integer [0, Inf)",
       "  loss  character {\"sq\", \"log\"}",
-      "  w     optional vector of double [0, Inf)",
+      "  w     optional vector of double [0, Inf]",
       "  k     any",
       "  -> subtype of ty20::Model",
       "Methods (2):",
