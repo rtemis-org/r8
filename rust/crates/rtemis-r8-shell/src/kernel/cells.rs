@@ -27,11 +27,15 @@ pub struct Cells {
 struct Failed(String, String);
 
 impl Cells {
-    /// The cells of a new session, which keeps the hashes of files in the user's store.
+    /// The cells of a new session, which keeps the hashes of files in the user's store. It starts
+    /// the programs that the user has allowed in its folder, and asks about no other.
     pub fn new() -> Cells {
         let mut cells = Cells::default();
         let hashes = rtemis_r8_io::UserHashes::of_user();
         cells.session.keep_hashes(Box::new(hashes));
+        let mut programs = crate::ProgramOptions::default();
+        programs.store = rtemis_r8_run::ConsentStore::of_user();
+        cells.session.set_program_options(programs);
         cells
     }
 

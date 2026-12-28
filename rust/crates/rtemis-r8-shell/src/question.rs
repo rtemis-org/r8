@@ -1,9 +1,11 @@
-//! The question at a terminal before a run of a script that differs from its record.
+//! The questions at a terminal: before a run of a script that differs from its record, and
+//! before the start of programs that the user has not allowed.
 
 use std::borrow::Cow;
 use std::io::{self, IsTerminal, Write};
 
 use reedline::{Prompt, PromptEditMode, PromptHistorySearch, Reedline, Signal};
+use rtemis_r8::consent;
 use rtemis_r8_shell::ChangedScript;
 
 use crate::interrupt::while_waiting;
@@ -17,7 +19,7 @@ const QUESTION: &str =
 pub fn ask(changed: &ChangedScript) -> Result<(), String> {
     print_message(changed.text());
     loop {
-        let answer = while_waiting(line).unwrap_or_default();
+        let answer = answer(QUESTION);
         match answer.as_deref().map(str::trim) {
             Some("yes") => print_message(changed.record()?),
             Some("draft") => print_message(changed.forget()?),
@@ -31,27 +33,49 @@ pub fn ask(changed: &ChangedScript) -> Result<(), String> {
     }
 }
 
-/// The line that the user types after the question; `None` for Ctrl-C and for the end of the
+/// Whether both ends of a question stand at a terminal.
+pub fn can_ask() -> bool {
+    io::stdin().is_terminal() && io::stderr().is_terminal()
+}
+
+/// `text -> whether they start`: shows `text`, which lists programs, and asks about them.
+/// Ctrl-C and the end of the input are a `no`.
+pub fn start(text: &str) -> bool {
+    print_message(text);
+    loop {
+        match answer(consent::QUESTION).as_deref().map(str::trim) {
+            Some("yes") => return true,
+            Some("no") | None => return false,
+            Some(_) => print_message("The answer must be `yes` or `no`."),
+        }
+    }
+}
+
+/// The line that the user types after `question`; `None` for Ctrl-C and for the end of the
 /// input.
-fn line() -> io::Result<Option<String>> {
+fn answer(question: &'static str) -> Option<String> {
+    while_waiting(|| line(question)).unwrap_or_default()
+}
+
+fn line(question: &'static str) -> io::Result<Option<String>> {
     if std::env::var_os("TERM").is_some_and(|t| t == "dumb") || !io::stdout().is_terminal() {
-        eprint!("{QUESTION}");
+        eprint!("{question}");
         io::stderr().flush()?;
         let mut text = String::new();
         return Ok((io::stdin().read_line(&mut text)? > 0).then_some(text));
     }
-    Ok(match Reedline::create().read_line(&Question)? {
+    Ok(match Reedline::create().read_line(&Question(question))? {
         Signal::Success(text) => Some(text),
         _ => None,
     })
 }
 
 /// The question as the mark before the line.
-struct Question;
+struct Question(&'static str);
 
 impl Prompt for Question {
     fn render_prompt_left(&self) -> Cow<'_, str> {
-        QUESTION.into()
+        self.0.into()
     }
 
     fn render_prompt_right(&self) -> Cow<'_, str> {

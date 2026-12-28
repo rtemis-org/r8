@@ -438,6 +438,10 @@ impl Sink for Told<'_> {
         self.terminal.progress(line);
     }
 
+    fn ask(&mut self, text: &str) -> Option<bool> {
+        self.terminal.ask(text)
+    }
+
     fn ended(&mut self, session: &Session, at: SourceSpan) {
         self.channel.gave(session, self.text, at);
     }
@@ -474,6 +478,10 @@ impl Sink for Ran<'_> {
 
     fn progress(&mut self, line: &str) {
         self.terminal.progress(line);
+    }
+
+    fn ask(&mut self, text: &str) -> Option<bool> {
+        self.terminal.ask(text)
     }
 
     fn script(&mut self, path: &Path, text: &str) {

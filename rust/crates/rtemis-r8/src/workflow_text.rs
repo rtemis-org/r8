@@ -867,6 +867,11 @@ impl HeldWorkflow {
         })
     }
 
+    /// The workflow's qualified name.
+    pub fn name(&self) -> &QualifiedName {
+        &self.name
+    }
+
     /// The workflow's declaration.
     pub fn def(&self) -> &WorkflowDef {
         &self.def
