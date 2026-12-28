@@ -144,3 +144,70 @@ r8> labs |> join(sites |> rename("site", "sites"), by = site)
     Expected: the name of a column of `y`
     Received: site
   Suggestion: name the key of `y` in `by_y`, such as `sites`, where its name differs from the one in `by`, or rename the column `sites` of `y` to `site`
+r8> x = [1.0, 4.0, 9.0]
+x: 3 values
+r8> x |> mean()
+`mean()` must have its value in its parentheses, not before `|>`. [pipeline_misplaced]
+    x |> mean()
+         ^^^^
+  Suggestion: mean(x)
+r8> x |> mean
+`mean()` must have its value in its parentheses, not before `|>`. [pipeline_misplaced]
+    x |> mean
+         ^^^^
+  Suggestion: write it as in `mean(x)`, or, for a column of a table, `labs |> summarize({mean(crp)})`
+r8> x |> map(.x + 1) |> mean() |> round(1)
+`mean()` must have its value in its parentheses, not before `|>`. [pipeline_misplaced]
+    x |> map(.x + 1) |> mean() |> round(1)
+                        ^^^^
+  Suggestion: write `mean(map(x, .x + 1))`
+r8> m = x |> quantile(0.5)
+`quantile()` must have its value in its parentheses, not before `|>`. [pipeline_misplaced]
+    m = x |> quantile(0.5)
+             ^^^^^^^^
+  Suggestion: m = quantile(x, 0.5)
+r8> labs |> mean()
+`mean()` must have a column in its parentheses, not a table before `|>`. [pipeline_misplaced]
+    labs |> mean()
+            ^^^^
+  Suggestion: give it a column, as in `labs |> summarize({mean(crp)})`
+r8> labs |> filter(age > 50) |> log()
+1 of 8 rows was left out because `age` is missing in it.
+  Suggestion: keep it with the condition `age > 50 || is_missing(age)`;
+              leave it out without this message with the condition `age > 50 && !is_missing(age)`
+`log()` must have a column in its parentheses, not a table before `|>`. [pipeline_misplaced]
+    labs |> filter(age > 50) |> log()
+                                ^^^
+  Suggestion: give it a column, as in `labs |> filter(age > 50) |> set({log(crp)})`
+r8> mean(x |> map(.x + 1))
+The text must go on with `,` or `)`, not `|>`. [rule_syntax]
+    mean(x |> map(.x + 1))
+           ^^
+  Suggestion: mean(map(x, .x + 1))
+r8> quantile(x |> filter(.x > 1), 0.5)
+The text must go on with `,` or `)`, not `|>`. [rule_syntax]
+    quantile(x |> filter(.x > 1), 0.5)
+               ^^
+  Suggestion: quantile(filter(x, .x > 1), 0.5)
+r8> mean(labs |> filter(age > 50))
+The text must go on with `,` or `)`, not `|>`. [rule_syntax]
+    mean(labs |> filter(age > 50))
+              ^^
+r8> map(x, .y + 1)
+The text must go on with `.x`, not `y`. [rule_syntax]
+    map(x, .y + 1)
+            ^
+  Suggestion: write `.x` for each item, or `y` without its dot for a name
+r8> map(x, . + 1)
+The text must go on with `.x`, not `+`. [rule_syntax]
+    map(x, . + 1)
+             ^
+r8> map(labs |> select([age, crp]), |v| filter(v, |c| c > 50))
+The function of `map()` must give columns of one length, not the values that `filter()` keeps, which can be more for one column than for another. [expression_problems]
+    map(labs |> select([age, crp]), |v| filter(v, |c| c > 50))
+    ^^^
+  Suggestion: to count them, write `|v| length(filter(v, |c| c > 50))`
+r8> map(labs |> select([age, crp]), |v| length(filter(v, |c| c > 50, verbosity = 0)))
+The arguments of this function must be given without a name. [rule_syntax]
+    map(labs |> select([age, crp]), |v| length(filter(v, |c| c > 50, verbosity = 0)))
+                                                                     ^^^^^^^^^^^^^

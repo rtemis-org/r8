@@ -34,7 +34,7 @@ use rtemis_r8_lang::{
 };
 use rtemis_r8_parser::{ParsedExpr, ParsedExprKind, is_expression_function};
 
-use crate::arrays::function_written;
+use crate::arrays::{arguments_of, function_written};
 use crate::calculation::{bare_names, over_rows, with_names, with_summaries};
 use crate::complete::bare;
 use crate::files;
@@ -1024,12 +1024,18 @@ impl Session {
     /// The statement that runs with `call` in place of its call `c`, or, where it
     /// has several lines or does not run then, the suggestion to write `call`.
     fn corrected(&self, c: &Call, call: &str, run: &Run<'_>) -> String {
-        let before = &run.text[run.at.start as usize..c.span().start as usize];
-        let after = &run.text[c.span().end as usize..run.at.end as usize];
-        let line = [before, call, after].concat();
+        self.corrected_at(c.span(), call, run)
+    }
+
+    /// The statement that runs with `new` in the place of its part `at`, as
+    /// [`Session::corrected()`] gives it.
+    pub(crate) fn corrected_at(&self, at: SourceSpan, new: &str, run: &Run<'_>) -> String {
+        let before = &run.text[run.at.start as usize..at.start as usize];
+        let after = &run.text[at.end as usize..run.at.end as usize];
+        let line = [before, new, after].concat();
         match !line.contains('\n') && self.runs(&line) {
             true => line,
-            false => refuse::write(call).text(SYNTAX),
+            false => refuse::write(new).text(SYNTAX),
         }
     }
 
@@ -1159,6 +1165,13 @@ impl Session {
         let name = c.name().name();
         let function = FUNCTIONS.iter().find(|f| **f == name);
         let (Some(function), None) = (function, c.namespace()) else {
+            if piped.is_some()
+                && c.namespace().is_none()
+                && let Some(refused) =
+                    self.unknown_piped(name, c.name().span(), arguments_of(c, run.text))
+            {
+                return Err(refused);
+            }
             let written = match c.namespace() {
                 Some(n) => format!("{}::{name}", n.name()),
                 None => name.to_string(),

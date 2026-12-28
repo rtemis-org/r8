@@ -168,10 +168,11 @@ impl Table {
                 ];
                 let fault =
                     Fault::wrong(Shape::Operand, what, "must give", "columns of one length");
-                let e = path(element).and_then(|of| f.with_element(&of));
-                let count = e.map(|e| expr(&build::call(Operator::Length, vec![e])));
-                let hint = count.map(|e| phrase!["to count them, write ", e]);
-                let fault = fault.found(kept).hint_of(hint);
+                // The function whole, so that the suggestion runs as `f`.
+                let count = build::call(Operator::Length, vec![f.clone()]);
+                let count = Closure::new(Spelling::of(element), count);
+                let count = expr(&Logic::Closure(Box::new(count)));
+                let fault = (fault.found(kept)).hint(phrase!["to count them, write ", count]);
                 Err(refusal(RuleError::new("rule_type", "", fault)))
             }
         }

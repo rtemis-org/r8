@@ -350,6 +350,30 @@ pub(crate) fn in_a_second_step(name: &str, reads: &str, steps: Option<String>) -
     }
 }
 
+/// The call after `|>` of `function`, a function of a calculation, whose value stands in its
+/// parentheses, a column where `is_of_table`, with the suggestion `instead`.
+pub(crate) fn piped(function: &str, at: SourceSpan, is_of_table: bool, instead: String) -> Refusal {
+    let what = match is_of_table {
+        true => "a column in its parentheses, not a table before ",
+        false => "its value in its parentheses, not before ",
+    };
+    let name = format!("{function}()");
+    let what = phrase([Part::Words(what), code("|>")]);
+    let sentence = fault::must(code(&name), "must have", what).first_sentence(SYNTAX);
+    let sentence = format!("{sentence}.");
+    let mut error = Diagnostic::new(
+        "pipeline_misplaced",
+        Kind::Syntax,
+        Severity::Error,
+        sentence,
+    );
+    error.suggestions = vec![Suggestion::words(instead)];
+    Refusal::Record {
+        error: Box::new(error),
+        at,
+    }
+}
+
 /// The suggestion to write `text`.
 pub(crate) fn write(text: &str) -> Phrase {
     phrase([Part::Words("write "), code(text)])

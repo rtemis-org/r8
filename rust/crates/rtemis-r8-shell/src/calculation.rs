@@ -250,7 +250,7 @@ pub(crate) fn with_summaries(
 }
 
 /// Whether `op` summarizes the cells of a column.
-fn is_summary(op: Operator) -> bool {
+pub(crate) fn is_summary(op: Operator) -> bool {
     use Operator as O;
     matches!(
         op,

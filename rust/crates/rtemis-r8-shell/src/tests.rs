@@ -278,6 +278,7 @@ fn refused_again(typed: &str, at: SourceSpan, hint: &str, session: &Session) -> 
             format!("labs |> summarize({{x: {piece}}})"),
             // A function of an item, or a part of one.
             format!("map([1, 2], {piece})"),
+            format!("map(labs |> select([age, crp]), {piece})"),
             format!(
                 "{} |> map({piece})",
                 typed.rsplit_once(" |> ").map_or("", |(t, _)| t)

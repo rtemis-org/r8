@@ -103,8 +103,8 @@ impl From<&TokenFound> for Part {
     }
 }
 
-/// What the grammar takes, as a message names it.
-fn expected(e: Expected) -> Phrase {
+/// What the grammar takes in an expression of `place`, as a message names it.
+fn expected(e: Expected, place: ExprPlace) -> Phrase {
     match e {
         Expected::OperatorOrEnd => "an operator, or end".into(),
         Expected::ClosingParenthesis => {
@@ -118,7 +118,11 @@ fn expected(e: Expected) -> Phrase {
             " to close the name of the item, as in ",
             Part::Token("|v| v > 0")
         ],
-        Expected::DottedName => phrase![Part::Token(".x"), " or ", Part::Token(".result")],
+        // `.result` stands in a guarantee alone.
+        Expected::DottedName if place == ExprPlace::Rule => {
+            phrase![Part::Token(".x"), " or ", Part::Token(".result")]
+        }
+        Expected::DottedName => Part::Token(".x").into(),
         Expected::NameAfterDot => phrase!["a name after ", Part::Token(".")],
         Expected::NameAfterAt => phrase!["the name of a session's value after ", Part::Token("@")],
         Expected::CommaOrClosingParenthesis => {
@@ -284,7 +288,19 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
         K::Unexpected {
             expected: e,
             found: f,
-        } => must("the text", "must go on with", expected(*e)).found(f),
+        } => {
+            let fault = must("the text", "must go on with", expected(*e, place)).found(f);
+            match (e, f) {
+                (Expected::DottedName, TokenFound::Name(n)) => fault.hint(phrase![
+                    "write ",
+                    Part::Token(".x"),
+                    " for each item, or ",
+                    Part::Name(n.to_string()),
+                    " without its dot for a name"
+                ]),
+                _ => fault,
+            }
+        }
         K::IfOperandUnparenthesized { .. } => {
             must(if_operand(), "must have", "parentheses").hint(write("(if a { b } else { c })"))
         }
