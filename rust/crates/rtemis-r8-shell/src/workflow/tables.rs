@@ -1,0 +1,308 @@
+//! The arguments of a step that calls one of r8's functions of tables, such as `filter()`.
+//!
+//! Each argument is read as its parameter takes it, as in a call outside a workflow: a bare
+//! name in a condition, a calculation, or a list of columns is a column, and elsewhere a
+//! parameter or a step of the workflow. The core matches the arguments to the parameters, so
+//! that one without a parameter is read as a constant or a name.
+
+use rtemis_r8::ir::CalcDef;
+use rtemis_r8::ir::build::UnheldConstant;
+use rtemis_r8_lang::Entry;
+
+use super::*;
+use crate::arrays::expression_of;
+use crate::calculation::over_rows;
+use crate::call::{Takes, first_position, of_r8};
+use crate::files;
+use crate::select::each_of;
+
+/// r8's functions that a step can call: those that give a table from tables or a file.
+const OF_TABLES: [&str; 13] = [
+    "deduplicate",
+    "drop",
+    "filter",
+    "join",
+    "pairwise_cor",
+    "read_table",
+    "rename",
+    "rename_levels",
+    "select",
+    "set",
+    "set_levels",
+    "sort",
+    "summarize",
+];
+
+/// `(function, session) -> what it names`: that of the name of r8's function `function` in the
+/// body of a workflow.
+pub(super) fn found(function: &str, session: &Session) -> Found {
+    if !OF_TABLES.contains(&function) {
+        return Found::HostFunction;
+    }
+    let name = of_r8(function);
+    match session.declared(&name) {
+        Some((_, _, Some(method))) => Found::Generic {
+            method: method.to_string(),
+            trait_name: name,
+        },
+        Some(_) => Found::Function(name),
+        None => Found::HostFunction,
+    }
+}
+
+/// The rule of the condition `invariant`.
+pub(super) fn rule(invariant: Logic) -> RuleDef {
+    RuleDef {
+        id: None,
+        invariant,
+        when: None,
+        description: None,
+        inherited_from: None,
+    }
+}
+
+impl<'a> Walk<'a, '_> {
+    /// The arguments `written` of a call of `function`, one of [`OF_TABLES`], whose first
+    /// parameter takes the value before `|>` where `is_piped` holds.
+    pub(super) fn arguments_of_table(
+        &self,
+        function: &str,
+        written: &[Argument],
+        is_piped: bool,
+    ) -> Result<Vec<GivenArgument<Constant<'a>>>, Refusal> {
+        let name = of_r8(function);
+        let (params, positional, _) = self.session.declared(&name).expect("declared");
+        let mut places = first_position(params, is_piped)..positional.unwrap_or(params.len());
+        let of = |a: &Argument| {
+            let p = match a.name() {
+                Some(n) => params.iter().find(|p| p.name() == n.name()),
+                None => places.next().and_then(|i| params.get(i)),
+            };
+            let form = match p {
+                Some(p) => self.argument_of_table(function, p, a.value())?,
+                None => self.value(a.value())?,
+            };
+            Ok(GivenArgument {
+                name: a.name().map(|n| n.name().to_string()),
+                form,
+                text: self.written(a.value().span()),
+            })
+        };
+        written.iter().map(of).collect()
+    }
+
+    /// The argument `v` as the parameter `p` of `function` takes it.
+    fn argument_of_table(&self, function: &str, p: &ParamDef, v: &Value) -> Read<'a> {
+        let (name, takes) = (p.name(), Takes::of(p));
+        if matches!(takes, Takes::Unread) || !files::is_carried(function, p) {
+            return Err(refuse::unread(name, v.span()));
+        }
+        let refused = |at| {
+            let (expected, example) = takes.form(name).expect("form");
+            refuse::argument(name, at, expected, example)
+        };
+        match (&takes, v.kind()) {
+            (_, ValueKind::Nothing) => self.value(v),
+            (Takes::Condition, ValueKind::List(_) | ValueKind::Record(_)) => Err(refused(v.span())),
+            (Takes::Condition, _) => self.over_columns(name, v, ExprPlace::Filter, |l| {
+                ConstantSpec::Rule(l.map(rule))
+            }),
+            (Takes::Entries, ValueKind::Record(entries)) => {
+                let entry = |e: &Entry| {
+                    let v = e.value();
+                    let column = e.name().map(|n| n.name());
+                    let form = match (v.kind(), column) {
+                        (ValueKind::Nothing, Some(c)) => {
+                            return Err(refuse::no_calculation(c, v.span(), false));
+                        }
+                        (ValueKind::Nothing | ValueKind::List(_) | ValueKind::Record(_), _) => {
+                            return Err(refused(v.span()));
+                        }
+                        _ => self.over_columns(name, v, ExprPlace::Calculation, |l| {
+                            ConstantSpec::Calc(l.map(|expr| CalcDef {
+                                expr,
+                                ty: None,
+                                names: None,
+                            }))
+                        })?,
+                    };
+                    Ok(self.item(column, form, v))
+                };
+                let entries = entries.iter().map(entry).collect::<Result<_, _>>()?;
+                Ok(Form::List(entries, None))
+            }
+            (Takes::Entries, _) => Err(refused(v.span())),
+            (Takes::Column { many: true }, ValueKind::List(items)) => {
+                let item = |v| Ok(self.item(None, self.column(name, true, v)?, v));
+                let items = items
+                    .iter()
+                    .map(item)
+                    .collect::<Result<Vec<_>, Refusal>>()?;
+                Ok(match self.list(items) {
+                    Form::List(items, None) => Form::List(self.lists_of_one(items), None),
+                    whole => whole,
+                })
+            }
+            (Takes::Column { many }, _) => match self.column(name, *many, v)? {
+                // One name is the list of it, so that both spellings are one declaration.
+                form @ Form::Constant(ConstantSpec::Value { .. }) if *many => {
+                    Ok(self.list(vec![self.item(None, form, v)]))
+                }
+                form => Ok(form),
+            },
+            (Takes::Strings, ValueKind::Expression(e))
+                if matches!(e.kind(), ParsedExprKind::String(_)) =>
+            {
+                Ok(self.list(vec![self.item(None, self.value(v)?, v)]))
+            }
+            // `of = {crp_high: crp}`, whose names of columns stand bare.
+            (Takes::Facts, ValueKind::Record(entries)) if name == "of" => {
+                let entry = |e: &Entry| {
+                    let form = match e.value().kind() {
+                        ValueKind::Expression(of) => match bare_column(of) {
+                            Some(column) => self.text_constant(&column),
+                            None => self.expression(of)?,
+                        },
+                        _ => self.value(e.value())?,
+                    };
+                    Ok(self.item(e.name().map(|n| n.name()), form, e.value()))
+                };
+                let entries = entries.iter().map(entry).collect::<Result<_, Refusal>>()?;
+                Ok(Form::List(entries, None))
+            }
+            _ => self.value(v),
+        }
+    }
+
+    fn item(
+        &self,
+        name: Option<&str>,
+        form: Form<Constant<'a>>,
+        v: &Value,
+    ) -> GivenArgument<Constant<'a>> {
+        GivenArgument {
+            name: name.map(str::to_string),
+            form,
+            text: self.written(v.span()),
+        }
+    }
+
+    /// Each value of `items` as the list of it, the type that the core gives a name of a column
+    /// beside an `each()`.
+    fn lists_of_one(
+        &self,
+        items: Vec<GivenArgument<Constant<'a>>>,
+    ) -> Vec<GivenArgument<Constant<'a>>> {
+        let of = |a: GivenArgument<Constant<'a>>| {
+            let form = match a.form {
+                Form::Constant(ConstantSpec::Value { value, .. }) if value.literal().is_some() => {
+                    let one = value.literal().cloned().into_iter().collect();
+                    Form::Constant(self.constant(Literal::List(one), false))
+                }
+                form => form,
+            };
+            GivenArgument { form, ..a }
+        };
+        items.into_iter().map(of).collect()
+    }
+
+    fn text_constant(&self, text: &str) -> Form<Constant<'a>> {
+        Form::Constant(self.constant(Literal::Character(text.into()), true))
+    }
+
+    /// The constant that `of` makes of `v`, an expression over the columns of a table for the
+    /// parameter `name`.
+    fn over_columns(
+        &self,
+        name: &str,
+        v: &Value,
+        place: ExprPlace,
+        of: impl Fn(Result<Logic, DeclError>) -> Constant<'a>,
+    ) -> Read<'a> {
+        let read;
+        let written = match v.kind() {
+            ValueKind::Expression(e) | ValueKind::Rule(e) => Some(e),
+            ValueKind::Call(c) => c.expression(),
+            _ => None,
+        };
+        let e = match written {
+            Some(e) => e,
+            None => {
+                read = expression_of(v, self.text, place)?;
+                &read
+            }
+        };
+        if let Some((op, _, column)) = over_rows(e) {
+            let column = self.written(column);
+            return Err(refuse::every_row(op, &column, true, name, v.span()));
+        }
+        Ok(Form::Constant(match e.session_value() {
+            Some(x) => self.marked(x, of),
+            None => of(Ok(self.session.logic(e, place)?)),
+        }))
+    }
+
+    /// The constant of an expression that reads `x`, a name with the mark `@`: no value of a
+    /// parameter or a step is known before the run, and no step reads the session's.
+    fn marked(
+        &self,
+        x: &ParsedExpr,
+        of: impl Fn(Result<Logic, DeclError>) -> Constant<'a>,
+    ) -> Constant<'a> {
+        let ParsedExprKind::SessionValue(names) = x.kind() else {
+            unreachable!("`@`")
+        };
+        let name = &*names[0].0;
+        if self.own.iter().any(|n| n == name) {
+            return ConstantSpec::Unheld(UnheldConstant::Reads(name.to_string()));
+        }
+        of(Err(session_value_read(self.line, self.step, name)))
+    }
+
+    /// The column that `v`, an argument for the parameter `name` or an item of its list, names,
+    /// or the `each()` that selects several where `many` holds.
+    fn column(&self, name: &str, many: bool, v: &Value) -> Read<'a> {
+        if let Some(e) = each_of(v).filter(|_| many) {
+            return Ok(Form::Constant(match e.session_value() {
+                Some(x) => self.marked(x, ConstantSpec::Each),
+                None => ConstantSpec::Each(Ok(self.session.logic(e, ExprPlace::Calculation)?)),
+            }));
+        }
+        if let ValueKind::Expression(e) = v.kind() {
+            match e.kind() {
+                ParsedExprKind::String(_) => return self.expression(e),
+                ParsedExprKind::SessionValue(_) => {
+                    return Ok(Form::Constant(self.marked(e, ConstantSpec::Each)));
+                }
+                ParsedExprKind::Path(_) => {
+                    return match bare_column(e) {
+                        Some(column) => Ok(self.text_constant(&column)),
+                        None => Err(refuse::name_without_backticks(
+                            &self.written(v.span()),
+                            v.span(),
+                            None,
+                        )),
+                    };
+                }
+                _ => {}
+            }
+        }
+        let (expected, example) = Takes::Column { many }.form(name).expect("form");
+        let found = matches!(v.kind(), ValueKind::Expression(_)).then(|| self.written(v.span()));
+        Err(refuse::not_columns(
+            name,
+            v.span(),
+            expected,
+            found,
+            example,
+        ))
+    }
+}
+
+/// The name of the column that `e` is, a bare name.
+fn bare_column(e: &ParsedExpr) -> Option<String> {
+    match e.kind() {
+        ParsedExprKind::Path(names) if names.len() == 1 => Some(names[0].0.to_string()),
+        _ => None,
+    }
+}

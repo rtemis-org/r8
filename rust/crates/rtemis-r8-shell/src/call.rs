@@ -331,7 +331,7 @@ static OF_DISTRIBUTION: LazyLock<[ParamDef; 2]> = LazyLock::new(|| {
 });
 
 /// The qualified name of r8's function `function`.
-fn of_r8(function: &str) -> QualifiedName {
+pub(crate) fn of_r8(function: &str) -> QualifiedName {
     QualifiedName::parse(&format!("R8::{function}")).expect("a name")
 }
 

@@ -93,11 +93,66 @@ Step `result` must call a typed function or a program, not `system()`, which giv
     3 |   system("rm sorted.txt")
       |   ^^^^^^
 r8> workflow high(text: File) -> File {
-  >   text |> read_table()
+  >   text |> inspect()
   > }
-Step `result` must call `program()`, not `read_table()`, which is a function of r8, and a step can only start programs; call it outside the workflow, on a file that the workflow gives. [declaration_failed]
-    2 |   text |> read_table()
-      |           ^^^^^^^^^^
+Step `result` must call `program()` or a function of tables, such as `filter()`, not `inspect()`, which no step can call; call it outside the workflow, on a file that the workflow gives. [declaration_failed]
+    2 |   text |> inspect()
+      |           ^^^^^^^
+r8> workflow high(text: File) -> File {
+  >   labs = read_table("labs.csv")
+  >   program("sort", [text], stdout = output_file("sorted.txt"))
+  > }
+`file` of `read_table()` in step `labs` must be a file that a parameter or an earlier step gives, not a path in double quotes; add the parameter `data: File = File("labs.csv")` to the workflow, and give `data` here. [declaration_failed]
+    2 |   labs = read_table("labs.csv")
+      |                     ^^^^^^^^^^
+r8> workflow high(text: File, min_age: double) -> File {
+  >   labs = read_table(text)
+  >   adults = filter(labs, age >= @min_age)
+  >   program("sort", [text], stdout = output_file("sorted.txt"))
+  > }
+`rule` of `filter()` in step `adults` must be a constant, not an expression that reads `min_age`, which has no value until the workflow runs; write the value itself, or add a step that computes it with a typed function. [declaration_failed]
+    3 |   adults = filter(labs, age >= @min_age)
+      |                         ^^^^^^^^^^^^^^^
+r8> workflow high(text: File) -> File {
+  >   labs = read_table(text)
+  >   adults = filter(labs, age >= 18)
+  >   units = adults |> set({log_crp: log(crp)}, unit = {crp: "mg/L", log_crp: missing}, of = {log_crp: crp})
+  >   kept = units |> select([site, each(base_type = "double")])
+  >   sites = summarize(kept, {mean_crp: mean(crp)}, by = site)
+  >   program("sort", [text], stdout = output_file("sorted.txt"))
+  > }
+high: workflow, 6 steps
+r8> high
+<r8 workflow global::high>
+high(text)
+  text  file
+  -> file, from step result
+6 steps:
+  labs = read_table(text)
+    file = text  file, checked when it runs
+    -> table
+  adults = filter(labs, age >= 18)
+    x = labs          table
+    rule = age >= 18
+    -> table
+  units = set(adults, {log_crp: log(crp)}, unit = {crp: "mg/L", log_crp: missing}, of = {log_crp: "crp"})
+    x = adults                              table
+    values = {log_crp: log(crp)}
+    unit = {crp: "mg/L", log_crp: missing}
+    of = {log_crp: "crp"}
+    -> table
+  kept = select(units, [site, each(base_type = "double")])
+    x = units                                     table
+    columns = [site, each(base_type = "double")]
+    -> table
+  sites = summarize(kept, {mean_crp: mean(crp)}, by = site)
+    x = kept                            table
+    aggregates = {mean_crp: mean(crp)}
+    by = site                           array of strings, distinct
+    -> table
+  result = program("sort", [text], stdout = output_file("sorted.txt"))
+    text  file
+    -> txt file
 r8> workflow high(text: File) -> File {
   >   program("sort", [txt], stdout = output_file("sorted.txt"))
   > }

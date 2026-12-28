@@ -321,6 +321,10 @@ fn a_constant_is_written_as_its_call() {
             (Some("k".into()), int(2)),
         ])),
         text(Constant::List((0..30).map(|i| (None, int(i))).collect())),
+        text(Constant::Each(Logic::Call {
+            op: crate::ir::Operator::Each,
+            args: Box::default(),
+        })),
     ];
     assert_eq!(
         texts,
@@ -331,6 +335,7 @@ fn a_constant_is_written_as_its_call() {
             "calc(age, type = type_integer(), name...",
             "list(1L, k = 2L)",
             "list(0L, 1L, 2L, 3L, 4L, 5L, 6L, 7L, ...",
+            "each()",
         ]
     );
 }

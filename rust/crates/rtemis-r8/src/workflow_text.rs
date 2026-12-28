@@ -405,6 +405,49 @@ impl Known<'_> {
     }
 }
 
+/// The constant `c` as an expression of a call, which each host writes in its own code; `None`
+/// for a value that no such expression holds, such as a date.
+fn constant_call(c: &Constant) -> Option<CallExpr> {
+    fn value(x: &Literal) -> Option<CallExpr> {
+        Some(match x {
+            Literal::Null => source("missing"),
+            Literal::Logical(x) => (*x).into(),
+            Literal::Integer(x) => (*x).into(),
+            Literal::Double(x) => x.get().into(),
+            Literal::Character(x) => (&**x).into(),
+            Literal::List(items) => {
+                CallExpr::Vector(items.iter().map(value).collect::<Option<_>>()?)
+            }
+            _ => return None,
+        })
+    }
+    Some(match c {
+        Constant::Value { value: x, .. } => value(x)?,
+        Constant::Rule(r) if r.when.is_none() => CallExpr::Expression(r.invariant.clone()),
+        Constant::Calc(c) if c.ty.is_none() && c.names.is_none() => {
+            CallExpr::Expression(c.expr.clone())
+        }
+        Constant::Each(e) => CallExpr::Expression(e.clone()),
+        Constant::List(items) if items.iter().all(|(n, _)| n.is_none()) => {
+            // A name of a column among several items is the list of it.
+            let item = |(_, c): &(Option<Box<str>>, Constant)| match constant_call(c)? {
+                CallExpr::Vector(mut one) if one.len() == 1 => one.pop(),
+                item => Some(item),
+            };
+            CallExpr::Vector(items.iter().map(item).collect::<Option<_>>()?)
+        }
+        Constant::List(items) => {
+            let member = |(n, c): &(Option<Box<str>>, Constant)| {
+                Some((n.as_deref()?.to_string(), constant_call(c)?))
+            };
+            let members = items.iter().map(member).collect::<Option<_>>()?;
+            let more = false;
+            CallExpr::Record { members, more }
+        }
+        _ => return None,
+    })
+}
+
 struct Reader<'a> {
     def: &'a WorkflowDef,
     namespace: &'a str,
@@ -470,7 +513,7 @@ impl<'a> Reader<'a> {
                 }));
                 self.word("R8::calc", &args.join(", "))
             }
-            Constant::Each(e) => self.word("R8::each", &text_in(e, self.s)),
+            Constant::Each(e) => text_in(e, self.s),
             Constant::Type(t) => self.type_call(t),
             Constant::List(items) => {
                 let item = |(name, c): &(Option<Box<str>>, Constant)| match name {
@@ -482,6 +525,33 @@ impl<'a> Reader<'a> {
             }
         };
         cut(&text, CONSTANT_WIDTH, false)
+    }
+
+    /// The constant `c` for the parameter `param` of `function` in r8's text, where a condition
+    /// and a calculation stand as they are, and the name of a column stands bare; `None` in
+    /// another host's code, and for a constant that r8's text cannot write.
+    fn r8_constant(&self, function: &QualifiedName, param: &str, c: &Constant) -> Option<String> {
+        if self.s.notation() != Notation::R8 {
+            return None;
+        }
+        let function = function.to_string();
+        let text = self.s.call(&call(&function, &[(param, constant_call(c)?)]));
+        let name = self.s.function(&function);
+        let start = format!("{}({param} = ", name.strip_suffix("()")?);
+        let text = text.strip_prefix(&start)?.strip_suffix(')')?;
+        Some(cut(text, CONSTANT_WIDTH, false))
+    }
+
+    /// The type `t` in words, a table of any type as `table` in r8, whose text has no trait.
+    fn type_words(&self, t: &FieldType) -> String {
+        match t {
+            FieldType::Dyn { r#trait }
+                if self.s.notation() == Notation::R8 && r#trait.to_string() == "R8::Table" =>
+            {
+                "table".to_string()
+            }
+            t => plain(t, self.s),
+        }
     }
 
     /// The types of `of`, `optional` before them where it may be absent, and
@@ -496,7 +566,7 @@ impl<'a> Reader<'a> {
                     let of = |(l, o): &(Name, Output)| format!("{l}: {}", plain(&o.ty, self.s));
                     outputs.iter().map(of).collect::<Vec<_>>().join(", ")
                 }
-                (Some(t), _) => plain(t, self.s),
+                (Some(t), _) => self.type_words(t),
                 _ if unknown => "unknown".to_string(),
                 _ => "any".to_string(),
             };
@@ -576,7 +646,12 @@ impl<'a> Reader<'a> {
         // An argument stands by position while each before it does.
         let mut in_place = true;
         for (i, (n, a, want)) in given.into_iter().enumerate() {
-            let (text, ty) = self.argument(a, want, known);
+            let (mut text, ty) = self.argument(a, want, known);
+            if let Argument::Constant(constant) = a
+                && let Some(written) = self.r8_constant(c.callee.qualified_name(), n, constant)
+            {
+                text = written;
+            }
             if let Argument::Source(p) = a {
                 add(&mut reads, self.read(p));
             }

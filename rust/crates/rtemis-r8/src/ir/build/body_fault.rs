@@ -137,6 +137,15 @@ fn bare(call: &str) -> &str {
     call.strip_suffix("()").unwrap_or(call)
 }
 
+/// What stands in the place of a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum PathOfFile {
+    /// A path, with a name that no parameter of the workflow has.
+    Constant { path: String, free: &'static str },
+    /// A parameter that is a string.
+    Param(String),
+}
+
 /// What an argument must be.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Requires {
@@ -440,6 +449,14 @@ pub(crate) enum BodyFault {
         takes: Requires,
         given: &'static str,
     },
+    /// A path or a string for `param` of `function`, which reads a file inside a step: `path`
+    /// holds the path, or the parameter that is a string.
+    PathOfFile {
+        at: Place,
+        function: String,
+        param: String,
+        path: PathOfFile,
+    },
     /// An item without a name of the list `args` of `map`.
     ItemUnnamed { at: Place, text: String },
     /// A name that gives no value.
@@ -732,7 +749,7 @@ impl NoStep {
                 "give the name of a function declared with new_function()".to_string(),
             ),
             NoStep::HostFunction => (
-                "which is a function of r8, and a step can only start programs",
+                "which no step can call",
                 "call it outside the workflow, on a file that the workflow gives".to_string(),
             ),
             NoStep::NotMapped => (
@@ -831,6 +848,7 @@ impl BodyFault {
             | B::Missing { .. }
             | B::ArgsOfTable { .. }
             | B::Kind { .. }
+            | B::PathOfFile { .. }
             | B::ItemUnnamed { .. }
             | B::Columns { .. }
             | B::TypeUndeclared { .. } => "workflow_argument",
@@ -918,7 +936,8 @@ impl BodyFault {
                     let map = called("R8::map", s);
                     format!("{} of {map} in {at} must be a typed function", s.name("f"))
                 } else if *why == NoStep::HostFunction {
-                    format!("{at} must call {}", called("R8::program", s))
+                    let (program, filter) = (called("R8::program", s), called("R8::filter", s));
+                    format!("{at} must call {program} or a function of tables, such as {filter}")
                 } else if matches!(
                     why,
                     NoStep::OutputFile | NoStep::OutputDirectory | NoStep::System(_)
@@ -1024,6 +1043,40 @@ impl BodyFault {
                 at.text(s),
                 takes = takes.text(s)
             ),
+            B::PathOfFile {
+                at,
+                function,
+                param,
+                path,
+            } => {
+                let ty = FieldType::File {
+                    format: None,
+                    secondary_files: Box::default(),
+                };
+                let (given, fix) = match path {
+                    PathOfFile::Constant { path, free } => {
+                        let file = crate::ir::FileCall {
+                            path: path.as_str().into(),
+                            secondary_files: Box::default(),
+                        };
+                        let (parameter, file) = (s.parameter(free, &ty), file.code(false, s));
+                        let fix = format!(
+                            "add the parameter `{parameter} = {file}` to the workflow, and give `{free}` here"
+                        );
+                        ("a path in double quotes".to_string(), fix)
+                    }
+                    PathOfFile::Param(name) => (
+                        format!("{}, which is a string", s.name(name)),
+                        format!("declare the parameter as `{}`", s.parameter(name, &ty)),
+                    ),
+                };
+                format!(
+                    "{} of {} in {} must be a file that a parameter or an earlier step gives, not {given}; {fix}",
+                    s.name(param),
+                    called(function, s),
+                    at.text(s)
+                )
+            }
             B::ItemUnnamed { at, text } => format!(
                 "each item of `args` in {} must have the name of a parameter of `f`, not `{text}` without a name; write `name = {text}`, with the name that `f` gives it",
                 at.text(s),

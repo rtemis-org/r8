@@ -22,6 +22,7 @@ use crate::ir::{
 };
 use crate::name::Name;
 use crate::name::QualifiedName;
+use crate::registry::takes_a_file;
 use crate::rules::TypeLookup;
 use crate::validate::{RuleCache, validate_field_access};
 
@@ -277,10 +278,14 @@ impl<'a> Steps<'a> {
         path: &str,
     ) {
         let lookup = self.lookup;
+        let takes_a_file = !item && takes_a_file(function, param);
         let never = |side: &Side<'a>| {
             let ty = side.ty.as_ref();
             let ty = if item { ty.and_then(items) } else { ty };
-            ty.is_some_and(|t| connection(lookup, t, want) == Connection::Never)
+            ty.is_some_and(|t| {
+                !(takes_a_file && matches!(t, FieldType::File { .. }))
+                    && connection(lookup, t, want) == Connection::Never
+            })
         };
         if let Some(mut given) = self.misfit(Some(i), p, never) {
             if let Some(ty) = items(&given.ty).filter(|_| item) {
