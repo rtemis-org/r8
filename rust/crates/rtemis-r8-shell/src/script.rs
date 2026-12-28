@@ -361,7 +361,14 @@ impl Session {
         // Some editors write a byte-order mark before the text.
         let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
         let mut own = Session::of_file();
+        own.take_host(self);
         own.set_script(&place);
+        #[cfg(feature = "program")]
+        {
+            own.programs.options.caller = crate::ProgramCaller::Script(file.clone());
+            own.ask_before(text, sink)
+                .map_err(|e| e.text(Some(&file)))?;
+        }
         sink.script(&std::path::absolute(&place).unwrap_or(place), text);
         if let Err(mut failure) = own.run(text, sink) {
             // The value of the prompt's session that the file does not see.
