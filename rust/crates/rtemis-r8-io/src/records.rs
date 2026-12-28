@@ -1039,6 +1039,23 @@ fn is_excel(file: &str) -> bool {
     lower.ends_with(".xlsx") || lower.ends_with(".xls")
 }
 
+impl FileState {
+    /// `(path, syntax) -> suggestion`: the call that gives the value of the path `written`,
+    /// where `File()` was given a directory, or `Directory()` a file; `None` for every other
+    /// state.
+    pub fn other_call(&self, written: &str, s: &dyn Syntax) -> Option<Suggestion> {
+        let function = match self {
+            FileState::Missing {
+                directory: true, ..
+            } => "R8::Directory",
+            FileState::NoDirectory { is_file: true, .. } => "R8::File",
+            _ => return None,
+        };
+        let call = s.call(&call(function, &[("", CallExpr::from(written))]));
+        Some(Suggestion::words(format!("write `{call}`")))
+    }
+}
+
 impl Condition for FileState {
     fn code(&self) -> String {
         match self {

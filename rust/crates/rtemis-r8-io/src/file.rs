@@ -230,6 +230,18 @@ pub fn read_file(
     Ok((file, messages))
 }
 
+/// `(path, folder, endings) -> size`: the number of bytes that [`read_file()`] reads of the
+/// file `path` and of the files beside it; `None` where one of them has no size, which the
+/// read then refuses.
+pub fn read_size(path: &str, folder: &Path, secondary_files: &[Box<str>]) -> Option<u64> {
+    let path = folder.join(path);
+    let name = path.file_name()?.to_str()?;
+    let beside = secondary_files.iter();
+    let beside = beside.map(|ending| path.with_file_name(secondary_name(name, ending)));
+    let paths = std::iter::once(path.clone()).chain(beside);
+    paths.map(|p| Some(p.metadata().ok()?.len())).sum()
+}
+
 /// `(file, hashes, report) -> ()`: whether the drive holds the contents that the value
 /// states, at its path and beside it. A use of a file, such as the start of a program,
 /// calls it first, since the path of a value from a document or from a `.r8d` file can name
@@ -274,10 +286,12 @@ pub fn check_directory(
     }
 }
 
-fn no_path(basename: &str) -> FileState {
+/// `name -> refusal`: that of a use of the file or the directory `basename` on the drive,
+/// whose value holds no path (`file_unreadable`).
+pub fn no_path(basename: &str) -> FileState {
     unreadable(
         basename,
-        "its value holds no path, since the document or the file that it was read from has none; give the file again by its path",
+        "its value came from a document without paths, such as JSON; give the file again by its path",
     )
 }
 

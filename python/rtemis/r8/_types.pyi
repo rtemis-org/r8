@@ -10,7 +10,7 @@ from collections.abc import Buffer, Sequence
 from datetime import date, datetime
 from typing import Any, Literal, overload
 
-from rtemis.r8._core import Categorical, Ordinal, Vec
+from rtemis.r8._core import Categorical, Directory, File, Ordinal, Vec
 from rtemis.r8._enum import EnumMeta
 
 type Strings = str | Sequence[str]
@@ -55,6 +55,10 @@ def type_factor(levels: Strings, *, ordered: Literal[True]) -> Ordinal: ...
 def type_factor_open(*, ordered: Literal[False] = False) -> Categorical: ...
 @overload
 def type_factor_open(*, ordered: Literal[True]) -> Ordinal: ...
+def type_file(
+    *, format: str | None = None, secondary_files: Strings | None = None
+) -> File: ...
+def type_directory(*, must_contain: Strings | None = None) -> Directory: ...
 def type_semi_structured() -> Any: ...
 @overload
 def type_vec(

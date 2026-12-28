@@ -3,11 +3,13 @@
 
 use crate::diagnostic::call::type_text;
 use crate::diagnostic::{Diagnostic, Kind};
+use crate::file_value::{FileContents, OwnedDirectory, OwnedFile};
 use crate::ir::FieldType;
-use crate::layout::shape_text;
+use crate::layout::{directory_note, file_note, shape_text};
 use crate::message::more_items;
 use crate::name::QualifiedName;
-use crate::problem::PythonSyntax;
+use crate::problem::{PythonSyntax, Syntax};
+use crate::text::format_size;
 use crate::validate::ValueError;
 
 /// The text of a missing value.
@@ -74,6 +76,28 @@ pub fn table_text(name: &QualifiedName, rows: usize, columns: usize) -> String {
     )
 }
 
+/// The text of a file: its name, its size, and the endings of its secondary files, in a text
+/// that is no code, since the file on the drive can change:
+/// `<File: "s1.bam" (11 B, with .bai)>`.
+pub fn file_text(x: &OwnedFile) -> String {
+    let name = PythonSyntax.string(&x.contents().basename);
+    format!("<File: {name} {}>", file_note(x))
+}
+
+/// The text of what a value states of a file beside or inside it:
+/// `<FileContents: "s1.bam.bai" (3 B)>`.
+pub fn contents_text(x: &FileContents) -> String {
+    let name = PythonSyntax.string(&x.basename);
+    format!("<FileContents: {name} ({})>", format_size(x.size))
+}
+
+/// The text of a directory, as [`file_text()`] gives that of a file:
+/// `<Directory: "run" (2 files, 11 B)>`.
+pub fn directory_text(x: &OwnedDirectory) -> String {
+    let name = PythonSyntax.string(x.basename());
+    format!("<Directory: {name} {}>", directory_note(x))
+}
+
 /// `(class, attribute) -> text`: the attribute by which a class reads a field.
 pub fn member_text(class: &str, attribute: &str) -> String {
     format!("<field {class}.{attribute}>")
@@ -82,7 +106,11 @@ pub fn member_text(class: &str, attribute: &str) -> String {
 /// The text of a value of the type `ty`, which Python does not build, in a text that is
 /// no code: `<r8.type_factor(["a", "b"])>`.
 pub fn unbuilt_text(ty: &FieldType) -> String {
-    format!("<{}>", type_text(ty, &PythonSyntax))
+    match type_text(ty, &PythonSyntax) {
+        // A type without a call has a text that is no code already.
+        text if text.starts_with('<') => text,
+        text => format!("<{text}>"),
+    }
 }
 
 /// `name -> attribute`: the attribute of the field `name`, which ends in an underscore
@@ -108,6 +136,8 @@ pub fn is_document_refused(errors: &[ValueError]) -> bool {
 pub enum FileException {
     /// `FileNotFoundError`, or `IsADirectoryError` where the path is a directory.
     NotFound,
+    /// `FileNotFoundError`, or `NotADirectoryError` where the path is a file.
+    NoDirectory,
     /// `FileExistsError`.
     Exists,
     /// `OSError`, a refusal of the file system.
@@ -122,9 +152,10 @@ impl FileException {
     /// `record -> class`: the class for the refusal `d` of a read or a write.
     pub fn of(d: &Diagnostic) -> FileException {
         match &*d.code {
-            "r8d_not_file" => FileException::NotFound,
+            "r8d_not_file" | "file_missing" => FileException::NotFound,
+            "directory_missing" => FileException::NoDirectory,
             "file_exists" => FileException::Exists,
-            "file_not_written" | "r8d_io" => FileException::System,
+            "file_not_written" | "file_unreadable" | "r8d_io" => FileException::System,
             _ if d.kind == Kind::File => FileException::Document,
             _ => FileException::Other,
         }

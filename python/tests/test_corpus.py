@@ -18,7 +18,7 @@ from collections import Counter
 from typing import Any, NoReturn
 
 import pytest
-from corpus import DIRECTORY, Case, Native, NotHeld, cases, host
+from corpus import DIRECTORY, Case, DocumentRefused, Native, NotHeld, cases, host
 
 from rtemis.r8._core import Declarations, R8Error, check_declarations, read_r8d
 
@@ -137,9 +137,17 @@ def test_declare(case: Case) -> None:
 @pytest.mark.parametrize("arrays", FORMS)
 @of("decode")
 def test_decode(case: Case, arrays: bool) -> None:
-    found, _ = Declarations(case.documents).check(
-        case.body["type"], native(case, arrays)
-    )
+    try:
+        value = Native(case, arrays).root(case.body["type"], case.body["input"])
+    except DocumentRefused as e:
+        # The document of a file or a directory, which no object of Python stands for.
+        [(code, path)] = e.problems
+        [expected] = case.body["expect"]["errors"]
+        assert expected["code"] == code and expected["path"].endswith(path)
+        return
+    except NotHeld as e:
+        skip(case, f"Python holds no such value: {e}")
+    found, _ = Declarations(case.documents).check(case.body["type"], value)
     assert errors(found) == errors(case.body["expect"].get("errors", []))
 
 

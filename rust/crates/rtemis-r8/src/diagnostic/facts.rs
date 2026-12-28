@@ -1437,11 +1437,13 @@ impl Refusal for DryRunCall {
     }
 }
 
-/// An empty string where a function takes the path of a file.
+/// An empty string where a function takes the path of a file or of a directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmptyPath {
     /// The argument.
     pub argument: String,
+    /// Whether the path is that of a directory.
+    pub is_directory: bool,
     /// The argument, as the host describes it.
     pub received: Received,
 }
@@ -1457,7 +1459,10 @@ impl Refusal for EmptyPath {
         format!("{} is an empty string, not a path.", s.name(&self.argument))
     }
     fn expected(&self, _s: &dyn Syntax) -> String {
-        "the path of a file".to_string()
+        match self.is_directory {
+            true => "the path of a directory".to_string(),
+            false => "the path of a file".to_string(),
+        }
     }
     fn received(&self, _s: &dyn Syntax) -> Received {
         self.received.clone()

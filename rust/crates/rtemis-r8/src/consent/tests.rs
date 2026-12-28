@@ -1,7 +1,7 @@
 use super::*;
 use crate::diagnostic::Diagnostic;
 use crate::ir::{FieldPath, ProgramArgument};
-use crate::problem::{Neutral, PythonSyntax, RSyntax};
+use crate::problem::{Neutral, PythonSyntax, R8Syntax, RSyntax};
 use crate::record::{decode_consent, encode_consent};
 
 fn name(s: &str) -> Name {
@@ -34,8 +34,10 @@ fn sort() -> Command {
 fn workflow(workflow: &str, steps: Vec<(&str, Vec<Command>)>) -> RequestedWorkflow {
     let programs = |commands: Vec<Command>| {
         let of = |command: Command| RequestedProgram {
-            path: format!("/usr/bin/{}", command.program),
-            hash: Digest::of(command.program.as_bytes()),
+            file: Some(RequestedFile {
+                path: format!("/usr/bin/{}", command.program),
+                hash: Digest::of(command.program.as_bytes()),
+            }),
             command,
         };
         commands.into_iter().map(of).collect()
@@ -57,6 +59,11 @@ fn request(workflows: Vec<RequestedWorkflow>) -> ConsentRequest {
         workflows,
         changed: Vec::new(),
     }
+}
+
+/// The file of the first program of `asked`.
+fn first_file(asked: &mut ConsentRequest) -> &mut Option<RequestedFile> {
+    &mut asked.workflows[0].steps[0].programs[0].file
 }
 
 /// A request of `align`, whose step `sorted` starts `commands`.
@@ -100,7 +107,7 @@ fn each_member_of_a_call_and_its_path_ask_again() {
         assert_eq!(asks(&align(vec![command]), &record), [true]);
     }
     let mut moved = align(vec![sort()]);
-    moved.workflows[0].steps[0].programs[0].path = "/data/study/samtools".into();
+    first_file(&mut moved).as_mut().unwrap().path = "/data/study/samtools".into();
     assert_eq!(asks(&moved, &record), [true]);
     // The text `reads` is another argument than the parameter `reads`.
     let quoted = command("samtools", vec![text("sort"), text("reads")]);
@@ -112,7 +119,7 @@ fn an_updated_program_a_removed_call_and_a_renamed_step_ask_nothing() {
     let index = command("samtools", vec![text("index")]);
     let record = allowed(&align(vec![sort(), index]));
     let mut updated = align(vec![sort()]);
-    updated.workflows[0].steps[0].programs[0].hash = Digest::of(b"another build");
+    first_file(&mut updated).as_mut().unwrap().hash = Digest::of(b"another build");
     assert!(updated.is_allowed(&record));
     let renamed = request(vec![workflow("map", vec![("ordered", vec![sort()])])]);
     assert!(renamed.is_allowed(&record));
@@ -247,27 +254,77 @@ fn the_question_shows_every_argument_of_a_call() {
 }
 
 #[test]
+fn a_program_that_the_computer_lacks_stands_in_a_question_and_asks_none() {
+    let salmon = command("salmon", Vec::new());
+    let mut asked = align(vec![salmon.clone(), sort()]);
+    *first_file(&mut asked) = None;
+    let none = ConsentRecord::default();
+    let shown = asked.text(&none, &Neutral);
+    assert!(
+        shown.starts_with("r8 is about to start 1 program on this computer:\n"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("    program(\"salmon\")\n      not found on this computer\n"),
+        "{shown}"
+    );
+    let refused = ProgramsNotAllowed {
+        request: &asked,
+        record: &none,
+    };
+    let refused = Diagnostic::condition(&refused, &Neutral);
+    assert_eq!(
+        refused.headline,
+        "`align` starts 1 program that you have not allowed."
+    );
+    // The answer to the question is none about the program, which asks once it is there.
+    let record = allowed(&asked);
+    assert_eq!(record.programs.len(), 1);
+    assert_eq!(asks(&asked, &record), [] as [bool; 0]);
+    assert_eq!(asked.allowed_at(&record), record.programs[0].at.into());
+    assert_eq!(asks(&align(vec![salmon, sort()]), &record), [false]);
+    // A program that has gone replaces no call.
+    let mut gone = align(vec![sort()]);
+    *first_file(&mut gone) = None;
+    assert!(!gone.has_programs() && gone.is_allowed(&none) && asked.has_programs());
+    assert_eq!(gone.text(&record, &Neutral), "");
+}
+
+#[test]
+fn an_answer_that_is_not_kept_is_told() {
+    let told = answer_not_kept("No space left on device").render(&Neutral);
+    assert_eq!(
+        told,
+        "The programs start, but r8 could not keep your answer, so it asks again at the next run. [answer_not_kept]\n  No space left on device"
+    );
+}
+
+#[test]
 fn control_characters_of_a_path_are_escaped() {
     let mut asked = align(vec![sort()]);
-    asked.workflows[0].steps[0].programs[0].path = "/data/\u{1b}[2Jsamtools".into();
+    first_file(&mut asked).as_mut().unwrap().path = "/data/\u{1b}[2Jsamtools".into();
     let shown = asked.text(&ConsentRecord::default(), &Neutral);
     assert!(shown.contains(r"/data/\u{1b}[2Jsamtools"), "{shown}");
+}
+
+fn changed() -> ChangedProgram {
+    ChangedProgram {
+        workflow: QualifiedName::new(name("study"), name("align")),
+        step: name("sorted"),
+        program: "samtools".into(),
+        path: "/usr/bin/samtools".into(),
+        before: Digest::of(b"before").to_string(),
+        now: Digest::of(b"now").to_string(),
+        run: "20261227-142233-align-7f3a".into(),
+        elapsed: Some(7_500.0),
+    }
 }
 
 #[test]
 fn a_changed_program_is_listed_with_its_kept_result() {
     let mut asked = align(vec![sort()]);
     assert_eq!(asked.changed_text(&Neutral), "");
-    asked.changed = vec![ChangedProgram {
-        workflow: QualifiedName::new(name("study"), name("align")),
-        step: name("sorted"),
-        program: "samtools".into(),
-        path: "/usr/bin/samtools".into(),
-        before: Digest::of(b"before"),
-        now: Digest::of(b"now"),
-        run: "20261227-142233-align-7f3a".into(),
-        elapsed: Some(7_500.0),
-    }];
+    asked.changed = vec![changed()];
     let shown = asked.changed_text(&Neutral);
     assert_eq!(
         shown,
@@ -334,4 +391,35 @@ fn a_record_reads_back_whole_or_not_at_all() {
     }
     let longer = [&bytes[..], &[0]].concat();
     assert_eq!(decode_consent(&longer), None);
+}
+
+#[test]
+fn a_changed_program_without_a_terminal_is_an_error_that_lists_it() {
+    let mut asked = align(vec![sort()]);
+    asked.changed = vec![changed()];
+    let d = Diagnostic::condition(&ProgramsChanged { request: &asked }, &R8Syntax);
+    assert_eq!(d.code, "programs_changed");
+    let shown = d.render(&R8Syntax);
+    assert!(
+        shown.contains(
+            r#"The program "samtools" has changed since it gave the kept result of `sorted`."#
+        ) && shown.contains("run 20261227-142233-align-7f3a, which took 2 h 5 min"),
+        "{shown}"
+    );
+    asked.changed.push(changed());
+    let d = Diagnostic::condition(&ProgramsChanged { request: &asked }, &R8Syntax);
+    assert!(
+        d.headline.starts_with("2 programs have changed"),
+        "{}",
+        d.headline
+    );
+}
+
+#[test]
+fn an_answer_to_a_change_is_one_of_the_words_of_the_question() {
+    for answer in OnCodeChange::ALL {
+        assert_eq!(OnCodeChange::of(answer.name()), Some(answer));
+        assert!(OnCodeChange::QUESTION.contains(&format!("`{}`", answer.name())));
+    }
+    assert_eq!(OnCodeChange::of("yes"), None);
 }

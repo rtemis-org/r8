@@ -32,6 +32,14 @@ pub trait Sink {
         let _ = line;
     }
 
+    /// `text -> answer`: shows `text`, the programs that the statements are about to start, and
+    /// asks the user whether r8 may start them. `None` where no terminal can answer, and
+    /// nothing is shown.
+    fn ask(&mut self, text: &str) -> Option<bool> {
+        let _ = text;
+        None
+    }
+
     /// The statements that follow are those of `text`, which the file at the absolute path
     /// `path` holds without a byte-order mark. They are until [`crate::Session::run_file`]
     /// returns, also where one of them fails; a sink that takes other statements afterwards

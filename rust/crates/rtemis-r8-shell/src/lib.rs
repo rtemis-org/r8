@@ -43,6 +43,8 @@ mod output;
 mod page;
 mod parameters;
 mod possible;
+#[cfg(feature = "program")]
+mod programs;
 mod records;
 mod refusal;
 mod remove;
@@ -80,6 +82,8 @@ pub use output::{
 };
 #[cfg(feature = "program")]
 pub use page::{chart_element, chart_page};
+#[cfg(feature = "program")]
+pub use programs::{NotStarted, ProgramCaller, ProgramOptions};
 pub use records::{ChangedScript, changed_script};
 pub use script::write_whole;
 pub use session::{Failure, Session};

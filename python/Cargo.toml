@@ -18,6 +18,8 @@ crate-type = ["cdylib"]
 pyo3 = "0.30"
 pythonize = "0.30"
 rtemis-r8 = { path = "../rust/crates/rtemis-r8" }
+# The read of a file as a value, of whose first bytes the feature `gzip` inflates a block.
+rtemis-r8-io = { path = "../rust/crates/rtemis-r8-io" }
 
 [profile.release]
 lto = true
