@@ -1833,6 +1833,29 @@ errors_of_file <- function(errors, rows_kept) .Call(wrap__errors_of_file, errors
 #' @noRd
 table_columns_read <- function(columns, declared, infer_types, na_strings, keep_text_in, named) .Call(wrap__table_columns_read, columns, declared, infer_types, na_strings, keep_text_in, named)
 
+#' Reads a CSV, TSV, or Parquet file as a value, by `rtemis_r8_io::ReadCall`.
+#'
+#' @param path Character: The file.
+#' @param label Character: The file as the call of the user names it.
+#' @param type Optional: A registered table type, or a `type_table()`, whose value is a raven
+#'   with its types, facts, and rules.
+#' @param given List: The arguments that the call states, checked by R and by their names in
+#'   `r8read_table()`, `NULL` for one that it leaves out: `limits` and the elements of
+#'   `limits_in` as the factors below and above, and `categoricals` as the levels of a column
+#'   of text and of integer codes.
+#' @param filter Optional `rule()`: The condition of the rows to read.
+#' @param limit Integer: The cells that do not read that a report lists for each column.
+#' @param report Character: The code of the arguments `file` and, with a type, `type`, for
+#'   the call that gives a report.
+#' @param memory_limit Optional double: The setting `memory_limit`, as `.memory_limit()`
+#'   gives it.
+#' @return List: `value`, and `messages`, the records of the messages of the call in their
+#'   order; or `refused` and `record`, with `read`, what was read, for a report where cells
+#'   do not read as `type` declares; or the problems of the table under `type`.
+#' @keywords internal
+#' @noRd
+read_table_value <- function(path, label, type, given, filter, limit, report, memory_limit) .Call(wrap__read_table_value, path, label, type, given, filter, limit, report, memory_limit)
+
 #' The record of what a read of a file or a table does not read
 #' (`rtemis_r8_io::outcome::Outcome::failure()`): lines of another width than
 #' the header, or the texts that do not read, with the call that gives a

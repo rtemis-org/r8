@@ -399,7 +399,11 @@ fn declaration_lines(x: SEXP, contents: &Contents, registry: &DocumentSet) -> Ve
 
 /// The line of a read's message on the declaration of the type `q` of the
 /// value `x`, where it is not the registered one.
-fn declaration_line(x: SEXP, q: &QualifiedName, registry: &DocumentSet) -> Option<String> {
+pub(crate) fn declaration_line(
+    x: SEXP,
+    q: &QualifiedName,
+    registry: &DocumentSet,
+) -> Option<String> {
     if registry.find(q).is_none() {
         Some(rtemis_r8::r8d::unregistered_line(q))
     } else {
@@ -572,23 +576,8 @@ fn table_value(
             };
         }
         let value = if keeps_type && !registered {
-            crate::value::table_identity_under(
-                &q,
-                contents.declaration_hash,
-                &contents.lookup,
-                strings,
-                Arc::new(meta),
-            )
-            .map(|id| {
-                let id = Rf_protect(id);
-                let x = Robj::from_sexp(crate::value::new(list, id));
-                if order.is_empty() && rows > 0 {
-                    crate::rview::set_rows(x.get(), rows);
-                }
-                Rf_unprotect(1);
-                x
-            })
-            .map_err(|(_, m)| extendr_api::Error::Other(m))
+            let (hash, lookup) = (contents.declaration_hash, &contents.lookup);
+            crate::table::value_under(&q, hash, list, strings, meta, lookup, rows)
         } else {
             crate::table::value_of_list(&q, list, strings, meta, &*registry, rows)
         };
