@@ -5,10 +5,11 @@
 //! host: the host asks for each event by [`Run::next()`], so that its own errors never cross
 //! the frames of the loop. [`run_to_end()`] does so for a host without such errors.
 
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io;
-use std::panic::resume_unwind;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -21,6 +22,7 @@ use rtemis_r8::identity::{workflow_digest, workflow_hash, workflow_preimage};
 use rtemis_r8::ir::{Action, WorkflowDef};
 use rtemis_r8::name::Name;
 use rtemis_r8::problem::{Neutral, Syntax};
+use rtemis_r8::progress;
 use rtemis_r8::r8d::R8dError;
 use rtemis_r8::table::owned::Error;
 use rtemis_r8::value::workflow_run::{
@@ -365,6 +367,7 @@ impl PreparedRun<'_> {
 impl Work {
     /// The body of the thread.
     fn run(mut self, mut hashes: Box<dyn KeptHashes + Send>, hold: SignalHold) {
+        HALTED_BY.set(Some(self.stop.clone()));
         let mut result = self.steps(&mut *hashes);
         self.record.ended = Some(now());
         self.record.status = match &result {
@@ -485,7 +488,7 @@ impl<'a> Preparing<'_, 'a> {
         let new = |status| blank(run.clone(), name, status);
         let planned = match (runner.is_stopped)() {
             true => None,
-            false => Some(self.step(&step.value)),
+            false => until_halt(|| self.step(&step.value)),
         };
         let (mut held, programs, plan) = match planned {
             Some(Ok(x)) => x,
@@ -574,5 +577,73 @@ fn unwritten(path: &Path, e: Refused) -> Error {
             let problems: Vec<String> = problems.into_iter().map(|p| p.message).collect();
             Error::not_written(R8dError::NotWritten(problems.join("; ")), path)
         }
+    }
+}
+
+thread_local! {
+    /// The request that ends the hashing of this thread.
+    static HALTED_BY: RefCell<Option<Arc<Stop>>> = const { RefCell::new(None) };
+}
+
+/// What the hook of a run's thread unwinds with.
+struct Halt;
+
+/// The hook of the hashing: ends it by unwinding once the run is to stop.
+fn halt() {
+    let is_asked = HALTED_BY.with_borrow(|s| s.as_ref().is_some_and(|s| s.is_asked()));
+    if is_asked || signals::has_arrived() {
+        // No message of a panic is written.
+        resume_unwind(Box::new(Halt));
+    }
+}
+
+/// `work -> value`: what `work` gives, or `None` where a stop of the run ended it. Any other
+/// panic goes on.
+///
+/// The hook stands for `work` alone: [`crate::run()`] calls the hook as well, while its
+/// programs run, and ends them by the stop itself, with a record of how each ended.
+pub(crate) fn until_halt<T>(work: impl FnOnce() -> T) -> Option<T> {
+    let earlier = progress::set_hook(Some(halt));
+    // What `work` changed is a record that states how far it came, and kept hashes, each of
+    // which is whole.
+    let done = catch_unwind(AssertUnwindSafe(work));
+    progress::set_hook(earlier);
+    match done {
+        Ok(x) => Some(x),
+        Err(panic) if panic.is::<Halt>() => None,
+        Err(panic) => resume_unwind(panic),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    #[test]
+    fn a_stop_ends_a_hash_and_leaves_the_earlier_hook() {
+        static CALLS: AtomicU32 = AtomicU32::new(0);
+        progress::set_hook(Some(|| {
+            CALLS.fetch_add(1, Ordering::Relaxed);
+        }));
+        let stop = Arc::new(Stop::default());
+        HALTED_BY.set(Some(stop.clone()));
+        let walk = || {
+            for _ in 0..progress::TICKS {
+                progress::tick();
+            }
+            1
+        };
+        assert_eq!(until_halt(walk), Some(1));
+        stop.ask();
+        std::thread::sleep(2 * progress::HOOK_GAP);
+        assert_eq!(until_halt(walk), None);
+        // Another panic goes on.
+        let other = catch_unwind(|| until_halt(|| resume_unwind(Box::new(1_i32))));
+        assert!(other.expect_err("a panic").is::<i32>());
+        assert_eq!(CALLS.load(Ordering::Relaxed), 0);
+        std::thread::sleep(2 * progress::HOOK_GAP);
+        walk();
+        assert_eq!(CALLS.load(Ordering::Relaxed), 1);
     }
 }

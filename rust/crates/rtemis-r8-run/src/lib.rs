@@ -21,7 +21,7 @@
 //!
 //! The crate starts processes, makes those folders, keeps those answers, and decides nothing
 //! else. Which programs a step calls, whether they may start, and what a record holds of
-//! them, its caller decides. A failure is typed, with its facts and without words.
+//! them, its caller decides. A failure is typed, with its facts, and `rtemis-r8` words it.
 
 mod consent;
 mod environment;

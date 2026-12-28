@@ -35,6 +35,7 @@ use crate::record::Called;
 use crate::results::{DriveError, ResultFiles};
 use crate::run::{Exit, Pipeline, Program, StartError, Stop, run};
 use crate::values::{ArgumentValue, Given, InputValue, StepCall, Values};
+use crate::workflow::until_halt;
 
 /// The time between two looks at the request to stop.
 pub(crate) const LOOK: Duration = Duration::from_millis(20);
@@ -489,7 +490,8 @@ impl StepRunner<'_> {
         let folder = folder.map_err(StepFailure::Folder)?;
         record.folder = Some(folder.name());
         for program in &job.programs {
-            self.check_program(program, hashes)?;
+            let checked = until_halt(|| self.check_program(program, hashes));
+            checked.unwrap_or(Err(StepFailure::Stopped))?;
         }
         let inputs: Vec<Input<'_>> = job.call.inputs.iter().map(InputValue::as_input).collect();
         let mut linked = folder.link_inputs(&inputs).map_err(StepFailure::Inputs)?;
@@ -497,7 +499,8 @@ impl StepRunner<'_> {
             linked.watch(file).map_err(StepFailure::Inputs)?;
         }
         // After the facts are taken, so that no change escapes both.
-        self.check_inputs(job.call, hashes)?;
+        let checked = until_halt(|| self.check_inputs(job.call, hashes));
+        checked.unwrap_or(Err(StepFailure::Stopped))?;
         let pipeline = self.pipeline(job, &folder, &linked.places)?;
         let outcome = run(&pipeline, self.stop).map_err(StepFailure::Start)?;
         record.elapsed = Some(outcome.elapsed.as_secs_f64());
@@ -546,7 +549,8 @@ impl StepRunner<'_> {
         };
         let results = match failure {
             Some(failure) => Err(failure),
-            None => self.results(job, &folder, record, hashes),
+            None => until_halt(|| self.results(job, &folder, record, hashes))
+                .unwrap_or(Err(StepFailure::Stopped)),
         };
         if let Err(failure) = &results {
             failure.end(record, job.name);

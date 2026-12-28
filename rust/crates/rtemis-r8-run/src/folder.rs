@@ -4,6 +4,7 @@
 //! ```text
 //! r8_runs/20261227-142233-call_variants-7f3a/
 //!   run.r8d
+//!   arguments/visits.r8d
 //!   01-sorted/
 //!     step.r8d
 //!     exits.r8d
