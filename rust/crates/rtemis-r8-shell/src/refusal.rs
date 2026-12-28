@@ -1093,15 +1093,15 @@ pub(crate) fn nothing_alone(at: SourceSpan) -> Refusal {
     )
 }
 
-/// A statement of a kind that the shell does not run: a namespace, whose
-/// declarations it does not take.
-pub(crate) fn namespace(at: SourceSpan) -> Refusal {
+/// A declaration that begins with `word`, `namespace` or `workflow`, which the shell reads
+/// and does not run.
+pub(crate) fn declaration(word: &'static str, at: SourceSpan) -> Refusal {
     let refusal = must(
         UNSUPPORTED,
         at,
-        Part::Token("namespace"),
+        Part::Token(word),
         "must be",
-        "left out, since the shell cannot declare types",
+        "left out, since this version of r8 cannot run it yet",
     );
-    hinted(refusal, "delete the line")
+    hinted(refusal, "delete it")
 }

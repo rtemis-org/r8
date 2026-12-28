@@ -49,6 +49,19 @@ const LAID_OUT: &[(&str, &str)] = &[
         "if x |> mean() > 1 { x |> sum() } else { 2 }\n",
     ),
     ("map(x,|v|v|>abs())", "map(x, |v| v |> abs())\n"),
+    // The braces of a workflow hold a line for each step.
+    (
+        "workflow f(x:Array<double(min=-1),2>(dim=[_,3])=y,)->optional ( a::B ){g(x)}",
+        "workflow f(x: Array<double(min = -1), 2>(dim = [_, 3]) = y) -> optional(a::B) {\n  g(x)\n}\n",
+    ),
+    (
+        "workflow f ( x:BTreeMap<string,Array<double>>=y )\n->File\n{ # a\n\n# b\n a=g(x)|>h()\n\n\n a # c\n\n# d\n} # e\nb=1",
+        "workflow f(x: BTreeMap<string, Array<double>> = y) -> File {  # a\n  # b\n  a = g(x) |>\n    h()\n\n  a  # c\n\n  # d\n}  # e\nb = 1\n",
+    ),
+    (
+        "workflow f()->File{g()}",
+        "workflow f() -> File {\n  g()\n}\n",
+    ),
     // An empty line keeps the parts in a bracket apart, but for the first.
     ("f(\n\n  a, # b\n\n  c\n\n)", "f(\n  a,  # b\n\n  c,\n)\n"),
     (
@@ -175,6 +188,39 @@ set(labs,{})
 }
 
 /// The width counts characters, and leaves a comment out.
+#[test]
+fn the_parameters_of_a_long_workflow_take_a_line_each() {
+    let typed = "workflow call_variants(reads: File(format = \"bam\", secondary_files = [\".bai\"]), \
+                 ref: File(format = \"fasta\")) -> File(format = \"vcf\") { program(\"bcftools\", \
+                 [\"mpileup\", \"-f\", ref, reads]) |> program(\"bcftools\", [\"call\", \"-mv\"], \
+                 stdout = output_file(\"variants.vcf\")) }";
+    let laid_out = r#"workflow call_variants(
+  reads: File(format = "bam", secondary_files = [".bai"]),
+  ref: File(format = "fasta"),
+) -> File(format = "vcf") {
+  program("bcftools", ["mpileup", "-f", ref, reads]) |>
+    program("bcftools", ["call", "-mv"], stdout = output_file("variants.vcf"))
+}
+"#;
+    assert_eq!(format(typed).as_deref(), Ok(laid_out));
+    // A type takes several lines within parentheses alone: `->` stands outside them.
+    let long = "IndexMap<string, File(format = \"bam\", secondary_files = [\".bai\", \".csi\", \".md5\"])>";
+    let typed = format!("workflow f(x: {long}) -> {long} {{ g(x) }}");
+    let laid_out = r#"workflow f(
+  x: IndexMap<
+    string,
+    File(format = "bam", secondary_files = [".bai", ".csi", ".md5"])
+  >,
+) -> IndexMap<string, File(
+  format = "bam",
+  secondary_files = [".bai", ".csi", ".md5"]
+)> {
+  g(x)
+}
+"#;
+    assert_eq!(format(&typed).as_deref(), Ok(laid_out));
+}
+
 #[test]
 fn a_line_holds_80_characters() {
     let of = |n: usize| format!("f(\"{}\", b)", "é".repeat(n - 8));

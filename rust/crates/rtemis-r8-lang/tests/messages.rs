@@ -45,6 +45,8 @@ const REFUSED: &[&str] = &[
     "crp = \"abc",
     "x = 1\nmetadata {}",
     "metadata {title: labs}",
+    "workflow f(x: File, x: File) -> File { g(x) }",
+    "workflow f(x: File) -> File { workflow g(x: File) -> File { h(x) } }",
 ];
 
 fn record(text: &str) -> Diagnostic {

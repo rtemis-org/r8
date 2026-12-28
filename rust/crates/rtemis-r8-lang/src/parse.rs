@@ -14,12 +14,13 @@ use rtemis_r8_parser::{
 use crate::error::{ExpectedPart, SyntaxError, SyntaxErrorKind as K};
 use crate::metadata::check_metadata;
 use crate::tree::{
-    Argument, Call, Entry, Identifier, Script, Statement, StatementKind, Value, ValueKind,
+    Argument, Call, Entry, Identifier, Parameter, Script, Statement, StatementKind, Value,
+    ValueKind, Workflow,
 };
 
 /// The words that begin a declaration. A value takes none of them as its name, and a column
 /// can: `filter(trait == "height")`.
-const DECLARING: [&str; 6] = ["const", "fn", "struct", "enum", "trait", "impl"];
+const DECLARING: [&str; 7] = ["const", "enum", "fn", "impl", "struct", "trait", "workflow"];
 
 type Parse<T> = Result<T, SyntaxError>;
 
@@ -56,6 +57,8 @@ pub(crate) struct Parser {
     pub(crate) tokens: Tokens,
     pub(crate) depth: u32,
     before: Before,
+    /// Whether the position is within the braces of a `workflow`.
+    in_workflow: bool,
 }
 
 /// What stands before a statement.
@@ -86,7 +89,14 @@ impl Parser {
             tokens,
             depth: 0,
             before: Before::Nothing,
+            in_workflow: false,
         }
+    }
+
+    /// Leaves every bracket, for the statement after a refused one.
+    pub(crate) fn leave_brackets(&mut self) {
+        self.depth = 0;
+        self.in_workflow = false;
     }
 
     /// The refusal of the token at the position, where the grammar takes
@@ -107,7 +117,7 @@ impl Parser {
     }
 
     /// Passes over the end of one line, where the statement goes on: after
-    /// `=` and `|>`. An empty line then stands where a value must, and ends the
+    /// `=`, `|>`, and `->`. An empty line then stands where a value must, and ends the
     /// statement with a refusal.
     fn next_line(&mut self) {
         if *self.tokens.peek().0 == Token::LineEnd {
@@ -143,6 +153,8 @@ impl Parser {
             let span = join(start, self.tokens.peek_nth(1).1);
             return Err(refuse(K::RuleBound { name }, span));
         }
+        // The closing brace of a workflow.
+        let mut end = start;
         let kind = if first.is("namespace") && named {
             if !alone {
                 return Err(refuse(K::NamespaceNotFirst, start));
@@ -158,6 +170,14 @@ impl Parser {
             let record = self.record(false)?;
             check_metadata(&record)?;
             StatementKind::Metadata(record)
+        } else if first.is("workflow") && named {
+            if self.in_workflow {
+                return Err(refuse(K::WorkflowNested, start));
+            }
+            self.tokens.next();
+            let (workflow, brace) = self.workflow()?;
+            end = brace;
+            StatementKind::Workflow(workflow)
         } else if second.is("=") {
             let name = self.bound_name()?;
             self.tokens.next();
@@ -176,13 +196,84 @@ impl Parser {
             StatementKind::Binding { value, .. }
             | StatementKind::Value(value)
             | StatementKind::Metadata(value) => value.span,
+            StatementKind::Workflow(_) => end,
         };
         let span = join(start, last);
         match self.tokens.peek().0 {
             Token::LineEnd | Token::End => Ok(Statement { kind, span }),
+            t if self.in_workflow && t.is("}") => Ok(Statement { kind, span }),
             t if t.is("=") => Err(refuse(K::BindingTargetInvalid, span)),
             _ => Err(self.unexpected(ExpectedPart::EndOfStatement)),
         }
+    }
+
+    /// `name ( [parameter { "," parameter } [","]] ) "->" type "{" step { step } "}"`, the
+    /// text after `workflow`, and the place of its last brace. The arrow and the braces may each begin a line.
+    fn workflow(&mut self) -> Parse<(Workflow, SourceSpan)> {
+        let name = self.bound_name()?;
+        self.expect("(", ExpectedPart::ParametersOfWorkflow)?;
+        let parameters = self.items(")", name.span, Parser::parameter)?;
+        self.expect(")", ExpectedPart::CommaOrClosingParenthesis)?;
+        self.line_before("->");
+        self.expect("->", ExpectedPart::TypeOfResult)?;
+        self.next_line();
+        let result = self.tokens.type_expression()?;
+        self.line_before("{");
+        self.expect("{", ExpectedPart::StepsOfWorkflow)?;
+        self.in_workflow = true;
+        let mut steps = Vec::new();
+        loop {
+            match self.tokens.peek().0 {
+                Token::LineEnd => {
+                    self.tokens.next();
+                }
+                t if t.is("}") && steps.is_empty() => {
+                    return Err(self.unexpected(ExpectedPart::Step));
+                }
+                t if t.is("}") => break,
+                Token::End => return Err(self.unexpected(ExpectedPart::ClosingBraceOfWorkflow)),
+                _ => steps.push(self.statement()?),
+            }
+        }
+        let end = self.tokens.next().1;
+        self.in_workflow = false;
+        let workflow = Workflow {
+            name,
+            parameters: parameters.into(),
+            result,
+            steps: steps.into(),
+        };
+        Ok((workflow, end))
+    }
+
+    /// Passes over the end of a line where the next one begins with `p`, or where the
+    /// text ends, which another line can then complete.
+    fn line_before(&mut self, p: &str) {
+        let after = self.tokens.peek_nth(1).0;
+        if *self.tokens.peek().0 == Token::LineEnd && (after.is(p) || *after == Token::End) {
+            self.tokens.next();
+        }
+    }
+
+    /// `name ":" type ["=" value]`, added to the `parameters` before it.
+    fn parameter(&mut self, parameters: &mut Vec<Parameter>) -> Parse<()> {
+        if !matches!(self.tokens.peek().0, Token::Name(_) | Token::QuotedName(_)) {
+            return Err(self.unexpected(ExpectedPart::ParameterName));
+        }
+        let name = self.bound_name()?;
+        if parameters.iter().any(|p| p.name.name == name.name) {
+            let kind = K::ParameterRepeated { name: name.name };
+            return Err(refuse(kind, name.span));
+        }
+        self.expect(":", ExpectedPart::TypeOfParameter)?;
+        let ty = self.tokens.type_expression()?;
+        let mut default = None;
+        if self.tokens.peek().0.is("=") {
+            self.tokens.next();
+            default = Some(self.value()?);
+        }
+        parameters.push(Parameter { name, ty, default });
+        Ok(())
     }
 
     /// Refuses `name <- value`: a name, a `<`, and a `-` that touches it.

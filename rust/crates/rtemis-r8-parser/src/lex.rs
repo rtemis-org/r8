@@ -6,7 +6,7 @@
 //! is a space. [`Mode::Statements`] reads statements and declarations: it adds
 //! `|>`, `:`, `#[`, a comment from `#` to the line's end, the description of a
 //! declaration after `///`, and the end of a line, which it gives outside
-//! brackets alone. An operator at the end of a line does not join the next
+//! brackets alone, and between the statements in the braces of a `workflow`. An operator at the end of a line does not join the next
 //! line here, since the `>` of `vec<double>` ends one: the parser of
 //! expressions passes over a line's end where an operand must follow.
 
@@ -61,7 +61,8 @@ pub enum Token {
     /// The description of a declaration after `///`, to the end of its line,
     /// without the one space after the slashes.
     Description(String),
-    /// The end of a line outside brackets. A line that holds a comment alone or
+    /// The end of a line outside brackets, or directly within the braces of a
+    /// `workflow`, which hold statements. A line that holds a comment alone or
     /// a description has none, and an empty line has its own.
     LineEnd,
     /// The end of the text.
@@ -98,6 +99,9 @@ const PUNCT: &[&str] = &[
 /// that `::` is one token.
 const STATEMENT_PUNCT: &[&str] = &["#[", ":"];
 
+/// The arrow before the type of a result, tried before [`PUNCT`] in statements.
+const ARROW: &str = "->";
+
 /// The bar on each side of the parameter of a closure, tried last, so that `||` and
 /// `|>` are one token each.
 const BAR: &str = "|";
@@ -121,8 +125,11 @@ pub(super) fn lex(text: &str, mode: Mode) -> Parse<Vec<(Token, SourceSpan)>> {
     let statements = mode == Mode::Statements;
     let line_end = |from: usize| text[from..].find('\n').map_or(b.len(), |n| from + n);
     let mut out: Vec<(Token, SourceSpan)> = Vec::new();
-    // The brackets that are open, and whether the line holds a comment alone.
-    let mut open = 0_u32;
+    // The brackets that are open, each with whether it holds statements, and whether the
+    // line holds a comment alone.
+    let mut open: Vec<bool> = Vec::new();
+    // The token `workflow` of a declaration whose braces are not open yet.
+    let mut declaration = None;
     let mut comment_alone = false;
     let mut i = 0;
     while i < b.len() {
@@ -130,7 +137,8 @@ pub(super) fn lex(text: &str, mode: Mode) -> Parse<Vec<(Token, SourceSpan)>> {
         let start = i;
         if matches!(c, b' ' | b'\t' | b'\n' | b'\r') {
             i += 1;
-            if c == b'\n' && statements && open == 0 && !comment_alone {
+            let ends_line = open.last().is_none_or(|holds_statements| *holds_statements);
+            if c == b'\n' && statements && ends_line && !comment_alone {
                 out.push((Token::LineEnd, span(start, i)));
             }
             comment_alone &= c != b'\n';
@@ -202,16 +210,24 @@ pub(super) fn lex(text: &str, mode: Mode) -> Parse<Vec<(Token, SourceSpan)>> {
             }
         } else if c == b'.' && b.get(i + 1).is_some_and(u8::is_ascii_digit) {
             return Err(refusal(ParseErrorKind::LeadingDigitMissing, start, i + 1));
-        } else if let Some(p) = PUNCT
-            .iter()
+        } else if let Some(p) = statements
+            .then_some(&ARROW)
+            .into_iter()
+            .chain(PUNCT)
             .chain(STATEMENT_PUNCT.iter().filter(|_| statements))
             .chain([&BAR])
             .find(|p| text[i..].starts_with(**p))
         {
             i += p.len();
             match *p {
-                "(" | "[" | "{" | "#[" => open += 1,
-                ")" | "]" | "}" => open = open.saturating_sub(1),
+                "(" | "[" | "{" | "#[" => {
+                    let is_named = |at: usize| matches!(out.get(at + 1), Some((Token::Name(_), _)));
+                    let is_body = *p == "{" && open.is_empty();
+                    open.push(is_body && declaration.take().is_some_and(is_named));
+                }
+                ")" | "]" | "}" => {
+                    open.pop();
+                }
                 _ => {}
             }
             Token::Punctuation(p)
@@ -223,6 +239,14 @@ pub(super) fn lex(text: &str, mode: Mode) -> Parse<Vec<(Token, SourceSpan)>> {
             };
             return Err(refusal(kind, start, i + ch));
         };
+        let begins_line = matches!(
+            out.last(),
+            None | Some((Token::LineEnd | Token::Description(_), _))
+        );
+        // The type of the result and the braces may stand on lines of their own.
+        if statements && open.is_empty() && begins_line && !tok.is(ARROW) {
+            declaration = tok.is("workflow").then_some(out.len());
+        }
         out.push((tok, span(start, i)));
     }
     out.push((Token::End, span(b.len(), b.len())));
