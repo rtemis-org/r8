@@ -13,8 +13,9 @@
 //!    once (`crate::parquet::Parquet::stored_need()`, of the feature `parquet`);
 //!    the columns, each at the width of its kind and an inferred one at the widest
 //!    ([`INFERRED`]); and the texts of the cells: at most the file's text
-//!    ([`crate::Csv::need()`]), or the exact bytes of a Parquet file's stored
-//!    texts, which are added as each column is read.
+//!    ([`crate::Csv::need()`]), and where that is above the limit, the bound of one
+//!    pass over the cells ([`crate::Csv::admit()`]); or the exact bytes of a
+//!    Parquet file's stored texts, which are added as each column is read.
 //! 3. Before the host's vectors are built, with the text freed: the columns
 //!    that are read, each freed once its vector is built, and the vectors and
 //!    strings of the result in the host's layout ([`Layout`],

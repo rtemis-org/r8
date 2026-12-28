@@ -524,8 +524,7 @@ fn read_delimited(
         let (kept, read) = match &rule {
             None => {
                 // The columns' need, from the bound of the rows, before they are built.
-                let columns_need = csv.need(&specs, held_bytes);
-                if let Err(r) = memory.admit(&columns_need, rows, specs.len() as u64) {
+                if let Err(r) = csv.admit(&specs, held_bytes, &mut memory) {
                     return Ok(memory_refusal(&r));
                 }
                 (None, csv.read(&specs, &options))
