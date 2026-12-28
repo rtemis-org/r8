@@ -21,7 +21,7 @@ const WITHHELD: &str = "<withheld>";
 
 /// `(programs, stdin, stdout) -> line`: the pipe of `programs`, whose first one reads the file
 /// `stdin` and whose last one prints into the file `stdout`. A line with a value that a record
-/// withholds holds [`WITHHELD`] in its place, and does not run as it stands.
+/// withholds holds `<withheld>` in its place, and does not run as it stands.
 pub fn shell_line(
     programs: &[ShellCommand<'_>],
     stdin: Option<&str>,
