@@ -151,10 +151,7 @@ impl Session {
 
     /// The value `x` as an argument.
     fn cell(&self, x: &Value, of: Place<'_>, told: &mut Conversions) -> Result<Cell, Refusal> {
-        let not_of_type = |found| {
-            let ty = notation(of.ty, SYNTAX);
-            refuse::not_of_type(of.name, of.at, &ty, found)
-        };
+        let not_of_type = |found| refuse::not_of_type(of.name, of.at, of.ty, found);
         let takes_list = matches!(required(of.ty), FieldType::Vec { .. });
         let one = |found| refuse::hinted(not_of_type(found), refuse::IN_BRACKETS);
         let held = match x {
@@ -174,17 +171,6 @@ impl Session {
                 }
                 if takes_list && !matches!(l, Literal::List(_) | Literal::Null) {
                     return Err(one(l.kind()));
-                }
-                let is_none = l == Literal::Null && matches!(of.ty, FieldType::Option { .. });
-                if !is_none && let Some(call) = file_call(required(of.ty), &l) {
-                    let found = match &l {
-                        Literal::Null => "a missing value",
-                        l => l.kind(),
-                    };
-                    return Err(match call {
-                        Some(call) => refuse::hinted(not_of_type(found), refuse::write(&call)),
-                        None => not_of_type(found),
-                    });
                 }
                 match l {
                     // A whole double is a form of an integer, which a literal is not.
@@ -271,20 +257,6 @@ fn refused(e: Refused, of: Place<'_>, session: &Session) -> Refusal {
             at: of.at,
         },
     }
-}
-
-/// For the type `ty` of a file or a directory, which no literal is: the call that gives the
-/// file of the path `l`, where `l` is a string.
-fn file_call(ty: &FieldType, l: &Literal) -> Option<Option<String>> {
-    let function = match ty {
-        FieldType::File { .. } => FILE,
-        FieldType::Directory { .. } => DIRECTORY,
-        _ => return None,
-    };
-    Some(match l {
-        Literal::Character(path) => Some([function, "(", &SYNTAX.string(path), ")"].concat()),
-        _ => None,
-    })
 }
 
 /// The folder from which the statements of the file at `script` read the files of defaults;
@@ -393,7 +365,7 @@ mod tests {
             ("align([], n = \"a\")", "\"a\"", "`n`"),
             ("align([], m = 1)", "m = 1", "`m`"),
             ("align([], report = \"a.csv\")", "\"a.csv\"", "`report`"),
-            ("align(3)", "3", "`list of file`, not an integer"),
+            ("align(3)", "3", "an array of files, not an integer"),
             (
                 "align(File(\"<files>/low.csv\"))",
                 "File(\"<files>/low.csv\")",
@@ -403,10 +375,10 @@ mod tests {
             (
                 "align([], report = missing)",
                 "missing",
-                "not a missing value",
+                "`report` must be a file",
             ),
             ("align([], report = align)", "align", "a workflow"),
-            ("align([\"a.fq\"])", "\"a.fq\"", "not a string"),
+            ("align([\"a.fq\"])", "\"a.fq\"", "`reads` must be a file"),
             (
                 "align([], report = File(\"<files>/factors.parquet\"))",
                 "File(\"<files>/factors.parquet\")",
