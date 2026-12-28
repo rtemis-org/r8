@@ -64,11 +64,14 @@ export const readsInPlace = typeof FileReaderSync !== "undefined";
  * writes none: another file can take the name. A read fails with `ESTALE` where the file
  * behind `content` changed after the page took it.
  *
- * Chromium refuses to read a file that changed. WebKit compares its time in whole seconds,
- * and Firefox gives the bytes that the file has, fewer than asked where it became shorter.
- * So a read of fewer bytes than asked is refused, and the first read after each opening
- * compares both ends of the file. A change between them that keeps the size is read as it
- * stands, as r8 reads a file outside the browser.
+ * Chromium refuses to read a file that changed. Firefox gives the bytes that the file has,
+ * fewer than asked where it became shorter. WebKit compares its time in whole seconds, and
+ * gives as many bytes as asked of a file that became shorter within its second, with NUL
+ * after its end. So a read of fewer bytes than asked is refused, and the first read after
+ * each opening compares both ends of the file. A change between them that keeps the size is
+ * read as it stands, as r8 reads a file outside the browser. A file that became shorter in
+ * WebKit's second, before this call, has the same ends at both times: r8 refuses it by its
+ * first NUL.
  */
 export function place(files: Files, folder: string, name: string, content: Blob): void {
   const { size } = content;
