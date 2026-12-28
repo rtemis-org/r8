@@ -11,6 +11,12 @@ homepage.workspace = true
 readme = "README.md"
 publish = false
 
+[features]
+default = ["program"]
+# The start of programs and the run of a workflow. Without it the crate holds the functions
+# of tables alone, which every target compiles, WebAssembly included.
+program = ["dep:libc"]
+
 [dependencies]
 rtemis-r8 = { path = "../rtemis-r8" }
 rtemis-r8-io = { path = "../rtemis-r8-io" }
@@ -18,4 +24,4 @@ rtemis-r8-io = { path = "../rtemis-r8-io" }
 # The sessions, the signals, and the resources of the programs, which the standard library
 # does not reach.
 [target.'cfg(unix)'.dependencies]
-libc = "0.2"
+libc = { version = "0.2", optional = true }

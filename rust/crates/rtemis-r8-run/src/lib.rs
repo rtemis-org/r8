@@ -26,55 +26,80 @@
 //!
 //! [`ConsentStore`] keeps the programs that the user has allowed at each place.
 //!
+//! The feature `program`, on by default, holds all of it but [`tables`], which needs no process:
+//! a build without the feature, such as r8 in the browser, has that module alone.
+//!
 //! The crate starts processes, computes those tables, makes those folders, keeps those answers,
 //! and decides nothing else. Which programs a step calls, whether they may start, and what a record holds of
 //! them, its caller decides. A failure is typed, with its facts, and `rtemis-r8` words it.
 
+#[cfg(feature = "program")]
 mod calls;
+#[cfg(feature = "program")]
 mod consent;
+#[cfg(feature = "program")]
 mod environment;
+#[cfg(feature = "program")]
 mod find;
+#[cfg(feature = "program")]
 mod folder;
+#[cfg(feature = "program")]
 mod inputs;
+#[cfg(feature = "program")]
 mod prepare;
-#[cfg(unix)]
+#[cfg(all(unix, feature = "program"))]
 mod record;
-#[cfg(unix)]
+#[cfg(all(unix, feature = "program"))]
 mod rerun;
+#[cfg(feature = "program")]
 mod results;
+#[cfg(feature = "program")]
 mod run;
-#[cfg(unix)]
+#[cfg(all(unix, feature = "program"))]
 mod signals;
-#[cfg(not(unix))]
+#[cfg(all(not(unix), feature = "program"))]
 #[path = "signals_none.rs"]
 mod signals;
-#[cfg(unix)]
+#[cfg(all(unix, feature = "program"))]
 mod step;
-#[cfg(unix)]
+#[cfg(all(unix, feature = "program"))]
 mod system;
 pub mod tables;
+#[cfg(feature = "program")]
 mod values;
-#[cfg(unix)]
+#[cfg(all(unix, feature = "program"))]
 mod workflow;
+#[cfg(feature = "program")]
 mod zone;
 
+#[cfg(feature = "program")]
 pub use consent::ConsentStore;
+#[cfg(feature = "program")]
 pub use environment::{Environment, UnsetVariable, is_language, is_library_path};
+#[cfg(feature = "program")]
 pub use find::{NotFound, find};
+#[cfg(feature = "program")]
 pub use folder::{RunFolder, StepFolder, pointer};
+#[cfg(feature = "program")]
 pub use inputs::{Input, LinkError, LinkedInputs, input_places};
+#[cfg(feature = "program")]
 pub use prepare::{
     ChangedStep, FoundProgram, PrepareError, PreparedRun, PreparedStep, StepFault, StepIdentity,
     StepPlan, WorkflowCall, prepare, requested,
 };
-#[cfg(unix)]
+#[cfg(all(unix, feature = "program"))]
 pub use record::{Called, ProcessState, process_state, this_machine, this_process};
+#[cfg(feature = "program")]
 pub use results::{DriveError, ResultFiles};
+#[cfg(feature = "program")]
 pub use run::{Ended, Exit, GRACE, Outcome, Pipeline, Program, StartError, Stop, WAIT, run};
+#[cfg(feature = "program")]
 pub use signals::SignalHold;
-#[cfg(unix)]
+#[cfg(all(unix, feature = "program"))]
 pub use step::StepFailure;
+#[cfg(feature = "program")]
 pub use values::{ConditionFault, format_step};
-#[cfg(unix)]
+#[cfg(all(unix, feature = "program"))]
 pub use workflow::{Event, Run, RunEnd, RunError, RunValue, StartFault, StartRefused, run_to_end};
+#[cfg(feature = "program")]
 pub use zone::user_zone;
