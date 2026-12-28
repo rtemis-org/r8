@@ -1187,3 +1187,54 @@ fn a_check_hides_the_values_of_a_text_and_a_restore_gives_them_back() {
     let refused = refused["refused"].as_str().expect("a reason");
     assert!(refused.contains("not a new one"), "{refused}");
 }
+
+/// No probe stands in an answer with hidden values but in `values`, over the sessions and over
+/// workflows whose types list values.
+#[test]
+fn an_answer_holds_no_hidden_value() {
+    use crate::hidden::tests::{knowing, scripts};
+    let mut probes = 0;
+    for text in scripts() {
+        let document = Document::new(text, 0, knowing());
+        let mut answer = check::check_hidden(&document, &knowing(), Vec::new());
+        let values = answer["values"].take().to_string();
+        probes += values.matches("zq").count() / 2;
+        for part in ["text", "faults", "statements"] {
+            let told = answer[part].to_string();
+            // A number of a probe that is hidden once is hidden everywhere.
+            let numbers = values.split('"').filter(|v| v.starts_with("77"));
+            let found = numbers.chain(["zq"]).find_map(|v| told.find(v));
+            let around = found.map(|i| told[i.saturating_sub(200)..].chars().take(400));
+            assert!(
+                found.is_none(),
+                "{part}: {:?}",
+                around.map(String::from_iter)
+            );
+        }
+    }
+    assert!(probes > 500, "{probes} probes");
+}
+
+/// The time of a check that hides 50 texts beside a table of 5,000 columns.
+#[test]
+#[ignore = "a measurement"]
+fn time_of_a_check_beside_a_wide_table() {
+    let folder = std::env::temp_dir().join(format!("r8-wide-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let names: Vec<String> = (0..5_000).map(|i| format!("column_{i}")).collect();
+    let text = [names.join(","), vec!["1"; 5_000].join(",")].join("\n");
+    std::fs::write(folder.join("wide.csv"), text).expect("a file");
+    let known = crate::hidden::tests::knowing_of(&folder.join("wide.csv"));
+    let line = "wide |> select([\"column_2\", \"a\", \"column_4999\", \"b\", \"c\"])\n";
+    for lines in [0, 10] {
+        let text = ["wide = read_table(\"wide.csv\")\n", &line.repeat(lines)].concat();
+        let document = Document::new(text, 0, known.clone());
+        let begun = std::time::Instant::now();
+        let hidden = check::check_hidden(&document, &known, Vec::new());
+        println!("{lines} lines: {:?}", begun.elapsed());
+        let text = hidden["text"].to_string();
+        assert_eq!(text.matches("column_4999").count(), lines);
+        assert_eq!(text.matches("<hidden 2>").count(), lines);
+    }
+    std::fs::remove_dir_all(&folder).expect("the folder");
+}

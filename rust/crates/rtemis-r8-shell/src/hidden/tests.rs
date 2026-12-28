@@ -84,6 +84,13 @@ fn a_number_is_hidden_where_it_is_compared_for_equality() {
             "t |> set({bmi: weight / 2.5 ^ 2})",
             "t |> set({bmi: weight / 2.5 ^ 2})",
         ),
+        // The values that the type of a parameter lists, and those that a call gives it.
+        (
+            "workflow w(n: integer(values = [4417]), m: integer(min = 2)) -> File {\n\
+             File(\"a\")\n}\nw(n = 4417)",
+            "workflow w(n: integer(values = [\"<hidden 1>\"]), m: integer(min = 2)) -> File {\n\
+             File(\"<hidden 2>\")\n}\nw(n = \"<hidden 1>\")",
+        ),
         // A statement that does not parse, beside one that does.
         (
             "t |> filter(age > 4417\n",
@@ -136,10 +143,17 @@ impl KnownFiles for Labs {
     }
 }
 
-/// A session that knows the columns of every file.
-fn knowing() -> Session {
-    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions/files/labs.csv");
+/// A session for which every file has the columns of `file`.
+pub(crate) fn knowing_of(file: &Path) -> Session {
     Session::following().with_files(Arc::new(Labs(file.into())))
+}
+
+/// A session for which every file has the columns `id`, `site`, `visit`, `age`, and `crp`.
+pub(crate) fn knowing() -> Session {
+    knowing_of(Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/sessions/files/labs.csv"
+    )))
 }
 
 #[test]
@@ -284,44 +298,74 @@ fn corpus() -> Vec<String> {
     found
 }
 
-/// Every text of the sessions comes back as it was, no text in quotes that the marks hide
-/// stands in a fault, and nine faults of ten keep their messages.
-#[test]
-fn the_faults_of_the_sessions_hold_no_hidden_value() {
-    let (mut told, mut withheld) = (0, Vec::new());
-    for text in corpus() {
-        // Each value takes a text that no message of r8 holds.
-        let mut n = 0;
-        let marked: Vec<Change> = literals(&text)
-            .into_iter()
-            .filter(|l| l.kind != Kind::Number && l.is_closed)
-            .filter(|l| !knowing().takes_word(&text, l.at.clone()))
-            .map(|l| {
-                n += 1;
-                let source = &text[l.at.clone()];
-                let new = l.marked(source, n).replace(&mark(n), &format!("zq{n}zq"));
-                Change { at: l.at, new }
-            })
-            .collect();
-        for text in [&changed(&text, &marked), &text] {
-            let mut values = Vec::new();
-            let script = knowing().hide(text, &mut values);
-            assert_eq!(restore(&script.text, &values).as_ref(), Ok(text));
-            assert!(!script.text.contains("zq"), "{}", script.text);
-            for f in script.faults {
-                match &f.told {
-                    Some(t) => {
-                        assert!(!format!("{t:?}").contains("zq"), "{text}: {t:?}");
-                        told += 1;
-                    }
-                    None => withheld.push(format!("{}: {}", f.code, part(text, f.at))),
-                }
-            }
+/// `text` with a text that no message of r8 holds in the place of each comment and each text in
+/// quotes that is hidden, and of each number that is.
+fn probed(text: &str) -> String {
+    let hidden = knowing().hide(text, &mut Vec::new());
+    let (mut n, mut from) = (0, 0);
+    let mut changes = Vec::new();
+    // The marks stand in the order of the literals that they hide.
+    for l in literals(text) {
+        let source = &text[l.at.clone()];
+        let rest = &hidden.text[from..];
+        let Some(next) = literals(rest).into_iter().next() else {
+            break;
+        };
+        let written = &rest[next.at.clone()];
+        from += next.at.end;
+        // A number that r8 refuses, `0x10`, would become one that it takes.
+        let is_refused = l.kind == Kind::Number && source.contains(|c: char| !c.is_ascii_digit());
+        if written == source || !l.is_closed || is_refused {
+            continue;
         }
+        n += 1;
+        let new = match l.kind {
+            Kind::Number => format!("77{n}77"),
+            _ => l.marked(source, n).replace(&mark(n), &format!("zq{n}zq")),
+        };
+        changes.push(Change { at: l.at, new });
     }
+    changed(text, &changes)
+}
+
+/// The scripts whose answers hold no value: the sessions, and workflows with types that list
+/// values. Each is given as it is and with probes.
+pub(crate) fn scripts() -> Vec<String> {
+    let mut all = corpus();
+    all.push(
+        "workflow w(arm: character(values = [\"Ada\", \"Eve\"]) = \"Ada\", \
+         n: integer(values = [4417, 23]) = 4417, m: integer(min = 2) = 3) -> File {\n\
+         program(\"cat\", [arm], stdout = output_file(\"ada.txt\"))\n}\nw\n\
+         w(arm = \"Bob\", n = 4418)\nw(arm = \"Ada\", n = 23) + 1\nx = [\"Ada\", \"Eve\"]\nx\n\
+         r = rule { site in [\"Ada\"] }\nr\n\
+         read_table(\"a.csv\") |> set({arm: \"Ada\"}, description = {crp: \"Ada\"}, \
+         unit = {crp: \"Ada\"}) |> rename(from = [\"crp\"], to = [\"Ada\"])"
+            .to_string(),
+    );
+    let probes: Vec<String> = all.iter().map(|text| probed(text)).collect();
+    all.extend(probes);
+    all
+}
+
+/// Every script comes back as it was, and of ten faults and of ten types, nine are told.
+#[test]
+fn the_faults_of_the_sessions_keep_their_messages() {
+    let (mut told, mut withheld) = (0, 0);
+    let (mut types, mut statements) = (0, 0);
+    for text in scripts() {
+        let mut values = Vec::new();
+        let script = knowing().hide(&text, &mut values);
+        assert_eq!(restore(&script.text, &values).as_ref(), Ok(&text));
+        types += script.followed.iter().filter(|f| f.is_some()).count();
+        statements += script.followed.len();
+        let has_words = script.faults.iter().filter(|f| f.told.is_some()).count();
+        told += has_words;
+        withheld += script.faults.len() - has_words;
+    }
+    println!("{told} told, {withheld} withheld, {types} types of {statements}");
+    assert!(withheld * 9 <= told, "{told} told, {withheld} withheld");
     assert!(
-        withheld.len() * 9 <= told,
-        "{told} told, {} withheld",
-        withheld.len()
+        types * 10 >= statements * 9,
+        "{types} types of {statements}"
     );
 }

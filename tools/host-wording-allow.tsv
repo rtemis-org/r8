@@ -27,7 +27,7 @@
 18	host:r/src:wording
 24	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-28: a workflow named like a function of r8
 1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
-1267	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-28: the question before a script starts programs, and its options
+1284	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-28: the marks of a script whose values are hidden
 1	host:rust/crates/rtemis-r8-web/src:codes  # raised 2026-12-28: the directories that a web page has not
 0	host:rust/crates/rtemis-r8-web/src:descriptions
 0	host:rust/crates/rtemis-r8-web/src:raises
@@ -142,6 +142,7 @@
 1	rust/crates/rtemis-r8-shell/src/follow.rs  # raised 2026-12-26: the rows of a table of unknown columns
 17	rust/crates/rtemis-r8-shell/src/habits.rs  # raised 2026-12-28: the answer to `system()` outside a workflow
 208	rust/crates/rtemis-r8-shell/src/help.rs  # raised 2026-12-28: the call of a workflow: its arguments, its defaults, and its help
+17	rust/crates/rtemis-r8-shell/src/hidden.rs  # raised 2026-12-28: the marks of a script whose values are hidden
 1	rust/crates/rtemis-r8-shell/src/interrupt.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 1	rust/crates/rtemis-r8-shell/src/kernel/cells.rs  # raised 2026-12-26: the kernel for Jupyter that `r8 kernel` starts
 2	rust/crates/rtemis-r8-shell/src/kernel/charts.rs  # raised 2026-12-26: the text in the place of a chart that no script draws, and an element's ID

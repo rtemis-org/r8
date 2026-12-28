@@ -5,8 +5,9 @@
 //! `labs |> filter(patient == "<hidden 1>")`. Hidden are every comment; every text in quotes,
 //! but for a word of r8's own that its place takes, such as `"left"`, and the name of a
 //! column that the table there is known to have; each number that `==`, `!=`, or `in`
-//! compares, also through a name that the script binds; and each number of a statement that
-//! does not parse. Names, and every other number, stay.
+//! compares, also through a name that the script binds, or that the type of a parameter lists; and each number of a statement that
+//! does not parse. Names, and every other number, stay: that of `age > 60`, and that of a side
+//! which computes from a column, `id - 4417 == 0`.
 //!
 //! The messages about the script come from following the text with the marks, so that no part
 //! of a message holds a value: r8 words each from the marks. A fault that the text with the
@@ -22,7 +23,7 @@ use rtemis_r8_lang::{
     Call, ParsedExpr, Script, SourceSpan, Statement, StatementKind, Value as Written, ValueKind,
     parse, statements,
 };
-use rtemis_r8_parser::{Operator, ParsedExprKind};
+use rtemis_r8_parser::{Operator, ParsedExprKind, ParsedType, ParsedTypeKind};
 
 use crate::follow::Followed;
 use crate::known::{FileColumns, FileRead, KnownFiles};
@@ -36,6 +37,9 @@ pub struct HiddenScript {
     pub text: String,
     /// The errors and the warnings of the script.
     pub faults: Vec<HiddenFault>,
+    /// What each statement gives, in order, as the text with the marks tells it. `None` where
+    /// that text has an error that the script does not have.
+    pub followed: Vec<Option<Followed>>,
 }
 
 /// A fault of a script whose values are hidden.
@@ -95,6 +99,10 @@ impl Session {
         for (s, script) in found.iter().zip(&scripts) {
             let (start, end) = (s.span().start as usize, s.span().end as usize);
             let own = &text[start..end];
+            // The words that r8 knows at the last text, which are those of its whole list, and
+            // where that text ends in a list.
+            let mut words = Vec::new();
+            let mut list_end = None;
             let numbers = script.as_ref().map(|script| compared.numbers(script));
             while let Some(l) = parts.next_if(|l| l.at.start < end) {
                 let source = &text[l.at.clone()];
@@ -102,9 +110,14 @@ impl Session {
                     && match l.kind {
                         Kind::Comment => false,
                         Kind::Text => {
-                            script.is_some()
-                                && !holds_mark(source)
-                                && session.takes_word(own, l.at.start - start..l.at.end - start)
+                            let (from, to) = (l.at.start - start, l.at.end - start);
+                            let goes_on = list_end.is_some_and(|end| own[end..from].trim() == ",");
+                            if script.is_some() && !goes_on {
+                                words = session.words_at(own, from);
+                            }
+                            let is_in_list = goes_on || own[..from].trim_end().ends_with('[');
+                            list_end = is_in_list.then_some(to);
+                            !holds_mark(source) && words.iter().any(|w| w == source)
                         }
                         Kind::Number => numbers.as_ref().is_some_and(|hidden| {
                             let at = l.at.start - start;
@@ -126,36 +139,42 @@ impl Session {
             hide(l, source);
         });
         let hidden = changed(text, &changes);
-        let faults = self.hidden_faults(&hidden, &changes, followed);
+        let (faults, followed) = self.follow_hidden(&hidden, &changes, followed);
         HiddenScript {
             text: hidden,
             faults,
+            followed,
         }
     }
 
-    /// The faults of `followed`, the statements of a script, in the words that `hidden`, the
-    /// script after `changes`, gives. No value of `followed` enters the session that gives them,
+    /// The faults of `followed`, the statements of a script, and what each statement gives, both
+    /// from `hidden`, the script after `changes`. No value of `followed` enters the session that gives them,
     /// but the columns of files.
-    fn hidden_faults(
+    fn follow_hidden(
         &self,
         hidden: &str,
         changes: &[Change],
         followed: Vec<(Followed, Vec<Option<FileColumns>>)>,
-    ) -> Vec<HiddenFault> {
+    ) -> (Vec<HiddenFault>, Vec<Option<Followed>>) {
         let mut session = self.clone();
         let found = statements(hidden);
         let is_same = found.len() == followed.len();
         let mut faults = Vec::new();
+        let mut given = Vec::new();
         for (i, (mut real, columns)) in followed.into_iter().enumerate() {
             let mut told = Vec::new();
+            let mut gives = None;
             if let Some(s) = found.get(i).filter(|_| is_same) {
                 session.known = session
                     .known
                     .take()
                     .map(|k| Arc::new(Answers::given(k.folder(), columns)) as _);
                 let f = session.follow(s, hidden);
-                told.extend(f.failure.into_iter().chain(f.warnings));
+                told.extend(f.failure.iter().chain(&f.warnings).cloned());
+                let fails_alone = f.failure.is_some() && real.failure.is_none();
+                gives = (!fails_alone).then_some(f);
             }
+            given.push(gives);
             let all = real
                 .failure
                 .take()
@@ -176,7 +195,7 @@ impl Session {
                 }
             }));
         }
-        faults
+        (faults, given)
     }
 
     /// This session, and what it is told of files from here on.
@@ -487,7 +506,7 @@ impl<'a> Compared<'a> {
                     compared_operands(e, &mut |operand| names_of(operand, &mut names));
                 }
                 Part::Bound(name, value) => bound.push((name, value)),
-                Part::Call(_) => {}
+                Part::Call(_) | Part::Type(_) | Part::Unknown(_) => {}
             });
             if let StatementKind::Workflow(w) = s.kind() {
                 workflows.push(w.name().name());
@@ -526,7 +545,9 @@ impl<'a> Compared<'a> {
                 Part::Call(c) if self.workflows.contains(&c.name().name()) => {
                     c.arguments().iter().for_each(|a| add(a.value().span()));
                 }
-                _ => {}
+                Part::Type(ty) => listed_values(ty, &mut add),
+                Part::Unknown(at) => add(at),
+                Part::Bound(..) | Part::Call(_) => {}
             });
         }
         found
@@ -539,6 +560,9 @@ enum Part<'a> {
     Call(&'a Call),
     /// A name and the value that a binding or a default gives it.
     Bound(&'a str, &'a Written),
+    Type(&'a ParsedType),
+    /// The place of a form that the walk does not know, whose numbers are all hidden.
+    Unknown(SourceSpan),
 }
 
 /// Gives `take` each part of `s`.
@@ -550,14 +574,17 @@ fn of_statement<'a>(s: &'a Statement, take: &mut impl FnMut(Part<'a>)) {
             of_value(value, take);
         }
         StatementKind::Workflow(w) => {
+            take(Part::Type(w.result()));
             for p in w.parameters() {
+                take(Part::Type(p.ty()));
                 if let Some(value) = p.default() {
                     take(Part::Bound(p.name().name(), value));
                 }
             }
             w.steps().iter().for_each(|s| of_statement(s, take));
         }
-        _ => {}
+        StatementKind::Namespace(_) => {}
+        _ => take(Part::Unknown(s.span())),
     }
 }
 
@@ -585,7 +612,22 @@ fn of_value<'a>(v: &'a Written, take: &mut impl FnMut(Part<'a>)) {
                 take(Part::Expression(e));
             }
         }
-        _ => {}
+        ValueKind::Nothing => {}
+        _ => take(Part::Unknown(v.span())),
+    }
+}
+
+/// Gives `take` the place of each list of values that `ty` admits, `integer(values = [1, 2])`.
+fn listed_values(ty: &ParsedType, take: &mut impl FnMut(SourceSpan)) {
+    match &ty.kind {
+        ParsedTypeKind::Optional(inner) => listed_values(inner, take),
+        ParsedTypeKind::Named {
+            members, limits, ..
+        } => {
+            members.iter().for_each(|m| listed_values(m, take));
+            let lists = limits.iter().filter(|l| &*l.name == "values");
+            lists.for_each(|l| take(l.value_span));
+        }
     }
 }
 
@@ -681,4 +723,4 @@ impl KnownFiles for Answers {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

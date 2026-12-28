@@ -83,6 +83,8 @@ export type Checked = {
 /** What r8 tells of a script whose values are hidden, for a reader that must not have them. No
  * message of the faults holds a value. */
 export type CheckedHidden = Checked & {
+  /** A statement with `is_withheld` has the type `null`, since its type depends on a value. */
+  statements: (Checked["statements"][number] & { is_withheld?: true })[];
   /** The script with a mark, `"<hidden 1>"`, in the place of each value that the user typed:
    * each comment, each text in quotes but for r8's own words and the names of known columns,
    * and each number that a condition compares for equality. */

@@ -246,15 +246,18 @@ impl Session {
         matching.into_iter().map(completion).collect()
     }
 
-    /// Whether the text in quotes at `at` of `text` is a word that r8 takes there, such as
-    /// `"left"`, or the name of a column of the table there. The words that the type of a
-    /// workflow's parameter lists are the user's own, and none of r8's.
-    pub(crate) fn takes_word(&self, text: &str, at: std::ops::Range<usize>) -> bool {
-        let before = &text[..at.start];
+    /// The texts in quotes that r8 knows at the byte `start` of `text`: words that it takes there,
+    /// such as `"left"`, and the names of the columns of the table there. The words that the type
+    /// of a workflow's parameter lists are the user's own, and none of r8's.
+    pub(crate) fn words_at(&self, text: &str, start: usize) -> Vec<String> {
         let of_workflow = |f: &str| self.workflow(f).is_some() || self.get(f).is_some();
-        let is_own = self.open_call(before).is_some_and(|c| !of_workflow(&c.0));
-        let found = || self.found(&text[..at.start + 1], at.start, true);
-        is_own && found().is_some_and(|all| all.iter().any(|(word, _)| *word == text[at.clone()]))
+        let call = self.open_call(&text[..start]);
+        if call.is_none_or(|c| of_workflow(&c.0)) {
+            return Vec::new();
+        }
+        let found = self.found(&text[..start + 1], start, true);
+        let words = found.into_iter().flatten().map(|(word, _)| word);
+        words.filter(|w| w.starts_with('"')).collect()
     }
 
     /// What can stand in `text` at the byte `start`, where a word begins, or a
