@@ -4,32 +4,53 @@
 //! gets, and [`run()`] starts the programs of one step and waits for them. No system shell
 //! reads an argument: each is one argument of the program, whatever its characters.
 //!
-//! [`RunFolder`] makes the folders of a run and of its steps, in which the programs work.
+//! [`RunFolder`] makes the folders of a run and of its steps, in which the programs work,
+//! and links the inputs of a step beside them.
+//!
+//! [`prepare()`] gives the plan of a run before anything starts: the programs of each step,
+//! and the steps whose results an earlier run holds.
 //!
 //! [`Outcome::records()`], [`this_machine()`], and [`this_process()`] give the parts of a
 //! run's record that the system states, and [`process_state()`] whether the process of a
 //! record still runs.
 //!
-//! The crate starts processes, makes those folders, and decides nothing else. Which
-//! programs a step calls, whether they may start, and what a record holds of them, its
-//! caller decides. A failure is typed, with its facts and without words.
+//! [`ConsentStore`] keeps the programs that the user has allowed at each place.
+//!
+//! The crate starts processes, makes those folders, keeps those answers, and decides nothing
+//! else. Which programs a step calls, whether they may start, and what a record holds of
+//! them, its caller decides. A failure is typed, with its facts and without words.
 
+mod consent;
 mod environment;
 mod find;
 mod folder;
+mod inputs;
+mod prepare;
 #[cfg(unix)]
 mod record;
 mod results;
 mod run;
 #[cfg(unix)]
 mod signals;
+#[cfg(not(unix))]
+#[path = "signals_none.rs"]
+mod signals;
 #[cfg(unix)]
 mod system;
+mod values;
 
+pub use consent::ConsentStore;
 pub use environment::{Environment, UnsetVariable, is_language, is_library_path};
 pub use find::{NotFound, find};
 pub use folder::{RunFolder, StepFolder, pointer};
+pub use inputs::{Input, LinkError, LinkedInputs, input_places};
+pub use prepare::{
+    FoundProgram, PrepareError, PreparedRun, PreparedStep, StepFault, StepIdentity, StepPlan,
+    WorkflowCall, prepare,
+};
 #[cfg(unix)]
 pub use record::{Called, ProcessState, process_state, this_machine, this_process};
 pub use results::{DriveError, ResultFiles};
-pub use run::{Ended, Exit, GRACE, Outcome, Pipeline, Program, StartError, WAIT, run};
+pub use run::{Ended, Exit, GRACE, Outcome, Pipeline, Program, StartError, Stop, WAIT, run};
+pub use signals::SignalHold;
+pub use values::ConditionFault;

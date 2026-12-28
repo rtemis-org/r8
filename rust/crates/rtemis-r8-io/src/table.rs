@@ -487,7 +487,8 @@ impl<'a> ReadCells<'a> {
         &self.cells.specs
     }
 
-    /// The columns, and what did not read, was recoded, or was replaced.
+    /// The columns, with the lines and the cells that do not read, and with each recoded cell
+    /// and each replaced one.
     pub fn columns(&self) -> &ColumnsRead {
         &self.cells.read
     }

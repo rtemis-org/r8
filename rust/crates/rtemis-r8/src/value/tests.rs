@@ -702,8 +702,47 @@ fn a_file_prints_its_name_and_its_size() {
         &docs,
     );
     let shown = x.layout(&LayoutOptions::default()).to_string();
-    assert!(shown.contains("file s1.bam (8 B)"), "{shown}");
+    assert!(shown.contains("file s1.bam (8 B, with .bai)"), "{shown}");
     assert!(!shown.contains("/data"), "{shown}");
+}
+
+/// The endings of the secondary files stand in the order in which the value holds them.
+#[test]
+fn a_file_prints_the_endings_of_its_secondary_files() {
+    let docs = docs(10);
+    for (endings, note) in [
+        (&[][..], "(8 B)"),
+        (&[".fai"], "(8 B, with .fai)"),
+        (&[".gzi", ".fai"], "(8 B, with .fai and .gzi)"),
+        (
+            &[".fai", ".gzi", "^.dict"],
+            "(8 B, with .fai, .gzi, and ^.dict)",
+        ),
+        (&[".a", ".b", ".c", ".d"], "(8 B, with .a, .b, and 2 more)"),
+    ] {
+        let beside = endings.iter().map(|e| {
+            let name = crate::value::secondary_name("s1.fa", e);
+            let digest = crate::identity::Digest::of(e.as_bytes());
+            let basename = name.into();
+            let size = 1;
+            (
+                (*e).into(),
+                FileContents {
+                    basename,
+                    digest,
+                    size,
+                },
+            )
+        });
+        let contents = read("s1.fa", "contents", false).contents().clone();
+        let x = OwnedFile::new(contents, None, None, beside.collect()).unwrap();
+        let ty = crate::ir::build::file(None, Vec::new()).unwrap();
+        let options = LayoutOptions::default();
+        let cell = held(x);
+        let x = OwnedView::of(&cell);
+        let shown = crate::layout::layout_field(&ty, x, &docs, &options, &mut |_, _, _| None);
+        assert_eq!(shown.to_string(), format!("file s1.fa {note}"));
+    }
 }
 
 /// The directory `name`, of a directory `logs` and of the files `of`, each its path and its

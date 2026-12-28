@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use rtemis_r8::canonical::sha256;
-use rtemis_r8::file::{NOT_A_FILE, Replacement, WriteError};
+use rtemis_r8::file::{Replacement, WriteError, make_private, make_private_folder, user_data};
 use rtemis_r8::identity::hex;
 use rtemis_r8::message::pluralize;
 use rtemis_r8_lang::{parse, shown};
@@ -24,17 +24,7 @@ impl Records {
     /// The folder `scripts` of the one that `R8_DATA_DIR` names, or else of r8's own in the
     /// user's folder of data; `None` where the user has none.
     pub fn of_user() -> Option<Records> {
-        let set = |name| std::env::var_os(name).filter(|v| !v.is_empty());
-        let data = set("R8_DATA_DIR").map(PathBuf::from).or_else(|| {
-            let data = match cfg!(windows) {
-                true => PathBuf::from(set("LOCALAPPDATA")?),
-                false => std::env::home_dir()
-                    .filter(|h| !h.as_os_str().is_empty())?
-                    .join(".local/share"),
-            };
-            Some(data.join("r8"))
-        });
-        Some(Records(data?.join("scripts")))
+        Some(Records(user_data()?.join("scripts")))
     }
 
     /// `(script, text) -> hash`: records the text of the script at the path `script`, in place
@@ -43,13 +33,13 @@ impl Records {
     pub fn write(&self, script: &Path, text: &str) -> io::Result<String> {
         let (script, place) = self.place(script)?;
         let hash = hex(&sha256(text.as_bytes()));
-        self.make()?;
-        let (mut file, new) = Replacement::open(&place, true).map_err(of_file)?;
+        make_private_folder(&self.0)?;
+        let (mut file, new) = Replacement::open(&place, true).map_err(WriteError::into_io)?;
         let path = SYNTAX.string(&script.to_string_lossy());
-        for_user_alone(&file)?;
+        make_private(&file)?;
         write!(file, "sha256 {hash}\npath {path}\n\n{text}")?;
         drop(file);
-        new.place().map_err(of_file)?;
+        new.place().map_err(WriteError::into_io)?;
         Ok(hash)
     }
 
@@ -106,15 +96,6 @@ impl Records {
             changes,
             records: self.clone(),
         }))
-    }
-
-    /// Makes the folder, which the user alone reads.
-    fn make(&self) -> io::Result<()> {
-        let mut folder = std::fs::DirBuilder::new();
-        folder.recursive(true);
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut folder, 0o700);
-        folder.create(&self.0)
     }
 }
 
@@ -257,22 +238,6 @@ fn shown_change(change: &Change, place: &str) -> String {
             format!("\n  {place}{what}:{before}{now}")
         }
     }
-}
-
-/// The error of the file system that `e` holds.
-fn of_file(e: WriteError) -> io::Error {
-    io::Error::other(match e {
-        WriteError::Io(_, why) => why,
-        _ => NOT_A_FILE.to_string(),
-    })
-}
-
-/// Lets the user alone read `file`. Elsewhere than on Unix, the folder of the user's data does.
-fn for_user_alone(file: &std::fs::File) -> io::Result<()> {
-    #[cfg(unix)]
-    file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
-    let _ = file;
-    Ok(())
 }
 
 impl Session {

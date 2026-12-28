@@ -191,6 +191,7 @@ pub mod civil;
 pub mod command_line;
 pub mod compiled;
 pub mod conform;
+pub mod consent;
 pub mod declared;
 pub mod derive;
 pub mod diagnostic;

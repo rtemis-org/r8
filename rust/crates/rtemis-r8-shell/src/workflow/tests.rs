@@ -1,5 +1,6 @@
 use super::*;
 use crate::Transcript;
+use rtemis_r8::ir::FileCall;
 
 /// The form in one line: a name as itself with what it names, a constant by its text, and a
 /// call with its arguments.
@@ -208,6 +209,33 @@ fn a_refusal_stands_at_its_part() {
         ("ref: File, n: integer = 1 + 1", "File", sort, "1 + 1"),
         ("ref: File, n: integer = missing", "File", sort, "missing"),
         ("ref: File, n: integer = nothing", "File", sort, "nothing"),
+        ("ref: File = \"a.fa\"", "File", sort, "\"a.fa\""),
+        ("ref: File = File(1)", "File", sort, "1"),
+        ("ref: File = File(cutoff)", "File", sort, "cutoff"),
+        (
+            "ref: File = File(\"a.fa\", secondary_files = 2)",
+            "File",
+            sort,
+            "2",
+        ),
+        (
+            "ref: File(secondary_files = [\".fai\"]) = File(\"a.fa\")",
+            "File",
+            sort,
+            "File(\"a.fa\")",
+        ),
+        (
+            "ref: File = Directory(\"a\")",
+            "File",
+            sort,
+            "Directory(\"a\")",
+        ),
+        (
+            "ref: File, n: integer = File(\"a\")",
+            "File",
+            sort,
+            "File(\"a\")",
+        ),
         (
             "ref: File",
             "File",
@@ -254,4 +282,39 @@ fn a_refusal_stands_at_its_part() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+#[test]
+fn a_default_of_a_file_is_the_call_that_makes_it() {
+    let text = "workflow w(ref: File(secondary_files = [\".fai\"]) = \
+                File(\"a.fa\", secondary_files = [\".fai\"]), out: Directory = Directory(\"d\")) \
+                -> File {\nprogram(\"a\", [ref, out], stdout = output_file(\"a\"))\n}";
+    let made = declared(text, &Session::new()).unwrap_or_else(|e| panic!("{e:?}"));
+    let call = |i: usize| match &made.workflow.def().params[i] {
+        rtemis_r8::ir::ParamDef::Full(p) => {
+            let ty = p.ty.as_ref().expect("a type");
+            FileCall::of(ty, p.default.as_deref().expect("a default"))
+        }
+        rtemis_r8::ir::ParamDef::Name(_) => None,
+    };
+    let of = [0, 1].map(|i| call(i).expect("a call"));
+    assert_eq!((&*of[0].path, of[0].secondary_files.len()), ("a.fa", 1));
+    assert_eq!((&*of[1].path, of[1].secondary_files.len()), ("d", 0));
+}
+
+/// A name of a function of r8, whose call never reaches a workflow, names no workflow. A step
+/// and a parameter can have one.
+#[test]
+fn a_workflow_has_a_name_of_its_own() {
+    let step = "program(\"a\", [read], stdout = output_file(\"a\"))";
+    let of = |name: &str| {
+        let text = format!("workflow {name}(read: File) -> File {{\nprogram = {step}\n{step}\n}}");
+        declared(&text, &Session::new()).map(|_| ())
+    };
+    assert_eq!(of("align"), Ok(()));
+    for name in ["read_table", "count", "mean", "program", "system"] {
+        let (at, headline) = of(name).expect_err(name);
+        assert_eq!(at, name);
+        assert!(headline.contains("must be another word"), "{headline}");
+    }
 }

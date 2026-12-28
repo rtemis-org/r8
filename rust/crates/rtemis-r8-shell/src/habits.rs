@@ -11,6 +11,7 @@ use rtemis_r8_lang::{Argument, Call, SourceSpan, StatementKind, Value as Written
 use rtemis_r8_parser::ParsedExprKind;
 
 use crate::call::Takes;
+use crate::refusal as refuse;
 use crate::session::{SYNTAX, Session};
 
 /// What r8 has in place of a function of another language.
@@ -39,6 +40,8 @@ pub(crate) enum Habit {
     Loading,
     /// The command `:quit` of the prompt.
     Quit,
+    /// A line of the system's shell: `;` at the prompt, or a program as a step of a workflow.
+    System,
 }
 
 const fn function(name: &'static str, example: &'static str) -> Habit {
@@ -107,7 +110,7 @@ const TYPE_OF: Habit = function("type_of", "type_of(labs)");
 /// Names of functions of R, dplyr, data.table, pandas, and polars that have a
 /// counterpart in r8, in code-point order. A name near a function of r8, such as
 /// `summarise`, or with a word of one, such as `read_csv`, needs no row.
-const HABITS: [(&str, Habit); 80] = [
+const HABITS: [(&str, Habit); 82] = [
     ("DataFrame", Habit::Table),
     ("View", Habit::View),
     ("agg", SUMMARIZE),
@@ -176,6 +179,8 @@ const HABITS: [(&str, Habit); 80] = [
     ("subset", FILTER),
     ("survfit", SURVIVAL),
     ("survplot", SURVIVAL),
+    ("system", Habit::System),
+    ("system2", Habit::System),
     ("table", DISTRIBUTION),
     ("tabulate", DISTRIBUTION),
     ("tibble", Habit::Table),
@@ -222,6 +227,25 @@ pub(crate) fn leaving(is_of_file: bool) -> Phrase {
             Part::Words(", or Ctrl-D"),
         ]),
     }
+}
+
+/// What r8 has in place of `system()`, given the call's line where it is one string: the start
+/// of a program as a step of a workflow, and before it, at the prompt, `;`, which gives a line
+/// to the system's shell.
+pub(crate) fn starting(line: Option<&str>, is_of_file: bool) -> Phrase {
+    let step = "workflow sorted(text: File) -> File { program(\"sort\", [text], stdout = output_file(\"sorted.txt\")) }";
+    if is_of_file {
+        return refuse::write_as_in("start a program as a step of a workflow, as in ", step);
+    }
+    let line = line.filter(|l| !l.trim().is_empty() && !l.contains('\n'));
+    phrase_of([
+        Part::Words("at the prompt in a terminal, write "),
+        code(&format!(";{}", line.unwrap_or("ls"))),
+        Part::Words(
+            " to run one command; to keep the files that a program writes, start it as a step of a workflow, as in ",
+        ),
+        code(step),
+    ])
 }
 
 /// What r8 has in place of the function `name`.
@@ -494,6 +518,31 @@ mod tests {
     use crate::call::FUNCTIONS;
     use crate::tables::tests::session;
     use crate::{Transcript, message_text};
+
+    /// A script has no line for the system's shell, and a call whose line is no string of one
+    /// line gets an example.
+    #[test]
+    fn a_line_of_the_system_shell_is_answered_by_where_it_stands() {
+        let answer = |mut session: Session, text: &str| {
+            let failure = session.run(text, &mut Transcript::default()).unwrap_err();
+            message_text(&failure.error)
+        };
+        let script = answer(Session::of_file(), "system(\"ls\")");
+        assert!(
+            script.contains("Suggestion: start a program as a step"),
+            "{script}"
+        );
+        assert!(!script.contains(";ls"), "{script}");
+        for text in [
+            "system(\"ls\\npwd\")",
+            "system(1)",
+            "system()",
+            "system(\" \")",
+        ] {
+            let shown = answer(Session::new(), text);
+            assert!(shown.contains("write `;ls` to run"), "{text}: {shown}");
+        }
+    }
 
     /// The names are sorted, none is a function of r8, and each example runs.
     #[test]

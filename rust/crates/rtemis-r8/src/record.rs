@@ -39,7 +39,10 @@ use crate::ir::{Closure, Element, Spelling};
 use crate::name::{MethodName, Name, QualifiedName};
 use crate::rules::read::{PathFound, ReadFault};
 
+mod consent;
 mod workflow;
+
+pub use consent::{decode_consent, encode_consent};
 
 /// The magic bytes that open a record.
 pub const MAGIC: [u8; 4] = *b"R8D\0";

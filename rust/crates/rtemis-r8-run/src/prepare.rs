@@ -1,0 +1,473 @@
+//! The plan of a run: which steps start programs, which programs those are, and which
+//! steps take the results of an earlier run.
+
+use std::collections::HashMap;
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use rtemis_r8::compiled::Snapshot;
+use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::workflow_step::{StepCause, StepNotRun};
+use rtemis_r8::file_value::OwnedFile;
+use rtemis_r8::identity::Digest;
+use rtemis_r8::identity::step::{
+    CommandParts, InputContent, PlacedInput, StepParts, programs_hash, step_key,
+};
+use rtemis_r8::ir::{Action, Branch, FieldPath, ProgramResult, ProgramStep, WorkflowDef};
+use rtemis_r8::name::Name;
+use rtemis_r8::problem::Syntax;
+use rtemis_r8::value::Cell;
+use rtemis_r8::value::workflow_run::{RecordedValue, StepRecord, StepStatus};
+use rtemis_r8_io::records::FileState;
+use rtemis_r8_io::{KeptHashes, check_directory, check_file, read_file};
+
+use crate::environment::{Environment, UnsetVariable, is_language, is_library_path};
+use crate::find::{NotFound, find};
+use crate::folder::kept_step;
+use crate::inputs::input_places;
+use crate::values::{
+    ArgumentValue, ConditionFault, Given, Held, InputValue, Side, StepCall, Values,
+};
+
+/// A call of a workflow whose arguments the host has checked by the workflow's signature.
+#[derive(Debug, Clone)]
+pub struct WorkflowCall<'a> {
+    /// The declaration.
+    pub def: &'a WorkflowDef,
+    /// The arguments, one for each parameter, in order; an absent one is [`Cell::Absent`].
+    pub arguments: Vec<Cell>,
+    /// The script that makes the call, which the record of the run holds; `None` at a prompt.
+    pub script: Option<Arc<OwnedFile>>,
+    /// The folder of the runs, by its absolute path.
+    pub runs: &'a Path,
+    /// The caller's working folder, by its absolute path.
+    pub directory: &'a Path,
+    /// The caller's environment variables.
+    pub environment: Vec<(OsString, OsString)>,
+    /// The declarations under which the records are read.
+    pub docs: &'a Snapshot,
+}
+
+/// A program that a run starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundProgram {
+    /// The name by which the steps call it.
+    pub name: String,
+    /// Its file, as [`find()`] gives it.
+    pub path: PathBuf,
+    /// The digest of the file.
+    pub digest: Digest,
+}
+
+/// The identity by which a later run finds the results of a step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StepIdentity {
+    /// The key: what the programs get, and what the step takes from them.
+    pub key: Digest,
+    /// The hash of the programs and of the library paths.
+    pub programs: Digest,
+}
+
+/// What a run does for a step.
+#[derive(Debug)]
+pub enum StepPlan {
+    /// It starts the programs. The identity is `None` where the step gets the value of a
+    /// `sensitive` field or reads a step that runs before it.
+    Run(Option<StepIdentity>),
+    /// It takes the results of the complete step that this record states.
+    Reuse(StepIdentity, Box<StepRecord>),
+    /// It starts nothing: an `if` gives the value of an earlier step, or none.
+    NoProgram,
+    /// The condition of its `if` reads a step that runs before it.
+    Undecided,
+}
+
+/// A step of a prepared run.
+#[derive(Debug)]
+pub struct PreparedStep {
+    /// The step's name.
+    pub name: Name,
+    /// The programs that it can start, each by its position in [`PreparedRun::programs`].
+    pub programs: Vec<usize>,
+    /// What the run does for it.
+    pub plan: StepPlan,
+}
+
+/// A run that has started nothing and written nothing.
+#[derive(Debug)]
+pub struct PreparedRun<'a> {
+    /// The call.
+    pub call: WorkflowCall<'a>,
+    /// Each program that a step can start, once.
+    pub programs: Vec<FoundProgram>,
+    /// The steps, in order.
+    pub steps: Vec<PreparedStep>,
+}
+
+/// Why a step of a workflow cannot run.
+#[derive(Debug)]
+pub struct PrepareError {
+    /// The step.
+    pub step: Name,
+    /// The cause.
+    pub fault: StepFault,
+}
+
+/// What a step cannot run with.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum StepFault {
+    /// No program has this name.
+    Program {
+        /// The name.
+        name: String,
+        /// What was found.
+        found: NotFound,
+    },
+    /// The file of a program does not read, or an input is not as its value states.
+    File(Box<FileState>),
+    /// A variable that a program is handed is not set.
+    Variable {
+        /// The program's name.
+        program: String,
+        /// The variable.
+        unset: UnsetVariable,
+    },
+    /// The condition of an `if` does not decide.
+    Condition(ConditionFault),
+    /// A program gets a value that is absent.
+    Absent(FieldPath),
+    /// The step calls a function or asks a question, which this runner does not do.
+    Unsupported,
+}
+
+impl PrepareError {
+    /// `(error, syntax) -> record`: the error as the core words it.
+    pub fn diagnostic(&self, s: &dyn Syntax) -> Diagnostic {
+        let variable;
+        let cause = match &self.fault {
+            StepFault::Program { name, found } => match found {
+                NotFound::Absent { nearest } => StepCause::ProgramMissing {
+                    program: name,
+                    nearest: nearest.as_deref(),
+                },
+                NotFound::NotExecutable(path) => StepCause::ProgramNotExecutable {
+                    program: name,
+                    path,
+                },
+            },
+            StepFault::File(state) => return Diagnostic::condition(&**state, s),
+            StepFault::Variable { program, unset } => {
+                variable = unset.name.to_string_lossy();
+                StepCause::VariableUnset {
+                    program,
+                    variable: &variable,
+                }
+            }
+            StepFault::Condition(ConditionFault::Missing) => StepCause::ConditionMissing,
+            StepFault::Condition(ConditionFault::NotLogical(kind)) => {
+                StepCause::ConditionNotLogical(kind)
+            }
+            StepFault::Condition(ConditionFault::Computed(e)) => {
+                StepCause::ConditionWithoutValue(e)
+            }
+            StepFault::Absent(path) => StepCause::ValueAbsent(path),
+            StepFault::Unsupported => StepCause::Unsupported,
+        };
+        let step = self.step.as_str();
+        Diagnostic::condition(&StepNotRun { step, cause }, s)
+    }
+}
+
+impl From<FileState> for StepFault {
+    fn from(state: FileState) -> StepFault {
+        StepFault::File(Box::new(state))
+    }
+}
+
+/// `(call, hashes, report) -> plan`: finds and hashes each program that a step can start,
+/// checks the files that the arguments name, and finds the steps whose results an earlier
+/// run holds.
+///
+/// It runs on the caller's thread, starts no program, and writes nothing but to `hashes`.
+/// `report` takes the number of bytes read of each part of a file.
+///
+/// - A step has a key where every value that it reads is known: those of the parameters, and
+///   the results of steps that are reused.
+/// - The programs of a side of an `if` that the run does not take are not looked for.
+/// - An earlier result whose file has gone or changed is not reused, and the step runs.
+pub fn prepare<'a>(
+    call: WorkflowCall<'a>,
+    hashes: &mut dyn KeptHashes,
+    report: &mut dyn FnMut(u64),
+) -> Result<PreparedRun<'a>, PrepareError> {
+    let mut values = Values::default();
+    for (param, cell) in call.def.params.iter().zip(&call.arguments) {
+        let name = Name::new(param.name()).expect("the name of a parameter");
+        let given = match cell {
+            Cell::Absent | Cell::Missing | Cell::Omitted => Given::Absent,
+            cell => Given::One(cell.clone()),
+        };
+        let ty = param.ty().cloned();
+        // A field can be `sensitive`; a parameter has no such mark.
+        let sensitive = false;
+        values.add(
+            name,
+            Held {
+                given,
+                ty,
+                sensitive,
+            },
+        );
+    }
+    let mut preparing = Preparing {
+        call: &call,
+        programs: Vec::new(),
+        found: HashMap::new(),
+        values,
+        hashes,
+        report,
+    };
+    let mut steps = Vec::with_capacity(call.def.steps.len());
+    for step in &call.def.steps {
+        let (held, programs, plan) =
+            (preparing.step(&step.value)).map_err(|fault| PrepareError {
+                step: step.name.clone(),
+                fault,
+            })?;
+        preparing.values.add(step.name.clone(), held);
+        steps.push(PreparedStep {
+            name: step.name.clone(),
+            programs,
+            plan,
+        });
+    }
+    let programs = preparing.programs;
+    Ok(PreparedRun {
+        call,
+        programs,
+        steps,
+    })
+}
+
+struct Preparing<'c, 'a> {
+    call: &'c WorkflowCall<'a>,
+    programs: Vec<FoundProgram>,
+    /// The position of each program by its name.
+    found: HashMap<&'a str, usize>,
+    values: Values,
+    hashes: &'c mut dyn KeptHashes,
+    report: &'c mut dyn FnMut(u64),
+}
+
+impl<'a> Preparing<'_, 'a> {
+    /// `value of a step -> (its value, its programs, its plan)`.
+    fn step(
+        &mut self,
+        value: &'a rtemis_r8::ir::StepValue,
+    ) -> Result<(Held, Vec<usize>, StepPlan), StepFault> {
+        let side = self.values.side(value, self.call.docs);
+        Ok(match side.map_err(StepFault::Condition)? {
+            Side::Action(action) => {
+                let step = programs_of(action)?;
+                let programs = self.find_programs(step)?;
+                let (held, plan) = self.plan(step, &programs)?;
+                (held, programs, plan)
+            }
+            Side::Earlier(path) => (self.values.read(path), Vec::new(), StepPlan::NoProgram),
+            Side::Absent(ty) => (Held::absent(ty), Vec::new(), StepPlan::NoProgram),
+            Side::Undecided(branches) => {
+                let mut programs = Vec::new();
+                for branch in branches {
+                    if let Branch::Action(action) = branch {
+                        let step = programs_of(action)?;
+                        programs.extend(self.find_programs(step)?);
+                        self.check_inputs(step)?;
+                    }
+                }
+                let held = Held {
+                    given: Given::Later,
+                    ty: None,
+                    sensitive: false,
+                };
+                (held, programs, StepPlan::Undecided)
+            }
+        })
+    }
+
+    /// The positions of the programs of `step`, each found and hashed at its first use, once
+    /// the variables that it is handed are set.
+    fn find_programs(&mut self, step: &'a ProgramStep) -> Result<Vec<usize>, StepFault> {
+        let own = &self.call.environment;
+        let folders = own.iter().find(|(n, _)| n == "PATH");
+        let folders = folders.map_or(OsStr::new(""), |(_, x)| x);
+        let mut out = Vec::with_capacity(step.commands.len());
+        for command in &step.commands {
+            let passed: Vec<OsString> = command.pass_env.iter().map(|n| (&**n).into()).collect();
+            let given = Environment::new(own.iter().cloned(), &[], &passed);
+            given.map_err(|unset| StepFault::Variable {
+                program: command.program.to_string(),
+                unset,
+            })?;
+            if let Some(at) = self.found.get(&*command.program) {
+                out.push(*at);
+                continue;
+            }
+            let name = command.program.to_string();
+            let path = find(&name, folders, self.call.directory).map_err(|found| {
+                let name = name.clone();
+                StepFault::Program { name, found }
+            })?;
+            let text = path.to_string_lossy();
+            let read = read_file(&text, self.call.directory, &[], self.hashes, self.report);
+            let digest = read?.0.contents().digest;
+            self.found.insert(&command.program, self.programs.len());
+            out.push(self.programs.len());
+            self.programs.push(FoundProgram { name, path, digest });
+        }
+        Ok(out)
+    }
+
+    /// The value and the plan of a step whose programs are `programs`.
+    fn plan(
+        &mut self,
+        step: &ProgramStep,
+        programs: &[usize],
+    ) -> Result<(Held, StepPlan), StepFault> {
+        self.check_inputs(step)?;
+        let call = self.values.call(step).map_err(StepFault::Absent)?;
+        let Some(call) = call.filter(|c| !c.sensitive) else {
+            return Ok((Held::later(step), StepPlan::Run(None)));
+        };
+        let digests: Vec<Digest> = programs.iter().map(|i| self.programs[*i].digest).collect();
+        let identity = identity(step, &call, &digests, &self.call.environment);
+        let (key, hash) = (identity.key.hex(), identity.programs.hex());
+        let kept = kept_step(self.call.runs, &key, &hash, self.call.docs);
+        let kept = kept.filter(|r| matches!(r.status, StepStatus::Completed));
+        let kept = kept.filter(|r| r.key.as_ref() == Some(&key));
+        Ok(
+            match kept.and_then(|r| Some((self.results(step, &r)?, r))) {
+                Some((given, record)) => {
+                    let plan = StepPlan::Reuse(identity, Box::new(record));
+                    (Held::result(step, given), plan)
+                }
+                None => (Held::later(step), StepPlan::Run(Some(identity))),
+            },
+        )
+    }
+
+    /// Checks that the drive holds each file that `step` reads of a value that is known.
+    fn check_inputs(&mut self, step: &ProgramStep) -> Result<(), StepFault> {
+        for (.., path) in step.sources() {
+            if let Given::One(cell) = self.values.read(path).given {
+                for input in InputValue::of(&cell) {
+                    self.check(&input)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn check(&mut self, input: &InputValue) -> Result<(), FileState> {
+        match input {
+            InputValue::File(x) => check_file(x, self.hashes, self.report),
+            InputValue::Directory(x) => check_directory(x, self.hashes, self.report),
+        }
+    }
+
+    /// The results that `record` holds of `step`; `None` where one has gone or changed.
+    fn results(&mut self, step: &ProgramStep, record: &StepRecord) -> Option<Given> {
+        let mut cells = Vec::with_capacity(record.results.len());
+        for result in &record.results {
+            let (input, cell) = match &result.value {
+                RecordedValue::File { value } => {
+                    (InputValue::File(value.clone()), Cell::File(value.clone()))
+                }
+                RecordedValue::Directory { value } => {
+                    let cell = Cell::Directory(value.clone());
+                    (InputValue::Directory(value.clone()), cell)
+                }
+                _ => return None,
+            };
+            self.check(&input).ok()?;
+            cells.push((&*result.name, cell));
+        }
+        match &step.result {
+            ProgramResult::Several(outputs) => {
+                let mut take = |label: &Name| {
+                    let at = cells.iter().position(|(n, _)| *n == label.as_str())?;
+                    Some((label.clone(), cells.swap_remove(at).1))
+                };
+                let found = outputs.iter().map(|(label, _)| take(label));
+                Some(Given::Several(found.collect::<Option<_>>()?))
+            }
+            _ => (cells.len() == 1).then(|| Given::One(cells.remove(0).1)),
+        }
+    }
+}
+
+/// The programs of an action.
+fn programs_of(action: &Action) -> Result<&ProgramStep, StepFault> {
+    match action {
+        Action::Program(step) => Ok(step),
+        Action::Call(_) | Action::Question(_) => Err(StepFault::Unsupported),
+    }
+}
+
+/// `(step, what its programs get, digests of its programs, caller's variables) -> identity`.
+pub(crate) fn identity(
+    step: &ProgramStep,
+    call: &StepCall<'_>,
+    programs: &[Digest],
+    own: &[(OsString, OsString)],
+) -> StepIdentity {
+    let given: Vec<_> = call.inputs.iter().map(InputValue::as_input).collect();
+    let places = input_places(&given);
+    let text = |x: &OsStr| x.to_string_lossy().into_owned();
+    let chosen = |is: fn(&OsStr) -> bool| {
+        let own = own.iter().filter(move |(n, _)| is(n));
+        own.map(|(n, x)| (text(n), text(x))).collect::<Vec<_>>()
+    };
+    let language = chosen(is_language);
+    let argument = |x: &ArgumentValue| match x {
+        ArgumentValue::Text(text) => text.clone(),
+        ArgumentValue::Input(i) => places[*i].clone(),
+    };
+    let arguments: Vec<Vec<String>> = (call.commands.iter())
+        .map(|c| c.arguments.iter().map(argument).collect())
+        .collect();
+    let variables: Vec<Vec<(String, String)>> = (call.commands.iter())
+        .map(|c| {
+            let set = c.env.iter().map(|(n, x)| (n.to_string(), x.clone()));
+            let is_set = |n: &str| c.env.iter().any(|(own, _)| *own == n);
+            let other = language.iter().filter(|(n, _)| !is_set(n)).cloned();
+            set.chain(other).collect()
+        })
+        .collect();
+    let commands: Vec<CommandParts<'_>> = (step.commands.iter().enumerate())
+        .map(|(i, c)| CommandParts {
+            program: &c.program,
+            arguments: &arguments[i],
+            variables: &variables[i],
+            pass_env: &c.pass_env,
+        })
+        .collect();
+    let inputs: Vec<PlacedInput<'_>> = (call.inputs.iter().zip(&places))
+        .map(|(x, place)| PlacedInput {
+            place,
+            content: match x {
+                InputValue::File(x) => InputContent::File(x),
+                InputValue::Directory(x) => InputContent::Directory(x),
+            },
+        })
+        .collect();
+    let key = step_key(&StepParts {
+        stdin: call.stdin.as_ref().map(|x| x.contents().digest),
+        commands: &commands,
+        inputs: &inputs,
+        result: &step.result,
+    });
+    let programs = programs_hash(programs, &chosen(is_library_path));
+    StepIdentity { key, programs }
+}
