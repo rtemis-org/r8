@@ -611,10 +611,14 @@ impl Refusal for PivotRefusal {
                 crate::name::nearest_clause(name, n)
             ))],
             PivotRefusal::NamesType { name, .. } => vec![Suggestion::words(format!(
-                "convert {} to texts, integers, dates, or a factor with {} or {}, so that its values name the new columns",
+                "convert {} to texts, integers, dates, or a factor with {}, so that its values name the new columns",
                 s.name(name),
-                s.call(&call("R8::to_raven", &[])),
-                s.call(&call("R8::set", &[]))
+                ["R8::to_raven", "R8::set"]
+                    .into_iter()
+                    .filter(|f| s.has(f))
+                    .map(|f| s.call(&call(f, &[])))
+                    .collect::<Vec<_>>()
+                    .join(" or ")
             ))],
             PivotRefusal::NamesSensitive { name, declared } => {
                 let raven = || call("R8::to_raven", &[("x", reference("x"))]);

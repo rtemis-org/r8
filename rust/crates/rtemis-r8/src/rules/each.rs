@@ -719,6 +719,25 @@ fn expand_entry(
         && entry.names.is_none()
         && let [a, b, ..] = &distinct[..]
     {
+        let named = match entry.name {
+            None => phrase![
+                "state the column's name with ",
+                name("names"),
+                " of ",
+                Part::Function("R8::calc"),
+            ],
+            // An entry takes its name or `names`, not both (`calc_names`).
+            Some(n) => phrase![
+                "give ",
+                name(n),
+                " as ",
+                name("names"),
+                " of ",
+                Part::Function("R8::calc"),
+                ", in an entry without a name",
+            ],
+        };
+        let one_each = phrase!["write one expression for each pair of columns"];
         return Err(vec![RuleError::new(
             "each_two",
             b.path.clone(),
@@ -734,24 +753,7 @@ fn expand_entry(
                 expr(b.call),
                 ", of one column each",
             ])
-            .hint(match entry.name {
-                None => phrase![
-                    "state the column's name with ",
-                    name("names"),
-                    " of ",
-                    Part::Function("R8::calc"),
-                ],
-                // An entry takes its name or `names`, not both (`calc_names`).
-                Some(n) => phrase![
-                    "give ",
-                    name(n),
-                    " as ",
-                    name("names"),
-                    " of ",
-                    Part::Function("R8::calc"),
-                    ", in an entry without a name",
-                ],
-            }),
+            .hint(Part::Where("R8::calc", Box::new([named, one_each]))),
         )]);
     }
     // The selection that the expression expands over.

@@ -14,7 +14,11 @@ numbers and the quoted names of its first line written `N`, `"x"`, and
 
 A message that ends without a suggestion, because the calls that the core suggests are of
 functions that Python lacks, is recorded by the core of a debug build. The session fails
-at its end with each one that `messages-without-suggestion.tsv` does not list.
+at its end with each one that `messages-without-suggestion.tsv` does not list. The core of
+a debug build also records each suggestion that a message gives, and the session fails
+where one names a call `r8.name()` of a function that the package lacks, or a call
+`x.name()` of a method that no object of a user has. A bare name, such as `mean()`, can be
+of r8's text, and is not looked up.
 
 The session also writes the report of the runner of the conformance corpus
 (`test_corpus.py`): one line of JSON for each case, its suite, `id`, `op`, and
@@ -24,6 +28,8 @@ The session also writes the report of the runner of the conformance corpus
 fails where either fails, and is skipped where both skip.
 """
 
+import copy
+import datetime
 import json
 import os
 import re
@@ -31,8 +37,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
+from rtemis import r8
 from rtemis.r8 import _core
 
 MODULE = "rtemis.r8._core"
@@ -182,6 +190,23 @@ def corpus_line(runs: dict[str, Any]) -> dict[str, Any]:
     return line
 
 
+def unknown_calls(suggestions: list[str]) -> dict[str, str]:
+    """The calls that `suggestions` name and Python lacks, each with a suggestion. A text
+    within quotes, which can be r8's, is passed over."""
+    objects: tuple[object, ...] = (
+        *(r8.Table, r8.Struct, r8.Vec, r8.Categorical, r8.Ordinal, r8.Rule),
+        *(copy, datetime.datetime, datetime.timedelta, np, np.ndarray),
+    )
+    unknown: dict[str, str] = {}
+    for text in suggestions:
+        code = re.sub(r'"(\\.|[^"\\])*"', '""', text)
+        for owner, name in re.findall(r"\b([a-z]\w*)\.(\w+)\(", code):
+            places = (r8,) if owner == "r8" else objects
+            if not any(hasattr(x, name) for x in places):
+                unknown.setdefault(f"{owner}.{name}()", text)
+    return unknown
+
+
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     if corpus:
         REPORT.parent.mkdir(parents=True, exist_ok=True)
@@ -197,6 +222,13 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
             f"\n{len(new)} messages of R8 whose suggestions Python cannot run, which "
             "messages-without-suggestion.tsv does not list (code, and functions "
             f"suggested):\n{lines}\n"
+        )
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+    if new := unknown_calls(_core.suggestions_given()):
+        lines = "\n".join(f"  {k}\n    in {text}" for k, text in new.items())
+        sys.stderr.write(
+            f"\n{len(new)} calls that the suggestions of R8 name and Python lacks:\n"
+            f"{lines}\n"
         )
         session.exitstatus = pytest.ExitCode.TESTS_FAILED
     keys = sorted(set(found) - listed(LISTED))

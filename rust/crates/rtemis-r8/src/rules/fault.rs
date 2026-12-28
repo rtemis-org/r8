@@ -312,6 +312,9 @@ pub enum Part {
     /// A call that chooses columns by `each()`, and the call with their names that a host
     /// without `each()` writes.
     Choice(Box<[CallExpr; 2]>),
+    /// The first phrase where the host has the function, by its qualified name
+    /// ([`Syntax::has`]), and the second where it lacks it.
+    Where(&'static str, Box<[Phrase; 2]>),
     /// A token of the dialect with one spelling: `.x`, `na.rm = TRUE`, `NA`.
     Token(&'static str),
     /// A name of a field, a column, a parameter, or an entry.
@@ -434,6 +437,7 @@ impl Part {
             Part::Example(x) => ticked(out, &x.text(s)),
             Part::Call(c) => ticked(out, &s.call(c)),
             Part::Choice(c) => ticked(out, &s.call(&c[usize::from(!s.has("R8::each"))])),
+            Part::Where(q, p) => out.push_str(&p[usize::from(!s.has(q))].text(s)),
             Part::Token(t) => ticked(out, t),
             Part::Name(n) => out.push_str(&s.name(n)),
             Part::TypeName(q) => ticked(out, q),

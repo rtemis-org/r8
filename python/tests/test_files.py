@@ -123,6 +123,12 @@ def test_a_file_that_is_not_read(tmp_path: Path) -> None:
     assert issubclass(r8.DocumentError, ValueError)
 
 
+def test_a_table_file_is_no_r8_file(tmp_path: Path) -> None:
+    (tmp_path / "labs.csv").write_text("id,crp\n1,0.3\n", encoding="utf-8")
+    text = raised(r8.DocumentError, "r8d_magic", r8.read, tmp_path / "labs.csv")
+    assert "read_table" not in text
+
+
 def test_a_file_that_is_not_written(tmp_path: Path) -> None:
     raised(OSError, "file_not_written", r8.write, FIT, tmp_path / "none" / "fit.r8d")
     raised(r8.DocumentError, "r8d_table_file", r8.write, FIT, tmp_path / "fit.csv")

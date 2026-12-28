@@ -174,15 +174,24 @@ impl Syntax for PythonSyntax {
                 | "R8::setting"
         )
     }
-    /// The module converts no table by `to_raven()`, and its expressions read no value from
-    /// outside.
+    /// The module converts no table by `to_raven()`, reads and writes no table file, lists
+    /// no rules, and its expressions read no value from outside.
     fn runs(&self, call: &CallExpr) -> bool {
         let each = |m: &[(String, CallExpr)]| m.iter().all(|(_, e)| self.runs(e));
         match call {
             CallExpr::Call {
                 function: f,
                 arguments: a,
-            } => !matches!(&**f, "R8::to_raven" | "R8::val") && each(a),
+            } => {
+                let lacks = [
+                    "R8::to_raven",
+                    "R8::val",
+                    "R8::read_table",
+                    "R8::write_table",
+                    "R8::rules",
+                ];
+                !lacks.contains(&&**f) && each(a)
+            }
             CallExpr::Record { members, .. } => each(members),
             CallExpr::Vector(items) => items.iter().all(|e| self.runs(e)),
             _ => true,
