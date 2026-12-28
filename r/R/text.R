@@ -957,9 +957,9 @@ theme_text <- function(x) {
 #' HTML that `format(x, output_type = "html", html_style = "classes")`
 #' writes marks each span with a class per role, `r8-<role>`, inside a `pre`
 #' element of class `r8`; this stylesheet styles those classes. It holds the
-#' rule `pre.r8 { line-height:normal }`, the line height of the font, which
-#' box-drawing characters fill, so that the lines of a table's box join; then
-#' the rules of the theme; then, under `@media (prefers-color-scheme: light)` and
+#' rule of `pre.r8`: the line height of the font, which box-drawing characters
+#' fill, so that the lines of a table's box join, and no break of a line that is
+#' wider than the page, which then scrolls; then the rules of the theme; then, under `@media (prefers-color-scheme: light)` and
 #' `(prefers-color-scheme: dark)`, the light and dark variants of R8's
 #' theme for the roles the theme does not name: rtemis green in place of
 #' teal on light pages, and rtemislive's light and dark colors of base types.

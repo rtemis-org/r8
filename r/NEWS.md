@@ -25,6 +25,7 @@
 - The refusal of a type that `r8set()` states for a declared column (`calc_type_declared`) names the column.
 - A message writes a list of more than 50 values in a condition as its first five and `...`, and a text of more than 100 characters cut, such as the condition of `r8filter()` in `rule_rows_missing`.
 - The print of a table writes a unit without brackets on its row of the header, `mg/L`, and with the levels of a factor or the zone of a date-time, `mg/L, 3 levels`. A unit beside a name or a type is in parentheses, `sbp: double [0, 400] (mmHg)`, since square brackets hold a range. R8 0.7.3 wrote `[mg/L]` in both.
+- A table's box in HTML keeps each of its lines whole in a page narrower than the box, such as a cell of JupyterLab, and scrolls sideways. R8 0.7.3 let the page break the lines.
 - The messages of a read and of a write give the size of a table as its print does, `Wrote 150 rows × 5 columns to visits.csv (csv, 7.07 KiB).`
 - A refusal of an index or of a list of names states the position of the element, `at element 2`, only where the argument holds several.
 - `r8unpivot()` with entries in `columns` and no `labels` is refused with "`labels` must be given where `columns` names its value columns." R8 0.7.3 stated "where `columns` is a list."

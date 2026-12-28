@@ -795,11 +795,13 @@ fn declarations(style: Style, color: impl Fn(Color) -> String) -> String {
     d.join(";")
 }
 
-/// The CSS declaration of the `pre` element of R8's HTML: the line height
-/// of its font, which box-drawing characters fill, so that the vertical lines
-/// of a table's box join from one line to the next. A page's own line height
-/// for `pre`, such as Bootstrap's 1.5, leaves a gap between them.
-const PRE_DECLARATION: &str = "line-height:normal";
+/// The CSS declarations of the `pre` element of R8's HTML, which keep a table's
+/// box whole where the page has styles of its own for `pre`. The line height of
+/// the font, which box-drawing characters fill, joins the vertical lines from one
+/// line to the next, where Bootstrap's 1.5 leaves a gap between them. A line
+/// longer than the page stays one line, to which the element scrolls, where
+/// JupyterLab's `pre-wrap` breaks it.
+const PRE_DECLARATION: &str = "line-height:normal;white-space:pre;overflow-x:auto";
 
 /// A span as HTML: its text escaped, in a `span` element of class `r8-<role>` where
 /// its role has a style.
@@ -827,9 +829,9 @@ pub(crate) fn span_html(span: &Span, theme: &Theme, mode: HtmlStyle) -> String {
 /// class `r8-line` per line, whose attribute `data-depth` is the line's
 /// depth, and whose styled spans are `span` elements of class `r8-<role>`,
 /// with inline styles or classes only; every text is escaped. In
-/// [`HtmlStyle::Inline`], the `pre` element carries `style="line-height:normal"`,
-/// and in [`HtmlStyle::Classes`] the stylesheet of [`css`] gives it that line
-/// height.
+/// [`HtmlStyle::Inline`], the `pre` element carries the
+/// declarations that keep a table's box whole, and in [`HtmlStyle::Classes`] the
+/// stylesheet of [`css`] gives it them.
 pub fn encode_html(text: &Text, theme: &Theme, mode: HtmlStyle) -> String {
     let mut lines = Vec::with_capacity(text.lines.len());
     for line in &text.lines {
@@ -859,8 +861,8 @@ pub fn notebook_html(text: &Text) -> String {
 }
 
 /// The stylesheet of the html encoder's `classes` mode: the rule of the `pre`
-/// element, `pre.r8 { line-height:normal }`, then a rule per styled role of
-/// `theme`, then the rules of `light` that differ from it under
+/// element, which keeps the lines of a table's box whole, then a rule per
+/// styled role of `theme`, then the rules of `light` that differ from it under
 /// `@media (prefers-color-scheme: light)`, and those of `dark` under
 /// `@media (prefers-color-scheme: dark)`.
 pub fn css(theme: &Theme, light: &Theme, dark: &Theme) -> String {
@@ -1402,7 +1404,7 @@ mod tests {
         let inline = encode_html(&t, &Theme::rtemis(), HtmlStyle::Inline);
         assert_eq!(
             inline,
-            "<pre class=\"r8\" style=\"line-height:normal\"><span class=\"r8-line\" data-depth=\"0\"><span class=\"r8-bracket\" style=\"color:var(--r8-bracket,#6CA3A0)\">&lt;</span><span class=\"r8-user_text\">a&lt;b&amp;&quot;c</span></span></pre>"
+            "<pre class=\"r8\" style=\"line-height:normal;white-space:pre;overflow-x:auto\"><span class=\"r8-line\" data-depth=\"0\"><span class=\"r8-bracket\" style=\"color:var(--r8-bracket,#6CA3A0)\">&lt;</span><span class=\"r8-user_text\">a&lt;b&amp;&quot;c</span></span></pre>"
         );
         let classes = encode_html(&t, &Theme::rtemis(), HtmlStyle::Classes);
         assert!(classes.starts_with("<pre class=\"r8\"><span"));
@@ -1412,7 +1414,9 @@ mod tests {
             &Theme::rtemis_light(),
             &Theme::rtemis_dark(),
         );
-        assert!(sheet.starts_with("pre.r8 { line-height:normal }\n"));
+        assert!(
+            sheet.starts_with("pre.r8 { line-height:normal;white-space:pre;overflow-x:auto }\n")
+        );
         assert!(sheet.contains(".r8 .r8-bracket { color:var(--r8-bracket,#6CA3A0) }"));
         assert!(sheet.contains("@media (prefers-color-scheme: light) {"));
         assert!(sheet.contains("  .r8 .r8-bracket { color:var(--r8-bracket,#0F6A66) }"));

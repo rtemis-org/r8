@@ -65,7 +65,9 @@ def test_the_html_of_a_value_and_of_a_table() -> None:
     assert value.startswith('<pre class="r8"') and "&lt;sensitive&gt;" in value
     assert "&lt;sensitive&gt;" in table
     # The lines of the box join, and it holds what `repr()` prints in 80 characters.
-    assert table.startswith('<pre class="r8" style="line-height:normal">')
+    assert table.startswith(
+        '<pre class="r8" style="line-height:normal;white-space:pre;overflow-x:auto">'
+    )
     assert text_of(table) == repr(KEYS)
 
 

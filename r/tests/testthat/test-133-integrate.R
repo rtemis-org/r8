@@ -27,7 +27,7 @@ test_that("knitr receives html, inline markdown, or plain text by target", {
   expect_s3_class(html, "knit_asis")
   expect_match(
     html,
-    "```{=html}\n<pre class=\"r8\" style=\"line-height:normal\">",
+    "```{=html}\n<pre class=\"r8\" style=\"line-height:normal;white-space:pre;overflow-x:auto\">",
     fixed = TRUE
   )
   expect_match(html, "r8-type_name", fixed = TRUE)
@@ -97,7 +97,7 @@ test_that("repr gives html and plain text, and pillar the one-line text", {
   x <- GBM(n_trees = 500L)
   expect_match(
     repr_html.r8_value(x),
-    "^<pre class=\"r8\" style=\"line-height:normal\">"
+    "^<pre class=\"r8\" style=\"line-height:normal;white-space:pre;overflow-x:auto\">"
   )
   expect_identical(repr_text.r8_value(x), "<demo::GBMI>\n  n_trees: 500")
   expect_identical(repr_text.r8_text(r8text("a")), "a")
@@ -190,7 +190,7 @@ test_that("the classes mode marks spans by class, styled by r8css()", {
     class = "r8_error_value_problems_argument"
   )
   css <- r8css()
-  expect_match(css, "^pre\\.r8 \\{ line-height:normal \\}\n")
+  expect_match(css, "^pre\\.r8 \\{ line-height:normal;white-space:pre;overflow-x:auto \\}\n")
   expect_match(
     css,
     ".r8 .r8-bracket { color:var(--r8-bracket,#6CA3A0) }",
@@ -229,7 +229,7 @@ test_that("repr dispatches to R8's methods once repr loads", {
   expect_identical(repr::repr_text(x), "<demo::GBMI>\n  n_trees: 500")
   expect_match(
     repr::repr_html(r8text("a")),
-    "^<pre class=\"r8\" style=\"line-height:normal\">"
+    "^<pre class=\"r8\" style=\"line-height:normal;white-space:pre;overflow-x:auto\">"
   )
 })
 
