@@ -355,6 +355,7 @@ pub fn requested(
         values: Values::default(),
         hashes,
         report,
+        on_code_change: None,
     };
     let mut steps = Vec::new();
     for step in &call.def.steps {
