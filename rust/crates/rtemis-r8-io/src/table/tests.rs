@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use rtemis_r8::file::Replacement;
 use rtemis_r8::ir::build;
-use rtemis_r8::ir::{ColumnDef, FieldDef, FieldType, TableDef, TypeDef};
+use rtemis_r8::ir::{ColumnDef, FieldDef, FieldType, RuleDef, TableDef, TypeDef};
 use rtemis_r8::memory::MemoryLimit;
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::{Neutral, RSyntax, ValuesHidden};
@@ -1613,4 +1613,96 @@ fn a_factor_without_a_level_is_refused_before_cells_that_do_not_read() {
     assert_eq!(code("crp,site\nlow,a\n"), "cells_unread");
     assert_eq!(code("crp,site\n1.5,NA\n"), "factor_no_levels");
     assert_eq!(code("crp,site\nlow,NA\n"), "factor_no_levels");
+}
+
+/// A type that a call states without a name gives a raven in the order of the file, with the
+/// type's columns, facts, and rules, and is checked as another type.
+#[test]
+fn a_type_without_a_name_gives_a_raven_with_its_types_and_rules() {
+    let low = RuleDef {
+        id: Some(Name::new("low").unwrap()),
+        invariant: condition("crp < 10"),
+        when: None,
+        description: None,
+        inherited_from: None,
+    };
+    let def = labs_of(true, true).def().clone();
+    let ty = FieldType::Table {
+        columns: def.columns.into(),
+        open: true,
+        rules: vec![low].into(),
+    };
+    let ty = TableType::unnamed(&ty).unwrap();
+    assert!(ty.is_unnamed() && !ty.is_raven());
+    assert!(TableType::unnamed(&FieldType::Date).is_none());
+
+    let dir = Dir::new("unnamed");
+    let path = dir.file("labs.csv", "n,site,crp,id\n1,a,0.5,x\n2,b,1.5,y\n");
+    let (x, notes) = read(&path, Some(&ty), options()).unwrap();
+    assert!(x.table_type().is_raven() && notes.is_empty());
+    assert_eq!(names(&x), ["n", "site", "crp", "id"]);
+    assert_eq!(x.metadata().rules().len(), 1);
+    let sensitive = x.sensitive_columns();
+    assert_eq!(
+        sensitive.iter().map(|(n, _)| &**n).collect::<Vec<_>>(),
+        ["crp"]
+    );
+
+    // A value that a rule refuses, and a cell that does not read, whose message names the
+    // function that states the type.
+    let path = dir.file("high.csv", "site,crp,id\na,0.5,x\nb,15,y\n");
+    let e = read(&path, Some(&ty), options()).unwrap_err();
+    assert!(matches!(e.why(), TableError::Invalid(_)));
+    let path = dir.file("text.csv", "site,crp,id\na,low,x\n");
+    let e = read(&path, Some(&ty), options()).unwrap_err();
+    let said = e.diagnostic(&RSyntax).headline;
+    assert!(said.contains("type_table()"), "{said}");
+}
+
+/// A host that builds its own vectors admits their memory, and states the message of the
+/// read after them.
+#[test]
+fn a_host_admits_its_vectors_and_words_the_message_after_them() {
+    let dir = Dir::new("host");
+    let path = dir.file("labs.csv", "id,crp\na,0.5\nb,1.5\n");
+    let o = options().columns(["crp"]);
+    let call = ReadCall {
+        function: FUNCTION,
+        path: &path,
+        label: "labs.csv",
+        ty: None,
+        options: &o,
+    };
+    let settings = Settings::default();
+    let mut cells = call.cells(&settings).unwrap();
+    cells.admit(Layout::R).unwrap();
+    let (x, notes, said) = cells.into_table_and_message(&settings).unwrap();
+    assert!(notes.is_empty());
+    let d = said.record(
+        x.table_type(),
+        (2, 1),
+        Some("A line.".to_string()),
+        &RSyntax,
+    );
+    assert!(d.headline.contains("labs.csv"), "{}", d.headline);
+    // What the read found of the file stands in the one message, and in the notes of a
+    // host without it.
+    let semicolons = dir.file("semicolons.csv", "id;crp\na;0.5\n");
+    let of = ReadCall {
+        path: &semicolons,
+        ..call
+    };
+    let read = || of.cells(&settings).unwrap();
+    let (y, notes, said) = read().into_table_and_message(&settings).unwrap();
+    assert!(notes.is_empty());
+    let one = said.record(y.table_type(), (1, 1), None, &RSyntax);
+    assert!(format!("{one:?}").contains(';'), "{one:?}");
+    assert_eq!(read().into_table(&settings).unwrap().1.worded.len(), 1);
+    let columns = x.into_columns();
+    assert!(matches!(&columns[..], [OwnedColumn::Double(v)] if v.to_vec() == [0.5, 1.5]));
+
+    let mut little = call.cells(&settings).unwrap();
+    little.memory = ReadMemory::new(MemoryLimit::Bytes(1), FUNCTION, "labs.csv", Source::File);
+    let refused = little.admit(Layout::R).unwrap_err().diagnostic(&RSyntax);
+    assert_eq!(refused.code, "read_memory");
 }

@@ -9,6 +9,8 @@
 /** Emscripten's node of a file in memory, as far as this module uses it. */
 type Node = {
   usedBytes: number;
+  mtime: number;
+  ctime: number;
   stream_ops: Operations;
 };
 type Stream = { node: Node };
@@ -56,6 +58,9 @@ const END = 64 << 10;
 /** Emscripten's code of a file that changed after it was opened, `ESTALE`. */
 const ESTALE = 72;
 
+/** The last time that JavaScript holds, in milliseconds from 1970. */
+const LAST_TIME = 8.64e15;
+
 /** Whether this worker reads a part of a blob while r8 waits for it. */
 export const readsInPlace = typeof FileReaderSync !== "undefined";
 
@@ -72,6 +77,10 @@ export const readsInPlace = typeof FileReaderSync !== "undefined";
  * read as it stands, as r8 reads a file outside the browser. A file that became shorter in
  * WebKit's second, before this call, has the same ends at both times: r8 refuses it by its
  * first NUL.
+ *
+ * r8 keeps the hash of a file by its times, and keeps none of a file whose change is recent.
+ * No browser tells a page the times of a file on the disk, so the node states a change at the
+ * last time there is: each `File()` reads the contents, and none gives an earlier hash.
  */
 export function place(files: Files, folder: string, name: string, content: Blob): void {
   const { size } = content;
@@ -122,6 +131,8 @@ export function place(files: Files, folder: string, name: string, content: Blob)
   };
   let handles = 0;
   node.usedBytes = size;
+  if (content instanceof File) node.mtime = content.lastModified;
+  node.ctime = LAST_TIME;
   node.stream_ops = {
     ...node.stream_ops,
     read(_, into, at, length, from) {

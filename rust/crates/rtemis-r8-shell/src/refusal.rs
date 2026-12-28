@@ -131,7 +131,7 @@ fn must(
 }
 
 /// `refusal` with the suggestion `hint`.
-fn hinted(mut refusal: Refusal, hint: impl Into<Phrase>) -> Refusal {
+pub(crate) fn hinted(mut refusal: Refusal, hint: impl Into<Phrase>) -> Refusal {
     if let Refusal::Fault(f) = &mut refusal {
         let fault = Fault::clone(&f.fault);
         *f.fault = fault.hint(hint);
@@ -1102,6 +1102,34 @@ pub(crate) fn name_of_function(name: &str, at: SourceSpan) -> Refusal {
     let expected = "another word, since r8 reads a call of this name as one of its own functions";
     let refusal = must("name_not_identifier", at, name, "must be", expected);
     hinted(refusal, "choose another name")
+}
+
+/// A value of the kind `found`, such as `a chart`, for the argument `name` of the type `ty`, in
+/// the words of the core.
+pub(crate) fn not_of_type(name: &str, at: SourceSpan, ty: &str, found: &'static str) -> Refusal {
+    let expected = phrase([Part::Words("a value of the type "), code(ty)]);
+    let refusal = must(
+        ARGUMENT,
+        at,
+        Part::Name(name.to_string()),
+        "must be",
+        expected,
+    );
+    found_as(refusal, found)
+}
+
+/// The suggestion for one value given where a list is taken.
+pub(crate) const IN_BRACKETS: &str = "put the value in square brackets, which make a list of it";
+
+/// The suggestion for the default of the parameter `name` whose file is not read.
+pub(crate) fn default_file(name: &str) -> Phrase {
+    phrase([
+        Part::Words("put the default file of "),
+        Part::Name(name.to_string()),
+        Part::Words(
+            " in the folder of the script that declares the workflow, or give another file for it in the call",
+        ),
+    ])
 }
 
 /// The call of `name`, a workflow, at `at`.

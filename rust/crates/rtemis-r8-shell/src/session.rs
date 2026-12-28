@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::ops::Range;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use rtemis_r8::compiled::Snapshot;
@@ -132,6 +133,8 @@ pub struct Session {
     rows: Vec<(Box<str>, usize)>,
     /// Whether every value comes from the lines of one file, as messages then say.
     pub(crate) is_of_file: bool,
+    /// The file whose statements the session runs, by its absolute path.
+    pub(crate) script: Option<PathBuf>,
     /// The names that the script beside the session binds, each with its first line there,
     /// from 1 ([`Session::set_script_names()`]).
     pub(crate) script_names: Vec<(Box<str>, usize)>,
@@ -172,6 +175,12 @@ impl Session {
         self.hashes = hashes;
     }
 
+    /// Takes the file whose statements the session then runs. The file of a workflow's
+    /// default is read from its folder.
+    pub fn set_script(&mut self, file: &Path) {
+        self.script = std::path::absolute(file).ok();
+    }
+
     /// A session that holds no value.
     pub fn new() -> Session {
         Session {
@@ -187,6 +196,7 @@ impl Session {
             hashes: Arc::new(Mutex::new(Box::new(SessionHashes::default()))),
             removed: Vec::new(),
             is_of_file: false,
+            script: None,
             script_names: Vec::new(),
             plots: false,
             title: None,

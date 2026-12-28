@@ -13,7 +13,9 @@
 # two release builds of R8:
 # Rscript --vanilla bench/files/reads.R base=<library> new=<library>
 #   [dir=<directory of the files>] [rows=1000000] [columns=20] [rounds=8]
-#   [forms=plain,typed,described]
+#   [forms=plain,typed,described] [reader=public]
+# `reader=value` reads by the binding's `read_table_value()` in the build `new`, which may
+# be the build `base`.
 # The files are written by the build `new` where `dir` holds none.
 
 args <- commandArgs(trailingOnly = TRUE)
@@ -32,6 +34,7 @@ forms <- strsplit(arg("forms", "plain,typed,described"), ",", fixed = TRUE)[[
   1L
 ]]
 task <- arg("task", "")
+reader <- arg("reader", "public")
 
 TABLES <- list(
   numbers = "double",
@@ -90,7 +93,25 @@ if (task == "read") {
   invisible(gc())
   start <- Sys.time()
   b <- r8bench(
-    x <- r8read_table(file, type = type, descriptor = described, verbosity = 0L)
+    x <- if (reader == "value") {
+      R8:::read_table_value(
+        file,
+        file,
+        type,
+        list(descriptor = described),
+        NULL,
+        1000L,
+        c("file", if (!is.null(type)) "type"),
+        R8:::.memory_limit()
+      )[["value"]]
+    } else {
+      r8read_table(
+        file,
+        type = type,
+        descriptor = described,
+        verbosity = 0L
+      )
+    }
   )
   slept <- as.numeric(Sys.time() - start, units = "secs") - b[["wall"]] > 1
   stopifnot(!slept, identical(dim(x), c(rows, columns)))
@@ -136,6 +157,7 @@ if (!nzchar(task)) {
       out <- run(
         "task=read",
         paste0("library=", libraries[[case$build]]),
+        if (case$build == "new") paste0("reader=", reader),
         paste0(
           c("table=", "format=", "form="),
           case[c("table", "format", "form")]

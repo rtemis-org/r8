@@ -453,16 +453,51 @@ pub(crate) unsafe fn value_of_list(
     );
     unsafe {
         let id = crate::value::table_identity(q, names, std::sync::Arc::new(meta), lookup);
-        let out = id.map(|id| {
-            let id = Rf_protect(id);
-            let x = own(crate::value::new(list, id));
-            if xlen(list) == 0 && rows > 0 {
-                set_rows(x.get(), rows);
-            }
-            Rf_unprotect(1);
-            x
-        });
-        out.map_err(|(_, m)| fail(m))
+        with_identity(id, list, rows)
+    }
+}
+
+/// [`value_of_list`] under declarations other than the registered ones: `lookup`, in which
+/// `q` has the declaration hash `hash`.
+///
+/// # Safety
+///
+/// As [`value_of_list`].
+pub(crate) unsafe fn value_under(
+    q: &QualifiedName,
+    hash: rtemis_r8::identity::Digest,
+    list: SEXP,
+    names: SEXP,
+    meta: TableMetadata,
+    lookup: &dyn TypeLookup,
+    rows: u64,
+) -> Result<Robj> {
+    let meta = std::sync::Arc::new(meta);
+    unsafe {
+        let id = crate::value::table_identity_under(q, hash, lookup, names, meta);
+        with_identity(id, list, rows)
+    }
+}
+
+/// The value of the identity `id`, unprotected, over `list`, which states its `rows` rows
+/// where it has no column.
+///
+/// # Safety
+///
+/// As [`value_of_list`].
+unsafe fn with_identity(
+    id: std::result::Result<SEXP, (&'static str, String)>,
+    list: SEXP,
+    rows: u64,
+) -> Result<Robj> {
+    unsafe {
+        let id = Rf_protect(id.map_err(|(_, m)| fail(m))?);
+        let x = own(crate::value::new(list, id));
+        if xlen(list) == 0 && rows > 0 {
+            set_rows(x.get(), rows);
+        }
+        Rf_unprotect(1);
+        Ok(x)
     }
 }
 

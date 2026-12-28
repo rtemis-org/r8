@@ -5,7 +5,7 @@ use std::io;
 
 use rtemis_r8::identity::Digest;
 use rtemis_r8::value::workflow_run::{
-    Arguments, ProgramExit, ProgramRecord, RunMachine, RunProcess,
+    Arguments, ByName, Names, ProgramExit, ProgramRecord, RecordedValue, RunMachine, RunProcess,
 };
 
 use crate::run::{Exit, Outcome, Program};
@@ -20,6 +20,10 @@ pub struct Called<'a> {
     pub digest: Digest,
     /// The places, from 0, of the arguments that hold the value of a sensitive parameter.
     pub sensitive: &'a [usize],
+    /// The variables that the step sets for the program.
+    pub env: &'a ByName<RecordedValue>,
+    /// The names of the caller's variables that the step hands to the program.
+    pub pass_env: &'a Names,
 }
 
 /// Whether the process that runs a workflow still runs.
@@ -65,6 +69,8 @@ impl Outcome {
                 path: text(c.program.path.as_os_str()),
                 hash: c.digest.to_string(),
                 arguments: Arguments(arguments.map(argument).collect()),
+                env: c.env.clone(),
+                pass_env: c.pass_env.clone(),
                 exit: ended.exit.into(),
                 cpu_time: ended.cpu_time.as_secs_f64(),
                 peak_memory: ended.peak_memory as f64,

@@ -1,5 +1,4 @@
 use rtemis_r8::file_value::FileContents;
-use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::{IrDocument, WorkflowDef};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::registry::Registry;
@@ -91,7 +90,7 @@ fn given(values: &Values, args: &str) -> Option<(Vec<String>, Vec<String>)> {
     let def = tool(args);
     let call = values.call(program(&def)).expect("no absent value")?;
     let texts = call.commands[0].arguments.iter().map(|a| match a {
-        ArgumentValue::Text(x) => x.clone(),
+        ArgumentValue::Text(x, _) => x.clone(),
         ArgumentValue::Input(i) => format!("<{i}>"),
     });
     let names = call.inputs.iter().map(|x| match x {
@@ -145,7 +144,7 @@ fn a_step_reads_one_of_several_results_and_waits_for_one_that_has_not_run() {
 }
 
 #[test]
-fn a_field_that_is_sensitive_marks_the_call() {
+fn a_field_that_is_sensitive_marks_the_text_and_the_call() {
     let doc = document(
         r#""types": [{"kind": "struct", "name": "Login", "description": "", "version": 1,
             "fields": [{"name": "user", "type": {"kind": "character"}},
@@ -172,7 +171,7 @@ fn a_field_that_is_sensitive_marks_the_call() {
         let call = values.call(program(&def)).expect("a value").expect("known");
         assert_eq!(call.sensitive, expected, "{path}");
         let argument = &call.commands[0].arguments[0];
-        assert!(matches!(argument, ArgumentValue::Text(x) if x == text));
+        assert!(matches!(argument, ArgumentValue::Text(x, s) if x == text && *s == expected));
     }
 }
 

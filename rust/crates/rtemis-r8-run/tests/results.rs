@@ -122,6 +122,8 @@ fn failed_step(folder: &str) -> StepRecord {
             path: "/opt/bin/samtools".into(),
             hash: "sha256:00".into(),
             arguments: Arguments::default(),
+            env: ByName::default(),
+            pass_env: Names::default(),
             exit: ProgramExit::Code { code: 1 },
             cpu_time: 0.0,
             peak_memory: 0.0,
@@ -130,12 +132,11 @@ fn failed_step(folder: &str) -> StepRecord {
             cut_short: false,
             errors: "errors-1.txt".into(),
         }],
-        env: ByName::default(),
-        pass_env: Names::default(),
         inputs: Vec::new(),
         written: Vec::new(),
         results: Vec::new(),
         machine: None,
+        failure: None,
     }
 }
 

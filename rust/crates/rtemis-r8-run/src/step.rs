@@ -1,0 +1,610 @@
+//! The run of one step: its folder, its programs, its results, and its records.
+
+use std::collections::HashSet;
+use std::ffi::OsString;
+use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use rtemis_r8::compiled::Snapshot;
+use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::workflow_step::{ProgramEnd, StepCause, StepError};
+use rtemis_r8::ir::{FieldType, Output, ProgramResult, ProgramStep};
+use rtemis_r8::name::Name;
+use rtemis_r8::problem::{Neutral, Syntax};
+use rtemis_r8::table::owned::OwnedView;
+use rtemis_r8::validate::{Options, ValueError, check_argument_access};
+use rtemis_r8::value::workflow_run::{
+    ByName, Moment, Names, RecordedArgument, RecordedResult, RecordedValue, RunFailure, RunMachine,
+    StepRecord, StepStatus,
+};
+use rtemis_r8::value::{Cell, Refused, secondary_name};
+use rtemis_r8_io::records::FileState;
+use rtemis_r8_io::{KeptHashes, read_directory, read_file};
+
+use crate::environment::{Environment, UnsetVariable};
+use crate::folder::{RunFolder, StepFolder};
+use crate::inputs::{Input, LinkError, input_places};
+use crate::prepare::{FoundProgram, StepIdentity};
+use crate::record::Called;
+use crate::results::{DriveError, ResultFiles};
+use crate::run::{Exit, Pipeline, Program, StartError, Stop, run};
+use crate::values::{ArgumentValue, Given, InputValue, StepCall, Values};
+
+/// The time between two looks at the request to stop.
+pub(crate) const LOOK: Duration = Duration::from_millis(20);
+
+/// The lines of a program's errors that the message of its failure holds.
+const LAST_LINES: usize = 10;
+
+/// The bytes that are read for them.
+const LAST_BYTES: u64 = 8192;
+
+/// The characters of a line that the message holds.
+const LINE_WIDTH: usize = 200;
+
+/// Why a step that started has no results.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum StepFailure {
+    /// The run was stopped.
+    Stopped,
+    /// The folder of the step is not made.
+    Folder(io::Error),
+    /// The inputs have no links.
+    Inputs(LinkError),
+    /// The file of a program is another than the one that the run was allowed to start.
+    ProgramChanged(PathBuf),
+    /// A variable that a program is handed is not set.
+    Variable {
+        /// The program's name.
+        program: String,
+        /// The variable.
+        unset: UnsetVariable,
+    },
+    /// The programs did not start.
+    Start(StartError),
+    /// A program failed.
+    Program {
+        /// The program's name.
+        name: String,
+        /// How it ended.
+        exit: Exit,
+        /// Whether R8 stopped a process that it had left.
+        left_processes: bool,
+        /// The file that holds what it printed as its errors.
+        errors: PathBuf,
+    },
+    /// A file of the user that the step reads changed while the programs ran.
+    InputChanged(PathBuf),
+    /// The programs did not write this result, or it does not read.
+    Result {
+        /// The path of the result.
+        path: PathBuf,
+        /// What stands there.
+        state: Box<FileState>,
+    },
+    /// A result is not of its declared type.
+    Type(Vec<ValueError>),
+    /// The drive does not take a result.
+    Drive(DriveError),
+    /// A record is not written.
+    Record(Refused),
+}
+
+impl StepFailure {
+    /// `(failure, step, syntax) -> record`: the error as the core words it.
+    pub fn diagnostic(&self, step: &Name, s: &dyn Syntax) -> Diagnostic {
+        let last;
+        let cause = match self {
+            StepFailure::Stopped => StepCause::Stopped,
+            StepFailure::Folder(error) => StepCause::System { path: None, error },
+            StepFailure::Inputs(LinkError::System { path, error })
+            | StepFailure::Start(StartError::File { path, error })
+            | StepFailure::Drive(DriveError { path, error }) => StepCause::System {
+                path: Some(path),
+                error,
+            },
+            StepFailure::Start(
+                StartError::Program { error, .. } | StartError::Wait { error, .. },
+            ) => StepCause::System { path: None, error },
+            // A plan has programs, and inputs whose paths it checked.
+            StepFailure::Inputs(LinkError::NoPath { .. })
+            | StepFailure::Start(StartError::Empty | StartError::SystemUnsupported) => {
+                StepCause::Unsupported
+            }
+            StepFailure::ProgramChanged(path) => StepCause::ProgramChanged(path),
+            StepFailure::Variable { program, unset } => {
+                last = unset.name.to_string_lossy().into_owned();
+                StepCause::VariableUnset {
+                    program,
+                    variable: &last,
+                }
+            }
+            StepFailure::Program {
+                exit: Exit::Stopped,
+                ..
+            } => StepCause::Stopped,
+            StepFailure::Program {
+                name, exit, errors, ..
+            } => {
+                last = last_lines(errors);
+                StepCause::ProgramFailed {
+                    program: name,
+                    end: match exit {
+                        Exit::Signal(signal) => ProgramEnd::Signal(*signal),
+                        Exit::Code(code) if *code != 0 => ProgramEnd::Code(*code),
+                        _ => ProgramEnd::LeftProcesses,
+                    },
+                    last: &last,
+                    errors,
+                }
+            }
+            StepFailure::InputChanged(path) => StepCause::InputChanged(path),
+            StepFailure::Result { path, state } => match &**state {
+                FileState::Missing { .. } | FileState::NoDirectory { .. } => {
+                    StepCause::ResultMissing(path)
+                }
+                state => return Diagnostic::condition(state, s),
+            },
+            StepFailure::Type(problems) => StepCause::ResultType(problems),
+            StepFailure::Record(Refused::Failed(error)) => return error.diagnostic(s),
+            StepFailure::Record(Refused::Invalid(problems)) => StepCause::ResultType(problems),
+        };
+        let step = step.as_str();
+        Diagnostic::condition(&StepError { step, cause }, s)
+    }
+
+    /// The failure as a record holds it.
+    pub(crate) fn recorded(&self, step: &Name) -> RunFailure {
+        let x = self.diagnostic(step, &Neutral);
+        RunFailure {
+            code: x.code,
+            message: x.headline,
+        }
+    }
+}
+
+/// The last [`LAST_LINES`] lines of the file `path` that hold text, from its last
+/// [`LAST_BYTES`] bytes, each cut at [`LINE_WIDTH`] characters. A carriage return ends a line
+/// as well: a progress bar writes one for each state it shows.
+fn last_lines(path: &Path) -> String {
+    let read = || -> io::Result<Vec<u8>> {
+        let mut file = File::open(path)?;
+        let size = file.metadata()?.len();
+        file.seek(SeekFrom::Start(size.saturating_sub(LAST_BYTES)))?;
+        let mut out = Vec::new();
+        file.take(LAST_BYTES).read_to_end(&mut out)?;
+        Ok(out)
+    };
+    let text = read().unwrap_or_default();
+    let text = String::from_utf8_lossy(&text);
+    let lines = text.split(['\n', '\r']).filter(|x| !x.trim().is_empty());
+    let lines: Vec<String> = lines
+        .map(|line| match line.char_indices().nth(LINE_WIDTH) {
+            Some((end, _)) => format!("{}…", &line[..end]),
+            None => line.to_string(),
+        })
+        .collect();
+    lines[lines.len().saturating_sub(LAST_LINES)..].join("\n")
+}
+
+/// What every step of a run shares.
+pub(crate) struct StepRunner<'a> {
+    pub folder: &'a RunFolder,
+    pub docs: &'a Snapshot,
+    /// The caller's variables.
+    pub environment: &'a [(OsString, OsString)],
+    pub machine: &'a RunMachine,
+    pub stop: &'a Stop,
+    /// Whether the run is to end, by `stop` or by a signal.
+    pub is_stopped: &'a dyn Fn() -> bool,
+}
+
+/// A step that is to run.
+pub(crate) struct StepJob<'a> {
+    pub name: &'a Name,
+    /// The step's position in the workflow, from 0.
+    pub position: usize,
+    pub step: &'a ProgramStep,
+    pub call: &'a StepCall<'a>,
+    /// The program of each command.
+    pub programs: Vec<&'a FoundProgram>,
+    pub identity: Option<StepIdentity>,
+    /// The arguments as the record holds them.
+    pub inputs: Vec<RecordedArgument>,
+}
+
+/// The time by the machine's clock.
+pub(crate) fn now() -> Moment {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    Moment(since.map_or(0, |d| d.as_micros() as i64))
+}
+
+/// The record of the step `step` of the run `run` that has the state `status` and has
+/// started no program.
+pub(crate) fn blank(run: String, step: &Name, status: StepStatus) -> StepRecord {
+    StepRecord {
+        run,
+        step: step.to_string(),
+        folder: None,
+        status,
+        key: None,
+        reused_from: None,
+        started: None,
+        ended: None,
+        elapsed: None,
+        programs: Vec::new(),
+        inputs: Vec::new(),
+        written: Vec::new(),
+        results: Vec::new(),
+        machine: None,
+        failure: None,
+    }
+}
+
+/// `(step, call, values, steps) -> arguments`: what the record of a step holds of each value
+/// that it reads. `steps` holds the names of the workflow's steps, whose results a record
+/// names in place of their files.
+pub(crate) fn recorded_arguments(
+    step: &ProgramStep,
+    call: &StepCall<'_>,
+    values: &Values,
+    steps: &HashSet<&str>,
+) -> Vec<RecordedArgument> {
+    let given: Vec<Input<'_>> = call.inputs.iter().map(InputValue::as_input).collect();
+    let mut out = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    for ((input, source), place) in
+        (call.inputs.iter().zip(&call.sources)).zip(input_places(&given))
+    {
+        out.push(RecordedArgument {
+            name: source.names().join("."),
+            value: file_value(input, source.names(), values.read(source).sensitive, steps),
+            place: Some(place),
+        });
+    }
+    for (.., source) in step.sources() {
+        let name = source.names().join(".");
+        if call.sources.contains(source) || seen.contains(&name) {
+            continue;
+        }
+        seen.push(name.clone());
+        let held = values.read(source);
+        let value = match held.given {
+            _ if held.sensitive => RecordedValue::Withheld,
+            Given::One(Cell::Text(x)) => RecordedValue::Text {
+                value: Some(x.to_string()),
+            },
+            Given::One(Cell::Integer(x)) => RecordedValue::Number {
+                value: Some(x.into()),
+            },
+            Given::One(Cell::Double(x)) => RecordedValue::Number { value: Some(x) },
+            // The standard input, which has no place.
+            Given::One(Cell::File(x)) => {
+                file_value(&InputValue::File(x), source.names(), false, steps)
+            }
+            _ => continue,
+        };
+        out.push(RecordedArgument {
+            name,
+            value,
+            place: None,
+        });
+    }
+    out
+}
+
+fn file_value(
+    x: &InputValue,
+    source: &[Box<str>],
+    is_sensitive: bool,
+    steps: &HashSet<&str>,
+) -> RecordedValue {
+    if is_sensitive {
+        return RecordedValue::Withheld;
+    }
+    if steps.contains(&*source[0]) {
+        return RecordedValue::FromStep {
+            step: source[0].to_string(),
+            result: source.last().expect("a name").to_string(),
+            hash: x.digest().to_string(),
+        };
+    }
+    match x {
+        InputValue::File(x) => RecordedValue::File { value: x.clone() },
+        InputValue::Directory(x) => RecordedValue::Directory { value: x.clone() },
+    }
+}
+
+impl StepRunner<'_> {
+    /// `(step, hashes) -> (record, value)`: runs the programs of the step in a new folder. The
+    /// record states how far the step came, whatever ended it.
+    ///
+    /// The order, each write on the drive before the next: the results, `exits.r8d`, the
+    /// record of the step, and the pointer by which a later run finds it. A step that ends
+    /// before the pointer runs again.
+    pub fn run(
+        &self,
+        job: &StepJob<'_>,
+        hashes: &mut dyn KeptHashes,
+    ) -> (StepRecord, Result<Given, StepFailure>) {
+        let mut record = blank(self.folder.name(), job.name, StepStatus::Running);
+        record.key = job.identity.map(|i| i.key.hex());
+        record.started = Some(now());
+        record.inputs = job.inputs.clone();
+        record.machine = Some(self.machine.clone());
+        let end = self.attempt(job, &mut record, hashes);
+        if let Err(failure) = &end {
+            record.ended = Some(now());
+            record.status = match failure {
+                StepFailure::Stopped => StepStatus::Aborted,
+                _ => StepStatus::Failed,
+            };
+            record.failure = Some(failure.recorded(job.name));
+        }
+        (record, end)
+    }
+
+    fn attempt(
+        &self,
+        job: &StepJob<'_>,
+        record: &mut StepRecord,
+        hashes: &mut dyn KeptHashes,
+    ) -> Result<Given, StepFailure> {
+        let folder = self.folder.step(job.position, job.name);
+        let folder = folder.map_err(StepFailure::Folder)?;
+        record.folder = Some(folder.name());
+        for program in &job.programs {
+            self.check_program(program, hashes)?;
+        }
+        let inputs: Vec<Input<'_>> = job.call.inputs.iter().map(InputValue::as_input).collect();
+        let linked = folder.link_inputs(&inputs).map_err(StepFailure::Inputs)?;
+        let pipeline = self.pipeline(job, &folder, &linked.places)?;
+        let outcome = run(&pipeline, self.stop).map_err(StepFailure::Start)?;
+        record.elapsed = Some(outcome.elapsed.as_secs_f64());
+        let hidden = job.call.commands.iter().map(|c| {
+            let arguments = c.arguments.iter().enumerate();
+            let hidden = arguments.filter(|(_, a)| matches!(a, ArgumentValue::Text(_, true)));
+            hidden.map(|(i, _)| i).collect()
+        });
+        let hidden: Vec<Vec<usize>> = hidden.collect();
+        let env = job.call.commands.iter().map(|c| {
+            let set = c.env.iter();
+            let set = set.map(|(n, x, s)| (n.to_string(), RecordedValue::of_variable(x, *s)));
+            ByName(set.collect())
+        });
+        let env: Vec<ByName<RecordedValue>> = env.collect();
+        let passed = job.step.commands.iter().map(|c| {
+            let names = c.pass_env.iter();
+            Names(names.map(|n| n.to_string()).collect())
+        });
+        let passed: Vec<Names> = passed.collect();
+        let called: Vec<Called<'_>> = (pipeline.programs.iter().enumerate())
+            .map(|(i, program)| Called {
+                program,
+                digest: job.programs[i].digest,
+                sensitive: &hidden[i],
+                env: &env[i],
+                pass_env: &passed[i],
+            })
+            .collect();
+        record.programs = outcome.records(&called);
+        let failure = if let Some(i) = outcome.failed() {
+            Some(match (self.is_stopped)() {
+                true => StepFailure::Stopped,
+                false => StepFailure::Program {
+                    name: job.programs[i].name.clone(),
+                    exit: outcome.programs[i].exit,
+                    left_processes: outcome.programs[i].left_processes,
+                    errors: folder.errors(i),
+                },
+            })
+        } else {
+            let changed = linked.changed().map(Path::to_path_buf);
+            changed.map(StepFailure::InputChanged)
+        };
+        if let Some(failure) = failure {
+            record.status = match failure {
+                StepFailure::Stopped => StepStatus::Aborted,
+                _ => StepStatus::Failed,
+            };
+            record.failure = Some(failure.recorded(job.name));
+            // The failure of the step stands before one of its record.
+            let _ = folder.write_exits(record, self.docs);
+            return Err(failure);
+        }
+        self.results(job, &folder, record, hashes)
+    }
+
+    /// Refuses a program whose file is another than that of the plan.
+    fn check_program(
+        &self,
+        program: &FoundProgram,
+        hashes: &mut dyn KeptHashes,
+    ) -> Result<(), StepFailure> {
+        let path = program.path.to_string_lossy();
+        let found = read_file(&path, Path::new(""), &[], hashes, &mut |_| {});
+        match found.is_ok_and(|(x, _)| x.contents().digest == program.digest) {
+            true => Ok(()),
+            false => Err(StepFailure::ProgramChanged(program.path.clone())),
+        }
+    }
+
+    /// The programs with what each gets, where `places` holds the path of each input.
+    fn pipeline(
+        &self,
+        job: &StepJob<'_>,
+        folder: &StepFolder,
+        places: &[String],
+    ) -> Result<Pipeline, StepFailure> {
+        let mut programs = Vec::with_capacity(job.programs.len());
+        for (i, command) in job.step.commands.iter().enumerate() {
+            let given = &job.call.commands[i];
+            let set: Vec<(OsString, OsString)> = (given.env.iter())
+                .map(|(n, x, _)| (n.into(), x.into()))
+                .collect();
+            let passed: Vec<OsString> = command.pass_env.iter().map(|n| (&**n).into()).collect();
+            let environment = Environment::new(self.environment.iter().cloned(), &set, &passed);
+            let arguments = given.arguments.iter().map(|a| match a {
+                ArgumentValue::Text(x, _) => x.into(),
+                ArgumentValue::Input(i) => (&places[*i]).into(),
+            });
+            let environment = environment.map_err(|unset| StepFailure::Variable {
+                program: command.program.to_string(),
+                unset,
+            })?;
+            programs.push(Program {
+                path: job.programs[i].path.clone(),
+                name: (&*command.program).into(),
+                arguments: arguments.collect(),
+                environment: environment.given,
+                errors: folder.errors(i),
+            });
+        }
+        let stdin = job.call.stdin.as_ref();
+        Ok(Pipeline {
+            programs,
+            directory: folder.work(),
+            input: stdin.and_then(|x| x.path()).map(PathBuf::from),
+            output: match &job.step.result {
+                ProgramResult::Printed(o) => folder.work().join(&*o.name),
+                _ => folder.output(),
+            },
+        })
+    }
+
+    /// The value of the step, from the files that the programs left in `folder`.
+    fn results(
+        &self,
+        job: &StepJob<'_>,
+        folder: &StepFolder,
+        record: &mut StepRecord,
+        hashes: &mut dyn KeptHashes,
+    ) -> Result<Given, StepFailure> {
+        let outputs: Vec<(&str, &Output)> = match &job.step.result {
+            ProgramResult::Written(o) | ProgramResult::Printed(o) => vec![(job.name.as_str(), o)],
+            ProgramResult::Several(outputs) => {
+                outputs.iter().map(|(n, o)| (n.as_str(), o)).collect()
+            }
+        };
+        let work = folder.work();
+        let mut paths = Vec::new();
+        for (name, output) in &outputs {
+            let path = work.join(&*output.name);
+            for ending in endings(output) {
+                let beside = secondary_name(&output.name, ending);
+                paths.push((*name, work.join(beside)));
+            }
+            paths.push((*name, path));
+        }
+        // A result that is not there has the words of a read, which name it.
+        for (_, output) in &outputs {
+            let path = work.join(&*output.name);
+            if std::fs::metadata(&path).is_err() {
+                self.read(output, &path, hashes)?;
+            }
+        }
+        let present = paths.iter().filter(|(_, p)| p.exists());
+        let files = ResultFiles::of(present.map(|(n, p)| (*n, &**p)));
+        let files = files.map_err(StepFailure::Drive)?;
+        files.flush().map_err(StepFailure::Drive)?;
+        record.written = files.written(folder.path()).map_err(StepFailure::Drive)?;
+        let written = folder.write_exits(record, self.docs);
+        written.map_err(StepFailure::Record)?;
+        files.protect().map_err(StepFailure::Drive)?;
+        self.settle(files.settles_in().map_err(StepFailure::Drive)?)?;
+        let mut cells = Vec::with_capacity(outputs.len());
+        for (name, output) in &outputs {
+            let cell = self.read(output, &work.join(&*output.name), hashes)?;
+            self.check(name, &cell, &output.ty)?;
+            let input = InputValue::of(&cell).pop().expect("a file or a directory");
+            record.results.push(RecordedResult {
+                name: name.to_string(),
+                hash: Some(input.digest().to_string()),
+                value: match input {
+                    InputValue::File(value) => RecordedValue::File { value },
+                    InputValue::Directory(value) => RecordedValue::Directory { value },
+                },
+            });
+            cells.push(cell);
+        }
+        record.status = StepStatus::Completed;
+        record.ended = Some(now());
+        let complete = folder.complete(record, self.docs);
+        complete.map_err(StepFailure::Record)?;
+        if let Some(i) = job.identity {
+            let (key, programs) = (i.key.hex(), i.programs.hex());
+            let pointed = self.folder.point_to(folder, &key, &programs, self.docs);
+            pointed.map_err(StepFailure::Record)?;
+        }
+        Ok(match &job.step.result {
+            ProgramResult::Several(outputs) => {
+                let names = outputs.iter().map(|(n, _)| n.clone());
+                Given::Several(names.zip(cells).collect())
+            }
+            _ => Given::One(cells.remove(0)),
+        })
+    }
+
+    /// The file or the directory `path` that a program wrote as `output`.
+    fn read(
+        &self,
+        output: &Output,
+        path: &Path,
+        hashes: &mut dyn KeptHashes,
+    ) -> Result<Cell, StepFailure> {
+        let text = path.to_string_lossy();
+        let none = Path::new("");
+        let read = match &output.ty {
+            FieldType::Directory { .. } => read_directory(&text, none, hashes, &mut |_| {})
+                .map(|(x, _)| Cell::Directory(Arc::new(x))),
+            _ => read_file(&text, none, endings(output), hashes, &mut |_| {})
+                .map(|(x, _)| Cell::File(Arc::new(x))),
+        };
+        read.map_err(|state| StepFailure::Result {
+            path: path.to_path_buf(),
+            state: Box::new(state),
+        })
+    }
+
+    /// Refuses a result that is not of its type, such as a file of another format.
+    fn check(&self, name: &str, cell: &Cell, ty: &FieldType) -> Result<(), StepFailure> {
+        let view = OwnedView::of(cell);
+        let mut cache = Default::default();
+        let options = Options::default();
+        let checked = check_argument_access(view, name, ty, self.docs, &mut cache, options);
+        match checked.errors.is_empty() {
+            true => Ok(()),
+            false => Err(StepFailure::Type(checked.errors)),
+        }
+    }
+
+    /// Waits until a read of the results keeps their hashes, or until the run is stopped.
+    fn settle(&self, time: Duration) -> Result<(), StepFailure> {
+        let end = Instant::now() + time;
+        while !(self.is_stopped)() {
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Ok(());
+            }
+            std::thread::sleep(left.min(LOOK));
+        }
+        Err(StepFailure::Stopped)
+    }
+}
+
+/// The endings of the secondary files that the type of `output` requires.
+fn endings(output: &Output) -> &[Box<str>] {
+    match &output.ty {
+        FieldType::File {
+            secondary_files, ..
+        } => secondary_files,
+        _ => &[],
+    }
+}
+
+#[cfg(test)]
+mod tests;
