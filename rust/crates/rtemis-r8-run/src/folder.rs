@@ -8,6 +8,7 @@
 //!     step.r8d
 //!     exits.r8d
 //!     errors-1.txt
+//!     output.txt
 //!     inputs/1/reads.fq
 //!     work/
 //!   02-called/
@@ -177,7 +178,7 @@ pub(crate) fn kept_step(
 }
 
 /// The record in the file `path`.
-fn read_record<T: Recorded>(path: &Path, docs: &Snapshot) -> Option<T> {
+pub(crate) fn read_record<T: Recorded>(path: &Path, docs: &Snapshot) -> Option<T> {
     let (cell, _) = Cell::from_file(&mut r8d::open_file(path).ok()?, docs).ok()?;
     match cell {
         Cell::Value(x) => T::of(&x).ok(),
@@ -246,6 +247,11 @@ impl StepFolder {
     /// `(step, declarations) -> nothing`: writes `step.r8d`, which makes the step complete.
     pub fn complete(&self, step: &StepRecord, docs: &Snapshot) -> Result<(), Refused> {
         step.write_file(&self.record(), docs)
+    }
+
+    /// The file that takes what the last program prints, where that is no result of the step.
+    pub fn output(&self) -> PathBuf {
+        self.path.join("output.txt")
     }
 
     /// The file that takes what the program at `position`, from 0, prints as its errors:

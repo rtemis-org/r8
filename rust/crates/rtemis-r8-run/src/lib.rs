@@ -36,6 +36,9 @@ mod signals;
 #[path = "signals_none.rs"]
 mod signals;
 #[cfg(unix)]
+#[cfg_attr(not(test), expect(dead_code))]
+mod step;
+#[cfg(unix)]
 mod system;
 mod values;
 
@@ -53,4 +56,6 @@ pub use record::{Called, ProcessState, process_state, this_machine, this_process
 pub use results::{DriveError, ResultFiles};
 pub use run::{Ended, Exit, GRACE, Outcome, Pipeline, Program, StartError, Stop, WAIT, run};
 pub use signals::SignalHold;
+#[cfg(unix)]
+pub use step::StepFailure;
 pub use values::ConditionFault;

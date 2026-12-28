@@ -7,15 +7,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rtemis_r8::compiled::Snapshot;
+use rtemis_r8::consent::RequestedStep;
 use rtemis_r8::ir::{IrDocument, WorkflowDef};
-use rtemis_r8::name::Name;
+use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::R8Syntax;
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::NoLookup;
 use rtemis_r8::value::Cell;
-use rtemis_r8::value::workflow_run::{
-    ByName, Names, RecordedResult, RecordedValue, StepRecord, StepStatus,
-};
+use rtemis_r8::value::workflow_run::{RecordedResult, RecordedValue, StepRecord, StepStatus};
 use rtemis_r8_io::{SessionHashes, read_file};
 use rtemis_r8_run::{
     PrepareError, PreparedRun, RunFolder, StepFault, StepIdentity, StepPlan, WorkflowCall, prepare,
@@ -91,6 +90,7 @@ impl Folder {
         let reads = self.file(Path::new("a.fq"));
         let own = self.variables.iter();
         WorkflowCall {
+            name: QualifiedName::parse("pa::w").expect("a name"),
             def: &self.def,
             arguments: vec![reads, Cell::Logical(quick)],
             script: None,
@@ -125,8 +125,6 @@ impl Folder {
             ended: None,
             elapsed: None,
             programs: Vec::new(),
-            env: ByName::default(),
-            pass_env: Names::default(),
             inputs: Vec::new(),
             written: Vec::new(),
             results: vec![RecordedResult {
@@ -135,6 +133,7 @@ impl Folder {
                 hash: None,
             }],
             machine: None,
+            failure: None,
         };
         folder.complete(&record, &self.docs).expect("a record");
         let (key, programs) = (identity.key.hex(), identity.programs.hex());
@@ -169,10 +168,8 @@ fn a_run_finds_its_programs_once_and_keys_what_it_knows() {
     let names: Vec<_> = run.programs.iter().map(|p| &*p.name).collect();
     assert_eq!(names, ["sort_reads", "call"]);
     assert_eq!(run.programs[1].path, folder.path.join("bin/call"));
-    assert_eq!(
-        (&run.steps[0].programs, &run.steps[1].programs),
-        (&vec![0], &vec![1])
-    );
+    let positions = run.steps.iter().map(|s| s.programs[0].1);
+    assert_eq!(positions.collect::<Vec<_>>(), [0, 1]);
     runs(&run, 0);
     assert!(matches!(run.steps[1].plan, StepPlan::Run(None)));
     // The side that the run does not take asks for no program.
@@ -241,4 +238,31 @@ fn what_a_step_cannot_run_with_names_the_step() {
     folder.variables.remove(1);
     let e = folder.prepare(true).expect_err("a variable");
     assert!(matches!(e.fault, StepFault::Variable { unset, .. } if unset.name == "LICENSE"));
+}
+
+#[test]
+fn the_request_lists_each_program_that_the_run_can_start() {
+    let folder = Folder::new("request");
+    let asked = |quick| {
+        let request = folder.prepare(quick).expect("a plan").request();
+        let steps = request.workflows[0].steps.iter();
+        let of = |s: &RequestedStep| (s.step.to_string(), s.programs[0].path.clone());
+        steps.map(of).collect::<Vec<_>>()
+    };
+    let file = |name: &str| {
+        folder
+            .path
+            .join("bin")
+            .join(name)
+            .to_string_lossy()
+            .into_owned()
+    };
+    let sorted = ("sorted".to_string(), file("sort_reads"));
+    let both = [sorted.clone(), ("called".to_string(), file("call"))];
+    assert_eq!(asked(false), both);
+    assert_eq!(asked(true), [sorted]);
+    // A step whose results are reused stays in the request.
+    let first = runs(&folder.prepare(false).expect("a plan"), 0);
+    folder.complete("sorted", first, "sorted reads");
+    assert_eq!(asked(false), both);
 }

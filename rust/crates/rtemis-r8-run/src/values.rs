@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use rtemis_r8::access::Access;
 use rtemis_r8::file_value::{OwnedDirectory, OwnedFile};
+use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::build::with_na;
 use rtemis_r8::ir::{
     Action, Branch, FieldDef, FieldPath, FieldType, Logic, ProgramArgument, ProgramResult,
@@ -65,6 +66,8 @@ pub(crate) struct StepCall<'a> {
     pub commands: Vec<CommandCall<'a>>,
     /// The files and the directories that the arguments name, in order.
     pub inputs: Vec<InputValue>,
+    /// What each of `inputs` was read by: a parameter, a step, or a field of one.
+    pub sources: Vec<FieldPath>,
     /// Whether it holds the value of a `sensitive` field.
     pub sensitive: bool,
 }
@@ -73,15 +76,15 @@ pub(crate) struct StepCall<'a> {
 #[derive(Debug)]
 pub(crate) struct CommandCall<'a> {
     pub arguments: Vec<ArgumentValue>,
-    /// The variables that the call sets.
-    pub env: Vec<(&'a str, String)>,
+    /// The variables that the call sets, each with whether its value is sensitive.
+    pub env: Vec<(&'a str, String, bool)>,
 }
 
 /// An argument of a program.
 #[derive(Debug)]
 pub(crate) enum ArgumentValue {
-    /// A text.
-    Text(String),
+    /// A text, and whether it is sensitive.
+    Text(String, bool),
     /// The input at this position, which the program reads by its place.
     Input(usize),
 }
@@ -98,6 +101,14 @@ impl InputValue {
         match self {
             InputValue::File(x) => Input::File(x),
             InputValue::Directory(x) => Input::Directory(x),
+        }
+    }
+
+    /// The digest of the contents.
+    pub fn digest(&self) -> Digest {
+        match self {
+            InputValue::File(x) => x.contents().digest,
+            InputValue::Directory(x) => x.digest(),
         }
     }
 
@@ -295,6 +306,7 @@ impl Values {
             stdin: None,
             commands: Vec::with_capacity(step.commands.len()),
             inputs: Vec::new(),
+            sources: Vec::new(),
             sensitive: false,
         };
         if let Some(path) = &step.stdin {
@@ -314,7 +326,7 @@ impl Values {
             for (name, value) in &command.env {
                 let (text, sensitive) = self.text(value)?;
                 call.sensitive |= sensitive;
-                env.push((&**name, text));
+                env.push((&**name, text, sensitive));
             }
             call.commands.push(CommandCall { arguments, env });
         }
@@ -337,12 +349,13 @@ impl Values {
                 let first = call.inputs.len();
                 call.inputs.extend(InputValue::of(cell));
                 let places = first..call.inputs.len();
+                call.sources.resize(places.end, path.clone());
                 return Ok(places.map(ArgumentValue::Input).collect());
             }
         }
         let (text, sensitive) = self.text(x)?;
         call.sensitive |= sensitive;
-        Ok(vec![ArgumentValue::Text(text)])
+        Ok(vec![ArgumentValue::Text(text, sensitive)])
     }
 
     /// The text of a text or of a number, and whether it is sensitive.

@@ -1,4 +1,5 @@
-//! The errors of a step of a workflow that cannot run, found before the run starts anything.
+//! The errors of a step of a workflow: those found before a run starts anything, and those
+//! that end a step of the run.
 
 use std::path::Path;
 
@@ -6,18 +7,20 @@ use super::{Condition, Severity, StateKind, Suggestion};
 use crate::ir::FieldPath;
 use crate::problem::Syntax;
 use crate::rules::ComputedError;
+use crate::text::escape_controls;
+use crate::validate::ValueError;
 use crate::workflow_text::path_text;
 
-/// A step that cannot run, and why.
+/// A step without a value, and why.
 #[derive(Debug, Clone, Copy)]
-pub struct StepNotRun<'a> {
+pub struct StepError<'a> {
     /// The step's name.
     pub step: &'a str,
     /// The cause.
     pub cause: StepCause<'a>,
 }
 
-/// Why a step cannot run.
+/// Why a step has no value.
 #[derive(Debug, Clone, Copy)]
 pub enum StepCause<'a> {
     /// No folder of `PATH` holds the program: `program_missing`.
@@ -52,9 +55,51 @@ pub enum StepCause<'a> {
     ValueAbsent(&'a FieldPath),
     /// The step calls a function or asks a question: `step_unsupported`.
     Unsupported,
+    /// The run was stopped while the step ran: `step_stopped`.
+    Stopped,
+    /// A program failed: `program_failed`.
+    ProgramFailed {
+        /// The program's name.
+        program: &'a str,
+        /// How it ended.
+        end: ProgramEnd,
+        /// The last lines that it printed as its errors, without a line break at the end.
+        last: &'a str,
+        /// The file that holds all of them.
+        errors: &'a Path,
+    },
+    /// The file of a program is another than the one that the run was allowed to start:
+    /// `program_changed`.
+    ProgramChanged(&'a Path),
+    /// A file of the user that the step reads changed while its programs ran:
+    /// `input_changed`.
+    InputChanged(&'a Path),
+    /// The programs did not write a result: `result_missing`.
+    ResultMissing(&'a Path),
+    /// A result is not of its declared type: `result_type_differs`.
+    ResultType(&'a [ValueError]),
+    /// The system refuses what the step needs, at the path where it states one:
+    /// `step_system`.
+    System {
+        /// The path.
+        path: Option<&'a Path>,
+        /// The error of the system.
+        error: &'a std::io::Error,
+    },
 }
 
-impl Condition for StepNotRun<'_> {
+/// How a program that failed ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProgramEnd {
+    /// By itself, with this exit code.
+    Code(i32),
+    /// By this signal.
+    Signal(i32),
+    /// By itself, but it left a process, which was stopped.
+    LeftProcesses,
+}
+
+impl Condition for StepError<'_> {
     fn code(&self) -> String {
         match self.cause {
             StepCause::ProgramMissing { .. } => "program_missing",
@@ -65,15 +110,24 @@ impl Condition for StepNotRun<'_> {
             | StepCause::ConditionWithoutValue(_) => "step_condition_undecided",
             StepCause::ValueAbsent(_) => "step_value_absent",
             StepCause::Unsupported => "step_unsupported",
+            StepCause::Stopped => "step_stopped",
+            StepCause::ProgramFailed { .. } => "program_failed",
+            StepCause::ProgramChanged(_) => "program_changed",
+            StepCause::InputChanged(_) => "input_changed",
+            StepCause::ResultMissing(_) => "result_missing",
+            StepCause::ResultType(_) => "result_type_differs",
+            StepCause::System { .. } => "step_system",
         }
         .into()
     }
 
     fn kind(&self) -> StateKind {
         match self.cause {
-            StepCause::ProgramMissing { .. } | StepCause::ProgramNotExecutable { .. } => {
-                StateKind::File
-            }
+            StepCause::ProgramMissing { .. }
+            | StepCause::ProgramNotExecutable { .. }
+            | StepCause::ProgramChanged(_)
+            | StepCause::InputChanged(_)
+            | StepCause::ResultMissing(_) => StateKind::File,
             _ => StateKind::Operation,
         }
     }
@@ -111,21 +165,57 @@ impl Condition for StepNotRun<'_> {
             StepCause::Unsupported => format!(
                 "The {step} cannot run: a step can start command line programs, and not call a function or ask a question."
             ),
+            StepCause::Stopped => format!("The {step} was stopped before it completed."),
+            StepCause::ProgramFailed { program, end, .. } => {
+                let end = match end {
+                    ProgramEnd::Code(code) => format!("failed with exit code {code}"),
+                    ProgramEnd::Signal(signal) => format!("was ended by signal {signal}"),
+                    ProgramEnd::LeftProcesses => {
+                        "ended, but a process that it had started did not, and r8 stopped it".into()
+                    }
+                };
+                format!("The program `{program}` of the {step} {end}.")
+            }
+            StepCause::ProgramChanged(path) => format!(
+                "The {step} did not start: the program `{}` changed after the run had begun.",
+                path.display()
+            ),
+            StepCause::InputChanged(path) => format!(
+                "The input `{}` changed while the {step} read it.",
+                path.display()
+            ),
+            StepCause::ResultMissing(path) => format!(
+                "The programs of the {step} ended without writing `{}`.",
+                name_of(path)
+            ),
+            StepCause::ResultType(_) => {
+                format!("A result of the {step} does not have its declared type.")
+            }
+            StepCause::System { path, error } => match path {
+                Some(path) => format!("The {step} failed at `{}`: {error}.", path.display()),
+                None => format!("The {step} failed: {error}."),
+            },
         }
     }
 
     fn detail(&self, s: &dyn Syntax) -> Option<String> {
-        let StepCause::ConditionWithoutValue(error) = self.cause else {
-            return None;
-        };
-        let line = |x: String| format!("  {x}");
-        Some(match error {
-            ComputedError::Compile(faults) => {
-                let lines: Vec<String> = faults.iter().map(|f| line(f.message(s))).collect();
-                lines.join("\n")
+        let line = |x: &str| format!("  {x}");
+        let lines: Vec<String> = match self.cause {
+            StepCause::ConditionWithoutValue(ComputedError::Compile(faults)) => {
+                faults.iter().map(|f| line(&f.message(s))).collect()
             }
-            ComputedError::Eval(e) => line(e.sentence(s)),
-        })
+            StepCause::ConditionWithoutValue(ComputedError::Eval(e)) => {
+                vec![line(&e.sentence(s))]
+            }
+            StepCause::ProgramFailed { last, .. } => {
+                last.lines().map(|x| line(&escape_controls(x))).collect()
+            }
+            StepCause::ResultType(problems) => (problems.iter())
+                .map(|p| line(&p.sentence(s).unwrap_or_else(|| p.message.clone())))
+                .collect(),
+            _ => Vec::new(),
+        };
+        (!lines.is_empty()).then(|| lines.join("\n"))
     }
 
     fn suggestions(&self, _: &dyn Syntax) -> Vec<Suggestion> {
@@ -154,10 +244,37 @@ impl Condition for StepNotRun<'_> {
                 "give `{0}` a value in every run, or start the step only where `{0}` has one",
                 path.first()
             ),
-            StepCause::ConditionWithoutValue(_) | StepCause::Unsupported => return Vec::new(),
+            StepCause::ProgramFailed {
+                program,
+                end: ProgramEnd::LeftProcesses,
+                ..
+            } => format!("call `{program}` so that it waits for each process that it starts"),
+            StepCause::ProgramFailed { errors, .. } => format!(
+                "read `{}`, which holds what the program printed as its errors",
+                errors.display()
+            ),
+            StepCause::ProgramChanged(_) => "run the workflow again to use the new program".into(),
+            StepCause::InputChanged(_) => {
+                "check the file, since a program of the step can have written into it".into()
+            }
+            StepCause::ResultMissing(path) => format!(
+                "compare `{}` with the name of the file that the program writes",
+                name_of(path)
+            ),
+            StepCause::ConditionWithoutValue(_)
+            | StepCause::Unsupported
+            | StepCause::Stopped
+            | StepCause::ResultType(_)
+            | StepCause::System { .. } => return Vec::new(),
         };
         vec![Suggestion::words(words)]
     }
+}
+
+/// The name of the file `path`.
+fn name_of(path: &Path) -> String {
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    name.to_string_lossy().into_owned()
 }
 
 #[cfg(test)]
@@ -170,7 +287,7 @@ mod tests {
     use crate::rules::{NoLookup, check_computed};
 
     fn text(cause: StepCause<'_>) -> String {
-        let step = StepNotRun {
+        let step = StepError {
             step: "sorted",
             cause,
         };
@@ -190,6 +307,17 @@ mod tests {
         let compile = ComputedError::Compile(faults);
         let program = "samtols";
         let missing = |nearest| StepCause::ProgramMissing { program, nearest };
+        let failed = |end, last| StepCause::ProgramFailed {
+            program: "samtools",
+            end,
+            last,
+            errors: Path::new("/runs/r/01-sorted/errors-1.txt"),
+        };
+        let types = [ValueError {
+            code: "file_format_differs",
+            message: "`s.bam` must be a BAM file, not a SAM file".into(),
+            ..Default::default()
+        }];
         let causes = [
             missing(Some("samtools")),
             missing(None),
@@ -206,6 +334,22 @@ mod tests {
             StepCause::ConditionWithoutValue(&compile),
             StepCause::ValueAbsent(&reads),
             StepCause::Unsupported,
+            StepCause::Stopped,
+            failed(ProgramEnd::Code(1), "[sort] no such file\n[sort] ended"),
+            failed(ProgramEnd::Signal(9), ""),
+            failed(ProgramEnd::LeftProcesses, ""),
+            StepCause::ProgramChanged(bam),
+            StepCause::InputChanged(Path::new("/data/reads.fq")),
+            StepCause::ResultMissing(Path::new("/runs/r/01-sorted/work/s.bam")),
+            StepCause::ResultType(&types),
+            StepCause::System {
+                path: Some(Path::new("/runs/r")),
+                error: &std::io::ErrorKind::StorageFull.into(),
+            },
+            StepCause::System {
+                path: None,
+                error: &std::io::ErrorKind::OutOfMemory.into(),
+            },
         ];
         assert_eq!(causes.map(text).join("\n"), EXPECTED);
     }
@@ -227,5 +371,24 @@ The condition of the step `sorted` could not be evaluated. [step_condition_undec
   `reeds` is not a field in scope
 The step `sorted` reads `trimmed.r1`, which has no value in this run. [step_value_absent]
   Suggestion: give `trimmed` a value in every run, or start the step only where `trimmed` has one
-The step `sorted` cannot run: a step can start command line programs, and not call a function or ask a question. [step_unsupported]"#;
+The step `sorted` cannot run: a step can start command line programs, and not call a function or ask a question. [step_unsupported]
+The step `sorted` was stopped before it completed. [step_stopped]
+The program `samtools` of the step `sorted` failed with exit code 1. [program_failed]
+  [sort] no such file
+  [sort] ended
+  Suggestion: read `/runs/r/01-sorted/errors-1.txt`, which holds what the program printed as its errors
+The program `samtools` of the step `sorted` was ended by signal 9. [program_failed]
+  Suggestion: read `/runs/r/01-sorted/errors-1.txt`, which holds what the program printed as its errors
+The program `samtools` of the step `sorted` ended, but a process that it had started did not, and r8 stopped it. [program_failed]
+  Suggestion: call `samtools` so that it waits for each process that it starts
+The step `sorted` did not start: the program `/opt/samtools` changed after the run had begun. [program_changed]
+  Suggestion: run the workflow again to use the new program
+The input `/data/reads.fq` changed while the step `sorted` read it. [input_changed]
+  Suggestion: check the file, since a program of the step can have written into it
+The programs of the step `sorted` ended without writing `s.bam`. [result_missing]
+  Suggestion: compare `s.bam` with the name of the file that the program writes
+A result of the step `sorted` does not have its declared type. [result_type_differs]
+  `s.bam` must be a BAM file, not a SAM file
+The step `sorted` failed at `/runs/r`: no storage space. [step_system]
+The step `sorted` failed: out of memory. [step_system]"#;
 }
