@@ -9,7 +9,7 @@ use crate::diagnostic::progress::Progress;
 use crate::file_format::{can_hold, is_read_from_contents, name_has_format, named_format};
 use crate::identity::Digest;
 use crate::ir::FieldType;
-use crate::ir::files::{FileFault, SECONDARY_FILES, list_faults};
+use crate::ir::files::{FileFault, SECONDARY_FILES, list_faults, secondary_name};
 use crate::problem::Problem;
 use crate::rules::Shown;
 
@@ -240,20 +240,6 @@ pub(crate) fn not_a_file(ty: &FieldType, path: Option<&str>, found: Shown) -> Fo
     Form::type_mismatch(Problem::File(Box::new(expected)), Some(found))
 }
 
-/// `(name, ending) -> name`: the name of the secondary file `ending` of the file `name`:
-/// `s1.bam.bai` for `.bai` beside `s1.bam`, and `genome.dict` for `^.dict` beside
-/// `genome.fa`. Each `^` removes the last ending of the name, and a name without one
-/// stays whole.
-pub fn secondary_name(name: &str, ending: &str) -> String {
-    let added = ending.trim_start_matches('^');
-    let mut stem = name;
-    for _ in 0..ending.len() - added.len() {
-        // The point that begins the name of a hidden file starts no ending.
-        stem = (stem.rfind('.').filter(|&at| at > 0)).map_or(stem, |at| &stem[..at]);
-    }
-    format!("{stem}{added}")
-}
-
 /// What a value of a type of a file must be.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FileProblem {
@@ -384,19 +370,6 @@ mod tests {
     fn ty(format: Option<&str>, beside: &[&str]) -> FieldType {
         let beside: Vec<String> = beside.iter().map(|e| e.to_string()).collect();
         crate::ir::build::file(format, beside).unwrap()
-    }
-
-    #[test]
-    fn a_secondary_file_has_the_name_of_its_ending() {
-        for (name, ending, beside) in [
-            ("s1.bam", ".bai", "s1.bam.bai"),
-            ("genome.fa", "^.dict", "genome.dict"),
-            ("genome.fa.gz", "^^.dict", "genome.dict"),
-            ("genome", "^.dict", "genome.dict"),
-            (".genome", "^.dict", ".genome.dict"),
-        ] {
-            assert_eq!(secondary_name(name, ending), beside);
-        }
     }
 
     #[test]

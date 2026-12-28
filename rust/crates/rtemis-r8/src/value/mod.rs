@@ -31,7 +31,8 @@ mod stored;
 mod value_type;
 mod whole;
 
-pub use crate::file_value::{FileContents, FileProblem, OwnedFile, secondary_name};
+pub use crate::file_value::{FileContents, FileProblem, OwnedFile};
+pub use crate::ir::files::secondary_name;
 pub use alike::{equal_cells, hash_cells, hash_column};
 pub use cell::{Cell, Instant};
 pub use document::JsonContent;

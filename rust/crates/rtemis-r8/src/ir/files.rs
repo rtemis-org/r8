@@ -188,7 +188,7 @@ pub(crate) fn format_of_name(name: &str) -> Option<String> {
 /// file `name`: `s1.bam.bai` for `.bai` beside `s1.bam`, and `genome.dict` for
 /// `^.dict` beside `genome.fa`. Each `^` removes the last ending of the name,
 /// and a name without one stays whole.
-pub(crate) fn secondary_name(name: &str, ending: &str) -> String {
+pub fn secondary_name(name: &str, ending: &str) -> String {
     let added = ending.trim_start_matches('^');
     let mut stem = name;
     for _ in 0..ending.len() - added.len() {
