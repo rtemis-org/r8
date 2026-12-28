@@ -237,8 +237,10 @@ pub enum Found {
     Question,
     /// `program()`.
     Program,
-    /// `output_file()`, which names a result of a program.
+    /// `output_file()`, which names a file that a program writes.
     OutputFile,
+    /// `output_directory()`, which names a directory that a program writes.
+    OutputDirectory,
     /// The function of the host that gives a line to the system shell, such as
     /// `system()`, where the host has `program()`.
     System,
@@ -474,6 +476,7 @@ fn target<'a>(found: &Found, lookup: &'a dyn TypeLookup) -> Result<Target<'a>, N
         }
         Found::Program => Err(NoStep::Program),
         Found::OutputFile => Err(NoStep::OutputFile),
+        Found::OutputDirectory => Err(NoStep::OutputDirectory),
         Found::System => Err(NoStep::System),
         Found::Workflow(_) => Err(NoStep::Workflow),
         Found::Plain(params) => Err(NoStep::Plain(params.clone())),

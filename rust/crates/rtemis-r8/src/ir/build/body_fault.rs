@@ -83,6 +83,8 @@ pub(crate) enum NoStep {
     Program,
     /// `output_file()`.
     OutputFile,
+    /// `output_directory()`.
+    OutputDirectory,
     /// `system()`.
     System,
     /// A table type.
@@ -674,8 +676,12 @@ impl NoStep {
                 "write a step for each file, or give the program the whole list of files"
                     .to_string(),
             ),
-            NoStep::OutputFile => (
-                "which names a file that a program writes",
+            NoStep::OutputFile | NoStep::OutputDirectory => (
+                if *self == NoStep::OutputFile {
+                    "which names a file that a program writes"
+                } else {
+                    "which names a directory that a program writes"
+                },
                 format!("give it to a program, as `{}`", s.call(&example_program())),
             ),
             NoStep::System => (
@@ -883,7 +889,10 @@ impl BodyFault {
                 let requirement = if *mapped {
                     let map = called("R8::map", s);
                     format!("{} of {map} in {at} must be a typed function", s.name("f"))
-                } else if matches!(why, NoStep::OutputFile | NoStep::System) {
+                } else if matches!(
+                    why,
+                    NoStep::OutputFile | NoStep::OutputDirectory | NoStep::System
+                ) {
                     format!("{at} must call a typed function or a program")
                 } else {
                     format!("{at} must call a typed function, a generic, or a constructor")

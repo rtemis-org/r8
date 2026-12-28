@@ -13,7 +13,8 @@ use super::logic::FieldPath;
 use super::types::FieldType;
 use crate::diagnostic::call::{CallExpr, call, source, variable};
 use crate::diagnostic::messages::{named_argument, string_literal};
-use crate::name::Name;
+use crate::ir::decl_error::name_sentence;
+use crate::name::{Name, NameError};
 use crate::problem::Syntax;
 
 /// `program()`, and the programs that `|>` joins to it.
@@ -333,11 +334,23 @@ pub(crate) enum ProgramFault {
     Unordered(&'static str),
     /// A value among the arguments that is no argument.
     Argument(NoArgument),
-    /// A `result` that is no call of `output_file()`, with the code of the
-    /// constant that stands in its place.
-    Result(Option<String>),
-    /// A `result` of a program whose output the next one reads.
-    EarlierResult,
+    /// A value for `param`, `result`, `stdout`, or one of several results, that
+    /// is no call of `output_file()`, with the code of the constant that
+    /// stands in its place.
+    Result {
+        param: String,
+        given: Option<String>,
+    },
+    /// One of several results without a name, by its code.
+    Unlabeled(String),
+    /// One of several results by a name that is none.
+    Label(NameError),
+    /// A `result` or `stdout` of a program whose output the next one reads.
+    EarlierResult(String),
+    /// Neither `result` nor `stdout`.
+    NoOutput,
+    /// Both `result` and `stdout`.
+    TwoOutputs,
     /// A value for the parameter `param` of `function` that is no text.
     NoText { function: String, param: String },
 }
@@ -351,8 +364,8 @@ pub(crate) enum NoArgument {
     Several,
     /// An item of this name.
     Named(String),
-    /// A call of `output_file()`.
-    Output,
+    /// A call of `output_file()` or `output_directory()`.
+    Output { is_directory: bool },
     /// A logical, which each program writes in its own way.
     Logical(bool),
     /// The host's null or a missing value.
@@ -394,11 +407,16 @@ impl NoArgument {
                 );
                 return (format!("an item with the name {}", s.name(name)), fix);
             }
-            NoArgument::Output => {
-                let file = s.call(&call("R8::output_file", &[]));
+            NoArgument::Output { is_directory } => {
+                let (function, what, example) = if *is_directory {
+                    ("R8::output_directory", "directory", "index")
+                } else {
+                    ("R8::output_file", "file", "sorted.bam")
+                };
+                let file = s.call(&call(function, &[]));
                 let fix = format!(
-                    "write the name of the file as a text here, such as {}, and give `{file}` as {}",
-                    text("sorted.bam"),
+                    "write the name of the {what} as a text here, such as {}, and give `{file}` as {}",
+                    text(example),
                     s.name("result")
                 );
                 return (format!("a call of `{file}`"), fix);
@@ -489,20 +507,40 @@ impl ProgramFault {
                     "each argument of a program in {at} must be one text, one number, one file, or one directory, not {found}; {fix}"
                 )
             }
-            F::Result(given) => {
+            F::Result { param, given } => {
                 let code = given.as_deref().unwrap_or("\"sorted.bam\"");
                 let file = call("R8::output_file", &[("", source(code))]);
                 let not = given.as_ref().map(|g| format!(", not {g}"));
                 format!(
-                    "the result of {at} must be named by {}{}; write `{}`",
+                    "{} in {at} must be a call of {}{}; write `{}`",
+                    s.name(param),
                     word("R8::output_file"),
                     not.unwrap_or_default(),
-                    named_argument(s, "result", &file)
+                    named_argument(s, param, &file)
                 )
             }
-            F::EarlierResult => format!(
+            F::Unlabeled(code) => format!(
+                "each of several results of {at} must have a name, by which a later step reads it, not `{code}` without one; write `{}`, with the name that you choose",
+                named_argument(s, "index", &source(code))
+            ),
+            F::Label(error) => format!("in {at}, {}", name_sentence(error, "name of a result")),
+            F::NoOutput => {
+                let file =
+                    |name: &str| call("R8::output_file", &[("", CallExpr::Text(name.to_string()))]);
+                format!(
+                    "{at} must name the file that its program gives; write `{}` for a file that the program writes itself, or `{}` for what the program prints",
+                    named_argument(s, "result", &file("sorted.bam")),
+                    named_argument(s, "stdout", &file("aligned.sam"))
+                )
+            }
+            F::TwoOutputs => format!(
+                "{at} must have {} or {}, not both; keep {0} for a file that the program writes itself, or {1} for what the program prints",
+                s.name("result"),
+                s.name("stdout")
+            ),
+            F::EarlierResult(param) => format!(
                 "in {at}, only the last program must have a {}; remove it from the program before, whose output the next program reads",
-                s.name("result")
+                s.name(param)
             ),
             F::NoText { function, param } => format!(
                 "{} of {} in {at} must be a constant text; write the text itself",

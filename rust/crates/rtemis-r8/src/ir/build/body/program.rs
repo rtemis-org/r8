@@ -7,13 +7,22 @@ use super::{
 };
 use crate::ir::FieldPath;
 use crate::ir::program::{NoArgument, ProgramFault};
+use crate::name::Name;
 
 /// A step of programs, with the constants of the host.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ReadProgram<'a, C> {
     pub stdin: Option<FieldPath>,
     pub commands: Vec<ReadCommand<'a, C>>,
-    pub result: ReadOutput<'a, C>,
+    pub result: ReadResult<'a, C>,
+}
+
+/// What the last program gives.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum ReadResult<'a, C> {
+    Written(ReadOutput<'a, C>),
+    Printed(ReadOutput<'a, C>),
+    Several(Vec<(Name, ReadOutput<'a, C>)>),
 }
 
 /// A call of `program()`.
@@ -24,16 +33,18 @@ pub(crate) struct ReadCommand<'a, C> {
     pub args: Vec<ReadArgument<'a, C>>,
 }
 
-/// A call of `output_file()`.
+/// A call of `output_file()` or `output_directory()`.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ReadOutput<'a, C> {
+    pub is_directory: bool,
     pub name: &'a C,
     pub format: Option<&'a C>,
-    /// The endings, each a constant.
-    pub secondary_files: Vec<ReadArgument<'a, C>>,
+    /// The endings of the secondary files, or the paths that the directory must
+    /// contain, each a constant.
+    pub items: Vec<ReadArgument<'a, C>>,
 }
 
-/// A parameter of `program()` or `output_file()`.
+/// A parameter of `program()`, `output_file()`, or `output_directory()`.
 fn takes(name: &'static str, required: bool) -> Takes<'static> {
     Takes {
         name,
@@ -43,15 +54,15 @@ fn takes(name: &'static str, required: bool) -> Takes<'static> {
     }
 }
 
-/// `program()`, whose last call in a pipe gives the step's `result`.
-fn program_target(last: bool) -> Target<'static> {
+fn program_target() -> Target<'static> {
     Target {
         callee: None,
         function: "R8::program".to_string(),
         params: vec![
             takes("name", true),
             takes("args", false),
-            takes("result", last),
+            takes("result", false),
+            takes("stdout", false),
             takes("stdin", false),
         ],
         positional: 2,
@@ -59,15 +70,19 @@ fn program_target(last: bool) -> Target<'static> {
     }
 }
 
-fn output_target() -> Target<'static> {
+fn output_target(is_directory: bool) -> Target<'static> {
+    let (function, optional): (_, &[_]) = if is_directory {
+        ("R8::output_directory", &["must_contain"])
+    } else {
+        ("R8::output_file", &["format", "secondary_files"])
+    };
+    let optional = optional.iter().map(|p| takes(p, false));
     Target {
         callee: None,
-        function: "R8::output_file".to_string(),
-        params: vec![
-            takes("name", true),
-            takes("format", false),
-            takes("secondary_files", false),
-        ],
+        function: function.to_string(),
+        params: std::iter::once(takes("name", true))
+            .chain(optional)
+            .collect(),
         positional: 1,
         dots: false,
     }
@@ -93,10 +108,23 @@ fn program_call<C>(form: &Form<C>) -> Option<&[GivenArgument<C>]> {
     }
 }
 
+/// Whether `form` is a call of `output_directory()`, with its arguments, or of
+/// `output_file()`; `None` for another form.
+fn output_call<C>(form: &Form<C>) -> Option<(bool, &[GivenArgument<C>])> {
+    match form {
+        Form::Call {
+            found: found @ (Found::OutputFile | Found::OutputDirectory),
+            args,
+            ..
+        } => Some((*found == Found::OutputDirectory, args)),
+        _ => None,
+    }
+}
+
 impl<'a, C> Reader<'a, C> {
     /// The first phase of a call of `program()`: `stdin` holds a name or
-    /// another call of `program()`, `result` a call of `output_file()`, and an
-    /// argument of the program one value.
+    /// another call of `program()`, `result` and `stdout` name what the step
+    /// gives, and an argument of the program is one value.
     pub(super) fn program_form(&mut self, i: usize, args: &[GivenArgument<C>], path: &str) {
         for (j, a) in args.iter().enumerate() {
             let at = format!("{path}/args/{j}/value");
@@ -107,17 +135,12 @@ impl<'a, C> Reader<'a, C> {
                     (None, form) if path_of(form).is_some() => {}
                     (None, form) => self.form(i, Site::Argument, form, &at),
                 },
-                (Some("result"), form) => match form {
-                    Form::Call {
-                        found: Found::OutputFile,
-                        args,
-                        ..
-                    } => self.arguments_form(i, args, &at),
-                    form => {
-                        let text = matches!(form, Form::Constant(_)).then(|| a.text.clone());
-                        self.program_fault(i, &at, ProgramFault::Result(text));
+                (Some("result"), Form::List(items, _)) => {
+                    for (k, item) in items.iter().enumerate() {
+                        self.output_form(i, "result", item, &format!("{at}/args/{k}/value"));
                     }
-                },
+                }
+                (Some(param @ ("result" | "stdout")), _) => self.output_form(i, param, a, &at),
                 _ => {
                     let list = matches!(a.form, Form::List(..));
                     for (k, item) in items_of(a).iter().enumerate() {
@@ -135,16 +158,26 @@ impl<'a, C> Reader<'a, C> {
         }
     }
 
+    fn output_form(&mut self, i: usize, param: &str, a: &GivenArgument<C>, at: &str) {
+        if let Some((_, args)) = output_call(&a.form) {
+            return self.arguments_form(i, args, at);
+        }
+        let why = ProgramFault::Result {
+            param: a.name.as_deref().unwrap_or(param).to_string(),
+            given: matches!(a.form, Form::Constant(_)).then(|| a.text.clone()),
+        };
+        self.program_fault(i, at, why);
+    }
+
     fn program_argument_form(&mut self, i: usize, name: Option<&String>, form: &Form<C>, at: &str) {
         let why = match form {
             _ if name.is_some() => NoArgument::Named(name.cloned().unwrap_or_default()),
             Form::Constant(_) => return,
             form if path_of(form).is_some() => return,
             Form::List(..) => NoArgument::Several,
-            Form::Call {
-                found: Found::OutputFile,
-                ..
-            } => NoArgument::Output,
+            form if output_call(form).is_some() => NoArgument::Output {
+                is_directory: output_call(form).is_some_and(|(d, _)| d),
+            },
             Form::Call {
                 found: Found::Plain(_),
                 ..
@@ -180,9 +213,10 @@ impl<'a, C> Reader<'a, C> {
         let (mut commands, mut stdin, mut result) = (Vec::new(), None, None);
         for (k, args) in calls.iter().copied().enumerate() {
             let last = k + 1 == calls.len();
-            let t = program_target(last);
+            let t = program_target();
             let at = format!("{path}/commands/{k}");
-            let (mut name, mut given) = (None, Vec::new());
+            let of_command = self.faults.0.len();
+            let (mut name, mut given, mut outputs) = (None, Vec::new(), Vec::new());
             for (param, j) in matched(&t, &self.at(i), args, &at, None, &mut self.faults) {
                 let a = &args[j];
                 match &*param {
@@ -207,14 +241,20 @@ impl<'a, C> Reader<'a, C> {
                         }
                     },
                     _ if !last => {
-                        self.program_fault(i, &at, ProgramFault::EarlierResult);
+                        self.program_fault(i, &at, ProgramFault::EarlierResult(param));
                     }
-                    _ => {
-                        if let Form::Call { args, .. } = &a.form {
-                            result = self.output(i, args, &format!("{path}/result"));
-                        }
-                    }
+                    _ => outputs.push((param, &a.form)),
                 }
+            }
+            match outputs[..] {
+                [(ref param, form)] => {
+                    result = self.result(i, param == "stdout", form, &format!("{path}/result"));
+                }
+                [] if last && self.faults.0.len() == of_command => {
+                    self.program_fault(i, &at, ProgramFault::NoOutput);
+                }
+                [] => {}
+                _ => self.program_fault(i, &at, ProgramFault::TwoOutputs),
             }
             commands.extend(name.map(|name| ReadCommand { name, args: given }));
         }
@@ -244,14 +284,49 @@ impl<'a, C> Reader<'a, C> {
         out
     }
 
-    fn output(
+    /// The value `form` of `result`, or of `stdout` where `printed` holds.
+    fn result(
         &mut self,
         i: usize,
-        args: &'a [GivenArgument<C>],
+        printed: bool,
+        form: &'a Form<C>,
         path: &str,
-    ) -> Option<ReadOutput<'a, C>> {
-        let t = output_target();
-        let (mut name, mut format, mut secondary_files) = (None, None, Vec::new());
+    ) -> Option<ReadResult<'a, C>> {
+        let Form::List(items, _) = form else {
+            let output = self.output(i, form, path)?;
+            return Some(if printed {
+                ReadResult::Printed(output)
+            } else {
+                ReadResult::Written(output)
+            });
+        };
+        let mut out = Vec::with_capacity(items.len());
+        for (k, item) in items.iter().enumerate() {
+            let path = format!("{path}/outputs/{k}");
+            let label = match item.name.as_deref().map(Name::new) {
+                Some(Ok(label)) => Some(label),
+                Some(Err(error)) => {
+                    let why = ProgramFault::Label(error);
+                    self.program_fault(i, &format!("{path}/label"), why);
+                    None
+                }
+                None => {
+                    let why = ProgramFault::Unlabeled(item.text.clone());
+                    self.program_fault(i, &format!("{path}/label"), why);
+                    None
+                }
+            };
+            let output = self.output(i, &item.form, &path);
+            out.extend(label.zip(output));
+        }
+        Some(ReadResult::Several(out))
+    }
+
+    fn output(&mut self, i: usize, form: &'a Form<C>, path: &str) -> Option<ReadOutput<'a, C>> {
+        // The first phase refuses another form.
+        let (is_directory, args) = output_call(form)?;
+        let t = output_target(is_directory);
+        let (mut name, mut format, mut listed) = (None, None, Vec::new());
         for (param, j) in matched(&t, &self.at(i), args, path, None, &mut self.faults) {
             let a = &args[j];
             match &*param {
@@ -259,14 +334,15 @@ impl<'a, C> Reader<'a, C> {
                 "format" => format = self.constant_of(i, &t, &param, &a.form, path),
                 _ => {
                     let items = self.items(i, &param, items_of(a), path);
-                    secondary_files = items?.into_iter().map(|(_, a)| a).collect();
+                    listed = items?.into_iter().map(|(_, a)| a).collect();
                 }
             }
         }
         Some(ReadOutput {
+            is_directory,
             name: name?,
             format,
-            secondary_files,
+            items: listed,
         })
     }
 

@@ -61,12 +61,15 @@ fn read(form: F) -> (Option<String>, Vec<Read>, i32) {
         a => panic!("{a:?}"),
     };
     let commands = p.commands.iter();
+    let ReadResult::Written(output) = &p.result else {
+        panic!("a file");
+    };
     (
         p.stdin.as_ref().map(|p| p.first().to_string()),
         commands
             .map(|c| (*c.name, c.args.iter().map(text).collect()))
             .collect(),
-        *p.result.name,
+        *output.name,
     )
 }
 
@@ -126,6 +129,8 @@ fn an_argument_is_one_value() {
             "{must}a call of `output_file()`; write the name of the file as a text here, such as \"sorted.bam\", and give `output_file()` as `result`"
         )
     );
+    let index = with("output_directory", Found::OutputDirectory, vec![]);
+    assert!(with_item("", index).contains("the directory as a text here, such as \"index\""));
     assert_eq!(
         with_item("", list(vec![])),
         format!("{must}several together; write each one as an item of the list")
@@ -139,28 +144,78 @@ fn an_argument_is_one_value() {
 
 #[test]
 fn a_step_has_the_result_of_its_last_program() {
-    let text = fault(
-        sort(vec![("result", Form::Constant(9), "\"a.bam\"")]),
-        "/args/2/value",
+    let of =
+        |param: &'static str, form| fault(sort(vec![(param, form, "\"a.bam\"")]), "/args/2/value");
+    let must = "must be a call of `output_file()`, not \"a.bam\"; write";
+    for param in ["result", "stdout"] {
+        assert_eq!(
+            of(param, Form::Constant(9)),
+            format!("`{param}` in step `x` {must} `{param} = output_file(\"a.bam\")`")
+        );
+    }
+    assert_eq!(
+        of("result", name("file")),
+        "`result` in step `x` must be a call of `output_file()`; write `result = output_file(\"sorted.bam\")`"
     );
     assert_eq!(
-        text,
-        "the result of step `x` must be named by `output_file()`, not \"a.bam\"; write `result = output_file(\"a.bam\")`"
+        fault(sort(vec![]), "/commands/0"),
+        "step `x` must name the file that its program gives; write `result = output_file(\"sorted.bam\")` for a file that the program writes itself, or `stdout = output_file(\"aligned.sam\")` for what the program prints"
     );
-    let none = one(
-        &step(sort(vec![])),
+    let printed = || ("stdout", bam(), "output_file(9)");
+    assert_eq!(
+        fault(sort(vec![result(), printed()]), "/commands/0"),
+        "step `x` must have `result` or `stdout`, not both; keep `result` for a file that the program writes itself, or `stdout` for what the program prints"
+    );
+    for (param, given) in [("result", result()), ("stdout", printed())] {
+        let second = sort(vec![("stdin", sort(vec![given]), "program()"), result()]);
+        assert_eq!(
+            fault(second, "/commands/0"),
+            format!(
+                "in step `x`, only the last program must have a `{param}`; remove it from the program before, whose output the next program reads"
+            )
+        );
+    }
+    // Another refusal of the call stands alone.
+    let other = sort(vec![("output", Form::Constant(9), "9")]);
+    one(
+        &step(other),
         "workflow_argument",
-        "/steps/0/value/commands/0",
+        "/steps/0/value/commands/0/args/2",
     );
-    assert!(
-        none.starts_with("step `x` must give `result` to `program()`"),
-        "{none}"
-    );
-    let first = sort(vec![result()]);
-    let second = sort(vec![("stdin", first, "program()"), result()]);
+}
+
+/// The results of `sort()` with the list `items` as its `result`.
+fn several(items: Vec<(&str, F, &str)>) -> F {
+    sort(vec![("result", list(items), "[]")])
+}
+
+#[test]
+fn several_results_have_names() {
+    let body = Body::new(step(several(vec![("r1", bam(), ""), ("r2", bam(), "")])));
+    let params = ["file".into()];
+    let steps = read_body(&body, &params, &NoLookup).unwrap();
+    let ReadValue::Always(ReadAction::Program(p)) = &steps[0].value else {
+        panic!("a program");
+    };
+    let ReadResult::Several(outputs) = &p.result else {
+        panic!("several results");
+    };
+    let labels: Vec<_> = outputs.iter().map(|(l, _)| l.as_str()).collect();
+    assert_eq!(labels, ["r1", "r2"]);
+
+    let label = "/result/outputs/0/label";
     assert_eq!(
-        fault(second, "/commands/0"),
-        "in step `x`, only the last program must have a `result`; remove it from the program before, whose output the next program reads"
+        fault(several(vec![("", bam(), "output_file(9)")]), label),
+        "each of several results of step `x` must have a name, by which a later step reads it, not `output_file(9)` without one; write `index = output_file(9)`, with the name that you choose"
+    );
+    assert_eq!(
+        fault(several(vec![("r 1", bam(), "")]), label),
+        "in step `x`, the name of a result `r 1` must be a letter followed by letters, digits, or underscores"
+    );
+    let constant = several(vec![("r1", Form::Constant(9), "\"a.bam\"")]);
+    assert_eq!(
+        fault(constant, "/args/2/value/args/0/value"),
+        "`r1` in step `x` must be a call of `output_file()`, not \"a.bam\"; write `r1 = output_file(\"a.bam\")`"
     );
 }
 

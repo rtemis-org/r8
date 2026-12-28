@@ -1,12 +1,12 @@
 //! The step of programs with its constants: the text of each argument, and the
 //! type of the result.
 
-use super::super::body::program::{ReadOutput, ReadProgram};
+use super::super::body::program::{ReadOutput, ReadProgram, ReadResult};
 use super::{ConstantSpec, Constants, For, constant_type};
 use crate::access::Access;
 use crate::ir::build::body::ReadArgument;
 use crate::ir::build::body_fault::{BodyFault as Fault, Place};
-use crate::ir::build::{character, file};
+use crate::ir::build::{character, directory, file};
 use crate::ir::check::DeclError;
 use crate::ir::files::format_of_name;
 use crate::ir::program::{NoArgument, ProgramFault};
@@ -46,11 +46,22 @@ impl Constants<'_> {
                 pass_env: Vec::new(),
             }));
         }
-        let result = self.output(at, read.result, &format!("{path}/result"));
+        let path = format!("{path}/result");
+        let result = match read.result {
+            ReadResult::Written(o) => self.output(at, o, &path).map(ProgramResult::Written),
+            ReadResult::Printed(o) => self.output(at, o, &path).map(ProgramResult::Printed),
+            ReadResult::Several(outputs) => {
+                let read = outputs.into_iter().enumerate();
+                let read = read.filter_map(|(k, (label, o))| {
+                    Some((label, self.output(at, o, &format!("{path}/outputs/{k}"))?))
+                });
+                Some(ProgramResult::Several(read.collect()))
+            }
+        };
         (self.faults.len() == before).then_some(ProgramStep {
             stdin: read.stdin,
             commands,
-            result: ProgramResult::Written(result?),
+            result: result?,
         })
     }
 
@@ -60,27 +71,30 @@ impl Constants<'_> {
         read: ReadOutput<'_, ConstantSpec<V>>,
         path: &str,
     ) -> Option<Output> {
-        const FUNCTION: &str = "R8::output_file";
-        let name = self.text(at, FUNCTION, "name", read.name, path);
+        let (function, param) = if read.is_directory {
+            ("R8::output_directory", "must_contain")
+        } else {
+            ("R8::output_file", "secondary_files")
+        };
+        let name = self.text(at, function, "name", read.name, path);
         let stated = match read.format {
-            Some(c) => Some(self.text(at, FUNCTION, "format", c, path)?),
+            Some(c) => Some(self.text(at, function, "format", c, path)?),
             None => None,
         };
-        let mut endings = Vec::with_capacity(read.secondary_files.len());
-        for a in &read.secondary_files {
+        let mut items = Vec::with_capacity(read.items.len());
+        for a in &read.items {
             if let ReadArgument::Constant(c) = a {
-                endings.push(String::from(self.text(
-                    at,
-                    FUNCTION,
-                    "secondary_files",
-                    c,
-                    path,
-                )?));
+                items.push(String::from(self.text(at, function, param, c, path)?));
             }
         }
         let name = name?;
         let format = stated.map(String::from).or_else(|| format_of_name(&name));
-        match file(format.as_deref(), endings) {
+        let ty = if read.is_directory {
+            directory(items)
+        } else {
+            file(format.as_deref(), items)
+        };
+        match ty {
             Ok(ty) => Some(Output { name, ty }),
             Err(e) => {
                 let e = DeclError::of_build(format!("{path}/type"), e);

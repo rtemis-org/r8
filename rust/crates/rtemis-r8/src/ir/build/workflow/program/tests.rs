@@ -26,17 +26,22 @@ fn call(function: &str, found: Found, args: Vec<(&str, F)>) -> F {
 
 /// `program(name, [args], result = output_file(output))`.
 fn program(name: F, args: Vec<F>, output: Vec<(&str, F)>) -> F {
+    let output = call("output_file", Found::OutputFile, output);
+    program_with(name, args, ("result", output))
+}
+
+/// `program(name, [args], output)`.
+fn program_with(name: F, args: Vec<F>, output: (&str, F)) -> F {
     let item = |form| GivenArgument {
         name: None,
         form,
         text: "a".into(),
     };
     let args = Form::List(args.into_iter().map(item).collect(), None);
-    let output = call("output_file", Found::OutputFile, output);
     call(
         "program",
         Found::Program,
-        vec![("", name), ("", args), ("result", output)],
+        vec![("", name), ("", args), output],
     )
 }
 
@@ -153,4 +158,53 @@ fn the_name_of_a_program_is_a_text() {
     assert!(path.starts_with("/steps/0/value/commands/0/name"), "{path}");
     let (_, path, _) = refused(sort(vec![], vec![("", eight())]));
     assert!(path.starts_with("/steps/0/value/result/name"), "{path}");
+}
+
+#[test]
+fn a_step_gives_a_directory_a_printed_file_or_several_results() {
+    let of = |param: &str, form: F| {
+        step(program_with(text("salmon"), vec![], (param, form))).map(|p| p.result)
+    };
+    let out = |name: &str, more: Vec<(&str, F)>| {
+        let args = std::iter::once(("", text(name))).chain(more).collect();
+        call("output_file", Found::OutputFile, args)
+    };
+    let index = |entry: &str| {
+        let args = vec![("", text("index")), ("must_contain", text(entry))];
+        call("output_directory", Found::OutputDirectory, args)
+    };
+    let output = |name: &str, ty: FieldType| Output {
+        name: name.into(),
+        ty,
+    };
+    let fastq = |name: &str| output(name, file(Some("fastq.gz"), vec![]).unwrap());
+    let held = output("index", directory(vec!["info.json".into()]).unwrap());
+    let written = ProgramResult::Written(held.clone());
+    assert_eq!(of("result", index("info.json")), Ok(written));
+    let printed = ProgramResult::Printed(fastq("a.fq.gz"));
+    assert_eq!(of("stdout", out("a.fq.gz", vec![])), Ok(printed));
+
+    let named = |name: &str, form| GivenArgument {
+        name: Some(name.into()),
+        form,
+        text: "a".into(),
+    };
+    let both = |second: F| {
+        let items = vec![named("r1", out("1.fq.gz", vec![])), named("index", second)];
+        of("result", Form::List(items, None))
+    };
+    let label = |l: &str| crate::name::Name::new(l).unwrap();
+    let several = vec![(label("r1"), fastq("1.fq.gz")), (label("index"), held)];
+    assert_eq!(
+        both(index("info.json")),
+        Ok(ProgramResult::Several(several))
+    );
+
+    let refused = |r: Result<ProgramResult, Vec<(&'static str, String, String)>>| {
+        let mut all = r.unwrap_err();
+        assert_eq!(all.len(), 1, "{all:?}");
+        all.remove(0).1
+    };
+    let path = "/steps/0/value/result/outputs/1/type";
+    assert_eq!(refused(both(index("/info.json"))), path);
 }
