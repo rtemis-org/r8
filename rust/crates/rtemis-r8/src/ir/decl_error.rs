@@ -1726,6 +1726,8 @@ fn unheld_default(
     let what = match ty {
         _ if host => "object",
         "type_table(...)" => "table",
+        "type_file(...)" => "file",
+        "type_directory(...)" => "directory",
         _ => "sparse matrix",
     };
     if site == D::Column && whole {
@@ -2549,6 +2551,17 @@ mod tests {
                 },
                 "default_invalid",
                 "the field `v` must have no default, because its type is `host_class(\"lm\")`; declare it as `optional(host_class(\"lm\"))`, leave `default` out, and give the object when the struct is built",
+            ),
+            (
+                K::DefaultUnheld {
+                    name: s("v"),
+                    site: DefaultSite::Param,
+                    ty: s("type_file(...)"),
+                    option: true,
+                    whole: true,
+                },
+                "default_invalid",
+                "the parameter `v` must have no default other than `null`, because its type is `optional(type_file(...))`; leave the default out, and give the file when the function is called",
             ),
             (
                 K::LikeNotTable {

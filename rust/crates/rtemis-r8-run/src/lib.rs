@@ -23,6 +23,9 @@ mod results;
 mod run;
 #[cfg(unix)]
 mod signals;
+#[cfg(not(unix))]
+#[path = "signals_none.rs"]
+mod signals;
 #[cfg(unix)]
 mod system;
 
@@ -32,4 +35,5 @@ pub use folder::{RunFolder, StepFolder, pointer};
 #[cfg(unix)]
 pub use record::{Called, ProcessState, process_state, this_machine, this_process};
 pub use results::{DriveError, ResultFiles};
-pub use run::{Ended, Exit, GRACE, Outcome, Pipeline, Program, StartError, WAIT, run};
+pub use run::{Ended, Exit, GRACE, Outcome, Pipeline, Program, StartError, Stop, WAIT, run};
+pub use signals::SignalHold;
