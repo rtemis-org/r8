@@ -239,7 +239,7 @@ fn refused_again(typed: &str, at: SourceSpan, hint: &str, session: &Session) -> 
         // A name, a mark, a part of a date's format, a file, and a write of a file, which stays unwritten.
         if name
             .chars()
-            .all(|c| c.is_alphanumeric() || "_@=|>%".contains(c))
+            .all(|c| c.is_alphanumeric() || "_@=|>%{".contains(c))
             || piece.ends_with(".r8h")
             || piece.contains("write_table")
         {
@@ -262,12 +262,17 @@ fn refused_again(typed: &str, at: SourceSpan, hint: &str, session: &Session) -> 
         let before = named
             .and_then(|n| before.strip_suffix(&*n))
             .unwrap_or(before);
+        // A part that the text lacks before the mark: the type of a parameter, after its name,
+        // or that of a result.
+        let parameter = piece.split_once(": ").map_or("", |(n, _)| n);
+        let lacks = before.strip_suffix(parameter).unwrap_or(before);
         let table = typed.split(" |> ").next().unwrap_or(typed);
         let condition = piece.split_once(" || ").or(piece.split_once(" && "));
         let condition = condition.map_or(piece, |(c, _)| c);
         let lines = [
             piece.to_string(),
             format!("{before}{piece}{}", &typed[end..]),
+            format!("{lacks}{piece} {}", &typed[start..]),
             // A name that the text takes in its backticks, or a condition that
             // goes on. A text that neither changes ran before.
             match typed.contains(piece) {

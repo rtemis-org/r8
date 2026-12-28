@@ -127,7 +127,7 @@ fn a_wrong_form_is_refused_at_its_place() {
             "workflow f(x) -> File { g(x) }",
             "token_unexpected",
             ")",
-            "The text must go on with `:` and the type of the parameter, such as `reads: File`, not `)`.",
+            "A parameter must state its type.",
         ),
         (
             "workflow f(\"s1.bam\") -> File { g() }",
@@ -139,7 +139,7 @@ fn a_wrong_form_is_refused_at_its_place() {
             "workflow f(x: File) { g(x) }",
             "token_unexpected",
             "{",
-            "The text must go on with `->` and the type of the result, such as `-> File`, not `{`.",
+            "A workflow must state the type of its result.",
         ),
         (
             "workflow f(x: File) -> File = g(x)",
