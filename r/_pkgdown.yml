@@ -74,6 +74,11 @@ reference:
   - r8to_json
   - r8from_json
   - r8to_json_schema
+- title: "Files and directories as values"
+  desc: "What the contents of a file or of a directory are."
+  contents:
+  - r8file
+  - r8directory
 - title: "Declare types"
   desc: "Structs, enums, tables, and their members."
   contents:
@@ -99,6 +104,8 @@ reference:
   - type_factor_open
   - type_position
   - type_raw
+  - type_file
+  - type_directory
   - type_vec
   - type_matrix
   - type_array

@@ -338,6 +338,72 @@ type_raw <- function() {
 } # /R8::type_raw
 
 
+# %% type_file ----
+#' File field type
+#'
+#' One file, an `r8_file`, which [r8file()] reads. The value states the contents of the file,
+#' and R8 reads no drive to check it. A path given for it is refused with the call that reads
+#' it. A document holds the name, the digest, the size, and the format, and no path; a `.r8d`
+#' file holds the path too, relative to its own folder for a file inside it.
+#'
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param format Optional Character: The format that the contents or the name of the file must
+#'   state, such as `"bam"`, `"vcf.gz"`, or `"csv"`.
+#' @param secondary_files Optional Character: The endings of the files that must have been read
+#'   with it: `".bai"` for `s1.bam.bai` beside `s1.bam`, and `"^.dict"` for `genome.dict`
+#'   beside `genome.fa`.
+#'
+#' @return An `r8_field_type`.
+#'
+#' @seealso [type_directory()].
+#'
+#' @examples
+#' op <- options(r8.namespace = "demo")
+#' Reads <- new_struct("Reads", fields = list(visits = type_file(format = "csv")))
+#' path <- tempfile(fileext = ".csv")
+#' writeLines(c("id,age", "a,61"), path)
+#' Reads(visits = r8file(path))
+#' options(op)
+#'
+#' @export
+type_file <- function(..., format = NULL, secondary_files = NULL) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
+  type_result(r8_ft_file(format, secondary_files))
+} # /R8::type_file
+
+
+# %% type_directory ----
+#' Directory field type
+#'
+#' One directory, an `r8_directory`, which [r8directory()] reads. The value states the
+#' contents, as that of a file does ([type_file()]).
+#'
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param must_contain Optional Character: The paths of the files and the directories that must
+#'   be in it, relative to it, with `/` between the names, such as `"logs/run.txt"`.
+#'
+#' @return An `r8_field_type`.
+#'
+#' @seealso [type_file()].
+#'
+#' @examples
+#' type_directory(must_contain = "logs/run.txt")
+#'
+#' @export
+type_directory <- function(..., must_contain = NULL) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
+  type_result(r8_ft_directory(must_contain))
+} # /R8::type_directory
+
+
 # %% type_date ----
 #' Date field type
 #'

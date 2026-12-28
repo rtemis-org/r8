@@ -1843,7 +1843,7 @@ pub(crate) fn with_fields(
 
 /// `name -> Received`: the name of a field as the received object of its
 /// refusal, a text of length 1.
-fn name_received(name: &str) -> Received {
+pub(crate) fn name_received(name: &str) -> Received {
     Received {
         text: Some(name.to_string()),
         length: Some(1),

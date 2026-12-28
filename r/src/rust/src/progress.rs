@@ -861,6 +861,47 @@ fn console_of(facts: &Robj) -> Result<Option<Console>> {
     }))
 }
 
+/// The line of a long read of a file, which R's console shows and its end takes away.
+pub(crate) struct ReadShown<'p> {
+    line: rtemis_r8::progress::ReadLine<'p>,
+    is_drawn: bool,
+    /// The display width of the line shown.
+    width: usize,
+}
+
+impl<'p> ReadShown<'p> {
+    /// The line of a read of `path`, of `size` bytes where they are known. It is drawn where
+    /// the progress line of a map is: in the console of the facts `facts`
+    /// ([`console_of()`]), unless the option `r8.progress` is `FALSE`, and where `facts` is
+    /// not `NULL`, which a call at `verbosity` 0 gives.
+    pub(crate) fn new(path: &'p str, size: Option<u64>, facts: &Robj) -> Result<ReadShown<'p>> {
+        Ok(ReadShown {
+            line: rtemis_r8::progress::ReadLine::new(path, size, Instant::now()),
+            is_drawn: !facts.is_null() && !off(&option()) && console_of(facts)?.is_some(),
+            width: 0,
+        })
+    }
+
+    /// Counts `bytes` more.
+    pub(crate) fn add(&mut self, bytes: u64) {
+        if let Some(line) = self.line.add(bytes, Instant::now())
+            && self.is_drawn
+        {
+            let width = line.chars().count();
+            write_err(&rtemis_r8::progress::redraw(&line, width, self.width));
+            self.width = width;
+        }
+    }
+}
+
+impl Drop for ReadShown<'_> {
+    fn drop(&mut self) {
+        if self.width > 0 {
+            write_err(&rtemis_r8::progress::clear(self.width));
+        }
+    }
+}
+
 /// The console of the session where it draws the progress line, through R8's
 /// `progress_console()`; the report of a failure or of a held jump.
 fn console_of_r() -> std::result::Result<Option<Console>, Reported> {

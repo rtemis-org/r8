@@ -491,6 +491,12 @@ impl Writer for PythonSyntax {
         {
             return qualified.to_string();
         }
+        // Each is a class, whose name R writes in lower case.
+        if let Some(name) = qualified.strip_prefix("R8::")
+            && super::r::FILE_VALUES.contains(&name)
+        {
+            return format!("r8.{name}");
+        }
         let name = super::r::r_function(qualified);
         match qualified.starts_with("R8::") {
             true => format!("r8.{}", name.strip_prefix("r8").unwrap_or(&name)),
@@ -748,6 +754,8 @@ mod tests {
             ("R8::double", "r8.type_double()"),
             ("R8::option", "r8.optional()"),
             ("R8::field", "r8.field()"),
+            ("R8::File", "r8.File()"),
+            ("R8::Directory", "r8.Directory()"),
             ("stats::median", "median()"),
         ] {
             assert_eq!(Syntax::function(&PythonSyntax, function), text);

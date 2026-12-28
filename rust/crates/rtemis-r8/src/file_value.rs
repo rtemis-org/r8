@@ -330,11 +330,11 @@ impl FileProblem {
         }
     }
 
-    /// The call that gives the value required, in r8's text and in Python, the hosts that
-    /// have it.
+    /// The call that gives the value required, in r8's text, in Python, and in R, the hosts
+    /// that have it.
     pub(crate) fn fix(&self, s: &dyn crate::problem::Syntax) -> Option<String> {
         use crate::diagnostic::call::{CallExpr, call};
-        if !matches!(s.host(), "r8" | "Python") || crate::problem::hides_content(s) {
+        if !matches!(s.host(), "r8" | "Python" | "R") || crate::problem::hides_content(s) {
             return None;
         }
         let (does, function, path, endings) = match self {

@@ -198,6 +198,18 @@ fn write_size<S: Sink>(w: &mut S, size: u64) {
     w.number(size as f64);
 }
 
+impl crate::record::FileValue {
+    /// The document of the value, with its path.
+    pub fn document(&self) -> Value {
+        let mut w = crate::emit::Writer::new(String::new(), false);
+        match self {
+            Self::File(x) => write_file(&mut w, x, true),
+            Self::Directory(x) => write_directory(&mut w, x, true),
+        }
+        serde_json::from_str(&w.out).expect("the writer writes JSON")
+    }
+}
+
 /// Writes the document of a file, its members in the order of their names, with its path
 /// where `paths` allows it, since a path can hold the name of a user.
 pub(crate) fn write_file<S: Sink>(w: &mut S, x: &OwnedFile, paths: bool) {

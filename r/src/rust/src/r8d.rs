@@ -38,8 +38,10 @@ use rtemis_r8::r8d::{
     Buffer, Build, Cells, Contents, FileLookup, FileRefused, R8dError, Reader, TableNode, describe,
     key_message,
 };
+use rtemis_r8::record::FileValue;
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use rtemis_r8::table::extract::{ExtractCall, Rows, extract};
+use rtemis_r8::value::{OwnedDirectory, OwnedFile};
 
 use crate::construct::{character, mkchar};
 use crate::diagnostic::received_of;
@@ -653,10 +655,28 @@ impl RBuild<'_> {
         self.identities.insert(key, id);
         Ok(id)
     }
+
+    /// The R object of the file or of the directory `x`, protected.
+    fn file_value(&mut self, x: &FileValue) -> std::result::Result<SEXP, R8dError> {
+        let made = crate::file_value::object(x).map_err(|e| R8dError::build(e.to_string()))?;
+        Ok(self.keep(unsafe { made.get() }))
+    }
 }
 
 impl Build for RBuild<'_> {
     type Value = SEXP;
+
+    fn file(&mut self, _: &FieldType, x: OwnedFile) -> std::result::Result<SEXP, R8dError> {
+        self.file_value(&FileValue::File(x))
+    }
+
+    fn directory(
+        &mut self,
+        _: &FieldType,
+        x: OwnedDirectory,
+    ) -> std::result::Result<SEXP, R8dError> {
+        self.file_value(&FileValue::Directory(x))
+    }
 
     fn absent(&mut self) -> std::result::Result<SEXP, R8dError> {
         Ok(self.keep(unsafe { R_NilValue }))

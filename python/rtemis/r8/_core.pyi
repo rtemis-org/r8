@@ -226,6 +226,7 @@ class File(os.PathLike[str]):
         path: str | os.PathLike[str],
         *,
         secondary_files: str | Sequence[str] | None = None,
+        verbosity: int = 1,
     ) -> Self: ...
     @property
     def basename(self) -> str: ...
@@ -249,7 +250,7 @@ class Directory(os.PathLike[str]):
     """A directory, known by the files in it, whose contents are read once, when the
     object is made."""
 
-    def __new__(cls, path: str | os.PathLike[str]) -> Self: ...
+    def __new__(cls, path: str | os.PathLike[str], *, verbosity: int = 1) -> Self: ...
     @property
     def basename(self) -> str: ...
     @property

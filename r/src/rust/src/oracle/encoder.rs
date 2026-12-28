@@ -561,7 +561,10 @@ impl Encoder<'_> {
             }
             FieldType::SemiStructured => self.json(x, path),
             FieldType::File { .. } | FieldType::Directory { .. } => {
-                self.form(rtemis_r8::ir::no_file_value(ft), path)
+                match crate::file_value::of(unsafe { x.get() }, ft) {
+                    Ok(value) => value.document(),
+                    Err(f) => self.form(f, path),
+                }
             }
             FieldType::HostClass { .. } => {
                 self.host_only.push(path.to_string());

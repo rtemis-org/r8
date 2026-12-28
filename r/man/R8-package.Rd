@@ -27,12 +27,14 @@ with other host languages.
 \code{\link[=r8infer]{r8infer()}}, \code{\link[=r8set_types]{r8set_types()}}, \code{\link[=limits]{limits()}}.
 \item R8 data files, RDS, and JSON: \code{\link[=r8write]{r8write()}}, \code{\link[=r8read]{r8read()}}, \code{\link[=r8write_rds]{r8write_rds()}},
 \code{\link[=r8read_rds]{r8read_rds()}}, \code{\link[=r8to_json]{r8to_json()}}, \code{\link[=r8from_json]{r8from_json()}}, \code{\link[=r8to_json_schema]{r8to_json_schema()}}.
+\item Files and directories as values: \code{\link[=r8file]{r8file()}}, \code{\link[=r8directory]{r8directory()}}.
 \item Declare types: \code{\link[=new_struct]{new_struct()}}, \code{\link[=new_enum]{new_enum()}}, \code{\link[=new_table_type]{new_table_type()}},
 \code{\link[=field]{field()}}, \code{\link[=column]{column()}}, \code{\link[=variant]{variant()}}, \code{\link[=rule]{rule()}}.
 \item Types of fields and columns: \code{\link[=type_logical]{type_logical()}}, \code{\link[=type_integer]{type_integer()}},
 \code{\link[=type_double]{type_double()}}, \code{\link[=type_character]{type_character()}}, \code{\link[=type_date]{type_date()}}, \code{\link[=type_posixct]{type_posixct()}},
 \code{\link[=type_posixct_open]{type_posixct_open()}}, \code{\link[=type_civil_datetime]{type_civil_datetime()}}, \code{\link[=type_factor]{type_factor()}},
-\code{\link[=type_factor_open]{type_factor_open()}}, \code{\link[=type_position]{type_position()}}, \code{\link[=type_raw]{type_raw()}}, \code{\link[=type_vec]{type_vec()}},
+\code{\link[=type_factor_open]{type_factor_open()}}, \code{\link[=type_position]{type_position()}}, \code{\link[=type_raw]{type_raw()}}, \code{\link[=type_file]{type_file()}},
+\code{\link[=type_directory]{type_directory()}}, \code{\link[=type_vec]{type_vec()}},
 \code{\link[=type_matrix]{type_matrix()}}, \code{\link[=type_array]{type_array()}}, \code{\link[=type_sparse_matrix]{type_sparse_matrix()}},
 \code{\link[=type_btree_map]{type_btree_map()}}, \code{\link[=type_index_map]{type_index_map()}}, \code{\link[=type_table]{type_table()}},
 \code{\link[=type_semi_structured]{type_semi_structured()}}, \code{\link[=type_dyn]{type_dyn()}}, \code{\link[=type_subtype]{type_subtype()}},

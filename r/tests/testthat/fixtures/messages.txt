@@ -2034,6 +2034,11 @@ Civil date-times take the comparisons `==`, `!=`, `<`, `<=`, `>`, and `>=`, and 
   Suggestion: r8as_instant(x, zone = ) gives the instants of civil date-times, whose arithmetic counts seconds
 suggestion: list(call = "r8as_instant(x, zone = )")
 
+## operator_of_file (error)
+class: r8_error_operator_of_file r8_operation_error r8_error error condition
+kind: operation
+Files and directories take the comparisons `==` and `!=`, and `<` is none of them. [operator_of_file]
+
 ## operator_of_rule (error)
 class: r8_error_operator_of_rule r8_operation_error r8_error error condition
 kind: operation
