@@ -753,7 +753,8 @@ for (const name of names) {
           const { postMessage } = Worker.prototype;
           Worker.prototype.postMessage = function (this: Worker, ...given: [unknown]) {
             const { ask, name } = given[0] as { ask: string; name?: string };
-            asked.push(`${ask} ${name ?? ""}`);
+            // The page itself asks for the files, at a time of its own.
+            if (ask !== "files") asked.push(`${ask} ${name ?? ""}`);
             return postMessage.apply(this, given);
           };
           await labs.writeTable("out.csv");
