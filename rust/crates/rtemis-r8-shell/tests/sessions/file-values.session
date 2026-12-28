@@ -3,13 +3,13 @@ Files and directories as values, each known by its contents, and what each refus
 r8> File("labs.csv")
 file labs.csv (245 B)
 r8> genome = File("genome.fa", secondary_files = ".fai")
-genome: genome.fa (11 B)
+genome: genome.fa (11 B, with .fai)
 r8> genome
-file genome.fa (11 B)
+file genome.fa (11 B, with .fai)
 r8> type_of(genome)
 file
 r8> inspect(genome)
-file (11 B)  genome.fa
+file (11 B, with .fai)  genome.fa
 r8> runs = Directory("runs")
 runs: runs (2 files, 27 B)
 r8> Directory("runs/s1/")
@@ -111,7 +111,7 @@ The contents of `reads.bam` are not in the format `bam`, as its name says they a
 file reads.bam (11 B)
 r8> File("old.fa", secondary_files = ".fai")
 `old.fa.fai` was last changed before `old.fa`, so it may not match it; if `old.fa` was changed since, make `old.fa.fai` again.
-file old.fa (0 B)
+file old.fa (0 B, with .fai)
 r8> read_table("labs.csv") |> select([id]) |> write_table("s1.csv")
 Wrote 8 rows × 1 column to s1.csv (csv, 35 B).
 "s1.csv"

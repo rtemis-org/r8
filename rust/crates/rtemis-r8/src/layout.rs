@@ -2155,6 +2155,23 @@ impl Described {
     }
 }
 
+/// The size of the file `x` and the endings of its secondary files, of which a list of more
+/// than three states two and the number of the others: `(11 B, with .fai and .gzi)`.
+fn file_note(x: &crate::file_value::OwnedFile) -> String {
+    let size = crate::text::format_size(x.contents().size);
+    let endings = x.secondary_files().iter().map(|(e, _)| e.to_string());
+    let mut endings: Vec<String> = endings.collect();
+    if endings.len() > 3 {
+        let more = crate::message::more_items(endings.len() as u64 - 2);
+        endings.truncate(2);
+        endings.push(more);
+    }
+    match endings.is_empty() {
+        true => format!("({size})"),
+        false => format!("({size}, with {})", crate::problem::and_list(&endings)),
+    }
+}
+
 /// `(type, value, options) -> description`: the type of the value `x` with its
 /// shape, and the texts of its first items.
 fn described<'a, A: Access<'a>>(ft: &FieldType, x: A, options: &LayoutOptions) -> Described {
@@ -2173,10 +2190,9 @@ fn described<'a, A: Access<'a>>(ft: &FieldType, x: A, options: &LayoutOptions) -
             let Ok(x) = x.file(ft) else {
                 return d;
             };
-            let x = x.contents();
             Described {
-                note: format!("({})", crate::text::format_size(x.size)),
-                ..d.items(vec![words.cell(x.basename.to_string())], 1)
+                note: file_note(&x),
+                ..d.items(vec![words.cell(x.contents().basename.to_string())], 1)
             }
         }
         FieldType::Directory { .. } => {
