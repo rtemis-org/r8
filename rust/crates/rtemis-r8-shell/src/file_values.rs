@@ -59,14 +59,14 @@ pub(crate) fn parameters(function: &str) -> &'static [ParamDef] {
 
 /// The line of a read in the terminal. A read that ends, by Ctrl-C as well, takes its line
 /// away.
-struct ShownLine<'r> {
-    sink: &'r mut dyn Sink,
-    line: ReadLine<'r>,
+pub(crate) struct ShownLine<'r> {
+    pub sink: &'r mut dyn Sink,
+    pub line: ReadLine<'r>,
 }
 
 impl ShownLine<'_> {
     /// Counts `bytes` more, read by the time `now`, and shows a line where one is due.
-    fn add(&mut self, bytes: u64, now: Instant) {
+    pub fn add(&mut self, bytes: u64, now: Instant) {
         if let Some(line) = self.line.add(bytes, now) {
             self.sink.progress(&line);
         }

@@ -37,6 +37,9 @@ pub enum Ended<T> {
 /// The signal that came since the run began, 0 for none.
 static SIGNAL: LazyLock<Arc<AtomicUsize>> = LazyLock::new(Default::default);
 
+/// The signal that [`is_asked()`] took since the run began, 0 for none.
+static TAKEN: AtomicUsize = AtomicUsize::new(0);
+
 /// The number of runs under a guard, during which a panic prints nothing.
 static GUARDED: AtomicUsize = AtomicUsize::new(0);
 
@@ -55,6 +58,24 @@ pub fn listen(signals: &[i32]) {
 #[cfg(feature = "kernel")]
 pub fn stop() {
     SIGNAL.store(signal_hook::consts::SIGINT as usize, Relaxed);
+}
+
+/// Whether a signal came since the last call, for a wait that ends its programs by itself
+/// where a walk would end by unwinding.
+pub fn is_asked() -> bool {
+    let signal = SIGNAL.swap(0, Relaxed);
+    if signal != 0 {
+        TAKEN.store(signal, Relaxed);
+    }
+    signal != 0
+}
+
+/// `run -> how it ended`: a run that failed after [`is_asked()`] took a signal ended by it.
+pub fn by_signal(ended: Ended<bool>) -> Ended<bool> {
+    match (ended, TAKEN.load(Relaxed)) {
+        (Ended::Whole(false), signal @ 1..) => Ended::Signal(signal),
+        (ended, _) => ended,
+    }
 }
 
 /// Whether the terminal has closed, by the signal SIGHUP.
@@ -164,6 +185,7 @@ pub fn guarded<T>(run: impl FnOnce() -> T) -> Ended<T> {
     let place = || PLACE.lock().unwrap_or_else(PoisonError::into_inner).take();
     place();
     SIGNAL.store(0, Relaxed);
+    TAKEN.store(0, Relaxed);
     GUARDED.fetch_add(1, Relaxed);
     let walks = progress::set_hook(Some(|| {
         let signal = SIGNAL.swap(0, Relaxed);
@@ -264,6 +286,21 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A script that the signal of a wait ended has its status.
+    #[test]
+    fn a_signal_that_a_wait_takes_ends_a_failed_run() {
+        let waits = |is_whole| {
+            guarded(move || {
+                SIGNAL.store(15, Relaxed);
+                assert!(is_asked() && !is_asked());
+                is_whole
+            })
+        };
+        assert_eq!(by_signal(waits(false)), Ended::Signal(15));
+        assert_eq!(by_signal(waits(true)), Ended::Whole(true));
+        assert_eq!(by_signal(guarded(|| false)), Ended::Whole(false));
     }
 
     /// A panic gives its place, also one on a thread that the run waits for, and

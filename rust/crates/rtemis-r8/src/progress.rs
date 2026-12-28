@@ -251,11 +251,27 @@ pub fn read_text(path: &str, read: u64, size: Option<u64>, seconds: f64) -> Stri
     }
 }
 
-/// The line of a read of the contents of a file or of a directory, which a host shows for a
-/// long read alone.
+/// `(workflow, read, seconds) -> line`: the line of the read of the files that a run of
+/// `workflow` needs, before it starts:
+///
+/// ``Reading the files of `sorted`: 1.20 GiB (0:12 elapsed)``
+pub fn run_files_text(workflow: &str, read: u64, seconds: f64) -> String {
+    let (elapsed, done) = (clock(seconds), crate::text::format_size(read));
+    format!("Reading the files of `{workflow}`: {done} ({elapsed} elapsed)")
+}
+
+/// What a [`ReadLine`] tells of.
+enum Read<'p> {
+    /// A file or a directory, by its path, and its size where it is known.
+    Path(&'p str, Option<u64>),
+    /// The files that a run of this workflow needs.
+    Run(&'p str),
+}
+
+/// The line of a read of the contents of a file, of a directory, or of the files of a run,
+/// which a host shows for a long read alone.
 pub struct ReadLine<'p> {
-    path: &'p str,
-    size: Option<u64>,
+    of: Read<'p>,
     read: u64,
     start: Instant,
     /// The time of the last line; `None` before the first.
@@ -272,9 +288,18 @@ impl<'p> ReadLine<'p> {
     /// `(path, size, start) -> line`: the line of a read of `path` that begins at `start`, of
     /// `size` bytes where they are known before the read.
     pub fn new(path: &'p str, size: Option<u64>, start: Instant) -> ReadLine<'p> {
+        ReadLine::of(Read::Path(path, size), start)
+    }
+
+    /// `(workflow, start) -> line`: the line of the read of the files that a run of `workflow`
+    /// needs, which begins at `start`.
+    pub fn of_run(workflow: &'p str, start: Instant) -> ReadLine<'p> {
+        ReadLine::of(Read::Run(workflow), start)
+    }
+
+    fn of(of: Read<'p>, start: Instant) -> ReadLine<'p> {
         ReadLine {
-            path,
-            size,
+            of,
             read: 0,
             start,
             shown: None,
@@ -282,7 +307,7 @@ impl<'p> ReadLine<'p> {
     }
 
     /// `(bytes, now) -> text`: counts `bytes` more, read by the time `now`, and gives the
-    /// text of the line ([`read_text()`]) where one is due.
+    /// text of the line ([`read_text()`], [`run_files_text()`]) where one is due.
     pub fn add(&mut self, bytes: u64, now: Instant) -> Option<String> {
         self.read += bytes;
         let time = now.duration_since(self.start);
@@ -292,7 +317,11 @@ impl<'p> ReadLine<'p> {
         };
         is_due.then(|| {
             self.shown = Some(now);
-            read_text(self.path, self.read, self.size, time.as_secs_f64())
+            let seconds = time.as_secs_f64();
+            match self.of {
+                Read::Path(path, size) => read_text(path, self.read, size, seconds),
+                Read::Run(workflow) => run_files_text(workflow, self.read, seconds),
+            }
         })
     }
 

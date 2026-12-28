@@ -380,8 +380,8 @@ impl<'a> Steps<'a> {
         }
     }
 
-    /// Refuses a last step of several results, and one whose value never
-    /// satisfies the `return_type`.
+    /// Refuses a last step of several results, one whose value never satisfies the
+    /// `return_type`, and one that a run can leave out where the type is no option.
     fn result(&mut self, path: &str) {
         let last = self.def.steps.last().map(|s| s.name.as_str());
         if let Some(own) = last.and_then(|n| FieldPath::new(&[n]).ok())
@@ -405,6 +405,10 @@ impl<'a> Steps<'a> {
                 takes: Box::new(want.clone()),
                 given: Box::new(given),
             };
+            self.faults.push(&format!("{path}/return_type"), fault);
+        } else if self.facts.source(&own).absent && !matches!(want, FieldType::Option { .. }) {
+            let step = last.name.to_string();
+            let fault = Fault::ResultAbsent { step };
             self.faults.push(&format!("{path}/return_type"), fault);
         }
     }

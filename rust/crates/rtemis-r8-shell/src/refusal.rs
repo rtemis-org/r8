@@ -1143,13 +1143,42 @@ pub(crate) fn default_file(name: &str) -> Phrase {
     ])
 }
 
-/// The call of `name`, a workflow, at `at`.
+/// The suggestion for an `if` without `else` in the body of a workflow.
+pub(crate) const ELSE_OF_STEP: &str =
+    "add an `else` that names the step or the parameter for a run in which no condition holds";
+
+/// A call of `program()`, or of a function of its arguments, inside an `if` or a calculation.
+pub(crate) fn program_inside(at: SourceSpan) -> Refusal {
+    let expected = phrase([
+        Part::Words("a statement of its own, not a part of an "),
+        Part::Token("if"),
+        Part::Words(" or of a calculation"),
+    ]);
+    let refusal = must(
+        UNSUPPORTED,
+        at,
+        Part::Token("program()"),
+        "must be",
+        expected,
+    );
+    let hint = phrase([
+        Part::Words(
+            "give each program a name in a statement of its own, and then choose between their results with ",
+        ),
+        Part::Token("if"),
+        Part::Words(". Both programs then run"),
+    ]);
+    hinted(refusal, hint)
+}
+
+/// The call of `name`, a workflow, at `at`, where r8 starts no program.
+#[cfg(not(all(unix, feature = "program")))]
 pub(crate) fn workflow_call(name: &str, at: SourceSpan) -> Refusal {
-    let expected = "left out, since this version of r8 declares a workflow and cannot run it yet";
+    let expected = "called in the program r8 on macOS or on Linux, which alone can start the programs of a workflow";
     let call = fault::code(&[name, "()"].concat());
     hinted(
         must(UNSUPPORTED, at, call, "must be", expected),
-        "delete it",
+        "run this statement there",
     )
 }
 

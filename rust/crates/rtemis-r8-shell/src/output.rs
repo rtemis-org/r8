@@ -32,6 +32,12 @@ pub trait Sink {
         let _ = line;
     }
 
+    /// Whether the user has asked to stop the run of a workflow since the last call. The first
+    /// request lets its programs end by themselves, and the second ends them at once.
+    fn is_interrupted(&mut self) -> bool {
+        false
+    }
+
     /// `text -> answer`: shows `text`, the programs that the statements are about to start, and
     /// asks the user whether r8 may start them. `None` where no terminal can answer, and
     /// nothing is shown.

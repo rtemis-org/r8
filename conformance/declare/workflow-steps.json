@@ -2168,6 +2168,178 @@
           }
         ]
       }
+    },
+    {
+      "id": "a-result-absent-in-a-run",
+      "description": "The last step runs where its condition holds alone, and the type of the result takes no absent value.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                },
+                "description": ""
+              },
+              {
+                "name": "on",
+                "type": {
+                  "kind": "logical"
+                },
+                "description": ""
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "if",
+                  "condition": {
+                    "===": [
+                      {
+                        "val": [
+                          "on"
+                        ]
+                      },
+                      true
+                    ]
+                  },
+                  "then": {
+                    "kind": "call",
+                    "callee": {
+                      "kind": "function",
+                      "name": "flow::fit"
+                    },
+                    "args": [
+                      {
+                        "name": "x",
+                        "value": {
+                          "kind": "source",
+                          "path": [
+                            "x"
+                          ]
+                        }
+                      },
+                      {
+                        "name": "by",
+                        "value": {
+                          "kind": "source",
+                          "path": [
+                            "x"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ],
+            "return_type": {
+              "kind": "double"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "path": "/workflows/0/return_type",
+            "code": "workflow_result"
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-optional-result-absent-in-a-run",
+      "description": "The type of the result takes an absent value.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                },
+                "description": ""
+              },
+              {
+                "name": "on",
+                "type": {
+                  "kind": "logical"
+                },
+                "description": ""
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "if",
+                  "condition": {
+                    "===": [
+                      {
+                        "val": [
+                          "on"
+                        ]
+                      },
+                      true
+                    ]
+                  },
+                  "then": {
+                    "kind": "call",
+                    "callee": {
+                      "kind": "function",
+                      "name": "flow::fit"
+                    },
+                    "args": [
+                      {
+                        "name": "x",
+                        "value": {
+                          "kind": "source",
+                          "path": [
+                            "x"
+                          ]
+                        }
+                      },
+                      {
+                        "name": "by",
+                        "value": {
+                          "kind": "source",
+                          "path": [
+                            "x"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ],
+            "return_type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
     }
   ]
 }

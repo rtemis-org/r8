@@ -35,7 +35,7 @@ use crate::refusal::{self as refuse, Refusal};
 use crate::remove::Removed;
 use crate::script::Saved;
 use crate::value::{Value, is_scalar};
-use crate::workflow::declare;
+use crate::workflow::{declare, is_in_workflow, is_of_program};
 
 /// The syntax in which the shell words its messages.
 pub(crate) const SYNTAX: &dyn Syntax = &R8Syntax;
@@ -590,6 +590,19 @@ impl Session {
         }
         let mut error = e.record(text, SYNTAX);
         let mut correction = e.correction(text);
+        if let SyntaxErrorKind::Expression(e) = e.kind() {
+            match e.kind() {
+                ParseErrorKind::FunctionUnknown { name } if is_of_program(name) => {
+                    return refuse::program_inside(at).failure(text);
+                }
+                // `else { missing }`, which other texts take, is no step.
+                ParseErrorKind::IfWithoutElse { .. } if is_in_workflow(text, at) => {
+                    error.suggestions = vec![Suggestion::words(refuse::ELSE_OF_STEP)];
+                    correction = None;
+                }
+                _ => {}
+            }
+        }
         // `set({crp: null})`: a column of `missing` alone has no type, so the
         // corrected line would be refused.
         let (before, after) = (&text[..at.start as usize], &text[at.end as usize..]);
