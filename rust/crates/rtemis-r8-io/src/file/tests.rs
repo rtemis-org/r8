@@ -336,7 +336,7 @@ fn a_link_in_a_directory_is_read_as_its_target() {
         ("none", "it is a link to a file that does not exist"),
         (
             "..",
-            "it is a link to a directory that the link itself is in",
+            "it is a symbolic link to a directory that the link itself is in; remove the link",
         ),
         ("broken", ""),
     ] {

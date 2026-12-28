@@ -166,7 +166,7 @@ pub(crate) fn read_directory<'a, N: Node<'a>>(
         entries.push((name.into(), entry));
     }
     let made = OwnedDirectory::new(basename(x, "")?, path(x)?, entries).map_err(|_| {
-        let why = "each name in `entries` must be a path inside the directory, such as `logs/run.txt`, appear once, and have an entry for each directory on it";
+        let why = "each name in `entries` must be a path inside the directory, such as `logs/run.txt`, and appear once; the directory of such a path, here `logs`, must have an entry too";
         invalid("/entries".into(), why)
     })?;
     match made.digest() == stated {
