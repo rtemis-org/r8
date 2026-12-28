@@ -8,11 +8,12 @@
 
 use unicode_normalization::UnicodeNormalization;
 
-use super::files::secondary_name;
+use super::files::{format_of_name, secondary_name};
 use super::logic::FieldPath;
 use super::types::FieldType;
 use crate::diagnostic::call::{CallExpr, call, source, variable};
 use crate::diagnostic::messages::{named_argument, string_literal};
+use crate::ir::build::file;
 use crate::ir::decl_error::name_sentence;
 use crate::name::{Name, NameError};
 use crate::problem::Syntax;
@@ -298,6 +299,21 @@ pub(crate) fn is_file_name(name: &str) -> bool {
         && !name.starts_with('-')
         && !name.contains(['/', '\\'])
         && !name.contains(char::is_control)
+}
+
+/// `(name, format, whether described) -> file`: the file that `write_table()` writes in a step
+/// under the name `name`, with the file of its descriptor beside a CSV or TSV file; `None` for a
+/// name that holds a folder or is no name of a file, and for a format without a name.
+pub fn written_table(name: &str, format: Option<&str>, is_described: bool) -> Option<Output> {
+    let of_name = || format_of_name(name);
+    let format = format.map(str::to_string).or_else(of_name);
+    let has_beside = is_described && format.as_deref() != Some("parquet");
+    let beside = has_beside.then(|| ".r8h".to_string());
+    let ty = file(format.as_deref(), beside.into_iter().collect()).ok()?;
+    is_file_name(name).then(|| Output {
+        name: name.into(),
+        ty,
+    })
 }
 
 /// Whether `name` is a name of an environment variable: letters of ASCII,

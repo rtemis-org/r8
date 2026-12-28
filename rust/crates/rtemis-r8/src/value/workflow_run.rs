@@ -573,6 +573,13 @@ choice! {
             /// The content hash of the result.
             hash: String,
         },
+        /// The table of an earlier step of the run, which no file holds.
+        Computed {
+            /// The name of the step.
+            step: String,
+            /// The key of the step, by which two runs know the same table.
+            key: String,
+        },
         /// The value of a sensitive parameter, which no record holds.
         Withheld,
         /// No value: the call left the argument out, or the value is missing.
@@ -604,9 +611,17 @@ choice! {
             /// Their names.
             names: Names,
         },
-        /// The step calls its programs in another way, or takes other results from them.
+        /// The step calls its programs or its function in another way, or takes other results
+        /// from them.
         Call {
-            /// The names of the programs.
+            /// The names of the programs, or that of the function.
+            names: Names,
+        },
+        /// Another build of r8 computes the tables.
+        Build,
+        /// Settings of r8 that can change a table changed.
+        Setting {
+            /// Their names.
             names: Names,
         },
         /// A file of the earlier result has gone or changed.
@@ -866,6 +881,9 @@ structure! {
         status: RunStatus,
         /// The version of R8.
         r8_version: String,
+        /// The build of R8, by which the steps of its functions have their keys; absent for a
+        /// development build.
+        r8_build: Option<String>,
         /// The settings of R8 that can change a result, by name.
         settings: ByName<String>,
         /// When the run started.
@@ -918,6 +936,8 @@ impl RerunReason {
                 names,
             ),
             RerunReason::Call { names } => format!("its call of {} changed", listed(names)),
+            RerunReason::Build => "r8 was updated".into(),
+            RerunReason::Setting { names } => of("r8's setting", "r8's settings", names),
             RerunReason::Result => "a file of its earlier result is gone or changed".into(),
         }
     }

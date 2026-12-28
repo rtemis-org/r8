@@ -19,8 +19,8 @@ use rtemis_r8::identity::step::{
     CommandParts, InputContent, PlacedInput, StepParts, programs_hash, step_key,
 };
 use rtemis_r8::ir::{
-    Action, Branch, Command, FieldPath, ProgramResult, ProgramStep, StepCall as FunctionCall,
-    StepValue, WorkflowDef,
+    Action, Branch, Command, FieldPath, Output, ProgramResult, ProgramStep,
+    StepCall as FunctionCall, StepValue, WorkflowDef,
 };
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::Syntax;
@@ -29,7 +29,7 @@ use rtemis_r8::value::workflow_run::{ProgramChange, RecordedValue, StepRecord, S
 use rtemis_r8_io::records::FileState;
 use rtemis_r8_io::{KeptHashes, check_directory, check_file, read_file};
 
-use crate::calls::{absent_source, sources, table_function};
+use crate::calls::{absent_source, is_write, output_of, sources, table_function};
 use crate::environment::{Environment, UnsetVariable, is_language, is_library_path};
 use crate::find::{NotFound, find};
 use crate::folder::{kept_step, kept_steps};
@@ -106,6 +106,9 @@ pub enum StepPlan {
     /// the end of the run where no step reads it. The key is `None` where the step reads
     /// a sensitive value, or one that a step gives later.
     Compute(Option<Digest>),
+    /// It writes the table of an earlier step to a file, which needs that table computed. The
+    /// identity is `None` where the table has no key.
+    Write(Option<StepIdentity>),
     /// It starts nothing: an `if` gives the value of an earlier step, or none.
     NoProgram,
     /// The condition of its `if` reads a step that runs before it.
@@ -427,7 +430,13 @@ impl<'a> Preparing<'_, 'a> {
             Side::Action(Action::Call(call)) => {
                 self.check_call(call)?;
                 let key = self.function_key(call)?;
-                (Held::table(key), Vec::new(), StepPlan::Compute(key))
+                match self.output(call)? {
+                    Some(output) => {
+                        let (held, plan) = self.write_plan(&ProgramResult::Written(output), key);
+                        (held, Vec::new(), plan)
+                    }
+                    None => (Held::table(key), Vec::new(), StepPlan::Compute(key)),
+                }
             }
             Side::Action(action) => {
                 let step = programs_of(action)?;
@@ -459,7 +468,7 @@ impl<'a> Preparing<'_, 'a> {
     fn requested(&mut self, value: &'a StepValue) -> Result<Vec<RequestedProgram>, StepFault> {
         let branches = match value {
             StepValue::Always(Action::Call(call)) => {
-                return is_table_function(call).map(|()| Vec::new());
+                return self.output(call).map(|_| Vec::new());
             }
             StepValue::Always(action) => {
                 let found = self.find_programs(programs_of(action)?)?;
@@ -535,44 +544,72 @@ impl<'a> Preparing<'_, 'a> {
         self.check_inputs(step)?;
         let call = self.values.call(step).map_err(StepFault::Absent)?;
         let Some(call) = call.filter(|c| !c.sensitive) else {
-            return Ok((Held::later(step), StepPlan::Run(None)));
+            return Ok((Held::later(&step.result), StepPlan::Run(None)));
         };
         let digests: Vec<Digest> = programs
             .iter()
             .map(|(_, i)| self.programs[*i].digest)
             .collect();
         let identity = identity(step, &call, &digests, &self.call.environment);
-        let ran = |identity| Ok((Held::later(step), StepPlan::Run(Some(identity))));
+        let ran = |identity| Ok((Held::later(&step.result), StepPlan::Run(Some(identity))));
         if self.call.rerun_all {
             return ran(identity);
         }
         let (key, hash) = (identity.key.hex(), identity.programs.hex());
         let kept = kept_step(self.call.runs, &key, &hash, &self.call.docs);
-        let is_whole = |r: &StepRecord| {
-            matches!(r.status, StepStatus::Completed) && r.key.as_ref() == Some(&key)
-        };
-        let kept = kept.filter(is_whole);
-        if let Some((given, record)) = kept.and_then(|r| Some((self.results(step, &r)?, r))) {
+        let kept = kept.filter(|r| is_whole(r, &key));
+        let result = &step.result;
+        if let Some((given, record)) = kept.and_then(|r| Some((self.results(result, &r)?, r))) {
             let plan = StepPlan::Reuse(identity, Box::new(record));
-            return Ok((Held::result(step, given), plan));
+            return Ok((Held::result(result, given), plan));
         }
         for kept in kept_steps(self.call.runs, &key, &self.call.docs) {
             let changed = self.changes(&kept, programs);
-            if !is_whole(&kept) || changed.is_empty() {
+            if !is_whole(&kept, &key) || changed.is_empty() {
                 continue;
             }
-            let Some(given) = self.results(step, &kept) else {
+            let Some(given) = self.results(result, &kept) else {
                 continue;
             };
             let held = match self.on_code_change {
-                Some(OnCodeChange::Keep) => Held::result(step, given),
-                _ => Held::later(step),
+                Some(OnCodeChange::Keep) => Held::result(result, given),
+                _ => Held::later(result),
             };
             let programs = changed;
             let changed = Box::new(ChangedStep { kept, programs });
             return Ok((held, StepPlan::Changed(identity, changed)));
         }
         ran(identity)
+    }
+
+    /// The value and the plan of a step that writes a table as `result` under the key `key`. The
+    /// key holds what the write reads, so that a kept file needs no table.
+    fn write_plan(&mut self, result: &ProgramResult, key: Option<Digest>) -> (Held, StepPlan) {
+        let programs = programs_hash(&[], &[]);
+        let identity = key.map(|key| StepIdentity { key, programs });
+        if let Some(identity) = identity.filter(|_| !self.call.rerun_all) {
+            let (key, hash) = (identity.key.hex(), identity.programs.hex());
+            let kept = kept_step(self.call.runs, &key, &hash, &self.call.docs);
+            let kept = kept.filter(|r| is_whole(r, &key));
+            if let Some((given, record)) = kept.and_then(|r| Some((self.results(result, &r)?, r))) {
+                let plan = StepPlan::Reuse(identity, Box::new(record));
+                return (Held::result(result, given), plan);
+            }
+        }
+        (Held::later(result), StepPlan::Write(identity))
+    }
+
+    /// The file that `call` writes, or `None` for a call that gives a table. The refusal is of
+    /// any other function, and of a write to a path of its own.
+    pub fn output(&self, call: &FunctionCall) -> Result<Option<Output>, StepFault> {
+        let output = is_write(call).then(|| output_of(call, &self.values));
+        match output {
+            Some(Some(output)) => Ok(Some(output)),
+            None if table_function(&call.callee).is_some() => Ok(None),
+            _ => Err(StepFault::Function(
+                call.callee.qualified_name().to_string(),
+            )),
+        }
     }
 
     /// The programs whose files differ from those that made the step `kept`, each once.
@@ -608,7 +645,7 @@ impl<'a> Preparing<'_, 'a> {
     /// Checks that a run calls the function of `call`, that each argument which must have a
     /// value has one, and that the drive holds each file that it reads.
     pub fn check_call(&mut self, call: &FunctionCall) -> Result<(), StepFault> {
-        is_table_function(call)?;
+        self.output(call)?;
         if let Some(path) = absent_source(call, &self.values, &self.call.docs) {
             return Err(StepFault::Absent(path.clone()));
         }
@@ -629,11 +666,12 @@ impl<'a> Preparing<'_, 'a> {
         }
     }
 
-    /// The results that `record` holds of `step`; `None` where one has gone or changed.
-    fn results(&mut self, step: &ProgramStep, record: &StepRecord) -> Option<Given> {
+    /// The results that `record` holds of a step that gives `result`; `None` where one has gone
+    /// or changed.
+    fn results(&mut self, result: &ProgramResult, record: &StepRecord) -> Option<Given> {
         let mut cells = Vec::with_capacity(record.results.len());
-        for result in &record.results {
-            let (input, cell) = match &result.value {
+        for kept in &record.results {
+            let (input, cell) = match &kept.value {
                 RecordedValue::File { value } => {
                     (InputValue::File(value.clone()), Cell::File(value.clone()))
                 }
@@ -644,9 +682,9 @@ impl<'a> Preparing<'_, 'a> {
                 _ => return None,
             };
             self.check(&input).ok()?;
-            cells.push((&*result.name, cell));
+            cells.push((&*kept.name, cell));
         }
-        match &step.result {
+        match result {
             ProgramResult::Several(outputs) => {
                 let mut take = |label: &Name| {
                     let at = cells.iter().position(|(n, _)| *n == label.as_str())?;
@@ -668,14 +706,9 @@ fn programs_of(action: &Action) -> Result<&ProgramStep, StepFault> {
     }
 }
 
-/// The refusal of a call of any function but r8's functions of tables.
-fn is_table_function(call: &FunctionCall) -> Result<(), StepFault> {
-    match table_function(&call.callee) {
-        Some(_) => Ok(()),
-        None => Err(StepFault::Function(
-            call.callee.qualified_name().to_string(),
-        )),
-    }
+/// Whether `r` is the record of a complete step of the key `key`.
+fn is_whole(r: &StepRecord, key: &str) -> bool {
+    matches!(r.status, StepStatus::Completed) && r.key.as_deref() == Some(key)
 }
 
 /// `(step, what its programs get, digests of its programs, caller's variables) -> identity`.

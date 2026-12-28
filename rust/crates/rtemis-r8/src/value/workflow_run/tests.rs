@@ -134,6 +134,14 @@ fn a_step(folder: &Path) -> StepRecord {
             input("level", None, RecordedValue::Number { value: Some(9.0) }),
             input("fast", None, RecordedValue::Logical { value: Some(true) }),
             input("token", None, RecordedValue::Withheld),
+            input(
+                "sites",
+                None,
+                RecordedValue::Computed {
+                    step: "sites".into(),
+                    key: hash.clone(),
+                },
+            ),
         ],
         written: vec![WrittenFile {
             result: "bam".into(),
@@ -179,6 +187,7 @@ fn a_run(status: RunStatus, steps: Vec<StepRecord>) -> WorkflowRun {
         name: "20261228-101500-align-7f3a".into(),
         status,
         r8_version: "0.1.0".into(),
+        r8_build: Some("0.1.0".into()),
         settings: ByName(vec![("math_library".into(), "portable".into())]),
         started: Moment(1_798_452_900_000_000),
         ended: None,
@@ -401,6 +410,10 @@ fn a_step_that_runs_again_says_why() {
         RerunReason::Call {
             names: names(&["samtools"]),
         },
+        RerunReason::Build,
+        RerunReason::Setting {
+            names: names(&["math_library"]),
+        },
         RerunReason::Result,
     ]
     .map(|reason| reason.text(&R8Syntax));
@@ -412,6 +425,8 @@ fn a_step_that_runs_again_says_why() {
             "its inputs `reads` and `sorted` changed",
             "the environment variable `LANG` changed",
             "its call of `samtools` changed",
+            "r8 was updated",
+            "r8's setting `math_library` changed",
             "a file of its earlier result is gone or changed",
         ]
     );

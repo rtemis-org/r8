@@ -98,6 +98,10 @@ const HELP: [About; 33] = [
             "labs |> write_table(\"copy.csv\", overwrite = true)",
         ],
         "The path of the file, as a string.",
+    )
+    .more(
+        "A step of a workflow names the file by `output_file()`, and gives the file, which stands in the folder of the run:",
+        &["workflow high(labs: File) -> File {\n  rows = read_table(labs, filter = crp > 10)\n  write_table(rows, output_file(\"high.csv\"))\n}"],
     ),
     about(
         "write",

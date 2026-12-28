@@ -16,9 +16,8 @@ use rtemis_r8::name::nearest;
 use rtemis_r8::r8d::{FileRefused, R8dError, open_file};
 use rtemis_r8::registry::Registry;
 use rtemis_r8::table::owned::{Notes, TableError, Worded};
-use rtemis_r8_io::format::Format;
-use rtemis_r8_io::{WriteTableOptions, write_table};
-use rtemis_r8_run::tables::{self, TableArguments};
+use rtemis_r8_io::write_table;
+use rtemis_r8_run::tables::{self, TableArguments, write_options};
 
 use crate::call::Arguments;
 use crate::file_values::{DIRECTORY, FILE};
@@ -127,17 +126,8 @@ pub(crate) fn read_cells(a: &Arguments) -> Made {
 
 /// The path of the file `file`, which takes the cells of the table `x`.
 pub(crate) fn write_cells(a: &Arguments) -> Made {
-    let mut options = WriteTableOptions::default()
-        .descriptor(a.flag("descriptor"))
-        .overwrite(a.flag("overwrite"));
-    if let Some(f) = a.string("format").and_then(Format::from_name) {
-        options = options.format(f);
-    }
-    if let Some(d) = a.string("delimiter") {
-        options = options.delimiter(d);
-    }
     let file = path(a);
-    let notes = write_table(a.table("x"), &*expanded(file), &options)?;
+    let notes = write_table(a.table("x"), &*expanded(file), &write_options(a))?;
     Ok((Value::Constant(Logic::String(file.into())), notes))
 }
 

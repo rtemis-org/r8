@@ -16,7 +16,7 @@ use rtemis_r8::table::owned::{Assignment, Notes, OwnedColumn, Settings, Table, V
 use rtemis_r8::table::reshape::pivot::Aggregate;
 use rtemis_r8_io::arguments::InferTypes;
 use rtemis_r8_io::format::Format;
-use rtemis_r8_io::{Categoricals, Encoding, ReadTableOptions, read_table};
+use rtemis_r8_io::{Categoricals, Encoding, ReadTableOptions, WriteTableOptions, read_table};
 
 /// What a function of tables gives.
 pub type MadeTable = Result<(Table, Notes), Error>;
@@ -38,6 +38,20 @@ pub const TABLE_FUNCTIONS: [&str; 13] = [
     "sort",
     "summarize",
 ];
+
+/// `arguments -> options`: how a call of `write_table()` writes its file.
+pub fn write_options(a: &dyn TableArguments) -> WriteTableOptions {
+    let mut options = WriteTableOptions::default()
+        .descriptor(a.flag("descriptor"))
+        .overwrite(a.flag("overwrite"));
+    if let Some(f) = a.string("format").and_then(Format::from_name) {
+        options = options.format(f);
+    }
+    match a.string("delimiter") {
+        Some(d) => options.delimiter(d),
+        None => options,
+    }
+}
 
 /// The entries of an argument, each with its name where the call writes one.
 pub type Entries = [(Option<Box<str>>, Logic)];

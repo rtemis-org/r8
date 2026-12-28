@@ -16,11 +16,13 @@ use rtemis_r8::diagnostic::workflow_step::{
     ProgramEnd, StepCause, StepError, step_function_failed,
 };
 use rtemis_r8::hash::SensitiveMode;
-use rtemis_r8::ir::{FieldPath, FieldType, Output, ProgramResult, ProgramStep, WorkflowDef};
+use rtemis_r8::ir::{
+    FieldPath, FieldType, Output, ProgramResult, ProgramStep, StepCall as FunctionCall, WorkflowDef,
+};
 use rtemis_r8::message::pluralize;
 use rtemis_r8::name::Name;
 use rtemis_r8::problem::{Neutral, Syntax};
-use rtemis_r8::table::owned::{Error, OwnedColumn, OwnedView, Settings};
+use rtemis_r8::table::owned::{Error, Notes, OwnedColumn, OwnedView, Settings};
 use rtemis_r8::validate::{Options, ValueError, check_argument_access};
 use rtemis_r8::value::workflow_run::{
     ByName, Moment, Names, ProgramChange, RecordedArgument, RecordedResult, RecordedValue,
@@ -32,6 +34,7 @@ use rtemis_r8_io::{
     KeptHashes, SessionHashes, check_directory, check_file, read_directory, read_file,
 };
 
+use crate::calls::{WRITE_TABLE, write_to};
 use crate::environment::{self, Environment, UnsetVariable};
 use crate::folder::{RunFolder, StepFolder};
 use crate::inputs::{Input, LinkError, input_places};
@@ -302,6 +305,22 @@ pub(crate) struct StepJob<'a> {
     pub inputs: Vec<RecordedArgument>,
 }
 
+/// A step that is to write a table to a file.
+pub(crate) struct WriteJob<'a> {
+    pub name: &'a Name,
+    /// The step's position in the workflow, from 0.
+    pub position: usize,
+    pub call: &'a FunctionCall,
+    pub values: &'a Values,
+    /// The file.
+    pub output: Output,
+    pub identity: Option<StepIdentity>,
+    /// Why the step runs again.
+    pub reason: Option<RerunReason>,
+    /// The arguments as the record holds them.
+    pub inputs: Vec<RecordedArgument>,
+}
+
 /// The time by the machine's clock.
 pub(crate) fn now() -> Moment {
     let since = SystemTime::now().duration_since(UNIX_EPOCH);
@@ -372,6 +391,14 @@ pub(crate) fn recorded_sources<'s>(
             continue;
         }
         let held = values.read(source);
+        if let Some(origin) = held.origin {
+            let value = RecordedValue::Computed {
+                step: source.first().to_string(),
+                key: origin.hex(),
+            };
+            add(&mut out, name, value);
+            continue;
+        }
         // The standard input is a file without a place.
         let value = recorded(&held.given, held.sensitive, source.names(), steps);
         out.extend(value.map(|(value, _)| RecordedArgument {
@@ -696,8 +723,11 @@ impl StepRunner<'_> {
         };
         let mut results = match failure {
             Some(failure) => Err(failure),
-            None => until_halt(|| self.results(job, &folder, record, hashes))
-                .unwrap_or(Err(StepFailure::Stopped)),
+            None => {
+                let given = (job.name, &job.step.result, job.identity);
+                until_halt(|| self.results(given, &folder, record, hashes))
+                    .unwrap_or(Err(StepFailure::Stopped))
+            }
         };
         if let Err(StepFailure::Result { by_hand: line, .. }) = &mut results {
             *line = by_hand();
@@ -709,6 +739,45 @@ impl StepRunner<'_> {
             let _ = folder.write_exits(record, self.docs);
         }
         results
+    }
+
+    /// `(step, hashes) -> (record, value and messages)`: writes the table of the step to its file
+    /// in a new folder, and keeps the file as [`StepRunner::run()`] keeps that of a program.
+    pub fn write(
+        &self,
+        job: WriteJob<'_>,
+        hashes: &mut dyn KeptHashes,
+    ) -> (StepRecord, Result<(Given, Notes), StepFailure>) {
+        let mut record = StepRecord {
+            key: job.identity.map(|i| i.key.hex()),
+            started: Some(now()),
+            inputs: job.inputs,
+            rerun_reason: job.reason,
+            machine: Some(self.machine.clone()),
+            ..blank(self.folder.name(), job.name, StepStatus::Running)
+        };
+        let mut attempt = || {
+            let folder = self.folder.step(job.position, job.name);
+            let folder = folder.map_err(StepFailure::Folder)?;
+            record.folder = Some(folder.name());
+            let (path, start) = (folder.work().join(&*job.output.name), Instant::now());
+            let written = until_halt(|| write_to(job.call, job.values, self.docs, &path));
+            let failed = |error| StepFailure::Function {
+                name: WRITE_TABLE,
+                error,
+            };
+            let notes = written.ok_or(StepFailure::Stopped)?.map_err(failed)?;
+            record.elapsed = Some(start.elapsed().as_secs_f64());
+            let result = ProgramResult::Written(job.output.clone());
+            let given = (job.name, &result, job.identity);
+            let kept = until_halt(|| self.results(given, &folder, &mut record, hashes));
+            Ok((kept.unwrap_or(Err(StepFailure::Stopped))?, notes))
+        };
+        let end: Result<_, StepFailure> = attempt();
+        if let Err(failure) = &end {
+            failure.end(&mut record, job.name);
+        }
+        (record, end)
     }
 
     /// Refuses an input whose contents are other than those that the key of the step holds.
@@ -789,16 +858,16 @@ impl StepRunner<'_> {
         Ok((pipeline, held_back))
     }
 
-    /// The value of the step, from the files that the programs left in `folder`.
+    /// The value of the step of this name, result, and identity, from the files in `folder`.
     fn results(
         &self,
-        job: &StepJob<'_>,
+        (step, result, identity): (&Name, &ProgramResult, Option<StepIdentity>),
         folder: &StepFolder,
         record: &mut StepRecord,
         hashes: &mut dyn KeptHashes,
     ) -> Result<Given, StepFailure> {
-        let outputs: Vec<(&str, &Output)> = match &job.step.result {
-            ProgramResult::Written(o) | ProgramResult::Printed(o) => vec![(job.name.as_str(), o)],
+        let outputs: Vec<(&str, &Output)> = match result {
+            ProgramResult::Written(o) | ProgramResult::Printed(o) => vec![(step.as_str(), o)],
             ProgramResult::Several(outputs) => {
                 outputs.iter().map(|(n, o)| (n.as_str(), o)).collect()
             }
@@ -848,12 +917,12 @@ impl StepRunner<'_> {
         record.ended = Some(now());
         let complete = folder.complete(record, self.docs);
         complete.map_err(StepFailure::Record)?;
-        if let Some(i) = job.identity {
+        if let Some(i) = identity {
             let (key, programs) = (i.key.hex(), i.programs.hex());
             let pointed = self.folder.point_to(folder, &key, &programs, self.docs);
             pointed.map_err(StepFailure::Record)?;
         }
-        Ok(match &job.step.result {
+        Ok(match result {
             ProgramResult::Several(outputs) => {
                 let names = outputs.iter().map(|(n, _)| n.clone());
                 Given::Several(names.zip(cells).collect())
@@ -862,7 +931,7 @@ impl StepRunner<'_> {
         })
     }
 
-    /// The file or the directory `path` that a program wrote as `output`.
+    /// The file or the directory `path` that the step wrote as `output`.
     fn read(
         &self,
         output: &Output,

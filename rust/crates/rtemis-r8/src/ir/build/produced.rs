@@ -15,6 +15,7 @@ use crate::ir::dispatch::{RAVEN, TABLE};
 use crate::ir::{
     Action, Argument, Branch, Callee, ColumnDef, Constant, FieldDef, FieldPath, FieldType, Literal,
     Logic, Output, ProgramResult, ReturnType, StepCall, StepValue, TableDef, TypeDef, WorkflowDef,
+    written_table,
 };
 use crate::metadata::{ColumnKind, satisfies};
 use crate::name::{Name, QualifiedName};
@@ -51,6 +52,9 @@ pub(crate) enum ResultRule {
     /// names, and a raven where `type` is a type of columns or where the call
     /// reads no descriptor, which may state another table type.
     Read,
+    /// The file that `file` names, and the declared return type where a run alone knows the
+    /// name.
+    Written,
     /// A raven of the columns of `x`.
     AsRaven,
 }
@@ -619,11 +623,14 @@ impl<'a> Facts<'a> {
                     sensitive: false,
                 }
             }),
-            (Callee::Function(q), ResultRule::Declared) => {
+            (Callee::Function(q), ResultRule::Declared | ResultRule::Written) => {
+                if let Some(o) = written(c).filter(|_| own == ResultRule::Written) {
+                    return vec![self.side(&o.ty)];
+                }
                 let f = self.lookup.function_of(q);
                 self.returned(c, f.and_then(|f| f.return_type.as_ref()), None)
             }
-            (Callee::Generic(q), ResultRule::Declared) => {
+            (Callee::Generic(q), ResultRule::Declared | ResultRule::Written) => {
                 let m = generic_method(q, self.lookup);
                 let on = m.and_then(|m| m.params.iter().find(|p| p.is_dispatch()));
                 let returns = m.and_then(|m| m.return_type.as_ref());
@@ -772,15 +779,27 @@ pub(crate) fn given<'c>(c: &'c StepCall, param: &str) -> Option<&'c Argument> {
     c.args.iter().find(|(n, _)| &**n == param).map(|(_, a)| a)
 }
 
+/// The constant that the argument is.
+fn literal(a: Option<&Argument>) -> Option<&Literal> {
+    match a {
+        Some(Argument::Constant(Constant::Value { value, .. })) => Some(value),
+        _ => None,
+    }
+}
+
 /// Whether the argument is the constant false.
 fn is_false(a: Option<&Argument>) -> bool {
-    matches!(
-        a,
-        Some(Argument::Constant(Constant::Value {
-            value: Literal::Logical(false),
-            ..
-        }))
-    )
+    literal(a) == Some(&Literal::Logical(false))
+}
+
+/// The file that the call `c` of `write_table()` writes, where its name is a constant.
+fn written(c: &StepCall) -> Option<Output> {
+    let string = |param| match literal(given(c, param)) {
+        Some(Literal::Character(x)) => Some(&**x),
+        _ => None,
+    };
+    let is_described = literal(given(c, "descriptor")) == Some(&Literal::Logical(true));
+    written_table(string("file")?, string("format"), is_described)
 }
 
 /// A sequence of values of the type `element`, of any length.

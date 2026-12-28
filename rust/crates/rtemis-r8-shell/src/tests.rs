@@ -465,7 +465,12 @@ fn on_one_line(text: &str) -> String {
 #[test]
 fn the_examples_are_formatted() {
     for example in examples() {
-        assert_eq!(on_one_line(&format(example).expect(example)), example);
+        let formatted = format(example).expect(example);
+        // An example of several lines, such as a workflow, stands as the formatter lays it out.
+        match example.contains('\n') {
+            true => assert_eq!(formatted.trim_end(), example),
+            false => assert_eq!(on_one_line(&formatted), example),
+        }
         // The head of a cell holds no statement.
         for s in &rtemis_r8_lang::statements(example) {
             let warnings = Session::following().follow(s, example).warnings;

@@ -20,7 +20,7 @@ use crate::select::each_of;
 /// `(function, session) -> what it names`: that of the name of r8's function `function` in the
 /// body of a workflow.
 pub(super) fn found(function: &str, session: &Session) -> Found {
-    if !TABLE_FUNCTIONS.contains(&function) {
+    if !TABLE_FUNCTIONS.contains(&function) && function != "write_table" {
         return Found::HostFunction;
     }
     let name = of_r8(function);

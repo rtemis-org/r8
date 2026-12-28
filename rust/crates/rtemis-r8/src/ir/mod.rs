@@ -80,7 +80,7 @@ pub use number::{EXACT_DOUBLE, Number};
 pub(crate) use program::ProgramFault;
 pub use program::{
     Command, Output, ProgramArgument, ProgramInput, ProgramResult, ProgramStep, is_secret_variable,
-    number_text,
+    number_text, written_table,
 };
 pub use references::Reference;
 pub use tags::check_tags;

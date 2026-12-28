@@ -116,7 +116,7 @@ fn program_call<C>(form: &Form<C>) -> Option<&[GivenArgument<C>]> {
 
 /// Whether `form` is a call of `output_directory()`, with its arguments, or of
 /// `output_file()`; `None` for another form.
-fn output_call<C>(form: &Form<C>) -> Option<(bool, &[GivenArgument<C>])> {
+pub(super) fn output_call<C>(form: &Form<C>) -> Option<(bool, &[GivenArgument<C>])> {
     match form {
         Form::Call {
             found: found @ (Found::OutputFile | Found::OutputDirectory),
@@ -400,7 +400,12 @@ impl<'a, C> Reader<'a, C> {
         Some(ReadResult::Several(out))
     }
 
-    fn output(&mut self, i: usize, form: &'a Form<C>, path: &str) -> Option<ReadOutput<'a, C>> {
+    pub(super) fn output(
+        &mut self,
+        i: usize,
+        form: &'a Form<C>,
+        path: &str,
+    ) -> Option<ReadOutput<'a, C>> {
         // The first phase refuses another form.
         let (is_directory, args) = output_call(form)?;
         let t = output_target(is_directory);

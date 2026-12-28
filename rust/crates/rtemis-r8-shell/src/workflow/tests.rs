@@ -144,7 +144,7 @@ fn a_name_is_what_it_names() {
         ("ref |> inspect()", "inspect<HostFunction>(ref)"),
         (
             "write_table(ref, \"a.csv\")",
-            "write_table<HostFunction>(ref, \"a.csv\")",
+            "write_table<R8::write_table>(ref, \"a.csv\")",
         ),
         ("lab::clean(ref)", "lab::clean<lab::clean>(ref)"),
     ] {
@@ -488,6 +488,45 @@ fn a_workflow_of_tables_is_declared() {
     assert_eq!(steps.len(), 8);
 }
 
+/// The file of `write_table()` is a value of the workflow, of the format that its name or
+/// `format` states, which a program, a read, and the result take. The print writes its name as
+/// the step does.
+#[test]
+fn a_step_writes_a_table_to_a_file() {
+    let of = |ty: &str, call: &str| {
+        let text = format!(
+            "workflow w(ref: File, is: logical) -> {ty} {{\nt = read_table(ref)\nwritten = {call}\n\
+             again = read_table(written)\n\
+             n = program(\"count\", [written], stdout = output_file(\"n.txt\"))\n\
+             if is {{ written }} else {{ written }}\n}}"
+        );
+        declared(&text, &Session::new())
+    };
+    let plain = "write_table(t, output_file(\"sites.csv\"))";
+    for (ty, call) in [
+        ("File", plain),
+        ("File(format = \"csv\")", plain),
+        (
+            "File(format = \"tsv\")",
+            "t |> write_table(output_file(name = \"a.txt\"), format = \"tsv\")",
+        ),
+        (
+            "File(format = \"csv\", secondary_files = \".r8h\")",
+            "write_table(t, output_file(\"sites.csv\"), descriptor = true)",
+        ),
+        (
+            "File(format = \"parquet\")",
+            "write_table(t, output_file(\"a.parquet\"), descriptor = true)",
+        ),
+    ] {
+        of(ty, call).unwrap_or_else(|e| panic!("{ty} {call}: {e:?}"));
+    }
+    assert!(of("File(format = \"tsv\")", plain).is_err());
+    let made = of("File", plain).expect("declared");
+    let printed = crate::Value::Workflow(Box::new(made.workflow)).text();
+    assert!(printed.contains(plain), "{printed}");
+}
+
 /// A refusal of an argument of a function of tables stands at the argument, whether the core
 /// or the reader of the step gives it.
 #[test]
@@ -543,6 +582,36 @@ fn a_refusal_of_a_step_of_tables_stands_at_its_argument() {
         ("t |> select(each(@n))", "each(@n)", "reads `n`"),
         ("t |> set({a: 1}, convert_zones = true)", "true", "left out"),
         ("ref |> filter(age > 1)", "ref", "`x` of `filter()`"),
+        (
+            "t |> write_table(\"out/a.csv\")",
+            "\"out/a.csv\"",
+            "write `output_file(\"a.csv\")`",
+        ),
+        (
+            "write_table(t, path)",
+            "path",
+            "by `output_file()`, not the value of `path`",
+        ),
+        (
+            "write_table(t, output_file(\"out/a.csv\"))",
+            "output_file(\"out/a.csv\")",
+            "a file without its folder, not \"out/a.csv\"",
+        ),
+        (
+            "write_table(t, output_file(\"a.csv\", format = \"csv\"))",
+            "output_file(\"a.csv\", format = \"csv\")",
+            "the name of the file alone",
+        ),
+        (
+            "write_table(t, output_directory(\"a\"))",
+            "output_directory(\"a\")",
+            "a call of `output_directory()`",
+        ),
+        (
+            "write_table(ref, output_file(\"a.csv\"))",
+            "ref",
+            "`x` of `write_table()`",
+        ),
         (
             "other |> filter(age > 1)",
             "other",

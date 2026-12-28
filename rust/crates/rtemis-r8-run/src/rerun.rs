@@ -62,7 +62,8 @@ fn is_given_again(a: &RecordedValue, b: &RecordedValue) -> bool {
 fn is_same_value(a: &RecordedValue, b: &RecordedValue) -> bool {
     match (a, b) {
         (RecordedValue::Stored { hash: a, .. }, RecordedValue::Stored { hash: b, .. })
-        | (RecordedValue::FromStep { hash: a, .. }, RecordedValue::FromStep { hash: b, .. }) => {
+        | (RecordedValue::FromStep { hash: a, .. }, RecordedValue::FromStep { hash: b, .. })
+        | (RecordedValue::Computed { key: a, .. }, RecordedValue::Computed { key: b, .. }) => {
             a == b
         }
         (a, b) => a == b,
@@ -75,8 +76,10 @@ pub(crate) struct RerunStep<'a> {
     pub name: &'a str,
     /// Its key.
     pub key: &'a str,
-    /// The names of its programs, each once.
+    /// The names of its programs, each once, or that of its function.
     pub programs: Vec<String>,
+    /// Whether r8 computes it, by its build and its settings, in place of programs.
+    pub is_function: bool,
     /// Its arguments.
     pub inputs: &'a [RecordedArgument],
     /// Its programs that have changed.
@@ -111,6 +114,17 @@ pub(crate) fn rerun_reason(
         }
         _ => return None,
     };
+    if step.is_function {
+        if earlier.r8_build != now.r8_build {
+            return Some(RerunReason::Build);
+        }
+        let names = changed_names(&earlier.settings, &now.settings);
+        if !names.is_empty() {
+            return Some(RerunReason::Setting {
+                names: Names(names),
+            });
+        }
+    }
     let inputs = &own.as_ref().unwrap_or(before).inputs;
     if before.key.as_deref() != Some(step.key) {
         let names = changed_inputs(inputs, step.inputs);
@@ -120,7 +134,8 @@ pub(crate) fn rerun_reason(
             });
         }
     }
-    let names = changed_variables(&earlier.environment, &now.environment);
+    let mut names = changed_names(&earlier.environment, &now.environment);
+    names.retain(|n| !step.is_function && (is_language(n.as_ref()) || is_library_path(n.as_ref())));
     Some(match before.key.as_deref() == Some(step.key) {
         _ if !names.is_empty() => RerunReason::Variable {
             names: Names(names),
@@ -161,15 +176,14 @@ fn is_same_input(a: &RecordedArgument, b: &RecordedArgument) -> bool {
     is_same_value(&a.value, &b.value) && name(a) == name(b)
 }
 
-/// The variables of the language and of the library paths whose values differ.
-fn changed_variables(before: &ByName<String>, now: &ByName<String>) -> Vec<String> {
+/// The names whose values differ, in order.
+fn changed_names(before: &ByName<String>, now: &ByName<String>) -> Vec<String> {
     let of = |all: &ByName<String>, name: &str| {
         let found = all.0.iter().find(|(n, _)| n == name);
         found.map(|(_, x)| x.clone())
     };
     let names = before.0.iter().chain(&now.0).map(|(n, _)| n);
     let mut names: Vec<String> = names
-        .filter(|n| is_language(n.as_ref()) || is_library_path(n.as_ref()))
         .filter(|n| of(before, n) != of(now, n))
         .cloned()
         .collect();

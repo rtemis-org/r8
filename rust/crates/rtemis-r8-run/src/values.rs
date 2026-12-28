@@ -158,14 +158,14 @@ impl Held {
         }
     }
 
-    /// The value that a step of programs gives once it has run.
-    pub fn later(step: &ProgramStep) -> Held {
-        Held::result(step, Given::Later)
+    /// The value of a step that gives `result` once it has run.
+    pub fn later(result: &ProgramResult) -> Held {
+        Held::result(result, Given::Later)
     }
 
-    /// `given` as the value of the step `step`.
-    pub fn result(step: &ProgramStep, given: Given) -> Held {
-        let ty = match &step.result {
+    /// `given` as the value of a step that gives `result`.
+    pub fn result(result: &ProgramResult, given: Given) -> Held {
+        let ty = match result {
             ProgramResult::Written(o) | ProgramResult::Printed(o) => Some(o.ty.clone()),
             ProgramResult::Several(_) => None,
         };
@@ -331,7 +331,7 @@ impl Values {
     /// The type of what a branch gives.
     fn type_of(&self, branch: &Branch) -> Option<FieldType> {
         match branch {
-            Branch::Action(Action::Program(p)) => Held::later(p).ty,
+            Branch::Action(Action::Program(p)) => Held::later(&p.result).ty,
             Branch::Action(_) => None,
             Branch::Earlier(path) => self.read(path).ty,
         }

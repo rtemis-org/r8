@@ -134,7 +134,7 @@ fn a_step_reads_one_of_several_results_and_waits_for_one_that_has_not_run() {
         origin: None,
     };
     values.add(name("aligned"), several);
-    values.add(name("sorted"), Held::later(program(&tool(""))));
+    values.add(name("sorted"), Held::later(&program(&tool("")).result));
     let (_, inputs) = given(&values, &source("aligned$log")).expect("it is known");
     assert_eq!(inputs, ["s.log"]);
     assert!(given(&values, &source("sorted")).is_none());
@@ -201,8 +201,8 @@ fn a_condition_takes_a_side_once_each_value_that_it_reads_is_known() {
     values.add(name("a"), number(3.0));
     values.add(name("b"), number(5.0));
     values.add(name("yes"), logical(true));
-    values.add(name("later"), Held::later(program(&tool(""))));
-    let ty = Held::later(program(&tool(""))).ty;
+    values.add(name("later"), Held::later(&program(&tool("")).result));
+    let ty = Held::later(&program(&tool("")).result).ty;
     values.add(name("left_out"), Held::absent(ty.clone()));
     values.add(name("ref"), one(a_file("r.fa"), ty.expect("a type")));
     values.add(name("neither"), Held::absent(Some(FieldType::Logical)));
