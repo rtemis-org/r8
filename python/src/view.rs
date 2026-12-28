@@ -556,7 +556,6 @@ impl<'a> Access<'a> for PyView<'a> {
         })
     }
 
-    /// A host-only value is an object of a class of R.
     fn file(self, ty: &FieldType) -> Read<Arc<OwnedFile>> {
         match self.held() {
             Some(Cell::File(x)) => Ok(x.clone()),
@@ -571,6 +570,7 @@ impl<'a> Access<'a> for PyView<'a> {
         }
     }
 
+    /// A host-only value is an object of a class of R.
     fn host_class(self, host: &str, class: &str, _package: Option<&str>) -> Read<()> {
         Err(Form::new(
             "host_only",

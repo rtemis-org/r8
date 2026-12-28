@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::hash::{Hash, Hasher};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::Path;
-use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -17,17 +17,41 @@ use pyo3::types::{PyDict, PyMappingProxy, PyString};
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::python_text::{contents_text, directory_text, file_text};
 use rtemis_r8::ir::{FieldType, build};
+use rtemis_r8::kept_hashes::FileFacts;
 use rtemis_r8::problem::PythonSyntax;
 use rtemis_r8::progress::{ReadLine, clear, redraw, set_hook};
 use rtemis_r8::value::{Cell, DirectoryEntry, FileContents as Contents, OwnedDirectory, OwnedFile};
 use rtemis_r8_io::records::FileState;
-use rtemis_r8_io::{SessionHashes, no_path, read_directory, read_file, read_size};
+use rtemis_r8_io::{
+    KeptContents, KeptHashes, UserHashes, no_path, read_directory, read_file, read_size,
+};
 
 use crate::files::{path_of, refused, report};
 use crate::{argument_problem, exception};
 
-/// The hashes of the files that the process has read.
-static HASHES: LazyLock<Mutex<SessionHashes>> = LazyLock::new(Mutex::default);
+/// The hashes of files that the user's computer keeps between sessions.
+static HASHES: LazyLock<Mutex<UserHashes>> = LazyLock::new(|| Mutex::new(UserHashes::of_user()));
+
+/// [`HASHES`], locked for one lookup or one entry at a time: a handler of a signal runs in the
+/// thread of a read that has not ended, and can read a file itself.
+#[derive(Debug)]
+struct SharedHashes;
+
+impl SharedHashes {
+    fn store() -> MutexGuard<'static, UserHashes> {
+        HASHES.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl KeptHashes for SharedHashes {
+    fn find(&mut self, path: &str, facts: &FileFacts) -> Option<KeptContents> {
+        SharedHashes::store().find(path, facts)
+    }
+
+    fn keep(&mut self, path: &str, facts: &FileFacts, contents: &KeptContents) {
+        SharedHashes::store().keep(path, facts, contents);
+    }
+}
 
 thread_local! {
     /// The exception by which a signal ended a read, such as `KeyboardInterrupt`.
@@ -104,12 +128,10 @@ fn read_value<T: Send>(
     place: &Path,
     label: &str,
     size: Option<u64>,
-    read: impl FnOnce(&mut SessionHashes, &mut dyn FnMut(u64)) -> Made<T> + Send,
+    read: impl FnOnce(&mut dyn KeptHashes, &mut dyn FnMut(u64)) -> Made<T> + Send,
 ) -> PyResult<T> {
     let is_terminal = is_terminal(py);
     let made: Result<Made<T>, Box<dyn Any + Send>> = py.detach(|| {
-        // A read that a signal ends has kept whole files alone.
-        let mut hashes = HASHES.lock().unwrap_or_else(PoisonError::into_inner);
         let earlier = set_hook(Some(check_signals));
         let made = catch_unwind(AssertUnwindSafe(|| {
             let mut line = ShownLine {
@@ -117,7 +139,7 @@ fn read_value<T: Send>(
                 is_terminal,
                 width: 0,
             };
-            read(&mut hashes, &mut |bytes| line.add(bytes))
+            read(&mut SharedHashes, &mut |bytes| line.add(bytes))
         }));
         set_hook(earlier);
         made
@@ -247,7 +269,8 @@ impl FileContents {
 ///
 /// Two objects are equal where the contents are, and those of the secondary files; no name
 /// or path counts. A later change of the file changes no object, and `r8.File()` gives a new
-/// one. A file that the session has read and that has not changed is not read again.
+/// one. r8 keeps the hash of each file that it reads, and reads the file again only
+/// where it has changed, also in a later session.
 ///
 /// The object is a path to Python: `open(reads)` and `pathlib.Path(reads)` take it. A
 /// field of the type `r8.type_file()` holds one.

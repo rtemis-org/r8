@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import signal
+import subprocess
 import sys
 import threading
 from collections.abc import Iterator
@@ -179,6 +180,43 @@ def test_a_signal_ends_a_read(place: Path) -> None:
     timer.join()
     # The session reads on.
     assert r8.File("s1.txt").size == 4
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="signals of POSIX")
+def test_a_handler_of_a_signal_reads_a_file_during_a_read(place: Path) -> None:
+    with open("large.bin", "wb") as f:
+        f.truncate(20 << 30)
+    sizes: list[int] = []
+
+    def handler(number: int, frame: object) -> None:
+        sizes.append(r8.File("s1.txt").size)
+        raise TimeoutError
+
+    earlier = signal.signal(signal.SIGALRM, handler)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, 0.2)
+        with pytest.raises(TimeoutError):
+            r8.File("large.bin")
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, earlier)
+    assert sizes == [4]
+
+
+def test_a_later_session_finds_the_hash_of_a_file(tmp_path: Path) -> None:
+    # A file that changed a moment ago is not kept, and this one is older.
+    code = f"from rtemis import r8; print(r8.File({os.__file__!r}).digest)"
+    kept = tmp_path / "hashes" / "kept"
+
+    def session() -> tuple[str, bytes]:
+        env = os.environ | {"R8_DATA_DIR": str(tmp_path)}
+        run = [sys.executable, "-c", code]
+        out = subprocess.run(run, env=env, capture_output=True, text=True, check=True)
+        return out.stdout, kept.read_bytes()
+
+    first = session()
+    # A second read of the contents would add an entry.
+    assert session() == first
 
 
 @pytest.fixture
