@@ -105,7 +105,7 @@
         ]
       },
       "expect": {
-        "types": {"mean_x": "double [-Inf, Inf], NaN, or missing", "mean_n": "double [-Inf, Inf], NaN, or missing"},
+        "types": {"mean_x": "double or missing", "mean_n": "double or missing"},
         "columns": {
           "mean_x": {"kind": "double", "unit": "mg/L", "cells": [2.67]},
           "mean_n": {"kind": "double", "cells": [2.0]}
