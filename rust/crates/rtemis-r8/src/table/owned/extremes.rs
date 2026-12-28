@@ -9,7 +9,7 @@ use crate::progress;
 use crate::rules::Groups;
 use crate::rules::calc::{grouping_bytes, groups_of};
 use crate::table::correlation::refusal::ColumnsRefusal;
-use crate::table::keys::NAN_KEY;
+use crate::table::keys::MISSING_KEY;
 
 const FUNCTION: &str = "R8::rows_at_extremes";
 
@@ -30,17 +30,17 @@ struct Extremes {
 impl Extremes {
     /// Those of a group whose cells are not read: no key of a value lies above `low`.
     const NONE: Extremes = Extremes {
-        low: (NAN_KEY, 0),
+        low: (MISSING_KEY, 0),
         high: (0, 0),
     };
 
     #[inline]
     fn add(&mut self, key: u64, row: u32) {
-        if key >= NAN_KEY {
+        if key == MISSING_KEY {
             return;
         }
         // The first cell of a group is its highest too, whatever its key.
-        if self.low.0 == NAN_KEY || key > self.high.0 {
+        if self.low.0 == MISSING_KEY || key > self.high.0 {
             self.high = (key, row);
         }
         if key < self.low.0 {
@@ -139,7 +139,7 @@ impl Table {
                     of_groups[0] = of;
                 }
             }
-            for of in of_groups.iter().filter(|of| of.low.0 != NAN_KEY) {
+            for of in of_groups.iter().filter(|of| of.low.0 != MISSING_KEY) {
                 is_picked[of.low.1 as usize] = true;
                 is_picked[of.high.1 as usize] = true;
             }

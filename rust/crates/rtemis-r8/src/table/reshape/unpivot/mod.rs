@@ -1031,8 +1031,8 @@ pub(in crate::table) use crate::rules::KEPT;
 /// The rows of the long form that hold a cell of a value column, in the order
 /// `order`, each by its number in that order ([`Unpivoted::kept`]); `None`
 /// where every row does. The stacked columns are `cols`, `groups` groups of
-/// `k`. NaN is a value. Each range of rows of `x` reserves room for every row
-/// of its long form, and the ranges' rows join in one vector of the rows
+/// `k`. `NaN` is a missing cell. Each range of rows of `x` reserves room for
+/// every row of its long form, and the ranges' rows join in one vector of the rows
 /// kept, which a single range of row-major order gives as it is; each
 /// reservation is by `try_reserve_exact()`, and a failure is
 /// [`MemoryRefusal::Failed`] of [`KEPT`].
@@ -1140,9 +1140,7 @@ fn kept_parts<'a, K: Take, A: Access<'a>>(
                 present.fill(false);
                 for (c, col) in numbers.iter().enumerate() {
                     match *col {
-                        Numbers::Doubles(x) => mark(present, k, c % k, &x[b0..b1], |&v| {
-                            !crate::access::is_na_real(v)
-                        }),
+                        Numbers::Doubles(x) => mark(present, k, c % k, &x[b0..b1], |v| !v.is_nan()),
                         Numbers::Integers(x) => {
                             mark(present, k, c % k, &x[b0..b1], |&v| v != i32::MIN)
                         }
@@ -1180,9 +1178,7 @@ fn kept_by_blocks<'a, K: Take, A: Access<'a>>(
                 let c = g * k + j;
                 match cols.cells(c, lo, hi) {
                     KeyCells::Integers(x) => mark(present, k, j, x, |&v| v != i32::MIN),
-                    KeyCells::Numbers(x) => {
-                        mark(present, k, j, &x, |&v| !crate::access::is_na_real(v))
-                    }
+                    KeyCells::Numbers(x) => mark(present, k, j, &x, |v| !v.is_nan()),
                     KeyCells::Logicals(x) => mark(present, k, j, &x, |&v| v <= 1),
                     KeyCells::Instants(x) => mark(present, k, j, &x, |&v| v != i64::MIN),
                     KeyCells::Texts(x) => mark(present, k, j, &x, Option::is_some),
@@ -1453,6 +1449,15 @@ mod tests {
 
     #[test]
     fn drop_missing_keeps_the_rows_of_the_definition_on_every_path() {
+        use serde_json::{Value, json};
+        keeps_the_rows_of_the_definition([Value::Null, Value::Null], true);
+        // A column of the tree that holds the text of a `NaN` is no array.
+        keeps_the_rows_of_the_definition([Value::Null, json!("NaN")], false);
+    }
+
+    /// The rows kept of columns whose missing cells are `missing`, of the even and of
+    /// the odd rows; `arrays` where the tree holds its doubles in arrays.
+    fn keeps_the_rows_of_the_definition(missing: [serde_json::Value; 2], arrays: bool) {
         use crate::access::{Json, JsonOf};
         use crate::tree::{Tree, TreeRef};
         use serde_json::{Value, json};
@@ -1461,7 +1466,7 @@ mod tests {
         // pseudo-random places.
         let n = 2 * (1 << 16) + 5000;
         let names = ["s1", "s2", "s3", "d1", "d2", "d3"];
-        let double = json!({"kind": "option", "inner": {"kind": "double"}});
+        let double = json!({"kind": "option", "inner": {"kind": "double", "nan": true}});
         let mut columns = vec![json!({"name": "id", "type": {"kind": "integer"}})];
         columns.extend(names.iter().map(|c| json!({"name": c, "type": double})));
         let def: TableDef = crate::ir::json::test_support::from_value(
@@ -1490,7 +1495,10 @@ mod tests {
             let cells: Vec<Value> = p
                 .iter()
                 .enumerate()
-                .map(|(i, &here)| if here { json!(i as f64) } else { Value::Null })
+                .map(|(i, &here)| match here {
+                    true => json!(i as f64),
+                    false => missing[i % 2].clone(),
+                })
                 .collect();
             v.insert((*c).into(), Value::Array(cells));
         }
@@ -1568,7 +1576,7 @@ mod tests {
                 };
                 assert_eq!(
                     keep(explain(by_tree, &def, &c, &info).unwrap()),
-                    Some(threads > 1)
+                    Some(arrays && threads > 1)
                 );
                 assert_eq!(
                     keep(explain(by_value, &def, &c, &info).unwrap()),

@@ -1093,7 +1093,7 @@
     },
     {
       "id": "summary-by-a-key-of-nan",
-      "description": "`NaN` is one group, apart from the group of the missing cells, and orders after the numbers and before the missing group.",
+      "description": "`NaN` is a missing key: its rows and those of the missing cells are one group, which shows the missing cell and orders after the numbers.",
       "op": "summarize",
       "type": "ns::Readings",
       "input": {
@@ -1139,7 +1139,6 @@
           "k": {
             "cells": [
               1.0,
-              "NaN",
               null
             ]
           }
@@ -1151,24 +1150,100 @@
         },
         "first": [
           0,
-          1,
-          2
+          1
         ],
         "columns": {
           "n": {
             "kind": "integer",
             "cells": [
               1,
-              2,
-              1
+              3
             ]
           },
           "total": {
             "kind": "double",
             "cells": [
               1.0,
-              6.0,
-              3.0
+              9.0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "summary-by-a-key-of-nan-alone",
+      "description": "A group whose missing keys are all `NaN` shows `NaN`.",
+      "op": "summarize",
+      "type": "ns::Readings",
+      "input": {
+        "$length": 4,
+        "k": [
+          1.0,
+          "NaN",
+          1.0,
+          "NaN"
+        ],
+        "v": [
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ]
+      },
+      "options": {
+        "by": [
+          "k"
+        ],
+        "entries": [
+          {
+            "name": "n",
+            "expr": {
+              "n": []
+            }
+          },
+          {
+            "name": "total",
+            "expr": {
+              "sum": [{
+                "val": [
+                  "v"
+                ]
+              }]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "keys": {
+          "k": {
+            "cells": [
+              1.0,
+              "NaN"
+            ]
+          }
+        },
+        "types": {
+          "k": "double, NaN, or missing",
+          "n": "integer or missing",
+          "total": "double [-Inf, Inf], NaN, or missing"
+        },
+        "first": [
+          0,
+          1
+        ],
+        "columns": {
+          "n": {
+            "kind": "integer",
+            "cells": [
+              2,
+              2
+            ]
+          },
+          "total": {
+            "kind": "double",
+            "cells": [
+              4.0,
+              6.0
             ]
           }
         }
@@ -1176,7 +1251,7 @@
     },
     {
       "id": "summary-by-a-key-of-zeros-and-nan",
-      "description": "`-0` and `0` are one group; the groups order as the numbers, then `NaN`, then the missing cells, whatever the order of the rows.",
+      "description": "`-0` and `0` are one group; the groups order as the numbers, then the missing cells, `NaN` among them, whatever the order of the rows.",
       "op": "summarize",
       "type": "ns::Readings",
       "input": {
@@ -1225,7 +1300,6 @@
             "cells": [
               0.0,
               2.5,
-              "NaN",
               null
             ]
           }
@@ -1238,7 +1312,6 @@
         "first": [
           2,
           4,
-          1,
           0
         ],
         "columns": {
@@ -1247,8 +1320,7 @@
             "cells": [
               2,
               1,
-              1,
-              1
+              2
             ]
           },
           "total": {
@@ -1256,8 +1328,7 @@
             "cells": [
               7.0,
               5.0,
-              2.0,
-              1.0
+              3.0
             ]
           }
         }
@@ -8717,7 +8788,7 @@
     },
     {
       "id": "n-unique-of-nan",
-      "description": "`NaN` is missing to `na_count` and `na_rm`, as to `is.na()`, and a distinct value apart from the missing cells to `n_distinct`, as to `unique()`.",
+      "description": "`NaN` is missing to `na_count` and `na_rm`, as to `is.na()`, and one distinct value with the missing cells to `n_distinct`.",
       "op": "summarize",
       "type": "ns::Readings",
       "input": {
@@ -8781,7 +8852,7 @@
           "values": {
             "kind": "integer",
             "cells": [
-              3
+              2
             ]
           },
           "present": {

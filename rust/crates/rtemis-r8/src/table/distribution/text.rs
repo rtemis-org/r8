@@ -605,7 +605,12 @@ fn rows(
         other(format!("others ({levels})"), count, Role::Muted);
     }
     for (x, count) in d.not_finite() {
-        other(number(x), count, Role::Muted);
+        let role = if x.is_nan() {
+            Role::Missing
+        } else {
+            Role::Muted
+        };
+        other(number(x), count, role);
     }
     if d.missing > 0 {
         other(words.missing.to_string(), d.missing, Role::Missing);
@@ -619,7 +624,7 @@ fn rows(
 /// without it.
 fn row_lines(rows: &[Row], group: &Group, words: Words, options: &LayoutOptions) -> Vec<Line> {
     let of = group.denominator();
-    let head = match group.missing {
+    let head = match group.rows - of {
         0 => "% of all rows".to_string(),
         _ => format!("% of {} not {}", group_digits(of), words.missing),
     };

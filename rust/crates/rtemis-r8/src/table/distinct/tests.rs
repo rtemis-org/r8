@@ -69,11 +69,15 @@ fn cells(n: usize) -> Value {
     table
 }
 
-/// The first row of each combination, found by the cells as JSON writes them.
+/// The first row of each combination, found by the cells as JSON writes them, `NaN` as
+/// a missing cell.
 fn one_by_one(table: &Value, n: usize, by: &[&str]) -> Vec<u32> {
     let mut seen = HashSet::new();
     let row = |i: usize| -> Vec<String> {
-        let cell = |k: &&str| table[*k][i].to_string().replace("-0.0", "0.0");
+        let cell = |k: &&str| match table[*k][i].to_string().as_str() {
+            "\"NaN\"" => "null".to_string(),
+            text => text.replace("-0.0", "0.0"),
+        };
         by.iter().map(cell).collect()
     };
     (0..n as u32)

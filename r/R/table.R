@@ -4022,7 +4022,7 @@ r8clean_names <- function(
 #'
 #' Rows in the order of one or more columns: numbers, dates, date-times, and
 #' civil date-times by value, logicals from `FALSE`, strings by the code points of their characters, as in
-#' every host and locale, and factors by their levels. Missing cells and `NaN` come
+#' every host and locale, and factors by their levels. Missing cells, `NaN` among them, come
 #' last, also in a column that descends. Rows that are equal in every column of `by`
 #' stay in the order they are in.
 #'
@@ -4073,7 +4073,7 @@ r8sort <- function(
 #' The rows kept stay in the order they are in, so that a call of [r8sort()] before
 #' decides which row of each combination is the first.
 #'
-#' A missing value equals a missing value, `NaN` equals `NaN` alone, and `-0` equals `0`.
+#' A missing value equals a missing value, `NaN` among them, and `-0` equals `0`.
 #' Strings are equal by their characters, and numbers by their value.
 #'
 #' @inheritSection r8filter Names of columns

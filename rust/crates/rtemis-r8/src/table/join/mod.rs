@@ -9,7 +9,7 @@
 //! of `x` and of `y`, with the source and name of each column, and the
 //! result's type, metadata, and rules (`result`). The host gathers the cells.
 //!
-//! A missing key matches none, and `NaN` matches `NaN`. Keys compare by value
+//! A missing key matches none, and `NaN` is a missing key. Keys compare by value
 //! where the comparison is exact: an integer against a double, texts and
 //! factors by label, and date-times by instant; a text against a number, a
 //! logical against a number, a date against a date-time, and keys whose units

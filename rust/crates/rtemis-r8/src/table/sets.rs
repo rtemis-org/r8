@@ -1,8 +1,7 @@
-//! The distinct values of a vector, by the equality of [`super::keys`], one
-//! for every host: `-0` equals `0`; `NaN` is one value, apart from a missing
-//! one; texts are equal by their code points in UTF-8. A missing value is no
-//! distinct value. The kernel of R8's set functions, which the counts of
-//! reports use.
+//! The distinct values of a vector, by the equality of [`super::keys`], one for
+//! every host: `-0` equals `0`; texts are equal by their code points in UTF-8. A
+//! missing value, `NaN` among them, is no distinct value. The kernel of R8's set
+//! functions, which the counts of reports use.
 
 use hashbrown::HashSet;
 
@@ -57,8 +56,8 @@ pub fn distinct_times(x: &[i64], missing: i64) -> u64 {
     seen.len() as u64
 }
 
-/// The number of distinct doubles of `x` other than R's missing value
-/// ([`crate::access::is_na_real()`]).
+/// The number of distinct doubles of `x` other than the missing ones, `NaN` among
+/// them.
 pub fn distinct_doubles(x: &[f64]) -> u64 {
     let mut seen: HashSet<u64> = HashSet::new();
     for &v in x {
@@ -88,7 +87,7 @@ mod tests {
         let na = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
         assert_eq!(
             distinct_doubles(&[0.0, -0.0, f64::NAN, -f64::NAN, na, 1.5]),
-            3
+            2
         );
         assert_eq!(distinct_integers(&[1, 2, 1, i32::MIN], i32::MIN), 2);
         // A range wider than the set of bits takes the hash.

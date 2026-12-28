@@ -2285,7 +2285,8 @@ impl<'l> Validator<'l, '_> {
                     if !c.admits(x) {
                         self.double(c, x, &P::Arr(path, i));
                     }
-                    if unique {
+                    // `NaN` is a missing cell, which repeats no other.
+                    if unique && !x.is_nan() {
                         dup(self, i, number_key(x), &|| Shown::number(x));
                     }
                 }

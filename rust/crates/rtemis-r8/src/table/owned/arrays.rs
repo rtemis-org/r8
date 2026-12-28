@@ -14,7 +14,7 @@ use super::error::TableError;
 use super::results::missing;
 use super::view::NamedViews;
 use super::{Assignment, Error, OwnedColumn, OwnedView, Settings, Table, Values};
-use crate::access::{Access, is_na_real};
+use crate::access::{Access, count_where, is_na_real};
 use crate::ir::closure::ELEMENT;
 use crate::ir::{CLOSURE_BODY, Double, FieldDef, FieldPath, FieldType, Logic, Operator};
 use crate::metadata::{ColumnKind, TableMetadata};
@@ -656,7 +656,10 @@ impl Calculation<'_> {
                         condition: f.clone(),
                         count: missing as u64,
                         items: n as u64,
-                        missing: OwnedView::of_column(of).count_absent(n) as u64,
+                        missing: match of {
+                            OwnedColumn::Double(x) => count_where(x, f64::is_nan),
+                            _ => OwnedView::of_column(of).count_absent(n),
+                        } as u64,
                     };
                     found.added_to(&mut self.left_out.borrow_mut());
                 }

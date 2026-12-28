@@ -28,9 +28,7 @@ use crate::metadata::ColumnKind;
 use crate::progress::tick_block;
 use crate::rules::key_cells::{KeyCells, KeyColumns};
 use crate::rules::parallel::over_parts;
-use crate::table::keys::{
-    KeyMap, MISSING_KEY, NAN_KEY, double_key, integer_key, level_key, logical_key,
-};
+use crate::table::keys::{KeyMap, MISSING_KEY, double_key, integer_key, level_key, logical_key};
 
 /// The rows of a block.
 const BLOCK: usize = 4096;
@@ -244,8 +242,8 @@ fn block<'a>(c: &dyn KeySource<'a>, lo: usize) -> usize {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Space {
     /// The keys of integers: of a column of integers, or of a column of
-    /// doubles each of which is a whole number of magnitude below 2^53, `NaN`,
-    /// or missing.
+    /// doubles each of which is a whole number of magnitude below 2^53, or
+    /// missing.
     Integer,
     /// The keys of doubles, of a column of doubles of which one at least is
     /// a fraction or of magnitude 2^53 or above.
@@ -259,12 +257,12 @@ struct Numbers {
 }
 
 /// The key of the double `v` in the space of integers, and whether `v` has
-/// one: a whole number below 2^53 in magnitude, or `NaN` and a missing value,
-/// whose keys are their own.
+/// one: a whole number below 2^53 in magnitude, or a missing value,
+/// whose key is its own.
 #[inline]
 fn whole_key(v: f64) -> (u64, bool) {
     if v.is_nan() {
-        (double_key(v), true)
+        (MISSING_KEY, true)
     } else {
         (integer_key(v as i64), v.fract() == 0.0 && v.abs() < EXACT)
     }
@@ -415,7 +413,7 @@ fn one_space(a: &mut Numbers, b: &mut Numbers, threads: usize) {
 /// The keys of doubles of a column of numbers in the space of integers.
 fn to_doubles(n: &mut Numbers, threads: usize) {
     over_parts(&mut n.keys, threads, |_, part, _| {
-        for k in part.iter_mut().filter(|k| **k < NAN_KEY) {
+        for k in part.iter_mut().filter(|k| **k != MISSING_KEY) {
             *k = double_key(((*k ^ (1 << 63)) as i64) as f64);
         }
     });
@@ -674,24 +672,23 @@ pub fn combine(
 }
 
 /// The keys packed by the ranges of the keys of `y`, where those fit 64 bits:
-/// each column's keys from its least, `NaN` above its greatest.
+/// each column's keys from its least.
 fn pack_keys(x: &[Vec<u64>], y: &[Vec<u64>]) -> Result<Option<RowKeys>, MemoryRefusal> {
-    // Each column's least key, its places, and whether it holds `NaN`.
+    // Each column's least and greatest keys, and its places.
     let mut ranges = Vec::with_capacity(y.len());
     let mut width = 1u64;
     for c in y {
         let (lo, hi) = c
             .iter()
-            .filter(|&&k| k < NAN_KEY)
+            .filter(|&&k| k != MISSING_KEY)
             .fold((u64::MAX, 0u64), |(lo, hi), &k| (lo.min(k), hi.max(k)));
-        let nan = c.contains(&NAN_KEY);
-        let places = if lo > hi { 0 } else { hi - lo + 1 } + u64::from(nan);
-        if places == 0 {
+        if lo > hi {
             // No row of `y` has a value in this column, so none matches.
             let none = |t: &[Vec<u64>]| try_vec(t.first().map_or(0, Vec::len), MISSING_KEY, MATCH);
             return Ok(Some((none(x)?, none(y)?)));
         }
-        let Some(w) = width.checked_mul(places).filter(|&w| w < NAN_KEY) else {
+        let places = hi - lo + 1;
+        let Some(w) = width.checked_mul(places).filter(|&w| w < MISSING_KEY) else {
             return Ok(None);
         };
         width = w;
@@ -704,8 +701,6 @@ fn pack_keys(x: &[Vec<u64>], y: &[Vec<u64>]) -> Result<Option<RowKeys>, MemoryRe
                 let mut key = 0u64;
                 for (c, &(lo, hi, places)) in t.iter().zip(&ranges) {
                     let place = match c[r] {
-                        MISSING_KEY => return MISSING_KEY,
-                        NAN_KEY if lo > hi || places > hi - lo + 1 => places - 1,
                         k if lo <= k && k <= hi => k - lo,
                         _ => return MISSING_KEY,
                     };
@@ -907,7 +902,7 @@ mod tests {
     }
 
     #[test]
-    fn nan_matches_nan_and_negative_zero_matches_zero() {
+    fn nan_matches_none_and_negative_zero_matches_zero() {
         let x = Cells {
             doubles: Some(vec![f64::NAN, -0.0, NA, 0.5]),
             ..Default::default()
@@ -917,7 +912,7 @@ mod tests {
             ..Default::default()
         };
         let (a, b) = keys(&x, ColumnKind::Double, &y, ColumnKind::Double, 1);
-        assert_eq!(matched(&a, &b), [vec![2], vec![0], vec![], vec![3]]);
+        assert_eq!(matched(&a, &b), [vec![], vec![0], vec![], vec![3]]);
     }
 
     #[test]
@@ -1086,10 +1081,10 @@ mod tests {
         assert!(pack_keys(&x, &y).unwrap().is_none());
         let (a, b) = combine(x, y, &|_| Ok(())).unwrap();
         assert_eq!(matched(&a, &b), [vec![0], vec![], vec![2]]);
-        // `NaN` in one column of `y`.
-        let x = vec![vec![NAN_KEY, integer_key(1)], k(&[Some(1), Some(1)])];
-        let y = vec![vec![integer_key(1), NAN_KEY], k(&[Some(1), Some(1)])];
+        // No value in one column of `y`.
+        let x = vec![k(&[None, Some(1)]), k(&[Some(1), Some(1)])];
+        let y = vec![k(&[None, None]), k(&[Some(1), Some(1)])];
         let (a, b) = combine(x, y, &|_| Ok(())).unwrap();
-        assert_eq!(matched(&a, &b), [vec![1], vec![0]]);
+        assert_eq!(matched(&a, &b), [vec![], vec![]] as [Vec<usize>; 2]);
     }
 }

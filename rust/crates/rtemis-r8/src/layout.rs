@@ -15,7 +15,7 @@ pub(crate) use plots::bar_line;
 
 use std::borrow::Cow;
 
-use crate::access::Access;
+use crate::access::{Access, count_missing};
 use crate::ir::{FieldDef, FieldType, TypeDef};
 use crate::message::group_digits;
 use crate::name::QualifiedName;
@@ -1268,7 +1268,7 @@ pub(crate) fn grid_column<'a, A: Access<'a>>(
     let missing = match &factor {
         _ if !counted => 0,
         Some(f) => f.codes.count_missing() as u64,
-        None => cells.count_absent(n) as u64,
+        None => count_missing(cells, ty, n) as u64,
     };
     // The zone that the cells of a date-time are written in.
     let zone = zone_name(ty, cells);

@@ -57,7 +57,7 @@ fn equal_cells_have_the_mean_of_their_places() {
     );
     assert!(ranks(&[]).is_empty());
     let mixed = ranks(&[NA, 7.0, f64::NAN, 3.0, NA]);
-    assert_eq!(shown(&mixed), shown(&[NA, 2.0, f64::NAN, 1.0, NA]));
+    assert_eq!(shown(&mixed), shown(&[NA, 2.0, NA, 1.0, NA]));
 }
 
 #[test]

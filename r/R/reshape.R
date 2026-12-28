@@ -43,7 +43,7 @@
 #' `drop_missing = TRUE` drops the rows whose value cells are all missing.
 #' A single value column then stores the form of its type that admits no
 #' missing cell; the value columns of several entries keep their optional
-#' types. `NaN` is a value.
+#' types. `NaN` is a missing value.
 #'
 #' @section Order of rows:
 #' The long form holds one row for each row of `x` and each stacked column, the
