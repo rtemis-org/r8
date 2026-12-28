@@ -271,6 +271,36 @@ for (const name of names) {
         }
       });
 
+      test("a file of the disk that changed after its first File() gives no earlier hash", async () => {
+        const folder = mkdtempSync(join(tmpdir(), "r8-web-"));
+        const place = join(folder, "s1.txt");
+        writeFileSync(place, "ACGT");
+        try {
+          await open(page, served.address, "/worker.js");
+          await page.evaluate(() => {
+            const input = Object.assign(document.createElement("input"), { type: "file", id: "disk" });
+            document.body.append(input);
+          });
+          await page.locator("#disk").setInputFiles(place);
+          const first = await page.evaluate(async () => {
+            const file = document.querySelector<HTMLInputElement>("#disk")?.files?.[0];
+            if (!file) throw new Error("no file was chosen");
+            await r8.session.addFile("s1.txt", file);
+            // A session keeps no hash of a file that changed in the last two seconds.
+            await new Promise((done) => setTimeout(done, 2500));
+            return (await r8.run('File("s1.txt")')).map(r8.told).join("");
+          });
+          assert.match(first, /s1\.txt/);
+          writeFileSync(place, "TGCA");
+          const later = new Date(Date.now() + 2000);
+          utimesSync(place, later, later);
+          const second = await page.evaluate(async () => (await r8.run('File("s1.txt")')).map(r8.told).join(""));
+          assert.match(second, /may have changed or moved .* choose it again/);
+        } finally {
+          rmSync(folder, { recursive: true });
+        }
+      });
+
       test("a table is opened, filtered, and summarized by values, and its cells are arrays", async () => {
         await open(page, served.address, "/worker.js");
         const got = await page.evaluate(async () => {
