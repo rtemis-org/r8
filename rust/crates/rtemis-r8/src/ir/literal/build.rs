@@ -169,6 +169,8 @@ impl Builder<'_> {
                 Err(Reason::NoLiteral("type_table()").into())
             }
             FieldType::HostClass { .. } => Err(Reason::NoLiteral("host_class()").into()),
+            FieldType::File { .. } => Err(Reason::NoLiteral("type_file()").into()),
+            FieldType::Directory { .. } => Err(Reason::NoLiteral("type_directory()").into()),
             FieldType::SemiStructured => {
                 crate::semi_structured::literal(v, MAX_NESTING - self.depth)
             }

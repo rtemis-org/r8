@@ -668,6 +668,8 @@ pub(crate) fn normalize(x: SEXP, ft: &FieldType, lookup: &dyn TypeLookup) -> Res
         | FieldType::PosixctOpen { .. }
         | FieldType::CivilDatetime => atomic(x, ft, false).map(own),
         FieldType::Raw
+        | FieldType::File { .. }
+        | FieldType::Directory { .. }
         | FieldType::HostClass { .. }
         | FieldType::Named { .. }
         | FieldType::Dyn { .. }

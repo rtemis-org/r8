@@ -521,6 +521,11 @@ impl<'l, S: Write> Describe<'l, S> {
                     self.place()
                 ),
             )),
+            FieldType::File { .. } | FieldType::Directory { .. } => {
+                let f = crate::ir::files::no_value(ft);
+                let why = format!("{}: {}", self.place(), f.message());
+                Err(value_error(f.code, why))
+            }
             _ if is_scalar(ft) => self.scalar(ft, v),
             FieldType::Raw => {
                 let b = v.bytes().map_err(|e| self.host(e))?;

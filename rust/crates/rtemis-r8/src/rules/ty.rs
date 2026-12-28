@@ -469,6 +469,10 @@ pub enum Ty {
     Named(QualifiedName),
     /// A value of `type_semi_structured()`.
     SemiStructured,
+    /// A file, whose presence alone a rule reads.
+    File,
+    /// A directory, whose presence alone a rule reads.
+    Directory,
     /// A host-only R value, which rules cannot read.
     HostOnly,
     /// A value that implements the trait (`dyn()`): a struct, an enum, or a
@@ -528,6 +532,8 @@ impl Ty {
                 open: true,
             },
             FieldType::SemiStructured => Ty::SemiStructured,
+            FieldType::File { .. } => Ty::File,
+            FieldType::Directory { .. } => Ty::Directory,
             FieldType::HostClass { .. } => Ty::HostOnly,
             FieldType::Vec { element, .. } => Ty::Array(Box::new(Ty::of(element, unit))),
             FieldType::Option { inner, .. } => Ty::of(inner, unit),
@@ -580,6 +586,8 @@ impl Ty {
             Ty::Map { .. } => "a map".into(),
             Ty::Named(q) => format!("a `{q}`"),
             Ty::SemiStructured => "a free-form value".into(),
+            Ty::File => "a file".into(),
+            Ty::Directory => "a directory".into(),
             Ty::HostOnly => format!("a value that only {} holds", s.host()),
             Ty::Dyn(q) => format!("a value that implements `{q}`"),
             Ty::Subtype(q) => format!("a value of `{q}` or of a type that extends it"),

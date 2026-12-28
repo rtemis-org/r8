@@ -20,8 +20,10 @@ use crate::rules::read::{Kind, PathFound, ReadFault, TagFound};
 /// (`pattern_invalid`, `zone_unknown`, `factor_levels_missing`,
 /// `not_character_type`, and `not_field_type`);
 /// `elementwise_condition_missing` and `rule_closure`, whose suggestions are trees of
-/// the dialect that a host's reader builds; and
-/// `option_atomic`, whose fact is a field type.
+/// the dialect that a host's reader builds;
+/// `option_atomic`, whose fact is a field type; and those of
+/// [`crate::ir::FileFault`], which no host names, since none declares a file
+/// or a directory.
 pub const KEYS: &[&str] = &[
     "number_invalid",
     "integer_invalid",
@@ -337,7 +339,8 @@ mod tests {
 
     /// The keys are the codes of [`BuildError`] but the five that a host
     /// words as another record, the two whose facts are trees, and the one whose
-    /// fact is a field type, and the reader's codes among them.
+    /// fact is a field type, and those of [`crate::ir::FileFault`]; the reader's
+    /// codes are among them.
     #[test]
     fn the_keys_are_the_codes_worded_by_the_core() {
         let records = [
@@ -350,6 +353,9 @@ mod tests {
             "rule_closure",
             "option_atomic",
         ];
+        let records: Vec<&str> = (records.into_iter())
+            .chain(crate::ir::FileFault::CODES)
+            .collect();
         let mut want: Vec<&str> = BuildError::CODES
             .into_iter()
             .filter(|c| !records.contains(c))

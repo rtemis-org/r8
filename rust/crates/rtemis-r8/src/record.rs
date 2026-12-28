@@ -936,6 +936,22 @@ pub(crate) fn w_type(w: &mut W, t: &FieldType) {
             w.qn(of);
         }
         FieldType::SemiStructured => w.u8(14),
+        FieldType::File {
+            format,
+            secondary_files,
+        } => {
+            w.u8(27);
+            w.u8(u8::from(format.is_some()));
+            if let Some(f) = format {
+                w.str(f);
+            }
+            w.seq(secondary_files, |w, x| w.str(x));
+        }
+        FieldType::Directory { must_contain } => {
+            w.u8(28);
+            w.u8(0);
+            w.seq(must_contain, |w, x| w.str(x));
+        }
         FieldType::HostClass {
             host,
             package,
@@ -1882,6 +1898,16 @@ fn r_boxed_strs(r: &mut R) -> Res<Box<[Box<str>]>> {
     Ok(r.seq(1, |r| Ok(r.str()?.into()))?.into_boxed_slice())
 }
 
+/// Strings in the order of their UTF-8 bytes; another order is refused. The
+/// check of the declaration refuses a repeat.
+fn r_set(r: &mut R) -> Res<Box<[Box<str>]>> {
+    let items = r_boxed_strs(r)?;
+    match items.windows(2).find(|w| w[0] > w[1]) {
+        Some(w) => Err(RecordError::Key(w[1].to_string())),
+        None => Ok(items),
+    }
+}
+
 fn r_character(r: &mut R) -> Res<CharacterType> {
     let f = r.flags(0b11, "character type")?;
     Ok(CharacterType {
@@ -1991,6 +2017,19 @@ pub(crate) fn r_type(r: &mut R) -> Res<FieldType> {
             },
             25 => FieldType::CivilDatetime,
             26 => FieldType::Position,
+            27 => FieldType::File {
+                format: match r.flags(1, "file type")? {
+                    0 => None,
+                    _ => Some(r.str()?.into()),
+                },
+                secondary_files: r_set(r)?,
+            },
+            28 => {
+                r.flags(0, "directory type")?;
+                FieldType::Directory {
+                    must_contain: r_set(r)?,
+                }
+            }
             8 => {
                 let element = Box::new(r_type(r)?);
                 let (nrow, ncol) = r_dims(r)?;
@@ -2703,6 +2742,38 @@ mod tests {
         );
         let unordered = L::Map(Box::new([("b".into(), L::Null), ("a".into(), L::Null)]));
         assert_eq!(read(&unordered), Err(RecordError::Key("a".into())));
+    }
+
+    #[test]
+    fn the_type_of_a_file_or_a_directory_has_one_encoding() {
+        use super::{R, RecordError, W, r_type, w_type};
+        use crate::ir::build::{directory, file};
+        let read = |b: &[u8]| r_type(&mut R { b, depth: 0 });
+        let owned = |xs: &[&str]| xs.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        for (ty, bytes) in [
+            (file(None, vec![]), &b"\x1b\x00\x00"[..]),
+            (
+                file(Some("bam"), owned(&["^.idx", ".bai"])),
+                b"\x1b\x01\x03bam\x02\x04.bai\x05^.idx",
+            ),
+            (directory(owned(&["b", "a"])), b"\x1c\x00\x02\x01a\x01b"),
+        ] {
+            let ty = ty.unwrap();
+            let mut w = W(Vec::new());
+            w_type(&mut w, &ty);
+            assert_eq!(w.0, bytes);
+            assert_eq!(read(bytes), Ok(ty));
+        }
+        // Another flag and a list out of order are refused.
+        assert_eq!(read(b"\x1b\x02\x00"), Err(RecordError::Tag("file type", 2)));
+        assert_eq!(
+            read(b"\x1c\x01\x00"),
+            Err(RecordError::Tag("directory type", 1))
+        );
+        assert_eq!(
+            read(b"\x1c\x00\x02\x01b\x01a"),
+            Err(RecordError::Key("a".into()))
+        );
     }
 
     #[test]

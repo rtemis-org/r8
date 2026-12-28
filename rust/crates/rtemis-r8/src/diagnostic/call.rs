@@ -422,6 +422,8 @@ fn type_call(ty: &FieldType, whole: bool) -> Option<CallExpr> {
             a.push((name, logical(true)));
         }
     };
+    let texts =
+        |xs: &[Box<str>]| CallExpr::Vector(xs.iter().map(|x| CallExpr::from(&**x)).collect());
     let mut a: Vec<(&'static str, CallExpr)> = Vec::new();
     let function = match ty {
         FieldType::Logical => "R8::logical",
@@ -571,6 +573,24 @@ fn type_call(ty: &FieldType, whole: bool) -> Option<CallExpr> {
                 FieldType::Matrix { .. } => "R8::matrix",
                 _ => "R8::sparse_matrix",
             }
+        }
+        FieldType::File {
+            format,
+            secondary_files,
+        } => {
+            if let Some(f) = format {
+                a.push(("format", CallExpr::from(&**f)));
+            }
+            if !secondary_files.is_empty() {
+                a.push(("secondary_files", texts(secondary_files)));
+            }
+            "R8::file"
+        }
+        FieldType::Directory { must_contain } => {
+            if !must_contain.is_empty() {
+                a.push(("must_contain", texts(must_contain)));
+            }
+            "R8::directory"
         }
         FieldType::Array { element, dim } => {
             a.push(("type", type_call(element, whole)?));
@@ -1082,6 +1102,16 @@ mod tests {
         let option = build::option(named).unwrap();
         assert_eq!(whole_type(&option), None);
         assert_eq!(type_text(&option, &PythonSyntax), "<optional `p::S`>");
+        let file = build::file(Some("bam"), vec![".bai".into(), ".csi".into()]).unwrap();
+        assert_eq!(
+            PythonSyntax.call(&whole_type(&file).unwrap()),
+            "r8.type_file(format=\"bam\", secondary_files=[\".bai\", \".csi\"])"
+        );
+        let directory = build::directory(Vec::new()).unwrap();
+        assert_eq!(
+            PythonSyntax.call(&whole_type(&directory).unwrap()),
+            "r8.type_directory()"
+        );
     }
 
     /// The caller's code is a suggestion's argument up to 50 values.

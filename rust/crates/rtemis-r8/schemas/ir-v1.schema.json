@@ -841,6 +841,55 @@
           "properties": {
             "kind": {
               "type": "string",
+              "const": "file"
+            },
+            "format": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The format of the contents, such as `bam`, where one is required."
+            },
+            "secondary_files": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The endings of the files that stand beside it, such as `.bai`,\neach distinct, in any order; an ending after\n`^` replaces the last ending of the file's name."
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "description": "`type_file(format = , secondary_files = )`: a file, known by its\ncontents."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "directory"
+            },
+            "must_contain": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The relative paths that it holds, with `/` between the names,\neach distinct, in any order."
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "description": "`type_directory(must_contain = )`: a directory, known by the contents\nof its files and their paths in it."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
               "const": "host_class"
             },
             "host": {

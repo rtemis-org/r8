@@ -242,6 +242,16 @@ impl Lift<'_> {
             },
             FieldType::TableOf { of } => FieldTypeForm::TableOf { of: of.clone() },
             FieldType::SemiStructured => FieldTypeForm::SemiStructured,
+            FieldType::File {
+                format,
+                secondary_files,
+            } => FieldTypeForm::File {
+                format: format.clone(),
+                secondary_files: secondary_files.clone(),
+            },
+            FieldType::Directory { must_contain } => FieldTypeForm::Directory {
+                must_contain: must_contain.clone(),
+            },
             FieldType::HostClass {
                 host,
                 package,

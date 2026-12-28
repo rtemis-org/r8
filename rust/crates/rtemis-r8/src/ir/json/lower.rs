@@ -16,6 +16,7 @@ use crate::ir::check::{
     extension_value_invalid_error, param_default_error, too_deep_error, type_fits,
     workflow_constant_error,
 };
+use crate::ir::files::sorted;
 use crate::ir::{
     Action, Argument, Branch, CalcDef, Callee, ColumnDef, Constant, DeclError, EnumDef, FieldDef,
     FieldType, FunctionDef, ImplDef, ImplMethod, IrDocument, Literal, Logic, MethodDef, Param,
@@ -368,6 +369,16 @@ impl Lower<'_> {
             },
             FieldTypeForm::TableOf { of } => FieldType::TableOf { of },
             FieldTypeForm::SemiStructured => FieldType::SemiStructured,
+            FieldTypeForm::File {
+                format,
+                secondary_files,
+            } => FieldType::File {
+                format,
+                secondary_files: sorted(secondary_files),
+            },
+            FieldTypeForm::Directory { must_contain } => FieldType::Directory {
+                must_contain: sorted(must_contain),
+            },
             FieldTypeForm::HostClass {
                 host,
                 package,
