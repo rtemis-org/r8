@@ -51,6 +51,17 @@ message (\code{convert_replaced}) lists what the declaration replaces of the col
 bound of its type, a description, and the mark \code{unique}, as \code{\link[=r8convert]{r8convert()}} states them.
 }
 
+\section{Names of columns}{
+
+An argument that names columns takes strings: \code{r8select(x, c("id", "crp"))}
+and \code{r8sort(x, "crp", descending = "crp")}. A name without quotes has R's
+meaning, a variable, also where the table has a column of that name:
+\code{cols <- c("id", "crp")}, then \code{r8select(x, cols)}. Where no variable has the
+name of the column, or its value is not strings, as for a column \code{time},
+\code{r8select(x, crp)} is refused with the argument to write, \code{columns = "crp"}.
+In \code{\link[=rule]{rule()}} and \code{\link[=calc]{calc()}}, a bare name is a column.
+}
+
 \examples{
 visits <- Raven(patient = 1:2, wt = c(60, 82), ht = c(1.62, 1.80))
 r8rename(visits, c("wt", "ht"), c("weight", "height"))

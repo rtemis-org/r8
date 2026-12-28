@@ -1477,6 +1477,15 @@ index_names <- function(e) {
 #' not positive are errors, unless another part decides the row: `x > 0 && log(x) > 1`
 #' is false where `x` is 0.
 #'
+#' @section Names of columns:
+#' An argument that names columns takes strings: `r8select(x, c("id", "crp"))`
+#' and `r8sort(x, "crp", descending = "crp")`. A name without quotes has R's
+#' meaning, a variable, also where the table has a column of that name:
+#' `cols <- c("id", "crp")`, then `r8select(x, cols)`. Where no variable has the
+#' name of the column, or its value is not strings, as for a column `time`,
+#' `r8select(x, crp)` is refused with the argument to write, `columns = "crp"`.
+#' In [rule()] and [calc()], a bare name is a column.
+#'
 #' @param x An R8 table.
 #' @param rule A [rule()] without `when`. Its `id` and `description` are not read.
 #'   `r words_help("R8::filter$rule")`
@@ -2438,6 +2447,8 @@ subset.r8_table <- function(x, ...) {
 #' (`r8to_raven(x, rules = )`): `r8set()` checks every rule that reads a column in
 #' `values`, and refuses the call where a row violates one.
 #'
+#' @inheritSection r8filter Names of columns
+#'
 #' @param x An R8 table.
 #' @param values Optional List: The new values, named by columns, each a vector
 #'   with one element for each row or a [calc()].
@@ -2807,6 +2818,8 @@ threads_of <- function(n_threads) {
 #' write; an entry after the list is refused before any argument is
 #' evaluated.
 #'
+#' @inheritSection r8filter Names of columns
+#'
 #' @param x An R8 table.
 #' @param aggregates List of [calc()] values: The entries, each named by the name
 #'   of its column or unnamed; [calcs()] gives one.
@@ -2980,6 +2993,8 @@ r8summarize <- function(
 #'
 #' A plain R function is an error that names `new_function()`: `lapply(x[columns],
 #' f)` applies one to whole columns, and `split()` gives the groups' tables.
+#'
+#' @inheritSection r8filter Names of columns
 #'
 #' @param x An R8 table.
 #' @param f A typed function, whose first parameter takes each item, or, for a
@@ -3529,6 +3544,8 @@ map_items_explain <- function(x, f, by, args, n_threads, verbosity) {
 #' A raven keeps the rules that read only columns that it holds. A message names
 #' each rule that is left out (`rules_dropped`).
 #'
+#' @inheritSection r8filter Names of columns
+#'
 #' @param x An R8 table.
 #' @param columns Character, an [each()], or List: The columns to remove, each
 #'   named once, or a list of names and `each()`.
@@ -3714,6 +3731,8 @@ drop_list <- function(
 #' message (`convert_replaced`) lists what the declaration replaces of the column: a
 #' bound of its type, a description, and the mark `unique`, as [r8convert()] states them.
 #'
+#' @inheritSection r8filter Names of columns
+#'
 #' @param x An R8 table.
 #' @param from Character: The columns to rename, each named once.
 #' @param to Character: The new names, one for each column of `from`, in the same
@@ -3773,6 +3792,8 @@ r8rename <- function(
 #' refused (`levels_declared`). A column of [type_factor_open()] takes other levels, and the
 #' result has the type of `x`.
 #'
+#' @inheritSection r8filter Names of columns
+#'
 #' @param x An R8 table.
 #' @param column Character: The column, one name.
 #' @param levels Character: The levels, each once, in order.
@@ -3823,6 +3844,8 @@ r8set_levels <- function(
 #'
 #' @section Tables of a declared type:
 #' As in [r8set_levels()].
+#'
+#' @inheritSection r8filter Names of columns
 #'
 #' @param x An R8 table.
 #' @param column Character: The column, one name. [r8set_levels()] makes a column of texts
@@ -3991,6 +4014,8 @@ r8clean_names <- function(
 #' last, also in a column that descends. Rows that are equal in every column of `by`
 #' stay in the order they are in.
 #'
+#' @inheritSection r8filter Names of columns
+#'
 #' @param x An R8 table.
 #' @param by Character: The columns to sort by; the first decides, and each next
 #'   one orders the rows that tie.
@@ -4039,6 +4064,8 @@ r8sort <- function(
 #' A missing value equals a missing value, `NaN` equals `NaN` alone, and `-0` equals `0`.
 #' Strings are equal by their characters, and numbers by their value.
 #'
+#' @inheritSection r8filter Names of columns
+#'
 #' @param x An R8 table.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
@@ -4084,6 +4111,8 @@ r8deduplicate <- function(x, ..., by = NULL, verbosity = 1L) {
 #'
 #' `cor(x, y)` in [calc()] gives one correlation, as one value for a table or for each
 #' group of its rows.
+#'
+#' @inheritSection r8filter Names of columns
 #'
 #' @param x An R8 table.
 #' @param columns Character: Integer and double columns, each once, at

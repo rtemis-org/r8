@@ -43,6 +43,17 @@ checked, and a rule that names a renamed level is refused.
 As in \code{\link[=r8set_levels]{r8set_levels()}}.
 }
 
+\section{Names of columns}{
+
+An argument that names columns takes strings: \code{r8select(x, c("id", "crp"))}
+and \code{r8sort(x, "crp", descending = "crp")}. A name without quotes has R's
+meaning, a variable, also where the table has a column of that name:
+\code{cols <- c("id", "crp")}, then \code{r8select(x, cols)}. Where no variable has the
+name of the column, or its value is not strings, as for a column \code{time},
+\code{r8select(x, crp)} is refused with the argument to write, \code{columns = "crp"}.
+In \code{\link[=rule]{rule()}} and \code{\link[=calc]{calc()}}, a bare name is a column.
+}
+
 \examples{
 visits <- Raven(patient = 1:3, arm = factor(c("P", "H", "pbo")))
 r8rename_levels(visits, "arm", c("P", "pbo", "H"), c("placebo", "placebo", "high"))
