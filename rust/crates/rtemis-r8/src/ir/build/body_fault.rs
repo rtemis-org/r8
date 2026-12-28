@@ -1,6 +1,8 @@
 //! The refusals of a workflow's body ([`super::body`]): what a line holds,
 //! with its code and its sentence.
 
+use std::borrow::Cow;
+
 use crate::command_line::answer;
 use crate::diagnostic::call::{CallExpr, assign, call, elided, short_name, source, suggested};
 use crate::diagnostic::call::{member, typed_function, variable};
@@ -461,7 +463,7 @@ pub(crate) enum BodyFault {
         function: String,
         param: String,
         takes: Requires,
-        given: &'static str,
+        given: Cow<'static, str>,
     },
     /// A path or a string for `param` of `function`, which reads a file inside a step: `path`
     /// holds the path, or the parameter that is a string.

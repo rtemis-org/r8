@@ -4,10 +4,13 @@ use std::sync::Arc;
 use rtemis_r8::ir::{Callee, FieldPath, FieldType, WorkflowDef};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::registry::Registry;
+use rtemis_r8::rules::TypeLookup;
 use rtemis_r8_io::SessionHashes;
 
 use super::*;
+use crate::calls::WRITE_TABLE;
 use crate::prepare::WorkflowCall;
+use crate::tables::TABLE_FUNCTIONS;
 use crate::values::{Held, Values};
 
 /// A folder with the file `a.csv`, removed at its end.
@@ -238,4 +241,22 @@ fn a_step_without_an_identity_of_each_value_has_no_key() {
     // A build that states no identity.
     let values = vec![("file", file()), ("mark", text(","))];
     assert_eq!(key_in(None, settings(), &read(), values), None);
+}
+
+/// A key states each value that a table depends on, so none of these functions draws a number
+/// that its call does not state: none is declared to draw one, and none takes a seed that the
+/// call could leave out.
+#[test]
+fn no_function_of_a_step_draws_random_numbers() {
+    let docs = Registry::new().snapshot();
+    for function in TABLE_FUNCTIONS.into_iter().chain([WRITE_TABLE]) {
+        let name = QualifiedName::parse(&format!("R8::{function}")).expect("a name");
+        let (is_random, params) = match (docs.function_of(&name), docs.trait_of(&name)) {
+            (Some(f), _) => (f.stochastic, &f.params),
+            (None, Some(t)) => (t.methods[0].stochastic, &t.methods[0].params),
+            (None, None) => panic!("`{function}` is not declared"),
+        };
+        let has_seed = params.iter().any(|p| p.name() == "seed");
+        assert!(!is_random && !has_seed, "{function}");
+    }
 }

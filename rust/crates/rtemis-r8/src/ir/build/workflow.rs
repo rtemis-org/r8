@@ -30,8 +30,8 @@ use crate::ir::decl::{FieldDef, ReturnType, VariantKind, null_default};
 use crate::ir::decl_error::DeclErrorKind;
 use crate::ir::program::is_file_name;
 use crate::ir::{
-    Action, Argument, Branch, CalcDef, Callee, Constant, FieldType, Literal, Logic, ParamDef,
-    QuestionDef, RuleDef, Step, StepCall, StepValue, TypeDef, WorkflowDef,
+    Action, Argument, Branch, CalcDef, Callee, Constant, FieldPath, FieldType, Literal, Logic,
+    ParamDef, QuestionDef, RuleDef, Step, StepCall, StepValue, TypeDef, WorkflowDef,
 };
 use crate::metadata::ColumnKind;
 use crate::name::QualifiedName;
@@ -419,7 +419,7 @@ impl Constants<'_> {
                             function: of.function.to_string(),
                             param: of.param.to_string(),
                             takes: Requires::Words("a type, such as a struct or an enum"),
-                            given: "a constant",
+                            given: "a constant".into(),
                         };
                         self.push(&path, fault);
                         return None;
@@ -492,8 +492,9 @@ impl Constants<'_> {
     }
 
     /// The refusal of a path for a file that a step of r8 reads. A step there reads the files
-    /// alone that the workflow takes and its programs write, whose contents a run knows. `true`
-    /// and `false` for the file's descriptor state no path.
+    /// alone that the workflow takes and its programs write, whose contents a run knows. The
+    /// file's descriptor takes `true` and `false` alone: the reader of a step would leave out a
+    /// path or a file without a word.
     fn path_of_file<'a, V: Access<'a>>(
         &self,
         at: &Place,
@@ -509,12 +510,12 @@ impl Constants<'_> {
             ReadArgument::Constant(ConstantSpec::Value { value, .. }) => value.character().ok(),
             _ => None,
         };
-        match (&*param, a, text) {
+        match (&*param, a, &text) {
             ("file", _, Some(path)) => {
                 let is_free = |n: &&str| self.params.iter().all(|p| p.name() != *n);
                 let free = ["data", "file"].into_iter().find(is_free);
                 let path = PathOfFile::Constant {
-                    path: path.into_owned(),
+                    path: path.to_string(),
                     free: free.unwrap_or("table_file"),
                 };
                 Some(Fault::PathOfFile {
@@ -536,15 +537,38 @@ impl Constants<'_> {
                     path: PathOfFile::Param(p.first().to_string()),
                 })
             }
-            ("descriptor", _, Some(_)) => Some(Fault::Kind {
-                at,
-                function,
-                param,
-                takes: Requires::Words("`true` or `false`"),
-                given: "a path in double quotes",
-            }),
+            ("descriptor", ..) => {
+                let given = match a {
+                    _ if text.is_some() => "a path in double quotes".into(),
+                    ReadArgument::Constant(ConstantSpec::Value { value, .. })
+                        if value.logical().is_err() =>
+                    {
+                        "a value of another type".into()
+                    }
+                    ReadArgument::Source(p) if !self.may_be_logical(p) => {
+                        format!("the value of `{}`", p.names().join(".")).into()
+                    }
+                    _ => return None,
+                };
+                Some(Fault::Kind {
+                    at,
+                    function,
+                    param,
+                    takes: Requires::Words("`true` or `false`"),
+                    given,
+                })
+            }
             _ => None,
         }
+    }
+
+    /// Whether `p` can hold a logical: a parameter of that type, or a field of one. No step gives
+    /// a logical.
+    fn may_be_logical(&self, p: &FieldPath) -> bool {
+        let is_logical = |q: &ParamDef| {
+            q.name() == p.first() && (p.names().len() > 1 || q.ty() == Some(&FieldType::Logical))
+        };
+        self.params.iter().any(is_logical)
     }
 
     /// The refusal of an argument that does not name a file as a step of r8 writes one: by

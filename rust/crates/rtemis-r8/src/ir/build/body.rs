@@ -971,7 +971,7 @@ impl<'a, C> Reader<'a, C> {
                 function: t.function.clone(),
                 param: param.to_string(),
                 takes: Requires::Words(takes),
-                given,
+                given: given.into(),
             };
             self.faults.push(path, fault);
             return None;
@@ -1102,7 +1102,7 @@ impl<'a, C> Reader<'a, C> {
                         function: t.function.clone(),
                         param: "f".to_string(),
                         takes: Requires::Words("a typed function"),
-                        given: "a constant",
+                        given: "a constant".into(),
                     };
                     self.faults.push(path, fault);
                     return None;

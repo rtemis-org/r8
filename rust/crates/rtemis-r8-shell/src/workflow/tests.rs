@@ -552,6 +552,27 @@ fn a_refusal_of_a_step_of_tables_stands_at_its_argument() {
             "\"a.r8h\"",
             "must be `true` or `false`",
         ),
+        // A path as a value, a file, and a table state no `true` or `false` either.
+        (
+            "read_table(ref, descriptor = path)",
+            "path",
+            "must be `true` or `false`, not the value of `path`",
+        ),
+        (
+            "read_table(ref, descriptor = ref)",
+            "ref",
+            "must be `true` or `false`, not the value of `ref`",
+        ),
+        (
+            "read_table(ref, descriptor = t)",
+            "t",
+            "must be `true` or `false`, not the value of `t`",
+        ),
+        (
+            "read_table(ref, descriptor = 1)",
+            "1",
+            "must be `true` or `false`",
+        ),
         ("read_table(ref, colums = id)", "id", "`colums`"),
         (
             "read_table(ref, limits = 2)",

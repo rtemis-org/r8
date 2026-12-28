@@ -266,7 +266,7 @@ impl<'a, C> Reader<'a, C> {
                                 takes: Requires::Words(
                                     "a file that a parameter or an earlier step gives, or a program",
                                 ),
-                                given: "a constant",
+                                given: "a constant".into(),
                             };
                             self.faults.push(&format!("{path}/stdin"), fault);
                         }
@@ -345,7 +345,7 @@ impl<'a, C> Reader<'a, C> {
                 function: t.function.clone(),
                 param: "env".to_string(),
                 takes: Requires::Words("a list of values, each with the name of a variable"),
-                given: "one value",
+                given: "one value".into(),
             };
             self.faults.push(&format!("{path}/env"), fault);
             return Vec::new();
@@ -450,7 +450,8 @@ impl<'a, C> Reader<'a, C> {
             given: match form {
                 Form::List(..) => "a list",
                 _ => "a value of the workflow",
-            },
+            }
+            .into(),
         };
         self.faults.push(&format!("{path}/{param}"), fault);
         None
