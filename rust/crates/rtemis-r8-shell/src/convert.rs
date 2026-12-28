@@ -72,8 +72,9 @@ impl Sink for Messages {
     }
 }
 
-/// Converts the file and prints one line on the table, the sizes of both files, and the time,
-/// or why the new file is not written. The result is whether it is.
+/// Converts the file and prints one line, or why the new file is not written: both files with
+/// their sizes, the rows and columns of the table, and the time. The result is whether the new
+/// file is written.
 pub fn convert(c: &Conversion) -> bool {
     match converted(c) {
         Ok(line) => print_line(line),
@@ -140,12 +141,13 @@ fn converted(c: &Conversion) -> Result<String, Box<Diagnostic>> {
     };
     let size = |file: &str| std::fs::metadata(file).map_or(0, |m| m.len());
     Ok(format!(
-        "{}: {} × {}, {} from {}, {} ({} to read, {} to write)",
+        "{} ({}) to {} ({}): {} × {} in {} ({} to read, {} to write)",
+        c.from,
+        format_size(size(&c.from)),
         c.to,
+        format_size(size(&c.to)),
         pluralize(table.rows() as u64, "row", "rows"),
         pluralize(table.columns().len() as u64, "column", "columns"),
-        format_size(size(&c.to)),
-        format_size(size(&c.from)),
         seconds(read + write),
         seconds(read),
         seconds(write),

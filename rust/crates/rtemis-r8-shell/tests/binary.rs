@@ -455,7 +455,8 @@ fn a_file_is_converted() {
     let (status, [out, _]) = convert(&["labs.csv"]);
     assert_eq!(status, Some(0), "{out}");
     assert!(
-        out.starts_with("labs.r8d: 2 rows × 2 columns, ") && out.contains(" from 18 B, "),
+        out.starts_with("labs.csv (18 B) to labs.r8d (")
+            && out.contains("): 2 rows × 2 columns in "),
         "{out}"
     );
     assert!(
