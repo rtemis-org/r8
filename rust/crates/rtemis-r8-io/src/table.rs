@@ -1051,8 +1051,8 @@ impl<'a> ReadCall<'a> {
 
     /// The descriptor of the `.r8h` file that the read of a file of `format` takes.
     fn beside(&self, format: Format, choice: DescriptorChoice<'_>) -> Result<Option<By>, Worded> {
-        let Some(DescriptorPlace::File { path, named }) =
-            descriptor_place(self.label, format, choice)
+        let of = self.path.to_string_lossy();
+        let Some(DescriptorPlace::File { path, named }) = descriptor_place(&of, format, choice)
         else {
             return Ok(None);
         };
@@ -1076,7 +1076,11 @@ impl<'a> ReadCall<'a> {
             let error = R8dError::Io(e.to_string());
             file_refused(error, format!("`{path}`"), true)
         })?;
-        self.by(&bytes, Some(path)).map(Some)
+        // The messages name the descriptor by its name alone, since they name the file by
+        // the path of the call.
+        let name = Path::new(&path).file_name();
+        let name = name.map_or(path.clone(), |n| n.to_string_lossy().into_owned());
+        self.by(&bytes, Some(name)).map(Some)
     }
 
     /// The descriptor of `bytes`, of the `.r8h` file `file` or of the key `r8`, by which

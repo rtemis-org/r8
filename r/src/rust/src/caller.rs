@@ -143,6 +143,23 @@ pub(crate) fn with_stated_types(
     )
 }
 
+/// The problems `errors` of columns of the types `types` with the suggestions of the core's
+/// `with_stated_types()` in the user's call of `function`, whose argument `type` is a
+/// `type_table()`: the call with the type corrected where the caller wrote it there, and in
+/// words that name the argument for any other expression.
+pub(crate) fn with_table_type(
+    function: &str,
+    errors: &[ValueError],
+    types: &HashMap<String, FieldType>,
+) -> Vec<ValueError> {
+    let user = User::default();
+    let at = corrected_type(errors, &user).map_or(Stated::Argument("type"), |ty| {
+        Stated::TableType { function, ty }
+    });
+    let stated = &|column: &str| stated_type(column, &user);
+    rtemis_r8::table::part::with_stated_types(&at, errors, types, stated, &RSyntax)
+}
+
 /// The qualified name of the function `f` of R8, as R's `frame_function()`
 /// gives it.
 fn function_name(f: &Robj) -> Option<String> {

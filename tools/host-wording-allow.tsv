@@ -13,10 +13,10 @@
 0	host:python/src:descriptions
 1	host:python/src:raises  # raised 2026-12-26: Python's lookup of an attribute ends in an AttributeError without a text
 28	host:python/src:wording  # raised 2026-12-26: the example call of a description of a column
-184	host:r/R:codes  # raised 2026-12-22: a function whose name was declared again is refused under its own code
+183	host:r/R:codes  # raised 2026-12-22: a function whose name was declared again is refused under its own code
 0	host:r/R:descriptions  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 8	host:r/R:raises
-312	host:r/R:wording  # raised 2026-12-26: the names in the lines of all.equal() take the quotes of R's setting
+311	host:r/R:wording  # raised 2026-12-26: the names in the lines of all.equal() take the quotes of R's setting
 66	host:r/src/rust/src:codes  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 0	host:r/src/rust/src:descriptions
 82	host:r/src/rust/src:raises  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
@@ -50,7 +50,7 @@
 5	r/R/explain.R
 6	r/R/extends.R
 4	r/R/file_infer.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
-3	r/R/file_read.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
+2	r/R/file_read.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
 2	r/R/file_report.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
 1	r/R/format.R
 3	r/R/function.R

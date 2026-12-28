@@ -20,7 +20,10 @@ value_read <- function(file, type = NULL, ..., filter = NULL) {
 }
 
 codes <- function(read) {
-  vapply(read[["messages"]], function(m) m[["code"]], "")
+  c(
+    vapply(read[["notes"]], function(m) m[["code"]], ""),
+    read[["message"]][["code"]]
+  )
 }
 
 test_that("the core's read of a file gives the value of r8read_table()", {
@@ -87,7 +90,7 @@ test_that("the core's read keeps the declaration that a descriptor holds", {
   ))
   read <- value_read(csv)
   expect_identical(read[["value"]][["n"]], 1:2)
-  said <- read[["messages"]][[length(read[["messages"]])]]
+  said <- read[["message"]]
   expect_s3_class(r8update(read[["value"]]), "global::KeptRead")
   expect_match(paste(unlist(said), collapse = "\n"), "KeptRead", fixed = TRUE)
 })
