@@ -489,6 +489,47 @@ fn function(name: &str) -> FunctionDef {
     doc.functions.into_iter().next().unwrap()
 }
 
+/// The step of a program holds what each step does: the refusal of a part that
+/// no step holds, of a path that nothing gives, and of a field that a file does
+/// not have, each at its place.
+#[test]
+fn the_programs_of_a_step_are_checked() {
+    let r = Registry::new();
+    let ns = Name::new("pa").unwrap();
+    let step = |program: &str, path: &str, output: &str| {
+        format!(
+            r#"{{"kind": "program", "commands": [{{"program": "{program}",
+                "args": [{{"kind": "source", "path": {path}}}]}}],
+                "result": {{"kind": "written", "name": "{output}", "type": {{"kind": "file"}}}}}}"#
+        )
+    };
+    let x = r#"["x"]"#;
+    let argument = "/steps/0/value/commands/0/args/0/path";
+    for (step, code, path) in [
+        (
+            step("./run.sh", x, "a.bam"),
+            "workflow_program",
+            "/steps/0/value/commands/0/program",
+        ),
+        (
+            step("p", x, "out/a.bam"),
+            "workflow_program",
+            "/steps/0/value/result/name",
+        ),
+        (step("p", r#"["b"]"#, "a.bam"), "workflow_source", argument),
+        (
+            step("p", r#"["x", "y"]"#, "a.bam"),
+            "workflow_source",
+            argument,
+        ),
+    ] {
+        let out = r.declare_workflow(&ns, workflow("w", &step)).unwrap();
+        assert_eq!(codes(&out), [(code, path)]);
+    }
+    let out = r.declare_workflow(&ns, workflow("w", &step("p", x, "a.bam")));
+    assert!(out.unwrap().problems.is_empty());
+}
+
 fn codes(out: &Outcome) -> Vec<(&str, &str)> {
     (out.problems.iter())
         .map(|p| (p.code, p.path.as_str()))

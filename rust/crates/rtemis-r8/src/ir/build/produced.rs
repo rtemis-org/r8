@@ -14,7 +14,7 @@ use std::sync::Arc;
 use crate::ir::dispatch::{RAVEN, TABLE};
 use crate::ir::{
     Action, Argument, Branch, Callee, ColumnDef, Constant, FieldDef, FieldPath, FieldType, Literal,
-    Logic, ReturnType, StepCall, StepValue, TableDef, TypeDef, WorkflowDef,
+    Logic, Output, ProgramResult, ReturnType, StepCall, StepValue, TableDef, TypeDef, WorkflowDef,
 };
 use crate::metadata::{ColumnKind, satisfies};
 use crate::name::{Name, QualifiedName};
@@ -76,6 +76,9 @@ pub struct Side<'a> {
     pub ty: Option<FieldType>,
     /// Its columns, unknown for a value that is no table.
     pub columns: Columns<'a>,
+    /// The results by name of a step of programs that gives several, which has
+    /// no type as a whole.
+    pub results: Option<&'a [(Name, Output)]>,
 }
 
 /// The columns of a table: known where it has no others, open where it holds
@@ -427,6 +430,7 @@ impl<'a> Facts<'a> {
         Side {
             ty: Some(ty.clone()),
             columns: columns.unwrap_or_default(),
+            results: None,
         }
     }
 
@@ -515,12 +519,16 @@ impl<'a> Facts<'a> {
         out
     }
 
-    /// The field or the column `name` of a value.
+    /// The field, the column, or the result `name` of a value.
     fn member(&self, of: &Side<'a>, name: &str) -> Side<'a> {
+        if let Some(outputs) = of.results {
+            let output = outputs.iter().find(|(label, _)| label.as_str() == name);
+            return output.map_or_else(Side::default, |(_, o)| self.side(&o.ty));
+        }
         if let Some(c) = of.columns.find(name) {
             return c.field.as_ref().map_or_else(Side::default, |f| Side {
                 ty: Some(sequence(f.ty.clone())),
-                columns: Columns::default(),
+                ..Side::default()
             });
         }
         let def = match of.ty.as_ref().map(present) {
@@ -540,6 +548,13 @@ impl<'a> Facts<'a> {
         match action {
             Action::Question(q) => vec![self.side(&q.ty)],
             Action::Call(c) => self.call(c),
+            Action::Program(p) => vec![match &p.result {
+                ProgramResult::Written(o) | ProgramResult::Printed(o) => self.side(&o.ty),
+                ProgramResult::Several(outputs) => Side {
+                    results: Some(outputs),
+                    ..Side::default()
+                },
+            }],
         }
     }
 
@@ -556,6 +571,7 @@ impl<'a> Facts<'a> {
             (_, ResultRule::OfX) => of_x(&|x| Side {
                 ty: x.kept(self.lookup, &|_| true, raven()),
                 columns: x.columns.clone(),
+                results: None,
             }),
             (_, ResultRule::Selected) => of_x(&|x| self.selected(x, c, false)),
             (_, ResultRule::Dropped) => of_x(&|x| self.selected(x, c, true)),
@@ -563,6 +579,7 @@ impl<'a> Facts<'a> {
             (_, ResultRule::SameAsX) => of_x(&|x| Side {
                 ty: x.ty.as_ref().map(|t| present(t).clone()),
                 columns: x.columns.clone(),
+                results: None,
             }),
             (_, ResultRule::OfType) => vec![match given(c, "type") {
                 Some(Argument::Constant(Constant::Type(t))) => self.side(t),
@@ -590,6 +607,7 @@ impl<'a> Facts<'a> {
                 Side {
                     ty: Some(raven()),
                     columns,
+                    results: None,
                 }
             }),
             (Callee::Function(q), ResultRule::Declared) => {
@@ -645,7 +663,7 @@ impl<'a> Facts<'a> {
             // may or may not be kept.
             return Side {
                 ty: x.kept(self.lookup, &|_| false, any_table()),
-                columns: Columns::default(),
+                ..Side::default()
             };
         };
         // Only a required column and a drop read the set.
@@ -666,7 +684,11 @@ impl<'a> Facts<'a> {
             };
             Columns::new(named, true)
         };
-        Side { ty, columns }
+        Side {
+            ty,
+            columns,
+            results: None,
+        }
     }
 
     /// The map of `f` over `x`.
@@ -681,7 +703,7 @@ impl<'a> Facts<'a> {
             MapOver::Items => match signature.map(|s| s.returns) {
                 Some(ReturnType::Type(t)) => Side {
                     ty: Some(sequence((**t).clone())),
-                    columns: Columns::default(),
+                    ..Side::default()
                 },
                 _ => Side::default(),
             },
@@ -713,6 +735,7 @@ impl<'a> Facts<'a> {
                 Side {
                     ty: Some(raven()),
                     columns,
+                    results: None,
                 }
             }
         }

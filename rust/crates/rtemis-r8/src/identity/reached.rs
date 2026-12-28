@@ -277,6 +277,7 @@ impl Walk<'_> {
     fn action(&mut self, a: &Action) {
         match a {
             Action::Question(q) => self.ty(&q.ty),
+            Action::Program(p) => p.outputs().iter().for_each(|(_, o)| self.ty(&o.ty)),
             Action::Call(c) => {
                 let kind = match &c.callee {
                     Callee::Function(_) => ReachedKind::Function,

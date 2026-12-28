@@ -15,19 +15,21 @@ use std::sync::Arc;
 
 use crate::callable::{Signature, header, header_name, rows, rule_lines, usage};
 use crate::compiled::Snapshot;
-use crate::diagnostic::call::{CallExpr, field_type};
+use crate::diagnostic::call::{CallExpr, call, field_type, source};
 use crate::identity::{Digest, workflow_digest};
 use crate::ir::build::{Facts, Produced, generic_method};
+use crate::ir::files::format_of_name;
 use crate::ir::fit::{Connection, connection};
 use crate::ir::json::Chain;
 use crate::ir::{
-    Action, Argument, Branch, Callee, CharacterType, Constant, FieldPath, FieldType, Literal,
-    Logic, ParamDef, RuleDef, StepCall, StepValue, TypeDef, WorkflowDef,
+    Action, Argument, Branch, Callee, CharacterType, Command, Constant, FieldPath, FieldType,
+    Literal, Logic, Output, ParamDef, ProgramArgument, ProgramInput, ProgramResult, ProgramStep,
+    RuleDef, StepCall, StepValue, TypeDef, WorkflowDef,
 };
 use crate::layout::cut;
 use crate::layout::declaration::{literal_text, plain};
 use crate::layout::declaration_line::callable_line;
-use crate::name::QualifiedName;
+use crate::name::{Name, QualifiedName};
 use crate::problem::Syntax;
 use crate::record::RecordError;
 use crate::registry::Registry;
@@ -282,6 +284,38 @@ fn called<'a>(callee: &Callee, lookup: &'a dyn TypeLookup) -> Called<'a> {
     .unwrap_or_default()
 }
 
+/// The call that names the output `o`, with its format where its name states
+/// another one.
+fn output_call(o: &Output) -> CallExpr {
+    let texts = |items: &[Box<str>]| {
+        let items = items.iter().map(|t| CallExpr::Text(t.to_string()));
+        CallExpr::Vector(items.collect())
+    };
+    let mut args = vec![("", CallExpr::Text(o.name.to_string()))];
+    match &o.ty {
+        FieldType::Directory { must_contain } => {
+            if !must_contain.is_empty() {
+                args.push(("must_contain", texts(must_contain)));
+            }
+            return call("R8::output_directory", &args);
+        }
+        FieldType::File {
+            format,
+            secondary_files,
+        } => {
+            let stated = format.as_deref();
+            if let Some(f) = stated.filter(|f| format_of_name(&o.name).as_deref() != Some(*f)) {
+                args.push(("format", CallExpr::Text(f.to_string())));
+            }
+            if !secondary_files.is_empty() {
+                args.push(("secondary_files", texts(secondary_files)));
+            }
+        }
+        _ => {}
+    }
+    call("R8::output_file", &args)
+}
+
 /// What the steps read so far give.
 struct Known<'a> {
     facts: Facts<'a>,
@@ -382,10 +416,14 @@ impl<'a> Reader<'a> {
         let mut texts: Vec<String> = Vec::new();
         let mut depends = false;
         for side in &of.sides {
-            let text = match &side.ty {
-                Some(t) => plain(t, self.s),
-                None if unknown => "unknown".to_string(),
-                None => "any".to_string(),
+            let text = match (&side.ty, side.results) {
+                (_, Some(outputs)) => {
+                    let of = |(l, o): &(Name, Output)| format!("{l}: {}", plain(&o.ty, self.s));
+                    outputs.iter().map(of).collect::<Vec<_>>().join(", ")
+                }
+                (Some(t), _) => plain(t, self.s),
+                _ if unknown => "unknown".to_string(),
+                _ => "any".to_string(),
             };
             if !texts.contains(&text) {
                 texts.push(text);
@@ -498,6 +536,7 @@ impl<'a> Reader<'a> {
     fn action(&self, a: &Action, known: &Known<'a>) -> Source {
         match a {
             Action::Call(c) => self.call(c, known),
+            Action::Program(p) => self.program(p, known),
             Action::Question(q) => {
                 let mut inner = match &q.ty {
                     FieldType::Named { name } => self.name(name),
@@ -527,6 +566,100 @@ impl<'a> Reader<'a> {
                 }
             }
         }
+    }
+
+    /// The calls of `program()`, each with what it reads, and the inputs of
+    /// the step: its standard input, the parameters and the steps among the
+    /// arguments, and those that give a variable its value.
+    fn program(&self, program: &ProgramStep, known: &Known<'a>) -> Source {
+        let mut reads = Vec::new();
+        let mut inputs = Vec::new();
+        for (_, input, p) in program.sources() {
+            let path = self.path(p);
+            let given = match input {
+                ProgramInput::Stdin => format!("stdin = {path}"),
+                ProgramInput::Argument => path,
+                ProgramInput::Variable(name) => format!("{name} = {path}"),
+            };
+            let row = (
+                given,
+                self.types(&known.facts.source(p), None, known.lacks(p)),
+            );
+            if !inputs.contains(&row) {
+                inputs.push(row);
+            }
+            add(&mut reads, self.read(p));
+        }
+        Source {
+            text: vec![Span::new(self.program_text(program), Role::Plain)],
+            question: false,
+            inputs,
+            rules: Vec::new(),
+            ensures: Vec::new(),
+            reads,
+            map: None,
+            unheld: false,
+        }
+    }
+
+    /// `reads |> program("p") |> program("q", result = ...)`, or, where the host
+    /// has no such pipe, `program("q", stdin = program("p", stdin = reads), ...)`.
+    fn program_text(&self, program: &ProgramStep) -> String {
+        let pipes = self.s.pipes_programs();
+        let mut before = program.stdin.as_ref().map(|p| source(&self.path(p)));
+        let mut parts: Vec<String> = Vec::new();
+        if pipes {
+            parts.extend(before.take().map(|p| self.s.call_line(&p)));
+        }
+        for (i, c) in program.commands.iter().enumerate() {
+            let last = i + 1 == program.commands.len();
+            let result = last.then_some(&program.result);
+            let call = self.command(c, before.take(), result);
+            if pipes {
+                parts.push(self.s.call_line(&call));
+            } else {
+                before = Some(call);
+            }
+        }
+        parts.extend(before.map(|call| self.s.call_line(&call)));
+        parts.join(" |> ")
+    }
+
+    /// The call of `program()` that starts `c`, which reads `stdin`, with the
+    /// `result` of the step where `c` is its last program.
+    fn command(
+        &self,
+        c: &Command,
+        stdin: Option<CallExpr>,
+        result: Option<&ProgramResult>,
+    ) -> CallExpr {
+        let text = |t: &str| CallExpr::Text(t.to_string());
+        let value = |a: &ProgramArgument| match a {
+            ProgramArgument::Text(t) => text(t),
+            ProgramArgument::Source(p) => source(&self.path(p)),
+        };
+        let mut args = vec![("", text(&c.program))];
+        if !c.args.is_empty() {
+            args.push(("", CallExpr::Vector(c.args.iter().map(value).collect())));
+        }
+        args.extend(stdin.map(|x| ("stdin", x)));
+        args.extend(result.map(|r| match r {
+            ProgramResult::Written(o) => ("result", output_call(o)),
+            ProgramResult::Printed(o) => ("stdout", output_call(o)),
+            ProgramResult::Several(outputs) => {
+                let named = outputs.iter().map(|(l, o)| (l.as_str(), output_call(o)));
+                ("result", CallExpr::record(named))
+            }
+        }));
+        if !c.env.is_empty() {
+            let env = c.env.iter().map(|(name, a)| (&**name, value(a)));
+            args.push(("env", CallExpr::record(env)));
+        }
+        if !c.pass_env.is_empty() {
+            let names = c.pass_env.iter().map(|n| text(n)).collect();
+            args.push(("pass_env", CallExpr::Vector(names)));
+        }
+        call("R8::program", &args)
     }
 
     fn branch(&self, b: &Branch, known: &Known<'a>) -> Source {

@@ -147,6 +147,57 @@ fn known_format(name: &str) -> String {
     }
 }
 
+/// The formats whose compressed form `gz` has a name of its own, beside those of
+/// [`ALIASES`].
+const COMPRESSED: &[&str] = &[
+    "bed",
+    "bedgraph",
+    "broadpeak",
+    "csv",
+    "gff3",
+    "gtf",
+    "json",
+    "maf",
+    "narrowpeak",
+    "sam",
+    "tar",
+    "tsv",
+    "txt",
+    "vcf",
+];
+
+/// `file name -> format`: the format that the ending of `name` states:
+/// `vcf.gz` for `calls.vcf.gz`, `fastq.gz` for `r1.fq.gz`, and `gz` for
+/// `sample.v2.gz`, whose inner ending is no format that r8 knows. `None` for a
+/// name without an ending.
+pub(crate) fn format_of_name(name: &str) -> Option<String> {
+    let name = name.to_ascii_lowercase();
+    let (stem, last) = name.rsplit_once('.').filter(|(stem, _)| !stem.is_empty())?;
+    let inner = (stem.rsplit_once('.')).filter(|(s, _)| !s.is_empty() && last.ends_with("gz"));
+    let two = inner.map(|(_, inner)| known_format(&format!("{inner}.{last}")));
+    let is_known = |two: &String| {
+        two.strip_suffix(".gz").is_some_and(|inner| {
+            COMPRESSED.contains(&inner) || ALIASES.iter().any(|(_, known)| *known == inner)
+        })
+    };
+    let format = two.filter(is_known).unwrap_or_else(|| known_format(last));
+    is_format(&format).then_some(format)
+}
+
+/// `(name, ending) -> name`: the name of the secondary file `ending` of the
+/// file `name`: `s1.bam.bai` for `.bai` beside `s1.bam`, and `genome.dict` for
+/// `^.dict` beside `genome.fa`. Each `^` removes the last ending of the name,
+/// and a name without one stays whole.
+pub(crate) fn secondary_name(name: &str, ending: &str) -> String {
+    let added = ending.trim_start_matches('^');
+    let mut stem = name;
+    for _ in 0..ending.len() - added.len() {
+        // The point that begins the name of a hidden file starts no ending.
+        stem = (stem.rfind('.').filter(|&at| at > 0)).map_or(stem, |at| &stem[..at]);
+    }
+    format!("{stem}{added}")
+}
+
 /// Whether `format` is a name that r8 uses for a format.
 pub(super) fn check_format(format: &str) -> Result<(), FileFault> {
     let name = known_format(&format.trim_start_matches('.').to_ascii_lowercase());
@@ -332,5 +383,38 @@ mod tests {
             text(FileFault::Path { given: "/a".into() }),
             "`must_contain` must hold paths inside the directory, with `/` between the names, such as \"logs/run.txt\", not \"/a\""
         );
+    }
+
+    #[test]
+    fn a_secondary_file_has_the_name_of_its_ending() {
+        for (name, ending, beside) in [
+            ("s1.bam", ".bai", "s1.bam.bai"),
+            ("genome.fa", "^.dict", "genome.dict"),
+            ("genome.fa.gz", "^^.dict", "genome.dict"),
+            ("genome", "^.dict", "genome.dict"),
+            (".genome", "^.dict", ".genome.dict"),
+        ] {
+            assert_eq!(secondary_name(name, ending), beside);
+        }
+    }
+
+    #[test]
+    fn the_ending_of_a_name_states_a_format() {
+        for (name, want) in [
+            ("sorted.bam", Some("bam")),
+            ("A.BAM", Some("bam")),
+            ("r1.fq.gz", Some("fastq.gz")),
+            ("calls.vcf.bgz", Some("vcf.gz")),
+            ("counts.tsv.gz", Some("tsv.gz")),
+            ("sample.v2.gz", Some("gz")),
+            ("photo.jpg", Some("jpeg")),
+            (".vcf.gz", Some("gz")),
+            ("log", None),
+            (".bashrc", None),
+            ("log.", None),
+            ("a.b c", None),
+        ] {
+            assert_eq!(format_of_name(name).as_deref(), want, "{name}");
+        }
     }
 }

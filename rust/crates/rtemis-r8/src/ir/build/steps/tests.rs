@@ -861,6 +861,122 @@ fn a_result_that_never_fits_the_return_type_is_refused() {
     );
 }
 
+/// A step of one program that takes `args` and gives `result`.
+fn runs(more: &str, args: &[&str], result: &str) -> String {
+    let args: Vec<String> = args.iter().map(|p| at_path(p)).collect();
+    let args = args.join(", ");
+    format!(
+        r#"{{"kind": "program", {more} "commands": [{{"program": "p", "args": [{args}]}}],
+            "result": {result}}}"#
+    )
+}
+
+const BAM: &str =
+    r#"{"kind": "written", "name": "a.bam", "type": {"kind": "file", "format": "bam"}}"#;
+const READS: &str = r#"{"kind": "several", "outputs": [
+    {"label": "r1", "name": "1.fq", "type": {"kind": "file", "format": "fastq"}},
+    {"label": "r2", "name": "2.fq", "type": {"kind": "file", "format": "fastq"}}]}"#;
+
+/// A program takes a text, a number, a file, a directory, and a list of files.
+#[test]
+fn a_program_takes_values_of_these_types() {
+    let file = r#"{"kind": "file"}"#;
+    let files = r#"{"kind": "vec", "element": {"kind": "file"}}"#;
+    let directory = r#"{"kind": "directory"}"#;
+    let of =
+        |ty: &str, value: &str| found(&format!("[{}, {}]", step("a", &asks(ty)), step("b", value)));
+    for ty in [
+        TEXT,
+        NUMBER,
+        r#"{"kind": "integer"}"#,
+        file,
+        files,
+        directory,
+    ] {
+        assert_eq!(of(ty, &runs("", &["a"], BAM)), [], "{ty}");
+    }
+    let must = "each argument of a program in step `b` must be a text, a number, a file, a directory, or a list of files, not ";
+    let texts = r#"{"kind": "vec", "element": {"kind": "character"}}"#;
+    let option = r#"{"kind": "option", "inner": {"kind": "double"}}"#;
+    let path = "/steps/1/value/commands/0/args/0/path";
+    for (ty, end) in [
+        (r#"{"kind": "logical"}"#, "add a step that converts it"),
+        (texts, "add a step that converts it"),
+        (option, "so give a value that is never missing"),
+    ] {
+        let all = of(ty, &runs("", &["a"], BAM));
+        assert_eq!(all.len(), 1, "{all:?}");
+        assert_eq!((all[0].0, &*all[0].1), ("workflow_type_mismatch", path));
+        assert!(
+            all[0].2.starts_with(must) && all[0].2.ends_with(end),
+            "{all:?}"
+        );
+    }
+
+    let stdin = runs(r#""stdin": ["a"],"#, &[], BAM);
+    assert_eq!(of(file, &stdin), []);
+    assert_eq!(
+        of(directory, &stdin)[0].2,
+        "`stdin` of `program()` in step `b` must be a file, not directory, which step `a` gives; give another value, or add a step that converts it"
+    );
+    let env = format!(
+        r#"{{"kind": "program", "commands": [{{"program": "p",
+            "env": [{{"name": "A", "value": {}}}]}}], "result": {BAM}}}"#,
+        at_path("a")
+    );
+    assert_eq!(of(TEXT, &env), []);
+    let all = of(file, &env);
+    assert_eq!(all[0].1, "/steps/1/value/commands/0/env/0/value/path");
+    assert!(
+        all[0].2.starts_with(
+            "the variable `A` of a program in step `b` must be a text or a number, not file"
+        ),
+        "{all:?}"
+    );
+}
+
+/// A later step reads one of several results by its name, and each has the
+/// type of its file.
+#[test]
+fn a_step_reads_one_of_several_results() {
+    let trimmed = || step("trimmed", &runs("", &["file"], READS));
+    let read = |args: &[&str]| only(&[trimmed(), step("b", &runs("", args, BAM))]);
+    let steps = [
+        trimmed(),
+        step("b", &runs("", &["trimmed.r1", "trimmed.r2"], BAM)),
+    ];
+    assert_eq!(found(&format!("[{}]", steps.join(", "))), []);
+    let path = "/steps/1/value/commands/0/args/0/path";
+    let source = |text: &str| ("workflow_source", path.to_string(), text.to_string());
+    assert_eq!(
+        read(&["trimmed.r3"]),
+        source(
+            "step `b` must read a result that step `trimmed` has, not `r3`: `trimmed` gives `r1` and `r2`; use `r1`, whose name is nearest"
+        )
+    );
+    assert_eq!(
+        read(&["trimmed"]),
+        source(
+            "step `b` must read one result of step `trimmed`, such as `trimmed$r1`, not the whole step, which gives `r1` and `r2`"
+        )
+    );
+    // A call takes the type of the result that it reads.
+    let (code, _, text) = only(&[trimmed(), step("b", &dose_of("trimmed.r1"))]);
+    assert_eq!(code, "workflow_type_mismatch");
+    assert!(text.contains("must be double, not fastq file"), "{text}");
+    let (_, path, _) = only(&[trimmed(), step("b", &dose_of("trimmed"))]);
+    assert_eq!(path, "/steps/1/value/args/0/value");
+
+    assert_eq!(
+        only(&[trimmed()]),
+        (
+            "workflow_result",
+            "/steps/0".to_string(),
+            "the workflow must give one value, not the results `r1` and `r2` of its last step, `trimmed`; declare a struct with a field for each result, and add a last step that makes a value of it, such as `Results(r1 = trimmed$r1, r2 = trimmed$r2)`, or give one directory, with `output_directory()`".to_string()
+        )
+    );
+}
+
 /// The host writes the impls of `R8::Tabular`, so that a registry without them
 /// refuses neither a table type nor a data frame there; a data frame is no R8
 /// table.

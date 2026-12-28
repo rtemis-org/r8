@@ -7,14 +7,14 @@ use crate::ir::LiteralRef;
 use crate::problem::RSyntax;
 use crate::registry::Registry;
 
-type Spec = ConstantSpec<LiteralRef<'static>>;
-type F = Form<Spec>;
+pub(super) type Spec = ConstantSpec<LiteralRef<'static>>;
+pub(super) type F = Form<Spec>;
 
 fn leaked(l: Literal) -> LiteralRef<'static> {
     LiteralRef::new(Box::leak(Box::new(l)))
 }
 
-fn value(l: Literal, one: bool, kinds: &[ConstantKind]) -> Spec {
+pub(super) fn value(l: Literal, one: bool, kinds: &[ConstantKind]) -> Spec {
     ConstantSpec::Value {
         value: leaked(l),
         kinds: kinds.to_vec(),
@@ -27,7 +27,7 @@ fn value(l: Literal, one: bool, kinds: &[ConstantKind]) -> Spec {
     }
 }
 
-fn number(x: f64) -> Spec {
+pub(super) fn number(x: f64) -> Spec {
     value(Literal::double(x), true, &[ConstantKind::Double])
 }
 
@@ -77,11 +77,20 @@ fn spec(lines: Vec<Line<Spec>>) -> WorkflowSpec<'static, LiteralRef<'static>> {
     }
 }
 
+/// `w` of the one line `name <- form`.
+pub(super) fn built_of(name: &str, form: F) -> Result<BuiltWorkflow, Vec<DeclError>> {
+    built(vec![Line {
+        name: Some(name.into()),
+        form,
+        text: "f()".into(),
+    }])
+}
+
 fn built(lines: Vec<Line<Spec>>) -> Result<BuiltWorkflow, Vec<DeclError>> {
     workflow(spec(lines), Observed::R, &both())
 }
 
-fn sentences(errors: Vec<DeclError>) -> Vec<(&'static str, String, String)> {
+pub(super) fn sentences(errors: Vec<DeclError>) -> Vec<(&'static str, String, String)> {
     (errors.into_iter())
         .map(|e| (e.code, e.path.clone(), e.message_in(&RSyntax)))
         .collect()
