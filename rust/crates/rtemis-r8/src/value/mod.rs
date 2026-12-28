@@ -13,7 +13,8 @@
 //!   the digests of their contents;
 //! - [`equal_cells()`] and [`hash_cells()`]: the equality and the hash of the items of a
 //!   vector that a host holds apart from its value;
-//! - [`ValueType`]: the type of a value with its whole definition.
+//! - [`ValueType`]: the type of a value with its whole definition;
+//! - [`workflow_run`]: the record of a workflow run, as structs of Rust and as values.
 //!
 //! A vector is a column of the core's tables ([`OwnedColumn`]), so a field becomes a
 //! column, and back, without a copy. Every reader of the core reads a value through
@@ -31,6 +32,7 @@ mod parts;
 mod stored;
 mod value_type;
 mod whole;
+pub mod workflow_run;
 
 pub use crate::canonical::JsonContent;
 pub use crate::file_value::{

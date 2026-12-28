@@ -97,6 +97,27 @@ fn facts_of(x: &Metadata) -> std::io::Result<Facts> {
     Ok((facts, drive))
 }
 
+/// `path -> facts`: what the drive states of the file at `path`, by which its hash is kept. A
+/// symbolic link gives the facts of the file that it names.
+pub fn file_facts(path: &Path) -> std::io::Result<FileFacts> {
+    Ok(facts_of(&std::fs::metadata(path)?)?.0)
+}
+
+/// `path -> time`: how long the file at `path` must stay as it is until a read of it keeps its
+/// hash; zero where it has been long enough. One that is read sooner is read again at its
+/// next use.
+pub fn settles_in(path: &Path) -> std::io::Result<Duration> {
+    let facts = file_facts(path)?;
+    let now = file_time(SystemTime::now());
+    if is_settled(&facts, now) {
+        return Ok(Duration::ZERO);
+    }
+    let (last, fresh) = freshness(&facts);
+    // The first whole second at which `is_settled()` holds.
+    let at = Duration::from_secs((last + fresh + 1 - now.seconds).max(0) as u64);
+    Ok(at.saturating_sub(Duration::from_nanos(now.nanoseconds.into())))
+}
+
 /// `time` in seconds from 1970, rounded down, and the nanoseconds after them.
 fn file_time(time: SystemTime) -> FileTime {
     let of = |d: Duration| (d.as_secs() as i64, d.subsec_nanos());
@@ -124,14 +145,20 @@ fn file_time(time: SystemTime) -> FileTime {
 /// fine steps has none that long, and one of whole seconds takes [`FRESH_IN_STEPS`]. A
 /// drive of whole seconds whose clock is further behind is not told apart.
 fn is_settled(facts: &FileFacts, now: FileTime) -> bool {
+    let (last, fresh) = freshness(facts);
+    last.saturating_add(fresh) < now.seconds
+}
+
+/// The second of the last change of a file, and the seconds after it in which its hash is
+/// not kept.
+fn freshness(facts: &FileFacts) -> (i64, i64) {
     let changed = facts.inode.map_or(facts.modified, |i| i.changed);
     let times = [facts.modified, changed];
     let fresh = match times.iter().all(|t| t.nanoseconds == 0) {
         true => FRESH_IN_STEPS,
         false => FRESH,
     };
-    let is_old = |t: &FileTime| t.seconds.saturating_add(fresh) < now.seconds;
-    times.iter().all(is_old)
+    (facts.modified.seconds.max(changed.seconds), fresh)
 }
 
 /// `(path, folder, endings, hashes, report) -> (file, messages)`: the value of the file

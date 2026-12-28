@@ -1384,7 +1384,26 @@ test_that("logical(0) is the empty vector of every atomic type", {
 
 test_that("R binds an object of each type that the core declares in the namespace R8", {
   own <- r8_own_types()
-  expect_setequal(names(own), c(names(OWN_TYPES), "Columns", "Style"))
+  # The types of the record of a workflow run, which no function of R gives.
+  run <- c(
+    "RunStatus",
+    "StepStatus",
+    "RecordedValue",
+    "ProgramExit",
+    "ProgramRecord",
+    "RecordedArgument",
+    "RecordedResult",
+    "WrittenFile",
+    "StepPointer",
+    "RunMachine",
+    "StepRecord",
+    "ConsentSource",
+    "RunConsent",
+    "RunProcess",
+    "RunFailure",
+    "WorkflowRun"
+  )
+  expect_setequal(names(own), c(names(OWN_TYPES), "Columns", "Style", run))
   for (name in names(own)) {
     qname <- paste0("R8::", name)
     object <- type_object(qname)

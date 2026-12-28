@@ -395,6 +395,30 @@ pub fn write_file<'a, A: Access<'a>>(
     lookup: &dyn TypeLookup,
     overwrite: bool,
 ) -> Result<u64, R8dError> {
+    place(path, v, q, lookup, overwrite, None)
+}
+
+/// [`write_file()`], with the path of each file and each directory inside the folder of
+/// `path` relative to that folder ([`write_beside()`]).
+pub fn write_file_beside<'a, A: Access<'a>>(
+    path: &Path,
+    v: A,
+    q: &QualifiedName,
+    lookup: &dyn TypeLookup,
+    overwrite: bool,
+) -> Result<u64, R8dError> {
+    let whole = std::path::absolute(path).map_err(|e| R8dError::NotWritten(e.to_string()))?;
+    place(path, v, q, lookup, overwrite, whole.parent())
+}
+
+fn place<'a, A: Access<'a>>(
+    path: &Path,
+    v: A,
+    q: &QualifiedName,
+    lookup: &dyn TypeLookup,
+    overwrite: bool,
+    folder: Option<&Path>,
+) -> Result<u64, R8dError> {
     if table_format(&path.to_string_lossy()).is_some() {
         let is_table = matches!(lookup.find(q), Some(TypeDef::Table(_)));
         return Err(R8dError::TableFile(is_table));
@@ -403,7 +427,7 @@ pub fn write_file<'a, A: Access<'a>>(
         return Err(R8dError::Page);
     }
     let (file, new) = Replacement::open(path, overwrite)?;
-    let written = write(file, v, q, lookup).map_err(|e| match e {
+    let written = write_in(file, v, q, lookup, folder).map_err(|e| match e {
         R8dError::Io(why) => R8dError::NotWritten(why),
         e => e,
     })?;

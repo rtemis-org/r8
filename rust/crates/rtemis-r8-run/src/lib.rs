@@ -6,6 +6,10 @@
 //!
 //! [`RunFolder`] makes the folders of a run and of its steps, in which the programs work.
 //!
+//! [`Outcome::records()`], [`this_machine()`], and [`this_process()`] give the parts of a
+//! run's record that the system states, and [`process_state()`] whether the process of a
+//! record still runs.
+//!
 //! The crate starts processes, makes those folders, and decides nothing else. Which
 //! programs a step calls, whether they may start, and what a record holds of them, its
 //! caller decides. A failure is typed, with its facts and without words.
@@ -13,13 +17,19 @@
 mod environment;
 mod find;
 mod folder;
+#[cfg(unix)]
+mod record;
+mod results;
 mod run;
 #[cfg(unix)]
 mod signals;
 #[cfg(unix)]
 mod system;
 
-pub use environment::{Environment, UnsetVariable, is_library_path};
+pub use environment::{Environment, UnsetVariable, is_language, is_library_path};
 pub use find::{NotFound, find};
-pub use folder::{RunFolder, StepFolder};
+pub use folder::{RunFolder, StepFolder, pointer};
+#[cfg(unix)]
+pub use record::{Called, ProcessState, process_state, this_machine, this_process};
+pub use results::{DriveError, ResultFiles};
 pub use run::{Ended, Exit, GRACE, Outcome, Pipeline, Program, StartError, WAIT, run};

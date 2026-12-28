@@ -2,10 +2,9 @@
 
 use std::ffi::{OsStr, OsString};
 
-/// The variables that every program gets: where programs, the home folder, and temporary
-/// files are, and the language. Each name that begins with `LC_` is a setting of the
-/// language as well.
-const GIVEN: [&str; 7] = ["PATH", "HOME", "TMPDIR", "TMP", "TEMP", "LANG", "LANGUAGE"];
+/// The variables that every program gets beside those of the language and of the libraries:
+/// where programs, the home folder, and temporary files are.
+const GIVEN: [&str; 5] = ["PATH", "HOME", "TMPDIR", "TMP", "TEMP"];
 
 /// The variables by which the system, R, Python, and Perl find the libraries of a program,
 /// which the modules of a cluster set.
@@ -24,6 +23,13 @@ const LIBRARY_PATHS: [&str; 8] = [
 /// these variables, and a result can depend on them, so a record holds their values.
 pub fn is_library_path(name: &OsStr) -> bool {
     LIBRARY_PATHS.iter().any(|n| name == *n)
+}
+
+/// Whether the variable `name` sets the language of a program: `LANG`, `LANGUAGE`, and each
+/// name that begins with `LC_`. A program gets these variables, and the order in which
+/// `sort` puts its lines depends on them, so the key of a step reads their values.
+pub fn is_language(name: &OsStr) -> bool {
+    name == "LANG" || name == "LANGUAGE" || name.as_encoded_bytes().starts_with(b"LC_")
 }
 
 /// The variables that a program gets, and the names of those that it does not.
@@ -80,8 +86,7 @@ impl Environment {
 
 /// Whether every program gets the variable `name`.
 fn is_given(name: &OsStr) -> bool {
-    let is_of_language = name.to_str().is_some_and(|n| n.starts_with("LC_"));
-    GIVEN.iter().any(|n| name == *n) || is_of_language || is_library_path(name)
+    GIVEN.iter().any(|n| name == *n) || is_language(name) || is_library_path(name)
 }
 
 #[cfg(test)]

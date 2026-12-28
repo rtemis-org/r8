@@ -18,9 +18,10 @@ use regex::Regex;
 const LEAVES: [&str; 2] = ["keys", "sets"];
 
 /// The files below `table` and `value` that import `value`: a snapshot keeps the
-/// type that the values of each struct hold, and a host's handle gives the cell of
-/// the core that it names.
-const READ_VALUE: [&str; 2] = ["compiled.rs", "access.rs"];
+/// type that the values of each struct hold, a host's handle gives the cell of
+/// the core that it names, and R8's own types take the declarations of the record of a
+/// workflow run from the structs that hold its values.
+const READ_VALUE: [&str; 3] = ["compiled.rs", "access.rs", "registry/base/types.rs"];
 
 /// The text of `src` with each comment and each literal of a string or a
 /// character replaced by a space, so that a path in a comment or a string is
