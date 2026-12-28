@@ -25,9 +25,9 @@
 0	host:r/src:descriptions
 0	host:r/src:raises
 18	host:r/src:wording
-23	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-27: r8 convert
+24	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-28: a workflow named like a function of r8
 1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
-1232	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-28: the answer to `system()` outside a workflow
+1235	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-28: the answer to `system()` outside a workflow, and a workflow named like a function of r8
 0	host:rust/crates/rtemis-r8-web/src:codes
 0	host:rust/crates/rtemis-r8-web/src:descriptions
 0	host:rust/crates/rtemis-r8-web/src:raises
@@ -160,7 +160,7 @@
 20	rust/crates/rtemis-r8-shell/src/prompt.rs  # raised 2026-12-26: `:hash` and the question about a changed script
 2	rust/crates/rtemis-r8-shell/src/question.rs  # raised 2026-12-26: `:hash` and the question about a changed script
 32	rust/crates/rtemis-r8-shell/src/records.rs  # raised 2026-12-26: `:hash` and the question about a changed script
-172	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-28: File() and Directory(), and a workflow as a value of the session
+175	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-28: File() and Directory(), a workflow as a value of the session, and one named like a function of r8
 13	rust/crates/rtemis-r8-shell/src/remove.rs  # raised 2026-12-26: remove()
 62	rust/crates/rtemis-r8-shell/src/script.rs  # raised 2026-12-26: the commands :reset and :title
 14	rust/crates/rtemis-r8-shell/src/scripts.rs  # raised 2026-12-25: the command r8 lint and its warnings

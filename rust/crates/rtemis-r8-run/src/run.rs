@@ -3,6 +3,7 @@
 use std::ffi::OsString;
 use std::io;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
 /// The programs of one step, joined by pipes: each reads what the one before prints.
@@ -66,6 +67,36 @@ pub enum StartError {
     },
 }
 
+/// A request to stop the programs of a step, which another thread makes while [`run()`] waits
+/// for them.
+#[derive(Debug, Default)]
+pub struct Stop(AtomicU8);
+
+impl Stop {
+    const ASKED: u8 = 1;
+    const KILLED: u8 = 2;
+
+    /// Asks the programs to end: each has [`GRACE`] to do so, and is then ended.
+    pub fn ask(&self) {
+        self.0.fetch_max(Stop::ASKED, Ordering::Relaxed);
+    }
+
+    /// Ends the programs at once, also those that were asked before.
+    pub fn kill(&self) {
+        self.0.fetch_max(Stop::KILLED, Ordering::Relaxed);
+    }
+
+    /// Whether the programs are to end.
+    pub fn is_asked(&self) -> bool {
+        self.0.load(Ordering::Relaxed) >= Stop::ASKED
+    }
+
+    /// Whether they are to end without a grace.
+    pub(crate) fn is_killed(&self) -> bool {
+        self.0.load(Ordering::Relaxed) == Stop::KILLED
+    }
+}
+
 /// How a program ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Exit {
@@ -73,7 +104,8 @@ pub enum Exit {
     Code(i32),
     /// By this signal.
     Signal(i32),
-    /// By R8, after another program of the step had failed or a signal had asked R8 to end.
+    /// By R8, after another program of the step had failed, the caller had asked by [`Stop`],
+    /// or a signal had asked R8 to end.
     Stopped,
 }
 
@@ -173,17 +205,24 @@ impl Outcome {
 ///
 /// While the programs run, the signals SIGTERM and SIGHUP to R8's own process, which the
 /// scheduler of a cluster or a closed terminal sends, stop the programs as well, and then
-/// take their earlier effect on R8. A signal that the process ignores stays ignored. No
+/// take their earlier effect on R8, unless the caller holds them by a [`crate::SignalHold`]. A signal that the process ignores stays ignored. No
 /// program can be stopped where SIGKILL ends R8: the programs then run on until they end
 /// by themselves, and the files of the step remain, incomplete.
-pub fn run(pipeline: &Pipeline) -> Result<Outcome, StartError> {
+///
+/// `stop` ends the programs from another thread, as after the user's interrupt. Those that
+/// ran then read [`Exit::Stopped`], and the step has failed ([`Outcome::failed()`]): what they
+/// wrote can be incomplete. [`Stop::is_asked()`] tells this end from a failure of a program.
+pub fn run(pipeline: &Pipeline, stop: &Stop) -> Result<Outcome, StartError> {
     if pipeline.programs.is_empty() {
         return Err(StartError::Empty);
     }
     #[cfg(unix)]
-    return crate::system::run(pipeline, WAIT, GRACE);
+    return crate::system::run(pipeline, stop, WAIT, GRACE);
     #[cfg(not(unix))]
-    Err(StartError::SystemUnsupported)
+    {
+        let _ = stop;
+        Err(StartError::SystemUnsupported)
+    }
 }
 
 #[cfg(test)]

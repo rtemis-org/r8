@@ -30,7 +30,9 @@ use rtemis_r8::workflow_text::HeldWorkflow;
 use rtemis_r8_lang::{
     Argument, Call, Parameter, SourceSpan, Statement, StatementKind, Value, ValueKind, Workflow,
 };
-use rtemis_r8_parser::{ParsedExpr, ParsedExprKind, ParsedType, r8_spelling};
+use rtemis_r8_parser::{
+    ParsedExpr, ParsedExprKind, ParsedType, is_expression_function, r8_spelling,
+};
 
 use crate::call::{FUNCTIONS, takes_doubles, to_doubles};
 use crate::refusal::{self as refuse, Refusal};
@@ -39,6 +41,15 @@ use crate::value::literal;
 
 /// The namespace of what a session declares.
 const NAMESPACE: &str = "global";
+
+/// The functions that the body of a workflow alone calls.
+const STEP_FUNCTIONS: [&str; 5] = [
+    "program",
+    "output_file",
+    "output_directory",
+    "question",
+    "system",
+];
 
 /// What a statement `workflow` changes.
 #[derive(Debug)]
@@ -52,7 +63,14 @@ pub(crate) struct Declared {
 /// `(workflow, text, session) -> declarations`: the declaration of `w`, a statement of `text`,
 /// in the namespace `global`, in place of an earlier one of its name. The session keeps its own
 /// declarations until it takes these. The first refusal stands at the part that it is about.
+///
+/// The name of a function of r8 is refused, since its call would never reach the workflow. A
+/// parameter and a step can have such a name: a body reads a name and a call apart.
 pub(crate) fn declare(w: &Workflow, text: &str, session: &Session) -> Result<Declared, Refusal> {
+    let name = w.name().name();
+    if FUNCTIONS.contains(&name) || STEP_FUNCTIONS.contains(&name) || is_expression_function(name) {
+        return Err(refuse::name_of_function(name, w.name().span()));
+    }
     let held = Held::default();
     let reader = Walk {
         text,
@@ -64,7 +82,6 @@ pub(crate) fn declare(w: &Workflow, text: &str, session: &Session) -> Result<Dec
     };
     let parameters = w.parameters().iter().map(|p| reader.parameter(p));
     let params = parameters.collect::<Result<Vec<_>, _>>()?;
-    let name = w.name().name();
     let spec = WorkflowSpec {
         name: Some(name.to_string()),
         namespace: NamespaceSpec {
@@ -167,7 +184,9 @@ fn place(w: &Workflow, path: &str) -> SourceSpan {
         _ => match i.and_then(|i| w.parameters().get(i)) {
             Some(p) => match (next(), p.default()) {
                 ("type", _) => p.ty().span,
-                ("default" | "host_default" | "decided_default", Some(default)) => default.span(),
+                ("default" | "host_default" | "decided_default", Some(default)) => {
+                    Part::of(default).at(&keys.collect::<Vec<_>>())
+                }
                 _ => p.name().span(),
             },
             None => w.name().span(),
@@ -422,9 +441,20 @@ impl<'a> Walk<'a, '_> {
     }
 
     /// The default `v` of a parameter of the type `ty`: `missing` is the null of an option,
-    /// and an integer for a double the double of its value.
+    /// an integer for a double the double of its value, and a call of constants, such as
+    /// `File("plot.R")`, the call, which the core reads for the type of a file or a folder.
     fn default(&self, v: &Value, ty: &FieldType) -> Result<DefaultSpec<LiteralRef<'a>>, Refusal> {
+        let constant = |form: Form<Constant<'a>>| match form {
+            Form::Constant(ConstantSpec::Value { value, .. })
+            | Form::List(_, Some(ConstantSpec::Value { value, .. })) => Some(value),
+            _ => None,
+        };
         let value = match self.value(v)? {
+            Form::Call { function, args, .. } if matches!(v.kind(), ValueKind::Call(_)) => {
+                let args = args.into_iter().map(|a| (a.name, constant(a.form)));
+                let args = args.collect();
+                DefaultValue::Call { function, args }
+            }
             Form::Constant(ConstantSpec::Value { value, kinds, .. })
             | Form::List(_, Some(ConstantSpec::Value { value, kinds, .. })) => {
                 match value.literal() {

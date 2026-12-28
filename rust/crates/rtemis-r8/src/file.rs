@@ -492,14 +492,30 @@ mod macos {
 /// schedule. On Windows, `FlushFileBuffers()` takes no handle of a
 /// directory, and NTFS journals the rename.
 pub fn sync_entry(target: &Path) {
+    let _ = flush_entry(target);
+}
+
+/// [`sync_entry()`], whose failure is the error, for a file on which a later step relies. A
+/// file system that states that it does not support `fsync()` of a directory, by `EINVAL` or
+/// `ENOTSUP`, is no failure; every other error stands, `EIO` among them.
+pub fn flush_entry(target: &Path) -> io::Result<()> {
     #[cfg(unix)]
-    {
-        if let Ok(d) = File::open(directory(target)) {
-            let _ = sync(&d);
+    return match sync(&File::open(directory(target))?) {
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::InvalidInput | io::ErrorKind::Unsupported
+            ) =>
+        {
+            Ok(())
         }
-    }
+        synced => synced,
+    };
     #[cfg(not(unix))]
-    let _ = target;
+    {
+        let _ = target;
+        Ok(())
+    }
 }
 
 /// A file that a write does not write: an error of state of the kind `file`.

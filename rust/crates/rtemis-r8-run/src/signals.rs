@@ -1,4 +1,4 @@
-//! The signals that ask this process to end, while programs of a step run.
+//! The signals that ask this process to end, while the steps of a run go on.
 
 use std::mem::MaybeUninit;
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -9,15 +9,15 @@ const SIGNALS: [libc::c_int; 2] = [libc::SIGTERM, libc::SIGHUP];
 /// The signal that has arrived; 0 where none has.
 static ARRIVED: AtomicI32 = AtomicI32::new(0);
 
-/// The steps that run in this process, and the actions that the signals had before the
+/// The number of holds in this process, and the actions that the signals had before the
 /// first of them.
 static HELD: Mutex<Held> = Mutex::new(Held {
-    steps: 0,
+    holds: 0,
     earlier: [None; 2],
 });
 
 struct Held {
-    steps: usize,
+    holds: usize,
     earlier: [Option<libc::sigaction>; 2],
 }
 
@@ -25,33 +25,46 @@ fn held() -> MutexGuard<'static, Held> {
     HELD.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Holds the signals for one step. The last value to be dropped restores the earlier
-/// actions, and raises the signal that has arrived.
-pub(crate) struct Hold;
+/// Holds the signals SIGTERM and SIGHUP, which ask this process to end, so that the caller
+/// first writes its records.
+///
+/// [`crate::run()`] holds them while the programs of one step run. A caller that writes after
+/// it takes a value of its own before, and drops it after its last write. The last value to be
+/// dropped restores the earlier actions, and raises the signal that has arrived, which under
+/// its usual action ends the process there. A signal that the process ignores stays ignored.
+#[derive(Debug)]
+pub struct SignalHold(());
 
-impl Hold {
-    pub(crate) fn new() -> Hold {
+impl Default for SignalHold {
+    fn default() -> SignalHold {
+        SignalHold::new()
+    }
+}
+
+impl SignalHold {
+    /// Holds the signals until the value is dropped.
+    pub fn new() -> SignalHold {
         let mut held = held();
-        if held.steps == 0 {
+        if held.holds == 0 {
             for (signal, earlier) in SIGNALS.into_iter().zip(&mut held.earlier) {
                 *earlier = note(signal);
             }
         }
-        held.steps += 1;
-        Hold
+        held.holds += 1;
+        SignalHold(())
     }
 
     /// Whether a signal has asked this process to end.
-    pub(crate) fn has_arrived(&self) -> bool {
+    pub fn has_arrived(&self) -> bool {
         ARRIVED.load(Ordering::Relaxed) != 0
     }
 }
 
-impl Drop for Hold {
+impl Drop for SignalHold {
     fn drop(&mut self) {
         let mut held = held();
-        held.steps -= 1;
-        if held.steps > 0 {
+        held.holds -= 1;
+        if held.holds > 0 {
             return;
         }
         for (signal, earlier) in SIGNALS.into_iter().zip(&mut held.earlier) {

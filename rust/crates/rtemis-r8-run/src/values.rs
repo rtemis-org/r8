@@ -1,0 +1,375 @@
+//! The values that the steps of a workflow read, as a run learns them.
+
+use std::sync::Arc;
+
+use rtemis_r8::access::Access;
+use rtemis_r8::file_value::{OwnedDirectory, OwnedFile};
+use rtemis_r8::ir::build::with_na;
+use rtemis_r8::ir::{
+    Action, Branch, FieldDef, FieldPath, FieldType, Logic, ProgramArgument, ProgramResult,
+    ProgramStep, StepValue,
+};
+use rtemis_r8::name::Name;
+use rtemis_r8::problem::number_text;
+use rtemis_r8::rules::{self, Computed, ComputedError, Scalar, TypeLookup};
+use rtemis_r8::table::owned::{NamedViews, OwnedView};
+use rtemis_r8::value::Cell;
+
+use crate::inputs::Input;
+
+/// The value of a parameter or of a step.
+#[derive(Debug, Clone)]
+pub(crate) enum Given {
+    /// One value.
+    One(Cell),
+    /// The results of a step by their names.
+    Several(Vec<(Name, Cell)>),
+    /// No value: an `if` left the step out.
+    Absent,
+    /// The value of a step that has not run.
+    Later,
+}
+
+/// A value, with what its declaration states of it.
+#[derive(Debug, Clone)]
+pub(crate) struct Held {
+    pub given: Given,
+    /// Its type; `None` for the results by name.
+    pub ty: Option<FieldType>,
+    /// Whether it is that of a `sensitive` field.
+    pub sensitive: bool,
+}
+
+/// Why a condition does not decide.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum ConditionFault {
+    /// It has no value.
+    Computed(ComputedError),
+    /// It is missing.
+    Missing,
+}
+
+/// The values of the parameters and of the steps so far, by name.
+#[derive(Debug, Default)]
+pub(crate) struct Values(Vec<(Name, Held)>);
+
+/// What the programs of a step get.
+#[derive(Debug)]
+pub(crate) struct StepCall<'a> {
+    /// The file that the first program reads as its standard input.
+    pub stdin: Option<Arc<OwnedFile>>,
+    /// The programs, in the order of the pipe.
+    pub commands: Vec<CommandCall<'a>>,
+    /// The files and the directories that the arguments name, in order.
+    pub inputs: Vec<InputValue>,
+    /// Whether it holds the value of a `sensitive` field.
+    pub sensitive: bool,
+}
+
+/// What one program of a step gets.
+#[derive(Debug)]
+pub(crate) struct CommandCall<'a> {
+    pub arguments: Vec<ArgumentValue>,
+    /// The variables that the call sets.
+    pub env: Vec<(&'a str, String)>,
+}
+
+/// An argument of a program.
+#[derive(Debug)]
+pub(crate) enum ArgumentValue {
+    /// A text.
+    Text(String),
+    /// The input at this position, which the program reads by its place.
+    Input(usize),
+}
+
+/// A file or a directory that an argument names.
+#[derive(Debug, Clone)]
+pub(crate) enum InputValue {
+    File(Arc<OwnedFile>),
+    Directory(Arc<OwnedDirectory>),
+}
+
+impl InputValue {
+    pub fn as_input(&self) -> Input<'_> {
+        match self {
+            InputValue::File(x) => Input::File(x),
+            InputValue::Directory(x) => Input::Directory(x),
+        }
+    }
+
+    /// The files and the directories that `x` holds: itself, or the items of a list.
+    pub fn of(x: &Cell) -> Vec<InputValue> {
+        match x {
+            Cell::File(x) => vec![InputValue::File(x.clone())],
+            Cell::Directory(x) => vec![InputValue::Directory(x.clone())],
+            Cell::List(x) => x.items().iter().flat_map(InputValue::of).collect(),
+            _ => Vec::new(),
+        }
+    }
+}
+
+impl Held {
+    /// The value of a step that `if` leaves out, whose type would be `ty`.
+    pub fn absent(ty: Option<FieldType>) -> Held {
+        Held {
+            given: Given::Absent,
+            ty: ty.map(|t| with_na(t, true)),
+            sensitive: false,
+        }
+    }
+
+    /// The value that a step of programs gives once it has run.
+    pub fn later(step: &ProgramStep) -> Held {
+        Held::result(step, Given::Later)
+    }
+
+    /// `given` as the value of the step `step`.
+    pub fn result(step: &ProgramStep, given: Given) -> Held {
+        let ty = match &step.result {
+            ProgramResult::Written(o) | ProgramResult::Printed(o) => Some(o.ty.clone()),
+            ProgramResult::Several(_) => None,
+        };
+        Held {
+            given,
+            ty,
+            sensitive: false,
+        }
+    }
+
+    /// The field, or the result, `name` of the value; one that it lacks is absent.
+    fn member(&self, name: &str) -> Held {
+        let (cell, ty, sensitive) = match &self.given {
+            Given::One(Cell::Value(x)) => {
+                let at = x.field_defs().iter().position(|f| f.name.as_str() == name);
+                let Some(i) = at else {
+                    return Held::absent(None);
+                };
+                let f = &x.field_defs()[i];
+                (x.cells()[i].clone(), Some(f.ty.clone()), f.sensitive)
+            }
+            Given::Several(results) => {
+                let found = results.iter().find(|(n, _)| n.as_str() == name);
+                let Some((_, cell)) = found else {
+                    return Held::absent(None);
+                };
+                (cell.clone(), None, false)
+            }
+            Given::Later => {
+                return Held {
+                    ty: None,
+                    ..self.clone()
+                };
+            }
+            Given::One(_) | Given::Absent => return Held::absent(None),
+        };
+        let given = match cell {
+            Cell::Absent | Cell::Missing | Cell::Omitted => Given::Absent,
+            cell => Given::One(cell),
+        };
+        Held {
+            given,
+            ty,
+            sensitive: sensitive || self.sensitive,
+        }
+    }
+}
+
+impl Values {
+    pub fn add(&mut self, name: Name, held: Held) {
+        self.0.push((name, held));
+    }
+
+    /// `path -> value`: the value of a parameter, of a step before, or of a field of one.
+    pub fn read(&self, path: &FieldPath) -> Held {
+        let found = self.0.iter().find(|(n, _)| n.as_str() == path.first());
+        let Some((_, held)) = found else {
+            return Held::absent(None);
+        };
+        let fields = path.names()[1..].iter();
+        fields.fold(held.clone(), |held, name| held.member(name))
+    }
+
+    /// `(condition, declarations) -> logical`: whether the condition holds; `None` where it
+    /// reads a step that has not run.
+    fn decide(
+        &self,
+        condition: &Logic,
+        lookup: &dyn TypeLookup,
+    ) -> Result<Option<bool>, ConditionFault> {
+        let reads = rules::reads(condition);
+        let read = |n: &Name| reads.iter().any(|r| r == n.as_str());
+        let read: Vec<_> = self.0.iter().filter(|(n, _)| read(n)).collect();
+        if read.iter().any(|(_, x)| matches!(x.given, Given::Later)) {
+            return Ok(None);
+        }
+        let mut views = Vec::new();
+        let mut fields = Vec::new();
+        for (name, held) in read {
+            let Some(ty) = &held.ty else { continue };
+            fields.push(FieldDef {
+                sensitive: held.sensitive,
+                ..FieldDef::new(name.clone(), ty.clone())
+            });
+            if let Given::One(cell) = &held.given {
+                views.push((name.as_str(), OwnedView::of(cell)));
+            }
+        }
+        let own = Name::new("condition").expect("a name");
+        let own = FieldDef::new(own, FieldType::Logical);
+        let views = NamedViews(views);
+        let views = OwnedView::of_names(&views);
+        let x = rules::evaluate_computed_access(condition, &fields, lookup, &own, views);
+        match x.map_err(ConditionFault::Computed)? {
+            Some(Computed::Scalar(Scalar::Bool(x))) => Ok(Some(x)),
+            Some(Computed::Value(x)) if !x.is_absent() => {
+                Ok(Some(x.logical().map_err(|_| ConditionFault::Missing)?))
+            }
+            _ => Err(ConditionFault::Missing),
+        }
+    }
+
+    /// `(value of a step, declarations) -> side`: what gives the step its value in this run.
+    pub fn side<'s>(
+        &self,
+        value: &'s StepValue,
+        lookup: &dyn TypeLookup,
+    ) -> Result<Side<'s>, ConditionFault> {
+        let (condition, then, otherwise) = match value {
+            StepValue::Always(action) => return Ok(Side::Action(action)),
+            StepValue::If {
+                condition,
+                then,
+                otherwise,
+            } => (condition, then, otherwise),
+        };
+        Ok(match self.decide(condition, lookup)? {
+            None => Side::Undecided(std::iter::once(then).chain(otherwise).collect()),
+            Some(true) => Side::of(then),
+            Some(false) => match otherwise {
+                Some(branch) => Side::of(branch),
+                None => Side::Absent(self.type_of(then)),
+            },
+        })
+    }
+
+    /// The type of what a branch gives.
+    fn type_of(&self, branch: &Branch) -> Option<FieldType> {
+        match branch {
+            Branch::Action(Action::Program(p)) => Held::later(p).ty,
+            Branch::Action(_) => None,
+            Branch::Earlier(path) => self.read(path).ty,
+        }
+    }
+
+    /// `step -> what its programs get`; `None` where a step that it reads has not run. The
+    /// refusal is the path of a value that is absent.
+    pub fn call<'s>(&self, step: &'s ProgramStep) -> Result<Option<StepCall<'s>>, FieldPath> {
+        let sources = step.sources();
+        let mut is_later = false;
+        for (.., path) in &sources {
+            match self.read(path).given {
+                Given::Later => is_later = true,
+                Given::One(_) => {}
+                Given::Absent | Given::Several(_) => return Err((*path).clone()),
+            }
+        }
+        if is_later {
+            return Ok(None);
+        }
+        let mut call = StepCall {
+            stdin: None,
+            commands: Vec::with_capacity(step.commands.len()),
+            inputs: Vec::new(),
+            sensitive: false,
+        };
+        if let Some(path) = &step.stdin {
+            let held = self.read(path);
+            call.sensitive |= held.sensitive;
+            let Given::One(Cell::File(x)) = held.given else {
+                return Err(path.clone());
+            };
+            call.stdin = Some(x);
+        }
+        for command in &step.commands {
+            let mut arguments = Vec::with_capacity(command.args.len());
+            for argument in &command.args {
+                arguments.extend(self.argument(argument, &mut call)?);
+            }
+            let mut env = Vec::with_capacity(command.env.len());
+            for (name, value) in &command.env {
+                let (text, sensitive) = self.text(value)?;
+                call.sensitive |= sensitive;
+                env.push((&**name, text));
+            }
+            call.commands.push(CommandCall { arguments, env });
+        }
+        Ok(Some(call))
+    }
+
+    /// The arguments that `x` gives, one for each file of a list; their files join the inputs
+    /// of `call`.
+    fn argument(
+        &self,
+        x: &ProgramArgument,
+        call: &mut StepCall<'_>,
+    ) -> Result<Vec<ArgumentValue>, FieldPath> {
+        if let ProgramArgument::Source(path) = x {
+            let held = self.read(path);
+            if let Given::One(cell @ (Cell::File(_) | Cell::Directory(_) | Cell::List(_))) =
+                &held.given
+            {
+                call.sensitive |= held.sensitive;
+                let first = call.inputs.len();
+                call.inputs.extend(InputValue::of(cell));
+                let places = first..call.inputs.len();
+                return Ok(places.map(ArgumentValue::Input).collect());
+            }
+        }
+        let (text, sensitive) = self.text(x)?;
+        call.sensitive |= sensitive;
+        Ok(vec![ArgumentValue::Text(text)])
+    }
+
+    /// The text of a text or of a number, and whether it is sensitive.
+    fn text(&self, x: &ProgramArgument) -> Result<(String, bool), FieldPath> {
+        let path = match x {
+            ProgramArgument::Text(text) => return Ok((text.to_string(), false)),
+            ProgramArgument::Source(path) => path,
+        };
+        let held = self.read(path);
+        let text = match held.given {
+            Given::One(Cell::Text(x)) => x.to_string(),
+            Given::One(Cell::Integer(x)) => x.to_string(),
+            Given::One(Cell::Double(x)) => number_text(x),
+            _ => return Err(path.clone()),
+        };
+        Ok((text, held.sensitive))
+    }
+}
+
+/// What gives a step its value in a run.
+#[derive(Debug)]
+pub(crate) enum Side<'a> {
+    /// An action.
+    Action(&'a Action),
+    /// The value of an earlier step or of a field of one.
+    Earlier(&'a FieldPath),
+    /// Nothing; the step's type where it has a value.
+    Absent(Option<FieldType>),
+    /// One of these, by a condition that reads a step that has not run.
+    Undecided(Vec<&'a Branch>),
+}
+
+impl<'a> Side<'a> {
+    fn of(branch: &'a Branch) -> Side<'a> {
+        match branch {
+            Branch::Action(action) => Side::Action(action),
+            Branch::Earlier(path) => Side::Earlier(path),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

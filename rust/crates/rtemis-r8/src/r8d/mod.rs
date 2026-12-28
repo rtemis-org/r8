@@ -130,7 +130,7 @@ pub use descriptor::{
 };
 pub use read::{Cells, Reader, open_file};
 pub use walk::{Build, TableNode};
-pub use write::{Writer, write, write_beside, write_file};
+pub use write::{Writer, write, write_beside, write_file, write_file_beside};
 
 /// The magic bytes that open and close a `.r8d` file.
 pub const MAGIC: [u8; 8] = *b"\x89R8D\r\n\x1a\n";

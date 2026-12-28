@@ -8,9 +8,15 @@
 //!     step.r8d
 //!     exits.r8d
 //!     errors-1.txt
+//!     inputs/1/reads.fq
 //!     work/
 //!   02-called/
+//! r8_runs/steps/<key>/<programs>.r8d
 //! ```
+//!
+//! A run writes its records in this order, each on the drive before the next step:
+//! `run.r8d`; for each step `exits.r8d`, `step.r8d`, and the pointer in `steps/`, by which a
+//! later run finds the step; and `run.r8d` again, whole. A step without a pointer runs again.
 //!
 //! R8's own files stand above `work/`, so that no result of a program takes the name of
 //! one of them. A folder is made once and never used again: a second run, or a second
@@ -22,8 +28,14 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use rtemis_r8::civil;
+use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::file::sync_entry;
 use rtemis_r8::name::Name;
+use rtemis_r8::r8d;
+use rtemis_r8::value::workflow_run::{Recorded, StepPointer, StepRecord, WorkflowRun, not_written};
+use rtemis_r8::value::{Cell, Refused};
+
+use crate::inputs::{self, Input, LinkError, LinkedInputs};
 
 /// The number of names tried for a folder of a run, whose last four characters are drawn.
 const DRAWS: u32 = 100;
@@ -110,6 +122,67 @@ impl RunFolder {
         fs::create_dir(folder.work())?;
         Ok(folder)
     }
+
+    /// `(run, declarations) -> nothing`: writes `run.r8d`, at the start of the run and again,
+    /// whole, at its end.
+    pub fn write(&self, run: &WorkflowRun, docs: &Snapshot) -> Result<(), Refused> {
+        run.write_file(&self.record(), docs)
+    }
+
+    /// `(folder of the step, key, programs, declarations) -> nothing`: points to the complete
+    /// step in `step`, in place of an earlier one of the same key and programs.
+    ///
+    /// `key` is the hash of what the step gets, and `programs` that of the files of its
+    /// programs and of the library paths, each as hexadecimal digits. The step has its record
+    /// before the call.
+    pub fn point_to(
+        &self,
+        step: &StepFolder,
+        key: &str,
+        programs: &str,
+        docs: &Snapshot,
+    ) -> Result<(), Refused> {
+        let path = pointer(self.path.parent().unwrap_or(&self.path), key, programs);
+        let of_key = path.parent().expect("the folder of the key");
+        for folder in [of_key.parent().expect("the folder of steps"), of_key] {
+            create_new(folder).map_err(|e| not_written(folder, &e))?;
+        }
+        let pointer = StepPointer {
+            run: self.name(),
+            folder: step.name(),
+        };
+        pointer.write_file(&path, docs)
+    }
+}
+
+/// `(folder of runs, key, programs) -> path`: the file that points to the newest complete
+/// step of this key by these programs ([`RunFolder::point_to()`]).
+pub fn pointer(runs: &Path, key: &str, programs: &str) -> PathBuf {
+    let of_key = runs.join("steps").join(key);
+    of_key.join(format!("{programs}.r8d"))
+}
+
+/// `(folder of runs, key, programs, declarations) -> record`: the record of the newest complete
+/// step of this key by these programs. `None` where there is none, and where its pointer or
+/// its record does not read: the step then runs again.
+pub(crate) fn kept_step(
+    runs: &Path,
+    key: &str,
+    programs: &str,
+    docs: &Snapshot,
+) -> Option<StepRecord> {
+    let at: StepPointer = read_record(&pointer(runs, key, programs), docs)?;
+    let folder = runs.join(&at.run).join(&at.folder);
+    read_record(&StepFolder { path: folder }.record(), docs)
+}
+
+/// The record in the file `path`.
+fn read_record<T: Recorded>(path: &Path, docs: &Snapshot) -> Option<T> {
+    let (cell, _) = Cell::from_file(&mut r8d::open_file(path).ok()?, docs).ok()?;
+    match cell {
+        Cell::Value(x) => T::of(&x).ok(),
+        _ => None,
+    }
 }
 
 /// The folder of one attempt at a step.
@@ -129,10 +202,29 @@ impl StepFolder {
         name_of(&self.path)
     }
 
-    /// The folder in which the programs of the step run, with the links of its inputs and
-    /// what the programs write.
+    /// The folder in which the programs of the step run, which holds what they
+    /// write.
     pub fn work(&self) -> PathBuf {
         self.path.join("work")
+    }
+
+    /// `inputs -> links`: links each input in a numbered folder in `inputs/`, beside
+    /// [`StepFolder::work()`], by the name that the user gave it and with its secondary
+    /// files, and gives the paths by which the programs read them.
+    ///
+    /// A result is written in `work/`, so none is written through the link of an input of its
+    /// name, and two inputs of one name stay apart. An input that is given twice has one
+    /// place. A directory is a folder of links to its files, so that a file that a program
+    /// adds to it stays out of the user's own. Whether the files hold what their values
+    /// state, the caller checks before.
+    pub fn link_inputs(&self, inputs: &[Input<'_>]) -> Result<LinkedInputs, LinkError> {
+        let system = |error| LinkError::System {
+            path: self.path.clone(),
+            error,
+        };
+        let step = std::path::absolute(&self.path).map_err(system)?;
+        let runs = step.ancestors().nth(2).unwrap_or(&step);
+        inputs::link(runs, &step.join("inputs"), inputs)
     }
 
     /// The file of the step's record. The step is complete where this file stands.
@@ -143,6 +235,17 @@ impl StepFolder {
     /// The file that holds how the step's programs ended.
     pub fn exits(&self) -> PathBuf {
         self.path.join("exits.r8d")
+    }
+
+    /// `(step, declarations) -> nothing`: writes `exits.r8d`, the record of the step without
+    /// its results, before R8 checks them. It outlasts a step that fails.
+    pub fn write_exits(&self, step: &StepRecord, docs: &Snapshot) -> Result<(), Refused> {
+        step.write_file(&self.exits(), docs)
+    }
+
+    /// `(step, declarations) -> nothing`: writes `step.r8d`, which makes the step complete.
+    pub fn complete(&self, step: &StepRecord, docs: &Snapshot) -> Result<(), Refused> {
+        step.write_file(&self.record(), docs)
     }
 
     /// The file that takes what the program at `position`, from 0, prints as its errors:

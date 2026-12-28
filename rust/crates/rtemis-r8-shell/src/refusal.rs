@@ -1096,6 +1096,14 @@ pub(crate) fn nothing_alone(at: SourceSpan) -> Refusal {
     )
 }
 
+/// The name `name` of a workflow at `at`, whose call r8 reads as that of another function.
+pub(crate) fn name_of_function(name: &str, at: SourceSpan) -> Refusal {
+    let name = Part::Name(name.to_string());
+    let expected = "another word, since r8 reads a call of this name as one of its own functions";
+    let refusal = must("name_not_identifier", at, name, "must be", expected);
+    hinted(refusal, "choose another name")
+}
+
 /// The call of `name`, a workflow, at `at`.
 pub(crate) fn workflow_call(name: &str, at: SourceSpan) -> Refusal {
     let expected = "left out, since this version of r8 declares a workflow and cannot run it yet";
