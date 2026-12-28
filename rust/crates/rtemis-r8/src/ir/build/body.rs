@@ -120,6 +120,11 @@ impl<C> Body<C> {
     pub fn new(lines: Vec<Line<C>>) -> Body<C> {
         Body(lines.into_iter().map(Line::open).collect())
     }
+
+    /// The lines, as the core reads them.
+    pub fn lines(&self) -> &[Line<C>] {
+        &self.0
+    }
 }
 
 impl<C> Line<C> {
@@ -251,6 +256,11 @@ pub enum Found {
     Plain(Vec<(String, Option<String>)>),
     /// An object that is none of these.
     Object,
+    /// A function of the host's own that no step can call, such as `read_table()` of r8.
+    HostFunction,
+    /// A value of an interactive session, in a host whose workflows read none. A host's
+    /// mark can stand before the name, `@cutoff`.
+    SessionValue,
     /// Nothing.
     Nothing,
 }
@@ -480,7 +490,8 @@ fn target<'a>(found: &Found, lookup: &'a dyn TypeLookup) -> Result<Target<'a>, N
         Found::System => Err(NoStep::System(None)),
         Found::Workflow(_) => Err(NoStep::Workflow),
         Found::Plain(params) => Err(NoStep::Plain(params.clone())),
-        Found::Object => Err(NoStep::NoFunction),
+        Found::HostFunction => Err(NoStep::HostFunction),
+        Found::Object | Found::SessionValue => Err(NoStep::NoFunction),
         Found::Nothing => Err(undeclared(lookup)),
     }
 }
@@ -1082,6 +1093,7 @@ impl<'a, C> Reader<'a, C> {
         let steps: Vec<Option<&str>> = self.lines.iter().map(|l| l.name.as_deref()).collect();
         let why = match (no_source(i, name, &self.params, &steps), outermost(form)) {
             (Some(NoSource::Unknown(_)), Some(Found::Object)) => Some(NoSource::Outside),
+            (Some(NoSource::Unknown(_)), Some(Found::SessionValue)) => Some(NoSource::Session),
             (Some(NoSource::Unknown(near)), Some(Found::Nothing) | None) => {
                 Some(NoSource::Unknown(near))
             }

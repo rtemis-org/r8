@@ -326,37 +326,60 @@ fn a_step_waits_for_what_a_program_left() {
     assert_eq!(f.text("late"), "whole\n");
 }
 
-/// A signal that asks R8 to end ends the programs first, and then R8. The test runs itself
-/// as the process that gets the signal.
+/// A signal that asks R8 to end ends the programs first, and then R8. A signal that R8
+/// ignores, as under `nohup`, its programs ignore as well. The test runs itself as the
+/// process that gets the signal, which first sets the action of SIGHUP.
 #[test]
 fn a_signal_to_r8_ends_the_programs() {
     const RUNS: &str = "R8_RUN_TEST_SIGNAL";
     if let Some(name) = std::env::var_os(RUNS) {
+        let action = match name == "ignored" {
+            true => libc::SIG_IGN,
+            false => libc::SIG_DFL,
+        };
+        // SAFETY: `signal` takes numbers alone, and the action is one of the system's own.
+        unsafe { libc::signal(libc::SIGHUP, action) };
         let f = Folder::new(name.to_str().expect("a name"));
         let body = "sleep 600 & echo $! > child.part; mv child.part ../$1; wait";
         let child = format!("{}.child", name.display());
         run(&f.pipeline(&[(body, &[&child])])).expect("a start");
         return;
     }
-    for (signal, number) in [("TERM", 15), ("HUP", 1)] {
-        let f = Folder::new(&format!("signal-{signal}"));
+    let send = |signal: &str, to: &str| {
+        let mut kill = std::process::Command::new("/bin/kill");
+        let sent = kill.args([signal, to]).status();
+        assert!(sent.expect("a signal").success(), "{signal}");
+    };
+    for (case, signal, number) in [
+        ("TERM", "-TERM", 15),
+        ("HUP", "-HUP", 1),
+        ("ignored", "-TERM", 15),
+    ] {
+        let f = Folder::new(&format!("signal-{case}"));
         let own = std::env::current_exe().expect("this program");
         let mut r8 = std::process::Command::new(own)
             .args(["--exact", "a_signal_to_r8_ends_the_programs"])
-            .env(RUNS, signal)
+            .env(RUNS, case)
             .env("TMPDIR", &f.0)
             .stdout(std::process::Stdio::null())
             .spawn()
             .expect("a start");
-        let child = f.at(&format!("{signal}.child"));
+        let child = f.at(&format!("{case}.child"));
         let start = Instant::now();
         while !child.exists() && start.elapsed() < Duration::from_secs(20) {
             std::thread::sleep(Duration::from_millis(10));
         }
-        let mut kill = std::process::Command::new("/bin/kill");
-        let sent = kill.args([format!("-{signal}"), r8.id().to_string()]);
-        assert!(sent.status().expect("a signal").success());
+        let child = f.text(&format!("{case}.child"));
+        let r8_id = r8.id().to_string();
+        if case == "ignored" {
+            send("-HUP", &r8_id);
+            send("-HUP", child.trim());
+            std::thread::sleep(Duration::from_millis(200));
+            assert_eq!(r8.try_wait().expect("a state"), None);
+            send("-0", child.trim());
+        }
+        send(signal, &r8_id);
         assert_eq!(r8.wait().expect("an end").signal(), Some(number));
-        assert!(has_gone(&f.text(&format!("{signal}.child"))));
+        assert!(has_gone(&child));
     }
 }

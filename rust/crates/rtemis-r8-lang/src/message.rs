@@ -165,8 +165,15 @@ impl Condition for Worded<'_> {
         self.code.into()
     }
 
+    /// That of a refused type is a declaration, as in the hosts whose calls build it.
     fn kind(&self) -> StateKind {
-        StateKind::Syntax
+        match self.code {
+            "type_unknown"
+            | "type_members_invalid"
+            | "type_limit_unknown"
+            | "type_limit_invalid" => StateKind::Declaration,
+            _ => StateKind::Syntax,
+        }
     }
 
     fn severity(&self) -> Severity {

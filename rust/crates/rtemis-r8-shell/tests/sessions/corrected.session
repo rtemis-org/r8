@@ -765,10 +765,7 @@ r8> labs |> filter(range(crp) > 2)
 r8> workflow align(reads: File(format = "fastq")) -> File(format = "sam") {
   >   program("minimap2", ["-a", reads], stdout = output_file("aligned.sam"))
   > }
-`workflow` must be left out, since this version of r8 cannot run it yet. [statement_unsupported]
-    1 | workflow align(reads: File(format = "fastq")) -> File(format = "sam") {
-      | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  Suggestion: delete it
+align: workflow, 1 step
 r8> workflow align(reads) -> File { program("minimap2", [reads]) }
 The text must go on with `:` and the type of the parameter, such as `reads: File`, not `)`. [token_unexpected]
     workflow align(reads) -> File { program("minimap2", [reads]) }

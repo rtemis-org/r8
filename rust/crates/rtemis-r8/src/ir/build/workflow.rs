@@ -12,7 +12,7 @@ use super::body::{
     Body, ReadAction, ReadArgument, ReadBranch, ReadStep, ReadValue, Target, callee_target,
     read_body,
 };
-use super::body_fault::{BodyFault as Fault, ConstantFault, Place, Requires};
+use super::body_fault::{BodyFault as Fault, ConstantFault, NoSource, Place, Requires};
 use super::function::{BodySpec, FunctionSpec, NamespaceSpec, check_function};
 use super::method::return_type;
 use super::params::{
@@ -150,6 +150,18 @@ pub fn check_workflow_call<V>(spec: &WorkflowSpec<'_, V>) -> Result<QualifiedNam
 pub fn condition_reads(name: &str) -> DeclError {
     let name = name.to_string();
     let kind = DeclErrorKind::WorkflowBody(Box::new(Fault::ValReads { name }));
+    DeclError::of_kind("", kind)
+}
+
+/// `(line, step, name) -> refusal`: that of the value `name` of a session in a rule or a
+/// condition of the step `step` at the line `line`, from 1.
+pub fn session_value_read(line: usize, step: Option<&str>, name: &str) -> DeclError {
+    let at = Place {
+        line,
+        name: step.map(String::from),
+    };
+    let (name, why) = (name.to_string(), NoSource::Session);
+    let kind = DeclErrorKind::WorkflowBody(Box::new(Fault::Source { at, name, why }));
     DeclError::of_kind("", kind)
 }
 

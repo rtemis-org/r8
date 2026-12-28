@@ -1165,6 +1165,11 @@ impl Session {
         let name = c.name().name();
         let function = FUNCTIONS.iter().find(|f| **f == name);
         let (Some(function), None) = (function, c.namespace()) else {
+            if c.namespace().is_none()
+                && let Some(Value::Workflow(_)) = self.get(name)
+            {
+                return Err(refuse::workflow_call(name, c.span()));
+            }
             if piped.is_some()
                 && c.namespace().is_none()
                 && let Some(refused) =
@@ -2003,7 +2008,7 @@ pub(crate) fn is_required(p: &ParamDef) -> bool {
 }
 
 /// Whether the type `ty` of a parameter is that of a double or of several.
-fn takes_doubles(ty: &FieldType) -> bool {
+pub(crate) fn takes_doubles(ty: &FieldType) -> bool {
     match ty {
         FieldType::Double(_) => true,
         FieldType::Option { inner } => takes_doubles(inner),
@@ -2013,7 +2018,7 @@ fn takes_doubles(ty: &FieldType) -> bool {
 }
 
 /// Writes each integer of `l`, a constant or a list of them, as the double of its value.
-fn to_doubles(l: &mut Literal) {
+pub(crate) fn to_doubles(l: &mut Literal) {
     match l {
         Literal::Integer(i) => *l = Literal::Double(Double::value(f64::from(*i))),
         Literal::List(items) => items.iter_mut().for_each(to_doubles),

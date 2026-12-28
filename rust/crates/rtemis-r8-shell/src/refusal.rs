@@ -1093,6 +1093,16 @@ pub(crate) fn nothing_alone(at: SourceSpan) -> Refusal {
     )
 }
 
+/// The call of `name`, a workflow, at `at`.
+pub(crate) fn workflow_call(name: &str, at: SourceSpan) -> Refusal {
+    let expected = "left out, since this version of r8 declares a workflow and cannot run it yet";
+    let call = fault::code(&[name, "()"].concat());
+    hinted(
+        must(UNSUPPORTED, at, call, "must be", expected),
+        "delete it",
+    )
+}
+
 /// A declaration that begins with `word`, `namespace` or `workflow`, which the shell reads
 /// and does not run.
 pub(crate) fn declaration(word: &'static str, at: SourceSpan) -> Refusal {

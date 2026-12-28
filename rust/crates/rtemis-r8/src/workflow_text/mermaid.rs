@@ -132,7 +132,7 @@ fn write(
                     .collect();
                 lines.join("\n")
             }
-            Tooltips::Line => step.line(TOOLTIP_WIDTH).plain().trim_start().to_string(),
+            Tooltips::Line => step.line(s, TOOLTIP_WIDTH).plain().trim_start().to_string(),
             Tooltips::Without => continue,
         };
         line(format_args!(
