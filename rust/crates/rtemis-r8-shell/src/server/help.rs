@@ -524,7 +524,7 @@ mod tests {
             );
         }
         let list = list(session.function_helps());
-        assert_eq!(list.matches("<h2>").count(), 4, "{list}");
+        assert_eq!(list.matches("<h2>").count(), 5, "{list}");
         for help in session.function_helps() {
             assert!(list.contains(&link(help.function, help.function)), "{list}");
         }

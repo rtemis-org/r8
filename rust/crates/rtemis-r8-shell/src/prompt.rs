@@ -1121,16 +1121,18 @@ mod tests {
             assert_eq!(lines(text).len(), topics, "{text}");
         }
         for (text, expected) in [
-            ("?fil", "?filter"),
+            ("?filt", "?filter"),
             ("?syn", "?syntax"),
-            ("? fil", "? filter"),
-            (":help fil", ":help filter"),
-            ("help(fil", "help(filter)"),
+            ("? filt", "? filter"),
+            (":help filt", ":help filter"),
+            ("help(filt", "help(filter)"),
             ("?typeof", "?type_of"),
-            ("help(\"fil", "help(\"filter\")"),
+            ("help(\"filt", "help(\"filter\")"),
         ] {
             assert_eq!(lines(text), [expected], "{text}");
         }
+        // A name that begins with the text stands before one with a later word that does.
+        assert_eq!(lines("?fil"), ["?filter", "?output_file"]);
         assert!(lines(":help").contains(&":help filter".to_string()));
         assert_eq!(
             lines(":"),

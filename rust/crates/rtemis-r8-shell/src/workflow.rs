@@ -51,18 +51,24 @@ pub(crate) use line::FORMAT_SHELL;
 /// The namespace of what a session declares.
 const NAMESPACE: &str = "global";
 
+/// The function that names a file of a program.
+pub(crate) const OUTPUT_FILE: &str = "output_file";
+
+/// The function that names a directory of a program.
+pub(crate) const OUTPUT_DIRECTORY: &str = "output_directory";
+
 /// The functions that the body of a workflow alone calls.
 const STEP_FUNCTIONS: [&str; 5] = [
     "program",
-    "output_file",
-    "output_directory",
+    OUTPUT_FILE,
+    OUTPUT_DIRECTORY,
     "question",
     "system",
 ];
 
 /// Whether `function` is `program()` or a function of its arguments.
 pub(crate) fn is_of_program(function: &str) -> bool {
-    matches!(function, "program" | "output_file" | "output_directory")
+    matches!(function, "program" | OUTPUT_FILE | OUTPUT_DIRECTORY)
 }
 
 /// Whether the place `at` stands in the body of a workflow of `text`, whose statement cannot be
@@ -694,8 +700,8 @@ impl<'a> Walk<'a, '_> {
         }
         match name {
             "program" => Found::Program,
-            "output_file" => Found::OutputFile,
-            "output_directory" => Found::OutputDirectory,
+            OUTPUT_FILE => Found::OutputFile,
+            OUTPUT_DIRECTORY => Found::OutputDirectory,
             "question" => Found::Question,
             "system" => Found::System,
             _ if FUNCTIONS.contains(&name) => Found::HostFunction,
