@@ -1,0 +1,73 @@
+A call of `program()` as one line of the system shell, from the files and values of the session.
+
+r8> threads = 4
+threads: 4
+r8> note = "it's"
+note: "it's"
+r8> format_shell(program("sort", ["-n", "ids.txt"], stdout = output_file("sorted.txt")))
+"sort -n ids.txt > sorted.txt"
+r8> format_shell(program("bwa", ["mem", "-t", threads, note], env = {THREADS: threads}, pass_env = ["HF_TOKEN"]) |> program("samtools", ["sort", "-"], stdout = output_file("s 1.bam")))
+"THREADS=4 bwa mem -t 4 'it'\\''s' | samtools sort - > 's 1.bam'"
+r8> format_shell(program("samtools", ["index", "-o", "s1.bai"], result = output_file("s1.bai")))
+"samtools index -o s1.bai"
+r8> format_shell(program("sort", ["ids.txt"]))
+`program()` must say where its output goes; write `stdout = output_file("aligned.sam")` to save what the program prints in a new file, or `result = output_file("sorted.bam")` where the program writes that file itself. [declaration_failed]
+    format_shell(program("sort", ["ids.txt"]))
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+r8> format_shell(program("sort", [idz], stdout = output_file("sorted.txt")))
+`idz` must name a value that the session holds. [session_value_unknown]
+    format_shell(program("sort", [idz], stdout = output_file("sorted.txt")))
+                                  ^^^
+  Suggestion: give the name a value on a line before this one
+r8> format_shell(program("sort", [threads + 1], stdout = output_file("sorted.txt")))
+Each argument of a program in step `result` must be one text, one number, one file, or one directory, not an expression that joins several values; give an option and its value as two arguments; where the program takes only the two joined, start it in a script that joins them. [declaration_failed]
+    format_shell(program("sort", [threads + 1], stdout = output_file("sorted.txt")))
+                                  ^^^^^^^^^^^
+r8> format_shell(program("/usr/bin/sort", ["ids.txt"], stdout = output_file("sorted.txt")))
+The program of step `result` must be a name that the terminal finds, such as "samtools", not "/usr/bin/sort"; for a script, name the program that runs it, and give the script as a parameter of the workflow. [declaration_failed]
+    format_shell(program("/usr/bin/sort", ["ids.txt"], stdout = output_file("sorted.txt")))
+                         ^^^^^^^^^^^^^^^
+r8> format_shell("sort ids.txt")
+`call` must be a call of `program()`. [argument_form]
+    format_shell("sort ids.txt")
+                 ^^^^^^^^^^^^^^
+  Suggestion: write the call itself, as in `format_shell(program("sort", ["labs.csv"], stdout = output_file("sorted.csv")))`
+r8> format_shell()
+`call` must be a call of `program()`. [argument_form]
+    format_shell()
+    ^^^^^^^^^^^^
+  Suggestion: write the call itself, as in `format_shell(program("sort", ["labs.csv"], stdout = output_file("sorted.csv")))`
+r8> labs = read_table("labs.csv")
+labs: 8 rows × 5 columns
+r8> format_shell(program("sort", [labs], stdout = output_file("sorted.txt")))
+`labs` must be a file, a directory, a string, or a number, not a table. [argument_form]
+    format_shell(program("sort", [labs], stdout = output_file("sorted.txt")))
+                                  ^^^^
+r8> line = format_shell(program("ls", ["-l"], stdout = output_file("files.txt")))
+line: "ls -l > files.txt"
+r8> format_shell("ls" |> program("sort", stdout = output_file("sorted.txt")))
+`stdin` of `program()` in step `result` must be a file that a parameter or an earlier step gives, or a program, not a constant. [declaration_failed]
+    format_shell("ls" |> program("sort", stdout = output_file("sorted.txt")))
+                 ^^^^
+r8> flags = ["-a"]
+flags: 1 value
+r8> format_shell(program("ls", [threads.count, flags], stdout = output_file("files.txt")))
+`threads.count` must name a value that the session holds. [session_value_unknown]
+    format_shell(program("ls", [threads.count, flags], stdout = output_file("files.txt")))
+                                ^^^^^^^^^^^^^
+  Suggestion: give the name a value on a line before this one
+r8> format_shell(program("ls", [flags], stdout = output_file("files.txt")))
+`flags` must be a file, a directory, a string, or a number, not a list. [argument_form]
+    format_shell(program("ls", [flags], stdout = output_file("files.txt")))
+                                ^^^^^
+r8> format_shell(program("ls", ["-l"], stdout = output_file("files.txt")), 2)
+The argument `2` follows `call`, the last parameter of `format_shell()` that takes an argument by position. [call_arguments_unmatched]
+    format_shell(program("ls", ["-l"], stdout = output_file("files.txt")), 2)
+                                                                           ^
+    Expected: arguments of the parameters `call`
+    Received: the argument `2`
+r8> program("ls", ["-l"], stdout = output_file("files.txt"))
+The shell has no function `program`. [function_unknown]
+    program("ls", ["-l"], stdout = output_file("files.txt"))
+    ^^^^^^^
+  Suggestion: write one of `Directory`, `File`, `deduplicate`, `distribution`, `draw_bar`, `draw_boxplot`, `draw_density`, `draw_heatmap`, `draw_histogram`, `draw_line`, `draw_scatter`, `draw_survival`, `draw_violin`, `drop`, `filter`, `format_shell`, `inspect`, `join`, `map`, `pairwise_cor`, `read`, `read_table`, `remove`, `rename`, `rename_levels`, `select`, `set`, `set_levels`, `sort`, `summarize`, `type_of`, `write`, or `write_table`

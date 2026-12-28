@@ -68,7 +68,7 @@ pub use run::{Ended, Exit, GRACE, Outcome, Pipeline, Program, StartError, Stop, 
 pub use signals::SignalHold;
 #[cfg(unix)]
 pub use step::StepFailure;
-pub use values::ConditionFault;
+pub use values::{ConditionFault, format_step};
 #[cfg(unix)]
 pub use workflow::{Event, Run, RunEnd, RunError, RunValue, StartFault, StartRefused, run_to_end};
 pub use zone::user_zone;

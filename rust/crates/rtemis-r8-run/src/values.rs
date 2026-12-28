@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use rtemis_r8::access::Access;
+use rtemis_r8::command_line::{ShellCommand, shell_line};
 use rtemis_r8::file_value::{OwnedDirectory, OwnedFile};
 use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::build::with_na;
@@ -379,6 +380,53 @@ impl Values {
         };
         Ok((text, held.sensitive))
     }
+}
+
+/// `(step, values by name) -> line`: the programs of `step` as one line of the system shell
+/// ([`shell_line()`]), with each argument as a run gives it and a file by its whole path. The
+/// name of a file that a program writes itself stands among its arguments, and a variable that
+/// it is handed comes from the shell. The refusal is the path of a value that is absent.
+pub fn format_step(
+    step: &ProgramStep,
+    values: impl IntoIterator<Item = (Name, Cell)>,
+) -> Result<String, FieldPath> {
+    let mut held = Values::default();
+    for (name, cell) in values {
+        let given = Given::One(cell);
+        held.add(
+            name,
+            Held {
+                given,
+                ty: None,
+                sensitive: false,
+            },
+        );
+    }
+    let call = held.call(step)?.expect("each value is given");
+    let file = |x: &OwnedFile| x.path().unwrap_or(&x.contents().basename).to_string();
+    let text = |x: &ArgumentValue| match x {
+        ArgumentValue::Text(_, true) => None,
+        ArgumentValue::Text(text, false) => Some(text.clone()),
+        ArgumentValue::Input(i) => Some(match &call.inputs[*i] {
+            InputValue::File(x) => file(x),
+            InputValue::Directory(x) => x.path().unwrap_or(x.basename()).to_string(),
+        }),
+    };
+    let programs: Vec<_> = (step.commands.iter().zip(&call.commands))
+        .map(|(command, given)| ShellCommand {
+            program: &command.program,
+            arguments: given.arguments.iter().map(text).collect(),
+            env: (given.env.iter())
+                .map(|(n, x, _)| (*n, x.clone()))
+                .collect(),
+        })
+        .collect();
+    let stdin = call.stdin.as_deref().map(file);
+    let stdout = match &step.result {
+        ProgramResult::Printed(o) => Some(&*o.name),
+        _ => None,
+    };
+    Ok(shell_line(&programs, stdin.as_deref(), stdout))
 }
 
 /// What gives a step its value in a run.

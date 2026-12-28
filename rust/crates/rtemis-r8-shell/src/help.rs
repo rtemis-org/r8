@@ -18,7 +18,7 @@ use crate::remove::REMOVE;
 use crate::session::{SYNTAX, Session};
 use crate::syntax;
 use crate::words;
-use crate::workflow::{WORKFLOW, default_text};
+use crate::workflow::{FORMAT_SHELL, WORKFLOW, default_text};
 
 /// The characters in a line of the help.
 const WIDTH: usize = 80;
@@ -71,7 +71,7 @@ impl About {
 }
 
 /// The functions, in the order in which a session uses them.
-const HELP: [About; 32] = [
+const HELP: [About; 33] = [
     about(
         "read_table",
         "reads a CSV, TSV, or Parquet file",
@@ -428,6 +428,15 @@ const HELP: [About; 32] = [
         "gives the type of a value in one line",
         ["type_of(labs)", "labs |> type_of()"],
         "The type of the value, such as `table` or `double`.",
+    ),
+    about(
+        FORMAT_SHELL,
+        "writes a call of `program()` as one line for a terminal",
+        [
+            "format_shell(program(\"ls\", [\"-l\"], stdout = output_file(\"files.txt\")))",
+            "format_shell(program(\"ls\") |> program(\"sort\", stdout = output_file(\"a.txt\")))",
+        ],
+        "The line, a string, for sh, bash, and zsh. No program starts. In place of a name, such as `threads`, the line holds the value of the name, and in place of a file its whole path. The line leaves out the variables of `pass_env`, which your terminal gives to the programs by itself, and the file of `result`, which the program names in its own arguments.",
     ),
     about(
         REMOVE,
@@ -1106,6 +1115,9 @@ fn first_lower(text: &str) -> String {
 fn meaning(function: &str, name: &str) -> Option<&'static str> {
     Some(match (function, name) {
         ("inspect" | "type_of", "x") => "the value to look at",
+        (FORMAT_SHELL, _) => {
+            "the name of the program, its arguments, and the file of its result, as a step of a workflow writes them; `|>` joins another program"
+        }
         ("write", "x") => "what to write",
         (f, "x") if ChartKind::of_function(f).is_none() => "the table to work on",
         ("read" | "read_table", "file") => "the file to read",
@@ -1462,7 +1474,7 @@ mod tests {
             // `draw_survival()` more, and `draw_scatter()` thirty-five; the overview lists
             // every function and command.
             let most = match topic {
-                "" => 57,
+                "" => 58,
                 "syntax" => 45,
                 "differences" => 72,
                 "read_table" => 82,
@@ -1630,7 +1642,8 @@ mod tests {
     #[test]
     fn a_function_of_a_table_shows_its_call_then_the_pipeline() {
         let has_pipeline = |a: &&About| {
-            !a.name.starts_with("read") && ![REMOVE, MAP, FILE, DIRECTORY].contains(&a.name)
+            !a.name.starts_with("read")
+                && ![REMOVE, MAP, FILE, DIRECTORY, FORMAT_SHELL].contains(&a.name)
         };
         for a in HELP.iter().filter(has_pipeline) {
             let [call, pipeline] = a.examples;

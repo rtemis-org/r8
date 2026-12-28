@@ -9,6 +9,7 @@
 //! a workflow gives the same result in every session.
 
 mod call;
+mod line;
 #[cfg(all(unix, feature = "program"))]
 mod run;
 
@@ -44,6 +45,8 @@ use crate::call::{FUNCTIONS, takes_doubles, to_doubles};
 use crate::refusal::{self as refuse, Refusal};
 use crate::session::{SYNTAX, Session};
 use crate::value::literal;
+
+pub(crate) use line::FORMAT_SHELL;
 
 /// The namespace of what a session declares.
 const NAMESPACE: &str = "global";
@@ -121,7 +124,28 @@ pub(crate) fn declare(w: &Workflow, text: &str, session: &Session) -> Result<Dec
     };
     let parameters = w.parameters().iter().map(|p| reader.parameter(p));
     let params = parameters.collect::<Result<Vec<_>, _>>()?;
-    let spec = WorkflowSpec {
+    let steps = body(w, text, session, &held)?;
+    let result = TypeSpec::Type(declared_type(w.result(), session)?);
+    let spec = specification(name, &params, steps, Some(result));
+    let of = |path: &str| place(w, path);
+    let (registry, held) = held_workflow(spec, session, w.name().span(), &of)?;
+    Ok(Declared {
+        declarations: registry.snapshot(),
+        workflow: DeclaredWorkflow {
+            held,
+            folder: call::folder_of(session.script.as_deref()),
+        },
+    })
+}
+
+/// The workflow `name` of the session as the core reads it.
+fn specification<'p, 'a>(
+    name: &str,
+    params: &'p [ParamSpec<LiteralRef<'a>>],
+    body: Body<Constant<'a>>,
+    return_type: Option<TypeSpec>,
+) -> WorkflowSpec<'p, LiteralRef<'a>> {
+    WorkflowSpec {
         name: Some(name.to_string()),
         namespace: NamespaceSpec {
             name: Some(NAMESPACE.to_string()),
@@ -130,15 +154,28 @@ pub(crate) fn declare(w: &Workflow, text: &str, session: &Session) -> Result<Dec
             owner: None,
         },
         function: BodySpec::Host,
-        params: &params,
-        body: body(w, text, session, &held)?,
-        return_type: Some(TypeSpec::Type(declared_type(w.result(), session)?)),
+        params,
+        body,
+        return_type,
         rules: Ok(Vec::new()),
         description: TextSpec::Text(String::new()),
-    };
+    }
+}
+
+/// `(workflow, session, place of its name, places) -> (declarations, workflow)`: the workflow
+/// that the core has checked, in a registry of its own with the declarations of the session.
+/// `place` gives the part of the text that the path of a problem leads to.
+fn held_workflow(
+    spec: WorkflowSpec<'_, LiteralRef<'_>>,
+    session: &Session,
+    at: SourceSpan,
+    place: &dyn Fn(&str) -> SourceSpan,
+) -> Result<(Registry, HeldWorkflow), Refusal> {
+    let name = spec.name.clone().unwrap_or_default();
     let built = rtemis_r8::ir::build::workflow(spec, Observed::R8, &*session.declarations)
-        .map_err(|problems| refused(w, &problems))?;
+        .map_err(|problems| refused(&name, place, &problems))?;
     let own = |name| Name::new(name).expect("name");
+    let plain = name;
     let name = QualifiedName::new(own(NAMESPACE), built.decl.name.clone());
     let digest = workflow_digest(&built.decl);
     let registry = Registry::of_snapshot(own("r8"), Arc::clone(&session.declarations));
@@ -146,19 +183,13 @@ pub(crate) fn declare(w: &Workflow, text: &str, session: &Session) -> Result<Dec
         .declare_workflow(&name.namespace, built.decl)
         .map_err(|e| Refusal::Record {
             error: Box::new(e.record(SYNTAX)),
-            at: w.name().span(),
+            at,
         })?;
     if !outcome.problems.is_empty() {
-        return Err(refused(w, &outcome.problems));
+        return Err(refused(&plain, place, &outcome.problems));
     }
     let workflow = HeldWorkflow::of(&registry, &name, Some(&digest), None);
-    Ok(Declared {
-        declarations: registry.snapshot(),
-        workflow: DeclaredWorkflow {
-            held: workflow.expect("workflow"),
-            folder: call::folder_of(session.script.as_deref()),
-        },
-    })
+    Ok((registry, workflow.expect("workflow")))
 }
 
 /// The type that `ty` states. A name without a namespace is one of the session's own types.
@@ -182,9 +213,10 @@ fn declared_type(ty: &ParsedType, session: &Session) -> Result<FieldType, Refusa
     })
 }
 
-/// The refusal of `w` for `problems`, one at least: the sentence of the first, at its place.
-fn refused(w: &Workflow, problems: &[DeclError]) -> Refusal {
-    let name = [NAMESPACE, "::", w.name().name()].concat();
+/// The refusal of the workflow `name` for `problems`, one at least: the sentence of the first,
+/// at its place.
+fn refused(name: &str, place: &dyn Fn(&str) -> SourceSpan, problems: &[DeclError]) -> Refusal {
+    let name = [NAMESPACE, "::", name].concat();
     let mut error = declaration_refusal(&name, problems, None, SYNTAX).expect("problem");
     let first = &problems[0];
     if first.own_record(SYNTAX).is_none() {
@@ -197,7 +229,7 @@ fn refused(w: &Workflow, problems: &[DeclError]) -> Refusal {
     }
     Refusal::Record {
         error: Box::new(error),
-        at: place(w, &first.path),
+        at: place(&first.path),
     }
 }
 

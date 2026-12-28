@@ -218,3 +218,27 @@ fn a_condition_takes_a_side_once_each_value_that_it_reads_is_known() {
     let later = r#"{"is_null": [{"val": ["later"]}]}"#;
     assert_eq!(side(&values, later, last), "2 sides");
 }
+
+#[test]
+fn a_step_as_a_line_names_each_file_by_its_path() {
+    let def = workflow(
+        r#"{"name": "s", "value": {"kind": "program", "commands": [
+            {"program": "bwa", "args": [{"kind": "source", "path": ["threads"]},
+                {"kind": "source", "path": ["reads"]}]},
+            {"program": "samtools", "args": [{"kind": "text", "text": "sort"}]}],
+            "stdin": ["ref"],
+            "result": {"kind": "printed", "name": "s1.bam", "type": {"kind": "file"}}}}"#,
+    );
+    let values = [
+        ("threads", Cell::Integer(4)),
+        ("reads", a_file("s 1.fq")),
+        ("ref", a_file("r.fa")),
+    ];
+    let given = values.map(|(n, x)| (name(n), x));
+    assert_eq!(
+        format_step(program(&def), given).expect("a line"),
+        "bwa 4 '/data/s 1.fq' < /data/r.fa | samtools sort > s1.bam"
+    );
+    let absent = format_step(program(&def), []).expect_err("no value");
+    assert_eq!(absent.first().to_string(), "ref");
+}

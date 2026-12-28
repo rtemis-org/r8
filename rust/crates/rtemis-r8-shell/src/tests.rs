@@ -342,7 +342,10 @@ fn each_session_prints_what_its_file_holds() {
     let here = format!("{}{}", here.display(), std::path::MAIN_SEPARATOR);
     for entry in std::fs::read_dir(directory).expect("the directory") {
         let path = entry.expect("an entry").path();
-        if path.is_dir() {
+        // A build without the feature `program` writes no chart and no line for a terminal.
+        let name = path.file_name().and_then(|n| n.to_str());
+        let needs_program = matches!(name, Some("chart.session" | "format-shell.session"));
+        if path.is_dir() || needs_program && !cfg!(feature = "program") {
             continue;
         }
         let text = std::fs::read_to_string(&path).expect("a text");
