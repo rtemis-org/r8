@@ -368,7 +368,8 @@ mod tests {
     #[test]
     fn a_correction_runs_no_statement() {
         let folder = Folder::new("correction");
-        let at = folder.0.display();
+        // A Windows path in a string of r8 is written with `/`.
+        let at = folder.0.to_str().expect("a path").replace('\\', "/");
         let mut session = Session::new();
         let read = format!("labs = read_table(\"{at}/labs.csv\")\nx = [1, 4]");
         let sink = &mut Transcript::default();
