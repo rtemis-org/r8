@@ -1093,6 +1093,21 @@ pub(crate) fn nothing_alone(at: SourceSpan) -> Refusal {
     )
 }
 
+/// The declaration of a workflow, which the shell reads and does not run.
+pub(crate) fn workflow(at: SourceSpan) -> Refusal {
+    let refusal = must(
+        UNSUPPORTED,
+        at,
+        Part::Token("workflow"),
+        "must be",
+        "left out, since this version of r8 cannot run a workflow yet",
+    );
+    hinted(
+        refusal,
+        "delete the workflow, and write its steps as lines of their own",
+    )
+}
+
 /// A statement of a kind that the shell does not run: a namespace, whose
 /// declarations it does not take.
 pub(crate) fn namespace(at: SourceSpan) -> Refusal {

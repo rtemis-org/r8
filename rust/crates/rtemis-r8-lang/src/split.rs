@@ -77,7 +77,7 @@ pub fn statements(text: &str) -> Vec<StatementText> {
                 }
             }
         }
-        p.depth = 0;
+        p.leave_brackets();
     }
     let read = found.into_iter().map(|(span, by_place)| {
         // Alone, `namespace trial` is the first statement of its text.
@@ -93,12 +93,19 @@ pub fn statements(text: &str) -> Vec<StatementText> {
 fn pass_statement(tokens: &mut Tokens) -> u32 {
     let (mut last, at) = tokens.next();
     let mut end = at.end;
+    let is_workflow = last.is("workflow");
+    // The brackets open, among them the braces of a `workflow`, whose lines have ends.
+    let mut open = 0_u32;
     loop {
         match tokens.peek().0 {
             Token::End => return end,
             Token::LineEnd => {
                 let goes_on = ["=", "|>", "!", "else"].iter().any(|p| last.is(p));
                 let after = tokens.peek_nth(1).0;
+                if open > 0 || is_workflow && (after.is("->") || after.is("{")) {
+                    tokens.next();
+                    continue;
+                }
                 // An `else` on a line of its own belongs to the `if` that lacks it.
                 if after.is("else") && !tokens.peek_nth(2).0.is("=") {
                     tokens.next();
@@ -113,6 +120,11 @@ fn pass_statement(tokens: &mut Tokens) -> u32 {
             }
             _ => {
                 let (token, at) = tokens.next();
+                if ["(", "[", "{", "#["].iter().any(|p| token.is(p)) {
+                    open += 1;
+                } else if [")", "]", "}"].iter().any(|p| token.is(p)) {
+                    open = open.saturating_sub(1);
+                }
                 (last, end) = (token, at.end);
             }
         }

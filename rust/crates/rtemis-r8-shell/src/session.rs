@@ -351,6 +351,7 @@ impl Session {
                     .binding(&Diagnostic::message(&bound, SYNTAX), run.at);
                 self.bind(name.name(), value);
             }
+            StatementKind::Workflow(_) => return Err(refuse::workflow(s.span())),
             _ => return Err(refuse::namespace(s.span())),
         }
         Ok(())

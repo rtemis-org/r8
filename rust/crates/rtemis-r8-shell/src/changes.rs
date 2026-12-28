@@ -207,6 +207,7 @@ fn longest_rising(pairs: &[(usize, usize)]) -> Vec<(usize, usize)> {
 fn bound(s: &Statement) -> Option<String> {
     match s.kind() {
         StatementKind::Binding { name, .. } => Some(name.name().to_string()),
+        StatementKind::Workflow(w) => Some(w.name().name().to_string()),
         _ => None,
     }
 }

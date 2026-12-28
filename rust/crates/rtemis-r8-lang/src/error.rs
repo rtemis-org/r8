@@ -134,6 +134,13 @@ pub enum SyntaxErrorKind {
     },
     /// `namespace name` after another statement.
     NamespaceNotFirst,
+    /// A `workflow` within the braces of another one.
+    WorkflowNested,
+    /// Two parameters of one name in a declaration.
+    ParameterRepeated {
+        /// The name.
+        name: Box<str>,
+    },
     /// The block `metadata` after another statement, or a second one.
     MetadataNotFirst,
     /// An entry of the block `metadata` that is no constant, or an entry of its `custom`
@@ -254,6 +261,20 @@ pub enum ExpectedPart {
     ColonAfterEntryName,
     /// `}` after the expression of a rule.
     ClosingBraceOfRule,
+    /// `(` and the parameters after the name of a workflow.
+    ParametersOfWorkflow,
+    /// The name of a parameter.
+    ParameterName,
+    /// `:` and the type after the name of a parameter.
+    TypeOfParameter,
+    /// `->` and the type of a workflow's result.
+    TypeOfResult,
+    /// `{` and the steps of a workflow.
+    StepsOfWorkflow,
+    /// A step of a workflow, where its braces hold none.
+    Step,
+    /// Another step, or `}` after the steps of a workflow.
+    StepOrClosingBrace,
     /// The end of the line, or `|>`, after a statement's value.
     EndOfStatement,
 }

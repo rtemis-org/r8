@@ -120,7 +120,7 @@ fn parts(text: &str) -> Result<Vec<Part<'_>>, SyntaxError> {
                 brackets_of(record, &mut takes_comma);
                 metadata = Some(record.span().start);
             }
-            StatementKind::Namespace(_) => {}
+            StatementKind::Workflow(_) | StatementKind::Namespace(_) => {}
         }
     }
     let mut tokens = Tokens::new(text, Mode::Statements)?;

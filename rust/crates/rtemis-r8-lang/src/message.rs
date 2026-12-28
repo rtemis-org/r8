@@ -412,6 +412,8 @@ fn code(kind: &K) -> &'static str {
         K::NameNotIdentifier { .. } => "name_not_identifier",
         K::RuleBound { .. } => "rule_bound",
         K::NamespaceNotFirst => "namespace_not_first",
+        K::WorkflowNested => "workflow_nested",
+        K::ParameterRepeated { .. } => "parameter_repeated",
         K::MetadataNotFirst => "metadata_not_first",
         K::MetadataValue { .. } => "metadata_value",
         K::MetadataInvalid { error, .. } => error.code,
@@ -498,6 +500,18 @@ fn fault(kind: &K) -> Fault {
                 Words("move the line to the top of the text, or directly below the block "),
                 Token("metadata"),
             ])),
+        K::WorkflowNested => must(
+            Token("workflow"),
+            "must stand",
+            "outside the braces of another workflow",
+        )
+        .hint("move this workflow above the other one"),
+        K::ParameterRepeated { name: n } => must(
+            phrase([Words("the parameter "), name(n)]),
+            "must be",
+            "declared once",
+        )
+        .hint("give one of the two another name"),
         K::MetadataNotFirst => must(
             phrase([Words("the block "), Token("metadata")]),
             "must stand",
@@ -622,6 +636,31 @@ fn expectation(e: ExpectedPart) -> Phrase {
         }
         ExpectedPart::ColonAfterEntryName => phrase([Token(":"), Words(" after the name")]),
         ExpectedPart::ClosingBraceOfRule => phrase([Words("an operator, or "), Token("}")]),
+        ExpectedPart::ParametersOfWorkflow => phrase([
+            Words("the parameters in parentheses, such as "),
+            Token("(reads: File)"),
+        ]),
+        ExpectedPart::ParameterName => phrase([
+            Words("the name and the type of a parameter, such as "),
+            Token("reads: File"),
+        ]),
+        ExpectedPart::TypeOfParameter => phrase([
+            Token(":"),
+            Words(" and the type of the parameter, such as "),
+            Token("reads: File"),
+        ]),
+        ExpectedPart::TypeOfResult => phrase([
+            Token("->"),
+            Words(" and the type of the result, such as "),
+            Token("-> File"),
+        ]),
+        ExpectedPart::StepsOfWorkflow => {
+            phrase([Token("{"), Words(" and the steps of the workflow")])
+        }
+        ExpectedPart::Step => {
+            phrase([Words("a step, such as "), Token("sorted = sort(labs, crp)")])
+        }
+        ExpectedPart::StepOrClosingBrace => phrase([Words("another step, or "), Token("}")]),
         ExpectedPart::EndOfStatement => phrase([
             Words("an operator, "),
             Token("|>"),
