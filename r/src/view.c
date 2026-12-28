@@ -1853,6 +1853,9 @@ static int names_a_column(SEXP e, SEXP names);
 // alone, and `argument_hint()` or `columns_hint()` decides whether the error is
 // of a column's name. Where no symbol is a column, or where that function
 // returns, R raises its own error; an error of R8's own passes without the scan.
+// The function takes the frame `env` as well, from which it finds the user's
+// call: the frames above it are those of R's signal, which differ between the
+// versions of R and the classes of error.
 static SEXP naming_hint(SEXP cond, void *data) {
   R8Naming *h = (R8Naming *) data;
   if (Rf_inherits(cond, "r8_error") || !Rf_inherits(h->table, "r8_table")) {
@@ -1875,14 +1878,16 @@ static SEXP naming_hint(SEXP cond, void *data) {
   if (h->key != NULL) {
     SEXP key = PROTECT(Rf_ScalarString(PRINTNAME(h->key)));
     SEXP arg = PROTECT(Rf_ScalarString(PRINTNAME(h->sym)));
-    call = PROTECT(Rf_lang6(Rf_install("argument_hint"), cond, expr, h->table, key, arg));
+    call = PROTECT(Rf_lcons(Rf_install("argument_hint"),
+                            Rf_list6(cond, expr, h->table, key, arg, h->env)));
   } else {
     // The caller's frame of the method, in which `columns_hint()` looks the
     // names up, is that of `parent.frame()` evaluated in the method's frame.
     SEXP frame = PROTECT(Rf_lang1(Rf_install("parent.frame")));
     SEXP where = PROTECT(Rf_eval(frame, h->env));
     SEXP form = PROTECT(Rf_mkString(h->form));
-    call = PROTECT(Rf_lang6(Rf_install("columns_hint"), cond, expr, h->table, where, form));
+    call = PROTECT(Rf_lcons(Rf_install("columns_hint"),
+                            Rf_list6(cond, expr, h->table, where, form, h->env)));
   }
   // The function raises R8's error or returns, and R raises its own.
   Rf_eval(call, h->ns);
