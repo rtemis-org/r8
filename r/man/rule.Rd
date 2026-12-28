@@ -153,7 +153,7 @@ never hold, as in \code{contains(to_lowercase(x), "Aspirin")}, is refused.
 \code{round(x, digits)} rounds to \code{digits} decimal places, a constant whole number, or for a
 negative one to a multiple of a power of ten: \code{round(250, -2)} is 200. An exact half goes to
 the even digit, so \code{round(2.5)} is 2, and the number that the double holds decides:
-\code{round(2.675, 2)} is 2.67, since the double for 2.675 is just below it. R's own \code{round()} with
+\code{round(2.675, 2)} is 2.67, since the double for 2.675 is below it. R's own \code{round()} with
 \code{digits} can give the other neighbor for a number next to a half, such as 2322.455.
 
 \code{replace(x, from, to)} replaces every occurrence of the text \code{from} as it is written; \code{to} is
