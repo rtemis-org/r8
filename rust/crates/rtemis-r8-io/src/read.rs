@@ -1865,6 +1865,7 @@ impl<'s> Reading<'s> {
             .map(|(k, _)| *k)
     }
 
+    #[inline]
     fn cell(&mut self, c: &Cell<'_>, row: u64, limit: usize) {
         self.text_cell(&c.text(), c.quoted, row, limit);
     }
@@ -1874,7 +1875,9 @@ impl<'s> Reading<'s> {
         self.keep(written, t);
     }
 
-    /// Reads the text of a cell; `true` where it reads as written.
+    /// Reads the text of a cell; `true` where it reads as written. Each cell of a read
+    /// passes here, so that the caller holds the code.
+    #[inline(always)]
     fn read_text(&mut self, t: &str, quoted: bool, row: u64, limit: usize) -> bool {
         if let Some(code) = self.missing_code(t, quoted) {
             self.quoted |= !self.na_quoted
