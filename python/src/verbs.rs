@@ -21,7 +21,7 @@ use rtemis_r8::diagnostic::messages::class_statement::{
 };
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, value_refusal};
 use rtemis_r8::diagnostic::relations::{NamedArgument, arguments_unmatched};
-use rtemis_r8::ir::{Closure, FieldPath, Logic, Operator, build};
+use rtemis_r8::ir::{Closure, FieldPath, FieldType, Logic, Operator, build};
 use rtemis_r8::memory::MemoryLimit;
 use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::problem::{PythonSyntax, Segment, Syntax};
@@ -42,6 +42,7 @@ use rtemis_r8::value::Cell;
 use crate::capture::{Refused, as_registered};
 use crate::declare::registry;
 use crate::files;
+use crate::missing::is_missing;
 use crate::operations::{cells, distance, texts};
 use crate::table::{Column, Items};
 use crate::tables::{TableValue, cells_of, not_found, table_declaration_of, table_instance};
@@ -513,6 +514,8 @@ fn pivot(x: &Table, a: &Arguments<'_, '_>, settings: &Settings) -> PyResult<Done
         false => a.checked("max_columns")?.extract()?,
     };
     let fill = a.given("fill")?;
+    // The missing value alone states no kind of a column, and fits each.
+    let missing = is_missing(&fill)?.then(|| build::with_na(FieldType::Logical, true));
     let fill = match fill.is_none() {
         true => None,
         // A list keeps its number of values, which the core refuses beyond one.
@@ -520,7 +523,7 @@ fn pivot(x: &Table, a: &Arguments<'_, '_>, settings: &Settings) -> PyResult<Done
         false => Some(PyList::new(py, [fill])?.into_any()),
     };
     let fill = fill.map(|f| {
-        cells(&f, "fill", None, |py, c, t| {
+        cells(&f, "fill", missing.as_ref(), |py, c, t| {
             exception::<PyTypeError>(py, c, t)
         })
     });

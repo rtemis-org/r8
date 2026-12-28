@@ -22,7 +22,7 @@ use pyo3::types::{
     PyDict, PyFloat, PyInt, PyList, PyMemoryView, PySlice, PyTuple, PyType, PyTzInfo,
 };
 use rtemis_r8::access::is_na_real;
-use rtemis_r8::diagnostic::messages::class_statement::{Unbuilt, VecEquality, VecOperator};
+use rtemis_r8::diagnostic::messages::class_statement::{VecEquality, VecOperator};
 use rtemis_r8::diagnostic::python_text::{MISSING, items_shown, vec_text};
 use rtemis_r8::diagnostic::tables::{IndexRefusal, Part};
 use rtemis_r8::diagnostic::{Object, Received};
@@ -31,7 +31,7 @@ use rtemis_r8::problem::PythonSyntax;
 use rtemis_r8::table::owned::{self, ArrayCells, OwnedColumn};
 use rtemis_r8::value::{Cell, OwnedList, equal_cells, hash_cells, hash_column};
 
-use crate::declare::unbuilt_error;
+use crate::missing::missing;
 use crate::objects::{date, datetime, instant};
 use crate::value::{object, raised, shown};
 use crate::{Declarations, buffer_refusal, index_refusal, refused};
@@ -135,8 +135,8 @@ impl Items {
 #[pyclass(frozen, name = "Vec", module = "rtemis.r8")]
 pub struct Column {
     pub items: Items,
-    /// Whether a missing item reads `None`, as in the probe's table. The item of a
-    /// field's vector is refused, until Python has a missing value.
+    /// Whether a missing item reads `None`, as in the probe's table, and not
+    /// `r8.missing`.
     pub none: bool,
 }
 
@@ -239,7 +239,7 @@ impl Column {
                 return match self.item(py, i)? {
                     Some(x) => Ok(x),
                     None if self.none => Ok(py.None().into_bound(py)),
-                    None => Err(unbuilt_error(py, Unbuilt::MissingItem { index: i })),
+                    None => missing(py),
                 };
             }
         };

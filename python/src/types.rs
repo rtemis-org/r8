@@ -26,6 +26,7 @@ use rtemis_r8::validate::{ErrorList, ValueError};
 
 use crate::capture::{Node, Refused, capture};
 use crate::declare::declaration_of;
+use crate::missing::is_missing;
 use crate::tables::table_declaration_of;
 use crate::value::Value;
 use crate::view::PyView;
@@ -120,6 +121,11 @@ pub(crate) fn received_of(x: &Bound<'_, PyAny>) -> Received {
     };
     if x.is_none() {
         Received::of(Object::Null)
+    } else if is_missing(x).unwrap_or(false) {
+        Received {
+            class: Some("`r8.missing`".to_string()),
+            ..Received::of(Object::Null)
+        }
     } else if let Ok(v) = x.cast::<Value>() {
         typed(Object::Value, v.get().0.value_type().name())
     } else if let Some(d) = declaration_of(x) {
