@@ -72,13 +72,13 @@ pub fn decode_file_value(bytes: &[u8], is_directory: bool, path: Option<&str>) -
     }
     if is_directory != matches!(value, FileValue::Directory(_)) {
         return Err(RecordError::FileForm(match is_directory {
-            true => "it holds a file, and its object is a directory",
-            false => "it holds a directory, and its object is a file",
+            true => "it was made of a file, and its class is that of a directory",
+            false => "it was made of a directory, and its class is that of a file",
         }));
     }
     if value.path() != path {
         return Err(RecordError::FileForm(
-            "its path is another than that of its object",
+            "its path was changed after the file was read",
         ));
     }
     Ok(value)

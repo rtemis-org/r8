@@ -69,10 +69,10 @@ impl RecordHolder<'_> {
                 "does not read",
             ),
             RecordHolder::Pin => ("The record to pin".to_string(), "does not read"),
-            RecordHolder::FileValue { is_directory } => {
-                let what = if *is_directory { "directory" } else { "file" };
-                (format!("The record of the {what}"), "does not read")
-            }
+            RecordHolder::FileValue { .. } => (
+                format!("The value of the {}", self.noun()),
+                "cannot be used",
+            ),
         }
     }
 
@@ -92,10 +92,36 @@ impl RecordHolder<'_> {
                 "reinstall the package against the installed R8".to_string()
             }
             RecordHolder::Pin => "reinstall the caller's package".to_string(),
-            RecordHolder::FileValue { is_directory } => {
-                let what = if *is_directory { "directory" } else { "file" };
-                format!("read the {what} again by its path")
+            RecordHolder::FileValue { .. } => {
+                format!("read the {} again by its path", self.noun())
             }
+        }
+    }
+
+    /// What [`RecordHolder::FileValue`] holds the value of.
+    fn noun(&self) -> &'static str {
+        match self {
+            RecordHolder::FileValue { is_directory: true } => "directory",
+            _ => "file",
+        }
+    }
+
+    /// The fault as the headline states it. A user holds the value of a file as an object
+    /// and never sees its record, so its faults are those of the value.
+    fn fault_text(&self, error: &RecordError) -> String {
+        match (self, error) {
+            (RecordHolder::FileValue { .. }, RecordError::FileWriter(version)) => format!(
+                "it was made with r8 {version}, and this is r8 {}",
+                env!("CARGO_PKG_VERSION")
+            ),
+            (RecordHolder::FileValue { .. }, RecordError::FileForm(why)) => why.to_string(),
+            (RecordHolder::FileValue { .. }, _) => {
+                format!(
+                    "it was changed or damaged after the {} was read",
+                    self.noun()
+                )
+            }
+            _ => error.to_string(),
         }
     }
 }
@@ -154,7 +180,8 @@ impl RecordRefused<'_> {
     /// The possible cause of a fault of decoding, without its article: the
     /// record may be of another build of this release of rtemis-r8.
     fn build(&self) -> Option<String> {
-        self.error.is_decoding_failure().then(|| {
+        let is_shown = !matches!(self.source, RecordHolder::FileValue { .. });
+        (is_shown && self.error.is_decoding_failure()).then(|| {
             format!(
                 "record may be of another build of rtemis-r8 {}",
                 env!("CARGO_PKG_VERSION")
@@ -175,7 +202,7 @@ impl Condition for RecordRefused<'_> {
     }
     fn headline(&self, _s: &dyn Syntax) -> String {
         let (subject, verb) = self.source.subject();
-        format!("{subject} {verb}: {}.", self.error)
+        format!("{subject} {verb}: {}.", self.source.fault_text(self.error))
     }
     fn detail(&self, _s: &dyn Syntax) -> Option<String> {
         self.build().map(|b| format!("The {b}."))
@@ -232,6 +259,24 @@ mod tests {
                 "The declarations of package 'somepkg' do not read: bytes follow the record's last entry. [record_damaged]\nThe record may be of another build of rtemis-r8 {v}.\n  Suggestion: reinstall 'somepkg'"
             )
         );
+        let of = RecordHolder::FileValue { is_directory: true };
+        for (error, why) in [
+            (
+                RecordError::Trailing,
+                "it was changed or damaged after the directory was read".to_string(),
+            ),
+            (
+                RecordError::FileWriter("9.0.0".to_string()),
+                format!("it was made with r8 9.0.0, and this is r8 {v}"),
+            ),
+        ] {
+            assert_eq!(
+                of.fault(&error, &RSyntax).1,
+                format!(
+                    "The value of the directory cannot be used: {why}; read the directory again by its path"
+                )
+            );
+        }
         let d = RecordHolder::TypeObject.record(&RecordError::Magic, &RSyntax);
         assert_eq!(
             d.suggestions[0].text(&RSyntax),
