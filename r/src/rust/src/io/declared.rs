@@ -1,6 +1,5 @@
 //! The declared columns of a read and of a report, which
-//! `rtemis_r8::declared` derives from a table type or from a table's
-//! descriptor, and the columns of a table type as R lists them.
+//! `rtemis_r8::declared` derives from a table type, and the columns of a table type as R lists them.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -11,7 +10,6 @@ use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::declared::{DeclaredColumn, of_columns};
 use rtemis_r8::ir::{ColumnDef, FieldType, TypeDef};
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::r8d::Descriptor;
 use rtemis_r8::rules::TypeLookup;
 
 /// What declares the columns of a table.
@@ -22,20 +20,13 @@ pub(super) enum Declaring {
     Registered(Arc<Snapshot>, QualifiedName),
     /// A `type_table()`.
     Stated(FieldType),
-    /// A table's descriptor.
-    Descriptor(ExternalPtr<Descriptor>),
 }
 
 impl Declaring {
-    /// What declares the columns in `x`, which R's `declared_columns()` or
-    /// `.descriptor_type()` gives: its member `descriptor` or its member
+    /// What declares the columns in `x`, which R's `declared_columns()` gives: its member
     /// `type`; `NULL` declares nothing.
     pub(super) fn of(x: &Robj) -> Declaring {
-        let descriptor = crate::rview::element(x, "descriptor");
-        match ExternalPtr::try_from(&descriptor) {
-            Ok(d) => Declaring::Descriptor(d),
-            Err(_) => Declaring::of_type(&crate::rview::element(x, "type")),
-        }
+        Declaring::of_type(&crate::rview::element(x, "type"))
     }
 
     /// The table type `x`, a type object or a field type.
@@ -49,8 +40,7 @@ impl Declaring {
         }
     }
 
-    /// The columns of a table type and whether a table has others; none for a
-    /// descriptor.
+    /// The columns of a table type and whether a table has others.
     fn table(&self) -> (&[ColumnDef], bool) {
         match self {
             Declaring::Registered(types, q) => match types.find(q) {
@@ -64,10 +54,7 @@ impl Declaring {
 
     /// The declared columns, in their order.
     pub(super) fn columns(&self) -> Vec<DeclaredColumn<'_>> {
-        match self {
-            Declaring::Descriptor(d) => d.declared_columns(),
-            _ => of_columns(self.table().0).collect(),
-        }
+        of_columns(self.table().0).collect()
     }
 
     /// The declared columns by name.

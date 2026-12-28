@@ -11,21 +11,17 @@ use super::vectors::{NA_INTEGER, factors};
 use crate::diagnostic::{received_of, record_r};
 use crate::utf8::{Utf8, Utf8s};
 
-/// The refusal of a file that does not read, `file_unreadable`, for the
-/// reader's reason `why`; `encoding`, where its text is in another encoding.
-pub(super) fn unreadable(label: &str, why: String, encoding: bool) -> Robj {
-    state_refusal(&FileState::Unreadable {
+/// The refusal of a table that does not read, `file_unreadable`, for the reader's reason
+/// `why`.
+pub(super) fn unreadable(label: &str, why: String) -> Robj {
+    let state = FileState::Unreadable {
         file: label.to_string(),
         why,
-        encoding,
-    })
-}
-
-/// The refusal of a file in the state `state`.
-pub(super) fn state_refusal(state: &FileState) -> Robj {
+        encoding: false,
+    };
     record_refusal(
         "file",
-        &rtemis_r8::diagnostic::Diagnostic::condition(state, &rtemis_r8::problem::RSyntax),
+        &rtemis_r8::diagnostic::Diagnostic::condition(&state, &rtemis_r8::problem::RSyntax),
     )
 }
 
@@ -55,18 +51,6 @@ pub(super) fn argument_record(r: &dyn rtemis_r8::diagnostic::Refusal) -> Robj {
         "argument",
         &rtemis_r8::diagnostic::Diagnostic::refusal(r, &rtemis_r8::problem::RSyntax),
     )
-}
-
-/// The record of a header of the file `label` in which a column has no name
-/// (`header_unnamed`), or in which a name repeats (`header_repeated`)
-/// (`rtemis_r8_io::records::header_state()`).
-pub(super) fn header_refusal(header: &[String], label: &str) -> Option<Robj> {
-    rtemis_r8_io::records::header_state(label, header).map(|state| {
-        record_refusal(
-            "header",
-            &rtemis_r8::diagnostic::Diagnostic::condition(&state, &rtemis_r8::problem::RSyntax),
-        )
-    })
 }
 
 /// The texts of the element `name` of a list of columns, `None` for `NA`.

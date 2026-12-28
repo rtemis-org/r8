@@ -110,11 +110,8 @@ run_read_case <- function(case) {
     close(con)
   }
   columns <- o[["columns"]]
-  declared <- if (length(columns) > 0L) {
-    declared_columns(type_table(
-      columns = lapply(columns, corpus_type),
-      open = TRUE
-    ))
+  type <- if (length(columns) > 0L) {
+    type_table(columns = lapply(columns, corpus_type), open = TRUE)
   }
   # A JSON number reads as an integer where it is whole; a limit is a double,
   # and a factor that is not finite is its text, such as "Infinity".
@@ -153,10 +150,9 @@ run_read_case <- function(case) {
   }
   res <- tryCatch(
     if (is.null(case[["input"]][["table"]])) {
-      read_file(
+      given <- read_arguments(
         file,
         if (!is.null(o[["chosen"]])) as.character(unlist(o[["chosen"]])),
-        declared,
         o[["infer_types"]] %||% "strict",
         na_strings,
         by_column(o[["na_strings_in"]], function(v) as.character(unlist(v))),
@@ -170,17 +166,17 @@ run_read_case <- function(case) {
         o[["delimiter"]] %||% ",",
         NULL,
         o[["time_zone"]],
-        limit = 1000L,
         keep_text_in = as.character(unlist(o[["keep_text_in"]])),
-        na_quoted = o[["na_quoted"]] %||% TRUE,
-        filter = if (!is.null(o[["filter"]])) {
-          corpus_rule(list(invariant = o[["filter"]]))
-        }
+        na_quoted = o[["na_quoted"]] %||% TRUE
       )
+      filter <- if (!is.null(o[["filter"]])) {
+        corpus_rule(list(invariant = o[["filter"]]))
+      }
+      read_file(file, type, given, 1000L, filter = filter)
     } else {
       read_columns(
         table,
-        declared,
+        declared_columns(type),
         o[["infer_types"]] %||% "strict",
         na_strings,
         by_column(o[["na_strings_in"]], function(v) as.character(unlist(v))),
