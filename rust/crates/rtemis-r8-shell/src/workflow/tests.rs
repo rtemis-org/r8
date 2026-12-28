@@ -318,3 +318,15 @@ fn a_workflow_has_a_name_of_its_own() {
         assert!(headline.contains("must be another word"), "{headline}");
     }
 }
+
+/// The option of a type of one value is refused with the type that admits a missing value.
+#[test]
+fn an_option_of_one_value_is_refused_with_its_type() {
+    let text = "workflow w(label: optional(string) = missing) -> File {\n\
+                program(\"a\", [label], stdout = output_file(\"a\"))\n}";
+    let failure = Session::new().run(text, &mut Transcript::default());
+    let error = failure.expect_err("refused").error;
+    assert_eq!(error.code, "option_atomic");
+    let says = format!("{:?}", error.suggestions);
+    assert!(says.contains("string(missing = true)"), "{says}");
+}
