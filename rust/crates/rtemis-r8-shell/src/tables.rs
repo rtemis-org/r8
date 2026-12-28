@@ -549,7 +549,7 @@ pub(crate) mod tests {
             ),
             (
                 "labs |> filter([1, 2] > crp)",
-                "`[1, 2]` is a list of numbers",
+                "`[1, 2]` is an array of numbers",
             ),
             (
                 "labs |> join(labs, by = [site])",

@@ -111,10 +111,13 @@ A result of step `result` must be the name of a file without its folder, such as
     2 |   program("sort", [text], stdout = output_file("../sorted.txt"))
       |                                                ^^^^^^^^^^^^^^^
 r8> tally("labs.csv")
-`text` must be a value of the type `file`, not a string. [argument_form]
+`text` must be a file, not "labs.csv". [value_problems_argument]
     tally("labs.csv")
           ^^^^^^^^^^
-  Suggestion: write `File("labs.csv")`
+  `text` [type_mismatch]
+    Expected: a file
+    Received: "labs.csv"
+  Suggestion: give the file with `File("labs.csv")`
 r8> tally(File("labs.csv"), 0.5)
 `tally()` must be left out, since this version of r8 declares a workflow and cannot run it yet. [statement_unsupported]
     tally(File("labs.csv"), 0.5)
