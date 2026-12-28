@@ -128,6 +128,7 @@ impl Folder {
             elapsed: None,
             programs: Vec::new(),
             changed_programs: Vec::new(),
+            rerun_reason: None,
             inputs: Vec::new(),
             written: Vec::new(),
             results: vec![RecordedResult {

@@ -31,6 +31,8 @@ mod inputs;
 mod prepare;
 #[cfg(unix)]
 mod record;
+#[cfg(unix)]
+mod rerun;
 mod results;
 mod run;
 #[cfg(unix)]

@@ -19,7 +19,8 @@ use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::NoLookup;
 use rtemis_r8::value::Cell;
 use rtemis_r8::value::workflow_run::{
-    ConsentSource, Moment, Recorded, RunConsent, RunStatus, StepRecord, StepStatus, WorkflowRun,
+    ConsentSource, Moment, Names, Recorded, RecordedValue, RerunReason, RunConsent, RunStatus,
+    StepRecord, StepStatus, WorkflowRun,
 };
 use rtemis_r8_io::{SessionHashes, read_file};
 use rtemis_r8_run::{
@@ -50,6 +51,10 @@ struct Folder {
     docs: Arc<Snapshot>,
     def: WorkflowDef,
     rerun_all: bool,
+    /// The value of `LANG`.
+    language: &'static str,
+    /// The value of `LD_LIBRARY_PATH`.
+    libraries: &'static str,
 }
 
 impl Folder {
@@ -68,18 +73,13 @@ impl Folder {
 
     /// The folder `path`, which another process may have filled.
     fn at(path: PathBuf) -> Folder {
-        let text = format!(
-            r#"{{"$ir": 1, "namespace": "pa", "workflows": [{{"name": "w", "params": [
-                {{"name": "reads", "type": {{"kind": "file"}}}},
-                {{"name": "notes", "type": {{"kind": "file"}}}},
-                {{"name": "is_kept", "type": {{"kind": "logical"}}}}], "steps": [{STEPS}]}}]}}"#
-        );
-        let doc = IrDocument::from_json(&text, &NoLookup).expect("a document");
         Folder {
-            def: doc.workflows.into_iter().next().expect("a workflow"),
+            def: definition(STEPS),
             docs: Registry::new().snapshot(),
             runs: path.join("runs"),
             rerun_all: false,
+            language: "C",
+            libraries: "/opt/one",
             path,
         }
     }
@@ -109,7 +109,11 @@ impl Folder {
             script: None,
             runs: &self.runs,
             directory: &self.path,
-            environment: vec![("PATH".into(), path.into())],
+            environment: vec![
+                ("PATH".into(), path.into()),
+                ("LANG".into(), self.language.into()),
+                ("LD_LIBRARY_PATH".into(), self.libraries.into()),
+            ],
             docs: self.docs.clone(),
             rerun_all: self.rerun_all,
             zone: None,
@@ -163,6 +167,18 @@ impl Drop for Folder {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.path);
     }
+}
+
+/// The workflow of the steps `steps`.
+fn definition(steps: &str) -> WorkflowDef {
+    let text = format!(
+        r#"{{"$ir": 1, "namespace": "pa", "workflows": [{{"name": "w", "params": [
+                {{"name": "reads", "type": {{"kind": "file"}}}},
+                {{"name": "notes", "type": {{"kind": "file"}}}},
+                {{"name": "is_kept", "type": {{"kind": "logical"}}}}], "steps": [{steps}]}}]}}"#
+    );
+    let doc = IrDocument::from_json(&text, &NoLookup).expect("a document");
+    doc.workflows.into_iter().next().expect("a workflow")
 }
 
 /// Starts `run`, whose programs the user has allowed.
@@ -523,4 +539,83 @@ fn a_stop_ends_the_hash_of_a_large_result() {
     let step = &end.record.steps[0];
     assert!(step.results.is_empty() && step.programs.len() == 1);
     assert!(matches!(failure(*end), StepFailure::Stopped));
+}
+
+/// The reason of each step that a run starts, as its events give it.
+fn reasons(folder: &Folder, answer: Option<OnCodeChange>) -> Vec<Option<RerunReason>> {
+    let mut out = Vec::new();
+    let mut each = |event: &Event| {
+        if let Event::StepStarted { reason, .. } = event {
+            out.push(reason.clone());
+        }
+    };
+    let run = start(folder.prepare(true), answer).expect("a run");
+    let end = run_to_end(run, &mut each, &mut || false);
+    assert!(end.result.is_ok());
+    let steps = end.record.steps.iter().filter(|s| !s.programs.is_empty());
+    let recorded: Vec<_> = steps.map(|s| s.rerun_reason.clone()).collect();
+    assert_eq!(recorded, out);
+    out
+}
+
+#[test]
+fn a_step_that_runs_again_states_why() {
+    let mut folder = Folder::new("reasons");
+    let names = |name: &str| Names(vec![name.into()]);
+    let input = |name| Some(RerunReason::Input { names: names(name) });
+    assert_eq!(reasons(&folder, None), [None, None]);
+
+    // The file at the path of the argument holds other contents.
+    folder.write("reads.txt", "c\nd\n");
+    let both = [input("reads"), input("sorted")];
+    assert_eq!(reasons(&folder, None), both);
+
+    folder.program("count", &format!("{COUNT}; :"));
+    let program = RerunReason::Program {
+        names: names("count"),
+    };
+    assert_eq!(reasons(&folder, Some(OnCodeChange::Rerun)), [Some(program)]);
+
+    // The steps of the run before took their results from other runs, whose records state what
+    // the steps read.
+    assert_eq!(reasons(&folder, None), []);
+    folder.write("reads.txt", "e\n");
+    assert_eq!(reasons(&folder, None), both);
+
+    folder.language = "de_DE.UTF-8";
+    let variable = Some(RerunReason::Variable {
+        names: names("LANG"),
+    });
+    assert_eq!(reasons(&folder, None), [variable.clone(), variable]);
+
+    // The programs are the same files, and nobody is asked.
+    folder.libraries = "/opt/two";
+    let variable = Some(RerunReason::Variable {
+        names: names("LD_LIBRARY_PATH"),
+    });
+    assert_eq!(reasons(&folder, None), [variable.clone(), variable]);
+
+    let printed = STEPS.replace("n.txt", "count.txt");
+    folder.def = definition(&printed);
+    let call = RerunReason::Call {
+        names: names("count"),
+    };
+    assert_eq!(reasons(&folder, None), [Some(call)]);
+
+    let end = folder.run(true).1;
+    let RecordedValue::File { value } = &end.record.steps[1].results[0].value else {
+        panic!("a file");
+    };
+    fs::remove_file(value.path().expect("a path")).expect("the file goes");
+    assert_eq!(reasons(&folder, None), [Some(RerunReason::Result)]);
+}
+
+#[test]
+fn a_run_with_other_arguments_gives_no_reason() {
+    let mut folder = Folder::new("others");
+    folder.run(true);
+    folder.language = "de_DE.UTF-8";
+    let steps = folder.run(false).1.record.steps;
+    assert_eq!(steps[0].status, Completed);
+    assert!(steps.iter().all(|s| s.rerun_reason.is_none()));
 }

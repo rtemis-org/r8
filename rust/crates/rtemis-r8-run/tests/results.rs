@@ -133,6 +133,7 @@ fn failed_step(folder: &str) -> StepRecord {
             errors: "errors-1.txt".into(),
         }],
         changed_programs: Vec::new(),
+        rerun_reason: None,
         inputs: Vec::new(),
         written: Vec::new(),
         results: Vec::new(),

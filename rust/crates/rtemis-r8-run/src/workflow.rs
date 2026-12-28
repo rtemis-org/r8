@@ -5,7 +5,7 @@
 //! host: the host asks for each event by [`Run::next()`], so that its own errors never cross
 //! the frames of the loop. [`run_to_end()`] does so for a host without such errors.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io;
@@ -27,8 +27,8 @@ use rtemis_r8::progress;
 use rtemis_r8::r8d::R8dError;
 use rtemis_r8::table::owned::Error;
 use rtemis_r8::value::workflow_run::{
-    ByName, RecordedResult, RunConsent, RunFailure, RunMachine, RunStatus, StepRecord, StepStatus,
-    WorkflowRun,
+    ByName, RecordedResult, RerunReason, RunConsent, RunFailure, RunMachine, RunStatus, StepRecord,
+    StepStatus, WorkflowRun,
 };
 use rtemis_r8::value::{Cell, Refused};
 use rtemis_r8_io::KeptHashes;
@@ -41,6 +41,7 @@ use crate::prepare::{
     StepPlan, WorkflowCall,
 };
 use crate::record::{this_machine, this_process};
+use crate::rerun::{RerunStep, earlier_run, rerun_reason};
 use crate::run::Stop;
 use crate::signals::{self, SignalHold};
 use crate::step::{
@@ -58,6 +59,9 @@ pub enum Event {
         step: Name,
         /// Its position in the workflow, from 0.
         position: usize,
+        /// Why it runs, where an earlier run of the workflow with the same arguments had
+        /// completed it. [`RerunReason::text()`] words it.
+        reason: Option<RerunReason>,
     },
     /// A step has ended: it ran, its results are those of an earlier run, or a condition left
     /// it out.
@@ -449,6 +453,17 @@ impl Work {
             report: &mut no_report,
             on_code_change: Some(self.on_code_change),
         };
+        // Read once a step runs.
+        let earlier = OnceCell::new();
+        let started = self.record.clone();
+        let why = |step: &RerunStep<'_>| {
+            if self.rerun_all {
+                return None;
+            }
+            let read = || earlier_run(&self.runs, &started, &self.docs);
+            let earlier = earlier.get_or_init(read).as_ref();
+            rerun_reason(step, &started, earlier, &self.runs, &self.docs)
+        };
         let mut last = RunValue::Absent;
         let mut error = None;
         for (position, step) in self.def.steps.iter().enumerate() {
@@ -458,11 +473,15 @@ impl Work {
                 continue;
             }
             let events = &self.events;
-            let start = || {
+            let start = |reason| {
                 let step = step.name.clone();
-                let _ = events.send(Event::StepStarted { step, position });
+                let _ = events.send(Event::StepStarted {
+                    step,
+                    position,
+                    reason,
+                });
             };
-            let (record, end) = plan.run_step(&runner, position, step, &names, &start);
+            let (record, end) = plan.run_step(&runner, position, step, &names, &why, &start);
             match end {
                 Ok(given) => {
                     last = match given {
@@ -483,14 +502,15 @@ impl Work {
 impl<'a> Preparing<'_, 'a> {
     /// `(step, start) -> (record, value)`: the value of a step whose inputs are known: that of
     /// an earlier run, that of an earlier step, or that of its programs, before which `start`
-    /// is called.
+    /// is called with the reason that `why` gives.
     fn run_step(
         &mut self,
         runner: &StepRunner<'_>,
         position: usize,
         step: &'a rtemis_r8::ir::Step,
         steps: &HashSet<&str>,
-        start: &dyn Fn(),
+        why: &dyn Fn(&RerunStep<'_>) -> Option<RerunReason>,
+        start: &dyn Fn(Option<RerunReason>),
     ) -> (StepRecord, Result<Given, RunError>) {
         let run = runner.folder.name();
         let name = &step.name;
@@ -586,6 +606,23 @@ impl<'a> Preparing<'_, 'a> {
                         return failed(new(StepStatus::Failed), error);
                     }
                 };
+                let inputs = recorded_arguments(step, &call, &self.values, steps);
+                let mut names: Vec<String> = Vec::new();
+                for (_, at) in &programs {
+                    let name = &self.programs[*at].name;
+                    if !names.contains(name) {
+                        names.push(name.clone());
+                    }
+                }
+                let reason = identity.and_then(|i| {
+                    why(&RerunStep {
+                        name: name.as_str(),
+                        key: &i.key.hex(),
+                        programs: names,
+                        inputs: &inputs,
+                        changed: &changed,
+                    })
+                });
                 let job = StepJob {
                     name,
                     position,
@@ -594,9 +631,10 @@ impl<'a> Preparing<'_, 'a> {
                     programs: programs.iter().map(|(_, i)| &self.programs[*i]).collect(),
                     identity,
                     changed,
-                    inputs: recorded_arguments(step, &call, &self.values, steps),
+                    reason: reason.clone(),
+                    inputs,
                 };
-                start();
+                start(reason);
                 let (record, end) = runner.run(&job, self.hashes);
                 match end {
                     Ok(given) => held.given = given,
