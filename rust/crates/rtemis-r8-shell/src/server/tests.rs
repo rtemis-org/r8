@@ -1140,3 +1140,101 @@ fn a_check_gives_faults_and_types_and_no_value() {
     // The text is no open document, whose names the prompt would complete.
     assert!(local.script_names().is_empty());
 }
+
+/// With `values`, `r8/check` gives the text with marks, the values of the marks, and faults
+/// without a value, and `r8/restore` gives a text with marks its values.
+#[test]
+fn a_check_hides_the_values_of_a_text_and_a_restore_gives_them_back() {
+    let mut local = Local::new(unguarded);
+    let mut ask = |method: &str, params: Json| -> Json {
+        let message = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+        let mut told = Vec::new();
+        let taken = local.take(&message.to_string(), &mut |m| told.push(m));
+        taken.expect("a message");
+        let answer: Json = serde_json::from_str(&told.join("\n")).expect("one answer");
+        answer["result"].clone()
+    };
+    ask("initialize", json!({"capabilities": {}}));
+    let text = "k = 4417 # Ada\nlabs = read(\"ada.r8d\")\n\
+                labs |> filter(id == @k && site in [\"Ada\", \"Ada\"])";
+    let document = json!({"uri": "file:///a.r8", "languageId": "r8", "version": 0, "text": text});
+    let answer = ask(
+        "r8/check",
+        json!({"textDocument": document, "values": ["\"Ada\""]}),
+    );
+    let hidden = "k = \"<hidden 2>\" # <hidden 3>\nlabs = read(\"<hidden 4>\")\n\
+                  labs |> filter(id == @k && site in [\"<hidden 1>\", \"<hidden 1>\"])";
+    assert_eq!(answer["text"], hidden);
+    let values = json!(["\"Ada\"", "4417", "# Ada", "\"ada.r8d\""]);
+    assert_eq!(answer["values"], values);
+    let fault = &answer["faults"][0];
+    assert_eq!(
+        [&fault["line"], &fault["is_error"]],
+        [&json!(3), &json!(false)]
+    );
+    let message = fault["message"].as_str().expect("a message");
+    assert!(message.contains("<hidden 1>"), "{message}");
+    assert_eq!(answer["statements"][0]["name"], "k");
+    let told = format!("{} {}", answer["faults"], answer["statements"]);
+    assert!(!told.contains("Ada") && !told.contains("4417"), "{told}");
+
+    let restored = ask("r8/restore", json!({"text": hidden, "values": values}));
+    assert_eq!(restored, json!({"text": text}));
+    let refused = ask(
+        "r8/restore",
+        json!({"text": "x = \"<hidden 9>\"", "values": values}),
+    );
+    let refused = refused["refused"].as_str().expect("a reason");
+    assert!(refused.contains("not a new one"), "{refused}");
+}
+
+/// No probe stands in an answer with hidden values but in `values`, over the sessions and over
+/// workflows whose types list values.
+#[test]
+fn an_answer_holds_no_hidden_value() {
+    use crate::hidden::tests::{knowing, scripts};
+    let mut probes = 0;
+    for text in scripts() {
+        let document = Document::new(text, 0, knowing());
+        let mut answer = check::check_hidden(&document, &knowing(), Vec::new());
+        let values = answer["values"].take().to_string();
+        probes += values.matches("zq").count() / 2;
+        for part in ["text", "faults", "statements"] {
+            let told = answer[part].to_string();
+            // A number of a probe that is hidden once is hidden everywhere.
+            let numbers = values.split('"').filter(|v| v.starts_with("77"));
+            let found = numbers.chain(["zq"]).find_map(|v| told.find(v));
+            let around = found.map(|i| told[i.saturating_sub(200)..].chars().take(400));
+            assert!(
+                found.is_none(),
+                "{part}: {:?}",
+                around.map(String::from_iter)
+            );
+        }
+    }
+    assert!(probes > 500, "{probes} probes");
+}
+
+/// The time of a check that hides 50 texts beside a table of 5,000 columns.
+#[test]
+#[ignore = "a measurement"]
+fn time_of_a_check_beside_a_wide_table() {
+    let folder = std::env::temp_dir().join(format!("r8-wide-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let names: Vec<String> = (0..5_000).map(|i| format!("column_{i}")).collect();
+    let text = [names.join(","), vec!["1"; 5_000].join(",")].join("\n");
+    std::fs::write(folder.join("wide.csv"), text).expect("a file");
+    let known = crate::hidden::tests::knowing_of(&folder.join("wide.csv"));
+    let line = "wide |> select([\"column_2\", \"a\", \"column_4999\", \"b\", \"c\"])\n";
+    for lines in [0, 10] {
+        let text = ["wide = read_table(\"wide.csv\")\n", &line.repeat(lines)].concat();
+        let document = Document::new(text, 0, known.clone());
+        let begun = std::time::Instant::now();
+        let hidden = check::check_hidden(&document, &known, Vec::new());
+        println!("{lines} lines: {:?}", begun.elapsed());
+        let text = hidden["text"].to_string();
+        assert_eq!(text.matches("column_4999").count(), lines);
+        assert_eq!(text.matches("<hidden 2>").count(), lines);
+    }
+    std::fs::remove_dir_all(&folder).expect("the folder");
+}

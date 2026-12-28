@@ -80,6 +80,19 @@ export type Checked = {
   }[];
 };
 
+/** What r8 tells of a script whose values are hidden, for a reader that must not have them. No
+ * message of the faults holds a value. */
+export type CheckedHidden = Checked & {
+  /** A statement with `is_withheld` has the type `null`, since its type depends on a value. */
+  statements: (Checked["statements"][number] & { is_withheld?: true })[];
+  /** The script with a mark, `"<hidden 1>"`, in the place of each value that the user typed:
+   * each comment, each text in quotes but for r8's own words and the names of known columns,
+   * and each number that a condition compares for equality. */
+  text: string;
+  /** The values of the marks in the order of their numbers, for the page alone. */
+  values: string[];
+};
+
 /** The time that a question to the server waits for the statements that run. */
 const PATIENCE = 24 * 60 * 60 * 1000;
 
@@ -290,6 +303,21 @@ export class ScriptEditor {
    * stays as it is and does not run. No cell and no level of a factor is in the answer. */
   check(text = this.text): Promise<Checked> {
     return this.#ask("r8/check", { textDocument: { uri: this.#uri, languageId: "r8", version: 0, text } });
+  }
+
+  /** Checks `text` as {@link check()} does, with its values hidden. `values` are those of an
+   * earlier answer, whose marks keep their numbers. */
+  checkHidden(values: string[], text = this.text): Promise<CheckedHidden> {
+    return this.#ask("r8/check", {
+      textDocument: { uri: this.#uri, languageId: "r8", version: 0, text },
+      values,
+    });
+  }
+
+  /** `text`, which holds marks, with the `values` that they stand for; or `refused`, the reason
+   * for the writer of `text`, where a mark stands for none. */
+  restore(text: string, values: string[]): Promise<{ text: string } | { refused: string }> {
+    return this.#ask("r8/restore", { text, values });
   }
 
   /** Shows `suggestion` in the script, which changes once the user accepts it. One suggestion

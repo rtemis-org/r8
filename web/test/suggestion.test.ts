@@ -74,6 +74,18 @@ for (const name of names) {
       assert.equal(await text(), FIRST);
     });
 
+    test("a check with hidden values gives marks, which a restore turns into the values", async () => {
+      const written = 'k = 4417 # Ada\nk == 4417\nx = "Ada" + 1';
+      const told = await page.evaluate((text) => r8.editor.checkHidden([], text), written);
+      assert.ok(told.text.startsWith('k = "<hidden 1>" # <hidden 2>'));
+      assert.deepEqual(told.values, ["4417", "# Ada", '"Ada"']);
+      assert.ok(!JSON.stringify([told.text, told.faults, told.statements]).includes("Ada"));
+      const restored = await page.evaluate(({ text, values }) => r8.editor.restore(text, values), told);
+      assert.deepEqual(restored, { text: written });
+      const refused = await page.evaluate(() => r8.editor.restore('x = "<hidden 1>"', []));
+      assert.ok("refused" in refused && refused.refused.includes("<hidden 1>"));
+    });
+
     test("an accepted suggestion changes the script as one step of undo", async () => {
       await suggest("crp > 20", "crp > 10");
       await shown().getByText("Why it changes").waitFor();
