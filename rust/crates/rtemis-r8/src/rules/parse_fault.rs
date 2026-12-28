@@ -149,6 +149,28 @@ fn expected(e: Expected, place: ExprPlace) -> Phrase {
             phrase!["a call after ", Part::Token("|>")]
         }
         Expected::Operand => "a value, such as a name, a number, or a string".into(),
+        Expected::Type => phrase![
+            "a type, such as ",
+            Part::Token("double"),
+            " or ",
+            Part::Token("Array<double>")
+        ],
+        Expected::CommaOrClosingAngle => phrase![Part::Token(","), " or ", Part::Token(">")],
+        Expected::LimitName => phrase![
+            "the name of a limit, such as ",
+            Part::Token("min"),
+            " in ",
+            Part::Token("double(min = 0.0)")
+        ],
+        Expected::EqualsAfterLimit => phrase![Part::Token("="), " and the value of the limit"],
+        Expected::LimitValue => phrase![
+            "a number, a string, ",
+            Part::Token("true"),
+            ", ",
+            Part::Token("false"),
+            ", or a list of them"
+        ],
+        Expected::EndOfType => "the end of the type".into(),
         _ => "another part of an expression".into(),
     }
 }
