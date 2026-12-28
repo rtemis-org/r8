@@ -319,7 +319,7 @@ pub fn round_to(x: f64, digits: i32) -> f64 {
     let low = scaled.floor();
     let mut whole = scaled.round_ties_even();
     if scaled - low == 0.5 {
-        // `scaled` is rounded, so its half can stand for a number just beside one.
+        // `scaled` is rounded, so its half can stand for a number beside one.
         let beside = if up {
             product(x, scale).1
         } else {
@@ -421,9 +421,8 @@ mod tests {
         }
     }
 
-    /// The decimal digits that the standard library writes, exact and with a half to the
-    /// even digit, give the same number as the scaling, over numbers beside a half among
-    /// others.
+    /// The scaling gives the number that the decimal digits of the standard library give,
+    /// which are exact and send a half to the even digit, also for numbers beside a half.
     #[test]
     fn rounding_agrees_with_the_decimal_digits() {
         let mut state = 7u64;
