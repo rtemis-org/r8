@@ -267,7 +267,7 @@ impl ConstantFault {
                 )
             }
             ConstantFault::Untyped(received) => (
-                "a logical, a number, a text, a date, a date-time, or a factor".into(),
+                "a logical, a number, a string, a date, a date-time, or a factor".into(),
                 format!("not {}", received.words(s)),
                 as_parameter("the value"),
             ),

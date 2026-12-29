@@ -174,12 +174,12 @@ impl BuffersRefusal {
             ),
             Fault::LevelNul(i) => (
                 format!("Level {} of the column {column}", number(*i)),
-                "be a text that r8 can store".to_string(),
+                "be a string that r8 can store".to_string(),
                 "one with the invisible character U+0000".to_string(),
             ),
             Fault::Utf8(i) => (
                 row(*i),
-                "hold a text in UTF-8".to_string(),
+                "hold a string in UTF-8".to_string(),
                 "bytes of another encoding".to_string(),
             ),
             Fault::Mark { row: i, mark } => (

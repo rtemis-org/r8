@@ -66,6 +66,11 @@ pub enum ParsedExprKind {
         /// The operands.
         args: Box<[ParsedExpr]>,
     },
+    /// The sole operand of an aggregate whose `skip_missing` a name gives, as in
+    /// `mean(x, skip_missing = @flag)`: the operands of the aggregate, then the name.
+    /// The IR holds the call with `true` or the call without `skip_missing`, which the
+    /// reader of the text chooses by the value.
+    SkipMissing(Box<[ParsedExpr]>),
 }
 
 impl ParsedExpr {
@@ -92,7 +97,7 @@ impl ParsedExpr {
             a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.is_same(b))
         };
         match (&self.kind, &other.kind) {
-            (K::Array(a), K::Array(b)) => all(a, b),
+            (K::Array(a), K::Array(b)) | (K::SkipMissing(a), K::SkipMissing(b)) => all(a, b),
             (K::Path(a), K::Path(b))
             | (K::Element(a), K::Element(b))
             | (K::SessionValue(a), K::SessionValue(b)) => {
@@ -120,11 +125,13 @@ impl ParsedExpr {
         }
     }
 
-    /// The nodes below this one: the operands of a call, the items of an array, and the
-    /// body of a closure.
+    /// The nodes below this one: the operands of a call, the items of an array, the
+    /// body of a closure, and the operands and the name of a `skip_missing`.
     pub fn operands(&self) -> &[ParsedExpr] {
         match &self.kind {
-            ParsedExprKind::Array(items) | ParsedExprKind::Call { args: items, .. } => items,
+            ParsedExprKind::Array(items)
+            | ParsedExprKind::Call { args: items, .. }
+            | ParsedExprKind::SkipMissing(items) => items,
             ParsedExprKind::Closure { body, .. } => std::slice::from_ref(body),
             _ => &[],
         }
@@ -132,11 +139,12 @@ impl ParsedExpr {
 
     /// The node at `positions`, each the position of an operand from 0, from
     /// this node down, as `Logic::at` gives the node of the IR: the body of a closure
-    /// stands for it; `None` where a position is past the operands or below a node
-    /// other than a call.
+    /// stands for it, and a `skip_missing` that a name gives counts as `true`; `None`
+    /// where a position is past the operands or below a node other than a call.
     pub fn at(&self, positions: &[usize]) -> Option<&ParsedExpr> {
         positions.iter().try_fold(self, |e, &i| {
-            let ParsedExprKind::Call { args, .. } = &e.kind else {
+            let (ParsedExprKind::Call { args, .. } | ParsedExprKind::SkipMissing(args)) = &e.kind
+            else {
                 return None;
             };
             Some(match args.get(i)? {

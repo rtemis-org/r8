@@ -59,15 +59,15 @@ r8> filter(labs, crp > 10)
   Suggestion: keep it with the condition `crp > 10 || is_missing(crp)`;
               leave it out without this message with the condition `crp > 10 && !is_missing(crp)`
 <raven table> 4 rows × 5 columns
-┌───┬───────────┬───────────┬────────────┬────────┬─────────┐
-│   │ id        │ site      │ visit      │    crp │     age │
-│   │ character │ character │ date       │ double │ integer │
-├───┼───────────┼───────────┼────────────┼────────┼─────────┤
-│ 1 │ p02       │ south     │ 2026-01-13 │   18.5 │      63 │
-│ 2 │ p04       │ east      │ 2026-01-15 │   27.1 │      70 │
-│ 3 │ p06       │ north     │ 2026-01-19 │   33.4 │      66 │
-│ 4 │ p08       │ south     │ 2026-01-21 │   12.7 │      52 │
-└───┴───────────┴───────────┴────────────┴────────┴─────────┘
+┌───┬────────┬────────┬────────────┬────────┬─────────┐
+│   │ id     │ site   │ visit      │    crp │     age │
+│   │ string │ string │ date       │ double │ integer │
+├───┼────────┼────────┼────────────┼────────┼─────────┤
+│ 1 │ p02    │ south  │ 2026-01-13 │   18.5 │      63 │
+│ 2 │ p04    │ east   │ 2026-01-15 │   27.1 │      70 │
+│ 3 │ p06    │ north  │ 2026-01-19 │   33.4 │      66 │
+│ 4 │ p08    │ south  │ 2026-01-21 │   12.7 │      52 │
+└───┴────────┴────────┴────────────┴────────┴─────────┘
 r8> labs |> filter(crp = 10)
 `crp` is not a parameter of `filter()`. [call_arguments_unmatched]
     labs |> filter(crp = 10)
@@ -154,7 +154,7 @@ r8> head(labs)
 The shell has no function `head`. [function_unknown]
     head(labs)
     ^^^^
-  Suggestion: write one of `Directory`, `File`, `deduplicate`, `distribution`, `draw_bar`, `draw_boxplot`, `draw_density`, `draw_heatmap`, `draw_histogram`, `draw_line`, `draw_scatter`, `draw_survival`, `draw_violin`, `drop`, `filter`, `format_shell`, `inspect`, `join`, `map`, `pairwise_cor`, `read`, `read_table`, `remove`, `rename`, `rename_levels`, `select`, `set`, `set_levels`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
+  Suggestion: write one of `Directory`, `File`, `deduplicate`, `distribution`, `draw_bar`, `draw_boxplot`, `draw_density`, `draw_heatmap`, `draw_histogram`, `draw_line`, `draw_scatter`, `draw_survival`, `draw_violin`, `drop`, `filter`, `format_shell`, `inspect`, `join`, `map`, `pairwise_cor`, `read`, `read_table`, `remove`, `rename`, `rename_levels`, `rule`, `select`, `set`, `set_levels`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
 r8> ls()
 The shell has no function `ls`. [function_unknown]
     ls()
@@ -432,25 +432,25 @@ A number must be finite in r8's text, not `Inf`. [rule_syntax]
     labs |> filter(crp < Inf)
                          ^^^
 r8> labs |> summarize({m: mean(crp, name = true)})
-An argument of this function must be given without a name; only `skip_missing = true` has one, and it comes last. [rule_syntax]
+The name of an argument of `mean()` must be `x` or `skip_missing`, not `name`. [rule_syntax]
     labs |> summarize({m: mean(crp, name = true)})
                                     ^^^^^^^^^^^
 r8> labs |> set({z: crp |> max((1 + 1))})
 <raven table> 8 rows × 6 columns
-┌───┬───────────┬───────────┬────────────┬───────────┬───────────┬───────────┐
-│   │ id        │ site      │ visit      │       crp │       age │         z │
-│   │ character │ character │ date       │    double │   integer │    double │
-│   │           │           │            │ 1 missing │ 1 missing │ 8 missing │
-├───┼───────────┼───────────┼────────────┼───────────┼───────────┼───────────┤
-│ 1 │ p01       │ north     │ 2026-01-12 │       4.2 │        41 │   missing │
-│ 2 │ p02       │ south     │ 2026-01-13 │      18.5 │        63 │   missing │
-│ 3 │ p03       │ north     │ 2026-01-13 │   missing │        58 │   missing │
-│ 4 │ p04       │ east      │ 2026-01-15 │      27.1 │        70 │   missing │
-│ 5 │ p05       │ south     │ 2026-01-16 │       9.8 │   missing │   missing │
-│ 6 │ p06       │ north     │ 2026-01-19 │      33.4 │        66 │   missing │
-│ 7 │ p07       │ east      │ 2026-01-20 │       6.0 │        35 │   missing │
-│ 8 │ p08       │ south     │ 2026-01-21 │      12.7 │        52 │   missing │
-└───┴───────────┴───────────┴────────────┴───────────┴───────────┴───────────┘
+┌───┬────────┬────────┬────────────┬───────────┬───────────┬───────────┐
+│   │ id     │ site   │ visit      │       crp │       age │         z │
+│   │ string │ string │ date       │    double │   integer │    double │
+│   │        │        │            │ 1 missing │ 1 missing │ 8 missing │
+├───┼────────┼────────┼────────────┼───────────┼───────────┼───────────┤
+│ 1 │ p01    │ north  │ 2026-01-12 │       4.2 │        41 │   missing │
+│ 2 │ p02    │ south  │ 2026-01-13 │      18.5 │        63 │   missing │
+│ 3 │ p03    │ north  │ 2026-01-13 │   missing │        58 │   missing │
+│ 4 │ p04    │ east   │ 2026-01-15 │      27.1 │        70 │   missing │
+│ 5 │ p05    │ south  │ 2026-01-16 │       9.8 │   missing │   missing │
+│ 6 │ p06    │ north  │ 2026-01-19 │      33.4 │        66 │   missing │
+│ 7 │ p07    │ east   │ 2026-01-20 │       6.0 │        35 │   missing │
+│ 8 │ p08    │ south  │ 2026-01-21 │      12.7 │        52 │   missing │
+└───┴────────┴────────┴────────────┴───────────┴───────────┴───────────┘
 r8> labs |> summarize({z: any(crp)})
 `any()` must read a list, not the rows of a column. [argument_form]
     labs |> summarize({z: any(crp)})

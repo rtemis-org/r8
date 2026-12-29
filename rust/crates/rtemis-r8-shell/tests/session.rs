@@ -55,8 +55,8 @@ fn a_binding_prints_its_line_and_a_value_prints_itself() {
 /// A rule holds the value that the session holds where the rule is read.
 #[test]
 fn a_rule_holds_the_values_of_the_session() {
-    let out = printed("low = 18\nrule { age >= @low }");
-    assert!(out.ends_with("\nrule { age >= 18 }\n"), "{out}");
+    let out = printed("low = 18\nrule(age >= @low)");
+    assert!(out.ends_with("\nrule(age >= 18)\n"), "{out}");
 }
 
 #[test]
@@ -93,7 +93,7 @@ const REFUSED: &[(&str, &str, &str, &str)] = &[
         "`cutof` must name a value that the session holds.",
     ),
     (
-        "rule { crp > @cutof }",
+        "rule(crp > @cutof)",
         "session_value_unknown",
         "@cutof",
         "`@cutof` must name a value that the session holds.",
@@ -291,7 +291,7 @@ fn a_refused_calculation_says_what_to_write() {
         ),
         (
             "parse_date(\"May\")",
-            "must have a text that is a date as `date_format` states it, or as 2026-01-31",
+            "`parse_date()` must be given a string that holds a date, such as \"2026-01-31\", or a date in the form that its argument `date_format` states, not \"May\".",
         ),
         (
             "1e308 * 10",

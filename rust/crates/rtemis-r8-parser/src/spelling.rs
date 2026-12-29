@@ -317,6 +317,76 @@ pub fn named_arguments(op: Operator) -> Option<(&'static [&'static str], usize)>
     }
 }
 
+/// The names of the operands of `op`, in their order, by which a call can give them too:
+/// `quantile(crp, p = 0.9)` is `quantile(crp, 0.9)`. The arguments of [`named_arguments`]
+/// follow them. It is empty for a function that takes any number of values, such as
+/// `coalesce()`, and for one that no calculation over a table reads, such as `length()`.
+pub fn operand_names(op: Operator) -> &'static [&'static str] {
+    use Operator as O;
+    match op {
+        O::Count
+        | O::NaCount
+        | O::NDistinct
+        | O::Sum
+        | O::Mean
+        | O::Median
+        | O::Sd
+        | O::Variance
+        | O::Rank
+        | O::Min
+        | O::Max
+        | O::First
+        | O::Last
+        | O::IsNa
+        | O::IsNan
+        | O::IsFinite
+        | O::Floor
+        | O::Ceiling
+        | O::Trunc
+        | O::Abs
+        | O::Sign
+        | O::Sqrt
+        | O::Exp
+        | O::Log
+        | O::Log10
+        | O::Log2
+        | O::Log1p
+        | O::Nchar
+        | O::Trim
+        | O::ToLowercase
+        | O::ToUppercase
+        | O::ParseDouble
+        | O::ParseDate
+        | O::ParseLogical
+        | O::ParseInstant
+        | O::ParseCivilDatetime
+        | O::Date
+        | O::Hour
+        | O::Year
+        | O::Month
+        | O::Day
+        | O::Weekday
+        | O::WeekdayName
+        | O::MonthName
+        | O::AsInteger
+        | O::AsDouble => &["x"],
+        O::Quantile => &["x", "p"],
+        O::Cor => &["x", "y"],
+        O::Round => &["x", "digits"],
+        O::FloorDiv => &["a", "b"],
+        O::Contains => &["x", "part"],
+        O::StartsWith => &["x", "prefix"],
+        O::EndsWith => &["x", "suffix"],
+        O::Matches | O::ExtractMatch => &["x", "pattern"],
+        O::Replace => &["x", "from", "to"],
+        O::ReplaceMatches => &["x", "pattern", "to"],
+        O::ExtractPart => &["x", "separator", "position"],
+        O::WithTimeZone => &["x", "time_zone"],
+        O::MinutesBetween | O::HoursBetween | O::DaysBetween | O::YearsBetween => &["start", "end"],
+        _ => &[],
+    }
+}
+
 /// Whether `op` is one of [`VARIADIC`]: `and`, `or`, `+`, or `*`.
 pub(crate) fn is_variadic(op: Operator) -> bool {
     VARIADIC.iter().any(|v| v.0 == op)

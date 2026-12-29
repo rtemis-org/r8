@@ -302,7 +302,7 @@ impl LevelsRefusal {
                         )],
                     ),
                     ("R8::rename_levels", _) => ("be categorical", Vec::new()),
-                    _ => ("hold texts or be categorical", Vec::new()),
+                    _ => ("hold strings or be categorical", Vec::new()),
                 };
                 let held = match kind {
                     ColumnKind::Factor { .. } => "levels",
@@ -321,7 +321,7 @@ impl LevelsRefusal {
                     out.push(Suggestion::call(
                         set(held),
                         match is_text {
-                            true => "makes each text a level, in the order that you write",
+                            true => "makes each string a level, in the order that you write",
                             false => "states the levels that the column has",
                         },
                     ));

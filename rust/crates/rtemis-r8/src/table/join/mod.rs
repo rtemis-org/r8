@@ -164,6 +164,17 @@ impl Relationship {
         Relationship::ALL.into_iter().find(|r| r.name() == name)
     }
 
+    /// The strictest relationship of tables where a row of `x` matches several rows of `y`
+    /// as `x_several` states, and a row of `y` several of `x` as `y_several` does.
+    pub(crate) fn strictest(x_several: bool, y_several: bool) -> Relationship {
+        match (x_several, y_several) {
+            (false, false) => Relationship::OneToOne,
+            (false, true) => Relationship::ManyToOne,
+            (true, false) => Relationship::OneToMany,
+            (true, true) => Relationship::ManyToMany,
+        }
+    }
+
     /// Each row of `side` matches at most one row of the other table.
     pub fn once(self, side: Side) -> bool {
         match side {
@@ -1021,11 +1032,25 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
     };
     if !filters {
         if call.relationship.once(Side::X) && counts.several > 0 {
-            return Err(breach_of_x(&m, &x_named, call.relationship, &given));
+            // Without the memory for the matches of `y`, the relationship that admits any.
+            let of_y = hits.or_else(|| kernel::hits(&m, call.threads).ok());
+            let y_several = of_y.is_none_or(|h| m.first.iter().any(|&g| h.several(g)));
+            let admits = Relationship::strictest(true, y_several);
+            let refused = (call.relationship, admits);
+            return Err(breach_of_x(&m, &x_named, refused, &given));
         }
         if call.relationship.once(Side::Y)
             && let Some(h) = &hits
-            && let Some(e) = breach_of_y(&m, h, &y_named, call.relationship, &given)
+            && let Some(e) = breach_of_y(
+                &m,
+                h,
+                &y_named,
+                (
+                    call.relationship,
+                    Relationship::strictest(counts.several > 0, true),
+                ),
+                &given,
+            )
         {
             return Err(e);
         }
@@ -1708,11 +1733,12 @@ fn key_of<'a, A: Access<'a>>(cols: &[&KeyColumns<'a, A>], r: usize) -> Vec<(Stri
 }
 
 /// The refusal of rows of `x` that match several rows of `y`: the number of
-/// their keys, and the first.
+/// their keys, and the first. The relationships are that of the call and the strictest
+/// that admits the matches.
 fn breach_of_x<'a, A: Access<'a>>(
     m: &kernel::Matches,
     xs: &[&KeyColumns<'a, A>],
-    relationship: Relationship,
+    (relationship, admits): (Relationship, Relationship),
     given: &Given,
 ) -> JoinRefusal {
     let mut seen = vec![false; m.first.len().max(m.rows())];
@@ -1732,6 +1758,7 @@ fn breach_of_x<'a, A: Access<'a>>(
     let ys = m.rows_of(i);
     JoinRefusal::Relationship {
         relationship,
+        admits,
         side: Side::X,
         keys,
         first: Breach {
@@ -1745,12 +1772,12 @@ fn breach_of_x<'a, A: Access<'a>>(
 }
 
 /// The refusal of rows of `y` that several rows of `x` match, where some do:
-/// the number of their keys, and the first.
+/// the number of their keys, and the first, with the relationships of [`breach_of_x`].
 fn breach_of_y<'a, A: Access<'a>>(
     m: &kernel::Matches,
     hits: &kernel::Hits,
     ys: &[&KeyColumns<'a, A>],
-    relationship: Relationship,
+    (relationship, admits): (Relationship, Relationship),
     given: &Given,
 ) -> Option<JoinRefusal> {
     let first = &m.first;
@@ -1769,6 +1796,7 @@ fn breach_of_y<'a, A: Access<'a>>(
         .collect();
     Some(JoinRefusal::Relationship {
         relationship,
+        admits,
         side: Side::Y,
         keys,
         first: Breach {

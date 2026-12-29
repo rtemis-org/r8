@@ -201,6 +201,29 @@
       }
     },
     {
+      "id": "operands-by-their-names",
+      "description": "Operands given by their names, in any order, have the tree of the call that gives them by their places.",
+      "op": "parse",
+      "input": {
+        "text": "quantile(p = 0.9, x = crp, skip_missing = true) > 5"
+      },
+      "expect": {
+        "ir": {">": [{"quantile": [{"na_rm": [{"val": ["crp"]}, 0.9]}]}, {"$integer": 5}]}
+      }
+    },
+    {
+      "id": "operand-left-out",
+      "description": "A call that names a later operand must give each earlier one.",
+      "op": "parse",
+      "input": {
+        "text": "quantile(p = 0.9)"
+      },
+      "expect": {
+        "code": "rule_syntax",
+        "at": [9, 16]
+      }
+    },
+    {
       "id": "element-by-its-name",
       "description": "`|dose|` names the element of `all()` or `any()`, as `.x` does without a name.",
       "op": "parse",
@@ -572,6 +595,17 @@
       }
     },
     {
+      "id": "selection-of-strings",
+      "description": "The base type of strings is `string` in r8's text, and `character` in the IR.",
+      "op": "parse",
+      "input": {
+        "text": "n_distinct(each(base_type = [\"string\", \"categorical\"]))"
+      },
+      "expect": {
+        "ir": {"n_distinct": [{"each": ["base_type", ["character", "factor"]]}]}
+      }
+    },
+    {
       "id": "typed-call",
       "description": "A typed function is called by its qualified name, its arguments by name.",
       "op": "parse",
@@ -849,14 +883,60 @@
     },
     {
       "id": "na-rm-false",
-      "description": "`skip_missing = false` is refused: the aggregate without it keeps the missing cells.",
+      "description": "`skip_missing = false` is the aggregate without it, which keeps the missing cells.",
       "op": "parse",
       "input": {
         "text": "sum(x, skip_missing = false)"
       },
       "expect": {
+        "ir": {"sum": [{"val": ["x"]}]}
+      }
+    },
+    {
+      "id": "na-rm-false-before-a-default",
+      "description": "`skip_missing = false` and the default coefficient leave no trace in the tree of `cor`.",
+      "op": "parse",
+      "input": {
+        "text": "cor(x, y, coefficient = \"pearson\", skip_missing = false)"
+      },
+      "expect": {
+        "ir": {"cor": [{"val": ["x"]}, {"val": ["y"]}]}
+      }
+    },
+    {
+      "id": "na-rm-not-logical",
+      "description": "`skip_missing` is `true` or `false`.",
+      "op": "parse",
+      "input": {
+        "text": "sum(x, skip_missing = 0)"
+      },
+      "expect": {
         "code": "rule_na_rm",
-        "at": [7, 27]
+        "at": [7, 23]
+      }
+    },
+    {
+      "id": "na-rm-of-the-session",
+      "description": "A logical of the session as `skip_missing` leaves its value alone in the tree.",
+      "op": "parse",
+      "input": {
+        "text": "sum(x, skip_missing = @flag) > sum(y, skip_missing = @keeps)",
+        "values": {"flag": {"constant": true}, "keeps": {"constant": false}}
+      },
+      "expect": {
+        "ir": {">": [{"sum": [{"na_rm": [{"val": ["x"]}]}]}, {"sum": [{"val": ["y"]}]}]}
+      }
+    },
+    {
+      "id": "na-rm-a-name",
+      "description": "A bare name as `skip_missing` is refused at the name, which is a column's in a rule.",
+      "op": "parse",
+      "input": {
+        "text": "sum(x, skip_missing = flag)"
+      },
+      "expect": {
+        "code": "rule_na_rm",
+        "at": [22, 26]
       }
     },
     {

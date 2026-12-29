@@ -552,7 +552,7 @@ impl Object {
             Object::Table => "a table",
             Object::Matrix => "a matrix",
             Object::List => "a list",
-            Object::Text => "a text",
+            Object::Text => "a string",
             Object::Number => "a number",
             Object::Logical => "a logical value",
             Object::Null => "null",
@@ -686,7 +686,7 @@ impl Received {
                 (Some(t), Some(1) | None) => {
                     format!("the text {}", s.lit(&Lit::Str(t.clone())))
                 }
-                _ => vector("a text", "a character vector"),
+                _ => vector("a string", "a character vector"),
             },
             Object::Number => vector("a number", "a numeric vector"),
             Object::Logical => vector("a logical value", "a logical vector"),

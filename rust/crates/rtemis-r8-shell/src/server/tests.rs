@@ -199,7 +199,7 @@ fn every_token_has_its_color_also_beside_an_error() {
     };
     // The line and the unit after those of the token before, the length, the kind, and
     // whether the token is a constant.
-    let text = "# é\n# b\r\n\na = f(\"😀\", @cutoff) # c\nb = \"open\nc = rule { crp > 1 || true }";
+    let text = "# é\n# b\r\n\na = f(\"😀\", @cutoff) # c\nb = \"open\nc = rule(crp > 1 || true)";
     let want = [
         "0,0,3,0,0",  // # é
         "1,0,3,0,0",  // # b
@@ -208,8 +208,8 @@ fn every_token_has_its_color_also_beside_an_error() {
         "0,6,7,5,0",  // @cutoff
         "0,9,3,0,0",  // # c
         "1,4,5,4,0",  // "open
-        "1,4,4,2,0",  // rule
-        "0,13,1,3,0", // 1
+        "1,4,4,1,0",  // rule
+        "0,11,1,3,0", // 1
         "0,5,4,5,1",  // true
     ];
     assert_eq!(of(text), format!("{{\"data\":[{}]}}", want.join(",")));
@@ -330,8 +330,6 @@ fn a_fix_is_offered_for_an_error_that_it_corrects_alone() {
         ("labs |> filter", "filter"),
         // A function that r8 lacks.
         ("labs |> head", "head"),
-        // An example on another table.
-        ("adult = rule { age >= 18 }", "rule"),
         // A column of `missing` alone has no type.
         ("set(labs, {crp: null})", "null"),
         ("a = 1", "a"),
@@ -580,7 +578,7 @@ fn the_help_stands_beside_a_function_and_in_its_call() {
     // The block `metadata` and its fields, also in one that r8 refuses.
     let (help, start, end) = hover("meta‸data {}").expect("a help");
     assert!(
-        help.contains("\n- `title`: The title of the script, a text.\n"),
+        help.contains("\n- `title`: The title of the script, a string.\n"),
         "{help}"
     );
     assert_eq!((start, end), (0, 8));
@@ -590,7 +588,7 @@ fn the_help_stands_beside_a_function_and_in_its_call() {
     ] {
         let (help, ..) = hover(text).expect("a help");
         let about =
-            "`goal`: The goal of the script, a text. A block states a question or a goal.\n";
+            "`goal`: The goal of the script, a string. A block states a question or a goal.\n";
         assert_eq!(help, about);
     }
     for text in [
@@ -708,7 +706,7 @@ fn the_type_stands_after_the_code_of_a_line() {
         ("a = 1.5\na", "a = 1.5 [double]\na [double]"),
         (
             "sites = [\"a\", \"b\"]",
-            "sites = [\"a\", \"b\"] [list of character]",
+            "sites = [\"a\", \"b\"] [Array<string>]",
         ),
         (
             "labs = read_table(\"no.csv\")",
@@ -782,7 +780,7 @@ fn the_columns_of_a_file_arrive_beside_the_answers() {
         "{types}"
     );
     assert!(
-        types.contains(r#""tooltip":"id: character\ncrp: double""#),
+        types.contains(r#""tooltip":"id: string\ncrp: double""#),
         "{types}"
     );
     let found = editor.ask::<CompletionRequest>(CompletionParams::new(
@@ -1138,7 +1136,7 @@ fn an_analysis_gives_diagnostics_and_types_and_no_value() {
     let types = &answer["statements"][1];
     assert_eq!(types["name"], "types");
     assert_eq!(types["n_columns"], 3);
-    let arm = json!({"name": "arm", "type": "factor (2 levels)"});
+    let arm = json!({"name": "arm", "type": "categorical (2 levels)"});
     assert_eq!(types["columns"][1], arm, "{types}");
     let summary = &answer["statements"][5];
     assert_eq!(

@@ -180,7 +180,9 @@ class Table(_core.TableValue, metaclass=TableMeta):
         A row where the condition is missing is left out, and a message states how many;
         ``"is_missing(age) || age > 65"`` keeps the rows without an age. A column whose
         name is no word stands in backticks: ``"`mean sbp` > 140"``. A name that no column
-        has raises `ColumnNotFoundError`.
+        has raises `ColumnNotFoundError`. A condition that reads no column, such as the
+        ``"true"`` by which a program filters nothing, keeps every row or none, and an
+        information message says so.
 
         `n_threads` is the number of threads that the work may use, by default a number
         that r8 chooses. The messages of the call go to the logger `rtemis.r8`, and are

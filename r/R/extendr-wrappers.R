@@ -1920,14 +1920,14 @@ file_report_lines <- function(other_lines, unread, columns, replaced, recoded) .
 #' How the cells that do not read enter the rules and the problems of a check
 #' (`rtemis_r8_io::report::merge_unread()`).
 #'
-#' @param rules Character: The rules of the check.
-#' @param problems List: `rule`, `columns`, `code`, and `row` of its problems.
+#' @param rules List: `rule` and `kind` of the lines of the check.
+#' @param problems List: `rule`, `kind`, and `row` of its problems.
 #' @param read List: What the read gives, with `unread` and `cells`.
 #' @param declared List: What R's `declared_columns()` gives.
 #' @param limit Integer: The problems listed for each rule.
 #' @return List: `failed`, the failures that each rule gains; `problems`, the
 #'   places of the report's problems among those of the check and then
-#'   `read$cells`; and `message`, what is said of each of these cells.
+#'   `read$cells`; and `kind` and `message` of each of these cells.
 #' @keywords internal
 #' @noRd
 unread_merged <- function(rules, problems, read, declared, limit) .Call(wrap__unread_merged, rules, problems, read, declared, limit)

@@ -35,13 +35,9 @@ impl SyntaxError {
     }
 
     /// The edit of `text`, the text that was read, that gives the corrected line of
-    /// [`SyntaxError::record`]. `None` where no one edit corrects the text, and for a
-    /// rule with a name, whose corrected line is an example on a table `labs`.
+    /// [`SyntaxError::record`]. `None` where no one edit corrects the text.
     pub fn correction(&self, text: &str) -> Option<Correction> {
-        match self.kind() {
-            K::RuleBound { .. } => None,
-            _ => self.read(text).3,
-        }
+        self.read(text).3
     }
 
     /// The part of `text`, the text that was read, that [`SyntaxError::record`] marks:
@@ -109,11 +105,7 @@ impl SyntaxError {
                 (e.kind().code(), fault.found(written))
             }
             K::Expression(e) => {
-                let place = match e.kind() {
-                    P::FunctionRenamed { .. } if in_rule(text, e.span()) => ExprPlace::Rule,
-                    _ => ExprPlace::Calculation,
-                };
-                let worded = ParseFault::of(e, place);
+                let worded = ParseFault::of(e, ExprPlace::Calculation);
                 (worded.code, *worded.fault)
             }
             kind => (code(kind), fault(kind)),
@@ -342,17 +334,6 @@ fn edit(e: &SyntaxError, text: &str, at: Range<usize>) -> Option<(Range<usize>, 
     let goes_on = text[at.end..].starts_with('.');
     let new = match e.kind() {
         K::ArrowBinding { .. } => "=".into(),
-        // The rule's body in the call that a rule without a name can stand in.
-        K::RuleBound { .. } => {
-            let line = text[at.start..].lines().next()?;
-            let (open, close) = (line.find('{')?, line.rfind('}')?);
-            if line[..open].contains(" when ") {
-                return None;
-            }
-            let body = line.get(open + 1..close)?.trim();
-            let new = format!("filter(labs, {body})");
-            return Some((at.start..at.start + close + 1, new));
-        }
         K::PipedNameWithoutCall { name } if !goes_on => format!("{name}()"),
         K::EntryBackticksRequired { name } => ticked(name),
         K::EntryBackticksUnnecessary { name } => name.to_string(),
@@ -429,22 +410,6 @@ fn is_compared(before: &str) -> bool {
         .any(|op| before.ends_with(op))
 }
 
-/// Whether the part `at` of `text` is in the braces of a `rule`.
-fn in_rule(text: &str, at: SourceSpan) -> bool {
-    let mut before = &text[..at.start as usize];
-    let mut depth = 0;
-    while let Some(i) = before.rfind(['{', '}']) {
-        match (&before[i..=i], depth) {
-            ("}", _) => depth += 1,
-            (_, 0) if before[..i].trim_end().ends_with("rule") => return true,
-            (_, 0) => {}
-            _ => depth -= 1,
-        }
-        before = &before[..i];
-    }
-    false
-}
-
 /// The function of the dialect of which `name` is a typing error, where `name`
 /// has four characters or more: a shorter one is near many.
 fn nearest_function(name: &str) -> Option<&'static str> {
@@ -467,7 +432,6 @@ fn code(kind: &K) -> &'static str {
         K::ArrowBinding { .. } => "binding_arrow",
         K::BindingTargetInvalid => "binding_target",
         K::NameNotIdentifier { .. } => "name_not_identifier",
-        K::RuleBound { .. } => "rule_bound",
         K::NamespaceNotFirst => "namespace_not_first",
         K::WorkflowNested => "workflow_nested",
         K::ParameterRepeated { .. } => "parameter_repeated",
@@ -558,15 +522,6 @@ fn fault(kind: &K) -> Fault {
             "made of letters, digits, and underscores, and start with a letter",
         )
         .hint("choose another name"),
-        K::RuleBound { name: n } => must(
-            phrase([Words("the rule "), name(n)]),
-            "must be",
-            "written without a name inside a function, since this version of r8 does not read a rule with a name yet",
-        )
-        .hint(phrase([
-            Words("write the rule where it is used, such as "),
-            Token("filter(labs, age >= 18)"),
-        ])),
         K::NamespaceNotFirst => must(Token("namespace"), "must stand", "before every other statement")
             .hint(phrase([
                 Words("move the line to the top of the text, or directly below the block "),
@@ -707,7 +662,6 @@ fn expectation(e: ExpectedPart) -> Phrase {
             phrase([Words("a name and its value, such as "), Token("n: n()")])
         }
         ExpectedPart::ColonAfterEntryName => phrase([Token(":"), Words(" after the name")]),
-        ExpectedPart::ClosingBraceOfRule => phrase([Words("an operator, or "), Token("}")]),
         ExpectedPart::ParametersOfWorkflow => phrase([
             Words("the parameters in parentheses, such as "),
             Token("(reads: File)"),

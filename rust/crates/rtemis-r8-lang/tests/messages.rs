@@ -8,7 +8,6 @@ use rtemis_r8_lang::parse;
 /// Each text with a refusal of its own.
 const REFUSED: &[&str] = &[
     "cutoff <- 10",
-    "adult = rule { age >= 18 }",
     "labs$crp = 1",
     "a.b = 1",
     "true = 1",
@@ -35,7 +34,6 @@ const REFUSED: &[&str] = &[
     "stats::scaled",
     "filter(labs crp)",
     "[1 2]",
-    "rule { a b }",
     "x = )",
     "filter(labs, crp > .5)",
     "filter(labs, crp > 1 & age > 2)",
@@ -92,7 +90,7 @@ fn an_expression_keeps_its_code_and_takes_the_kind_of_a_statement() {
     }
 }
 
-/// Thirteen of the texts have a corrected line, each of which the parser reads; the
+/// Twelve of the texts have a corrected line, each of which the parser reads; the
 /// other suggestions are in words.
 #[test]
 fn a_corrected_line_reads() {
@@ -102,7 +100,7 @@ fn a_corrected_line_reads() {
             corrected += usize::from(parse(&s.gloss).is_ok());
         }
     }
-    assert_eq!(corrected, 13);
+    assert_eq!(corrected, 12);
 }
 
 /// The edit of a refusal gives the corrected line of its message. That of a rule with
@@ -122,9 +120,6 @@ fn an_edit_gives_the_corrected_line() {
         edits += 1;
     }
     assert_eq!(edits, 12);
-    let rule = "adult = rule { age >= 18 }";
-    let error = parse(rule).expect_err(rule);
-    assert_eq!(error.correction(rule), None);
 }
 
 #[test]
@@ -134,20 +129,6 @@ fn a_message_marks_the_place_and_corrects_the_line() {
         "`&` must be written `&&`. [rule_syntax]\n    \
          filter(labs, crp > 1 & age > 2)\n                         ^\n  \
          Suggestion: filter(labs, crp > 1 && age > 2)",
-    );
-    prints(
-        "adult = rule { age >= 18 }",
-        "The rule `adult` must be written without a name inside a function, since this \
-         version of r8 does not read a rule with a name yet. [rule_bound]\n    \
-         adult = rule { age >= 18 }\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  \
-         Suggestion: filter(labs, age >= 18)",
-    );
-    prints(
-        "rule adult when age >= 0 { age >= 18 }",
-        "The rule `adult` must be written without a name inside a function, since this \
-         version of r8 does not read a rule with a name yet. [rule_bound]\n    \
-         rule adult when age >= 0 { age >= 18 }\n    ^^^^^^^^^^\n  \
-         Suggestion: write the rule where it is used, such as `filter(labs, age >= 18)`",
     );
 }
 

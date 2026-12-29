@@ -1,27 +1,27 @@
 Files and directories as values, each known by its contents, and what each refusal says.
 
 r8> File("labs.csv")
-file labs.csv (245 B)
+File labs.csv (245 B)
 r8> genome = File("genome.fa", secondary_files = ".fai")
 genome: genome.fa (11 B, with .fai)
 r8> genome
-file genome.fa (11 B, with .fai)
+File genome.fa (11 B, with .fai)
 r8> type_of(genome)
-file
+File
 r8> inspect(genome)
-file (11 B, with .fai)  genome.fa
+File (11 B, with .fai)  genome.fa
 r8> runs = Directory("runs")
 runs: runs (2 files, 27 B)
 r8> Directory("runs/s1/")
-directory s1 (2 files, 27 B)
+Directory s1 (2 files, 27 B)
 r8> runs
-directory runs (2 files, 27 B)
+Directory runs (2 files, 27 B)
 r8> type_of(runs)
-directory
+Directory
 r8> path = "labs.csv"
 path: "labs.csv"
 r8> File(path)
-file labs.csv (245 B)
+File labs.csv (245 B)
 r8> File("lab.csv")
 There is no file `/data/study/lab.csv`. [file_missing]
     File("lab.csv")
@@ -90,20 +90,20 @@ r8> labs = File("labs.csv")
 labs: labs.csv (245 B)
 r8> read_table(labs, columns = [id, crp])
 <raven table> 8 rows × 2 columns
-┌───┬───────────┬───────────┐
-│   │ id        │       crp │
-│   │ character │    double │
-│   │           │ 1 missing │
-├───┼───────────┼───────────┤
-│ 1 │ p01       │       4.2 │
-│ 2 │ p02       │      18.5 │
-│ 3 │ p03       │   missing │
-│ 4 │ p04       │      27.1 │
-│ 5 │ p05       │       9.8 │
-│ 6 │ p06       │      33.4 │
-│ 7 │ p07       │       6.0 │
-│ 8 │ p08       │      12.7 │
-└───┴───────────┴───────────┘
+┌───┬────────┬───────────┐
+│   │ id     │       crp │
+│   │ string │    double │
+│   │        │ 1 missing │
+├───┼────────┼───────────┤
+│ 1 │ p01    │       4.2 │
+│ 2 │ p02    │      18.5 │
+│ 3 │ p03    │   missing │
+│ 4 │ p04    │      27.1 │
+│ 5 │ p05    │       9.8 │
+│ 6 │ p06    │      33.4 │
+│ 7 │ p07    │       6.0 │
+│ 8 │ p08    │      12.7 │
+└───┴────────┴───────────┘
 r8> read_table(runs)
 `/data/study/runs` is a directory, not a file. [file_missing]
     read_table(runs)
@@ -128,13 +128,13 @@ The shell has no function `file`. [function_unknown]
     ^^^^
   Suggestion: File("labs.csv")
 r8> "labs.csv" |> File()
-file labs.csv (245 B)
+File labs.csv (245 B)
 r8> File("reads.bam")
 The contents of `reads.bam` are not in the format `bam`, as its name says they are. Check that it is the right file.
-file reads.bam (11 B)
+File reads.bam (11 B)
 r8> File("old.fa", secondary_files = ".fai")
 `old.fa.fai` was last changed before `old.fa`, so it may not match it; if `old.fa` was changed since, make `old.fa.fai` again.
-file old.fa (0 B, with .fai)
+File old.fa (0 B, with .fai)
 r8> read_table("labs.csv") |> select([id]) |> write_table("s1.csv")
 Wrote 8 rows × 1 column to s1.csv (csv, 35 B).
 "s1.csv"
@@ -144,13 +144,13 @@ r8> read_table("labs.csv") |> write_table("s1.csv", overwrite = true)
 Wrote 8 rows × 5 columns to s1.csv (csv, 241 B).
 "s1.csv"
 r8> File("s1.csv")
-file s1.csv (241 B)
+File s1.csv (241 B)
 r8> s1
-file s1.csv (35 B)
+File s1.csv (35 B)
 r8> genome |> write("new.fa")
 "new.fa"
 r8> File("new.fa", secondary_files = ".fai")
-file new.fa (11 B, with .fai)
+File new.fa (11 B, with .fai)
 r8> genome |> write("new.fa")
 `new.fa` and `new.fa.fai` exist, and a write without `overwrite` leaves them as they are. [file_exists]
     genome |> write("new.fa")
@@ -173,7 +173,7 @@ r8> genome |> write("none/new.fa")
 r8> runs |> write("copies/")
 "copies/"
 r8> Directory("copies")
-directory copies (2 files, 27 B)
+Directory copies (2 files, 27 B)
 r8> runs |> write("copies", overwrite = true)
 `copies` exists, and a directory was not written in its place. [file_exists]
     runs |> write("copies", overwrite = true)

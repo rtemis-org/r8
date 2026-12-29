@@ -268,6 +268,8 @@ pub enum JoinRefusal {
     Relationship {
         /// The relationship.
         relationship: Relationship,
+        /// The strictest relationship that admits the matches of the two tables.
+        admits: Relationship,
         /// The table whose rows match several rows of the other.
         side: Side,
         /// The number of keys that match several rows.
@@ -422,7 +424,7 @@ fn kind_text(k: ColumnKind) -> &'static str {
         ColumnKind::Logical => "a column of logicals",
         ColumnKind::Integer => "a column of integers",
         ColumnKind::Double => "a column of doubles",
-        ColumnKind::Character => "a column of texts",
+        ColumnKind::Character => "a column of strings",
         ColumnKind::Date => "a column of dates",
         ColumnKind::DateTime => "a column of date-times",
         ColumnKind::CivilDatetime => "a column of civil date-times",
@@ -525,6 +527,16 @@ impl JoinRefusal {
 /// The second table, with what it is to the call, for the sentence that names it.
 fn joined(s: &dyn Syntax) -> String {
     format!("{}, the table that is joined", s.name("y"))
+}
+
+/// The suggestion for a join whose result has too many rows.
+fn more_keys(s: &dyn Syntax) -> Suggestion {
+    Suggestion::words(format!(
+        "add to {} another column that both tables have, so that each row of {} matches fewer rows of {}",
+        s.name("by"),
+        s.name("x"),
+        s.name("y")
+    ))
 }
 
 impl Refusal for JoinRefusal {
@@ -845,13 +857,15 @@ impl Refusal for JoinRefusal {
                 if *count == 1 { "matches" } else { "match" },
                 s.name(side.other().name())
             ),
-            JoinRefusal::Rows { rows, table: None } => {
-                format!("The join gives {} rows.", group_digits(*rows))
-            }
-            JoinRefusal::Rows {
-                rows,
-                table: Some(t),
-            } => format!("{} has {} rows.", s.name(t.name()), group_digits(*rows)),
+            JoinRefusal::Rows { rows, table } => format!(
+                "{} at most {} rows, not {}.",
+                table.as_ref().map_or_else(
+                    || "The join must give".to_string(),
+                    |t| s.name(t.name()) + " must have"
+                ),
+                group_digits(MAX_ROWS),
+                group_digits(*rows)
+            ),
             JoinRefusal::Memory { memory, .. } => memory.headline("The join", Some("R8::join"), s),
             JoinRefusal::Filtering { how, argument } => format!(
                 "A {} join takes no {}: it keeps rows of {} and adds no column.",
@@ -937,11 +951,11 @@ impl Refusal for JoinRefusal {
             JoinRefusal::KeyUnread { .. } => "a key column whose cells read".to_string(),
             JoinRefusal::TableUnread { .. } => "an R8 table".to_string(),
             JoinRefusal::KeyType { .. } => {
-                "a key column of logicals, numbers, texts, a factor, dates, date-times, or civil date-times"
+                "a key column of logicals, numbers, strings, a factor, dates, date-times, or civil date-times"
                     .to_string()
             }
             JoinRefusal::KeyKinds { .. } => {
-                "keys that compare by value: numbers with numbers, texts and factors with texts and factors, and logicals, dates, date-times, or civil date-times with their own kind"
+                "keys that compare by value: numbers with numbers, strings and factors with strings and factors, and logicals, dates, date-times, or civil date-times with their own kind"
                     .to_string()
             }
             JoinRefusal::KeyUnits { .. } => "keys of one unit".to_string(),
@@ -1325,17 +1339,11 @@ impl Refusal for JoinRefusal {
                 )),
             ],
             JoinRefusal::Relationship {
-                relationship,
+                admits,
                 side,
                 given,
                 ..
             } => {
-                // The relationship that admits the matches of this side.
-                let admits = match (relationship, side) {
-                    (Relationship::OneToOne, Side::X) => Relationship::OneToMany,
-                    (Relationship::OneToOne, Side::Y) => Relationship::ManyToOne,
-                    _ => Relationship::ManyToMany,
-                };
                 vec![
                     Suggestion::call(
                         given.call(&[("relationship", text_value(admits.name()))]),
@@ -1390,18 +1398,19 @@ impl Refusal for JoinRefusal {
                 ))],
                 _ => Vec::new(),
             },
+            JoinRefusal::Rows { table: None, .. } => vec![more_keys(s)],
+            JoinRefusal::Rows { table: Some(t), .. } => vec![Suggestion::words(format!(
+                "keep fewer rows of {} with {} before the join",
+                s.name(t.name()),
+                s.call(&call("R8::filter", &[]))
+            ))],
             JoinRefusal::Memory { memory, rows, .. } => {
                 // A match refused before it counts the result's rows needs
                 // memory by the rows of the tables, which no key column
                 // lowers.
                 let mut out = Vec::new();
                 if rows.is_some() {
-                    out.push(Suggestion::words(format!(
-                        "add to {} another column that both tables have, so that each row of {} matches fewer rows of {}",
-                        s.name("by"),
-                        s.name("x"),
-                        s.name("y")
-                    )));
+                    out.push(more_keys(s));
                 }
                 out.extend(memory.suggestion(s));
                 out
@@ -1505,7 +1514,8 @@ mod tests {
                 names: vec!["a_y".into()],
             },
             JoinRefusal::Relationship {
-                relationship: Relationship::ManyToOne,
+                relationship: Relationship::OneToMany,
+                admits: Relationship::ManyToOne,
                 side: Side::Y,
                 keys: 2,
                 first: Breach {
@@ -1689,6 +1699,7 @@ mod tests {
     fn a_breach_names_its_key_and_its_rows() {
         let r = JoinRefusal::Relationship {
             relationship: Relationship::OneToOne,
+            admits: Relationship::ManyToOne,
             side: Side::Y,
             keys: 2,
             first: Breach {

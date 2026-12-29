@@ -739,7 +739,7 @@ impl<'c> Cells<'c> {
         if texts {
             let mut seen = try_seen(entries.len()).map_err(R8dError::from)?;
             for e in &entries {
-                no_nul(e, "a text").map_err(bad)?;
+                no_nul(e, "a string").map_err(bad)?;
                 if !seen.insert(*e) {
                     return Err(bad(format!("holds the text `{e}` twice in its dictionary")).into());
                 }

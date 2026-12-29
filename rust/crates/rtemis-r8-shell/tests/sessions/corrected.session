@@ -35,7 +35,7 @@ r8> labs |> filter(startswith(site, "n"))
                    ^^^^^^^^^^^^^^^^^^^^^
   Suggestion: write `starts_with(site, "n")`
 r8> labs |> filter(contains("north", site))
-The first argument of `contains()` must be the text that is searched, not `"north"`. [expression_problems]
+The first argument of `contains()` must be the string that is searched, not `"north"`. [expression_problems]
     labs |> filter(contains("north", site))
                    ^^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: write `contains(site, "north")`
@@ -60,7 +60,7 @@ r8> labs |> filter(contains(to_lowercase(site), "North"))
                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: write "north"
 r8> labs |> filter(to_uppercase(site) in ["NORTH", "South"])
-A text compared with `to_uppercase(site)` must be in uppercase, as `to_uppercase()` gives it, not "South" in the list. [expression_problems]
+A string compared with `to_uppercase(site)` must be in uppercase, as `to_uppercase()` gives it, not "South" in the list. [expression_problems]
     labs |> filter(to_uppercase(site) in ["NORTH", "South"])
                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: write "SOUTH"
@@ -97,12 +97,12 @@ r8> labs |> set({z: replace_matches(site, "o*", "-")})
                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: write `"o+"`
 r8> labs |> set({z: replace_matches(site, "o", "$1")})
-`z` cannot be computed: `to` of `replace_matches()` must be a text that refers to groups of the pattern, not `"$1"`. [expression_problems]
+`z` cannot be computed: `to` of `replace_matches()` must be a string that refers to groups of the pattern, not `"$1"`. [expression_problems]
     labs |> set({z: replace_matches(site, "o", "$1")})
                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: the pattern has no group; put parentheses around the part to keep
 r8> labs |> set({z: replace_matches(site, "(?<v>o)", "$v")})
-`z` cannot be computed: `to` of `replace_matches()` must be a text with braces around its group, not `"$v"`. [expression_problems]
+`z` cannot be computed: `to` of `replace_matches()` must be a string with braces around its group, not `"$v"`. [expression_problems]
     labs |> set({z: replace_matches(site, "(?<v>o)", "$v")})
                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: write `"${v}"`
@@ -130,16 +130,16 @@ r8> labs |> set({z: parse_double(site)})
     labs |> set({z: parse_double(site)})
                     ^^^^^^^^^^^^^^^^^^
     Expected: a value in every row
-    Received: a text that is not a number in row 1, and in 7 other rows
-  Suggestion: to give a missing value for texts that you name, write `if x in ["NA", "<0.3"] { missing } else { parse_double(x) }`;
-              to give a missing value for every text with other characters than a number, write `if matches(x, "^[-+0-9.eE ]+$") { parse_double(x) } else { missing }`
+    Received: a string that is not a number in row 1, and in 7 other rows
+  Suggestion: to give a missing value for strings that you name, write `if x in ["NA", "<0.3"] { missing } else { parse_double(x) }`;
+              to give a missing value for every string with other characters than a number, write `if matches(x, "^[-+0-9.eE ]+$") { parse_double(x) } else { missing }`
 r8> labs |> set({z: parse_double(replace_matches(site, "^n.*$", " "))})
 `z` has no value in 8 rows. [expression_no_value]
     labs |> set({z: parse_double(replace_matches(site, "^n.*$", " "))})
                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
     Expected: a value in every row
-    Received: an empty text in row 1, and in 7 other rows
-  Suggestion: to give a missing value for an empty text, write `if trim(x) == "" { missing } else { x }` in place of `x`
+    Received: an empty string in row 1, and in 7 other rows
+  Suggestion: to give a missing value for an empty string, write `if trim(x) == "" { missing } else { x }` in place of `x`
 r8> labs |> set({z: parse_double(crp)})
 `z` cannot be computed: `parse_double()` must take a string, not a number. [expression_problems]
     labs |> set({z: parse_double(crp)})
@@ -150,18 +150,18 @@ r8> labs |> set({z: parse_date(site)})
     labs |> set({z: parse_date(site)})
                     ^^^^^^^^^^^^^^^^
     Expected: a value in every row
-    Received: a text that does not read as a date in row 1, and in 7 other rows
+    Received: a string that does not read as a date in row 1, and in 7 other rows
   Suggestion: to read dates of another form than 2026-01-31, state the form, as in `parse_date(x, date_format = "%d/%m/%Y")`;
-              to give a missing value for texts that you name, write `if x in ["NA", "unknown"] { missing } else { parse_date(x) }`;
-              to give a missing value for every text of another form than 2026-01-31, write `if matches(x, "^[0-9]{4}-[0-9]{2}-[0-9]{2}$") { parse_date(x) } else { missing }`
+              to give a missing value for strings that you name, write `if x in ["NA", "unknown"] { missing } else { parse_date(x) }`;
+              to give a missing value for every string of another form than 2026-01-31, write `if matches(x, "^[0-9]{4}-[0-9]{2}-[0-9]{2}$") { parse_date(x) } else { missing }`
 r8> labs |> set({z: parse_instant(site)})
 `z` has no value in 8 rows. [expression_no_value]
     labs |> set({z: parse_instant(site)})
                     ^^^^^^^^^^^^^^^^^^^
     Expected: a value in every row
-    Received: a text that does not read as a date and a time in row 1, and in 7 other rows
+    Received: a string that does not read as a date and a time in row 1, and in 7 other rows
   Suggestion: to read dates without a time, write `parse_date(x)`;
-              to give a missing value for texts that you name, write `if x in ["NA", "unknown"] { missing } else { x }` in place of `x`
+              to give a missing value for strings that you name, write `if x in ["NA", "unknown"] { missing } else { x }` in place of `x`
 r8> labs |> set({z: parse_instant(visit)})
 `z` cannot be computed: `parse_instant()` must take a string, not a date. [expression_problems]
     labs |> set({z: parse_instant(visit)})
@@ -228,7 +228,7 @@ r8> labs |> set({z: parse_civil_datetime(crp)})
     labs |> set({z: parse_civil_datetime(crp)})
                     ^^^^^^^^^^^^^^^^^^^^^^^^^
 r8> labs |> set({z: parse_civil_datetime(site, time_zone = "UTC")})
-The arguments of this function must be given without a name. [rule_syntax]
+The name of an argument of `parse_civil_datetime()` must be `x`, not `time_zone`. [rule_syntax]
     labs |> set({z: parse_civil_datetime(site, time_zone = "UTC")})
                                                ^^^^^^^^^^^^^^^^^
 r8> times = labs |> set({seen: parse_instant(concat(visit, "T22:30Z")), clock: parse_civil_datetime(concat(visit, " 22:30"))})
@@ -434,9 +434,9 @@ r8> labs |> set({z: parse_logical(site)})
     labs |> set({z: parse_logical(site)})
                     ^^^^^^^^^^^^^^^^^^^
     Expected: a value in every row
-    Received: a text that does not read as true or false in row 1, and in 7 other rows
-  Suggestion: to read other texts than `true` and `false`, state them, as in `parse_logical(x, true_strings = "yes", false_strings = "no")`;
-              to give a missing value for texts that you name, write `if x in ["NA", "unknown"] { missing } else { parse_logical(x) }`
+    Received: a string that does not read as true or false in row 1, and in 7 other rows
+  Suggestion: to read other strings than `true` and `false`, state them, as in `parse_logical(x, true_strings = "yes", false_strings = "no")`;
+              to give a missing value for strings that you name, write `if x in ["NA", "unknown"] { missing } else { parse_logical(x) }`
 r8> labs |> set({z: parse_logical(crp)})
 `z` cannot be computed: `parse_logical()` must take a string, not a number. [expression_problems]
     labs |> set({z: parse_logical(crp)})
@@ -466,7 +466,7 @@ r8> labs |> set({z: parse_logical(site, true_strings = "yes", false_strings = ["
     labs |> set({z: parse_logical(site, true_strings = "yes", false_strings = ["no", "yes "])})
                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 r8> labs |> set({z: parse_logical(site, yes = "north")})
-An argument of this function must be given without a name; only `true_strings` and `false_strings` have one, and they come last. [rule_syntax]
+The name of an argument of `parse_logical()` must be `x`, `true_strings`, or `false_strings`, not `yes`. [rule_syntax]
     labs |> set({z: parse_logical(site, yes = "north")})
                                         ^^^^^^^^^^^^^
 r8> labs |> set({z: as.logical(site)})
@@ -518,9 +518,9 @@ The rule has no value in 8 rows. [expression_no_value]
     labs |> filter(parse_double(id) > 1)
                    ^^^^^^^^^^^^^^^^^^^^
     Expected: a value in every row
-    Received: a text that is not a number in row 1, and in 7 other rows
-  Suggestion: to give a missing value for texts that you name, write `if x in ["NA", "<0.3"] { missing } else { parse_double(x) }`;
-              to give a missing value for every text with other characters than a number, write `if matches(x, "^[-+0-9.eE ]+$") { parse_double(x) } else { missing }`
+    Received: a string that is not a number in row 1, and in 7 other rows
+  Suggestion: to give a missing value for strings that you name, write `if x in ["NA", "<0.3"] { missing } else { parse_double(x) }`;
+              to give a missing value for every string with other characters than a number, write `if matches(x, "^[-+0-9.eE ]+$") { parse_double(x) } else { missing }`
 r8> labs |> set({z: if site in ["north", "south", "east"] { missing } else { parse_double(site) }}) |> summarize({n: n_missing(z)})
 <raven table> 1 row × 1 column
 ┌───┬─────────┐
@@ -530,7 +530,7 @@ r8> labs |> set({z: if site in ["north", "south", "east"] { missing } else { par
 │ 1 │       8 │
 └───┴─────────┘
 r8> parse_double("<0.3")
-`parse_double("<0.3")` must have a text that is a number, such as "5.4". [expression_no_value]
+`parse_double()` must be given a string that holds a number, such as "5.4", not "<0.3". [expression_no_value]
     parse_double("<0.3")
     ^^^^^^^^^^^^^^^^^^^^
 r8> labs |> set({z: concat(site, crp > 10)})
@@ -540,30 +540,30 @@ r8> labs |> set({z: concat(site, crp > 10)})
   Suggestion: give the text of each case, as in `if crp > 10 { "yes" } else { "no" }`
 r8> labs |> summarize({n: n()}, by = [site])
 <raven table> 3 rows × 2 columns
-┌───┬───────────┬─────────┐
-│   │ site      │       n │
-│   │ character │ integer │
-├───┼───────────┼─────────┤
-│ 1 │ east      │       2 │
-│ 2 │ north     │       3 │
-│ 3 │ south     │       3 │
-└───┴───────────┴─────────┘
+┌───┬────────┬─────────┐
+│   │ site   │       n │
+│   │ string │ integer │
+├───┼────────┼─────────┤
+│ 1 │ east   │       2 │
+│ 2 │ north  │       3 │
+│ 3 │ south  │       3 │
+└───┴────────┴─────────┘
 r8> labs |> select([site, crp])
 <raven table> 8 rows × 2 columns
-┌───┬───────────┬───────────┐
-│   │ site      │       crp │
-│   │ character │    double │
-│   │           │ 1 missing │
-├───┼───────────┼───────────┤
-│ 1 │ north     │       4.2 │
-│ 2 │ south     │      18.5 │
-│ 3 │ north     │   missing │
-│ 4 │ east      │      27.1 │
-│ 5 │ south     │       9.8 │
-│ 6 │ north     │      33.4 │
-│ 7 │ east      │       6.0 │
-│ 8 │ south     │      12.7 │
-└───┴───────────┴───────────┘
+┌───┬────────┬───────────┐
+│   │ site   │       crp │
+│   │ string │    double │
+│   │        │ 1 missing │
+├───┼────────┼───────────┤
+│ 1 │ north  │       4.2 │
+│ 2 │ south  │      18.5 │
+│ 3 │ north  │   missing │
+│ 4 │ east   │      27.1 │
+│ 5 │ south  │       9.8 │
+│ 6 │ north  │      33.4 │
+│ 7 │ east   │       6.0 │
+│ 8 │ south  │      12.7 │
+└───┴────────┴───────────┘
 r8> labs |> filter(col("crp") > 10)
 The shell has no function `col`. [function_unknown]
     labs |> filter(col("crp") > 10)
@@ -573,7 +573,7 @@ r8> labs |> dropna()
 The shell has no function `dropna`. [function_unknown]
     labs |> dropna()
             ^^^^^^
-  Suggestion: write one of `Directory`, `File`, `deduplicate`, `distribution`, `draw_bar`, `draw_boxplot`, `draw_density`, `draw_heatmap`, `draw_histogram`, `draw_line`, `draw_scatter`, `draw_survival`, `draw_violin`, `drop`, `filter`, `format_shell`, `inspect`, `join`, `map`, `pairwise_cor`, `read`, `read_table`, `remove`, `rename`, `rename_levels`, `select`, `set`, `set_levels`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
+  Suggestion: write one of `Directory`, `File`, `deduplicate`, `distribution`, `draw_bar`, `draw_boxplot`, `draw_density`, `draw_heatmap`, `draw_histogram`, `draw_line`, `draw_scatter`, `draw_survival`, `draw_violin`, `drop`, `filter`, `format_shell`, `inspect`, `join`, `map`, `pairwise_cor`, `read`, `read_table`, `remove`, `rename`, `rename_levels`, `rule`, `select`, `set`, `set_levels`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
 r8> labs |> fitler()
 The shell has no function `fitler`. [function_unknown]
     labs |> fitler()
@@ -605,15 +605,15 @@ r8> labs |> set({crp: nothing})
                       ^^^^^^^
   Suggestion: write `drop("crp")` to remove the column
 r8> missing > 10
-A comparison must have a value on each side, not `missing`. [rule_missing_constant]
+A comparison with `missing` is always missing. [rule_missing_constant]
     missing > 10
     ^^^^^^^^^^^^
-  Suggestion: `is_missing()` tests whether a value is missing
+  Suggestion: to find the missing values, write `is_missing(x)`
 r8> labs |> filter(missing > 10)
-`>` must compare a value other than `missing`, not `missing`, which is missing in every row. [expression_problems]
+A comparison with `missing` is missing in every row, so no row is kept. [expression_problems]
     labs |> filter(missing > 10)
                    ^^^^^^^^^^^^
-  Suggestion: `is_missing()` tests a missing cell
+  Suggestion: to find the missing values, write `is_missing(x)`
 r8> labs |> select(each(starts_with = ""))
 `each(starts_with = "")` does not fit the table's columns. [selection_problems]
     labs |> select(each(starts_with = ""))
@@ -728,21 +728,21 @@ r8> labs |> summarize({
   Suggestion: write `@names_of` for the value that you named `names_of`
 r8> labs |> set({crp_text: "4.2"}) |> set(of = {crp_text: crp}) |> select([crp_text])
 <raven table> 8 rows × 1 column
-┌───┬───────────┐
-│   │ crp_text  │
-│   │ character │
-├───┼───────────┤
-│ 1 │ 4.2       │
-│ 2 │ 4.2       │
-│ 3 │ 4.2       │
-│ 4 │ 4.2       │
-│ 5 │ 4.2       │
-│ 6 │ 4.2       │
-│ 7 │ 4.2       │
-│ 8 │ 4.2       │
-└───┴───────────┘
+┌───┬──────────┐
+│   │ crp_text │
+│   │ string   │
+├───┼──────────┤
+│ 1 │ 4.2      │
+│ 2 │ 4.2      │
+│ 3 │ 4.2      │
+│ 4 │ 4.2      │
+│ 5 │ 4.2      │
+│ 6 │ 4.2      │
+│ 7 │ 4.2      │
+│ 8 │ 4.2      │
+└───┴──────────┘
 r8> 2147483647 + 1
-`2147483647 + 1` must have a value, not an integer outside the range from -2,147,483,647 to 2,147,483,647. [expression_no_value]
+`2147483647 + 1` gave 2,147,483,648, which is too large for an integer. The largest is 2,147,483,647. [expression_no_value]
     2147483647 + 1
     ^^^^^^^^^^^^^^
   Suggestion: write a number with a point, such as `2.0`, to calculate in doubles
@@ -810,13 +810,38 @@ r8> labs |> select(-visit)
     labs |> select(-visit)
                    ^^^^^^
   Suggestion: write `drop(visit)`
+r8> labs |> summarize({q: quantile(p = 0.5, x = age, skip_missing = true), quantile(age, p = 0.5, skip_missing = true)})
+<raven table> 1 row × 2 columns
+┌───┬────────┬──────────────┐
+│   │      q │ age_quantile │
+│   │ double │       double │
+├───┼────────┼──────────────┤
+│ 1 │     58 │           58 │
+└───┴────────┴──────────────┘
+r8> labs |> summarize({q: quantile(crp, probs = 0.9)})
+The name of an argument of `quantile()` must be `x`, `p`, or `skip_missing`, not `probs`. [rule_syntax]
+    labs |> summarize({q: quantile(crp, probs = 0.9)})
+                                        ^^^^^^^^^^^
+r8> labs |> summarize({q: quantile(x = crp, 0.9)})
+An argument without a name must come before the arguments with names. [rule_syntax]
+    labs |> summarize({q: quantile(x = crp, 0.9)})
+                                            ^^^
+  Suggestion: move it to the front, or write its name before it
+r8> labs |> summarize({q: quantile(p = 0.9)})
+The argument `x` of `quantile()` must be given too. [rule_syntax]
+    labs |> summarize({q: quantile(p = 0.9)})
+                                   ^^^^^^^
+r8> labs |> set({r: age |> round(x = crp)})
+The argument `x` must be given once, by its place or by its name. [rule_syntax]
+    labs |> set({r: age |> round(x = crp)})
+                                 ^^^^^^^
 r8> labs |> summarize({m: mean(crp, skipna = true)})
-An argument of this function must be given without a name; only `skip_missing = true` has one, and it comes last. [rule_syntax]
+The name of an argument of `mean()` must be `x` or `skip_missing`, not `skipna`. [rule_syntax]
     labs |> summarize({m: mean(crp, skipna = true)})
                                     ^^^^^^^^^^^^^
   Suggestion: labs |> summarize({m: mean(crp, skip_missing = true)})
 r8> labs |> summarize({m: mean(crp, exclude_missing = true)})
-An argument of this function must be given without a name; only `skip_missing = true` has one, and it comes last. [rule_syntax]
+The name of an argument of `mean()` must be `x` or `skip_missing`, not `exclude_missing`. [rule_syntax]
     labs |> summarize({m: mean(crp, exclude_missing = true)})
                                     ^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: labs |> summarize({m: mean(crp, skip_missing = true)})
@@ -979,3 +1004,81 @@ The name `workflow` must be another word, since r8 reserves this one. [name_not_
     workflow = 1
     ^^^^^^^^
   Suggestion: choose another name
+r8> bills = [39.1, 40.3]
+bills: 2 values
+r8> quantile(bills, 50)
+The probability of `quantile()` must be one number from 0 to 1, a constant or `@name`, not 50. [rule_probability]
+    quantile(bills, 50)
+    ^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `quantile(bills, 0.5)` for 50%
+r8> labs |> summarize({high: quantile(crp, 97.5, skip_missing = true)})
+`high` cannot be computed: the probability of `quantile()` must be one number from 0 to 1, a constant or `@name`, not 97.5. [expression_problems]
+    labs |> summarize({high: quantile(crp, 97.5, skip_missing = true)})
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `quantile(crp, 0.975, skip_missing = true)` for 97.5%
+r8> 100000 * 100000
+`100000 * 100000` gave 10,000,000,000, which is too large for an integer. The largest is 2,147,483,647. [expression_no_value]
+    100000 * 100000
+    ^^^^^^^^^^^^^^^
+  Suggestion: write a number with a point, such as `2.0`, to calculate in doubles
+r8> n = -2000000000
+n: -2000000000
+r8> (n + n) * 1.0
+`n + n` gave -4,000,000,000, which is too small for an integer. The smallest is -2,147,483,647. [expression_no_value]
+    (n + n) * 1.0
+    ^^^^^^^^^^^^^
+  Suggestion: write a number with a point, such as `2.0`, to calculate in doubles
+r8> parse_double("39,1")
+`parse_double()` must be given a string that holds a number, such as "39.1", not "39,1". [expression_no_value]
+    parse_double("39,1")
+    ^^^^^^^^^^^^^^^^^^^^
+r8> parse_double("1,234")
+`parse_double()` must be given a string that holds a number, such as "5.4", not "1,234". [expression_no_value]
+    parse_double("1,234")
+    ^^^^^^^^^^^^^^^^^^^^^
+r8> parse_date("31/01/2026")
+`parse_date()` must be given a string that holds a date, such as "2026-01-31", or a date in the form that its argument `date_format` states, not "31/01/2026". [expression_no_value]
+    parse_date("31/01/2026")
+    ^^^^^^^^^^^^^^^^^^^^^^^^
+r8> labs |> filter(visit > "January")
+A string compared with a date must be a date, YYYY-MM-DD, not "January". [expression_problems]
+    labs |> filter(visit > "January")
+                   ^^^^^^^^^^^^^^^^^
+r8> labs |> filter(site == "north" && crp > 10)
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `site == "north" && (crp > 10 || is_missing(crp))`;
+              leave it out without this message with the condition `site == "north" && crp > 10 && !is_missing(crp)`
+<raven table> 1 row × 5 columns
+┌───┬────────┬────────┬────────────┬────────┬─────────┐
+│   │ id     │ site   │ visit      │    crp │     age │
+│   │ string │ string │ date       │ double │ integer │
+├───┼────────┼────────┼────────────┼────────┼─────────┤
+│ 1 │ p06    │ north  │ 2026-01-19 │   33.4 │      66 │
+└───┴────────┴────────┴────────────┴────────┴─────────┘
+r8> labs |> filter(crp == missing)
+A comparison with `missing` is missing in every row, so no row is kept. [expression_problems]
+    labs |> filter(crp == missing)
+                   ^^^^^^^^^^^^^^
+  Suggestion: to find the missing values, write `is_missing(crp)`
+r8> labs |> set({known: crp != missing})
+`known` cannot be computed: a comparison with `missing` is missing in every row. [expression_problems]
+    labs |> set({known: crp != missing})
+                        ^^^^^^^^^^^^^^
+  Suggestion: to find the values that are not missing, write `!is_missing(crp)`
+r8> labs |> select(each(base_type = "string")) |> take(1)
+The shell has no function `take`. [function_unknown]
+    labs |> select(each(base_type = "string")) |> take(1)
+                                                  ^^^^
+  Suggestion: write one of `Directory`, `File`, `deduplicate`, `distribution`, `draw_bar`, `draw_boxplot`, `draw_density`, `draw_heatmap`, `draw_histogram`, `draw_line`, `draw_scatter`, `draw_survival`, `draw_violin`, `drop`, `filter`, `format_shell`, `inspect`, `join`, `map`, `pairwise_cor`, `read`, `read_table`, `remove`, `rename`, `rename_levels`, `rule`, `select`, `set`, `set_levels`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
+r8> labs |> select(each(base_type = "character"))
+`base_type` of `each()` must be "string", not "character". [rule_each]
+    labs |> select(each(base_type = "character"))
+                                    ^^^^^^^^^^^
+r8> labs |> select(each(base_type = "text"))
+`each(base_type = "text")` does not fit the table's columns. [selection_problems]
+    labs |> select(each(base_type = "text"))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  `each(base_type = "text")` [each_base_type]
+    "string" is the base type of texts
+    Expected: one of "logical", "integer", "double", "string", "categorical", "date", "posixct", or "civil_datetime"
+    Received: "text"

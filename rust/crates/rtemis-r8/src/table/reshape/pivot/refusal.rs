@@ -216,7 +216,7 @@ fn kind_text(k: Option<ColumnKind>) -> &'static str {
         Some(ColumnKind::Logical) => "a column of logicals",
         Some(ColumnKind::Integer) => "a column of integers",
         Some(ColumnKind::Double) => "a column of doubles",
-        Some(ColumnKind::Character) => "a column of texts",
+        Some(ColumnKind::Character) => "a column of strings",
         Some(ColumnKind::Date) => "a column of dates",
         Some(ColumnKind::DateTime) => "a column of date-times",
         Some(ColumnKind::CivilDatetime) => "a column of civil date-times",
@@ -327,10 +327,12 @@ impl Refusal for PivotRefusal {
                 columns,
                 names,
                 names_from,
+                max,
                 ..
             } => format!(
-                "The pivot gives {}: {} holds {}.",
-                pluralize(*columns, "new column", "new columns"),
+                "The pivot must give at most {}, not {}: {} holds {}.",
+                pluralize(*max, "new column", "new columns"),
+                group_digits(*columns),
                 s.name(names_from),
                 pluralize(*names, "value", "values")
             ),
@@ -380,9 +382,12 @@ impl Refusal for PivotRefusal {
                     format!("the new column {}", s.name(column))
                 }
             ),
-            PivotRefusal::Rows { rows } => {
-                format!("{} has {} rows.", s.name("x"), group_digits(*rows))
-            }
+            PivotRefusal::Rows { rows } => format!(
+                "{} must have at most {} rows, not {}.",
+                s.name("x"),
+                group_digits(MAX_ROWS),
+                group_digits(*rows)
+            ),
             PivotRefusal::Memory { memory, .. } | PivotRefusal::GroupingMemory { memory, .. } => {
                 memory.headline("The pivot", Some("R8::pivot"), s)
             }
@@ -405,12 +410,12 @@ impl Refusal for PivotRefusal {
             PivotRefusal::ColumnUnread { .. } => "a column whose cells read".to_string(),
             PivotRefusal::TableUnread { .. } => "an R8 table".to_string(),
             PivotRefusal::NamesType { .. } => {
-                "a names column of texts, integers, dates, or a factor".to_string()
+                "a names column of strings, integers, dates, or a factor".to_string()
             }
             PivotRefusal::NamesSensitive { .. } => "a names column that is not sensitive".to_string(),
             PivotRefusal::NamesMissing { .. } => "a name in every row".to_string(),
             PivotRefusal::ValueType { .. } => {
-                "value columns of logicals, numbers, texts, a factor, dates, date-times, or civil date-times"
+                "value columns of logicals, numbers, strings, a factor, dates, date-times, or civil date-times"
                     .to_string()
             }
             PivotRefusal::Columns { max, .. } if !s.has("R8::setting") => {
@@ -611,7 +616,7 @@ impl Refusal for PivotRefusal {
                 crate::name::nearest_clause(name, n)
             ))],
             PivotRefusal::NamesType { name, .. } => vec![Suggestion::words(format!(
-                "convert {} to texts, integers, dates, or a factor with {}, so that its values name the new columns",
+                "convert {} to strings, integers, dates, or a factor with {}, so that its values name the new columns",
                 s.name(name),
                 ["R8::to_raven", "R8::set"]
                     .into_iter()

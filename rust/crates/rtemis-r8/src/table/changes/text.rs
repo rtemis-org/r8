@@ -548,10 +548,10 @@ fn type_role(short: &str) -> Role {
     match short.split([' ', '<']).next().unwrap_or_default() {
         "double" => Role::TypeNumber,
         "integer" | "position" => Role::TypeInteger,
-        "factor" => Role::TypeCategorical,
-        "character" => Role::TypeString,
+        "factor" | "categorical" | "ordinal" => Role::TypeCategorical,
+        "character" | "string" => Role::TypeString,
         "logical" => Role::TypeBoolean,
-        "Date" | "POSIXct" | "civil_datetime" => Role::TypeDatetime,
+        "Date" | "date" | "POSIXct" | "civil_datetime" => Role::TypeDatetime,
         _ => Role::TypeOther,
     }
 }

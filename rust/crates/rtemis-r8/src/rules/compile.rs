@@ -32,7 +32,7 @@ use crate::canonical::{date_days, datetime_micros};
 use crate::emit::number_text;
 use crate::ir::logic::RESULT;
 use crate::ir::{
-    Element, FieldDef, FieldPath, FieldType, Logic, Operator, ReturnType, Spelling, TypeDef,
+    Double, Element, FieldDef, FieldPath, FieldType, Logic, Operator, ReturnType, Spelling, TypeDef,
 };
 use crate::name::QualifiedName;
 use rtemis_r8_parser::{Form, r8_spelling};
@@ -412,6 +412,13 @@ const WHOLE: Ty = Ty::Number {
     exact: true,
     int: true,
 };
+
+/// `percentage -> (percentage, part)`: the hundredth of `p`, whose decimal digits are
+/// those of `p`: 0.975 for 97.5.
+fn hundredth(p: f64) -> Option<(f64, Double)> {
+    let part = format!("{p}e-2").parse().ok()?;
+    Some((p, Double::constant(part).ok()?))
+}
 
 /// Whether an expression is the missing constant, or arithmetic of constants of
 /// which one is missing, such as `-NA` and `NA + 1`.
@@ -1743,7 +1750,7 @@ impl Compiler<'_> {
                 _ => None,
             });
             for (k, text) in texts {
-                let subject = phrase!["a text compared with ", expr(args[1 - i])];
+                let subject = phrase!["a string compared with ", expr(args[1 - i])];
                 if let Some(fault) = case_fault(of, text, is_list, subject) {
                     let at = match is_list {
                         true => format!("{path}/{i}/{k}"),
@@ -2072,8 +2079,8 @@ impl Compiler<'_> {
                     (" a date-time", "a date-time, YYYY-MM-DDTHH:MM:SSZ")
                 };
                 let subject = match beside {
-                    Some(op) => phrase!["a text that ", op, " gives beside", what],
-                    None => phrase!["a text compared with", what],
+                    Some(op) => phrase!["a string that ", op, " gives beside", what],
+                    None => phrase!["a string compared with", what],
                 };
                 self.errors.push(RuleError::new(
                     "rule_date",
@@ -2432,6 +2439,30 @@ impl Compiler<'_> {
                     e if reads_cell(e) => values_of(args[1]),
                     _ => phrase![&parts[1].1],
                 };
+                // A number above 1 and at most 100 is a percentage: 50 for 0.5.
+                let part = match &parts[1].0 {
+                    Expr::Lit(Scalar::Num(p)) if *p > 1.0 && *p <= 100.0 => hundredth(*p),
+                    _ => None,
+                };
+                let hint = match part {
+                    Some((percent, part)) => {
+                        let mut of = vec![args[0].clone(), Logic::Double(part)];
+                        if skip {
+                            of = vec![crate::ir::build::call(Operator::NaRm, of)];
+                        }
+                        phrase![
+                            "write ",
+                            expr(&crate::ir::build::call(Operator::Quantile, of)),
+                            " for ",
+                            Part::Double(percent),
+                            "%",
+                        ]
+                    }
+                    None => phrase![
+                        "one entry for each probability, as in ",
+                        Example::Quantile90
+                    ],
+                };
                 self.error(
                     "rule_probability",
                     &format!("{path}/1"),
@@ -2445,10 +2476,7 @@ impl Compiler<'_> {
                         ],
                     )
                     .found(found)
-                    .hint(phrase![
-                        "one entry for each probability, as in ",
-                        Example::Quantile90
-                    ]),
+                    .hint(hint),
                 );
             }
             Ty::Number {
@@ -3594,28 +3622,18 @@ impl Compiler<'_> {
                 code,
                 Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge | Op::In
             )
-            && parts.iter().any(|(e, _)| missing_constant(e))
+            && let Some(i) = parts.iter().position(|(e, _)| missing_constant(e))
         {
-            let missing = || expr(&Logic::Null);
-            let fault = Fault::wrong(
-                Shape::Operand,
+            let is_known = |x: &&&Logic| {
+                !crate::ir::build::is_constant(x) && !crate::ir::build::is_missing_constant(x)
+            };
+            let other = args.get(1 - i.min(1)).filter(is_known);
+            let fault = Fault::ComparesMissing {
                 op,
-                "must compare",
-                phrase!["a value other than ", missing()],
-            );
-            let fault = if matches!(self.names, Names::Columns { .. }) {
-                fault
-                    .found(phrase![missing(), ", which is missing in every row"])
-                    .hint(phrase![Operator::IsNa, " tests a missing cell"])
-            } else {
-                fault
-                    .found(phrase![missing(), ", which is missing for every value"])
-                    .hint(phrase![
-                        Operator::IsNull,
-                        " tests an absent field, and ",
-                        Operator::IsNa,
-                        " a missing value",
-                    ])
+                other: Box::new(other.map_or_else(|| super::fault::var("x"), |x| (*x).clone())),
+                place: self.place,
+                is_of_rows: matches!(self.names, Names::Columns { .. })
+                    && self.place != ExprPlace::Arrays,
             };
             return self.error("rule_missing_constant", path, fault);
         }
@@ -4155,7 +4173,7 @@ impl Compiler<'_> {
                 Shape::Operand,
                 phrase!["the first argument of ", op],
                 "must be",
-                "the text that is searched",
+                "the string that is searched",
             );
             let hint = phrase!["write ", written(args[1], args[0])];
             let fault = fault.found(expr(args[0])).hint(hint);
@@ -5085,7 +5103,7 @@ impl Compiler<'_> {
         let (expected, hint) = match fault {
             ReferenceFault::Alone => (
                 phrase![
-                    "a text whose ",
+                    "a string whose ",
                     Part::Token("$"),
                     " begins a reference, such as ",
                     Part::Token("$1")
@@ -5097,7 +5115,7 @@ impl Compiler<'_> {
                 ],
             ),
             ReferenceFault::Unbraced(group) => (
-                phrase!["a text with braces around its group"],
+                phrase!["a string with braces around its group"],
                 phrase!["write ", expr(&braced(to, &group))],
             ),
             ReferenceFault::Unknown => {
@@ -5108,7 +5126,10 @@ impl Compiler<'_> {
                     }
                     n => phrase!["the pattern has ", Part::Count(n, "group", "groups")],
                 };
-                (phrase!["a text that refers to groups of the pattern"], has)
+                (
+                    phrase!["a string that refers to groups of the pattern"],
+                    has,
+                )
             }
         };
         let subject = phrase![name("to"), " of ", op];

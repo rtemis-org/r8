@@ -13,6 +13,7 @@ use rtemis_r8_lang::{Correction, SourceSpan, corrected, marked, refusal};
 
 use crate::complete::bare;
 use crate::habits::leaving;
+use crate::help::FunctionHelp;
 use crate::session::{Failure, SYNTAX, Session};
 
 /// The refusal of a part of a statement.
@@ -203,6 +204,21 @@ pub(crate) fn unknown_value(
             }
             None => hinted(refusal, "give the name a value on a line before this one"),
         },
+    }
+}
+
+/// The name of the function of `help` where a value stands, without a call.
+pub(crate) fn function_uncalled(help: &FunctionHelp, at: SourceSpan) -> Refusal {
+    let refusal = must(
+        "session_value_unknown",
+        at,
+        Part::Name(help.function.to_string()),
+        "must have",
+        "parentheses after it, since it is a function",
+    );
+    match help.examples.first() {
+        Some(example) => hinted(refusal, write_as_in("write it as in ", example)),
+        None => refusal,
     }
 }
 
@@ -509,6 +525,38 @@ pub(crate) fn keeps_missing(at: SourceSpan, correction: Option<Correction>) -> R
     }
 }
 
+/// The name `name` at `at` as the `skip_missing` of `op` in a step of a workflow, which
+/// states it before the workflow runs.
+pub(crate) fn flag_in_step(op: Operator, name: &str, at: SourceSpan) -> Refusal {
+    let refusal = must(
+        "rule_na_rm",
+        at,
+        phrase([
+            Part::Token("skip_missing"),
+            Part::Words(" of "),
+            Part::Op(op),
+            Part::Words(" in a step of a workflow"),
+        ]),
+        "must be",
+        phrase([
+            Part::Token("true"),
+            Part::Words(" or "),
+            Part::Token("false"),
+        ]),
+    );
+    let refusal = found_as(
+        refusal,
+        phrase([Part::Words("the name "), Part::Name(name.to_string())]),
+    );
+    let hint = [
+        Part::Words("write two steps, one with "),
+        Part::Token("skip_missing = true"),
+        Part::Words(" and one without it, and choose between their results with "),
+        Part::Token("if"),
+    ];
+    hinted(refusal, phrase(hint))
+}
+
 /// A function that the text calls after the point `at`; `line` is the statement
 /// as r8 writes it.
 pub(crate) fn after_point(at: SourceSpan, correction: Option<Correction>) -> Refusal {
@@ -611,23 +659,6 @@ pub(crate) fn word_of_removal(
 ) -> Refusal {
     let refusal = must(UNSUPPORTED, at, what, "must be removed with", code(by));
     hinted(found_as(refusal, code(word)), instead)
-}
-
-/// A comparison with `missing` outside a table.
-pub(crate) fn compares_missing(at: SourceSpan) -> Refusal {
-    let refusal = must(
-        "rule_missing_constant",
-        at,
-        "a comparison",
-        "must have",
-        "a value on each side",
-    );
-    let refusal = found_as(refusal, Part::Token("missing"));
-    let hint = [
-        Part::Op(Operator::IsNa),
-        Part::Words(" tests whether a value is missing"),
-    ];
-    hinted(refusal, phrase(hint))
 }
 
 /// The table that the session holds as `name`, in a calculation outside a table.
@@ -977,6 +1008,16 @@ fn result(
         None => fault,
     };
     let sentence = format!("{}.", fault.first_sentence(SYNTAX));
+    without_value(sentence, why, hint, at)
+}
+
+/// The refusal of a calculation without a value, whose message begins with `sentence`.
+fn without_value(
+    sentence: String,
+    why: Option<String>,
+    hint: Option<&str>,
+    at: SourceSpan,
+) -> Refusal {
     let code = "expression_no_value";
     let error = Diagnostic {
         detail: why,
@@ -989,8 +1030,14 @@ fn result(
     }
 }
 
-/// The calculation `written`, which has no value for the reason `cause`.
-pub(crate) fn no_value(written: &str, cause: Undefined, at: SourceSpan) -> Refusal {
+/// The calculation `written`, which has no value for the reason `cause`: in the words of
+/// the core for the operation that has none, `sentence`, where it states them.
+pub(crate) fn no_value(
+    written: &str,
+    sentence: Option<String>,
+    cause: Undefined,
+    at: SourceSpan,
+) -> Refusal {
     let hint = match cause {
         Undefined::IntegerOverflow => {
             Some("write a number with a point, such as `2.0`, to calculate in doubles")
@@ -998,6 +1045,9 @@ pub(crate) fn no_value(written: &str, cause: Undefined, at: SourceSpan) -> Refus
         Undefined::NotWhole => Some("round the number first, as in `as_integer(round(3.5))`"),
         _ => None,
     };
+    if let Some(sentence) = sentence {
+        return without_value(sentence, None, hint, at);
+    }
     let (expected, found) = match cause.requirement() {
         Some(expected) => (expected, None),
         None => ("a value", Some(cause.text())),

@@ -53,7 +53,7 @@ fn a_factor_prints_its_levels_and_its_missing_cells() {
     assert_eq!(
         lines,
         [
-            "site  factor (4 levels), 100 rows, 1 missing (1% of all rows)",
+            "site  categorical (4 levels), 100 rows, 1 missing (1% of all rows)",
             "                                   rows  % of 99 not missing",
             "        a  ██████████████████████    50     51",
             "        b  ███████████               25     25",
@@ -121,7 +121,7 @@ fn texts_that_bars_would_not_describe_print_their_number() {
     let number = |x| (lines(x).len() == 2).then_some(());
     assert_eq!(
         lines(texts(ids(800))),
-        ["id  character, 800 rows", "800 distinct values"]
+        ["id  string, 800 rows", "800 distinct values"]
     );
     assert!(number(texts(ids(3))).is_some());
     // Each of 1,001 texts three times.
@@ -179,7 +179,7 @@ fn a_column_without_cells_prints_its_levels_without_percentages() {
     let levels: Vec<Box<str>> = ["a", "b"].map(Into::into).into();
     let x = FactorColumn::new(ArcSlice::from(vec![]), levels.into(), false).unwrap();
     let lines = printed("x", &OwnedColumn::Factor(x), None, &options(20, &R8Syntax));
-    assert_eq!(lines[0], "x  factor (2 levels), 0 rows");
+    assert_eq!(lines[0], "x  categorical (2 levels), 0 rows");
     assert_eq!(lines[2].split_whitespace().collect::<Vec<_>>(), ["a", "0"]);
     let x = OwnedColumn::Double(ArcSlice::from(vec![]));
     let lines = printed("x", &x, None, &options(20, &R8Syntax));
@@ -254,12 +254,12 @@ fn every_column_prints_as_a_line() {
         list_of(&x, None, &options(80, &R8Syntax)),
         [
             "5 columns, 300 rows",
-            "column      type       missing  distribution",
-            "id          character        0  300 distinct values",
-            "site        character        0  north 40.0%, east 20.0%, south 20.0%, 1 more",
-            "age         integer          0  20 ████████████ 79  49.50 (17.35)",
-            "crp (mg/L)  double          30   0 █▃▃▃▃ ▃ ▃    45  15.83 (13.26)",
-            "dose        double           3  <sensitive>",
+            "column      type     missing  distribution",
+            "id          string         0  300 distinct values",
+            "site        string         0  north 40.0%, east 20.0%, south 20.0%, 1 more",
+            "age         integer        0  20 ████████████ 79  49.50 (17.35)",
+            "crp (mg/L)  double        30   0 █▃▃▃▃ ▃ ▃    45  15.83 (13.26)",
+            "dose        double         3  <sensitive>",
             "first bin's start, plot, last bin's end, mean (sd); % of the rows not missing",
             "distribution(labs, \"site\") draws one column.",
         ]

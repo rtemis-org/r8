@@ -9,9 +9,10 @@
 
 use crate::diagnostic::Received;
 use crate::ir::build::call;
+use crate::ir::type_text::base_type_of;
 use crate::ir::{FieldPath, Logic, Operator, RuleDef};
 use crate::rules::fault::{ExprPlace, Fault, Part, Phrase, Shape, phrase};
-use crate::rules::parse_fault::{ParseFault, word_kind};
+use crate::rules::parse_fault::{ParseFault, skip_missing_fault, word_kind};
 use crate::rules::{INTEGER_MIN, is_within_depth, too_deep_fault};
 use rtemis_r8_parser::{ParseErrorKind, ParsedExpr, ParsedExprKind, SourceSpan};
 
@@ -115,7 +116,7 @@ pub(crate) fn enter(
                 invariant, when, ..
             } = *rule;
             if let Some(when) = when {
-                let fault = conditional(names, when, invariant);
+                let fault = conditional_rule(Some(names), when, invariant);
                 return Err(refusal("session_rule_conditional", at, fault));
             }
             invariant
@@ -144,6 +145,27 @@ fn is_constant(l: &Logic) -> bool {
 /// Whether `l` is an expression or an array, and no single constant.
 fn is_nested(l: &Logic) -> bool {
     matches!(l, Logic::Array(_)) || !is_constant(l)
+}
+
+/// Whether the `skip_missing` of `op`, given as the session's value `names` at `at`,
+/// leaves the missing values out, or the refusal of a name that the session lacks and of
+/// a value that is neither `true` nor `false`.
+pub(crate) fn skips_missing(
+    op: Operator,
+    names: &[&str],
+    at: SourceSpan,
+    values: &dyn SessionValues,
+) -> Result<bool, Box<ParseFault>> {
+    let found: Phrase = match values.value(names) {
+        None => return Err(refusal("session_value_unknown", at, unknown(names, values))),
+        Some(SessionValue::Constant(Logic::Bool(b))) => return Ok(b),
+        Some(SessionValue::Constant(l)) => Part::Expr(Box::new(l)).into(),
+        Some(SessionValue::Rule(_)) => "a rule".into(),
+        Some(SessionValue::Other(r)) => Part::Received(Box::new(r)).into(),
+        Some(SessionValue::OtherItem(_)) => "a list".into(),
+        Some(SessionValue::IntegerOutOfRange) => "an integer".into(),
+    };
+    Err(refusal("rule_na_rm", at, skip_missing_fault(op, found)))
 }
 
 /// The fault of a name, or of a member of a value, that the session lacks.
@@ -189,9 +211,14 @@ fn not_constant(names: &[&str], found: impl Into<Phrase>) -> Fault {
     .found(found)
 }
 
-/// The fault of a saved rule with a condition, with the expression that states
-/// both.
-fn conditional(names: &[&str], when: Logic, invariant: Logic) -> Fault {
+/// The fault of a rule with a condition where a call takes one condition, with the
+/// expression that states both: the rule of the session's name `names`, or, without one, a
+/// rule that the call writes.
+pub fn conditional_rule(names: Option<&[&str]>, when: Logic, invariant: Logic) -> Fault {
+    let (subject, verb): (Phrase, _) = match names {
+        Some(names) => (mark(names).into(), "must hold"),
+        None => ("the condition".into(), "must be"),
+    };
     let condition = Part::Expr(Box::new(when.clone()));
     let either = call(
         Operator::Or,
@@ -199,8 +226,8 @@ fn conditional(names: &[&str], when: Logic, invariant: Logic) -> Fault {
     );
     Fault::required(
         Shape::Form,
-        phrase![mark(names)],
-        "must hold",
+        subject,
+        verb,
         phrase!["a rule without ", Part::Token("when")],
     )
     .found(phrase!["a rule that applies only where ", condition])
@@ -216,7 +243,7 @@ pub(crate) fn each_arguments(
     args: &[ParsedExpr],
     read: Box<[Logic]>,
 ) -> Result<Box<[Logic]>, Box<ParseFault>> {
-    let mut out = Vec::with_capacity(read.len());
+    let mut out: Vec<Logic> = Vec::with_capacity(read.len());
     for (e, l) in args.iter().zip(read) {
         out.push(match (e.kind(), l) {
             (ParsedExprKind::Array(items), Logic::Array(names)) => {
@@ -229,12 +256,32 @@ pub(crate) fn each_arguments(
                         l => return Err(not_strings(e, l)),
                     }
                 }
+                if out.last().and_then(Logic::as_str) == Some("base_type") {
+                    for t in &mut all {
+                        *t = base_type(t, e)?;
+                    }
+                }
                 Logic::Array(all.into())
             }
             (_, l) => l,
         });
     }
     Ok(out.into())
+}
+
+/// The base type that the string `t` of the list `of` names in r8's text: the type of
+/// `"string"` is `character` in the IR.
+fn base_type(t: &Logic, of: &ParsedExpr) -> Result<Logic, Box<ParseFault>> {
+    let word = t.as_str().unwrap_or_default();
+    base_type_of(word)
+        .map(|b| Logic::String(b.into()))
+        .map_err(|right| {
+            let what = phrase![super::fault::name("base_type"), " of ", Operator::Each];
+            let right = Part::Str(right.to_string());
+            let fault = Fault::required(Shape::Form, what, "must be", right)
+                .found(Part::Str(word.to_string()));
+            refusal("rule_each", of.span(), fault)
+        })
 }
 
 fn is_string(l: &Logic) -> bool {
@@ -320,6 +367,8 @@ mod tests {
             ("site", constant(r#""north""#)),
             ("none_chosen", constant("[]")),
             ("numbers", constant("[1, 2]")),
+            ("flag", constant("true")),
+            ("keeps", constant("false")),
             ("limits", SessionValue::Other(limits)),
             ("limits.upper", constant("2.5")),
             ("labs", SessionValue::Other(table)),
@@ -358,6 +407,64 @@ mod tests {
         reads("@adult && crp > 1.0", "(age >= 18 || consent) && crp > 1.0");
         reads("!@adult", "!(age >= 18 || consent)");
         reads("stats::f(p = @cutoff)", "stats::f(p = 10.0)");
+    }
+
+    /// `skip_missing` takes a session's `true` or `false`, whose expression is that of the
+    /// text with the value, and `skip_missing = false` is the call without the argument.
+    /// Every other value is refused, and so is a bare name, which is a column's.
+    #[test]
+    fn skip_missing_takes_a_value_of_the_session() {
+        reads(
+            "mean(x, skip_missing = @flag) > 1",
+            "mean(x, skip_missing = true) > 1",
+        );
+        reads("mean(x, skip_missing = @keeps) > 1", "mean(x) > 1");
+        reads("mean(x, skip_missing = false) > 1", "mean(x) > 1");
+        let ranks = |rest: &str| format!(r#"cor(x, y, coefficient = "spearman"{rest})"#);
+        reads(
+            &ranks(", skip_missing = @flag"),
+            &ranks(", skip_missing = true"),
+        );
+        reads(&ranks(", skip_missing = @keeps"), &ranks(""));
+        for (value, found) in [
+            ("@count", "`18`"),
+            ("@unknown", "`missing`"),
+            ("@site", "`\"north\"`"),
+            ("@adult", "a rule"),
+        ] {
+            refuses(
+                &format!("mean(x, skip_missing = {value})"),
+                "rule_na_rm",
+                (23, 23 + value.len() as u32),
+                &format!("`skip_missing` of `mean()` must be `true` or `false`, not {found}"),
+            );
+        }
+        refuses(
+            "mean(x, skip_missing = flag)",
+            "rule_na_rm",
+            (23, 27),
+            "`skip_missing` of `mean()` must be `true` or `false`, not the name `flag`; \
+             write `mean(x, skip_missing = @flag)`",
+        );
+        refuses(
+            "mean(x, skip_missing = @flg)",
+            "session_value_unknown",
+            (23, 27),
+            "`@flg` must name a value that the session holds; write `@flag`",
+        );
+        // A suggestion writes the name as the text does.
+        let e = parse(
+            "0 < mean(x, skip_missing = @flag) < 2",
+            ExprPlace::Rule,
+            &session(),
+        );
+        let hint = e.expect_err("a chain").fault.hint_text(&Neutral);
+        let hint = hint.expect("a hint");
+        assert_eq!(
+            hint.matches("mean(x, skip_missing = @flag)").count(),
+            2,
+            "{hint}"
+        );
     }
 
     /// `each()` takes a session's names by position, one string or a list, and

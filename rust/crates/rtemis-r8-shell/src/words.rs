@@ -2,9 +2,11 @@
 //! `summarize()` read inside it, and `each()`.
 
 use rtemis_r8::rules::operand_counts;
-use rtemis_r8_parser::{Form, Operator, is_na_rm_allowed, named_arguments, r8_spelling};
+use rtemis_r8_parser::{
+    Form, Operator, is_na_rm_allowed, named_arguments, operand_names, r8_spelling,
+};
 
-use crate::help::{ArgumentHelp, FunctionHelp, sentence};
+use crate::help::{ArgumentHelp, BY_POSITION_OR_NAME, FunctionHelp, sentence};
 
 /// What a word gives, and one statement over the table `labs` that uses it. A text holds
 /// code between backticks.
@@ -20,8 +22,8 @@ pub(crate) struct Word {
     missing: Option<&'static str>,
     /// Each argument: its name, what it takes as [`ArgumentHelp::takes`] states it, and what it
     /// means.
-    /// The arguments of `each` have names, and so has `group` of `extract_match()`; the others
-    /// are given by position.
+    /// A call gives an operand by its place or by its name ([`operand_names`]), `group` of
+    /// `extract_match()` by its name, and the names of `each` by their places.
     pub arguments: &'static [Argument],
     /// The type of what it gives, as [`FunctionHelp::result`] states it.
     result: &'static str,
@@ -198,10 +200,9 @@ pub(crate) fn help_of(name: &str) -> Option<FunctionHelp> {
         more: word.more,
         returns: returns.join(" "),
         result: Some(word.result),
-        given: if word.name == EACH.name {
-            "by position"
-        } else {
-            ""
+        given: match word.operator().map(operand_names) {
+            None | Some([]) => "by position",
+            Some(_) => BY_POSITION_OR_NAME,
         },
         arguments: word.argument_helps(),
         see_also: Vec::new(),
@@ -250,7 +251,8 @@ pub(crate) const GROUPS: [Group; 3] = [
         all: "One value of all rows, or of those of each group of `by`.",
         missing: Some(
             "If one value is missing, the result is `missing`. \
-             `skip_missing = true` leaves the missing values out.",
+             `skip_missing = true` leaves the missing values out, and \
+             `skip_missing = @flag` takes `true` or `false` from the session's value `flag`.",
         ),
         words: &OF_MANY_ROWS,
     },
@@ -1023,6 +1025,12 @@ mod tests {
                 "{}",
                 word.name
             );
+            // The names of the page are those that a call takes.
+            let named = named_arguments(*op).map_or(&[][..], |(names, _)| names);
+            let taken = operand_names(*op).iter().chain(named);
+            if !word.argument_helps().iter().any(|a| a.is_repeated) {
+                assert!(word.arguments.iter().map(|a| &a.0).eq(taken), "{name:?}");
+            }
             if let Some(sought) = sought_name(*op) {
                 assert_eq!(word.arguments[1].0, sought, "{}", word.name);
             }
@@ -1123,11 +1131,11 @@ matches 3 age integer 41 63 58
 n_chars 8 letters integer 5 5 5 4 5 5 4 5
 trim 8 age integer 41 63 58 70 missing 66 35 52
 to_lowercase 3 age integer 41 58 66
-to_uppercase 8 code character "NORTH" "SOUTH" "NORTH" "EAST" "SOUTH" "NORTH" "EAST" ...
-replace 8 short character "nor" "sou" "nor" "east" "sou" "nor" "east" "sou"
-replace_matches 8 code character "1" "2" "3" "4" "5" "6" "7" "8"
-extract_match 8 number character "01" "02" "03" "04" "05" "06" "07" "08"
-extract_part 8 ending character "rth" "uth" "rth" missing "uth" "rth" missing "uth"
+to_uppercase 8 code string "NORTH" "SOUTH" "NORTH" "EAST" "SOUTH" "NORTH" "EAST" "SOUTH"
+replace 8 short string "nor" "sou" "nor" "east" "sou" "nor" "east" "sou"
+replace_matches 8 code string "1" "2" "3" "4" "5" "6" "7" "8"
+extract_match 8 number string "01" "02" "03" "04" "05" "06" "07" "08"
+extract_part 8 ending string "rth" "uth" "rth" missing "uth" "rth" missing "uth"
 parse_double 8 number double 1 2 3 4 5 6 7 8
 parse_date 8 day date 2026-01-12 2026-01-13 2026-01-13 2026-01-15 2026-01-16 ...
 parse_instant 8 seen POSIXct (zone unset) 2026-01-12 08:30:00Z 2026-01-13 08:30:00Z ...
@@ -1138,15 +1146,15 @@ year 8 year integer 2026 2026 2026 2026 2026 2026 2026 2026
 month 8 month integer 1 1 1 1 1 1 1 1
 day 8 day integer 12 13 13 15 16 19 20 21
 weekday 8 weekday integer 1 2 2 4 5 1 2 3
-weekday_name 8 weekday factor (7 levels) Monday Tuesday Tuesday Thursday Friday Monday ...
-month_name 8 month factor (12 levels) January January January January January January ...
+weekday_name 8 weekday ordinal (7 levels) Monday Tuesday Tuesday Thursday Friday Monday ...
+month_name 8 month ordinal (12 levels) January January January January January ...
 hour 8 hour integer 8 8 8 8 8 8 8 8
 minutes_between 8 minutes double 0 1440 1440 4320 5760 10080 11520 12960
 hours_between 8 hours double 0 24 24 72 96 168 192 216
 days_between 8 days double 11 12 12 14 15 18 19 20
 years_between 8 years double 45.69041 45.69315 45.69315 45.69863 45.70137 45.70959 ...
 parse_logical 8 high logical false true missing true false true false true
-concat 8 key character "north-p01" "south-p02" "north-p03" "east-p04" ...
+concat 8 key string "north-p01" "south-p02" "north-p03" "east-p04" "south-p05" ...
 as_integer 8 rounded integer 4 18 missing 27 10 33 6 13
 as_double 8 age_double double 41 63 58 70 missing 66 35 52
 is_finite 7 age integer 41 63 70 missing 66 35 52
@@ -1177,7 +1185,7 @@ each 1 age_mean double 55
             ("flag", "logical"),
             ("age", "integer"),
             ("whole", "double"),
-            ("site", "character"),
+            ("site", "string"),
             ("visit", "date"),
             ("seen", "POSIXct"),
             ("clock", "civil_datetime"),
@@ -1244,14 +1252,14 @@ each 1 age_mean double 55
                 None => &COLUMNS.map(|(_, of)| of),
                 Some(("condition", _)) => &["logical"],
                 Some(("`Array<double>`" | "`double`", _)) => &["integer", "double"],
-                Some(("`string`", _)) => &["character"],
+                Some(("`string`", _)) => &["string"],
                 Some((OF_ANY_TYPE, means)) if means.starts_with("numbers, dates") => {
                     &["integer", "double", "date", "POSIXct", "civil_datetime"]
                 }
                 Some(("columns or calculations", _)) if word.name == "concat" => &[
                     "integer",
                     "double",
-                    "character",
+                    "string",
                     "date",
                     "POSIXct",
                     "civil_datetime",
@@ -1263,8 +1271,6 @@ each 1 age_mean double 55
                 let Some(given) = given else { continue };
                 let expected = match word.result {
                     "type of `x`" | "type of `values`" | AS_ITS_NUMBERS => of,
-                    "`string`" => "character",
-                    "`ordinal`" => "factor",
                     "date-time" => "POSIXct",
                     "date and clock time" => "civil_datetime",
                     result => result.trim_matches('`'),

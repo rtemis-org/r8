@@ -21,7 +21,9 @@ use rtemis_r8_shell::document::{
     value_json, values_json,
 };
 use rtemis_r8_shell::server::Local;
-use rtemis_r8_shell::{Command, HelpText, Session, Sink, Value, call_fault_text, stopped_text};
+use rtemis_r8_shell::{
+    Command, HelpText, HelpTitle, Session, Sink, Value, call_fault_text, stopped_text,
+};
 
 pub use given::GiveBytes;
 use guard::{Ended, guarded};
@@ -337,6 +339,10 @@ impl Sink for Page<'_> {
 
     fn binding(&mut self, line: &Diagnostic, _: SourceSpan) {
         self.send(&OutputDocument::Binding(line));
+    }
+
+    fn title(&mut self, title: &HelpTitle, _: SourceSpan) {
+        self.send(&OutputDocument::Title(title));
     }
 
     fn message(&mut self, message: &Diagnostic, _: SourceSpan) {

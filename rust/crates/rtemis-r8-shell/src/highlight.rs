@@ -353,7 +353,6 @@ fn paint_tokens(
             Token::Name(n) => match n.as_str() {
                 "true" | "false" | "missing" | "nothing" => Highlight::Constant,
                 "if" | "else" | "in" => Highlight::Word,
-                "rule" if next.is("{") => Highlight::Word,
                 "metadata" if next.is("{") && matches!(before, Token::LineEnd) => Highlight::Word,
                 "namespace" | "workflow" if matches!(next, Token::Name(_)) => Highlight::Word,
                 _ if before.is("|>") || next.is("(") && next_at.start as usize == at.end => {
@@ -441,7 +440,6 @@ impl<'a> Names<'a> {
     fn value(&mut self, v: &Value, of_session: bool) {
         match v.kind() {
             ValueKind::Expression(e) => self.expression(e, of_session),
-            ValueKind::Rule(e) => self.expression(e, false),
             ValueKind::Call(c) => self.call(c),
             ValueKind::List(items) => items.iter().for_each(|v| self.value(v, of_session)),
             ValueKind::Record(entries) => entries.iter().for_each(|e| self.value(e.value(), false)),
@@ -476,11 +474,6 @@ impl<'a> Names<'a> {
     }
 
     fn name(&mut self, name: &str, at: SourceSpan) {
-        // `rule` may still take its `{`.
-        let rest = &self.text[at.end as usize..];
-        if name == "rule" && self.painted.cursor.is_some() && rest.trim().is_empty() {
-            return;
-        }
         if self.session.get(name).is_none() && !self.bound.iter().any(|b| b == name) {
             self.painted.unknown(at);
         }
@@ -528,8 +521,8 @@ mod tests {
                 "Function filter; SessionValue @cutoff; Function is_missing",
             ),
             (
-                "rule { if a { b } else { c in [missing] } }",
-                "Word rule; Word if; Word else; Word in; Constant missing",
+                "if a { b } else { c in [missing] }",
+                "Word if; Unknown a; Unknown b; Word else; Unknown c; Word in; Constant missing",
             ),
             ("rule = 1", "Number 1"),
             (
@@ -603,7 +596,7 @@ mod tests {
             "labz = read_table(\"labs.csv\") # a file",
             "high = labs |> filter(crp > @cutoff && !is_missing(age))",
             "labs |> select([\"site\", \"crp\"]) |> sort([\"crp\"], descending = [\"crp\"])",
-            "adult = rule { if age >= 1.5e3 { crp in [1, missing] } else { true } }",
+            "adult = rule(if age >= 1.5e3 { crp in [1, missing] } else { true })",
             "labs |> set({a: -crp / 2, `b c`: \"\\u{e9}\\n\"}, by = [\"site\"])",
             "a = 1\na |> join(labs, by = [\"k\"])",
             "high = labs |> filter(crp > 1 || all(doses, |dose| dose > @cutoff))",
@@ -667,7 +660,7 @@ mod tests {
             ),
             ("x = [1, @cutof", "Number 1; SessionValue @cutof"),
             ("a = 1.", ""),
-            ("rule { a &", "Word rule"),
+            ("rule(a &", "Function rule"),
             ("labs |> set({a: 1,\n", "Function set; Number 1"),
         ] {
             assert_eq!(shown_at(text, Some(text.len())), expected, "{text}");

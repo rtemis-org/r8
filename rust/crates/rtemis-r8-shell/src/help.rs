@@ -4,10 +4,12 @@
 use rtemis_r8::ir::{FieldType, Literal, Logic, ParamDef, type_text};
 use rtemis_r8::name::{nearest, sharing_word};
 use rtemis_r8::problem::series;
+use rtemis_r8_lang::ValueKind;
+use rtemis_r8_parser::ParsedExprKind;
 
 use rtemis_r8::chart::ChartKind;
 
-use crate::call::{DATA, FUNCTIONS, MAP, Takes, is_required};
+use crate::call::{DATA, FUNCTIONS, MAP, RULE, Takes, is_required};
 use crate::complete::fit;
 use crate::file_values::{DIRECTORY, FILE};
 use crate::files;
@@ -76,7 +78,7 @@ impl About {
 }
 
 /// The functions, in the order in which a session uses them.
-const HELP: [About; 33] = [
+const HELP: [About; 34] = [
     about(
         "read_table",
         "reads a CSV, TSV, or Parquet file",
@@ -155,7 +157,7 @@ const HELP: [About; 33] = [
         "filter",
         "keeps the rows where a condition is true",
         ["filter(labs, crp > 10)", "labs |> filter(crp > 10)"],
-        "A table with the same columns and the rows where the condition is true, in their order. A row where the condition is missing is left out, with a message.",
+        "A table with the same columns and the rows where the condition is true, in their order. A row where the condition is missing is left out, with a message. A condition that reads no column, such as `true`, keeps every row or none, with a message that `verbosity = 0` leaves out.",
     )
     .more(
         "Over an array, it keeps the items for which a function of the item `.x` is true:",
@@ -459,6 +461,15 @@ const HELP: [About; 33] = [
         "The line, a string, for sh, bash, and zsh. No program starts. In place of a name, such as `threads`, the line holds the value of the name, and in place of a file its whole path. The line leaves out the variables of `pass_env`, which your terminal gives to the programs by itself, and the file of `result`, which the program names in its own arguments.",
     ),
     about(
+        RULE,
+        "keeps a condition for later, without testing it",
+        [
+            "adult = rule(age >= 18)",
+            "adult = rule(age >= 18)\nlabs |>\n  filter(@adult)",
+        ],
+        "The rule. `@adult` reads it in a condition, over the columns of the table there. `@cutoff` in the condition is the value that `cutoff` holds when the rule is made.",
+    ),
+    about(
         REMOVE,
         "takes names out of the session and frees the memory of their values",
         ["remove(labs)", "remove(sites, high)"],
@@ -631,6 +642,7 @@ const SEE_ALSO: &[(&str, &str)] = &[
     ("read", "write"),
     ("read_table", "write_table"),
     ("write", "write_table"),
+    ("filter", RULE),
     ("filter", "map"),
     ("filter", "select"),
     ("filter", "sort"),
@@ -882,6 +894,31 @@ impl Session {
         topics::helps().filter_map(|h| self.function_help(h.function))
     }
 
+    /// [`Session::function_help()`] of a function alone; `None` for a type, an operator, and a
+    /// word.
+    pub(crate) fn help_of_function(&self, name: &str) -> Option<FunctionHelp> {
+        self.function_help(name).filter(|h| h.form.is_none())
+    }
+
+    /// `value -> title`: the title of the function or the type that `v`, a name alone, names;
+    /// `None` for the name of a value and for one that names nothing.
+    pub(crate) fn help_title(&self, v: &rtemis_r8_lang::Value) -> Option<HelpTitle> {
+        let ValueKind::Expression(e) = v.kind() else {
+            return None;
+        };
+        let ParsedExprKind::Path(names) = e.kind() else {
+            return None;
+        };
+        let [(name, _)] = &**names else { return None };
+        let of = self
+            .get(name)
+            .is_none()
+            .then(|| self.function_help(name))?
+            .filter(|h| h.form.is_none() || is_type(h.function))?;
+        let help = of.text().named(of.function, &of.about);
+        Some(HelpTitle { help })
+    }
+
     /// `function -> help`: what a function of the shell or of a calculation does and gives,
     /// its examples, and its arguments, for a program that lays them out, and the same of a type,
     /// an operator, or a word, such as `double`, `%`, or `if`; `None` for another name.
@@ -946,7 +983,7 @@ pub struct FunctionHelp {
     /// function that gives nothing.
     pub result: Option<&'static str>,
     /// How a call gives the arguments that take a position, "by position or by name"; empty for a
-    /// function of a calculation, which reads most of them by position alone.
+    /// topic, which has none.
     pub given: &'static str,
     /// The arguments: the required ones, the optional ones that take a position, and those by
     /// name alone, `verbosity` last ([`FunctionHelp::blocks()`]).
@@ -956,7 +993,7 @@ pub struct FunctionHelp {
 }
 
 /// How a call gives an argument that takes a position.
-const BY_POSITION_OR_NAME: &str = "by position or by name";
+pub(crate) const BY_POSITION_OR_NAME: &str = "by position or by name";
 
 /// The arguments of a function that a call gives in one way.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1183,6 +1220,39 @@ pub enum HelpPart {
     Code(Highlight),
 }
 
+/// What the name of a function or a type alone on a line gives: the first line of its help,
+/// which leads to the whole of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct HelpTitle {
+    /// The whole help of the function.
+    pub help: HelpText,
+}
+
+impl HelpTitle {
+    /// The name of the function and what it does, for a host in which the name opens the help.
+    pub fn line(&self) -> HelpText {
+        HelpText {
+            lines: self.help.lines[..1].to_vec(),
+            ..self.help.clone()
+        }
+    }
+
+    /// [`HelpTitle::line()`], and the command that prints the whole help.
+    pub fn text(&self) -> HelpText {
+        let mut out = self.line();
+        let topic = &self.help.topic;
+        let held = if is_type(topic) {
+            "limits"
+        } else {
+            "arguments"
+        };
+        let command = format!("`:help {topic}` shows its {held} and examples");
+        out.line(vec![(HelpPart::Muted, command)]);
+        out
+    }
+}
+
 /// A help laid out for a terminal; its [`Display`](std::fmt::Display) is its plain text.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
@@ -1226,6 +1296,11 @@ pub(crate) fn sentence(text: &str) -> String {
         out.push('.');
     }
     out
+}
+
+/// Whether the page of `name` is that of a type.
+fn is_type(name: &str) -> bool {
+    topics::part_of(name) == Highlight::Type
 }
 
 /// The name of a page in its color.
@@ -1462,6 +1537,7 @@ fn result_of(function: &str) -> Option<&'static str> {
         "inspect" | REMOVE => return None,
         "filter" | MAP => "table or array",
         "write" | "write_table" | "type_of" | FORMAT_SHELL => "`string`",
+        RULE => "rule",
         crate::call::DISTRIBUTION => "distribution",
         FILE | OUTPUT_FILE => "`File`",
         DIRECTORY | OUTPUT_DIRECTORY => "`Directory`",
@@ -1474,6 +1550,9 @@ fn result_of(function: &str) -> Option<&'static str> {
 /// What happens where a call leaves out the argument `name` of `function`, after "Without it, ".
 fn left_out(function: &str, name: &str) -> Option<&'static str> {
     Some(match (function, name) {
+        (RULE, "when") => "it must hold in every row",
+        (RULE, "description") => "a report shows the condition",
+        (RULE, "id") => "a report shows the name that holds the rule",
         ("join", "by") => "the names that both tables have",
         ("join", "by_y") => "the names of `by`",
         ("set" | "summarize", "by") => "all rows are one group",
@@ -1514,6 +1593,10 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
             "the name of the program, its arguments, and the file of its result, as a step of a workflow writes them; `|>` joins another program"
         }
         ("write", "x") => "what to write",
+        (RULE, "condition") => "the condition on the columns, such as `age >= 18`",
+        (RULE, "when") => "the rows in which it must hold, such as `crp > 200`",
+        (RULE, "description") => "what the rule means, for a reader",
+        (RULE, "id") => "the name of the rule in a report",
         ("filter" | MAP, "x") => "the table or the array to work on",
         (f, "x") if ChartKind::of_function(f).is_none() => "the table to work on",
         ("read" | "read_table", "file") => "the file to read: a path or a `File`",
@@ -1931,7 +2014,7 @@ mod tests {
             // `draw_survival()` more, and `draw_scatter()` thirty-five; the overview lists
             // every function and command.
             let most = match topic {
-                "" => 64,
+                "" => 65,
                 "program" => 72,
                 "syntax" => 45,
                 "differences" => 72,
@@ -2022,7 +2105,7 @@ mod tests {
                 .filter(move |(part, _)| *part == of);
             parts.map(|(_, text)| &**text).collect::<Vec<_>>()
         };
-        let functions = ["filter", "filter", "map", "select", "sort"];
+        let functions = ["filter", "filter", "rule", "map", "select", "sort"];
         assert_eq!(parts(HelpPart::Function), functions);
         assert_eq!(
             parts(HelpPart::Strong),
@@ -2268,7 +2351,7 @@ mod tests {
     fn a_function_of_a_table_shows_its_call_then_the_pipeline() {
         let has_pipeline = |a: &&About| {
             !a.name.starts_with("read")
-                && ![REMOVE, MAP, FILE, DIRECTORY, FORMAT_SHELL].contains(&a.name)
+                && ![REMOVE, MAP, FILE, DIRECTORY, FORMAT_SHELL, RULE].contains(&a.name)
         };
         for a in HELP.iter().filter(has_pipeline) {
             let [call, pipeline] = a.examples;

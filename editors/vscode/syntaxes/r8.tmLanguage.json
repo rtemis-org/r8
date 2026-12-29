@@ -46,7 +46,7 @@
     },
     {
       "name": "keyword.control.r8",
-      "match": "(?:if|else|in)(?![A-Za-z0-9_])|rule(?=\\s*\\{)|namespace(?=\\s+[A-Za-z_])"
+      "match": "(?:if|else|in)(?![A-Za-z0-9_])|namespace(?=\\s+[A-Za-z_])"
     },
     {
       "match": "^\\s*(metadata)(?=\\s*\\{)",

@@ -92,7 +92,7 @@ fn texts_take_the_levels_of_the_call() {
     assert_eq!(
         text(&x, LevelsCall::Set(None)),
         "`levels` must list the levels of column `arm`, in their order. [levels_not_stated]\n  \
-         Suggestion: set_levels(x, column = arm, levels = [\"a\", \"b\"]) makes each text a level, in the order that you write"
+         Suggestion: set_levels(x, column = arm, levels = [\"a\", \"b\"]) makes each string a level, in the order that you write"
     );
     assert_eq!(
         text(&x, LevelsCall::Set(Some(&["a"]))),
@@ -139,7 +139,7 @@ fn a_refusal_names_the_mistake_and_the_call() {
     };
     assert_eq!(
         text(&doubles, LevelsCall::Set(Some(&["a"]))),
-        "Column `arm` must hold texts or be categorical, but it holds doubles. [levels_column_type]"
+        "Column `arm` must hold strings or be categorical, but it holds doubles. [levels_column_type]"
     );
     let declared = HeldColumn {
         declared_by: Some("t::Trial"),

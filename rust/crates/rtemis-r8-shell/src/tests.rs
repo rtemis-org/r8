@@ -448,7 +448,7 @@ fn no_optional_argument_is_refused_when_it_is_left_out() {
             ran.unwrap_or_else(|e| panic!("{line}: {}", message_text(&e.error)));
         }
     }
-    assert_eq!(functions, 106);
+    assert_eq!(functions, 107);
 }
 
 /// `example`, a statement with a call of the function of `help`, without the arguments of that

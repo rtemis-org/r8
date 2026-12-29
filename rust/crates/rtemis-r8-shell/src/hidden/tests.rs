@@ -72,8 +72,8 @@ fn a_number_is_hidden_where_it_is_compared_for_equality() {
             "t |> filter(id % 2 == \"<hidden 1>\")",
         ),
         (
-            "rule { any(id, .x == -7) }",
-            "rule { any(id, .x == -\"<hidden 1>\") }",
+            "rule(any(id, .x == -7))",
+            "rule(any(id, .x == -\"<hidden 1>\"))",
         ),
         // Through names, also in several steps.
         (
@@ -348,7 +348,7 @@ pub(crate) fn scripts() -> Vec<String> {
          n: integer(values = [4417, 23]) = 4417, m: integer(min = 2) = 3) -> File {\n\
          program(\"cat\", [arm], stdout = output_file(\"ada.txt\"))\n}\nw\n\
          w(arm = \"Bob\", n = 4418)\nw(arm = \"Ada\", n = 23) + 1\nx = [\"Ada\", \"Eve\"]\nx\n\
-         r = rule { site in [\"Ada\"] }\nr\n\
+         r = rule(site in [\"Ada\"])\nr\n\
          read_table(\"a.csv\") |> set({arm: \"Ada\"}, description = {crp: \"Ada\"}, \
          unit = {crp: \"Ada\"}) |> rename(from = [\"crp\"], to = [\"Ada\"])"
             .to_string(),

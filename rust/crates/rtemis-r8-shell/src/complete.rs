@@ -3,11 +3,11 @@
 
 use std::path::Path;
 
+use rtemis_r8::ir::type_text::base_type_word;
 use rtemis_r8::ir::{FieldType, ParamDef};
 use rtemis_r8::layout::short_type;
 use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::name::is_identifier;
-use rtemis_r8::problem::Notation;
 use rtemis_r8::rules::each::{ARGUMENTS, ArgumentTakes};
 use rtemis_r8::rules::operand_counts;
 use rtemis_r8::table::owned::{ArrayValue, OwnedColumn};
@@ -18,7 +18,7 @@ use rtemis_r8_parser::{
 };
 
 use crate::Transcript;
-use crate::call::{FUNCTIONS, MAP, Takes, first_position};
+use crate::call::{FUNCTIONS, MAP, RULE, Takes, first_position};
 use crate::file_values::{DIRECTORY, FILE, makes_file};
 use crate::files::is_path;
 use crate::help::FunctionHelp;
@@ -432,7 +432,9 @@ impl Session {
             None if is_within => of_values(),
             _ => {
                 let is_step = |f: &&&str| {
-                    !f.starts_with("read") && !makes_file(f) && ![REMOVE, FORMAT_SHELL].contains(*f)
+                    !f.starts_with("read")
+                        && !makes_file(f)
+                        && ![REMOVE, FORMAT_SHELL, RULE].contains(*f)
                 };
                 let steps = FUNCTIONS.iter().filter(is_step);
                 // Files are the arguments of workflows, and no step of a table takes one.
@@ -709,7 +711,8 @@ impl Session {
                     table.as_ref().is_none_or(is_of)
                 };
                 let of = ColumnKind::BASE_TYPES.iter().filter(|b| held(b));
-                of.map(|b| (b.to_string(), String::new())).collect()
+                of.map(|b| (base_type_word(b).to_string(), String::new()))
+                    .collect()
             }
             _ => Vec::new(),
         };
@@ -976,11 +979,11 @@ pub(crate) fn columns_of(t: &Table) -> impl Iterator<Item = (String, String)> {
     t.names().iter().map(str::to_string).zip(types)
 }
 
-/// The type of the column `c` in brief: `double`, `factor (3 levels)`.
+/// The type of the column `c` in brief: `double`, `categorical (3 levels)`.
 pub(crate) fn type_words(c: &OwnedColumn) -> String {
     // A column of the default type of its kind stores none.
     let ty = c.stored_type().or_else(|| c.kind().default_type());
-    ty.map_or_else(String::new, |ty| short_type(&ty, None, Notation::R8))
+    ty.map_or_else(String::new, |ty| short_type(&ty, None, SYNTAX))
 }
 
 /// The name of a column as a calculation writes it.
@@ -1111,6 +1114,7 @@ mod tests {
                 "remove(",
                 "rename(",
                 "rename_levels(",
+                "rule(",
                 "range(",
                 "rank(",
                 "replace(",
@@ -1408,7 +1412,7 @@ mod tests {
         assert_eq!(at("labs |> summarize({mean(each(b‸"), ["base_type = "]);
         assert_eq!(at("labs |> select(each(id, ‸")[5..], keys);
         assert_eq!(at("labs |> select(each(starts_with = \"a\", ‸"), keys[2..]);
-        let types = ["\"integer\"", "\"double\"", "\"character\"", "\"date\""];
+        let types = ["\"integer\"", "\"double\"", "\"string\"", "\"date\""];
         for call in ["labs |> drop(", "drop(labs, columns = [id, "] {
             assert_eq!(at(&format!("{call}each(base_type = ‸")), types);
             let list = format!("{call}each(base_type = [\"date\", \"i‸");

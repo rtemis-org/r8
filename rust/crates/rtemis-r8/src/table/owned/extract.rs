@@ -104,8 +104,9 @@ impl Table {
     /// as `r8filter()` keeps them. A row where it is missing is left out. A result of
     /// every row shares the columns.
     ///
-    /// The notes hold the aggregates of the rule whose value is missing, or the
-    /// count of the rows left out because the rule is missing in them. The refusals: a
+    /// The notes hold the aggregates of the rule whose value is missing, the
+    /// count of the rows left out because the rule is missing in them, or that the
+    /// rule reads no column, so that every row or none is kept. The refusals: a
     /// rule that does not fit the columns, or that has no value in a row, and the
     /// memory of the columns.
     pub fn filter(&self, rule: &Logic, settings: &Settings) -> Result<(Table, Notes), Error> {

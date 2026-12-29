@@ -1379,6 +1379,9 @@ fn the_need_counts_the_result_and_a_placement_proportional_to_the_rows_of_x() {
 fn more_rows_of_x_than_a_column_holds_are_refused() {
     let r = PivotRefusal::Rows { rows: 1 << 31 };
     assert_eq!(r.code(), "pivot_rows");
-    assert_eq!(r.headline(&RSyntax), "`x` has 2,147,483,648 rows.");
+    assert_eq!(
+        r.headline(&RSyntax),
+        "`x` must have at most 2,147,483,647 rows, not 2,147,483,648."
+    );
     assert_eq!(r.expected(&RSyntax), "at most 2,147,483,647 rows");
 }

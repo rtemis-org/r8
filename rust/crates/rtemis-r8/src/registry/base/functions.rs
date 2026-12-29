@@ -399,7 +399,7 @@ fn rows(own: &mut Own) {
         [
             n_threads(),
             verbosity().described(
-                "0 writes no message; 1 the aggregates of the rule whose value is missing.",
+                "0 writes no message; 1 the aggregates of the rule whose value is missing, the rows left out because the rule is missing in them, or that the rule reads no column.",
             ),
         ],
     );

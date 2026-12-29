@@ -214,7 +214,7 @@ fn kind_text(k: ColumnKind) -> &'static str {
         ColumnKind::Logical => "a column of logicals",
         ColumnKind::Integer => "a column of integers",
         ColumnKind::Double => "a column of doubles",
-        ColumnKind::Character => "a column of texts",
+        ColumnKind::Character => "a column of strings",
         ColumnKind::Date => "a column of dates",
         ColumnKind::DateTime => "a column of date-times",
         ColumnKind::CivilDatetime => "a column of civil date-times",
@@ -440,9 +440,11 @@ impl Refusal for UnpivotRefusal {
                 },
                 s.name(&columns[0])
             ),
-            UnpivotRefusal::Rows { rows } => {
-                format!("The unpivot gives {} rows.", group_digits(*rows))
-            }
+            UnpivotRefusal::Rows { rows } => format!(
+                "The unpivot must give at most {} rows, not {}.",
+                group_digits(MAX_ROWS),
+                group_digits(*rows)
+            ),
             UnpivotRefusal::Memory { memory, .. } => {
                 memory.headline("The unpivot", Some("R8::unpivot"), s)
             }
@@ -465,7 +467,7 @@ impl Refusal for UnpivotRefusal {
             UnpivotRefusal::ColumnUnread { .. } => "a column whose cells read".to_string(),
             UnpivotRefusal::TableUnread { .. } => "an R8 table".to_string(),
             UnpivotRefusal::ColumnType { .. } => {
-                "columns of logicals, numbers, texts, a factor, dates, date-times, or civil date-times"
+                "columns of logicals, numbers, strings, a factor, dates, date-times, or civil date-times"
                     .to_string()
             }
             UnpivotRefusal::EntryLengths { .. } => {

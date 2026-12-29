@@ -62,7 +62,7 @@ pub struct Followed {
 impl Followed {
     /// The type of the value as a line shows it before the statement runs: the words of
     /// `type_of()`, and a table's size with `?` for what only a run tells:
-    /// `table, ? rows × 5 columns`, `list of character`. Empty for a value that only a
+    /// `table, ? rows × 5 columns`, `Array<string>`. Empty for a value that only a
     /// run gives, and for the answers of `inspect()` and `distribution()`,
     /// which are prints.
     pub fn type_line(&self) -> String {
@@ -225,6 +225,8 @@ impl Session {
                     removed.extend(removal.names.into_iter().map(|n| (n, None)));
                     Ok(Value::Unknown)
                 }
+                // The line of a function or a type gives no value.
+                None if self.help_title(v).is_some() => Ok(Value::Unknown),
                 None => self.any_value(v, &mut run),
             },
             StatementKind::Binding { name, value } => self.bound(name.name(), value, &mut run),
@@ -351,7 +353,6 @@ mod tests {
             // A refused statement binds its name.
             ("labs = $\nlabs |> filter(crp > 1)", "rule_syntax: $"),
             ("labs <- read(\"a.r8d\")\nlabs", "binding_arrow: <- -> ="),
-            ("rule adult { age >= 18 }\nadult", "rule_bound: rule adult"),
             ("a = 1\nb == a", "session_value_unknown: b"),
         ] {
             assert_eq!(failures(text).join("; "), expected, "{text}");
@@ -489,7 +490,7 @@ mod tests {
                 "",
             ),
             (
-                "late |> select(each(base_type = \"character\")) |> sort(n)",
+                "late |> select(each(base_type = \"string\")) |> sort(n)",
                 "",
             ),
             // What is not read, or is refused by a run alone, has no columns.
@@ -601,9 +602,9 @@ mod tests {
             ]
         );
         let labs = session.get("labs").expect("a table");
-        let columns = "id: character\ncrp: double\nand 1 more column";
+        let columns = "id: string\ncrp: double\nand 1 more column";
         assert_eq!(labs.columns_text(2).as_deref(), Some(columns));
-        let all = "id: character\ncrp: double\n`n beds`: integer";
+        let all = "id: string\ncrp: double\n`n beds`: integer";
         assert_eq!(labs.columns_text(3).as_deref(), Some(all));
     }
 
@@ -694,7 +695,7 @@ mod tests {
                 "table, ? rows × 5 columns",
             ),
             ("cutoff / 4", "double"),
-            ("a = 1\n[a, 2]", "list of integer"),
+            ("a = 1\n[a, 2]", "Array<integer>"),
             ("labs |> filter(", ""),
             ("labs |> filter(no > 1)", ""),
             ("read_table(\"labs.csv\")", ""),

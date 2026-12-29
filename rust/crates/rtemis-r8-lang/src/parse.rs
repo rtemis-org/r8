@@ -147,15 +147,6 @@ impl Parser {
         self.arrow_binding()?;
         let second = self.tokens.peek_nth(1).0;
         let named = matches!(second, Token::Name(_) | Token::QuotedName(_)) && !is_infix(second);
-        if first.is("rule")
-            && let Token::Name(name) = second
-            && is_identifier(name)
-            && !is_infix(second)
-        {
-            let name = name.as_str().into();
-            let span = join(start, self.tokens.peek_nth(1).1);
-            return Err(refuse(K::RuleBound { name }, span));
-        }
         // The closing brace of a workflow.
         let mut end = start;
         let kind = if first.is("namespace") && named {
@@ -186,10 +177,6 @@ impl Parser {
             self.tokens.next();
             self.next_line();
             let value = self.pipeline()?;
-            if matches!(value.kind, ValueKind::Rule(_)) {
-                let span = join(start, value.span);
-                return Err(refuse(K::RuleBound { name: name.name }, span));
-            }
             StatementKind::Binding { name, value }
         } else {
             StatementKind::Value(self.pipeline()?)
@@ -418,8 +405,6 @@ impl Parser {
             return self.parenthesized();
         } else if token.is("{") {
             return self.record(false);
-        } else if token.is("rule") && after.is("{") {
-            return self.rule();
         } else if token.is("nothing") && !after.is("(") && !after.is(".") && !is_infix(after) {
             self.tokens.next();
             let kind = ValueKind::Nothing;
@@ -572,17 +557,6 @@ impl Parser {
             (false, true) => K::EntryNameInvalid { name },
         };
         Err(refuse(kind, span))
-    }
-
-    /// `rule { expression }`.
-    fn rule(&mut self) -> Parse<Value> {
-        let start = self.tokens.next().1;
-        self.tokens.next();
-        let e = self.tokens.piped_expression()?;
-        let end = self.expect("}", ExpectedPart::ClosingBraceOfRule)?;
-        let kind = ValueKind::Rule(e);
-        let span = join(start, end);
-        Ok(Value { kind, span })
     }
 
     /// The items up to the bracket `close`, each added by `read`, a comma after

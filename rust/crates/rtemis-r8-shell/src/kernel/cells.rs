@@ -7,7 +7,8 @@ use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::text::notebook_html;
 use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_shell::{
-    Command, Failure, Session, Sink, Value, fault_text, message_text, stopped_text,
+    Command, Failure, HelpTitle, Session, Sink, Value, escaped, fault_text, message_text,
+    stopped_text,
 };
 use serde_json::{Value as Json, json};
 
@@ -245,6 +246,19 @@ impl Sink for Outputs<'_> {
     }
 
     fn binding(&mut self, _: &Diagnostic, _: SourceSpan) {}
+
+    /// The title in HTML opens the whole help below it.
+    fn title(&mut self, title: &HelpTitle, _: SourceSpan) {
+        let data = json!({
+            "text/plain": title.text().to_string(),
+            "text/html": format!(
+                "<details><summary>{}</summary><pre>{}</pre></details>",
+                escaped(&title.line().to_string()),
+                escaped(&title.help.to_string()),
+            ),
+        });
+        self.publish("display_data", json!({"data": data, "metadata": {}}));
+    }
 
     fn message(&mut self, message: &Diagnostic, _: SourceSpan) {
         self.stream("stderr", &message_text(message));

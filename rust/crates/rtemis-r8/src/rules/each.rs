@@ -31,7 +31,9 @@ use std::collections::HashSet;
 use regex::Regex;
 
 use super::calc::Kind;
-use super::fault::{Example, Part, Phrase, count, expr, name, names, phrase, strings};
+use super::fault::{
+    Example, Part, Phrase, base_type, count, expr, name, names, phrase, series, strings,
+};
 use super::read::{PathFound, ReadFault};
 use super::{Among, Fault, RuleError, Shape};
 use crate::diagnostic::Received;
@@ -1252,7 +1254,7 @@ fn selector(call: &Logic, path: &str) -> Result<Selector, Vec<RuleError>> {
                     match ColumnKind::BASE_TYPES.iter().find(|b| **b == v) {
                         Some(b) => kinds.push(*b),
                         None => {
-                            let base = |b: &str| Part::Str(b.to_string());
+                            let base = base_type;
                             let hint = match v.as_str() {
                                 "numeric" => Some(phrase![
                                     base("double"),
@@ -1276,7 +1278,10 @@ fn selector(call: &Logic, path: &str) -> Result<Selector, Vec<RuleError>> {
                                     Shape::Operand,
                                     name("base_type"),
                                     "must be",
-                                    phrase!["one of ", strings(ColumnKind::BASE_TYPES, "or")],
+                                    phrase![
+                                        "one of ",
+                                        series(ColumnKind::BASE_TYPES, "or", base_type)
+                                    ],
                                 )
                                 .found(Part::Str(v.clone()))
                                 .hint_of(hint),
@@ -1424,7 +1429,7 @@ fn resolve(
                                 Some(b) => phrase![
                                     super::fault::name(name),
                                     ", of the base type ",
-                                    Part::Str(b.to_string()),
+                                    base_type(b),
                                 ],
                                 None => phrase![super::fault::name(name), ", of no base type"],
                             },
@@ -1521,7 +1526,7 @@ fn none_among(s: &Selector, columns: &[Column], by: &[&str]) -> Phrase {
         "none, among columns of the base ",
         plural(present.len(), "type", "types"),
         " ",
-        strings(present, "and"),
+        series(present, "and", base_type),
     ]
 }
 
@@ -1537,7 +1542,7 @@ fn satisfying(s: &Selector, why: LeftOut) -> Phrase {
                 "columns of the base ",
                 plural(b.len(), "type", "types"),
                 " ",
-                strings(b.iter().copied(), "or"),
+                series(b.iter().copied(), "or", base_type),
             ]
         }
         LeftOut::StartsWith => {

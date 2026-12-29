@@ -6,39 +6,39 @@ r8> sites = read_table("sites.csv")
 sites: 3 rows × 3 columns
 r8> labs |> join(sites |> filter(beds > 100), by = site, how = "inner") |> select([id, city, beds])
 <raven table> 6 rows × 3 columns
-┌───┬───────────┬───────────┬─────────┐
-│   │ id        │ city      │    beds │
-│   │ character │ character │ integer │
-├───┼───────────┼───────────┼─────────┤
-│ 1 │ p01       │ Oslo      │     120 │
-│ 2 │ p02       │ Rome      │     340 │
-│ 3 │ p03       │ Oslo      │     120 │
-│ 4 │ p05       │ Rome      │     340 │
-│ 5 │ p06       │ Oslo      │     120 │
-│ 6 │ p08       │ Rome      │     340 │
-└───┴───────────┴───────────┴─────────┘
+┌───┬────────┬────────┬─────────┐
+│   │ id     │ city   │    beds │
+│   │ string │ string │ integer │
+├───┼────────┼────────┼─────────┤
+│ 1 │ p01    │ Oslo   │     120 │
+│ 2 │ p02    │ Rome   │     340 │
+│ 3 │ p03    │ Oslo   │     120 │
+│ 4 │ p05    │ Rome   │     340 │
+│ 5 │ p06    │ Oslo   │     120 │
+│ 6 │ p08    │ Rome   │     340 │
+└───┴────────┴────────┴─────────┘
 r8> labs |> join(y = sites |> select([site, city]), by = site) |> select([id, city]) |> filter(city == "Oslo")
 <raven table> 3 rows × 2 columns
-┌───┬───────────┬───────────┐
-│   │ id        │ city      │
-│   │ character │ character │
-├───┼───────────┼───────────┤
-│ 1 │ p01       │ Oslo      │
-│ 2 │ p03       │ Oslo      │
-│ 3 │ p06       │ Oslo      │
-└───┴───────────┴───────────┘
+┌───┬────────┬────────┐
+│   │ id     │ city   │
+│   │ string │ string │
+├───┼────────┼────────┤
+│ 1 │ p01    │ Oslo   │
+│ 2 │ p03    │ Oslo   │
+│ 3 │ p06    │ Oslo   │
+└───┴────────┴────────┘
 r8> join(labs |> filter(crp > 20), sites |> drop(beds), by = site)
 1 of 8 rows was left out because `crp` is missing in it.
   Suggestion: keep it with the condition `crp > 20 || is_missing(crp)`;
               leave it out without this message with the condition `crp > 20 && !is_missing(crp)`
 <raven table> 2 rows × 6 columns
-┌───┬───────────┬───────────┬────────────┬────────┬─────────┬───────────┐
-│   │ id        │ site      │ visit      │    crp │     age │ city      │
-│   │ character │ character │ date       │ double │ integer │ character │
-├───┼───────────┼───────────┼────────────┼────────┼─────────┼───────────┤
-│ 1 │ p04       │ east      │ 2026-01-15 │   27.1 │      70 │ Riga      │
-│ 2 │ p06       │ north     │ 2026-01-19 │   33.4 │      66 │ Oslo      │
-└───┴───────────┴───────────┴────────────┴────────┴─────────┴───────────┘
+┌───┬────────┬────────┬────────────┬────────┬─────────┬────────┐
+│   │ id     │ site   │ visit      │    crp │     age │ city   │
+│   │ string │ string │ date       │ double │ integer │ string │
+├───┼────────┼────────┼────────────┼────────┼─────────┼────────┤
+│ 1 │ p04    │ east   │ 2026-01-15 │   27.1 │      70 │ Riga   │
+│ 2 │ p06    │ north  │ 2026-01-19 │   33.4 │      66 │ Oslo   │
+└───┴────────┴────────┴────────────┴────────┴─────────┴────────┘
 r8> labs |>
   >   join(sites |>
   >     filter(beds > 100) |>
@@ -69,7 +69,7 @@ r8> labs |> join(sites |> head(2), by = site)
 The shell has no function `head`. [function_unknown]
     labs |> join(sites |> head(2), by = site)
                           ^^^^
-  Suggestion: write one of `Directory`, `File`, `deduplicate`, `distribution`, `draw_bar`, `draw_boxplot`, `draw_density`, `draw_heatmap`, `draw_histogram`, `draw_line`, `draw_scatter`, `draw_survival`, `draw_violin`, `drop`, `filter`, `format_shell`, `inspect`, `join`, `map`, `pairwise_cor`, `read`, `read_table`, `remove`, `rename`, `rename_levels`, `select`, `set`, `set_levels`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
+  Suggestion: write one of `Directory`, `File`, `deduplicate`, `distribution`, `draw_bar`, `draw_boxplot`, `draw_density`, `draw_heatmap`, `draw_histogram`, `draw_line`, `draw_scatter`, `draw_survival`, `draw_violin`, `drop`, `filter`, `format_shell`, `inspect`, `join`, `map`, `pairwise_cor`, `read`, `read_table`, `remove`, `rename`, `rename_levels`, `rule`, `select`, `set`, `set_levels`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
 r8> labs |> join(site |> filter(beds > 100), by = site)
 `site` must name a value that the session holds. [session_value_unknown]
     labs |> join(site |> filter(beds > 100), by = site)
@@ -82,41 +82,41 @@ r8> labs |> join(sites |> filter, by = site)
   Suggestion: write it as in `labs |> filter(crp > 10)`
 r8> labs |> filter(crp |> is_missing())
 <raven table> 1 row × 5 columns
-┌───┬───────────┬───────────┬────────────┬───────────┬─────────┐
-│   │ id        │ site      │ visit      │       crp │     age │
-│   │ character │ character │ date       │    double │ integer │
-│   │           │           │            │ 1 missing │         │
-├───┼───────────┼───────────┼────────────┼───────────┼─────────┤
-│ 1 │ p03       │ north     │ 2026-01-13 │   missing │      58 │
-└───┴───────────┴───────────┴────────────┴───────────┴─────────┘
+┌───┬────────┬────────┬────────────┬───────────┬─────────┐
+│   │ id     │ site   │ visit      │       crp │     age │
+│   │ string │ string │ date       │    double │ integer │
+│   │        │        │            │ 1 missing │         │
+├───┼────────┼────────┼────────────┼───────────┼─────────┤
+│ 1 │ p03    │ north  │ 2026-01-13 │   missing │      58 │
+└───┴────────┴────────┴────────────┴───────────┴─────────┘
 r8> labs |> filter(crp |> log() > 3)
 1 of 8 rows was left out because `crp` is missing in it.
   Suggestion: keep it with the condition `crp |> log() > 3 || is_missing(crp |> log() > 3)`;
               leave it out without this message with the condition `crp |> log() > 3 && !is_missing(crp |> log() > 3)`
 <raven table> 2 rows × 5 columns
-┌───┬───────────┬───────────┬────────────┬────────┬─────────┐
-│   │ id        │ site      │ visit      │    crp │     age │
-│   │ character │ character │ date       │ double │ integer │
-├───┼───────────┼───────────┼────────────┼────────┼─────────┤
-│ 1 │ p04       │ east      │ 2026-01-15 │   27.1 │      70 │
-│ 2 │ p06       │ north     │ 2026-01-19 │   33.4 │      66 │
-└───┴───────────┴───────────┴────────────┴────────┴─────────┘
+┌───┬────────┬────────┬────────────┬────────┬─────────┐
+│   │ id     │ site   │ visit      │    crp │     age │
+│   │ string │ string │ date       │ double │ integer │
+├───┼────────┼────────┼────────────┼────────┼─────────┤
+│ 1 │ p04    │ east   │ 2026-01-15 │   27.1 │      70 │
+│ 2 │ p06    │ north  │ 2026-01-19 │   33.4 │      66 │
+└───┴────────┴────────┴────────────┴────────┴─────────┘
 r8> labs |> set({log_crp: crp |> log()})
 <raven table> 8 rows × 6 columns
-┌───┬───────────┬───────────┬────────────┬───────────┬───────────┬───────────┐
-│   │ id        │ site      │ visit      │       crp │       age │   log_crp │
-│   │ character │ character │ date       │    double │   integer │    double │
-│   │           │           │            │ 1 missing │ 1 missing │ 1 missing │
-├───┼───────────┼───────────┼────────────┼───────────┼───────────┼───────────┤
-│ 1 │ p01       │ north     │ 2026-01-12 │       4.2 │        41 │     1.435 │
-│ 2 │ p02       │ south     │ 2026-01-13 │      18.5 │        63 │     2.918 │
-│ 3 │ p03       │ north     │ 2026-01-13 │   missing │        58 │   missing │
-│ 4 │ p04       │ east      │ 2026-01-15 │      27.1 │        70 │     3.300 │
-│ 5 │ p05       │ south     │ 2026-01-16 │       9.8 │   missing │     2.282 │
-│ 6 │ p06       │ north     │ 2026-01-19 │      33.4 │        66 │     3.509 │
-│ 7 │ p07       │ east      │ 2026-01-20 │       6.0 │        35 │     1.792 │
-│ 8 │ p08       │ south     │ 2026-01-21 │      12.7 │        52 │     2.542 │
-└───┴───────────┴───────────┴────────────┴───────────┴───────────┴───────────┘
+┌───┬────────┬────────┬────────────┬───────────┬───────────┬───────────┐
+│   │ id     │ site   │ visit      │       crp │       age │   log_crp │
+│   │ string │ string │ date       │    double │   integer │    double │
+│   │        │        │            │ 1 missing │ 1 missing │ 1 missing │
+├───┼────────┼────────┼────────────┼───────────┼───────────┼───────────┤
+│ 1 │ p01    │ north  │ 2026-01-12 │       4.2 │        41 │     1.435 │
+│ 2 │ p02    │ south  │ 2026-01-13 │      18.5 │        63 │     2.918 │
+│ 3 │ p03    │ north  │ 2026-01-13 │   missing │        58 │   missing │
+│ 4 │ p04    │ east   │ 2026-01-15 │      27.1 │        70 │     3.300 │
+│ 5 │ p05    │ south  │ 2026-01-16 │       9.8 │   missing │     2.282 │
+│ 6 │ p06    │ north  │ 2026-01-19 │      33.4 │        66 │     3.509 │
+│ 7 │ p07    │ east   │ 2026-01-20 │       6.0 │        35 │     1.792 │
+│ 8 │ p08    │ south  │ 2026-01-21 │      12.7 │        52 │     2.542 │
+└───┴────────┴────────┴────────────┴───────────┴───────────┴───────────┘
 r8> labs |> set({size: crp |> between(1, 2)})
 A pipeline of `|>` must be an argument of a function or a value of its own, not a part of a list, a record, or a calculation. [pipeline_misplaced]
     labs |> set({size: crp |> between(1, 2)})
@@ -142,15 +142,15 @@ r8> (labs |> filter(crp > 10))
   Suggestion: keep it with the condition `crp > 10 || is_missing(crp)`;
               leave it out without this message with the condition `crp > 10 && !is_missing(crp)`
 <raven table> 4 rows × 5 columns
-┌───┬───────────┬───────────┬────────────┬────────┬─────────┐
-│   │ id        │ site      │ visit      │    crp │     age │
-│   │ character │ character │ date       │ double │ integer │
-├───┼───────────┼───────────┼────────────┼────────┼─────────┤
-│ 1 │ p02       │ south     │ 2026-01-13 │   18.5 │      63 │
-│ 2 │ p04       │ east      │ 2026-01-15 │   27.1 │      70 │
-│ 3 │ p06       │ north     │ 2026-01-19 │   33.4 │      66 │
-│ 4 │ p08       │ south     │ 2026-01-21 │   12.7 │      52 │
-└───┴───────────┴───────────┴────────────┴────────┴─────────┘
+┌───┬────────┬────────┬────────────┬────────┬─────────┐
+│   │ id     │ site   │ visit      │    crp │     age │
+│   │ string │ string │ date       │ double │ integer │
+├───┼────────┼────────┼────────────┼────────┼─────────┤
+│ 1 │ p02    │ south  │ 2026-01-13 │   18.5 │      63 │
+│ 2 │ p04    │ east   │ 2026-01-15 │   27.1 │      70 │
+│ 3 │ p06    │ north  │ 2026-01-19 │   33.4 │      66 │
+│ 4 │ p08    │ south  │ 2026-01-21 │   12.7 │      52 │
+└───┴────────┴────────┴────────────┴────────┴─────────┘
 r8> join(labs.filter(crp > 10), sites, by = site)
 A function must be called after `|>`, not after a dot. [token_unexpected]
     join(labs.filter(crp > 10), sites, by = site)
@@ -225,6 +225,6 @@ The function of `map()` must give columns of one length, not the values that `fi
     ^^^
   Suggestion: to count them, write `|v| length(filter(v, |c| c > 50))`
 r8> map(labs |> select([age, crp]), |v| length(filter(v, |c| c > 50, verbosity = 0)))
-The arguments of this function must be given without a name. [rule_syntax]
+Each argument of `filter()` must be given by position, not by the name `verbosity`. [rule_syntax]
     map(labs |> select([age, crp]), |v| length(filter(v, |c| c > 50, verbosity = 0)))
                                                                      ^^^^^^^^^^^^^

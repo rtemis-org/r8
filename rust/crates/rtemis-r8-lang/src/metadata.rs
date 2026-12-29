@@ -194,9 +194,7 @@ fn form(v: &Value) -> WrittenForm {
         ValueKind::List(_) => WrittenForm::List,
         ValueKind::Record(_) => WrittenForm::Record,
         ValueKind::Nothing => WrittenForm::Nothing,
-        ValueKind::Call(_) | ValueKind::Rule(_) | ValueKind::Pipeline { .. } => {
-            WrittenForm::Calculation
-        }
+        ValueKind::Call(_) | ValueKind::Pipeline { .. } => WrittenForm::Calculation,
     }
 }
 
@@ -251,7 +249,7 @@ fn span(e: &Entry) -> SourceSpan {
 /// What the text writes, after "not".
 fn written(found: &WrittenForm) -> rtemis_r8::rules::Phrase {
     match found {
-        WrittenForm::Text | WrittenForm::TextWithControl => "a text".into(),
+        WrittenForm::Text | WrittenForm::TextWithControl => "a string".into(),
         WrittenForm::Number => "a number".into(),
         WrittenForm::Logical(true) => Token("true").into(),
         WrittenForm::Logical(false) => Token("false").into(),
@@ -282,7 +280,7 @@ pub(crate) fn value_fault(name: &str, is_custom: bool, found: &WrittenForm) -> F
             subject(),
             "must be",
             phrase([
-                Words("a text in quotes, a number, "),
+                Words("a string in quotes, a number, "),
                 Token("true"),
                 Words(", "),
                 Token("false"),
@@ -295,7 +293,7 @@ pub(crate) fn value_fault(name: &str, is_custom: bool, found: &WrittenForm) -> F
     match found {
         _ if !is_custom && name == "custom" => fault,
         WrittenForm::Name(n) if !n.starts_with('@') => fault.hint(phrase([
-            Words("write a text in quotes, such as "),
+            Words("write a string in quotes, such as "),
             Part::Str(n.to_string()),
         ])),
         WrittenForm::Name(_) | WrittenForm::Calculation => {
@@ -310,7 +308,7 @@ fn control_fault(subject: Part) -> Fault {
     must(
         subject,
         "must be",
-        "a text on one line, without tabs or characters that do not print",
+        "a string on one line, without tabs or characters that do not print",
     )
 }
 
@@ -408,7 +406,7 @@ pub(crate) fn invalid_fault(error: &ValueError, found: &WrittenForm) -> Fault {
                     Words("a record, such as "),
                     Token("{name: \"Trial laboratory export\"}"),
                 ]),
-                _ => "a text in quotes".into(),
+                _ => "a string in quotes".into(),
             };
             let fault = must(subject(), "must be", expected);
             match (&*name, found) {

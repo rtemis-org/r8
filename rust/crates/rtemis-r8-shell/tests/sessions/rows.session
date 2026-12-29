@@ -4,40 +4,40 @@ r8> labs = read_table("labs.csv")
 labs: 8 rows × 5 columns
 r8> labs |> deduplicate(by = site)
 <raven table> 3 rows × 5 columns
-┌───┬───────────┬───────────┬────────────┬────────┬─────────┐
-│   │ id        │ site      │ visit      │    crp │     age │
-│   │ character │ character │ date       │ double │ integer │
-├───┼───────────┼───────────┼────────────┼────────┼─────────┤
-│ 1 │ p01       │ north     │ 2026-01-12 │    4.2 │      41 │
-│ 2 │ p02       │ south     │ 2026-01-13 │   18.5 │      63 │
-│ 3 │ p04       │ east      │ 2026-01-15 │   27.1 │      70 │
-└───┴───────────┴───────────┴────────────┴────────┴─────────┘
+┌───┬────────┬────────┬────────────┬────────┬─────────┐
+│   │ id     │ site   │ visit      │    crp │     age │
+│   │ string │ string │ date       │ double │ integer │
+├───┼────────┼────────┼────────────┼────────┼─────────┤
+│ 1 │ p01    │ north  │ 2026-01-12 │    4.2 │      41 │
+│ 2 │ p02    │ south  │ 2026-01-13 │   18.5 │      63 │
+│ 3 │ p04    │ east   │ 2026-01-15 │   27.1 │      70 │
+└───┴────────┴────────┴────────────┴────────┴─────────┘
 r8> labs |> sort(crp, descending = crp) |> deduplicate(by = site) |> select([site, crp])
 <raven table> 3 rows × 2 columns
-┌───┬───────────┬────────┐
-│   │ site      │    crp │
-│   │ character │ double │
-├───┼───────────┼────────┤
-│ 1 │ north     │   33.4 │
-│ 2 │ east      │   27.1 │
-│ 3 │ south     │   18.5 │
-└───┴───────────┴────────┘
+┌───┬────────┬────────┐
+│   │ site   │    crp │
+│   │ string │ double │
+├───┼────────┼────────┤
+│ 1 │ north  │   33.4 │
+│ 2 │ east   │   27.1 │
+│ 3 │ south  │   18.5 │
+└───┴────────┴────────┘
 r8> deduplicate(labs)
 <raven table> 8 rows × 5 columns
-┌───┬───────────┬───────────┬────────────┬───────────┬───────────┐
-│   │ id        │ site      │ visit      │       crp │       age │
-│   │ character │ character │ date       │    double │   integer │
-│   │           │           │            │ 1 missing │ 1 missing │
-├───┼───────────┼───────────┼────────────┼───────────┼───────────┤
-│ 1 │ p01       │ north     │ 2026-01-12 │       4.2 │        41 │
-│ 2 │ p02       │ south     │ 2026-01-13 │      18.5 │        63 │
-│ 3 │ p03       │ north     │ 2026-01-13 │   missing │        58 │
-│ 4 │ p04       │ east      │ 2026-01-15 │      27.1 │        70 │
-│ 5 │ p05       │ south     │ 2026-01-16 │       9.8 │   missing │
-│ 6 │ p06       │ north     │ 2026-01-19 │      33.4 │        66 │
-│ 7 │ p07       │ east      │ 2026-01-20 │       6.0 │        35 │
-│ 8 │ p08       │ south     │ 2026-01-21 │      12.7 │        52 │
-└───┴───────────┴───────────┴────────────┴───────────┴───────────┘
+┌───┬────────┬────────┬────────────┬───────────┬───────────┐
+│   │ id     │ site   │ visit      │       crp │       age │
+│   │ string │ string │ date       │    double │   integer │
+│   │        │        │            │ 1 missing │ 1 missing │
+├───┼────────┼────────┼────────────┼───────────┼───────────┤
+│ 1 │ p01    │ north  │ 2026-01-12 │       4.2 │        41 │
+│ 2 │ p02    │ south  │ 2026-01-13 │      18.5 │        63 │
+│ 3 │ p03    │ north  │ 2026-01-13 │   missing │        58 │
+│ 4 │ p04    │ east   │ 2026-01-15 │      27.1 │        70 │
+│ 5 │ p05    │ south  │ 2026-01-16 │       9.8 │   missing │
+│ 6 │ p06    │ north  │ 2026-01-19 │      33.4 │        66 │
+│ 7 │ p07    │ east   │ 2026-01-20 │       6.0 │        35 │
+│ 8 │ p08    │ south  │ 2026-01-21 │      12.7 │        52 │
+└───┴────────┴────────┴────────────┴───────────┴───────────┘
 r8> labs |> deduplicate(site)
 The argument `site` follows `x`, the last parameter of `deduplicate()` that takes an argument by position. [call_arguments_unmatched]
     labs |> deduplicate(site)
@@ -83,21 +83,21 @@ The shell has no function `drop_duplicates`. [function_unknown]
   Suggestion: deduplicate(labs, by = site)
 r8> labs |> pairwise_cor([age, crp])
 <raven table> 1 row × 4 columns
-┌───┬───────────┬───────────┬─────────────┬─────────┐
-│   │ column_x  │ column_y  │ correlation │  n_used │
-│   │ character │ character │      double │ integer │
-│   │           │           │   1 missing │         │
-├───┼───────────┼───────────┼─────────────┼─────────┤
-│ 1 │ age       │ crp       │     missing │       8 │
-└───┴───────────┴───────────┴─────────────┴─────────┘
+┌───┬──────────┬──────────┬─────────────┬─────────┐
+│   │ column_x │ column_y │ correlation │  n_used │
+│   │ string   │ string   │      double │ integer │
+│   │          │          │   1 missing │         │
+├───┼──────────┼──────────┼─────────────┼─────────┤
+│ 1 │ age      │ crp      │     missing │       8 │
+└───┴──────────┴──────────┴─────────────┴─────────┘
 r8> labs |> pairwise_cor([age, crp], coefficient = "spearman", skip_missing = true)
 <raven table> 1 row × 4 columns
-┌───┬───────────┬───────────┬─────────────┬─────────┐
-│   │ column_x  │ column_y  │ correlation │  n_used │
-│   │ character │ character │      double │ integer │
-├───┼───────────┼───────────┼─────────────┼─────────┤
-│ 1 │ age       │ crp       │      0.8857 │       6 │
-└───┴───────────┴───────────┴─────────────┴─────────┘
+┌───┬──────────┬──────────┬─────────────┬─────────┐
+│   │ column_x │ column_y │ correlation │  n_used │
+│   │ string   │ string   │      double │ integer │
+├───┼──────────┼──────────┼─────────────┼─────────┤
+│ 1 │ age      │ crp      │      0.8857 │       6 │
+└───┴──────────┴──────────┴─────────────┴─────────┘
 r8> labs |> pairwise_cor(each(base_type = "double"))
 `each(base_type = "double")` must match at least two columns, not one, `crp`. [correlation_columns]
     labs |> pairwise_cor(each(base_type = "double"))
@@ -128,19 +128,19 @@ r8> labs |> pairwise_cor()
   Suggestion: write it as in `labs |> pairwise_cor([age, crp])`
 r8> labs |> pairwise_cor([age, each(base_type = "double")])
 <raven table> 1 row × 4 columns
-┌───┬───────────┬───────────┬─────────────┬─────────┐
-│   │ column_x  │ column_y  │ correlation │  n_used │
-│   │ character │ character │      double │ integer │
-│   │           │           │   1 missing │         │
-├───┼───────────┼───────────┼─────────────┼─────────┤
-│ 1 │ age       │ crp       │     missing │       8 │
-└───┴───────────┴───────────┴─────────────┴─────────┘
+┌───┬──────────┬──────────┬─────────────┬─────────┐
+│   │ column_x │ column_y │ correlation │  n_used │
+│   │ string   │ string   │      double │ integer │
+│   │          │          │   1 missing │         │
+├───┼──────────┼──────────┼─────────────┼─────────┤
+│ 1 │ age      │ crp      │     missing │       8 │
+└───┴──────────┴──────────┴─────────────┴─────────┘
 r8> labs |> pairwise_cor([age, each(base_type = "dubble")])
 `each(base_type = "dubble")` does not fit the table's columns. [selection_problems]
     labs |> pairwise_cor([age, each(base_type = "dubble")])
                                ^^^^^^^^^^^^^^^^^^^^^^^^^^
   `each(base_type = "dubble")` [each_base_type]
-    Expected: one of "logical", "integer", "double", "character", "factor", "date", "posixct", or "civil_datetime"
+    Expected: one of "logical", "integer", "double", "string", "categorical", "date", "posixct", or "civil_datetime"
     Received: "dubble"
 r8> labs |> pairwise_cor(crp)
 `columns` must name at least two columns, not one, `crp`. [correlation_columns]
@@ -192,14 +192,14 @@ The shell has no function `correlation`. [function_unknown]
   Suggestion: write it as in `labs |> pairwise_cor([age, crp])`
 r8> labs |> summarize({r: cor(age, crp, skip_missing = true)}, by = site)
 <raven table> 3 rows × 2 columns
-┌───┬───────────┬────────┐
-│   │ site      │      r │
-│   │ character │ double │
-├───┼───────────┼────────┤
-│ 1 │ east      │      1 │
-│ 2 │ north     │      1 │
-│ 3 │ south     │      1 │
-└───┴───────────┴────────┘
+┌───┬────────┬────────┐
+│   │ site   │      r │
+│   │ string │ double │
+├───┼────────┼────────┤
+│ 1 │ east   │      1 │
+│ 2 │ north  │      1 │
+│ 3 │ south  │      1 │
+└───┴────────┴────────┘
 r8> labs |> summarize({r: cor(age, crp, method = "spearman", use = "complete.obs")})
 `method` must be written `coefficient`. [rule_syntax]
     labs |> summarize({r: cor(age, crp, method = "spearman", use = "complete.obs")})
@@ -223,32 +223,32 @@ r8> labs |> pairwise_cor([age, crp], method = "spearman", use = "complete.obs")
   Suggestion: write `pairwise_cor([age, crp], coefficient = "spearman", skip_missing = true)`
 r8> labs |> set({place: rank(crp)}, by = site) |> select([site, crp, place])
 <raven table> 8 rows × 3 columns
-┌───┬───────────┬───────────┬───────────┐
-│   │ site      │       crp │     place │
-│   │ character │    double │    double │
-│   │           │ 1 missing │ 1 missing │
-├───┼───────────┼───────────┼───────────┤
-│ 1 │ north     │       4.2 │         1 │
-│ 2 │ south     │      18.5 │         3 │
-│ 3 │ north     │   missing │   missing │
-│ 4 │ east      │      27.1 │         2 │
-│ 5 │ south     │       9.8 │         1 │
-│ 6 │ north     │      33.4 │         2 │
-│ 7 │ east      │       6.0 │         1 │
-│ 8 │ south     │      12.7 │         2 │
-└───┴───────────┴───────────┴───────────┘
+┌───┬────────┬───────────┬───────────┐
+│   │ site   │       crp │     place │
+│   │ string │    double │    double │
+│   │        │ 1 missing │ 1 missing │
+├───┼────────┼───────────┼───────────┤
+│ 1 │ north  │       4.2 │         1 │
+│ 2 │ south  │      18.5 │         3 │
+│ 3 │ north  │   missing │   missing │
+│ 4 │ east   │      27.1 │         2 │
+│ 5 │ south  │       9.8 │         1 │
+│ 6 │ north  │      33.4 │         2 │
+│ 7 │ east   │       6.0 │         1 │
+│ 8 │ south  │      12.7 │         2 │
+└───┴────────┴───────────┴───────────┘
 r8> labs |> filter(rank(-crp) <= 2) |> select([id, crp])
 1 of 8 rows was left out because `crp` is missing in it.
   Suggestion: keep it with the condition `rank(-crp) <= 2 || is_missing(rank(-crp) <= 2)`;
               leave it out without this message with the condition `rank(-crp) <= 2 && !is_missing(rank(-crp) <= 2)`
 <raven table> 2 rows × 2 columns
-┌───┬───────────┬────────┐
-│   │ id        │    crp │
-│   │ character │ double │
-├───┼───────────┼────────┤
-│ 1 │ p04       │   27.1 │
-│ 2 │ p06       │   33.4 │
-└───┴───────────┴────────┘
+┌───┬────────┬────────┐
+│   │ id     │    crp │
+│   │ string │ double │
+├───┼────────┼────────┤
+│ 1 │ p04    │   27.1 │
+│ 2 │ p06    │   33.4 │
+└───┴────────┴────────┘
 r8> labs |> summarize({top: max(rank(crp)), middle: mean(rank(visit))})
 <raven table> 1 row × 2 columns
 ┌───┬───────────┬────────┐
@@ -276,7 +276,7 @@ r8> labs |> set({place: rank(mean(crp))})
     labs |> set({place: rank(mean(crp))})
                         ^^^^^^^^^^^^^^^
 r8> labs |> set({place: rank(crp, descending = true)})
-The arguments of this function must be given without a name. [rule_syntax]
+The name of an argument of `rank()` must be `x`, not `descending`. [rule_syntax]
     labs |> set({place: rank(crp, descending = true)})
                                   ^^^^^^^^^^^^^^^^^
 r8> rank([3, 1, 2])
@@ -287,28 +287,28 @@ r8> labs |> set({top: max(rank(crp)), place: rank(crp) + 1}) |> select([top, pla
   place  double  2 6 ...
 r8> labs |> set({nth: row_number()}, by = site) |> select([site, id, nth])
 <raven table> 8 rows × 3 columns
-┌───┬───────────┬───────────┬─────────┐
-│   │ site      │ id        │     nth │
-│   │ character │ character │ integer │
-├───┼───────────┼───────────┼─────────┤
-│ 1 │ north     │ p01       │       1 │
-│ 2 │ south     │ p02       │       1 │
-│ 3 │ north     │ p03       │       2 │
-│ 4 │ east      │ p04       │       1 │
-│ 5 │ south     │ p05       │       2 │
-│ 6 │ north     │ p06       │       3 │
-│ 7 │ east      │ p07       │       2 │
-│ 8 │ south     │ p08       │       3 │
-└───┴───────────┴───────────┴─────────┘
+┌───┬────────┬────────┬─────────┐
+│   │ site   │ id     │     nth │
+│   │ string │ string │ integer │
+├───┼────────┼────────┼─────────┤
+│ 1 │ north  │ p01    │       1 │
+│ 2 │ south  │ p02    │       1 │
+│ 3 │ north  │ p03    │       2 │
+│ 4 │ east   │ p04    │       1 │
+│ 5 │ south  │ p05    │       2 │
+│ 6 │ north  │ p06    │       3 │
+│ 7 │ east   │ p07    │       2 │
+│ 8 │ south  │ p08    │       3 │
+└───┴────────┴────────┴─────────┘
 r8> labs |> filter(row_number() <= 2) |> select([id, crp])
 <raven table> 2 rows × 2 columns
-┌───┬───────────┬────────┐
-│   │ id        │    crp │
-│   │ character │ double │
-├───┼───────────┼────────┤
-│ 1 │ p01       │    4.2 │
-│ 2 │ p02       │   18.5 │
-└───┴───────────┴────────┘
+┌───┬────────┬────────┐
+│   │ id     │    crp │
+│   │ string │ double │
+├───┼────────┼────────┤
+│ 1 │ p01    │    4.2 │
+│ 2 │ p02    │   18.5 │
+└───┴────────┴────────┘
 r8> labs |> summarize({nth: row_number()}, by = site)
 `nth` cannot be computed: `row_number()` must be inside an aggregate. [expression_problems]
     labs |> summarize({nth: row_number()}, by = site)
@@ -328,3 +328,99 @@ r8> row_number()
     row_number()
     ^^^^^^^^^^^^
   Suggestion: number the rows of a table with `row_number()`, as in `set(labs, {nth: row_number()})`
+r8> high = rule(crp > 10)
+high: rule(crp > 10)
+r8> labs |> filter(@high && age < 60)
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `@high && age < 60 || is_missing(@high && age < 60)`;
+              leave it out without this message with the condition `@high && age < 60 && !is_missing(@high && age < 60)`
+<raven table> 1 row × 5 columns
+┌───┬────────┬────────┬────────────┬────────┬─────────┐
+│   │ id     │ site   │ visit      │    crp │     age │
+│   │ string │ string │ date       │ double │ integer │
+├───┼────────┼────────┼────────────┼────────┼─────────┤
+│ 1 │ p08    │ south  │ 2026-01-21 │   12.7 │      52 │
+└───┴────────┴────────┴────────────┴────────┴─────────┘
+r8> labs |> filter(high)
+The table has no column `high`. [expression_problems]
+    labs |> filter(high)
+                   ^^^^
+    Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
+    Received: `high`
+  Suggestion: @high reads a variable of the caller named `high`
+r8> labs |> filter(rule(crp > 30))
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp > 30 || is_missing(crp)`;
+              leave it out without this message with the condition `crp > 30 && !is_missing(crp)`
+<raven table> 1 row × 5 columns
+┌───┬────────┬────────┬────────────┬────────┬─────────┐
+│   │ id     │ site   │ visit      │    crp │     age │
+│   │ string │ string │ date       │ double │ integer │
+├───┼────────┼────────┼────────────┼────────┼─────────┤
+│ 1 │ p06    │ north  │ 2026-01-19 │   33.4 │      66 │
+└───┴────────┴────────┴────────────┴────────┴─────────┘
+r8> labs |> filter(rule(crp > 30, id = "high"))
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp > 30 || is_missing(crp)`;
+              leave it out without this message with the condition `crp > 30 && !is_missing(crp)`
+<raven table> 1 row × 5 columns
+┌───┬────────┬────────┬────────────┬────────┬─────────┐
+│   │ id     │ site   │ visit      │    crp │     age │
+│   │ string │ string │ date       │ double │ integer │
+├───┼────────┼────────┼────────────┼────────┼─────────┤
+│ 1 │ p06    │ north  │ 2026-01-19 │   33.4 │      66 │
+└───┴────────┴────────┴────────────┴────────┴─────────┘
+r8> labs |> filter(rule(crp > 30, when = age > 60))
+The condition must be a rule without `when`, not a rule that applies only where `age > 60`. [session_rule_conditional]
+    labs |> filter(rule(crp > 30, when = age > 60))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `!(age > 60) || crp > 30`
+r8> recent = rule(crp > 10, when = age > 60)
+recent: rule(crp > 10, when = age > 60)
+r8> labs |> filter(@recent)
+`@recent` must hold a rule without `when`, not a rule that applies only where `age > 60`. [session_rule_conditional]
+    labs |> filter(@recent)
+                   ^^^^^^^
+  Suggestion: write `!(age > 60) || crp > 10`
+r8> level = 12
+level: 12
+r8> above = level > 10
+above: true
+r8> labs |> filter(@above, verbosity = 0) |> summarize({n()})
+<raven table> 1 row × 1 column
+┌───┬─────────┐
+│   │       n │
+│   │ integer │
+├───┼─────────┤
+│ 1 │       8 │
+└───┴─────────┘
+r8> n_kept = labs |> filter(!@above)
+The condition reads no column, so none of 8 rows was kept.
+  Suggestion: to choose rows, name a column of the table in the condition
+n_kept: 0 rows × 5 columns
+r8> unknown = missing
+unknown: missing
+r8> labs |> filter(@unknown)
+The condition reads no column, so none of 8 rows was kept.
+  Suggestion: `@unknown` is one value for every row; save the condition itself, as in `unknown = rule(age >= 18)`
+<raven table> 0 rows × 5 columns
+┌────────┬────────┬───────┬────────┬─────────┐
+│ id     │ site   │ visit │    crp │     age │
+│ string │ string │ date  │ double │ integer │
+└────────┴────────┴───────┴────────┴─────────┘
+r8> labs |> filter(@level)
+The rule `12` must be a logical condition, not a number. [expression_problems]
+    labs |> filter(@level)
+                   ^^^^^^
+r8> age = 40
+age: 40
+r8> labs |> filter(@age >= 18) |> summarize({n()})
+The condition reads no column, so all 8 rows were kept.
+  Suggestion: `@age >= 18` reads the value `age`; write `age >= 18` to read the column
+<raven table> 1 row × 1 column
+┌───┬─────────┐
+│   │       n │
+│   │ integer │
+├───┼─────────┤
+│ 1 │       8 │
+└───┴─────────┘

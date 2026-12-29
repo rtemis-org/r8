@@ -8,17 +8,17 @@ align: workflow, 2 steps
 r8> align
 <r8 workflow global::align>
 align(reads, threads = 4)
-  reads    fastq file
-  threads  integer [1, Inf)
-  -> sam file, from step result
+  reads    File(format = "fastq")
+  threads  integer(min = 1)
+  -> File(format = "sam"), from step result
 2 steps:
   log = program("fastqc", [reads], stdout = output_file("qc.txt"))
-    reads  fastq file
-    -> txt file
+    reads  File(format = "fastq")
+    -> File(format = "txt")
   result = program("minimap2", ["-t", threads, "-a", reads], stdout = output_file("aligned.sam"))
-    threads  integer [1, Inf)
-    reads    fastq file
-    -> sam file
+    threads  integer(min = 1)
+    reads    File(format = "fastq")
+    -> File(format = "sam")
 r8> type_of(align)
 workflow
 r8> workflow tally(text: File) -> File {
@@ -28,12 +28,12 @@ tally: workflow, 1 step
 r8> tally
 <r8 workflow global::tally>
 tally(text)
-  text  file
-  -> file, from step result
+  text  File
+  -> File, from step result
 1 step:
   result = text |> program("sort") |> program("uniq", "-c", stdout = output_file("counts.txt"))
-    stdin = text  file
-    -> txt file
+    stdin = text  File
+    -> File(format = "txt")
 r8> workflow tally(text: File, cutoff: double = 1) -> File {
   >   program("awk", ["-v", cutoff, text], stdout = output_file("counts.txt"))
   > }
@@ -78,7 +78,7 @@ The default of `n` must be at least 2, not 1. [declaration_failed]
     1 | workflow high(text: File, n: integer(min = 2) = 1) -> File {
       |                                                 ^
 r8> workflow sorted(reads: File) -> File { system("samtools sort -@ 4 -o sorted.bam reads.bam") }
-Step `result` must call a typed function or a program, not `system()`, which gives a line to the system shell; write `program("samtools", ["sort", "-@", "4", "-o", "sorted.bam", reads], result = output_file("sorted.bam"))` in its place. Add to the parameters of the workflow `reads: File` for `reads.bam`; a word that names no file is a text, as `"reads.bam"`. Where a program also needs a file beside `reads.bam`, such as an index `reads.bam.bai`, state it in the type, as in `reads: File(secondary_files = [".bai"])`. `sorted.bam`, which follows `-o`, is taken as the file that the program writes. [declaration_failed]
+Step `result` must call a typed function or a program, not `system()`, which gives a line to the system shell; write `program("samtools", ["sort", "-@", "4", "-o", "sorted.bam", reads], result = output_file("sorted.bam"))` in its place. Add to the parameters of the workflow `reads: File` for `reads.bam`; a word that names no file is a string, as `"reads.bam"`. Where a program also needs a file beside `reads.bam`, such as an index `reads.bam.bai`, state it in the type, as in `reads: File(secondary_files = [".bai"])`. `sorted.bam`, which follows `-o`, is taken as the file that the program writes. [declaration_failed]
     workflow sorted(reads: File) -> File { system("samtools sort -@ 4 -o sorted.bam reads.bam") }
                                            ^^^^^^
 r8> workflow sorted(reads: File, threads: integer = 4) -> File {
@@ -88,19 +88,19 @@ sorted: workflow, 1 step
 r8> sorted
 <r8 workflow global::sorted>
 sorted(reads, threads = 4)
-  reads    file
+  reads    File
   threads  integer
-  -> file, from step result
+  -> File, from step result
 1 step:
   result = program("samtools", ["sort", "-@", threads, "-m", "2G", "-o", "sorted.bam", reads], result = output_file("sorted.bam"))
     threads  integer
-    reads    file
-    -> bam file
+    reads    File
+    -> File(format = "bam")
 r8> workflow high(text: File) -> File {
   >   sorted = program("sort", [text])
   >   system("rm sorted.txt")
   > }
-Step `result` must call a typed function or a program, not `system()`, which gives a line to the system shell; write `program("rm", [sorted], result = output_file("..."))` in its place. Give the name of the file that the program writes in place of `...`, and write `stdout` in place of `result` where the program prints its output. Add to the parameters of the workflow `sorted: File` for `sorted.txt`; a word that names no file is a text, as `"sorted.txt"`. Where a program also needs a file beside `sorted.txt`, such as an index `sorted.txt.bai`, state it in the type, as in `sorted: File(secondary_files = [".bai"])`. [declaration_failed]
+Step `result` must call a typed function or a program, not `system()`, which gives a line to the system shell; write `program("rm", [sorted], result = output_file("..."))` in its place. Give the name of the file that the program writes in place of `...`, and write `stdout` in place of `result` where the program prints its output. Add to the parameters of the workflow `sorted: File` for `sorted.txt`; a word that names no file is a string, as `"sorted.txt"`. Where a program also needs a file beside `sorted.txt`, such as an index `sorted.txt.bai`, state it in the type, as in `sorted: File(secondary_files = [".bai"])`. [declaration_failed]
     3 |   system("rm sorted.txt")
       |   ^^^^^^
 r8> workflow high(text: File) -> File {
@@ -136,11 +136,11 @@ high: workflow, 6 steps
 r8> high
 <r8 workflow global::high>
 high(text)
-  text  file
-  -> file, from step result
+  text  File
+  -> File, from step result
 6 steps:
   labs = read_table(text)
-    file = text  file, checked when it runs
+    file = text  File, checked when it runs
     -> table
   adults = filter(labs, age >= 18)
     x = labs          table
@@ -159,11 +159,19 @@ high(text)
   sites = summarize(kept, {mean_crp: mean(crp)}, by = site)
     x = kept                            table
     aggregates = {mean_crp: mean(crp)}
-    by = site                           array of strings, distinct
+    by = site                           Array<string>(unique = true)
     -> table
   result = program("sort", [text], stdout = output_file("sorted.txt"))
-    text  file
-    -> txt file
+    text  File
+    -> File(format = "txt")
+r8> workflow means(text: File, is_complete: logical) -> table {
+  >   labs = read_table(text)
+  >   summarize(labs, {mean_crp: mean(crp, skip_missing = is_complete)}, by = site)
+  > }
+`skip_missing` of `mean()` in a step of a workflow must be `true` or `false`, not the name `is_complete`. [rule_na_rm]
+    3 |   summarize(labs, {mean_crp: mean(crp, skip_missing = is_complete)}, by = site)
+      |                                                       ^^^^^^^^^^^
+  Suggestion: write two steps, one with `skip_missing = true` and one without it, and choose between their results with `if`
 r8> workflow high(text: File) -> File {
   >   program("sort", [txt], stdout = output_file("sorted.txt"))
   > }
@@ -202,7 +210,7 @@ r8> tally(cutoff = 0.5)
 `text` is not given, and `tally()` takes no default for it. [call_argument_missing]
     tally(cutoff = 0.5)
     ^^^^^
-    Expected: file
+    Expected: File
     Received: none
 r8> align(File("labs.csv"))
 `reads` has an invalid value. [value_problems_argument]
@@ -218,14 +226,14 @@ plot: workflow, 1 step
 r8> plot
 <r8 workflow global::plot>
 plot(table, script = File("plot.R"))
-  table   file
-  script  file
-  -> file, from step result
+  table   File
+  script  File
+  -> File, from step result
 1 step:
   result = program("Rscript", [script, table], stdout = output_file("plot.txt"))
-    script  file
-    table   file
-    -> txt file
+    script  File
+    table   File
+    -> File(format = "txt")
 r8> plot(File("labs.csv"))
 There is no file `/data/study/plot.R`. [file_missing]
     plot(File("labs.csv"))
@@ -249,12 +257,12 @@ tally: workflow, 1 step
 r8> tally
 <r8 workflow global::tally>
 tally(text)
-  text  file
-  -> file, from step result
+  text  File
+  -> File, from step result
 1 step:
   result = program("sort", [text], stdout = output_file("sorted.txt"))
-    text  file
-    -> txt file
+    text  File
+    -> File(format = "txt")
 r8> workflow kept(text: File, is_kept: logical) -> File {
   >   sorted = program("sort", [text], stdout = output_file("sorted.txt"))
   >   if is_kept { sorted }

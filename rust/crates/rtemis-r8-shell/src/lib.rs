@@ -77,7 +77,9 @@ pub use complete::Completion;
 pub use files::read_file;
 pub use follow::{CallHelp, Followed};
 pub use habits::names_elsewhere;
-pub use help::{ArgumentBlock, ArgumentHelp, FunctionHelp, HelpPart, HelpText, code_parts};
+pub use help::{
+    ArgumentBlock, ArgumentHelp, FunctionHelp, HelpPart, HelpText, HelpTitle, code_parts,
+};
 pub use hidden::{HiddenFault, HiddenScript, restore};
 pub use highlight::{Highlight, highlight_code, highlight_tokens, page_colors, theme_color};
 pub use known::{FileColumns, FileRead, KnownFiles, files_beside};
@@ -87,7 +89,7 @@ pub use output::{
     ChangeAnswer, Output, Sink, Transcript, fault_text, message_text, restarted_text, stopped_text,
 };
 #[cfg(feature = "program")]
-pub use page::{chart_element, chart_page};
+pub use page::{chart_element, chart_page, escaped};
 #[cfg(feature = "program")]
 pub use programs::{NotStarted, ProgramCaller, ProgramOptions};
 pub use recipe::{RecipeArguments, SelectionForm};

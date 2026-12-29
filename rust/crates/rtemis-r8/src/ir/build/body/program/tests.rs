@@ -107,7 +107,7 @@ fn an_argument_is_one_value() {
         ]);
         fault(form, "/args/1/value/args/0/value")
     };
-    let must = "each argument of a program in step `x` must be one text, one number, one file, or one directory, not ";
+    let must = "each argument of a program in step `x` must be one string, one number, one file, or one directory, not ";
     let joined = format!(
         "{must}an expression that joins several values; give an option and its value as two arguments; where the program takes only the two joined, start it in a script that joins them"
     );
@@ -126,11 +126,11 @@ fn an_argument_is_one_value() {
     assert_eq!(
         with_item("", bam()),
         format!(
-            "{must}a call of `output_file()`; write the name of the file as a text here, such as \"sorted.bam\", and give `output_file()` as `result`"
+            "{must}a call of `output_file()`; write the name of the file as a string here, such as \"sorted.bam\", and give `output_file()` as `result`"
         )
     );
     let index = with("output_directory", Found::OutputDirectory, vec![]);
-    assert!(with_item("", index).contains("the directory as a text here, such as \"index\""));
+    assert!(with_item("", index).contains("the directory as a string here, such as \"index\""));
     assert_eq!(
         with_item("", list(vec![])),
         format!("{must}several together; write each one as an item of the list")
@@ -225,7 +225,7 @@ fn what_r8_reads_before_the_run_is_a_constant() {
     let tool = program(vec![("", name("file"), "file"), result()]);
     assert_eq!(
         of(tool, "/steps/0/value/commands/0/name"),
-        "`name` of `program()` in step `x` must be a constant text, not a value of the workflow"
+        "`name` of `program()` in step `x` must be a constant string, not a value of the workflow"
     );
     let named = output(vec![("", name("file"), "file")]);
     of(
@@ -319,7 +319,7 @@ fn a_program_gets_variables() {
     let plus = Form::Other(OtherForm::Operator("+".into()));
     assert_eq!(
         fault(of("env", list(vec![("A", plus, "a + b")])), value),
-        "the variable `A` of a program in step `x` must be one text or one number, not an expression that joins several values; write the text itself, or give a parameter that holds it"
+        "the variable `A` of a program in step `x` must be one string or one number, not an expression that joins several values; write the string itself, or give a parameter that holds it"
     );
     let text = one(
         &step(of("env", Form::Constant(4))),

@@ -308,6 +308,8 @@ pub enum BuildError {
         rule_function: String,
         /// What the `na.rm` gets wrong.
         mistake: NaRmMistake,
+        /// The bare name that the call gives as `na.rm`, whose value `val()` gives.
+        name: Option<String>,
     },
     /// A named argument that a function of rules does not take.
     RuleArgument {
@@ -567,7 +569,15 @@ impl Message for BuildError {
             ),
             BuildError::NaRm {
                 rule_function: f,
+                mistake: NaRmMistake::NotLogical,
+                name: Some(name),
+            } => format!(
+                "`na.rm` of `{f}()` must be TRUE or FALSE, not the name `{name}`; write `na.rm = val({name})` to use its value."
+            ),
+            BuildError::NaRm {
+                rule_function: f,
                 mistake,
+                ..
             } => match mistake {
                 NaRmMistake::NotLogical => format!(
                     "`na.rm` of `{f}()` must be TRUE or FALSE: {f}(x, na.rm = TRUE) leaves out the missing cells."
@@ -1435,26 +1445,27 @@ fn elementwise_condition_missing(op: super::Operator, operand: &Logic) -> BuildE
 }
 
 /// Whether R's call of `rule_function`, the function `op` of the dialect, leaves
-/// out the missing cells by its argument `na.rm`, whose constant is `value`
-/// (`None` where it is no constant), where `repeated` states that the call
-/// gives `na.rm` before; otherwise the refusal of its mistake (`rule_na_rm`).
+/// out the missing cells by its argument `na.rm`, whose constant is `value`; where it is
+/// no constant, `value` holds the bare name in its place, or an empty text. `repeated`
+/// states that the call gives `na.rm` before. A mistake is refused (`rule_na_rm`).
 pub fn na_rm_argument(
     rule_function: &str,
     op: super::Operator,
     repeated: bool,
-    value: Option<&Logic>,
+    value: Result<&Logic, &str>,
 ) -> Built<bool> {
     let mistake = if !crate::rules::spelling::is_na_rm_allowed(op) {
         NaRmMistake::NotAllowed
     } else if repeated {
         NaRmMistake::Repeated
-    } else if let Some(Logic::Bool(b)) = value {
+    } else if let Ok(Logic::Bool(b)) = value {
         return Ok(*b);
     } else {
         NaRmMistake::NotLogical
     };
     Err(BuildError::NaRm {
         rule_function: rule_function.to_string(),
+        name: (value.err()).filter(|n| !n.is_empty()).map(str::to_string),
         mistake,
     })
 }
@@ -1542,6 +1553,7 @@ pub fn unknown_function(
         BuildError::NaRm {
             rule_function: name,
             mistake: NaRmMistake::AsFunction,
+            name: None,
         }
     } else {
         // A function of another language is nearest to the one that does its task.
@@ -1841,6 +1853,7 @@ mod tests {
             BuildError::NaRm {
                 rule_function: text(),
                 mistake: NaRmMistake::NotLogical,
+                name: None,
             },
             BuildError::RuleArgument {
                 rule_function: text(),
@@ -1932,6 +1945,7 @@ mod tests {
         let e = |f: &str, mistake| BuildError::NaRm {
             rule_function: f.into(),
             mistake,
+            name: None,
         };
         for m in NaRmMistake::ALL {
             assert_eq!(e("sum", m).code(), "rule_na_rm");
@@ -1940,6 +1954,14 @@ mod tests {
         assert_eq!(
             e("sum", NaRmMistake::NotLogical).to_string(),
             "`na.rm` of `sum()` must be TRUE or FALSE: sum(x, na.rm = TRUE) leaves out the missing cells."
+        );
+        assert_eq!(
+            na_rm_argument("sum", super::super::Operator::Sum, false, Err("flag")),
+            Err(BuildError::NaRm {
+                rule_function: "sum".into(),
+                mistake: NaRmMistake::NotLogical,
+                name: Some("flag".into()),
+            })
         );
         assert_eq!(
             e("sum", NaRmMistake::Repeated).to_string(),

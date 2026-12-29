@@ -60,8 +60,8 @@ pub fn chart_page(chart: &Chart) -> String {
     )
 }
 
-/// `text` within an element or an attribute in double quotes.
-fn escaped(text: &str) -> String {
+/// `text` within an element or an attribute in double quotes of HTML.
+pub fn escaped(text: &str) -> String {
     let text = text.replace('&', "&amp;").replace('<', "&lt;");
     text.replace('>', "&gt;").replace('"', "&quot;")
 }

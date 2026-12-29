@@ -16,26 +16,26 @@ integer
 r8> type_of(2.5)
 double
 r8> type_of("a")
-character
+string
 r8> type_of(true)
 logical
 r8> type_of(missing)
 missing
 r8> type_of([1, 2, 3])
-list of integer
+Array<integer>
 r8> type_of(["a", "b"])
-list of character
+Array<string>
 r8> type_of([1, 2.5])
-list of double
+Array<double>
 r8> type_of([1, "a"])
 The items of `[1, "a"]` must have one type, not a number and a string. [rule_type]
     type_of([1, "a"])
                 ^^^
 r8> type_of([])
-empty list
+empty array
 r8> type_of([1, missing])
-list of integer
-r8> type_of(rule { age >= 18 })
+Array<integer>
+r8> type_of(rule(age >= 18))
 rule
 r8> t = type_of(labs)
 t: table
@@ -61,11 +61,11 @@ Each item of a list must be one constant, such as a number or a string. [stateme
     [t]
      ^
 r8> type_of([missing])
-list of missing
+array of missing values
 r8> sizes = [1, 2]
 sizes: 2 values
 r8> type_of(sizes)
-list of integer
+Array<integer>
 r8> x = class(labs)
 The shell has no function `class`. [function_unknown]
     x = class(labs)
@@ -79,10 +79,38 @@ r8> type_of()
     Received: none
   Suggestion: write it as in `type_of(labs)`
 r8> type_of
-`type_of` must name a value that the session holds. [session_value_unknown]
-    type_of
-    ^^^^^^^
+type_of  gives the type of a value in one line
+`:help type_of` shows its arguments and examples
+r8> mean
+mean  gives the mean of the numbers
+`:help mean` shows its arguments and examples
+r8> double
+double  holds a number with decimal places
+`:help double` shows its limits and examples
+r8> x = double
+`double` must name a value that the session holds. [session_value_unknown]
+    x = double
+        ^^^^^^
   Suggestion: give the name a value on a line before this one
+r8> f = mean
+`mean` must have parentheses after it, since it is a function. [session_value_unknown]
+    f = mean
+        ^^^^
+  Suggestion: write it as in `labs |> summarize({mean_crp: mean(crp, skip_missing = true)}, by = site)`
+r8> [mean]
+`mean` must have parentheses after it, since it is a function. [session_value_unknown]
+    [mean]
+     ^^^^
+  Suggestion: write it as in `labs |> summarize({mean_crp: mean(crp, skip_missing = true)}, by = site)`
+r8> mean |> filter(crp > 10)
+`mean` must have parentheses after it, since it is a function. [session_value_unknown]
+    mean |> filter(crp > 10)
+    ^^^^
+  Suggestion: write it as in `labs |> summarize({mean_crp: mean(crp, skip_missing = true)}, by = site)`
+r8> count = 3
+count: 3
+r8> count
+3
 r8> labs |> type_of
 `type_of` must have parentheses after it, as every function after `|>`. [pipe_without_call]
     labs |> type_of
@@ -125,22 +153,22 @@ The shell has no function `dtypes`. [function_unknown]
   Suggestion: write it as in `inspect(labs, head = 0)`
 r8> inspect(labs)
 <raven table> 8 rows × 5 columns
-  id     character  "p01" "p02" "p03" "p04" "p05" "p06" "p07" "p08"
-  site   character  "north" "south" "north" "east" "south" "north" "east" ...
-  visit  date       2026-01-12 2026-01-13 2026-01-13 2026-01-15 2026-01-16 ...
-  crp    double     4.2 18.5 missing 27.1 9.8 33.4 6 12.7
-  age    integer    41 63 58 70 missing 66 35 52
+  id     string   "p01" "p02" "p03" "p04" "p05" "p06" "p07" "p08"
+  site   string   "north" "south" "north" "east" "south" "north" "east" "south"
+  visit  date     2026-01-12 2026-01-13 2026-01-13 2026-01-15 2026-01-16 ...
+  crp    double   4.2 18.5 missing 27.1 9.8 33.4 6 12.7
+  age    integer  41 63 58 70 missing 66 35 52
 r8> labs |> inspect(head = 3)
 <raven table> 8 rows × 5 columns
-  id     character  "p01" "p02" "p03" ...
-  site   character  "north" "south" "north" ...
-  visit  date       2026-01-12 2026-01-13 2026-01-13 ...
-  crp    double     4.2 18.5 missing ...
-  age    integer    41 63 58 ...
+  id     string   "p01" "p02" "p03" ...
+  site   string   "north" "south" "north" ...
+  visit  date     2026-01-12 2026-01-13 2026-01-13 ...
+  crp    double   4.2 18.5 missing ...
+  age    integer  41 63 58 ...
 r8> inspect(labs, head = 0)
 <raven table> 8 rows × 5 columns
-  id     character
-  site   character
+  id     string
+  site   string
   visit  date
   crp    double
   age    integer
@@ -149,14 +177,14 @@ The items of `[1, "a"]` must have one type, not a number and a string. [rule_typ
     inspect([1, "a"])
                 ^^^
 r8> inspect([1, 2, 3], head = 2)
-list of integer (3 values)  1 2 ...
+Array<integer> (3 values)  1 2 ...
 r8> inspect(2.5)
 double  2.5
 r8> inspect(missing)
 missing
 r8> inspect([])
-empty list
-r8> inspect(rule { age >= 18 })
+empty array
+r8> inspect(rule(age >= 18))
 rule  age >= 18
 r8> inspect(labs, 3)
 The argument `3` follows `x`, the last parameter of `inspect()` that takes an argument by position. [call_arguments_unmatched]
@@ -190,15 +218,15 @@ doses: 3 values
 r8> doses
 [1, 2, 4]
 r8> type_of(doses)
-list of integer
+Array<integer>
 r8> inspect(doses, head = 2)
-list of integer (3 values)  1 2 ...
+Array<integer> (3 values)  1 2 ...
 r8> shares = [1, 2, 0.5, missing]
 shares: 4 values
 r8> shares
 [1.0, 2.0, 0.5, missing]
 r8> type_of(shares)
-list of double
+Array<double>
 r8> later = missing + 1
 later: missing
 r8> later
@@ -208,13 +236,13 @@ double
 r8> inspect(later)
 double  missing
 r8> type_of([later, 2.5])
-list of double
+Array<double>
 r8> type_of([later, missing])
-list of double
+Array<double>
 r8> name = to_uppercase(missing)
 name: missing
 r8> type_of(name)
-character
+string
 r8> [1, name]
 The items of `[1, missing]` must have one type, not a number and a string. [rule_type]
     [1, name]
@@ -237,12 +265,12 @@ r8> labs |> filter(crp in @doses) |> select(id)
   Suggestion: keep it with the condition `crp in @doses || is_missing(crp in @doses)`;
               leave it out without this message with the condition `crp in @doses && !is_missing(crp in @doses)`
 <raven table> 0 rows × 1 column
-┌───────────┐
-│ id        │
-│ character │
-└───────────┘
+┌────────┐
+│ id     │
+│ string │
+└────────┘
 r8> doses |> type_of()
-list of integer
+Array<integer>
 r8> doses[1]
 `doses[1]` was not read, since r8 does not take one value out of a list by its position yet. [token_unexpected]
     doses[1]

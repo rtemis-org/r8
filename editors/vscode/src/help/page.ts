@@ -57,3 +57,9 @@ ${help}
 /** The page before a function is asked for. */
 export const EMPTY =
   "<p class=\"empty\">The help of a function shows here, by <code>?filter</code> in r8's terminal or <strong>r8: Open Help</strong> in a script.</p>";
+
+/** The function whose title is `line`, as r8's prompt prints it for the function's name alone:
+ * the name, two spaces, and what the function does. */
+export function titled(line: string, functions: { name: string; about: string }[]): string | undefined {
+  return functions.find(({ name, about }) => line.trimEnd() === `${name}  ${about}`)?.name;
+}

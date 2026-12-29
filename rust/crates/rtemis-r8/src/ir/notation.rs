@@ -8,6 +8,7 @@
 //! writes as code or as a link.
 
 use super::decl::ColumnDef;
+use super::type_text::print;
 use super::types::{CharacterType, DoubleType, FieldType, IntegerType};
 use crate::metadata::{ColumnKind, is_default};
 use crate::problem::{LISTED, Syntax, column_levels, hides_content, number_text};
@@ -24,6 +25,12 @@ pub fn notation(t: &FieldType, s: &dyn Syntax) -> String {
 /// place where `withheld`. The type of an element or of a table's column is
 /// written whole.
 fn written(t: &FieldType, withheld: bool, s: &dyn Syntax) -> String {
+    if s.has_type_text()
+        && !matches!(t, FieldType::Named { .. })
+        && let Some(text) = type_text(t, withheld)
+    {
+        return text;
+    }
     let (present, missing) = t.split_missing();
     if missing {
         return atom(&present, Some(s.missing_value()), withheld);
@@ -128,10 +135,45 @@ pub fn list_notation(kinds: &[String]) -> String {
     format!("list of {}", crate::problem::series(kinds, "and"))
 }
 
+/// The text of `t` in r8, with the number of the levels of a factor, `categorical of 2
+/// levels`, where they are `withheld`, and with that of more levels or values than
+/// [`LISTED`]; `None` for a type that has no text.
+fn type_text(t: &FieldType, withheld: bool) -> Option<String> {
+    let mut open = t.clone();
+    let inner = match &mut open {
+        FieldType::Option { inner } => &mut **inner,
+        t => t,
+    };
+    let is_long = |n: usize| n > LISTED;
+    let (n, one, many) = match inner {
+        FieldType::Factor {
+            levels,
+            ordered,
+            missing,
+        } if withheld || is_long(levels.len()) => {
+            let (n, ordered, missing) = (levels.len(), *ordered, *missing);
+            *inner = FieldType::FactorOpen { ordered, missing };
+            (n, "level", "levels")
+        }
+        FieldType::Character(c) if c.values.as_ref().is_some_and(|v| is_long(v.len())) => {
+            (c.values.take()?.len(), "value", "values")
+        }
+        FieldType::Integer(i) if i.values.as_ref().is_some_and(|v| is_long(v.len())) => {
+            (i.values.take()?.len(), "value", "values")
+        }
+        FieldType::Double(d) if d.values.as_ref().is_some_and(|v| is_long(v.len())) => {
+            (d.values.take()?.len(), "value", "values")
+        }
+        _ => return print(t),
+    };
+    let count = crate::message::pluralize(n as u64, one, many);
+    Some(format!("{} of {count}", print(&open)?))
+}
+
 /// The notation of `t` as the element of a vector, a matrix, an array, or a
 /// map, in parentheses where it admits a missing value.
 fn item(t: &FieldType, s: &dyn Syntax) -> String {
-    if t.admits_missing() {
+    if t.admits_missing() && !s.has_type_text() {
         format!("({})", notation(t, s))
     } else {
         notation(t, s)

@@ -124,7 +124,6 @@ fn each_workflow_that_a_statement_calls_is_found_once() {
     for value in [
         "1 + one(x)",
         "[1] |> map(|v| one(v))",
-        "rule { one(x) }",
         "if true { one(x) } else { two(x) }",
     ] {
         let text = [&both, value].concat();

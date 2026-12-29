@@ -264,7 +264,7 @@ impl Value {
             return a.is_same(b);
         }
         match (&self.kind, &other.kind) {
-            (K::Expression(a), K::Expression(b)) | (K::Rule(a), K::Rule(b)) => a.is_same(b),
+            (K::Expression(a), K::Expression(b)) => a.is_same(b),
             (K::Call(a), K::Call(b)) => a.is_same(b),
             (K::List(a), K::List(b)) => are_same(a, b, Value::is_same),
             (K::Record(a), K::Record(b)) => are_same(a, b, |a, b| {
@@ -281,7 +281,6 @@ impl Value {
             ) => a.is_same(b) && are_same(f, g, Call::is_same),
             (
                 K::Expression(_)
-                | K::Rule(_)
                 | K::Call(_)
                 | K::List(_)
                 | K::Record(_)
@@ -309,8 +308,6 @@ pub enum ValueKind {
     List(Box<[Value]>),
     /// `{name: value, name: value}`, its entries in the text's order.
     Record(Box<[Entry]>),
-    /// `rule { expression }`, a rule without a name.
-    Rule(ParsedExpr),
     /// `nothing`, the value of an argument or a field left out.
     Nothing,
     /// `value |> call |> call`: each call takes the value before it as its

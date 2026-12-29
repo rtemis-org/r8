@@ -694,7 +694,7 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
         let source = if form.kind == ColumnKind::Character {
             let s = self.r.str()?;
             if s.contains('\0') {
-                return Err(self.bad("holds a text with the character NUL"));
+                return Err(self.bad("holds a string with the character NUL"));
             }
             Source::Text(s)
         } else {

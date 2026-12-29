@@ -816,6 +816,8 @@ pub static ENTRIES: &[Entry] = &[
     record("rule_items_missing", MISSING_VALUES, Severity::Info),
     record("rule_rows_missing", MISSING_VALUES, Severity::Info),
     record("rule_rows_missing_repeated", MISSING_VALUES, Severity::Info),
+    record("rule_reads_no_column", Cost, Severity::Info),
+    record("rule_reads_no_column_repeated", Cost, Severity::Info),
     record("descriptor_large", Cost, Severity::Info),
     record("descriptor_large_repeated", Cost, Severity::Info),
     record("descriptor_kept", Cost, Severity::Info),
@@ -1014,7 +1016,6 @@ pub static LANG_ENTRIES: &[Entry] = &[
     record("parameter_repeated", Syntax, Severity::Error),
     record("pipe_without_call", Syntax, Severity::Error),
     record("pipeline_misplaced", Syntax, Severity::Error),
-    record("rule_bound", Syntax, Severity::Error),
     record("token_unexpected", Syntax, Severity::Error),
     record("workflow_nested", Syntax, Severity::Error),
 ];

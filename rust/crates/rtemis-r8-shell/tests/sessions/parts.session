@@ -10,27 +10,27 @@ r8> old = read_table("labs.csv", filter = age > 60)
 old: 3 rows × 5 columns
 r8> old
 <raven table> 3 rows × 5 columns
-┌───┬───────────┬───────────┬────────────┬────────┬─────────┐
-│   │ id        │ site      │ visit      │    crp │     age │
-│   │ character │ character │ date       │ double │ integer │
-├───┼───────────┼───────────┼────────────┼────────┼─────────┤
-│ 1 │ p02       │ south     │ 2026-01-13 │   18.5 │      63 │
-│ 2 │ p04       │ east      │ 2026-01-15 │   27.1 │      70 │
-│ 3 │ p06       │ north     │ 2026-01-19 │   33.4 │      66 │
-└───┴───────────┴───────────┴────────────┴────────┴─────────┘
+┌───┬────────┬────────┬────────────┬────────┬─────────┐
+│   │ id     │ site   │ visit      │    crp │     age │
+│   │ string │ string │ date       │ double │ integer │
+├───┼────────┼────────┼────────────┼────────┼─────────┤
+│ 1 │ p02    │ south  │ 2026-01-13 │   18.5 │      63 │
+│ 2 │ p04    │ east   │ 2026-01-15 │   27.1 │      70 │
+│ 3 │ p06    │ north  │ 2026-01-19 │   33.4 │      66 │
+└───┴────────┴────────┴────────────┴────────┴─────────┘
 r8> read_table("labs.csv", columns = [id, site], filter = age > 60 && !is_missing(age))
 `labs.csv`: `filter` kept 3 of 8 rows.
   Cells of the rows left out were not checked, apart from those that the condition reads, so a wrong cell there gives no error.
   To check every cell, read the file without `filter`.
 <raven table> 3 rows × 2 columns
-┌───┬───────────┬───────────┐
-│   │ id        │ site      │
-│   │ character │ character │
-├───┼───────────┼───────────┤
-│ 1 │ p02       │ south     │
-│ 2 │ p04       │ east      │
-│ 3 │ p06       │ north     │
-└───┴───────────┴───────────┘
+┌───┬────────┬────────┐
+│   │ id     │ site   │
+│   │ string │ string │
+├───┼────────┼────────┤
+│ 1 │ p02    │ south  │
+│ 2 │ p04    │ east   │
+│ 3 │ p06    │ north  │
+└───┴────────┴────────┘
 r8> cutoff = 10
 cutoff: 10
 r8> high = read_table("labs.csv", filter = crp > @cutoff)
@@ -70,14 +70,14 @@ r8> above = read_table("labs.csv", filter = crp > mean(crp, skip_missing = true)
 above: 3 rows × 5 columns
 r8> above
 <raven table> 3 rows × 5 columns
-┌───┬───────────┬───────────┬────────────┬────────┬─────────┐
-│   │ id        │ site      │ visit      │    crp │     age │
-│   │ character │ character │ date       │ double │ integer │
-├───┼───────────┼───────────┼────────────┼────────┼─────────┤
-│ 1 │ p02       │ south     │ 2026-01-13 │   18.5 │      63 │
-│ 2 │ p04       │ east      │ 2026-01-15 │   27.1 │      70 │
-│ 3 │ p06       │ north     │ 2026-01-19 │   33.4 │      66 │
-└───┴───────────┴───────────┴────────────┴────────┴─────────┘
+┌───┬────────┬────────┬────────────┬────────┬─────────┐
+│   │ id     │ site   │ visit      │    crp │     age │
+│   │ string │ string │ date       │ double │ integer │
+├───┼────────┼────────┼────────────┼────────┼─────────┤
+│ 1 │ p02    │ south  │ 2026-01-13 │   18.5 │      63 │
+│ 2 │ p04    │ east   │ 2026-01-15 │   27.1 │      70 │
+│ 3 │ p06    │ north  │ 2026-01-19 │   33.4 │      66 │
+└───┴────────┴────────┴────────────┴────────┴─────────┘
 r8> read_table("labs.csv") |> write_table("by_visit.parquet", descriptor = true)
 Wrote 8 rows × 5 columns to by_visit.parquet (parquet, 1.52 KiB), with its descriptor stored in the file.
 "by_visit.parquet"
@@ -99,10 +99,10 @@ Read by_visit.parquet with the column types stored in the file: 0 rows × 5 colu
 empty: 0 rows × 5 columns
 r8> empty
 <raven table> 0 rows × 5 columns
-┌───────────┬───────────┬───────┬────────┬─────────┐
-│ id        │ site      │ visit │    crp │     age │
-│ character │ character │ date  │ double │ integer │
-└───────────┴───────────┴───────┴────────┴─────────┘
+┌────────┬────────┬───────┬────────┬─────────┐
+│ id     │ site   │ visit │    crp │     age │
+│ string │ string │ date  │ double │ integer │
+└────────┴────────┴───────┴────────┴─────────┘
 r8> every = read_table("by_visit.parquet", filter = !is_missing(id))
 Read by_visit.parquet with the column types stored in the file: 8 rows × 5 columns.
 every: 8 rows × 5 columns

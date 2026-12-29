@@ -615,12 +615,23 @@ fn edited_in(directory: &std::path::Path) -> Screen {
 }
 
 impl Screen {
-    /// Presses `key`, and waits for `text` and the next line of r8.
+    /// Presses `key`, which ends the line, and waits for `text` and the next line of r8.
     fn enters(&mut self, key: &str, text: &str) {
         self.press(key);
         self.wait_for(text);
+        // Ctrl-C draws the line that it ends once more. The next line begins where the
+        // editor asks the terminal to mark a paste. A drawing that no call reads would stand
+        // for that of the next key, and the keys after it could reach r8 in one read.
+        self.wait_for("\u{1b}[?2004h");
         self.wait_for("r8> ");
         self.wait_for("\u{1b}[?25h");
+    }
+
+    /// Presses the keys of `text` at once, which take no closing half, and waits until the
+    /// line shows them all: the terminal can give them to r8 in several reads.
+    fn type_at_once(&mut self, text: &str) {
+        self.press(text);
+        while !plain(&self.wait_for("\u{1b}[?25h")).ends_with(text) {}
     }
 }
 
@@ -702,8 +713,7 @@ fn a_new_line_is_indented() {
     );
     screen.enters("\r", "a: 2 values");
     // Without its closing half, which keys in one read leave out.
-    screen.press("b = [1,");
-    screen.wait_for("\u{1b}[?25h");
+    screen.type_at_once("b = [1,");
     assert_eq!(screen.type_text("\r2"), "r8> b = [1,\n  >   2");
     assert_eq!(screen.type_text("\r]"), "r8> b = [1,\n  >   2\n  > ]");
     screen.enters("\r", "b: 2 values");
@@ -856,23 +866,15 @@ fn a_function_of_the_menu_closes_as_the_one_completion_does() {
     ];
     let mut wrong = Vec::new();
     for (keys, line) in cases {
-        let mut shown = String::new();
-        // On a machine under load two keys can come in one read, as a paste does, where a
-        // bracket takes no closing half. A second time alone, a fault shows again.
-        for _ in 0..2 {
-            let mut drawn = String::new();
-            for part in &keys {
-                drawn = match part.len() > 1 {
-                    true => screen.type_text(part),
-                    false => screen.type_keys(&[part]),
-                };
-            }
-            shown = drawn.lines().next().unwrap_or_default().to_string();
-            screen.enters("\u{3}", "");
-            if shown == format!("r8> {line}") {
-                break;
-            }
+        let mut drawn = String::new();
+        for part in &keys {
+            drawn = match part.len() > 1 {
+                true => screen.type_text(part),
+                false => screen.type_keys(&[part]),
+            };
         }
+        let shown = drawn.lines().next().unwrap_or_default().to_string();
+        screen.enters("\u{3}", "");
         if shown != format!("r8> {line}") {
             wrong.push((keys, shown, line));
         }
@@ -937,10 +939,7 @@ fn tab_leaves_one_closing_quote() {
             match is_closed {
                 true => _ = screen.type_text(start),
                 // Keys in one read take no closing half.
-                false => {
-                    screen.press(start);
-                    screen.wait_for("\u{1b}[?25h");
-                }
+                false => screen.type_at_once(start),
             }
             let drawn = screen.type_text(keys);
             let shown = drawn.lines().next().unwrap_or_default();
@@ -1050,6 +1049,11 @@ fn an_editor_is_told_and_its_secret_stays_in_r8() {
         ("r8/statement", &"interrupted".into())
     );
     assert_eq!(told["lines"], serde_json::json!([0, 0]));
+    // The editor opens the help from the line of a function's name, so no command follows it.
+    screen.wait_for("r8> ");
+    screen.press("filter\n");
+    screen.wait_for("filter  keeps the rows");
+    assert!(!screen.wait_for("r8> ").contains(":help filter"));
     screen.press(":quit\n");
     drop(screen);
     std::fs::remove_dir_all(&directory).expect("the directory");

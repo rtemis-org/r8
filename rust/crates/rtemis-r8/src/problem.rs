@@ -1143,6 +1143,11 @@ pub trait Syntax: std::fmt::Debug {
     fn unset_zone(&self) -> Option<&'static str> {
         None
     }
+    /// Whether the host writes a type as the text of r8 does, `string` and
+    /// `Array<date>`, which reads back ([`crate::ir::type_text::print`]).
+    fn has_type_text(&self) -> bool {
+        false
+    }
     /// The type of a vector of `items`, the notation of its elements' type.
     fn vector_of(&self, items: &str) -> String {
         format!("vector of {items}")
@@ -1268,6 +1273,7 @@ impl Syntax for ValuesHidden<'_> {
             form: crate::rules::spelling::Form
         ) -> Option<&'static str>;
         notation() -> Notation;
+        has_type_text() -> bool;
         host() -> &'static str;
         function_example() -> Option<&'static str>;
         action(a: &action::HostAction) -> Option<String>;
@@ -2049,12 +2055,17 @@ mod tests {
                 Shown::ColumnType(Box::new((ty, sensitive)))
             };
             let na = syntax.missing_value();
-            assert_eq!(
-                v.shown(&arm(false)),
-                format!("factor {{\"u\", \"v\"}} or {na}")
-            );
+            let stated = match syntax.has_type_text() {
+                true => "categorical(levels = [\"u\", \"v\"], allow_missing = true)".to_string(),
+                false => format!("factor {{\"u\", \"v\"}} or {na}"),
+            };
+            assert_eq!(v.shown(&arm(false)), stated);
             for text in [v.shown(&arm(true)), h.shown(&arm(false))] {
-                assert_eq!(text, format!("factor of 2 levels or {na}"));
+                let withheld = match syntax.has_type_text() {
+                    true => "categorical(allow_missing = true) of 2 levels".to_string(),
+                    false => format!("factor of 2 levels or {na}"),
+                };
+                assert_eq!(text, withheld);
             }
             assert!(!h.hides(&arm(false)));
             assert_eq!(h.path(&at), syntax.path(&at));

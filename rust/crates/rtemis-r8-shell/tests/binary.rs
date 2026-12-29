@@ -67,7 +67,7 @@ fn a_file_is_found_from_the_home_directory() {
     assert_eq!(
         (text(&out.stdout), text(&out.stderr)),
         (
-            "file s1.txt (4 B)\ndirectory runs (1 file, 4 B)\nfile s2.txt (5 B)\n",
+            "File s1.txt (4 B)\nDirectory runs (1 file, 4 B)\nFile s2.txt (5 B)\n",
             ""
         )
     );

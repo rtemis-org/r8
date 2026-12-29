@@ -223,7 +223,7 @@ impl Session {
     fn reads(&self, v: &Written) -> bool {
         let expression = |e| from_parsed(e, ExprPlace::Calculation, self).is_ok();
         match v.kind() {
-            ValueKind::Expression(e) | ValueKind::Rule(e) => expression(e),
+            ValueKind::Expression(e) => expression(e),
             ValueKind::List(items) => items.iter().all(|v| self.reads(v) && self.is_held(v)),
             ValueKind::Record(entries) => entries.iter().all(|e| self.reads(e.value())),
             ValueKind::Call(c) => self.fits(c, false),

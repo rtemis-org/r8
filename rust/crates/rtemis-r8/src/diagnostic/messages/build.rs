@@ -132,6 +132,7 @@ fn read(key: &str, src: &dyn FactSource) -> Result<BuildError, FactError> {
             rule_function: text("rule_function")?,
             mistake: NaRmMistake::from_name(&text("mistake")?)
                 .ok_or_else(|| FactError::new(key, "mistake", super::FactProblem::Unknown))?,
+            name: Option::<String>::read(src, "name")?,
         },
         "unknown_rule_argument" => BuildError::RuleArgument {
             rule_function: text("rule_function")?,

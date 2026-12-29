@@ -25,7 +25,7 @@ r8> (x - mean(x)) / 2
 r8> doubled = x * 2
 doubled: 3 values
 r8> type_of(doubled)
-list of integer
+Array<integer>
 r8> x == [1, 2, 4]
 true
 r8> x > 1
@@ -102,7 +102,7 @@ r8> x / 0
     x / 0
     ^^^^^
 r8> [2147483647, 1] + 1
-`[2147483647, 1] + 1` must have a value, not an integer outside the range from -2,147,483,647 to 2,147,483,647. [expression_no_value]
+`[2147483647, 1] + 1` gave 2,147,483,648, which is too large for an integer. The largest is 2,147,483,647. [expression_no_value]
     [2147483647, 1] + 1
     ^^^^^^^^^^^^^^^^^^^
   Suggestion: write a number with a point, such as `2.0`, to calculate in doubles
@@ -132,32 +132,32 @@ r8> labs = read_table("labs.csv")
 labs: 8 rows × 5 columns
 r8> labs |> set({d: crp - mean(@x)}) |> select([id, d])
 <raven table> 8 rows × 2 columns
-┌───┬───────────┬───────────┐
-│   │ id        │         d │
-│   │ character │    double │
-│   │           │ 1 missing │
-├───┼───────────┼───────────┤
-│ 1 │ p01       │     1.867 │
-│ 2 │ p02       │    16.167 │
-│ 3 │ p03       │   missing │
-│ 4 │ p04       │    24.767 │
-│ 5 │ p05       │     7.467 │
-│ 6 │ p06       │    31.067 │
-│ 7 │ p07       │     3.667 │
-│ 8 │ p08       │    10.367 │
-└───┴───────────┴───────────┘
+┌───┬────────┬───────────┐
+│   │ id     │         d │
+│   │ string │    double │
+│   │        │ 1 missing │
+├───┼────────┼───────────┤
+│ 1 │ p01    │     1.867 │
+│ 2 │ p02    │    16.167 │
+│ 3 │ p03    │   missing │
+│ 4 │ p04    │    24.767 │
+│ 5 │ p05    │     7.467 │
+│ 6 │ p06    │    31.067 │
+│ 7 │ p07    │     3.667 │
+│ 8 │ p08    │    10.367 │
+└───┴────────┴───────────┘
 r8> labs |> filter(crp > max(@x) * 5) |> select([id, crp])
 1 of 8 rows was left out because `crp` is missing in it.
   Suggestion: keep it with the condition `crp > max(@x) * 5 || is_missing(crp)`;
               leave it out without this message with the condition `crp > max(@x) * 5 && !is_missing(crp)`
 <raven table> 2 rows × 2 columns
-┌───┬───────────┬────────┐
-│   │ id        │    crp │
-│   │ character │ double │
-├───┼───────────┼────────┤
-│ 1 │ p04       │   27.1 │
-│ 2 │ p06       │   33.4 │
-└───┴───────────┴────────┘
+┌───┬────────┬────────┐
+│   │ id     │    crp │
+│   │ string │ double │
+├───┼────────┼────────┤
+│ 1 │ p04    │   27.1 │
+│ 2 │ p06    │   33.4 │
+└───┴────────┴────────┘
 r8> labs |> summarize({share: mean(crp, skip_missing = true) / sum(@x)})
 <raven table> 1 row × 1 column
 ┌───┬────────┐

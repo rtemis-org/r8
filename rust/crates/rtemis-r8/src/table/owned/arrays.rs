@@ -15,16 +15,18 @@ use super::results::missing;
 use super::view::NamedViews;
 use super::{Assignment, Error, OwnedColumn, OwnedView, Settings, Table, Values};
 use crate::access::{Access, count_where, is_na_real};
+use crate::ir::build::is_constant;
 use crate::ir::closure::ELEMENT;
 use crate::ir::{CLOSURE_BODY, Double, FieldDef, FieldPath, FieldType, Logic, Operator};
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::Name;
-use crate::problem::pointer_token;
+use crate::problem::{Syntax, pointer_token};
 use crate::rules::calc::NotComputed;
 use crate::rules::fault::{Part, expr, phrase};
 use crate::rules::shapes::{
     ArrayShape, Reading, of_single_values, operand_path, reading, shape_of,
 };
+use crate::rules::text::shown_in;
 use crate::rules::{
     ComputedError, EvalError, Fault, ItemsMissing, RowError, RuleError, Scalar, Shape,
     evaluate_over_arrays, mixed_items, text,
@@ -106,6 +108,79 @@ impl ArrayValue {
         ArrayValue::calculated(e, names, false, settings)
     }
 
+    /// `(expression, names, error) -> sentence`: the sentence of the operation of `e` that
+    /// has no value, with the values that it takes: "`a * 2` gave 4,000,000,000, which is
+    /// too large for an integer. The largest is 2,147,483,647." `error` is that of
+    /// [`ArrayValue::calculate()`] over the same names, and `written` is the text of `e` as
+    /// its user wrote it. `None` where the operation is not certain, such as one inside an
+    /// `if`, and for an error whose cause says all.
+    pub fn without_value(
+        e: &Logic,
+        names: &[(&str, &ArrayValue)],
+        error: &RowError,
+        written: &str,
+        settings: &Settings,
+        s: &dyn Syntax,
+    ) -> Option<String> {
+        let Logic::Call { op, args } = e else {
+            return None;
+        };
+        if matches!(
+            op,
+            Operator::If
+                | Operator::And
+                | Operator::Or
+                | Operator::Coalesce
+                | Operator::Map
+                | Operator::Filter
+                | Operator::All
+                | Operator::Any
+        ) {
+            return None;
+        }
+        // The operation that fails is the innermost: each of its operands has a value.
+        let mut operands = Vec::new();
+        for x in &**args {
+            if is_constant(x) {
+                operands.push(Some(x.clone()));
+                continue;
+            }
+            match ArrayValue::calculate(x, names, settings) {
+                Ok((made, _)) => operands.push(made.constant_at(error.row)),
+                Err(why) => {
+                    let TableError::NotComputed { why, .. } = why.why() else {
+                        return None;
+                    };
+                    let NotComputed::Row { error: inner, .. } = &**why else {
+                        return None;
+                    };
+                    let is_same = inner.cause == error.cause;
+                    let written = shown_in(x, s);
+                    let sentence =
+                        || ArrayValue::without_value(x, names, inner, &written, settings, s);
+                    return is_same.then(sentence).flatten();
+                }
+            }
+        }
+        let operands: Vec<Logic> = operands.into_iter().collect::<Option<_>>()?;
+        error.cause.over(*op, &operands, written, s)
+    }
+
+    /// The constant of the item `i`, or of the one value; `None` for a value that no
+    /// constant writes, such as a date.
+    fn constant_at(&self, i: usize) -> Option<Logic> {
+        let i = match self {
+            ArrayValue::Single(_) => 0,
+            ArrayValue::Array(_) => i,
+        };
+        match self.cells() {
+            OwnedColumn::Integer(x) => x.get(i).map(|x| Logic::Integer(*x)),
+            OwnedColumn::Double(x) => Double::constant(*x.get(i)?).ok().map(Logic::Double),
+            OwnedColumn::Character(x) => x.get(i).map(|x| Logic::String(x.into())),
+            _ => None,
+        }
+    }
+
     /// [`ArrayValue::calculate()`], whose refusals show no value of `names` where
     /// `withholds`: an operand is then read by its name, and never written as a constant.
     pub(super) fn calculated(
@@ -140,9 +215,25 @@ impl ArrayValue {
             elements: Vec::new(),
             left_out: &left_out,
         };
-        let made = calculation.value(e, "")?;
+        let made = calculation.value(e, "").map_err(outside_a_table)?;
         Ok((made, left_out.into_inner()))
     }
+}
+
+/// The refusal `e` of a calculation, whose comparison with `missing` is missing for its
+/// values, and for no row of a table.
+fn outside_a_table(e: Error) -> Error {
+    let mut why = TableError::from(e);
+    if let TableError::NotComputed { why, .. } = &mut why
+        && let NotComputed::Rule { errors, .. } = &mut **why
+    {
+        for e in errors {
+            if let Fault::ComparesMissing { is_of_rows, .. } = &mut *e.fault {
+                *is_of_rows = false;
+            }
+        }
+    }
+    why.into()
 }
 
 /// The refusal `why` of the expression `e`.

@@ -44,7 +44,7 @@ use rtemis_r8_parser::{
     ParsedExpr, ParsedExprKind, ParsedType, is_expression_function, r8_spelling,
 };
 
-use crate::call::{FUNCTIONS, takes_doubles, to_doubles};
+use crate::call::{FUNCTIONS, condition_of_rule, takes_doubles, to_doubles};
 use crate::refusal::{self as refuse, Refusal};
 use crate::session::{SYNTAX, Session};
 use crate::value::literal;
@@ -617,10 +617,10 @@ impl<'a> Walk<'a, '_> {
     fn value(&self, v: &Value) -> Read<'a> {
         Ok(match v.kind() {
             ValueKind::Expression(e) => self.expression(e)?,
-            ValueKind::Rule(e) => {
-                Form::Constant(ConstantSpec::Rule(self.logic(e)?.map(tables::rule)))
-            }
-            ValueKind::Call(c) => self.call(c, None)?,
+            ValueKind::Call(c) => match condition_of_rule(v).and_then(Value::expression) {
+                Some(e) => Form::Constant(ConstantSpec::Rule(self.logic(e)?.map(tables::rule))),
+                None => self.call(c, None)?,
+            },
             ValueKind::List(items) => {
                 let items = items.iter().map(|v| self.given(None, v));
                 self.list(items.collect::<Result<_, _>>()?)
@@ -743,6 +743,7 @@ impl<'a> Walk<'a, '_> {
                 self.list(items.iter().map(item).collect::<Result<_, Refusal>>()?)
             }
             K::Closure { .. } | K::Element(_) => Form::Other(OtherForm::Function),
+            K::SkipMissing(operands) => self.expression(&operands[0])?,
             K::Call {
                 op: Operator::If,
                 args,

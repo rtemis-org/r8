@@ -3,10 +3,12 @@
 //! condition that keeps them and the one that leaves them out without it.
 
 use crate::diagnostic::{Diagnostic, Kind, MISSING_VALUES, Severity, Suggestion};
+use crate::ir::build::is_constant;
 use crate::ir::{Logic, Operator};
 use crate::message::{group_digits, in_backticks, pluralize};
-use crate::problem::{Syntax, listed_names, or_list};
+use crate::problem::{Notation, Syntax, listed_names, or_list};
 use crate::rules::text::{shown_in, text_with};
+use crate::rules::{ExprPlace, NoSession, parse};
 
 /// The rows where a condition is missing: their number, and each column that is
 /// missing in one of them, with the number of those rows. The columns are those
@@ -144,21 +146,95 @@ impl RowsMissing {
             op,
             args: args.into(),
         };
-        let is_missing = call(Operator::IsNa, &[self.tested().clone()]);
-        let present = call(Operator::Not, std::slice::from_ref(&is_missing));
-        let suggest = |what: &str, op, other: Logic| {
-            let with = call(op, &[self.condition.clone(), other]);
-            let with = in_backticks(&text(&with));
+        let is_missing = |x: &Logic| call(Operator::IsNa, std::slice::from_ref(x));
+        let present = |x: &Logic| call(Operator::Not, &[is_missing(x)]);
+        let or_missing = |x: &Logic, tested| call(Operator::Or, &[x.clone(), is_missing(tested)]);
+        let (keep, drop) = match self.parts(s) {
+            Some(parts) => {
+                let kept = parts.iter().map(|(x, tested)| match tested {
+                    Some(tested) => or_missing(x, tested),
+                    None => (*x).clone(),
+                });
+                let tests = parts.iter().filter_map(|(_, tested)| *tested).map(present);
+                let left = parts.iter().map(|(x, _)| (*x).clone()).chain(tests);
+                (every(kept), every(left))
+            }
+            None => {
+                let (whole, tested) = (&self.condition, self.tested());
+                let left = call(Operator::And, &[whole.clone(), present(tested)]);
+                (or_missing(whole, tested), left)
+            }
+        };
+        let suggest = |what: &str, with: &Logic| {
+            let with = in_backticks(&text(with));
             Suggestion::words(format!("{what} with the condition {with}"))
         };
         Diagnostic {
             function: Some(self.function.clone()),
             detail,
-            suggestions: vec![
-                suggest(&take, Operator::Or, is_missing),
-                suggest(&leave, Operator::And, present),
-            ],
+            suggestions: vec![suggest(&take, &keep), suggest(&leave, &drop)],
             ..Diagnostic::new(Self::CODE, MISSING_VALUES, Severity::Info, headline)
+        }
+    }
+
+    /// The parts of a condition `a && b`, each with the expression whose missing value
+    /// makes the part missing, or without one where the part has a value in every row left
+    /// out. `None` for another condition, and for one that names a value of its user, which
+    /// the condition holds as a constant.
+    ///
+    /// `a && b` is missing exactly where a part is missing and none is false, so
+    /// `(a || is_missing(a)) && (b || is_missing(b))` is true where `a && b` is true or
+    /// missing, and in no other row.
+    fn parts(&self, s: &dyn Syntax) -> Option<Vec<(&Logic, Option<&Logic>)>> {
+        fn flat<'a>(x: &'a Logic, out: &mut Vec<&'a Logic>) {
+            match x {
+                Logic::Call {
+                    op: Operator::And,
+                    args,
+                } => args.iter().for_each(|x| flat(x, out)),
+                _ => out.push(x),
+            }
+        }
+        let mut parts = Vec::new();
+        flat(&self.condition, &mut parts);
+        if parts.len() < 2 || self.names_a_value(s) || self.missing.columns.is_empty() {
+            return None;
+        }
+        let tested = |x| (!self.has_value(x)).then(|| column_of_constant(x).unwrap_or(x));
+        let parts: Vec<_> = parts.into_iter().map(|x| (x, tested(x))).collect();
+        parts.iter().any(|(_, t)| t.is_some()).then_some(parts)
+    }
+
+    /// Whether the condition's text names a value of its user, such as `@cutoff`: r8's text
+    /// reads back to the condition where it names none, and R gives the text of a
+    /// condition with a named value alone.
+    fn names_a_value(&self, s: &dyn Syntax) -> bool {
+        let reads_back = |text: &String| {
+            s.notation() == Notation::R8
+                && parse(text, ExprPlace::Filter, &NoSession).is_ok_and(|e| e == self.condition)
+        };
+        self.written.as_ref().is_some_and(|text| !reads_back(text))
+    }
+
+    /// Whether `x` has a value in every row left out: it compares constants and columns
+    /// of which none is missing there.
+    fn has_value(&self, x: &Logic) -> bool {
+        use Operator as O;
+        match x {
+            Logic::Path(path) => match path.names() {
+                [name] => !self.missing.columns.iter().any(|(c, _)| **c == **name),
+                _ => false,
+            },
+            Logic::Array(items) => items.iter().all(is_constant),
+            Logic::Call { op, args } => {
+                let compares = matches!(
+                    op,
+                    O::StrictEq | O::StrictNe | O::Lt | O::Le | O::Gt | O::Ge | O::In
+                );
+                (compares || matches!(op, O::And | O::Or | O::Not))
+                    && args.iter().all(|x| self.has_value(x))
+            }
+            x => is_constant(x),
         }
     }
 
@@ -177,19 +253,47 @@ impl RowsMissing {
             }
             _ => false,
         };
+        if let Some(column) = column_of_constant(&self.condition) {
+            return column;
+        }
         match &self.condition {
             Logic::Call {
                 op: StrictEq | StrictNe | Lt | Le | Gt | Ge,
                 args,
             } => match &**args {
-                [column @ Logic::Path(_), x] | [x, column @ Logic::Path(_)] if x.is_constant() => {
-                    column
-                }
                 [column, _] | [_, column] if explains(column) => column,
                 _ => &self.condition,
             },
             _ => &self.condition,
         }
+    }
+}
+
+/// `conditions -> condition`: `a && b && c`, each `&&` of two operands, as its text reads.
+fn every(conditions: impl Iterator<Item = Logic>) -> Logic {
+    let both = |a, b| Logic::Call {
+        op: Operator::And,
+        args: vec![a, b].into(),
+    };
+    conditions.reduce(both).unwrap_or(Logic::Bool(true))
+}
+
+/// The column of a comparison of a column with a constant, which is missing in the rows
+/// where the comparison is.
+fn column_of_constant(x: &Logic) -> Option<&Logic> {
+    use Operator::{Ge, Gt, Le, Lt, StrictEq, StrictNe};
+    let Logic::Call {
+        op: StrictEq | StrictNe | Lt | Le | Gt | Ge,
+        args,
+    } = x
+    else {
+        return None;
+    };
+    match &**args {
+        [column @ Logic::Path(_), x] | [x, column @ Logic::Path(_)] if x.is_constant() => {
+            Some(column)
+        }
+        _ => None,
     }
 }
 
@@ -300,7 +404,7 @@ mod tests {
     }
 
     #[test]
-    fn several_columns_are_counted_and_the_whole_condition_is_tested() {
+    fn several_columns_are_counted_and_each_part_is_tested_by_its_own() {
         let female = json!({"===": [{"val": ["sex"]}, "female"]});
         let both = json!({"and": [long(), female]});
         let m = message(
@@ -314,9 +418,21 @@ mod tests {
             "1,007 of 1,344 rows were left out because `bill_len` or `sex` is missing in them. [rule_rows_missing]\n  \
              `bill_len` is missing in 2 of them\n  \
              `sex` is missing in 1,007 of them\n  \
-             Suggestion: keep them with the condition `bill_len > 40 && sex == \"female\" || is.na(bill_len > 40 && sex == \"female\")`;\n              \
-             leave them out without this message with the condition `bill_len > 40 && sex == \"female\" && !is.na(bill_len > 40 && sex == \"female\")`"
+             Suggestion: keep them with the condition `(bill_len > 40 || is.na(bill_len)) && (sex == \"female\" || is.na(sex))`;\n              \
+             leave them out without this message with the condition `bill_len > 40 && sex == \"female\" && !is.na(bill_len) && !is.na(sex)`"
         );
+    }
+
+    /// A part that has a value in every row left out stands as it is.
+    #[test]
+    fn a_part_without_a_missing_column_is_not_tested() {
+        let female = json!({"===": [{"val": ["sex"]}, "female"]});
+        let both = json!({"and": [female, long()]});
+        let m = message(both, 2, &[("bill_len", 2)], ChosenFor::Result);
+        let text = m.record(&Neutral).render(&Neutral);
+        let kept = "`sex == \"female\" && (bill_len > 40.0 || is_missing(bill_len))`";
+        let left = "`sex == \"female\" && bill_len > 40.0 && !is_missing(bill_len)`";
+        assert!(text.contains(kept) && text.contains(left), "{text}");
     }
 
     #[test]

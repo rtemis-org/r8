@@ -76,7 +76,7 @@ fn data_source() -> TypeDef {
     let mut source_name = optional(
         "name",
         text(),
-        "The name of the source, a text. Each source has one.",
+        "The name of the source, a string. Each source has one.",
     );
     source_name.ty = text();
     source_name.default = None;
@@ -92,7 +92,7 @@ fn data_source() -> TypeDef {
             text(),
             "The identifier of the source, such as a DOI or an address.",
         ),
-        optional("citation", text(), "The citation of the source, a text."),
+        optional("citation", text(), "The citation of the source, a string."),
     ];
     structure(DATA_SOURCE, "A source of the data of a script.", fields, [])
 }
@@ -100,16 +100,16 @@ fn data_source() -> TypeDef {
 fn script_metadata() -> TypeDef {
     let sources = build::vec(build::named_type(qualified(DATA_SOURCE)), None, None, false);
     let fields = vec![
-        optional("title", text(), "The title of the script, a text."),
+        optional("title", text(), "The title of the script, a string."),
         optional(
             "question",
             text(),
-            "The question that the script answers, a text. A block states a question or a goal.",
+            "The question that the script answers, a string. A block states a question or a goal.",
         ),
         optional(
             "goal",
             text(),
-            "The goal of the script, a text. A block states a question or a goal.",
+            "The goal of the script, a string. A block states a question or a goal.",
         ),
         optional(
             "date_started",

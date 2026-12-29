@@ -1862,12 +1862,16 @@ fn expression(x: SEXP, within: &mut Closures) -> Built<Logic> {
                         }
                         "na.rm" => {
                             let value = literal(*v).and_then(Result::ok);
+                            let name = match sexptype(*v) {
+                                SEXPTYPE::SYMSXP => symbol_name(*v),
+                                _ => String::new(),
+                            };
                             let repeated = std::mem::replace(&mut na_rm_given, true);
                             skip = build::na_rm_argument(
                                 &rule_function,
                                 op,
                                 repeated,
-                                value.as_ref(),
+                                value.as_ref().ok_or(name.as_str()),
                             )?;
                         }
                         other => {

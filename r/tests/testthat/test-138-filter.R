@@ -124,7 +124,7 @@ test_that("parse_double() reads the numbers of a text and of a factor column", {
   )
   m <- conditionMessage(e)
   expect_match(m, "`level` has no value in 2 rows.", fixed = TRUE)
-  expect_match(m, "a text that is not a number in row 3", fixed = TRUE)
+  expect_match(m, "a string that is not a number in row 3", fixed = TRUE)
   expect_no_match(m, "12")
   given <- 'if (matches(x, "^[-+0-9.eE ]+$")) parse_double(x) else NA'
   expect_match(m, given, fixed = TRUE)
@@ -141,7 +141,7 @@ test_that("parse_double() reads the numbers of a text and of a factor column", {
   expect_identical(y$crp, z$level)
   # An empty string has a message of its own.
   e <- expect_error(r8set(Raven(v = c("1", " ")), calcs(n = parse_double(v))))
-  expect_match(conditionMessage(e), "an empty text in row 2", fixed = TRUE)
+  expect_match(conditionMessage(e), "an empty string in row 2", fixed = TRUE)
   expect_error(calc(as.numeric(crp)), "write `parse_double(crp)`", fixed = TRUE)
   refuses(r8set(z, calcs(n = parse_double(level))), "expression_problems")
 })
@@ -172,7 +172,7 @@ test_that("parse_date() reads the dates of a text and of a factor column", {
     class = "r8_error_expression_no_value"
   )
   m <- conditionMessage(e)
-  expect_match(m, "a text that does not read as a date in row 1", fixed = TRUE)
+  expect_match(m, "a string that does not read as a date in row 1", fixed = TRUE)
   expect_match(m, 'parse_date(x, date_format = "%d/%m/%Y")', fixed = TRUE)
   expect_no_match(m, "31/12")
   # The calls of R's function, and a format without its name.

@@ -19,7 +19,7 @@ use crate::access::{Access, count_missing};
 use crate::ir::{FieldDef, FieldType, TypeDef};
 use crate::message::group_digits;
 use crate::name::QualifiedName;
-use crate::problem::{LISTED, Notation};
+use crate::problem::{LISTED, Notation, Syntax};
 use crate::rules::TypeLookup;
 use crate::text::{Line, Role, Span, Text};
 
@@ -185,6 +185,8 @@ pub fn display_width(s: &str) -> usize {
 #[derive(Clone, Copy)]
 pub(crate) struct Words {
     pub(crate) notation: Notation,
+    /// Whether the name of a type is that of r8's text.
+    has_type_text: bool,
     /// The missing value.
     pub(crate) missing: &'static str,
     /// The missing cell of a column of text or of a factor in a table's grid.
@@ -200,6 +202,7 @@ impl Words {
         };
         Words {
             notation,
+            has_type_text: syntax.has_type_text(),
             missing,
             missing_text,
         }
@@ -1322,10 +1325,7 @@ pub(crate) fn grid_column<'a, A: Access<'a>>(
             })
             .collect()
     };
-    let mut label = column_label(ty, words.notation);
-    if let Some((_, true)) = ty.factor_parts() {
-        label = "ordered".into();
-    }
+    let label = header_label(ty, words);
     let qualifier = qualifier(unit.as_deref(), ty);
     let missing_text = if matches!(ty, FieldType::Character(_)) || ty.is_factor() {
         words.missing_text
@@ -1550,7 +1550,10 @@ fn table_lines<'a, A: Access<'a>>(
         let mut line = vec![
             Span::new(k.to_string(), Role::ColumnName),
             Span::new(format!("{}  ", " ".repeat(pad)), Role::Plain),
-            Span::new(element_label(&inner), type_role(&inner)),
+            Span::new(
+                label_in(&inner, Words::of(options.syntax)),
+                type_role(&inner),
+            ),
         ];
         if let Some(u) = &c.unit {
             line.push(Span::new(format!(" {}", unit_beside(u)), Role::Summary));
@@ -1628,13 +1631,14 @@ fn first_cells<'a, A: Access<'a>>(
 /// `double (mg)`, `POSIXct (UTC)`, `factor (dose, 3 levels)`. An
 /// optional type has the notation of its inner type, and bounds, allowed
 /// values, and lengths are left out; [`crate::ir::notation::notation`] states
-/// them. A date is `Date` in R's `notation` and `date` in r8's.
-pub fn short_type(ty: &FieldType, unit: Option<&str>, notation: Notation) -> String {
+/// them. The names are those of the syntax `s`: R's `Date`, and in r8 the words of the text
+/// of types, `date` and `string`.
+pub fn short_type(ty: &FieldType, unit: Option<&str>, s: &dyn Syntax) -> String {
     let inner = match ty {
         FieldType::Option { inner, .. } => inner.as_ref(),
         other => other,
     };
-    let mut out = column_label(inner, notation);
+    let mut out = column_label(inner, Words::of(s));
     if let Some(q) = qualifier(unit, inner) {
         out.push_str(&format!(" {}", unit_beside(&q)));
     }
@@ -1648,9 +1652,27 @@ pub fn short_type(ty: &FieldType, unit: Option<&str>, notation: Notation) -> Str
 /// those of a date-time and of a factor its zone and its levels, which the
 /// notation lists as the first [`crate::problem::LISTED`] and the number of
 /// the others. `short_notation(&notation(t, s), s)` equals
-/// `short_type(t, None, Notation::R)` for every type, where `s` is the syntax of
+/// `short_type(t, None, s)` for every type, where `s` is the syntax of
 /// the notation, which names its missing value. A text that is no type's notation is returned as it is.
-pub fn short_notation(notation: &str, s: &dyn crate::problem::Syntax) -> String {
+pub fn short_notation(notation: &str, s: &dyn Syntax) -> String {
+    if s.has_type_text() {
+        let (text, count) = match notation.rsplit_once(" of ") {
+            Some((text, n)) if n.ends_with(" levels") || n.ends_with(" level") => (text, Some(n)),
+            Some((text, n)) if n.ends_with(" values") => (text, None),
+            _ => (notation, None),
+        };
+        let declared = |n: &str| QualifiedName::parse(n).ok();
+        if let Some(of) = notation.strip_prefix("array of ") {
+            return format!("Array<{}>", notation_label(of).unwrap_or_else(|| of.into()));
+        }
+        if let Ok(t) = crate::ir::type_text::parse(text, &declared) {
+            let name = column_label(t.split_missing().0.as_ref(), Words::of(s));
+            return match count {
+                Some(n) => format!("{name} ({n})"),
+                None => short_type(&t, None, s),
+            };
+        }
+    }
     let t = notation.strip_prefix("optional ").unwrap_or(notation);
     let Some(label) = notation_label(t) else {
         return notation.to_string();
@@ -2101,7 +2123,7 @@ fn value<'a, A: Access<'a>>(
             return match crate::access::concrete(x, ft, lookup).expect("a dynamic field type") {
                 Ok((name, _)) => append_nested_header(x, name, lookup, options, display, line),
                 Err(_) => {
-                    line.push(Span::new(element_label(ft), Role::Muted));
+                    line.push(Span::new(label_in(ft, words), Role::Muted));
                     Nested::None
                 }
             };
@@ -2188,6 +2210,10 @@ pub(crate) fn directory_note(x: &crate::file_value::OwnedDirectory) -> String {
 fn described<'a, A: Access<'a>>(ft: &FieldType, x: A, options: &LayoutOptions) -> Described {
     let words = Words::of(options.syntax);
     let count = |n: usize| format!("[{}]", group_digits(n as u64));
+    let name = |word: &str| match words.has_type_text {
+        true => type_word(ft),
+        false => word.to_string(),
+    };
     let first = |element: &FieldType, v: A, n: usize| {
         head(element, v, n, options.head, options.base, words)
     };
@@ -2197,7 +2223,7 @@ fn described<'a, A: Access<'a>>(ft: &FieldType, x: A, options: &LayoutOptions) -
             Described::of("raw", Role::TypeOther, count(n))
         }
         FieldType::File { .. } => {
-            let d = Described::of("file", Role::TypeOther, String::new());
+            let d = Described::of(name("file"), Role::TypeOther, String::new());
             let Ok(x) = x.file(ft) else {
                 return d;
             };
@@ -2207,7 +2233,7 @@ fn described<'a, A: Access<'a>>(ft: &FieldType, x: A, options: &LayoutOptions) -
             }
         }
         FieldType::Directory { .. } => {
-            let d = Described::of("directory", Role::TypeOther, String::new());
+            let d = Described::of(name("directory"), Role::TypeOther, String::new());
             let Ok(x) = x.directory(ft) else {
                 return d;
             };
@@ -2221,7 +2247,7 @@ fn described<'a, A: Access<'a>>(ft: &FieldType, x: A, options: &LayoutOptions) -
         }
         FieldType::Vec { element, .. } => {
             let n = x.vec(element).unwrap_or(0);
-            let d = Described::of(element_label(element), type_role(element), count(n));
+            let d = Described::of(label_in(element, words), type_role(element), count(n));
             if is_scalar(element) {
                 d.items(first(element, x, n), n)
             } else {
@@ -2233,7 +2259,7 @@ fn described<'a, A: Access<'a>>(ft: &FieldType, x: A, options: &LayoutOptions) -
                 .factor_parts()
                 .and_then(|(levels, ordered)| x.factor(levels, ordered).ok());
             let Some(f) = read else {
-                return Described::of("factor", Role::TypeCategorical, String::new());
+                return Described::of(name("factor"), Role::TypeCategorical, String::new());
             };
             let n = f.codes.len();
             let k = n.min(options.head);
@@ -2249,11 +2275,11 @@ fn described<'a, A: Access<'a>>(ft: &FieldType, x: A, options: &LayoutOptions) -
             let levels = crate::message::pluralize(f.levels.len() as u64, "level", "levels");
             Described {
                 note: format!("({levels})"),
-                ..Described::of("factor", Role::TypeCategorical, count(n)).items(shown, n)
+                ..Described::of(name("factor"), Role::TypeCategorical, count(n)).items(shown, n)
             }
         }
         FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => {
-            let of = |shape| Described::of(element_label(element), type_role(element), shape);
+            let of = |shape| Described::of(label_in(element, words), type_role(element), shape);
             match x.dense(element) {
                 Ok(d) => {
                     let shape: Vec<String> = d.shape.iter().map(|s| group_digits(*s)).collect();
@@ -2277,7 +2303,7 @@ fn described<'a, A: Access<'a>>(ft: &FieldType, x: A, options: &LayoutOptions) -
                     group_digits(sp.shape[1]),
                     group_digits(sp.len as u64)
                 );
-                let mut d = Described::of(element_label(element), type_role(element), shape);
+                let mut d = Described::of(label_in(element, words), type_role(element), shape);
                 d.ty.insert(0, Span::new("sparse ", Role::Summary));
                 d
             }
@@ -2296,8 +2322,8 @@ fn described<'a, A: Access<'a>>(ft: &FieldType, x: A, options: &LayoutOptions) -
         FieldType::BtreeMap { value: vt, .. } | FieldType::IndexMap { value: vt, .. } => {
             let ordered = matches!(ft, FieldType::IndexMap { .. });
             let n = x.map(vt, ordered).unwrap_or(0);
-            let name = if ordered { "ordered map" } else { "map" };
-            let d = Described::of(name, Role::TypeOther, count(n));
+            let word = if ordered { "ordered map" } else { "map" };
+            let d = Described::of(name(word), Role::TypeOther, count(n));
             if !is_scalar(vt) {
                 return d;
             }
@@ -2312,7 +2338,7 @@ fn described<'a, A: Access<'a>>(ft: &FieldType, x: A, options: &LayoutOptions) -
             });
             d.items(shown, n)
         }
-        _ => Described::of(element_label(ft), Role::TypeOther, String::new()),
+        _ => Described::of(label_in(ft, words), Role::TypeOther, String::new()),
     }
 }
 
@@ -2349,14 +2375,59 @@ pub(crate) fn type_role(ft: &FieldType) -> Role {
 /// The base type's name of a column, as the header of a table's grid writes it
 /// in `notation`: [`element_label`], with `date` in r8's notation, the word of
 /// r8's types.
-pub(crate) fn column_label(ft: &FieldType, notation: Notation) -> String {
-    match (ft, notation) {
-        (FieldType::Option { inner, .. }, _) => column_label(inner, notation),
+pub(crate) fn column_label(ft: &FieldType, words: Words) -> String {
+    if words.has_type_text {
+        return type_word(ft);
+    }
+    match (ft, words.notation) {
+        (FieldType::Option { inner, .. }, _) => column_label(inner, words),
         (FieldType::Vec { element, .. }, _) => {
-            format!("vec<{}>", column_label(element, notation))
+            format!("vec<{}>", column_label(element, words))
         }
         (FieldType::Date, Notation::R8) => "date".into(),
         _ => element_label(ft),
+    }
+}
+
+/// The base type's name of a column as [`column_label`] writes it, and `ordered` for an
+/// ordered factor outside the text of r8, whose word for it is `ordinal`.
+pub(crate) fn header_label(ft: &FieldType, words: Words) -> String {
+    match ft.factor_parts() {
+        Some((_, true)) if !words.has_type_text => "ordered".into(),
+        _ => column_label(ft, words),
+    }
+}
+
+/// The name of a type in the summary of a value: [`element_label`], or r8's word.
+fn label_in(ft: &FieldType, words: Words) -> String {
+    match words.has_type_text {
+        true => type_word(ft),
+        false => element_label(ft),
+    }
+}
+
+/// The word of the text of r8 for the type `ft` without its limits
+/// ([`crate::ir::type_text`]): `string`, `ordinal`, `Array<date>`. A type without a text
+/// has the name of [`element_label`].
+fn type_word(ft: &FieldType) -> String {
+    match ft {
+        FieldType::Option { inner, .. } => type_word(inner),
+        FieldType::Character(_) => "string".into(),
+        FieldType::Factor { ordered, .. } | FieldType::FactorOpen { ordered, .. } => {
+            crate::ir::type_text::factor(*ordered)
+        }
+        FieldType::Date => "date".into(),
+        FieldType::File { .. } => "File".into(),
+        FieldType::Directory { .. } => "Directory".into(),
+        FieldType::BtreeMap { value, .. } => format!("BTreeMap<string, {}>", type_word(value)),
+        FieldType::IndexMap { value, .. } => format!("IndexMap<string, {}>", type_word(value)),
+        FieldType::Matrix { element, .. } => format!("Array<{}, 2>", type_word(element)),
+        FieldType::Array {
+            element,
+            dim: Some(dim),
+        } => format!("Array<{}, {}>", type_word(element), dim.len()),
+        FieldType::Vec { element, .. } => format!("Array<{}>", type_word(element)),
+        ft => element_label(ft),
     }
 }
 
@@ -2622,6 +2693,7 @@ fn civil(days: i64) -> (i64, u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::problem::{R8Syntax, RSyntax};
 
     fn column(width: usize, floor: usize) -> GridColumn {
         GridColumn {
@@ -2685,20 +2757,32 @@ mod tests {
             let notation = crate::ir::notation::notation(&t, &crate::problem::RSyntax);
             assert_eq!(
                 short_notation(&notation, &crate::problem::RSyntax),
-                short_type(&t, None, Notation::R),
+                short_type(&t, None, &RSyntax),
                 "{ir}"
             );
             let notation = crate::ir::notation::notation(&t, &crate::problem::Neutral);
             assert_eq!(
                 short_notation(&notation, &crate::problem::Neutral),
-                short_type(&t, None, Notation::R),
+                short_type(&t, None, &RSyntax),
+                "{ir}"
+            );
+            let notation = crate::ir::notation::notation(&t, &R8Syntax);
+            assert_eq!(
+                short_notation(&notation, &R8Syntax),
+                short_type(&t, None, &R8Syntax),
+                "{ir}"
+            );
+            let withheld = crate::ir::notation::column_notation(&t, true, &R8Syntax);
+            assert_eq!(
+                short_notation(&withheld, &R8Syntax),
+                short_type(&t, None, &R8Syntax),
                 "{ir}"
             );
             // The number of the levels where the notation withholds them.
             let withheld = crate::ir::notation::column_notation(&t, true, &crate::problem::RSyntax);
             assert_eq!(
                 short_notation(&withheld, &crate::problem::RSyntax),
-                short_type(&t, None, Notation::R),
+                short_type(&t, None, &RSyntax),
                 "{ir}"
             );
             let notation = crate::ir::notation::notation(&t, &crate::problem::RSyntax);
@@ -2823,21 +2907,21 @@ mod tests {
     fn a_short_type_names_the_base_type_its_unit_and_its_zone_or_levels() {
         let ty = |j: serde_json::Value| -> FieldType { serde_json::from_value(j).expect("a type") };
         let dose = ty(serde_json::json!({"kind": "option", "inner": {"kind": "double", "min": 0}}));
-        assert_eq!(short_type(&dose, Some("mg"), Notation::R), "double (mg)");
+        assert_eq!(short_type(&dose, Some("mg"), &RSyntax), "double (mg)");
         let when = ty(serde_json::json!({"kind": "posixct", "zone": "UTC"}));
-        assert_eq!(short_type(&when, None, Notation::R), "POSIXct (UTC)");
+        assert_eq!(short_type(&when, None, &RSyntax), "POSIXct (UTC)");
         let arm = ty(serde_json::json!({"kind": "factor", "levels": ["a", "b"]}));
-        assert_eq!(short_type(&arm, None, Notation::R), "factor (2 levels)");
+        assert_eq!(short_type(&arm, None, &RSyntax), "factor (2 levels)");
         let any = ty(serde_json::json!({"kind": "factor_open"}));
-        assert_eq!(short_type(&any, Some("u"), Notation::R), "factor (u, open)");
+        assert_eq!(short_type(&any, Some("u"), &RSyntax), "factor (u, open)");
         let text = ty(serde_json::json!({"kind": "character", "values": ["x", "y"]}));
-        assert_eq!(short_type(&text, None, Notation::R), "character");
+        assert_eq!(short_type(&text, None, &RSyntax), "character");
         let date = ty(serde_json::json!({"kind": "option", "inner": {"kind": "date"}}));
-        assert_eq!(short_type(&date, None, Notation::R), "Date");
-        assert_eq!(short_type(&date, None, Notation::R8), "date");
+        assert_eq!(short_type(&date, None, &RSyntax), "Date");
+        assert_eq!(short_type(&date, None, &R8Syntax), "date");
         let dates = ty(serde_json::json!({"kind": "vec", "element": {"kind": "date"}}));
-        assert_eq!(short_type(&dates, None, Notation::R), "vec<Date>");
-        assert_eq!(short_type(&dates, None, Notation::R8), "vec<date>");
+        assert_eq!(short_type(&dates, None, &RSyntax), "vec<Date>");
+        assert_eq!(short_type(&dates, None, &R8Syntax), "Array<date>");
     }
 
     #[test]
@@ -3085,7 +3169,7 @@ mod tests {
         );
         assert_eq!(
             plain(&node, "demo::Node", &r8.inspect(true)),
-            "<demo::Node>\n  label  character   \"a\"\n  child  demo::Node  nothing"
+            "<demo::Node>\n  label  string      \"a\"\n  child  demo::Node  nothing"
         );
         // A host's one-line text of an element and of a value at the bound.
         let mut forms = Vec::new();

@@ -20,7 +20,7 @@ r8> format_shell(program("sort", [idz], stdout = output_file("sorted.txt")))
                                   ^^^
   Suggestion: give the name a value on a line before this one
 r8> format_shell(program("sort", [threads + 1], stdout = output_file("sorted.txt")))
-Each argument of a program in step `result` must be one text, one number, one file, or one directory, not an expression that joins several values; give an option and its value as two arguments; where the program takes only the two joined, start it in a script that joins them. [declaration_failed]
+Each argument of a program in step `result` must be one string, one number, one file, or one directory, not an expression that joins several values; give an option and its value as two arguments; where the program takes only the two joined, start it in a script that joins them. [declaration_failed]
     format_shell(program("sort", [threads + 1], stdout = output_file("sorted.txt")))
                                   ^^^^^^^^^^^
 r8> format_shell(program("/usr/bin/sort", ["ids.txt"], stdout = output_file("sorted.txt")))

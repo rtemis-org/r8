@@ -13,7 +13,7 @@ use rtemis_r8_run::tables::TABLE_FUNCTIONS;
 use super::*;
 use crate::arrays::expression_of;
 use crate::calculation::over_rows;
-use crate::call::{Takes, first_position, of_r8};
+use crate::call::{Takes, condition_of_rule, first_position, is_rule, of_r8};
 use crate::files;
 use crate::select::each_of;
 
@@ -211,8 +211,14 @@ impl<'a> Walk<'a, '_> {
         of: impl Fn(Result<Logic, DeclError>) -> Constant<'a>,
     ) -> Read<'a> {
         let read;
+        // A step keeps the condition of `rule()` alone.
+        if is_rule(v) && condition_of_rule(v).is_none() {
+            let (expected, example) = Takes::Condition.form(name).expect("form");
+            return Err(refuse::argument(name, v.span(), expected, example));
+        }
+        let v = condition_of_rule(v).unwrap_or(v);
         let written = match v.kind() {
-            ValueKind::Expression(e) | ValueKind::Rule(e) => Some(e),
+            ValueKind::Expression(e) => Some(e),
             ValueKind::Call(c) => c.expression(),
             _ => None,
         };
@@ -226,6 +232,9 @@ impl<'a> Walk<'a, '_> {
         if let Some((op, _, column)) = over_rows(e) {
             let column = self.written(column);
             return Err(refuse::every_row(op, &column, true, name, v.span()));
+        }
+        if let Some((op, name, at)) = flag_of(e) {
+            return Err(refuse::flag_in_step(op, &name, at));
         }
         Ok(Form::Constant(match e.session_value() {
             Some(x) => self.marked(x, of),
@@ -288,6 +297,20 @@ impl<'a> Walk<'a, '_> {
             example,
         ))
     }
+}
+
+/// The first name of `e` that gives the `skip_missing` of a call: the function, the name, and
+/// its place.
+fn flag_of(e: &ParsedExpr) -> Option<(Operator, String, SourceSpan)> {
+    if let ParsedExprKind::Call { op, args } = e.kind()
+        && let [of] = &**args
+        && let ParsedExprKind::SkipMissing(items) = of.kind()
+        && let Some(flag) = items.last()
+        && let ParsedExprKind::SessionValue(names) | ParsedExprKind::Path(names) = flag.kind()
+    {
+        return Some((*op, names[0].0.to_string(), flag.span()));
+    }
+    e.operands().iter().find_map(flag_of)
 }
 
 /// The name of the column that `e` is, a bare name.

@@ -72,10 +72,9 @@ test("the parts of a statement have the colors that a script gives them", async 
     "keyword.control else",
   ]);
   // A word of a declaration is a name elsewhere.
-  assert.deepEqual(await inBlock("metadata { title: \"a\" }", "rule = metadata", "rule { a > b }", "namespace labs"), [
+  assert.deepEqual(await inBlock("metadata { title: \"a\" }", "rule = metadata", "namespace labs"), [
     "keyword.control metadata",
     "string.quoted \"a\"",
-    "keyword.control rule",
     "keyword.control namespace",
   ]);
   assert.deepEqual(await inBlock("/// Counts", "#[key]", "true_x = in_x", "labs |> n"), [

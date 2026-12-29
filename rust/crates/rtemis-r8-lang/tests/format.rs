@@ -22,8 +22,8 @@ const LAID_OUT: &[(&str, &str)] = &[
         "f(\n  {\n    a: 1,\n    `b c`: [1, 2],\n  },\n)\n",
     ),
     (
-        "rule{!is_missing(crp)&&crp>-1.0}",
-        "rule { !is_missing(crp) && crp > -1.0 }\n",
+        "rule(!is_missing(crp)&&crp>-1.0)",
+        "rule(!is_missing(crp) && crp > -1.0)\n",
     ),
     (
         "x=if a in[1,2]{\"b\"}else if(c){-1}else{2}",
@@ -184,7 +184,7 @@ set(
     crp: \"mg/L\",
   },
 )
-join(labs |> filter(rule { crp > 10 }), sites)
+join(labs |> filter(rule(crp > 10)), sites)
 set(labs, {})
 ";
     let on_one_line = "\
@@ -192,7 +192,7 @@ adults=labs|>filter(age>=18)
 dat|>summarize({N:n(),mean(each(base_type=\"double\"),skip_missing=true)},by=\"species\")
 labs=read_table(\"labs.csv\",missing_strings=[\"\",\"NA\"],header=true)
 set(labs,{group:if age>=65{\"older\"}else{\"younger\"}},unit={crp:\"mg/L\"})
-join(labs|>filter(rule{crp>10}),sites)
+join(labs|>filter(rule(crp>10)),sites)
 set(labs,{})
 ";
     for text in [laid_out, on_one_line] {

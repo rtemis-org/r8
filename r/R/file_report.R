@@ -61,7 +61,7 @@ file_report <- function(file, read, type, declared, limit) {
   if (nrow(unread) > 0L) {
     cells <- read[["cells"]]
     merged <- unread_merged(
-      rules[["rule"]],
+      rules[c("rule", "kind")],
       problems,
       read,
       declared,
@@ -73,6 +73,7 @@ file_report <- function(file, read, type, declared, limit) {
       problems,
       list(
         rule = cells[["column"]],
+        kind = merged[["kind"]],
         row = cells[["row"]],
         columns = cells[["column"]],
         found = cells[["found"]],

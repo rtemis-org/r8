@@ -12,7 +12,7 @@ mean 15.96, sd 10.96, median 12.70, quartiles 7.90 and 22.80
 30 to <40  ██████████████▍                                 1     14
   missing                                                  1
 r8> labs |> distribution([site, age])
-site  character, 8 rows
+site  string, 8 rows
                                                              rows  % of all rows
 north  ████████████████████████████████████████████████████     3     38
 south  ████████████████████████████████████████████████████     3     38
@@ -29,12 +29,12 @@ mean 55.00, sd 13.06, median 58.00, quartiles 46.50 and 64.50
  missing                                                   1
 r8> distribution(labs)
 5 columns, 8 rows
-column  type       missing  distribution
-id      character        0  8 distinct values
-site    character        0  north 38%, south 38%, east 25%
-visit   date             0  2026-01-12 █▃▃▃▆ 2026-01-21
-crp     double           1           0 █▆▃▃  40  15.96 (10.96)
-age     integer          1          30 ▄▄██▄ 79  55.00 (13.06)
+column  type     missing  distribution
+id      string         0  8 distinct values
+site    string         0  north 38%, south 38%, east 25%
+visit   date           0  2026-01-12 █▃▃▃▆ 2026-01-21
+crp     double         1           0 █▆▃▃  40  15.96 (10.96)
+age     integer        1          30 ▄▄██▄ 79  55.00 (13.06)
 first bin's start, plot, last bin's end, mean (sd); % of the rows not missing
 distribution(labs, "site") draws one column.
 r8> labs |> filter(crp > 5) |> distribution(each(base_type = "integer"))
@@ -69,7 +69,7 @@ r8> distribution(labs, crpp)
 r8> d = distribution(labs, site)
 d: distribution
 r8> d
-site  character, 8 rows
+site  string, 8 rows
                                                              rows  % of all rows
 north  ████████████████████████████████████████████████████     3     38
 south  ████████████████████████████████████████████████████     3     38
