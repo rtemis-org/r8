@@ -80,7 +80,7 @@ fn numbers_print_their_bins_and_the_cells_that_are_no_number() {
         lines[0],
         "crp (mg/L)  double, 6 rows, 1 NA (17% of all rows)"
     );
-    assert_eq!(lines[1], "mean 3.12, sd 2.95, median 2.00,");
+    assert_eq!(lines[1], "mean 3.125, sd 2.955, median 2.00,");
     assert_eq!(lines[2], "quartiles 1.75 and 3.38, of 4 finite values");
     assert_eq!(lines[4].trim_start().split("  ").next(), Some("0 to <2"));
     let last: Vec<String> = lines[lines.len() - 2..]
@@ -164,7 +164,7 @@ fn the_missing_cells_take_no_part_in_the_scale() {
         lines,
         [
             "x  integer, 100 rows, 97 missing (97% of all rows)",
-            "mean 1.667, sd 0.577, median 2.000,",
+            "mean 1.667, sd 0.5774, median 2.000,",
             "quartiles 1.500 and 2.000",
             "                                    rows  % of 3 not missing",
             "      1  ████████████▌                 1     33",
@@ -336,7 +336,7 @@ fn a_column_of_numbers_has_its_statistics() {
     assert_eq!(of(vec![f64::NAN]), None);
     assert_eq!(texts(vec![5.3]), "5.30 (missing)");
     assert_eq!(texts(vec![5.0, 5.0]), "5.00 (0.00)");
-    assert_eq!(texts(vec![0.012, 0.013]), "0.012500 (0.000707)");
+    assert_eq!(texts(vec![0.012, 0.013]), "0.012500 (0.0007071)");
     assert_eq!(texts(vec![-1.0, 1.0, -0.001]), "0.00 (1.00)");
     assert_eq!(texts(vec![1e12, 3e12]), "2000000000000 (1414213562373)");
 }
