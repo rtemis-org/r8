@@ -73,6 +73,12 @@ const LAID_OUT: &[(&str, &str)] = &[
         "a = 1 +  # b\n  # c\n  2  # d\n# e\n",
     ),
     ("f( # a\n)", "f(  # a\n)\n"),
+    // Lines of `///` stand as comments do, on the lines above their statement.
+    (
+        "a=1\n///  Two \"b\" # c  \n///\n # d\n///e\nb=2 # f\n\n\n/// g\nworkflow f()->File{\n/// h\nx=g()\nx}",
+        "a = 1\n///  Two \"b\" # c\n///\n# d\n///e\nb = 2  # f\n\n/// g\nworkflow f() -> File {\n  /// h\n  x = g()\n  x\n}\n",
+    ),
+    ("/// a\r\nb=1", "/// a\r\nb = 1\r\n"),
     // A passage of prose has its lines as written.
     (
         "a=1\n\n\n\"\"\"\n* The  b's:\n\n\n  a=1 # x  \n\"\"\"\nb=2 # c\n\"\"\"\"\n\"\"\"\n\"\"\"\"",

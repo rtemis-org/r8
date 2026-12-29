@@ -9,7 +9,9 @@ use rtemis_r8::rules::fault::{self, code, phrase_of as phrase};
 use rtemis_r8::rules::text::text as rules_text;
 use rtemis_r8::rules::{Fault, ParseFault, Part, Phrase, Shape, Ty, Undefined};
 use rtemis_r8::table::owned::OwnedColumn;
-use rtemis_r8_lang::{Correction, SourceSpan, corrected, marked, refusal};
+use rtemis_r8_lang::{
+    Correction, Identifier, SourceSpan, Statement, StatementKind, corrected, marked, refusal,
+};
 
 use crate::complete::bare;
 use crate::habits::leaving;
@@ -218,6 +220,26 @@ pub(crate) fn function_uncalled(help: &FunctionHelp, at: SourceSpan) -> Refusal 
     );
     match help.examples.first() {
         Some(example) => hinted(refusal, write_as_in("write it as in ", example)),
+        None => refusal,
+    }
+}
+
+/// The statement `s` of `text`, without `const`, that gives `name`, a constant, a value. The
+/// correction of a binding writes `const` before it.
+pub(crate) fn constant_kept(name: &Identifier, s: &Statement, text: &str) -> Refusal {
+    let refusal = must(
+        "constant_kept",
+        name.span(),
+        phrase(["the constant ".into(), Part::Name(name.name().into())]),
+        "must be given a new value",
+        phrase(["with ".into(), code("const")]),
+    );
+    if !matches!(s.kind(), StatementKind::Binding { .. }) {
+        return hinted(refusal, "give the workflow another name");
+    }
+    let start = s.span().start as usize;
+    match corrected(text, start..start, "const ") {
+        Some(c) => hinted(refusal, write(&c.line)).corrected_by(Some(c)),
         None => refusal,
     }
 }

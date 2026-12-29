@@ -37,7 +37,7 @@ fn steps_of(w: &Workflow, text: &str, at: SourceSpan, session: &Session) -> Opti
         return None;
     }
     let (name, value) = match step.kind() {
-        StatementKind::Binding { name, value } => (Some(name.name()), value),
+        StatementKind::Binding { name, value, .. } => (Some(name.name()), value),
         StatementKind::Value(value) => (None, value),
         _ => return None,
     };

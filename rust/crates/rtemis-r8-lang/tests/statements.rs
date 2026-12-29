@@ -10,8 +10,13 @@ use rtemis_r8_lang::{
 fn tree(text: &str) -> String {
     let script: Script = parse(text).unwrap_or_else(|e| panic!("{text:?}: {e}"));
     let line = |s: &rtemis_r8_lang::Statement| match s.kind() {
-        StatementKind::Binding { name, value } => {
-            format!("{} = {}", name.name(), show(text, value))
+        StatementKind::Binding {
+            name,
+            value,
+            is_constant,
+        } => {
+            let word = if *is_constant { "const " } else { "" };
+            format!("{word}{} = {}", name.name(), show(text, value))
         }
         StatementKind::Value(value) => show(text, value),
         StatementKind::Namespace(name) => format!("namespace {}", name.name()),
@@ -95,6 +100,52 @@ fn a_statement_binds_a_name_or_gives_a_value() {
     );
     assert_eq!(tree("a =\n  1"), "a = <1>");
     assert_eq!(tree("a == 1"), "<a == 1>");
+}
+
+/// A constant is the one definition of its name in a text, where the steps of a workflow have
+/// names of their own.
+#[test]
+fn a_constant_is_defined_once() {
+    let text = "const a = 1\nconst b =\n  a |> f()\nc = 1\nc = 2";
+    assert_eq!(
+        tree(text),
+        "const a = <1>\nconst b = <a> |> f()\nc = <1>\nc = <2>"
+    );
+    parse("const a = 1\nworkflow w(x: File) -> File {\n  a = f(x)\n}").expect("a step");
+    for (text, lines) in [
+        ("const a = 1\n\nconst a = 2", [1, 3]),
+        ("const a = 1\nconst a = 1", [1, 2]),
+        ("a = 1\nconst a = 2", [1, 2]),
+        ("/// Why.\nconst a = 1\na = 2", [2, 3]),
+        ("const a = 1\nremove(a)\na = 2", [1, 3]),
+        ("const a = 1\na = f(\n  2\n)", [1, 2]),
+        ("const a = 1\nworkflow a(x: File) -> File { f(x) }", [1, 2]),
+    ] {
+        let name = "a".into();
+        assert_eq!(
+            *refusal(text).kind(),
+            K::ConstantRepeated { name, lines },
+            "{text}"
+        );
+        // In an editor the second alone is refused.
+        let found = rtemis_r8_lang::statements(text);
+        let refused: Vec<_> = found.iter().filter_map(|s| Some((s, s.error()?))).collect();
+        let [(s, e)] = refused[..] else {
+            panic!("{text}: {refused:?}")
+        };
+        assert!(matches!(e.kind(), K::ConstantRepeated { lines: l, .. } if *l == lines));
+        assert_eq!(at(at(text, s.span()), e.span()), "a", "{text}");
+    }
+    refused(
+        "workflow w(x: File) -> File { const a = f(x) }",
+        K::ConstantInWorkflow,
+        "const",
+    );
+    let name = "a".into();
+    refused("const a <- 1", K::ArrowBinding { name }, "<-");
+    // A refused line before a constant ends above it.
+    let found = rtemis_r8_lang::statements("a = labs |>\nconst b = 1");
+    assert_eq!((found.len(), found[1].error()), (2, None));
 }
 
 /// The words of the declarations name columns and no value.
@@ -523,6 +574,7 @@ fn a_statement_is_the_same_wherever_it_stands() {
         "metadata {title: \"b\"}",
         "x = 10",
         "x = 10.0",
+        "const x = 10",
         "y = 10",
         "10",
         "x = \"10\"",

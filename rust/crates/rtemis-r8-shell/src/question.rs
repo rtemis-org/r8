@@ -12,8 +12,7 @@ use rtemis_r8_shell::{ChangeAnswer, ChangedScript};
 use crate::interrupt::while_waiting;
 use crate::print_message;
 
-const QUESTION: &str =
-    "Run it? `yes` records it as it is, `draft` removes its record, `no` runs nothing: ";
+const QUESTION: &str = "Run it? `yes` runs and records it, `draft` runs it and removes its record, `no` runs nothing: ";
 
 /// Shows what differs, and lets the script run where the user answers `yes` or `draft`. The
 /// error is the message that nothing ran.

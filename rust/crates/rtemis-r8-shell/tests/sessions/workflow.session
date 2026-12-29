@@ -121,7 +121,7 @@ r8> workflow high(text: File) -> File {
   >   adults = filter(labs, age >= @labs)
   >   program("sort", [text], stdout = output_file("sorted.txt"))
   > }
-`@labs` in `rule` of `filter()` in step `adults` must be a logical, a number, a string, a date, or a list of these, not an R8 table; read one of its fields, or give the workflow a parameter for the value. [declaration_failed]
+`@labs` in `rule` of `filter()` in step `adults` must be a logical, a number, a string, a date, or a list of these, not a table; read one of its fields, or give the workflow a parameter for the value. [declaration_failed]
     3 |   adults = filter(labs, age >= @labs)
       |                         ^^^^^^^^^^^^
 r8> workflow high(text: File, min_age: double) -> File {

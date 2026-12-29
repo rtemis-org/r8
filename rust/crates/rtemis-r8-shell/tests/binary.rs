@@ -103,7 +103,7 @@ fn a_changed_script_needs_an_answer_or_the_option() {
     write("# one\n1\n");
     assert_eq!(text(&run(&["clean.r8"], "").stderr), "", "a comment");
     write("2\n");
-    let changed = "clean.r8 has changed since `:hash` recorded it: 1 statement differs.";
+    let changed = "clean.r8 has changed since `:hash` was last run: 1 statement differs.";
     let refused = run(&["clean.r8"], "yes\n");
     assert_eq!(
         (text(&refused.stdout), refused.status.code()),

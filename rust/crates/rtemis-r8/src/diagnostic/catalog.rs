@@ -1005,6 +1005,8 @@ pub static LANG_ENTRIES: &[Entry] = &[
     record("binding_arrow", Syntax, Severity::Error),
     record("binding_target", Syntax, Severity::Error),
     record("call_as_operand", Syntax, Severity::Error),
+    record("constant_in_workflow", Syntax, Severity::Error),
+    record("constant_repeated", Syntax, Severity::Error),
     record("entry_backticks_required", Syntax, Severity::Error),
     record("entry_backticks_unnecessary", Syntax, Severity::Error),
     record("entry_name", Syntax, Severity::Error),
@@ -1018,6 +1020,7 @@ pub static LANG_ENTRIES: &[Entry] = &[
     record("pipe_without_call", Syntax, Severity::Error),
     record("pipeline_misplaced", Syntax, Severity::Error),
     record("token_unexpected", Syntax, Severity::Error),
+    record("triple_slash_misplaced", Syntax, Severity::Error),
     record("workflow_nested", Syntax, Severity::Error),
 ];
 
@@ -1039,9 +1042,11 @@ pub static SHELL_ENTRIES: &[Entry] = &[
     record("chart_points_missing", MISSING_VALUES, Severity::Info),
     record("chart_rows", Argument, Severity::Error),
     record("condition_impossible", Syntax, Severity::Warning),
+    record("constant_kept", Syntax, Severity::Error),
     record("extreme_column_type", Argument, Severity::Error),
     record("function_unknown", Syntax, Severity::Error),
     record("item_repeated", Syntax, Severity::Warning),
+    record("names_outdated", Progress, Severity::Info),
     record("operands_equal", Syntax, Severity::Warning),
     record("rank_column_type", Argument, Severity::Error),
     record("statement_in_prose", Syntax, Severity::Warning),

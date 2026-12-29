@@ -3,15 +3,16 @@
 
 use std::ops::Range;
 
-use crate::{CallHelp, Completion, FunctionHelp, Highlight, Session, highlight_tokens};
+use crate::{CallHelp, Completion, Followed, FunctionHelp, Highlight, Session, highlight_tokens};
 use gen_lsp_types::{
     CompletionItem, CompletionItemKind, CompletionList, Hover, InsertTextFormat, MarkupContent,
     MarkupKind, ParameterInformation, Position, SignatureHelp, SignatureInformation, TextEdit,
 };
-use rtemis_r8_lang::SourceSpan;
+use rtemis_r8_lang::{Rationale, SourceSpan};
 
 use super::document::Document;
 use super::help;
+use crate::value::type_of;
 
 /// The statement of `document` at `position`, the byte of `position` in it, and the
 /// session that holds the names bound before it.
@@ -85,8 +86,9 @@ pub fn completions(
 }
 
 /// The help of the function of the shell whose name stands at `position`, or of the
-/// argument of a call or the field of the block `metadata` whose name stands there; in HTML inside the Markdown where the
-/// editor `takes_html`.
+/// argument of a call or the field of the block `metadata` whose name stands there, in HTML
+/// inside the Markdown where the editor `takes_html`; or what the script and the value say of the
+/// name of a value there.
 pub fn hover(document: &Document, position: Position, takes_html: bool) -> Option<Hover> {
     let offset = document.offset(position);
     let (at, _) = document.written_at(offset);
@@ -100,6 +102,9 @@ pub fn hover(document: &Document, position: Position, takes_html: bool) -> Optio
         }
         is_there
     })?;
+    if let Some((name, value)) = value_at(document, offset, kind) {
+        return Some(shown(document, at, name, value));
+    }
     let session = Session::following();
     let (name, value) = match kind {
         Highlight::Word if part == "metadata" => (start..start + part.len(), help::metadata()),
@@ -132,6 +137,62 @@ pub fn hover(document: &Document, position: Position, takes_html: bool) -> Optio
         _ => return None,
     };
     Some(shown(document, at, name, value))
+}
+
+/// The place in its statement of the name of a value at the byte `offset` of `document`, a part
+/// of the kind `kind`, and the text of its lines of `///` with the description of the value;
+/// `None` where the name has neither.
+///
+/// The name of the statement has the text above it, and a name that the statement reads the one
+/// of the last statement before it that gave the name a value.
+fn value_at(document: &Document, offset: u32, kind: Highlight) -> Option<(Range<usize>, String)> {
+    let (at, before) = document.written_at(offset);
+    let text = document.part(at);
+    let place = word_at(text, (offset - at.start) as usize);
+    let name = &text[place.clone()];
+    let is_marked = text[..place.start].ends_with('@');
+    let now = document.followed().get(before.len());
+    let gives = |f: &&Followed| f.name.as_deref() == Some(name);
+    let of = match kind {
+        Highlight::SessionValue if is_marked => before.iter().rfind(gives),
+        Highlight::Plain | Highlight::Function if !name.is_empty() && !is_marked => {
+            let is_target =
+                place.start == 0 || ["const", "workflow"].contains(&text[..place.start].trim());
+            match now.filter(gives) {
+                Some(now) if is_target => Some(now),
+                _ if named_at(text, place.start).is_some() => None,
+                _ => {
+                    let is_read = now?.reads.iter().any(|n| **n == *name);
+                    before.iter().rfind(gives).filter(|_| is_read)
+                }
+            }
+        }
+        _ => None,
+    };
+    let session = match of {
+        Some(of) => (
+            of.rationale.as_deref(),
+            of.value.description(),
+            of.type_line(),
+        ),
+        // A cell of a notebook reads a name of the cells before it.
+        None => {
+            let start = document.start();
+            let is_read = is_marked || now?.reads.iter().any(|n| **n == *name);
+            let is_given = before.iter().chain(now).any(|f| gives(&f));
+            let value = start.get(name).filter(|_| is_read && !is_given)?;
+            (start.rationale(name), value.description(), type_of(value))
+        }
+    };
+    let (rationale, description, ty) = session;
+    let rationale = Rationale::paragraphs(rationale.unwrap_or_default());
+    let is_silent = rationale.is_empty() && description.is_none();
+    (!is_silent).then(|| {
+        (
+            place.clone(),
+            help::value(name, &ty, &rationale, description),
+        )
+    })
 }
 
 /// The Markdown `value` for the part `name` of the statement at `at`.

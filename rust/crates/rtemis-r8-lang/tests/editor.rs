@@ -2,7 +2,8 @@
 //! written.
 
 use rtemis_r8_lang::{
-    SectionKind, SourceSpan, SyntaxErrorKind as K, parse, passages, sections, statements,
+    Rationale, RationalePlace as P, SectionKind, SourceSpan, Statement, StatementKind,
+    SyntaxErrorKind as K, parse, passages, sections, statements,
 };
 use rtemis_r8_parser::ParseErrorKind;
 
@@ -61,7 +62,7 @@ fn an_error_leaves_the_other_statements_whole() {
 /// a character, has places at whole characters, in order.
 #[test]
 fn a_text_that_is_cut_anywhere_is_read() {
-    let text = "a = f(\"é\\u{e9}\", [1.5e-3, `日 b`]) |>\n  g({x: 1})\n# %% b\n\"\"\"\né (\n\"\"\"\nc = 01 // \"(\n|> h\n";
+    let text = "/// é \"#\n///\na = f(\"é\\u{e9}\", [1.5e-3, `日 b`]) |>\n  g({x: 1})\n# %% b\n\"\"\"\né (\n\"\"\"\nc = 01 // \"(\n|> h\n";
     for (i, c) in text.char_indices() {
         for part in [
             text[..i].to_string(),
@@ -239,4 +240,96 @@ fn a_passage_of_prose_is_between_the_statements() {
     let e = parse(text).expect_err("an open passage");
     assert!(e.is_incomplete());
     assert_eq!(lines(&e), [2, 4, 6]);
+}
+
+/// Lines of `///` stand beside the statement directly below them, in a tree and in a text that is
+/// taken apart, and lines that belong to no name are refused alone.
+#[test]
+fn lines_of_slashes_belong_to_the_name_below_them() {
+    let text = "/// Adults \"only\":\n///  children # follow\n///\n/// Section 4.\n# c\na = 1\n\
+                b = a\n///\nc = 2\n/// Sorts.\nworkflow w(x: File) -> File {\n  /// The step.\n  y = f(x)\n  y\n}\n";
+    let script = parse(text).expect("a script");
+    let of = |s: &Statement| s.rationale().map(|r| r.text().to_string());
+    let rationales: Vec<_> = script.statements().iter().map(of).collect();
+    let first = "Adults \"only\":\n children # follow\n\nSection 4.";
+    let want = [Some(first.to_string()), None, None, Some("Sorts.".into())];
+    assert_eq!(rationales, want);
+    assert_eq!(
+        Rationale::paragraphs(first),
+        ["Adults \"only\": children # follow", "Section 4."]
+    );
+    assert!(text.starts_with(&Rationale::written(first)));
+    let StatementKind::Workflow(w) = script.statements()[3].kind() else {
+        panic!("a workflow");
+    };
+    assert_eq!(
+        w.steps()[0].rationale().expect("a rationale").text(),
+        "The step."
+    );
+
+    let found = statements(text);
+    let texts: Vec<_> = found
+        .iter()
+        .map(|s| s.rationale().map(|r| r.text().to_string()))
+        .collect();
+    assert_eq!(texts, want);
+    assert_eq!(at(text, found[0].span()), "a = 1");
+    assert!(at(text, found[0].whole_span()).starts_with("/// Adults"));
+    assert_eq!(found[1].whole_span(), found[1].span());
+    // The lines make no other statement of it.
+    let bare = parse("a = 1").expect("a script");
+    assert!(script.statements()[0].is_same(&bare.statements()[0]));
+
+    for (text, place, refused) in [
+        ("/// a\n\nb = 1", P::AboveEmptyLine, "/// a"),
+        ("/// a\n# c\n\nb = 1", P::AboveEmptyLine, "/// a"),
+        ("b = 1\n/// a\n/// c", P::AboveEnd, "/// a\n/// c"),
+        (
+            "/// a\nlabs |> f()\nb = 1",
+            P::AboveUnnamed,
+            "/// a\nlabs |> f()",
+        ),
+        (
+            "/// a\nmetadata {}\nb = 1",
+            P::AboveUnnamed,
+            "/// a\nmetadata {}",
+        ),
+        ("b = 1 /// a\nc = 2", P::InStatement, "b = 1 /// a"),
+        (
+            "b = f(\n  /// a\n  c,\n)",
+            P::InStatement,
+            "b = f(\n  /// a\n  c,\n)",
+        ),
+        (
+            "b = labs |>\n  /// a\n  f()",
+            P::InStatement,
+            "b = labs |>\n  /// a\n  f()",
+        ),
+        (
+            "workflow w() -> File {\n  f()\n  /// a\n}",
+            P::AboveClosingBrace,
+            "workflow w() -> File {\n  f()\n  /// a\n}",
+        ),
+    ] {
+        let e = parse(text).expect_err(text);
+        assert_eq!(*e.kind(), K::RationaleMisplaced(place), "{text}");
+        assert!(at(text, e.span()).starts_with("/// a"), "{text}");
+        assert_eq!(e.is_incomplete(), place == P::AboveEnd, "{text}");
+        let found = statements(text);
+        let refusals: Vec<_> = found.iter().filter(|s| s.error().is_some()).collect();
+        let [one] = refusals[..] else {
+            panic!("{text}: {refusals:?}");
+        };
+        assert_eq!(at(text, one.span()), refused, "{text}");
+        let e = one.error().expect("an error");
+        assert_eq!(*e.kind(), K::RationaleMisplaced(place), "{text}");
+        assert!(at(refused, e.span()).starts_with("/// a"), "{text}");
+    }
+    // Another mistake below the lines is its own.
+    let found = statements("/// a\nb <- 1\nc = 2");
+    assert!(found[0].rationale().is_some() && found[1].error().is_none());
+    assert!(matches!(
+        found[0].error().map(|e| e.kind()),
+        Some(K::ArrowBinding { .. })
+    ));
 }

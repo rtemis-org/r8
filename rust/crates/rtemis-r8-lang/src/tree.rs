@@ -2,7 +2,8 @@
 //!
 //! Only the parser builds a tree, so every tree holds its invariants: a name
 //! bound is an identifier, no call repeats an argument's name, no record
-//! repeats an entry's, an argument by position stands before those by name, and
+//! repeats an entry's, an argument by position stands before those by name, a constant is
+//! the one definition of its name, and
 //! a namespace is the first statement, but for the block `metadata` before it.
 
 use rtemis_r8_parser::{LimitValue, ParsedExpr, ParsedType, ParsedTypeKind, SourceSpan};
@@ -25,6 +26,7 @@ impl Script {
 pub struct Statement {
     pub(crate) kind: StatementKind,
     pub(crate) span: SourceSpan,
+    pub(crate) rationale: Option<Rationale>,
 }
 
 impl Statement {
@@ -33,28 +35,82 @@ impl Statement {
         &self.kind
     }
 
-    /// The statement's place, without the end of its line.
+    /// The statement's place, without the lines of `///` above it and the end of its line.
     pub fn span(&self) -> SourceSpan {
         self.span
     }
 
+    /// The lines of `///` directly above the statement; `None` where it has none.
+    pub fn rationale(&self) -> Option<&Rationale> {
+        self.rationale.as_ref()
+    }
+
     /// Whether `other` is the same statement, wherever the two stand: `==` compares the
-    /// places too. Comments and layout are in no tree, so they make no difference, and the
+    /// places too. Comments and layout are in no tree, so they make no difference, the lines of
+    /// `///` make none, since they change no value, and the
     /// order of arguments and entries does.
     pub fn is_same(&self, other: &Statement) -> bool {
         use StatementKind as K;
         match (&self.kind, &other.kind) {
             (K::Namespace(a), K::Namespace(b)) => a.name == b.name,
             (K::Metadata(a), K::Metadata(b)) | (K::Value(a), K::Value(b)) => a.is_same(b),
-            (K::Binding { name: n, value: a }, K::Binding { name: m, value: b }) => {
-                n.name == m.name && a.is_same(b)
-            }
+            (
+                K::Binding {
+                    name: n,
+                    value: a,
+                    is_constant: c,
+                },
+                K::Binding {
+                    name: m,
+                    value: b,
+                    is_constant: d,
+                },
+            ) => n.name == m.name && c == d && a.is_same(b),
             (K::Workflow(a), K::Workflow(b)) => a.is_same(b),
             (
                 K::Namespace(_) | K::Metadata(_) | K::Value(_) | K::Binding { .. } | K::Workflow(_),
                 _,
             ) => false,
         }
+    }
+}
+
+/// The word for the text of the lines of `///`, as an editor and a document of a script name
+/// it. The rationale of a name states why it is in this script: what it is used for, and why it
+/// is defined so. It belongs to the name, and is apart from the `description` that a value can
+/// have, which says what the value is and travels with it.
+pub const RATIONALE: &str = "rationale";
+
+/// The lines of `///` directly above a statement.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rationale {
+    pub(crate) text: Box<str>,
+    pub(crate) span: SourceSpan,
+}
+
+impl Rationale {
+    /// The text without its marks, line for line.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// The place of the lines, from the first mark to the end of the last line's text.
+    pub fn span(&self) -> SourceSpan {
+        self.span
+    }
+
+    /// The paragraphs, which lines of `///` alone divide, each on one line. The first is the
+    /// short form of the text.
+    pub fn paragraphs(text: &str) -> Vec<String> {
+        let lines: Vec<&str> = text.lines().map(str::trim).collect();
+        let parts = lines.split(|l| l.is_empty()).filter(|p| !p.is_empty());
+        parts.map(|p| p.join(" ")).collect()
+    }
+
+    /// The lines of `text` as a script writes them, each after its mark and with its end.
+    pub fn written(text: &str) -> String {
+        let line = |l: &str| format!("{}\n", format!("/// {l}").trim_end());
+        text.lines().map(line).collect()
     }
 }
 
@@ -79,12 +135,15 @@ pub enum StatementKind {
     /// `R8::ScriptMetadata` admits (`rtemis_r8::script`). It stands once, before every
     /// other statement, and no statement reads it.
     Metadata(Value),
-    /// `name = value`, which binds the name in the session.
+    /// `name = value`, which binds the name in the session, or `const name = value`.
     Binding {
         /// The name.
         name: Identifier,
         /// The value.
         value: Value,
+        /// Whether `const` stands before the name. No other statement of the text then gives
+        /// the name a value, and in a session a statement with `const` alone gives it a new one.
+        is_constant: bool,
     },
     /// `workflow name(parameters) -> type { steps }`, which declares a workflow.
     Workflow(Workflow),

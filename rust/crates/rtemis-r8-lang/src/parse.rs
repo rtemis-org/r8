@@ -8,14 +8,14 @@
 
 use rtemis_r8_parser::{
     MAX_EXPRESSION_DEPTH, Mode, Operator, ParseErrorKind, ParsedExpr, ParsedExprKind, SourceSpan,
-    Token, Tokens, is_column_name, is_expression_function, is_identifier, is_infix,
+    Token, TokenFound, Tokens, is_column_name, is_expression_function, is_identifier, is_infix,
 };
 
-use crate::error::{ExpectedPart, SyntaxError, SyntaxErrorKind as K};
+use crate::error::{ExpectedPart, RationalePlace, SyntaxError, SyntaxErrorKind as K};
 use crate::metadata::check_metadata;
 use crate::tree::{
-    Argument, Call, Entry, Identifier, Parameter, Script, Statement, StatementKind, Value,
-    ValueKind, Workflow,
+    Argument, Call, Entry, Identifier, Parameter, Rationale, Script, Statement, StatementKind,
+    Value, ValueKind, Workflow,
 };
 
 /// The words that begin a declaration. A value takes none of them as its name, and a column
@@ -43,7 +43,7 @@ pub fn parse(text: &str) -> Result<Script, SyntaxError> {
 }
 
 fn read(text: &str) -> Parse<Script> {
-    let mut p = Parser::new(Tokens::new(text, Mode::Statements)?);
+    let mut p = Parser::new(text, Tokens::new(text, Mode::Statements)?);
     let mut statements = Vec::new();
     loop {
         match p.tokens.peek().0 {
@@ -62,6 +62,11 @@ pub(crate) struct Parser {
     before: Before,
     /// Whether the position is within the braces of a `workflow`.
     in_workflow: bool,
+    /// The byte at which each line of the text begins.
+    lines: Vec<u32>,
+    /// The names that the statements before define, each with its line, from 1, and whether it
+    /// is a constant. The steps of a workflow are none of them.
+    defined: Vec<(Box<str>, usize, bool)>,
 }
 
 /// What stands before a statement.
@@ -78,6 +83,14 @@ fn refuse(kind: K, at: SourceSpan) -> SyntaxError {
     SyntaxError::new(kind, at)
 }
 
+fn statement(kind: StatementKind, span: SourceSpan) -> Statement {
+    Statement {
+        kind,
+        span,
+        rationale: None,
+    }
+}
+
 fn join(a: SourceSpan, b: SourceSpan) -> SourceSpan {
     SourceSpan {
         start: a.start,
@@ -86,13 +99,16 @@ fn join(a: SourceSpan, b: SourceSpan) -> SourceSpan {
 }
 
 impl Parser {
-    /// A parser at the position of `tokens`, outside every bracket.
-    pub(crate) fn new(tokens: Tokens) -> Parser {
+    /// A parser at the position of `tokens`, those of `text`, outside every bracket.
+    pub(crate) fn new(text: &str, tokens: Tokens) -> Parser {
+        let ends = text.match_indices('\n').map(|(i, _)| i as u32 + 1);
         Parser {
             tokens,
             depth: 0,
             before: Before::Nothing,
             in_workflow: false,
+            lines: std::iter::once(0).chain(ends).collect(),
+            defined: Vec::new(),
         }
     }
 
@@ -128,8 +144,86 @@ impl Parser {
         }
     }
 
-    /// The statement at the position. A refused one stands before the next as well.
-    pub(crate) fn statement(&mut self) -> Parse<Statement> {
+    /// The statement at the position with the lines of `///` above it.
+    fn statement(&mut self) -> Parse<Statement> {
+        let rationale = self.rationale();
+        self.statement_below(rationale)
+    }
+
+    /// Passes over the lines of `///` at the position.
+    pub(crate) fn rationale(&mut self) -> Option<Rationale> {
+        let mut lines = Vec::new();
+        let mut span = self.tokens.peek().1;
+        while let (Token::Rationale(line), at) = self.tokens.peek() {
+            lines.push(line.clone());
+            span.end = at.end;
+            self.tokens.next();
+        }
+        (!lines.is_empty()).then(|| Rationale {
+            text: lines.join("\n").into(),
+            span,
+        })
+    }
+
+    /// The statement at the position, directly below the lines `rationale`, which stand above a
+    /// statement that defines a name. A refused one stands before the next as well.
+    pub(crate) fn statement_below(&mut self, rationale: Option<Rationale>) -> Parse<Statement> {
+        let misplaced = |place, at| refuse(K::RationaleMisplaced(place), at);
+        if let Some(rationale) = &rationale {
+            let place = match self.tokens.peek().0 {
+                Token::LineEnd => Some(RationalePlace::AboveEmptyLine),
+                Token::End => Some(RationalePlace::AboveEnd),
+                t if self.in_workflow && t.is("}") => Some(RationalePlace::AboveClosingBrace),
+                _ => None,
+            };
+            if let Some(place) = place {
+                return Err(misplaced(place, rationale.span));
+            }
+        }
+        let mut statement = self.statement_alone().map_err(|e| match e.found() {
+            Some(TokenFound::Rationale) => misplaced(RationalePlace::InStatement, e.span()),
+            _ => e,
+        })?;
+        let is_named = matches!(
+            statement.kind,
+            StatementKind::Binding { .. } | StatementKind::Workflow(_)
+        );
+        match rationale {
+            Some(rationale) if !is_named => {
+                Err(misplaced(RationalePlace::AboveUnnamed, rationale.span))
+            }
+            rationale => {
+                statement.rationale = rationale.filter(|r| !r.text.trim().is_empty());
+                Ok(statement)
+            }
+        }
+    }
+
+    /// Adds `name` to those defined, a constant where `is_constant`. A name has one definition
+    /// where one of its definitions is a constant.
+    fn define(&mut self, name: &Identifier, is_constant: bool) -> Parse<()> {
+        if self.in_workflow {
+            return Ok(());
+        }
+        let line = self.lines.partition_point(|&b| b <= name.span.start);
+        let before = self.defined.iter().find(|(n, ..)| *n == name.name);
+        match before {
+            Some((_, first, was_constant)) if is_constant || *was_constant => {
+                let kind = K::ConstantRepeated {
+                    name: name.name.clone(),
+                    lines: [*first, line],
+                };
+                Err(refuse(kind, name.span))
+            }
+            Some(_) => Ok(()),
+            None => {
+                self.defined.push((name.name.clone(), line, is_constant));
+                Ok(())
+            }
+        }
+    }
+
+    fn statement_alone(&mut self) -> Parse<Statement> {
         let before = std::mem::replace(&mut self.before, Before::Statement);
         // No statement that a line could go on stands before it.
         let alone = before != Before::Statement;
@@ -144,7 +238,8 @@ impl Parser {
             };
             return Err(refuse(K::OperatorAtStart { operator }, start));
         }
-        self.arrow_binding()?;
+        let is_constant = first.is("const") && !is_bound;
+        self.arrow_binding(usize::from(is_constant))?;
         let second = self.tokens.peek_nth(1).0;
         let named = matches!(second, Token::Name(_) | Token::QuotedName(_)) && !is_infix(second);
         // The closing brace of a workflow.
@@ -172,15 +267,32 @@ impl Parser {
             let (workflow, brace) = self.workflow()?;
             end = brace;
             StatementKind::Workflow(workflow)
-        } else if second.is("=") {
+        } else if second.is("=") || is_constant && named {
+            if is_constant {
+                if self.in_workflow {
+                    return Err(refuse(K::ConstantInWorkflow, start));
+                }
+                self.tokens.next();
+            }
             let name = self.bound_name()?;
-            self.tokens.next();
+            self.expect("=", ExpectedPart::ValueOfConstant)?;
             self.next_line();
             let value = self.pipeline()?;
-            StatementKind::Binding { name, value }
+            StatementKind::Binding {
+                name,
+                value,
+                is_constant,
+            }
         } else {
             StatementKind::Value(self.pipeline()?)
         };
+        match &kind {
+            StatementKind::Binding {
+                name, is_constant, ..
+            } => self.define(name, *is_constant)?,
+            StatementKind::Workflow(w) => self.define(w.name(), false)?,
+            _ => {}
+        }
         let last = match &kind {
             StatementKind::Namespace(name) => name.span,
             StatementKind::Binding { value, .. }
@@ -190,8 +302,8 @@ impl Parser {
         };
         let span = join(start, last);
         match self.tokens.peek().0 {
-            Token::LineEnd | Token::End => Ok(Statement { kind, span }),
-            t if self.in_workflow && t.is("}") => Ok(Statement { kind, span }),
+            Token::LineEnd | Token::End => Ok(statement(kind, span)),
+            t if self.in_workflow && t.is("}") => Ok(statement(kind, span)),
             t if t.is("=") => Err(refuse(K::BindingTargetInvalid, span)),
             _ => Err(self.unexpected(ExpectedPart::EndOfStatement)),
         }
@@ -266,9 +378,10 @@ impl Parser {
         Ok(())
     }
 
-    /// Refuses `name <- value`: a name, a `<`, and a `-` that touches it.
-    fn arrow_binding(&self) -> Parse<()> {
-        let [name, less, minus] = [0, 1, 2].map(|n| self.tokens.peek_nth(n));
+    /// Refuses `name <- value` at the token `from` after the position: a name, a `<`, and a `-`
+    /// that touches it.
+    fn arrow_binding(&self, from: usize) -> Parse<()> {
+        let [name, less, minus] = [0, 1, 2].map(|n| self.tokens.peek_nth(from + n));
         let (Token::Name(n) | Token::QuotedName(n)) = name.0 else {
             return Ok(());
         };

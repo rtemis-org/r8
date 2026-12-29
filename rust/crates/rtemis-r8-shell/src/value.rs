@@ -65,6 +65,14 @@ pub enum Value {
 }
 
 impl Value {
+    /// What the value itself says that it is, wherever it goes: the `description` of a rule.
+    pub(crate) fn description(&self) -> Option<&str> {
+        match self {
+            Value::Rule(r) => r.description.as_deref(),
+            _ => None,
+        }
+    }
+
     /// The value in r8's text, as a prompt prints it: `10`, `["a", "b"]`, or
     /// `rule(age >= 18)`.
     pub fn text(&self) -> String {

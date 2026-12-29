@@ -186,6 +186,12 @@ impl Requires {
 /// relation that they have to it.
 fn type_words(t: &FieldType, s: &dyn Syntax) -> String {
     match t {
+        // r8's text has one kind of table.
+        FieldType::Dyn { r#trait }
+            if s.has_type_text() && r#trait.to_string() == crate::ir::dispatch::TABLE =>
+        {
+            "a table".to_string()
+        }
         FieldType::Dyn { r#trait } => {
             crate::diagnostic::facts::implementor_expected(&r#trait.to_string())
         }

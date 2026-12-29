@@ -124,7 +124,7 @@ fn symbol(
 /// The ranges around `position`, the smallest first: the statement, the section or
 /// cell, and the whole text. An editor runs the smallest one.
 ///
-/// The statement is the one on the line of `position`, or else the next one, whose
+/// The statement, with the lines of `///` above it, is the one on the line of `position`, or else the next one, whose
 /// range then begins at `position`. After the last statement the smallest range is
 /// empty.
 pub fn around(document: &Document, position: Position) -> SelectionRange {
@@ -135,7 +135,8 @@ pub fn around(document: &Document, position: Position) -> SelectionRange {
         .iter()
         .find(|s| document.position(s.span().end as usize).line >= line);
     let statement = next.map_or((place, place), |s| {
-        (s.span().start.min(place), s.span().end.max(place))
+        let at = s.whole_span();
+        (at.start.min(place), at.end.max(place))
     });
     let mut around = SelectionRange {
         range: document.range(document.whole()),

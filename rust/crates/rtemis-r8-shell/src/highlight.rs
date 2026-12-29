@@ -329,7 +329,7 @@ fn paint_tokens(
         let at = at.start as usize..at.end as usize;
         for (aside, place) in asides(&text[end..at.start]) {
             let part = match aside {
-                Aside::Comment => Highlight::Comment,
+                Aside::Comment | Aside::Rationale => Highlight::Comment,
                 Aside::Passage => Highlight::Prose,
             };
             painted.paint(from + end + place.start..from + end + place.end, part);
@@ -345,7 +345,11 @@ fn paint_tokens(
             _ if is_type => Highlight::Type,
             Token::Number(..) => Highlight::Number,
             Token::String(_) => Highlight::String,
-            Token::Description(_) => Highlight::Comment,
+            Token::Rationale(_) => {
+                painted.paint(from + at.start..from + at.end, Highlight::Comment);
+                (end, before) = (at.end, Token::LineEnd);
+                continue;
+            }
             Token::Name(_) | Token::QuotedName(_) if before.is("@") => Highlight::SessionValue,
             Token::Punctuation("@") if matches!(next, Token::Name(_) | Token::QuotedName(_)) => {
                 Highlight::SessionValue
@@ -354,7 +358,9 @@ fn paint_tokens(
                 "true" | "false" | "missing" | "nothing" => Highlight::Constant,
                 "if" | "else" | "in" => Highlight::Word,
                 "metadata" if next.is("{") && matches!(before, Token::LineEnd) => Highlight::Word,
-                "namespace" | "workflow" if matches!(next, Token::Name(_)) => Highlight::Word,
+                "const" | "namespace" | "workflow" if matches!(next, Token::Name(_)) => {
+                    Highlight::Word
+                }
                 _ if before.is("|>") || next.is("(") && next_at.start as usize == at.end => {
                     Highlight::Function
                 }
@@ -383,7 +389,7 @@ impl<'a> Names<'a> {
             // `=` may still follow a name that begins the statement.
             StatementKind::Value(v) if self.is_open_name(v) => {}
             StatementKind::Value(v) => self.value(v, true),
-            StatementKind::Binding { name, value } => {
+            StatementKind::Binding { name, value, .. } => {
                 self.value(value, true);
                 self.bound.push(name.name().to_string());
             }
@@ -412,7 +418,7 @@ impl<'a> Names<'a> {
             let (token, at) = tokens.next();
             let next = tokens.peek().0;
             if let Token::Name(n) | Token::QuotedName(n) = &token {
-                let begins = matches!(before, Token::LineEnd);
+                let begins = matches!(before, Token::LineEnd | Token::Rationale(_));
                 let bound_first = before.is("=") && matches!(first, Token::Name(_));
                 if begins && next.is("=") {
                     self.bound.push(n.to_string());

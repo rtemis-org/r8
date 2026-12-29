@@ -71,8 +71,8 @@ pub enum TokenFound {
     Name(Box<str>),
     /// An operator or a bracket.
     Punctuation(&'static str),
-    /// The description of a declaration, after `///`.
-    Description,
+    /// A line of `///`.
+    Rationale,
     /// The end of a line, in a text of statements.
     EndOfLine,
     /// The end of the text.

@@ -15,7 +15,7 @@ pub fn whole(document: &Document) -> Option<Vec<TextEdit>> {
 /// elsewhere changes nothing.
 pub fn part(document: &Document, range: Range) -> Option<Vec<TextEdit>> {
     let (from, to) = (document.offset(range.start), document.offset(range.end));
-    let spans = document.statements().iter().map(|s| s.span());
+    let spans = document.statements().iter().map(|s| s.whole_span());
     let mut touched = spans.filter(|s| s.start <= to && from <= s.end);
     let Some(first) = touched.next() else {
         return Some(Vec::new());

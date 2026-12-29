@@ -4,13 +4,14 @@
 
 use crate::help::ArgumentBlock;
 use crate::help::usage_of;
-use crate::syntax::{self, DIFFERENCES, FORMS, SCRIPT, SCRIPT_MEANS, Syntax};
+use crate::syntax::{self, DIFFERENCES, FORMS, PARTS, SCRIPT, SCRIPT_MEANS, Syntax};
 use crate::topics;
 use crate::{
     ArgumentHelp, FunctionHelp, HelpPart, Highlight, code_parts, highlight_code, theme_color,
 };
 use rtemis_r8::ir::FieldDef;
 use rtemis_r8::script;
+use rtemis_r8_lang::RATIONALE;
 
 /// The variables that color the names of a help ([`theme_color()`]), and its secondary text.
 const FUNCTION: &str = "r8-function";
@@ -102,10 +103,11 @@ fn listed(functions: &[(&str, String)]) -> String {
 }
 
 /// The page that lists every function of `helps` under its group, each with a link to its help,
-/// after the forms of a statement, a script, and what differs from dplyr and polars. These stand in sections
+/// after the forms of a statement, a script and its parts, and what differs from dplyr and polars. These stand in sections
 /// without a heading or a paragraph, the elements that a page narrows by the words of a search.
 pub fn list(helps: impl Iterator<Item = FunctionHelp>) -> String {
-    let mut body = title("All functions") + &syntax_sections() + &differences_section();
+    let mut body =
+        title("All functions") + &syntax_sections() + &parts_section() + &differences_section();
     let mut group = "";
     for help in helps {
         if group != help.group {
@@ -118,7 +120,7 @@ pub fn list(helps: impl Iterator<Item = FunctionHelp>) -> String {
 }
 
 /// The page of a topic that is no function, by its name in any case: how a statement is written
-/// for `syntax`, and what differs from dplyr and polars for `differences`; `None` for another name.
+/// for `syntax`, what a script holds beside its statements for `script`, and what differs from dplyr and polars for `differences`; `None` for another name.
 pub fn topic(name: &str) -> Option<(&'static str, String)> {
     let topics = [
         (
@@ -126,13 +128,16 @@ pub fn topic(name: &str) -> Option<(&'static str, String)> {
             syntax::PURPOSE,
             syntax_sections as fn() -> String,
         ),
+        (syntax::PARTS_TOPIC, syntax::PARTS_PURPOSE, parts_section),
         (
             syntax::DIFFERENCES_TOPIC,
             syntax::DIFFERENCES_PURPOSE,
             differences_section,
         ),
     ];
-    let is_asked = |(topic, ..): &(&str, _, _)| name.eq_ignore_ascii_case(topic);
+    let is_asked = |(topic, ..): &(&str, _, _)| {
+        name.eq_ignore_ascii_case(topic) || *topic == syntax::PARTS_TOPIC && syntax::is_parts(name)
+    };
     let (name, purpose, sections) = topics.into_iter().find(is_asked)?;
     Some((
         name,
@@ -150,6 +155,10 @@ fn syntax_sections() -> String {
     section("Syntax", &FORMS) + &script
 }
 
+fn parts_section() -> String {
+    section("The parts of a script", &PARTS)
+}
+
 fn differences_section() -> String {
     section("For users of dplyr and polars", &DIFFERENCES)
 }
@@ -157,9 +166,13 @@ fn differences_section() -> String {
 /// Each of `forms` in a row under `heading`: its code, what it means, and its example.
 fn section(heading: &str, forms: &[Syntax]) -> String {
     let row = |f: &Syntax| {
-        let [form, example] = [f.form, f.example].map(|t| code(&r8(t)));
+        let form = code(&r8(f.form));
+        let example = match f.example.contains('\n') {
+            true => block(&[f.example]),
+            false => format!("<br>{}", code(&r8(f.example))),
+        };
         format!(
-            "<tr><td>{form}</td><td>{}<br>{example}</td></tr>",
+            "<tr><td>{form}</td><td>{}{example}</td></tr>",
             text(f.means)
         )
     };
@@ -435,6 +448,40 @@ pub fn metadata() -> String {
 /// The help of a field of the block in Markdown.
 pub fn field(name: &str, about: &str) -> String {
     format!("`{name}`: {}\n", escaped(about))
+}
+
+/// What a script and a value say of the name `name`, whose value has the type `ty`: the
+/// paragraphs of its lines of `///`, and then the description that the value itself has, under
+/// headings where both are there.
+pub fn value(name: &str, ty: &str, rationale: &[String], description: Option<&str>) -> String {
+    let head = match ty {
+        "" => format!("`{name}`"),
+        ty => format!("`{name}` {}", escaped(ty)),
+    };
+    let mut parts = vec![head];
+    let heading = |word: &str| {
+        let (first, rest) = word.split_at(1);
+        format!("**{}{rest}**", first.to_uppercase())
+    };
+    let has_both = !rationale.is_empty() && description.is_some();
+    parts.extend(has_both.then(|| heading(RATIONALE)));
+    parts.extend(rationale.iter().map(|p| plain(p)));
+    parts.extend(has_both.then(|| heading("description")));
+    parts.extend(description.map(plain));
+    parts.join("\n\n") + "\n"
+}
+
+/// `text`, which a user wrote, as Markdown that shows its words and its code alone: a backtick
+/// without its pair begins no code, and no mark begins a heading.
+fn plain(text: &str) -> String {
+    let text = match text.matches('`').count() % 2 {
+        0 => escaped(text),
+        _ => escaped(&text.replace('`', "\u{2019}")),
+    };
+    match text.starts_with('#') {
+        true => format!("\\{text}"),
+        false => text,
+    }
 }
 
 /// `text` with the marks of Markdown escaped outside the code between its backticks.

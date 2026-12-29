@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rtemis_r8_lang::SourceSpan;
+use rtemis_r8_lang::{Rationale, SourceSpan};
 use rtemis_r8_parser::{Aside, Mode, Token, Tokens, asides};
 
 /// A statement that ran whole.
@@ -15,7 +15,11 @@ pub struct Entry {
     text: Box<str>,
     /// The passages of prose that stood before it, each with its marks and a line's end.
     prose: Box<str>,
+    /// The text of the lines of `///` directly above it.
+    rationale: Box<str>,
     name: Option<Box<str>>,
+    /// Whether the statement is `const name = value`.
+    is_constant: bool,
     reads: Vec<usize>,
     files: Vec<FileUse>,
 }
@@ -32,9 +36,25 @@ impl Entry {
         &self.prose
     }
 
+    /// The text of the lines of `///` directly above the statement, without their marks;
+    /// empty where there is none.
+    pub fn rationale(&self) -> &str {
+        &self.rationale
+    }
+
+    /// The statement below its lines of `///`.
+    pub(crate) fn with_rationale(&self, text: &str) -> String {
+        Rationale::written(&self.rationale) + text
+    }
+
     /// The name that the statement bound; `None` where it bound none.
     pub fn name(&self) -> Option<&str> {
         self.name.as_deref()
+    }
+
+    /// Whether the statement is `const name = value`.
+    pub fn is_constant(&self) -> bool {
+        self.is_constant
     }
 
     /// The positions in the log, from 0 and in order, of the statements that made what
@@ -104,12 +124,14 @@ impl Log {
         }
     }
 
-    /// Adds the statement `text`, which bound `name`, read the bare names `names`, and used
-    /// `files`.
+    /// Adds the statement `text`, which stands below the lines `rationale`, bound `name`, read
+    /// the bare names `names`, and used `files`.
     pub(crate) fn add(
         &mut self,
         text: &str,
+        rationale: &str,
         name: Option<&str>,
+        is_constant: bool,
         names: &[Box<str>],
         files: Vec<FileUse>,
     ) {
@@ -125,7 +147,9 @@ impl Log {
         Arc::make_mut(&mut self.0).push(Entry {
             text: text.into(),
             prose: std::mem::take(&mut self.1).into(),
+            rationale: rationale.into(),
             name: name.map(Into::into),
+            is_constant,
             reads,
             files,
         });
@@ -167,6 +191,47 @@ impl Log {
     /// read, so none stands between them.
     pub fn needed_by(&self, name: &str) -> Option<Vec<usize>> {
         Some(self.needed_from(self.binds(name)?, |_| true))
+    }
+
+    /// The names whose last binding needs an earlier definition of the constant `name` than its
+    /// last, each with the text of that binding, in the order in which they ran. A definition
+    /// of the same text that reads the same entries counts as the last one.
+    pub(crate) fn outdated_by(&self, name: &str) -> Vec<(Box<str>, Box<str>)> {
+        let needs = self.needs_earlier(name);
+        let of = self.0.iter().enumerate().filter_map(|(i, e)| {
+            let bound = e.name().filter(|n| *n != name && needs[i])?;
+            (self.binds(bound) == Some(i)).then(|| (bound.into(), e.text.clone()))
+        });
+        of.collect()
+    }
+
+    /// The files, as the statements name them, that hold a result of an earlier definition of the
+    /// constant `name`, as [`Log::outdated_by()`] finds the names.
+    pub(crate) fn files_outdated_by(&self, name: &str) -> Vec<&str> {
+        let needs = self.needs_earlier(name);
+        let mut found = Vec::new();
+        for (i, e) in self.0.iter().enumerate().filter(|(i, _)| needs[*i]) {
+            let is_last = |f: &&FileUse| !self.0[i + 1..].iter().any(|e| e.writes(&f.place));
+            let written = e.files.iter().filter(|f| f.is_written);
+            found.extend(written.filter(is_last).map(|f| &*f.path));
+        }
+        found
+    }
+
+    /// Whether each entry needs an earlier definition of `name` than the last.
+    fn needs_earlier(&self, name: &str) -> Vec<bool> {
+        let Some(last) = self.binds(name) else {
+            return vec![false; self.0.len()];
+        };
+        let now = &self.0[last];
+        let is_earlier =
+            |e: &Entry| e.name() == Some(name) && (e.text != now.text || e.reads != now.reads);
+        // An entry reads those before it alone.
+        let mut needs: Vec<bool> = Vec::with_capacity(self.0.len());
+        for e in self.0.iter() {
+            needs.push(is_earlier(e) || e.reads.iter().any(|r| needs[*r]));
+        }
+        needs
     }
 
     /// The entry at `at` and those before it whose values it needs, of which `follows` tells

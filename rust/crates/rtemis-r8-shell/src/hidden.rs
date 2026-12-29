@@ -594,7 +594,7 @@ enum Part<'a> {
 fn of_statement<'a>(s: &'a Statement, take: &mut impl FnMut(Part<'a>)) {
     match s.kind() {
         StatementKind::Metadata(v) | StatementKind::Value(v) => of_value(v, take),
-        StatementKind::Binding { name, value } => {
+        StatementKind::Binding { name, value, .. } => {
             take(Part::Bound(name.name(), value));
             of_value(value, take);
         }

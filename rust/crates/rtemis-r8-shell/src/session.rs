@@ -31,12 +31,23 @@ use crate::command::RERUN_ALL;
 use crate::highlight::{Highlight, highlight_tokens};
 use crate::known::KnownFiles;
 use crate::log::{FileUse, Log};
-use crate::output::{Bound, Sink};
+use crate::output::{Bound, Outdated, Sink};
 use crate::refusal::{self as refuse, Refusal};
 use crate::remove::Removed;
 use crate::script::Saved;
 use crate::value::{Value, is_scalar};
 use crate::workflow::{declare, is_in_workflow, is_of_program};
+
+/// Whether `s` is `const name = value`.
+pub(crate) fn is_constant(s: &Statement) -> bool {
+    matches!(
+        s.kind(),
+        StatementKind::Binding {
+            is_constant: true,
+            ..
+        }
+    )
+}
 
 /// The syntax in which the shell words its messages.
 pub(crate) const SYNTAX: &dyn Syntax = &R8Syntax;
@@ -126,6 +137,10 @@ pub struct Session {
     /// The names whose value has a type that the first cells of files gave, with those
     /// files.
     guessed: Vec<(Box<str>, Vec<Box<str>>)>,
+    /// The names whose statement stands below lines of `///`, each with their text.
+    rationales: Vec<(Box<str>, Box<str>)>,
+    /// The names that a statement with `const` gave their values.
+    constants: Vec<Box<str>>,
     /// The hashes of the files that `File()` and `Directory()` read. A copy shares them.
     pub(crate) hashes: Arc<Mutex<Box<dyn KeptHashes + Send>>>,
     /// Whether the programs of its workflows may start.
@@ -207,6 +222,8 @@ impl Session {
             follows: false,
             known: None,
             guessed: Vec::new(),
+            rationales: Vec::new(),
+            constants: Vec::new(),
             rows: Vec::new(),
             hashes: Arc::new(Mutex::new(Box::new(SessionHashes::default()))),
             #[cfg(feature = "program")]
@@ -306,6 +323,8 @@ impl Session {
         self.bindings.retain(|(n, _)| **n != *name);
         self.guess(name, &[]);
         self.count(name, None);
+        self.set_rationale(name, None);
+        self.set_constant(name, false);
     }
 
     /// `(name, value) -> line`: gives `name` a value that the host holds, in place of the one
@@ -314,8 +333,14 @@ impl Session {
     pub fn give(&mut self, name: &str, value: Value) -> Diagnostic {
         let line = self.bound_line(name, value);
         self.guess(name, &[]);
-        self.log
-            .add(&["# ", name].concat(), Some(name), &[], Vec::new());
+        self.log.add(
+            &["# ", name].concat(),
+            "",
+            Some(name),
+            false,
+            &[],
+            Vec::new(),
+        );
         line
     }
 
@@ -327,6 +352,8 @@ impl Session {
             replaces: self.get(name).is_some(),
         };
         let line = Diagnostic::message(&bound, SYNTAX);
+        self.set_rationale(name, None);
+        self.set_constant(name, false);
         self.bind(name, value);
         line
     }
@@ -377,7 +404,9 @@ impl Session {
                 continue;
             }
             let mut run = Run::new(text, at, sink);
-            let ran = self.statement(s, &mut run);
+            let ran = self
+                .keeps_constant(s, text)
+                .and_then(|()| self.statement(s, &mut run));
             ran.map_err(|r| Box::new(r.failure(text)))?;
             let name = crate::changes::bound(s).map(|n| n.name());
             let written = &text[at.start as usize..at.end as usize];
@@ -388,7 +417,20 @@ impl Session {
             let reads = run.reads;
             self.log.add_prose(&text[end..at.start as usize]);
             end = at.end as usize;
-            self.log.add(written, name, &reads, files);
+            let rationale = s.rationale().map(|r| r.text());
+            if let Some(name) = name {
+                self.set_rationale(name, rationale);
+            }
+            let is_constant = is_constant(s);
+            let rationale = rationale.unwrap_or_default();
+            self.log
+                .add(written, rationale, name, is_constant, &reads, files);
+            if let Some(name) = name.filter(|_| is_constant) {
+                self.set_constant(name, true);
+                if let Some(outdated) = self.outdated(name) {
+                    sink.message(&Diagnostic::message(&outdated, SYNTAX), at);
+                }
+            }
             sink.ended(self, at);
         }
         self.log.add_prose(&text[end..]);
@@ -414,7 +456,7 @@ impl Session {
                 let value = self.any_value(v, run)?;
                 run.sink.value(&value, run.at);
             }
-            StatementKind::Binding { name, value } => {
+            StatementKind::Binding { name, value, .. } => {
                 let value = self.bound(name.name(), value, run)?;
                 let told = self.bound_line(name.name(), value);
                 run.sink.binding(&told, run.at);
@@ -468,9 +510,69 @@ impl Session {
         }
     }
 
-    /// The names and their values.
-    pub(crate) fn into_bindings(self) -> Vec<(Box<str>, Value)> {
-        self.bindings
+    /// The names with their values and the text of their lines of `///`.
+    pub(crate) fn into_bindings(self) -> Vec<(Box<str>, Value, Option<Box<str>>)> {
+        let mut rationales = self.rationales;
+        let of = |(name, value): (Box<str>, Value)| {
+            let i = rationales.iter().position(|(n, _)| *n == name);
+            (name, value, i.map(|i| rationales.swap_remove(i).1))
+        };
+        self.bindings.into_iter().map(of).collect()
+    }
+
+    /// The text of the lines of `///` above the statement that gave `name` its value, without
+    /// their marks. It belongs to the name: after `b = a`, `b` has none, and a new value of
+    /// `name` ends it.
+    pub fn rationale(&self, name: &str) -> Option<&str> {
+        let of = self.rationales.iter().find(|(n, _)| **n == *name);
+        of.map(|(_, text)| &**text)
+    }
+
+    /// Gives `name`, after it takes its value, the text of its lines of `///`.
+    pub(crate) fn set_rationale(&mut self, name: &str, text: Option<&str>) {
+        self.rationales.retain(|(n, _)| **n != *name);
+        self.rationales
+            .extend(text.map(|t| (name.into(), t.into())));
+    }
+
+    /// Whether a statement with `const` gave `name` its value, so that no other statement gives
+    /// it a new one. `remove()` frees the name.
+    pub fn is_constant(&self, name: &str) -> bool {
+        self.constants.iter().any(|n| **n == *name)
+    }
+
+    /// Marks `name`, after it takes its value, as a constant or as none.
+    pub(crate) fn set_constant(&mut self, name: &str, is_constant: bool) {
+        self.constants.retain(|n| **n != *name);
+        self.constants.extend(is_constant.then(|| name.into()));
+    }
+
+    /// Refuses `s`, a statement of `text`, where it gives a constant of the session a value and
+    /// has no `const`.
+    pub(crate) fn keeps_constant(&self, s: &Statement, text: &str) -> Result<(), Refusal> {
+        match crate::changes::bound(s) {
+            Some(name) if !is_constant(s) && self.is_constant(name.name()) => {
+                Err(refuse::constant_kept(name, s, text))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// The names whose values come from an earlier value of the constant `name`, which has a
+    /// later one; `None` where there are none.
+    pub(crate) fn outdated(&self, name: &str) -> Option<Outdated> {
+        let holds = |n: &str| self.get(n).is_some();
+        let names = self
+            .log
+            .outdated_by(name)
+            .into_iter()
+            .filter(|(n, _)| holds(n));
+        let names: Vec<_> = names.collect();
+        let is_any = !names.is_empty();
+        is_any.then(|| Outdated {
+            constant: name.into(),
+            names,
+        })
     }
 
     /// Gives `name` the value `value`, in place of the one that it holds.
