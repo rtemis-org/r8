@@ -7,7 +7,7 @@
 use std::ops::Range;
 
 use rtemis_r8_lang::SourceSpan;
-use rtemis_r8_shell::{Command, Session};
+use rtemis_r8_shell::{Command, HelpPart, HelpText, Highlight, Session, page_colors, theme_color};
 use serde_json::{Value as Json, json};
 
 /// The columns of a table that its description lists.
@@ -35,11 +35,10 @@ pub fn answer(session: &Session, kind: &str, content: &Json) -> Option<Json> {
         }
         "inspect_request" => {
             let found = described(session, code, at);
-            let data = found.as_ref().map(|text| json!({"text/plain": text}));
             json!({
                 "status": "ok",
                 "found": found.is_some(),
-                "data": data.unwrap_or(json!({})),
+                "data": found.unwrap_or(json!({})),
                 "metadata": {},
             })
         }
@@ -74,8 +73,9 @@ fn completed(code: &str, at: usize, texts: &[(Range<usize>, &str)]) -> Json {
 }
 
 /// What stands at the byte `at` of `code`: the help of a function, the type and the
-/// columns of a name's value, or the help of the function whose arguments stand there.
-fn described(session: &Session, code: &str, at: usize) -> Option<String> {
+/// columns of a name's value, or the help of the function whose arguments stand there; in
+/// each form that a front end takes.
+fn described(session: &Session, code: &str, at: usize) -> Option<Json> {
     let of_name = |c: char| !(c.is_alphanumeric() || c == '_');
     let start = code[..at].rfind(of_name);
     let start = start.map_or(0, |i| {
@@ -85,15 +85,66 @@ fn described(session: &Session, code: &str, at: usize) -> Option<String> {
     let word = &code[start..end];
     if let Some(value) = session.get(word) {
         let columns = value.columns_text(LISTED).map(|c| format!("\n{c}"));
-        return Some(format!(
-            "{word}: {}{}",
-            value.line(),
-            columns.unwrap_or_default()
-        ));
+        let columns = columns.unwrap_or_default();
+        return Some(json!({"text/plain": format!("{word}: {}{columns}", value.line())}));
     }
-    let help = |topic: &str| Some(session.help(topic).ok()?.to_string());
+    let help = |topic: &str| Some(as_data(&session.help(topic).ok()?));
     let of_word = (!word.is_empty()).then(|| help(word)).flatten();
     of_word.or_else(|| help(&session.call_help(code, at)?.function))
+}
+
+/// `help -> data`: a help in each form that a front end takes: its text, and HTML in the colors
+/// of r8.
+pub fn as_data(help: &HelpText) -> Json {
+    json!({"text/plain": help.to_string(), "text/html": in_html(help)})
+}
+
+/// `help -> html`: the lines of a help in a `pre` element. The styles are inline, since the page
+/// is the notebook's.
+fn in_html(help: &HelpText) -> String {
+    let lines = help.lines.iter().map(|line| {
+        let parts = line.iter().map(|(part, text)| part_in_html(*part, text));
+        parts.collect::<String>()
+    });
+    let lines: Vec<_> = lines.collect();
+    let style = "line-height:normal;white-space:pre-wrap";
+    let lines = lines.join("\n");
+    format!("<pre class=\"r8-help\" style=\"{style}\">{lines}</pre>")
+}
+
+fn part_in_html(part: HelpPart, text: &str) -> String {
+    let html = text.replace('&', "&amp;").replace('<', "&lt;");
+    let html = html.replace('>', "&gt;");
+    let (of, more) = match part {
+        HelpPart::Plain => return html,
+        HelpPart::Strong => (Highlight::Plain, "font-weight:bold"),
+        HelpPart::Muted => (Highlight::Plain, "opacity:0.7"),
+        HelpPart::Function => (Highlight::Function, ""),
+        HelpPart::Argument => (Highlight::Parameter, "font-weight:bold"),
+        HelpPart::Code(Highlight::Word) => (Highlight::Word, "font-weight:bold"),
+        HelpPart::Code(of) => (of, ""),
+        _ => return html,
+    };
+    let styles = [color(of), more.to_string()];
+    let styles: Vec<_> = styles.into_iter().filter(|s| !s.is_empty()).collect();
+    match styles.is_empty() {
+        true => html,
+        false => format!("<span style=\"{}\">{html}</span>", styles.join(";")),
+    }
+}
+
+/// `part -> declarations`: the color of a part, twice. The first is the mean of its colors on a
+/// light and on a dark page, which reads on both: it stays where JupyterLab removes the second,
+/// in a notebook that is not trusted. The second is the color of the theme in VS Code, and
+/// elsewhere the one for the notebook's page.
+fn color(part: Highlight) -> String {
+    let (Some([light, dark]), Some(name)) = (page_colors(part), theme_color(part)) else {
+        return String::new();
+    };
+    let channel = |hex: &str, i: usize| u16::from_str_radix(&hex[i..i + 2], 16).unwrap_or(0);
+    let mean = [1, 3, 5].map(|i| (channel(light, i) + channel(dark, i)) / 2);
+    let mean: String = mean.iter().map(|c| format!("{c:02X}")).collect();
+    format!("color:#{mean};color:var(--vscode-{name},light-dark({light},{dark}))")
 }
 
 #[cfg(test)]

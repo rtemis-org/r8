@@ -65,6 +65,22 @@ pub fn page_colors(part: Highlight) -> Option<[&'static str; 2]> {
     })
 }
 
+/// `part -> name`: the name of the color of a part of r8's text in an editor, `r8-function`, which
+/// a page of VS Code reads as `--vscode-r8-function`; `None` for a part in the color of text. The
+/// extension contributes each as a color, `r8.function`, whose default is the color of r8's prompt
+/// in the theme's terminal, and the browser's page states [`page_colors()`].
+pub fn theme_color(part: Highlight) -> Option<&'static str> {
+    Some(match part {
+        Highlight::Function => "r8-function",
+        Highlight::SessionValue | Highlight::Parameter => "r8-argument",
+        Highlight::Type => "r8-type",
+        Highlight::Word => "r8-keyword",
+        Highlight::Number | Highlight::Constant => "r8-number",
+        Highlight::String => "r8-string",
+        _ => return None,
+    })
+}
+
 impl Session {
     /// `text -> parts`: the parts of `text` in order, which together are the
     /// text, each with what it is.

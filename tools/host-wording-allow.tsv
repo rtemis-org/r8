@@ -27,7 +27,7 @@
 18	host:r/src:wording
 25	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-28: the options and the command that run a step of a workflow again
 1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
-1534	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-28: the help of the types, the operators, and the words; the types of the functions of calculations; program(), output_file(), and output_directory(), functions of the shell's workflows alone; the viewer of a table in a notebook, its installation, and a table that is gone; the help of the two arguments of round(); the second example of write_table(), a file of a workflow's step; the help of a workflow, and the steps to write in place of a step of several calls; the help of with_time_zone(), date(), and hour(); the help of the functions of the parts and the names of a date, and of the time between two dates; the three headings over the arguments in the help; the two rows of an argument in the help, and what happens without it
+1539	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-28: the help of the types, the operators, and the words; the types of the functions of calculations; program(), output_file(), and output_directory(), functions of the shell's workflows alone; the viewer of a table in a notebook, its installation, and a table that is gone; the help of the two arguments of round(); the second example of write_table(), a file of a workflow's step; the help of a workflow, and the steps to write in place of a step of several calls; the help of with_time_zone(), date(), and hour(); the help of the functions of the parts and the names of a date, and of the time between two dates; the three headings over the arguments in the help; the two rows of an argument in the help, and what happens without it; the elements of a notebook's help
 1	host:rust/crates/rtemis-r8-web/src:codes  # raised 2026-12-28: the directories that a web page has not
 0	host:rust/crates/rtemis-r8-web/src:descriptions
 0	host:rust/crates/rtemis-r8-web/src:raises
@@ -148,7 +148,7 @@
 2	rust/crates/rtemis-r8-shell/src/kernel/charts.rs  # raised 2026-12-26: the text in the place of a chart that no script draws, and an element's ID
 13	rust/crates/rtemis-r8-shell/src/kernel/connection.rs  # raised 2026-12-25: the refusals of a Jupyter kernel's connection and messages
 1	rust/crates/rtemis-r8-shell/src/kernel/front.rs  # raised 2026-12-26: the kernel for Jupyter that `r8 kernel` starts
-2	rust/crates/rtemis-r8-shell/src/kernel/help.rs  # raised 2026-12-26: `r8 kernel install`, and completions and help in a notebook
+7	rust/crates/rtemis-r8-shell/src/kernel/help.rs  # raised 2026-12-28: `r8 kernel install`, completions and help in a notebook, and the elements and colors of that help's HTML
 34	rust/crates/rtemis-r8-shell/src/kernel/install.rs  # raised 2026-12-28: the viewer of a table in a notebook: its file, and where it is
 3	rust/crates/rtemis-r8-shell/src/kernel/message.rs  # raised 2026-12-25: the refusals of a Jupyter kernel's connection and messages
 6	rust/crates/rtemis-r8-shell/src/kernel/mod.rs  # raised 2026-12-26: the kernel for Jupyter that `r8 kernel` starts

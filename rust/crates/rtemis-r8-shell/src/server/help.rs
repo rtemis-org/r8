@@ -6,19 +6,15 @@ use crate::help::ArgumentBlock;
 use crate::help::usage_of;
 use crate::syntax::{self, DIFFERENCES, FORMS, SCRIPT, SCRIPT_MEANS, Syntax};
 use crate::topics;
-use crate::{ArgumentHelp, FunctionHelp, HelpPart, Highlight, code_parts, highlight_code};
+use crate::{
+    ArgumentHelp, FunctionHelp, HelpPart, Highlight, code_parts, highlight_code, theme_color,
+};
 use rtemis_r8::ir::FieldDef;
 use rtemis_r8::script;
 
-/// The variables that color the parts of a help. The extension of VS Code contributes each as a
-/// color, `r8.function`, whose default is the color of r8's prompt in the theme's terminal, and the
-/// browser's page states [`page_colors()`](crate::page_colors).
+/// The variables that color the names of a help ([`theme_color()`]), and its secondary text.
 const FUNCTION: &str = "r8-function";
 const ARGUMENT: &str = "r8-argument";
-const STRING: &str = "r8-string";
-const NUMBER: &str = "r8-number";
-const TYPE: &str = "r8-type";
-const KEYWORD: &str = "r8-keyword";
 const MUTED: &str = "descriptionForeground";
 
 /// The arguments that the help at the pointer shows of a function with more than six
@@ -359,13 +355,9 @@ fn r8(text: &str) -> String {
 
 fn highlighted(part: Highlight, text: &str) -> String {
     let html = html(text);
+    let html = theme_color(part).map_or(html.clone(), |c| colored(c, &html));
     match part {
-        Highlight::Function => colored(FUNCTION, &html),
-        Highlight::Type => colored(TYPE, &html),
-        Highlight::String => colored(STRING, &html),
-        Highlight::Number | Highlight::Constant => colored(NUMBER, &html),
-        Highlight::SessionValue | Highlight::Parameter => colored(ARGUMENT, &html),
-        Highlight::Word => bold(&colored(KEYWORD, &html)),
+        Highlight::Word => bold(&html),
         _ => html,
     }
 }
@@ -469,10 +461,10 @@ mod tests {
     const COLORS: [(&str, Highlight, &str); 6] = [
         (FUNCTION, Highlight::Function, "Blue"),
         (ARGUMENT, Highlight::SessionValue, "Yellow"),
-        (TYPE, Highlight::Type, "Magenta"),
-        (KEYWORD, Highlight::Word, "Magenta"),
-        (STRING, Highlight::String, "Green"),
-        (NUMBER, Highlight::Number, "Cyan"),
+        ("r8-type", Highlight::Type, "Magenta"),
+        ("r8-keyword", Highlight::Word, "Magenta"),
+        ("r8-string", Highlight::String, "Green"),
+        ("r8-number", Highlight::Number, "Cyan"),
     ];
 
     #[test]
@@ -497,6 +489,7 @@ mod tests {
         let help = include_str!("../../../../../web/src/panes.css");
         let editor = include_str!("../../../../../web/src/look.ts");
         for (variable, part, _) in COLORS {
+            assert_eq!(theme_color(part), Some(variable));
             let [light, dark] = crate::page_colors(part).expect("its colors");
             let (l, d) = (light.to_lowercase(), dark.to_lowercase());
             let line = format!("--vscode-{variable}: light-dark({l}, {d});");
@@ -526,7 +519,7 @@ mod tests {
         let list = list(session.topic_helps());
         assert!(list.contains(&command("|>")), "{list}");
         // A type has its color where its name leads to its help too.
-        let to_double = link("double", &colored(TYPE, "double"));
+        let to_double = link("double", &colored("r8-type", "double"));
         assert!(page(&of("integer")).contains(&to_double));
     }
 
