@@ -133,20 +133,20 @@ high: workflow, 3 steps
 r8> high
 <r8 workflow global::high>
 high(text, min_age)
-  text     file
+  text     File
   min_age  double
-  -> file, from step result
+  -> File, from step result
 3 steps:
   labs = read_table(text)
-    file = text  file, checked when it runs
+    file = text  File, checked when it runs
     -> table
   adults = filter(labs, age >= @min_age)
     x = labs                table
     rule = age >= @min_age
     -> table
   result = program("sort", [text], stdout = output_file("sorted.txt"))
-    text  file
-    -> txt file
+    text  File
+    -> File(format = "txt")
 r8> workflow high(text: File) -> File {
   >   labs = read_table(text)
   >   adults = filter(labs, age >= 18)
