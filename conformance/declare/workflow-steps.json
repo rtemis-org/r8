@@ -1419,6 +1419,258 @@
       }
     },
     {
+      "id": "a-condition-reads-a-parameter",
+      "description": "A condition reads a parameter of the workflow, whose type the comparison takes.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "named",
+                  "name": "flow::Cohort"
+                },
+                "description": ""
+              },
+              {
+                "name": "limit",
+                "type": {
+                  "kind": "double"
+                },
+                "description": ""
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "R8::filter"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "x"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "rule",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "rule",
+                          "rule": {
+                            "invariant": {
+                              ">": [
+                                {
+                                  "val": [
+                                    "age"
+                                  ]
+                                },
+                                {
+                                  "source": [
+                                    "limit"
+                                  ]
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "a-condition-reads-a-parameter-of-another-type",
+      "description": "A condition reads a parameter of the workflow, whose type the comparison does not take.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "named",
+                  "name": "flow::Cohort"
+                },
+                "description": ""
+              },
+              {
+                "name": "limit",
+                "type": {
+                  "kind": "character"
+                },
+                "description": ""
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "R8::filter"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "x"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "rule",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "rule",
+                          "rule": {
+                            "invariant": {
+                              ">": [
+                                {
+                                  "val": [
+                                    "age"
+                                  ]
+                                },
+                                {
+                                  "source": [
+                                    "limit"
+                                  ]
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "path": "/workflows/0/steps/0/value/args/1/value/constant",
+            "code": "workflow_type_mismatch"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-condition-reads-no-parameter",
+      "description": "A condition reads a name that no parameter and no step has.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "named",
+                  "name": "flow::Cohort"
+                },
+                "description": ""
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "R8::filter"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "x"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "rule",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "rule",
+                          "rule": {
+                            "invariant": {
+                              ">": [
+                                {
+                                  "val": [
+                                    "age"
+                                  ]
+                                },
+                                {
+                                  "source": [
+                                    "limit"
+                                  ]
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "path": "/workflows/0/steps/0/value/args/1/value/constant",
+            "code": "workflow_source"
+          }
+        ]
+      }
+    },
+    {
       "id": "a-calc-over-a-table",
       "description": "A map over a table takes a calc() value.",
       "op": "declare_workflow",
