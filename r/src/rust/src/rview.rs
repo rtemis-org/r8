@@ -1527,9 +1527,23 @@ fn may_hold_nan(x: SEXP) -> bool {
     })
 }
 
+#[cfg(feature = "oracle")]
+thread_local! {
+    /// The elements that [`nan_count()`] has read since the count was last taken
+    /// (`r8_nan_cells_read()`), for R8's tests.
+    pub(crate) static NAN_CELLS_READ: std::cell::Cell<usize> =
+        const { std::cell::Cell::new(0) };
+}
+
 /// The number of `NaN` in a vector of doubles, without its `NA`; 0 of another vector.
+/// It reads every element, so a caller that holds the changes of a check of `x` asks
+/// those (`crate::construct::no_nan_in()`).
 pub(crate) fn nan_count(x: SEXP) -> usize {
     let mut count = 0;
+    #[cfg(feature = "oracle")]
+    if sexptype(x) == SEXPTYPE::REALSXP {
+        NAN_CELLS_READ.with(|c| c.set(c.get() + xlen(x)));
+    }
     if sexptype(x) == SEXPTYPE::REALSXP && may_hold_nan(x) {
         for_reals(x, 0, xlen(x), |_, d| {
             count += usize::from(d.is_nan() && !is_na_real(d));
