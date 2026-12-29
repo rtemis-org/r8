@@ -145,7 +145,6 @@ impl FieldValue for Grade {
         FieldType::Factor {
             levels: ["pass".into(), "fail".into()].into(),
             ordered: false,
-            missing: false,
         }
     }
     fn to_literal(&self) -> Result<rtemis_r8::ir::Literal, String> {
