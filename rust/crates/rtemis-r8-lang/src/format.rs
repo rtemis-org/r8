@@ -130,7 +130,9 @@ fn parts(text: &str) -> Result<Vec<Part<'_>>, SyntaxError> {
             continue;
         }
         // Between two tokens stand spaces, ends of lines, comments, and passages alone.
-        let gap = &text[end..at.start as usize];
+        // A line of `///` has the layout of a comment.
+        let is_rationale = matches!(token, Token::Rationale(_));
+        let gap = &text[end..if is_rationale { at.end } else { at.start } as usize];
         let mut from = 0;
         for (_, place) in asides(gap) {
             let lines = gap[from..place.start].matches('\n').count();
@@ -148,6 +150,9 @@ fn parts(text: &str) -> Result<Vec<Part<'_>>, SyntaxError> {
         }
         is_apart |= gap[from..].matches('\n').count() > usize::from(end + from > 0);
         end = at.end as usize;
+        if is_rationale {
+            continue;
+        }
         if token.is(",") {
             parts.last_mut().expect("a comma follows a part").comma = true;
             continue;

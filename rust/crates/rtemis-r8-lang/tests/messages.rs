@@ -7,6 +7,7 @@ use rtemis_r8_lang::parse;
 
 /// Each text with a refusal of its own.
 const REFUSED: &[&str] = &[
+    "/// a\n\nb = 1",
     "cutoff <- 10",
     "labs$crp = 1",
     "a.b = 1",
@@ -202,4 +203,42 @@ fn a_secret_is_left_out_of_the_shown_line() {
     let text = "program(\"p\", env = {TOKEN: token, MAX_TOKENS: 5})";
     let shown = marked(text, SourceSpan { start: 0, end: 7 });
     assert!(shown.contains("{TOKEN: token, MAX_TOKENS: 5}"), "{shown}");
+}
+
+#[test]
+fn a_misplaced_line_of_slashes_states_its_place() {
+    let above = "`///` must stand directly above the statement that defines the name that it \
+                 explains, such as `cutoff = 10`, not";
+    for (text, headline, suggestion) in [
+        (
+            "/// a\n\nb = 1",
+            format!("{above} above an empty line."),
+            "remove the empty line below it, or write a comment with `#`",
+        ),
+        (
+            "b = 1\n/// a",
+            format!("{above} at the end of the text."),
+            "write the statement below it, or write a comment with `#`",
+        ),
+        (
+            "/// a\nlabs |> head()",
+            format!("{above} above a statement that defines no name."),
+            "# a",
+        ),
+        (
+            "workflow w() -> File {\n  f()\n  /// a\n}",
+            format!("{above} above a closing brace."),
+            "# a",
+        ),
+        (
+            "b = 1 /// a",
+            "`///` must stand on a line of its own, above a whole statement.".to_string(),
+            "move the line above the statement, or write a comment there with `#`",
+        ),
+    ] {
+        let e = parse(text).expect_err(text).record(text, &Neutral);
+        assert_eq!(e.headline, headline);
+        assert_eq!(e.code, "triple_slash_misplaced");
+        assert_eq!(e.suggestions[0].text(&Neutral), suggestion, "{text}");
+    }
 }

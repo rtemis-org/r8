@@ -22,8 +22,8 @@ struct Open {
     pairs: Vec<(usize, usize)>,
     /// The closing brackets without an opening one.
     closers: usize,
-    /// Where the string, the name in backticks, the comment, or the passage of prose begins
-    /// that the end of the text stands in.
+    /// Where the string, the name in backticks, the comment, the line of `///`, or the passage
+    /// of prose begins that the end of the text stands in.
     inside: Option<usize>,
     /// The last token before the end, and where it ends.
     last: Option<Token>,
@@ -42,6 +42,13 @@ impl Open {
                 Ok(tokens) => {
                     open.read(tokens, text, from);
                     let end = open.end;
+                    if let Some(Token::Rationale(_)) = open.last
+                        && !text[end..].contains('\n')
+                    {
+                        let line = text[..end].rfind('\n').map_or(0, |n| n + 1);
+                        open.inside = text[line..].find("///").map(|n| line + n);
+                        return open;
+                    }
                     // Only spaces and comments follow the last token.
                     let line = text[end..].rfind('\n').map_or(end, |n| end + n + 1);
                     open.inside = text[line..].find('#').map(|n| line + n);
@@ -218,8 +225,8 @@ pub fn is_open_before_closers(text: &str, cursor: usize) -> bool {
 pub fn new_line(text: &str, cursor: usize) -> (String, usize) {
     let (before, after) = text.split_at(cursor);
     let open = Open::of(before);
-    // A comment ends with its line.
-    let in_string = open.inside.is_some_and(|at| !text[at..].starts_with('#'));
+    // A comment and a line of `///` end with their line.
+    let in_string = (open.inside).is_some_and(|at| !text[at..].starts_with(['#', '/']));
     let bracket = open.brackets.last().filter(|_| !in_string);
     let of_bracket = bracket.map(|at| indentation(text, *at));
     // The first line of the parts in a bracket, `join(labs |>`, holds no whole part.
@@ -385,6 +392,8 @@ mod tests {
             ("\"\\q ‸", false),
             ("`a ‸", false),
             ("a # it‸", false),
+            ("a\n/// it ‸", false),
+            ("/// it\n‸", true),
             ("\"\"‸", false),
             ("a\n  \"\"‸", false),
             ("a = \"\"‸", true),
@@ -450,6 +459,7 @@ mod tests {
     fn a_new_line_stands_a_step_after_the_line_that_opens_it() {
         for (marked, expected) in [
             ("a‸", "a\n‸"),
+            ("/// a (‸", "/// a (\n‸"),
             ("labs |>‸", "labs |>\n  ‸"),
             ("labs |>\n  filter(a) |>‸", "labs |>\n  filter(a) |>\n  ‸"),
             ("labs |>\n  filter(a)‸", "labs |>\n  filter(a)\n‸"),

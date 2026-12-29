@@ -18,7 +18,7 @@ use rtemis_r8_parser::{
     is_expression_function, r8_spelling,
 };
 
-use crate::error::{ExpectedPart, SyntaxError, SyntaxErrorKind as K};
+use crate::error::{ExpectedPart, RationalePlace, SyntaxError, SyntaxErrorKind as K};
 use crate::habits::{after_if, habit, windows_path};
 use crate::line_column;
 use crate::metadata::{invalid_fault, value_fault};
@@ -58,6 +58,7 @@ impl SyntaxError {
             K::EntryRepeated { .. }
                 | K::ArgumentRepeated { .. }
                 | K::MetadataNotFirst
+                | K::RationaleMisplaced(_)
                 | K::MetadataValue { .. }
                 | K::MetadataInvalid { .. }
         ) || matches!(self.kind(), K::Expression(e) if matches!(e.kind(), P::InfixRequired { .. }));
@@ -327,6 +328,8 @@ const SKIPS_MISSING: [&str; 7] = [
 
 /// The bytes of `text` that the correction of `e` replaces, and their text.
 fn edit(e: &SyntaxError, text: &str, at: Range<usize>) -> Option<(Range<usize>, String)> {
+    use RationalePlace::{AboveClosingBrace, AboveUnnamed};
+
     let held = &text[at.clone()];
     let ticked = |name: &str| format!("`{}`", name.replace('\\', "\\\\").replace('`', "\\`"));
     let spaces = |to: usize| text[..to].trim_end_matches(' ').len();
@@ -335,6 +338,10 @@ fn edit(e: &SyntaxError, text: &str, at: Range<usize>) -> Option<(Range<usize>, 
     let new = match e.kind() {
         K::ArrowBinding { .. } => "=".into(),
         K::PipedNameWithoutCall { name } if !goes_on => format!("{name}()"),
+        // A comment stands above any statement, and after one.
+        K::RationaleMisplaced(AboveUnnamed | AboveClosingBrace) if !held.contains('\n') => {
+            held.replacen("///", "#", 1)
+        }
         K::EntryBackticksRequired { name } => ticked(name),
         K::EntryBackticksUnnecessary { name } => name.to_string(),
         K::Unexpected {
@@ -402,6 +409,39 @@ fn edit(e: &SyntaxError, text: &str, at: Range<usize>) -> Option<(Range<usize>, 
     Some((at, new))
 }
 
+/// The sentence of a line of `///` at `place`, which belongs to no name.
+fn rationale_fault(place: RationalePlace) -> Fault {
+    const COMMENT: &str = "write a comment with ";
+    let (found, hint) = match place {
+        RationalePlace::InStatement => {
+            let whole = "on a line of its own, above a whole statement";
+            return must(Part::Token("///"), "must stand", whole).hint(phrase([
+                Part::Words("move the line above the statement, or write a comment there with "),
+                Part::Token("#"),
+            ]));
+        }
+        RationalePlace::AboveEmptyLine => (
+            "above an empty line",
+            "remove the empty line below it, or write a comment with ",
+        ),
+        RationalePlace::AboveEnd => (
+            "at the end of the text",
+            "write the statement below it, or write a comment with ",
+        ),
+        RationalePlace::AboveClosingBrace => ("above a closing brace", COMMENT),
+        RationalePlace::AboveUnnamed => ("above a statement that defines no name", COMMENT),
+    };
+    let above = phrase([
+        Part::Words(
+            "directly above the statement that defines the name that it explains, such as ",
+        ),
+        Part::Token("cutoff = 10"),
+    ]);
+    must(Part::Token("///"), "must stand", above)
+        .found(found)
+        .hint(phrase([Part::Words(hint), Part::Token("#")]))
+}
+
 /// Whether `before` ends in an operator of comparison.
 fn is_compared(before: &str) -> bool {
     let before = before.trim_end();
@@ -433,6 +473,7 @@ fn code(kind: &K) -> &'static str {
         K::BindingTargetInvalid => "binding_target",
         K::NameNotIdentifier { .. } => "name_not_identifier",
         K::NamespaceNotFirst => "namespace_not_first",
+        K::RationaleMisplaced(_) => "triple_slash_misplaced",
         K::WorkflowNested => "workflow_nested",
         K::ParameterRepeated { .. } => "parameter_repeated",
         K::MetadataNotFirst => "metadata_not_first",
@@ -527,6 +568,7 @@ fn fault(kind: &K) -> Fault {
                 Words("move the line to the top of the text, or directly below the block "),
                 Token("metadata"),
             ])),
+        K::RationaleMisplaced(place) => rationale_fault(*place),
         K::WorkflowNested => must(
             Token("workflow"),
             "must stand",

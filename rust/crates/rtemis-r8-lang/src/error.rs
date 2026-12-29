@@ -36,7 +36,7 @@ impl SyntaxError {
 
     /// Whether another line can complete the statement, so that a prompt reads
     /// one: the text ends inside a bracket, in a passage of prose, or after an operator,
-    /// a `|>`, or a `=`. A string without its closing quote is no such text, since a string
+    /// a `|>`, or a `=`, or with a line of `///`. A string without its closing quote is no such text, since a string
     /// holds no line's end, and neither is `io::`, whose function stands on
     /// the same line.
     pub fn is_incomplete(&self) -> bool {
@@ -75,17 +75,22 @@ impl SyntaxError {
         matches!(e.kind(), ParseErrorKind::PassageOpen { .. })
     }
 
-    /// Whether the token refused is the end of the text.
-    pub(crate) fn is_at_end(&self) -> bool {
-        let found = match &*self.kind {
-            SyntaxErrorKind::Unexpected { found, .. } => found,
+    /// The token refused, where the refusal is of one.
+    pub(crate) fn found(&self) -> Option<&TokenFound> {
+        match &*self.kind {
+            SyntaxErrorKind::Unexpected { found, .. } => Some(found),
             SyntaxErrorKind::Expression(e) => match e.kind() {
-                ParseErrorKind::Unexpected { found, .. } => found,
-                _ => return false,
+                ParseErrorKind::Unexpected { found, .. } => Some(found),
+                _ => None,
             },
-            _ => return false,
-        };
-        *found == TokenFound::EndOfText
+            _ => None,
+        }
+    }
+
+    /// Whether the text ends where the refusal asks for more.
+    pub(crate) fn is_at_end(&self) -> bool {
+        *self.kind == SyntaxErrorKind::RationaleMisplaced(RationalePlace::AboveEnd)
+            || self.found() == Some(&TokenFound::EndOfText)
     }
 }
 
@@ -144,6 +149,8 @@ pub enum SyntaxErrorKind {
     },
     /// `namespace name` after another statement.
     NamespaceNotFirst,
+    /// A line of `///` that stands directly above no statement that gives a name a value.
+    RationaleMisplaced(RationalePlace),
     /// A `workflow` within the braces of another one.
     WorkflowNested,
     /// Two parameters of one name in a declaration.
@@ -215,6 +222,22 @@ pub enum SyntaxErrorKind {
     },
     /// Calls, lists, and records nested deeper than [`crate::parse()`] reads.
     TooDeep,
+}
+
+/// Where a line of `///` stands that belongs to no name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum RationalePlace {
+    /// Within a statement, or after one on its line.
+    InStatement,
+    /// Above an empty line.
+    AboveEmptyLine,
+    /// Above the end of the text.
+    AboveEnd,
+    /// Above the closing brace of a workflow.
+    AboveClosingBrace,
+    /// Above a statement that gives no name a value.
+    AboveUnnamed,
 }
 
 /// The form of a value that a text writes.

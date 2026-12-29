@@ -58,12 +58,12 @@ pub enum Token {
     QuotedName(String),
     /// An operator or a bracket.
     Punctuation(&'static str),
-    /// The description of a declaration after `///`, to the end of its line,
-    /// without the one space after the slashes.
-    Description(String),
+    /// The text after `///`, the rationale of the name that the next statement defines, to the
+    /// end of its line, without the one space after the slashes.
+    Rationale(String),
     /// The end of a line outside brackets, or directly within the braces of a
     /// `workflow`, which hold statements. A line that holds a comment alone, a line of
-    /// a passage of prose, or a description has none, and an empty line has its own.
+    /// a passage of prose, or a line of `///` has none, and an empty line has its own.
     LineEnd,
     /// The end of the text.
     End,
@@ -77,7 +77,7 @@ impl Token {
             Token::String(_) => TokenFound::String,
             Token::Name(n) | Token::QuotedName(n) => TokenFound::Name(n.as_str().into()),
             Token::Punctuation(p) => TokenFound::Punctuation(p),
-            Token::Description(_) => TokenFound::Description,
+            Token::Rationale(_) => TokenFound::Rationale,
             Token::LineEnd => TokenFound::EndOfLine,
             Token::End => TokenFound::EndOfText,
         }
@@ -162,8 +162,11 @@ pub(super) fn lex(text: &str, mode: Mode) -> Parse<Vec<(Token, SourceSpan)>> {
             let end = line_end(i);
             let words = &text[i + 3..end];
             let words = words.strip_prefix(' ').unwrap_or(words).trim_end();
+            // The token ends with its text, and its line with the token.
             i = (end + 1).min(b.len());
-            Token::Description(words.to_string())
+            let at = span(start, start + text[start..end].trim_end().len());
+            out.push((Token::Rationale(words.to_string()), at));
+            continue;
         } else if text[i..].starts_with("//") {
             return Err(refusal(ParseErrorKind::SlashesDoubled, start, i + 2));
         } else if c.is_ascii_digit() {
@@ -249,7 +252,7 @@ pub(super) fn lex(text: &str, mode: Mode) -> Parse<Vec<(Token, SourceSpan)>> {
         };
         let begins_line = matches!(
             out.last(),
-            None | Some((Token::LineEnd | Token::Description(_), _))
+            None | Some((Token::LineEnd | Token::Rationale(_), _))
         );
         // The type of the result and the braces may stand on lines of their own.
         if statements && open.is_empty() && begins_line && !tok.is(ARROW) {
@@ -314,20 +317,24 @@ pub fn passage_length(text: &str) -> Option<usize> {
 pub enum Aside {
     /// A comment, from its `#` to the end of its line.
     Comment,
+    /// A line of `///`, from its marks to its end.
+    Rationale,
     /// A passage of prose with the marks around it.
     Passage,
 }
 
-/// `text between two tokens -> asides`: each comment and each passage of prose of `gap`, in
-/// order, with its place there. No other text stands between two tokens.
+/// `text between two tokens -> asides`: each comment, each line of `///`, and each passage
+/// of prose of `gap`, in order, with its place there. No other text stands between two
+/// statements.
 pub fn asides(gap: &str) -> Vec<(Aside, std::ops::Range<usize>)> {
     let mut found = Vec::new();
     let mut at = 0;
-    while let Some(n) = gap[at..].find(['#', '"']) {
+    while let Some(n) = gap[at..].find(['#', '/', '"']) {
         let start = at + n;
         let line = gap[start..].lines().next().unwrap_or_default().trim_end();
         let (aside, length) = match passage_length(&gap[start..]) {
             Some(length) => (Aside::Passage, length),
+            None if line.starts_with('/') => (Aside::Rationale, line.len()),
             None => (Aside::Comment, line.len()),
         };
         at = start + length;
@@ -560,11 +567,12 @@ mod tests {
             assert_eq!(refused(text), (kind, span(start, end)), "{text}");
         }
         assert_eq!(
-            asides("  # a \n\"\"\"\n# b\n\"\"\"\n\n # \"\"\"\n"),
+            asides("  # a \n\"\"\"\n# b\n\"\"\"\n\n # \"\"\"\n/// # \"\n"),
             [
                 (Aside::Comment, 2..5),
                 (Aside::Passage, 7..18),
-                (Aside::Comment, 21..26)
+                (Aside::Comment, 21..26),
+                (Aside::Rationale, 27..34)
             ]
         );
     }
@@ -624,22 +632,22 @@ mod tests {
         }
     }
 
-    /// `///` takes its line, its end included, without the one space after it.
+    /// `///` takes its line, which then has no end of its own, without the one space after it.
     #[test]
-    fn a_description_takes_its_line() {
+    fn a_line_of_slashes_is_one_token() {
         let text = "/// C-reactive \"protein # 1\r\n///  two\n///\na";
         let toks = lex(text, Mode::Statements).expect(text);
         assert_eq!(
             toks.iter().map(|(t, _)| t.clone()).collect::<Vec<_>>(),
             vec![
-                Token::Description("C-reactive \"protein # 1".into()),
-                Token::Description(" two".into()),
-                Token::Description("".into()),
+                Token::Rationale("C-reactive \"protein # 1".into()),
+                Token::Rationale(" two".into()),
+                Token::Rationale("".into()),
                 name("a"),
                 Token::End
             ]
         );
-        assert_eq!(toks[0].1, span(0, 29));
+        assert_eq!(toks[0].1, span(0, 27));
         assert_eq!(statements("/// a").len(), 2);
     }
 

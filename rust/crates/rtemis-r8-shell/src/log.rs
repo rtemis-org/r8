@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rtemis_r8_lang::SourceSpan;
+use rtemis_r8_lang::{Rationale, SourceSpan};
 use rtemis_r8_parser::{Aside, Mode, Token, Tokens, asides};
 
 /// A statement that ran whole.
@@ -15,6 +15,8 @@ pub struct Entry {
     text: Box<str>,
     /// The passages of prose that stood before it, each with its marks and a line's end.
     prose: Box<str>,
+    /// The text of the lines of `///` directly above it.
+    rationale: Box<str>,
     name: Option<Box<str>>,
     reads: Vec<usize>,
     files: Vec<FileUse>,
@@ -30,6 +32,17 @@ impl Entry {
     /// marks on lines of their own; empty where there is none.
     pub fn prose(&self) -> &str {
         &self.prose
+    }
+
+    /// The text of the lines of `///` directly above the statement, without their marks;
+    /// empty where there is none.
+    pub fn rationale(&self) -> &str {
+        &self.rationale
+    }
+
+    /// The statement below its lines of `///`.
+    pub(crate) fn with_rationale(&self, text: &str) -> String {
+        Rationale::written(&self.rationale) + text
     }
 
     /// The name that the statement bound; `None` where it bound none.
@@ -104,11 +117,12 @@ impl Log {
         }
     }
 
-    /// Adds the statement `text`, which bound `name`, read the bare names `names`, and used
-    /// `files`.
+    /// Adds the statement `text`, which stands below the lines `rationale`, bound `name`, read
+    /// the bare names `names`, and used `files`.
     pub(crate) fn add(
         &mut self,
         text: &str,
+        rationale: &str,
         name: Option<&str>,
         names: &[Box<str>],
         files: Vec<FileUse>,
@@ -125,6 +139,7 @@ impl Log {
         Arc::make_mut(&mut self.0).push(Entry {
             text: text.into(),
             prose: std::mem::take(&mut self.1).into(),
+            rationale: rationale.into(),
             name: name.map(Into::into),
             reads,
             files,

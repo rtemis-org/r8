@@ -126,6 +126,8 @@ pub struct Session {
     /// The names whose value has a type that the first cells of files gave, with those
     /// files.
     guessed: Vec<(Box<str>, Vec<Box<str>>)>,
+    /// The names whose statement stands below lines of `///`, each with their text.
+    rationales: Vec<(Box<str>, Box<str>)>,
     /// The hashes of the files that `File()` and `Directory()` read. A copy shares them.
     pub(crate) hashes: Arc<Mutex<Box<dyn KeptHashes + Send>>>,
     /// Whether the programs of its workflows may start.
@@ -207,6 +209,7 @@ impl Session {
             follows: false,
             known: None,
             guessed: Vec::new(),
+            rationales: Vec::new(),
             rows: Vec::new(),
             hashes: Arc::new(Mutex::new(Box::new(SessionHashes::default()))),
             #[cfg(feature = "program")]
@@ -306,6 +309,7 @@ impl Session {
         self.bindings.retain(|(n, _)| **n != *name);
         self.guess(name, &[]);
         self.count(name, None);
+        self.set_rationale(name, None);
     }
 
     /// `(name, value) -> line`: gives `name` a value that the host holds, in place of the one
@@ -315,7 +319,7 @@ impl Session {
         let line = self.bound_line(name, value);
         self.guess(name, &[]);
         self.log
-            .add(&["# ", name].concat(), Some(name), &[], Vec::new());
+            .add(&["# ", name].concat(), "", Some(name), &[], Vec::new());
         line
     }
 
@@ -327,6 +331,7 @@ impl Session {
             replaces: self.get(name).is_some(),
         };
         let line = Diagnostic::message(&bound, SYNTAX);
+        self.set_rationale(name, None);
         self.bind(name, value);
         line
     }
@@ -388,7 +393,12 @@ impl Session {
             let reads = run.reads;
             self.log.add_prose(&text[end..at.start as usize]);
             end = at.end as usize;
-            self.log.add(written, name, &reads, files);
+            let rationale = s.rationale().map(|r| r.text());
+            if let Some(name) = name {
+                self.set_rationale(name, rationale);
+            }
+            self.log
+                .add(written, rationale.unwrap_or_default(), name, &reads, files);
             sink.ended(self, at);
         }
         self.log.add_prose(&text[end..]);
@@ -468,9 +478,29 @@ impl Session {
         }
     }
 
-    /// The names and their values.
-    pub(crate) fn into_bindings(self) -> Vec<(Box<str>, Value)> {
-        self.bindings
+    /// The names with their values and the text of their lines of `///`.
+    pub(crate) fn into_bindings(self) -> Vec<(Box<str>, Value, Option<Box<str>>)> {
+        let mut rationales = self.rationales;
+        let of = |(name, value): (Box<str>, Value)| {
+            let i = rationales.iter().position(|(n, _)| *n == name);
+            (name, value, i.map(|i| rationales.swap_remove(i).1))
+        };
+        self.bindings.into_iter().map(of).collect()
+    }
+
+    /// The text of the lines of `///` above the statement that gave `name` its value, without
+    /// their marks. It belongs to the name: after `b = a`, `b` has none, and a new value of
+    /// `name` ends it.
+    pub fn rationale(&self, name: &str) -> Option<&str> {
+        let of = self.rationales.iter().find(|(n, _)| **n == *name);
+        of.map(|(_, text)| &**text)
+    }
+
+    /// Gives `name`, after it takes its value, the text of its lines of `///`.
+    pub(crate) fn set_rationale(&mut self, name: &str, text: Option<&str>) {
+        self.rationales.retain(|(n, _)| **n != *name);
+        self.rationales
+            .extend(text.map(|t| (name.into(), t.into())));
     }
 
     /// Gives `name` the value `value`, in place of the one that it holds.

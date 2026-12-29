@@ -109,10 +109,10 @@ impl Log {
                     format!(
                         "# The path in the next line starts at {from}. Start r8 in that folder to run \
                          this code.\n{}\n",
-                        e.text()
+                        e.with_rationale(e.text())
                     )
                 },
-                |(text, _)| text + "\n",
+                |(text, _)| e.with_rationale(&text) + "\n",
             );
             format!("{left_out}{text}")
         });
@@ -177,7 +177,7 @@ impl Log {
                 out.text.push(' ');
                 out.text += name;
             }
-            for part in ["\n", e.prose(), &text, "\n"] {
+            for part in ["\n", e.prose(), &e.with_rationale(&text), "\n"] {
                 out.text += part;
             }
         }
@@ -483,7 +483,7 @@ impl Session {
             self.commented.push((of, label.as_str().into()));
         }
         let (mut new, mut replaced) = (Vec::new(), Vec::new());
-        for (name, value) in own.into_bindings() {
+        for (name, value, rationale) in own.into_bindings() {
             let of = if self.get(&name).is_some() {
                 &mut replaced
             } else {
@@ -491,6 +491,7 @@ impl Session {
             };
             of.push(format!("`{name}`"));
             self.bind(&name, value);
+            self.set_rationale(&name, rationale.as_deref());
         }
         let ran = pluralize(
             (self.log.entries().len() - start) as u64,
@@ -920,6 +921,44 @@ pub(crate) mod tests {
         assert!(text.ends_with("\n\n# %%\nhigh\n"), "{text}");
     }
 
+    /// The lines of `///` belong to the name until it takes a new value, and a saved script and a
+    /// run of it keep them.
+    #[test]
+    fn a_name_and_a_saved_file_hold_the_lines_of_slashes() {
+        let place = Directory::new("slashes");
+        let file = place.file("clean.r8");
+        let mut session = Session::new();
+        let text = "/// The limit # of 2025.\n///\n/// Section \"4\".\na = 1\n/// Twice.\nb = a * 2\nc = a\n";
+        run(&mut session, text);
+        let limit = "The limit # of 2025.\n\nSection \"4\".";
+        let rationales = |s: &Session| ["a", "b", "c"].map(|n| s.rationale(n).map(str::to_string));
+        let want = [Some(limit.to_string()), Some("Twice.".into()), None];
+        assert_eq!(rationales(&session), want);
+        assert_eq!(session.log().entries()[0].rationale(), limit);
+
+        session.save(&file, 0).expect("a file");
+        let saved = "# %% a\n/// The limit # of 2025.\n///\n/// Section \"4\".\na = 1\n\n\
+                     # %% b\n/// Twice.\nb = a * 2\n\n# %% c\nc = a\n";
+        assert_eq!(std::fs::read_to_string(&file).expect("the file"), saved);
+        assert!(
+            session
+                .log()
+                .code_of(1)
+                .ends_with("/// Twice.\nb = a * 2\n")
+        );
+        let mut again = Session::new();
+        let told = again.run_file(&file, &mut Transcript::default(), &mut |_| Ok(()));
+        told.expect("a run");
+        assert_eq!(rationales(&again), want);
+
+        // A failed statement leaves the name as it was, and a new value ends the text.
+        let failed = again.run("/// No.\nb = d", &mut Transcript::default());
+        assert!(failed.is_err());
+        assert_eq!(again.rationale("b"), Some("Twice."));
+        run(&mut again, "b = 3\nremove(a)");
+        assert_eq!(rationales(&again), [None, None, None]);
+    }
+
     /// A saved script holds each passage of prose before the statement that it stood before,
     /// and a run of the script gives the same script.
     #[test]
@@ -1173,7 +1212,7 @@ pub(crate) mod tests {
         };
         let mut log = Log::default();
         let mut add = |text: &str, name, reads: &str, files| {
-            log.add(text, name, &[reads.into()], files);
+            log.add(text, "", name, &[reads.into()], files);
         };
         add("cutoff = 41", Some("cutoff"), "", vec![]);
         add("other = 1", Some("other"), "", vec![]);

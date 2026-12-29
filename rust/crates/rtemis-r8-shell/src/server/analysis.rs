@@ -5,6 +5,8 @@
 
 use serde_json::{Value as Json, json};
 
+use rtemis_r8_lang::RATIONALE;
+
 use super::document::Document;
 use super::told;
 use crate::columns::column_summaries;
@@ -15,8 +17,8 @@ use crate::{Followed, Session, Value, restore};
 const COLUMNS: usize = 100;
 
 /// `document -> {diagnostics, statements}`: the errors and the warnings that the editor shows, and for
-/// each statement its first and last line, from 1, the name that it binds, and its type, `null`
-/// where only a run tells it. A table has the names and the types of its first columns, and the
+/// each statement its first and last line, from 1, the name that it binds, the text of the lines
+/// of `///` above it, `null` where there are none, and its type, `null` where only a run tells it. A table has the names and the types of its first columns, and the
 /// number of all.
 pub fn analyze(document: &Document) -> Json {
     let line = |at: u32| document.position(at as usize).line + 1;
@@ -40,6 +42,7 @@ fn statements<'a>(document: &Document, given: impl Iterator<Item = Option<&'a Fo
             "first_line_number": line(s.span().start),
             "last_line_number": line(s.span().end),
             "name": name,
+            RATIONALE: f.and_then(|f| f.rationale.as_deref()),
             "type": (!of.is_empty()).then_some(of),
         });
         if f.is_none() {

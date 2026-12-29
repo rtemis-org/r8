@@ -47,6 +47,11 @@ pub struct Followed {
     pub warnings: Vec<Failure>,
     /// The name that the statement binds.
     pub name: Option<Box<str>>,
+    /// The text of the lines of `///` above the statement, without their marks.
+    pub rationale: Option<Box<str>>,
+    /// The names of the session that the statement reads without a mark, `labs`, as far as
+    /// its text tells.
+    pub(crate) reads: Vec<Box<str>>,
     /// The names that the statement removes, each with its line.
     removed: Vec<Removed>,
     /// The files, as the statements name them, whose first cells gave the types of the
@@ -109,24 +114,31 @@ impl Session {
     pub fn follow(&mut self, s: &StatementText, text: &str) -> Followed {
         let start = s.span().start;
         let own = &text[start as usize..s.span().end as usize];
+        let mut reads = Vec::new();
         let read = match s.error() {
             Some(e) => Err(Some(self.syntax_failure(e, own))),
-            None => self.followed(own).map_err(|refused| match refused {
-                Refusal::NotKnown => None,
-                refused => Some(refused.failure(own)),
-            }),
+            None => self
+                .followed(own, &mut reads)
+                .map_err(|refused| match refused {
+                    Refusal::NotKnown => None,
+                    refused => Some(refused.failure(own)),
+                }),
         };
         let mut followed = read.unwrap_or_else(|failure| Followed {
             value: Value::Unknown,
             failure,
             warnings: Vec::new(),
             name: None,
+            rationale: None,
+            reads: Vec::new(),
             removed: Vec::new(),
             guessed: Vec::new(),
             rows: None,
             is_table: false,
         });
         followed.name = bound(own).map(Into::into);
+        followed.rationale = s.rationale().map(|r| r.text().into());
+        followed.reads = reads;
         let line = 1 + text[..start as usize].matches('\n').count();
         for (_, of) in &mut followed.removed {
             *of = self.is_of_file.then_some(line);
@@ -154,6 +166,7 @@ impl Session {
             self.bind(name, followed.value.clone());
             self.guess(name, &followed.guessed);
             self.count(name, followed.rows);
+            self.set_rationale(name, followed.rationale.as_deref());
         }
         for (name, line) in &followed.removed {
             self.take_out(std::slice::from_ref(name), *line);
@@ -210,8 +223,9 @@ impl Session {
         None
     }
 
-    /// What the statement `text` gives.
-    fn followed(&self, text: &str) -> Result<Followed, Refusal> {
+    /// What the statement `text` gives, and in `reads` the names that it reads, also where it
+    /// fails.
+    fn followed(&self, text: &str, reads: &mut Vec<Box<str>>) -> Result<Followed, Refusal> {
         let script = parse(text).ok();
         let Some(s) = script.as_ref().and_then(|s| s.statements().first()) else {
             return Err(Refusal::NotKnown);
@@ -220,21 +234,24 @@ impl Session {
         let mut run = Run::new(text, s.span(), sink);
         let mut removed = Vec::new();
         let value = match s.kind() {
-            StatementKind::Value(v) => match self.removal(v, &mut run)? {
-                Some(removal) => {
+            StatementKind::Value(v) => match self.removal(v, &mut run) {
+                Ok(Some(removal)) => {
                     removed.extend(removal.names.into_iter().map(|n| (n, None)));
                     Ok(Value::Unknown)
                 }
                 // The line of a function or a type gives no value.
-                None if self.help_title(v).is_some() => Ok(Value::Unknown),
-                None => self.any_value(v, &mut run),
+                Ok(None) if self.help_title(v).is_some() => Ok(Value::Unknown),
+                Ok(None) => self.any_value(v, &mut run),
+                Err(refused) => Err(refused),
             },
             StatementKind::Binding { name, value } => self.bound(name.name(), value, &mut run),
             StatementKind::Metadata(_) => Ok(Value::Unknown),
             StatementKind::Workflow(w) => crate::workflow::declare(w, text, self)
                 .map(|d| Value::Workflow(Box::new(d.workflow))),
             _ => Err(refuse::declaration("namespace", s.span())),
-        }?;
+        };
+        reads.append(&mut run.reads);
+        let value = value?;
         let (rows, is_table) = (run.rows, run.is_table);
         let mut guessed = run.guessed;
         guessed.sort_unstable();
@@ -244,6 +261,8 @@ impl Session {
             failure: None,
             warnings: self.warnings(s, text),
             name: None,
+            rationale: None,
+            reads: Vec::new(),
             removed,
             guessed,
             rows,

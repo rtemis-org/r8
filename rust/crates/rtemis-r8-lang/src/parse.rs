@@ -8,14 +8,14 @@
 
 use rtemis_r8_parser::{
     MAX_EXPRESSION_DEPTH, Mode, Operator, ParseErrorKind, ParsedExpr, ParsedExprKind, SourceSpan,
-    Token, Tokens, is_column_name, is_expression_function, is_identifier, is_infix,
+    Token, TokenFound, Tokens, is_column_name, is_expression_function, is_identifier, is_infix,
 };
 
-use crate::error::{ExpectedPart, SyntaxError, SyntaxErrorKind as K};
+use crate::error::{ExpectedPart, RationalePlace, SyntaxError, SyntaxErrorKind as K};
 use crate::metadata::check_metadata;
 use crate::tree::{
-    Argument, Call, Entry, Identifier, Parameter, Script, Statement, StatementKind, Value,
-    ValueKind, Workflow,
+    Argument, Call, Entry, Identifier, Parameter, Rationale, Script, Statement, StatementKind,
+    Value, ValueKind, Workflow,
 };
 
 /// The words that begin a declaration. A value takes none of them as its name, and a column
@@ -78,6 +78,14 @@ fn refuse(kind: K, at: SourceSpan) -> SyntaxError {
     SyntaxError::new(kind, at)
 }
 
+fn statement(kind: StatementKind, span: SourceSpan) -> Statement {
+    Statement {
+        kind,
+        span,
+        rationale: None,
+    }
+}
+
 fn join(a: SourceSpan, b: SourceSpan) -> SourceSpan {
     SourceSpan {
         start: a.start,
@@ -128,8 +136,62 @@ impl Parser {
         }
     }
 
-    /// The statement at the position. A refused one stands before the next as well.
-    pub(crate) fn statement(&mut self) -> Parse<Statement> {
+    /// The statement at the position with the lines of `///` above it.
+    fn statement(&mut self) -> Parse<Statement> {
+        let rationale = self.rationale();
+        self.statement_below(rationale)
+    }
+
+    /// Passes over the lines of `///` at the position.
+    pub(crate) fn rationale(&mut self) -> Option<Rationale> {
+        let mut lines = Vec::new();
+        let mut span = self.tokens.peek().1;
+        while let (Token::Rationale(line), at) = self.tokens.peek() {
+            lines.push(line.clone());
+            span.end = at.end;
+            self.tokens.next();
+        }
+        (!lines.is_empty()).then(|| Rationale {
+            text: lines.join("\n").into(),
+            span,
+        })
+    }
+
+    /// The statement at the position, directly below the lines `rationale`, which stand above a
+    /// statement that defines a name. A refused one stands before the next as well.
+    pub(crate) fn statement_below(&mut self, rationale: Option<Rationale>) -> Parse<Statement> {
+        let misplaced = |place, at| refuse(K::RationaleMisplaced(place), at);
+        if let Some(rationale) = &rationale {
+            let place = match self.tokens.peek().0 {
+                Token::LineEnd => Some(RationalePlace::AboveEmptyLine),
+                Token::End => Some(RationalePlace::AboveEnd),
+                t if self.in_workflow && t.is("}") => Some(RationalePlace::AboveClosingBrace),
+                _ => None,
+            };
+            if let Some(place) = place {
+                return Err(misplaced(place, rationale.span));
+            }
+        }
+        let mut statement = self.statement_alone().map_err(|e| match e.found() {
+            Some(TokenFound::Rationale) => misplaced(RationalePlace::InStatement, e.span()),
+            _ => e,
+        })?;
+        let is_named = matches!(
+            statement.kind,
+            StatementKind::Binding { .. } | StatementKind::Workflow(_)
+        );
+        match rationale {
+            Some(rationale) if !is_named => {
+                Err(misplaced(RationalePlace::AboveUnnamed, rationale.span))
+            }
+            rationale => {
+                statement.rationale = rationale.filter(|r| !r.text.trim().is_empty());
+                Ok(statement)
+            }
+        }
+    }
+
+    fn statement_alone(&mut self) -> Parse<Statement> {
         let before = std::mem::replace(&mut self.before, Before::Statement);
         // No statement that a line could go on stands before it.
         let alone = before != Before::Statement;
@@ -190,8 +252,8 @@ impl Parser {
         };
         let span = join(start, last);
         match self.tokens.peek().0 {
-            Token::LineEnd | Token::End => Ok(Statement { kind, span }),
-            t if self.in_workflow && t.is("}") => Ok(Statement { kind, span }),
+            Token::LineEnd | Token::End => Ok(statement(kind, span)),
+            t if self.in_workflow && t.is("}") => Ok(statement(kind, span)),
             t if t.is("=") => Err(refuse(K::BindingTargetInvalid, span)),
             _ => Err(self.unexpected(ExpectedPart::EndOfStatement)),
         }

@@ -1018,6 +1018,7 @@ pub static LANG_ENTRIES: &[Entry] = &[
     record("pipe_without_call", Syntax, Severity::Error),
     record("pipeline_misplaced", Syntax, Severity::Error),
     record("token_unexpected", Syntax, Severity::Error),
+    record("triple_slash_misplaced", Syntax, Severity::Error),
     record("workflow_nested", Syntax, Severity::Error),
 ];
 
