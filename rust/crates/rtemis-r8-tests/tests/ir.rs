@@ -256,3 +256,42 @@ fn an_unknown_zone_of_a_declaration_is_a_string_literal() {
         )
     );
 }
+
+/// The rules of a table type without a name have the problems that they have in a
+/// declaration: a function of a whole column, an unknown column, and a repeated ID.
+#[test]
+fn the_rules_of_a_table_without_a_name_are_checked_as_a_declaration_s() {
+    let a = rtemis_r8::ir::FieldDef::new(
+        rtemis_r8::name::Name::new("a").unwrap(),
+        rtemis_r8::ir::FieldType::Double(Default::default()),
+    );
+    let columns = [rtemis_r8::ir::ColumnDef::new(a)];
+    let codes = |rules: serde_json::Value| {
+        let rules: Vec<rtemis_r8::ir::RuleDef> = serde_json::from_value(rules).unwrap();
+        let problems = rtemis_r8::ir::check_table_rules(&columns, &rules);
+        let of = problems.iter().map(|e| (e.code, e.path.clone()));
+        of.collect::<Vec<_>>()
+    };
+    let positive = json!({"id": "P", "invariant": {">": [{"val": ["a"]}, 0]}});
+    assert_eq!(codes(json!([positive])), []);
+    for whole in [
+        json!({"<=": [{"row_number": []}, 3]}),
+        json!({"<=": [{"rank": [{"val": ["a"]}]}, 3]}),
+        json!({">": [{"n": []}, 9]}),
+        json!({">": [{"mean": [{"val": ["a"]}]}, 9]}),
+    ] {
+        let found = codes(json!([positive, {"invariant": whole}]));
+        assert!(
+            matches!(&found[..], [("rule_aggregate", at)] if at.starts_with("/rules/1/invariant")),
+            "{found:?}"
+        );
+        let found = codes(json!([{"invariant": {">": [{"val": ["a"]}, 0]}, "when": whole}]));
+        assert!(
+            matches!(&found[..], [("rule_aggregate", at)] if at.starts_with("/rules/0/when")),
+            "{found:?}"
+        );
+    }
+    let unknown = codes(json!([{"invariant": {">": [{"val": ["b"]}, 0]}}]));
+    assert!(matches!(&unknown[..], [("rule_field", _)]), "{unknown:?}");
+    assert_eq!(codes(json!([positive, positive])).len(), 1);
+}

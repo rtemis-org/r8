@@ -20,7 +20,9 @@ A call of \code{\link[=column]{column()}}, \code{\link[=field]{field()}}, \code{
 \item{open}{Logical: If \code{TRUE}, a value of the type may hold columns besides
 the declared ones.}
 
-\item{rules}{List of \code{\link[=rule]{rule()}}: The rules over a row's columns.
+\item{rules}{List of \code{\link[=rule]{rule()}}: The rules over a row's columns. A rule that a
+table type of \code{\link[=new_table_type]{new_table_type()}} refuses, such as one that reads a whole
+column with \code{mean()}, is refused here too (\code{declaration_failed}).
 A call of \code{\link[=rule]{rule()}} written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::rule()} states R8's.}
 
 \item{of}{Optional R8 struct type: The struct whose fields are the columns,
