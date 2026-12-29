@@ -405,12 +405,11 @@ fn a_signal_to_r8_ends_the_programs() {
 #[test]
 fn a_stop_ends_the_programs() {
     let ready = "echo $$ > id.part; mv id.part id";
-    for (name, body, is_kill) in [
-        ("ask", "exec sleep 600", false),
-        ("kill", "trap '' TERM; while :; do sleep 0.1; done", true),
-    ] {
+    let sleeps = format!("{ready}; exec sleep 600");
+    // The program ignores the signal before it says that it runs.
+    let ignores = format!("trap '' TERM; {ready}; while :; do sleep 0.1; done");
+    for (name, body, is_kill) in [("ask", sleeps, false), ("kill", ignores, true)] {
         let f = Folder::new(&format!("stop-{name}"));
-        let body = format!("{ready}; {body}");
         let (p, stop) = (f.pipeline(&[(&body, &[]), ("cat", &[])]), Stop::default());
         let o = std::thread::scope(|s| {
             let ran = s.spawn(|| run(&p, &stop));

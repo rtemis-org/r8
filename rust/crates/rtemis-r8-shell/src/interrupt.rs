@@ -70,9 +70,12 @@ pub fn is_asked() -> bool {
     signal != 0
 }
 
-/// `run -> how it ended`: a run that failed after [`is_asked()`] took a signal ended by it.
-pub fn by_signal(ended: Ended<bool>) -> Ended<bool> {
-    match (ended, TAKEN.load(Relaxed)) {
+/// `run -> how it ended`: [`guarded()`] of a run of programs, which a signal ended where it
+/// failed after [`is_asked()`] took the signal.
+pub fn by_signal(run: impl FnOnce() -> bool) -> Ended<bool> {
+    #[cfg(test)]
+    let _one = alone();
+    match (guarded_alone(run), TAKEN.load(Relaxed)) {
         (Ended::Whole(false), signal @ 1..) => Ended::Signal(signal),
         (ended, _) => ended,
     }
@@ -162,11 +165,21 @@ pub fn while_waiting<T>(read: impl FnOnce() -> T) -> T {
 /// `run -> how it ended`: what `run` gives, the signal that ended it, or the
 /// place of its panic, which prints nothing itself, on whichever thread it is.
 pub fn guarded<T>(run: impl FnOnce() -> T) -> Ended<T> {
-    // The tests of one program run at the same time, and a program runs one part.
     #[cfg(test)]
+    let _one = alone();
+    guarded_alone(run)
+}
+
+/// Waits for the guarded run of another test: the tests of one program run at the same
+/// time, and a program runs one part.
+#[cfg(test)]
+fn alone() -> std::sync::MutexGuard<'static, ()> {
     static ONE: Mutex<()> = Mutex::new(());
-    #[cfg(test)]
-    let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+    ONE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// [`guarded()`], where no other run is under a guard.
+fn guarded_alone<T>(run: impl FnOnce() -> T) -> Ended<T> {
     static HOOK: Once = Once::new();
     HOOK.call_once(|| {
         let earlier = take_hook();
@@ -292,15 +305,15 @@ mod tests {
     #[test]
     fn a_signal_that_a_wait_takes_ends_a_failed_run() {
         let waits = |is_whole| {
-            guarded(move || {
+            by_signal(move || {
                 SIGNAL.store(15, Relaxed);
                 assert!(is_asked() && !is_asked());
                 is_whole
             })
         };
-        assert_eq!(by_signal(waits(false)), Ended::Signal(15));
-        assert_eq!(by_signal(waits(true)), Ended::Whole(true));
-        assert_eq!(by_signal(guarded(|| false)), Ended::Whole(false));
+        assert_eq!(waits(false), Ended::Signal(15));
+        assert_eq!(waits(true), Ended::Whole(true));
+        assert_eq!(by_signal(|| false), Ended::Whole(false));
     }
 
     /// A panic gives its place, also one on a thread that the run waits for, and
