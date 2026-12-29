@@ -46,7 +46,9 @@
 #'   of threads.
 #'
 #' @return A value of the struct `R8::Report`, with the fields `type`, the type that the
-#'   table was held against or `NULL`, `rows`, `rules`, and `problems`.
+#'   table was held against or `NULL`, `rows`, `rules`, and `problems`. The column `kind`
+#'   of both tables is `"rule"` or `"column"`, and `description` of `rules` holds the whole
+#'   description of a rule, whose first paragraph the printed report shows.
 #'
 #' @examples
 #' visits <- data.frame(
@@ -318,7 +320,9 @@ table_report <- function(res, against) {
     rows = as.integer(res[["rows"]]),
     rules = report_rules_type(
       rule = lines[["rule"]],
+      kind = lines[["kind"]],
       requirement = lines[["requirement"]],
+      description = lines[["description"]],
       checked = as.integer(lines[["checked"]]),
       failed = as.integer(lines[["failed"]]),
       missing = as.integer(lines[["missing"]]),
@@ -326,6 +330,7 @@ table_report <- function(res, against) {
     ),
     problems = report_problems_type(
       rule = found[["rule"]],
+      kind = found[["kind"]],
       row = as.integer(found[["row"]]),
       columns = found[["columns"]],
       found = found[["found"]],

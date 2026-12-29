@@ -456,19 +456,19 @@ fn file_report_lines(
 /// How the cells that do not read enter the rules and the problems of a check
 /// (`rtemis_r8_io::report::merge_unread()`).
 ///
-/// @param rules Character: The rules of the check.
-/// @param problems List: `rule`, `columns`, `code`, and `row` of its problems.
+/// @param rules List: `rule` and `kind` of the lines of the check.
+/// @param problems List: `rule`, `kind`, and `row` of its problems.
 /// @param read List: What the read gives, with `unread` and `cells`.
 /// @param declared List: What R's `declared_columns()` gives.
 /// @param limit Integer: The problems listed for each rule.
 /// @return List: `failed`, the failures that each rule gains; `problems`, the
 ///   places of the report's problems among those of the check and then
-///   `read$cells`; and `message`, what is said of each of these cells.
+///   `read$cells`; and `kind` and `message` of each of these cells.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn unread_merged(rules: Utf8s, problems: List, read: List, declared: List, limit: i32) -> List {
-    use rtemis_r8::report::is_of_rule;
+fn unread_merged(rules: List, problems: List, read: List, declared: List, limit: i32) -> List {
+    use rtemis_r8::report::LineKind;
     use rtemis_r8_io::report::{CheckedProblem, UnreadCells, merge_unread, unread_message};
     let part = |name: &str| rview_element(&read, name).as_list().unwrap_or_default();
     let (unread, cells) = (part("unread"), part("cells"));
@@ -491,16 +491,22 @@ fn unread_merged(rules: Utf8s, problems: List, read: List, declared: List, limit
             }),
         }
     }
-    let texts = |name: &str| column_texts(&problems, name);
-    let (rule, of, codes) = (texts("rule"), texts("columns"), texts("code"));
-    let checked: Vec<CheckedProblem<'_>> = (rule.iter().zip(of.iter().zip(&codes)))
+    let named = |of: &List| (column_texts(of, "rule"), column_texts(of, LineKind::COLUMN));
+    fn lines((rule, kind): &(Vec<Option<String>>, Vec<Option<String>>)) -> Vec<(&str, LineKind)> {
+        (rule.iter().zip(kind))
+            .map(|(r, k)| {
+                let kind = LineKind::of(k.as_deref().unwrap_or_default());
+                (r.as_deref().unwrap_or_default(), kind)
+            })
+            .collect()
+    }
+    let (rules, named_problems) = (named(&rules), named(&problems));
+    let checked: Vec<CheckedProblem<'_>> = lines(&named_problems)
+        .into_iter()
         .zip(column_numbers(&problems, "row"))
-        .map(|((rule, (columns, code)), row)| CheckedProblem {
-            rule: rule.as_deref().unwrap_or_default(),
-            of_rule: is_of_rule(
-                columns.as_deref().unwrap_or_default(),
-                code.as_deref().unwrap_or_default(),
-            ),
+        .map(|((rule, kind), row)| CheckedProblem {
+            rule,
+            kind,
             row: (!row.is_nan()).then_some(row as u64),
         })
         .collect();
@@ -516,9 +522,8 @@ fn unread_merged(rules: Utf8s, problems: List, read: List, declared: List, limit
             Some((t.column, unread_message(&kind)))
         })
         .collect();
-    let rules: Vec<&str> = rules.iter().map(String::as_str).collect();
     let limit = usize::try_from(limit).unwrap_or(0);
-    let merged = merge_unread(&rules, &checked, &totals, &listed, limit);
+    let merged = merge_unread(&lines(&rules), &checked, &totals, &listed, limit);
     list!(
         failed = merged.failed.iter().map(|&n| n as i32).collect::<Vec<_>>(),
         problems = merged
@@ -526,6 +531,7 @@ fn unread_merged(rules: Utf8s, problems: List, read: List, declared: List, limit
             .iter()
             .map(|&i| i as i32 + 1)
             .collect::<Vec<_>>(),
+        kind = vec![LineKind::Column.as_str(); listed.len()],
         message = listed
             .iter()
             .map(|(column, _)| messages.get(column).copied().unwrap_or_default())

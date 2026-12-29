@@ -177,11 +177,17 @@ fn the_types_of_a_record_have_the_members_of_the_core_s_structs() {
 
 #[test]
 fn the_types_of_a_report_have_the_members_of_the_core_s_structs() {
-    let text = members!(LineText { rule, requirement });
+    let text = members!(LineText {
+        rule,
+        kind,
+        requirement,
+        description
+    });
     let line = members!(Line { of => "", checked, failed, missing, errors, problems => "" });
     holds("ReportRules", &[text, line]);
     let text = members!(ProblemText {
         rule,
+        kind,
         columns,
         found,
         code,

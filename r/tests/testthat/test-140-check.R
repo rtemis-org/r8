@@ -49,6 +49,7 @@ test_that("r8check() counts what each rule is in each row, and refuses nothing",
   expect_identical(r$rows, 5L)
   expect_identical(r$type, NA_character_)
   expect_identical(r$rules$rule, names(rules))
+  expect_identical(r$rules$kind, rep("rule", 6L))
   expect_identical(r$rules$requirement[1:2], c("dbp < sbp", "age >= 18"))
   expect_identical(r$rules$checked, c(5L, 5L, 5L, 1L, 0L, 0L))
   expect_identical(r$rules$failed, c(1L, 1L, 1L, 0L, 0L, 0L))
@@ -382,15 +383,19 @@ test_that("a report prints what holds and what does not", {
     shown(rules[c("pressures", "mean_age", "typo")]),
     c(
       "5 rows checked: 1 of 3 rules holds",
-      "  pressures  1 row fails (row 2), 1 row without an answer",
-      "  mean_age   holds",
+      "  pressures  1 row fails (row 2), 1 row without an answer: dbp < sbp",
+      "  mean_age   holds: mean(dbp) > 10",
       "  typo       is not checked: `agee` is not a column of the table; the nearest column is `age`",
       "  $problems lists 2 problems"
     )
   )
   expect_identical(
     shown(list(a = rule(dbp >= 0), b = rule(id > 0))),
-    c("5 rows checked: both rules hold", "  a  holds", "  b  holds")
+    c(
+      "5 rows checked: both rules hold",
+      "  a  holds: dbp >= 0",
+      "  b  holds: id > 0"
+    )
   )
   expect_identical(
     shown(list(rule(id > 0)))[[1L]],
@@ -398,6 +403,60 @@ test_that("a report prints what holds and what does not", {
   )
   many <- lapply(1:30, function(k) rule(id > val(k)))
   expect_match(shown(many), "and 10 more that do not hold", all = FALSE)
+})
+
+test_that("a report states each rule by its description or its condition", {
+  x <- data.frame(age = c(40, 17), ssn = c("a", "b"))
+  long <- "Patients are at least\n18 years old.\n\nThe protocol states the limit."
+  rules <- list(
+    rule(age >= 18, description = long),
+    known = rule(ssn != "z", description = "No `ssn` is z."),
+    rule(age <= 120)
+  )
+  lines <- c(
+    "  rule 1  1 row fails (row 2): Patients are at least 18 years old.",
+    "  known   holds: No `ssn` is z.",
+    "  rule 3  holds: age <= 120"
+  )
+  r <- r8check(x, rules = rules)
+  expect_identical(format(r)[2:4], lines)
+  expect_identical(
+    r$rules$description,
+    c(long, "No `ssn` is z.", NA)
+  )
+  expect_identical(
+    format(r8check(x, rules = rules, limit = 0L))[2:4],
+    c(
+      "  rule 1  1 row fails: Patients are at least 18 years old.",
+      lines[2:3]
+    )
+  )
+  # A sensitive column's name is no value of it.
+  Type <- declare_in("chk_described", {
+    new_table_type(
+      "Patients",
+      columns = list(
+        age = type_double(max = 30),
+        ssn = column(type_character(), sensitive = TRUE)
+      )
+    )
+  })
+  typed <- r8check(x, type = Type, rules = c(rules, list(age = rule(age > 0))))
+  shown <- format(typed)
+  expect_identical(
+    shown[c(2L, 5L, 7L)],
+    c(
+      "  age     1 row fails (row 1)",
+      "  known   holds: No `ssn` is z.",
+      "  age     holds: age > 0"
+    )
+  )
+  expect_identical(typed$rules$kind, rep(c("column", "rule"), c(2L, 4L)))
+  expect_identical(typed$problems$kind, c("column", "rule"))
+  path <- tempfile(fileext = ".rds")
+  on.exit(unlink(path))
+  saveRDS(typed, path)
+  expect_identical(format(readRDS(path)), shown)
 })
 
 test_that("a rule over whole columns states no row", {
@@ -408,7 +467,7 @@ test_that("a rule over whole columns states no row", {
     c(
       "2 rows checked: 1 of 2 rules holds",
       "  mean_age  does not hold: mean(age) < 80",
-      "  rows      holds",
+      "  rows      holds: age > 0",
       "  $problems lists 1 problem"
     )
   )
@@ -552,8 +611,32 @@ test_that("the report prints a rule named as a column with its own problems", {
   }
   expect_identical(
     printed(c(40, 152), rule(age >= 18)),
-    c("  age  1 row fails (row 2)", "  age  holds")
+    c("  age  1 row fails (row 2)", "  age  holds: age >= 18")
   )
+  expect_identical(
+    printed(c(40, 152), rule(age < 100)),
+    c("  age  1 row fails (row 2)", "  age  1 row fails (row 2): age < 100")
+  )
+  # Beside another column, and in the message of an error.
+  Two <- declare_in("chk_two", {
+    new_table_type(
+      "T",
+      columns = list(age = type_double(max = 120), b = type_double())
+    )
+  })
+  x <- data.frame(age = c(150, 20), b = c(1, 2))
+  lines <- c(
+    "  age  1 row fails (row 1)",
+    "  b    holds",
+    "  b    2 rows fail (rows 1, 2): b > age * 10"
+  )
+  rules <- list(b = rule(b > age * 10))
+  expect_identical(format(r8check(x, type = Two, rules = rules))[2:4], lines)
+  e <- expect_error(
+    r8validate(x, type = Two, rules = rules),
+    class = "r8_error_report_invalid"
+  )
+  expect_match(conditionMessage(e), paste(lines, collapse = "\n"), fixed = TRUE)
   # The column's cells do not read, so the rule is not checked for that reason.
   lines <- printed(c(1i, 2i), rule(age >= 18))
   expect_match(lines[[1L]], "must be a numeric vector", fixed = TRUE)

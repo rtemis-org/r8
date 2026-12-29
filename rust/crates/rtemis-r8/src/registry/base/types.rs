@@ -14,6 +14,7 @@ use crate::ir::build::{
 use crate::ir::{ClassSystem, ColumnDef, FieldDef, FieldType, Literal, StructDef, TableDef};
 use crate::metadata::ColumnKind;
 use crate::name::Name;
+use crate::report::LineKind;
 
 /// Declares the types, each after those that it names.
 pub(super) fn declare(own: &mut Own) {
@@ -170,7 +171,9 @@ fn report(own: &mut Own) {
         "The rules of a report, with the rows by what each is in them.",
         vec![
             result("rule", text()),
+            result(LineKind::COLUMN, text()),
             result("requirement", text()),
+            result("description", na(text())),
             result("checked", count()),
             result("failed", count()),
             result("missing", count()),
@@ -182,6 +185,7 @@ fn report(own: &mut Own) {
         "The problems of a report, by rule and row.",
         vec![
             result("rule", text()),
+            result(LineKind::COLUMN, text()),
             result("row", na(whole(1.0))),
             result("columns", text()),
             result("found", text()),

@@ -28,6 +28,39 @@ pub enum Of {
     Rule(usize),
 }
 
+/// Whether a line or a problem of a report is a column's or a rule's: the column
+/// [`LineKind::COLUMN`] of the report's tables, by which a rule that has the name of a column is told from it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum LineKind {
+    /// A column's.
+    #[default]
+    Column,
+    /// A rule's.
+    Rule,
+}
+
+impl LineKind {
+    /// The name of the column that holds the kind in the tables `rules` and `problems`.
+    pub const COLUMN: &str = "kind";
+
+    /// The word of the report's tables in every host: `column` or `rule`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LineKind::Column => "column",
+            LineKind::Rule => "rule",
+        }
+    }
+
+    /// The kind that the word `s` of a report's table names; a column's for another word.
+    pub fn of(s: &str) -> LineKind {
+        if s == LineKind::Rule.as_str() {
+            LineKind::Rule
+        } else {
+            LineKind::Column
+        }
+    }
+}
+
 /// What a check found of a column or a rule.
 #[derive(Debug, Clone)]
 pub struct Line {
@@ -98,10 +131,14 @@ pub struct LineText {
     /// The rule's ID, `rule k` for the rule at position `k` from 1 without
     /// one, or the column.
     pub rule: String,
+    /// Which of the two the line is of.
+    pub kind: LineKind,
     /// The rule's text, with `when` and its condition, the notation of the
     /// declared column's type, or `""` for a column that the type does not
     /// declare.
     pub requirement: String,
+    /// The whole description of a rule that has one.
+    pub description: Option<String>,
 }
 
 /// The texts of a problem of a report.
@@ -109,6 +146,8 @@ pub struct LineText {
 pub struct ProblemText {
     /// The rule or the column of the problem's line ([`LineText::rule`]).
     pub rule: String,
+    /// Which of the two the problem is of.
+    pub kind: LineKind,
     /// The columns read, `dbp, sbp`.
     pub columns: String,
     /// What was found: a column's value, `age = 152`, or the values that a
@@ -154,7 +193,12 @@ impl Texts {
             }
             out.lines.push(LineText {
                 rule: label,
+                kind: match rule {
+                    Some(_) => LineKind::Rule,
+                    None => LineKind::Column,
+                },
                 requirement,
+                description: rule.and_then(description_of).map(str::to_string),
             });
         }
         out
@@ -196,8 +240,8 @@ impl Problem {
                 // A violation is explained by the rule's description, or else
                 // by the rule.
                 let message = rule
-                    .and_then(|r| r.description.clone().filter(|d| !d.is_empty()))
-                    .unwrap_or_else(whole);
+                    .and_then(description_of)
+                    .map_or_else(whole, str::to_string);
                 (found, "rule_violation", message)
             }
             Kind::Error(m, d) => {
@@ -217,12 +261,21 @@ impl Problem {
         };
         ProblemText {
             rule: label.to_string(),
+            kind: match rule {
+                Some(_) => LineKind::Rule,
+                None => LineKind::Column,
+            },
             columns: self.columns.join(", "),
             found,
             code,
             message,
         }
     }
+}
+
+/// The description of the rule `r`; `None` for a rule without one or with an empty one.
+fn description_of(r: &RuleDef) -> Option<&str> {
+    r.description.as_deref().filter(|d| !d.is_empty())
 }
 
 /// The text of the rule `r` in the syntax `s`: its invariant, and `when` with
@@ -586,8 +639,12 @@ fn rule_line<'a, A: Access<'a>>(
 pub struct Count {
     /// The rule's ID, or the column.
     pub rule: String,
+    /// Which of the two the line is of.
+    pub kind: LineKind,
     /// What it requires ([`LineText::requirement`]).
     pub requirement: String,
+    /// The description of a rule that has one ([`LineText::description`]).
+    pub description: Option<String>,
     /// The rows read: 0 where it was not read.
     pub checked: u64,
     /// The rows that do not satisfy it.
@@ -598,52 +655,45 @@ pub struct Count {
     pub missing: u64,
 }
 
+impl Count {
+    /// What a rule's line states after its status: the first paragraph of its description on
+    /// one line, or its requirement without a description; `None` for a column.
+    fn stated(&self) -> Option<String> {
+        if self.kind == LineKind::Column {
+            return None;
+        }
+        let words = self.description.as_deref().map(|d| {
+            let lines = d.lines().map(str::trim).skip_while(|l| l.is_empty());
+            let paragraph: Vec<&str> = lines.take_while(|l| !l.is_empty()).collect();
+            paragraph.join(" ")
+        });
+        let stated = words.filter(|w| !w.is_empty());
+        Some(stated.unwrap_or_else(|| self.requirement.clone())).filter(|t| !t.is_empty())
+    }
+}
+
 /// A problem that a report lists, as its table `problems` holds it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Listed {
     /// The rule's ID, or the column.
     pub rule: String,
-    /// The columns read ([`ProblemText::columns`]).
-    pub columns: String,
-    /// The code ([`ProblemText::code`]).
-    pub code: String,
+    /// Which of the two the problem is of.
+    pub kind: LineKind,
     /// What was found.
     pub message: String,
     /// The row, from 1.
     pub row: Option<u64>,
 }
 
-/// Whether a problem of the columns `columns` and the code `code`, as a report
-/// holds them ([`ProblemText`]), is a rule's, not a column's: a problem of a
-/// column names it, and one of a rule has a code of its own or, where the rule
-/// was not read, names no column.
-pub fn is_of_rule(columns: &str, code: &str) -> bool {
-    columns.is_empty() || matches!(code, "rule_violation" | "rule_error")
-}
-
-/// The problems of each line of `rules`, in the order of `problems`. A rule may
-/// have the name of a column: its line follows the column's and has a
-/// requirement. Several columns of one name are columns that the type does not
-/// declare, whose lines have none.
+/// The problems of each line of `rules`, in the order of `problems`: those of its name and
+/// its kind.
 fn problems_of<'p>(rules: &[Count], problems: &'p [Listed]) -> Vec<Vec<&'p Listed>> {
-    let mut named: HashMap<&str, Vec<&'p Listed>> = HashMap::new();
+    let mut named: HashMap<(&str, LineKind), Vec<&'p Listed>> = HashMap::new();
     for p in problems {
-        named.entry(&p.rule).or_default().push(p);
+        named.entry((&p.rule, p.kind)).or_default().push(p);
     }
-    let mut lines: HashMap<&str, usize> = HashMap::new();
-    for r in rules {
-        *lines.entry(&r.rule).or_default() += 1;
-    }
-    let mut met: HashSet<&str> = HashSet::new();
-    let of = |r: &Count, follows: bool| {
-        let mut own = named.get(r.rule.as_str()).cloned().unwrap_or_default();
-        if lines[r.rule.as_str()] > 1 {
-            let is_rule = follows && !r.requirement.is_empty();
-            own.retain(|p| is_of_rule(&p.columns, &p.code) == is_rule);
-        }
-        own
-    };
-    rules.iter().map(|r| of(r, !met.insert(&r.rule))).collect()
+    let of = |r: &Count| named.get(&(r.rule.as_str(), r.kind)).cloned();
+    rules.iter().map(|r| of(r).unwrap_or_default()).collect()
 }
 
 /// Where a reader finds the problems of a report that [`summary_lines`] words.
@@ -674,10 +724,11 @@ fn path_in_report(name: &str, s: &dyn Syntax) -> String {
 /// checks that hold, of the type `of` where a type was checked, `8 rows
 /// checked: 1 of 3 rules holds`; a line for each rule, those that do not hold
 /// first where there are more than `most`, with the rows where it fails or
-/// errs and their first rows, then the rows where it has no answer; the number
-/// of the others; and the number of the problems listed, which the reader finds
+/// errs and their first rows, then the rows where it has no answer, and the first
+/// paragraph of its description, or its condition without one; the number of the others; and the number of the problems listed, which the reader finds
 /// `at` a place that the syntax `s` writes. A rule over whole columns is checked
-/// once, for the table, so its line states no row, and its first problem.
+/// once, for the table, so its line states no row, and its first problem in place of its
+/// description. A rule that is not checked states the cause alone, and a column its status.
 pub fn summary_lines(
     rows: u64,
     of: Option<&str>,
@@ -747,15 +798,16 @@ pub fn summary_lines(
     } else {
         (0..n).collect()
     };
-    let status = |k: usize| -> String {
+    // The status of a line, and whether it ends with a problem.
+    let status = |k: usize| -> (String, bool) {
         let r = &rules[k];
         let at = &own[k];
         let first = at.first().map_or("", |p| p.message.as_str());
         if unread[k] {
-            return format!("is not checked: {first}");
+            return (format!("is not checked: {first}"), true);
         }
         if whole[k] {
-            return format!("does not hold: {first}");
+            return (format!("does not hold: {first}"), true);
         }
         // A rule over whole columns, which a table of one row shows by its
         // problem alone.
@@ -767,9 +819,9 @@ pub fn summary_lines(
                 _ => "holds",
             };
             return if first.is_empty() {
-                status.to_string()
+                (status.to_string(), false)
             } else {
-                format!("{status}: {first}")
+                (format!("{status}: {first}"), true)
             };
         }
         let mut parts = Vec::new();
@@ -813,7 +865,7 @@ pub fn summary_lines(
                 pluralize(r.missing, "row", "rows")
             ));
         }
-        out
+        (out, false)
     };
     let width = shown
         .iter()
@@ -824,7 +876,11 @@ pub fn summary_lines(
     for &k in &shown {
         let name = &rules[k].rule;
         let pad = width - crate::layout::display_width(name);
-        lines.push(format!("  {name}{}  {}", " ".repeat(pad), status(k)));
+        let (mut line, ends_with_problem) = status(k);
+        if let Some(stated) = rules[k].stated().filter(|_| !ends_with_problem) {
+            line = format!("{line}: {stated}");
+        }
+        lines.push(format!("  {name}{}  {line}", " ".repeat(pad)));
     }
     let not_held = holds.iter().filter(|h| !**h).count();
     if not_held > shown.len() {
@@ -939,49 +995,103 @@ mod summary_tests {
     /// A rule that has the name of a column has its own problems and status.
     #[test]
     fn a_rule_named_as_a_column_has_its_own_problems() {
+        let column = |checked, failed| Count {
+            checked,
+            ..count("z", failed)
+        };
         let rule = |checked, failed| Count {
+            kind: LineKind::Rule,
             requirement: "z > 1".into(),
             checked,
             ..count("z", failed)
         };
-        let of = |columns: &str, code: &str, row| Listed {
-            columns: columns.into(),
-            code: code.into(),
-            ..listed("z", code, row)
+        let of = |kind, message: &str, row| Listed {
+            kind,
+            ..listed("z", message, row)
         };
         let lines = |rules: &[Count], problems: &[Listed]| {
             printed(10, Some("T"), rules, problems)[1..=rules.len()].join("\n")
         };
-        let high = || of("z", "above_max", Some(1));
+        let high = || of(LineKind::Column, "", Some(1));
         assert_eq!(
-            lines(&[rule(10, 1), rule(10, 0)], &[high()]),
-            "  z  1 row fails (row 1)\n  z  holds"
+            lines(&[column(10, 1), rule(10, 0)], &[high()]),
+            "  z  1 row fails (row 1)\n  z  holds: z > 1"
         );
-        assert_eq!(
-            lines(
-                &[rule(10, 1), rule(10, 1)],
-                &[high(), of("z", "rule_violation", Some(4))]
-            ),
-            "  z  1 row fails (row 1)\n  z  1 row fails (row 4)"
-        );
-        // `column_type` is a code of a column, and of a rule that reads one
-        // whose cells do not read, which names no column.
+        // The order of the lines and of the problems tells nothing.
         assert_eq!(
             lines(
-                &[rule(0, 0), rule(0, 0)],
-                &[of("z", "type_mismatch", None), of("", "column_type", None)]
+                &[rule(10, 1), column(10, 1)],
+                &[of(LineKind::Rule, "", Some(4)), high()]
             ),
-            "  z  is not checked: type_mismatch\n  z  is not checked: column_type"
+            "  z  1 row fails (row 4): z > 1\n  z  1 row fails (row 1)"
         );
-        // Two columns `z` that the type does not declare, and the rule.
-        let column = || Count {
-            requirement: String::new(),
-            ..rule(0, 0)
+        let unread = |kind, cause| of(kind, cause, None);
+        assert_eq!(
+            lines(
+                &[column(0, 0), column(0, 0), rule(0, 0)],
+                &[
+                    unread(LineKind::Column, "no column of the type"),
+                    unread(LineKind::Rule, "its cells do not read")
+                ]
+            ),
+            "  z  is not checked: no column of the type\n  \
+             z  is not checked: no column of the type\n  \
+             z  is not checked: its cells do not read"
+        );
+    }
+
+    /// A rule's line ends with the first paragraph of its description on one line, or with
+    /// its condition; one that is not checked, or that ends with its problem, states neither.
+    #[test]
+    fn a_rule_s_line_ends_with_what_the_rule_states() {
+        let rule = |description: Option<&str>, checked, failed| Count {
+            kind: LineKind::Rule,
+            requirement: "age >= 18".into(),
+            description: description.map(str::to_string),
+            checked,
+            ..count("rule 1", failed)
         };
-        let unknown = || of("z", "unknown_column", None);
+        let line = |rule, problem: Option<Listed>| {
+            let problem = problem.map(|p| Listed {
+                kind: LineKind::Rule,
+                ..p
+            });
+            printed(10, None, &[rule], problem.as_slice()).swap_remove(1)
+        };
+        let words = Some("Patients are at least\n18 years old.\n\nThe protocol states it.");
+        let shown = "Patients are at least 18 years old.";
         assert_eq!(
-            lines(&[column(), column(), rule(10, 0)], &[unknown(), unknown()]),
-            "  z  is not checked: unknown_column\n  z  is not checked: unknown_column\n  z  holds"
+            line(rule(words, 10, 1), Some(listed("rule 1", "", Some(2)))),
+            format!("  rule 1  1 row fails (row 2): {shown}")
+        );
+        assert_eq!(
+            line(rule(words, 10, 0), None),
+            format!("  rule 1  holds: {shown}")
+        );
+        for none in [None, Some(""), Some(" \n")] {
+            assert_eq!(line(rule(none, 10, 0), None), "  rule 1  holds: age >= 18");
+        }
+        let cause = Some(listed("rule 1", "the table has no column `age`", None));
+        assert_eq!(
+            line(rule(words, 0, 0), cause),
+            "  rule 1  is not checked: the table has no column `age`"
+        );
+        // A rule over whole columns states its description once, with its problem or without.
+        let broken = Some(listed("rule 1", shown, None));
+        for problem in [broken, None] {
+            assert_eq!(
+                line(rule(words, 1, 1), problem),
+                format!("  rule 1  does not hold: {shown}")
+            );
+        }
+        let erring = Count {
+            errors: 2,
+            missing: 1,
+            ..rule(words, 10, 0)
+        };
+        assert_eq!(
+            line(erring, Some(listed("rule 1", "", Some(4)))),
+            format!("  rule 1  2 rows with an error (rows 4), 1 row without an answer: {shown}")
         );
     }
 
@@ -1225,5 +1335,7 @@ mod text_tests {
             ]
         );
         assert_eq!(r.problems.len(), 2);
+        let described: Vec<_> = r.lines.iter().map(|l| l.description.as_deref()).collect();
+        assert_eq!(described, [None, Some("sbp exceeds dbp.")]);
     }
 }

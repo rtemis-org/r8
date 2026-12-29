@@ -20,8 +20,8 @@ fn fail(m: impl Into<String>) -> Error {
 }
 
 /// A report as R vectors: `rows`, the number of rows; of each line, `rule`,
-/// `requirement`, `checked`, `failed`, `missing`, and `errors`; and of each
-/// problem, `rule`, `row`, `columns`, `found`, `code`, and `message`, as
+/// `kind`, `requirement`, `description`, `checked`, `failed`, `missing`, and `errors`;
+/// and of each problem, `rule`, `kind`, `row`, `columns`, `found`, `code`, and `message`, as
 /// [`Texts`] words them. `rules` are the rules that the report's lines name,
 /// and `columns` the declared columns. `options(r8.show_values = FALSE)` hides the
 /// content of every value found.
@@ -52,10 +52,20 @@ fn report_to_list(rows: u64, lines: &[Line], rules: &[RuleDef], columns: &[Colum
             .iter()
             .map(|l| l.rule.as_str())
             .collect::<Vec<_>>(),
+        kind = texts
+            .lines
+            .iter()
+            .map(|l| l.kind.as_str())
+            .collect::<Vec<_>>(),
         requirement = texts
             .lines
             .iter()
             .map(|l| l.requirement.as_str())
+            .collect::<Vec<_>>(),
+        description = texts
+            .lines
+            .iter()
+            .map(|l| l.description.as_deref())
             .collect::<Vec<_>>(),
         checked = checked,
         failed = failed,
@@ -66,6 +76,7 @@ fn report_to_list(rows: u64, lines: &[Line], rules: &[RuleDef], columns: &[Colum
     let of = |f: fn(&ProblemText) -> &str| texts.problems.iter().map(f).collect::<Vec<_>>();
     let problems: Robj = list!(
         rule = of(|p| &p.rule),
+        kind = of(|p| p.kind.as_str()),
         row = row,
         columns = of(|p| &p.columns),
         found = of(|p| &p.found),
@@ -182,7 +193,7 @@ fn r8_report(columns: Robj, value: Robj, rules: Robj, r#type: Robj, limit: i32) 
 /// at most `most` rules and the problems found `at` a place.
 pub(crate) fn report_lines(x: SEXP, most: usize, at: ProblemsAt) -> Vec<String> {
     use crate::rview::{int_elt, list_member, number_elt, strings};
-    use rtemis_r8::report::{Count, Listed, summary_lines};
+    use rtemis_r8::report::{Count, LineKind, Listed, summary_lines};
     let text = |t: SEXP, name: &str| -> Vec<String> {
         list_member(t, name)
             .map(|v| {
@@ -204,14 +215,23 @@ pub(crate) fn report_lines(x: SEXP, most: usize, at: ProblemsAt) -> Vec<String> 
             .collect()
     };
     let rules_t = list_member(x, "rules").unwrap_or(x);
+    let kinds = |t: SEXP| -> Vec<LineKind> {
+        text(t, LineKind::COLUMN)
+            .iter()
+            .map(|k| LineKind::of(k))
+            .collect()
+    };
     let (names, requirement) = (text(rules_t, "rule"), text(rules_t, "requirement"));
+    let (kind, description) = (kinds(rules_t), text(rules_t, "description"));
     let n = names.len();
     let (checked, failed) = (counts(rules_t, "checked", n), counts(rules_t, "failed", n));
     let (errors, missing) = (counts(rules_t, "errors", n), counts(rules_t, "missing", n));
     let rules: Vec<Count> = (0..n)
         .map(|k| Count {
             rule: names[k].clone(),
+            kind: kind.get(k).copied().unwrap_or_default(),
             requirement: requirement.get(k).cloned().unwrap_or_default(),
+            description: description.get(k).cloned(),
             checked: checked[k],
             failed: failed[k],
             errors: errors[k],
@@ -220,14 +240,13 @@ pub(crate) fn report_lines(x: SEXP, most: usize, at: ProblemsAt) -> Vec<String> 
         .collect();
     let problems_t = list_member(x, "problems").unwrap_or(x);
     let (rule, message) = (text(problems_t, "rule"), text(problems_t, "message"));
-    let (columns, code) = (text(problems_t, "columns"), text(problems_t, "code"));
+    let kind = kinds(problems_t);
     let row = list_member(problems_t, "row")
         .filter(|&v| sexptype(v) == SEXPTYPE::INTSXP && xlen(v) == rule.len());
     let problems: Vec<Listed> = (0..rule.len())
         .map(|i| Listed {
             rule: rule[i].clone(),
-            columns: columns.get(i).cloned().unwrap_or_default(),
-            code: code.get(i).cloned().unwrap_or_default(),
+            kind: kind.get(i).copied().unwrap_or_default(),
             message: message.get(i).cloned().unwrap_or_default(),
             row: row
                 .map(|v| int_elt(v, i))
