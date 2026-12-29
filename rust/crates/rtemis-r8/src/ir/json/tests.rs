@@ -216,7 +216,8 @@ fn a_parameter_default_takes_a_type_and_a_typed_one_reads_by_it() {
         )),
         [pair("param_default", "/functions/0/params/0/default")]
     );
-    let typed = json!({"name": "n", "type": {"kind": "option", "inner": {"kind": "integer"}}, "default": null});
+    let typed =
+        json!({"name": "n", "type": {"kind": "integer", "allow_missing": true}, "default": null});
     IrDocument::from_json(&f(typed), &NoLookup).unwrap();
     let wrong = json!({"name": "n", "type": {"kind": "date"}, "default": "today"});
     assert_eq!(
@@ -274,7 +275,7 @@ fn the_null_default_is_held_at_an_option_of_a_scalar_type_and_dropped_at_another
     };
     // At an option of a scalar type, the declaration with the default and the
     // one without it are two forms, and the text keeps the default.
-    let scalar = field(json!({"kind": "option", "inner": {"kind": "double"}}));
+    let scalar = field(json!({"kind": "double", "allow_missing": true}));
     assert_eq!(default(&scalar).as_deref(), Some(&Literal::Null));
     assert!(written(&scalar).contains(r#""default":null"#));
     assert_eq!(default(&written(&scalar)), default(&scalar));

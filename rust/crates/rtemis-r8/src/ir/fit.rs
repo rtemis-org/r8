@@ -11,7 +11,8 @@ use crate::rules::TypeLookup;
 
 /// `true` when a value of type `have` is always a value of type `want`:
 /// the two are equal; `want` is `option(T)` and `have` is `T'` or
-/// `option(T')` with `T'` fitting `T`; `want` is `subtype(P)` and `have`
+/// `option(T')` with `T'` fitting `T`; `want` admits a missing value and `have` fits it
+/// without its own; `want` is `subtype(P)` and `have`
 /// is a struct type, or `subtype()` of one, that is a subtype of `P`; or
 /// `want` is `dyn(Tr)` and `have` is a type that implements `Tr`, or
 /// `dyn(Tr)` itself. A constraint narrows nothing: `type_double(min = 0)`
@@ -25,6 +26,7 @@ pub fn fits(lookup: &dyn TypeLookup, have: &FieldType, want: &FieldType) -> bool
             FieldType::Option { inner: h } => fits(lookup, h, w),
             h => fits(lookup, h, w),
         },
+        FieldType::AllowMissing { inner: w } => fits(lookup, have.split_missing().0, w),
         FieldType::Subtype { of } => match have {
             FieldType::Named { name } | FieldType::Subtype { of: name } => {
                 lookup.is_subtype(name, of)
@@ -78,12 +80,16 @@ pub fn connection(lookup: &dyn TypeLookup, have: &FieldType, want: &FieldType) -
     }
     match (have, want) {
         // The null of an option satisfies every option.
-        (T::Option { inner: h }, T::Option { inner: w }) => connection(lookup, h, w),
-        (T::Option { inner }, w) => match connection(lookup, inner, w) {
-            Never => Never,
-            _ => Depends,
-        },
-        (h, T::Option { inner }) => connection(lookup, h, inner),
+        (T::Option { inner: h }, T::Option { inner: w })
+        | (T::AllowMissing { inner: h }, T::AllowMissing { inner: w }) => connection(lookup, h, w),
+        (h, T::Option { inner }) if !matches!(h, T::Option { .. }) => connection(lookup, h, inner),
+        (T::Option { inner } | T::AllowMissing { inner }, w) => {
+            match connection(lookup, inner, w) {
+                Never => Never,
+                _ => Depends,
+            }
+        }
+        (h, T::AllowMissing { inner }) => connection(lookup, h, inner),
         (T::SemiStructured | T::HostClass { .. }, _)
         | (_, T::SemiStructured | T::HostClass { .. }) => Depends,
         (T::Integer(_), T::Integer(_)) | (T::Double(_), T::Double(_)) => {
@@ -428,6 +434,7 @@ impl Kind {
             | FieldType::HostClass { .. }
             | FieldType::Vec { .. }
             | FieldType::Option { .. }
+            | FieldType::AllowMissing { .. }
             | FieldType::BtreeMap { .. }
             | FieldType::IndexMap { .. } => return None,
         })

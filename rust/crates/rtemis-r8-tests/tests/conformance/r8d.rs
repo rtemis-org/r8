@@ -157,7 +157,7 @@ impl Build for Tagged<'_> {
                     cells.dictionary(&mut codes)?
                 } else {
                     cells.i32s(&mut codes)?;
-                    match &ty {
+                    match ty.present() {
                         FieldType::Factor { levels, .. } => {
                             levels.iter().map(|l| l.to_string()).collect()
                         }
@@ -525,19 +525,11 @@ fn column(table: &TableContents, i: usize, cells: Cells<'_>) -> Result<Value, R8
                 if let Some(z) = zone {
                     e["zone"] = json!(z);
                 }
-                match &c.ty {
+                match c.ty.present() {
                     FieldType::Factor { levels, .. } => {
                         let entries: Vec<String> = levels.iter().map(|l| l.to_string()).collect();
                         Value::Array(v.iter().map(|&x| label(&entries, x)).collect())
                     }
-                    FieldType::Option { inner } => match inner.as_ref() {
-                        FieldType::Factor { levels, .. } => {
-                            let entries: Vec<String> =
-                                levels.iter().map(|l| l.to_string()).collect();
-                            Value::Array(v.iter().map(|&x| label(&entries, x)).collect())
-                        }
-                        _ => Value::Array(v.into_iter().map(integer).collect()),
-                    },
                     _ => Value::Array(v.into_iter().map(integer).collect()),
                 }
             }

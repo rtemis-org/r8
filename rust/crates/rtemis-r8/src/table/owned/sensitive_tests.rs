@@ -757,10 +757,7 @@ fn a_bind_and_a_join_withhold_the_levels_of_a_raven() {
 fn a_repeated_level_of_a_sensitive_unique_factor_is_withheld() {
     let levels: Box<[Box<str>]> = ["zq1", "zq2"].map(Box::from).into();
     let stated = build::factor_of(levels.clone(), false, false).unwrap();
-    let open = FieldType::FactorOpen {
-        ordered: false,
-        missing: false,
-    };
+    let open = FieldType::FactorOpen { ordered: false };
     for ty in [stated, open] {
         for sensitive in [false, true] {
             let mut field = FieldDef::new(Name::new("arm").unwrap(), ty.clone());

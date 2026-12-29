@@ -174,10 +174,8 @@ impl ColumnDiffers {
         };
         let (_, ordered) = ty.as_ref()?.factor_parts().unwrap_or_default();
         if !ordered {
-            let open = FieldType::FactorOpen {
-                ordered: false,
-                missing: *missing,
-            };
+            let open =
+                crate::ir::build::with_missing(FieldType::FactorOpen { ordered: false }, *missing);
             return Some(Suggestion::call(
                 retyped(&columns, &open, None, s)?,
                 "declares the column's levels open in each value, which a bind combines",
@@ -190,11 +188,13 @@ impl ColumnDiffers {
         if hidden || sorted.0 != sorted.1 || first.iter().any(Option::is_none) {
             return None;
         }
-        let ty = FieldType::Factor {
-            levels: first.iter().flatten().map(|l| Box::from(&**l)).collect(),
-            ordered: true,
-            missing: *missing,
-        };
+        let ty = crate::ir::build::with_missing(
+            FieldType::Factor {
+                levels: first.iter().flatten().map(|l| Box::from(&**l)).collect(),
+                ordered: true,
+            },
+            *missing,
+        );
         Some(Suggestion::call(
             retyped(&columns, &ty, Some("reorder_levels"), s)?,
             "gives each value the first value's order of levels",

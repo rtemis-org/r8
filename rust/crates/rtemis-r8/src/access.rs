@@ -1117,8 +1117,8 @@ pub trait Access<'a>: Copy + 'a {
     /// omitted.
     fn is_omitted(self) -> bool;
 
-    /// The value is the `null` of `optional(inner)`: [`Access::is_absent`],
-    /// or, in a host whose one value of a scalar type holds a missing value of
+    /// The value is the missing value of `inner` with `allow_missing = true`:
+    /// [`Access::is_absent`], or, in a host whose one value of a scalar type holds a missing value of
     /// its own, that missing value where `inner` is a scalar type
     /// ([`FieldType::is_scalar`]): R's typed `NA`, or its logical `NA`.
     /// [`absent_at`] reads it at a position of any type.
@@ -1862,10 +1862,7 @@ pub fn infer_column_type<'a, A: Access<'a>>(v: A, name: &str, cells: A) -> Optio
                 let levels = f.levels.iter().map(|l| Box::from(&**l)).collect();
                 crate::ir::build::factor_of(levels, ordered, false).ok()
             })
-            .unwrap_or(FieldType::FactorOpen {
-                ordered,
-                missing: false,
-            }),
+            .unwrap_or(FieldType::FactorOpen { ordered }),
         ColumnKind::DateTime => FieldType::Posixct {
             zone: cells.datetime_zone().and_then(|z| z.name().map(Box::from)),
             round_to_microsecond: false,
@@ -1955,12 +1952,11 @@ pub fn extra_columns<'a, A: Access<'a>, C: crate::ir::Column>(
     extra
 }
 
-/// Whether `v`, at a position of the type `ft`, is absent: the `null` of
-/// `ft`'s option where `ft` is an option
-/// ([`Access::is_null_of`]), and [`Access::is_absent`] otherwise.
+/// Whether `v`, at a position of the type `ft`, is absent, or the one missing value of a
+/// type that admits it ([`Access::is_null_of`]).
 pub fn absent_at<'a, A: Access<'a>>(v: A, ft: &FieldType) -> bool {
     match ft {
-        FieldType::Option { inner, .. } => v.is_null_of(inner),
+        FieldType::AllowMissing { inner } => v.is_null_of(inner),
         _ => v.is_absent(),
     }
 }
@@ -2372,10 +2368,7 @@ pub(crate) const INSTANTS: &str = "instants";
 /// Whether `ty` is `type_posixct_open()`, with or without missing values, so that a
 /// document states the zone beside the instant.
 pub(crate) fn is_open_instant(ty: &FieldType) -> bool {
-    let inner = match ty {
-        FieldType::Option { inner, .. } => inner,
-        ty => ty,
-    };
+    let inner = ty.present();
     matches!(inner, FieldType::PosixctOpen { .. })
 }
 
@@ -2696,7 +2689,7 @@ pub fn document_columns<'a, N: Node<'a>, C: crate::ir::Column>(
 /// `"$columns"` does not list, or lists as one of no column.
 pub(crate) fn needs_type_text(name: &str) -> String {
     format!(
-        "column `{name}` of an open table must have its type in `$columns`: an atomic type, the option of one, or a factor type, whose member `missing` admits missing cells"
+        r#"column `{name}` must have its type in `$columns`, such as `"{name}": {{"kind": "double", "allow_missing": true}}`, where `allow_missing` admits missing cells"#
     )
 }
 

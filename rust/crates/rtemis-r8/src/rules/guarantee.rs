@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use super::compile::{Expr, RuleError};
 use super::diagnose::{missing, reads_sensitive, shown_part};
-use super::eval::{Absent, Env, Evaluated, Exit, Scalar, Val, unwrap_option};
+use super::eval::{Absent, Env, Evaluated, Exit, Scalar, Val};
 use super::ty::{Ty, TypeLookup};
 use super::{CompiledRule, Diagnosis, EvalError, Outcome, Shown};
 use crate::access::Access;
@@ -535,7 +535,7 @@ fn keep<'a, A: Access<'a>>(env: &Env<'_, A>, part: &KeptPart) -> Kept<A> {
         Ok(Err(Absent)) if env.is_missing(&part.value) => return Kept::Missing,
         Ok(Err(Absent)) => return Kept::Null,
         Ok(Ok(Val::Cells(a, ty))) => (a, ty, true),
-        Ok(Ok(Val::R(a, Some(ty)))) if !unwrap_option(ty).is_scalar() => (a, ty, false),
+        Ok(Ok(Val::R(a, Some(ty)))) if !ty.present().is_scalar() => (a, ty, false),
         Ok(Ok(v)) => return env.scalar(v).map_or_else(Kept::Failed, Kept::Value),
     };
     Kept::Held {
@@ -669,7 +669,7 @@ mod tests {
         let doc = json!({"$ir": 1, "namespace": "p", "functions": [{"name": "f", "params": [
             {"name": "ids", "type": ids},
             {"name": "n", "type": {"kind": "integer"}},
-            {"name": "limit", "type": {"kind": "option", "inner": {"kind": "double"}}},
+            {"name": "limit", "type": {"kind": "double", "allow_missing": true}},
         ], "return_type": of, "ensures": ensures}]});
         let lookup = crate::rules::NoLookup;
         let doc = crate::ir::IrDocument::from_json(&doc.to_string(), &lookup).unwrap();
@@ -1089,7 +1089,7 @@ mod tests {
         let doc = json!({"$ir": 1, "namespace": "p", "functions": [{"name": "f", "params": [
             {"name": "ids", "type": ids},
             {"name": "n", "type": {"kind": "integer"}},
-            {"name": "limit", "type": {"kind": "option", "inner": {"kind": "double"}}},
+            {"name": "limit", "type": {"kind": "double", "allow_missing": true}},
             {"name": "at", "type": {"kind": "vec", "element": {"kind": "position"}}},
         ]}]});
         let lookup = crate::rules::NoLookup;

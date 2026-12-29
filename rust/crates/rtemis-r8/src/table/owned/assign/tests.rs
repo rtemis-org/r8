@@ -320,7 +320,7 @@ fn a_cell_beyond_its_kind_is_refused() {
 /// refused where its type takes none.
 #[test]
 fn missing_logicals_take_the_kind_of_their_column() {
-    let option = |of: Value| json!({"kind": "option", "inner": of});
+    let option = crate::ir::json::test_support::nullable;
     let kinds = [
         ("integer", option(json!({"kind": "integer"}))),
         ("double", option(json!({"kind": "double"}))),
@@ -333,7 +333,7 @@ fn missing_logicals_take_the_kind_of_their_column() {
         ("civil", option(json!({"kind": "civil_datetime"}))),
         (
             "factor",
-            json!({"kind": "factor", "levels": ["a", "b"], "missing": true}),
+            json!({"kind": "factor", "levels": ["a", "b"], "allow_missing": true}),
         ),
     ];
     let columns = kinds
@@ -668,10 +668,7 @@ fn staged(sensitive: bool) -> Table {
             sensitive: sensitive && k == 0,
             ..Default::default()
         };
-        let ty = FieldType::FactorOpen {
-            ordered: k < 3,
-            missing: true,
-        };
+        let ty = FieldType::of_option(FieldType::FactorOpen { ordered: k < 3 });
         meta.push(Some(ty), facts);
     }
     Table::new(4, names, columns, Arc::new(meta.finish())).unwrap()

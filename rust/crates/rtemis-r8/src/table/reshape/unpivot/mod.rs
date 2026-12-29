@@ -559,15 +559,12 @@ fn unread_refusal(e: KeysNotRead) -> UnpivotRefusal {
 /// missing cell; `None` for the default of the kind stands for its type.
 fn required(t: Option<FieldType>, kind: ColumnKind) -> Option<FieldType> {
     t.or_else(|| kind.default_type())
-        .map(|t| t.split_missing().0.into_owned())
+        .map(|t| t.split_missing().0.clone())
 }
 
 /// The type `t` without its option.
 fn inner(t: &FieldType) -> &FieldType {
-    match t {
-        FieldType::Option { inner } => inner,
-        other => other,
-    }
+    t.present()
 }
 
 /// Whether the items `items` hold one value: [`parts()`] of one part, without
@@ -662,7 +659,6 @@ fn check<'a, A: Access<'a>>(
     let names_type = FieldType::Factor {
         levels: levels.iter().map(|l| l.as_str().into()).collect(),
         ordered: false,
-        missing: false,
     };
     b.push(Some(names_type.clone()), ColumnFacts::default());
     columns.push(UnpivotedColumn {
@@ -750,7 +746,7 @@ fn check<'a, A: Access<'a>>(
                     entry,
                     declared: declared(),
                     zones: parts(&zones),
-                    missing: (keys.iter()).any(|c| matches!(c.ty, FieldType::Option { .. })),
+                    missing: (keys.iter()).any(|c| c.ty.admits_missing()),
                 });
             }
         }
@@ -772,7 +768,7 @@ fn check<'a, A: Access<'a>>(
             if let Some(j) = (1..k).find(|&j| all[j] != all[0]) {
                 let open = keys
                     .iter()
-                    .all(|c| matches!(c.ty, FieldType::FactorOpen { .. }));
+                    .all(|c| matches!(c.ty.factor_parts(), Some((None, _))));
                 if ordered || !open {
                     return Err(UnpivotRefusal::Levels {
                         entry,
@@ -1281,7 +1277,7 @@ mod tests {
             let def: TableDef = crate::ir::json::test_support::from_value(
                 json!({"name": "T", "version": 1, "open": false, "columns": [
                     {"name": "f1", "type": factor, "sensitive": marked},
-                    {"name": "f2", "type": {"kind": "factor", "levels": ["SECRET", "b"], "missing": true}},
+                    {"name": "f2", "type": {"kind": "factor", "levels": ["SECRET", "b"], "allow_missing": true}},
                 ]}),
                 &crate::rules::NoLookup,
             )
@@ -1300,7 +1296,7 @@ mod tests {
     /// A table of visits: an ID, two measures of two visits, and a rule.
     fn visits() -> (TableDef, serde_json::Value) {
         use serde_json::json;
-        let double = json!({"kind": "option", "inner": {"kind": "double"}});
+        let double = json!({"kind": "double", "allow_missing": true});
         let def: TableDef = crate::ir::json::test_support::from_value(
             json!({
                 "name": "Visits", "version": 1, "open": false,
@@ -1466,7 +1462,7 @@ mod tests {
         // pseudo-random places.
         let n = 2 * (1 << 16) + 5000;
         let names = ["s1", "s2", "s3", "d1", "d2", "d3"];
-        let double = json!({"kind": "option", "inner": {"kind": "double"}});
+        let double = json!({"kind": "double", "allow_missing": true});
         let mut columns = vec![json!({"name": "id", "type": {"kind": "integer"}})];
         columns.extend(names.iter().map(|c| json!({"name": c, "type": double})));
         let def: TableDef = crate::ir::json::test_support::from_value(

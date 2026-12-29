@@ -444,9 +444,7 @@ def items_of(of: dict[str, Any]) -> list[Any]:
 @of("map_columns")
 def test_map_columns(case: Case) -> None:
     given, expect = case.body["input"], case.body["expect"]
-    kinds = {
-        n: {"kind": "option", "inner": {"kind": x["type"]}} for n, x in given.items()
-    }
+    kinds = {n: {"kind": x["type"], "allow_missing": True} for n, x in given.items()}
     x: dict[str, Any] = {n: items_of(c) for n, c in given.items()}
     x["$length"] = max((len(c) for c in x.values()), default=0)
     t = declared(**kinds).table("p::T", x)[0]

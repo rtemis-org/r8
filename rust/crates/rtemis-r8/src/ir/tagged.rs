@@ -14,6 +14,7 @@
 //! {"kind": "double"}, ""]` would read as a field; [`MapOnly`] is the
 //! deserializer that each struct form reads through: an object alone.
 
+use std::cell::Cell;
 use std::fmt;
 
 use serde::de::value::{BorrowedStrDeserializer, StringDeserializer};
@@ -21,19 +22,44 @@ use serde::de::{self, DeserializeSeed, Deserializer, MapAccess, Visitor};
 
 /// The deserializer `de` of an internally tagged form whose tag is the
 /// member `tag`: the form is an object, and the tag's value a string.
-pub(crate) struct TagIsText<D> {
+pub(crate) struct TagIsText<'f, D> {
     de: D,
     tag: &'static str,
+    flag: Option<Flag<'f>>,
 }
 
-impl<D> TagIsText<D> {
+/// A logical member of a tagged form that its derive does not name: its name, and the place
+/// that takes its value.
+#[derive(Clone, Copy)]
+struct Flag<'f> {
+    name: &'static str,
+    value: &'f Cell<Option<bool>>,
+}
+
+impl<'f, D> TagIsText<'f, D> {
     /// The deserializer `de` of a form tagged by its member `tag`.
     pub(crate) fn new(de: D, tag: &'static str) -> Self {
-        TagIsText { de, tag }
+        TagIsText {
+            de,
+            tag,
+            flag: None,
+        }
+    }
+
+    /// The deserializer `de` of a form tagged by its member `tag`, which gives `value` the
+    /// logical of the form's own member `name`, and the derive the other members.
+    pub(crate) fn with_flag(
+        de: D,
+        tag: &'static str,
+        name: &'static str,
+        value: &'f Cell<Option<bool>>,
+    ) -> Self {
+        let flag = Some(Flag { name, value });
+        TagIsText { de, tag, flag }
     }
 }
 
-impl<'de, D: Deserializer<'de>> Deserializer<'de> for TagIsText<D> {
+impl<'de, D: Deserializer<'de>> Deserializer<'de> for TagIsText<'_, D> {
     type Error = D::Error;
 
     fn is_human_readable(&self) -> bool {
@@ -41,8 +67,8 @@ impl<'de, D: Deserializer<'de>> Deserializer<'de> for TagIsText<D> {
     }
 
     fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, D::Error> {
-        let tag = Some(self.tag);
-        self.de.deserialize_any(Object { visitor, tag })
+        let (tag, flag) = (Some(self.tag), self.flag);
+        self.de.deserialize_any(Object { visitor, tag, flag })
     }
 
     serde::forward_to_deserialize_any! {
@@ -64,7 +90,7 @@ impl<'de, D: Deserializer<'de>> Deserializer<'de> for MapOnly<D> {
     }
 
     fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, D::Error> {
-        self.0.deserialize_any(Object { visitor, tag: None })
+        self.0.deserialize_any(Object::of_struct(visitor))
     }
 
     fn deserialize_struct<V: Visitor<'de>>(
@@ -73,8 +99,8 @@ impl<'de, D: Deserializer<'de>> Deserializer<'de> for MapOnly<D> {
         fields: &'static [&'static str],
         visitor: V,
     ) -> Result<V::Value, D::Error> {
-        let object = Object { visitor, tag: None };
-        self.0.deserialize_struct(name, fields, object)
+        self.0
+            .deserialize_struct(name, fields, Object::of_struct(visitor))
     }
 
     serde::forward_to_deserialize_any! {
@@ -87,12 +113,24 @@ impl<'de, D: Deserializer<'de>> Deserializer<'de> for MapOnly<D> {
 /// The visitor of a form: an object, whose members the form reads, through
 /// [`Members`] where the form is tagged by its member `tag`; any other value,
 /// a sequence of the members included, is refused.
-struct Object<V> {
+struct Object<'f, V> {
     visitor: V,
     tag: Option<&'static str>,
+    flag: Option<Flag<'f>>,
 }
 
-impl<'de, V: Visitor<'de>> Visitor<'de> for Object<V> {
+impl<V> Object<'_, V> {
+    /// The visitor of a struct form, which has no tag.
+    fn of_struct(visitor: V) -> Self {
+        Object {
+            visitor,
+            tag: None,
+            flag: None,
+        }
+    }
+}
+
+impl<'de, V: Visitor<'de>> Visitor<'de> for Object<'_, V> {
     type Value = V::Value;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -105,6 +143,7 @@ impl<'de, V: Visitor<'de>> Visitor<'de> for Object<V> {
             Some(tag) => self.visitor.visit_map(Members {
                 map,
                 tag,
+                flag: self.flag,
                 at_tag: false,
             }),
         }
@@ -113,21 +152,30 @@ impl<'de, V: Visitor<'de>> Visitor<'de> for Object<V> {
 
 /// The members of a form's object, each name read as text, and the value of
 /// the tag read as a string.
-struct Members<A> {
+struct Members<'f, A> {
     map: A,
     tag: &'static str,
+    flag: Option<Flag<'f>>,
     at_tag: bool,
 }
 
-impl<'de, A: MapAccess<'de>> MapAccess<'de> for Members<A> {
+impl<'de, A: MapAccess<'de>> MapAccess<'de> for Members<'_, A> {
     type Error = A::Error;
 
     fn next_key_seed<K: DeserializeSeed<'de>>(
         &mut self,
         seed: K,
     ) -> Result<Option<K::Value>, A::Error> {
-        let Some(name) = self.map.next_key::<Text<'de>>()? else {
-            return Ok(None);
+        let name = loop {
+            let Some(name) = self.map.next_key::<Text<'de>>()? else {
+                return Ok(None);
+            };
+            let Some(flag) = self.flag.filter(|f| f.name == name.as_str()) else {
+                break name;
+            };
+            if flag.value.replace(Some(self.map.next_value()?)).is_some() {
+                return Err(de::Error::duplicate_field(flag.name));
+            }
         };
         self.at_tag = name.as_str() == self.tag;
         name.read(seed).map(Some)

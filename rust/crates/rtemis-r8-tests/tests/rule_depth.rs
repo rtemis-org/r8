@@ -31,7 +31,7 @@ fn declaration(levels: u32) -> String {
         "kind": "enum", "name": "E", "version": 1,
         "variants": [{"name": "V", "kind": "struct", "fields": [
             {"name": "a", "type": {"kind": "double"}},
-            {"name": "b", "type": {"kind": "option", "inner": {"kind": "double"}},
+            {"name": "b", "type": {"kind": "double", "allow_missing": true},
                 "resolve": {"policy": "computed", "expr": nested("a", levels)}}
         ]}]
     }]})

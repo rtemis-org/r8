@@ -197,11 +197,10 @@ fn kind_type(
 ) -> FieldType {
     match (stated, levels) {
         (Some(t), _) => t.clone(),
-        (None, Some(levels)) => FieldType::Factor {
+        (None, Some(levels)) => FieldType::of_option(FieldType::Factor {
             levels: levels.iter().map(|&l| l.into()).collect(),
             ordered: true,
-            missing: true,
-        },
+        }),
         (None, None) => in_zone(kind.column_type(), zone),
     }
 }
@@ -3027,8 +3026,8 @@ pub fn groups_of<'a, A: Access<'a>>(
     )
 }
 
-/// The column type `ty` with the zone `zone` where it is a date-time, as an
-/// option or not.
+/// The column type `ty` with the zone `zone` where it is a date-time, which may admit
+/// a missing cell.
 fn in_zone(ty: FieldType, zone: &Option<Box<str>>) -> FieldType {
     match ty {
         FieldType::Posixct {
@@ -3038,7 +3037,7 @@ fn in_zone(ty: FieldType, zone: &Option<Box<str>>) -> FieldType {
             zone: zone.clone(),
             round_to_microsecond,
         },
-        FieldType::Option { inner } => FieldType::Option {
+        FieldType::AllowMissing { inner } => FieldType::AllowMissing {
             inner: Box::new(in_zone(*inner, zone)),
         },
         t => t,

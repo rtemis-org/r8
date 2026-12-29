@@ -33,7 +33,9 @@ pub enum ConformStep<'d> {
 /// has no other case that a lookup leaves open.
 pub fn conform_step<'d>(ty: &'d FieldType, types: &dyn TypeLookup) -> ConformStep<'d> {
     match ty {
-        FieldType::Option { inner } => conform_step(inner, types),
+        FieldType::Option { inner } | FieldType::AllowMissing { inner } => {
+            conform_step(inner, types)
+        }
         FieldType::Vec { element, .. } => {
             ConformStep::Elements(Box::new(conform_step(element, types)))
         }

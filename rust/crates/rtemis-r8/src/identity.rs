@@ -53,8 +53,8 @@
 //! | 8 | date-time of `type_posixct()` | an optional zone, the flag `round_to_microsecond` |
 //! | 9 | date-time of `type_posixct_open()` | the flag `round_to_microsecond` |
 //! | 10 | civil date-time | |
-//! | 11 | factor | its levels (a count, each string), the flags `ordered` and `missing` |
-//! | 12 | open factor | the flags `ordered` and `missing` |
+//! | 11 | factor | its levels (a count, each string), the flag `ordered` |
+//! | 12 | open factor | the flag `ordered` |
 //! | 13 | matrix | the element type, optional `nrow` and `ncol` (`u32`) |
 //! | 14 | array | the element type, optional `dim` (a count, each `u32`) |
 //! | 15 | sparse matrix | the element type, optional `nrow` and `ncol` |
@@ -70,6 +70,7 @@
 //! | 25 | named type | its qualified name |
 //! | 26 | `dyn()` | the trait's qualified name |
 //! | 27 | `subtype()` | the qualified name |
+//! | 30 | a type that admits a missing value | the type |
 //!
 //! A rule is its invariant, its condition `when` (an optional expression),
 //! its ID, and its description (optional strings). An expression is a tag and
@@ -526,20 +527,14 @@ impl Form {
                 self.flag(*round_to_microsecond);
             }
             FieldType::CivilDatetime => self.u8(10),
-            FieldType::Factor {
-                levels,
-                ordered,
-                missing,
-            } => {
+            FieldType::Factor { levels, ordered } => {
                 self.u8(11);
                 self.strs(levels);
                 self.flag(*ordered);
-                self.flag(*missing);
             }
-            FieldType::FactorOpen { ordered, missing } => {
+            FieldType::FactorOpen { ordered } => {
                 self.u8(12);
                 self.flag(*ordered);
-                self.flag(*missing);
             }
             FieldType::Matrix {
                 element,
@@ -630,6 +625,10 @@ impl Form {
             }
             FieldType::Option { inner } => {
                 self.u8(22);
+                self.field_type(inner);
+            }
+            FieldType::AllowMissing { inner } => {
+                self.u8(30);
                 self.field_type(inner);
             }
             FieldType::BtreeMap { value, keys } => {
@@ -1220,7 +1219,7 @@ fn cleared(def: &TypeDef, strip: bool) -> TypeDef {
                 columns.iter_mut().for_each(|c| field(&mut c.field, strip));
                 rules.iter_mut().for_each(|r| rule(r, strip));
             }
-            FieldType::Option { inner } => ty(inner, strip),
+            FieldType::Option { inner } | FieldType::AllowMissing { inner } => ty(inner, strip),
             FieldType::Matrix { element, .. }
             | FieldType::Array { element, .. }
             | FieldType::SparseMatrix { element, .. }

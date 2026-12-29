@@ -38,10 +38,7 @@ struct Place<'p> {
 
 /// What a type takes at one value: that of an `optional()`, without the option.
 fn required(ty: &FieldType) -> &FieldType {
-    match ty {
-        FieldType::Option { inner } => inner,
-        ty => ty,
-    }
+    ty.present()
 }
 
 impl Session {

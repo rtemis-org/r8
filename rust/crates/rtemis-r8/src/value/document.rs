@@ -67,7 +67,7 @@ mod tests {
 
     const TYPES: &str = r#"{"$ir": 1, "namespace": "t", "types": [
         {"kind": "struct", "name": "Key", "description": "", "version": 1, "fields": [
-            {"name": "text", "type": {"kind": "option", "inner": {"kind": "character"}},
+            {"name": "text", "type": {"kind": "character", "allow_missing": true},
              "sensitive": true, "description": ""}]},
         {"kind": "enum", "name": "Access", "description": "", "tag": "type", "version": 1,
          "variants": [

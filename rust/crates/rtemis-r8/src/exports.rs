@@ -526,7 +526,9 @@ pub fn check_codec(
         fs.iter()
             .find(|f| match &f.ty {
                 FieldType::HostClass { .. } => true,
-                FieldType::Option { inner, .. } => matches!(**inner, FieldType::HostClass { .. }),
+                FieldType::Option { inner, .. } | FieldType::AllowMissing { inner, .. } => {
+                    matches!(**inner, FieldType::HostClass { .. })
+                }
                 _ => false,
             })
             .map(|f| f.name.to_string())

@@ -33,11 +33,10 @@ fn metadata(types: &[Option<FieldType>]) -> Arc<TableMetadata> {
 }
 
 fn levels_type(levels: &[&str], ordered: bool) -> FieldType {
-    FieldType::Factor {
+    FieldType::of_option(FieldType::Factor {
         levels: levels.iter().map(|&l| Box::from(l)).collect(),
         ordered,
-        missing: true,
-    }
+    })
 }
 
 fn zone_type(zone: Option<&str>) -> FieldType {
@@ -166,10 +165,7 @@ fn a_column_of_another_kind_than_its_type_is_refused() {
 #[test]
 fn a_factor_of_another_order_than_its_type_is_refused() {
     let column = |ordered| factor_of(&[1, 1], &["a"], ordered);
-    let open = |ordered| FieldType::FactorOpen {
-        ordered,
-        missing: true,
-    };
+    let open = |ordered| FieldType::of_option(FieldType::FactorOpen { ordered });
     let texts = [
         "column `x` holds a factor vector, and its type is an ordered factor",
         "column `x` holds an ordered factor vector, and its type is a factor",
@@ -207,10 +203,7 @@ fn a_factor_of_other_levels_than_its_type_is_refused() {
         "column `x` is a factor of 2 levels, and its type has 3; the first that differs is at index 2, from 0"
     );
     assert!(one(None, column(), Some(levels_type(&["a", "b"], false))).is_ok());
-    let open = FieldType::FactorOpen {
-        ordered: false,
-        missing: true,
-    };
+    let open = FieldType::of_option(FieldType::FactorOpen { ordered: false });
     assert!(one(None, column(), Some(open)).is_ok());
     // The columns share one list, and the second stores another type.
     let types = [&["a", "b"][..], &["a", "c"]].map(|l| Some(levels_type(l, false)));

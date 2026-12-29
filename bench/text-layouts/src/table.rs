@@ -235,7 +235,7 @@ impl Core {
                 "kind": "table", "name": name, "description": "", "version": 1,
                 "columns": [
                     {"name": "k", "description": "",
-                     "type": {"kind": "option", "inner": {"kind": kind}}},
+                     "type": {"kind": kind, "allow_missing": true}},
                     {"name": "v", "description": "", "type": {"kind": "double"}}
                 ]
             })

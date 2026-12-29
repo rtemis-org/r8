@@ -117,9 +117,7 @@ impl OwnedValue {
             if !mask[i] {
                 *x = match ty.default_of(variant, i, docs) {
                     Some(d) => d,
-                    None if fields[i].default.is_none()
-                        && matches!(fields[i].ty, FieldType::Option { .. }) =>
-                    {
+                    None if fields[i].default.is_none() && fields[i].ty.nullable().is_some() => {
                         Cell::Absent
                     }
                     None => Cell::Omitted,

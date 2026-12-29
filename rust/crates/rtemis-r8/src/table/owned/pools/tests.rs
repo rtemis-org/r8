@@ -79,7 +79,7 @@ fn notes() -> Snapshot {
             "columns": [
                 {"name": "id", "type": {"kind": "integer"}},
                 {"name": "name", "type": text},
-                {"name": "note", "type": {"kind": "option", "inner": text}},
+                {"name": "note", "type": crate::ir::json::test_support::nullable(text.clone())},
             ],
         }),
         &NoLookup,

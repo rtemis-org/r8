@@ -15,27 +15,12 @@
 CONFORM_TYPES <- new.env(parent = emptyenv())
 
 # The R field type of an IR field type, for the kinds that the suites declare.
-# `allow_missing` states that the type admits `NA`: the IR's option of an atomic type, or
-# a factor's member `missing`.
-conform_type <- function(t, allow_missing = isTRUE(t[["missing"]])) {
+# The member `allow_missing` states that an atomic type, or a factor type, admits `NA`.
+conform_type <- function(t) {
+  allow_missing <- isTRUE(t[["allow_missing"]])
   switch(
     t[["kind"]],
-    option = if (
-      t[["inner"]][["kind"]] %in%
-        c(
-          "factor",
-          "vec",
-          "btree_map",
-          "index_map",
-          "semi_structured",
-          "table",
-          "named"
-        )
-    ) {
-      optional(conform_type(t[["inner"]]))
-    } else {
-      conform_type(t[["inner"]], allow_missing = TRUE)
-    },
+    option = optional(conform_type(t[["inner"]])),
     integer = type_integer(allow_missing = allow_missing),
     double = type_double(allow_missing = allow_missing),
     character = type_character(allow_missing = allow_missing),
@@ -47,7 +32,7 @@ conform_type <- function(t, allow_missing = isTRUE(t[["missing"]])) {
     factor = type_factor(
       unlist(t[["levels"]]),
       ordered = isTRUE(t[["ordered"]]),
-      allow_missing = allow_missing || isTRUE(t[["missing"]])
+      allow_missing = allow_missing
     ),
     vec = type_vec(conform_type(t[["element"]])),
     btree_map = type_btree_map(conform_type(t[["value"]])),

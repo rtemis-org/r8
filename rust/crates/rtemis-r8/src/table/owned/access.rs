@@ -108,7 +108,7 @@ impl OwnedColumn {
         ty: &FieldType,
         rows: usize,
     ) -> Result<OwnedColumn, Error> {
-        let ty = &*ty.split_missing().0;
+        let ty = ty.split_missing().0;
         if let Some(Cell::Column(x)) = cells.owned_cell()
             && x.len() == rows
             && agrees(&x, Some(ty))

@@ -106,12 +106,13 @@ impl Releveled {
     pub fn stored_type(&self, held: Option<&FieldType>, ordered: bool) -> FieldType {
         match held {
             Some(ty) if matches!(without_option(ty), FieldType::FactorOpen { .. }) => ty.clone(),
-            _ => FieldType::Factor {
-                levels: self.levels.clone().into(),
-                ordered,
-                missing: held
-                    .is_none_or(|ty| matches!(ty, FieldType::Option { .. }) || ty.admits_missing()),
-            },
+            _ => crate::ir::build::with_missing(
+                FieldType::Factor {
+                    levels: self.levels.clone().into(),
+                    ordered,
+                },
+                held.is_none_or(FieldType::admits_missing),
+            ),
         }
     }
 }

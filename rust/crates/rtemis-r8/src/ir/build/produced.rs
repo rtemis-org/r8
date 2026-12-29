@@ -284,7 +284,7 @@ impl<'a> Columns<'a> {
                     return None;
                 }
                 let levels: Vec<Box<str>> = (reads.iter())
-                    .filter_map(|n| match &self.find(n)?.field.as_ref()?.ty {
+                    .filter_map(|n| match &self.find(n)?.field.as_ref()?.ty.present() {
                         FieldType::Factor { levels, .. } => levels.first().cloned(),
                         _ => None,
                     })
@@ -360,7 +360,7 @@ fn constant_texts(a: &Argument) -> Option<Vec<String>> {
 /// The type through `option()`: that of the value that a call takes.
 pub(super) fn present(ty: &FieldType) -> &FieldType {
     match ty {
-        FieldType::Option { inner } => present(inner),
+        FieldType::Option { inner } | FieldType::AllowMissing { inner } => present(inner),
         ty => ty,
     }
 }

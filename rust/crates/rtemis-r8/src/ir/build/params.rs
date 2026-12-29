@@ -10,7 +10,7 @@
 
 use super::BuildError;
 use super::refusal::{ArgumentRefusal, refused};
-use crate::access::Access;
+use crate::access::{Access, absent_at};
 use crate::diagnostic::messages::{Source, params as text};
 use crate::ir::check::DeclError;
 use crate::ir::decl::{HostDefault, Param, ParamDef, null_default};
@@ -779,14 +779,14 @@ fn fill<'a, V: Access<'a>>(
 fn has_literal(ty: &FieldType) -> bool {
     match ty {
         FieldType::HostClass { .. } => false,
-        FieldType::Option { inner } => has_literal(inner),
+        FieldType::Option { inner } | FieldType::AllowMissing { inner } => has_literal(inner),
         _ => true,
     }
 }
 
 /// The constant `value`, the default at `path` of the parameter `name`, as
 /// the literal of its type `ty`; a host's missing value is the null of an
-/// option of a scalar type.
+/// atomic type that admits it.
 fn literal<'a, V: Access<'a>>(
     value: V,
     ty: &FieldType,
@@ -794,11 +794,13 @@ fn literal<'a, V: Access<'a>>(
     path: &str,
     name: &str,
 ) -> Result<Literal, DeclError> {
+    if let Some(inner) = ty.nullable() {
+        return match absent_at(value, ty) {
+            true => Ok(Literal::Null),
+            false => literal(value, inner, lookup, path, name).map_err(DeclError::of_option),
+        };
+    }
     match ty {
-        FieldType::Option { inner } if value.is_null_of(inner) => return Ok(Literal::Null),
-        FieldType::Option { inner } => {
-            return literal(value, inner, lookup, path, name).map_err(DeclError::of_option);
-        }
         FieldType::Named { name: ty } => {
             return Err(DeclError::default_not_value(path, name, ty));
         }
@@ -853,8 +855,8 @@ pub(super) fn constant_value<'a, V: Access<'a>>(
     ty: &FieldType,
     lookup: &dyn TypeLookup,
 ) -> Result<(Literal, Vec<Change>), Unheld> {
-    if let FieldType::Option { inner } = ty {
-        return match value.is_null_of(inner) {
+    if let Some(inner) = ty.nullable() {
+        return match absent_at(value, ty) {
             true => Ok((Literal::Null, Vec::new())),
             false => constant_value(value, inner, lookup),
         };
@@ -1400,7 +1402,10 @@ mod tests {
             of_arg(
                 "d",
                 arg(
-                    Some(TypeSpec::Type(crate::ir::build::option(integer()).unwrap())),
+                    Some(TypeSpec::Type(crate::ir::build::with_missing(
+                        integer(),
+                        true,
+                    ))),
                     Some(null()),
                 ),
             ),

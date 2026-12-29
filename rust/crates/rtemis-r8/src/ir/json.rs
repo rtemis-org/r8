@@ -447,6 +447,18 @@ pub(crate) mod test_support {
         Exact::deserialize(v).expect("a JSON value is a tree").0
     }
 
+    /// The document of the type `ty` with a null: `allow_missing` of an atomic type, and
+    /// `option` of another.
+    pub(crate) fn nullable(ty: serde_json::Value) -> serde_json::Value {
+        let kind = ty["kind"].as_str().unwrap_or_default();
+        if !crate::ir::build::ATOMIC_KINDS.contains(&kind) {
+            return serde_json::json!({"kind": "option", "inner": ty});
+        }
+        let mut ty = ty;
+        ty["allow_missing"] = true.into();
+        ty
+    }
+
     /// The IR of `value`, the JSON value of the form, as
     /// [`Mirrored::from_form`] reads it.
     pub(crate) fn from_value<T: Mirrored>(

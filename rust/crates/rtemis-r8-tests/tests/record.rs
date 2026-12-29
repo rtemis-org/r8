@@ -195,7 +195,9 @@ fn sample_default(ty: &FieldType) -> Option<rtemis_r8::ir::Literal> {
         FieldType::SemiStructured => json!({"k": [1, 2.5, null]}),
         FieldType::Vec { .. } | FieldType::IndexMap { .. } => json!([]),
         // The null of an option is no default.
-        FieldType::Option { inner } => return sample_default(inner),
+        FieldType::Option { inner } | FieldType::AllowMissing { inner } => {
+            return sample_default(inner);
+        }
         FieldType::BtreeMap { .. } => json!({}),
         _ => return None,
     };
@@ -297,25 +299,14 @@ fn sample_types() -> Vec<FieldType> {
         FieldType::Factor {
             levels: Box::new(["lo".into(), "hi".into()]),
             ordered: true,
-            missing: false,
         },
-        FieldType::Factor {
+        FieldType::of_option(FieldType::Factor {
             levels: Box::new(["lo".into(), "hi".into()]),
             ordered: false,
-            missing: true,
-        },
-        FieldType::FactorOpen {
-            ordered: false,
-            missing: false,
-        },
-        FieldType::FactorOpen {
-            ordered: true,
-            missing: false,
-        },
-        FieldType::FactorOpen {
-            ordered: true,
-            missing: true,
-        },
+        }),
+        FieldType::FactorOpen { ordered: false },
+        FieldType::FactorOpen { ordered: true },
+        FieldType::of_option(FieldType::FactorOpen { ordered: true }),
         FieldType::Matrix {
             element: Box::new(FieldType::Double(DoubleType::default())),
             nrow: Some(2),
@@ -365,8 +356,9 @@ fn sample_types() -> Vec<FieldType> {
             max_length: Some(u32::MAX),
             unique: true,
         },
+        FieldType::of_option(FieldType::Integer(IntegerType::default())),
         FieldType::Option {
-            inner: Box::new(FieldType::Integer(IntegerType::default())),
+            inner: Box::new(FieldType::Raw),
         },
         FieldType::BtreeMap {
             value: Box::new(FieldType::SemiStructured),
@@ -429,6 +421,7 @@ fn sample_types() -> Vec<FieldType> {
             | FieldType::HostClass { .. }
             | FieldType::Vec { .. }
             | FieldType::Option { .. }
+            | FieldType::AllowMissing { .. }
             | FieldType::BtreeMap { .. }
             | FieldType::IndexMap { .. }
             | FieldType::Named { .. }
@@ -478,12 +471,7 @@ fn sample_struct() -> TypeDef {
         ));
         fields.push(f);
     }
-    let mut context = bare_field(
-        "c0",
-        FieldType::Option {
-            inner: Box::new(FieldType::Logical),
-        },
-    );
+    let mut context = bare_field("c0", FieldType::of_option(FieldType::Logical));
     context.resolve = Some(Resolve::Context);
     fields.push(context);
     let mut ext = std::collections::BTreeMap::new();
@@ -667,15 +655,18 @@ fn sample_impls() -> Vec<ImplDef> {
 }
 
 fn sample_table() -> TypeDef {
-    common::from_value(json!({
-        "kind": "table", "name": "Rows", "description": "A table.", "version": 2, "open": true,
-        "columns": [
-            {"name": "id", "type": {"kind": "integer"}, "unique": true, "required": false},
-            {"name": "age", "type": {"kind": "option", "inner": {"kind": "double"}}, "unit": "a"}
-        ],
-        "rules": [{"id": "SIGN", "invariant": {">": [{"val": ["age"]}, {"$integer": 0}]}}],
-        "extensions": {"x:y": {"$integer": 1}}
-    }), &rtemis_r8::rules::NoLookup)
+    common::from_value(
+        json!({
+            "kind": "table", "name": "Rows", "description": "A table.", "version": 2, "open": true,
+            "columns": [
+                {"name": "id", "type": {"kind": "integer"}, "unique": true, "required": false},
+                {"name": "age", "type": {"kind": "double", "allow_missing": true}, "unit": "a"}
+            ],
+            "rules": [{"id": "SIGN", "invariant": {">": [{"val": ["age"]}, {"$integer": 0}]}}],
+            "extensions": {"x:y": {"$integer": 1}}
+        }),
+        &rtemis_r8::rules::NoLookup,
+    )
     .unwrap()
 }
 
@@ -714,14 +705,14 @@ fn sample_workflow() -> WorkflowDef {
                 {"name": "strict", "type": {"kind": "logical"}, "default": true}
             ],
             "positional": 1,
-            "return_type": {"kind": "option", "inner": double},
+            "return_type": common::nullable(double.clone()),
             "rules": [{"invariant": {"val": ["strict"]}, "id": "STRICT"}],
             "steps": [
                 {"name": "kept", "value": call("function", "ns::clip", json!([
                     {"name": "x", "value": {"kind": "source", "path": ["x", "age"]}},
                     constant("na.rm", json!({"kind": "value", "type": {"kind": "logical"}, "value": false})),
                     constant("none", json!({"kind": "value",
-                        "type": {"kind": "option", "inner": double}, "value": null})),
+                        "type": common::nullable(double.clone()), "value": null})),
                     constant("where", json!({"kind": "rule",
                         "rule": {"invariant": below, "when": below, "description": "Young."}})),
                     constant("new", json!({"kind": "calc", "expr": below,

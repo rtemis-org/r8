@@ -185,8 +185,7 @@ fn a_value_states_the_type_of_a_constant() {
         zone: Some("UTC".into()),
         round_to_microsecond: false,
     };
-    let inner = Box::new(utc);
-    assert_eq!(of(at, true), Some(FieldType::Option { inner }));
+    assert_eq!(of(at, true), Some(FieldType::of_option(utc)));
     assert_eq!(of(Literal::Raw(Box::default()), true), None);
 }
 
@@ -372,7 +371,7 @@ fn a_null_is_a_constant_of_an_option() {
         line: 1,
         name: None,
     };
-    let option = |t: FieldType| FieldType::Option { inner: Box::new(t) };
+    let option = FieldType::of_option;
     let items = option(vec(FieldType::Logical, None, None, false).unwrap());
     let one = option(FieldType::Logical);
     let mut read = |ty: &FieldType, spec: Spec| {

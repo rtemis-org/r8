@@ -220,10 +220,7 @@ pub(crate) fn fields_at(text: &str, start: usize, cursor: usize) -> Option<Vec<(
             && let Token::Name(name) = &last
         {
             let field = top.fields.iter().find(|f| f.name.as_str() == name);
-            top.value = field.map(|f| match &f.ty {
-                FieldType::Option { inner } => &**inner,
-                ty => ty,
-            });
+            top.value = field.map(|f| f.ty.present());
             // The name at the cursor is the one that is written.
             if last_start(text, at.start) != start {
                 top.names.push(name.clone());

@@ -24,7 +24,9 @@ const STRINGS: [&str; 4] = [
 pub(super) fn samples(ty: &FieldType, levels: &[Box<str>]) -> Option<Vec<Logic>> {
     let string = |s: &str| Logic::String(s.into());
     Some(match ty {
-        FieldType::Option { inner } => return samples(inner, levels),
+        FieldType::Option { inner } | FieldType::AllowMissing { inner } => {
+            return samples(inner, levels);
+        }
         FieldType::Logical => vec![Logic::Bool(true)],
         FieldType::Integer(_) => vec![Logic::Integer(1)],
         FieldType::Double(_) => [1.0, 0.5].map(|x| Logic::Double(Double::value(x))).into(),

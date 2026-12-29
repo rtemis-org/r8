@@ -24,13 +24,6 @@ use crate::name::QualifiedName;
 use crate::name_index::{NameIndex, declared_at};
 use crate::rules::TypeLookup;
 
-fn unwrap_option(ft: &FieldType) -> &FieldType {
-    match ft {
-        FieldType::Option { inner, .. } => inner,
-        other => other,
-    }
-}
-
 /// Doubles equal in the canonical form.
 #[inline]
 fn double_eq(a: f64, b: f64) -> bool {
@@ -122,7 +115,7 @@ pub(crate) fn canonical_equal<'a, A: Access<'a>>(
 
 /// Whether `v`, a value of `ft`, is a `NaN` of a double or of an option of one.
 fn is_nan_of<'a, A: Access<'a>>(ft: &FieldType, v: A) -> bool {
-    matches!(unwrap_option(ft), FieldType::Double(_)) && v.double().is_ok_and(f64::is_nan)
+    matches!(ft.present(), FieldType::Double(_)) && v.double().is_ok_and(f64::is_nan)
 }
 
 struct Eq<'l> {
@@ -209,7 +202,9 @@ impl Eq<'_> {
         }
         let lookup = self.lookup;
         match ft {
-            FieldType::Option { inner, .. } => self.value(inner, a, b),
+            FieldType::Option { inner, .. } | FieldType::AllowMissing { inner, .. } => {
+                self.value(inner, a, b)
+            }
             FieldType::Logical => a.logical().ok() == b.logical().ok(),
             FieldType::Integer(_) => a.integer().ok() == b.integer().ok(),
             FieldType::Position => a.position().ok() == b.position().ok(),
@@ -270,7 +265,7 @@ impl Eq<'_> {
     /// slices, other host forms read block by block, stopping at the first
     /// difference.
     fn sequence<'a, A: Access<'a>>(&self, element: &FieldType, a: A, b: A, n: usize) -> bool {
-        let inner = unwrap_option(element);
+        let inner = element.present();
         match inner {
             FieldType::Double(_) => {
                 if let (Some(x), Some(y)) = (a.f64_slice(), b.f64_slice()) {
@@ -490,7 +485,7 @@ impl Eq<'_> {
                 (Ok(p), Ok(q)) if p == q => p,
                 _ => return false,
             };
-            match unwrap_option(&ty) {
+            match ty.present() {
                 FieldType::Factor { .. } | FieldType::FactorOpen { .. } => self.value(&ty, *cx, cy),
                 _ => self.sequence(&ty, *cx, cy, n),
             }

@@ -12,7 +12,7 @@ use rtemis_r8::ir::{FieldDef, FieldType, Literal, TypeDef};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::TypeLookup;
 
-use crate::values::{Decoder, fail, unwrap_option};
+use crate::values::{Decoder, fail};
 
 /// `(literal, type) -> R value`: the stored R form of the literal `l` of the
 /// field type `ft`, its named types read from `lookup`; a Rust-stored value
@@ -106,7 +106,7 @@ fn kind(l: &Literal, ft: &FieldType) -> Error {
 impl Literals<'_> {
     fn value(&self, l: &Literal, ft: &FieldType) -> Result<Robj> {
         match ft {
-            FieldType::Option { inner } => match l {
+            FieldType::Option { inner } | FieldType::AllowMissing { inner } => match l {
                 Literal::Null => Ok(crate::construct::null_of(ft)),
                 _ => self.value(l, inner),
             },
@@ -129,7 +129,7 @@ impl Literals<'_> {
                 let Literal::List(xs) = l else {
                     return Err(kind(l, ft));
                 };
-                if unwrap_option(element).0.is_scalar() {
+                if element.present().is_scalar() {
                     self.atomic(xs, element)
                 } else {
                     let values = (xs.iter())
@@ -144,7 +144,7 @@ impl Literals<'_> {
                 };
                 let keys: Vec<&str> = m.iter().map(|(k, _)| &**k).collect();
                 let items: Vec<Literal> = m.iter().map(|(_, x)| x.clone()).collect();
-                let scalar = unwrap_option(value).0.is_scalar();
+                let scalar = value.present().is_scalar();
                 let mut r = if scalar && matches!(ft, FieldType::BtreeMap { .. }) {
                     self.atomic(&items, value)?
                 } else {
@@ -184,7 +184,7 @@ impl Literals<'_> {
     /// An atomic vector of the scalar type `element` from the literals
     /// `items`, [`Literal::Null`] as `NA`.
     fn atomic(&self, items: &[Literal], element: &FieldType) -> Result<Robj> {
-        let (inner, _) = unwrap_option(element);
+        let inner = element.present();
         Ok(match inner {
             FieldType::Logical => Logicals::from_values(items.iter().map(|x| match x {
                 Literal::Logical(b) => Rbool::from(*b),

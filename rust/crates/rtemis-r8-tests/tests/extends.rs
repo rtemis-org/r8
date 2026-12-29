@@ -428,7 +428,7 @@ fn every_struct_with_rules_and_defaults_checks_its_defaults() {
     let computed = st(json!({"kind": "struct", "name": "Dose", "version": 1,
         "fields": [
             {"name": "mg", "type": {"kind": "double"}, "default": 250},
-            {"name": "g", "type": {"kind": "option", "inner": {"kind": "double"}},
+            {"name": "g", "type": {"kind": "double", "allow_missing": true},
                 "resolve": {"policy": "computed", "expr": {"/": [{"val": ["mg"]}, 1000]}}}
         ],
         "rules": [{"id": "SMALL", "invariant": {"<": [{"val": ["g"]}, 0.1]}}]}));
@@ -525,7 +525,7 @@ fn a_child_removes_the_default_only_of_a_field_that_a_value_may_omit() {
             {"name": "o", "type": {"kind": "option", "inner": {"kind": "vec", "element": {"kind": "double"}}},
              "default": null},
             {"name": "d", "type": {"kind": "double"}, "default": 1},
-            {"name": "s", "type": {"kind": "option", "inner": {"kind": "double"}}, "default": 1}
+            {"name": "s", "type": {"kind": "double", "allow_missing": true}, "default": 1}
         ]}),
     );
     let change = |n: &str| InheritedChange {

@@ -607,7 +607,7 @@ fn computed_fields_are_filled_after_those_they_read() {
     use rtemis_r8::access::Json;
     use rtemis_r8::rules::{Computed, NoLookup, Scalar, resolve_computed};
     let computed = |name: &str, expr: serde_json::Value| {
-        json!({"name": name, "type": {"kind": "option", "inner": {"kind": "double"}},
+        json!({"name": name, "type": {"kind": "double", "allow_missing": true},
                "resolve": {"policy": "computed", "expr": expr}})
     };
     let doc = IrDocument::from_json(
@@ -615,7 +615,7 @@ fn computed_fields_are_filled_after_those_they_read() {
             {"kind": "struct", "name": "Dose", "version": 1, "fields": [
                 computed("kg", json!({"/": [{"val": ["g"]}, 1000]})),
                 computed("g", json!({"/": [{"val": ["mg"]}, 1000]})),
-                {"name": "mg", "type": {"kind": "option", "inner": {"kind": "double"}}}
+                {"name": "mg", "type": {"kind": "double", "allow_missing": true}}
             ]}
         ]})
         .to_string(),
@@ -903,7 +903,7 @@ fn an_operator_is_refused_over_a_type_that_it_cannot_read() {
 #[test]
 fn a_search_for_each_element_agrees_with_the_search_for_one() {
     use rtemis_r8::problem::Segment;
-    let number = json!({"kind": "option", "inner": {"kind": "double"}});
+    let number = json!({"kind": "double", "allow_missing": true});
     let doc = json!({"$ir": 1, "namespace": "ns", "types": [
         {"kind": "struct", "name": "T", "version": 1, "fields": [
             {"name": "a", "type": {"kind": "vec", "element": number}},

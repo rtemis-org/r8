@@ -56,7 +56,9 @@ impl Cell {
             });
         }
         Ok(match ty {
-            FieldType::Option { inner } => return Cell::of(v, inner, within),
+            FieldType::Option { inner } | FieldType::AllowMissing { inner } => {
+                return Cell::of(v, inner, within);
+            }
             FieldType::Logical => Cell::Logical(v.logical()?),
             FieldType::Integer(_) => Cell::Integer(narrow(v.integer()?)?),
             FieldType::Position => Cell::Position(narrow(v.position()?)?),
@@ -181,7 +183,7 @@ pub(super) fn member<'a, A: Access<'a>>(
         Some(d) if crate::access::takes_default(x, f) => {
             Cell::of(LiteralRef::new(d), &f.ty, within)
         }
-        _ if x.is_omitted() && !matches!(f.ty, FieldType::Option { .. }) => {
+        _ if x.is_omitted() && f.ty.nullable().is_none() => {
             Err(other(&format!("given for the field `{}`", f.name)))
         }
         _ => Cell::of(x, &f.ty, within),
@@ -201,7 +203,7 @@ pub(super) fn column<'a, A: Access<'a>>(
     n: usize,
 ) -> Result<OwnedColumn, Refused> {
     check_length(n)?;
-    if !matches!(&*ty.split_missing().0, FieldType::Position) {
+    if !matches!(ty.split_missing().0, FieldType::Position) {
         return OwnedColumn::from_access(v, ty, n).map_err(Refused::Failed);
     }
     if let Some(Cell::Column(x)) = v.owned_cell()

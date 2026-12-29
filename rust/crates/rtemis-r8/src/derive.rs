@@ -886,9 +886,7 @@ impl<T: FieldValue> FieldValue for Vec<T> {
 
 impl<T: FieldValue> FieldValue for Option<T> {
     fn field_type() -> FieldType {
-        FieldType::Option {
-            inner: Box::new(T::field_type()),
-        }
+        FieldType::of_option(T::field_type())
     }
     fn to_literal(&self) -> Result<Literal, String> {
         match self {
@@ -997,13 +995,17 @@ pub fn constrain(mut ft: FieldType, c: Constraints, filled: bool) -> Result<Fiel
     fn outer_vec(ft: &mut FieldType) -> Option<&mut FieldType> {
         match ft {
             FieldType::Vec { .. } => Some(ft),
-            FieldType::Option { inner, .. } => outer_vec(inner),
+            FieldType::Option { inner, .. } | FieldType::AllowMissing { inner, .. } => {
+                outer_vec(inner)
+            }
             _ => None,
         }
     }
     fn scalar(ft: &mut FieldType) -> &mut FieldType {
         match ft {
-            FieldType::Option { inner, .. } => scalar(inner),
+            FieldType::Option { inner, .. } | FieldType::AllowMissing { inner, .. } => {
+                scalar(inner)
+            }
             FieldType::Vec { element, .. } => scalar(element),
             other => other,
         }
@@ -1088,7 +1090,7 @@ pub fn constrain(mut ft: FieldType, c: Constraints, filled: bool) -> Result<Fiel
             }
         }
     }
-    if filled && !matches!(ft, FieldType::Option { .. }) {
+    if filled && ft.nullable().is_none() {
         return Err("context applies to an Option field".to_string());
     }
     Ok(ft)

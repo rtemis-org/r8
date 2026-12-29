@@ -955,7 +955,9 @@ pub fn read_document_with(
 pub(crate) fn holds_named_type(ft: &FieldType) -> bool {
     match ft {
         FieldType::Named { .. } | FieldType::Dyn { .. } | FieldType::Subtype { .. } => true,
-        FieldType::Option { inner, .. } => holds_named_type(inner),
+        FieldType::Option { inner, .. } | FieldType::AllowMissing { inner, .. } => {
+            holds_named_type(inner)
+        }
         FieldType::Vec { element, .. } => holds_named_type(element),
         FieldType::BtreeMap { value, .. } | FieldType::IndexMap { value, .. } => {
             holds_named_type(value)
@@ -978,7 +980,9 @@ pub(crate) fn collect_contained_types<'a, A: Access<'a>>(
         return;
     }
     match ft {
-        FieldType::Option { inner, .. } => collect_contained_types(v, inner, lookup, out),
+        FieldType::Option { inner, .. } | FieldType::AllowMissing { inner, .. } => {
+            collect_contained_types(v, inner, lookup, out)
+        }
         FieldType::Vec { element, .. } => {
             for i in 0..v.vec(element).unwrap_or(0) {
                 collect_contained_types(v.item(i), element, lookup, out);
@@ -1055,7 +1059,9 @@ pub fn fill_defaults(t: &mut Tree, ft: &FieldType, lookup: &dyn TypeLookup) {
         return;
     }
     match ft {
-        FieldType::Option { inner, .. } => fill_defaults(t, inner, lookup),
+        FieldType::Option { inner, .. } | FieldType::AllowMissing { inner, .. } => {
+            fill_defaults(t, inner, lookup)
+        }
         FieldType::Vec { element, .. } => {
             if let Tree::Array(items) = t {
                 for x in items.iter_mut() {

@@ -1,8 +1,8 @@
 == svm
-  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:787ecbd5b3505150f6aee81cc1abbb9a3de19ff27378d81141ed412221e7e33b","rtemis::Svm":"sha256:cd0e2ecb0b92ec352d2113a352adb090fdede618582289f598490eafd907b1ed"},"cost":2,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":[1,2.5],"mtry":null}
+  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:787ecbd5b3505150f6aee81cc1abbb9a3de19ff27378d81141ed412221e7e33b","rtemis::Svm":"sha256:a8449088708b07d8852500abf4a9777e6180051d056630435933a92760cb29a1"},"cost":2,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":[1,2.5],"mtry":null}
 == svm read
   value Svm { cost: 2.0, kernel: Rbf { gamma: 0.5 }, weights: Some([1.0, 2.5]), mtry: None }
-  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:787ecbd5b3505150f6aee81cc1abbb9a3de19ff27378d81141ed412221e7e33b","rtemis::Svm":"sha256:cd0e2ecb0b92ec352d2113a352adb090fdede618582289f598490eafd907b1ed"},"cost":2,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":[1,2.5],"mtry":null}
+  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:787ecbd5b3505150f6aee81cc1abbb9a3de19ff27378d81141ed412221e7e33b","rtemis::Svm":"sha256:a8449088708b07d8852500abf4a9777e6180051d056630435933a92760cb29a1"},"cost":2,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":[1,2.5],"mtry":null}
 == svm gamma
   error rule_violation at "" rule Some("RBF_GAMMA") index Some(0): gamma is at most 10.
     sentence None
@@ -21,10 +21,10 @@
     fix None
 == svm mtry 2.0
   value Svm { cost: 2.0, kernel: Linear, weights: None, mtry: Some(2) }
-  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:787ecbd5b3505150f6aee81cc1abbb9a3de19ff27378d81141ed412221e7e33b","rtemis::Svm":"sha256:cd0e2ecb0b92ec352d2113a352adb090fdede618582289f598490eafd907b1ed"},"cost":2,"kernel":{"type":"Linear"},"weights":null,"mtry":2}
+  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:787ecbd5b3505150f6aee81cc1abbb9a3de19ff27378d81141ed412221e7e33b","rtemis::Svm":"sha256:a8449088708b07d8852500abf4a9777e6180051d056630435933a92760cb29a1"},"cost":2,"kernel":{"type":"Linear"},"weights":null,"mtry":2}
 == svm members reordered
   value Svm { cost: 2.0, kernel: Rbf { gamma: 1.0 }, weights: None, mtry: Some(3) }
-  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:787ecbd5b3505150f6aee81cc1abbb9a3de19ff27378d81141ed412221e7e33b","rtemis::Svm":"sha256:cd0e2ecb0b92ec352d2113a352adb090fdede618582289f598490eafd907b1ed"},"cost":2,"kernel":{"gamma":1,"type":"Rbf"},"weights":null,"mtry":3}
+  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:787ecbd5b3505150f6aee81cc1abbb9a3de19ff27378d81141ed412221e7e33b","rtemis::Svm":"sha256:a8449088708b07d8852500abf4a9777e6180051d056630435933a92760cb29a1"},"cost":2,"kernel":{"gamma":1,"type":"Rbf"},"weights":null,"mtry":3}
 == svm member repeated
   error document_json at "" rule None index None: the text must be a JSON document: members 3 and 4 of an object have one name; the members of an object have distinct names at line 1 column 97
     sentence None
@@ -42,10 +42,10 @@
     sentence Some("`/kernel/type` must be a variant of `rtemis::Kernel`: \"Linear\" or \"Rbf\"; found \"Poly\".")
     fix None
 == svm in its declarations
-  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:787ecbd5b3505150f6aee81cc1abbb9a3de19ff27378d81141ed412221e7e33b","rtemis::Svm":"sha256:cd0e2ecb0b92ec352d2113a352adb090fdede618582289f598490eafd907b1ed"},"cost":2,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":[1,2.5],"mtry":null}
+  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:787ecbd5b3505150f6aee81cc1abbb9a3de19ff27378d81141ed412221e7e33b","rtemis::Svm":"sha256:a8449088708b07d8852500abf4a9777e6180051d056630435933a92760cb29a1"},"cost":2,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":[1,2.5],"mtry":null}
 == svm read in its declarations
   value Svm { cost: 2.0, kernel: Rbf { gamma: 0.5 }, weights: Some([1.0, 2.5]), mtry: None }
-  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:787ecbd5b3505150f6aee81cc1abbb9a3de19ff27378d81141ed412221e7e33b","rtemis::Svm":"sha256:cd0e2ecb0b92ec352d2113a352adb090fdede618582289f598490eafd907b1ed"},"cost":2,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":[1,2.5],"mtry":null}
+  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:787ecbd5b3505150f6aee81cc1abbb9a3de19ff27378d81141ed412221e7e33b","rtemis::Svm":"sha256:a8449088708b07d8852500abf4a9777e6180051d056630435933a92760cb29a1"},"cost":2,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":[1,2.5],"mtry":null}
 == svm in no declarations
   error unknown_type at "" rule None index None: the declarations do not hold `rtemis::Svm`
     sentence None
@@ -111,9 +111,9 @@
     sentence Some("`/b` must be a number; found NaN.")
     fix None
 == odd w nan
-  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:bce65d2d891e50904bce3d5a5d281a40580ccea73b5408cd3fbbf345c27ae917"},"a":1,"b":1,"w":"NaN"}
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:c78fe9125e16a4fe9234613d6b49d03c1a7755b71f26a9a066ae9deec5350d8f"},"a":1,"b":1,"w":"NaN"}
 == odd inf
-  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:bce65d2d891e50904bce3d5a5d281a40580ccea73b5408cd3fbbf345c27ae917"},"a":"Infinity","b":0,"w":null}
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:c78fe9125e16a4fe9234613d6b49d03c1a7755b71f26a9a066ae9deec5350d8f"},"a":"Infinity","b":0,"w":null}
 == odd b inf
   error below_min at "/b" rule None index None: `/b` must be above -Inf; found -Inf.
     sentence Some("`/b` must be above -Inf; found -Inf.")
@@ -128,16 +128,16 @@
     fix None
 == odd read negative zero
   value Odd { a: -0.0, b: -0.0, w: Some(1.0) }
-  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:bce65d2d891e50904bce3d5a5d281a40580ccea73b5408cd3fbbf345c27ae917"},"a":0,"b":0,"w":1}
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:c78fe9125e16a4fe9234613d6b49d03c1a7755b71f26a9a066ae9deec5350d8f"},"a":0,"b":0,"w":1}
 == odd read w null
   value Odd { a: 1.0, b: 1.0, w: None }
-  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:bce65d2d891e50904bce3d5a5d281a40580ccea73b5408cd3fbbf345c27ae917"},"a":1,"b":1,"w":null}
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:c78fe9125e16a4fe9234613d6b49d03c1a7755b71f26a9a066ae9deec5350d8f"},"a":1,"b":1,"w":null}
 == odd read w nan
   value Odd { a: 1.0, b: 1.0, w: Some(NaN) }
-  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:bce65d2d891e50904bce3d5a5d281a40580ccea73b5408cd3fbbf345c27ae917"},"a":1,"b":1,"w":"NaN"}
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:c78fe9125e16a4fe9234613d6b49d03c1a7755b71f26a9a066ae9deec5350d8f"},"a":1,"b":1,"w":"NaN"}
 == odd read w absent
   value Odd { a: 1.0, b: 1.0, w: Some(1.0) }
-  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:bce65d2d891e50904bce3d5a5d281a40580ccea73b5408cd3fbbf345c27ae917"},"a":1,"b":1,"w":1}
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:c78fe9125e16a4fe9234613d6b49d03c1a7755b71f26a9a066ae9deec5350d8f"},"a":1,"b":1,"w":1}
 == i8 -128
   literal Integer(-128)
 == i16 32767

@@ -1700,12 +1700,12 @@ mod tests {
     fn an_option_of_a_factor_suggests_the_argument_na() {
         use crate::ir::FieldType;
         use crate::problem::RSyntax;
-        let option = |n: usize, missing: bool| FieldType::Option {
-            inner: Box::new(FieldType::Factor {
-                levels: (1..=n).map(|i| format!("L{i}").into()).collect(),
-                ordered: false,
-                missing,
-            }),
+        let option = |n: usize, missing: bool| {
+            let levels = (1..=n).map(|i| format!("L{i}").into()).collect();
+            let factor = crate::ir::build::factor_of(levels, false, missing).unwrap();
+            FieldType::Option {
+                inner: Box::new(factor),
+            }
         };
         let text =
             |t: &FieldType| super::column_type_suggestion(t, &RSyntax).map(|x| x.text(&RSyntax));

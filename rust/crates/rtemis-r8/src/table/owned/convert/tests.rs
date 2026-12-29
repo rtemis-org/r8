@@ -121,7 +121,7 @@ fn what_a_conversion_refuses() {
 /// none of them lo, and the date-times `at` in Tokyo.
 fn graded() -> TableType {
     let g = json!({"name": "g", "type": {
-        "kind": "factor", "levels": ["lo", "mid", "hi"], "ordered": true, "missing": true
+        "kind": "factor", "levels": ["lo", "mid", "hi"], "ordered": true, "allow_missing": true
     }});
     let at = json!({"name": "at", "type": {"kind": "posixct", "zone": "Asia/Tokyo"}});
     let rule = json!({"id": "above", "invariant": {"!==": [{"val": ["g"]}, "lo"]}});
@@ -135,7 +135,7 @@ fn graded() -> TableType {
 /// of date-times in the zone `zone`.
 fn grades(levels: &[&str], codes: &[i32], zone: Option<&str>) -> Table {
     let types = [
-        json!({"kind": "factor", "levels": levels, "ordered": true, "missing": true}),
+        json!({"kind": "factor", "levels": levels, "ordered": true, "allow_missing": true}),
         json!({"kind": "posixct", "zone": zone}),
     ];
     let mut meta = TableMetadata::builder(2);

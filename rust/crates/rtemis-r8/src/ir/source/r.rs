@@ -302,10 +302,7 @@ impl SourceContext<'_> {
         context: DefaultContext,
         name: &str,
     ) -> Result<String, SourceError> {
-        let base = match ty {
-            FieldType::Option { inner } => inner,
-            t => t,
-        };
+        let base = ty.present();
         if let (
             FieldType::Named { name: tn },
             Literal::Variant {
@@ -394,9 +391,8 @@ impl References<'_> {
 /// (`R8::type_double(min = 0, exclusive_max = 1)`), an integer as `0L`, a
 /// double by [`r_double`], a string by [`r_string`], several values as
 /// `c(...)`, each named type and trait by [`References::type_ref`], and
-/// `R8::type_civil_datetime()`. An option of an atomic type is the type's call
-/// with `allow_missing = TRUE`, as is a factor type whose codes may be missing, and an
-/// option of any other type is `R8::optional()` of its call. A table type
+/// `R8::type_civil_datetime()`. A type that admits a missing value has `allow_missing =
+/// TRUE` in its call, and an option is `R8::optional()` of the type's call. A table type
 /// writes each column by
 /// [`column_source`] and its rules by [`rules_source`].
 pub fn type_source(t: &FieldType, cx: &SourceContext) -> Result<String, SourceError> {
@@ -409,10 +405,8 @@ pub fn type_source(t: &FieldType, cx: &SourceContext) -> Result<String, SourceEr
     let flag = |name: &str, on: bool| on.then(|| format!("{name} = TRUE"));
     let int = |x: i64| format!("{x}L");
     // The constructor's argument `allow_missing`, the last of its call.
-    let (t, na) = match t {
-        FieldType::Option { inner } if inner.is_scalar() => (&**inner, flag("allow_missing", true)),
-        t => (t, flag("allow_missing", t.factor_missing())),
-    };
+    let (t, missing) = t.split_missing();
+    let na = flag("allow_missing", missing);
     Ok(match t {
         FieldType::Logical => call("type_logical", vec![na]),
         FieldType::Raw => call("type_raw", vec![]),
@@ -522,7 +516,9 @@ pub fn type_source(t: &FieldType, cx: &SourceContext) -> Result<String, SourceEr
                 flag("unique", *unique),
             ],
         ),
-        FieldType::Option { inner } => call("optional", vec![Some(type_source(inner, cx)?)]),
+        FieldType::Option { inner } | FieldType::AllowMissing { inner } => {
+            call("optional", vec![Some(type_source(inner, cx)?)])
+        }
         FieldType::BtreeMap { value, keys } | FieldType::IndexMap { value, keys } => call(
             match t {
                 FieldType::BtreeMap { .. } => "type_btree_map",
@@ -647,7 +643,7 @@ pub fn default_source(
     context: DefaultContext,
 ) -> Result<String, DefaultUnwritable> {
     match (context, l, ty) {
-        (DefaultContext::Parameter, Literal::Null, FieldType::Option { .. }) => {
+        (DefaultContext::Parameter, Literal::Null, ty) if ty.nullable().is_some() => {
             Ok("NULL".to_string())
         }
         _ => (RSyntax.literal(l, ty, &|_, _| None, true)).ok_or(DefaultUnwritable::NoLiteral),
@@ -1675,7 +1671,7 @@ mod tests {
                 r#"R8::type_factor(levels = c("lo", "hi"), ordered = TRUE)"#,
             ),
             (
-                json!({"kind": "factor_open", "missing": true}),
+                json!({"kind": "factor_open", "allow_missing": true}),
                 "R8::type_factor_open(allow_missing = TRUE)",
             ),
             (
@@ -1699,44 +1695,44 @@ mod tests {
                 "R8::type_vec(R8::type_logical(), min_length = 1L, unique = TRUE)",
             ),
             (
-                json!({"kind": "option", "inner": {"kind": "date"}}),
+                json!({"kind": "date", "allow_missing": true}),
                 "R8::type_date(allow_missing = TRUE)",
             ),
             (
-                json!({"kind": "option", "inner": {"kind": "logical"}}),
+                json!({"kind": "logical", "allow_missing": true}),
                 "R8::type_logical(allow_missing = TRUE)",
             ),
             (
-                json!({"kind": "option", "inner": {"kind": "position"}}),
+                json!({"kind": "position", "allow_missing": true}),
                 "R8::type_position(allow_missing = TRUE)",
             ),
             (
-                json!({"kind": "option", "inner": {"kind": "civil_datetime"}}),
+                json!({"kind": "civil_datetime", "allow_missing": true}),
                 "R8::type_civil_datetime(allow_missing = TRUE)",
             ),
             (
-                json!({"kind": "option", "inner": {"kind": "posixct", "zone": "UTC"}}),
+                json!({"kind": "posixct", "zone": "UTC", "allow_missing": true}),
                 r#"R8::type_posixct(zone = "UTC", allow_missing = TRUE)"#,
             ),
             (
-                json!({"kind": "option", "inner": {"kind": "posixct_open"}}),
+                json!({"kind": "posixct_open", "allow_missing": true}),
                 "R8::type_posixct_open(allow_missing = TRUE)",
             ),
             (
-                json!({"kind": "option", "inner": {"kind": "integer", "min": 0, "whole_doubles": true}}),
+                json!({"kind": "integer", "min": 0, "whole_doubles": true, "allow_missing": true}),
                 "R8::type_integer(min = 0L, whole_doubles = TRUE, allow_missing = TRUE)",
             ),
             (
-                json!({"kind": "option", "inner": {"kind": "double"}}),
+                json!({"kind": "double", "allow_missing": true}),
                 "R8::type_double(allow_missing = TRUE)",
             ),
             (
-                json!({"kind": "option", "inner": {"kind": "character", "pattern": "^a"}}),
+                json!({"kind": "character", "pattern": "^a", "allow_missing": true}),
                 r#"R8::type_character(pattern = "^a", allow_missing = TRUE)"#,
             ),
             // A factor whose codes may be missing, and an absent factor.
             (
-                json!({"kind": "option", "inner": {"kind": "factor", "levels": ["a", "b"], "missing": true}}),
+                json!({"kind": "option", "inner": {"kind": "factor", "levels": ["a", "b"], "allow_missing": true}}),
                 r#"R8::optional(R8::type_factor(levels = c("a", "b"), allow_missing = TRUE))"#,
             ),
             (
@@ -1857,7 +1853,7 @@ mod tests {
             "columns": [
                 {"name": "a", "type": {"kind": "logical"}, "unique": true},
                 {"name": "b", "type": {"kind": "double"}, "required": false},
-                {"name": "g", "type": {"kind": "factor_open", "missing": true}}
+                {"name": "g", "type": {"kind": "factor_open", "allow_missing": true}}
             ],
             "open": true,
             "rules": [{"invariant": {"<": [{"val": ["b"]}, 1]}}]
@@ -2151,7 +2147,7 @@ mod tests {
             {"name": "format", "params": ["x", "..."]}],
          "required_fields": [
             {"name": "name", "type": {"kind": "character"}},
-            {"name": "size", "type": {"kind": "option", "inner": {"kind": "integer"}},
+            {"name": "size", "type": {"kind": "integer", "allow_missing": true},
              "description": "The size."}]},
         {"name": "tune", "description": "Tunes a model.", "generic": true, "methods": [
             {"name": "tune", "params": ["object",

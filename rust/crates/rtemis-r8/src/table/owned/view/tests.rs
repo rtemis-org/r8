@@ -22,7 +22,7 @@ const DAY: i64 = 86_400_000_000;
 /// `clinic::Times`, the two kinds that are held as `i64`, and `clinic::Any`,
 /// an open table without declared columns.
 fn docs() -> Snapshot {
-    let option = |inner: Value| json!({"kind": "option", "inner": inner});
+    let option = crate::ir::json::test_support::nullable;
     let column = |name: &str, ty: Value| json!({"name": name, "type": ty, "description": ""});
     let doc = json!({"$ir": 1, "namespace": "clinic", "traits": [], "impls": [], "types": [
         {"kind": "table", "name": "Visits", "description": "", "version": 1, "open": true, "columns": [
@@ -33,8 +33,8 @@ fn docs() -> Snapshot {
             column("seen", option(json!({"kind": "date"}))),
             column("at", option(json!({"kind": "posixct", "zone": "Europe/Athens"}))),
             column("when", option(json!({"kind": "civil_datetime"}))),
-            column("site", json!({"kind": "factor", "levels": ["north", "south"], "ordered": true, "missing": true})),
-            column("arm", json!({"kind": "factor_open", "missing": true})),
+            column("site", json!({"kind": "factor", "levels": ["north", "south"], "ordered": true, "allow_missing": true})),
+            column("arm", json!({"kind": "factor_open", "allow_missing": true})),
         ]},
         {"kind": "table", "name": "Times", "description": "", "version": 1, "open": false, "columns": [
             column("at", option(json!({"kind": "posixct", "zone": "UTC"}))),

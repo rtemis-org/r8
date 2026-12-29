@@ -45,11 +45,9 @@
         {
           "name": "mtry",
           "type": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer",
-              "min": 1
-            }
+            "kind": "integer",
+            "min": 1,
+            "allow_missing": true
           },
           "description": "Variables per split.",
           "resolve": {

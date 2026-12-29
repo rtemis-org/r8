@@ -223,21 +223,20 @@ class Native:
     def sequence(self, element: dict[str, Any], x: Any) -> Any:
         """A vector or a column: a list, or an array where every item is a
         number or every item a logical."""
-        inner = element["inner"] if element.get("kind") == "option" else element
-        if inner.get("kind") in ("factor", "factor_open"):
-            return self.field(inner, x)
-        if inner.get("kind") == "posixct_open" and not self.host:
+        if element.get("kind") in ("factor", "factor_open"):
+            return self.field(element, x)
+        if element.get("kind") == "posixct_open" and not self.host:
             instants, zone = beside_zone(x, "instants", list)
-            return self.sequence(inner | {"kind": "posixct", "zone": zone}, instants)
+            return self.sequence(element | {"kind": "posixct", "zone": zone}, instants)
         if not isinstance(x, list):
             return x
         items = [self.field(element, v) for v in x]
         if self.arrays and items:
-            if inner["kind"] == "double" and all(isinstance(v, float) for v in items):
+            if element["kind"] == "double" and all(isinstance(v, float) for v in items):
                 return np.array(items, dtype=np.float64)
-            if inner["kind"] == "integer" and all(type(v) is int for v in items):
+            if element["kind"] == "integer" and all(type(v) is int for v in items):
                 return np.array(items, dtype=np.int64)
-            if inner["kind"] == "logical" and all(isinstance(v, bool) for v in items):
+            if element["kind"] == "logical" and all(isinstance(v, bool) for v in items):
                 return np.array(items)
         return items
 
@@ -307,10 +306,9 @@ class Native:
                 return self.sequence(t["element"], x)
             case "btree_map":
                 value = t["value"]
-                inner = value["inner"] if value["kind"] == "option" else value
-                if inner["kind"] == "posixct_open" and not self.host:
+                if value["kind"] == "posixct_open" and not self.host:
                     x, zone = beside_zone(x, "instants", dict)
-                    value = inner | {"kind": "posixct", "zone": zone}
+                    value = value | {"kind": "posixct", "zone": zone}
                 if isinstance(x, dict):
                     return {k: self.field(value, v) for k, v in x.items()}
                 return x

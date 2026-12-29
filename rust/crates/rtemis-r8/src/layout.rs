@@ -665,7 +665,9 @@ fn item_lines<'a, A: Access<'a>>(
 /// `named`, `dyn`, or a subtype, or an option of one.
 fn names_type(ft: &FieldType) -> bool {
     match ft {
-        FieldType::Option { inner, .. } => names_type(inner),
+        FieldType::Option { inner, .. } | FieldType::AllowMissing { inner, .. } => {
+            names_type(inner)
+        }
         FieldType::Named { .. } | FieldType::Dyn { .. } | FieldType::Subtype { .. } => true,
         _ => false,
     }
@@ -683,7 +685,9 @@ fn nested_name<'a, A: Access<'a>>(
         return None;
     }
     match ft {
-        FieldType::Option { inner, .. } => nested_name(inner, x, lookup),
+        FieldType::Option { inner, .. } | FieldType::AllowMissing { inner, .. } => {
+            nested_name(inner, x, lookup)
+        }
         FieldType::Named { name } => Some(name.clone()),
         FieldType::Dyn { .. } | FieldType::Subtype { .. } => {
             match crate::access::concrete(x, ft, lookup).expect("a dynamic field type") {
@@ -799,10 +803,7 @@ fn table_grid<'a, A: Access<'a>>(
                 meta.is_sensitive(i),
             ),
         };
-        let inner = match &ft {
-            FieldType::Option { inner, .. } => inner.as_ref(),
-            other => other,
-        };
+        let inner = ft.present();
         let c = grid_column(
             name, inner, unit, sensitive, *cells, &shown, n, counted, None, words,
         );
@@ -1233,7 +1234,9 @@ pub(crate) fn plain_lines(
 /// open type the one that the cells state. `None` where it is unset.
 pub(crate) fn zone_name<'a, A: Access<'a>>(ty: &FieldType, cells: A) -> Option<String> {
     match ty {
-        FieldType::Option { inner, .. } => zone_name(inner, cells),
+        FieldType::Option { inner, .. } | FieldType::AllowMissing { inner, .. } => {
+            zone_name(inner, cells)
+        }
         FieldType::Posixct { zone, .. } => zone.as_deref().map(str::to_string),
         FieldType::PosixctOpen { .. } => {
             (cells.datetime_zone()).and_then(|z| z.name().map(str::to_string))
@@ -1619,10 +1622,7 @@ fn table_lines<'a, A: Access<'a>>(
         let mut line = vec![
             Span::new(k.to_string(), Role::ColumnName),
             Span::new(format!("{}  ", " ".repeat(pad)), Role::Plain),
-            Span::new(
-                label_in(&inner, Words::of(options.syntax)),
-                type_role(&inner),
-            ),
+            Span::new(label_in(inner, Words::of(options.syntax)), type_role(inner)),
         ];
         if let Some(u) = &c.unit {
             line.push(Span::new(format!(" {}", unit_beside(u)), Role::Summary));
@@ -1632,7 +1632,7 @@ fn table_lines<'a, A: Access<'a>>(
             Span::new("<sensitive>", Role::Muted)
         } else {
             let n = t.rows as usize;
-            let first = first_cells(&inner, *cells, n, options);
+            let first = first_cells(inner, *cells, n, options);
             Span::new(with_ellipsis(first, n), Role::Scalar)
         });
         lines.push(Line::new(depth, line));
@@ -1703,10 +1703,7 @@ fn first_cells<'a, A: Access<'a>>(
 /// them. The names are those of the syntax `s`: R's `Date`, and in r8 the words of the text
 /// of types, `date` and `string`.
 pub fn short_type(ty: &FieldType, unit: Option<&str>, s: &dyn Syntax) -> String {
-    let inner = match ty {
-        FieldType::Option { inner, .. } => inner.as_ref(),
-        other => other,
-    };
+    let inner = ty.present();
     let mut out = column_label(inner, Words::of(s));
     if let Some(q) = qualifier(unit, inner) {
         out.push_str(&format!(" {}", unit_beside(&q)));
@@ -1735,7 +1732,7 @@ pub fn short_notation(notation: &str, s: &dyn Syntax) -> String {
             return format!("Array<{}>", notation_label(of).unwrap_or_else(|| of.into()));
         }
         if let Ok(t) = crate::ir::type_text::parse(text, &declared) {
-            let name = column_label(t.split_missing().0.as_ref(), Words::of(s));
+            let name = column_label(t.split_missing().0, Words::of(s));
             return match count {
                 Some(n) => format!("{name} ({n})"),
                 None => short_type(&t, None, s),
@@ -2168,17 +2165,12 @@ fn value<'a, A: Access<'a>>(
     if crate::access::absent_at(x, ft) {
         // A scalar is missing, and a whole object absent.
         line.push(match ft {
-            FieldType::Option { inner, .. } if inner.is_scalar() => {
-                Span::new(words.missing, Role::Muted)
-            }
+            ft if ft.is_missing_whole() => Span::new(words.missing, Role::Muted),
             _ => absent(options),
         });
         return Nested::None;
     }
-    let ft = match ft {
-        FieldType::Option { inner, .. } => inner.as_ref(),
-        other => other,
-    };
+    let ft = ft.present();
     if is_scalar(ft) {
         let text = scalar_text(ft, x, options.base, words);
         line.push(Span::new(text, Role::Scalar));
@@ -2414,7 +2406,9 @@ fn described<'a, A: Access<'a>>(ft: &FieldType, x: A, options: &LayoutOptions) -
 /// Whether a type is a scalar, or `option()` of one.
 fn is_scalar(ft: &FieldType) -> bool {
     match ft {
-        FieldType::Option { inner, .. } => inner.is_scalar(),
+        FieldType::Option { inner, .. } | FieldType::AllowMissing { inner, .. } => {
+            inner.is_scalar()
+        }
         other => other.is_scalar(),
     }
 }
@@ -2427,7 +2421,7 @@ fn is_scalar(ft: &FieldType) -> bool {
 /// `type_other` for every other type.
 pub(crate) fn type_role(ft: &FieldType) -> Role {
     match ft {
-        FieldType::Option { inner, .. } => type_role(inner),
+        FieldType::Option { inner, .. } | FieldType::AllowMissing { inner, .. } => type_role(inner),
         FieldType::Double(_) => Role::TypeNumber,
         FieldType::Integer(_) | FieldType::Position => Role::TypeInteger,
         FieldType::Factor { .. } | FieldType::FactorOpen { .. } => Role::TypeCategorical,
@@ -2449,7 +2443,9 @@ pub(crate) fn column_label(ft: &FieldType, words: Words) -> String {
         return type_word(ft);
     }
     match (ft, words.notation) {
-        (FieldType::Option { inner, .. }, _) => column_label(inner, words),
+        (FieldType::Option { inner } | FieldType::AllowMissing { inner }, _) => {
+            column_label(inner, words)
+        }
         (FieldType::Vec { element, .. }, _) => {
             format!("vec<{}>", column_label(element, words))
         }
@@ -2480,7 +2476,7 @@ fn label_in(ft: &FieldType, words: Words) -> String {
 /// has the name of [`element_label`].
 fn type_word(ft: &FieldType) -> String {
     match ft {
-        FieldType::Option { inner, .. } => type_word(inner),
+        FieldType::Option { inner, .. } | FieldType::AllowMissing { inner, .. } => type_word(inner),
         FieldType::Character(_) => "string".into(),
         FieldType::Factor { ordered, .. } | FieldType::FactorOpen { ordered, .. } => {
             crate::ir::type_text::factor(*ordered)
@@ -2503,7 +2499,9 @@ fn type_word(ft: &FieldType) -> String {
 /// The name of an element type in a vector's summary.
 fn element_label(ft: &FieldType) -> String {
     match ft {
-        FieldType::Option { inner, .. } => element_label(inner),
+        FieldType::Option { inner, .. } | FieldType::AllowMissing { inner, .. } => {
+            element_label(inner)
+        }
         FieldType::Logical => "logical".into(),
         FieldType::Integer(_) => "integer".into(),
         FieldType::Position => "position".into(),
@@ -2536,10 +2534,7 @@ fn head<'a, A: Access<'a>>(
     words: Words,
 ) -> Vec<String> {
     let k = n.min(k);
-    let base = match element {
-        FieldType::Option { inner, .. } => inner.as_ref(),
-        other => other,
-    };
+    let base = element.present();
     let mut shown: Vec<String> = Vec::with_capacity(k);
     let na = || words.missing.to_string();
     match base {
@@ -2613,10 +2608,7 @@ fn scalar_text<'a, A: Access<'a>>(ft: &FieldType, x: A, base: u64, words: Words)
     if crate::access::absent_at(x, ft) {
         return words.missing.to_string();
     }
-    let ft = match ft {
-        FieldType::Option { inner, .. } => inner.as_ref(),
-        other => other,
-    };
+    let ft = ft.present();
     let text = match ft {
         FieldType::Logical => x.logical().map(|b| words.logical(b).to_string()),
         FieldType::Integer(_) => x.integer().map(|i| i.to_string()),
@@ -2802,22 +2794,22 @@ mod tests {
             json!({"kind": "posixct_open"}),
             json!({"kind": "civil_datetime"}),
             json!({"kind": "factor", "levels": ["lo", "hi"], "ordered": true}),
-            json!({"kind": "factor", "levels": ["a\", \"b", "c\\"], "missing": true}),
-            json!({"kind": "factor", "levels": ["or NA", "a`b", "x, y", "x}", "and 2 more}"], "missing": true}),
+            json!({"kind": "factor", "levels": ["a\", \"b", "c\\"], "allow_missing": true}),
+            json!({"kind": "factor", "levels": ["or NA", "a`b", "x, y", "x}", "and 2 more}"], "allow_missing": true}),
             json!({"kind": "factor", "levels": ["\"} or NA", ", and 9 more}", " or missing", "(", "é\n", "z"]}),
             json!({"kind": "factor", "levels": ["a", "b", "c", "d", "e", "f", "g"]}),
             json!({"kind": "factor", "levels": ["only"]}),
             json!({"kind": "factor_open", "ordered": true}),
             json!({"kind": "semi_structured"}),
-            json!({"kind": "vec", "element": {"kind": "option", "inner": {"kind": "double"}}, "min_length": 2}),
+            json!({"kind": "vec", "element": {"kind": "double", "allow_missing": true}, "min_length": 2}),
             json!({"kind": "vec", "element": {"kind": "posixct", "zone": "UTC"}}),
             json!({"kind": "matrix", "element": {"kind": "double"}, "nrow": 2, "ncol": 3}),
             json!({"kind": "array", "element": {"kind": "integer"}, "dim": [2, 3, 4]}),
             json!({"kind": "named", "name": "pkg::Visit"}),
-            json!({"kind": "option", "inner": {"kind": "date"}}),
-            json!({"kind": "option", "inner": {"kind": "double"}}),
-            json!({"kind": "option", "inner": {"kind": "posixct", "round_to_microsecond": true}}),
-            json!({"kind": "option", "inner": {"kind": "posixct", "zone": "UTC", "round_to_microsecond": true}}),
+            json!({"kind": "date", "allow_missing": true}),
+            json!({"kind": "double", "allow_missing": true}),
+            json!({"kind": "posixct", "round_to_microsecond": true, "allow_missing": true}),
+            json!({"kind": "posixct", "zone": "UTC", "round_to_microsecond": true, "allow_missing": true}),
             json!({"kind": "option", "inner": {"kind": "factor", "levels": ["x"]}}),
         ];
         for ir in types {
@@ -2974,7 +2966,7 @@ mod tests {
     #[test]
     fn a_short_type_names_the_base_type_its_unit_and_its_zone_or_levels() {
         let ty = |j: serde_json::Value| -> FieldType { serde_json::from_value(j).expect("a type") };
-        let dose = ty(serde_json::json!({"kind": "option", "inner": {"kind": "double", "min": 0}}));
+        let dose = ty(serde_json::json!({"kind": "double", "min": 0, "allow_missing": true}));
         assert_eq!(short_type(&dose, Some("mg"), &RSyntax), "double (mg)");
         let when = ty(serde_json::json!({"kind": "posixct", "zone": "UTC"}));
         assert_eq!(short_type(&when, None, &RSyntax), "POSIXct (UTC)");
@@ -2984,7 +2976,7 @@ mod tests {
         assert_eq!(short_type(&any, Some("u"), &RSyntax), "factor (u, open)");
         let text = ty(serde_json::json!({"kind": "character", "values": ["x", "y"]}));
         assert_eq!(short_type(&text, None, &RSyntax), "character");
-        let date = ty(serde_json::json!({"kind": "option", "inner": {"kind": "date"}}));
+        let date = ty(serde_json::json!({"kind": "date", "allow_missing": true}));
         assert_eq!(short_type(&date, None, &RSyntax), "Date");
         assert_eq!(short_type(&date, None, &R8Syntax), "date");
         let dates = ty(serde_json::json!({"kind": "vec", "element": {"kind": "date"}}));
@@ -3083,7 +3075,7 @@ mod tests {
               {"kind": "struct", "name": "Fit", "description": "", "version": 1, "fields": [
                 {"name": "name", "type": {"kind": "character"}, "description": ""},
                 {"name": "coef", "type": {"kind": "vec", "element": {"kind": "double"}}, "description": ""},
-                {"name": "k", "type": {"kind": "option", "inner": {"kind": "integer"}}, "description": ""},
+                {"name": "k", "type": {"kind": "integer", "allow_missing": true}, "description": ""},
                 {"name": "token", "type": {"kind": "character"}, "description": "", "sensitive": true},
                 {"name": "kernel", "type": {"kind": "named", "name": "demo::Kernel"}, "description": ""},
                 {"name": "note", "type": {"kind": "character"}, "description": ""}]},

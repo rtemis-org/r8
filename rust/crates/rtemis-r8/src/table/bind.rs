@@ -96,8 +96,8 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
     let differing_levels = |k: usize, i: usize| {
         let ty = owned(0, i);
         // The type given to each value admits the missing cells of both.
-        let missing = ty.as_ref().is_some_and(FieldType::factor_missing)
-            || type_of(k, i).is_some_and(|t| t.factor_missing());
+        let missing = ty.as_ref().is_some_and(FieldType::admits_missing)
+            || type_of(k, i).is_some_and(|t| t.admits_missing());
         let differs = ColumnDiffers::Levels {
             first: levels(0, i),
             found: levels(k, i),
@@ -112,7 +112,7 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
         let ty = declared(names[i].as_ref())
             .map(|c| &c.ty)
             .or_else(|| first_meta.stored_type(i));
-        matches!(ty, Some(FieldType::FactorOpen { ordered: false, .. }))
+        ty.is_some_and(|t| t.factor_parts() == Some((None, false)))
     };
     let mut combine = Vec::new();
     let mut combined = Vec::new();
@@ -346,10 +346,7 @@ mod tests {
     }
 
     fn factor_open() -> FieldType {
-        FieldType::FactorOpen {
-            ordered: false,
-            missing: false,
-        }
+        FieldType::FactorOpen { ordered: false }
     }
 
     /// The refusal of `values` of the type `def`, with columns `a` and `b`,
@@ -512,10 +509,7 @@ mod tests {
     fn withheld_levels_are_a_count() {
         use crate::diagnostic::{Diagnostic, Refusal};
         let mut def = visits();
-        def.columns[0].field.ty = FieldType::FactorOpen {
-            ordered: true,
-            missing: false,
-        };
+        def.columns[0].field.ty = FieldType::FactorOpen { ordered: true };
         let (r, m) = (q("pkg::Visits"), stored(&[None, None]));
         let level = |l: &str| Some(l.to_string());
         let levels = [
@@ -547,13 +541,7 @@ mod tests {
         );
         assert_eq!(combined, Ok(vec![0]));
         // An ordered factor of other levels is refused.
-        let ordered = stored(&[
-            Some(FieldType::FactorOpen {
-                ordered: true,
-                missing: false,
-            }),
-            None,
-        ]);
+        let ordered = stored(&[Some(FieldType::FactorOpen { ordered: true }), None]);
         let refused = by_levels(
             &[(&r, &ordered), (&r, &ordered)],
             &[texts(1), texts(2)],
@@ -586,7 +574,6 @@ mod tests {
             Some(FieldType::Factor {
                 levels: ["a", "b"].map(Box::from).into(),
                 ordered: false,
-                missing: false,
             }),
             None,
         ]);
@@ -595,11 +582,10 @@ mod tests {
         assert!(open[0].contains("type_factor_open()"), "{open:?}");
         // With missing cells, the open factor that admits them.
         let missing = stored(&[
-            Some(FieldType::Factor {
+            Some(FieldType::of_option(FieldType::Factor {
                 levels: ["a", "b"].map(Box::from).into(),
                 ordered: false,
-                missing: true,
-            }),
+            })),
             None,
         ]);
         let open = suggested(&missing, [ab.clone(), ba.clone()]);
@@ -609,13 +595,7 @@ mod tests {
         );
         // An ordered factor whose levels are the first's in another order:
         // the first value's type, with `reorder_levels`.
-        let ordered = stored(&[
-            Some(FieldType::FactorOpen {
-                ordered: true,
-                missing: false,
-            }),
-            None,
-        ]);
+        let ordered = stored(&[Some(FieldType::FactorOpen { ordered: true }), None]);
         let reorder = suggested(&ordered, [ab.clone(), ba]);
         assert_eq!(reorder.len(), 1);
         assert!(

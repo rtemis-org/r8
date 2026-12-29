@@ -331,10 +331,10 @@ test_that("rbind() refuses an ordered open column whose levels differ", {
 
 test_that("allow_missing = TRUE admits NA among a factor's codes, in every entry path", {
   expect_true(type_factor(levels = c("a", "b"), allow_missing = TRUE)[[
-    "missing"
+    "allow_missing"
   ]])
-  expect_true(type_factor_open(allow_missing = TRUE)[["missing"]])
-  expect_null(type_factor_open()[["missing"]])
+  expect_true(type_factor_open(allow_missing = TRUE)[["allow_missing"]])
+  expect_null(type_factor_open()[["allow_missing"]])
   expect_error(
     type_factor_open(allow_missing = NA),
     class = "r8_error_value_problems_argument"

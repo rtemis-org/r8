@@ -1313,11 +1313,11 @@ impl BodyFault {
                 }
             }
             B::ProgramInput { at, input, given } => {
-                let fix = match &given.ty {
-                    FieldType::Option { .. } => {
+                let fix = match given.ty.nullable() {
+                    Some(_) => {
                         "a program takes no missing value, so give a value that is never missing"
                     }
-                    _ => "give another value, or add a step that converts it",
+                    None => "give another value, or add a step that converts it",
                 };
                 format!(
                     "{}, not {}, which {}; {fix}",

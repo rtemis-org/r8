@@ -4,7 +4,7 @@
 use std::cmp::Ordering;
 
 use super::compile::{Cell, Expr, Op};
-use super::eval::{Scalar, unwrap_option};
+use super::eval::Scalar;
 use super::rows::RowRule;
 use crate::ir::FieldType;
 
@@ -94,7 +94,7 @@ impl RowRule {
         let rows = self.rows();
         let of_cell = |k: usize| match &rows.cells[k] {
             // A position is held from 0, and a host writes it in its own convention.
-            c if *unwrap_option(&c.ty) == FieldType::Position => CellBounds::default(),
+            c if *c.ty.present() == FieldType::Position => CellBounds::default(),
             c => bounds(&c.name),
         };
         let block = Block {
@@ -209,7 +209,7 @@ impl Block<'_> {
             return Answers::NEITHER;
         }
         // The labels of a factor are in the order of its levels, and not of their texts.
-        let is_factor = matches!(unwrap_option(&self.cells[k].ty), FieldType::Factor { .. });
+        let is_factor = matches!(self.cells[k].ty.present(), FieldType::Factor { .. });
         if is_factor && !matches!(op, Op::Eq | Op::Ne) {
             return Answers::EITHER;
         }

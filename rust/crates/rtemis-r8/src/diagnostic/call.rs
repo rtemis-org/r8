@@ -379,9 +379,8 @@ pub fn typed_function(
 
 /// The call document of the field type `ty`, a call of R8's type
 /// constructors with each member that the type states, such as
-/// `R8::vec(R8::double(min = 0, allow_missing = true))`: an option of an atomic
-/// type is the type's call with the argument `allow_missing`, as is a factor type whose
-/// codes may be missing.
+/// `R8::vec(R8::double(min = 0, allow_missing = true))`: a type that admits a missing value
+/// is its call with the argument `allow_missing`.
 /// `None` for a type that
 /// is neither a column's type nor a vector or an option of one, such as a
 /// matrix, a map, or a struct, and for a bound or a value that is `NaN`.
@@ -490,22 +489,16 @@ fn type_call(ty: &FieldType, whole: bool) -> Option<CallExpr> {
         }
         FieldType::CivilDatetime => "R8::civil_datetime",
         FieldType::Position => "R8::position",
-        FieldType::Factor {
-            levels,
-            ordered,
-            missing,
-        } => {
+        FieldType::Factor { levels, ordered } => {
             a.push((
                 "levels",
                 CallExpr::Vector(levels.iter().map(|l| CallExpr::from(&**l)).collect()),
             ));
             flag(&mut a, "ordered", *ordered);
-            flag(&mut a, "allow_missing", *missing);
             "R8::factor"
         }
-        FieldType::FactorOpen { ordered, missing } => {
+        FieldType::FactorOpen { ordered } => {
             flag(&mut a, "ordered", *ordered);
-            flag(&mut a, "allow_missing", *missing);
             "R8::factor_open"
         }
         FieldType::Vec {
@@ -524,12 +517,12 @@ fn type_call(ty: &FieldType, whole: bool) -> Option<CallExpr> {
             flag(&mut a, "unique", *unique);
             "R8::vec"
         }
-        FieldType::Option { inner } if inner.is_scalar() => {
-            let mut atomic = type_call(inner, whole)?;
-            if let CallExpr::Call { arguments, .. } = &mut atomic {
+        FieldType::AllowMissing { inner } => {
+            let mut admitting = type_call(inner, whole)?;
+            if let CallExpr::Call { arguments, .. } = &mut admitting {
                 arguments.push(("allow_missing".to_string(), logical(true)));
             }
-            return Some(atomic);
+            return Some(admitting);
         }
         FieldType::Option { inner } => {
             a.push(("type", type_call(inner, whole)?));

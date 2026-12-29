@@ -11,7 +11,7 @@ use super::read::{Cells, Place, ReadSeek, Source};
 use super::write::nests;
 use super::{
     Buffer, Column, Contents, Form, Nest, R8dError, Stated, Step, TableContents, footer_error,
-    is_scalar, pointer, table_columns, unwrap_option,
+    is_scalar, pointer, table_columns,
 };
 use crate::file_value::{OwnedDirectory, OwnedFile};
 use crate::ir::{Column as ColumnDecl, FieldDef, FieldType, TypeDef};
@@ -438,7 +438,8 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
 
     fn node_of(&mut self, ft: &'w FieldType) -> Result<B::Value, R8dError> {
         match ft {
-            FieldType::Option { inner } => match self.r.u8()? {
+            FieldType::AllowMissing { inner } if inner.is_factor() => self.node_of(inner),
+            FieldType::Option { inner } | FieldType::AllowMissing { inner } => match self.r.u8()? {
                 0 => self.b.null_of(ft),
                 1 if matches!(**inner, FieldType::HostClass { .. }) => {
                     Err(self.bad("holds a host-only value, which a file does not hold"))
@@ -653,7 +654,7 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
         })?;
         if form.zone_unstated
             && !matches!(
-                unwrap_option(ty),
+                ty.present(),
                 FieldType::Posixct { zone: None, .. } | FieldType::PosixctOpen { .. }
             )
         {

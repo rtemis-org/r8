@@ -420,7 +420,7 @@ pub fn union(a: Option<FieldType>, b: Option<FieldType>) -> Option<FieldType> {
     });
     let (a, b) = (a?, b?);
     let ((a, p), (b, q)) = (a.split_missing(), b.split_missing());
-    let (a, b, missing) = (a.into_owned(), b.into_owned(), p || q);
+    let (a, b, missing) = (a.clone(), b.clone(), p || q);
     let u = match (a, b) {
         (FieldType::Integer(p), FieldType::Integer(q)) => FieldType::Integer(IntegerType {
             min: p.min.zip(q.min).map(|(a, b)| a.min(b)),
@@ -534,7 +534,7 @@ mod tests {
     }
 
     fn option(t: FieldType) -> FieldType {
-        FieldType::Option { inner: Box::new(t) }
+        FieldType::of_option(t)
     }
 
     #[test]

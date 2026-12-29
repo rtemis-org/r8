@@ -127,7 +127,10 @@ impl Test {
                 class.clone(),
                 (*system == ClassSystem::S4).then(|| package.clone()),
             ),
-            FieldType::Option { inner } => Test::Option(Box::new(Test::of(inner))),
+            FieldType::AllowMissing { inner } if inner.is_factor() => Test::Check,
+            FieldType::Option { inner } | FieldType::AllowMissing { inner } => {
+                Test::Option(Box::new(Test::of(inner)))
+            }
             FieldType::Vec {
                 element,
                 min_length,
@@ -1298,7 +1301,9 @@ impl ArgumentChanges {
 /// parameter takes it through the impl, as a field of `type_dyn()` does not.
 fn host_implementor(x: SEXP, ty: &FieldType, docs: &Snapshot) -> bool {
     match ty {
-        FieldType::Option { inner } => !is_null(x) && host_implementor(x, inner, docs),
+        FieldType::Option { inner } | FieldType::AllowMissing { inner } => {
+            !is_null(x) && host_implementor(x, inner, docs)
+        }
         FieldType::Dyn { r#trait } => {
             let object = HostObject::new(x);
             type_of(x).is_none()
@@ -1829,7 +1834,7 @@ fn r8_check_result(key: Robj, tuple: crate::utf8::Utf8, value: Robj) -> Result<R
 fn r8_default_formal(x: Robj, r#type: Robj) -> Result<Robj> {
     let ty = crate::fieldtype::field_type(unsafe { r#type.get() })
         .map_err(|e| Error::Other(e.to_string()))?;
-    if let FieldType::Option { inner } = &ty
+    if let FieldType::AllowMissing { inner } = &ty
         && inner.is_scalar()
         && crate::rview::missing_one(unsafe { x.get() }, inner)
     {
@@ -1927,7 +1932,7 @@ pub(crate) fn takes_several(key: &str, name: &str) -> bool {
 /// Whether the type `ty` of a parameter that names columns takes several.
 fn several(ty: &FieldType) -> bool {
     match ty {
-        FieldType::Option { inner } => several(inner),
+        FieldType::Option { inner } | FieldType::AllowMissing { inner } => several(inner),
         FieldType::Character(_) => false,
         _ => true,
     }

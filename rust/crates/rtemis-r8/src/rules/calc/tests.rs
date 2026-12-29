@@ -768,7 +768,7 @@ fn the_refusal_of_a_column_outside_an_aggregate_shows_one_that_takes_it() {
     let x = Logic::from_value(&json!({"val": ["x"]})).unwrap();
     let mut wrong = Vec::new();
     for (ty, example) in types {
-        for ty in [ty.clone(), json!({"kind": "option", "inner": ty})] {
+        for ty in [ty.clone(), crate::ir::json::test_support::nullable(ty)] {
             let def: Result<TableDef, _> = crate::ir::json::test_support::from_value(
                 json!({"name": "T", "version": 1, "columns": [{"name": "x", "type": ty}]}),
                 &crate::rules::NoLookup,

@@ -13,9 +13,11 @@ impl Cell {
     /// map's names, and the declaration of each value of a named type.
     pub(super) fn is_stored(&self, ty: &FieldType, within: &Within<'_>) -> bool {
         match (ty, self) {
-            (FieldType::Option { inner }, Cell::Missing) => inner.is_scalar(),
+            (FieldType::AllowMissing { inner }, Cell::Missing | Cell::Absent) => inner.is_scalar(),
             (FieldType::Option { .. }, Cell::Absent) => true,
-            (FieldType::Option { inner }, x) => x.is_stored(inner, within),
+            (FieldType::Option { inner } | FieldType::AllowMissing { inner }, x) => {
+                x.is_stored(inner, within)
+            }
             (FieldType::Logical, Cell::Logical(_))
             | (FieldType::Integer(_), Cell::Integer(_))
             | (FieldType::Position, Cell::Position(_))
@@ -117,7 +119,7 @@ fn has_columns<C: Column>(x: &Table, columns: &[C]) -> bool {
 
 /// Whether `x` is a vector of the scalar type `element` as the core stores it.
 fn is_vector(x: &OwnedColumn, element: &FieldType) -> bool {
-    let zone = match (&*element.split_missing().0, x) {
+    let zone = match (element.split_missing().0, x) {
         (FieldType::Posixct { zone, .. }, OwnedColumn::DateTime(x)) => x.zone() == zone.as_deref(),
         _ => true,
     };
@@ -126,10 +128,7 @@ fn is_vector(x: &OwnedColumn, element: &FieldType) -> bool {
 
 /// Whether `x` is a factor of the type `ty`, with the levels that it declares.
 fn is_factor(x: &OwnedColumn, ty: &FieldType) -> bool {
-    let ty = match ty {
-        FieldType::Option { inner } => inner,
-        ty => ty,
-    };
+    let ty = ty.present();
     let (Some((levels, _)), OwnedColumn::Factor(f)) = (ty.factor_parts(), x) else {
         return false;
     };

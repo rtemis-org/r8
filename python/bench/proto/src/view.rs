@@ -42,7 +42,7 @@ pub enum Arg {
 /// The type of a present value of `ty`.
 fn present(ty: &FieldType) -> &FieldType {
     match ty {
-        FieldType::Option { inner, .. } => inner,
+        FieldType::Option { inner } | FieldType::AllowMissing { inner } => inner,
         ty => ty,
     }
 }
@@ -101,7 +101,7 @@ fn narrow(i: i64) -> Option<i32> {
 pub fn take(ty: &FieldType, x: &Bound<'_, PyAny>) -> PyResult<Result<Cell, Arg>> {
     let p = x.as_ptr();
     if x.is_none() {
-        let optional = matches!(ty, FieldType::Option { .. });
+        let optional = matches!(ty, FieldType::Option { .. }) || ty.admits_missing();
         return Ok(Ok(if optional { Cell::Null } else { Cell::Absent }));
     }
     let ty = present(ty);

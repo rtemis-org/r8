@@ -499,7 +499,7 @@ impl IntoR for () {
 
 impl<T: IntoR> IntoR for Option<T> {
     fn return_type() -> Option<FieldType> {
-        T::return_type().map(|t| FieldType::Option { inner: Box::new(t) })
+        T::return_type().map(FieldType::of_option)
     }
     fn register(set: &mut DocumentSet) {
         T::register(set);

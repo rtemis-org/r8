@@ -14,9 +14,9 @@ fn docs() -> Snapshot {
     let def = json!({"name": "Doses", "version": 1, "open": true, "columns": [
         {"name": "id", "type": {"kind": "integer"}, "unique": true},
         {"name": "dose", "type": {"kind": "double"}},
-        {"name": "arm", "type": {"kind": "factor", "levels": ["b", "a"], "missing": true}},
+        {"name": "arm", "type": {"kind": "factor", "levels": ["b", "a"], "allow_missing": true}},
         {"name": "site", "type": {"kind": "factor_open"}},
-        {"name": "seen", "type": {"kind": "option", "inner": {"kind": "date"}}},
+        {"name": "seen", "type": {"kind": "date", "allow_missing": true}},
     ], "rules": [{"invariant": {">=": [{"val": ["dose"]}, 0]}}]});
     snapshot([from_value(def, &NoLookup).unwrap()])
 }
@@ -25,7 +25,7 @@ fn docs() -> Snapshot {
 fn document() -> Value {
     json!({
         "$length": 2,
-        "$columns": {"note": {"kind": "option", "inner": {"kind": "character"}}},
+        "$columns": {"note": {"kind": "character", "allow_missing": true}},
         "note": ["x", null],
         "seen": [null, "2024-10-04"],
         "site": {"levels": ["n", "s"], "codes": [2, 1]},

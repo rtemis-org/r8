@@ -234,10 +234,8 @@ impl Writer<'_> {
                 "type": "string",
                 "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}$"
             }),
-            FieldType::Factor {
-                levels, missing, ..
-            } => self.factor(Some(levels), *missing),
-            FieldType::FactorOpen { missing, .. } => self.factor(None, *missing),
+            FieldType::Factor { levels, .. } => self.factor(Some(levels), false),
+            FieldType::FactorOpen { .. } => self.factor(None, false),
             FieldType::Matrix {
                 element,
                 nrow,
@@ -322,7 +320,12 @@ impl Writer<'_> {
                 }
                 several(element, s)
             }
-            FieldType::Option { inner, .. } => self.optional(inner),
+            // The codes of a factor hold its missing values.
+            FieldType::AllowMissing { inner } if inner.is_factor() => {
+                let (levels, _) = inner.factor_parts().expect("a factor type");
+                self.factor(levels, true)
+            }
+            FieldType::Option { inner } | FieldType::AllowMissing { inner } => self.optional(inner),
             FieldType::BtreeMap { value, keys } => {
                 let entries = json!({
                     "type": "object",
@@ -396,7 +399,7 @@ impl Writer<'_> {
     /// the zone open, which stands beside the items ([`several()`]).
     fn item(&mut self, ft: &FieldType) -> Value {
         match (is_open_instant(ft), ft) {
-            (true, FieldType::Option { .. }) => nullable(instant()),
+            (true, ty) if ty.admits_missing() => nullable(instant()),
             (true, _) => instant(),
             (false, _) => self.element(ft),
         }
@@ -447,15 +450,10 @@ impl Writer<'_> {
     }
 
     fn column(&mut self, c: &FieldDef, unique: bool) -> Value {
-        let (inner, optional) = match &c.ty {
-            FieldType::Option { inner, .. } => (inner.as_ref(), true),
-            other => (other, false),
-        };
+        let (inner, optional) = c.ty.split_missing();
         let s = match inner {
-            FieldType::Factor {
-                levels, missing, ..
-            } => self.factor(Some(levels), *missing),
-            FieldType::FactorOpen { missing, .. } => self.factor(None, *missing),
+            FieldType::Factor { levels, .. } => self.factor(Some(levels), optional),
+            FieldType::FactorOpen { .. } => self.factor(None, optional),
             other => {
                 let cell = match (is_open_instant(other), optional) {
                     (true, true) => nullable(instant()),

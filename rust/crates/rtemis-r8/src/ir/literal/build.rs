@@ -124,7 +124,7 @@ impl Builder<'_> {
         }
         let lookup = self.lookup;
         match ft {
-            FieldType::Option { inner } => self.value(inner, v),
+            FieldType::Option { inner } | FieldType::AllowMissing { inner } => self.value(inner, v),
             FieldType::Logical => Ok(Literal::Logical(v.logical()?)),
             FieldType::Integer(_) => integer(v.integer()?),
             FieldType::Position => integer(v.position()?),

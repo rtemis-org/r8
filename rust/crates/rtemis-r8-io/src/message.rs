@@ -258,10 +258,7 @@ pub fn withheld_type(
     sensitive: bool,
     s: &dyn rtemis_r8::problem::Syntax,
 ) -> Option<String> {
-    let factor = match ty {
-        FieldType::Option { inner } => inner,
-        ty => ty,
-    };
+    let factor = ty.present();
     let withheld = sensitive || rtemis_r8::problem::hides_content(s);
     (withheld && matches!(factor, FieldType::Factor { .. }))
         .then(|| rtemis_r8::ir::notation::column_notation(ty, sensitive, s))
@@ -1015,10 +1012,7 @@ mod tests {
             panic!("{name}");
         };
         let sides = limits.fields.iter().map(|f| {
-            let FieldType::Option { inner } = &f.ty else {
-                panic!("{f:?}");
-            };
-            let FieldType::Double(d) = &**inner else {
+            let FieldType::Double(d) = f.ty.present() else {
                 panic!("{f:?}");
             };
             (f.name.as_str(), d.min(), d.max(), d.exclusive_max())

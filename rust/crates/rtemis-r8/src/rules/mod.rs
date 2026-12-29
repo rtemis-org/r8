@@ -475,13 +475,11 @@ pub fn evaluate_computed_access<'a, A: Access<'a>>(
         }
         e
     };
-    let declared = eval::unwrap_option(&target.ty);
+    let declared = target.ty.present();
     Ok(match env.eval(&expr).map_err(withheld)? {
         Err(Absent) => None,
         // A field of the computed field's type: the value itself.
-        Ok(eval::Val::R(a, Some(ft))) if eval::unwrap_option(ft) == declared => {
-            Some(Computed::Value(a))
-        }
+        Ok(eval::Val::R(a, Some(ft))) if ft.present() == declared => Some(Computed::Value(a)),
         Ok(v) => match env.scalar(v).map_err(withheld)? {
             Scalar::Other(t) => {
                 return Err(ComputedError::Eval(Box::new(EvalError::Computed {

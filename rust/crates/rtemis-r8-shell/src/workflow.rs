@@ -586,9 +586,7 @@ impl<'a> Walk<'a, '_> {
             Form::Constant(ConstantSpec::Value { value, kinds, .. })
             | Form::List(_, Some(ConstantSpec::Value { value, kinds, .. })) => {
                 match value.literal() {
-                    Some(Literal::Null) if matches!(ty, FieldType::Option { .. }) => {
-                        DefaultValue::Null
-                    }
+                    Some(Literal::Null) if ty.nullable().is_some() => DefaultValue::Null,
                     Some(l) if takes_doubles(ty) => {
                         let mut l = l.clone();
                         to_doubles(&mut l);

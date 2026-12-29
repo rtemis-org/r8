@@ -758,7 +758,7 @@ impl Buffer {
     /// The buffer of a vector of the form `form` and the element type `ty`,
     /// and whether its prefix holds a zone.
     fn of(form: Form, ty: &FieldType) -> (Buffer, bool) {
-        let inner = unwrap_option(ty);
+        let inner = ty.present();
         match form.kind {
             ColumnKind::Logical => (Buffer::Logical, false),
             ColumnKind::Integer => (Buffer::Int32, false),
@@ -813,19 +813,11 @@ impl Buffer {
     }
 }
 
-/// The type of `ty` without its option.
-fn unwrap_option(ty: &FieldType) -> &FieldType {
-    match ty {
-        FieldType::Option { inner } => inner,
-        other => other,
-    }
-}
-
 /// The kind of the cells of a scalar type or a factor: a column's kind, and
 /// [`ColumnKind::Integer`] for a position, which a file holds from 0 in a
 /// buffer of `i32` and no table column holds.
 pub(crate) fn kind_of(ty: &FieldType) -> Option<ColumnKind> {
-    match unwrap_option(ty) {
+    match ty.present() {
         FieldType::Position => Some(ColumnKind::Integer),
         _ => ColumnKind::of(ty),
     }
@@ -835,7 +827,7 @@ pub(crate) fn kind_of(ty: &FieldType) -> Option<ColumnKind> {
 /// a factor, or a position.
 pub(crate) fn is_scalar(ty: &FieldType) -> bool {
     matches!(
-        unwrap_option(ty),
+        ty.present(),
         FieldType::Logical
             | FieldType::Integer(_)
             | FieldType::Position
@@ -1338,7 +1330,7 @@ fn table_columns<C: ColumnDecl>(
         }
         if form.zone_unstated
             && !matches!(
-                unwrap_option(&ty),
+                ty.present(),
                 FieldType::Posixct { zone: None, .. } | FieldType::PosixctOpen { .. }
             )
         {

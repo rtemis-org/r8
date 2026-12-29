@@ -89,16 +89,10 @@ impl ColumnDistribution {
         among: Option<&[bool]>,
         is_sensitive: bool,
     ) -> ColumnDistribution {
-        let ty = match ty {
-            FieldType::Option { inner, .. } => inner.as_ref(),
-            ty => ty,
-        };
+        let ty = ty.present();
         // The levels of a factor are values of its cells.
         let withheld = match ty.factor_parts() {
-            Some((_, ordered)) if is_sensitive => Some(FieldType::FactorOpen {
-                ordered,
-                missing: true,
-            }),
+            Some((_, ordered)) if is_sensitive => Some(FieldType::FactorOpen { ordered }),
             _ => None,
         };
         let ty = withheld.as_ref().unwrap_or(ty);
@@ -272,10 +266,7 @@ impl Distribution {
         n: usize,
         marks: &[bool],
     ) -> Result<Distribution, NoDistribution> {
-        let ty = match ty {
-            FieldType::Option { inner, .. } => inner.as_ref(),
-            ty => ty,
-        };
+        let ty = ty.present();
         let mut tally = Tally::<GROUPS> {
             marks,
             groups: std::array::from_fn(|_| Counting::default()),

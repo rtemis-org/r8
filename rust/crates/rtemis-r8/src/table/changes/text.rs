@@ -245,10 +245,7 @@ impl<'a, 'l, A: Access<'a>> Members<'l, A> {
         if absent_at(x, &f.ty) {
             return None;
         }
-        let ty = match &f.ty {
-            FieldType::Option { inner } => inner.as_ref(),
-            other => other,
-        };
+        let ty = f.ty.present();
         Some((ty, x))
     }
 

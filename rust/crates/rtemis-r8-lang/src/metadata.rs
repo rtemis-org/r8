@@ -77,10 +77,7 @@ fn record_literal(entries: &[Entry], ty: &QualifiedName) -> Result<Literal, Synt
 
 /// The type of a field's value that is present.
 fn type_of(f: &FieldDef) -> &FieldType {
-    match &f.ty {
-        FieldType::Option { inner } => inner,
-        ty => ty,
-    }
+    f.ty.present()
 }
 
 /// The literal of `v`, the value of the entry `name` or an item of its list, by the type

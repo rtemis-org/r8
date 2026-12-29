@@ -612,7 +612,7 @@ impl Refusal for UnpivotRefusal {
             };
             if !s.has("R8::to_raven") && is_declared {
                 let is_factor = matches!(ColumnKind::of(t), Some(ColumnKind::Factor { .. }));
-                let t = type_text(&t.split_missing().0, s);
+                let t = type_text(t.split_missing().0, s);
                 let what = format!("{} the type `{t}`", names_text(columns, s));
                 return (!is_factor).then(|| one_class(&what, &s.name("x"), flag, s));
             }
@@ -782,9 +782,7 @@ impl Refusal for UnpivotRefusal {
                     zone: first.map(Into::into),
                     round_to_microsecond: false,
                 };
-                if *missing {
-                    ty = FieldType::Option { inner: Box::new(ty) };
-                }
+                ty = crate::ir::build::with_missing(ty, *missing);
                 convert(&others, &ty, Some("convert_zones"), gloss).into_iter().collect()
             }
             // r8's text has no call that converts a column to a type.
@@ -797,7 +795,6 @@ impl Refusal for UnpivotRefusal {
                 columns,
                 &FieldType::FactorOpen {
                     ordered: false,
-                    missing: false,
                 },
                 None,
                 "gives the factors the open type, whose levels an unpivot combines in the order of the columns".to_string(),
@@ -1148,7 +1145,6 @@ mod tests {
         let factor = |n: usize| FieldType::Factor {
             levels: (1..=n).map(|i| format!("L{i}").into()).collect(),
             ordered: true,
-            missing: false,
         };
         let texts = |n: usize| -> Vec<String> {
             UnpivotRefusal::Levels {

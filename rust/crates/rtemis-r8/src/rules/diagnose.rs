@@ -5,7 +5,7 @@
 //! `sensitive` is withheld.
 
 use super::compile::{ArgValue, Expr, Op, Root, Step};
-use super::eval::{ColumnType, Env, Scalar, Val, scalar_eq, sequence, unwrap_option};
+use super::eval::{ColumnType, Env, Scalar, Val, scalar_eq, sequence};
 use super::ty::{Members, VariantFields, members};
 use super::{CompiledRule, TypeLookup};
 use crate::access::{Access, absent_at};
@@ -799,7 +799,7 @@ fn shown_val<'l, 'a, A: Access<'a>>(env: &Env<'l, A>, v: Val<'l, A>) -> Shown {
     let Val::R(a, Some(ft)) = v else {
         return env.scalar(v).map_or(Shown::Other, shown_scalar);
     };
-    let ft = unwrap_option(ft);
+    let ft = ft.present();
     match ft {
         FieldType::Vec { element, .. } => a
             .vec(element)

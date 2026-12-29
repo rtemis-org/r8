@@ -785,9 +785,7 @@ fn method(of: &Trait, f: &syn::TraitItemFn, attrs: &MethodAttrs) -> Result<Metho
                     params.push(quote! {
                         #sign::param(
                             #name,
-                            #api::ParamType::Typed(#api::rtemis_r8::ir::FieldType::Option {
-                                inner: ::std::boxed::Box::new(#field),
-                            }),
+                            #api::ParamType::Typed(#api::rtemis_r8::ir::FieldType::of_option(#field)),
                             #declared,
                         )
                     });

@@ -5,7 +5,6 @@ use std::ops::Range;
 
 use super::{OwnedColumn, OwnedView, Table};
 use crate::access::{column_type, is_sensitive};
-use crate::ir::FieldType;
 use crate::layout::{
     COUNTED_CELLS, Decimals, GridColumn, LayoutOptions, SHOWN_RULES, Words, grid_column, plots,
     rule_lines, table_header,
@@ -305,10 +304,7 @@ impl Table {
                 stored.as_ref()
             }
         };
-        let ty = match ty {
-            FieldType::Option { inner, .. } => inner.as_ref(),
-            other => other,
-        };
+        let ty = ty.present();
         let field = ty;
         let words = Words::of(options.syntax);
         let GridColumn {

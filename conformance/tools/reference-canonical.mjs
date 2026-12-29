@@ -185,8 +185,8 @@ function directoryDigest(v) {
   return digest(out.done());
 }
 
-// The default type of each kind of column inside `option`, which a column
-// does not store: a factor's type states its levels and has none.
+// The default type of each kind of column without its `allow_missing`, which a
+// column does not store: a factor's type states its levels and has none.
 const KIND_DEFAULT = {
   logical: { kind: "logical" },
   integer: { kind: "integer" },
@@ -196,12 +196,6 @@ const KIND_DEFAULT = {
   posixct: { kind: "posixct" },
   civil_datetime: { kind: "civil_datetime" },
 };
-
-// The kinds of one value, at which the null of an option is `NA`, a default.
-const SCALAR = new Set([
-  "logical", "integer", "position", "double", "character", "date", "posixct",
-  "posixct_open", "civil_datetime",
-]);
 
 // The type of each column of a table: the declared one, or the one listed in
 // `$columns`.
@@ -228,8 +222,9 @@ function storedTypes(columns, v) {
     if (k.startsWith("$") || columns.some((c) => c.name === k)) continue;
     const t = v.$columns?.[k];
     if (t === undefined) continue;
-    const d = KIND_DEFAULT[t.inner?.kind];
-    if (t.kind === "option" && d && jcs(t.inner) === jcs(d)) continue;
+    const { allow_missing: admits, ...present } = t;
+    const d = KIND_DEFAULT[t.kind];
+    if (admits && d && jcs(present) === jcs(d)) continue;
     out.push([k, t]);
   }
   return out.sort((a, b) => byUtf8(a[0], b[0]));
@@ -440,13 +435,12 @@ class Form extends Bytes {
     throw new Error(`no reference form of the declaration kind ${t.kind}`);
   }
 
-  // A field: a `null` default of an option is a default where the option's type
-  // holds one value, and no default at any other option.
+  // A field: a `null` default of an option is no default.
   field(f) {
     this.str(f.name);
     this.fieldType(f.type);
     if (this.keeps()) {
-      const none = f.default === null && f.type.kind === "option" && !SCALAR.has(f.type.inner.kind);
+      const none = f.default === null && f.type.kind === "option";
       if (f.default === undefined || none) this.u8(0);
       else { this.u8(1); this.literal(f.type, f.default); }
       this.flag(f.sensitive);
@@ -468,6 +462,7 @@ class Form extends Bytes {
   fieldType(t) {
     const i32s = (xs) => this.seq(xs, (x) => this.i32(x));
     const dims = () => { this.opt(t.nrow, (x) => this.u32(x)); this.opt(t.ncol, (x) => this.u32(x)); };
+    if (t.allow_missing) this.u8(30);
     switch (t.kind) {
       case "logical": return this.u8(1);
       case "integer":
@@ -486,8 +481,8 @@ class Form extends Bytes {
       case "posixct": this.u8(8); this.opt(t.zone, (z) => this.str(z)); return this.flag(t.round_to_microsecond);
       case "posixct_open": this.u8(9); return this.flag(t.round_to_microsecond);
       case "civil_datetime": return this.u8(10);
-      case "factor": this.u8(11); this.strs(t.levels); this.flag(t.ordered); return this.flag(t.missing);
-      case "factor_open": this.u8(12); this.flag(t.ordered); return this.flag(t.missing);
+      case "factor": this.u8(11); this.strs(t.levels); return this.flag(t.ordered);
+      case "factor_open": this.u8(12); return this.flag(t.ordered);
       case "matrix": this.u8(13); this.fieldType(t.element); return dims();
       case "array":
         this.u8(14); this.fieldType(t.element);

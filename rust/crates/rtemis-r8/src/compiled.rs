@@ -120,7 +120,9 @@ impl CompiledObject {
             .collect();
         let found = crate::validate::defaults_found(fields, rules, &compiled, &reads, plain);
         let table_rules = |f: &FieldDef| match &f.ty {
-            FieldType::Option { inner } => table_rules(inner, lookup),
+            FieldType::Option { inner } | FieldType::AllowMissing { inner } => {
+                table_rules(inner, lookup)
+            }
             ty => table_rules(ty, lookup),
         };
         let tables = if fields.iter().any(|f| table_rules(f).is_some()) {

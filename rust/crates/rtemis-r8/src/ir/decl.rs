@@ -379,16 +379,13 @@ impl schemars::JsonSchema for ColumnName {
     }
 }
 
-/// The default of a field of type `ty` whose default is `d`. The null of an
-/// option of a scalar type, R's `default = NA`, is a default, without which
-/// the field is required ([`FieldDef::is_required`]). The null of an option of
-/// another type is none, since an omitted member of such an option holds it
-/// without a default, so that the two are one form.
+/// The default of a field of type `ty` whose default is `d`. The missing value
+/// of a type that admits it, R's `default = NA`, is a default, without which
+/// the field is required ([`FieldDef::is_required`]). The null of an option is
+/// none, since an omitted member of an option holds it without a default, so that the two
+/// are one form.
 pub fn field_default(d: Option<Box<Literal>>, ty: &FieldType) -> Option<Box<Literal>> {
-    d.filter(|l| {
-        !(matches!(**l, Literal::Null)
-            && matches!(ty, FieldType::Option { inner } if !inner.is_scalar()))
-    })
+    d.filter(|l| !(matches!(**l, Literal::Null) && matches!(ty, FieldType::Option { .. })))
 }
 
 /// The refusal of R's `NULL` as the default of the field `field` of type
@@ -405,7 +402,7 @@ pub fn field_default_null(
     in_table: bool,
 ) -> Option<DeclError> {
     let missing = match ty {
-        FieldType::Option { inner } if inner.is_scalar() => true,
+        ty if ty.is_missing_whole() => true,
         FieldType::Option { .. } | FieldType::SemiStructured | FieldType::HostClass { .. } => {
             return None;
         }
@@ -703,9 +700,8 @@ impl Param {
     pub fn null_argument(&self, scalar_null: bool) -> NullArgument {
         match &self.ty {
             None => NullArgument::Value,
-            Some(FieldType::Option { inner }) if scalar_null || !inner.is_scalar() => {
-                NullArgument::Value
-            }
+            Some(FieldType::Option { .. }) => NullArgument::Value,
+            Some(ty) if scalar_null && ty.is_missing_whole() => NullArgument::Value,
             Some(_) => NullArgument::NotGiven,
         }
     }
@@ -725,17 +721,15 @@ pub fn null_default(
     path: &str,
 ) -> Result<Option<Literal>, DeclError> {
     match ty {
-        FieldType::Option { inner } if !scalar_null && inner.is_scalar() => {
-            Err(DeclError::of_kind(
-                path,
-                K::DefaultNull {
-                    param: param.to_string(),
-                    missing: true,
-                    whole: None,
-                },
-            ))
-        }
-        FieldType::Option { .. } => Ok(Some(Literal::Null)),
+        ty if !scalar_null && ty.is_missing_whole() => Err(DeclError::of_kind(
+            path,
+            K::DefaultNull {
+                param: param.to_string(),
+                missing: true,
+                whole: None,
+            },
+        )),
+        ty if ty.nullable().is_some() => Ok(Some(Literal::Null)),
         _ => Ok(None),
     }
 }

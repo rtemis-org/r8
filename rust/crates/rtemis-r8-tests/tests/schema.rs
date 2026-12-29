@@ -117,7 +117,7 @@ fn workflow_cases() -> Vec<(&'static str, Value)> {
         (
             "a constant null",
             with_constant(json!({"kind": "value",
-                "type": {"kind": "option", "inner": logical}, "value": null})),
+                "type": {"kind": "logical", "allow_missing": true}, "value": null})),
         ),
         (
             "a constant value without its type",
@@ -228,14 +228,14 @@ fn cases() -> Vec<(&'static str, Value)> {
         (
             "unknown resolve policy",
             with_fields(
-                json!([{"name": "a", "type": {"kind": "option", "inner": {"kind": "logical"}},
+                json!([{"name": "a", "type": {"kind": "logical", "allow_missing": true},
                 "resolve": {"policy": "later"}}]),
             ),
         ),
         (
             "computed resolve",
             with_fields(
-                json!([{"name": "a", "type": {"kind": "option", "inner": {"kind": "double"}},
+                json!([{"name": "a", "type": {"kind": "double", "allow_missing": true},
                 "resolve": {"policy": "computed", "expr": {"*": [{"val": ["b"]}, 2]}}}]),
             ),
         ),

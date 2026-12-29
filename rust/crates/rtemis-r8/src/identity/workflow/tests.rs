@@ -251,11 +251,7 @@ fn the_type_of_a_constant_is_part_of_the_digest() {
     };
     let factor = |ordered| {
         let levels: Box<[Box<str>]> = ["a".into(), "b".into()].into();
-        let ty = FieldType::Factor {
-            levels,
-            ordered,
-            missing: false,
-        };
+        let ty = FieldType::Factor { levels, ordered };
         let read = Literal::from_tree(
             &crate::tree::Tree::Array([crate::tree::Tree::Str("a".into())].into()),
             &ty,

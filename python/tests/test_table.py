@@ -11,16 +11,16 @@ import pytest
 from rtemis import r8
 from rtemis.r8._core import Declarations, R8Error, Table, read_r8d
 
-OPTION = {"kind": "option", "inner": {"kind": "character"}}
+OPTION = {"kind": "character", "allow_missing": True}
 COLUMNS = {
     "id": {"kind": "integer"},
-    "dose": {"kind": "option", "inner": {"kind": "double"}},
+    "dose": {"kind": "double", "allow_missing": True},
     "late": {"kind": "logical"},
     "note": OPTION,
     "day": {"kind": "date"},
     "at": {"kind": "posixct", "zone": "Europe/Athens"},
     "civil": {"kind": "civil_datetime"},
-    "arm": {"kind": "factor", "levels": ["b", "a"], "missing": True},
+    "arm": {"kind": "factor", "levels": ["b", "a"], "allow_missing": True},
 }
 AT = datetime(2026, 7, 1, 9, 30, tzinfo=ZoneInfo("Europe/Athens"))
 VALUE: dict[str, Any] = {
@@ -100,7 +100,7 @@ def test_numpy_reads_the_cells_without_a_copy() -> None:
 
 
 def test_a_column_of_another_form_gives_no_buffer() -> None:
-    d = declared(x={"kind": "option", "inner": {"kind": "integer"}})
+    d = declared(x={"kind": "integer", "allow_missing": True})
     column = d.table("p::T", {"$length": 2, "x": [1, None]})[0].column("x")
     with pytest.raises(BufferError, match=r"missing values .* `list\(column\)`"):
         memoryview(column)
@@ -114,7 +114,7 @@ def test_a_column_of_another_form_gives_no_buffer() -> None:
 
 @pytest.mark.parametrize("read", [np.asarray, np.array])
 def test_numpy_refuses_a_column_that_no_array_holds(read: Any) -> None:
-    d = declared(x={"kind": "option", "inner": {"kind": "double"}})
+    d = declared(x={"kind": "double", "allow_missing": True})
     column = d.table("p::T", {"$length": 2, "x": [1.5, None]})[0].column("x")
     with pytest.raises(BufferError, match="missing values"):
         read(column)

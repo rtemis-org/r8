@@ -330,7 +330,7 @@ impl MapSignature<'_> {
         };
         match t.as_ref() {
             FieldType::Vec { element, .. } => kind_of_type(element).map(|_| &**element),
-            t @ (FieldType::Factor { .. } | FieldType::FactorOpen { .. }) => Some(t),
+            t if t.is_factor() => Some(t),
             _ => None,
         }
     }
@@ -340,10 +340,7 @@ impl MapSignature<'_> {
         let ReturnType::Type(t) = self.returns else {
             return None;
         };
-        Some(match t.as_ref() {
-            FieldType::Option { inner } => inner,
-            t => t,
-        })
+        Some(t.as_ref().present())
     }
 }
 
@@ -2019,7 +2016,7 @@ mod tests {
         let scalar = function(json!({
             "name": "f",
             "params": [{"name": "x", "type": {"kind": "double"}}, "k"],
-            "return_type": {"kind": "option", "inner": {"kind": "double"}},
+            "return_type": {"kind": "double", "allow_missing": true},
         }));
         assert_eq!(
             map_entry("demo::f", Some(&scalar), &crate::problem::Neutral),
@@ -2105,7 +2102,7 @@ mod tests {
                 "return_type": t,
             }))
         };
-        let def = returning(json!({"kind": "option", "inner": {"kind": "date"}}));
+        let def = returning(json!({"kind": "date", "allow_missing": true}));
         let sig = map_signature(Some(&def)).unwrap();
         assert_eq!(
             (sig.item, sig.others.as_slice()),
@@ -2128,7 +2125,7 @@ mod tests {
         }
         for (t, zone) in [
             (
-                json!({"kind": "option", "inner": {"kind": "posixct", "zone": "Asia/Tokyo"}}),
+                json!({"kind": "posixct", "zone": "Asia/Tokyo", "allow_missing": true}),
                 Some("Asia/Tokyo"),
             ),
             (json!({"kind": "posixct"}), None),

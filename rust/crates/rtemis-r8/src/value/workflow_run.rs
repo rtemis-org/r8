@@ -200,7 +200,7 @@ impl Member for Names {
 
 impl<T: Member> Member for Option<T> {
     fn ty() -> FieldType {
-        with_missing(T::ty(), true)
+        FieldType::of_option(T::ty())
     }
 
     /// An absent value is omitted, so that the member takes its default, the null of its
@@ -283,9 +283,9 @@ fn named(name: &str) -> Name {
     valid(Name::new(name))
 }
 
-/// The declaration of a member; one of an option has the null of its type as its default.
+/// The declaration of a member; one of a type that holds a null has it as its default.
 fn member(name: &str, lines: &[&str], ty: FieldType) -> FieldDef {
-    let optional = matches!(ty, FieldType::Option { .. });
+    let optional = ty.nullable().is_some();
     FieldDef {
         description: description(lines).into(),
         default: optional.then(|| Box::new(Literal::Null)),

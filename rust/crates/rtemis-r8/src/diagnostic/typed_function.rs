@@ -95,20 +95,14 @@ pub struct CalcHostFunction {
 /// of any column of the base type. `None` for a type that is no column type.
 pub fn cells_type(column: &FieldType) -> Option<FieldType> {
     let (inner, optional) = column.split_missing();
-    let option = |t: FieldType| {
-        if optional {
-            FieldType::Option { inner: Box::new(t) }
-        } else {
-            t
-        }
-    };
+    let option = |t: FieldType| crate::ir::build::with_missing(t, optional);
     let vec = |t: FieldType| FieldType::Vec {
         element: Box::new(option(t)),
         min_length: None,
         max_length: None,
         unique: false,
     };
-    Some(match &*inner {
+    Some(match inner {
         FieldType::Logical => vec(FieldType::Logical),
         FieldType::Integer(_) => vec(FieldType::Integer(Default::default())),
         FieldType::Double(_) => vec(FieldType::Double(Default::default())),
@@ -125,10 +119,7 @@ pub fn cells_type(column: &FieldType) -> Option<FieldType> {
         // A factor column's cells are one factor, whose codes are missing
         // where the column's cells are.
         FieldType::Factor { ordered, .. } | FieldType::FactorOpen { ordered, .. } => {
-            FieldType::FactorOpen {
-                ordered: *ordered,
-                missing: optional,
-            }
+            crate::ir::build::with_missing(FieldType::FactorOpen { ordered: *ordered }, optional)
         }
         _ => return None,
     })
@@ -250,9 +241,7 @@ mod tests {
     use serde_json::json;
 
     fn raven(ty: FieldType) -> FieldType {
-        FieldType::Option {
-            inner: Box::new(ty),
-        }
+        FieldType::of_option(ty)
     }
 
     fn columns() -> Vec<(String, FieldType)> {
@@ -262,11 +251,10 @@ mod tests {
             ("n".into(), FieldType::Integer(Default::default())),
             (
                 "ward".into(),
-                FieldType::Factor {
+                FieldType::of_option(FieldType::Factor {
                     levels: vec!["a".into(), "b".into()].into(),
                     ordered: false,
-                    missing: true,
-                },
+                }),
             ),
         ]
     }
@@ -458,15 +446,11 @@ mod tests {
                 FieldType::Factor {
                     levels: vec!["lo".into(), "hi".into()].into(),
                     ordered: true,
-                    missing: false,
                 },
                 "type_factor(levels = c(\"lo\", \"hi\"), ordered = TRUE)",
             ),
             (
-                FieldType::FactorOpen {
-                    ordered: false,
-                    missing: true,
-                },
+                FieldType::of_option(FieldType::FactorOpen { ordered: false }),
                 "type_factor_open(allow_missing = TRUE)",
             ),
             (

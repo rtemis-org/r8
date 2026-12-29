@@ -270,7 +270,7 @@ impl Lower<'_> {
             Ok(l) => Some(Box::new(l)),
             Err(e) => {
                 let mut e = DeclError::default_unwritten(&format!("{path}/default"), name, e);
-                if matches!(ty, FieldType::Option { .. }) {
+                if ty.nullable().is_some() {
                     e = e.of_option();
                 }
                 self.problems.push((self.doc, e));
@@ -321,18 +321,8 @@ impl Lower<'_> {
                 round_to_microsecond,
             },
             FieldTypeForm::CivilDatetime => FieldType::CivilDatetime,
-            FieldTypeForm::Factor {
-                levels,
-                ordered,
-                missing,
-            } => FieldType::Factor {
-                levels,
-                ordered,
-                missing,
-            },
-            FieldTypeForm::FactorOpen { ordered, missing } => {
-                FieldType::FactorOpen { ordered, missing }
-            }
+            FieldTypeForm::Factor { levels, ordered } => FieldType::Factor { levels, ordered },
+            FieldTypeForm::FactorOpen { ordered } => FieldType::FactorOpen { ordered },
             FieldTypeForm::Matrix {
                 element,
                 nrow,
@@ -403,6 +393,10 @@ impl Lower<'_> {
             },
             FieldTypeForm::Option { inner: t } => FieldType::Option {
                 inner: inner(self, t, "inner"),
+            },
+            // The member stands on the type's own object, so a problem has the type's path.
+            FieldTypeForm::AllowMissing(t) => FieldType::AllowMissing {
+                inner: Box::new(self.field_type(*t, path)),
             },
             FieldTypeForm::BtreeMap { value, keys } => FieldType::BtreeMap {
                 value: inner(self, value, "value"),

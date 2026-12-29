@@ -58,7 +58,7 @@ fn rules_of(def: &TypeDef, out: &mut Vec<RuleDef>) {
                 out.extend(rules.iter().cloned());
                 columns.iter().for_each(|c| of_type(&c.field.ty, out));
             }
-            FieldType::Option { inner } => of_type(inner, out),
+            FieldType::Option { inner } | FieldType::AllowMissing { inner } => of_type(inner, out),
             FieldType::Vec { element, .. } => of_type(element, out),
             _ => {}
         }

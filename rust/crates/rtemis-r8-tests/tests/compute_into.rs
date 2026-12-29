@@ -29,7 +29,7 @@ fn docs() -> DocumentSet {
             "columns": [
                 {"name": "g", "type": {"kind": "character"}, "description": ""},
                 {"name": "w", "type": {"kind": "double"}, "description": ""},
-                {"name": "h", "type": {"kind": "option", "inner": {"kind": "double"}}, "description": ""},
+                {"name": "h", "type": {"kind": "double", "allow_missing": true}, "description": ""},
                 {"name": "d", "type": {"kind": "double"}, "description": ""}
             ]
         }, {
@@ -39,7 +39,7 @@ fn docs() -> DocumentSet {
             "version": 1,
             "columns": [
                 {"name": "g", "type": {"kind": "character"}, "description": ""},
-                {"name": "n", "type": {"kind": "option", "inner": {"kind": "double"}}, "description": ""}
+                {"name": "n", "type": {"kind": "double", "allow_missing": true}, "description": ""}
             ]
         }, {
             "kind": "table",
@@ -48,7 +48,7 @@ fn docs() -> DocumentSet {
             "version": 1,
             "columns": [
                 {"name": "w", "type": {"kind": "double"}, "description": ""},
-                {"name": "s", "type": {"kind": "option", "inner": {"kind": "double"}}, "description": ""}
+                {"name": "s", "type": {"kind": "double", "allow_missing": true}, "description": ""}
             ]
         }],
         "functions": [{

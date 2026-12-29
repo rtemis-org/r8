@@ -178,14 +178,14 @@ fn call_of<'c>(d: &'c Declaration, members: Option<&Bound<'_, PyDict>>) -> PyRes
 /// Whether a field of the type `ty` can be absent: an option of a whole object. That of a
 /// single value can be missing ([`missing_as_such()`]).
 pub(crate) fn is_optional(ty: &FieldType) -> bool {
-    matches!(ty, FieldType::Option { inner } if !inner.is_scalar())
+    matches!(ty, FieldType::Option { .. })
 }
 
 /// The cell `x` of a field of the type `ty` as Python reads it. The core's `null` of a single
 /// value that can be missing, as a default and a document hold it, is the missing value.
 pub(crate) fn missing_as_such<'a>(x: &'a Cell, ty: &FieldType) -> &'a Cell {
     match (x, ty) {
-        (Cell::Absent, FieldType::Option { inner }) if inner.is_scalar() => &Cell::Missing,
+        (Cell::Absent, ty) if ty.is_missing_whole() => &Cell::Missing,
         _ => x,
     }
 }
@@ -195,15 +195,13 @@ pub(crate) fn missing_as_such<'a>(x: &'a Cell, ty: &FieldType) -> &'a Cell {
 fn same_form(n: &Node, ty: &FieldType) -> Option<Cell> {
     /// The integers to which every double nearer 0 is exact.
     const EXACT: u64 = 1 << 53;
-    let (ty, is_option) = match ty {
-        FieldType::Option { inner } => (&**inner, true),
-        ty => (ty, false),
-    };
+    let (is_option, is_missing) = (is_optional(ty), ty.is_missing_whole());
+    let ty = ty.present();
     let whole = |x: i64| i32::try_from(x).ok().filter(|&x| x != i32::MIN);
     Some(match (n, ty) {
-        (Node::None, ty) if is_option && !ty.is_scalar() => Cell::Absent,
+        (Node::None, _) if is_option => Cell::Absent,
         // A `NaN` of another type than a double is a change, which the check states.
-        (Node::Missing, ty) if is_option && ty.is_scalar() => Cell::Missing,
+        (Node::Missing, _) if is_missing => Cell::Missing,
         (Node::Bool(x), FieldType::Logical) => Cell::Logical(*x),
         (Node::Int(x), FieldType::Integer(_)) => Cell::integer(whole(*x)?),
         (Node::Int(x), FieldType::Double(_)) if x.unsigned_abs() <= EXACT => {
@@ -306,7 +304,7 @@ fn made(
     // `None` is absent, which a single value that can be missing is not.
     let mut errors = Vec::new();
     for (i, s) in call.slots.iter().enumerate() {
-        if let (Slot::Given(n @ Node::None), FieldType::Option { inner }) = (s, &defs[i].ty)
+        if let (Slot::Given(n @ Node::None), FieldType::AllowMissing { inner }) = (s, &defs[i].ty)
             && inner.is_scalar()
         {
             let name = d.attributes[i].bind(py).to_string();

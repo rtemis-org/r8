@@ -390,10 +390,7 @@ pub(super) fn share_levels(columns: &mut [OwnedColumn]) {
 
 /// `ty` without its option.
 pub(super) fn inner(ty: &FieldType) -> &FieldType {
-    match ty {
-        FieldType::Option { inner } => inner,
-        other => other,
-    }
+    ty.present()
 }
 
 /// Whether the cells of `column` have the kind, the levels, and the zone of the

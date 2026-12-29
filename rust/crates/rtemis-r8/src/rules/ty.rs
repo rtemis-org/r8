@@ -536,7 +536,9 @@ impl Ty {
             FieldType::Directory { .. } => Ty::Directory,
             FieldType::HostClass { .. } => Ty::HostOnly,
             FieldType::Vec { element, .. } => Ty::Array(Box::new(Ty::of(element, unit))),
-            FieldType::Option { inner, .. } => Ty::of(inner, unit),
+            FieldType::Option { inner, .. } | FieldType::AllowMissing { inner, .. } => {
+                Ty::of(inner, unit)
+            }
             FieldType::BtreeMap { value, .. } => Ty::Map {
                 value: Box::new(Ty::of(value, unit)),
                 ordered: false,

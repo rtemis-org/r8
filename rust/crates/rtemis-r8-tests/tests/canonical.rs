@@ -74,7 +74,7 @@ mod documents {
         .unwrap();
         assert_eq!(
             text,
-            r#"{"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:787ecbd5b3505150f6aee81cc1abbb9a3de19ff27378d81141ed412221e7e33b","rtemis::Svm":"sha256:cd0e2ecb0b92ec352d2113a352adb090fdede618582289f598490eafd907b1ed"},"cost":1,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":null,"mtry":3}"#
+            r#"{"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:787ecbd5b3505150f6aee81cc1abbb9a3de19ff27378d81141ed412221e7e33b","rtemis::Svm":"sha256:a8449088708b07d8852500abf4a9777e6180051d056630435933a92760cb29a1"},"cost":1,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":null,"mtry":3}"#
         );
     }
 

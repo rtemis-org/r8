@@ -2,6 +2,8 @@
 //! suite `conformance/call/read.json`, and the messages of the check of the
 //! rules over a declaration's constant defaults.
 
+mod common;
+
 use std::path::Path;
 
 use rtemis_r8::access::Json;
@@ -155,7 +157,7 @@ fn null_at_a_parameter_of_no_option_suggests_omitting_it() {
 
 #[test]
 fn a_call_is_written_from_the_values_in_place() {
-    let option = |ty: Value| json!({"kind": "option", "inner": ty});
+    let option = common::nullable;
     let doc = json!({"$ir": 1, "namespace": "ns",
         "types": [
           {"kind": "struct", "name": "Unit", "description": "", "version": 3, "fields": [

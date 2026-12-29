@@ -209,7 +209,7 @@ w(file)
 #[test]
 fn a_print_states_a_map_and_what_the_run_checks() {
     let params = r#"{"name": "files", "type": {"kind": "vec", "element": {"kind": "character"}}},
-        {"name": "skip", "type": {"kind": "option", "inner": {"kind": "integer"}}}"#;
+        {"name": "skip", "type": {"kind": "integer", "allow_missing": true}}"#;
     let named = format!(
         r#"{{"kind": "named", "args": [{{"name": "skip", "value": {}}}]}}"#,
         source(&["skip"])

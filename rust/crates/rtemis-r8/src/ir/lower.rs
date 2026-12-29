@@ -141,7 +141,7 @@ pub fn extend(
                 format!("/defaults/{i}"),
                 K::DefaultRemoved {
                     field: c.name.to_string(),
-                    missing: is_scalar_option(&p.ty),
+                    missing: p.ty.is_missing_whole(),
                 },
             ),
             Some(_) => {}
@@ -225,11 +225,6 @@ fn required_without_default(p: &FieldDef) -> bool {
         ..p.clone()
     }
     .is_required()
-}
-
-/// Whether `ty` is an option of a scalar type, whose missing value is `NA`.
-fn is_scalar_option(ty: &super::types::FieldType) -> bool {
-    matches!(ty, super::types::FieldType::Option { inner } if inner.is_scalar())
 }
 
 /// The order of inherited members within one declaration, which needs no
@@ -437,7 +432,9 @@ fn collect_defaults(l: &Literal, ft: &FieldType, lookup: &dyn TypeLookup, out: &
         }
     };
     match (ft, l) {
-        (FieldType::Option { inner, .. }, _) => collect_defaults(l, inner, lookup, out),
+        (FieldType::Option { inner } | FieldType::AllowMissing { inner }, _) => {
+            collect_defaults(l, inner, lookup, out)
+        }
         (FieldType::Vec { element, .. }, Literal::List(items)) => items
             .iter()
             .for_each(|x| collect_defaults(x, element, lookup, out)),
@@ -699,7 +696,7 @@ pub(crate) fn rules_over_defaults<'a, A: crate::access::Access<'a>>(
         let missing = |at: &[Segment]| {
             matches!(at, [Segment::Field(n)] if scope.iter().any(|f| {
                 f.name.as_str() == n
-                    && matches!(&f.ty, FieldType::Option { inner } if inner.is_scalar())
+                    && f.ty.is_missing_whole()
             }))
         };
         out.push(DefaultViolation {

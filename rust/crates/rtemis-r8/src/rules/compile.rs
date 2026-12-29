@@ -16,7 +16,7 @@ use super::calc::{Kind, kind_of};
 use super::correlation::Coefficient;
 use super::date_format::{DateFormat, FormatFault};
 use super::date_parts::{TimePart, TimeUnit};
-use super::eval::{Scalar, unwrap_option};
+use super::eval::Scalar;
 use super::fault::{
     Among, Doc, Example, ExprPlace, Fault, Part, Phrase, Shape, count, expr, name, phrase, typed,
 };
@@ -815,7 +815,7 @@ fn each_row(e: &Expr) -> Option<EachRow> {
 
 /// The levels that the type of a column declares.
 fn levels(ty: &FieldType) -> Option<&[Box<str>]> {
-    match unwrap_option(ty) {
+    match ty.present() {
         FieldType::Factor { levels, .. } => Some(levels),
         _ => None,
     }
@@ -2148,7 +2148,7 @@ impl Compiler<'_> {
     fn factor_cell(&self, e: &Expr) -> Option<(&Cell, bool)> {
         let Expr::Cell(k) = e else { return None };
         let c = &self.cells[*k];
-        let (_, ordered) = unwrap_option(&c.ty).factor_parts()?;
+        let (_, ordered) = c.ty.present().factor_parts()?;
         Some((c, ordered))
     }
 
@@ -2740,7 +2740,7 @@ impl Compiler<'_> {
         };
         // One value of a scalar type.
         let returned = match &f.return_type {
-            Some(ReturnType::Type(t)) => Some(unwrap_option(t)),
+            Some(ReturnType::Type(t)) => Some(t.present()),
             _ => None,
         };
         let (ty, kind) = match returned {
@@ -2919,11 +2919,11 @@ impl Compiler<'_> {
             };
             let at = format!("{path}/{at}");
             let cells = matches!(
-                unwrap_option(ty),
+                ty.present(),
                 FieldType::Vec { .. } | FieldType::Factor { .. } | FieldType::FactorOpen { .. }
             );
             let scalar = matches!(
-                unwrap_option(ty),
+                ty.present(),
                 FieldType::Logical
                     | FieldType::Integer(_)
                     | FieldType::Double(_)
@@ -5699,7 +5699,7 @@ pub struct Calc {
 /// where neither takes the column, and for a semi-structured column, whose
 /// cells alone decide it.
 fn aggregate_of(cell: &Cell, columns: &dyn RowScope, lookup: &dyn TypeLookup) -> Option<Logic> {
-    if matches!(unwrap_option(&cell.ty), FieldType::SemiStructured) {
+    if matches!(cell.ty.present(), FieldType::SemiStructured) {
         return None;
     }
     let path = FieldPath::new(&[&cell.name]).ok()?;

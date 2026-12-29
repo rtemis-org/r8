@@ -4,7 +4,7 @@
     {
       "description": "The Svm defaults.",
       "expect": {
-        "hash": "sha256:0d4f5fcd4e2872f0873c762490f9bfb815b5ec298977ec6ab332b00016912c07"
+        "hash": "sha256:c0ef9de7fbca6cd0aea8074af7b73f7e48e0c1539dfdee2e61e7bfbbe5392ffb"
       },
       "id": "svm-defaults",
       "input": {},
@@ -14,7 +14,7 @@
     {
       "description": "The same value with defaults written out and members in another order hashes the same.",
       "expect": {
-        "hash": "sha256:0d4f5fcd4e2872f0873c762490f9bfb815b5ec298977ec6ab332b00016912c07"
+        "hash": "sha256:c0ef9de7fbca6cd0aea8074af7b73f7e48e0c1539dfdee2e61e7bfbbe5392ffb"
       },
       "id": "svm-defaults-explicit",
       "input": {
@@ -30,7 +30,7 @@
     {
       "description": "A struct variant.",
       "expect": {
-        "hash": "sha256:b705a27fca4b5ccfbe0ad065ba39d9530971d8685aa8101f62a6c27de4c43eb6"
+        "hash": "sha256:8787b6fdb0fa4764bb5fd1d0962c534faa40dbb27b49e34b879d0e5f2b7b7080"
       },
       "id": "svm-rbf",
       "input": {
@@ -47,7 +47,7 @@
     {
       "description": "A matrix with a missing cell, an infinity, and dimnames; a date and a date-time.",
       "expect": {
-        "hash": "sha256:923727e8da1e25bd121a52df3c24dc8566a1c9ee73aef1f252d6e1cc3201d58b"
+        "hash": "sha256:b7ad360bd4448c8dd50504e0265d53b5fd3e4553b7797a03f3834d3948e902a5"
       },
       "id": "matrix-dates",
       "input": {
@@ -79,7 +79,7 @@
     {
       "description": "A table with a declared factor, a missing cell, a date column, and an extra column.",
       "expect": {
-        "hash": "sha256:1c71a7449d5303b375b4107acf4a5eb24eb55e7914309272ad548674fa81414a"
+        "hash": "sha256:358bb79595d1aeca12dc52fd439234409d20c5dde35f628ec239043c851fbed9"
       },
       "id": "table",
       "input": {
@@ -182,7 +182,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:4cab0b0ee96337b09eed678c05862349105b87d13215e703ae12bf2b79fa51fa"
+        "hash": "sha256:f5ba12a54852b059136aac3d941a698be642e4ec83d5ed4357aa29c832f807d1"
       }
     },
     {
@@ -214,7 +214,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:a9a734ddfe8ebd5afdad77c0d2ef4ede2b7295adb265834fef3d05790325d451"
+        "hash": "sha256:95e9d741d473976bba70d0511a2f9fc0d9c65b4fccd45dc4fec481c9efd75061"
       }
     },
     {
@@ -338,7 +338,7 @@
     {
       "description": "A factor whose levels come from the data, and a logical column.",
       "expect": {
-        "hash": "sha256:f95115ac7db3446b97f68ad60ddb860e31893e8453be3239cc4a3ffb530f5d70"
+        "hash": "sha256:c66e04e21d9caad4949ce643eabf0f46f31a691e531d7b07470790230ab55220"
       },
       "id": "factor-from-data",
       "input": {
@@ -377,7 +377,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:b3e45db3d9287d49f2574f9691a36518e90d0af6fb0694d696aacdf4a8b1de51"
+        "hash": "sha256:fd017a4e9a26922a0066d4c5ef685e79436632e263fab2dedb807d738ae3becd"
       }
     }
   ],

@@ -326,7 +326,7 @@ pub(super) fn stored_as(
     what: &'static str,
 ) -> Result<OwnedColumn, TableError> {
     let ty = ty.split_missing().0;
-    Ok(match (x, &*ty) {
+    Ok(match (x, ty) {
         (OwnedColumn::Integer(x), FieldType::Double(_)) => {
             let double = |&v: &i32| match v {
                 i32::MIN => f64::from_bits(NA_DOUBLE_BITS),
@@ -376,7 +376,7 @@ pub(super) fn stored_as(
             missing(ty, x.cells().len(), what)?
         }
         _ => {
-            let form = Form::new("column_type", difference(name, x, Some(&ty)));
+            let form = Form::new("column_type", difference(name, x, Some(ty)));
             return Err(ValueError::of_form(form, vec![Segment::Column(name.into())]).into());
         }
     })

@@ -104,7 +104,7 @@ def test_the_floats_among_the_ints_of_a_vector_are_reported() -> None:
 
 
 def test_none_at_an_option_with_a_default_is_the_missing_value() -> None:
-    option = {"kind": "option", "inner": {"kind": "integer"}}
+    option = {"kind": "integer", "allow_missing": True}
     x = {"name": "x", "type": option, "default": 20}
     s = {"kind": "struct", "name": "S", "version": 1, "fields": [x]}
     d = Declarations([json.dumps({"$ir": 1, "namespace": "p", "types": [s]})])

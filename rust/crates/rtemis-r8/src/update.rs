@@ -707,19 +707,22 @@ impl Comparison<'_> {
     fn types(&mut self, was: &FieldType, is: &FieldType) -> Option<TypeChange> {
         use FieldType as T;
         match (was, is) {
-            (T::Option { inner: w }, T::Option { inner: i }) => self.types(w, i),
-            (T::Option { inner: w }, i) => Some(self.types(w, i).unwrap_or(TypeChange::Constraint)),
-            (w, T::Option { inner: i }) => Some(self.types(w, i).unwrap_or(TypeChange::Constraint)),
+            (T::Option { inner: w }, T::Option { inner: i })
+            | (T::AllowMissing { inner: w }, T::AllowMissing { inner: i }) => self.types(w, i),
+            // An absent or a missing value admitted or refused: another constraint on the
+            // same values.
+            (T::Option { inner: w } | T::AllowMissing { inner: w }, i) => {
+                Some(self.types(w, i).unwrap_or(TypeChange::Constraint))
+            }
+            (w, T::Option { inner: i } | T::AllowMissing { inner: i }) => {
+                Some(self.types(w, i).unwrap_or(TypeChange::Constraint))
+            }
             (T::Integer(w), T::Integer(i)) => (w != i).then_some(TypeChange::Constraint),
             (T::Double(w), T::Double(i)) => (w != i).then_some(TypeChange::Constraint),
             (T::Character(w), T::Character(i)) => (w != i).then_some(TypeChange::Constraint),
-            // A missing code admitted or refused: another constraint on the
-            // same codes.
             (w, i) if w.is_factor() && i.is_factor() => {
                 let ((wl, wo), (il, io)) = (w.factor_parts()?, i.factor_parts()?);
-                factors(wl, il, wo == io).or_else(|| {
-                    (w.factor_missing() != i.factor_missing()).then_some(TypeChange::Constraint)
-                })
+                factors(wl, il, wo == io)
             }
             // A zone stated, unset, or open: another zone is another
             // constraint on the same instants.
@@ -867,7 +870,7 @@ mod tests {
             assert_eq!(c[0].code, "column_added");
             (c[0].effect, c[0].message.clone())
         };
-        let option = r#", {"name": "extra", "type": {"kind": "option", "inner": {"kind": "character"}}, "description": ""}"#;
+        let option = r#", {"name": "extra", "type": {"kind": "character", "allow_missing": true}, "description": ""}"#;
         assert_eq!(
             added(option),
             (
@@ -908,7 +911,7 @@ mod tests {
             assert_eq!(c[0].code, "field_added");
             (c[0].effect, c[0].message.clone())
         };
-        let double = r#""type": {"kind": "option", "inner": {"kind": "double"}}"#;
+        let double = r#""type": {"kind": "double", "allow_missing": true}"#;
         let is = |effect, how: &str| {
             (
                 effect,
@@ -944,7 +947,7 @@ mod tests {
                 crate::ir::IrDocument::from_json(&doc, &crate::rules::NoLookup).unwrap(),
             ])
         };
-        let mut c = changes(&q, &arm(""), &arm(r#", "missing": true"#), &Neutral);
+        let mut c = changes(&q, &arm(""), &arm(r#", "allow_missing": true"#), &Neutral);
         // The types, for the host that writes them.
         let typed = c[0].typed.take().expect("the types");
         assert_eq!(

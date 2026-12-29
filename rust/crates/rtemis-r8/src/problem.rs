@@ -93,10 +93,7 @@ impl Held {
     /// How a vector whose element type is `element` holds its elements:
     /// unboxed for a scalar type and an option of one, boxed for any other.
     pub fn of_element(element: &crate::ir::FieldType) -> Held {
-        let inner = match element {
-            crate::ir::FieldType::Option { inner, .. } => inner.as_ref(),
-            other => other,
-        };
+        let inner = element.present();
         if inner.is_scalar() {
             Held::Unboxed
         } else {
@@ -107,10 +104,7 @@ impl Held {
     /// How a table column of the type `ty` holds its cells: as a vector of
     /// `ty`'s elements, and unboxed for a factor, whose cells are its codes.
     pub fn of_column(ty: &crate::ir::FieldType) -> Held {
-        let inner = match ty {
-            crate::ir::FieldType::Option { inner, .. } => inner.as_ref(),
-            other => other,
-        };
+        let inner = ty.present();
         if inner.factor_parts().is_some() {
             Held::Unboxed
         } else {
@@ -577,7 +571,7 @@ pub fn scalar_noun(ty: &crate::ir::FieldType) -> &'static str {
         T::Posixct { .. } | T::PosixctOpen { .. } => "a date-time",
         T::CivilDatetime => "a civil date-time",
         T::Factor { .. } | T::FactorOpen { .. } => "a level",
-        T::Option { inner, .. } => scalar_noun(inner),
+        T::Option { inner } | T::AllowMissing { inner } => scalar_noun(inner),
         _ => "a value",
     }
 }
@@ -2052,11 +2046,10 @@ mod tests {
             // its levels show where neither the column nor the option
             // withholds them.
             let arm = |sensitive| {
-                let ty = crate::ir::FieldType::Factor {
+                let ty = crate::ir::FieldType::of_option(crate::ir::FieldType::Factor {
                     levels: ["u".into(), "v".into()].into(),
                     ordered: false,
-                    missing: true,
-                };
+                });
                 Shown::ColumnType(Box::new((ty, sensitive)))
             };
             let na = syntax.missing_value();

@@ -1,3 +1,4 @@
+use crate::ir::FieldType;
 use std::sync::Arc;
 
 use super::super::chart_tests::table;

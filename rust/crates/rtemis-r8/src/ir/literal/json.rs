@@ -120,7 +120,9 @@ impl Writer<'_> {
         let lookup = self.lookup;
         match (ft, l) {
             (_, Literal::Null) => Ok(Tree::Null),
-            (FieldType::Option { inner }, _) => self.write(l, inner),
+            (FieldType::Option { inner } | FieldType::AllowMissing { inner }, _) => {
+                self.write(l, inner)
+            }
             (FieldType::Logical, Literal::Logical(b)) => Ok(Tree::Bool(*b)),
             (FieldType::Logical, _) => kind("a logical"),
             (FieldType::Integer(_) | FieldType::Position, Literal::Integer(x)) => {
@@ -316,9 +318,9 @@ impl Writer<'_> {
                     self.write(
                         names,
                         &FieldType::Vec {
-                            element: Box::new(FieldType::Option {
-                                inner: Box::new(FieldType::Character(Default::default())),
-                            }),
+                            element: Box::new(FieldType::of_option(FieldType::Character(
+                                Default::default(),
+                            ))),
                             min_length: None,
                             max_length: None,
                             unique: false,

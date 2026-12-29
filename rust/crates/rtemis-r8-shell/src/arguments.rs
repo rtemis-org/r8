@@ -83,10 +83,7 @@ fn block_of(a: &ScriptArgument, value: &str, text: &str) -> (String, usize) {
 
 /// What a type takes at one value.
 fn required(ty: &FieldType) -> &FieldType {
-    match ty {
-        FieldType::Option { inner } => inner,
-        ty => ty,
-    }
+    ty.present()
 }
 
 /// Whether the session holds a value of the type `ty` apart from a table.

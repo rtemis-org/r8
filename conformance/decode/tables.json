@@ -1716,7 +1716,7 @@
         "errors": [
           {
             "code": "zone_unknown",
-            "path": "/$columns/t/inner/zone"
+            "path": "/$columns/t/zone"
           }
         ]
       }

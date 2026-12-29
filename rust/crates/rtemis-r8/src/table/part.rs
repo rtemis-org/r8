@@ -539,10 +539,7 @@ impl Numbers {
 /// The type of the cells of a column that are not missing, for a column declared as the
 /// option of a type; the type itself for another.
 pub(crate) fn without_option(ty: &crate::ir::FieldType) -> &crate::ir::FieldType {
-    match ty {
-        crate::ir::FieldType::Option { inner } => inner,
-        ty => ty,
-    }
+    ty.present()
 }
 
 /// The problem of a computed column named `name` of the type `computed` that
@@ -581,7 +578,7 @@ pub fn computed_type_problem(
     let kind = b.map_or("a value", ColumnKind::noun);
     // The types as a declaration writes them, without the missing cells that
     // every column of a raven admits.
-    let plain = |t: &crate::ir::FieldType| t.split_missing().0.into_owned();
+    let plain = |t: &crate::ir::FieldType| t.split_missing().0.clone();
     let (held, computed) = (
         &plain(held),
         &match b {
@@ -833,7 +830,6 @@ mod set_types_tests {
             "site".to_string(),
             FieldType::Factor {
                 levels: (1..=200).map(|i| format!("L{i:03}").into()).collect(),
-                missing: false,
                 ordered: false,
             },
         )]);
@@ -898,7 +894,6 @@ mod set_types_tests {
                 "site".to_string(),
                 FieldType::Factor {
                     levels,
-                    missing: false,
                     ordered: false,
                 },
             )]);
