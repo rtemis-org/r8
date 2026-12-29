@@ -12,7 +12,7 @@ use super::body_fault::{
     BodyFault as Fault, Given, IfSide, NoSource, NoStep, Place, Requires, Written,
 };
 use super::produced::{Facts, MapOver, Misfit, Side, given as argument_of};
-use super::source_fit::{NoOperand, no_operand};
+use super::source_fit::{NoOperand, no_flag, no_operand};
 use super::workflow::unheld_value;
 use crate::ir::check::{DeclError, value_type_problems, workflow_constant_error};
 use crate::ir::fit::{Connection, connection, items};
@@ -263,7 +263,11 @@ impl<'a> Steps<'a> {
             if let Argument::Constant(c) = a {
                 let path = format!("{path}/constant");
                 for p in c.sources() {
-                    let wrong = self.facts.source(p).sides.iter().find_map(no_operand);
+                    let sides = self.facts.source(p).sides;
+                    let skipping = c.skipping_by(p);
+                    let wrong = sides
+                        .iter()
+                        .find_map(|side| no_operand(side).or_else(|| no_flag(side, skipping?)));
                     if self.fields(i, p, &path)
                         && let Some(why) = wrong
                     {

@@ -1260,6 +1260,7 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         | O::Range
         | O::RowNumber
         | O::NaRm
+        | O::NaRmIf
         | O::Each
         | O::Call
         | O::IsFinite
@@ -2291,6 +2292,12 @@ impl Compiler<'_> {
             );
         }
         let written = args;
+        if let [one] = args
+            && let Some((flag, _)) = crate::ir::build::skip_missing_of(std::slice::from_ref(*one))
+        {
+            let fault = super::parse_fault::skip_missing_fault(op, expr(flag));
+            return self.error("rule_na_rm", &format!("{path}/0/na_rm_if/0"), fault);
+        }
         // `na.rm = TRUE`: the operands within `na_rm`.
         let (args, skip): (Vec<&Logic>, bool) = match args {
             [
@@ -3280,7 +3287,7 @@ impl Compiler<'_> {
                         .found("a field"),
                 );
             }
-            Operator::NaRm => {
+            Operator::NaRm | Operator::NaRmIf => {
                 return self.error(
                     "rule_na_rm",
                     path,

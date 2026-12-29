@@ -6,7 +6,7 @@
 //! samples of each type in the place of the values, and is refused where no sample fits. A run
 //! checks it again with the values.
 
-use super::produced::Side;
+use super::produced::{Side, present};
 use crate::ir::{Double, FieldPath, FieldType, Logic};
 use crate::problem::pointer_token;
 use crate::rules::RuleError;
@@ -50,6 +50,8 @@ pub(crate) enum NoOperand {
     Type,
     /// It is the value of a `sensitive` field, which a message of the run could show.
     Sensitive,
+    /// It is the `skip_missing` of this aggregate, and no logical.
+    NotLogical(Box<Logic>),
     /// This part of the expression takes no value of its type.
     Unfit(Box<Logic>),
 }
@@ -61,6 +63,13 @@ pub(super) fn no_operand(side: &Side<'_>) -> Option<NoOperand> {
         Some(ty) if samples(ty, &[]).is_none() => Some(NoOperand::Type),
         _ => None,
     }
+}
+
+/// Whether a value of `side` can be the `skip_missing` of the aggregate `of`, which takes a
+/// logical.
+pub(super) fn no_flag(side: &Side<'_>, of: &Logic) -> Option<NoOperand> {
+    let is_logical = matches!(present(side.ty.as_ref()?), FieldType::Logical);
+    (!is_logical).then(|| NoOperand::NotLogical(Box::new(of.clone())))
 }
 
 /// What a check with samples found.

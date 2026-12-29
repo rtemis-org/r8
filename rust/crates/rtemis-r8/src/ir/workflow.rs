@@ -215,6 +215,17 @@ impl Constant {
         }
     }
 
+    /// The first aggregate whose `skip_missing` is the value `path` of the workflow.
+    pub(crate) fn skipping_by(&self, path: &FieldPath) -> Option<&Logic> {
+        match self {
+            Constant::Rule(r) => (r.invariant.skipping_by(path))
+                .or_else(|| r.when.as_ref().and_then(|when| when.skipping_by(path))),
+            Constant::Calc(c) => c.expr.skipping_by(path),
+            Constant::List(items) => items.iter().find_map(|(_, c)| c.skipping_by(path)),
+            Constant::Each(_) | Constant::Value { .. } | Constant::Type(_) => None,
+        }
+    }
+
     /// The constant with what `value` gives in the place of each value of the workflow
     /// ([`Logic::with_sources`]).
     pub fn with_sources<E>(

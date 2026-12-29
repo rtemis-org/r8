@@ -176,25 +176,25 @@ impl Reader<'_> {
         let Some((flag, operands)) = items.split_last() else {
             return Ok(crate::ir::build::call(op, Vec::new()));
         };
-        let mut operands = self.all(operands, levels.saturating_sub(1))?.into_vec();
+        let operands = self.all(operands, levels.saturating_sub(1))?.into_vec();
         let (ParsedExprKind::SessionValue(names) | ParsedExprKind::Path(names)) = flag.kind()
         else {
             unreachable!("the parser gives a name");
         };
         let names: Vec<&str> = names.iter().map(|(n, _)| &**n).collect();
         let is_marked = matches!(flag.kind(), ParsedExprKind::SessionValue(_));
-        let skips = match self.values {
+        let flag = match self.values {
             Some(values) if is_marked || self.place == ExprPlace::Arrays => {
                 session::skips_missing(op, &names, flag.span(), values)?
             }
-            Some(_) => {
-                operands.push(skip_missing_as(Logic::Path(FieldPath::session(
-                    names.iter().copied(),
-                ))));
-                let written = call_skipping(op, operands);
+            Some(values) => {
                 let found = phrase!["the name ", Part::Name(names.join("."))];
-                let fault = skip_missing_fault(op, found)
-                    .hint(phrase!["write ", Part::Expr(Box::new(written))]);
+                let mut fault = skip_missing_fault(op, found);
+                if values.value(&names).is_some() {
+                    let flag = Logic::Path(FieldPath::session(names.iter().copied()));
+                    let written = crate::ir::build::call_skipping(op, operands, flag);
+                    fault = fault.hint(phrase!["write ", Part::Expr(Box::new(written))]);
+                }
                 return Err(Box::new(ParseFault {
                     code: "rule_na_rm",
                     at: flag.span(),
@@ -202,16 +202,9 @@ impl Reader<'_> {
                 }));
             }
             // A message shows the name as it is written.
-            None => {
-                let flag = self.expr(flag, levels)?;
-                operands.push(skip_missing_as(flag));
-                true
-            }
+            None => self.expr(flag, levels)?,
         };
-        Ok(match skips {
-            true => call_skipping(op, operands),
-            false => crate::ir::build::call(op, operands),
-        })
+        Ok(crate::ir::build::call_skipping(op, operands, flag))
     }
 
     /// The operands `items` of a node of `levels` levels.
@@ -283,18 +276,6 @@ impl Reader<'_> {
         };
         Ok(Box::new([of, closure]))
     }
-}
-
-/// The call of `op` over `operands` without the missing values.
-fn call_skipping(op: Operator, operands: Vec<Logic>) -> Logic {
-    use crate::ir::build::call;
-    call(op, vec![call(Operator::NaRm, operands)])
-}
-
-/// The last operand of a `na_rm` that a message shows, whose `skip_missing` is the name
-/// `flag`: a `na_rm` of its own, which no other tree holds in that place.
-fn skip_missing_as(flag: Logic) -> Logic {
-    crate::ir::build::call(Operator::NaRm, vec![flag])
 }
 
 /// The function that `condition`, the function of `all()`, `any()`, `map()`, or `filter()`, names without a

@@ -187,14 +187,23 @@ high(text)
   result = program("sort", [text], stdout = output_file("sorted.txt"))
     text  File
     -> File(format = "txt")
-r8> workflow means(text: File, is_complete: logical) -> table {
+r8> workflow means(text: File, is_complete: logical) -> File {
   >   labs = read_table(text)
-  >   summarize(labs, {mean_crp: mean(crp, skip_missing = is_complete)}, by = site)
+  >   sites = summarize(labs, {mean_crp: mean(crp, skip_missing = is_complete)}, by = site)
+  >   write_table(sites, output_file("sites.csv"))
   > }
-`skip_missing` of `mean()` in a step of a workflow must be `true` or `false`, not the name `is_complete`. [rule_na_rm]
-    3 |   summarize(labs, {mean_crp: mean(crp, skip_missing = is_complete)}, by = site)
-      |                                                       ^^^^^^^^^^^
-  Suggestion: write two steps, one with `skip_missing = true` and one without it, and choose between their results with `if`
+`skip_missing` of `mean()` must be `true` or `false`, not the name `is_complete`. [rule_na_rm]
+    3 |   sites = summarize(labs, {mean_crp: mean(crp, skip_missing = is_complete)}, by = site)
+      |                                                               ^^^^^^^^^^^
+  Suggestion: write `mean(crp, skip_missing = @is_complete)`
+r8> workflow means(text: File, least: integer) -> File {
+  >   labs = read_table(text)
+  >   sites = summarize(labs, {mean_crp: mean(crp, skip_missing = @least)}, by = site)
+  >   write_table(sites, output_file("sites.csv"))
+  > }
+`@least` in `aggregates` of `summarize()` in step `sites` must be logical for `mean(crp, skip_missing = @least)`, not integer; change the type of the parameter `least` to logical. [declaration_failed]
+    3 |   sites = summarize(labs, {mean_crp: mean(crp, skip_missing = @least)}, by = site)
+      |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 r8> workflow high(text: File) -> File {
   >   program("sort", [txt], stdout = output_file("sorted.txt"))
   > }

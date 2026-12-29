@@ -887,6 +887,28 @@ mod tests {
         assert_eq!(recorded, Some(&*failed.error.headline));
     }
 
+    /// A logical of a workflow is the `skip_missing` of an aggregate, as if it were written.
+    #[test]
+    fn skip_missing_takes_a_logical_of_the_workflow() {
+        let place = Folder::new("workflow-flag");
+        let text = "workflow means(a: File, flag: logical) -> File {\n\
+             labs = read_table(a)\n\
+             m = labs |> summarize({m: mean(crp, skip_missing = @flag)}, by = site)\n\
+             out = write_table(m, output_file(\"out.csv\"))\n}\n\
+             x = means(@a, flag = true)\n\
+             y = means(@a, flag = false)";
+        let (session, _, end) = ran_in(&place, "site,crp\na,4\na,\nb,12\n", text);
+        end.unwrap_or_else(|f| panic!("{:?}", f.error));
+        let made = |name: &str| {
+            let Some(Value::File(x)) = session.get(name) else {
+                panic!("a file")
+            };
+            fs::read_to_string(x.path().expect("a path")).expect("a file")
+        };
+        assert_eq!(made("x"), "site,m\na,4\nb,12\n");
+        assert_eq!(made("y"), "site,m\na,\nb,12\n");
+    }
+
     /// A condition and a calculation take the values of parameters, as if each were written, and
     /// a change of one runs the steps again that read it.
     #[test]

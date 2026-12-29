@@ -1293,6 +1293,13 @@ impl BodyFault {
                     NoOperand::Sensitive => format!(
                         "{of} must not come from a field marked `sensitive`, since a message of the run could show its value; give the workflow a parameter for it"
                     ),
+                    NoOperand::NotLogical(part) => {
+                        let logical = type_words(&FieldType::Logical, s);
+                        format!(
+                            "{of} must be {logical} for `{}`, not {ty}; change the type of the {giver} {name} to {logical}",
+                            text(part)
+                        )
+                    }
                     NoOperand::Unfit(part) => format!(
                         "{of} must have a type that `{}` takes, not {ty}; change the type of the {giver} {name}, or the expression",
                         text(part)

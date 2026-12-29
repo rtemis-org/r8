@@ -280,6 +280,8 @@ fn refused_again(typed: &str, at: SourceSpan, hint: &str, session: &Session) -> 
                 true => typed.replace(piece, &format!("`{piece}`")),
                 false => typed.replace(condition, piece),
             },
+            // A call whose names the text writes without the mark `@`.
+            typed.replace(&piece.replace('@', ""), piece),
             format!("labs |> {piece}"),
             format!("{table} |> {piece}"),
             format!("labs |> filter({piece})"),
