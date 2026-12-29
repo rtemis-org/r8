@@ -79,10 +79,12 @@ r8> type_of()
     Received: none
   Suggestion: write it as in `type_of(labs)`
 r8> type_of
-`type_of` must name a value that the session holds. [session_value_unknown]
-    type_of
-    ^^^^^^^
-  Suggestion: give the name a value on a line before this one
+r8> mean
+r8> f = mean
+r8> [mean]
+r8> mean |> filter(crp > 10)
+r8> count = 3
+r8> count
 r8> labs |> type_of
 `type_of` must have parentheses after it, as every function after `|>`. [pipe_without_call]
     labs |> type_of

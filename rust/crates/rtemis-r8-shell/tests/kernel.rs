@@ -383,6 +383,11 @@ fn a_command_runs_as_a_cell() {
     let saved = std::fs::read_to_string(kernel.folder.join("b.r8")).expect("a file");
     assert_eq!(saved, "# %% a\na = 1\n\n# %% b\nb = a + 12\n");
     assert!(kernel.stream("?filter").1.contains("filter("));
+    let (outputs, _) = kernel.run("filter");
+    let (kind, shown) = &outputs[0];
+    let html = shown["data"]["text/html"].as_str().expect("a title");
+    assert!(html.starts_with("<details><summary>filter  keeps the rows"));
+    assert!(kind == "display_data" && html.contains("Usage"), "{html}");
     kernel.run("metadata {title: \"Labs\", goal: \"a\"}");
     kernel.run(":title The labs");
     assert_eq!(kernel.stream(":save a.r8").0, "stdout");

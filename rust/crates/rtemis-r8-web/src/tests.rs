@@ -389,6 +389,13 @@ fn completions_and_help_are_documents() {
     let help = read(&host.help("filter"));
     assert_eq!(help["kind"], "help");
     assert_eq!(help["lines"][0][0], json!(["filter", "function"]));
+    let documents = run(&mut host, "filter");
+    let title = documents.iter().find(|d| d["kind"] == "title");
+    let title = title.expect("the title of the function");
+    assert_eq!(
+        (&title["topic"], &title["lines"]),
+        (&json!("filter"), &json!([help["lines"][0]]))
+    );
     for (question, topic) in [("?filter", "filter"), ("?Syntax", "syntax"), ("?", "")] {
         let help = &run(&mut host, question)[0];
         assert_eq!(

@@ -4,6 +4,8 @@
 use rtemis_r8::ir::{FieldType, Literal, Logic, ParamDef, type_text};
 use rtemis_r8::name::{nearest, sharing_word};
 use rtemis_r8::problem::series;
+use rtemis_r8_lang::ValueKind;
+use rtemis_r8_parser::ParsedExprKind;
 
 use rtemis_r8::chart::ChartKind;
 
@@ -882,6 +884,30 @@ impl Session {
         topics::helps().filter_map(|h| self.function_help(h.function))
     }
 
+    /// [`Session::function_help()`] of a function alone; `None` for a type, an operator, and a
+    /// word.
+    pub(crate) fn help_of_function(&self, name: &str) -> Option<FunctionHelp> {
+        self.function_help(name).filter(|h| h.form.is_none())
+    }
+
+    /// `value -> title`: the title of the function that `v`, a name alone, names; `None` for
+    /// the name of a value and for one that names nothing.
+    pub(crate) fn help_title(&self, v: &rtemis_r8_lang::Value) -> Option<HelpTitle> {
+        let ValueKind::Expression(e) = v.kind() else {
+            return None;
+        };
+        let ParsedExprKind::Path(names) = e.kind() else {
+            return None;
+        };
+        let [(name, _)] = &**names else { return None };
+        let of = self
+            .get(name)
+            .is_none()
+            .then(|| self.help_of_function(name))??;
+        let help = of.text().named(of.function, &of.about);
+        Some(HelpTitle { help })
+    }
+
     /// `function -> help`: what a function of the shell or of a calculation does and gives,
     /// its examples, and its arguments, for a program that lays them out, and the same of a type,
     /// an operator, or a word, such as `double`, `%`, or `if`; `None` for another name.
@@ -1175,6 +1201,36 @@ pub enum HelpPart {
     Argument,
     /// Code: a value, or a part of an example.
     Code(Highlight),
+}
+
+/// What a function's name alone on a line gives: the first line of the function's help, which
+/// leads to the whole of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct HelpTitle {
+    /// The whole help of the function.
+    pub help: HelpText,
+}
+
+impl HelpTitle {
+    /// The name of the function and what it does, for a host in which the name opens the help.
+    pub fn line(&self) -> HelpText {
+        HelpText {
+            lines: self.help.lines[..1].to_vec(),
+            ..self.help.clone()
+        }
+    }
+
+    /// [`HelpTitle::line()`], and the command that prints the whole help.
+    pub fn text(&self) -> HelpText {
+        let mut out = self.line();
+        let command = format!(
+            "`:help {}` shows its arguments and examples",
+            self.help.topic
+        );
+        out.line(vec![(HelpPart::Muted, command)]);
+        out
+    }
 }
 
 /// A help laid out for a terminal; its [`Display`](std::fmt::Display) is its plain text.

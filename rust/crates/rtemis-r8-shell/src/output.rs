@@ -9,6 +9,7 @@ use rtemis_r8::message::faulted;
 use rtemis_r8::problem::{Syntax, and_list};
 use rtemis_r8_lang::{SourceSpan, shown};
 
+use crate::help::HelpTitle;
 use crate::session::{SYNTAX, Session};
 use crate::value::Value;
 
@@ -23,6 +24,11 @@ pub trait Sink {
     /// The line of a statement that binds a name: the name and its value in
     /// brief.
     fn binding(&mut self, line: &Diagnostic, at: SourceSpan);
+
+    /// The title of a function whose name stands alone on a line.
+    fn title(&mut self, title: &HelpTitle, at: SourceSpan) {
+        let _ = (title, at);
+    }
 
     /// Another message of a statement that runs. The error that ends a text is
     /// the [`crate::Failure`] of [`crate::Session::run`].
@@ -94,6 +100,8 @@ pub enum Output {
     Value(Value),
     /// The line of a binding.
     Binding(Box<Diagnostic>),
+    /// The title of a function.
+    Title(HelpTitle),
     /// A message.
     Message(Box<Diagnostic>),
 }
@@ -110,6 +118,7 @@ impl Transcript {
     pub fn text(&self) -> String {
         let line = |(o, _): &(Output, SourceSpan)| match o {
             Output::Value(v) => v.text() + "\n",
+            Output::Title(t) => t.text().to_string() + "\n",
             Output::Binding(m) | Output::Message(m) => message_text(m) + "\n",
         };
         self.outputs.iter().map(line).collect()
@@ -124,6 +133,10 @@ impl Sink for Transcript {
     fn binding(&mut self, line: &Diagnostic, at: SourceSpan) {
         let line = Output::Binding(Box::new(line.clone()));
         self.outputs.push((line, at));
+    }
+
+    fn title(&mut self, title: &HelpTitle, at: SourceSpan) {
+        self.outputs.push((Output::Title(title.clone()), at));
     }
 
     fn message(&mut self, message: &Diagnostic, at: SourceSpan) {

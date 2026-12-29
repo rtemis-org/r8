@@ -225,6 +225,8 @@ impl Session {
                     removed.extend(removal.names.into_iter().map(|n| (n, None)));
                     Ok(Value::Unknown)
                 }
+                // The line of a function or a type gives no value.
+                None if self.help_title(v).is_some() => Ok(Value::Unknown),
                 None => self.any_value(v, &mut run),
             },
             StatementKind::Binding { name, value } => self.bound(name.name(), value, &mut run),

@@ -21,13 +21,14 @@ use rtemis_r8::message::cut_text;
 use rtemis_r8::table::view::Viewers;
 use rtemis_r8_lang::{SourceSpan, parse};
 use rtemis_r8_shell::{
-    ChangeAnswer, Entry, Failure, FunctionHelp, Session, Sink, Table, Value, document,
+    ChangeAnswer, Entry, Failure, FunctionHelp, HelpTitle, Session, Sink, Table, Value, document,
     message_text, server::help,
 };
 use serde_json::{Value as Json, json};
 
 use crate::browser::Pages;
-use crate::{Terminal, print_message};
+use crate::prompt::painted;
+use crate::{Terminal, print_line, print_message};
 
 /// The variables of the editor's address, and of the secret that it gave this terminal.
 const VARIABLES: [&str; 2] = ["R8_EDITOR_ADDRESS", "R8_EDITOR_SECRET"];
@@ -194,6 +195,15 @@ impl Channel {
         let input = self.input;
         self.send("r8/title", || json!({"input": input, "title": title}));
         true
+    }
+
+    /// Prints the title of a function: its one line where an editor listens, in whose terminal
+    /// the line opens the help, and otherwise with the command of the help.
+    fn title_of(&self, title: &HelpTitle, terminal: &mut Terminal, at: SourceSpan) {
+        match self.is_open() {
+            true => print_line(painted(&title.line())),
+            false => terminal.title(title, at),
+        }
     }
 
     /// Whether an editor takes the messages.
@@ -393,6 +403,10 @@ impl Sink for Told<'_> {
         self.terminal.binding(line, at);
     }
 
+    fn title(&mut self, title: &HelpTitle, at: SourceSpan) {
+        self.channel.title_of(title, &mut self.terminal, at);
+    }
+
     fn message(&mut self, message: &Diagnostic, at: SourceSpan) {
         self.terminal.message(message, at);
         self.channel.messages.push(message_text(message));
@@ -445,6 +459,10 @@ impl Sink for Ran<'_> {
 
     fn binding(&mut self, line: &Diagnostic, at: SourceSpan) {
         self.terminal.binding(line, at);
+    }
+
+    fn title(&mut self, title: &HelpTitle, at: SourceSpan) {
+        self.channel.title_of(title, &mut self.terminal, at);
     }
 
     fn message(&mut self, message: &Diagnostic, at: SourceSpan) {

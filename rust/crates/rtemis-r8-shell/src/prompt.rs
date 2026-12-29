@@ -385,7 +385,7 @@ fn color_of(part: Highlight) -> Color {
 
 /// `help` in its colors and weights at a terminal, the weights alone where `NO_COLOR`
 /// asks for no color, and plain at `TERM=dumb` and where the output is no terminal.
-fn painted(help: &HelpText) -> String {
+pub(crate) fn painted(help: &HelpText) -> String {
     if !io::stdout().is_terminal() || std::env::var_os("TERM").is_some_and(|t| t == "dumb") {
         return help.to_string();
     }

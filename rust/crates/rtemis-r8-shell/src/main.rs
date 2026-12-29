@@ -33,8 +33,8 @@ use rtemis_r8_io::UserHashes;
 use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_run::ConsentStore;
 use rtemis_r8_shell::{
-    ChangeAnswer, Failure, ProgramCaller, ProgramOptions, Session, Sink, Value, changed_script,
-    fault_text, message_text, server,
+    ChangeAnswer, Failure, HelpTitle, ProgramCaller, ProgramOptions, Session, Sink, Value,
+    changed_script, fault_text, message_text, server,
 };
 use signal_hook::consts::{SIGINT, SIGTERM};
 
@@ -258,6 +258,10 @@ impl Sink for Terminal {
         if self.bindings {
             self.message(line, at);
         }
+    }
+
+    fn title(&mut self, title: &HelpTitle, _: SourceSpan) {
+        print_line(prompt::painted(&title.text()));
     }
 
     fn message(&mut self, message: &Diagnostic, _: SourceSpan) {

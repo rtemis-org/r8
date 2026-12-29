@@ -13,6 +13,7 @@ use rtemis_r8_lang::{Correction, SourceSpan, corrected, marked, refusal};
 
 use crate::complete::bare;
 use crate::habits::leaving;
+use crate::help::FunctionHelp;
 use crate::session::{Failure, SYNTAX, Session};
 
 /// The refusal of a part of a statement.
@@ -203,6 +204,21 @@ pub(crate) fn unknown_value(
             }
             None => hinted(refusal, "give the name a value on a line before this one"),
         },
+    }
+}
+
+/// The name of the function of `help` where a value stands, without a call.
+pub(crate) fn function_uncalled(help: &FunctionHelp, at: SourceSpan) -> Refusal {
+    let refusal = must(
+        "session_value_unknown",
+        at,
+        Part::Name(help.function.to_string()),
+        "must have",
+        "parentheses after it, since it is a function",
+    );
+    match help.examples.first() {
+        Some(example) => hinted(refusal, write_as_in("write it as in ", example)),
+        None => refusal,
     }
 }
 

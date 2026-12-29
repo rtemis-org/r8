@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { EMPTY, pageOf } from "../src/help/page.ts";
+import { EMPTY, pageOf, titled } from "../src/help/page.ts";
 
 test("the page of help runs no script and loads nothing", () => {
   const page = pageOf(EMPTY, "sideBar");
@@ -8,4 +8,12 @@ test("the page of help runs no script and loads nothing", () => {
   assert.match(page, /--vscode-sideBar-background/);
   assert.ok(page.includes(EMPTY));
   assert.doesNotMatch(page, /<script/);
+});
+
+test("only the whole title of a function leads to its help", () => {
+  const functions = [{ name: "filter", about: "keeps the rows where a condition is true" }];
+  assert.equal(titled("filter  keeps the rows where a condition is true  ", functions), "filter");
+  for (const line of ["filter  12", "r8> filter  keeps the rows where a condition is true", ""]) {
+    assert.equal(titled(line, functions), undefined);
+  }
 });

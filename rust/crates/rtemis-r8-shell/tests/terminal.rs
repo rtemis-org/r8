@@ -1050,6 +1050,11 @@ fn an_editor_is_told_and_its_secret_stays_in_r8() {
         ("r8/statement", &"interrupted".into())
     );
     assert_eq!(told["lines"], serde_json::json!([0, 0]));
+    // The editor opens the help from the line of a function's name, so no command follows it.
+    screen.wait_for("r8> ");
+    screen.press("filter\n");
+    screen.wait_for("filter  keeps the rows");
+    assert!(!screen.wait_for("r8> ").contains(":help filter"));
     screen.press(":quit\n");
     drop(screen);
     std::fs::remove_dir_all(&directory).expect("the directory");

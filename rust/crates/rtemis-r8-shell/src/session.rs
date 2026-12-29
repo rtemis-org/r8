@@ -400,6 +400,10 @@ impl Session {
                     }
                     return Ok(());
                 }
+                if let Some(title) = self.help_title(v) {
+                    run.sink.title(&title, run.at);
+                    return Ok(());
+                }
                 let value = self.any_value(v, run)?;
                 run.sink.value(&value, run.at);
             }
@@ -569,7 +573,10 @@ impl Session {
                 run.rows = (self.rows.iter()).find_map(|(n, r)| (*n == *name).then_some(*r));
             }
             run.reads.push(name.clone());
-            return held.ok_or_else(|| refuse::unknown_name(name, e.span(), false, self));
+            return held.ok_or_else(|| match self.help_of_function(name) {
+                Some(help) => refuse::function_uncalled(&help, e.span()),
+                None => refuse::unknown_name(name, e.span(), false, self),
+            });
         }
         // No value that a session holds has members.
         if let ParsedExprKind::Path(names) = e.kind() {

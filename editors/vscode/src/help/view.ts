@@ -4,7 +4,7 @@
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { type Place, SidePage } from "../side.ts";
-import { EMPTY, pageOf } from "./page.ts";
+import { EMPTY, pageOf, titled } from "./page.ts";
 
 const OPEN = "r8.openHelp";
 const FUNCTIONS = "r8.functions";
@@ -43,6 +43,7 @@ export function registerHelp(
     vscode.window.registerWebviewViewProvider("r8.help", page),
     vscode.window.registerTreeDataProvider(FUNCTIONS, functions),
     vscode.commands.registerCommand(OPEN, open),
+    vscode.window.registerTerminalLinkProvider(new Titles(functions)),
   );
   return { refresh: () => functions.refresh(), show: (html) => page.show(html) };
 }
@@ -83,6 +84,27 @@ class HelpPage extends SidePage {
     this.#place = place;
     webview.options = { enableScripts: false, enableCommandUris: [OPEN], localResourceRoots: [] };
     webview.html = pageOf(this.#help, place);
+  }
+}
+
+type TitleLink = vscode.TerminalLink & { named: string };
+
+/** The titles of functions in a terminal, whose names open the help. */
+class Titles implements vscode.TerminalLinkProvider<TitleLink> {
+  readonly #functions: Functions;
+
+  constructor(functions: Functions) {
+    this.#functions = functions;
+  }
+
+  async provideTerminalLinks({ line }: vscode.TerminalLinkContext): Promise<TitleLink[]> {
+    // The server is asked for no line that has another form.
+    const named = /^\w+  \S/.test(line) && titled(line, await this.#functions.getChildren());
+    return named ? [{ startIndex: 0, length: named.length, tooltip: "Open Help", named }] : [];
+  }
+
+  async handleTerminalLink({ named }: TitleLink): Promise<void> {
+    await vscode.commands.executeCommand(OPEN, named);
   }
 }
 

@@ -18,7 +18,7 @@ use rtemis_r8_lang::SourceSpan;
 use serde_json::{Value as Json, json};
 
 use crate::banner::{LOGO, LOGO_WIDTH, page_lines, shade};
-use crate::help::{HelpPart, HelpText};
+use crate::help::{HelpPart, HelpText, HelpTitle};
 use crate::highlight::Highlight;
 use crate::{
     CallHelp, ColumnSummary, Completion, Entry, Failure, Session, Value, column_summaries, editing,
@@ -51,6 +51,8 @@ pub enum OutputDocument<'a> {
     Chart(&'a Chart, &'a Text),
     /// The line of a name that takes a value.
     Binding(&'a Diagnostic),
+    /// The title of a function, whose name leads to its help.
+    Title(&'a HelpTitle),
     /// A message of a statement that goes on.
     Message(&'a Diagnostic),
     /// The error that ends the text `text`.
@@ -113,6 +115,11 @@ impl OutputDocument<'_> {
                 "chart_json": chart.document(),
             }),
             OutputDocument::Binding(m) => message("binding", m),
+            OutputDocument::Title(title) => {
+                let mut of = help(&title.line());
+                of["kind"] = json!("title");
+                of
+            }
             OutputDocument::Message(m) => message("message", m),
             OutputDocument::Error { failure, text } => {
                 let mut of = message("error", &failure.error);
@@ -147,12 +154,16 @@ pub fn value_json(text: &Text) -> String {
 
 /// `help -> json`: a help in its lines, each part with what it is.
 pub fn help_json(help: &HelpText) -> String {
+    self::help(help).to_string()
+}
+
+fn help(help: &HelpText) -> Json {
     let line = |line: &Vec<(HelpPart, String)>| -> Json {
         let part = |(part, text): &(HelpPart, String)| json!([text, part_name(*part)]);
         line.iter().map(part).collect()
     };
     let lines: Json = help.lines.iter().map(line).collect();
-    json!({"kind": "help", "topic": help.topic, "title": help.title, "lines": lines}).to_string()
+    json!({"kind": "help", "topic": help.topic, "title": help.title, "lines": lines})
 }
 
 /// `() -> json`: what a prompt shows as it starts, for a page: the logo in lines of at most
