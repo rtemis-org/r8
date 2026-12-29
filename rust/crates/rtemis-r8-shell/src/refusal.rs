@@ -422,7 +422,8 @@ pub(crate) fn given_twice(name: &str, at: SourceSpan, call: &str) -> Refusal {
 }
 
 /// How to use the values of the sensitive column `column` of `table`: from the table without
-/// its mark.
+/// its mark. The names of a table and of a column are no values: `:values` and the print of
+/// the table show them for a sensitive column too.
 pub(crate) fn without_mark(table: &str, column: &str) -> Phrase {
     phrase([
         Part::Words("calculate it from "),
@@ -432,27 +433,31 @@ pub(crate) fn without_mark(table: &str, column: &str) -> Phrase {
     ])
 }
 
+/// How to use a sensitive value: `way`, from a table of the session, or an example.
+fn way_without_mark(way: Option<Phrase>) -> Phrase {
+    way.unwrap_or_else(|| {
+        let lead = "calculate it from the table without the mark, as in ";
+        write_as_in(lead, "set(labs, sensitive = {crp: false})")
+    })
+}
+
 /// The value `written`, which is sensitive, in a call that would show it; `way` is how to
 /// use it from a table of the session.
 pub(crate) fn sensitive(written: &str, at: SourceSpan, way: Option<Phrase>) -> Refusal {
     let expected = "a value that is not sensitive, since this call can show it";
     let refusal = must("value_sensitive", at, code(written), "must be", expected);
-    let example = || {
-        let lead = "calculate it from the table without the mark, as in ";
-        write_as_in(lead, "set(labs, sensitive = {crp: false})")
-    };
-    hinted(refusal, way.unwrap_or_else(example))
+    hinted(refusal, way_without_mark(way))
 }
 
 /// The refusal of the call at `at`, whose reason would show the value of `name`, which is
-/// sensitive.
-pub(crate) fn reason_hidden(name: &str, at: SourceSpan) -> Refusal {
+/// sensitive; `way` is that of [`sensitive()`].
+pub(crate) fn reason_hidden(name: &str, at: SourceSpan, way: Option<Phrase>) -> Refusal {
     let headline = format!(
-        "The call was refused for a reason that would show the value of `{name}`, which is \
-         sensitive."
+        "The call was refused; its reason would show the value of `{name}`, which is sensitive."
     );
     let mut error = Diagnostic::new("value_sensitive", Kind::Syntax, Severity::Error, headline);
-    let way = format!("write another value in place of `{name}` to read the reason");
+    let way = way_without_mark(way).text(SYNTAX);
+    let way = format!("to read the reason, {way}");
     error.suggestions = vec![Suggestion::words(way)];
     Refusal::Record {
         error: Box::new(error),
@@ -1197,12 +1202,13 @@ pub(crate) fn no_value(
     result(written, (expected, found), None, hint, at)
 }
 
-/// The calculation `written`, whose result is infinite, or `NaN` where `nan`, as
-/// the difference of two infinite results is.
-pub(crate) fn not_finite(written: &str, nan: bool, at: SourceSpan) -> Refusal {
+/// The calculation `written`, whose result is infinite, or `NaN` where `nan` is true, as
+/// the difference of two infinite results is; `None` for a sensitive result, whose refusal
+/// does not state which.
+pub(crate) fn not_finite(written: &str, nan: Option<bool>, at: SourceSpan) -> Refusal {
     let found = match nan {
-        true => ("a number as its result", Some("NaN")),
-        false => ("a finite result", Some("an infinite one")),
+        Some(true) => ("a number as its result", Some("NaN")),
+        _ => ("a finite result", nan.map(|_| "an infinite one")),
     };
     result(written, found, None, None, at)
 }

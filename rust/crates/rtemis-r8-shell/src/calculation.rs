@@ -157,7 +157,8 @@ fn computed(
     if let OwnedColumn::Double(x) = cells
         && let Some(x) = x.iter().find(|x| !x.is_finite() && !is_na_real(**x))
     {
-        return Err(refuse::not_finite(written, x.is_nan(), at));
+        let found = (!made.is_sensitive()).then(|| x.is_nan());
+        return Err(refuse::not_finite(written, found, at));
     }
     // A constant holds no mark.
     let is_constant = !made.is_array() && !made.is_sensitive();

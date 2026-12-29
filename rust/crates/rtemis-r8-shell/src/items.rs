@@ -328,7 +328,12 @@ impl Session {
                 .trim_start_matches('\n');
             (!rest.is_empty()).then(|| rest.to_string())
         });
-        if !shows(&error, call, &held) {
+        let columns = self.bindings().filter_map(|(_, v)| match v {
+            Value::Table(x) => Some(x.names().iter()),
+            _ => None,
+        });
+        let names: Vec<&str> = columns.flatten().collect();
+        if !shows(&error, call, &held, &names) {
             return refused;
         }
         for (name, value) in &held {
@@ -342,12 +347,12 @@ impl Session {
         let alone = |s: &Suggestion| {
             let mut of = Diagnostic::new("", error.kind, error.severity, "");
             of.suggestions = vec![s.clone()];
-            !shows(&of, call, &held)
+            !shows(&of, call, &held, &names)
         };
         let suggestions = error.suggestions.iter().filter(|s| alone(s));
         error.suggestions = suggestions.cloned().collect();
-        match shows(&error, call, &held) {
-            true => refuse::reason_hidden(name, at),
+        match shows(&error, call, &held, &names) {
+            true => refuse::reason_hidden(name, at, self.without_mark()),
             false => Refusal::Record {
                 error: Box::new(error),
                 at: failure.at,
@@ -357,23 +362,64 @@ impl Session {
 }
 
 /// Whether the message `error` on `call` can show one of the values of `held`.
-fn shows(error: &Diagnostic, call: &str, held: &[(String, &Value)]) -> bool {
+///
+/// A number and a constant is a word that `call` does not write. A string can be cut short,
+/// escaped, or part of an expression, so that where `held` has one, every text in quotes or
+/// backticks must stand in `call` or be one of `names`, those of the columns of the session's
+/// tables.
+fn shows(error: &Diagnostic, call: &str, held: &[(String, &Value)], names: &[&str]) -> bool {
     fn words(x: &str) -> impl Iterator<Item = &str> {
         x.split(|c: char| !c.is_alphanumeric() && c != '_')
     }
     let shown = message_text(error);
     let is_value = |w: &&str| {
-        w.starts_with(|c: char| c.is_ascii_digit()) || matches!(*w, "true" | "false" | "missing")
+        let constants = [
+            "true", "false", "missing", "inf", "infinity", "infinite", "nan",
+        ];
+        w.starts_with(|c: char| c.is_ascii_digit())
+            || constants.iter().any(|x| x.eq_ignore_ascii_case(w))
     };
     let is_new = |w: &str| words(call).all(|c| c != w);
-    words(&shown).filter(is_value).any(is_new)
+    if words(&shown).filter(is_value).any(is_new) {
+        return true;
+    }
+    let strings = |v: &Value| match v {
+        Value::Typed(x) => matches!(x.cells(), OwnedColumn::Character(_)),
+        _ => false,
+    };
+    if !held.iter().any(|(_, v)| strings(v)) {
+        return false;
+    }
+    let bare_text = |x: &str| x.split_whitespace().collect::<String>();
+    let call = bare_text(call);
+    let is_known = |x: &str| call.contains(&bare_text(x)) || names.contains(&x);
+    let lower = shown.to_lowercase();
+    let holds = |x: &Logic| matches!(x, Logic::String(x) if lower.contains(&x.to_lowercase()));
+    !quoted(&shown).is_some_and(|parts| parts.into_iter().all(is_known))
         || held.iter().any(|(_, v)| match v.in_condition() {
-            SessionValue::Constant(Logic::String(x)) => shown.contains(&*x),
-            SessionValue::Constant(Logic::Array(items)) => items
-                .iter()
-                .any(|x| matches!(x, Logic::String(x) if shown.contains(&**x))),
+            SessionValue::Constant(Logic::Array(items)) => items.iter().any(holds),
+            SessionValue::Constant(x) => holds(&x),
             _ => false,
         })
+}
+
+/// The texts of `message` that stand in quotes or backticks; `None` where one has no end.
+fn quoted(message: &str) -> Option<Vec<&str>> {
+    let mut out = Vec::new();
+    let mut rest = message;
+    while let Some(i) = rest.find(['`', '"']) {
+        let mark = rest[i..].chars().next()?;
+        let inner = &rest[i + 1..];
+        let mut is_escaped = false;
+        let end = inner.char_indices().find(|(_, c)| {
+            let is_end = *c == mark && !is_escaped;
+            is_escaped = mark == '"' && *c == '\\' && !is_escaped;
+            is_end
+        })?;
+        out.push(&inner[..end.0]);
+        rest = &inner[end.0 + 1..];
+    }
+    Some(out)
 }
 
 /// Writes `name` in place of `value`, the text of a value, in each part of `error`.
@@ -405,4 +451,85 @@ fn with_name(error: &mut Diagnostic, value: &str, name: &str) {
     received.for_each(|r| r.text.iter_mut().for_each(replaced));
     let glosses = error.suggestions.iter_mut().map(|s| &mut s.gloss);
     glosses.for_each(replaced);
+}
+
+#[cfg(test)]
+mod tests {
+    use rtemis_r8::diagnostic::{Diagnostic, Kind, Severity};
+    use rtemis_r8::table::owned::{ArrayValue, OwnedColumn};
+
+    use super::shows;
+    use crate::{Session, Transcript, Value, message_text};
+
+    fn sensitive(cell: OwnedColumn) -> Value {
+        Value::Typed(ArrayValue::single(cell).with_sensitive(true))
+    }
+
+    fn string(x: &str) -> Value {
+        sensitive(OwnedColumn::Character([Some(x)].into_iter().collect()))
+    }
+
+    /// A string that is long, that a message escapes, that has digits alone, or that is a word
+    /// of the message stands in no refusal.
+    #[test]
+    fn a_refusal_shows_no_part_of_a_sensitive_string() {
+        let long = "north ward ".repeat(50);
+        let strings = [
+            (&*long, "ward"),
+            ("a \"b\"\nsecond", "second"),
+            ("20480117", "20480117"),
+            ("PATIENT", "atient"),
+        ];
+        for (held, part) in strings {
+            let mut session = Session::new();
+            session.give("m", string(held));
+            let table = "labs = [1, 2]\n";
+            for call in [
+                "filter(labs, .x > @m)",
+                "map(labs, .x + @m)",
+                "rule(age > @m)",
+                "rule(age in @m)",
+                "calcs({x: age + @m})",
+            ] {
+                let ran = session.run(&[table, call].concat(), &mut Transcript::default());
+                if let Err(e) = ran {
+                    let shown = message_text(&e.error).to_lowercase();
+                    assert!(!shown.contains(part), "{shown}");
+                }
+            }
+        }
+    }
+
+    /// The words of a message in which a value stands, with the value and the call.
+    #[test]
+    fn a_message_with_a_value_is_told_from_one_without() {
+        let double = |x: f64| sensitive(OwnedColumn::Double(vec![x].into()));
+        let call = "filter(labs, age > @m)";
+        for (headline, value, expected) in [
+            ("`age > @m` must compare two numbers.", double(61.5), false),
+            ("`age` must be above 61.5.", double(61.5), true),
+            ("`age` must be below Inf.", double(f64::INFINITY), true),
+            ("`age` must be above -Inf.", double(f64::NEG_INFINITY), true),
+            ("`age` must be a number, not `NaN`.", double(f64::NAN), true),
+            ("`age>@m` must compare two strings.", string("p01"), false),
+            ("`site` must be a number.", string("p01"), false),
+            (
+                "The text \"p0...\" must be shorter.",
+                string("p01 and more"),
+                true,
+            ),
+            (
+                "The text \"a \\\"b\" must be shorter.",
+                string("a \"b"),
+                true,
+            ),
+            ("The text \"a has no end.", string("a \"b"), true),
+            ("The name P01 must be new.", string("p01"), true),
+        ] {
+            let error = Diagnostic::new("", Kind::Syntax, Severity::Error, headline);
+            let held = [("@m".to_string(), &value)];
+            let shown = shows(&error, call, &held, &["age", "site"]);
+            assert_eq!(shown, expected, "{headline}");
+        }
+    }
 }
