@@ -89,7 +89,7 @@ fn a_long_statement_takes_a_line_for_each_part() {
     let laid_out = "\
 labs = read_table(
   \"labs.csv\",
-  na_strings = [\"\", \"NA\", \"unknown\", \"not measured\"],
+  missing_strings = [\"\", \"NA\", \"unknown\", \"not measured\"],
   keep_text_in = \"crp\",
 )
 high = labs |>
@@ -157,7 +157,7 @@ dat |>
     },
     by = \"species\",
   )
-labs = read_table(\"labs.csv\", na_strings = [\"\", \"NA\"], keep_text_in = \"crp\")
+labs = read_table(\"labs.csv\", missing_strings = [\"\", \"NA\"], header = true)
 set(
   labs,
   {
@@ -173,7 +173,7 @@ set(labs, {})
     let on_one_line = "\
 adults=labs|>filter(age>=18)
 dat|>summarize({N:n(),mean(each(base_type=\"double\"),skip_missing=true)},by=\"species\")
-labs=read_table(\"labs.csv\",na_strings=[\"\",\"NA\"],keep_text_in=\"crp\")
+labs=read_table(\"labs.csv\",missing_strings=[\"\",\"NA\"],header=true)
 set(labs,{group:if age>=65{\"older\"}else{\"younger\"}},unit={crp:\"mg/L\"})
 join(labs|>filter(rule{crp>10}),sites)
 set(labs,{})

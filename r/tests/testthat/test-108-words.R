@@ -129,15 +129,24 @@ test_that("a name of R8 in an argument that does not take it is plain R", {
 })
 
 test_that("a bare calc() in `compute` is R8's under a package's mask, and where R finds none", {
-  expected <- field(type_double(na = TRUE), compute = calc(mg / 1000))
+  expected <- field(
+    type_double(allow_missing = TRUE),
+    compute = calc(mg / 1000)
+  )
   mask <- list(calc = function(...) "masked")
   expect_identical(
-    attached(mask, field(type_double(na = TRUE), compute = calc(mg / 1000))),
+    attached(
+      mask,
+      field(type_double(allow_missing = TRUE), compute = calc(mg / 1000))
+    ),
     expected
   )
   expect_identical(
     without_r8(
-      R8::field(R8::type_double(na = TRUE), compute = calc(mg / 1000))
+      R8::field(
+        R8::type_double(allow_missing = TRUE),
+        compute = calc(mg / 1000)
+      )
     ),
     expected
   )
@@ -145,7 +154,7 @@ test_that("a bare calc() in `compute` is R8's under a package's mask, and where 
   scaled <- attached(
     mask,
     lapply(c(10, 1000), function(k) {
-      field(type_double(na = TRUE), compute = calc(mg / val(k)))
+      field(type_double(allow_missing = TRUE), compute = calc(mg / val(k)))
     })
   )
   expect_identical(scaled[[2L]], expected)
@@ -153,19 +162,19 @@ test_that("a bare calc() in `compute` is R8's under a package's mask, and where 
   # A variable named `calc` is no function, and R's own error refuses a call
   # that finds a missing argument of the name.
   around <- function(calc) {
-    field(type_double(na = TRUE), compute = calc(mg / 1000))
+    field(type_double(allow_missing = TRUE), compute = calc(mg / 1000))
   }
   expect_identical(around(3), expected)
   expect_error(around(), class = "missingArgError")
   # A wrapper's own argument holds what the caller's call gave.
   computed <- function(compute) {
-    field(type_double(na = TRUE), compute = compute)
+    field(type_double(allow_missing = TRUE), compute = compute)
   }
   expect_identical(computed(calc(mg / 1000)), expected)
   expect_error(
     attached(mask, {
       computed <- function(compute) {
-        field(type_double(na = TRUE), compute = compute)
+        field(type_double(allow_missing = TRUE), compute = compute)
       }
       computed(calc(mg / 1000))
     }),
@@ -173,7 +182,7 @@ test_that("a bare calc() in `compute` is R8's under a package's mask, and where 
   )
   ambiguous(attached(list(), {
     calc <- function(...) "own"
-    field(type_double(na = TRUE), compute = calc(mg / 1000))
+    field(type_double(allow_missing = TRUE), compute = calc(mg / 1000))
   }))
 })
 

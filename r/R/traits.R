@@ -1722,7 +1722,7 @@ impl <- function(
 #' `type_subtype()` of it, fits `type_subtype()` of a struct it extends; a type with an
 #' impl of the trait fits `type_dyn()` of it; and a type that
 #' admits no absent value fits the same type that admits one, as `type_double()`
-#' fits `type_double(na = TRUE)`. A constraint narrows nothing:
+#' fits `type_double(allow_missing = TRUE)`. A constraint narrows nothing:
 #' `type_double(min = 0)` fits
 #' `type_double(min = 0)` only. `implement(generic, Type, return_type = T) <-
 #' fn` declares the same for a generic.

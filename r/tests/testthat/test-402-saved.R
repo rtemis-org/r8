@@ -131,7 +131,7 @@ scenario(
 scenario(
   "C7",
   "a raven keeps the column types it was given",
-  situation = "An analyst declares that a column of ratios admits no infinite value, r8to_raven(d, types = list(ratio = type_double(exclusive_min = -Inf, exclusive_max = Inf, na = TRUE))), saves the raven, and a colleague reads it, filters it, and binds new rows to it.",
+  situation = "An analyst declares that a column of ratios admits no infinite value, r8to_raven(d, types = list(ratio = type_double(exclusive_min = -Inf, exclusive_max = Inf, allow_missing = TRUE))), saves the raven, and a colleague reads it, filters it, and binds new rows to it.",
   risk = "The type lives only in the call: the saved raven reads back with R's own double, and an infinite ratio enters it unchecked.",
   result = "The raven stores the type: r8columns() states it after a filter, a document and a saved file read it back with its hash, r8validate() checks the cells against it, and a bind with a raven of R's own double is refused.",
   code = {
@@ -139,7 +139,7 @@ scenario(
     finite <- type_double(
       exclusive_min = -Inf,
       exclusive_max = Inf,
-      na = TRUE
+      allow_missing = TRUE
     )
     checked <- r8to_raven(d, types = list(ratio = finite))
     expect_identical(

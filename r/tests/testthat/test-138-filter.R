@@ -133,7 +133,7 @@ test_that("parse_double() reads the numbers of a text and of a factor column", {
     list(
       crp = calc(
         if (matches(crp, "^[-+0-9.eE ]+$")) parse_double(crp) else NA,
-        type = type_double(na = TRUE)
+        type = type_double(allow_missing = TRUE)
       )
     ),
     verbosity = 0L
@@ -716,7 +716,7 @@ test_that("the rows of a declared table are checked by column", {
     list(
       a = type_double(),
       b = column(type_double(), required = FALSE),
-      s = type_factor(c("lo", "hi"), na = TRUE)
+      s = type_factor(c("lo", "hi"), allow_missing = TRUE)
     ),
     rules = list(rule(b > a), rule(s == "hi" || a > 0), rule(1 / a > -1))
   )

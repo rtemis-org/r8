@@ -740,7 +740,9 @@ test_that("a call in calc() is checked as a direct call", {
   )
   present <- new_function(
     "present",
-    function(v = arg(type_vec(type_double(na = TRUE)))) sum(!is.na(v)),
+    function(v = arg(type_vec(type_double(allow_missing = TRUE)))) {
+      sum(!is.na(v))
+    },
     return_type = type_integer()
   )
   # A group with a missing cell is the error of a direct call.
@@ -758,7 +760,7 @@ test_that("a call in calc() is checked as a direct call", {
     fixed = TRUE
   )
   expect_s3_class(e$parent, "r8_argument_error")
-  # A function of cells with `na = TRUE` receives them.
+  # A function of cells with `allow_missing = TRUE` receives them.
   expect_identical(
     ran_in_r(r8summarize(x, list(n = calc(present(sbp))), by = "sex"))$n,
     c(4L, 2L)
@@ -999,7 +1001,7 @@ test_that("calc() refuses a call that the declaration of its function does not a
       "Dosed",
       fields = list(
         mg = type_vec(type_double()),
-        g = field(type_double(na = TRUE), compute = calc(scaled(mg)))
+        g = field(type_double(allow_missing = TRUE), compute = calc(scaled(mg)))
       )
     ),
     class = "r8_error_declaration_failed"
@@ -1084,8 +1086,8 @@ test_that("the refusal of an R function in calc() declares a typed function to p
   }
   # A function of a package is called by its qualified name, one parameter
   # for each argument of the call.
-  double_cells <- "type_vec(type_double(na = TRUE))"
-  double_result <- "type_double(na = TRUE)"
+  double_cells <- "type_vec(type_double(allow_missing = TRUE))"
+  double_result <- "type_double(allow_missing = TRUE)"
   expect_identical(
     declared(
       r8summarize(x, calcs(m = stats::mad(dbl, constant = 1)), by = "ward")
@@ -1227,12 +1229,12 @@ test_that("a computed field takes calc()", {
     "Dose",
     fields = list(
       mg = type_double(),
-      g = field(type_double(na = TRUE), compute = calc(mg / 1000))
+      g = field(type_double(allow_missing = TRUE), compute = calc(mg / 1000))
     )
   )
   expect_identical(r8resolve(Dose(mg = 250))$g, 0.25)
   refuses(
-    field(type_double(na = TRUE), compute = mg / 1000),
+    field(type_double(allow_missing = TRUE), compute = mg / 1000),
     "argument_not_calc"
   )
 })

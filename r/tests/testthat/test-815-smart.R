@@ -154,14 +154,14 @@ test_that("a refusal of a function that calls another holds the user's own call"
   expect_match(text, "`mass`: 2 `NA` values at rows 2, 4", fixed = TRUE)
   expect_match(
     text,
-    "r8set_types(dat, types = list(mass = type_double(na = TRUE)))",
+    "r8set_types(dat, types = list(mass = type_double(allow_missing = TRUE)))",
     fixed = TRUE
   )
   # The caller's own call of the type keeps its arguments.
   low <- 0
   expect_match(
     suggestion(r8set_types(dat, types = list(mass = type_double(min = low)))),
-    "types = list(mass = type_double(min = low, na = TRUE))",
+    "types = list(mass = type_double(min = low, allow_missing = TRUE))",
     fixed = TRUE
   )
   # A table without a name in the call is the parameter `x`.
@@ -170,31 +170,31 @@ test_that("a refusal of a function that calls another holds the user's own call"
       r8set_types,
       list(dat, types = list(mass = type_double()))
     )),
-    "r8set_types(x, types = list(mass = type_double(na = TRUE)))",
+    "r8set_types(x, types = list(mass = type_double(allow_missing = TRUE)))",
     fixed = TRUE
   )
   # The columns of a data frame, and r8to_raven() of either.
   frame <- as.data.frame(dat)
   expect_match(
     suggestion(r8set_types(frame, types = list(mass = type_double()))),
-    "r8set_types(frame, types = list(mass = type_double(na = TRUE)))",
+    "r8set_types(frame, types = list(mass = type_double(allow_missing = TRUE)))",
     fixed = TRUE
   )
   expect_match(
     suggestion(r8to_raven(frame, types = list(mass = type_double(min = low)))),
-    "r8to_raven(frame, types = list(mass = type_double(min = low, na = TRUE)))",
+    "r8to_raven(frame, types = list(mass = type_double(min = low, allow_missing = TRUE)))",
     fixed = TRUE
   )
   expect_match(
     suggestion(r8to_raven(dat, types = list(mass = type_double()))),
-    "r8to_raven(dat, types = list(mass = type_double(na = TRUE)))",
+    "r8to_raven(dat, types = list(mass = type_double(allow_missing = TRUE)))",
     fixed = TRUE
   )
   # r8set() called by the user keeps its own suggestion.
   e <- expect_error(r8set(dat, types = list(mass = type_double())))
   expect_match(
     conditionMessage(e),
-    "r8set(dat, types = list(mass = type_double(na = TRUE)))",
+    "r8set(dat, types = list(mass = type_double(allow_missing = TRUE)))",
     fixed = TRUE
   )
   # r8read_table() with a type_table() written in the call: the type corrected
@@ -216,7 +216,7 @@ test_that("a refusal of a function that calls another holds the user's own call"
     )),
     paste0(
       "Suggestion: r8read_table(f, type = type_table(columns = list(id = type_integer(), ",
-      "mass = type_double(min = low, na = TRUE), crp = type_double(na = TRUE)), ",
+      "mass = type_double(min = low, allow_missing = TRUE), crp = type_double(allow_missing = TRUE)), ",
       "open = TRUE)) admits the missing values"
     ),
     fixed = TRUE
@@ -225,7 +225,7 @@ test_that("a refusal of a function that calls another holds the user's own call"
   type <- type_table(columns = list(mass = type_double()), open = TRUE)
   expect_match(
     suggestion(r8read_table(f, type = type)),
-    "in `type`, give `mass` the type type_double(na = TRUE), which admits the missing",
+    "in `type`, give `mass` the type type_double(allow_missing = TRUE), which admits the missing",
     fixed = TRUE
   )
   # A read whose table breaks a rule of its type names no variable of R8's.
@@ -283,31 +283,35 @@ test_that("a list by column names each column once, and a refusal names the entr
     "`recode_in$crp` must be a named vector, not a list."
   )
   e <- expect_error(
-    r8set_types(x, na_strings_in = list(age = -99)),
+    r8set_types(x, missing_strings_in = list(age = -99)),
     class = "r8_error_value_problems_argument"
   )
-  expect_match(conditionMessage(e), "`na_strings_in[[\"age\"]]`", fixed = TRUE)
+  expect_match(
+    conditionMessage(e),
+    "`missing_strings_in[[\"age\"]]`",
+    fixed = TRUE
+  )
   # Numbers for the codes of missing values, whose texts the suggestion writes.
   expect_match(
     conditionMessage(e),
-    "write the codes as text: na_strings_in = list(age = \"-99\")",
+    "write the codes as text: missing_strings_in = list(age = \"-99\")",
     fixed = TRUE
   )
   e <- expect_error(
-    r8set_types(x, na_strings = c(-99, 999)),
+    r8set_types(x, missing_strings = c(-99, 999)),
     class = "r8_error_value_problems_argument"
   )
   expect_match(
     conditionMessage(e),
-    "write the codes as text: na_strings = c(\"-99\", \"999\")",
+    "write the codes as text: missing_strings = c(\"-99\", \"999\")",
     fixed = TRUE
   )
   # A column given twice.
   refused(
-    r8set_types(x, na_strings_in = list(age = "-99", age = "x")),
+    r8set_types(x, missing_strings_in = list(age = "-99", age = "x")),
     "name_repeated",
-    "`na_strings_in` names the column `age` twice.",
-    "put both in one entry: na_strings_in = list(age = c(\"-99\", \"x\"))"
+    "`missing_strings_in` names the column `age` twice.",
+    "put both in one entry: missing_strings_in = list(age = c(\"-99\", \"x\"))"
   )
   refused(
     r8set_types(x, recode_in = list(crp = c(a = 1), crp = c(b = 2))),
@@ -323,10 +327,10 @@ test_that("a list by column names each column once, and a refusal names the entr
   )
   # An element without a name.
   refused(
-    r8set_types(x, na_strings_in = list("-99")),
+    r8set_types(x, missing_strings_in = list("-99")),
     "argument_unnamed",
-    "Element 1 of `na_strings_in` has no name.",
-    "name each element by its column, such as na_strings_in = list(age = \"-99\")"
+    "Element 1 of `missing_strings_in` has no name.",
+    "name each element by its column, such as missing_strings_in = list(age = \"-99\")"
   )
   refused(
     r8set_types(
@@ -343,7 +347,7 @@ test_that("a list by column names each column once, and a refusal names the entr
   )
   # An empty list names no column.
   expect_identical(
-    r8set_types(x, na_strings_in = list(), types = list(), verbosity = 0L),
+    r8set_types(x, missing_strings_in = list(), types = list(), verbosity = 0L),
     r8set_types(x, verbosity = 0L)
   )
 })
@@ -427,7 +431,7 @@ test_that("r8infer() gives the types of a table in memory and what they rest on"
     format(rep$types$sex),
     "<r8 field type> factor {\"F\", \"M\"}"
   )
-  expect_identical(rep$na_strings_in, list(glucose = c("pending", "?")))
+  expect_identical(rep$missing_strings_in, list(glucose = c("pending", "?")))
   expect_identical(as.list(rep$unread)$text, "<0.3")
   columns <- as.list(rep$columns)
   expect_identical(columns$type_basis[columns$column == "sex"], "few values")
@@ -499,7 +503,7 @@ test_that("options(r8.show_values = FALSE) leaves the texts of an inference out 
   )
   # The values read, and what the next call takes as its arguments, are whole.
   expect_true(r8equal(hidden$x, plain$x))
-  expect_identical(hidden$rep$na_strings_in, plain$rep$na_strings_in)
+  expect_identical(hidden$rep$missing_strings_in, plain$rep$missing_strings_in)
   expect_identical(format(hidden$rep$types$sex), format(plain$rep$types$sex))
 })
 
@@ -614,7 +618,7 @@ test_that("r8set_types() converts columns by their types, or infers them", {
   x <- r8set_types(
     raw,
     types = rep$types,
-    na_strings_in = rep$na_strings_in,
+    missing_strings_in = rep$missing_strings_in,
     limits = limits(below = 0.5),
     verbosity = 0L
   )
@@ -674,8 +678,8 @@ test_that("r8set_types() keeps the instants and the zone of a column of date-tim
   }
   # A type of another zone, or of an unset one, refuses it, as r8to_raven() does.
   for (type in list(
-    type_posixct(zone = "UTC", na = TRUE),
-    type_posixct(na = TRUE)
+    type_posixct(zone = "UTC", allow_missing = TRUE),
+    type_posixct(allow_missing = TRUE)
   )) {
     e <- expect_error(set(type), class = "r8_value_error")
     expect_identical(e$problems$code, "zone_mismatch")
@@ -685,19 +689,19 @@ test_that("r8set_types() keeps the instants and the zone of a column of date-tim
     )
     expect_identical(e$problems$code, "zone_mismatch")
   }
-  expect_identical(set(type_posixct_open(na = TRUE)), at)
+  expect_identical(set(type_posixct_open(allow_missing = TRUE)), at)
   expect_identical(
-    set(type_posixct(zone = "America/New_York", na = TRUE)),
+    set(type_posixct(zone = "America/New_York", allow_missing = TRUE)),
     at
   )
   # A date is the midnight of the column's own zone: 7 pm on January 30 in New
   # York is January 31 in UTC alone.
   expect_identical(
-    set(type_date(na = TRUE), data.frame(at = at[2:3])),
+    set(type_date(allow_missing = TRUE), data.frame(at = at[2:3])),
     as.Date(c("2026-01-31", NA))
   )
   expect_error(
-    set(type_date(na = TRUE)),
+    set(type_date(allow_missing = TRUE)),
     class = "r8_error_cells_unread"
   )
   expect_identical(
@@ -756,12 +760,12 @@ test_that("r8set_types() converts a factor as r8to_raven() converts it", {
   )
   expect_identical(open$f, g)
   # Texts, and a factor whose labels the call re-codes, take the type's levels.
-  type <- list(f = type_factor(c("b", "a"), na = TRUE))
+  type <- list(f = type_factor(c("b", "a"), allow_missing = TRUE))
   for (x in list(raw, data.frame(f = c("a", "b")))) {
     y <- r8set_types(
       x,
       types = type,
-      na_strings_in = list(f = "b"),
+      missing_strings_in = list(f = "b"),
       verbosity = 0L
     )
     expect_identical(y$f, factor(c("a", NA), levels = c("b", "a")))
@@ -846,8 +850,8 @@ test_that("r8set_types() keeps the types and the rules of the columns that it le
   # The original texts follow their column.
   y <- r8set_types(
     r8set(x, list(n = c("1", "x")), verbosity = 0L),
-    types = list(n = type_integer(na = TRUE)),
-    na_strings_in = list(n = "x"),
+    types = list(n = type_integer(allow_missing = TRUE)),
+    missing_strings_in = list(n = "x"),
     keep_text_in = "n",
     verbosity = 0L
   )
@@ -916,8 +920,8 @@ test_that("a date-time below the microsecond is refused by r8set_types(), as r8t
   )
   x <- r8set_types(
     far,
-    types = list(at = type_posixct(zone = "UTC", na = TRUE)),
-    na_strings_in = list(at = "9999-12-31T00:00:00Z"),
+    types = list(at = type_posixct(zone = "UTC", allow_missing = TRUE)),
+    missing_strings_in = list(at = "9999-12-31T00:00:00Z"),
     verbosity = 0L
   )
   expect_identical(is.na(x$at), c(FALSE, TRUE))

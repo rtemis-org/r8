@@ -41,7 +41,7 @@ test_that("the 37 cells of <0.3 are found by their texts after a read", {
     "Labs",
     columns = list(
       id = type_integer(),
-      crp = type_double(na = TRUE)
+      crp = type_double(allow_missing = TRUE)
     ),
     open = TRUE
   )
@@ -49,7 +49,7 @@ test_that("the 37 cells of <0.3 are found by their texts after a read", {
     f,
     type = Labs,
     recode_in = list(crp = c("<0.3" = 0.15)),
-    na_strings_in = list(crp = "hemolyzed"),
+    missing_strings_in = list(crp = "hemolyzed"),
     keep_text_in = "crp",
     verbosity = 0L
   )
@@ -63,7 +63,7 @@ test_that("the 37 cells of <0.3 are found by their texts after a read", {
     f,
     type = Labs,
     recode_in = list(crp = c("<0.3" = 0.15)),
-    na_strings_in = list(crp = "hemolyzed"),
+    missing_strings_in = list(crp = "hemolyzed"),
     verbosity = 0L
   )
   expect_false(r8equal(y, plain))
@@ -77,7 +77,7 @@ test_that("the original texts of a sensitive column are withheld with it", {
   t <- type_table(
     columns = list(
       id = type_integer(),
-      crp = column(type_double(na = TRUE), sensitive = TRUE)
+      crp = column(type_double(allow_missing = TRUE), sensitive = TRUE)
     ),
     open = TRUE
   )
@@ -103,7 +103,9 @@ test_that("the original texts of a sensitive column are withheld with it", {
   raw <- data.frame(id = c("1", "2"), crp = c("<0.3", "700.5"))
   y <- r8set_types(
     raw,
-    types = list(crp = column(type_double(na = TRUE), sensitive = TRUE)),
+    types = list(
+      crp = column(type_double(allow_missing = TRUE), sensitive = TRUE)
+    ),
     recode_in = list(crp = c("<0.3" = 0.15)),
     keep_text_in = "crp",
     verbosity = 0L
@@ -113,8 +115,8 @@ test_that("the original texts of a sensitive column are withheld with it", {
   # A column that `x` marks stays sensitive under a type that does not.
   z <- r8set_types(
     r8set(r8to_raven(raw), sensitive = c(crp = TRUE)),
-    types = list(crp = type_double(na = TRUE)),
-    na_strings_in = list(crp = "<0.3"),
+    types = list(crp = type_double(allow_missing = TRUE)),
+    missing_strings_in = list(crp = "<0.3"),
     verbosity = 0L
   )
   expect_identical(r8columns(z)$sensitive, c(FALSE, TRUE))
@@ -133,7 +135,7 @@ test_that("r8infer() and r8set_types() withhold the texts of a column that the t
   }
   cells <- "zq-|<0[.]3"
   infer <- function(x) r8infer(x, categorical_text_max_levels = 4L)
-  types <- list(crp = type_double(na = TRUE))
+  types <- list(crp = type_double(allow_missing = TRUE))
   # The same calls state the texts of a table without a mark.
   expect_match(shown(infer(raw)), cells)
   expect_match(told(r8set_types(raw, types = types)), cells)
@@ -149,7 +151,7 @@ test_that("r8infer() and r8set_types() withhold the texts of a column that the t
       x,
       infer_types = "smart",
       recode_in = list(crp = c("<0.3" = 0.15)),
-      na_strings_in = list(crp = "zq-pending"),
+      missing_strings_in = list(crp = "zq-pending"),
       categorical_text_max_levels = 4L
     ),
     class = "r8_info_types_inferred"
@@ -242,7 +244,7 @@ test_that("a Parquet file keeps the texts of its cells", {
     "Labs",
     columns = list(
       id = type_integer(),
-      crp = type_double(na = TRUE)
+      crp = type_double(allow_missing = TRUE)
     ),
     open = TRUE
   )
@@ -250,7 +252,7 @@ test_that("a Parquet file keeps the texts of its cells", {
     f,
     type = Labs,
     recode_in = list(crp = c("<0.3" = 0.15)),
-    na_strings_in = list(crp = "-99"),
+    missing_strings_in = list(crp = "-99"),
     keep_text_in = "crp",
     verbosity = 0L
   )

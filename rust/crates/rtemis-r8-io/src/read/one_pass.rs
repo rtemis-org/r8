@@ -455,7 +455,7 @@ mod tests {
                     ReadOptions::default(),
                     ReadOptions::default().zone(zone.clone()).profile(true),
                     ReadOptions::default().categoricals(Categoricals::new(3, 3)),
-                    ReadOptions::default().na_quoted(true),
+                    ReadOptions::default().missing_if_quoted(true),
                 ] {
                     assert!(both_ways(&cells, &plain, &options), "{kind:?}");
                     read += usize::from(both_ways(&cells, &full, &options));

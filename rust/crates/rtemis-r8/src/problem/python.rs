@@ -126,7 +126,7 @@ impl Syntax for PythonSyntax {
         Writer::write(self, &translated(e))
     }
     fn argument(&self, name: &str, value: &CallExpr) -> String {
-        Writer::named(self, argument_name(name), &Syntax::call(self, value))
+        Writer::named(self, name, &Syntax::call(self, value))
     }
     fn call_line(&self, e: &CallExpr) -> String {
         Writer::write_line(self, &translated(e))
@@ -391,15 +391,6 @@ pub fn column_annotation(ty: &FieldType, lookup: &dyn TypeLookup) -> Option<Anno
     })
 }
 
-/// `name -> name`: Python's name of an argument of a function of R8, `allow_missing` for
-/// the core's `na`.
-fn argument_name(name: &str) -> &str {
-    match name {
-        "na" => "allow_missing",
-        name => name,
-    }
-}
-
 /// `ordered -> class`: the class of the values of a factor, as an annotation names it.
 fn labels_class(ordered: bool) -> &'static str {
     if ordered {
@@ -484,19 +475,12 @@ fn translated(e: &CallExpr) -> CallExpr {
                     more: false,
                 }
             }
-            (f, _) => {
-                let own = |(k, v): (String, CallExpr)| match f.starts_with("R8::") {
-                    true => (argument_name(&k).to_string(), v),
-                    false => (k, v),
-                };
-                CallExpr::Call {
-                    function: function.clone(),
-                    arguments: (named(arguments).into_iter())
-                        .map(super::r8::argument)
-                        .map(own)
-                        .collect(),
-                }
-            }
+            _ => CallExpr::Call {
+                function: function.clone(),
+                arguments: (named(arguments).into_iter())
+                    .map(super::r8::argument)
+                    .collect(),
+            },
         },
         CallExpr::Vector(items) => CallExpr::Vector(items.iter().map(translated).collect()),
         CallExpr::Record { members, more } => CallExpr::Record {

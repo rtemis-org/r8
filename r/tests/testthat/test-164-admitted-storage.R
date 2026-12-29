@@ -18,7 +18,10 @@ admitting <- function(ns) {
         "P",
         fields = list(
           n = type_integer(min = 0L, whole_doubles = TRUE),
-          o = type_vec(type_integer(whole_doubles = TRUE, na = TRUE)),
+          o = type_vec(type_integer(
+            whole_doubles = TRUE,
+            allow_missing = TRUE
+          )),
           d = type_double(integers = TRUE),
           v = type_vec(type_integer(whole_doubles = TRUE)),
           t = type_posixct(zone = "UTC", round_to_microsecond = TRUE),

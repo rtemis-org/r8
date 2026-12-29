@@ -88,8 +88,8 @@ fn column_specs(
     header: &[String],
     declared: &Robj,
     undeclared: &Kind,
-    na_strings: &Robj,
-    na_strings_in: &Robj,
+    missing_strings: &Robj,
+    missing_strings_in: &Robj,
     recode_in: &Robj,
     limits: &Robj,
     limits_in: &Robj,
@@ -102,13 +102,13 @@ fn column_specs(
     if let Some(r) = keep_text_refusal(header, &keep, open) {
         return Err(argument_record(&*r));
     }
-    let missing = non_na_strings(na_strings);
-    let missing_in = named_elements(na_strings_in);
+    let missing = non_na_strings(missing_strings);
+    let missing_in = named_elements(missing_strings_in);
     let recode_in = named_elements(recode_in);
     let limits_in = named_elements(limits_in);
     let all_limits = factors(limits);
     let named = named_columns(&[
-        ("na_strings_in", &missing_in),
+        ("missing_strings_in", &missing_in),
         ("recode_in", &recode_in),
         ("limits_in", &limits_in),
     ]);
@@ -304,8 +304,8 @@ pub(super) fn settings_of(memory_limit: &Robj) -> Settings {
 /// @param declared List: What R's `declared_columns()` gives, or `NULL` for none.
 /// @param infer_types Character \{"none", "strict", "smart"\}: How the other
 ///   columns read.
-/// @param na_strings Character: The texts of missing cells.
-/// @param na_strings_in List: Those of columns, by name.
+/// @param missing_strings Character: The texts of missing cells.
+/// @param missing_strings_in List: Those of columns, by name.
 /// @param recode_in List: The values of texts of columns, by name, named vectors.
 /// @param limits Double: The factors of a limit below and above, `NA` for none.
 /// @param limits_in List: Those of columns, by name.
@@ -336,8 +336,8 @@ fn read_vectors(
     columns: List,
     declared: Robj,
     infer_types: &str,
-    na_strings: Robj,
-    na_strings_in: Robj,
+    missing_strings: Robj,
+    missing_strings_in: Robj,
     recode_in: Robj,
     limits: Robj,
     limits_in: Robj,
@@ -361,13 +361,13 @@ fn read_vectors(
         let vectors = held.iter().map(Vector::of).collect::<Result<Vec<_>>>()?;
         let rows = held.first().map_or(0, |c| c.len());
         let (missing_in, recoded, limited, kept) = (
-            named_elements(&na_strings_in),
+            named_elements(&missing_strings_in),
             named_elements(&recode_in),
             named_elements(&limits_in),
             non_na_strings(&keep_text_in),
         );
         let mut named = named_columns(&[
-            ("na_strings_in", &missing_in),
+            ("missing_strings_in", &missing_in),
             ("recode_in", &recoded),
             ("limits_in", &limited),
         ]);
@@ -379,8 +379,8 @@ fn read_vectors(
             &header,
             &declared,
             &undeclared,
-            &na_strings,
-            &na_strings_in,
+            &missing_strings,
+            &missing_strings_in,
             &recode_in,
             &limits,
             &limits_in,
@@ -464,7 +464,7 @@ pub(super) fn read_to_list(
     let s = crate::rview::refusal_syntax();
     // The texts that `"smart"` read as missing, by column. A report states of
     // the data what is not withheld, and holds in full what the next call
-    // takes as its argument, `na_strings_in` as `types`, so that they are
+    // takes as its argument, `missing_strings_in` as `types`, so that they are
     // taken before the texts are removed.
     let mut residues: Vec<(String, Vec<String>)> = Vec::new();
     for r in &read.replaced {
@@ -666,7 +666,7 @@ pub(super) fn read_to_list(
         })
     )
     .into();
-    let na_strings_in: Robj = {
+    let missing_strings_in: Robj = {
         let mut l = List::from_values(residues.iter().map(|(_, t)| Robj::from(t.clone())));
         l.set_names(residues.iter().map(|(c, _)| c.as_str()))?;
         l.into()
@@ -691,7 +691,7 @@ pub(super) fn read_to_list(
         decided = decided,
         places = places,
         profiles = profiles,
-        na_strings_in = na_strings_in,
+        missing_strings_in = missing_strings_in,
         of = of,
         inference = inference,
         types = types,
@@ -704,7 +704,7 @@ pub(super) fn read_to_list(
 /// (`rtemis_r8_io::arguments::is_read()`).
 ///
 /// @param columns List: The vectors, by name.
-/// @param declared,infer_types,na_strings,keep_text_in As `read_vectors()`
+/// @param declared,infer_types,missing_strings,keep_text_in As `read_vectors()`
 ///   takes them.
 /// @param named Character: The columns that an argument by column names.
 /// @return Logical: For each column, whether it is read; or a list, `refused`
@@ -717,7 +717,7 @@ fn table_columns_read(
     columns: Robj,
     declared: Robj,
     infer_types: &str,
-    na_strings: Robj,
+    missing_strings: Robj,
     keep_text_in: Robj,
     named: Robj,
 ) -> Robj {
@@ -729,7 +729,7 @@ fn table_columns_read(
     let declaring = Declaring::of(&declared);
     let declared = declaring.by_name();
     let infer = InferTypes::from_name(infer_types).unwrap_or(InferTypes::None);
-    let missing = non_na_strings(&na_strings);
+    let missing = non_na_strings(&missing_strings);
     let mut named: HashSet<String> = non_na_strings(&named).into_iter().collect();
     named.extend(keep);
     let vectors = columns.as_list().unwrap_or_default();

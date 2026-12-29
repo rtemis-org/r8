@@ -128,7 +128,7 @@ test_that("a write keeps a stored type, which r8set() replaces with `types`", {
   s <- r8set(
     r,
     list(k = c(-1L, NA, 2L)),
-    types = list(k = type_integer(na = TRUE))
+    types = list(k = type_integer(allow_missing = TRUE))
   )
   expect_identical(r8columns(s)$type[[1L]], "integer or NA")
   expect_identical(r8hash(r8set(r, list(k = r$k))), r8hash(r))
@@ -136,7 +136,7 @@ test_that("a write keeps a stored type, which r8set() replaces with `types`", {
     r8hash(r8set(
       r,
       list(k = r$k),
-      types = list(k = type_integer(na = TRUE))
+      types = list(k = type_integer(allow_missing = TRUE))
     )),
     r8hash(r8to_raven(r8to_data_frame(r)))
   )
@@ -190,7 +190,7 @@ test_that("r8set() with `types` of a factor of other levels changes the column's
   s <- r8set(
     r,
     list(f = more),
-    types = list(f = type_factor(c("lo", "hi", "mid"), na = TRUE))
+    types = list(f = type_factor(c("lo", "hi", "mid"), allow_missing = TRUE))
   )
   expect_identical(levels(s$f), c("lo", "hi", "mid"))
   expect_identical(
@@ -201,7 +201,7 @@ test_that("r8set() with `types` of a factor of other levels changes the column's
   back <- r8set(
     s,
     list(f = r$f),
-    types = list(f = type_factor(c("lo", "hi"), na = TRUE))
+    types = list(f = type_factor(c("lo", "hi"), allow_missing = TRUE))
   )
   expect_identical(r8hash(back), r8hash(r))
   s$f <- factor(c("mid", "mid", "lo"), levels = c("lo", "hi", "mid"))
@@ -277,7 +277,7 @@ test_that("a write of another zone, a stated zone into an unset column, or the r
   s <- r8set(
     r,
     list(t = tokyo),
-    types = list(t = type_posixct(zone = "Asia/Tokyo", na = TRUE))
+    types = list(t = type_posixct(zone = "Asia/Tokyo", allow_missing = TRUE))
   )
   expect_identical(unclass(s$t)[1:3], unclass(r$t)[1:3])
   expect_identical(r8columns(s)$type[[7L]], "date-time in Asia/Tokyo or NA")
@@ -306,7 +306,7 @@ test_that("a write adds no column and removes none; r8set() and r8drop() do", {
       "Visits",
       columns = list(
         id = type_integer(),
-        note = type_character(na = TRUE)
+        note = type_character(allow_missing = TRUE)
       ),
       open = TRUE
     )
@@ -429,7 +429,9 @@ test_that("a write of cells keeps the unit, the description, and `of`", {
   m <- expect_message(
     r8set(
       r,
-      types = list(dose_text = type_factor(c("1", "2", "3"), na = TRUE))
+      types = list(
+        dose_text = type_factor(c("1", "2", "3"), allow_missing = TRUE)
+      )
     ),
     class = "r8_info_facts_dropped"
   )
@@ -442,7 +444,9 @@ test_that("a write of cells keeps the unit, the description, and `of`", {
   copied <- expect_no_message(
     r8set(
       copied,
-      types = list(dose_level = type_factor(c("1", "2", "3"), na = TRUE))
+      types = list(
+        dose_level = type_factor(c("1", "2", "3"), allow_missing = TRUE)
+      )
     )
   )
   expect_identical(copied$dose_text, r$dose_text)
@@ -599,7 +603,9 @@ scenario(
     s <- r8set(
       r,
       list(arm = stats::relevel(r$arm, "drug")),
-      types = list(arm = type_factor(c("drug", "placebo"), na = TRUE))
+      types = list(
+        arm = type_factor(c("drug", "placebo"), allow_missing = TRUE)
+      )
     )
     expect_identical(levels(s$arm), c("drug", "placebo"))
   }
@@ -749,17 +755,20 @@ test_that("a declared column stores the numbers of an expression as a column of 
 
 test_that("r8set(x, types = ) converts a column that no entry of values sets, as its vector given in values does", {
   r <- r8to_raven(data.frame(n = c(1L, NA, 3L), d = c(1, 2, 3)))
-  y <- unconverted(r8set(r, types = list(n = type_double(na = TRUE))))
+  y <- unconverted(r8set(
+    r,
+    types = list(n = type_double(allow_missing = TRUE))
+  ))
   expect_identical(y$n, c(1, NA, 3))
   expect_identical(r8columns(y)$type[[1L]], "double or NA")
   expect_identical(
     y,
-    r8set(r, list(n = r$n), types = list(n = type_double(na = TRUE)))
+    r8set(r, list(n = r$n), types = list(n = type_double(allow_missing = TRUE)))
   )
   # Two columns at once, each in its place.
   z <- r8set(
     r,
-    types = list(d = type_integer(), n = type_double(na = TRUE))
+    types = list(d = type_integer(), n = type_double(allow_missing = TRUE))
   )
   expect_identical(names(z), c("n", "d"))
   expect_identical(z$d, 1:3)
@@ -767,7 +776,7 @@ test_that("r8set(x, types = ) converts a column that no entry of values sets, as
     signaled(r8set(r, types = list(d = type_integer()), verbosity = 0)),
     0L
   )
-  p <- r8dry_run(r8set(r, types = list(n = type_double(na = TRUE))))
+  p <- r8dry_run(r8set(r, types = list(n = type_double(allow_missing = TRUE))))
   ch <- as.data.frame(p$columns)
   expect_identical(ch$type_to[[1L]], "double or NA")
   expect_identical(r$n, c(1L, NA, 3L))
@@ -783,7 +792,7 @@ test_that("r8set(x, types = ) refuses a type without missing values for a column
   expect_identical(unique(codes(e)), "missing_value")
   expect_match(
     conditionMessage(e),
-    "r8set(r, types = list(n = type_double(na = TRUE)))",
+    "r8set(r, types = list(n = type_double(allow_missing = TRUE)))",
     fixed = TRUE
   )
   expect_no_match(conditionMessage(e), "list(n = value)", fixed = TRUE)
@@ -979,7 +988,7 @@ open_factors <- function(ordered = FALSE) {
   d$n <- d$g
   types <- list(
     g = type_factor_open(ordered = ordered),
-    n = type_factor_open(ordered = ordered, na = TRUE)
+    n = type_factor_open(ordered = ordered, allow_missing = TRUE)
   )
   Arms <- new_table_type("Arms", columns = types)
   list(

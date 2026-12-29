@@ -37,7 +37,7 @@ format_types <- function(ns) {
           fields = list(
             n = field(type_integer(min = 2L), default = 10L),
             seed = field(
-              type_integer(min = 0L, na = TRUE),
+              type_integer(min = 0L, allow_missing = TRUE),
               default = NA
             )
           ),
@@ -93,7 +93,7 @@ test_that("a field and a column print their type, default, and facts", {
   )
   expect_identical(
     lines(field(
-      type_double(na = TRUE),
+      type_double(allow_missing = TRUE),
       compute = calc(a / 2),
       unit = "g",
       sensitive = TRUE
@@ -106,7 +106,7 @@ test_that("a field and a column print their type, default, and facts", {
     )
   )
   expect_identical(
-    lines(field(type_double(na = TRUE), context = TRUE)),
+    lines(field(type_double(allow_missing = TRUE), context = TRUE)),
     c("<r8 field> double or NA", "  filled from the context")
   )
   expect_identical(
@@ -150,7 +150,7 @@ test_that("a rule and a variant print in the notation of rules", {
       fields = list(
         a = t$Interval,
         b = field(type_integer(), default = 3L),
-        c = type_double(na = TRUE)
+        c = type_double(allow_missing = TRUE)
       ),
       rules = list(rule(b > 1L)),
       description = "A variant."
@@ -247,7 +247,7 @@ test_that("a type object prints its fields, defaults, and rules", {
         f = field(t$Interval, default = t$Interval(lo = 0, hi = 1)),
         g = field(type_btree_map(type_integer()), default = c(k = 1L)),
         h = field(type_double(), default = -Inf),
-        i = field(type_logical(na = TRUE), default = TRUE)
+        i = field(type_logical(allow_missing = TRUE), default = TRUE)
       )
     )
   )
@@ -270,7 +270,7 @@ test_that("a type object prints its fields, defaults, and rules", {
 test_that("a printed default is R code that reads back to the stored value", {
   utc <- as.POSIXct("2026-01-02 03:04:05.5", tz = "UTC")
   names <- list(c("a", "b c"), NULL)
-  double <- type_double(na = TRUE)
+  double <- type_double(allow_missing = TRUE)
   fields <- list(
     raw = list(type_raw(), as.raw(c(1, 255)), "as.raw(c(0x01, 0xff))"),
     raw_one = list(type_raw(), as.raw(1), "as.raw(0x01)"),
@@ -460,7 +460,7 @@ test_that("each default with an R form prints as R source that reads back", {
         e_lgl = field(type_vec(type_logical()), default = logical(0)),
         e_date = field(type_vec(type_date()), default = as.Date(character(0))),
         dates = field(
-          type_vec(type_date(na = TRUE)),
+          type_vec(type_date(allow_missing = TRUE)),
           default = as.Date(c("2024-01-01", NA))
         ),
         times = field(
@@ -472,7 +472,7 @@ test_that("each default with an R form prints as R source that reads back", {
           default = r8as_civil("2024-01-01 10:00:00")
         ),
         fct = field(
-          type_factor(c("a", "b"), na = TRUE),
+          type_factor(c("a", "b"), allow_missing = TRUE),
           default = factor(c("b", NA), levels = c("a", "b"))
         ),
         ord = field(
@@ -484,11 +484,11 @@ test_that("each default with an R form prints as R source that reads back", {
           default = factor(c("y", "x"), levels = c("x", "y"))
         ),
         ints = field(
-          type_vec(type_integer(na = TRUE)),
+          type_vec(type_integer(allow_missing = TRUE)),
           default = c(1L, NA)
         ),
         dbl_na = field(
-          type_vec(type_double(na = TRUE)),
+          type_vec(type_double(allow_missing = TRUE)),
           default = NA_real_
         ),
         pos = field(type_vec(type_position()), default = c(1L, 3L)),

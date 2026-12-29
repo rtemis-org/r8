@@ -207,7 +207,7 @@ mod tests {
 
     #[test]
     fn texts_are_written_between_blocks() {
-        let ty = crate::ir::build::with_na(FieldType::Character(Default::default()), true);
+        let ty = crate::ir::build::with_missing(FieldType::Character(Default::default()), true);
         let given = [Some("a"), None, Some("éé"), Some(""), Some("z")];
         let x = characters(&[&[Some("before")], &given[..]].concat()).slice(1..6);
         let cells = characters(&[Some("new"), None, Some("last")]);

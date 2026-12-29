@@ -204,7 +204,7 @@ scenario(
         new_table_type(
           "Doses",
           columns = list(
-            dose = type_double(na = TRUE),
+            dose = type_double(allow_missing = TRUE),
             arm = type_character()
           ),
           rules = list(r)
@@ -232,7 +232,7 @@ scenario(
         columns = list(
           weight = column(type_double(exclusive_min = 0), unit = "kg"),
           height = column(type_double(exclusive_min = 0), unit = "m"),
-          auc = type_double(min = 0, max = 1, na = TRUE)
+          auc = type_double(min = 0, max = 1, allow_missing = TRUE)
         ),
         open = TRUE,
         rules = list(rule(auc >= 0.5))
@@ -279,7 +279,7 @@ scenario(
   "a function that a summary calls for each group is checked as a direct call",
   situation = "A user summarizes each ward's blood pressure with a trimmed mean of their own, where one ward has a missing reading, and writes the same summary with R's own mean(x, trim =).",
   risk = "The function receives cells that its declaration refuses, a missing cell is dropped without notice, or an R function runs with a meaning that the expression does not show.",
-  result = "The function is called once for each group with the group's cells and checked as each direct call is: a missing cell is the call's error, with the ward, and a function whose parameter's type has `na = TRUE` receives it. An R function that is not a typed function is refused, with new_function().",
+  result = "The function is called once for each group with the group's cells and checked as each direct call is: a missing cell is the call's error, with the ward, and a function whose parameter's type has `allow_missing = TRUE` receives it. An R function that is not a typed function is refused, with new_function().",
   code = {
     trimmed <- new_function(
       "trimmed",
@@ -293,7 +293,9 @@ scenario(
     )
     counted <- new_function(
       "counted",
-      function(v = arg(type_vec(type_double(na = TRUE)))) sum(!is.na(v)),
+      function(v = arg(type_vec(type_double(allow_missing = TRUE)))) {
+        sum(!is.na(v))
+      },
       return_type = type_integer()
     )
     v <- Raven(
@@ -376,7 +378,7 @@ scenario(
         "Dose",
         fields = list(
           at = type_posixct(zone = "Asia/Tokyo"),
-          logged = field(type_posixct_open(na = TRUE), default = NA)
+          logged = field(type_posixct_open(allow_missing = TRUE), default = NA)
         )
       )
     })

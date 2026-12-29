@@ -81,7 +81,7 @@ if (task == "read") {
     double = type_double(),
     integer = type_integer(),
     text = type_character(),
-    double_missing = type_double(na = TRUE)
+    double_missing = type_double(allow_missing = TRUE)
   )
   type <- if (form == "typed") {
     of <- types[kinds_of(table)]

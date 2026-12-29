@@ -16,7 +16,7 @@ use rtemis_r8::diagnostic::tables::{IndexRefusal, Part, expression_problems};
 use rtemis_r8::diagnostic::{Diagnostic, Object, Received};
 use rtemis_r8::duration::DurationUnit;
 use rtemis_r8::index::IndexFault;
-use rtemis_r8::ir::build::with_na;
+use rtemis_r8::ir::build::with_missing;
 use rtemis_r8::ir::{FieldType, Logic};
 use rtemis_r8::memory::MemoryLimit;
 use rtemis_r8::metadata::ColumnKind;
@@ -118,7 +118,7 @@ pub(crate) fn own_type(x: &Node) -> Option<FieldType> {
             zone: Some(zone.as_str().into()),
             round_to_microsecond: false,
         };
-        return Some(with_na(inner, true));
+        return Some(with_missing(inner, true));
     }
     let of = |n: &Node| match n {
         Node::Bool(_) => Some(ColumnKind::Logical),

@@ -41,7 +41,7 @@ A column that the type of \code{x} declares has the unit, the description, and t
 }
 \section{Base types}{
 
-A column's base type is its R8 type without \code{na = TRUE} and without its
+A column's base type is its R8 type without \code{allow_missing = TRUE} and without its
 constraints, such as bounds, levels, and a zone, named by its constructor
 without \code{type_} and \verb{_open}: \code{"logical"}, \code{"integer"}, \code{"double"},
 \code{"character"}, \code{"factor"}, \code{"date"}, \code{"posixct"}, or \code{"civil_datetime"}.

@@ -228,7 +228,7 @@ fn a_computed_column_takes_the_storage_of_the_type_that_the_call_states() {
             (made, _) => panic!("{cell}: {made:?}"),
         }
     }
-    let optional = crate::ir::build::with_na(integer.clone(), true);
+    let optional = crate::ir::build::with_missing(integer.clone(), true);
     let missing = column(dbl(f64::from_bits(NA_DOUBLE_BITS)), &optional).unwrap();
     assert_cells(&missing, &integers(i32::MIN).unwrap(), &[0]);
     let (ordered, missing) = (false, true);

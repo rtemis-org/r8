@@ -294,7 +294,7 @@ test_that("nan_value: NaN in a date, a date-time, or a civil date-time", {
   expect_match(conditionMessage(e), "x[is.nan(x)] <- NA", fixed = TRUE)
 })
 
-test_that("missing_value: a missing cell of a factor type without `na = TRUE`", {
+test_that("missing_value: a missing cell of a factor type without `allow_missing = TRUE`", {
   ok <- factor("ED", levels = c("ED", "ICU"))
   given <- factor(NA, levels = c("ED", "ICU"))
   types <- list(
@@ -329,7 +329,12 @@ test_that("stored_as_factor: a text that names a level, on every path", {
   )
   # A missing text of an optional column is a missing cell of the factor.
   expect_paths(
-    column_paths("ep23o", type_factor(lv, na = TRUE), NA_character_, ok),
+    column_paths(
+      "ep23o",
+      type_factor(lv, allow_missing = TRUE),
+      NA_character_,
+      ok
+    ),
     columns_expect("stored_as_factor", "silent"),
     factor(NA_character_, levels = lv)
   )
@@ -566,7 +571,7 @@ test_that("zone_mismatch and zone_converted: date-times in another zone, a state
     )) {
       type <- type_posixct(
         zone = if (nzchar(case[2L])) case[2L],
-        na = TRUE
+        allow_missing = TRUE
       )
       ns <- paste0("ep16z", length(cells), nchar(case[1L]), nchar(case[2L]))
       given <- at(case[1L], cells)

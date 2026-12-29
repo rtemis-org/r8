@@ -271,7 +271,7 @@ fn typed(stage: FieldType) -> TableType {
 fn typed_as(stage: FieldType, sensitive: bool) -> TableType {
     let mut field = FieldDef::new(
         Name::new("stage").unwrap(),
-        rtemis_r8::ir::build::with_na(stage, true),
+        rtemis_r8::ir::build::with_missing(stage, true),
     );
     field.sensitive = sensitive;
     let def = TypeDef::from(TableDef {
@@ -325,7 +325,7 @@ fn the_call_decides_over_the_file() {
         .recode_in("stage", [("mid", Scalar::Text("low".into()))]);
     let (x, _) = read_as(&path, None, &merged);
     assert_eq!(kind(&x, "stage"), "low < high < none");
-    let missing = options().na_strings_in("arm", ["a"]);
+    let missing = options().missing_strings_in("arm", ["a"]);
     let (x, _) = read_as(&path, None, &missing);
     assert_eq!(kind(&x, "arm"), "b, a, z");
 

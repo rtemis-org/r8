@@ -132,7 +132,7 @@ r8check <- function(
 #' @examples
 #' op <- options(r8.namespace = "demo")
 #' Fit <- new_struct("FitSettings", fields = list(
-#'   mtry = field(type_integer(min = 1L, na = TRUE), context = TRUE)
+#'   mtry = field(type_integer(min = 1L, allow_missing = TRUE), context = TRUE)
 #' ))
 #' r8validate(Fit())
 #' try(r8validate(Fit(), complete = TRUE))

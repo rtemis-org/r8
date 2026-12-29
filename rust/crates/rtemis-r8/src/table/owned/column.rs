@@ -278,7 +278,7 @@ impl OwnedColumn {
             },
             _ => return None,
         };
-        Some(crate::ir::build::with_na(ty, true))
+        Some(crate::ir::build::with_missing(ty, true))
     }
 
     /// The number of cells.

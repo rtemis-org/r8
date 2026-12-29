@@ -3162,9 +3162,9 @@ impl<'l> Validator<'l, '_> {
 
     /// A factor of the type `ty`. With declared levels, a cell's path is its index; with
     /// levels from the data, its index under `codes`. `cells_optional` admits
-    /// a missing code, as a factor type of `na = TRUE` does. `column` marks the
+    /// a missing code, as a factor type of `allow_missing = TRUE` does. `column` marks the
     /// cells of a table column; a missing code of a factor value carries the
-    /// suggestion of `na = TRUE`.
+    /// suggestion of `allow_missing = TRUE`.
     fn factor<'a, A: Access<'a>>(
         &mut self,
         ty: &FieldType,

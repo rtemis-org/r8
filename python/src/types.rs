@@ -407,7 +407,8 @@ pub fn field_type(
     arguments: &Bound<'_, PyDict>,
 ) -> PyResult<FieldType> {
     let x = arguments_of(py, function, arguments)?;
-    let ty = built(function, arguments, &x).map(|t| build::with_na(t, x.flag("allow_missing")));
+    let ty =
+        built(function, arguments, &x).map(|t| build::with_missing(t, x.flag("allow_missing")));
     let ty = ty.map_err(|e| {
         let d = build_refusal(&e, function, &Given(arguments), &PythonSyntax);
         let text = d.render(&PythonSyntax);

@@ -17,7 +17,7 @@ fn read(t: &str, kinds: &[Kind]) -> ColumnsRead {
 
 /// A read in which a quoted `""` or `"NA"` is a text of a column of text.
 fn read_quoted(t: &str, kinds: &[Kind]) -> ColumnsRead {
-    read_options(t, kinds, &limit(5).na_quoted(false))
+    read_options(t, kinds, &limit(5).missing_if_quoted(false))
 }
 
 fn read_options(t: &str, kinds: &[Kind], options: &ReadOptions) -> ColumnsRead {
@@ -402,7 +402,7 @@ fn a_missing_cell_and_a_text_are_apart() {
     // A missing code makes a quoted cell missing, as it does an unquoted one.
     let r = read(t, &[Kind::Infer, Kind::Infer]);
     assert_eq!(texts(&r.columns[0]), [None, None, None, None, Some("a")]);
-    // Where it does not, a quoted `""` and `"NA"` are texts of a column of text.
+    // Where it does not, a quoted cell is a text of a column of text.
     let r = read_quoted(t, &[Kind::Infer, Kind::Infer]);
     assert_eq!(
         texts(&r.columns[0]),
@@ -432,7 +432,9 @@ fn a_missing_cell_and_a_text_are_apart() {
     let spec = ColumnSpec::new(Kind::Infer)
         .missing(vec![String::new(), "NA".to_string()])
         .missing_here(vec![String::new(), "NA".to_string()]);
-    let r = csv.read(&[spec], &limit(5).na_quoted(false)).unwrap();
+    let r = csv
+        .read(&[spec], &limit(5).missing_if_quoted(false))
+        .unwrap();
     assert_eq!(r.columns[0], logical(vec![MISSING_INTEGER; 2]));
 }
 
@@ -580,7 +582,9 @@ fn a_table_that_is_written_reads_back() {
         assert_eq!(csv.header(), names, "seed {seed}: {t:?}");
         let specs =
             vec![ColumnSpec::new(Kind::Text).missing(vec![String::new(), "NA".to_string()]); n];
-        let r = csv.read(&specs, &limit(0).na_quoted(false)).unwrap();
+        let r = csv
+            .read(&specs, &limit(0).missing_if_quoted(false))
+            .unwrap();
         for (c, written) in r.columns.iter().zip(&columns) {
             let expected: Vec<Option<&str>> = written.0.iter().map(Option::as_deref).collect();
             assert_eq!(texts(c), expected, "seed {seed}: {t:?}");

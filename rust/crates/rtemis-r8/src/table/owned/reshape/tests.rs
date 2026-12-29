@@ -133,7 +133,7 @@ fn an_aggregate_of_a_pivot_keeps_its_stated_type() {
     };
     let want = "`/most/1` must be a value; found a missing value.";
     assert_eq!((found.len(), &*found[0].message), (1, want));
-    let (wide, _) = made(&with_na(integer, true)).unwrap();
+    let (wide, _) = made(&with_missing(integer, true)).unwrap();
     assert_eq!(wide.columns()[2], integers(&[i32::MIN; 2]));
 }
 
@@ -179,7 +179,7 @@ fn a_refused_aggregate_of_a_sensitive_column_is_withheld() {
         let entry = Aggregate {
             name: "most",
             expr: &most,
-            ty: Some(&with_na(ty, true)),
+            ty: Some(&with_missing(ty, true)),
         };
         match x
             .pivot(&call(Some(&[entry])), None, &Settings::default())

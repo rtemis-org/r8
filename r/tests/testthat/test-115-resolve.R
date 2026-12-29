@@ -12,17 +12,17 @@ dose_type <- function() {
       "DoseR",
       fields = list(
         mg = field(
-          type_double(min = 0, na = TRUE),
+          type_double(min = 0, allow_missing = TRUE),
           context = TRUE,
           unit = "mg"
         ),
         g = field(
-          type_double(na = TRUE),
+          type_double(allow_missing = TRUE),
           compute = calc(mg / 1000),
           unit = "g"
         ),
         kg = field(
-          type_double(na = TRUE),
+          type_double(allow_missing = TRUE),
           compute = calc(g / 1000),
           unit = "kg"
         ),

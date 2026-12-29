@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 use super::Own;
 use crate::diagnostic::{Kind, Object};
 use crate::ir::build::{
-    DoubleSpec, character, double, host_class, integer, logical, named_type, option, vec, with_na,
+    DoubleSpec, character, double, host_class, integer, logical, named_type, option, vec,
+    with_missing,
 };
 use crate::ir::{ClassSystem, ColumnDef, FieldDef, FieldType, Literal, StructDef, TableDef};
 use crate::metadata::ColumnKind;
@@ -64,7 +65,7 @@ fn number(min: f64, max: Option<f64>, integers: bool) -> FieldType {
 
 /// `ty` with its missing value.
 fn na(ty: FieldType) -> FieldType {
-    with_na(ty, true)
+    with_missing(ty, true)
 }
 
 /// A value of `ty`, or none.
@@ -300,7 +301,7 @@ fn file_report(own: &mut Own) {
             field("columns", of("ColumnProfiles")),
             field("replaced", of("Replaced")),
             field("unread", of("Unread")),
-            field("na_strings_in", host_list()),
+            field("missing_strings_in", host_list()),
         ],
     ));
 }
@@ -316,7 +317,7 @@ fn columns(own: &mut Own) {
             described(
                 "base_type",
                 one_of(ColumnKind::BASE_TYPES),
-                "The column's base type: its type without its constraints and without `na = TRUE`.",
+                "The column's base type: its type without its constraints and without `allow_missing = TRUE`.",
             ),
             described("type", text(), "The text of the column's type."),
             described("unit", na(text()), "The column's unit."),

@@ -68,9 +68,9 @@ pub fn descriptor_place(
 /// descriptor refuses, in the order in which it names the first one.
 pub const CELL_ARGUMENTS: [&str; 14] = [
     "infer_types",
-    "na_strings",
-    "na_strings_in",
-    "na_quoted",
+    "missing_strings",
+    "missing_strings_in",
+    "missing_if_quoted",
     "recode_in",
     "limits",
     "limits_in",
@@ -109,9 +109,9 @@ pub struct DescribedCells {
     /// The texts of a missing cell.
     pub missing: [&'static str; 2],
     /// Whether a quoted cell of such a text is missing
-    /// ([`crate::ReadOptions::na_quoted`]): a CSV or TSV file quotes a text
+    /// ([`crate::ReadOptions::missing_if_quoted`]): a CSV or TSV file quotes a text
     /// that reads as a missing cell, and a Parquet file has nulls and no quotes.
-    pub na_quoted: bool,
+    pub missing_if_quoted: bool,
     /// The cells that do not read that the read lists for each column
     /// ([`crate::ReadOptions::limit`]): one tells that the column differs from
     /// the descriptor.
@@ -123,7 +123,7 @@ impl DescribedCells {
     pub fn of(format: Format) -> DescribedCells {
         DescribedCells {
             missing: ["", "NA"],
-            na_quoted: format == Format::Parquet,
+            missing_if_quoted: format == Format::Parquet,
             limit: 1,
         }
     }

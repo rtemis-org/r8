@@ -12,9 +12,9 @@ r8read_table(
   columns = NULL,
   filter = NULL,
   infer_types = "strict",
-  na_strings = c("", "NA"),
-  na_strings_in = NULL,
-  na_quoted = TRUE,
+  missing_strings = c("", "NA"),
+  missing_strings_in = NULL,
+  missing_if_quoted = TRUE,
   recode_in = NULL,
   limits = NULL,
   limits_in = NULL,
@@ -37,9 +37,9 @@ r8check_file(
   limit = 1000L,
   columns = NULL,
   infer_types = "strict",
-  na_strings = c("", "NA"),
-  na_strings_in = NULL,
-  na_quoted = TRUE,
+  missing_strings = c("", "NA"),
+  missing_strings_in = NULL,
+  missing_if_quoted = TRUE,
   recode_in = NULL,
   limits = NULL,
   limits_in = NULL,
@@ -75,12 +75,12 @@ A call of \code{\link[=rule]{rule()}} written here is R8's, also where another p
 \item{infer_types}{Character \{"strict", "smart", "none"\}: How the columns without
 a declared type are read.}
 
-\item{na_strings}{Character: The texts of missing cells.}
+\item{missing_strings}{Character: The texts of missing cells.}
 
-\item{na_strings_in}{Optional named list: Further texts of missing cells, by column:
+\item{missing_strings_in}{Optional named list: Further texts of missing cells, by column:
 \code{list(age = "-99")}.}
 
-\item{na_quoted}{Logical: Whether a missing code makes a quoted cell of a CSV or TSV
+\item{missing_if_quoted}{Logical: Whether a missing code makes a quoted cell of a CSV or TSV
 file missing, as it does an unquoted one.}
 
 \item{recode_in}{Optional named list: The values that texts read as, by column:
@@ -191,7 +191,7 @@ lowest and highest values show that no row meets the rule are not read.
 A column is read as it is declared. A cell whose text is not of its type is
 collected with the other cells of the same text: 40 cells of \verb{<0.1} in a column of
 numbers are one decision. \code{recode_in} gives what such a text reads as, and
-\code{na_strings_in} the texts that are missing. Both are lists by column, which a script
+\code{missing_strings_in} the texts that are missing. Both are lists by column, which a script
 keeps beside the type and uses for the next file, where a new text is an error again.
 The value of a recoded text is of the column's type; a text that reads as it is
 cannot be recoded. A declared double reads a whole number where a double holds it
@@ -283,7 +283,7 @@ missing, or as limits, are one row of \code{replaced} for each reason; the type 
 factor states the number of its levels; and the error suggests no \code{recode_in},
 which would write the texts. The texts that the call gives, such as those of
 \code{recode_in}, are stated. What the next call takes as its argument is kept in full:
-\code{types} and \code{na_strings_in} of \code{\link[=r8infer]{r8infer()}}, which the report does not print.
+\code{types} and \code{missing_strings_in} of \code{\link[=r8infer]{r8infer()}}, which the report does not print.
 }
 
 \section{Categorical columns}{
@@ -335,7 +335,7 @@ that has the new name.
 With a type, a stored value is read where it is of the declared type exactly: a
 whole double as an integer, an integer within 2^53 as a double, a date-time at
 midnight in UTC as a date, and any value as text. Another value does not read, and is
-reported by its text as a CSV holds it, which \code{recode_in} and \code{na_strings} name:
+reported by its text as a CSV holds it, which \code{recode_in} and \code{missing_strings} name:
 \code{recode_in = list(n = c("2.5" = 2L))}. A string is a quoted text of a CSV.
 }
 
@@ -358,12 +358,12 @@ the same on every platform.
 
 \section{Missing cells}{
 
-A cell is missing where its text is exactly one of \code{na_strings} or of the column's
-\code{na_strings_in}, and a quoted cell as an unquoted one, as \code{read.csv()} and readr
+A cell is missing where its text is exactly one of \code{missing_strings} or of the column's
+\code{missing_strings_in}, and a quoted cell as an unquoted one, as \code{read.csv()} and readr
 read it: a quoted \code{""} is missing under the default codes. A report counts the texts of
 missing cells other than the empty one, such as \code{NA}, among the replaced texts.
-\code{na_strings = ""} keeps the text \code{"NA"}. With \code{na_quoted = FALSE}, a quoted
-\code{""} or \code{"NA"} is a text in a column of text, unless \code{na_strings_in} names it, as
+\code{missing_strings = ""} keeps the text \code{"NA"}. With \code{missing_if_quoted = FALSE}, a quoted
+\code{""} or \code{"NA"} is a text in a column of text, unless \code{missing_strings_in} names it, as
 \code{data.table::fread()} reads it: the files of \code{write.csv()}, of PostgreSQL, and of
 \code{\link[=r8write_table]{r8write_table()}} quote a text and leave a missing cell unquoted. A string \code{""} or
 \code{"NA"} of a Parquet file is a text, and the file's nulls are its missing cells.
@@ -422,7 +422,7 @@ what differs, and \code{\link[=r8update]{r8update()}} converts the value. A dama
 any format.
 
 A read by a descriptor takes the descriptor's reading of the cells: an option of a
-read of the cells (\code{infer_types}, \code{na_strings}, \code{na_strings_in}, \code{na_quoted},
+read of the cells (\code{infer_types}, \code{missing_strings}, \code{missing_strings_in}, \code{missing_if_quoted},
 \code{recode_in}, \code{limits}, \code{limits_in}, \code{categorical_text_max_levels},
 \code{categorical_integer_max_levels}, \code{keep_text_in}, \code{header}, \code{delimiter}, \code{encoding},
 and \code{time_zone}) is an error, also with its default value, unless that is \code{NULL}, which

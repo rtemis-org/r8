@@ -106,11 +106,11 @@ fn a_column_takes_no_fill_policy_and_a_required_field_its_type_and_description()
 /// type.
 #[test]
 fn a_factor_column_with_missing_cells_is_the_factor_type() {
-    use rtemis_r8::ir::build::{factor, factor_open, with_na};
+    use rtemis_r8::ir::build::{factor, factor_open, with_missing};
     use rtemis_r8::ir::{check_column_type, is_column_type};
     let stated = factor(vec!["a".to_string(), "b".to_string()], true, false).expect("a factor");
     for plain in [stated, factor_open(false, false)] {
-        let missing = with_na(plain.clone(), true);
+        let missing = with_missing(plain.clone(), true);
         assert!(missing.admits_missing() && !plain.admits_missing());
         assert_eq!(*missing.split_missing().0, plain);
         for ty in [&plain, &missing] {
@@ -126,10 +126,10 @@ fn a_factor_column_with_missing_cells_is_the_factor_type() {
         assert!(!is_column_type(&absent) && !absent.admits_missing());
         assert_eq!(check_column_type(&absent)[0].code, "column_type");
     }
-    let number = with_na(FieldType::Logical, true);
+    let number = with_missing(FieldType::Logical, true);
     assert!(matches!(&number, FieldType::Option { inner } if **inner == FieldType::Logical));
     assert!(number.admits_missing() && is_column_type(&number));
-    assert_eq!(with_na(number.clone(), true), number);
+    assert_eq!(with_missing(number.clone(), true), number);
 }
 
 #[test]

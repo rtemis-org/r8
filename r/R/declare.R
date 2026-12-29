@@ -24,7 +24,7 @@
 #' field type is the short form of `field(type)`.
 #'
 #' A constructor call gives each field that has no `default`, `compute`, or
-#' `context`, one of a type with `na = TRUE` included, so that a missing
+#' `context`, one of a type with `allow_missing = TRUE` included, so that a missing
 #' measurement is stated as `NA` and one left out is refused (`missing_field`).
 #' `default = NA` makes such a field one that a call may leave out. A field of
 #' [optional()] that a call leaves out is `NULL`.
@@ -34,7 +34,7 @@
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
 #' @param default Optional: The default value, used when the field is absent: a
-#'   value of the type, or `NA` where the type has `na = TRUE`. `NULL` is
+#'   value of the type, or `NA` where the type has `allow_missing = TRUE`. `NULL` is
 #'   refused for a type that does not admit it (`default_null`). A field of
 #'   [optional()] takes no default but `NULL` (`option_default`): a call that
 #'   leaves it out gives `NULL`.
@@ -66,9 +66,9 @@
 #'
 #' @examples
 #' field(type_double(exclusive_min = 0), default = 1, description = "Cost.")
-#' field(type_double(na = TRUE), default = NA)
-#' field(type_double(na = TRUE), compute = calc(dose_mg / 1000))
-#' field(type_integer(min = 1L, na = TRUE), context = TRUE)
+#' field(type_double(allow_missing = TRUE), default = NA)
+#' field(type_double(allow_missing = TRUE), compute = calc(dose_mg / 1000))
+#' field(type_integer(min = 1L, allow_missing = TRUE), context = TRUE)
 #'
 #' @export
 field <- function(
@@ -150,11 +150,11 @@ calc_call <- function(e, env, arg) {
 #' The facts of one column of [type_table()]: those of a field, and whether the
 #' column's values are distinct and whether every table holds it. A column that
 #' may be absent differs from a present column with missing cells, whose type
-#' has `na = TRUE`. A bare field type or a [field()] is the short form of a
+#' has `allow_missing = TRUE`. A bare field type or a [field()] is the short form of a
 #' column that is required and not unique.
 #'
 #' @param type An `r8_field_type`: The column's type, an atomic type or a
-#'   factor type, with `na = TRUE` where its cells may be missing.
+#'   factor type, with `allow_missing = TRUE` where its cells may be missing.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
@@ -184,7 +184,7 @@ calc_call <- function(e, env, arg) {
 #' @examples
 #' type_table(columns = list(
 #'   id = column(type_character(), unique = TRUE),
-#'   note = column(type_character(na = TRUE), required = FALSE)
+#'   note = column(type_character(allow_missing = TRUE), required = FALSE)
 #' ))
 #'
 #' @export
@@ -571,7 +571,7 @@ check_copied_parts <- function(
 #'   (`type_stale_declaration`) until it is declared again.
 #' @param defaults Named list: The child's defaults of inherited fields, by
 #'   field name: a value of the field's type, or `NA` where the type has
-#'   `na = TRUE`. `NULL` removes the default of a field of [optional()], and is
+#'   `allow_missing = TRUE`. `NULL` removes the default of a field of [optional()], and is
 #'   refused for a field that is required without a default
 #'   (`default_removed`).
 #' @param storage Character \{"r", "rust"\}: Where values hold their fields.

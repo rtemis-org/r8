@@ -26,9 +26,9 @@ test_that("a file without a type has the types that all its cells have", {
       none = c(NA, NA, NA)
     )
   )
-  # With `na_quoted = FALSE`, a quoted "" is an empty text.
+  # With `missing_if_quoted = FALSE`, a quoted "" is an empty text.
   expect_identical(
-    r8read_table(f, na_quoted = FALSE, verbosity = 0L)$note,
+    r8read_table(f, missing_if_quoted = FALSE, verbosity = 0L)$note,
     c("a, b", NA, "")
   )
   x <- r8read_table(f, infer_types = "none", verbosity = 0L)
@@ -382,7 +382,7 @@ test_that("texts that do not read are listed once, with the call that converts t
       f,
       type = Type,
       recode_in = codes,
-      na_strings_in = list(lab = "hemol")
+      missing_strings_in = list(lab = "hemol")
     ),
     class = "r8_error_value_problems"
   )
@@ -390,7 +390,7 @@ test_that("texts that do not read are listed once, with the call that converts t
     file_of(labs_lines[-c(4, 5)]),
     type = Type,
     recode_in = codes,
-    na_strings_in = list(lab = "hemol"),
+    missing_strings_in = list(lab = "hemol"),
     verbosity = 0L
   )
   expect_identical(x$lab, c(1.5, 0.1))
@@ -422,12 +422,15 @@ test_that("a value that a text reads as is one that the column admits", {
     "a value of another type for \"<0.1\""
   )
   argument(list(lab = c("1.5" = 2)), "which reads as it is")
-  argument(list(lab = c("<0.1" = NA)), "na_strings_in = list(lab = \"<0.1\")")
+  argument(
+    list(lab = c("<0.1" = NA)),
+    "missing_strings_in = list(lab = \"<0.1\")"
+  )
   argument(list(lab = c("NA" = 1)), "makes missing")
   argument(
     list(lab = c("hemol" = 1)),
     "makes missing",
-    na_strings_in = list(lab = "hemol")
+    missing_strings_in = list(lab = "hemol")
   )
   argument(list(lab = c("x" = 1, "x" = 2)), "two values")
   argument(list(lab = 1), "must be a named vector, not a number")
@@ -459,45 +462,45 @@ test_that("missing cells are the texts that are given", {
   f <- file_of("a,s", "-99,x", "1,-99", ",", "NA,NA", "unk,\"NA\"", "2,\"\"")
   x <- r8read_table(
     f,
-    na_strings = c("", "NA", "unk"),
-    na_strings_in = list(a = "-99"),
+    missing_strings = c("", "NA", "unk"),
+    missing_strings_in = list(a = "-99"),
     verbosity = 0L
   )
   expect_identical(x$a, c(NA, 1L, NA, NA, NA, 2L))
   # A missing code makes a quoted cell missing, as read.csv() and readr read it.
   expect_identical(x$s, c("x", "-99", NA, NA, NA, NA))
-  x <- r8read_table(f, na_strings = "", verbosity = 0L)
+  x <- r8read_table(f, missing_strings = "", verbosity = 0L)
   expect_identical(x$s, c("x", "-99", NA, "NA", "NA", NA))
-  # With `na_quoted = FALSE`, a quoted "" and "NA" are texts, unless `na_strings_in`
+  # With `missing_if_quoted = FALSE`, a quoted "" and "NA" are texts, unless `missing_strings_in`
   # names them.
   x <- r8read_table(
     f,
-    na_strings = c("", "NA", "unk"),
-    na_quoted = FALSE,
+    missing_strings = c("", "NA", "unk"),
+    missing_if_quoted = FALSE,
     verbosity = 0L
   )
   expect_identical(x$s, c("x", "-99", NA, NA, "NA", ""))
   x <- r8read_table(
     f,
-    na_strings_in = list(s = c("NA", "")),
-    na_quoted = FALSE,
+    missing_strings_in = list(s = c("NA", "")),
+    missing_if_quoted = FALSE,
     verbosity = 0L
   )
   expect_identical(x$s, c("x", "-99", NA, NA, NA, NA))
   expect_identical(
-    r8read_table(f, na_strings = character(), verbosity = 0L)$s[[4]],
+    r8read_table(f, missing_strings = character(), verbosity = 0L)$s[[4]],
     "NA"
   )
   # A column of missing cells and quoted texts alone holds the texts, with
-  # `na_quoted = FALSE`, and is missing otherwise.
+  # `missing_if_quoted = FALSE`, and is missing otherwise.
   g <- file_of("id,s", "1,", "2,\"\"", "3,NA", "4,\"NA\"")
   expect_identical(
-    r8read_table(g, na_quoted = FALSE, verbosity = 0L)$s,
+    r8read_table(g, missing_if_quoted = FALSE, verbosity = 0L)$s,
     c(NA, "", NA, "NA")
   )
   expect_identical(r8read_table(g, verbosity = 0L)$s, rep(NA, 4L))
   refuses_file(
-    r8read_table(g, na_quoted = NA),
+    r8read_table(g, missing_if_quoted = NA),
     "TRUE or FALSE",
     "r8_argument_error"
   )
@@ -505,25 +508,29 @@ test_that("missing cells are the texts that are given", {
     "M",
     columns = list(
       a = type_integer(),
-      s = type_character(na = TRUE)
+      s = type_character(allow_missing = TRUE)
     )
   )
   expect_error(
-    r8read_table(f, type = Type, na_strings_in = list(a = c("-99", "unk"))),
+    r8read_table(
+      f,
+      type = Type,
+      missing_strings_in = list(a = c("-99", "unk"))
+    ),
     class = "r8_error_value_problems"
   )
   refuses_file(
-    r8read_table(f, na_strings = NA),
-    "`na_strings`",
+    r8read_table(f, missing_strings = NA),
+    "`missing_strings`",
     "r8_argument_error"
   )
   refuses_file(
-    r8read_table(f, na_strings_in = list(z = "1")),
+    r8read_table(f, missing_strings_in = list(z = "1")),
     "`z` is not a column of the table.",
     "r8_error_unknown_column"
   )
   refuses_file(
-    r8read_table(f, na_strings_in = c(a = "1")),
+    r8read_table(f, missing_strings_in = c(a = "1")),
     "by the names of columns",
     "r8_argument_error"
   )
@@ -856,7 +863,7 @@ test_that("an inferred column of doubles reads NaN and the infinite values", {
     y = c("1", "-Inf", as.character(2:13))
   )
   rep <- r8infer(raw)
-  same_type(rep$types$x, type_double(na = TRUE))
+  same_type(rep$types$x, type_double(allow_missing = TRUE))
   same_type(rep$types$y, type_double())
   expect_identical(
     rep$columns$type[[1L]],
@@ -908,7 +915,7 @@ test_that("a factor keeps its ordered flag, and a factor of no levels is refused
     class = "r8_error_factor_no_levels"
   )
   open <- type_table(
-    columns = list(f = type_factor_open(na = TRUE))
+    columns = list(f = type_factor_open(allow_missing = TRUE))
   )
   expect_error(
     r8read_table(file_of("f,n", ",1", ",2"), type = open, verbosity = 0L),
@@ -922,7 +929,7 @@ test_that("a date-time keeps its zone, and the report states it", {
   rep <- r8infer(raw)
   same_type(
     rep$types$at,
-    type_posixct(zone = "Europe/Paris", na = TRUE)
+    type_posixct(zone = "Europe/Paris", allow_missing = TRUE)
   )
   expect_identical(r8set_types(raw, types = rep$types)$at, at)
   # An inferred column of instants of a file, and of texts in memory, is unset
@@ -1000,7 +1007,7 @@ test_that("a read and r8set_types() give each column the facts that its column s
     columns = list(
       n = type_integer(),
       w = column(
-        type_double(na = TRUE),
+        type_double(allow_missing = TRUE),
         unit = "kg",
         required = FALSE
       )

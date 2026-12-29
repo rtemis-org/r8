@@ -58,7 +58,7 @@ limits <- function(..., below = NULL, above = NULL) {
 #' take, with what each rests on.
 #'
 #' A text with a digit that does not fit is listed in `unread`, where
-#' [r8set_types()] stops until `recode_in`, `na_strings_in`, or `limits` names it.
+#' [r8set_types()] stops until `recode_in`, `missing_strings_in`, or `limits` names it.
 #'
 #' `r8infer()` stores no value: the type of a column of date-times states its zone,
 #' also where a value holds a fraction of a microsecond, such as that of
@@ -73,7 +73,7 @@ limits <- function(..., below = NULL, above = NULL) {
 #'   refused, naming the parameter to use.
 #' @param infer_types Character \{"smart", "strict"\}: How the columns of text are
 #'   read, as [r8read_table()] reads them.
-#' @param na_strings,na_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,time_zone
+#' @param missing_strings,missing_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,time_zone
 #'   As [r8read_table()] takes them.
 #' @param verbosity Integer \[0, Inf): 0 writes no message; 1 writes the message
 #'   of the memory of the read where it needs more than half the setting
@@ -83,14 +83,14 @@ limits <- function(..., below = NULL, above = NULL) {
 #'   list of the type of each column, the narrowest type that holds every cell: a
 #'   double without bounds, a factor of its levels
 #'   with its ordered flag, a date-time of its zone (section "Time zones" of
-#'   [r8read_table()]), with `na = TRUE` where
+#'   [r8read_table()]), with `allow_missing = TRUE` where
 #'   the column has a missing cell or `NaN`; `columns`, a table of each column's type, the
 #'   basis of the type, `type_basis` (`inferred`, `kept`, `few cells`, `text again`,
 #'   `identifiers`, or `few values`), its cells, its missing cells, the share of its
 #'   cells that fit, and its distinct values;
 #'   `replaced`, a table of the texts read as missing cells or as other values;
-#'   `unread`, a table of the texts that do not read; and `na_strings_in`, by column,
-#'   the texts that `"smart"` made missing. `types` and `na_strings_in`, which the
+#'   `unread`, a table of the texts that do not read; and `missing_strings_in`, by column,
+#'   the texts that `"smart"` made missing. `types` and `missing_strings_in`, which the
 #'   next call takes as its arguments, hold levels and texts of the data also where
 #'   the option `r8.show_values` withholds them from the report's print (section
 #'   "Values withheld" of [r8read_table()]).
@@ -110,8 +110,8 @@ r8infer <- function(
   x,
   ...,
   infer_types = "smart",
-  na_strings = c("", "NA"),
-  na_strings_in = NULL,
+  missing_strings = c("", "NA"),
+  missing_strings_in = NULL,
   recode_in = NULL,
   limits = NULL,
   limits_in = NULL,
@@ -130,8 +130,8 @@ r8infer <- function(
     columns,
     NULL,
     infer_types,
-    na_strings,
-    na_strings_in,
+    missing_strings,
+    missing_strings_in,
     recode_in,
     limits,
     limits_in,
@@ -157,7 +157,7 @@ r8infer <- function(
       cells = as.integer(unread[["cells"]]),
       first_row = vapply(unread[["rows"]], `[[`, 0L, 1L)
     ),
-    na_strings_in = read[["na_strings_in"]]
+    missing_strings_in = read[["missing_strings_in"]]
   )
 } # /r8infer
 
@@ -200,13 +200,13 @@ r8infer <- function(
 #'   refused, naming the parameter to use.
 #' @param types Optional named list: The types of columns, by name, as
 #'   `columns` of [new_table_type()] takes them, or `$types` of [r8infer()]:
-#'   `list(id = type_integer(), glucose = type_double(min = 0, na = TRUE))`.
+#'   `list(id = type_integer(), glucose = type_double(min = 0, allow_missing = TRUE))`.
 #'   `r words_help("types")`
 #' @param infer_types Character \{"none", "strict", "smart"\}: How the other columns
 #'   of text are read. `"none"` leaves them as they are, and refuses
 #'   `categorical_text_max_levels` and `categorical_integer_max_levels`, which
 #'   limit the levels of an inferred column (`categorical_without_inference`).
-#' @param na_strings,na_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,keep_text_in,time_zone
+#' @param missing_strings,missing_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,keep_text_in,time_zone
 #'   As [r8read_table()] takes them.
 #' @param verbosity Integer \[0, Inf): 0 writes no message; 1 writes, where
 #'   `infer_types` infers a column of text, the types of the columns and the texts
@@ -228,8 +228,8 @@ r8infer <- function(
 #' raw <- data.frame(id = c("1", "2", "3"), glucose = c("5.4", "pending", "6.1"))
 #' r8set_types(
 #'   raw,
-#'   types = list(id = type_integer(), glucose = type_double(na = TRUE)),
-#'   na_strings_in = list(glucose = "pending")
+#'   types = list(id = type_integer(), glucose = type_double(allow_missing = TRUE)),
+#'   missing_strings_in = list(glucose = "pending")
 #' )
 #'
 #' @export
@@ -238,8 +238,8 @@ r8set_types <- function(
   ...,
   types = NULL,
   infer_types = "none",
-  na_strings = c("", "NA"),
-  na_strings_in = NULL,
+  missing_strings = c("", "NA"),
+  missing_strings_in = NULL,
   recode_in = NULL,
   limits = NULL,
   limits_in = NULL,
@@ -266,9 +266,9 @@ r8set_types <- function(
     columns,
     declared,
     infer_types,
-    na_strings,
+    missing_strings,
     keep_text_in,
-    c(names(na_strings_in), names(recode_in), names(limits_in))
+    c(names(missing_strings_in), names(recode_in), names(limits_in))
   )
   if (is.list(read_here)) {
     r8_raise(read_here[["record"]])
@@ -282,8 +282,8 @@ r8set_types <- function(
     columns[read_here],
     declared,
     infer_types,
-    na_strings,
-    na_strings_in,
+    missing_strings,
+    missing_strings_in,
     recode_in,
     limits,
     limits_in,
@@ -572,7 +572,10 @@ whole_instants <- function(columns, types) {
     types = if (length(rounds) > 0L) {
       stats::setNames(
         rep(
-          list(type_posixct_open(round_to_microsecond = TRUE, na = TRUE)),
+          list(type_posixct_open(
+            round_to_microsecond = TRUE,
+            allow_missing = TRUE
+          )),
           length(rounds)
         ),
         rounds
@@ -610,7 +613,7 @@ rounds_to_microsecond <- function(type) {
 #' @param columns Named list of vectors.
 #' @param declared What `declared_columns()` gives, or `NULL`.
 #' @param infer_types Character: How the columns without a declared type are read.
-#' @param na_strings,na_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,time_zone
+#' @param missing_strings,missing_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,time_zone
 #'   As [r8read_table()] takes them.
 #' @param label Character: The name of the table in messages.
 #' @param profile Logical: Whether the read describes each column for a report.
@@ -630,8 +633,8 @@ read_columns <- function(
   columns,
   declared,
   infer_types,
-  na_strings,
-  na_strings_in,
+  missing_strings,
+  missing_strings_in,
   recode_in,
   limits,
   limits_in,
@@ -648,8 +651,8 @@ read_columns <- function(
   keep_text_in <- check_column_names(keep_text_in, "keep_text_in")
   cell <- cell_arguments(
     infer_types,
-    na_strings,
-    na_strings_in,
+    missing_strings,
+    missing_strings_in,
     recode_in,
     limits,
     limits_in,
@@ -661,8 +664,8 @@ read_columns <- function(
     columns,
     declared,
     cell[["infer_types"]],
-    cell[["na_strings"]],
-    cell[["na_strings_in"]],
+    cell[["missing_strings"]],
+    cell[["missing_strings_in"]],
     cell[["recode_in"]],
     cell[["limits"]],
     cell[["limits_in"]],

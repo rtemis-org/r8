@@ -3,7 +3,7 @@
 
 use super::Suggestion;
 use super::call::{CallExpr, call, field_type, logical, reference, variable};
-use crate::ir::build::with_na;
+use crate::ir::build::with_missing;
 use crate::ir::notation::column_notation;
 use crate::ir::{FieldType, RuleDef};
 use crate::message::group_digits;
@@ -162,7 +162,12 @@ impl ColumnDiffers {
                     round_to_microsecond: false,
                 };
                 return Some(Suggestion::call(
-                    retyped(&columns, &with_na(zoned, true), Some("convert_zones"), s)?,
+                    retyped(
+                        &columns,
+                        &with_missing(zoned, true),
+                        Some("convert_zones"),
+                        s,
+                    )?,
                     "gives each value's date-times the first value's zone, at the same instants",
                 ));
             }

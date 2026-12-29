@@ -194,7 +194,7 @@ fn declared(text: &str, session: &Session) -> Result<Declared, (String, String)>
 fn a_workflow_enters_the_declarations_in_place_of_its_earlier_one() {
     let mut session = Session::new();
     let text = "workflow align(reads: File(format = \"fastq\"), n: integer = 4, \
-                cutoff: double = 1, note: string(missing = true) = missing, \
+                cutoff: double = 1, note: string(allow_missing = true) = missing, \
                 sites: Array<string> = [\"a\", \"b\"], dose: optional(Array<double>) = missing) \
                 -> File {\n  program(\"minimap2\", [\"-t\", n, reads], stdout = output_file(\"a.sam\"))\n}";
     for text in [text.to_string(), text.replace("= 4", "= 8")] {
@@ -372,7 +372,7 @@ fn an_option_of_one_value_is_refused_with_its_type() {
     let error = failure.expect_err("refused").error;
     assert_eq!(error.code, "option_atomic");
     let says = format!("{:?}", error.suggestions);
-    assert!(says.contains("string(missing = true)"), "{says}");
+    assert!(says.contains("string(allow_missing = true)"), "{says}");
 }
 
 /// `format_shell()` gives a file of the session by its whole path, also where it begins the

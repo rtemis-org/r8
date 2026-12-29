@@ -607,8 +607,8 @@ test_that("row_order = \"column_major\" gives the rows of each stacked column to
   open <- r8to_raven(
     x[c("id", "f1", "f2")],
     types = list(
-      f1 = type_factor_open(na = TRUE),
-      f2 = type_factor_open(na = TRUE)
+      f1 = type_factor_open(allow_missing = TRUE),
+      f2 = type_factor_open(allow_missing = TRUE)
     ),
     verbosity = 0L
   )
@@ -665,7 +665,7 @@ test_that("open factors take their levels combined, in the order of the columns"
     ),
     types = list(
       f = type_factor_open(),
-      g = type_factor_open(na = TRUE)
+      g = type_factor_open(allow_missing = TRUE)
     ),
     verbosity = 0L
   )
@@ -681,17 +681,17 @@ test_that("the value column takes the facts that its stacked columns share", {
     columns = list(
       patient_id = column(type_integer(min = 1L), unique = TRUE),
       sbp_v1 = column(
-        type_double(min = 0, max = 300, na = TRUE),
+        type_double(min = 0, max = 300, allow_missing = TRUE),
         unit = "mmHg",
         description = "Systolic blood pressure."
       ),
       sbp_v2 = column(
-        type_double(min = 0, max = 300, na = TRUE),
+        type_double(min = 0, max = 300, allow_missing = TRUE),
         unit = "mmHg",
         description = "Systolic blood pressure."
       ),
       sbp_v3 = column(
-        type_double(min = 50, max = 250, na = TRUE),
+        type_double(min = 50, max = 250, allow_missing = TRUE),
         unit = "mmHg",
         description = "Systolic blood pressure at the third visit."
       )
@@ -1096,9 +1096,9 @@ scenario(
       "ScenarioRuleVisits",
       columns = list(
         patient_id = type_integer(),
-        sbp_v1 = type_double(na = TRUE),
-        sbp_v2 = type_double(na = TRUE),
-        dbp_v1 = type_double(na = TRUE)
+        sbp_v1 = type_double(allow_missing = TRUE),
+        sbp_v2 = type_double(allow_missing = TRUE),
+        dbp_v1 = type_double(allow_missing = TRUE)
       ),
       rules = list(rule(patient_id >= 1L), rule(sbp_v1 >= dbp_v1))
     )

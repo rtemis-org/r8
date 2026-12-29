@@ -158,7 +158,7 @@ test_that("`filter` over a sensitive column states none of its cells", {
   Marked <- type_table(
     columns = list(
       id = type_integer(),
-      crp = column(type_double(na = TRUE), sensitive = TRUE)
+      crp = column(type_double(allow_missing = TRUE), sensitive = TRUE)
     )
   )
   for (f in both(c("id,crp", "1,1.5", "2,", "3,731.25"))) {
@@ -229,7 +229,7 @@ test_that("`filter` reads some rows of a table that a descriptor describes", {
     columns = list(
       id = column(type_integer(), unique = TRUE),
       site = type_factor_open(),
-      seen = type_posixct_open(na = TRUE)
+      seen = type_posixct_open(allow_missing = TRUE)
     )
   )
   x <- Visits(

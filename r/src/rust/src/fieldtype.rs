@@ -318,26 +318,26 @@ fn bounds(
 
 /// `type_logical()`, `type_position()`, `type_date()`, and
 /// `type_civil_datetime()`, the constructors of an atomic type whose one
-/// argument is `na`; `kind` is the type's kind in the IR, `"logical"`,
+/// argument is `allow_missing`; `kind` is the type's kind in the IR, `"logical"`,
 /// `"position"`, `"date"`, or else `"civil_datetime"`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_ft_atomic(kind: &str, na: Robj) -> Robj {
+fn r8_ft_atomic(kind: &str, allow_missing: Robj) -> Robj {
     let (ty, function) = match kind {
         "logical" => (FieldType::Logical, "R8::type_logical"),
         "position" => (FieldType::Position, "R8::type_position"),
         "date" => (FieldType::Date, "R8::type_date"),
         _ => (FieldType::CivilDatetime, "R8::type_civil_datetime"),
     };
-    with_na(Ok(ty), &na).map_or_else(
+    with_missing(Ok(ty), &allow_missing).map_or_else(
         |e| {
             constructor_refusal(
                 function,
                 &[Arg {
-                    name: "na",
+                    name: "allow_missing",
                     key: "flag",
-                    value: &na,
+                    value: &allow_missing,
                 }],
                 e,
             )
@@ -346,18 +346,18 @@ fn r8_ft_atomic(kind: &str, na: Robj) -> Robj {
     )
 }
 
-/// The type `built` of a constructor with its argument `na`
-/// (`rtemis_r8::ir::build::with_na()`), or the refusal of either.
-fn with_na(built: Built<FieldType>, na: &Robj) -> Built<FieldType> {
+/// The type `built` of a constructor with its argument `allow_missing`
+/// (`rtemis_r8::ir::build::with_missing()`), or the refusal of either.
+fn with_missing(built: Built<FieldType>, allow_missing: &Robj) -> Built<FieldType> {
     let ty = built?;
-    Ok(build::with_na(ty, flag(unsafe { na.get() }, "na")?))
+    Ok(build::with_missing(ty, flag(unsafe { allow_missing.get() }, "allow_missing")?))
 }
 
 /// `type_integer()`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_ft_integer(min: Robj, max: Robj, values: Robj, whole_doubles: Robj, na: Robj) -> Robj {
+fn r8_ft_integer(min: Robj, max: Robj, values: Robj, whole_doubles: Robj, allow_missing: Robj) -> Robj {
     let built = (|| {
         let v = numbers(unsafe { values.get() }, "values")?;
         build::integer(
@@ -367,7 +367,7 @@ fn r8_ft_integer(min: Robj, max: Robj, values: Robj, whole_doubles: Robj, na: Ro
             flag(unsafe { whole_doubles.get() }, "whole_doubles")?,
         )
     })();
-    let built = with_na(built, &na);
+    let built = with_missing(built, &allow_missing);
     built.map_or_else(
         |e| {
             constructor_refusal(
@@ -394,9 +394,9 @@ fn r8_ft_integer(min: Robj, max: Robj, values: Robj, whole_doubles: Robj, na: Ro
                         value: &whole_doubles,
                     },
                     Arg {
-                        name: "na",
+                        name: "allow_missing",
                         key: "flag",
-                        value: &na,
+                        value: &allow_missing,
                     },
                 ],
                 e,
@@ -418,7 +418,7 @@ fn r8_ft_double(
     exclusive_max: Robj,
     values: Robj,
     integers: Robj,
-    na: Robj,
+    allow_missing: Robj,
 ) -> Robj {
     let built = (|| {
         let b = bounds(&min, &max, &exclusive_min, &exclusive_max)?;
@@ -429,7 +429,7 @@ fn r8_ft_double(
             ..b
         })
     })();
-    let built = with_na(built, &na);
+    let built = with_missing(built, &allow_missing);
     built.map_or_else(
         |e| {
             constructor_refusal(
@@ -466,9 +466,9 @@ fn r8_ft_double(
                         value: &integers,
                     },
                     Arg {
-                        name: "na",
+                        name: "allow_missing",
                         key: "flag",
-                        value: &na,
+                        value: &allow_missing,
                     },
                 ],
                 e,
@@ -482,13 +482,13 @@ fn r8_ft_double(
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_ft_character(pattern: Robj, values: Robj, na: Robj) -> Robj {
+fn r8_ft_character(pattern: Robj, values: Robj, allow_missing: Robj) -> Robj {
     let built = (|| {
         let p = string(unsafe { pattern.get() }, "pattern")?;
         let v = strings(unsafe { values.get() }, "values")?;
         build::character(p.as_deref(), v)
     })();
-    let built = with_na(built, &na);
+    let built = with_missing(built, &allow_missing);
     built.map_or_else(
         |e| {
             constructor_refusal(
@@ -505,9 +505,9 @@ fn r8_ft_character(pattern: Robj, values: Robj, na: Robj) -> Robj {
                         value: &values,
                     },
                     Arg {
-                        name: "na",
+                        name: "allow_missing",
                         key: "flag",
-                        value: &na,
+                        value: &allow_missing,
                     },
                 ],
                 e,
@@ -566,18 +566,18 @@ fn r8_ft_directory(must_contain: Robj) -> Robj {
 /// `type_factor()`: `levels` required, a factor's levels being part of its
 /// type; `NULL` is refused with `factor_levels_missing`, which names
 /// `type_factor_open()` and `type_character()`, and levels that are none or
-/// repeat one fail the argument's type (`levels`). With `na`, the codes may be
+/// repeat one fail the argument's type (`levels`). With `allow_missing`, the codes may be
 /// missing.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_ft_factor(levels: Robj, ordered: Robj, na: Robj) -> Robj {
+fn r8_ft_factor(levels: Robj, ordered: Robj, allow_missing: Robj) -> Robj {
     let built = (|| {
         let l = strings(unsafe { levels.get() }, "levels")?.ok_or(BuildError::LevelsMissing)?;
         build::factor(
             l,
             flag(unsafe { ordered.get() }, "ordered")?,
-            flag(unsafe { na.get() }, "na")?,
+            flag(unsafe { allow_missing.get() }, "allow_missing")?,
         )
     })();
     built.map_or_else(
@@ -596,9 +596,9 @@ fn r8_ft_factor(levels: Robj, ordered: Robj, na: Robj) -> Robj {
                         value: &ordered,
                     },
                     Arg {
-                        name: "na",
+                        name: "allow_missing",
                         key: "flag",
-                        value: &na,
+                        value: &allow_missing,
                     },
                 ],
                 e,
@@ -609,15 +609,15 @@ fn r8_ft_factor(levels: Robj, ordered: Robj, na: Robj) -> Robj {
 }
 
 /// `type_factor_open()`: a factor whose levels each value carries; with
-/// `na`, the codes may be missing.
+/// `allow_missing`, the codes may be missing.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_ft_factor_open(ordered: Robj, na: Robj) -> Robj {
+fn r8_ft_factor_open(ordered: Robj, allow_missing: Robj) -> Robj {
     let built = (|| {
         Ok::<_, BuildError>(build::factor_open(
             flag(unsafe { ordered.get() }, "ordered")?,
-            flag(unsafe { na.get() }, "na")?,
+            flag(unsafe { allow_missing.get() }, "allow_missing")?,
         ))
     })();
     built.map_or_else(
@@ -631,9 +631,9 @@ fn r8_ft_factor_open(ordered: Robj, na: Robj) -> Robj {
                         value: &ordered,
                     },
                     Arg {
-                        name: "na",
+                        name: "allow_missing",
                         key: "flag",
-                        value: &na,
+                        value: &allow_missing,
                     },
                 ],
                 e,
@@ -651,7 +651,7 @@ fn r8_ft_factor_open(ordered: Robj, na: Robj) -> Robj {
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_ft_posixct(zone: Robj, round_to_microsecond: Robj, na: Robj) -> Robj {
+fn r8_ft_posixct(zone: Robj, round_to_microsecond: Robj, allow_missing: Robj) -> Robj {
     let built = (|| {
         let z = string(unsafe { zone.get() }, "zone")?;
         let r = flag(
@@ -660,7 +660,7 @@ fn r8_ft_posixct(zone: Robj, round_to_microsecond: Robj, na: Robj) -> Robj {
         )?;
         build::posixct(z.as_deref(), r)
     })();
-    let built = with_na(built, &na);
+    let built = with_missing(built, &allow_missing);
     built.map_or_else(
         |e| {
             constructor_refusal(
@@ -677,9 +677,9 @@ fn r8_ft_posixct(zone: Robj, round_to_microsecond: Robj, na: Robj) -> Robj {
                         value: &round_to_microsecond,
                     },
                     Arg {
-                        name: "na",
+                        name: "allow_missing",
                         key: "flag",
-                        value: &na,
+                        value: &allow_missing,
                     },
                 ],
                 e,
@@ -695,13 +695,13 @@ fn r8_ft_posixct(zone: Robj, round_to_microsecond: Robj, na: Robj) -> Robj {
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_ft_posixct_open(round_to_microsecond: Robj, na: Robj) -> Robj {
+fn r8_ft_posixct_open(round_to_microsecond: Robj, allow_missing: Robj) -> Robj {
     let built = flag(
         unsafe { round_to_microsecond.get() },
         "round_to_microsecond",
     )
     .map(build::posixct_open);
-    with_na(built, &na).map_or_else(
+    with_missing(built, &allow_missing).map_or_else(
         |e| {
             constructor_refusal(
                 "R8::type_posixct_open",
@@ -712,9 +712,9 @@ fn r8_ft_posixct_open(round_to_microsecond: Robj, na: Robj) -> Robj {
                         value: &round_to_microsecond,
                     },
                     Arg {
-                        name: "na",
+                        name: "allow_missing",
                         key: "flag",
-                        value: &na,
+                        value: &allow_missing,
                     },
                 ],
                 e,
@@ -941,7 +941,7 @@ pub(crate) fn is_whole_option(x: SEXP) -> bool {
 }
 
 /// `optional()`, which refuses an atomic type with its own call and
-/// `na = TRUE` (`option_atomic`, `rtemis_r8::ir::build::check_option()`). Only a
+/// `allow_missing = TRUE` (`option_atomic`, `rtemis_r8::ir::build::check_option()`). Only a
 /// type of an atomic kind is read, since a container may hold a large type.
 /// @keywords internal
 /// @noRd

@@ -365,13 +365,16 @@ impl Item {
             if !is_evaluated(e.code) {
                 // A requirement is a sentence, and its hint a suggestion.
                 let must = match &e.problem {
-                    Some(Problem::Rule(f)) => f.requirement(s).map(|t| (t, f.hint_text(s))),
+                    Some(Problem::Rule(f)) => {
+                        let text = f.requirement(s).map(|t| f.capitalized(&t));
+                        text.map(|t| (ended(&t), f.hint_text(s)))
+                    }
                     _ => None,
                 };
                 item.note = match must {
                     Some((text, hint)) => {
                         item.fix = item.fix.or(hint);
-                        Some(sentence(&text))
+                        Some(text)
                     }
                     None => Some(note()).filter(|m| !m.is_empty()),
                 };
@@ -605,7 +608,15 @@ impl Item {
                 item.state(&text, e, s);
             }
             // A computed field's fault or error of evaluation.
-            Problem::Rule(_) | Problem::Evaluation(_) => {
+            Problem::Rule(f) => {
+                let text = problem.sentence(&[], None, None, None, s);
+                item.state(&text, e, s);
+                // The fault tells code at its start from words.
+                if item.note.is_some() {
+                    item.note = Some(ended(&f.capitalized(&text)));
+                }
+            }
+            Problem::Evaluation(_) => {
                 item.state(&problem.sentence(&[], None, None, None, s), e, s);
             }
             _ => {}
@@ -660,14 +671,19 @@ impl Item {
 }
 
 /// `text -> sentence`: `text` with a capital first letter and a final period.
-/// A text that begins with code or a digit keeps its first character.
+/// A text that begins with a backtick or a digit keeps its first character. The
+/// text of a fault goes through [`Fault::capitalized()`].
 pub(super) fn sentence(text: &str) -> String {
-    let mut rest = text.chars();
-    let Some(first) = rest.next() else {
-        return String::new();
-    };
+    match text.is_empty() {
+        true => String::new(),
+        false => ended(&crate::message::capitalized(text)),
+    }
+}
+
+/// `text` with a final period.
+pub(super) fn ended(text: &str) -> String {
     let end = if text.ends_with('.') { "" } else { "." };
-    format!("{}{}{end}", first.to_ascii_uppercase(), rest.as_str())
+    format!("{text}{end}")
 }
 
 /// `(error, syntax) -> suggestion`: the call that writes a document with the

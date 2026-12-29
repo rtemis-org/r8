@@ -38,7 +38,7 @@ pub fn types_inferred(label: &str, rows: u64, inference: &[String]) -> Option<Di
 ///
 /// ```text
 /// `sites.csv`: "NA" was read as a missing value in 3 cells of `country`. [texts_missing]
-///   Suggestion: na_strings = "" in the call keeps "NA" as a text, and `na_strings_in` names the columns where it is a missing value
+///   Suggestion: missing_strings = "" in the call keeps "NA" as a text, and `missing_strings_in` names the columns where it is a missing value
 /// ```
 pub fn texts_missing(
     label: &str,
@@ -64,7 +64,7 @@ pub fn texts_missing(
     let empty = s.call(&CallExpr::Expression(empty));
     Diagnostic {
         suggestions: vec![Suggestion::words(format!(
-            "na_strings = {empty} in the call keeps {} as a text, and `na_strings_in` names the columns where it is a missing value",
+            "missing_strings = {empty} in the call keeps {} as a text, and `missing_strings_in` names the columns where it is a missing value",
             quote(text)
         ))],
         ..Progress::TextsMissing.record(headline, None)
@@ -525,10 +525,10 @@ pub fn unread_error(
         }));
         lines.push(match (by.is_empty(), others) {
             (true, _) => {
-                "To read such texts as missing values, name them in `na_strings_in`.".to_string()
+                "To read such texts as missing values, name them in `missing_strings_in`.".to_string()
             }
             (false, others) => format!(
-                "To read these texts as missing values, add{} to the call:\n  na_strings_in = {}",
+                "To read these texts as missing values, add{} to the call:\n  missing_strings_in = {}",
                 if others { " them all" } else { "" },
                 syntax.call(&missing)
             ),
@@ -541,8 +541,7 @@ pub fn unread_error(
         }
         return lines.join("\n");
     }
-    let arguments =
-        "`recode_in` gives what each text reads as, and `na_strings_in` those that are missing";
+    let arguments = "`recode_in` gives what each text reads as, and `missing_strings_in` those that are missing";
     // The arguments by their texts, which a read of withheld texts leaves out.
     if by.is_empty() {
         lines.push(format!("{arguments}."));
@@ -862,7 +861,7 @@ pub fn refusal(header: &[String], specs: &[ColumnSpec], r: &Refusal) -> String {
         }
         (Refused::Twice(i), _) => format!("`recode_in` gives {} of `{h}` two values", text(i)),
         (Refused::Missing(i), _) => format!(
-            "`recode_in` gives a value for {} of `{h}`, which `na_strings` or `na_strings_in` \
+            "`recode_in` gives a value for {} of `{h}`, which `missing_strings` or `missing_strings_in` \
              makes missing",
             text(i)
         ),
@@ -1235,7 +1234,7 @@ mod tests {
             m,
             "`f.csv` does not read: 3 cells of 9 rows\n  \
              lab  texts  3 cells, first in row 2\n\
-             `recode_in` gives what each text reads as, and `na_strings_in` those that are missing."
+             `recode_in` gives what each text reads as, and `missing_strings_in` those that are missing."
         );
         let mixed = [row("crp", None), row("lab", Some("odd")), row("lab", None)];
         assert_eq!(

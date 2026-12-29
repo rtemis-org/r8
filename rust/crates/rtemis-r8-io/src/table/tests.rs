@@ -54,7 +54,7 @@ fn labs(sensitive: bool) -> TableType {
 /// `labs()`, whose `id` states `unique`.
 fn labs_of(sensitive: bool, unique: bool) -> TableType {
     let column = |name: &str, ty: FieldType, sensitive: bool| {
-        let ty = build::with_na(ty, true);
+        let ty = build::with_missing(ty, true);
         let mut field = FieldDef::new(Name::new(name).unwrap(), ty);
         field.sensitive = sensitive;
         let mut column = ColumnDef::new(field);
@@ -123,7 +123,7 @@ fn a_file_without_a_type_is_a_raven_of_the_types_of_its_cells() {
     assert_eq!(names(&read(&path, None, o).unwrap().0), ["a", "b"]);
     // The texts of a missing cell, the zone, and no inference.
     let path = dir.file("at.csv", "at,x\n2024-01-31 10:00:00,-\n");
-    let o = options().time_zone("Europe/Athens").na_strings(["-"]);
+    let o = options().time_zone("Europe/Athens").missing_strings(["-"]);
     let (x, _) = read(&path, None, o).unwrap();
     let OwnedColumn::DateTime(at) = &x.columns()[0] else {
         panic!("a column of date-times")
@@ -151,10 +151,10 @@ fn the_notes_state_the_texts_that_the_default_made_missing() {
         assert_eq!(said[0].suggestions.len(), 1);
     }
     for o in [
-        options().na_strings(["", "NA"]),
+        options().missing_strings(["", "NA"]),
         options()
-            .na_strings_in("id", ["NA"])
-            .na_strings_in("site", ["NA"]),
+            .missing_strings_in("id", ["NA"])
+            .missing_strings_in("site", ["NA"]),
     ] {
         assert!(read(&path, None, o).unwrap().1.is_empty());
     }
@@ -183,7 +183,7 @@ fn a_type_reads_and_checks_the_file() {
 }
 
 /// Every cell and every line is read, or the read is refused with those that are
-/// not; `recode_in` and `na_strings_in` complete it.
+/// not; `recode_in` and `missing_strings_in` complete it.
 #[test]
 fn a_file_with_an_unread_cell_or_line_is_refused() {
     let dir = Dir::new("unread");
@@ -198,14 +198,14 @@ fn a_file_with_an_unread_cell_or_line_is_refused() {
     );
     let o = options()
         .recode_in("crp", [("high", Scalar::Double(9.0))])
-        .na_strings_in("crp", ["<0.3"]);
+        .missing_strings_in("crp", ["<0.3"]);
     let (x, notes) = read(&path, Some(&ty), o).unwrap();
     let OwnedColumn::Double(crp) = &x.columns()[1] else {
         panic!("a column of doubles")
     };
     assert!(crate::is_missing_double(crp[0]) && crp[1] == 9.0);
     assert!(notes.is_empty());
-    let o = options().na_strings_in("crq", ["-"]);
+    let o = options().missing_strings_in("crq", ["-"]);
     let refused = read(&path, None, o).unwrap_err();
     assert_eq!(refused.code(), "unknown_column");
     let path = dir.file("lines.csv", "a,b\n1,2\n3\n");
@@ -327,8 +327,14 @@ fn a_quoted_code_is_a_text_where_the_call_says_so() {
         (0..3).map(|i| c.get(i).is_none()).collect::<Vec<_>>()
     };
     assert_eq!(missing(options()), [true, true, false]);
-    assert_eq!(missing(options().na_quoted(true)), [true, true, false]);
-    assert_eq!(missing(options().na_quoted(false)), [false, true, false]);
+    assert_eq!(
+        missing(options().missing_if_quoted(true)),
+        [true, true, false]
+    );
+    assert_eq!(
+        missing(options().missing_if_quoted(false)),
+        [false, true, false]
+    );
 }
 
 /// The original texts of a column stand in a column after it, or after those that a type
@@ -339,7 +345,7 @@ fn the_original_texts_of_a_column_stand_beside_it() {
     let dir = Dir::new("kept");
     let path = dir.file("x.csv", "id,crp,site\na,-99,a\nNA,0.5,b\nc,,a\n");
     let o = || {
-        let o = options().na_strings_in("crp", ["-99"]);
+        let o = options().missing_strings_in("crp", ["-99"]);
         o.keep_text_in(["crp", "id"])
     };
     for (ty, names) in [
@@ -466,8 +472,8 @@ fn a_file_that_its_descriptor_does_not_describe_is_refused() {
         options().delimiter(","),
         options().time_zone("UTC"),
         options().infer_types(InferTypes::Strict),
-        options().na_strings(["-"]),
-        options().na_quoted(true),
+        options().missing_strings(["-"]),
+        options().missing_if_quoted(true),
         options().keep_text_in(["crp"]),
     ] {
         assert_eq!(refused(None, o), "descriptor_option");
@@ -1298,7 +1304,7 @@ fn a_condition_leaves_the_types_of_the_whole_file() {
     let settings = Settings::default();
     let o = || {
         options()
-            .na_strings_in("w", ["2"])
+            .missing_strings_in("w", ["2"])
             .keep_text_in(["w"])
             .categoricals(Categoricals::new(5, 0))
     };

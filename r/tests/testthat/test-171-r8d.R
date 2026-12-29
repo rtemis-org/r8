@@ -68,8 +68,8 @@ test_that("a value of a table type reads back with its type, facts, and rules", 
       columns = list(
         id = column(type_integer(min = 1L), unique = TRUE),
         site = type_factor(c("north", "south")),
-        dose = column(type_double(min = 0, na = TRUE), unit = "mg"),
-        at = type_posixct(zone = "UTC", na = TRUE)
+        dose = column(type_double(min = 0, allow_missing = TRUE), unit = "mg"),
+        at = type_posixct(zone = "UTC", allow_missing = TRUE)
       ),
       open = TRUE,
       rules = list(cap = rule(dose < 100))
@@ -135,7 +135,7 @@ test_that("a read of some columns of a table type keeps its type where they sati
       columns = list(
         start = type_integer(),
         end = type_integer(),
-        score = column(type_double(na = TRUE), required = FALSE)
+        score = column(type_double(allow_missing = TRUE), required = FALSE)
       ),
       rules = list(order = rule(start <= end))
     )
@@ -443,7 +443,7 @@ scenario(
     on.exit(unlink(file), add = TRUE)
     r8write(Visits(id = 1:2), file, verbosity = 0L)
     declare_visits(list(
-      arm = column(type_character(na = TRUE), required = FALSE)
+      arm = column(type_character(allow_missing = TRUE), required = FALSE)
     ))
     m <- expect_message(
       v <- r8read(file),
@@ -466,7 +466,7 @@ scenario(
     )
     expect_true(r8equal(r8update(v), r8update(v)))
     expect_identical(r8update(v)[["id"]], 1:2)
-    declare_visits(list(arm = type_character(na = TRUE)))
+    declare_visits(list(arm = type_character(allow_missing = TRUE)))
     expect_message(
       v <- r8read(file),
       "it lacks a required column, so r8update() does not convert it",

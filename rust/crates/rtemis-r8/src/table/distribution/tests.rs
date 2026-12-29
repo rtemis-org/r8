@@ -9,7 +9,7 @@ fn na() -> f64 {
 
 /// The type `ty` of a column with missing cells.
 fn optional(ty: FieldType) -> FieldType {
-    crate::ir::build::with_na(ty, true)
+    crate::ir::build::with_missing(ty, true)
 }
 
 fn of(ty: FieldType, column: &OwnedColumn) -> Distribution {

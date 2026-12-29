@@ -715,7 +715,7 @@ pub enum NoPosition {
 /// names its shape and element. A scalar type of these kinds is refused as
 /// [`NoPosition::Scalar`], with its `type_vec()` form; a factor of stated
 /// levels, a date-time of a stated or unset zone, `type_posixct_open()` with
-/// `round_to_microsecond`, `type_factor_open()` with `ordered` or `na`, and a
+/// `round_to_microsecond`, `type_factor_open()` with `ordered` or `allow_missing`, and a
 /// type with constraints are [`NoPosition::Other`]: a position is a class
 /// alone, which states no rounding and no order of levels. The key and the
 /// cache of a call's dispatch read the position alone.

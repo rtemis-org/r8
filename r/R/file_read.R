@@ -37,7 +37,7 @@
 #' A column is read as it is declared. A cell whose text is not of its type is
 #' collected with the other cells of the same text: 40 cells of `<0.1` in a column of
 #' numbers are one decision. `recode_in` gives what such a text reads as, and
-#' `na_strings_in` the texts that are missing. Both are lists by column, which a script
+#' `missing_strings_in` the texts that are missing. Both are lists by column, which a script
 #' keeps beside the type and uses for the next file, where a new text is an error again.
 #' The value of a recoded text is of the column's type; a text that reads as it is
 #' cannot be recoded. A declared double reads a whole number where a double holds it
@@ -121,7 +121,7 @@
 #' factor states the number of its levels; and the error suggests no `recode_in`,
 #' which would write the texts. The texts that the call gives, such as those of
 #' `recode_in`, are stated. What the next call takes as its argument is kept in full:
-#' `types` and `na_strings_in` of [r8infer()], which the report does not print.
+#' `types` and `missing_strings_in` of [r8infer()], which the report does not print.
 #'
 #' @section Categorical columns:
 #' `categorical_text_max_levels` reads an inferred column of text, other than one of
@@ -167,7 +167,7 @@
 #' With a type, a stored value is read where it is of the declared type exactly: a
 #' whole double as an integer, an integer within 2^53 as a double, a date-time at
 #' midnight in UTC as a date, and any value as text. Another value does not read, and is
-#' reported by its text as a CSV holds it, which `recode_in` and `na_strings` name:
+#' reported by its text as a CSV holds it, which `recode_in` and `missing_strings` name:
 #' `recode_in = list(n = c("2.5" = 2L))`. A string is a quoted text of a CSV.
 #'
 #' @section Time zones:
@@ -186,13 +186,14 @@
 #' the same on every platform.
 #'
 #' @section Missing cells:
-#' A cell is missing where its text is exactly one of `na_strings` or of the column's
-#' `na_strings_in`, and a quoted cell as an unquoted one, as `read.csv()` and readr
+#' A cell is missing where its text is exactly one of `missing_strings` or of the column's
+#' `missing_strings_in`, and a quoted cell as an unquoted one, as `read.csv()` and readr
 #' read it: a quoted `""` is missing under the default codes. A report counts the texts of
 #' missing cells other than the empty one, such as `NA`, among the replaced texts.
-#' `na_strings = ""` keeps the text `"NA"`. With `na_quoted = FALSE`, a quoted
-#' `""` or `"NA"` is a text in a column of text, unless `na_strings_in` names it, as
-#' `data.table::fread()` reads it: the files of `write.csv()`, of PostgreSQL, and of
+#' `missing_strings = ""` keeps the text `"NA"`. With `missing_if_quoted = FALSE`, a quoted
+#' cell of a column of text is a text for every string of `missing_strings`, such as `""`,
+#' `"NA"`, or the `"ND"` of `missing_strings = c("", "ND")`; `missing_strings_in` makes a
+#' quoted cell of its column missing. The files of `write.csv()`, of PostgreSQL, and of
 #' [r8write_table()] quote a text and leave a missing cell unquoted. A string `""` or
 #' `"NA"` of a Parquet file is a text, and the file's nulls are its missing cells.
 #'
@@ -243,7 +244,7 @@
 #' any format.
 #'
 #' A read by a descriptor takes the descriptor's reading of the cells: an option of a
-#' read of the cells (`infer_types`, `na_strings`, `na_strings_in`, `na_quoted`,
+#' read of the cells (`infer_types`, `missing_strings`, `missing_strings_in`, `missing_if_quoted`,
 #' `recode_in`, `limits`, `limits_in`, `categorical_text_max_levels`,
 #' `categorical_integer_max_levels`, `keep_text_in`, `header`, `delimiter`, `encoding`,
 #' and `time_zone`) is an error, also with its default value, unless that is `NULL`, which
@@ -282,10 +283,10 @@
 #'   `r words_help("type")`
 #' @param infer_types Character \{"strict", "smart", "none"\}: How the columns without
 #'   a declared type are read.
-#' @param na_strings Character: The texts of missing cells.
-#' @param na_strings_in Optional named list: Further texts of missing cells, by column:
+#' @param missing_strings Character: The texts of missing cells.
+#' @param missing_strings_in Optional named list: Further texts of missing cells, by column:
 #'   `list(age = "-99")`.
-#' @param na_quoted Logical: Whether a missing code makes a quoted cell of a CSV or TSV
+#' @param missing_if_quoted Logical: Whether a missing code makes a quoted cell of a CSV or TSV
 #'   file missing, as it does an unquoted one.
 #' @param recode_in Optional named list: The values that texts read as, by column:
 #'   `list(lab = c("<0.1" = 0.1))`.
@@ -353,9 +354,9 @@ r8read_table <- function(
   columns = NULL,
   filter = NULL,
   infer_types = "strict",
-  na_strings = c("", "NA"),
-  na_strings_in = NULL,
-  na_quoted = TRUE,
+  missing_strings = c("", "NA"),
+  missing_strings_in = NULL,
+  missing_if_quoted = TRUE,
   recode_in = NULL,
   limits = NULL,
   limits_in = NULL,
@@ -377,16 +378,16 @@ r8read_table <- function(
   # What the call states of the cells, which a read by a descriptor refuses.
   is_default <- c(
     infer_types = missing(infer_types),
-    na_strings = missing(na_strings),
-    na_quoted = missing(na_quoted)
+    missing_strings = missing(missing_strings),
+    missing_if_quoted = missing(missing_if_quoted)
   )
   declared_columns(type)
   given <- read_arguments(
     file,
     columns,
     infer_types,
-    na_strings,
-    na_strings_in,
+    missing_strings,
+    missing_strings_in,
     recode_in,
     limits,
     limits_in,
@@ -397,7 +398,7 @@ r8read_table <- function(
     delimiter,
     encoding,
     time_zone,
-    na_quoted = na_quoted,
+    missing_if_quoted = missing_if_quoted,
     keep_text_in = keep_text_in,
     descriptor = descriptor
   )
@@ -524,9 +525,9 @@ r8check_file <- function(
   limit = 1000L,
   columns = NULL,
   infer_types = "strict",
-  na_strings = c("", "NA"),
-  na_strings_in = NULL,
-  na_quoted = TRUE,
+  missing_strings = c("", "NA"),
+  missing_strings_in = NULL,
+  missing_if_quoted = TRUE,
   recode_in = NULL,
   limits = NULL,
   limits_in = NULL,
@@ -562,8 +563,8 @@ r8check_file <- function(
     file,
     columns,
     infer_types,
-    na_strings,
-    na_strings_in,
+    missing_strings,
+    missing_strings_in,
     recode_in,
     limits,
     limits_in,
@@ -574,7 +575,7 @@ r8check_file <- function(
     delimiter,
     encoding,
     time_zone,
-    na_quoted = na_quoted
+    missing_if_quoted = missing_if_quoted
   )
   read <- read_file(
     file,
@@ -790,7 +791,7 @@ check_recode <- function(x) {
 #'
 #' @param file Character: The file.
 #' @param format,delimiter,encoding The arguments.
-#' @param header,na_quoted As [r8read_table()] takes them.
+#' @param header,missing_if_quoted As [r8read_table()] takes them.
 #' @param write Logical: Whether the call writes the file.
 #' @param descriptor Logical: Whether a write writes a descriptor.
 #'
@@ -805,7 +806,7 @@ file_format <- function(
   delimiter,
   encoding = NULL,
   header = NULL,
-  na_quoted = TRUE,
+  missing_if_quoted = TRUE,
   write = FALSE,
   descriptor = FALSE
 ) {
@@ -826,7 +827,7 @@ file_format <- function(
       delimiter,
       given[["encoding"]],
       header,
-      na_quoted,
+      missing_if_quoted,
       descriptor
     )
     arg <- form[["argument"]]
@@ -846,7 +847,7 @@ file_format <- function(
 # %% read_arguments ----
 #' Check the arguments that read a file
 #'
-#' @param file,columns,infer_types,na_strings,na_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,format,header,delimiter,encoding,time_zone,na_quoted,keep_text_in,descriptor
+#' @param file,columns,infer_types,missing_strings,missing_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,format,header,delimiter,encoding,time_zone,missing_if_quoted,keep_text_in,descriptor
 #'   As [r8read_table()] takes them.
 #'
 #' @return List: The arguments but `file`, by name, as `read_table_value()` takes them;
@@ -858,8 +859,8 @@ read_arguments <- function(
   file,
   columns,
   infer_types,
-  na_strings,
-  na_strings_in,
+  missing_strings,
+  missing_strings_in,
   recode_in,
   limits,
   limits_in,
@@ -870,19 +871,30 @@ read_arguments <- function(
   delimiter,
   encoding,
   time_zone,
-  na_quoted = TRUE,
+  missing_if_quoted = TRUE,
   keep_text_in = NULL,
   descriptor = FALSE
 ) {
   columns <- check_choice(columns)
-  if (!isTRUE(na_quoted) && !isFALSE(na_quoted)) {
-    na_quoted <- .argument_value(na_quoted, "na_quoted", type_logical())
+  if (!isTRUE(missing_if_quoted) && !isFALSE(missing_if_quoted)) {
+    missing_if_quoted <- .argument_value(
+      missing_if_quoted,
+      "missing_if_quoted",
+      type_logical()
+    )
   }
-  form <- file_format(file, format, delimiter, encoding, header, na_quoted)
+  form <- file_format(
+    file,
+    format,
+    delimiter,
+    encoding,
+    header,
+    missing_if_quoted
+  )
   cells <- cell_arguments(
     infer_types,
-    na_strings,
-    na_strings_in,
+    missing_strings,
+    missing_strings_in,
     recode_in,
     limits,
     limits_in,
@@ -894,7 +906,7 @@ read_arguments <- function(
     cells,
     list(
       columns = columns,
-      na_quoted = na_quoted,
+      missing_if_quoted = missing_if_quoted,
       keep_text_in = check_column_names(keep_text_in, "keep_text_in"),
       format = form[["format"]],
       header = header,
@@ -949,7 +961,7 @@ read_file <- function(
 # %% cell_arguments ----
 #' Check the arguments that read the cells of columns
 #'
-#' @param infer_types,na_strings,na_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,time_zone
+#' @param infer_types,missing_strings,missing_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,time_zone
 #'   As [r8read_table()] takes them.
 #'
 #' @return List: The arguments as the binding takes them, `categoricals` the two
@@ -959,8 +971,8 @@ read_file <- function(
 #' @noRd
 cell_arguments <- function(
   infer_types,
-  na_strings,
-  na_strings_in,
+  missing_strings,
+  missing_strings_in,
   recode_in,
   limits,
   limits_in,
@@ -976,7 +988,7 @@ cell_arguments <- function(
     time_zone <- .argument_value(
       time_zone,
       "time_zone",
-      type_character(na = TRUE)
+      type_character(allow_missing = TRUE)
     )
   }
   categoricals <- c(
@@ -989,8 +1001,11 @@ cell_arguments <- function(
   limits_in <- check_by_column(limits_in, "limits_in")
   list(
     infer_types = infer_types,
-    na_strings = check_texts(na_strings, "na_strings"),
-    na_strings_in = check_texts_by_column(na_strings_in, "na_strings_in"),
+    missing_strings = check_texts(missing_strings, "missing_strings"),
+    missing_strings_in = check_texts_by_column(
+      missing_strings_in,
+      "missing_strings_in"
+    ),
     recode_in = check_recode(recode_in),
     limits = limits_factors(limits, "limits"),
     limits_in = Map(limits_factors, limits_in, "limits_in", names(limits_in)),

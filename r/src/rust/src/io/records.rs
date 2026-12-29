@@ -322,7 +322,7 @@ fn io_record(key: &str, facts: List) -> List {
 /// @param write Logical: Whether the call writes the file.
 /// @param format,delimiter,encoding The arguments, any object.
 /// @param header Optional logical: Whether the first line holds the names of the columns.
-/// @param na_quoted Logical: Whether a quoted cell is read as an unquoted one.
+/// @param missing_if_quoted Logical: Whether a quoted cell is read as an unquoted one.
 /// @param descriptor Logical: Whether a write writes a descriptor.
 /// @return List: `format`, and, of a CSV or TSV file, `delimiter`, an
 ///   integer, or `NULL` where the read finds it, and `encoding`; `argument` and `values`, where
@@ -339,7 +339,7 @@ fn table_file_form(
     delimiter: Robj,
     encoding: Robj,
     header: Robj,
-    na_quoted: bool,
+    missing_if_quoted: bool,
     descriptor: bool,
 ) -> extendr_api::Result<List> {
     use rtemis_r8_io::format::{Access, FileForm, FormArguments, file_form};
@@ -361,16 +361,16 @@ fn table_file_form(
         header: header.as_bool(),
         delimiter: separator.as_ref().map(|t| t.as_deref().unwrap_or("")),
         encoding: of_encoding.flatten(),
-        na_quoted: Some(na_quoted),
+        missing_if_quoted: Some(missing_if_quoted),
         descriptor,
     };
-    let quoted = Robj::from(na_quoted);
+    let quoted = Robj::from(missing_if_quoted);
     let received = |argument: &str| {
         let x = match argument {
             "delimiter" => &delimiter,
             "encoding" => &encoding,
             "header" => &header,
-            "na_quoted" => &quoted,
+            "missing_if_quoted" => &quoted,
             _ => &file,
         };
         received_of(unsafe { x.get() })

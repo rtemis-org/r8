@@ -148,7 +148,7 @@ r8partial_cmp <- NULL
 #' order, and its ordered flag; a date-time's type holds its zone, or an unset
 #' zone; and the type of doubles admits `Inf`.
 #'
-#' `types` gives a column another column type, such as `type_double(na = TRUE)`,
+#' `types` gives a column another column type, such as `type_double(allow_missing = TRUE)`,
 #' which refuses `Inf`, or `type_factor_open()`, a factor of any levels.
 #' The column's cells are checked against it, and the raven keeps it through
 #' operations, documents, and saved values. A type equal to that of the vector's
@@ -175,7 +175,7 @@ r8partial_cmp <- NULL
 #'   the rows of a value of another class, `1:n`; `NULL` for no such column.
 #' @param drop_rownames Logical: Drop row names other than the default integers.
 #' @param types Optional named list: A column type for each column by name: an
-#'   atomic type or a factor type, with `na = TRUE` where its cells may be
+#'   atomic type or a factor type, with `allow_missing = TRUE` where its cells may be
 #'   missing. The other columns of an R8
 #'   table keep their types. The changes of storage that these types determine
 #'   are made without a message.
@@ -209,7 +209,7 @@ r8partial_cmp <- NULL
 #' r8to_raven(iris)
 #' r8to_raven(
 #'   list(id = 1:3, dose = c(2.5, NA, 4)),
-#'   types = list(dose = type_double(min = 0, na = TRUE))
+#'   types = list(dose = type_double(min = 0, allow_missing = TRUE))
 #' )
 #' r8to_raven(mtcars, rownames_to = "model")
 #' r8to_raven(iris[51:53, ], drop_rownames = TRUE)
@@ -217,7 +217,7 @@ r8partial_cmp <- NULL
 #' r8columns(
 #'   r8to_raven(
 #'     data.frame(ratio = c(0.5, NA), grade = factor(c("b", "a"))),
-#'     types = list(ratio = type_double(na = TRUE), grade = type_factor_open())
+#'     types = list(ratio = type_double(allow_missing = TRUE), grade = type_factor_open())
 #'   )
 #' )
 #' bp <- r8to_raven(

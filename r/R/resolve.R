@@ -41,8 +41,8 @@ pending_fields <- function(x) {
 #' @examples
 #' op <- options(r8.namespace = "demo")
 #' Dose <- new_struct("Dose", fields = list(
-#'   mg = field(type_double(na = TRUE), context = TRUE, unit = "mg"),
-#'   g = field(type_double(na = TRUE), compute = calc(mg / 1000), unit = "g")
+#'   mg = field(type_double(allow_missing = TRUE), context = TRUE, unit = "mg"),
+#'   g = field(type_double(allow_missing = TRUE), compute = calc(mg / 1000), unit = "g")
 #' ))
 #' r8resolve(Dose(), context = list(mg = 250))$g
 #' options(op)

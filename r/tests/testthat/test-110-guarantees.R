@@ -181,7 +181,7 @@ test_that("a guarantee over a missing value has no answer, and names it", {
           NULL,
           description = "The most; none where omitted."
         ),
-        limit = arg(type_double(na = TRUE), NA)
+        limit = arg(type_double(allow_missing = TRUE), NA)
       ) {
         x
       },
@@ -203,7 +203,12 @@ test_that("a guarantee over a missing value has no answer, and names it", {
   over <- declare_in("gu12", {
     new_function(
       "over",
-      function(x = arg(type_double()), limit = arg(type_double(na = TRUE))) x,
+      function(
+        x = arg(type_double()),
+        limit = arg(type_double(allow_missing = TRUE))
+      ) {
+        x
+      },
       ensures = list(rule(.result > 0, when = limit > 0)),
       return_type = type_double()
     )
@@ -220,13 +225,13 @@ test_that("an element without an answer refuses the value, unless another decide
       new_function(
         "given",
         function(
-          x = arg(type_vec(type_double(na = TRUE))),
-          lo = arg(type_double(na = TRUE), 0)
+          x = arg(type_vec(type_double(allow_missing = TRUE))),
+          lo = arg(type_double(allow_missing = TRUE), 0)
         ) {
           x
         },
         ensures = ensures,
-        return_type = type_vec(type_double(na = TRUE))
+        return_type = type_vec(type_double(allow_missing = TRUE))
       )
     })
   }

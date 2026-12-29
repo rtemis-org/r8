@@ -611,9 +611,9 @@ impl Parquet {
     /// so far before each column that holds texts is built ([`crate::memory`]). A column
     /// whose kind
     /// is inferred and that has no value has the kind of its type. A string
-    /// `""` or `"NA"` is a text in a column of text or of a factor, as a quoted
-    /// cell is where [`ReadOptions::na_quoted`] is false: the file's nulls are
-    /// its missing cells, and `na_quoted` is an option of delimited texts.
+    /// `""` or `"NA"` is a text in a column of text or of a factor: the file's nulls are its
+    /// missing cells, and `missing_if_quoted` is an option of delimited texts. Another string of
+    /// [`ColumnSpec::missing`] is a missing cell.
     ///
     /// # Panics
     ///
@@ -641,7 +641,10 @@ impl Parquet {
         kept: Option<&RowsKept>,
     ) -> Result<ColumnsRead, ReadError> {
         assert_eq!(specs.len(), self.of.len(), "one column for each name");
-        let options = &options.clone().na_quoted(false);
+        let options = &ReadOptions {
+            has_nulls: true,
+            ..options.clone().missing_if_quoted(false)
+        };
         let of_file = self.rows();
         if let Some(kept) = kept {
             assert_eq!(kept.of_file(), of_file, "the rows of the file");

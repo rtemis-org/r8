@@ -4,14 +4,14 @@
 \alias{type_position}
 \title{Position field type}
 \usage{
-type_position(..., na = FALSE)
+type_position(..., allow_missing = FALSE)
 }
 \arguments{
 \item{...}{Must be empty. Marks the end of the positional parameters:
 every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
 
-\item{na}{Logical: If TRUE, admit the missing value, \code{NA_integer_}.}
+\item{allow_missing}{Logical: If TRUE, admit the missing value, \code{NA_integer_}.}
 }
 \value{
 An \code{r8_field_type}.
@@ -22,7 +22,7 @@ integer vector of length 1 in R, counted from 1, so that \code{x[p]} reads the
 element. R8 holds a position counted from 0, in a file, a JSON document,
 and the hash, and Python reads it from 0, so one value has one record in
 every language: R writes \code{c(1L, 4L, 5L)} as \verb{[0, 3, 4]}. A position from 1
-is at least 1; 0, a negative number, and, without \code{na = TRUE}, \code{NA} are
+is at least 1; 0, a negative number, and, without \code{allow_missing = TRUE}, \code{NA} are
 refused. A whole double is stored as an integer, and the change prints an
 \code{r8_conversion} message (\code{stored_as_integer}).
 }

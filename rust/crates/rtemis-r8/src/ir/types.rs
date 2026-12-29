@@ -642,11 +642,11 @@ pub enum FieldType {
         /// An ordered factor.
         ordered: bool,
         /// The codes may be missing, R's `NA` in a factor, as
-        /// `type_factor(levels, na = TRUE)` declares; a type of struct
+        /// `type_factor(levels, allow_missing = TRUE)` declares; a type of struct
         /// fields, typed arguments, and items of `type_vec()`. A factor
         /// column with missing cells is `option()` of a factor type in the
         /// IR, whose column types refuse this member; a host declares it as
-        /// `type_factor(levels, na = TRUE)` too.
+        /// `type_factor(levels, allow_missing = TRUE)` too.
         missing: bool,
     },
     /// `type_factor_open(ordered = )`: a factor whose levels each value carries,
@@ -659,7 +659,7 @@ pub enum FieldType {
         /// An ordered factor.
         ordered: bool,
         /// The codes may be missing, as for `type_factor()`:
-        /// `type_factor_open(na = TRUE)`.
+        /// `type_factor_open(allow_missing = TRUE)`.
         missing: bool,
     },
     /// `type_matrix(type = T, nrow = , ncol = )`: a dense matrix of a scalar type.
@@ -958,7 +958,7 @@ impl FieldType {
     }
 
     /// `true` for a factor type whose codes may be missing,
-    /// `type_factor(levels, na = TRUE)` or `type_factor_open(na = TRUE)`.
+    /// `type_factor(levels, allow_missing = TRUE)` or `type_factor_open(allow_missing = TRUE)`.
     pub fn factor_missing(&self) -> bool {
         matches!(
             self,

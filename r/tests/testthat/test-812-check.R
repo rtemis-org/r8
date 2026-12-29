@@ -54,7 +54,7 @@ test_that("a report has every problem of a file, and refuses nothing", {
     file_of(labs_lines),
     Type,
     recode_in = list(lab = c("<0.1" = 0.1, "<0.2" = 0.2)),
-    na_strings_in = list(lab = "hemol")
+    missing_strings_in = list(lab = "hemol")
   )
   expect_identical(
     as.list(r$recoded),
@@ -79,7 +79,7 @@ test_that("a cell that does not read has no answer in a rule", {
   Type <- new_table_type(
     "R",
     columns = list(
-      a = type_double(na = TRUE),
+      a = type_double(allow_missing = TRUE),
       b = type_double()
     ),
     rules = list(order = rule(a < b))
@@ -98,7 +98,7 @@ test_that("a cell that does not read has no answer in a rule", {
 test_that("a cell that does not read is of its column, not of a rule of its name", {
   Type <- new_table_type(
     "N",
-    columns = list(a = type_double(na = TRUE), b = type_double()),
+    columns = list(a = type_double(allow_missing = TRUE), b = type_double()),
     rules = list(a = rule(b > 1))
   )
   r <- r8check_file(file_of("a,b", "1,2", "x,3", "5,1"), Type)
@@ -111,7 +111,7 @@ test_that("a cell that does not read is of its column, not of a rule of its name
 test_that("a rule named as a column keeps its problems beside the cells that do not read", {
   Type <- new_table_type(
     "K",
-    columns = list(a = type_double(max = 10, na = TRUE)),
+    columns = list(a = type_double(max = 10, allow_missing = TRUE)),
     rules = list(a = rule(!is.na(a)))
   )
   file <- file_of("a", "20", "30", "x")
@@ -191,7 +191,7 @@ test_that("a report and an error state no text of a sensitive column, or of any 
     list(
       mrn = type_character(),
       age = type_integer(),
-      seen = type_date(na = TRUE),
+      seen = type_date(allow_missing = TRUE),
       stage = type_factor(c("I", "II")),
       lab = column(type_double(), sensitive = sensitive)
     )

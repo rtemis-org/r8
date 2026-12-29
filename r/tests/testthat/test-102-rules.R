@@ -174,7 +174,7 @@ test_that("sd(), quantile(), n_distinct(), na_count(), first(), and last() of a 
       "S",
       fields = list(
         p = type_vec(type_double()),
-        c = type_vec(type_double(na = TRUE)),
+        c = type_vec(type_double(allow_missing = TRUE)),
         s = type_vec(type_character())
       ),
       rules = list(
@@ -529,7 +529,7 @@ test_that("a comparison with a missing constant is refused, in R and in JSONLogi
   expect_match(
     refused(new_struct(
       "Seeded",
-      fields = list(seed = type_integer(na = TRUE)),
+      fields = list(seed = type_integer(allow_missing = TRUE)),
       rules = list(corpus_rule(list(
         invariant = list("!==" = list(list(val = list("seed")), NULL))
       )))
@@ -539,7 +539,10 @@ test_that("a comparison with a missing constant is refused, in R and in JSONLogi
   )
   S <- new_struct(
     "Seeded",
-    fields = list(seed = type_integer(na = TRUE), n = type_integer()),
+    fields = list(
+      seed = type_integer(allow_missing = TRUE),
+      n = type_integer()
+    ),
     rules = list(rule(
       n > 0L,
       when = !is.na(seed)

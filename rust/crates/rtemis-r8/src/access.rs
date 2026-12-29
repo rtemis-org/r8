@@ -1845,7 +1845,7 @@ pub fn infer_column_type<'a, A: Access<'a>>(v: A, name: &str, cells: A) -> Optio
         },
         kind => return kind.default_type(),
     };
-    Some(crate::ir::build::with_na(base, true))
+    Some(crate::ir::build::with_missing(base, true))
 }
 
 /// A column of a table as [`typed_columns`] gives it: its name, its cells,

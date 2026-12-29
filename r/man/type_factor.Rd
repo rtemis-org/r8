@@ -4,7 +4,7 @@
 \alias{type_factor}
 \title{Factor field type}
 \usage{
-type_factor(levels, ..., ordered = FALSE, na = FALSE)
+type_factor(levels, ..., ordered = FALSE, allow_missing = FALSE)
 }
 \arguments{
 \item{levels}{Character: The levels, in order.}
@@ -15,7 +15,7 @@ refused, naming the parameter to use.}
 
 \item{ordered}{Logical: An ordered factor.}
 
-\item{na}{Logical: If TRUE, admit \code{NA} among the factor's codes.}
+\item{allow_missing}{Logical: If TRUE, admit \code{NA} among the factor's codes.}
 }
 \value{
 An \code{r8_field_type}.
@@ -27,15 +27,15 @@ distinct. A factor whose levels each value carries is \code{\link[=type_factor_o
 and a column of any texts is \code{\link[=type_character]{type_character()}}.
 }
 \details{
-\code{na = TRUE} admits \code{NA} among the factor's codes, in a field, a parameter, a
-result, and a column of a table, as \code{na = TRUE} of \code{\link[=type_double]{type_double()}} admits a
+\code{allow_missing = TRUE} admits \code{NA} among the factor's codes, in a field, a parameter, a
+result, and a column of a table, as \code{allow_missing = TRUE} of \code{\link[=type_double]{type_double()}} admits a
 missing number. A parameter that takes the cells of a factor column with
 missing cells, as a typed function in \code{\link[=calc]{calc()}} does, is of a factor type
-with \code{na = TRUE}. R's logical \code{NA}, one or several, given for such a type is
+with \code{allow_missing = TRUE}. R's logical \code{NA}, one or several, given for such a type is
 stored as missing cells of the type's levels, as an \code{NA} given for a double
 is stored as \code{NA_real_}: \code{x$stage <- NA}, and \code{default = NA} in \code{\link[=field]{field()}}.
 \code{logical(0)} is the empty factor of the declared levels for either value of
-\code{na}. \code{\link[=type_factor_open]{type_factor_open()}} takes a factor, whose levels it holds.
+\code{allow_missing}. \code{\link[=type_factor_open]{type_factor_open()}} takes a factor, whose levels it holds.
 A factor is one value, as a vector is: \code{\link[=optional]{optional()}} of
 a factor admits \code{NULL} for the whole factor. A column has no \code{NULL}, and
 refuses \code{optional()} of a factor type (\code{table_column}).
@@ -50,7 +50,7 @@ alone.
 \examples{
 type_factor(levels = c("+", "-", "*"))
 type_factor(levels = c("low", "mid", "high"), ordered = TRUE)
-type_factor(levels = c("a", "b"), na = TRUE)
+type_factor(levels = c("a", "b"), allow_missing = TRUE)
 try(type_factor())
 
 }

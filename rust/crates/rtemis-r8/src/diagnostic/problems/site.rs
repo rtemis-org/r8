@@ -370,7 +370,7 @@ fn codes_of(given: &GivenArgument) -> Option<Vec<String>> {
 /// threads where a problem is of `n_threads`; the call with the
 /// `calc()` in its list of entries where a problem is of `by` and `by`
 /// received a `calc()` (`by_calc`); the texts of the numbers `codes` given to
-/// `na_strings`; and the null for a missing `time_zone`.
+/// `missing_strings`; and the null for a missing `time_zone`.
 pub fn call_suggestions(
     function: &QualifiedName,
     errors: &[ValueError],
@@ -394,11 +394,11 @@ pub fn call_suggestions(
             function: function.to_string(),
         });
     }
-    if of("na_strings")
+    if of("missing_strings")
         && let Some(codes) = codes_of(codes)
     {
         out.push(SiteSuggestion::CodesAsText {
-            argument: "na_strings".into(),
+            argument: "missing_strings".into(),
             column: None,
             codes,
         });
@@ -680,15 +680,15 @@ mod tests {
         assert!(lines("column_names", "columns", &int, &none).is_empty());
         let mut codes = numbers(&[CallExpr::Double(-99.0), CallExpr::Double(100_000.0)]);
         assert_eq!(
-            lines("missing_codes", "na_strings", &int, &codes),
-            [r#"write the codes as text: na_strings = c("-99", "100000")"#]
+            lines("missing_codes", "missing_strings", &int, &codes),
+            [r#"write the codes as text: missing_strings = c("-99", "100000")"#]
         );
-        assert!(lines("texts_by_column", "na_strings_in", &int, &none).is_empty());
+        assert!(lines("texts_by_column", "missing_strings_in", &int, &none).is_empty());
         codes.positions = Some(CallExpr::Integer(-99));
         codes.column = Some("age".into());
         assert_eq!(
-            lines("texts_by_column", "na_strings_in", &int, &codes),
-            [r#"write the codes as text: na_strings_in = list(age = "-99")"#]
+            lines("texts_by_column", "missing_strings_in", &int, &codes),
+            [r#"write the codes as text: missing_strings_in = list(age = "-99")"#]
         );
         let at = |items: &[CallExpr]| {
             argument_suggestions("column_names", "columns", &int, &numbers(items), Some("v"))
@@ -717,7 +717,7 @@ mod tests {
 
     /// A call of R8's own function suggests the option of the threads, the call
     /// of a `calc()` given to `by`, and the texts of numbers given to
-    /// `na_strings`; a function of another namespace gets none.
+    /// `missing_strings`; a function of another namespace gets none.
     #[test]
     fn a_call_of_r8s_own_function_suggests_by_its_parameters() {
         let q = |s: &str| QualifiedName::parse(s).unwrap();
@@ -744,11 +744,11 @@ mod tests {
             positions: Some(CallExpr::Double(-99.0)),
             ..GivenArgument::default()
         };
-        let errors = [of("na_strings")];
+        let errors = [of("missing_strings")];
         let found = call_suggestions(&q("R8::set_types"), &errors, false, &numbers);
         assert_eq!(
             found[0].text(&RSyntax),
-            r#"write the codes as text: na_strings = "-99""#
+            r#"write the codes as text: missing_strings = "-99""#
         );
         let missing = ValueError {
             code: "na_value",

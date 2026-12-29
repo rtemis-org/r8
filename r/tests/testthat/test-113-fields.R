@@ -12,7 +12,7 @@ field_types <- function(ns) {
       fields = list(
         lo = type_double(),
         hi = type_double(),
-        unit = field(type_character(na = TRUE), default = NA),
+        unit = field(type_character(allow_missing = TRUE), default = NA),
         n = field(type_integer(min = 1L), default = 3L)
       ),
       rules = list(

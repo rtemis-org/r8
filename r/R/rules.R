@@ -38,7 +38,7 @@
 #' admits an absent value applies once the field is present. `is.null(x)` tests
 #' an absent field, of a type `optional(T)`, and is not a read:
 #' `is.null(a) || !is.null(b)` requires `b` whenever `a` is present. `is.na(x)`
-#' tests a missing value, of an atomic type with `na = TRUE`, and `is.nan(x)`
+#' tests a missing value, of an atomic type with `allow_missing = TRUE`, and `is.nan(x)`
 #' tests `NaN`. `is.null()` of a field whose missing value is `NA`, and
 #' `is.na()` of a field of `optional(T)`, are errors that name the other test.
 #'
@@ -805,7 +805,7 @@ typed_call <- function(e, f, env, calls) {
 #' present.
 #'
 #' @section Base types:
-#' A column's base type is its R8 type without `na = TRUE` and without its
+#' A column's base type is its R8 type without `allow_missing = TRUE` and without its
 #' constraints, named by its constructor without `type_` and `_open`:
 #' `"logical"`, `"integer"`, `"double"`, `"character"`, `"factor"`, `"date"`,
 #' `"posixct"`, or `"civil_datetime"`. A factor of either order is
@@ -1061,11 +1061,11 @@ each_call <- function(s) {
 #'   takes a constant or `val()`; an omitted parameter takes its constant default,
 #'   and a default written in R is an error.
 #' * The function returns one logical, integer, double, string, date, date-time,
-#'   or civil date-time, of a type with `na = TRUE` or without it, and its value
+#'   or civil date-time, of a type with `allow_missing = TRUE` or without it, and its value
 #'   has no unit.
 #' * Each call is checked as a direct call: a missing cell for a parameter of
 #'   `type_vec(type_double())` is the call's error, with the group's keys, and a
-#'   parameter of `type_vec(type_double(na = TRUE))` receives the missing cells.
+#'   parameter of `type_vec(type_double(allow_missing = TRUE))` receives the missing cells.
 #' * A function whose body is [rust()] is called from R8's Rust code through the
 #'   body that its package registers, with the cells of each group as an R vector,
 #'   and its body runs at most once for each call: a call whose arguments the
@@ -1077,7 +1077,7 @@ each_call <- function(s) {
 #'
 #' @section Types:
 #' A computed column takes the type of its kind that admits every value of the
-#' kind, each with `na = TRUE`:
+#' kind, each with `allow_missing = TRUE`:
 #'
 #' * `type_logical()`, `type_integer()`, `type_character()`, `type_date()`, or
 #'   `type_posixct()`.
@@ -1097,7 +1097,7 @@ each_call <- function(s) {
 #'   refused, naming the parameter to use.
 #' @param type Optional `r8_field_type`: The column type of the computed column,
 #'   as [r8columns()] lists column types: an atomic type or a factor
-#'   type, with `na = TRUE` where its cells may be missing. A date-time type of
+#'   type, with `allow_missing = TRUE` where its cells may be missing. A date-time type of
 #'   another zone than the one zone of the date-times that the expression reads
 #'   is refused (`zone_mismatch`).
 #' @param names Optional Character: The exact names of the computed columns,

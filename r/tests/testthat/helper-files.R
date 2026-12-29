@@ -24,7 +24,7 @@ labs_type <- function() {
     columns = list(
       mrn = column(type_character(), unique = TRUE),
       age = type_integer(min = 0L, max = 120L),
-      seen = type_date(na = TRUE),
+      seen = type_date(allow_missing = TRUE),
       stage = type_factor(c("I", "II")),
       lab = type_double(min = 0)
     ),

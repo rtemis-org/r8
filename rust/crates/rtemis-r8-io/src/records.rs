@@ -439,7 +439,7 @@ impl Refusal for IoRefusal {
             IoRefusal::ColumnsSensitive(r) => r.expected(s),
             IoRefusal::ColumnNotVector { .. } => "a vector of one element for each row".to_string(),
             IoRefusal::RecodeMissing { .. } => {
-                "a value for each text; `na_strings_in` makes a text missing".to_string()
+                "a value for each text; `missing_strings_in` makes a text missing".to_string()
             }
             IoRefusal::RecodeNotAdmitted { expected, .. } => expected.clone(),
             // The cells of an Excel file are of none of the formats that `format` names.
@@ -578,7 +578,7 @@ impl Refusal for IoRefusal {
         match self {
             IoRefusal::ColumnsSensitive(r) => r.suggestions(s),
             IoRefusal::RecodeMissing { column, text, .. } => vec![Suggestion::words(format!(
-                "make the cells missing with na_strings_in = {}",
+                "make the cells missing with missing_strings_in = {}",
                 s.call(&call(
                     "list",
                     &[(column.as_str(), CallExpr::from(text.as_str()))]
@@ -1434,7 +1434,7 @@ mod tests {
                 received: r(),
             },
             IoRefusal::DescriptorOption {
-                argument: "na_strings".into(),
+                argument: "missing_strings".into(),
                 file: "f.csv".into(),
                 descriptor: "its descriptor `f.csv.r8h`".into(),
                 received: r(),

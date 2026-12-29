@@ -87,9 +87,12 @@ test_that("every field type renders as R that declares the same IR", {
           max_length = 5L,
           unique = TRUE
         ),
-        o = type_integer(na = TRUE),
-        o_context = field(type_double(na = TRUE), context = TRUE),
-        o_computed = field(type_double(na = TRUE), compute = calc(d * 2)),
+        o = type_integer(allow_missing = TRUE),
+        o_context = field(type_double(allow_missing = TRUE), context = TRUE),
+        o_computed = field(
+          type_double(allow_missing = TRUE),
+          compute = calc(d * 2)
+        ),
         h = type_btree_map(
           type_double(),
           keys = type_character(pattern = "^k")
@@ -98,7 +101,7 @@ test_that("every field type renders as R that declares the same IR", {
         p = P,
         k = K,
         m = type_matrix(
-          type = type_double(na = TRUE),
+          type = type_double(allow_missing = TRUE),
           nrow = 2L,
           ncol = 3L
         ),
@@ -138,7 +141,7 @@ test_that("a struct that extends another renders with its own members", {
       fields = list(
         lo = field(type_double(), description = "The lower end."),
         hi = field(type_double(), default = 10),
-        unit = type_character(na = TRUE)
+        unit = type_character(allow_missing = TRUE)
       ),
       rules = list(rule(lo <= hi, id = "ordered"))
     )
@@ -238,7 +241,10 @@ test_that("a trait and a generic render as R that declares the same IR", {
       tag = "kind",
       required_fields = list(
         name = type_character(),
-        size = field(type_integer(na = TRUE), description = "The size.")
+        size = field(
+          type_integer(allow_missing = TRUE),
+          description = "The size."
+        )
       )
     )
     tune <- generic(
@@ -249,8 +255,8 @@ test_that("a trait and a generic render as R that declares the same IR", {
         any,
         n = arg(type_integer(), 10L),
         q = arg(optional(P), NULL),
-        r = arg(type_double(na = TRUE)),
-        s = arg(type_character(na = TRUE), "a"),
+        r = arg(type_double(allow_missing = TRUE)),
+        s = arg(type_character(allow_missing = TRUE), "a"),
         v = arg(type_vec(type_double(), min_length = 1L), c(1, 2)),
         w = arg(type_date()),
         f = arg(type_dyn(Figure)),
@@ -295,8 +301,8 @@ test_that("a trait and a generic render as R that declares the same IR", {
   code <- paste(text, collapse = "\n")
   for (part in c(
     "p = R8::arg(P), any, n = R8::arg(R8::type_integer(), 10L)",
-    "q = R8::arg(R8::optional(P), NULL), r = R8::arg(R8::type_double(na = TRUE))",
-    "s = R8::arg(R8::type_character(na = TRUE), \"a\")",
+    "q = R8::arg(R8::optional(P), NULL), r = R8::arg(R8::type_double(allow_missing = TRUE))",
+    "s = R8::arg(R8::type_character(allow_missing = TRUE), \"a\")",
     "v = R8::arg(R8::type_vec(R8::type_double(), min_length = 1L), c(1, 2))",
     "w = R8::arg(R8::type_date()), f = R8::arg(R8::type_dyn(Figure))",
     "scaled = R8::trait_method(R8::params(x, by = R8::arg(R8::type_double(min = 0), 1), \"...\"), return_type = \"Self\")",
@@ -351,7 +357,7 @@ test_that("a declaration read back from the registry as R lists declares the sam
         i = type_integer(min = 1L, max = 8L),
         f = type_factor(levels = c("lo", "hi"), ordered = TRUE),
         v = type_vec(type_double(min = 0), min_length = 1L, unique = TRUE),
-        o = type_character(pattern = "^[a-z]+$", na = TRUE),
+        o = type_character(pattern = "^[a-z]+$", allow_missing = TRUE),
         h = type_btree_map(type_integer()),
         k = field(K, default = K@Linear, description = "A kernel."),
         tb = type_table(

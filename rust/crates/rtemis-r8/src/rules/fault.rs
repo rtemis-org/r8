@@ -491,6 +491,35 @@ impl Part {
     }
 }
 
+impl Part {
+    /// Whether the part's text begins with code or a name, whose letters are the
+    /// user's.
+    fn opens_with_code(&self) -> bool {
+        match self {
+            Part::Op(_)
+            | Part::Expr(_)
+            | Part::Example(_)
+            | Part::Call(_)
+            | Part::Choice(_)
+            | Part::Token(_)
+            | Part::Name(_)
+            | Part::TypeName(_)
+            | Part::Function(_)
+            | Part::TypedFunction(_)
+            | Part::FieldType(_)
+            | Part::Str(_)
+            | Part::Unit(_)
+            | Part::Doc(_)
+            | Part::Argument(..) => true,
+            Part::Series(parts, _) | Part::Group(parts) => {
+                parts.first().is_some_and(Part::opens_with_code)
+            }
+            Part::Where(_, parts) => parts.iter().any(Phrase::opens_with_code),
+            _ => false,
+        }
+    }
+}
+
 impl From<&'static str> for Part {
     fn from(w: &'static str) -> Part {
         Part::Words(w)
@@ -557,6 +586,13 @@ impl Phrase {
             p.write(s, &mut out);
         }
         out
+    }
+}
+
+impl Phrase {
+    /// Whether the phrase begins with code or a name ([`Part::opens_with_code`]).
+    fn opens_with_code(&self) -> bool {
+        self.0.first().is_some_and(Part::opens_with_code)
     }
 }
 
@@ -924,6 +960,24 @@ impl Fault {
         }
     }
 
+    /// `text -> text`: `text`, which begins as the fault's sentence does, as the
+    /// start of a sentence: with a capital first letter, except where it begins with
+    /// code. Code that holds a backtick has no backticks around it, as
+    /// ``min(`Date Egg`)``, so that a capital would change the user's code.
+    pub fn capitalized(&self, text: &str) -> String {
+        let opens_with_code = match self {
+            Fault::Wrong { subject, .. } => subject.opens_with_code(),
+            Fault::Unavailable { what, .. } => what.opens_with_code(),
+            Fault::NoFields { of, .. } => of.opens_with_code(),
+            Fault::Read(r) => return r.fault().capitalized(text),
+            Fault::Unknown { .. } | Fault::NoValue(_) => false,
+        };
+        match opens_with_code {
+            true => text.to_string(),
+            false => crate::message::capitalized(text),
+        }
+    }
+
     /// What the place takes, the line Expected of the fault's item.
     pub fn expected(&self, s: &dyn Syntax) -> String {
         match self {
@@ -1080,6 +1134,42 @@ fn listed(among: &Among, known: &[String], total: usize, s: &dyn Syntax) -> Stri
 mod tests {
     use super::*;
     use crate::problem::Neutral;
+
+    #[test]
+    fn code_at_the_start_of_a_sentence_keeps_its_letters() {
+        let start = |f: Fault| f.capitalized(&f.sentence(&Neutral));
+        // Code that holds a backtick has none around it.
+        let least = "min(`Date Egg`)";
+        assert_eq!(
+            start(must(code(least), "must be", "a number")),
+            "min(`Date Egg`) must be a number"
+        );
+        assert_eq!(
+            start(must(code("age - min(`Date Egg`)"), "must be", "a number")),
+            "age - min(`Date Egg`) must be a number"
+        );
+        let inside = must(
+            phrase!["the first argument of ", code(least)],
+            "must be",
+            "a number",
+        );
+        assert_eq!(
+            start(inside),
+            "The first argument of min(`Date Egg`) must be a number"
+        );
+        assert_eq!(
+            start(must(code("min(age)"), "must be", "a number").found(code(least))),
+            "`min(age)` must be a number, not min(`Date Egg`)"
+        );
+        assert_eq!(
+            start(Fault::Unavailable {
+                what: code(least).into(),
+                place: "in a rule",
+                hint: phrase!["write a number"],
+            }),
+            "min(`Date Egg`) is not available in a rule; write a number"
+        );
+    }
 
     #[test]
     fn an_unknown_column_names_the_nearest_and_lists_the_columns() {

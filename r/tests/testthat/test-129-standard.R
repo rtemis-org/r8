@@ -51,7 +51,10 @@ test_that("PartialOrd orders values; without it, ordering is an error", {
 
 test_that("PartialOrd's result is -1L, 0L, 1L, or NA, and NA orders nothing", {
   declare_in("po2", {
-    Score <- new_struct("Score", fields = list(v = type_double(na = TRUE)))
+    Score <- new_struct(
+      "Score",
+      fields = list(v = type_double(allow_missing = TRUE))
+    )
     impl(
       PartialOrd,
       target = Score,
@@ -426,7 +429,7 @@ test_that("format_line() gives the print of a declaration that has one line", {
   one_line <- list(
     rule(lo <= hi),
     type_vec(type_integer(min = 1L), min_length = 1L),
-    type_factor(levels = c("a\nb", "c"), na = TRUE),
+    type_factor(levels = c("a\nb", "c"), allow_missing = TRUE),
     type_matrix(),
     host_class("tbl_df", package = "tibble"),
     calc(mean(x)),
@@ -633,7 +636,7 @@ test_that("a value of another declaration takes the core's one-line text", {
       fields = list(
         model = type_character(),
         auc = type_double(),
-        n = type_integer(na = TRUE)
+        n = type_integer(allow_missing = TRUE)
       )
     )
   )

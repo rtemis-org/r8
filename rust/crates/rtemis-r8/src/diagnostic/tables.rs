@@ -693,18 +693,20 @@ pub fn entry_problems(
             }
         }
     }
+    // The code of an entry without a name keeps its letters.
+    let start = match name {
+        Some(_) => crate::message::capitalized(&subject),
+        None => subject.clone(),
+    };
     let headline = match errors.first().map(|e| e.code) {
-        Some("calc_name") => format!("{} names none of its columns.", capitalized(&subject)),
+        Some("calc_name") => format!("{start} names none of its columns."),
         Some("calc_names") => format!("`names` does not fit the columns of {subject}."),
         Some("calc_name_repeated") => {
             format!("A column of {subject} takes the name of another column.")
         }
         Some("calc_name_key") => format!("A column of {subject} takes the name of a key."),
-        Some("map_each") => format!("{} maps no column.", capitalized(&subject)),
-        _ => format!(
-            "{} does not fit the table's columns.",
-            capitalized(&subject)
-        ),
+        Some("map_each") => format!("{start} maps no column."),
+        _ => format!("{start} does not fit the table's columns."),
     };
     let groups = group(&items);
     Diagnostic {
@@ -912,7 +914,7 @@ pub fn expression_problems(
     let mut suggestions: Vec<Suggestion> = Vec::new();
     for (name, es) in errors {
         for e in es {
-            let must = e.fault.requirement(s);
+            let must = e.fault.requirement(s).map(|t| e.fault.capitalized(&t));
             let hint = e.fault.hint_text(s);
             // The hint of a requirement is a suggestion of the message.
             if let (true, Some(h)) = (must.is_some() || alone, &hint) {
@@ -938,7 +940,7 @@ pub fn expression_problems(
                 fix: None,
                 rename: false,
                 missing: None,
-                note: must.map(|t| super::problems::sentence(&t)).or(hint.clone()),
+                note: must.map(|t| super::problems::ended(&t)).or(hint.clone()),
                 reads: Vec::new(),
                 rule: false,
             });
@@ -1004,7 +1006,7 @@ pub fn expression_problems(
                 Severity::Error,
                 match name {
                     Some(n) => format!("{} cannot be computed: {first}.", s.name(n)),
-                    None => format!("{}.", capitalized(&first)),
+                    None => format!("{}.", e.fault.capitalized(&first)),
                 },
             )
         };
@@ -1012,7 +1014,7 @@ pub fn expression_problems(
     let named = errors.iter().filter(|(_, es)| !es.is_empty()).count();
     let headline = match errors.iter().find(|(_, es)| !es.is_empty()) {
         Some((n, _)) if named == 1 => {
-            let h = capitalized(&subject(n));
+            let h = crate::message::capitalized(&subject(n));
             match n {
                 Some(_) => format!("{h} cannot be computed."),
                 None => format!("{h} does not fit the table's columns."),
@@ -1039,15 +1041,6 @@ pub fn expression_problems(
             headline,
         )
     }
-}
-
-/// `text` with its first letter in upper case, where that is an ASCII letter.
-fn capitalized(text: &str) -> String {
-    let mut out = text.to_string();
-    if let Some(c) = out.get_mut(..1) {
-        c.make_ascii_uppercase();
-    }
-    out
 }
 
 /// What a fact of a column given to a function that sets facts gets wrong.

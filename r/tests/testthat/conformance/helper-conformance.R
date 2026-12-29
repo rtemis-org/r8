@@ -46,7 +46,7 @@ conformance_r_types <- function() {
           description = "A lowercase label."
         ),
         seed = field(
-          type_integer(na = TRUE),
+          type_integer(allow_missing = TRUE),
           default = NA,
           description = "An optional seed."
         ),

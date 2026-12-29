@@ -147,7 +147,7 @@ test_that("a bound, an element, and a default state what the type must be", {
       paste0(null, ", or write the type as `optional(P)` [default_null]")
     )
     expect_problem(
-      struct_of(a = field(type_double(na = TRUE), default = NULL)),
+      struct_of(a = field(type_double(allow_missing = TRUE), default = NULL)),
       paste0(null, ", or write `NA` [default_null]")
     )
     expect_problem(

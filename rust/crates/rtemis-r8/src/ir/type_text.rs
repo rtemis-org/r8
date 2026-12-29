@@ -6,7 +6,7 @@
 //! and [`print()`] writes the text of a type, which reads back to the same type.
 //! A type of one value is lowercase, and one that is made of other types begins
 //! with a capital. `<>` holds what a type is made of, and `()` its limits, by the
-//! names that the IR gives them; `missing = true` admits missing values.
+//! names that the IR gives them; `allow_missing = true` admits missing values.
 //!
 //! `categorical` and `ordinal` without `levels` admit any levels. The number of
 //! dimensions of an array stands after its element, one where it is absent, and
@@ -227,15 +227,15 @@ pub fn read(ty: &ParsedType, declared: DeclaredTypes<'_>) -> Read<FieldType> {
     match name {
         "logical" => {
             one_value()?;
-            limits(&["missing"])?.atomic(Ok(build::logical()))
+            limits(&["allow_missing"])?.atomic(Ok(build::logical()))
         }
         "date" => {
             one_value()?;
-            limits(&["missing"])?.atomic(Ok(FieldType::Date))
+            limits(&["allow_missing"])?.atomic(Ok(FieldType::Date))
         }
         "integer" => {
             one_value()?;
-            let l = limits(&["min", "max", "values", "whole_doubles", "missing"])?;
+            let l = limits(&["min", "max", "values", "whole_doubles", "allow_missing"])?;
             let values = l.numbers("values")?;
             l.atomic(build::integer(
                 l.number("min")?,
@@ -253,7 +253,7 @@ pub fn read(ty: &ParsedType, declared: DeclaredTypes<'_>) -> Read<FieldType> {
                 "exclusive_max",
                 "values",
                 "integers",
-                "missing",
+                "allow_missing",
             ])?;
             let values = l.numbers("values")?;
             l.atomic(build::double(build::DoubleSpec {
@@ -267,12 +267,12 @@ pub fn read(ty: &ParsedType, declared: DeclaredTypes<'_>) -> Read<FieldType> {
         }
         "string" => {
             one_value()?;
-            let l = limits(&["pattern", "values", "missing"])?;
+            let l = limits(&["pattern", "values", "allow_missing"])?;
             l.atomic(build::character(l.string("pattern")?, l.strings("values")?))
         }
         "categorical" | "ordinal" => {
             one_value()?;
-            let l = limits(&["levels", "missing"])?;
+            let l = limits(&["levels", "allow_missing"])?;
             let is_ordered = name == "ordinal";
             l.atomic(match l.strings("levels")? {
                 Some(levels) => build::factor(levels, is_ordered, false),
@@ -354,7 +354,7 @@ pub fn read(ty: &ParsedType, declared: DeclaredTypes<'_>) -> Read<FieldType> {
 fn optional(inner: &ParsedType, declared: DeclaredTypes<'_>) -> Read<FieldType> {
     let ty = read(inner, declared)?;
     if let Err(e) = build::check_option(&ty) {
-        let written = build::with_na(ty.split_missing().0.into_owned(), true);
+        let written = build::with_missing(ty.split_missing().0.into_owned(), true);
         let mut fault = Fault::wrong(
             Shape::Form,
             code("optional()"),
@@ -482,7 +482,9 @@ impl<'t> Limits<'t> {
                 };
                 // The words of other languages for the missing value.
                 let near = match &*l.name {
-                    "na" | "nullable" => Some("missing").filter(|m| allowed.contains(m)),
+                    "na" | "nullable" | "missing" => {
+                        Some("allow_missing").filter(|m| allowed.contains(m))
+                    }
                     n => nearest(n, allowed.iter().copied()),
                 };
                 let mut listed: Vec<Part> = others.iter().map(|n| Part::Token(n)).collect();
@@ -591,7 +593,10 @@ impl<'t> Limits<'t> {
     /// The type of one value that a constructor made, with its missing value
     /// where the text states it.
     fn atomic(&self, made: Result<FieldType, BuildError>) -> Read<FieldType> {
-        Ok(build::with_na(self.built(made)?, self.flag("missing")?))
+        Ok(build::with_missing(
+            self.built(made)?,
+            self.flag("allow_missing")?,
+        ))
     }
 }
 
@@ -811,7 +816,7 @@ pub fn print(ty: &FieldType) -> Option<String> {
         | FieldType::Dyn { .. }
         | FieldType::Subtype { .. } => return None,
     };
-    limits.flag("missing", missing);
+    limits.flag("allow_missing", missing);
     Some(limits.after(name))
 }
 
@@ -976,7 +981,7 @@ mod tests {
             build::named_type(QualifiedName::parse("ns::Type").unwrap()),
         ];
         for t in atomic {
-            all.push(build::with_na(t.clone(), true));
+            all.push(build::with_missing(t.clone(), true));
             all.push(t);
         }
         for t in all.clone() {
@@ -1070,8 +1075,8 @@ mod tests {
             (
                 "double(na = true)",
                 "a limit of `double` must be `min`, `max`, `exclusive_min`, \
-                 `exclusive_max`, `values`, `integers`, or `missing`, \
-                 not `na`; write `missing`",
+                 `exclusive_max`, `values`, `integers`, or `allow_missing`, \
+                 not `na`; write `allow_missing`",
             ),
             (
                 "File(size = 3)",
@@ -1103,7 +1108,7 @@ mod tests {
                 "optional(double(min = 0.0))",
                 "`optional()` must hold a type such as `Array<double>` or a declared \
                  type, not `double(min = 0.0)`; to admit a missing value, write \
-                 `double(min = 0.0, missing = true)` without `optional()`",
+                 `double(min = 0.0, allow_missing = true)` without `optional()`",
             ),
             (
                 "double(min = \"a\")",

@@ -125,11 +125,11 @@ r8> labs |> set({id: crp}, of = {id: "crp"})
             ^^^
     Expected: a column of text
     Received: the column `id`, which holds no text
-r8> read_table("labs.csv", na_strings_in = {site: north})
-`na_strings_in` must be names of columns, each with a string in double quotes, in braces. [argument_form]
-    read_table("labs.csv", na_strings_in = {site: north})
-                                           ^^^^^^^^^^^^^
-  Suggestion: write `na_strings_in = {site: "north"}`
+r8> read_table("labs.csv", missing_strings_in = {site: north})
+`missing_strings_in` must be names of columns, each with a string in double quotes, in braces. [argument_form]
+    read_table("labs.csv", missing_strings_in = {site: north})
+                                                ^^^^^^^^^^^^^
+  Suggestion: write `missing_strings_in = {site: "north"}`
 r8> kept = set(labs, sensitive = {crp: true}) |> set({crp: crp / 2, half: crp / 2})
 kept: 8 rows × 3 columns
 r8> kept |> filter(crp > 20)

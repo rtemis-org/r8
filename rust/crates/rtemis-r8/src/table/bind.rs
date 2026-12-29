@@ -538,7 +538,7 @@ mod tests {
     #[test]
     fn an_unordered_open_factor_combines_its_levels_once() {
         let r = q("pkg::Raven");
-        let open = Some(crate::ir::build::with_na(factor_open(), true));
+        let open = Some(crate::ir::build::with_missing(factor_open(), true));
         let m = stored(&[open, None]);
         let combined = by_levels(
             &[(&r, &m), (&r, &m), (&r, &m)],
@@ -603,7 +603,10 @@ mod tests {
             None,
         ]);
         let open = suggested(&missing, [ab.clone(), ba.clone()]);
-        assert!(open[0].contains("type_factor_open(na = TRUE)"), "{open:?}");
+        assert!(
+            open[0].contains("type_factor_open(allow_missing = TRUE)"),
+            "{open:?}"
+        );
         // An ordered factor whose levels are the first's in another order:
         // the first value's type, with `reorder_levels`.
         let ordered = stored(&[

@@ -12,7 +12,7 @@ every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
 
 \item{type}{An \code{r8_field_type}: \code{type_double()} or \code{type_logical()}, with
-\code{na = TRUE} for missing stored values.}
+\code{allow_missing = TRUE} for missing stored values.}
 
 \item{nrow}{Optional Integer: The number of rows; \code{NULL} for any number.}
 
@@ -29,7 +29,7 @@ part of its equality, its hash, and its documents, as those of a
 the cached factorizations of the slot \code{factors} are left out.
 }
 \details{
-With \code{type = type_double(na = TRUE)}, a stored value may be \code{NA} or \code{NaN},
+With \code{type = type_double(allow_missing = TRUE)}, a stored value may be \code{NA} or \code{NaN},
 two values that equality and the hash tell apart. An entry that the matrix
 does not store is 0 and never missing.
 }

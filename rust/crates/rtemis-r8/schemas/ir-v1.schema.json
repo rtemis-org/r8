@@ -658,7 +658,7 @@
             },
             "missing": {
               "type": "boolean",
-              "description": "The codes may be missing, R's `NA` in a factor, as\n`type_factor(levels, na = TRUE)` declares; a type of struct\nfields, typed arguments, and items of `type_vec()`. A factor\ncolumn with missing cells is `option()` of a factor type in the\nIR, whose column types refuse this member; a host declares it as\n`type_factor(levels, na = TRUE)` too."
+              "description": "The codes may be missing, R's `NA` in a factor, as\n`type_factor(levels, allow_missing = TRUE)` declares; a type of struct\nfields, typed arguments, and items of `type_vec()`. A factor\ncolumn with missing cells is `option()` of a factor type in the\nIR, whose column types refuse this member; a host declares it as\n`type_factor(levels, allow_missing = TRUE)` too."
             }
           },
           "required": [
@@ -681,7 +681,7 @@
             },
             "missing": {
               "type": "boolean",
-              "description": "The codes may be missing, as for `type_factor()`:\n`type_factor_open(na = TRUE)`."
+              "description": "The codes may be missing, as for `type_factor()`:\n`type_factor_open(allow_missing = TRUE)`."
             }
           },
           "required": [

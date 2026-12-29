@@ -384,7 +384,14 @@ r8> read_table("labs.csv", na.strings = ["NA"])
 A name must hold no dot, not `na.strings`. [argument_form]
     read_table("labs.csv", na.strings = ["NA"])
                            ^^^^^^^^^^
-  Suggestion: write `read_table("labs.csv", na_strings = ["NA"])`
+  Suggestion: write `read_table("labs.csv", missing_strings = ["NA"])`
+r8> read_table("labs.csv", na_values = ["NA"])
+`na_values` is not a parameter of `read_table()`. [call_arguments_unmatched]
+    read_table("labs.csv", na_values = ["NA"])
+                           ^^^^^^^^^^^^^^^^^^
+    Expected: arguments of `file` by position or by name, and of `columns`, `filter`, `infer_types`, `missing_strings`, `missing_strings_in`, `missing_if_quoted`, `categorical_text_max_levels`, `categorical_integer_max_levels`, `keep_text_in`, `format`, `header`, `delimiter`, `encoding`, `time_zone`, `descriptor`, and `verbosity` by their full names
+    Received: the argument `na_values = ["NA"]`
+  Suggestion: write `read_table("labs.csv", missing_strings = "NA")`
 r8> na.omit(labs)
 The shell has no function `na.omit`. [function_unknown]
     na.omit(labs)
@@ -745,3 +752,21 @@ The shell has no function `DataFrame`. [function_unknown]
     DataFrame({site: ["A", "B"]})
     ^^^^^^^^^
   Suggestion: r8 makes no table from values yet; read one from a file, as in `labs = read_table("labs.csv")`
+r8> eggs = read_table("labs.csv") |> set({`Date Egg`: visit})
+eggs: 8 rows × 6 columns
+r8> eggs |> set({days: `Date Egg` - min(`Date Egg`)})
+`days` cannot be computed. [expression_problems]
+    eggs |> set({days: `Date Egg` - min(`Date Egg`)})
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  `days` [rule_type]
+    `Date Egg` must be a number, not a date.
+  `days` [rule_type]
+    min(`Date Egg`) must be a number, not a date.
+r8> eggs |> filter(-min(`Date Egg`) > 1)
+min(`Date Egg`) must be a number, not a date. [expression_problems]
+    eggs |> filter(-min(`Date Egg`) > 1)
+                   ^^^^^^^^^^^^^^^^^^^^
+r8> eggs |> filter(max(`Date Egg`))
+The rule max(`Date Egg`) must be a logical condition, not a date. [expression_problems]
+    eggs |> filter(max(`Date Egg`))
+                   ^^^^^^^^^^^^^^^

@@ -24,7 +24,7 @@ returns, which fits the return type of the trait's method:
 \code{type_subtype()} of it, fits \code{type_subtype()} of a struct it extends; a type with an
 impl of the trait fits \code{type_dyn()} of it; and a type that
 admits no absent value fits the same type that admits one, as \code{type_double()}
-fits \code{type_double(na = TRUE)}. A constraint narrows nothing:
+fits \code{type_double(allow_missing = TRUE)}. A constraint narrows nothing:
 \code{type_double(min = 0)} fits
 \code{type_double(min = 0)} only. \code{implement(generic, Type, return_type = T) <- fn} declares the same for a generic.
 }

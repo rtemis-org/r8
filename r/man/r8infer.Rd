@@ -8,8 +8,8 @@ r8infer(
   x,
   ...,
   infer_types = "smart",
-  na_strings = c("", "NA"),
-  na_strings_in = NULL,
+  missing_strings = c("", "NA"),
+  missing_strings_in = NULL,
   recode_in = NULL,
   limits = NULL,
   limits_in = NULL,
@@ -31,7 +31,7 @@ refused, naming the parameter to use.}
 \item{infer_types}{Character \{"smart", "strict"\}: How the columns of text are
 read, as \code{\link[=r8read_table]{r8read_table()}} reads them.}
 
-\item{na_strings, na_strings_in, recode_in, limits, limits_in, categorical_text_max_levels, categorical_integer_max_levels, time_zone}{As \code{\link[=r8read_table]{r8read_table()}} takes them.}
+\item{missing_strings, missing_strings_in, recode_in, limits, limits_in, categorical_text_max_levels, categorical_integer_max_levels, time_zone}{As \code{\link[=r8read_table]{r8read_table()}} takes them.}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message; 1 writes the message
 of the memory of the read where it needs more than half the setting
@@ -42,14 +42,14 @@ A value of the struct \code{R8::InferenceReport}: \code{rows}; \code{types}, the
 list of the type of each column, the narrowest type that holds every cell: a
 double without bounds, a factor of its levels
 with its ordered flag, a date-time of its zone (section "Time zones" of
-\code{\link[=r8read_table]{r8read_table()}}), with \code{na = TRUE} where
+\code{\link[=r8read_table]{r8read_table()}}), with \code{allow_missing = TRUE} where
 the column has a missing cell or \code{NaN}; \code{columns}, a table of each column's type, the
 basis of the type, \code{type_basis} (\code{inferred}, \code{kept}, \verb{few cells}, \verb{text again},
 \code{identifiers}, or \verb{few values}), its cells, its missing cells, the share of its
 cells that fit, and its distinct values;
 \code{replaced}, a table of the texts read as missing cells or as other values;
-\code{unread}, a table of the texts that do not read; and \code{na_strings_in}, by column,
-the texts that \code{"smart"} made missing. \code{types} and \code{na_strings_in}, which the
+\code{unread}, a table of the texts that do not read; and \code{missing_strings_in}, by column,
+the texts that \code{"smart"} made missing. \code{types} and \code{missing_strings_in}, which the
 next call takes as its arguments, hold levels and texts of the data also where
 the option \code{r8.show_values} withholds them from the report's print (section
 "Values withheld" of \code{\link[=r8read_table]{r8read_table()}}).
@@ -66,7 +66,7 @@ take, with what each rests on.
 }
 \details{
 A text with a digit that does not fit is listed in \code{unread}, where
-\code{\link[=r8set_types]{r8set_types()}} stops until \code{recode_in}, \code{na_strings_in}, or \code{limits} names it.
+\code{\link[=r8set_types]{r8set_types()}} stops until \code{recode_in}, \code{missing_strings_in}, or \code{limits} names it.
 
 \code{r8infer()} stores no value: the type of a column of date-times states its zone,
 also where a value holds a fraction of a microsecond, such as that of

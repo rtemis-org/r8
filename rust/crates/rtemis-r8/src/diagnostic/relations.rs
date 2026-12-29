@@ -183,12 +183,17 @@ pub fn argument_missing(
 /// `(function, argument) -> parameter`: the parameter of R8's function `function` that
 /// means what the argument `argument` means in other software: `method` of R's `cor()` and
 /// of pandas' `corr()` is the `coefficient` of `pairwise_cor()`, `on` of pandas' `merge()`
-/// the `by` of `join()`, and `subset` of its `drop_duplicates()` that of `deduplicate()`.
+/// the `by` of `join()`, `subset` of its `drop_duplicates()` that of `deduplicate()`, and
+/// `na.strings` of R's `read.csv()` and `na_values` of pandas' `read_csv()` the
+/// `missing_strings` of `read_table()`.
 pub fn argument_elsewhere(function: &str, argument: &str) -> Option<&'static str> {
     match (function, argument) {
         ("R8::pairwise_cor", "method") => Some("coefficient"),
         ("R8::pairwise_cor", "na.rm" | "na_rm") => Some("skip_missing"),
         ("R8::join", "on") | ("R8::deduplicate", "subset") => Some("by"),
+        ("R8::read_table", "na.strings" | "na_strings" | "na_values" | "na") => {
+            Some("missing_strings")
+        }
         _ => None,
     }
 }
@@ -350,7 +355,7 @@ pub enum MapNeed {
 /// for the column that names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ColumnArgument {
-    /// `na_strings_in`, the texts of the missing cells of each column.
+    /// `missing_strings_in`, the texts of the missing cells of each column.
     NaStringsIn,
     /// `recode_in`, the values that the texts of each column read as.
     RecodeIn,
@@ -372,7 +377,7 @@ impl ColumnArgument {
     /// The argument's name.
     pub fn name(self) -> &'static str {
         match self {
-            ColumnArgument::NaStringsIn => "na_strings_in",
+            ColumnArgument::NaStringsIn => "missing_strings_in",
             ColumnArgument::RecodeIn => "recode_in",
             ColumnArgument::LimitsIn => "limits_in",
             ColumnArgument::Types => "types",
@@ -2988,10 +2993,10 @@ mod tests {
         assert_eq!(d.kind, crate::diagnostic::Kind::Argument);
         assert_eq!(
             d.render(&r),
-            "`na_strings_in` names the column `age` twice. [name_repeated]\n    \
+            "`missing_strings_in` names the column `age` twice. [name_repeated]\n    \
              Expected: a list named by the names of columns, each name once\n    \
              Received: 2 elements named `age`\n  \
-             Suggestion: put both in one entry: na_strings_in = list(age = c(\"-99\", \"x\"))"
+             Suggestion: put both in one entry: missing_strings_in = list(age = c(\"-99\", \"x\"))"
         );
         let words = |d: Diagnostic| d.suggestions[0].text(&r);
         let entry = "put both in one entry for `age`";
@@ -3015,7 +3020,7 @@ mod tests {
              Suggestion: put all in one entry for `age`"
         );
         let examples = [
-            r#"na_strings_in = list(age = "-99")"#,
+            r#"missing_strings_in = list(age = "-99")"#,
             "recode_in = list(crp = c(`<0.1` = 0.1))",
             "limits_in = list(ferritin = limits(above = 1))",
             "types = list(age = type_integer())",

@@ -232,7 +232,7 @@ pub enum BuildError {
     NotFieldType,
     /// `optional()` of an atomic type, or of one that admits its missing
     /// value: the constructor of an atomic type declares that by its argument
-    /// `na` ([`with_na`]).
+    /// `allow_missing` ([`with_missing`]).
     OptionAtomic {
         /// The atomic type, without its missing value.
         inner: Box<FieldType>,
@@ -458,7 +458,7 @@ impl Message for BuildError {
             BuildError::OptionAtomic { inner, admits } => {
                 use crate::diagnostic::call::{field_type, suggested};
                 let option = s.function("R8::option");
-                let admitting = with_na((**inner).clone(), true);
+                let admitting = with_missing((**inner).clone(), true);
                 match field_type(&admitting).and_then(suggested) {
                     Some(c) if *admits => format!(
                         "`{option}` takes a type whose value is a whole object, such as a vector or a struct; `{}` admits its missing value already.",
@@ -475,7 +475,7 @@ impl Message for BuildError {
                         "`{option}` takes a type whose value is a whole object, such as a vector or a struct; an atomic type admits its missing value itself, with `{}` in its call.",
                         crate::diagnostic::messages::named_argument(
                             s,
-                            "na",
+                            "allow_missing",
                             &crate::diagnostic::call::logical(true)
                         )
                     ),
@@ -648,12 +648,8 @@ impl Message for BuildError {
                 string_literal(s, "Rbf")
             ),
             BuildError::Rule(f) => {
-                let sentence = f.fault().sentence(s);
-                let mut chars = sentence.chars();
-                match chars.next() {
-                    Some(c) => format!("{}{}.", c.to_uppercase(), chars.as_str()),
-                    None => sentence,
-                }
+                let fault = f.fault();
+                format!("{}.", fault.capitalized(&fault.sentence(s)))
             }
         }
     }
@@ -998,7 +994,7 @@ pub fn character(pattern: Option<&str>, values: Option<Vec<String>>) -> Built<Fi
 /// one ([`BuildError::LevelsEmpty`]) and each distinct
 /// ([`BuildError::LevelDuplicate`]), as the declaration checks require of a
 /// document's factor (`factor_no_levels`, `duplicate_level`); with
-/// `missing`, the host's argument `na`, the codes may be missing.
+/// `missing`, the host's argument `allow_missing`, the codes may be missing.
 pub fn factor(levels: Vec<String>, ordered: bool, missing: bool) -> Built<FieldType> {
     factor_of(
         levels.into_iter().map(String::into_boxed_str).collect(),
@@ -1026,7 +1022,7 @@ pub fn factor_of(levels: Box<[Box<str>]>, ordered: bool, missing: bool) -> Built
 }
 
 /// `type_factor_open(ordered = , na = )`: a factor whose levels each value
-/// carries; with `missing`, the host's argument `na`, the codes may be missing.
+/// carries; with `missing`, the host's argument `allow_missing`, the codes may be missing.
 pub fn factor_open(ordered: bool, missing: bool) -> FieldType {
     FieldType::FactorOpen { ordered, missing }
 }
@@ -1097,13 +1093,13 @@ pub fn posixct_open(round_to_microsecond: bool) -> FieldType {
     }
 }
 
-/// `(type, na) -> type`: the type of the constructor of an atomic type or of a
-/// factor with its argument `na`, by which every host's constructor declares
-/// that the type admits a missing value: with `na`, `option()` of an atomic
+/// `(type, allow_missing) -> type`: the type of the constructor of an atomic type or of a
+/// factor with its argument `allow_missing`, by which every host's constructor declares
+/// that the type admits a missing value: with `allow_missing`, `option()` of an atomic
 /// type, and a factor type whose codes may be missing. An option is given
 /// back as it is.
-pub fn with_na(ty: FieldType, na: bool) -> FieldType {
-    if !na {
+pub fn with_missing(ty: FieldType, allow_missing: bool) -> FieldType {
+    if !allow_missing {
         return ty;
     }
     match ty {
@@ -1191,7 +1187,7 @@ pub const ATOMIC_KINDS: [&str; 9] = [
 /// The refusal of `optional(inner)` of a host's declaration where `inner`
 /// is an atomic type, or one that admits its missing value
 /// ([`BuildError::OptionAtomic`]): each atomic type has one spelling with its
-/// missing value, its constructor's argument `na`.
+/// missing value, its constructor's argument `allow_missing`.
 pub fn check_option(inner: &FieldType) -> Built<()> {
     let (base, admits) = match inner {
         FieldType::Option { inner } => (&**inner, true),
@@ -1296,7 +1292,7 @@ impl FieldDef {
     /// Whether a value states the field: a field without a default and
     /// without a fill policy (`compute` or `context`), except an option of a
     /// type other than a scalar, `optional(T)`, whose omitted member is its
-    /// null. An option of a scalar type, `na = TRUE` in R, is required, so that
+    /// null. An option of a scalar type, `allow_missing = TRUE` in R, is required, so that
     /// a missing measurement is stated and an omitted one is refused.
     /// Construction, validation, the JSON Schema, the constructors, and the
     /// comparison of declarations read it.
@@ -1655,7 +1651,7 @@ mod tests {
     use crate::rules::ExprPlace;
 
     /// Each kind of [`ATOMIC_KINDS`] is the kind of an atomic type, and
-    /// `optional()` of it is refused with the type's call and `na = TRUE`,
+    /// `optional()` of it is refused with the type's call and `allow_missing = TRUE`,
     /// or in words where the call holds more than `SUGGESTED` values.
     #[test]
     fn an_option_of_an_atomic_type_is_refused_with_its_call() {
@@ -1665,10 +1661,15 @@ mod tests {
                 serde_json::from_value(serde_json::json!({ "kind": kind })).unwrap();
             assert!(ty.is_scalar(), "{kind}");
             for (t, end) in [
-                (ty.clone(), format!(": write `type_{kind}(na = TRUE)`.")),
                 (
-                    with_na(ty.clone(), true),
-                    format!("; `type_{kind}(na = TRUE)` admits its missing value already."),
+                    ty.clone(),
+                    format!(": write `type_{kind}(allow_missing = TRUE)`."),
+                ),
+                (
+                    with_missing(ty.clone(), true),
+                    format!(
+                        "; `type_{kind}(allow_missing = TRUE)` admits its missing value already."
+                    ),
                 ),
             ] {
                 let e = check_option(&t).unwrap_err();
@@ -1683,14 +1684,16 @@ mod tests {
         .unwrap();
         assert_eq!(
             check_option(&bounded).unwrap_err().text(&Neutral),
-            "`R8::option()` takes a type whose value is a whole object, such as a vector or a struct; an atomic type admits its missing value itself: write `double(min = 0, na = true)`."
+            "`R8::option()` takes a type whose value is a whole object, such as a vector or a struct; an atomic type admits its missing value itself: write `double(min = 0, allow_missing = true)`."
         );
         let values = (0..=SUGGESTED).map(|i| i.to_string()).collect();
         assert!(
             check_option(&character(None, Some(values)).unwrap())
                 .unwrap_err()
                 .text(&RSyntax)
-                .ends_with("admits its missing value itself, with `na = TRUE` in its call.")
+                .ends_with(
+                    "admits its missing value itself, with `allow_missing = TRUE` in its call."
+                )
         );
         for t in [
             factor_open(false, true),

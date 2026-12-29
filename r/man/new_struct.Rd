@@ -48,7 +48,7 @@ parent apply to them where the child has none. A stale parent is refused
 
 \item{defaults}{Named list: The child's defaults of inherited fields, by
 field name: a value of the field's type, or \code{NA} where the type has
-\code{na = TRUE}. \code{NULL} removes the default of a field of \code{\link[=optional]{optional()}}, and is
+\code{allow_missing = TRUE}. \code{NULL} removes the default of a field of \code{\link[=optional]{optional()}}, and is
 refused for a field that is required without a default
 (\code{default_removed}).}
 

@@ -147,14 +147,14 @@
     },
     {
       "id": "quoted-codes-are-texts-without-na-quoted",
-      "description": "With `na_quoted` false, a quoted empty cell and a quoted NA are texts of a column of text, also where no other text decides the column.",
+      "description": "With `missing_if_quoted` false, a quoted empty cell and a quoted NA are texts of a column of text, also where no other text decides the column.",
       "op": "read",
       "input": {
         "text": "s,n\n,1\n\"\",2\nNA,3\n\"NA\",4\n"
       },
       "options": {
         "infer_types": "strict",
-        "na_quoted": false
+        "missing_if_quoted": false
       },
       "expect": {
         "columns": {
@@ -174,6 +174,122 @@
               2,
               3,
               4
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "quoted-strings-of-the-call-are-texts",
+      "description": "With `missing_if_quoted` false, a quoted cell of a column of text is a text for every string of `missing_strings`. A quoted cell of a column of numbers is missing.",
+      "op": "read",
+      "input": {
+        "text": "s,n\na,1\nND,ND\n\"ND\",\"ND\"\n\"N/A\",\"N/A\"\n\"\",4\n"
+      },
+      "options": {
+        "infer_types": "strict",
+        "missing_strings": [
+          "",
+          "ND",
+          "N/A"
+        ],
+        "missing_if_quoted": false
+      },
+      "expect": {
+        "columns": {
+          "s": {
+            "kind": "character",
+            "cells": [
+              "a",
+              null,
+              "ND",
+              "N/A",
+              ""
+            ]
+          },
+          "n": {
+            "kind": "integer",
+            "cells": [
+              1,
+              null,
+              null,
+              null,
+              4
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "quoted-strings-of-the-call-alone-make-a-column-of-text",
+      "description": "With `missing_if_quoted` false, a column whose other cells are missing holds its quoted cells as texts.",
+      "op": "read",
+      "input": {
+        "text": "s,n\n,1\n\"ND\",2\nND,3\n"
+      },
+      "options": {
+        "infer_types": "strict",
+        "missing_strings": [
+          "",
+          "ND"
+        ],
+        "missing_if_quoted": false
+      },
+      "expect": {
+        "columns": {
+          "s": {
+            "kind": "character",
+            "cells": [
+              null,
+              "ND",
+              null
+            ]
+          },
+          "n": {
+            "kind": "integer",
+            "cells": [
+              1,
+              2,
+              3
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "a-string-of-one-column-matches-quoted-cells",
+      "description": "A string of `missing_strings_in` makes a quoted cell of its column missing, also with `missing_if_quoted` false.",
+      "op": "read",
+      "input": {
+        "text": "s,t\n\"ND\",\"ND\"\na,b\n"
+      },
+      "options": {
+        "infer_types": "strict",
+        "missing_strings": [
+          "",
+          "ND"
+        ],
+        "missing_strings_in": {
+          "s": [
+            "ND"
+          ]
+        },
+        "missing_if_quoted": false
+      },
+      "expect": {
+        "columns": {
+          "s": {
+            "kind": "character",
+            "cells": [
+              null,
+              "a"
+            ]
+          },
+          "t": {
+            "kind": "character",
+            "cells": [
+              "ND",
+              "b"
             ]
           }
         }
@@ -258,7 +374,7 @@
     },
     {
       "id": "recode-and-missing-codes",
-      "description": "`recode_in` gives the value of a text, and `na_strings_in` makes a text missing in its column; both are counted as replaced texts.",
+      "description": "`recode_in` gives the value of a text, and `missing_strings_in` makes a text missing in its column; both are counted as replaced texts.",
       "op": "read",
       "input": {
         "text": "lab\n1.2\n<0.1\nhemolyzed\n<0.1\n"
@@ -272,7 +388,7 @@
             "<0.1": 0.1
           }
         },
-        "na_strings_in": {
+        "missing_strings_in": {
           "lab": [
             "hemolyzed"
           ]
@@ -771,7 +887,7 @@
             "<0.1": 0.1
           }
         },
-        "na_strings_in": {
+        "missing_strings_in": {
           "lab": [
             "hemolyzed"
           ]

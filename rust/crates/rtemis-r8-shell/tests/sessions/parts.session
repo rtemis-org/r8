@@ -63,7 +63,7 @@ r8> read_table("labs.csv", age > 60)
 The argument `age > 60` follows `file`, the last parameter of `read_table()` that takes an argument by position. [call_arguments_unmatched]
     read_table("labs.csv", age > 60)
                            ^^^^^^^^
-    Expected: arguments of `file` by position or by name, and of `columns`, `filter`, `infer_types`, `na_strings`, `na_strings_in`, `na_quoted`, `categorical_text_max_levels`, `categorical_integer_max_levels`, `keep_text_in`, `format`, `header`, `delimiter`, `encoding`, `time_zone`, `descriptor`, and `verbosity` by their full names
+    Expected: arguments of `file` by position or by name, and of `columns`, `filter`, `infer_types`, `missing_strings`, `missing_strings_in`, `missing_if_quoted`, `categorical_text_max_levels`, `categorical_integer_max_levels`, `keep_text_in`, `format`, `header`, `delimiter`, `encoding`, `time_zone`, `descriptor`, and `verbosity` by their full names
     Received: the argument `age > 60`
   Suggestion: write `read_table("labs.csv", filter = age > 60)`
 r8> above = read_table("labs.csv", filter = crp > mean(crp, skip_missing = true), verbosity = 0)

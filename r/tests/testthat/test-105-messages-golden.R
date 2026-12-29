@@ -70,17 +70,17 @@ golden_builds <- function() {
       "DoseR",
       fields = list(
         mg = field(
-          type_double(min = 0, na = TRUE),
+          type_double(min = 0, allow_missing = TRUE),
           context = TRUE,
           unit = "mg"
         ),
         g = field(
-          type_double(na = TRUE),
+          type_double(allow_missing = TRUE),
           compute = calc(mg / 1000),
           unit = "g"
         ),
         kg = field(
-          type_double(na = TRUE),
+          type_double(allow_missing = TRUE),
           compute = calc(g / 1000),
           unit = "kg"
         ),
@@ -112,8 +112,8 @@ golden_builds <- function() {
       "Visits",
       columns = list(
         id = column(type_integer(min = 1), unique = TRUE),
-        age = type_double(min = 0, max = 130, na = TRUE),
-        sbp = type_double(min = 0, na = TRUE),
+        age = type_double(min = 0, max = 130, allow_missing = TRUE),
+        sbp = type_double(min = 0, allow_missing = TRUE),
         dbp = type_double(min = 0),
         ward = type_factor(c("ED", "ICU"))
       ),
@@ -322,7 +322,10 @@ golden_recipes <- function() {
           t = type_table(
             columns = list(
               id = column(type_character(), unique = TRUE),
-              note = column(type_character(na = TRUE), required = FALSE)
+              note = column(
+                type_character(allow_missing = TRUE),
+                required = FALSE
+              )
             )
           )
         )
@@ -380,7 +383,7 @@ golden_recipes <- function() {
         "S",
         fields = list(
           p = type_vec(type_double()),
-          c = type_vec(type_double(na = TRUE)),
+          c = type_vec(type_double(allow_missing = TRUE)),
           s = type_vec(type_character())
         ),
         rules = list(
@@ -609,7 +612,11 @@ golden_recipes <- function() {
       type_vec(type_logical(), min_length = 3L, max_length = 2L)
     },
     compute_and_context = function() {
-      field(type_logical(na = TRUE), compute = calc(x + 1), context = TRUE)
+      field(
+        type_logical(allow_missing = TRUE),
+        compute = calc(x + 1),
+        context = TRUE
+      )
     },
     integers_na = function() type_double(integers = NA),
     ordered_na = function() type_factor("a", ordered = NA),

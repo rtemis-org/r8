@@ -786,7 +786,7 @@ impl DeclErrorKind {
                 if *column { "column" } else { "field" }
             ),
             K::ResolveOption { field } => format!(
-                "field `{field}` has a fill policy, which applies to an absent value: declare an atomic type with `na = TRUE`, and another type as `optional()` of it"
+                "field `{field}` has a fill policy, which applies to an absent value: declare an atomic type with `allow_missing = TRUE`, and another type as `optional()` of it"
             ),
             K::HostResolve { field } => format!(
                 "field `{field}` holds an R value, which is filled from a context; use context = TRUE or none"
@@ -1033,7 +1033,7 @@ impl DeclErrorKind {
                 format!("column `{column}` must not have the type {POSITION_COLUMN}")
             }
             // For `optional()` of a factor type, with the factor type of
-            // `na = TRUE` that declares such a column.
+            // `allow_missing = TRUE` that declares such a column.
             K::TableColumn { column, ty } => format!(
                 "{}{}",
                 column_types(Some(column), type_text(ty, s).as_deref(), s),
@@ -2589,7 +2589,7 @@ mod tests {
                     }),
                 },
                 "table_column",
-                "column `arm` must have an atomic type, such as double(), or a factor type, such as factor(levels = [\"a\", \"b\"]), not `option(factor_open())`; factor_open(na = true) declares a factor column whose cells may be missing",
+                "column `arm` must have an atomic type, such as double(), or a factor type, such as factor(levels = [\"a\", \"b\"]), not `option(factor_open())`; factor_open(allow_missing = true) declares a factor column whose cells may be missing",
             ),
             (
                 K::DefaultNull {

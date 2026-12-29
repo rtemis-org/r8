@@ -84,7 +84,7 @@ test_that("a column whose type admits no missing value refuses a computed NaN", 
     list(
       z = calc(
         y - y,
-        type = type_double(na = TRUE)
+        type = type_double(allow_missing = TRUE)
       )
     )
   )
@@ -165,11 +165,11 @@ test_that("a typed function that gives NaN gives NaN to the table", {
   undefined <- new_function(
     "undefined",
     function(
-      v = arg(type_vec(type_double(na = TRUE)))
+      v = arg(type_vec(type_double(allow_missing = TRUE)))
     ) {
       if (anyNA(v[!is.nan(v)])) NA_real_ else NaN
     },
-    return_type = type_double(na = TRUE)
+    return_type = type_double(allow_missing = TRUE)
   )
   s <- ran_in_r(r8summarize(t, calcs(u = undefined(x)), by = "g"))
   expect_identical(kinds(s$u), c("NaN", "NA", "NaN"))

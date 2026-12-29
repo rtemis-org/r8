@@ -72,14 +72,14 @@ column_of <- function(kind, n) {
 type_of <- function(kind) {
   switch(
     kind,
-    integer = type_integer(min = 1L, na = TRUE),
-    double = type_double(na = TRUE),
-    text = type_character(na = TRUE),
-    logical = type_logical(na = TRUE),
-    factor = type_factor(letters[1:5], na = TRUE),
-    date = type_date(na = TRUE),
-    datetime = type_posixct(zone = "UTC", na = TRUE),
-    civil = type_civil_datetime(na = TRUE)
+    integer = type_integer(min = 1L, allow_missing = TRUE),
+    double = type_double(allow_missing = TRUE),
+    text = type_character(allow_missing = TRUE),
+    logical = type_logical(allow_missing = TRUE),
+    factor = type_factor(letters[1:5], allow_missing = TRUE),
+    date = type_date(allow_missing = TRUE),
+    datetime = type_posixct(zone = "UTC", allow_missing = TRUE),
+    civil = type_civil_datetime(allow_missing = TRUE)
   )
 }
 

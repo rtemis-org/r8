@@ -10,7 +10,7 @@ fixture <- function(name) testthat::test_path("fixtures", name)
 test_that("a Parquet file of arrow reads as the types it stores", {
   # The column `d` holds NaN, which a declared type admits.
   t <- type_table(
-    columns = list(d = type_double(na = TRUE)),
+    columns = list(d = type_double(allow_missing = TRUE)),
     open = TRUE
   )
   x <- r8read_table(fixture("arrow_zstd.parquet"), type = t, verbosity = 0L)
@@ -51,8 +51,8 @@ test_that("a value of another type is reported by its text and recoded", {
   Type <- new_table_type(
     "Counts",
     columns = list(
-      d = type_integer(na = TRUE),
-      dec = type_integer(na = TRUE)
+      d = type_integer(allow_missing = TRUE),
+      dec = type_integer(allow_missing = TRUE)
     ),
     open = TRUE
   )
@@ -71,7 +71,7 @@ test_that("a value of another type is reported by its text and recoded", {
     fixture("arrow_zstd.parquet"),
     type = Type,
     recode_in = list(d = c("1.5" = 2L), dec = c("1.25" = 1L)),
-    na_strings_in = list(d = "NaN"),
+    missing_strings_in = list(d = "NaN"),
     verbosity = 0L
   )
   expect_identical(x$d, c(2L, NA, NA))
@@ -94,7 +94,7 @@ test_that("a missing code makes a typed cell missing where it reads as the cell'
   )
   x <- r8read_table(
     p,
-    na_strings_in = list(n = "-99.0", x = "-99", d = "2020-01-31"),
+    missing_strings_in = list(n = "-99.0", x = "-99", d = "2020-01-31"),
     descriptor = FALSE,
     verbosity = 0L
   )
@@ -104,7 +104,7 @@ test_that("a missing code makes a typed cell missing where it reads as the cell'
   # A code that reads as another value leaves the cell.
   y <- r8read_table(
     p,
-    na_strings_in = list(n = "-9.9", x = "-99.5"),
+    missing_strings_in = list(n = "-9.9", x = "-99.5"),
     descriptor = FALSE,
     verbosity = 0L
   )
@@ -169,8 +169,8 @@ test_that("what a Parquet file cannot hold, and the arguments of CSV, are refuse
     "r8_argument_error"
   )
   refuses_file(
-    r8read_table(fixture("duck_flat.parquet"), na_quoted = FALSE),
-    "`na_quoted` is an argument of a CSV or TSV file",
+    r8read_table(fixture("duck_flat.parquet"), missing_if_quoted = FALSE),
+    "`missing_if_quoted` is an argument of a CSV or TSV file",
     "r8_argument_error"
   )
   refuses_file(
@@ -365,7 +365,7 @@ test_that("a string of a Parquet file is a text, and its nulls are missing", {
     c("", "NA", NA, "NULL", "x")
   )
   expect_identical(
-    r8read_table(f, na_strings = c("", "NA", "NULL"), verbosity = 0L)$s,
+    r8read_table(f, missing_strings = c("", "NA", "NULL"), verbosity = 0L)$s,
     c("", "NA", NA, NA, "x")
   )
 })
@@ -400,7 +400,9 @@ test_that("the factors of arrow, pandas, and Polars keep the order of their leve
 test_that("a type that turns the order of a file's levels is refused", {
   of <- function(levels) {
     type_table(
-      columns = list(stage = type_factor(levels, ordered = TRUE, na = TRUE)),
+      columns = list(
+        stage = type_factor(levels, ordered = TRUE, allow_missing = TRUE)
+      ),
       open = TRUE
     )
   }

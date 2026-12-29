@@ -15,7 +15,7 @@ use crate::diagnostic::workflow_step::StepEnd;
 use crate::file::flush_entry;
 use crate::ir::build::{
     DoubleSpec, character, directory, double, file, index_map, integer, named_type, posixct, vec,
-    with_na,
+    with_missing,
 };
 use crate::ir::{
     EnumDef, FieldDef, FieldType, Literal, StructDef, TypeDef, VariantDef, VariantKind,
@@ -158,7 +158,7 @@ pub struct Arguments(pub Vec<Option<String>>);
 
 impl Member for Arguments {
     fn ty() -> FieldType {
-        valid(vec(with_na(text(), true), None, None, false))
+        valid(vec(with_missing(text(), true), None, None, false))
     }
 
     fn cell(&self, _: &Snapshot) -> Result<Cell, Refused> {
@@ -200,7 +200,7 @@ impl Member for Names {
 
 impl<T: Member> Member for Option<T> {
     fn ty() -> FieldType {
-        with_na(T::ty(), true)
+        with_missing(T::ty(), true)
     }
 
     /// An absent value is omitted, so that the member takes its default, the null of its
@@ -800,7 +800,7 @@ structure! {
         ended: Option<Moment>,
         /// The time from the start of the first program to the end of the last process, or that
         /// of the call of a function, in seconds.
-        elapsed: Option<f64> = with_na(seconds(), true),
+        elapsed: Option<f64> = with_missing(seconds(), true),
         /// The programs, in the order of the pipe.
         programs: Vec<ProgramRecord>,
         /// The programs that had changed since they gave the kept result of the step. The step

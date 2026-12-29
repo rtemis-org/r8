@@ -27,7 +27,7 @@ positions_types <- function() {
         "One",
         fields = list(
           p = field(type_position(), default = 2L),
-          q = field(type_position(na = TRUE), default = NA)
+          q = field(type_position(allow_missing = TRUE), default = NA)
         )
       )
     )

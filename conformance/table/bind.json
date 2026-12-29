@@ -670,7 +670,7 @@
           "expected": "the first value's type, type_integer()",
           "received": "the type type_double()",
           "suggestions": [
-            "r8to_raven(x, types = list(a = type_double(na = TRUE))) gives the column of each value one type"
+            "r8to_raven(x, types = list(a = type_double(allow_missing = TRUE))) gives the column of each value one type"
           ]
         }
       },
@@ -1083,7 +1083,7 @@
           "expected": "the first value's zone, \"UTC\"",
           "received": "the zone \"Asia/Tokyo\"",
           "suggestions": [
-            "r8to_raven(x, types = list(t = type_posixct(zone = \"UTC\", na = TRUE)), convert_zones = TRUE) gives each value's date-times the first value's zone, at the same instants"
+            "r8to_raven(x, types = list(t = type_posixct(zone = \"UTC\", allow_missing = TRUE)), convert_zones = TRUE) gives each value's date-times the first value's zone, at the same instants"
           ]
         }
       },
@@ -1136,7 +1136,7 @@
           "expected": "the first value's type, type_double(min = 0)",
           "received": "the type type_double(max = 10)",
           "suggestions": [
-            "r8to_raven(x, types = list(a = type_double(na = TRUE))) gives the column of each value one type"
+            "r8to_raven(x, types = list(a = type_double(allow_missing = TRUE))) gives the column of each value one type"
           ]
         }
       },

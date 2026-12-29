@@ -135,7 +135,7 @@ test_that("r8update() converts the values that a value holds", {
     m = matrix(c(1, 2, 3, 4), 2)
   )
   before <- as.list(h)
-  t <- types(note = field(type_character(na = TRUE), default = NA))
+  t <- types(note = field(type_character(allow_missing = TRUE), default = NA))
   expect_error(r8validate(h), class = "r8_error_value_problems")
   u <- r8update(h)
   expect_identical(u$p, t$P(x = 1, note = NULL))
@@ -276,7 +276,7 @@ test_that("a constructor builds a default that is a value from the registered de
       "P",
       fields = list(
         x = type_double(),
-        z = field(type_double(na = TRUE), default = NA)
+        z = field(type_double(allow_missing = TRUE), default = NA)
       )
     )
   })
@@ -532,10 +532,10 @@ test_that("a document of another type of a field names both types in R's words",
   S <- function(type) {
     declare_in("up19", new_struct("S", fields = list(a = type)))
   }
-  x <- S(type_double(na = TRUE))(a = 1)
+  x <- S(type_double(allow_missing = TRUE))(a = 1)
   json <- r8to_json(x, declarations = TRUE)
   e <- expect_error(
-    r8from_json(S(type_character(na = TRUE)), json),
+    r8from_json(S(type_character(allow_missing = TRUE)), json),
     class = "r8_error_value_problems"
   )
   expect_match(

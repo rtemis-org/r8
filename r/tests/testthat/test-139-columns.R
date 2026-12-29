@@ -315,7 +315,7 @@ test_that("r8rename_levels() renames and merges levels", {
       "Arms",
       columns = list(
         arm = type_factor(c("P", "H")),
-        site = type_factor_open(na = TRUE)
+        site = type_factor_open(allow_missing = TRUE)
       )
     )
   )
@@ -411,9 +411,12 @@ test_that("a rename to a declared name stores the column as a write stores it", 
       "Lab",
       columns = list(
         id = column(type_integer()),
-        number = column(type_double(na = TRUE), required = FALSE),
-        count = column(type_integer(na = TRUE), required = FALSE),
-        arm = column(type_factor(c("a", "b"), na = TRUE), required = FALSE)
+        number = column(type_double(allow_missing = TRUE), required = FALSE),
+        count = column(type_integer(allow_missing = TRUE), required = FALSE),
+        arm = column(
+          type_factor(c("a", "b"), allow_missing = TRUE),
+          required = FALSE
+        )
       ),
       open = TRUE
     )
@@ -683,7 +686,7 @@ test_that("a table that becomes a raven keeps what its columns of doubles admit"
     new_table_type(
       "W",
       columns = list(
-        a = column(type_double(na = TRUE)),
+        a = column(type_double(allow_missing = TRUE)),
         b = column(type_double())
       )
     )
@@ -704,8 +707,8 @@ test_that("a table type lists the columns that a read takes", {
   columns <- list(
     id = type_integer(),
     arm = column(type_factor(c("a", "b"), ordered = TRUE), sensitive = TRUE),
-    site = column(type_factor_open(na = TRUE), required = FALSE),
-    at = type_posixct(zone = "UTC", na = TRUE),
+    site = column(type_factor_open(allow_missing = TRUE), required = FALSE),
+    at = type_posixct(zone = "UTC", allow_missing = TRUE),
     seen = type_posixct_open(),
     note = type_character()
   )
@@ -733,7 +736,10 @@ test_that("a table type lists the columns that a read takes", {
   expect_identical(k$ordered, k$name == "arm")
   expect_identical(k$zone, c("", "", "", "UTC", "", ""))
   expect_identical(k$sensitive, k$name == "arm")
-  expect_identical(of$types$at, type_posixct(zone = "UTC", na = TRUE))
+  expect_identical(
+    of$types$at,
+    type_posixct(zone = "UTC", allow_missing = TRUE)
+  )
   expect_identical(names(of$types), k$name)
   expect_identical(of$facts, list(arm = list(sensitive = TRUE)))
   expect_true(of$open)
@@ -820,7 +826,7 @@ test_that("r8to_raven() of a table is the raven that its columns give", {
         s = column(type_character()),
         f = column(type_factor(levels = c("lo", "hi"))),
         t = column(type_date()),
-        o = column(type_double(na = TRUE))
+        o = column(type_double(allow_missing = TRUE))
       ),
       open = TRUE
     )
