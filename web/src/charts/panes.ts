@@ -84,6 +84,15 @@ export class Panes {
     return pane;
   }
 
+  /** Shows `chart` in the pane that holds it, which becomes active, and gives whether one does. */
+  show(chart: Chart): boolean {
+    const [pane] = [...this.#panes].find(([, { history }]) => history.show(chart)) ?? [];
+    if (pane !== undefined) {
+      this.activate(pane);
+    }
+    return pane !== undefined;
+  }
+
   /** Whether both halves of `pane` are large enough. */
   canSplit(side: Side, pane = this.active): boolean {
     const box = boxesOf(this.#layout, this.size).panes.get(pane);

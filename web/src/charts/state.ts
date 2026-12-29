@@ -6,6 +6,10 @@ import { type Layout, type Panes, SIDES, type Side } from "./panes.ts";
 /** The formats of a saved chart. */
 export type Format = "svg" | "png";
 
+/** The formats for the chart of the document `text`, the default first. An SVG holds each point
+ * as a text. */
+export const formatsFor = (text: string): Format[] => (text.length > 200_000 ? ["png", "svg"] : ["svg", "png"]);
+
 /** A pane as the view shows it, with the place of its chart among the pane's charts, such as
  * `2 of 5`. */
 export type Shown = {

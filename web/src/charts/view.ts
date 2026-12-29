@@ -40,7 +40,14 @@ const ICONS = {
   below: "M2.5 2.5h11v11h-11zM2.5 6.5h11M8 7.5v4M6.2 9.8l1.8 1.8l1.8-1.8",
   right: "M2.5 2.5h11v11h-11zM6.5 2.5v11M7.5 8h4M9.8 6.2l1.8 1.8l-1.8 1.8",
   unlocked: "M3.5 7.5h9v6h-9zM5.5 7.5v-3a2.5 2.5 0 0 1 4.8-1",
+  previous: "M13.5 8h-11M6.5 4l-4 4l4 4",
+  next: "M2.5 8h11M9.5 4l4 4l-4 4",
+  splitBelow: "M2.5 2.5h11v11h-11zM2.5 8h11",
+  splitRight: "M2.5 2.5h11v11h-11zM8 2.5v11",
+  save: "M2.5 2.5h8.5l2.5 2.5v8.5h-11zM5 2.5v3.5h5v-3.5M4.5 13.5v-5h7v5",
 };
+
+export type IconName = keyof typeof ICONS;
 
 function made<K extends keyof HTMLElementTagNameMap>(tag: K, name: string, parent: HTMLElement): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag);
@@ -347,8 +354,17 @@ function putAt(element: HTMLElement, { left, top, width, height }: Box): void {
   });
 }
 
+/** A button in `parent` with the icon `name` and the words `label`. */
+export function iconButton(parent: HTMLElement, name: IconName, label: string, run: () => void): HTMLButtonElement {
+  const button = made("button", "", parent);
+  button.type = "button";
+  button.addEventListener("click", run);
+  icon(button, name, label);
+  return button;
+}
+
 /** Gives `button` the icon `name` and the words `label`. */
-function icon(button: HTMLButtonElement, name: keyof typeof ICONS, label: string): void {
+function icon(button: HTMLButtonElement, name: IconName, label: string): void {
   if (button.dataset["icon"] !== name) {
     button.dataset["icon"] = name;
     button.title = label;

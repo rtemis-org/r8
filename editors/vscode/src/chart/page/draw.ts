@@ -16,6 +16,7 @@ import {
   themeOption,
 } from "@rtemis/draw";
 import * as echarts from "echarts";
+import type { Format } from "../../../../../web/src/charts/state.ts";
 
 registerRenderers(echarts as never);
 
@@ -135,3 +136,22 @@ export function draw(
     },
   };
 }
+
+/** The chart of `request` as an image on white in the light theme, an SVG's text or a PNG in
+ * base64 at twice the size. */
+export function imageOf(request: Request, size: Size, format: Format): string {
+  const paper: Look = { scheme: "light", background: "#ffffff" };
+  if (format === "svg") {
+    const { chart } = draw(null, request, paper, size);
+    const svg = chart.renderToSVGString();
+    chart.dispose();
+    return svg;
+  }
+  const { chart } = draw(document.createElement("div"), request, paper, size, true);
+  const url = chart.getDataURL({ type: "png", pixelRatio: 2, backgroundColor: paper.background });
+  chart.dispose();
+  return url.slice(url.indexOf(",") + 1);
+}
+
+/** Why a chart that a page did not draw gives no image. */
+export const NO_IMAGE = "It could not be drawn, and the pane shows the reason.";

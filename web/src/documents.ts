@@ -132,6 +132,8 @@ export type EndedDocument = {
   reads?: number[];
   /** The line of the table that the statement gave or bound: `table, 344 rows × 8 columns`. */
   table_line?: string | null;
+  /** For a statement that drew a chart, the statements that draw it in a new session. */
+  code?: string;
 };
 
 export type CompletionsDocument = {

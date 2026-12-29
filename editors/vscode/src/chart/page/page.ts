@@ -3,7 +3,7 @@
 import { ChartsView, type Drawn } from "../../../../../web/src/charts/view.ts";
 import type { FromPage, ToPage } from "../messages.ts";
 import { faultText } from "../notebook/cells.ts";
-import { draw, type Look, type Request, requestOf } from "./draw.ts";
+import { draw, imageOf, NO_IMAGE, type Request, requestOf } from "./draw.ts";
 import { editorLook, unknownText } from "./look.ts";
 
 declare function acquireVsCodeApi(): { postMessage(message: FromPage): void };
@@ -55,17 +55,9 @@ function chartOn(surface: HTMLElement, text: string, say: (message: string) => v
     },
     image(format) {
       if (drawn === undefined) {
-        throw new Error("It could not be drawn, and the pane shows the reason.");
+        throw new Error(NO_IMAGE);
       }
-      // On white in the light theme, a PNG at twice the size.
-      const paper: Look = { scheme: "light", background: "#ffffff" };
-      const isText = format === "svg";
-      const { chart } = draw(isText ? null : document.createElement("div"), request, paper, size(), true);
-      const url = isText
-        ? chart.renderToSVGString()
-        : chart.getDataURL({ type: "png", pixelRatio: 2, backgroundColor: paper.background });
-      chart.dispose();
-      return isText ? url : url.slice(url.indexOf(",") + 1);
+      return imageOf(request, size(), format);
     },
   };
 }

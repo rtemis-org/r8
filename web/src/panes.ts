@@ -1,26 +1,18 @@
 /** The panes beside a script: what its statements gave, the values, and the help. */
 
+import { drawChart, type PageChart } from "./charts/load.ts";
 import type { BannerDocument, ChartDocument, OutputDocument } from "./documents.ts";
 import type { HelpPage } from "./editor.ts";
 import type { Session } from "./session.ts";
 import { drawDocument } from "./view.ts";
 
-type Charts = { add(element: HTMLElement, document: string): void; remove(element: HTMLElement): void };
+export { ChartPanes } from "./charts/element.ts";
 
 /** The time in milliseconds after which a statement that still runs shows its time. */
 const LONG = 500;
 
 /** The columns that a table of the values lists. */
 const COLUMNS = 200;
-
-let charts: Promise<Charts> | undefined;
-
-/** Loads `charts.js`, which stands beside this script, with the first chart. */
-function loadCharts(): Promise<Charts> {
-  const script = new URL("charts.js", import.meta.url).href;
-  charts ??= import(script).then((module: { charts: Charts }) => module.charts);
-  return charts;
-}
 
 function element(name: string, className = "", ...children: (Node | string)[]): HTMLElement {
   const made = document.createElement(name);
@@ -58,8 +50,6 @@ export function showElapsedTime(place: (line: HTMLElement) => void): () => void 
   };
 }
 
-const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
 /** The statement that reads the file `name`, bound to a name after it. */
 export function statementToRead(name: string): string {
   const stem = name.replace(/(\.(csv|tsv|parquet|r8d|gz))+$/i, "");
@@ -80,29 +70,7 @@ export type ResultsOptions = {
   showChart?: (given: ChartDocument) => void;
   /** Shows a help in another pane, by its topic, in the same way. */
   showHelp?: (topic: string) => void;
-  /** Whether the pane takes the charts alone, each with a button that deletes it. */
-  chartsOnly?: boolean;
-  /**
-   * What a page does after the user deleted a chart of a pane of charts. It gets the chart, and
-   * the earlier ones in whose place it stood; `showDeleted()` of the pane beside it takes them.
-   */
-  onDelete?: (charts: ChartDocument[]) => void;
 };
-
-/** The lines of a bin, in a square of 16. */
-const BIN = "M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.6 9h6.8l.6-9M6.7 7v4M9.3 7v4";
-
-/** The button with a bin that calls `remove`. */
-function deleteButton(remove: () => void): HTMLElement {
-  const button = element("button", "r8-delete") as HTMLButtonElement;
-  button.type = "button";
-  button.title = "Delete Chart";
-  button.setAttribute("aria-label", "Delete Chart");
-  const lines = `<path d="${BIN}" fill="none" stroke="currentColor" stroke-width="1.1"/>`;
-  button.innerHTML = `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">${lines}</svg>`;
-  button.onclick = remove;
-  return button;
-}
 
 /** Whether `text` holds a statement, and more than comments. */
 const hasCode = (text: string) => text.split("\n").some((line) => /^\s*[^#\s]/.test(line));
@@ -117,44 +85,34 @@ export class Results {
   readonly #empty: string;
   readonly #showChart: ResultsOptions["showChart"];
   readonly #showHelp: ResultsOptions["showHelp"];
-  readonly #chartsOnly: boolean;
-  readonly #onDelete: ResultsOptions["onDelete"];
   /** The place of each document, with its statement around it. */
   readonly #places = new Map<OutputDocument, HTMLElement>();
-  /** The statement of each chart, in a pane of charts. */
-  readonly #sources = new Map<OutputDocument, string>();
+  /** The chart of each document that is drawn here. */
+  readonly #charts = new WeakMap<OutputDocument, PageChart>();
   /** Ends the line of the statement that runs. */
   #endProgress = () => {};
-  /** The chart that took the place of an earlier one of the same statement. */
-  readonly #newer = new WeakMap<OutputDocument, OutputDocument>();
-  /** The charts whose place a chart took. */
-  readonly #older = new WeakMap<OutputDocument, ChartDocument[]>();
 
-  constructor({ session, empty = "", showChart, showHelp, chartsOnly = false, onDelete }: ResultsOptions) {
+  constructor({ session, empty = "", showChart, showHelp }: ResultsOptions) {
     this.#session = session;
     this.#empty = empty;
     this.#showChart = showChart;
     this.#showHelp = showHelp;
-    this.#chartsOnly = chartsOnly;
-    this.#onDelete = onDelete;
     this.clear();
   }
 
   /**
    * Takes the documents of a run of `text`, in their order. The statements that wait stand
-   * under the one that runs, until the run ends. In a pane of charts, the chart of a statement
-   * takes the place of the ones that an earlier run of the same text gave. A statement that
-   * runs long has a line with its time, until it ends or the page calls `endRun()`.
+   * under the one that runs, until the run ends. A statement that runs long has a line with its
+   * time, until it ends or the page calls `endRun()`.
    */
   beginRun(text: string): (given: OutputDocument) => void {
     const lines = text.split("\n");
     let source = text;
     let statement: HTMLElement | undefined;
     let waiting: HTMLElement | undefined;
-    const earlier = this.#chartsOnly ? [...this.#sources] : [];
     const wait = (left: string) => {
       waiting?.remove();
-      waiting = !this.#chartsOnly && hasCode(left) ? this.#add(element("pre", "r8-source r8-waiting", left)) : undefined;
+      waiting = hasCode(left) ? this.#add(element("pre", "r8-source r8-waiting", left)) : undefined;
     };
     const begin = () => this.#add(element("div", "r8-statement", element("pre", "r8-source", source)));
     wait(text);
@@ -164,16 +122,14 @@ export class Results {
         const { start, end } = given.at;
         source = lines.slice(start.line, end.line + 1).join("\n");
         wait("");
-        statement = this.#chartsOnly ? undefined : begin();
+        statement = begin();
         this.endRun();
-        if (statement) {
-          this.#endProgress = showElapsedTime((line) => {
-            statement?.append(line);
-            this.#toEnd();
-          });
-        }
+        this.#endProgress = showElapsedTime((line) => {
+          statement?.append(line);
+          this.#toEnd();
+        });
         wait(lines.slice(end.line + 1).join("\n"));
-      } else if (!this.#chartsOnly || given.kind === "chart") {
+      } else {
         const made = this.#drawn(given);
         // `clear()` takes out the statement that runs, whose further outputs start another.
         if (statement && !this.element.contains(statement)) statement = undefined;
@@ -184,10 +140,6 @@ export class Results {
           const line = statement.querySelector(":scope > .r8-progress");
           if (line) line.before(made);
           else statement.append(made);
-        }
-        if (made && this.#chartsOnly) {
-          this.#sources.set(given, source);
-          for (const [chart, of] of earlier) if (of === source) this.#replace(chart, given);
         }
       }
       if (given.kind === "ended") {
@@ -205,35 +157,6 @@ export class Results {
     this.#endProgress = () => {};
   }
 
-  /** Takes out `chart`, in whose place `newer` stands. */
-  #replace(chart: OutputDocument, newer: OutputDocument): void {
-    if (!this.#places.has(chart)) return;
-    this.#newer.set(chart, newer);
-    this.#older.set(newer, [...(this.#older.get(newer) ?? []), ...this.#standsFor(chart)]);
-    this.remove(chart);
-  }
-
-  /** `chart`, and the charts whose place it took. */
-  #standsFor(chart: OutputDocument): ChartDocument[] {
-    return chart.kind === "chart" ? [chart, ...(this.#older.get(chart) ?? [])] : [];
-  }
-
-  /** Takes out `chart`, as its button asks. The focus goes to the chart that stands next. */
-  #delete(chart: ChartDocument): void {
-    const buttons = [...this.element.querySelectorAll<HTMLElement>(".r8-delete")];
-    const at = buttons.findIndex((button) => this.#places.get(chart)?.contains(button));
-    const next = buttons[at + 1] ?? buttons[at - 1];
-    this.remove(chart);
-    next?.focus({ preventScroll: true });
-    this.#onDelete?.(this.#standsFor(chart));
-  }
-
-  /** Says in the place of each of `charts` that it was deleted, where a line led to it. */
-  showDeleted(charts: ChartDocument[]): void {
-    const told = "This chart was deleted. Run the statement again to draw it.";
-    for (const chart of charts) this.#places.get(chart)?.replaceChildren(element("pre", "r8-lines r8-deleted", told));
-  }
-
   /** The element of `given`, which the pane keeps until `remove()`. */
   #drawn(given: OutputDocument): HTMLElement | null {
     const made = drawDocument(given, { turn: (...of) => this.#session.page(...of) });
@@ -249,8 +172,7 @@ export class Results {
     const { chart, help } = { chart: this.#showChart, help: this.#showHelp };
     if (given.kind === "chart") {
       if (chart) link("Show the chart", () => chart(given), ...made.childNodes);
-      else void this.#draw(given.chart_json, made);
-      if (this.#chartsOnly) made.append(deleteButton(() => this.#delete(given)));
+      else this.#charts.set(given, this.#draw(given.chart_json, made));
     } else if (given.kind === "help" && help) {
       link("Show the help", () => help(given.topic), element("pre", "r8-lines", given.title));
     } else if (given.kind === "title" && help) {
@@ -278,23 +200,14 @@ export class Results {
     this.#toEnd();
   }
 
-  /** Brings the place of `given` into sight, or that of the chart that took its place. */
-  reveal(given: OutputDocument): void {
-    const newer = this.#newer.get(given);
-    if (newer) return this.reveal(newer);
-    this.#places.get(given)?.parentElement?.scrollIntoView({ block: "start" });
-  }
-
   /** Takes `given` out of the pane, and its statement with the last of its documents. The
    * session lets go of a table. */
   remove(given: OutputDocument): void {
     const place = this.#places.get(given);
     if (!place) return;
     this.#places.delete(given);
-    this.#sources.delete(given);
     if (given.kind === "table") this.#session.release(given.output_id).catch(() => {});
-    const chart = place.querySelector<HTMLElement>(".r8-chart");
-    if (chart) void charts?.then((of) => of.remove(chart));
+    this.#charts.get(given)?.dispose();
     const statement = place.parentElement;
     place.remove();
     if (!statement?.querySelector(".r8-document")) statement?.remove();
@@ -318,28 +231,14 @@ export class Results {
     return made;
   }
 
-  /** Shows the end; in a pane of charts, the latest chart from its top, which can be higher than
-   * the pane. */
   #toEnd(): void {
-    const { element } = this;
-    const latest = this.#chartsOnly ? element.lastElementChild : null;
-    element.scrollTop = latest
-      ? element.scrollTop + latest.getBoundingClientRect().top - element.getBoundingClientRect().top
-      : element.scrollHeight;
+    this.element.scrollTop = this.element.scrollHeight;
   }
 
-  async #draw(text: string, place: HTMLElement): Promise<void> {
+  #draw(text: string, place: HTMLElement): PageChart {
     const chart = element("div", "r8-chart");
     place.append(chart);
-    try {
-      (await loadCharts()).add(chart, text);
-      this.#toEnd();
-    } catch (error) {
-      // The next chart loads the script again.
-      charts = undefined;
-      const what = "The chart was not drawn, because a part of this page did not load.";
-      chart.textContent = `${what} Check your connection, and run the statement again. (${reason(error)})`;
-    }
+    return drawChart(chart, text, (message) => (chart.textContent = message), () => this.#toEnd());
   }
 }
 

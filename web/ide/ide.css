@@ -28,7 +28,7 @@ body.dropping {
 }
 body > header,
 .bar,
-[role="tablist"] {
+.tabs {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -39,6 +39,10 @@ body > header,
 h1 {
   margin: 0 0.6rem 0 0;
   font-size: 1.15rem;
+}
+[role="tablist"] {
+  display: flex;
+  gap: 0.4rem;
 }
 .bar {
   padding-block: 0.2rem;

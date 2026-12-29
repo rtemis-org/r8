@@ -3,6 +3,34 @@
    focus by `--r8-accent`, that of the borders by `--r8-line`, and the font of the code by
    `--r8-font-size` and `--r8-font`. The names that begin with `--r8-pane-` are open to a page
    whose theme has colors of its own for them. */
+.r8-charts {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+}
+.r8-chart-tools {
+  display: flex;
+  gap: 2px;
+  color: var(--r8-muted);
+}
+/* The formats of a saved chart, in the layer above the page. */
+.r8-formats {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--r8-line);
+  border-radius: 6px;
+  color: inherit;
+  background: var(--r8-background);
+}
+.r8-chart-tools .r8-formats button {
+  display: block;
+  width: 100%;
+  padding: 4px 10px;
+  font: inherit;
+  text-align: left;
+}
 .r8-panes {
   position: relative;
   height: 100%;
@@ -44,7 +72,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.r8-pane button {
+:is(.r8-pane, .r8-chart-tools) button {
   padding: 2px;
   border: 0;
   border-radius: 4px;
@@ -52,20 +80,20 @@
   background: none;
   cursor: pointer;
 }
-.r8-pane button:disabled {
+:is(.r8-pane, .r8-chart-tools) button:disabled {
   opacity: 0.4;
   cursor: default;
 }
-.r8-pane button:hover:enabled {
+:is(.r8-pane, .r8-chart-tools) button:hover:enabled {
   background: var(--r8-pane-hover, color-mix(in srgb, currentColor 12%, transparent));
 }
-.r8-pane button[aria-expanded="true"] {
+:is(.r8-pane, .r8-chart-tools) button[aria-expanded="true"] {
   background: var(--r8-pane-pressed, color-mix(in srgb, currentColor 18%, transparent));
 }
-.r8-pane button:focus-visible {
+:is(.r8-pane, .r8-chart-tools) button:focus-visible {
   outline: 1px solid var(--r8-accent);
 }
-.r8-pane button svg {
+:is(.r8-pane, .r8-chart-tools) button svg {
   display: block;
   width: 16px;
   height: 16px;
@@ -132,6 +160,6 @@
   background: var(--r8-pane-note, var(--r8-background));
   border-top: 1px solid var(--r8-accent);
 }
-:is(.r8-pane, .r8-note, .r8-pane *)[hidden] {
+:is(.r8-note, .r8-pane *)[hidden] {
   display: none;
 }

@@ -5,7 +5,7 @@
 import * as vscode from "vscode";
 import type { Chart } from "../../../../web/src/charts/history.ts";
 import { Panes, type Size } from "../../../../web/src/charts/panes.ts";
-import { type Act, apply, type Format, FULL, stateOf } from "../../../../web/src/charts/state.ts";
+import { type Act, apply, type Format, FULL, formatsFor, stateOf } from "../../../../web/src/charts/state.ts";
 import { type Place, SidePage } from "../side.ts";
 import type { FromPage, ToPage } from "./messages.ts";
 
@@ -76,14 +76,13 @@ class ChartsPage extends SidePage {
     if (chart === undefined || page === undefined) {
       return;
     }
-    // The first format is the dialog's default. An SVG holds each point as a text.
-    const formats = { "SVG image": ["svg"], "PNG image": ["png"] };
-    const isLong = chart.document.length > 200_000;
+    // The first format is the dialog's default.
+    const formats = formatsFor(chart.document);
     const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
-    const name = `chart.${isLong ? "png" : "svg"}`;
+    const name = `chart.${formats[0]}`;
     const file = await vscode.window.showSaveDialog({
       ...(folder && { defaultUri: vscode.Uri.joinPath(folder, name) }),
-      filters: isLong ? Object.fromEntries(Object.entries(formats).reverse()) : formats,
+      filters: Object.fromEntries(formats.map((format) => [`${format.toUpperCase()} image`, [format]])),
     });
     if (file === undefined) {
       return;

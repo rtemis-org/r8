@@ -38,7 +38,7 @@ build: check
     node ../editors/vscode/notices.ts > "{{out}}/NOTICES-pages.txt"
     cd ../editors/vscode && node notices.ts >> "{{out}}/NOTICES-pages.txt"
     npm run --silent declare -- --outDir "{{out}}"
-    cp page/index.html page/page.css ide/ide.html ide/ide.css src/view.css src/panes.css "{{out}}/"
+    cp page/index.html page/page.css ide/ide.html ide/ide.css src/view.css src/panes.css src/charts/charts.css "{{out}}/"
 
 # The browsers are those of the installed version of Playwright. A test that takes a minute
 # fails by its name, and the next one runs.
