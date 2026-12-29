@@ -279,7 +279,7 @@ impl Deviations {
 
 /// The power of 2 that brings `x`, finite and not negative, to between 1 and 2; to below
 /// 1 where `x` is less than the least normal double.
-fn to_one(x: f64) -> f64 {
+pub(super) fn to_one(x: f64) -> f64 {
     // The biased exponents of `x` and of its power of 2 have the sum 2 * 1023.
     let exponent = 2_046 - (x.to_bits() >> 52);
     f64::from_bits(exponent.clamp(1, 2_046) << 52)

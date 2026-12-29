@@ -89,6 +89,25 @@ impl ExactSum {
 
     /// The double nearest the sum.
     pub fn value(&self) -> f64 {
+        self.value_times(0)
+    }
+
+    /// The mean of the `n` numbers added: the sum, rounded once, over `n`, also where the
+    /// sum is beyond the doubles.
+    pub fn mean(&self, n: u64) -> f64 {
+        const BY: i32 = 64;
+        let sum = self.value();
+        if sum.is_finite() || self.special != 0.0 {
+            return sum / n as f64;
+        }
+        let mean = self.value_times(-BY) / n as f64 * 2f64.powi(BY);
+        // The rounding of the sum can take the mean of the greatest numbers past them.
+        mean.clamp(-f64::MAX, f64::MAX)
+    }
+
+    /// The double nearest the sum times 2 to the power `power`; an infinite or `NaN` sum as
+    /// it is.
+    fn value_times(&self, power: i32) -> f64 {
         if self.special != 0.0 {
             return self.special;
         }
@@ -109,7 +128,7 @@ impl ExactSum {
             head = head << 32 | l as u128;
         }
         let rest = s.limbs[..low].iter().any(|&l| l != 0);
-        let mut exponent = 32 * low as i32 - 1074;
+        let mut exponent = 32 * low as i32 - 1074 + power;
         let bits = 128 - head.leading_zeros() as i32;
         if bits > 53 {
             let shift = bits - 53;
@@ -167,6 +186,24 @@ mod tests {
         assert!(sum(&[f64::INFINITY, f64::NEG_INFINITY]).is_nan());
         assert!(sum(&[f64::NAN, 1.0]).is_nan());
         assert_eq!(sum(&[f64::INFINITY, 1.0]), f64::INFINITY);
+    }
+
+    #[test]
+    fn the_mean_is_finite_where_the_sum_is_beyond_the_doubles() {
+        let mean = |xs: &[f64]| {
+            let mut s = ExactSum::default();
+            xs.iter().for_each(|&x| s.add(x));
+            s.mean(xs.len() as u64)
+        };
+        assert_eq!(mean(&[1.0, 2.0, 4.0]), 7.0 / 3.0);
+        assert_eq!(mean(&[1e308, 1.5e308]), 1.25e308);
+        assert_eq!(mean(&[-1e308, -1.5e308]), -1.25e308);
+        for n in 1..=200 {
+            let mean = mean(&vec![f64::MAX; n]);
+            assert!(mean >= f64::MAX.next_down() && mean.is_finite(), "{n}");
+        }
+        assert_eq!(mean(&[f64::INFINITY, 1.0]), f64::INFINITY);
+        assert!(mean(&[f64::INFINITY, f64::NEG_INFINITY]).is_nan());
     }
 
     #[test]

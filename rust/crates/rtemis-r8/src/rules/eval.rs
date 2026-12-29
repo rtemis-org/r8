@@ -34,6 +34,7 @@ use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 
 use super::compile::{Collection, Expr, Op, Root, Step, VariantTag};
+use super::correlation::to_one;
 use super::date_format::DateFormat;
 use super::date_parts::{TimePart, TimeUnit, clock_of_date, years_in_zone};
 use super::diagnose::shown_scalar;
@@ -2120,16 +2121,12 @@ impl Reduce {
         if self.n == 0 && self.op != Op::Sum {
             return Err(no_value(false));
         }
-        let spread = |op: Op, xs: &[f64]| match variance(xs) {
-            Some(v) if op == Op::Sd => Ok(v.sqrt()),
-            Some(v) => Ok(v),
-            None => Err(no_value(true)),
-        };
         Ok(Scalar::Num(match self.op {
             Op::Sum => self.sum.value(),
-            Op::Mean => self.sum.value() / self.n as f64,
+            Op::Mean => self.sum.mean(self.n),
             Op::Median => median(&mut { self.values }),
-            Op::Sd | Op::Variance => spread(self.op, &self.values)?,
+            Op::Sd => sd(&self.values).ok_or_else(|| no_value(true))?,
+            Op::Variance => variance(&self.values).ok_or_else(|| no_value(true))?,
             Op::Quantile => quantile7(&mut { self.values }, self.p),
             _ => self.extreme,
         }))
@@ -2137,7 +2134,7 @@ impl Reduce {
 }
 
 /// The middle number of `xs`, or the mean of the two middle ones: their sum,
-/// rounded once, over 2. `xs` is not empty and holds no `NaN`; the selection
+/// rounded once, over 2, also where the sum is beyond the doubles. `xs` is not empty and holds no `NaN`; the selection
 /// reorders it.
 pub(super) fn median(xs: &mut [f64]) -> f64 {
     let n = xs.len();
@@ -2147,34 +2144,99 @@ pub(super) fn median(xs: &mut [f64]) -> f64 {
         return hi;
     }
     let lo = xs[..mid].iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    (lo + hi) / 2.0
+    lo.midpoint(hi)
 }
 
 /// The sample variance of `xs`, over n − 1: the squares of the deviations
 /// from the mean, the exact sum of `xs` rounded once over n, summed exactly
 /// and rounded once, so that the result does not depend on the order of
-/// `xs`; `None` for fewer than two numbers.
+/// `xs`; `None` for fewer than two numbers. A variance beyond the greatest double
+/// is `Inf`, and one below the least is 0.
 pub(super) fn variance(xs: &[f64]) -> Option<f64> {
-    (xs.len() > 1).then(|| mean_and_variance(xs).1).flatten()
+    (xs.len() > 1).then(|| Moments::of(xs).variance())
 }
 
-/// The mean of `xs`, which is not empty, and its [`variance()`].
-fn mean_and_variance(xs: &[f64]) -> (f64, Option<f64>) {
-    let n = xs.len();
-    let mut sum = ExactSum::default();
-    for &x in xs {
-        sum.add(x);
+/// The sample standard deviation of `xs`, the square root of [`variance()`], also
+/// where the variance is beyond the doubles; `None` for fewer than two numbers.
+pub(super) fn sd(xs: &[f64]) -> Option<f64> {
+    (xs.len() > 1).then(|| Moments::of(xs).sd())
+}
+
+/// The mean and the variance of numbers, each multiplied by a power of 2.
+struct Moments {
+    /// The mean of the numbers times `by`.
+    mean: f64,
+    /// The variance of the numbers times `by`, 0 for one number.
+    variance: f64,
+    /// 1, or the power of 2 that brings the greatest magnitude near 1.
+    by: f64,
+}
+
+impl Moments {
+    /// The moments of `xs`, which is not empty: of the numbers as they are, or, where the
+    /// sum or a square leaves the normal doubles, of the numbers times a power of 2.
+    /// The variance of equal numbers is 0, also where their mean, whose sum is rounded, is
+    /// another number: that of three times 0.1 is 0.10000000000000002.
+    fn of(xs: &[f64]) -> Moments {
+        // The comparison ends at the first number that differs.
+        if xs[0].is_finite() && xs.iter().all(|&x| x == xs[0]) {
+            let (n, by) = (xs.len() as f64, to_one(xs[0].abs()));
+            return Moments {
+                // The sum of `n` equal numbers, rounded once, is this product. That of
+                // zeros is 0 and never -0.
+                mean: xs[0] * by * n / n + 0.0,
+                variance: 0.0,
+                by,
+            };
+        }
+        let (made, squares) = Moments::times(xs, 1.0);
+        // Each square below the normal doubles is off by at most half the least double, so
+        // that a sum of squares from here on keeps every digit.
+        let least = f64::MIN_POSITIVE / f64::EPSILON * xs.len() as f64;
+        if squares >= least && squares.is_finite() {
+            return made;
+        }
+        let most = xs.iter().fold(0.0f64, |m, x| m.max(x.abs()));
+        if !most.is_finite() {
+            return made;
+        }
+        Moments::times(xs, to_one(most)).0
     }
-    let mean = sum.value() / n as f64;
-    if n < 2 {
-        return (mean, None);
+
+    /// The moments of `xs` times `by`, and the sum of the squares of the deviations.
+    fn times(xs: &[f64], by: f64) -> (Moments, f64) {
+        let n = xs.len();
+        let mut sum = ExactSum::default();
+        for &x in xs {
+            sum.add(x * by);
+        }
+        let mean = sum.value() / n as f64;
+        let mut squares = ExactSum::default();
+        for &x in xs {
+            let d = x * by - mean;
+            squares.add(d * d);
+        }
+        let squares = squares.value();
+        let variance = squares / (n.max(2) - 1) as f64;
+        (Moments { mean, variance, by }, squares)
     }
-    let mut squares = ExactSum::default();
-    for &x in xs {
-        let d = x - mean;
-        squares.add(d * d);
+
+    /// The mean of the numbers, as [`ExactSum::mean()`] gives it.
+    fn mean(&self) -> f64 {
+        let mean = self.mean / self.by;
+        match self.mean.is_finite() {
+            true => mean.clamp(-f64::MAX, f64::MAX),
+            false => mean,
+        }
     }
-    (mean, Some(squares.value() / (n - 1) as f64))
+
+    fn variance(&self) -> f64 {
+        self.variance / self.by / self.by
+    }
+
+    fn sd(&self) -> f64 {
+        self.variance.sqrt() / self.by
+    }
 }
 
 /// The statistics of finite numbers, each as the function of its name gives it.
@@ -2196,11 +2258,11 @@ impl Statistics {
         if xs.is_empty() {
             return None;
         }
-        let (mean, variance) = mean_and_variance(xs);
+        let moments = Moments::of(xs);
         Some(Statistics {
             n: xs.len() as u64,
-            mean,
-            sd: variance.map(f64::sqrt),
+            mean: moments.mean(),
+            sd: (xs.len() > 1).then(|| moments.sd()),
             median: median(xs),
             lower_quartile: quantile7(xs, 0.25),
             upper_quartile: quantile7(xs, 0.75),
@@ -2783,5 +2845,61 @@ mod tests {
             _ => "",
         });
         assert_eq!(code, Some("out_of_range"));
+    }
+
+    /// The moments of numbers whose squares leave the normal doubles are those of the
+    /// same numbers times a power of 2, bit for bit, in any order.
+    #[test]
+    fn the_moments_of_numbers_of_any_magnitude() {
+        use super::{Statistics, sd, variance};
+        let of = [1.0, 2.0, 4.5, -3.25, 7.0];
+        for by in [
+            2f64.powi(1000),
+            2f64.powi(-1000),
+            2f64.powi(-530),
+            2f64.powi(-1022),
+        ] {
+            let mut xs = of.map(|x| x * by);
+            assert_eq!(sd(&xs), sd(&of).map(|x| x * by), "{by:e}");
+            xs.reverse();
+            assert_eq!(sd(&xs), sd(&of).map(|x| x * by), "{by:e}");
+            let made = Statistics::of(&mut xs).unwrap();
+            assert_eq!(
+                made.mean,
+                Statistics::of(&mut of.clone()).unwrap().mean * by
+            );
+        }
+        assert_eq!(variance(&[f64::MAX, -f64::MAX]), Some(f64::INFINITY));
+        assert_eq!(sd(&[5e-324, 1e-323]), Some(5e-324));
+        for x in [0.0, -0.0, 0.1, f64::MAX, 5e-324] {
+            assert_eq!(
+                (variance(&[x; 7]), sd(&[x; 7])),
+                (Some(0.0), Some(0.0)),
+                "{x:e}"
+            );
+            assert_eq!(Statistics::of(&mut [x; 7]).unwrap().mean, x);
+        }
+        assert!(sd(&[1.0, f64::INFINITY]).unwrap().is_nan());
+        assert!(sd(&[f64::INFINITY; 2]).unwrap().is_nan());
+        assert_eq!(sd(&[1.0]), None);
+    }
+
+    /// Equal numbers deviate by 0, whatever the rounding of their mean, and the mean of
+    /// their statistics is that of `mean()`.
+    #[test]
+    fn equal_numbers_have_no_deviation() {
+        use super::{ExactSum, Statistics, sd, variance};
+        for x in [0.1, -0.7, 3.3, 1e300, f64::MAX, 1e-160, 5e-324, -0.0] {
+            for n in 2..200 {
+                let mut xs = vec![x; n];
+                assert_eq!((variance(&xs), sd(&xs)), (Some(0.0), Some(0.0)), "{x} {n}");
+                let mut sum = ExactSum::default();
+                xs.iter().for_each(|&x| sum.add(x));
+                let made = Statistics::of(&mut xs).unwrap();
+                let mean = sum.mean(n as u64);
+                assert_eq!((made.mean.to_bits(), made.sd), (mean.to_bits(), Some(0.0)));
+            }
+        }
+        assert!(sd(&[0.1, 0.1, 0.2]).unwrap() > 0.05);
     }
 }
