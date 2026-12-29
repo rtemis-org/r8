@@ -2865,6 +2865,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 // with its exact sum.
                 let mut exact: Vec<u32> = try_vec(g, u32::MAX, STATES)?;
                 let mut again: Vec<ExactSum> = Vec::new();
+                let mut beyond = Vec::new();
                 for k in 0..g {
                     match sums[k].value() {
                         Some(x) => v[k] = x,
@@ -2883,13 +2884,20 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     })?;
                     for k in 0..g {
                         if exact[k] != u32::MAX {
-                            v[k] = again[exact[k] as usize].value();
+                            let sum = &again[exact[k] as usize];
+                            v[k] = sum.value();
+                            if op == Op::Mean && v[k].is_infinite() {
+                                try_push(&mut beyond, (k, sum.mean(count[k])), STATES)?;
+                            }
                         }
                     }
                 }
                 if op == Op::Mean {
                     for k in 0..g {
                         v[k] /= count[k] as f64;
+                    }
+                    for (k, mean) in beyond {
+                        v[k] = mean;
                     }
                     missing_where_none(&mut v, &mut states);
                 }
@@ -3625,6 +3633,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             Op::Sum | Op::Mean => {
                 let sizes = self.groups.as_ref().map(|g| &g.sizes[..]);
                 let (mut values, mut undecided) = part.values(sizes, &states)?;
+                // The means of the groups whose sum is beyond the doubles. No bound
+                // decides such a sum, so that the exact pass finds each.
+                let mut beyond = Vec::new();
                 // A biased column whose bound leaves more than a sixteenth of
                 // the groups, such as one whose few large numbers set its
                 // bias far above the sums of most groups, is added again in a
@@ -3644,6 +3655,10 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     let again = self.exact_sums(&exact, undecided.len(), x)?;
                     for (s, &k) in again.iter().zip(&undecided) {
                         values[k] = s.value();
+                        if op == Op::Mean && values[k].is_infinite() {
+                            let size = sizes.map_or(self.rows, |s| s[k] as usize);
+                            try_push(&mut beyond, (k, s.mean(part.count(k, size) as u64)), STATES)?;
+                        }
                     }
                 }
                 if op == Op::Mean && marked {
@@ -3672,6 +3687,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                             states[0] = u8::from(self.rows == 0) * MISSING;
                         }
                     }
+                }
+                for (k, mean) in beyond {
+                    values[k] = mean;
                 }
                 values
             }

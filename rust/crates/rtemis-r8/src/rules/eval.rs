@@ -2123,7 +2123,7 @@ impl Reduce {
         }
         Ok(Scalar::Num(match self.op {
             Op::Sum => self.sum.value(),
-            Op::Mean => self.sum.value() / self.n as f64,
+            Op::Mean => self.sum.mean(self.n),
             Op::Median => median(&mut { self.values }),
             Op::Sd => sd(&self.values).ok_or_else(|| no_value(true))?,
             Op::Variance => variance(&self.values).ok_or_else(|| no_value(true))?,

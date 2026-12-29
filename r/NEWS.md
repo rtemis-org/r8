@@ -115,6 +115,7 @@
 - `type_double()` admits `Inf` and `-Inf` within its bounds and has no argument `infinite`: `type_double(min = 0)` is `[0, Inf]`, and `type_double(min = 0, exclusive_max = Inf)` holds finite numbers alone. In Rust, the bound is `#[r8(exclusive_max = f64::INFINITY)]`; in the IR, `"exclusive_max": "Infinity"`.
 - `type_sparse_matrix(type = type_double(allow_missing = TRUE))` holds a sparse matrix whose stored values may be `NA` or `NaN`. An entry that the matrix does not store is 0.
 - `sd()` and `var()` in `calc()` and in a rule give the right result for numbers of any size, such as `1e300`, whose squares are beyond the greatest double, and `1e-160`, whose squares lose digits. A variance beyond the greatest double is `Inf`.
+- `mean()` in `calc()` and in a rule gives the mean of numbers whose sum is beyond the greatest double, such as 1.7e308 and 1.7e308, in place of `Inf`.
 - `median()` in `calc()` and in a rule gives the mean of the two middle numbers where their sum is beyond the greatest double, such as 1.7e308 and 1.7e308, in place of `Inf`.
 
 # R8 0.7.3
