@@ -433,32 +433,27 @@ pub(crate) fn without_mark(table: &str, column: &str) -> Phrase {
     ])
 }
 
-/// How to use a sensitive value: `way`, from a table of the session, or an example.
-fn way_without_mark(way: Option<Phrase>) -> Phrase {
-    way.unwrap_or_else(|| {
-        let lead = "calculate it from the table without the mark, as in ";
-        write_as_in(lead, "set(labs, sensitive = {crp: false})")
-    })
-}
-
 /// The value `written`, which is sensitive, in a call that would show it; `way` is how to
-/// use it from a table of the session.
+/// use it from a table of the session, where it holds one sensitive column alone.
 pub(crate) fn sensitive(written: &str, at: SourceSpan, way: Option<Phrase>) -> Refusal {
     let expected = "a value that is not sensitive, since this call can show it";
     let refusal = must("value_sensitive", at, code(written), "must be", expected);
-    hinted(refusal, way_without_mark(way))
+    match way {
+        Some(way) => hinted(refusal, way),
+        None => refusal,
+    }
 }
 
 /// The refusal of the call at `at`, whose reason would show the value of `name`, which is
-/// sensitive; `way` is that of [`sensitive()`].
-pub(crate) fn reason_hidden(name: &str, at: SourceSpan, way: Option<Phrase>) -> Refusal {
+/// sensitive.
+pub(crate) fn reason_hidden(name: &str, at: SourceSpan) -> Refusal {
     let headline = format!(
-        "The call was refused; its reason would show the value of `{name}`, which is sensitive."
+        "The call was refused. Its reason is hidden, as it holds the sensitive value `{name}`."
     );
     let mut error = Diagnostic::new("value_sensitive", Kind::Syntax, Severity::Error, headline);
-    let way = way_without_mark(way).text(SYNTAX);
-    let way = format!("to read the reason, {way}");
-    error.suggestions = vec![Suggestion::words(way)];
+    error.suggestions = vec![Suggestion::words(format!(
+        "to see the reason, write a value that is not sensitive in place of `{name}`"
+    ))];
     Refusal::Record {
         error: Box::new(error),
         at,

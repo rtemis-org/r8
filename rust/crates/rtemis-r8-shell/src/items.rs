@@ -352,7 +352,7 @@ impl Session {
         let suggestions = error.suggestions.iter().filter(|s| alone(s));
         error.suggestions = suggestions.cloned().collect();
         match shows(&error, call, &held, &names) {
-            true => refuse::reason_hidden(name, at, self.without_mark()),
+            true => refuse::reason_hidden(name, at),
             false => Refusal::Record {
                 error: Box::new(error),
                 at: failure.at,
