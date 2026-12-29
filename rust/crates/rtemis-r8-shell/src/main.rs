@@ -34,7 +34,7 @@ use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_run::ConsentStore;
 use rtemis_r8_shell::{
     ChangeAnswer, Failure, HelpTitle, ProgramCaller, ProgramOptions, Session, Sink, Value,
-    changed_script, fault_text, message_text, server,
+    asks_help, changed_script, fault_text, message_text, script_help, server,
 };
 use signal_hook::consts::{SIGINT, SIGTERM};
 
@@ -64,7 +64,8 @@ that an editor starts; a file of that name is written `./lsp`.
 The block `args` at the top of FILE declares the arguments that it takes, such as
 `args {cutoff: double = 0.5}`, and `r8 study.r8 --cutoff=50` gives one a value.
 Each argument stands after FILE with its name, an `=`, and the value, and one
-without a default is required. A string is taken as you write it, so that
+without a default is required. `r8 study.r8 --help` lists the arguments of FILE
+and runs nothing. A string is taken as you write it, so that
 `--site=missing` gives the text \"missing\"; every other value is written as in
 r8: `--strict=true`, `--sites='[\"north\", \"east\"]'`. Give no password and no other
 secret this way, since other users of the computer can read a command line.
@@ -412,6 +413,23 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let words = arguments.iter().skip(1);
+    let words: Vec<_> = words.map(|w| w.to_string_lossy().into_owned()).collect();
+    if let [file, ..] = &arguments[..]
+        && asks_help(&words)
+    {
+        let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+        return match script_help(text, "r8", &file.to_string_lossy(), width()) {
+            Ok(help) => {
+                print_line(help);
+                ExitCode::SUCCESS
+            }
+            Err(f) => {
+                print_message(message_text(&f.error));
+                ExitCode::FAILURE
+            }
+        };
+    }
     if let [file, ..] = &arguments[..]
         && let Err(e) = allowed(file.as_ref(), &text, allows_changed)
     {
@@ -434,11 +452,7 @@ fn main() -> ExitCode {
     };
     session.keep_hashes(Box::new(UserHashes::of_user()));
     session.set_program_options(programs);
-    if let [file, words @ ..] = &arguments[..] {
-        let words: Vec<_> = words
-            .iter()
-            .map(|w| w.to_string_lossy().into_owned())
-            .collect();
+    if let [file, ..] = &arguments[..] {
         let file = file.to_string_lossy();
         if let Err(errors) = session.take_arguments(text, &words, &file, &mut Terminal::default()) {
             errors.iter().for_each(|e| print_message(message_text(e)));

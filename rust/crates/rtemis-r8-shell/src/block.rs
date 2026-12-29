@@ -14,7 +14,7 @@ use crate::session::SYNTAX;
 use crate::topics;
 
 /// The name of the entry that holds the title of the script.
-const TITLE: &str = "title";
+pub(crate) const TITLE: &str = "title";
 
 /// The last block that ran in a session.
 #[derive(Debug, Clone)]
@@ -35,10 +35,16 @@ impl Block {
 
     /// The title that the block states.
     pub fn title(&self) -> Option<&str> {
-        let title = entries(&self.record).iter().find(|e| name(e) == TITLE)?;
-        match title.value().kind() {
+        self.string_of(TITLE)
+    }
+
+    /// The string of the entry `of`; `None` where the block has no such entry, or one of
+    /// another kind.
+    pub fn string_of(&self, of: &str) -> Option<&str> {
+        let entry = entries(&self.record).iter().find(|e| name(e) == of)?;
+        match entry.value().kind() {
             ValueKind::Expression(e) => match e.kind() {
-                ParsedExprKind::String(title) => Some(title),
+                ParsedExprKind::String(x) => Some(x),
                 _ => None,
             },
             _ => None,
@@ -122,7 +128,7 @@ fn write(out: &mut String, v: &Value) {
 }
 
 /// Two fields of which a block states one.
-const EITHER: [&str; 2] = ["question", "goal"];
+pub(crate) const EITHER: [&str; 2] = ["question", "goal"];
 
 /// The braces or the brackets of a block that are open.
 struct Open {

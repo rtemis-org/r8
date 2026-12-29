@@ -82,7 +82,7 @@ fn block_of(a: &ScriptArgument, value: &str, text: &str) -> (String, usize) {
 }
 
 /// What a type takes at one value.
-fn required(ty: &FieldType) -> &FieldType {
+pub(crate) fn required(ty: &FieldType) -> &FieldType {
     match ty {
         FieldType::Option { inner } => inner,
         ty => ty,
@@ -347,7 +347,7 @@ impl Session {
     }
 
     /// The type of the argument `a`, one whose values a name of the session holds.
-    fn argument_type(&self, a: &ScriptArgument) -> Result<FieldType, Refusal> {
+    pub(crate) fn argument_type(&self, a: &ScriptArgument) -> Result<FieldType, Refusal> {
         let ty = declared_type(a.parameter().ty(), self)?;
         match is_held(&ty) {
             true => Ok(ty),

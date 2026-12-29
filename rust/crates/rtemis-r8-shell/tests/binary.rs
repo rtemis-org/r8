@@ -98,6 +98,24 @@ fn a_script_takes_its_arguments_after_the_file() {
     for stated in ["`--sites` must be", "`--cutoff` must be given"] {
         assert!(text(&out.stderr).contains(stated), "{}", text(&out.stderr));
     }
+    // The help runs nothing, also beside a wrong argument.
+    for arguments in [&[file, "--help"][..], &[file, "--sites=b", "--help"]] {
+        let out = r8(arguments, "");
+        assert_eq!((out.status.code(), text(&out.stderr)), (Some(0), ""));
+        let help = text(&out.stdout);
+        assert!(help.starts_with("Usage: r8 "), "{help}");
+        assert!(help.contains(" --cutoff=VALUE [--NAME=VALUE]..."), "{help}");
+        assert!(help.contains("  --site: string = \"a\"\n"), "{help}");
+    }
+    let wrong = directory.join("wrong.r8");
+    std::fs::write(&wrong, "args { since: date }").expect("a script");
+    let out = r8(&[wrong.to_str().expect("a path"), "--help"], "");
+    assert_eq!((out.status.code(), text(&out.stdout)), (Some(1), ""));
+    assert!(
+        text(&out.stderr).contains("`since` must be"),
+        "{}",
+        text(&out.stderr)
+    );
     // The standard input is a script without a command, which takes the defaults.
     let out = r8(&[], "args { a: integer = 3 }\na");
     assert_eq!(text(&out.stdout), "3\n");

@@ -52,6 +52,7 @@ mod records;
 mod refusal;
 mod remove;
 mod script;
+mod script_help;
 mod select;
 #[cfg(feature = "server")]
 pub mod server;
@@ -96,6 +97,7 @@ pub use programs::{NotStarted, ProgramCaller, ProgramOptions};
 pub use recipe::{RecipeArguments, SelectionForm};
 pub use records::{ChangedScript, changed_script};
 pub use script::write_whole;
+pub use script_help::{asks_help, script_help};
 pub use session::{Failure, Session};
 pub use value::{Table, Value};
 pub use view::{no_editor_text, reading};
