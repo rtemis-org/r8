@@ -478,8 +478,8 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
             )
             .hint(phrase!["write ", Part::Expr(Box::new(example))])
         }
-        K::NaRmNotLast { op } => na_rm_fault(*op, "must be", "the last argument", None),
-        K::NaRmRepeated { op } => na_rm_fault(*op, "must be", "given once", None),
+        K::NaRmNotLast { op } => na_rm_fault(*op, "the last argument"),
+        K::NaRmRepeated { op } => na_rm_fault(*op, "given once"),
         K::NaRmNotAllowed { op, name } => must(
             *op,
             "must be",
@@ -503,24 +503,8 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
             )
             .hint(phrase!["write ", Part::Expr(Box::new(example))])
         }
-        K::NaRmNotTrue {
-            op,
-            value,
-            operands,
-        } => {
-            let hint = match value.kind() {
-                ParsedExprKind::Bool(false) => {
-                    let without = call(*op, logics(operands, place)?);
-                    Some(phrase!["write ", Part::Expr(Box::new(without))])
-                }
-                _ => None,
-            };
-            na_rm_fault(
-                *op,
-                "must be",
-                Part::Token("true"),
-                Some((logic(value, place)?, hint)),
-            )
+        K::NaRmNotLogical { op, value } => {
+            skip_missing_fault(*op, Part::Expr(Box::new(logic(value, place)?)))
         }
         K::ArgumentNameRequired { op, name, args } => {
             let written = call(*op, logics(args, place)?);
@@ -724,22 +708,20 @@ fn unknown_function(name: &str, place: ExprPlace) -> Fault {
     }
 }
 
-fn na_rm_fault(
-    op: Operator,
-    verb: &'static str,
-    expected: impl Into<Phrase>,
-    found: Option<(Logic, Option<Phrase>)>,
-) -> Fault {
-    let mut fault = Fault::required(
+fn na_rm_fault(op: Operator, expected: impl Into<Phrase>) -> Fault {
+    Fault::required(
         Shape::Form,
         phrase![Part::Token("skip_missing"), " of ", op],
-        verb,
+        "must be",
         expected,
-    );
-    if let Some((x, hint)) = found {
-        fault = fault.found(Part::Expr(Box::new(x))).hint_of(hint);
-    }
-    fault
+    )
+}
+
+/// The fault of the `skip_missing` of `op`, which is `found`, neither `true` nor
+/// `false`.
+pub(crate) fn skip_missing_fault(op: Operator, found: impl Into<Phrase>) -> Fault {
+    let expected = phrase![Part::Token("true"), " or ", Part::Token("false")];
+    na_rm_fault(op, expected).found(found)
 }
 
 /// `a < b < c`, refused with `a < b && b < c` as its suggestion.

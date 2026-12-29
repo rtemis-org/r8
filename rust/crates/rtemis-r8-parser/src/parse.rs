@@ -48,6 +48,10 @@ pub fn parse(text: &str) -> Result<ParsedExpr, ParseError> {
 /// A tree and its depth, in the levels of [`MAX_EXPRESSION_DEPTH`].
 type Built = (ParsedExpr, u32);
 
+/// The argument `skip_missing` of a call: its place, and its value, a constant or a
+/// name.
+type Skip = (SourceSpan, ParsedExpr);
+
 /// The names of a path, each with its place, and the place of the path.
 type Names = (Box<[(Box<str>, SourceSpan)]>, SourceSpan);
 
@@ -677,7 +681,7 @@ impl Tokens {
             return Err(refuse(K::FunctionUnknown { name }, at));
         };
         let mut positional = Vec::new();
-        let mut na_rm: Option<SourceSpan> = None;
+        let mut na_rm: Option<Skip> = None;
         if let Some(named) = named_arguments(op) {
             return self.function_with_names(op, named, args, whole);
         }
@@ -689,7 +693,8 @@ impl Tokens {
             }
             match a.name.as_deref() {
                 None if na_rm.is_some() => {
-                    return Err(refuse(K::NaRmNotLast { op }, na_rm.unwrap_or(a.at)));
+                    let at = na_rm.map_or(a.at, |skip| skip.0);
+                    return Err(refuse(K::NaRmNotLast { op }, at));
                 }
                 None => positional.push(a.value),
                 // The operands that a call can name, as in R.
@@ -716,21 +721,7 @@ impl Tokens {
                         a.at,
                     ));
                 }
-                Some(NA_RM) => match a.value.0.kind() {
-                    ParsedExprKind::Bool(true) => na_rm = Some(a.at),
-                    _ => {
-                        let value = a.value.0;
-                        let operands = positional.into_iter().map(|x| x.0).collect();
-                        return Err(refuse(
-                            K::NaRmNotTrue {
-                                op,
-                                value,
-                                operands,
-                            },
-                            a.at,
-                        ));
-                    }
-                },
+                Some(NA_RM) => na_rm = Some(skip_missing(op, a)?),
                 Some(n) => {
                     let name = n.into();
                     return Err(refuse(
@@ -766,16 +757,38 @@ impl Tokens {
                 if matches!(&**names, [(name, _)] if r8_function(name).is_some()));
             condition.1 += if function { 2 } else { 1 };
         }
-        if let Some(at) = na_rm {
-            let inner = self.node(Operator::NaRm, positional, at, at)?;
-            self.node(op, vec![inner], whole, whole)
-        } else {
-            self.node(op, positional, whole, whole)
+        self.aggregate(op, positional, na_rm, whole)
+    }
+
+    /// The call of `op` on `operands` at `whole`, with its `skip_missing` as `skip`: the
+    /// call without the argument where it is `false`, so that both are one tree.
+    fn aggregate(
+        &self,
+        op: Operator,
+        mut operands: Vec<Built>,
+        skip: Option<Skip>,
+        whole: SourceSpan,
+    ) -> Parse<Built> {
+        if let Some((at, value)) = skip {
+            match value.kind() {
+                ParsedExprKind::Bool(false) => {}
+                ParsedExprKind::Bool(true) => {
+                    operands = vec![self.node(Operator::NaRm, operands, at, at)?];
+                }
+                _ => {
+                    operands.push((value, 1));
+                    let (e, depth) = self.node(Operator::NaRm, operands, at, at)?;
+                    let items = e.operands().into();
+                    let e = ParsedExpr::new(ParsedExprKind::SkipMissing(items), at);
+                    operands = vec![(e, depth)];
+                }
+            }
         }
+        self.node(op, operands, whole, whole)
     }
 
     /// A call of `op`, whose arguments `names` are written by their names, after the
-    /// `before` others. An aggregate takes `skip_missing = true` after them too. A
+    /// `before` others. An aggregate takes `skip_missing` after them too. A
     /// `coefficient` that the call has without it is left out, so that both calls are one
     /// tree. Where a call gives some of `names`, a missing value stands for each other, which
     /// the compiler of the expression refuses.
@@ -788,7 +801,7 @@ impl Tokens {
     ) -> Parse<Built> {
         let mut out: Vec<Built> = Vec::with_capacity(args.len());
         let mut named: Vec<Option<Built>> = names.iter().map(|_| None).collect();
-        let mut na_rm: Option<SourceSpan> = None;
+        let mut na_rm: Option<Skip> = None;
         // The first name that the call gives twice, or that an argument lacks.
         let mut wrong: Option<&'static str> = None;
         // The name in another language of an argument given, and the one here.
@@ -799,7 +812,7 @@ impl Tokens {
                     if named.iter().any(Option::is_some) {
                         wrong.get_or_insert(names[0]);
                     }
-                    if let Some(at) = na_rm {
+                    if let Some((at, _)) = na_rm {
                         return Err(refuse(K::NaRmNotLast { op }, at));
                     }
                     out.push(a.value);
@@ -812,7 +825,8 @@ impl Tokens {
                 // R's choice of the rows where a cell is missing.
                 Some("use") if op == Operator::Cor && na_rm.is_none() => {
                     renamed.get_or_insert(("use", NA_RM));
-                    na_rm = leaves_missing_out(&a.value.0).then_some(a.at);
+                    let skips = ParsedExpr::new(ParsedExprKind::Bool(true), a.at);
+                    na_rm = leaves_missing_out(&a.value.0).then_some((a.at, skips));
                 }
                 Some(n) => {
                     if let Some(at) = names.iter().position(|name| *name == n) {
@@ -830,25 +844,18 @@ impl Tokens {
                         Some(_) if na_rm.is_some() => {
                             return Err(refuse(K::NaRmRepeated { op }, a.at));
                         }
-                        Some(NA_RM) if matches!(a.value.0.kind(), ParsedExprKind::Bool(true)) => {
-                            na_rm = Some(a.at);
+                        Some(NA_RM) => {
+                            na_rm = Some(skip_missing(op, a)?);
                             continue;
                         }
-                        Some(word) => {
+                        Some(_) => {
                             let value = a.value.0;
                             let operands = out.into_iter().chain(named.into_iter().flatten());
                             let operands = operands.map(|x| x.0).collect();
-                            let kind = match word {
-                                NA_RM => K::NaRmNotTrue {
-                                    op,
-                                    value,
-                                    operands,
-                                },
-                                _ => K::NaRmRenamed {
-                                    op,
-                                    value,
-                                    operands,
-                                },
+                            let kind = K::NaRmRenamed {
+                                op,
+                                value,
+                                operands,
                             };
                             return Err(refuse(kind, a.at));
                         }
@@ -887,7 +894,7 @@ impl Tokens {
         }
         if is_refused {
             let args = out.into_iter().map(|a| a.0).collect();
-            let args = skipping(args, na_rm);
+            let args = skipping(args, na_rm.as_ref());
             let kind = match renamed {
                 Some((name, to)) => K::ArgumentRenamed { op, name, to, args },
                 None => K::ArgumentNameRequired {
@@ -898,10 +905,7 @@ impl Tokens {
             };
             return Err(refuse(kind, whole));
         }
-        if let Some(at) = na_rm {
-            out = vec![self.node(Operator::NaRm, out, at, at)?];
-        }
-        self.node(op, out, whole, whole)
+        self.aggregate(op, out, na_rm, whole)
     }
 
     /// `each(...)`: its names, then each named key in the IR's order with its
@@ -1091,17 +1095,37 @@ fn leaves_missing_out(x: &ParsedExpr) -> bool {
     matches!(x.kind(), ParsedExprKind::String(rows) if is_of_complete_rows(rows))
 }
 
-/// The arguments `args` of an aggregate, with `skip_missing = true` where `at` is its
-/// place.
-fn skipping(args: Vec<ParsedExpr>, at: Option<SourceSpan>) -> Vec<ParsedExpr> {
-    let Some(at) = at.filter(|_| !args.is_empty()) else {
+/// The arguments `args` of an aggregate, with its `skip_missing` as `skip`, for a
+/// message.
+fn skipping(mut args: Vec<ParsedExpr>, skip: Option<&Skip>) -> Vec<ParsedExpr> {
+    let Some((at, value)) = skip.filter(|_| !args.is_empty()) else {
         return args;
     };
-    let kind = ParsedExprKind::Call {
-        op: Operator::NaRm,
-        args: args.into(),
+    let kind = match value.kind() {
+        ParsedExprKind::Bool(false) => return args,
+        ParsedExprKind::Bool(_) => ParsedExprKind::Call {
+            op: Operator::NaRm,
+            args: args.into(),
+        },
+        _ => {
+            args.push(value.clone());
+            ParsedExprKind::SkipMissing(args.into())
+        }
     };
-    vec![ParsedExpr::new(kind, at)]
+    vec![ParsedExpr::new(kind, *at)]
+}
+
+/// The argument `a`, the `skip_missing` of `op`: `true`, `false`, or a name, whose value
+/// the reader of the text checks; the refusal of another value.
+fn skip_missing(op: Operator, a: Arg) -> Parse<Skip> {
+    use ParsedExprKind as E;
+    match a.value.0.kind() {
+        E::Bool(_) | E::SessionValue(_) | E::Path(_) => Ok((a.at, a.value.0)),
+        _ => {
+            let value = a.value.0;
+            Err(refuse(K::NaRmNotLogical { op, value }, a.at))
+        }
+    }
 }
 
 /// `name` where it is [`NA_RM`] or the word of the IR for it.
@@ -1206,7 +1230,8 @@ fn translated(
             None => out.clear(),
         }
     }
-    (op, skipping(out, skips))
+    let skips = skips.map(|at| (at, ParsedExpr::new(ParsedExprKind::Bool(true), at)));
+    (op, skipping(out, skips.as_ref()))
 }
 
 /// The element of the nearest closure without a parameter.

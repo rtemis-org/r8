@@ -509,6 +509,38 @@ pub(crate) fn keeps_missing(at: SourceSpan, correction: Option<Correction>) -> R
     }
 }
 
+/// The name `name` at `at` as the `skip_missing` of `op` in a step of a workflow, which
+/// states it before the workflow runs.
+pub(crate) fn flag_in_step(op: Operator, name: &str, at: SourceSpan) -> Refusal {
+    let refusal = must(
+        "rule_na_rm",
+        at,
+        phrase([
+            Part::Token("skip_missing"),
+            Part::Words(" of "),
+            Part::Op(op),
+            Part::Words(" in a step of a workflow"),
+        ]),
+        "must be",
+        phrase([
+            Part::Token("true"),
+            Part::Words(" or "),
+            Part::Token("false"),
+        ]),
+    );
+    let refusal = found_as(
+        refusal,
+        phrase([Part::Words("the name "), Part::Name(name.to_string())]),
+    );
+    let hint = [
+        Part::Words("write two steps, one with "),
+        Part::Token("skip_missing = true"),
+        Part::Words(" and one without it, and choose between their results with "),
+        Part::Token("if"),
+    ];
+    hinted(refusal, phrase(hint))
+}
+
 /// A function that the text calls after the point `at`; `line` is the statement
 /// as r8 writes it.
 pub(crate) fn after_point(at: SourceSpan, correction: Option<Correction>) -> Refusal {

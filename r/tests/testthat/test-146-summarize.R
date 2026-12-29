@@ -157,6 +157,21 @@ test_that("calc() holds an expression of the dialect", {
     calc(mean(x, na.rm = NA)),
     "rule_na_rm"
   )
+  # A name is a column's, and `val()` gives the value of the variable.
+  flag <- TRUE
+  keeps <- FALSE
+  expect_identical(
+    calc(mean(x, na.rm = val(flag)))$expr,
+    calc(mean(x, na.rm = TRUE))$expr
+  )
+  expect_identical(calc(mean(x, na.rm = val(keeps)))$expr, calc(mean(x))$expr)
+  expect_identical(calc(mean(x, na.rm = FALSE))$expr, calc(mean(x))$expr)
+  expect_error(
+    calc(mean(x, na.rm = flag)),
+    "not the name `flag`; write `na.rm = val(flag)` to use its value",
+    fixed = TRUE,
+    class = "r8_error_rule_na_rm"
+  )
 })
 
 test_that("the keys of a summary keep their units, descriptions, and flags", {

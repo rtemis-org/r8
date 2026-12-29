@@ -743,6 +743,7 @@ impl<'a> Walk<'a, '_> {
                 self.list(items.iter().map(item).collect::<Result<_, Refusal>>()?)
             }
             K::Closure { .. } | K::Element(_) => Form::Other(OtherForm::Function),
+            K::SkipMissing(operands) => self.expression(&operands[0])?,
             K::Call {
                 op: Operator::If,
                 args,

@@ -250,7 +250,8 @@ pub(crate) const GROUPS: [Group; 3] = [
         all: "One value of all rows, or of those of each group of `by`.",
         missing: Some(
             "If one value is missing, the result is `missing`. \
-             `skip_missing = true` leaves the missing values out.",
+             `skip_missing = true` leaves the missing values out, and \
+             `skip_missing = @flag` takes `true` or `false` from the session's value `flag`.",
         ),
         words: &OF_MANY_ROWS,
     },

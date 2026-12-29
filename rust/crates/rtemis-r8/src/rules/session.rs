@@ -12,7 +12,7 @@ use crate::ir::build::call;
 use crate::ir::type_text::base_type_of;
 use crate::ir::{FieldPath, Logic, Operator, RuleDef};
 use crate::rules::fault::{ExprPlace, Fault, Part, Phrase, Shape, phrase};
-use crate::rules::parse_fault::{ParseFault, word_kind};
+use crate::rules::parse_fault::{ParseFault, skip_missing_fault, word_kind};
 use crate::rules::{INTEGER_MIN, is_within_depth, too_deep_fault};
 use rtemis_r8_parser::{ParseErrorKind, ParsedExpr, ParsedExprKind, SourceSpan};
 
@@ -145,6 +145,27 @@ fn is_constant(l: &Logic) -> bool {
 /// Whether `l` is an expression or an array, and no single constant.
 fn is_nested(l: &Logic) -> bool {
     matches!(l, Logic::Array(_)) || !is_constant(l)
+}
+
+/// Whether the `skip_missing` of `op`, given as the session's value `names` at `at`,
+/// leaves the missing values out, or the refusal of a name that the session lacks and of
+/// a value that is neither `true` nor `false`.
+pub(crate) fn skips_missing(
+    op: Operator,
+    names: &[&str],
+    at: SourceSpan,
+    values: &dyn SessionValues,
+) -> Result<bool, Box<ParseFault>> {
+    let found: Phrase = match values.value(names) {
+        None => return Err(refusal("session_value_unknown", at, unknown(names, values))),
+        Some(SessionValue::Constant(Logic::Bool(b))) => return Ok(b),
+        Some(SessionValue::Constant(l)) => Part::Expr(Box::new(l)).into(),
+        Some(SessionValue::Rule(_)) => "a rule".into(),
+        Some(SessionValue::Other(r)) => Part::Received(Box::new(r)).into(),
+        Some(SessionValue::OtherItem(_)) => "a list".into(),
+        Some(SessionValue::IntegerOutOfRange) => "an integer".into(),
+    };
+    Err(refusal("rule_na_rm", at, skip_missing_fault(op, found)))
 }
 
 /// The fault of a name, or of a member of a value, that the session lacks.
@@ -341,6 +362,8 @@ mod tests {
             ("site", constant(r#""north""#)),
             ("none_chosen", constant("[]")),
             ("numbers", constant("[1, 2]")),
+            ("flag", constant("true")),
+            ("keeps", constant("false")),
             ("limits", SessionValue::Other(limits)),
             ("limits.upper", constant("2.5")),
             ("labs", SessionValue::Other(table)),
@@ -379,6 +402,64 @@ mod tests {
         reads("@adult && crp > 1.0", "(age >= 18 || consent) && crp > 1.0");
         reads("!@adult", "!(age >= 18 || consent)");
         reads("stats::f(p = @cutoff)", "stats::f(p = 10.0)");
+    }
+
+    /// `skip_missing` takes a session's `true` or `false`, whose expression is that of the
+    /// text with the value, and `skip_missing = false` is the call without the argument.
+    /// Every other value is refused, and so is a bare name, which is a column's.
+    #[test]
+    fn skip_missing_takes_a_value_of_the_session() {
+        reads(
+            "mean(x, skip_missing = @flag) > 1",
+            "mean(x, skip_missing = true) > 1",
+        );
+        reads("mean(x, skip_missing = @keeps) > 1", "mean(x) > 1");
+        reads("mean(x, skip_missing = false) > 1", "mean(x) > 1");
+        let ranks = |rest: &str| format!(r#"cor(x, y, coefficient = "spearman"{rest})"#);
+        reads(
+            &ranks(", skip_missing = @flag"),
+            &ranks(", skip_missing = true"),
+        );
+        reads(&ranks(", skip_missing = @keeps"), &ranks(""));
+        for (value, found) in [
+            ("@count", "`18`"),
+            ("@unknown", "`missing`"),
+            ("@site", "`\"north\"`"),
+            ("@adult", "a rule"),
+        ] {
+            refuses(
+                &format!("mean(x, skip_missing = {value})"),
+                "rule_na_rm",
+                (23, 23 + value.len() as u32),
+                &format!("`skip_missing` of `mean()` must be `true` or `false`, not {found}"),
+            );
+        }
+        refuses(
+            "mean(x, skip_missing = flag)",
+            "rule_na_rm",
+            (23, 27),
+            "`skip_missing` of `mean()` must be `true` or `false`, not the name `flag`; \
+             write `mean(x, skip_missing = @flag)`",
+        );
+        refuses(
+            "mean(x, skip_missing = @flg)",
+            "session_value_unknown",
+            (23, 27),
+            "`@flg` must name a value that the session holds; write `@flag`",
+        );
+        // A suggestion writes the name as the text does.
+        let e = parse(
+            "0 < mean(x, skip_missing = @flag) < 2",
+            ExprPlace::Rule,
+            &session(),
+        );
+        let hint = e.expect_err("a chain").fault.hint_text(&Neutral);
+        let hint = hint.expect("a hint");
+        assert_eq!(
+            hint.matches("mean(x, skip_missing = @flag)").count(),
+            2,
+            "{hint}"
+        );
     }
 
     /// `each()` takes a session's names by position, one string or a list, and

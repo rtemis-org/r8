@@ -668,10 +668,19 @@ impl Writer<'_> {
                         let Logic::Call { args: inner, .. } = &args[0] else {
                             unreachable!()
                         };
+                        // A name in a message, which gives the value of the argument.
+                        let (inner, value) = match &**inner {
+                            [operands @ .., Logic::Call { op, args }]
+                                if *op == Operator::NaRm && args.len() == 1 =>
+                            {
+                                (operands, self.write(&args[0]))
+                            }
+                            _ => (&**inner, self.write(&Logic::Bool(true))),
+                        };
                         let operands = self.arguments(*op, inner);
                         let na_rm = match self.notation {
-                            Notation::R8 => "skip_missing = true",
-                            Notation::R => "na.rm = TRUE",
+                            Notation::R8 => format!("skip_missing = {value}"),
+                            Notation::R => format!("na.rm = {value}"),
                         };
                         format!(
                             "{}({}, {na_rm})",

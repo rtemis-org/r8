@@ -164,6 +164,14 @@ high(text)
   result = program("sort", [text], stdout = output_file("sorted.txt"))
     text  File
     -> File(format = "txt")
+r8> workflow means(text: File, is_complete: logical) -> table {
+  >   labs = read_table(text)
+  >   summarize(labs, {mean_crp: mean(crp, skip_missing = is_complete)}, by = site)
+  > }
+`skip_missing` of `mean()` in a step of a workflow must be `true` or `false`, not the name `is_complete`. [rule_na_rm]
+    3 |   summarize(labs, {mean_crp: mean(crp, skip_missing = is_complete)}, by = site)
+      |                                                       ^^^^^^^^^^^
+  Suggestion: write two steps, one with `skip_missing = true` and one without it, and choose between their results with `if`
 r8> workflow high(text: File) -> File {
   >   program("sort", [txt], stdout = output_file("sorted.txt"))
   > }

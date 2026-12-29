@@ -860,14 +860,60 @@
     },
     {
       "id": "na-rm-false",
-      "description": "`skip_missing = false` is refused: the aggregate without it keeps the missing cells.",
+      "description": "`skip_missing = false` is the aggregate without it, which keeps the missing cells.",
       "op": "parse",
       "input": {
         "text": "sum(x, skip_missing = false)"
       },
       "expect": {
+        "ir": {"sum": [{"val": ["x"]}]}
+      }
+    },
+    {
+      "id": "na-rm-false-before-a-default",
+      "description": "`skip_missing = false` and the default coefficient leave no trace in the tree of `cor`.",
+      "op": "parse",
+      "input": {
+        "text": "cor(x, y, coefficient = \"pearson\", skip_missing = false)"
+      },
+      "expect": {
+        "ir": {"cor": [{"val": ["x"]}, {"val": ["y"]}]}
+      }
+    },
+    {
+      "id": "na-rm-not-logical",
+      "description": "`skip_missing` is `true` or `false`.",
+      "op": "parse",
+      "input": {
+        "text": "sum(x, skip_missing = 0)"
+      },
+      "expect": {
         "code": "rule_na_rm",
-        "at": [7, 27]
+        "at": [7, 23]
+      }
+    },
+    {
+      "id": "na-rm-of-the-session",
+      "description": "A logical of the session as `skip_missing` leaves its value alone in the tree.",
+      "op": "parse",
+      "input": {
+        "text": "sum(x, skip_missing = @flag) > sum(y, skip_missing = @keeps)",
+        "values": {"flag": {"constant": true}, "keeps": {"constant": false}}
+      },
+      "expect": {
+        "ir": {">": [{"sum": [{"na_rm": [{"val": ["x"]}]}]}, {"sum": [{"val": ["y"]}]}]}
+      }
+    },
+    {
+      "id": "na-rm-a-name",
+      "description": "A bare name as `skip_missing` is refused at the name, which is a column's in a rule.",
+      "op": "parse",
+      "input": {
+        "text": "sum(x, skip_missing = flag)"
+      },
+      "expect": {
+        "code": "rule_na_rm",
+        "at": [22, 26]
       }
     },
     {

@@ -432,3 +432,40 @@ r8> labs |> drop(crp, age)
     Expected: one list of the names of columns
     Received: the argument `age`
   Suggestion: write `drop([crp, age])`
+r8> labs |> summarize({mean_crp: mean(crp, skip_missing = false)})
+<raven table> 1 row × 1 column
+┌───┬───────────┐
+│   │  mean_crp │
+│   │    double │
+│   │ 1 missing │
+├───┼───────────┤
+│ 1 │   missing │
+└───┴───────────┘
+r8> is_complete = true
+is_complete: true
+r8> labs |> summarize({mean_crp: mean(crp, skip_missing = @is_complete)})
+<raven table> 1 row × 1 column
+┌───┬──────────┐
+│   │ mean_crp │
+│   │   double │
+├───┼──────────┤
+│ 1 │    15.96 │
+└───┴──────────┘
+r8> labs |> summarize({mean_crp: mean(crp, skip_missing = is_complete)})
+`skip_missing` of `mean()` must be `true` or `false`, not the name `is_complete`. [rule_na_rm]
+    labs |> summarize({mean_crp: mean(crp, skip_missing = is_complete)})
+                                                          ^^^^^^^^^^^
+  Suggestion: write `mean(crp, skip_missing = @is_complete)`
+r8> levels = [4.5, missing, 6.5]
+levels: 3 values
+r8> mean(levels, skip_missing = is_complete)
+5.5
+r8> mean(levels, skip_missing = @is_complete)
+`@is_complete` must be written without `@`, which marks a saved value among the columns of a table. [statement_unsupported]
+    mean(levels, skip_missing = @is_complete)
+                                ^^^^^^^^^^^^
+  Suggestion: write `mean(levels, skip_missing = is_complete)`
+r8> mean(levels, skip_missing = levels)
+`skip_missing` of `mean()` must be `true` or `false`, not `[4.5, missing, 6.5]`. [rule_na_rm]
+    mean(levels, skip_missing = levels)
+                                ^^^^^^

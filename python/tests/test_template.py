@@ -133,6 +133,18 @@ def test_a_message_writes_the_constant(caplog: pytest.LogCaptureFixture) -> None
     assert "`age_y < 60 || is_missing(age_y)`" in caplog.text
 
 
+def test_skip_missing_takes_a_logical_value() -> None:
+    of = "mean(age{}) > 1"
+    skips = r8.rule(of.format(", skip_missing = true"))
+    assert r8.rule(t"mean(age, skip_missing = {flag}) > 1") == skips
+    assert r8.rule(t"mean(age, skip_missing = {not flag}) > 1") == r8.rule(of.format(""))
+    assert r8.rule(of.format(", skip_missing = false")) == r8.rule(of.format(""))
+    said = refused(r8.rule, t"mean(age, skip_missing = {limit}) > 1")
+    assert "must be `true` or `false`, not `60`" in said
+    said = refused(r8.rule, "mean(age, skip_missing = flag) > 1")
+    assert 'write `t"mean(age, skip_missing = {flag}) > 1"`' in said
+
+
 def test_a_value_can_stand_twice() -> None:
     assert r8.rule(t"age == {limit} || sbp > {limit}") == r8.rule(
         "age == 60 || sbp > 60"

@@ -461,7 +461,7 @@ mod tests {
         );
         refuses("if a { b }", "rule_if_without_else");
         refuses("if a { b } else if c { d }", "rule_if_without_else");
-        refuses("sum(x, skip_missing = false)", "rule_na_rm");
+        refuses("sum(x, skip_missing = flag)", "rule_na_rm");
         refuses("sum(x, skip_missing = 1)", "rule_na_rm");
         refuses(
             "sum(x, skip_missing = true, skip_missing = true)",
@@ -627,13 +627,6 @@ mod tests {
         for text in ["each(labs.crp)", "each(.x)", "each(crp + 1)"] {
             refuses(text, "rule_syntax");
         }
-    }
-
-    #[test]
-    fn a_false_skip_missing_suggests_the_aggregate_without_it() {
-        let e = parse("sum(x, skip_missing = false)").expect_err("false");
-        let hint = e.fault.hint_text(&crate::problem::Neutral).expect("a hint");
-        assert!(hint.contains("sum(x)"), "{hint}");
     }
 
     /// The words of R and of the IR are refused with the call in r8's words, which

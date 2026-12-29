@@ -227,6 +227,9 @@ impl<'a> Walk<'a, '_> {
             let column = self.written(column);
             return Err(refuse::every_row(op, &column, true, name, v.span()));
         }
+        if let Some((op, name, at)) = flag_of(e) {
+            return Err(refuse::flag_in_step(op, &name, at));
+        }
         Ok(Form::Constant(match e.session_value() {
             Some(x) => self.marked(x, of),
             None => of(Ok(self.session.logic(e, place)?)),
@@ -288,6 +291,20 @@ impl<'a> Walk<'a, '_> {
             example,
         ))
     }
+}
+
+/// The first name of `e` that gives the `skip_missing` of a call: the function, the name, and
+/// its place.
+fn flag_of(e: &ParsedExpr) -> Option<(Operator, String, SourceSpan)> {
+    if let ParsedExprKind::Call { op, args } = e.kind()
+        && let [of] = &**args
+        && let ParsedExprKind::SkipMissing(items) = of.kind()
+        && let Some(flag) = items.last()
+        && let ParsedExprKind::SessionValue(names) | ParsedExprKind::Path(names) = flag.kind()
+    {
+        return Some((*op, names[0].0.to_string(), flag.span()));
+    }
+    e.operands().iter().find_map(flag_of)
 }
 
 /// The name of the column that `e` is, a bare name.

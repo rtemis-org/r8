@@ -292,15 +292,12 @@ pub enum ParseErrorKind {
         /// The other operands, for the call with `skip_missing`.
         operands: Vec<ParsedExpr>,
     },
-    /// `skip_missing` with another value than `true`.
-    NaRmNotTrue {
+    /// `skip_missing` with another value than `true`, `false`, and a name.
+    NaRmNotLogical {
         /// The aggregate.
         op: Operator,
         /// The value given.
         value: ParsedExpr,
-        /// The operands before it, for the call without `skip_missing` where the
-        /// value is `false`.
-        operands: Vec<ParsedExpr>,
     },
     /// An argument that has a name in every call, such as the `group` of
     /// `extract_match()`, given without it, twice, or before another argument.
@@ -442,7 +439,7 @@ impl ParseErrorKind {
             | K::NaRmRepeated { .. }
             | K::NaRmNotAllowed { .. }
             | K::NaRmRenamed { .. }
-            | K::NaRmNotTrue { .. } => "rule_na_rm",
+            | K::NaRmNotLogical { .. } => "rule_na_rm",
             K::TypedCallArgumentPositional | K::TypedCallNameInvalid { .. } => "rule_call",
             K::IntegerOutOfRange | K::NegativeZero { .. } | K::DoubleNotFinite => "rule_number",
             K::PathNameInvalid { .. } => "rule_path",
@@ -519,7 +516,7 @@ mod tests {
             ("@1", |k| matches!(k, K::Unexpected { expected: Expected::NameAfterAt, found: TokenFound::Number }), "@a.b"),
             ("a @b", |k| matches!(k, K::Unexpected { expected: Expected::OperatorOrEnd, found: TokenFound::Punctuation("@") }), "a + @b"),
             ("@if", |k| matches!(k, K::NameBackticksRequired { name } if &**name == "if"), "@`if`"),
-            ("sum(x, skip_missing = @a)", |k| matches!(k, K::NaRmNotTrue { .. }), "sum(@a, skip_missing = true)"),
+            ("sum(x, skip_missing = [@a])", |k| matches!(k, K::NaRmNotLogical { .. }), "sum(x, skip_missing = @a)"),
             ("each(names = @a)", |k| matches!(k, K::EachNamesByKey { .. }), "each(@a, exclude = @b)"),
             ("each(names = [1])", |k| *k == K::EachNameNotString, "each(names = [])"),
             ("f(a b", |k| matches!(k, K::Unexpected { expected: Expected::CommaOrClosingParenthesis, .. }), "abs(a)"),
@@ -579,7 +576,7 @@ mod tests {
             ("sum(x, skip_missing = true, y)", |k| matches!(k, K::NaRmNotLast { op: Operator::Sum }), "sum(x, y, skip_missing = true)"),
             ("sum(x, skip_missing = true, skip_missing = true)", |k| matches!(k, K::NaRmRepeated { op: Operator::Sum }), "sum(x, skip_missing = true)"),
             ("abs(x, skip_missing = true)", |k| matches!(k, K::NaRmNotAllowed { op: Operator::Abs, .. }), "abs(x)"),
-            ("sum(x, skip_missing = false)", |k| matches!(k, K::NaRmNotTrue { op: Operator::Sum, operands, .. } if operands.len() == 1), "sum(x)"),
+            ("sum(x, skip_missing = 0)", |k| matches!(k, K::NaRmNotLogical { op: Operator::Sum, .. }), "sum(x, skip_missing = false)"),
             ("cor(x, y, \"spearman\")", |k| matches!(k, K::ArgumentNameRequired { op: Operator::Cor, name: "coefficient", args } if args.len() == 3), "cor(x, y, coefficient = \"spearman\")"),
             ("cor(x, y, method = \"spearman\")", |k| matches!(k, K::ArgumentRenamed { name: "method", to: "coefficient", args, .. } if args.len() == 3), "cor(x, y, coefficient = \"spearman\")"),
             ("cor(x, y, method = \"spearman\", skip_missing = true)", |k| matches!(k, K::ArgumentRenamed { name: "method", args, .. } if args.len() == 1), "cor(x, y, coefficient = \"spearman\", skip_missing = true)"),
@@ -587,7 +584,7 @@ mod tests {
             ("corr(x, y, use = \"pairwise\")", |k| matches!(k, K::FunctionRenamed { op: Operator::Cor, args, .. } if args.len() == 1), "cor(x, y, skip_missing = true)"),
             ("cor(x, y, use = \"complete.obs\")", |k| matches!(k, K::ArgumentRenamed { name: "use", to: "skip_missing", args, .. } if args.len() == 1), "cor(x, y, skip_missing = true)"),
             ("cor(x, y, coefficient = \"spearman\", na_rm = true)", |k| matches!(k, K::NaRmRenamed { op: Operator::Cor, operands, .. } if operands.len() == 3), "cor(x, y, coefficient = \"spearman\", skip_missing = true)"),
-            ("cor(x, y, skip_missing = false)", |k| matches!(k, K::NaRmNotTrue { op: Operator::Cor, operands, .. } if operands.len() == 2), "cor(x, y)"),
+            ("cor(x, y, skip_missing = missing)", |k| matches!(k, K::NaRmNotLogical { op: Operator::Cor, .. }), "cor(x, y, skip_missing = false)"),
             ("cor(x, skip_missing = true, y)", |k| matches!(k, K::NaRmNotLast { op: Operator::Cor }), "cor(x, y, skip_missing = true)"),
             ("cor(x, y, skip_missing = true, skip_missing = true)", |k| matches!(k, K::NaRmRepeated { op: Operator::Cor }), "cor(x, y, skip_missing = true)"),
             ("corr(x, y, method = \"spearman\")", |k| matches!(k, K::FunctionRenamed { op: Operator::Cor, args, .. } if args.len() == 3), "cor(x, y, coefficient = \"spearman\")"),

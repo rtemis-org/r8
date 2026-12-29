@@ -229,6 +229,11 @@ impl<'a> TextGiven<'a> {
         let made = match parsed(&text, &reader) {
             Ok(made) => made,
             Err(e) if reader.asks.get() => return Err(self.asked(&text, Some(e.at), &[], s)),
+            // A name without a value as the `skip_missing` of a call.
+            Err(e) if flag_name(&text, &e).is_some() => {
+                let names: Vec<String> = flag_name(&text, &e).into_iter().collect();
+                return Err(self.asked(&text, None, &names, s));
+            }
             Err(e) if is_shell_form(&text, &e) => return Err(outside(e.at, s)),
             Err(e) if self.is_brace(&text, e.at) => return Err(self.braced(e.at, s)),
             Err(e) if reader.member.borrow().is_some() => {
@@ -407,6 +412,16 @@ fn unread(why: Box<ParseFault>, f: &ParsedExpr, place: ExprPlace) -> Box<ParseFa
         at: why.at,
         fault: Box::new(fault),
     })
+}
+
+/// The bare name of `text` that `e` refuses as the `skip_missing` of a call.
+fn flag_name(text: &str, e: &ParseFault) -> Option<String> {
+    let at = text.get(e.at.start as usize..e.at.end as usize)?;
+    let read = rtemis_r8_parser::parse(at).ok()?;
+    match read.kind() {
+        ParsedExprKind::Path(names) if e.code == "rule_na_rm" => Some(names[0].0.to_string()),
+        _ => None,
+    }
 }
 
 /// Whether `e` refuses `val(x)`, or an `@` that no name follows, in `text`.
