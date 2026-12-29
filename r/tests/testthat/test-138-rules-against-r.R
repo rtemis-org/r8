@@ -227,7 +227,7 @@ test_that("every operator and function that rules share with R is compared", {
   ]
   # R's `&&` and `||` take one value, and a rule's are `&` and `|`; R's all(),
   # any(), and subset() have another meaning, its replace() changes the
-  # elements at the positions given, and its date() gives the time now.
+  # elements at the positions given, and its date() gives the current time.
   apart <- c("&&", "||", "all", "any", "subset", "replace", "date")
   expect_identical(
     setdiff(shared, c(ls(met, all.names = TRUE), apart)),
