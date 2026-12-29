@@ -2,6 +2,7 @@
 //! editor's own colors where it takes HTML inside Markdown, and in Markdown alone
 //! elsewhere.
 
+use crate::help::usage_of;
 use crate::syntax::{self, DIFFERENCES, FORMS, SCRIPT, SCRIPT_MEANS, Syntax};
 use crate::{ArgumentHelp, FunctionHelp, HelpPart, Highlight, code_parts, highlight_tokens};
 use rtemis_r8::ir::FieldDef;
@@ -197,28 +198,26 @@ const USAGE_WIDTH: usize = 40;
 /// The whole call as the formatter lays it out, in the width of the page: on one line, or with
 /// each argument on a line of its own.
 fn laid_out_usage(help: &FunctionHelp) -> String {
-    let parts = help.usage(None);
-    let texts = parts.iter().flatten().map(|(_, text)| text.chars().count());
-    let is_wide = texts.sum::<usize>() > USAGE_WIDTH;
-    let count = parts.len();
-    let mut out = String::new();
-    for (i, mut argument) in parts.into_iter().enumerate() {
-        if is_wide && i > 0 {
-            out += "\n  ";
-            // The comma and its space, or the closing bracket.
-            argument.pop();
-        }
-        // The word `optional` has the color of the code, since the block is what a user reads
-        // first.
-        out.extend(argument.into_iter().map(|(part, text)| match part {
+    // The words `optional` and `table` have the color of the code, since the block is what a user
+    // reads first.
+    let shown = |parts: Vec<(HelpPart, String)>| -> String {
+        let parts = parts.into_iter().map(|(part, text)| match part {
             HelpPart::Muted => html(&text),
             _ => usage_part((part, text)),
-        }));
-        if is_wide && i > 0 {
-            out += if i + 1 < count { "," } else { "\n)" };
-        }
+        });
+        parts.collect()
+    };
+    let parts = help.usage(None);
+    let texts = parts.iter().flatten().map(|(_, text)| text.chars().count());
+    if texts.sum::<usize>() <= USAGE_WIDTH {
+        return lines_of(std::iter::once(&*shown(parts.concat())));
     }
-    lines_of(out.split('\n'))
+    let mut lines = vec![shown(parts[0].clone())];
+    let arguments = help.arguments.iter().map(|a| shown(usage_of(a)));
+    let arguments = arguments.collect::<Vec<_>>().join(",\n");
+    lines.extend(arguments.split('\n').map(|a| format!("  {a}")));
+    lines.push(shown(help.usage_end()));
+    lines_of(lines.iter().map(String::as_str))
 }
 
 fn usage_part((part, text): (HelpPart, String)) -> String {
@@ -249,15 +248,13 @@ pub fn argument_in_html(help: &ArgumentHelp) -> String {
     table(std::iter::once(help), "")
 }
 
-/// `arguments` in three columns: the name; what it means and, under that, what it takes;
-/// and `required`, the default, or `optional`. Those by name alone follow a heading after `indent`,
-/// the space that the editor puts before a name in the font of code.
+/// `arguments`, each in two rows: its name, what it takes, and `required`, the default, or
+/// `optional`; and what it means, under what it takes. Those by name alone follow a heading after
+/// `indent`, the space that the editor puts before a name in the font of code.
 fn table<'a>(arguments: impl Iterator<Item = &'a ArgumentHelp>, indent: &str) -> String {
     let mut out = String::from("<table><tbody>");
     let arguments: Vec<_> = arguments.collect();
     let mut has_heading = arguments.len() == 1;
-    // A cell stands in the middle of its row, so a second line holds the name and the
-    // right column beside the first one.
     for a in arguments {
         if a.is_by_name_alone && !has_heading {
             has_heading = true;
@@ -270,16 +267,23 @@ fn table<'a>(arguments: impl Iterator<Item = &'a ArgumentHelp>, indent: &str) ->
             None => colored(MUTED, "optional"),
         };
         out += &format!(
-            "<tr><td><strong>{}</strong>&nbsp;&nbsp;<br>&nbsp;</td><td>{}<br>{}</td><td align=\"right\">&nbsp;&nbsp;{right}<br>&nbsp;</td></tr>",
+            "<tr><td><strong>{}</strong>&nbsp;&nbsp;</td><td>{}</td><td align=\"right\">&nbsp;&nbsp;{right}</td></tr>\
+             <tr><td></td><td colspan=\"2\">{}</td></tr>",
             code(&colored(ARGUMENT, &a.name)),
+            takes(&a.takes),
             text(&a.meaning),
-            match a.takes.is_empty() {
-                true => "&nbsp;".to_string(),
-                false => colored(MUTED, &text(&a.takes)),
-            },
         );
     }
     out + "</tbody></table>"
+}
+
+/// What an argument takes: a type in the colors of code, and the words of a phrase muted.
+fn takes(text: &str) -> String {
+    let parts = code_parts(text).map(|(is_code, part)| match is_code {
+        true => code(&r8(part)),
+        false => colored(MUTED, &html(part)),
+    });
+    parts.collect()
 }
 
 fn colored(variable: &str, html: &str) -> String {
@@ -368,8 +372,13 @@ pub fn function_in_markdown(help: &FunctionHelp) -> String {
 
 /// The help of one argument in Markdown, an item of a list.
 pub fn argument_in_markdown(a: &ArgumentHelp) -> String {
-    let required = if a.is_required { ", required" } else { "" };
-    format!("- `{}`{required}: {}\n", a.name, escaped(&a.line()))
+    let line = escaped(&a.line());
+    // The sentences stand on a line of their own, by the two spaces before it.
+    let line = match a.meaning.is_empty() {
+        true => line,
+        false => line.replacen(". ", "  \n  ", 1),
+    };
+    format!("- **{}** {line}\n", escaped(&a.name))
 }
 
 /// The help of the block `metadata` in Markdown: what it holds, and each of its fields.
@@ -494,6 +503,7 @@ mod tests {
             let usage = plain(&laid_out_usage(&help));
             // `optional` and `...` stand for what a call gives.
             let call = usage.replace("...", "rest");
+            let call = call.split(" -> ").next().unwrap_or_default();
             // An argument after one by its name takes its own.
             let mut is_named = false;
             let arguments = call.split(',').map(|a| {
@@ -507,7 +517,7 @@ mod tests {
                 }
             });
             let call = arguments.collect::<Vec<_>>().join(",");
-            let call = call.replace("skip_missing = optional", "skip_missing = true");
+            let call = call.replace("skip_missing = false", "skip_missing = true");
             let formatted =
                 rtemis_r8_lang::format(&call).unwrap_or_else(|e| panic!("{call}: {e:?}"));
             // The formatter's lines are longer than those of the page, and a call of the shell

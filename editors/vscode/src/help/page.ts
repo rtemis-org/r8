@@ -29,15 +29,19 @@ pre { margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--vscode-panel-
 pre div { padding-left: 4ch; text-indent: -4ch; white-space: pre-wrap; overflow-wrap: anywhere; }
 pre, code { background: none; color: inherit; font-family: var(--vscode-editor-font-family); font-size: var(--vscode-editor-font-size); font-variant-ligatures: none; }
 table { border-collapse: collapse; width: 100%; }
-td { padding: 0 0 6px; vertical-align: top; }
-td:last-child { white-space: nowrap; }
+td { padding: 0; vertical-align: top; }
+/* The sentences on an argument, and a heading of arguments. */
+td[colspan] { padding-bottom: 8px; }
+td[align="right"] { white-space: nowrap; }
 code { padding: 0; }
 @media (max-width: 480px) {
-  /* The name and the default share a line, and the text takes the width under them. */
+  /* The name and the default share a line, and what the argument takes and means stand under
+     them, each in the width of the page. */
   tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
-  td { padding: 0; overflow-wrap: anywhere; }
-  td:nth-child(2) { grid-area: 2 / 1 / 3 / 3; padding: 0 0 8px 16px; }
-  td:first-child br, td:last-child br { display: none; }
+  td { overflow-wrap: anywhere; }
+  td:empty { display: none; }
+  td:nth-child(2) { grid-column: 1 / 3; padding-left: 16px; }
+  td:nth-child(2):not([colspan]) { grid-row: 2; }
 }
 </style>
 </head>

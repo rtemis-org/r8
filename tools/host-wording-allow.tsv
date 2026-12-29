@@ -27,7 +27,7 @@
 18	host:r/src:wording
 25	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-28: the options and the command that run a step of a workflow again
 1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
-1384	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-28: program(), output_file(), and output_directory(), functions of the shell's workflows alone; the viewer of a table in a notebook, its installation, and a table that is gone; the help of the two arguments of round(); the second example of write_table(), a file of a workflow's step
+1398	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-28: the two rows of an argument in the help, and what happens without it; program(), output_file(), and output_directory(), functions of the shell's workflows alone; the viewer of a table in a notebook, its installation, and a table that is gone; the help of the two arguments of round(); the second example of write_table(), a file of a workflow's step
 1	host:rust/crates/rtemis-r8-web/src:codes  # raised 2026-12-28: the directories that a web page has not
 0	host:rust/crates/rtemis-r8-web/src:descriptions
 0	host:rust/crates/rtemis-r8-web/src:raises
@@ -141,7 +141,7 @@
 8	rust/crates/rtemis-r8-shell/src/files.rs  # raised 2026-12-25: the columns of files
 1	rust/crates/rtemis-r8-shell/src/follow.rs  # raised 2026-12-26: the rows of a table of unknown columns
 17	rust/crates/rtemis-r8-shell/src/habits.rs  # raised 2026-12-28: the answer to `system()` outside a workflow
-248	rust/crates/rtemis-r8-shell/src/help.rs  # raised 2026-12-28: the second example of write_table(), a file of a workflow's step
+259	rust/crates/rtemis-r8-shell/src/help.rs  # raised 2026-12-28: the help says what happens without each optional argument
 17	rust/crates/rtemis-r8-shell/src/hidden.rs  # raised 2026-12-28: the marks of a script whose values are hidden
 1	rust/crates/rtemis-r8-shell/src/interrupt.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 1	rust/crates/rtemis-r8-shell/src/kernel/cells.rs  # raised 2026-12-26: the kernel for Jupyter that `r8 kernel` starts
@@ -168,7 +168,7 @@
 14	rust/crates/rtemis-r8-shell/src/scripts.rs  # raised 2026-12-25: the command r8 lint and its warnings
 2	rust/crates/rtemis-r8-shell/src/select.rs  # raised 2026-12-25: each() in select() and drop(), its help and its completion
 2	rust/crates/rtemis-r8-shell/src/server/fixes.rs  # raised 2026-12-27: the line of the script to run, and a fix titled by its name
-44	rust/crates/rtemis-r8-shell/src/server/help.rs  # raised 2026-12-27: the heading of the rules for users of dplyr and polars, and the section "A script"
+47	rust/crates/rtemis-r8-shell/src/server/help.rs  # raised 2026-12-28: the page of the help gives each argument two rows
 3	rust/crates/rtemis-r8-shell/src/server/hints.rs  # raised 2026-12-25: the types beside the lines
 8	rust/crates/rtemis-r8-shell/src/server/mod.rs  # raised 2026-12-25: the language server
 2	rust/crates/rtemis-r8-shell/src/server/outline.rs  # raised 2026-12-25: the language server
