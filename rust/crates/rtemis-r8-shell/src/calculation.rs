@@ -285,14 +285,6 @@ pub(crate) fn needless_mark(e: &ParsedExpr, session: &Session, text: &str) -> Op
 fn not_computed(error: Error, written: &str, at: SourceSpan) -> Refusal {
     if let TableError::NotComputed { why, .. } = error.why() {
         match &**why {
-            // The core words `missing` over the rows of a table, which has none here.
-            NotComputed::Rule { errors, .. }
-                if errors
-                    .first()
-                    .is_some_and(|e| e.code == "rule_missing_constant") =>
-            {
-                return refuse::compares_missing(at);
-            }
             NotComputed::Rule { errors, .. } if !errors.is_empty() => {
                 let (code, fault) = (errors[0].code, errors[0].fault.clone());
                 return Refusal::Fault(Box::new(ParseFault { code, at, fault }));

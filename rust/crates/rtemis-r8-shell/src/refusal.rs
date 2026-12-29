@@ -613,23 +613,6 @@ pub(crate) fn word_of_removal(
     hinted(found_as(refusal, code(word)), instead)
 }
 
-/// A comparison with `missing` outside a table.
-pub(crate) fn compares_missing(at: SourceSpan) -> Refusal {
-    let refusal = must(
-        "rule_missing_constant",
-        at,
-        "a comparison",
-        "must have",
-        "a value on each side",
-    );
-    let refusal = found_as(refusal, Part::Token("missing"));
-    let hint = [
-        Part::Op(Operator::IsNa),
-        Part::Words(" tests whether a value is missing"),
-    ];
-    hinted(refusal, phrase(hint))
-}
-
 /// The table that the session holds as `name`, in a calculation outside a table.
 pub(crate) fn table_in_calculation(name: &str, at: SourceSpan, call: Option<&str>) -> Refusal {
     let refusal = must(

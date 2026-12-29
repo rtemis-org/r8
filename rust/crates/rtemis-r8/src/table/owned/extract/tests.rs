@@ -5,10 +5,12 @@ use serde_json::{Value, json};
 use super::super::test_support::{made, snapshot};
 use super::super::{ColumnNames, LogicalColumn};
 use super::*;
+use crate::access::ColumnFacts;
 use crate::compiled::Snapshot;
 use crate::ir::json::test_support::from_value;
 use crate::metadata::TableMetadata;
-use crate::rules::{NoLookup, RowsNote};
+use crate::problem::Neutral;
+use crate::rules::{ExprPlace, NoLookup, NoSession, RowsNote, parse};
 
 /// The type `t::Visits`, open: the distinct `id`, `w` above 0, an optional `note`,
 /// and the rule `light` that reads `w`.
@@ -155,6 +157,56 @@ fn a_filter_keeps_the_rows_where_the_rule_is_true() {
         Err(TableError::NotChosen(_))
     ));
     assert_eq!(code(unknown), "expression_problems");
+}
+
+/// Over every combination of true, false, and missing, the first condition that the
+/// message of the missing rows suggests keeps the rows where the condition is true or
+/// missing, and the second those where it is true, without a missing row.
+#[test]
+fn the_suggested_conditions_keep_the_same_rows() {
+    let cells = [1, 0, i32::MIN];
+    let column = |each: usize| {
+        let of = (0..27).map(|i| cells[i / each % 3]).collect::<Vec<i32>>();
+        OwnedColumn::Integer(of.into())
+    };
+    let row = OwnedColumn::Integer((0..27).collect::<Vec<i32>>().into());
+    let names = Arc::new(ColumnNames::from_iter(["a", "b", "c", "row"]));
+    let columns = vec![column(1), column(3), column(9), row];
+    let mut meta = TableMetadata::builder(columns.len());
+    for c in &columns {
+        meta.push(c.stored_type(), ColumnFacts::default());
+    }
+    let x = Table::new(27, names, columns, Arc::new(meta.finish())).unwrap();
+    let kept = |text: &str| {
+        let condition = parse(text, ExprPlace::Filter, &NoSession).expect(text);
+        let (y, notes) = x.filter(&condition, &Settings::default()).expect(text);
+        let Some(OwnedColumn::Integer(rows)) = y.columns().last() else {
+            panic!("{text}")
+        };
+        (rows.to_vec(), notes.rows_missing)
+    };
+    for condition in [
+        "a == 1 && b == 1",
+        "a == 1 && b == 1 && c == 1",
+        "a == 1 && (b == 1 || c == 1)",
+        "a == b && !(c == 1)",
+        "a == 1 && b in [1, 5]",
+    ] {
+        let (when_true, note) = kept(condition);
+        let Some(RowsNote::Missing(m)) = note else {
+            panic!("{condition}: {note:?}")
+        };
+        let (when_false, _) = kept(&format!("!({condition})"));
+        let or_missing: Vec<i32> = (0..27).filter(|i| !when_false.contains(i)).collect();
+        assert_eq!(or_missing.len() - when_true.len(), m.missing.count as usize);
+        let suggestions = m.record(&Neutral).suggestions;
+        let suggested = |i: usize| {
+            let text = suggestions[i].text(&Neutral);
+            kept(text.split('`').nth(1).expect("a condition"))
+        };
+        assert_eq!(suggested(0), (or_missing, None), "{condition}");
+        assert_eq!(suggested(1), (when_true, None), "{condition}");
+    }
 }
 
 /// A rule over one column counts its missing rows without a second read of the

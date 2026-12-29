@@ -3622,28 +3622,18 @@ impl Compiler<'_> {
                 code,
                 Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge | Op::In
             )
-            && parts.iter().any(|(e, _)| missing_constant(e))
+            && let Some(i) = parts.iter().position(|(e, _)| missing_constant(e))
         {
-            let missing = || expr(&Logic::Null);
-            let fault = Fault::wrong(
-                Shape::Operand,
+            let is_known = |x: &&&Logic| {
+                !crate::ir::build::is_constant(x) && !crate::ir::build::is_missing_constant(x)
+            };
+            let other = args.get(1 - i.min(1)).filter(is_known);
+            let fault = Fault::ComparesMissing {
                 op,
-                "must compare",
-                phrase!["a value other than ", missing()],
-            );
-            let fault = if matches!(self.names, Names::Columns { .. }) {
-                fault
-                    .found(phrase![missing(), ", which is missing in every row"])
-                    .hint(phrase![Operator::IsNa, " tests a missing cell"])
-            } else {
-                fault
-                    .found(phrase![missing(), ", which is missing for every value"])
-                    .hint(phrase![
-                        Operator::IsNull,
-                        " tests an absent field, and ",
-                        Operator::IsNa,
-                        " a missing value",
-                    ])
+                other: Box::new(other.map_or_else(|| super::fault::var("x"), |x| (*x).clone())),
+                place: self.place,
+                is_of_rows: matches!(self.names, Names::Columns { .. })
+                    && self.place != ExprPlace::Arrays,
             };
             return self.error("rule_missing_constant", path, fault);
         }

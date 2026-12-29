@@ -605,15 +605,15 @@ r8> labs |> set({crp: nothing})
                       ^^^^^^^
   Suggestion: write `drop("crp")` to remove the column
 r8> missing > 10
-A comparison must have a value on each side, not `missing`. [rule_missing_constant]
+A comparison with `missing` is always missing. [rule_missing_constant]
     missing > 10
     ^^^^^^^^^^^^
-  Suggestion: `is_missing()` tests whether a value is missing
+  Suggestion: to find the missing values, write `is_missing(x)`
 r8> labs |> filter(missing > 10)
-`>` must compare a value other than `missing`, not `missing`, which is missing in every row. [expression_problems]
+A comparison with `missing` is missing in every row, so no row is kept. [expression_problems]
     labs |> filter(missing > 10)
                    ^^^^^^^^^^^^
-  Suggestion: `is_missing()` tests a missing cell
+  Suggestion: to find the missing values, write `is_missing(x)`
 r8> labs |> select(each(starts_with = ""))
 `each(starts_with = "")` does not fit the table's columns. [selection_problems]
     labs |> select(each(starts_with = ""))
@@ -995,3 +995,24 @@ r8> labs |> filter(visit > "January")
 A string compared with a date must be a date, YYYY-MM-DD, not "January". [expression_problems]
     labs |> filter(visit > "January")
                    ^^^^^^^^^^^^^^^^^
+r8> labs |> filter(site == "north" && crp > 10)
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `site == "north" && (crp > 10 || is_missing(crp))`;
+              leave it out without this message with the condition `site == "north" && crp > 10 && !is_missing(crp)`
+<raven table> 1 row × 5 columns
+┌───┬───────────┬───────────┬────────────┬────────┬─────────┐
+│   │ id        │ site      │ visit      │    crp │     age │
+│   │ character │ character │ date       │ double │ integer │
+├───┼───────────┼───────────┼────────────┼────────┼─────────┤
+│ 1 │ p06       │ north     │ 2026-01-19 │   33.4 │      66 │
+└───┴───────────┴───────────┴────────────┴────────┴─────────┘
+r8> labs |> filter(crp == missing)
+A comparison with `missing` is missing in every row, so no row is kept. [expression_problems]
+    labs |> filter(crp == missing)
+                   ^^^^^^^^^^^^^^
+  Suggestion: to find the missing values, write `is_missing(crp)`
+r8> labs |> set({known: crp != missing})
+`known` cannot be computed: a comparison with `missing` is missing in every row. [expression_problems]
+    labs |> set({known: crp != missing})
+                        ^^^^^^^^^^^^^^
+  Suggestion: to find the values that are not missing, write `!is_missing(crp)`

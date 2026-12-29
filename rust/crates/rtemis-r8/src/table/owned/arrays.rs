@@ -140,9 +140,25 @@ impl ArrayValue {
             elements: Vec::new(),
             left_out: &left_out,
         };
-        let made = calculation.value(e, "")?;
+        let made = calculation.value(e, "").map_err(outside_a_table)?;
         Ok((made, left_out.into_inner()))
     }
+}
+
+/// The refusal `e` of a calculation, whose comparison with `missing` is missing for its
+/// values, and for no row of a table.
+fn outside_a_table(e: Error) -> Error {
+    let mut why = TableError::from(e);
+    if let TableError::NotComputed { why, .. } = &mut why
+        && let NotComputed::Rule { errors, .. } = &mut **why
+    {
+        for e in errors {
+            if let Fault::ComparesMissing { is_of_rows, .. } = &mut *e.fault {
+                *is_of_rows = false;
+            }
+        }
+    }
+    why.into()
 }
 
 /// The refusal `why` of the expression `e`.
