@@ -126,7 +126,7 @@ def test_a_file_that_is_not_read(tmp_path: Path) -> None:
 def test_a_table_file_is_no_r8_file(tmp_path: Path) -> None:
     (tmp_path / "labs.csv").write_text("id,crp\n1,0.3\n", encoding="utf-8")
     text = raised(r8.DocumentError, "r8d_magic", r8.read, tmp_path / "labs.csv")
-    assert "read_table" not in text
+    assert f'r8.read_table("{tmp_path / "labs.csv"}")' in text
 
 
 def test_a_file_that_is_not_written(tmp_path: Path) -> None:

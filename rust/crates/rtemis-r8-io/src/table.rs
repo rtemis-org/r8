@@ -463,20 +463,20 @@ pub struct ReadMessage {
 }
 
 impl ReadMessage {
-    /// `(message, type, shape, line, syntax) -> diagnostic`: the message `file_read` of the
+    /// `(message, type, shape, lines, syntax) -> diagnostic`: the message `file_read` of the
     /// table of the type `ty` and of the rows and the columns `shape`, with the time since
     /// the read began. Below it stand what the read found of the file, such as the types that
     /// samples decided, in one message, so that a host that counts repeated messages shows
-    /// them whole with the file; and `line`, such as one on the declaration of `ty`.
+    /// them whole with the file; and `said`, such as a line on the declaration of `ty`.
     pub fn record(
         &self,
         ty: &TableType,
         (rows, columns): (u64, u64),
-        line: Option<String>,
+        said: impl IntoIterator<Item = String>,
         s: &dyn Syntax,
     ) -> Diagnostic {
         let mut lines = self.facts.as_ref().map_or_else(Vec::new, |f| f.lines(s));
-        lines.extend(line);
+        lines.extend(said);
         let value = (!ty.is_raven()).then(|| ty.name().to_string());
         r8d::read_message(
             &self.label,

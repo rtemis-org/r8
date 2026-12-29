@@ -26,7 +26,7 @@ from rtemis.r8._errors import (
     Error,
     ValidationError,
 )
-from rtemis.r8._files import read, write
+from rtemis.r8._files import read, read_table, write
 from rtemis.r8._json import from_json, to_json, to_json_schema
 from rtemis.r8._level import Level
 from rtemis.r8._missing import Missing, is_missing, missing
@@ -90,6 +90,7 @@ __all__ = [
     "missing",
     "optional",
     "read",
+    "read_table",
     "rule",
     "to_json",
     "to_json_schema",

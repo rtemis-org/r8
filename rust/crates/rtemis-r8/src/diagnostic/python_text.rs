@@ -131,6 +131,10 @@ pub fn is_document_refused(errors: &[ValueError]) -> bool {
     })
 }
 
+/// The example of the refusal of an argument `missing_strings_in` that is no dictionary.
+pub const MISSING_STRINGS_IN: &str =
+    r#"r8.read_table("labs.csv", missing_strings_in={"crp": "-9"})"#;
+
 /// The class of the exception that a refused file raises in Python.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileException {
@@ -142,6 +146,9 @@ pub enum FileException {
     Exists,
     /// `OSError`, a refusal of the file system.
     System,
+    /// `OSError`, or `r8.DocumentError` for a table file that opens and whose contents do not
+    /// read, such as a CSV file with a quote that is not closed.
+    Unreadable,
     /// `r8.DocumentError`, a file that R8 does not read.
     Document,
     /// `r8.Error`, such as the refusal of the memory of a column.
@@ -155,7 +162,8 @@ impl FileException {
             "r8d_not_file" | "file_missing" => FileException::NotFound,
             "directory_missing" => FileException::NoDirectory,
             "file_exists" => FileException::Exists,
-            "file_not_written" | "file_unreadable" | "r8d_io" => FileException::System,
+            "file_not_written" | "r8d_io" => FileException::System,
+            "file_unreadable" => FileException::Unreadable,
             _ if d.kind == Kind::File => FileException::Document,
             _ => FileException::Other,
         }

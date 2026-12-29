@@ -53,7 +53,7 @@ pub fn refused(py: Python<'_>, d: &Diagnostic, place: &Path) -> PyErr {
             exception::<PyFileNotFoundError>(py, code, text)
         }
         FileException::Exists => exception::<PyFileExistsError>(py, code, text),
-        FileException::System => exception::<PyOSError>(py, code, text),
+        FileException::System | FileException::Unreadable => exception::<PyOSError>(py, code, text),
         FileException::Document => unread(py, code, text),
         FileException::Other => own(py, &OTHER, "Error", code, text),
     }
@@ -170,7 +170,7 @@ pub fn write(
 
 /// The names `x`, each once, given for the argument `name`: one string, or a list of
 /// strings; `None` for `None`.
-fn names_of(name: &str, x: &Bound<'_, PyAny>) -> PyResult<Option<Vec<String>>> {
+pub fn distinct_names_of(name: &str, x: &Bound<'_, PyAny>) -> PyResult<Option<Vec<String>>> {
     if x.is_none() {
         return Ok(None);
     }
@@ -200,7 +200,7 @@ pub fn read<'py>(
     columns: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let (py, start) = (file.py(), Instant::now());
-    let columns = names_of("columns", columns)?;
+    let columns = distinct_names_of("columns", columns)?;
     let (place, label) = path_of("file", file, false)?;
     let damaged = |error: &R8dError| {
         let d = FileRefused::at(error, &label).record(&PythonSyntax);
