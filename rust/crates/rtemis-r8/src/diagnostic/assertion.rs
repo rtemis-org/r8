@@ -9,7 +9,7 @@ use crate::message::{group_digits, in_backticks, pluralize};
 use crate::problem::{Position, Segment, Syntax, and_list};
 use crate::report::{code_path, description_of, field_text};
 use crate::rules::text::{shown_in, text_in, text_with};
-use crate::rules::{Diagnosis, Shown, Tally, Undefined};
+use crate::rules::{AggregateNa, Diagnosis, Shown, Tally, Undefined};
 
 /// A failed assertion, `assertion_failed`.
 ///
@@ -72,14 +72,17 @@ impl AssertionFailed<'_> {
         let withheld = withheld(t);
         if !withheld.is_empty() {
             let names: Vec<String> = withheld.iter().map(|n| s.name(n)).collect();
-            let (is, it) = match names.len() {
-                1 => ("is", "its"),
-                _ => ("are", "their"),
+            let words = match (self.table.is_some(), names.len()) {
+                (true, 1) => "is marked sensitive, so its values are not shown",
+                (true, _) => "are marked sensitive, so their values are not shown",
+                (false, 1) => {
+                    "was calculated from a column marked sensitive, so its value is not shown"
+                }
+                (false, _) => {
+                    "were calculated from columns marked sensitive, so their values are not shown"
+                }
             };
-            out.push_str(&format!(
-                "; {} {is} marked sensitive, so {it} values are not shown",
-                and_list(&names)
-            ));
+            out.push_str(&format!("; {} {words}", and_list(&names)));
         }
         out
     }
@@ -141,9 +144,21 @@ impl AssertionFailed<'_> {
         let whole = &c.rule.invariant;
         if !t.is_of_rows {
             return (t.na_aggregates.first())
-                .map(|a| {
-                    let fixed = in_backticks(&text_in(&a.without_missing(), s));
-                    Suggestion::words(format!("leave out the missing values with {fixed}"))
+                .and_then(|a| {
+                    // A summary that reads a sensitive value is `null`, and an example of its
+                    // first column stands in its place.
+                    let (lead, of) = match &a.expr {
+                        Logic::Null => {
+                            let path = FieldPath::new(&[a.columns.first()?.as_str()]).ok()?;
+                            let expr = operation(Operator::Mean, vec![Logic::Path(path)]);
+                            let columns = a.columns.clone();
+                            ("in the summary, as in", AggregateNa { expr, columns })
+                        }
+                        _ => ("with", a.clone()),
+                    };
+                    let fixed = in_backticks(&text_in(&of.without_missing(), s));
+                    let words = format!("leave out the missing values {lead} {fixed}");
+                    Some(Suggestion::words(words))
                 })
                 .into_iter()
                 .collect();

@@ -197,7 +197,17 @@ impl Session {
                     fault: e.fault,
                 }))
             }
-            (Err(refused), _) => refused,
+            (Err(mut refused), _) => {
+                // `assert cohort { age }`, a column in place of a condition.
+                let of = c.value().expression().map(ParsedExpr::kind);
+                if let (Some(ParsedExprKind::Path(_)), Some(error)) = (of, refused.record())
+                    && error.suggestions.is_empty()
+                {
+                    let hint = "compare it with a value, as in `crp > 10`";
+                    error.suggestions = vec![Suggestion::words(hint)];
+                }
+                refused
+            }
             (Ok(_), _) => unreachable!("a filter tests what an assertion does"),
         }
     }
@@ -537,7 +547,8 @@ fn shown(x: &ArrayValue) -> Option<Shown> {
 fn withhold(t: &mut Tally) {
     let operands = t.found.iter_mut().flat_map(|(_, _, d)| &mut d.operands);
     operands.for_each(|(_, x)| *x = Shown::Sensitive);
-    t.na_aggregates.clear();
+    let summaries = t.na_aggregates.iter_mut();
+    summaries.for_each(|a| a.expr = Logic::Null);
 }
 
 /// `refused`, the refusal of the call that begins with `before` and has the condition at `at`,
@@ -558,6 +569,9 @@ fn within(refused: Refusal, before: &str, at: SourceSpan, text: &str) -> Refusal
         Refusal::Record { mut error, at } => {
             for s in &mut error.suggestions {
                 *s = Suggestion::words(alone(&s.text(SYNTAX), before));
+            }
+            if let Some(rest) = error.headline.strip_prefix("The rule ") {
+                error.headline = format!("The condition {rest}");
             }
             // The words of a filter, which keeps rows.
             let kept = ", so no row is kept";

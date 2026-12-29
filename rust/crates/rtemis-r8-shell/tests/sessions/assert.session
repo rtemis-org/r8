@@ -53,9 +53,10 @@ r8> assert cohort {
     Received: `mean(crp) < @min_age` is missing because `crp` has missing values
   Suggestion: leave out the missing values with `mean(crp, skip_missing = true)`
 r8> assert cohort { age }
-The rule `age` must be a logical condition, not a number. [expression_problems]
+The condition `age` must be a logical condition, not a number. [expression_problems]
     assert cohort { age }
                     ^^^
+  Suggestion: compare it with a value, as in `crp > 10`
 r8> assert cohort { agee >= 18 }
 The table has no column `agee`. [expression_problems]
     assert cohort { agee >= 18 }
@@ -95,9 +96,10 @@ r8> assert cohort { all(crp > 3) }
                     ^^^^^^^^^^^^
   Suggestion: write `crp > 3`, which is tested in every row
 r8> assert cohort { crp }
-The rule `crp` must be a logical condition, not a number. [expression_problems]
+The condition `crp` must be a logical condition, not a number. [expression_problems]
     assert cohort { crp }
                     ^^^
+  Suggestion: compare it with a value, as in `crp > 10`
 r8> known = cohort |> filter(!is_missing(crp))
 known: 7 rows × 5 columns
 r8> assert known { log(crp - 5) > 0 }
@@ -220,7 +222,7 @@ r8> assert { m < 3 }
 The values failed the condition of this block. [assertion_failed]
     assert { m < 3 }
              ^^^^^
-    Received: `m < 3` is false; `m` is marked sensitive, so its values are not shown
+    Received: `m < 3` is false; `m` was calculated from a column marked sensitive, so its value is not shown
 r8> assert cohort { crp < @m }
 `cohort` failed the condition of this block. [assertion_failed]
     assert cohort { crp < @m }
@@ -234,4 +236,5 @@ r8> assert cohort { mean(crp - @m) < 1 }
 `cohort` failed the condition of this block. [assertion_failed]
     assert cohort { mean(crp - @m) < 1 }
                     ^^^^^^^^^^^^^^^^^^
-    Received: `mean(crp - @m) < 1` is missing
+    Received: `mean(crp - @m) < 1` is missing because `crp` has missing values
+  Suggestion: leave out the missing values in the summary, as in `mean(crp, skip_missing = true)`
