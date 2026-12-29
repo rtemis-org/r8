@@ -295,7 +295,7 @@ pub enum Takes {
 }
 
 impl Takes {
-    fn text(self) -> &'static str {
+    fn text(self, s: &dyn Syntax) -> &'static str {
         match self {
             Takes::Numbers => "must take numbers",
             Takes::NumberArray | Takes::NumberElements => "must take an array of numbers",
@@ -308,6 +308,7 @@ impl Takes {
             Takes::ClockTime => {
                 "must take a civil date-time, or a date-time whose time zone is stated"
             }
+            Takes::Factor if s.has_type_text() => "must take a categorical column",
             Takes::Factor => "must take a factor",
             Takes::OneValue => "must take one value",
             Takes::TableOrMatrix => "must take a table or a matrix",
@@ -467,7 +468,7 @@ impl EvalError {
                 takes,
                 found,
             } => {
-                let mut t = format!("{} {}, not ", op(*o), takes.text());
+                let mut t = format!("{} {}, not ", op(*o), takes.text(s));
                 if *takes == Takes::NumberElements {
                     t.push_str("the element ");
                 }

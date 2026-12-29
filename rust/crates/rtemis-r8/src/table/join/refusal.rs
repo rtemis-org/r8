@@ -14,7 +14,7 @@ use crate::ir::FieldType;
 use crate::ir::notation::notation;
 use crate::memory::{self, MemoryRefusal, refusal_of, result_rows_text};
 use crate::message::{group_digits, pluralize};
-use crate::metadata::ColumnKind;
+use crate::metadata::{ColumnKind, factor_words};
 use crate::problem::{
     Lit, Position, Syntax, and_list, column_levels, hides_content, neutral_of, others, series,
 };
@@ -418,21 +418,6 @@ pub enum JoinRefusal {
 /// The most rows of a table: R's longest vector of a column, 2^31 - 1.
 pub const MAX_ROWS: u64 = i32::MAX as u64;
 
-/// A column of the kind `k` in words: `a column of integers`, `a factor`.
-fn kind_text(k: ColumnKind) -> &'static str {
-    match k {
-        ColumnKind::Logical => "a column of logicals",
-        ColumnKind::Integer => "a column of integers",
-        ColumnKind::Double => "a column of doubles",
-        ColumnKind::Character => "a column of strings",
-        ColumnKind::Date => "a column of dates",
-        ColumnKind::DateTime => "a column of date-times",
-        ColumnKind::CivilDatetime => "a column of civil date-times",
-        ColumnKind::Factor { ordered: false } => "a factor",
-        ColumnKind::Factor { ordered: true } => "an ordered factor",
-    }
-}
-
 /// The unit of whole distances of an ordered column of the kind `k`: days
 /// for dates, microseconds for date-times and civil date-times.
 fn time_unit(k: ColumnKind) -> &'static str {
@@ -616,7 +601,7 @@ impl Refusal for JoinRefusal {
                 s.name(argument),
                 s.name(name),
                 s.name(table.name()),
-                kind_text(*kind)
+                kind.column_in(s)
             ),
             JoinRefusal::OrderedKinds {
                 x,
@@ -627,10 +612,10 @@ impl Refusal for JoinRefusal {
                 "Ordered column {} of {} is {}, and {} of {} {}.",
                 s.name(x),
                 s.name("x"),
-                kind_text(*x_kind),
+                x_kind.column_in(s),
                 s.name(y),
                 s.name("y"),
-                kind_text(*y_kind)
+                y_kind.column_in(s)
             ),
             JoinRefusal::OrderedUnits {
                 x,
@@ -694,7 +679,7 @@ impl Refusal for JoinRefusal {
                     DistanceProblem::NumberForTimes { kind, .. } => format!(
                         "{d} is a number, and {} is {}, whose distance is a duration.",
                         s.name(column),
-                        kind_text(*kind)
+                        kind.column_in(s)
                     ),
                     DistanceProblem::DurationForNumbers { .. } => format!(
                         "{d} is a duration, and {} is a column of numbers, whose distance is a number.",
@@ -708,7 +693,7 @@ impl Refusal for JoinRefusal {
                         "{d} is not a whole number of {}, the unit of {}, {}.",
                         time_unit(*kind),
                         s.name(column),
-                        kind_text(*kind)
+                        kind.column_in(s)
                     ),
                 }
             }
@@ -772,10 +757,10 @@ impl Refusal for JoinRefusal {
                 "Key {} of {} is {}, and key {} of {}, is {}.",
                 s.name(x),
                 s.name("x"),
-                kind_text(*x_kind),
+                x_kind.column_in(s),
                 s.name(y),
                 joined(s),
-                kind_text(*y_kind)
+                y_kind.column_in(s)
             ),
             JoinRefusal::KeyUnits {
                 x,
@@ -805,16 +790,21 @@ impl Refusal for JoinRefusal {
                 s.name("y"),
                 s.name(x),
                 s.name("x"),
-                kind_text(*x_kind),
+                x_kind.column_in(s),
                 s.name(y),
                 s.name("y"),
-                kind_text(*y_kind)
+                y_kind.column_in(s)
             ),
             JoinRefusal::OuterLevels { how, x, y, .. } => format!(
-                "With {}, a row found only in {} takes its key from {}, but the factor {} of {} has other levels than {} of {}.",
+                "With {}, a row found only in {} takes its key from {}, but the {} {} of {} has other levels than {} of {}.",
                 Self::how_text(*how, s),
                 s.name("y"),
                 s.name("y"),
+                if s.has_type_text() {
+                    "column"
+                } else {
+                    "factor"
+                },
                 s.name(y),
                 s.name("y"),
                 s.name(x),
@@ -951,19 +941,19 @@ impl Refusal for JoinRefusal {
             JoinRefusal::KeyUnread { .. } => "a key column whose cells read".to_string(),
             JoinRefusal::TableUnread { .. } => "an R8 table".to_string(),
             JoinRefusal::KeyType { .. } => {
-                "a key column of logicals, numbers, strings, a factor, dates, date-times, or civil date-times"
-                    .to_string()
+                ColumnKind::any_of("a key column", s)
             }
             JoinRefusal::KeyKinds { .. } => {
-                "keys that compare by value: numbers with numbers, strings and factors with strings and factors, and logicals, dates, date-times, or civil date-times with their own kind"
-                    .to_string()
+                let of = if s.has_type_text() { "levels" } else { "factors" };
+                format!("keys that compare by value: numbers with numbers, strings and {of} with strings and {of}, and logicals, dates, date-times, or civil date-times with their own kind")
             }
             JoinRefusal::KeyUnits { .. } => "keys of one unit".to_string(),
             JoinRefusal::OuterKinds { how, .. } => {
                 format!("keys of one kind with {}", Self::how_text(*how, s))
             }
             JoinRefusal::OuterLevels { how, .. } => format!(
-                "factor keys of one type with {}: the same levels in the same order, ordered alike",
+                "{} keys of one type with {}: the same levels in the same order, ordered alike",
+                if s.has_type_text() { "categorical" } else { "factor" },
                 Self::how_text(*how, s)
             ),
             JoinRefusal::Names { .. } => format!(
@@ -1018,8 +1008,8 @@ impl Refusal for JoinRefusal {
                 syntax.name("y")
             )),
             JoinRefusal::ByYAlone => text(format!("no {}", syntax.name("by"))),
-            JoinRefusal::OrderedType { kind, .. } => text(kind_text(*kind).to_string()),
-            JoinRefusal::OrderedKinds { y_kind, .. } => text(kind_text(*y_kind).to_string()),
+            JoinRefusal::OrderedType { kind, .. } => text(kind.column_in(s).to_string()),
+            JoinRefusal::OrderedKinds { y_kind, .. } => text(y_kind.column_in(s).to_string()),
             JoinRefusal::OrderedUnits { y_unit, .. } => text(y_unit.clone()),
             JoinRefusal::OverlapSides { given } => text(if given.is_empty() {
                 "none".to_string()
@@ -1082,7 +1072,7 @@ impl Refusal for JoinRefusal {
             }
             JoinRefusal::KeyType { ty, .. } => text(notation(ty, s)),
             JoinRefusal::KeyKinds { y_kind, .. } | JoinRefusal::OuterKinds { y_kind, .. } => {
-                text(kind_text(*y_kind).to_string())
+                text(y_kind.column_in(s).to_string())
             }
             JoinRefusal::KeyUnits { y_unit, .. } => text(y_unit.clone()),
             JoinRefusal::OuterLevels {
@@ -1092,11 +1082,7 @@ impl Refusal for JoinRefusal {
                 ..
             } => {
                 let levels = column_levels(y_levels, *sensitive || hides_content(s));
-                let ordered = if *y_ordered {
-                    "an ordered factor"
-                } else {
-                    "a factor"
-                };
+                let ordered = factor_words(*y_ordered, true, s);
                 text(format!("{ordered} of {levels}"))
             }
             JoinRefusal::Names { names, .. } | JoinRefusal::SuffixNames { names, .. } => {

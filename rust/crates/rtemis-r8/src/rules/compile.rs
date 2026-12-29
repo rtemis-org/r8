@@ -823,6 +823,7 @@ fn levels(ty: &FieldType) -> Option<&[Box<str>]> {
 
 /// The words of the messages of a comparison by levels, and of `rank()`, for the types of
 /// its operands.
+const FACTOR: Part = Part::TypeWords(["a factor", "a categorical column"]);
 const ORDERED_FACTOR: Part = Part::TypeWords(["an ordered factor", "an ordinal column"]);
 const ORDERED_FACTORS: Part = Part::TypeWords(["ordered factors", "ordinal columns"]);
 const UNORDERED_FACTOR: Part = Part::TypeWords([
@@ -3508,7 +3509,7 @@ impl Compiler<'_> {
                         return self.error(
                             "rule_type",
                             path,
-                            Fault::wrong(Shape::Operand, Operator::Levels, "must take", "a factor")
+                            Fault::wrong(Shape::Operand, Operator::Levels, "must take", FACTOR)
                                 .found(other),
                         );
                     }

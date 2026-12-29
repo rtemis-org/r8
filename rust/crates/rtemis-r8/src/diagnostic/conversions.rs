@@ -45,6 +45,7 @@ use hashbrown::{DefaultHashBuilder, HashTable};
 
 use super::{Diagnostic, Kind, Severity};
 use crate::message::group_digits;
+use crate::metadata::factor_words;
 use crate::name_index::{SCAN_LEN, SCANS};
 use crate::problem::{Lit, NameOrder, Syntax, levels_text, listed_values, series};
 use crate::validate::{Change, Converted, Items};
@@ -103,9 +104,10 @@ pub fn what(c: &Converted, s: &dyn Syntax) -> String {
             article_or_count(*count, "a NaN", "NaN values")
         ),
         Converted::Factor { count } => format!(
-            "{} stored as {} of a factor",
+            "{} stored as {} of {}",
             article_or_count(*count, "a string", "strings"),
-            if *count == 1 { "a level" } else { "levels" }
+            if *count == 1 { "a level" } else { "levels" },
+            factor_words(false, true, s)
         ),
         Converted::Map {
             from_list: true, ..

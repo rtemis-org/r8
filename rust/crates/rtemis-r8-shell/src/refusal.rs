@@ -1039,7 +1039,7 @@ pub(crate) fn not_finite(written: &str, nan: bool, at: SourceSpan) -> Refusal {
 pub(crate) fn not_saved(written: &str, column: &OwnedColumn, at: SourceSpan) -> Refusal {
     let found = match column {
         OwnedColumn::Date(_) => "a date",
-        OwnedColumn::Factor(_) => "a category of a factor",
+        OwnedColumn::Factor(_) => "a level of a categorical column",
         _ => "a date and time",
     };
     let hint = match column {
