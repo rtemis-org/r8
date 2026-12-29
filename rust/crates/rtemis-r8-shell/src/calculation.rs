@@ -150,9 +150,9 @@ fn computed(
     at: SourceSpan,
     left_out: &mut Vec<ItemsMissing>,
 ) -> Result<Value, Refusal> {
-    let (made, missing) = ArrayValue::calculate(logic, names, &Settings::default())
+    let (made, notes) = ArrayValue::calculate(logic, names, &Settings::default())
         .map_err(|why| not_computed(why, (logic, names), written, at))?;
-    left_out.extend(missing);
+    left_out.extend(notes.items_missing);
     let cells = made.cells();
     if let OwnedColumn::Double(x) = cells
         && let Some(x) = x.iter().find(|x| !x.is_finite() && !is_na_real(**x))

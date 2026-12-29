@@ -32,6 +32,8 @@ pub enum Undefined {
     IntegerDivisionByZero,
     /// A negative number to a power that is not a whole number.
     NegativePower,
+    /// A calculation with infinite values that has no result, such as `Inf - Inf`.
+    InfiniteValues,
     /// An integer outside `-2147483647..=2147483647`, from `as_integer` or
     /// from a sum, difference, or product of integers.
     IntegerOverflow,
@@ -67,6 +69,7 @@ impl Undefined {
             Undefined::RemainderByZero => "remainder_by_zero",
             Undefined::IntegerDivisionByZero => "integer_division_by_zero",
             Undefined::NegativePower => "negative_power",
+            Undefined::InfiniteValues => "infinite_values",
             Undefined::IntegerOverflow => "integer_overflow",
             Undefined::NotWhole => "not_whole",
             Undefined::NotNumber => "not_number",
@@ -90,6 +93,7 @@ impl Undefined {
             Undefined::RemainderByZero,
             Undefined::IntegerDivisionByZero,
             Undefined::NegativePower,
+            Undefined::InfiniteValues,
             Undefined::IntegerOverflow,
             Undefined::NotWhole,
             Undefined::NotNumber,
@@ -116,6 +120,7 @@ impl Undefined {
             Undefined::RemainderByZero => "the remainder of a division by 0",
             Undefined::IntegerDivisionByZero => "the division of an integer by 0",
             Undefined::NegativePower => "a negative number to a fractional power",
+            Undefined::InfiniteValues => "a calculation with an infinite value that has no result",
             Undefined::IntegerOverflow => {
                 "an integer outside the range from -2,147,483,647 to 2,147,483,647"
             }

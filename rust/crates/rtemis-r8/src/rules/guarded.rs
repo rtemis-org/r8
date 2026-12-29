@@ -11,7 +11,7 @@ use Operator as O;
 /// calculation, or within the nearest operation that reads missing values in its own way,
 /// such as an aggregate, `coalesce()`, and a branch of `if`. `None` for a cause that no
 /// comparison states, and where no operation of `e`, or more than one, can have the fault.
-pub(super) fn guarded(e: &Logic, cause: Undefined) -> Option<Logic> {
+pub(crate) fn guarded(e: &Logic, cause: Undefined) -> Option<Logic> {
     let mut faults = Vec::new();
     find(e, cause, &mut faults);
     let [Some(condition)] = &faults[..] else {

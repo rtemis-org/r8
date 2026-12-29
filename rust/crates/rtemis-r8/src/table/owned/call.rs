@@ -2,6 +2,7 @@
 //! and what it states beside its result.
 
 use super::Worded;
+use crate::diagnostic::calculation_nan::CalculationNan;
 use crate::diagnostic::join_rules::JoinRules;
 use crate::diagnostic::rules_dropped::RulesDropped;
 use crate::diagnostic::types::TypeChanged;
@@ -100,6 +101,8 @@ pub struct Notes {
     /// `rule_aggregate_na` or `rule_rows_missing`, or that it reads no column, for
     /// `rule_reads_no_column`.
     pub rows_missing: Option<RowsNote>,
+    /// Where a calculation of the call gives `NaN`, for `calculation_nan`.
+    pub nan_results: Vec<CalculationNan>,
     /// The items that each `filter()` in the function of a map leaves out, for
     /// `rule_items_missing`.
     pub items_missing: Vec<ItemsMissing>,
@@ -140,4 +143,13 @@ pub struct Notes {
     /// table file.
     #[doc(hidden)]
     pub worded: Vec<Worded>,
+}
+
+impl Notes {
+    /// Adds what the calculation of `other` states of its values, for the message of the
+    /// call that reads its result: the items that it leaves out, and where it gives `NaN`.
+    pub fn add_calculation(&mut self, other: Notes) {
+        self.items_missing.extend(other.items_missing);
+        self.nan_results.extend(other.nan_results);
+    }
 }

@@ -225,8 +225,8 @@ impl Session {
         let Some(Logic::Closure(f)) = args.last() else {
             unreachable!()
         };
-        let (made, left_out) = a.table("x").map_columns(f, &tables::settings(a))?;
-        run.items_missing.borrow_mut().extend(left_out);
+        let (made, notes) = a.table("x").map_columns(f, &tables::settings(a))?;
+        run.items_missing.borrow_mut().extend(notes.items_missing);
         Ok((Value::Table(made), Default::default()))
     }
 }

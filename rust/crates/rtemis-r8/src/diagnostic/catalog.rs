@@ -812,6 +812,8 @@ pub static ENTRIES: &[Entry] = &[
         MISSING_VALUES,
         Severity::Info,
     ),
+    record("calculation_nan", MISSING_VALUES, Severity::Info),
+    record("calculation_nan_repeated", MISSING_VALUES, Severity::Info),
     record("rule_aggregate_na", MISSING_VALUES, Severity::Info),
     record("rule_aggregate_na_repeated", MISSING_VALUES, Severity::Info),
     record("rule_items_missing", MISSING_VALUES, Severity::Info),

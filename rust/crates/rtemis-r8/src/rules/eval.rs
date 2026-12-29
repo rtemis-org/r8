@@ -2476,6 +2476,12 @@ fn apply(op: Op, a: &[Scalar], refuses_nan: bool) -> Result<Scalar, Failure> {
         true => Err(cause.into()),
         false => Ok(Scalar::Num(f64::NAN)),
     };
+    // The result `v` of an operation whose other faults are tested: `NaN` of operands that
+    // are not follows from infinite ones.
+    let number = |v: f64, operands: &[f64]| match v.is_nan() {
+        true if !operands.iter().any(|x| x.is_nan()) => undefined(Undefined::InfiniteValues),
+        _ => Ok(Scalar::Num(v)),
+    };
     match op {
         Op::Eq => bool_(scalar_eq(&a[0], &a[1])),
         Op::Ne => bool_(!scalar_eq(&a[0], &a[1])),
@@ -2688,21 +2694,25 @@ fn apply(op: Op, a: &[Scalar], refuses_nan: bool) -> Result<Scalar, Failure> {
             for v in a {
                 xs.push(want_number(v, op)?);
             }
-            Ok(Scalar::Num(match op {
+            let v = match op {
                 Op::Add => xs.iter().sum(),
                 Op::Mul => xs.iter().product(),
                 Op::Min => xs.iter().fold(f64::INFINITY, |m, &x| extreme(true, m, x)),
                 _ => xs
                     .iter()
                     .fold(f64::NEG_INFINITY, |m, &x| extreme(false, m, x)),
-            }))
+            };
+            number(v, &xs)
         }
         Op::Sub => {
             let x = want_number(&a[0], op)?;
-            Ok(Scalar::Num(match a.get(1) {
-                Some(y) => x - want_number(y, op)?,
-                None => -x,
-            }))
+            match a.get(1) {
+                Some(y) => {
+                    let y = want_number(y, op)?;
+                    number(x - y, &[x, y])
+                }
+                None => Ok(Scalar::Num(-x)),
+            }
         }
         Op::Div | Op::FloorMod | Op::FloorDiv | Op::IntegerMod | Op::IntegerDiv => {
             let (x, y) = (want_number(&a[0], op)?, want_number(&a[1], op)?);
@@ -2720,11 +2730,12 @@ fn apply(op: Op, a: &[Scalar], refuses_nan: bool) -> Result<Scalar, Failure> {
                 }
                 _ => {}
             }
-            Ok(Scalar::Num(match op {
+            let v = match op {
                 Op::Div => x / y,
                 Op::FloorMod | Op::IntegerMod => floored_mod(x, y),
                 _ => floor_div(x, y),
-            }))
+            };
+            number(v, &[x, y])
         }
         Op::Floor => Ok(Scalar::Num(want_number(&a[0], op)?.floor())),
         Op::Ceiling => Ok(Scalar::Num(want_number(&a[0], op)?.ceil())),

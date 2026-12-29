@@ -456,12 +456,7 @@ impl Table {
     fn map_columns<'py>(&self, function: &Bound<'py, PyAny>) -> PyResult<Made<'py>> {
         let py = function.py();
         let f = GivenText::of(function)?.function(py, "f", ExprPlace::Calculation, recorded)?;
-        self.made(py, |x| {
-            let (made, left_out) = x.map_columns(&f, &Settings::default())?;
-            let mut notes = Notes::default();
-            notes.items_missing = left_out;
-            Ok((made, notes))
-        })
+        self.made(py, |x| x.map_columns(&f, &Settings::default()))
     }
 
     /// The table as one of the type `type`; `reorder_levels` puts the levels of a

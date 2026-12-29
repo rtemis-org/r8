@@ -19,6 +19,7 @@ use std::cell::{Cell as Flag, RefCell};
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use hashbrown::HashSet;
 
@@ -40,6 +41,7 @@ use super::eval_error::Undefined;
 use super::exact::{ExactSum, PairSum};
 use super::extremes::ExtremeBatch;
 use super::fault::ExprPlace;
+use super::nan_causes;
 use super::parallel::{self, Cells, Part, STATES};
 use super::rows_missing::MissingRows;
 use super::sums::SumBatch;
@@ -70,7 +72,7 @@ const NUMBERS: &str = "the numbers of the rows";
 pub(crate) const KEPT: &str = "the rows kept";
 
 /// The rows of a block.
-const BLOCK: usize = 1024;
+pub(super) const BLOCK: usize = 1024;
 
 /// The rows of a table that fail a row rule ([`RowRule::failing`]).
 #[derive(Debug, Default)]
@@ -90,7 +92,7 @@ const EXACT_STATES: usize = 1 << 16;
 pub(super) const MISSING: u8 = 1;
 /// The cause of each state of a cell without a value: none for a cell with a
 /// value and for a missing one, and the cause of each error.
-pub(super) const CAUSES: [Option<Undefined>; 19] = [
+pub(super) const CAUSES: [Option<Undefined>; 20] = [
     None,
     None,
     Some(Undefined::DivisionByZero),
@@ -110,6 +112,7 @@ pub(super) const CAUSES: [Option<Undefined>; 19] = [
     Some(Undefined::RepeatedReading),
     Some(Undefined::RemainderByZero),
     Some(Undefined::IntegerDivisionByZero),
+    Some(Undefined::InfiniteValues),
 ];
 const ZERO_STATE: u8 = 2;
 const ROOT_STATE: u8 = 3;
@@ -119,6 +122,7 @@ pub(super) const OVERFLOW_STATE: u8 = 6;
 const NOT_WHOLE_STATE: u8 = 7;
 const REMAINDER_STATE: u8 = 17;
 const INTEGER_DIVISION_STATE: u8 = 18;
+pub(super) const INFINITE_STATE: u8 = 19;
 
 /// The logical of a cell in state `s`: 0 is false and 1 true, so that the
 /// result of an `and` without a false operand, and of an `or` without a true
@@ -146,6 +150,13 @@ pub(super) fn nan_of(v: f64, a: f64, b: f64) -> f64 {
     } else {
         f64::NAN
     }
+}
+
+/// Whether one of `x` is the `NaN` that [`nan_of()`] gives where no operand is missing. The
+/// comparison of the bits vectorizes.
+fn has_made_nan(x: &[f64]) -> bool {
+    let is_nan = |x: &f64| u64::from(x.to_bits() == f64::NAN.to_bits());
+    x.iter().fold(0, |any, x| any | is_nan(x)) != 0
 }
 
 /// The cause of the state `s` of a cell, one of [`CAUSES`]' errors.
@@ -339,6 +350,7 @@ impl RowRule {
             None => Ok(Chosen {
                 rows: out,
                 na_aggregates: eval.na_aggregates(&self.rows),
+                nan: missing.nan.take(),
                 missing: missing.rows(&self.rows),
             }),
         })
@@ -367,17 +379,21 @@ impl RowRule {
 
     /// Compiles a condition of an assertion over the rows of a table, a rule that
     /// admits what a condition of a filter does, such as whole columns and
-    /// `parse_date()`.
+    /// `parse_date()`. As in every rule, an operation that gives `NaN` is an error.
     pub fn assertion(
         rule: &RuleDef,
         columns: &dyn RowScope,
         lookup: &dyn TypeLookup,
     ) -> Result<RowRule, Vec<RuleError>> {
         let (condition, when) = (&rule.invariant, rule.when.as_ref());
+        let rows = compile_rows(condition, when, columns, lookup, true, ExprPlace::Filter)?;
         Ok(RowRule {
             id: rule.id.clone(),
             description: rule.description.clone(),
-            rows: compile_rows(condition, when, columns, lookup, true, ExprPlace::Filter)?,
+            rows: Rows {
+                refuses_nan: true,
+                ..rows
+            },
         })
     }
 
@@ -1091,8 +1107,34 @@ impl<'a> std::ops::Deref for Levels<'_, 'a> {
 }
 
 impl<'e, 'a> Block<'e, 'a> {
+    /// Whether each cell is true or false.
+    fn has_every_logical(&self) -> bool {
+        matches!(self, Block::Bool(x) if x.iter().fold(0, |most, &v| most.max(v)) < NA)
+    }
+
+    /// Whether a missing cell of this comparison of `operands` can come of a `NaN` that an
+    /// operation gives, or of an error. The operands' cells are read around the missing
+    /// cells alone.
+    fn is_missing_by_nan(&self, operands: [&Block<'_, '_>; 2]) -> bool {
+        const PART: usize = 64;
+        let Block::Bool(made) = self else {
+            return true;
+        };
+        let parts = made.chunks(PART).enumerate();
+        let lacking = parts.filter(|(_, x)| x.iter().fold(0, |most, &v| most.max(v)) >= NA);
+        let mut rows = lacking.map(|(k, x)| k * PART..k * PART + x.len());
+        rows.any(|rows| {
+            operands.iter().any(|x| match x {
+                Block::Number(x, None) => has_made_nan(&x.all()[rows.clone()]),
+                Block::One(Scalar::Num(x)) => x.is_nan(),
+                Block::Nothing(s) => *s > MISSING,
+                _ => true,
+            })
+        })
+    }
+
     /// The value of a block of one row, or of every row.
-    fn scalar(&self) -> Option<Scalar> {
+    pub(super) fn scalar(&self) -> Option<Scalar> {
         let set = |s: &States| s.as_ref().is_none_or(|s| s[0] == 0);
         match self {
             Block::Bool(x) => (x[0] < NA).then_some(Scalar::Bool(x[0] == 1)),
@@ -2053,7 +2095,7 @@ impl std::fmt::Display for CallCause {
 }
 
 /// An aggregate or a call of an expression, at its place.
-enum Found<'e> {
+pub(super) enum Found<'e> {
     Aggregate(Op, &'e [Expr], bool),
     Call(&'e QualifiedName, &'e [CallArg], Kind),
 }
@@ -2078,25 +2120,52 @@ impl<'r, 'a, A> Shared<'r, 'a, A> {
 }
 
 // SAFETY: `Eval::as_shared()` alone makes a `Shared`, for an expression whose
-// blocks read the arrays of the host's columns, `aggregates`, `groups`, and
-// `over_groups` (`Eval::arrays_only()`), each written before the threads
+// blocks read the arrays of the host's columns, `aggregates`, `groups`,
+// `over_groups`, and `on_nan` (`Eval::arrays_only()`), each written before the threads
 // start and read alone while they run; the evaluation of such an expression
-// neither calls the host's access `A` nor borrows the caches `levels` and
-// `met`.
+// neither calls the host's access `A` nor borrows the caches `levels`,
+// `met`, and `causes`, of which the last is read where `on_nan` is `Traces` alone,
+// on one thread.
 unsafe impl<A> Sync for Shared<'_, '_, A> {}
+
+/// What an operation on numbers does where its result is `NaN` and no operand is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum OnNan {
+    /// It gives `NaN`.
+    Computes,
+    /// It is an error of its cause ([`Rows::refuses_nan`]).
+    Refuses,
+    /// Its cause is the state of its cell, over the values that the evaluation holds.
+    Traces,
+}
 
 /// The columns of a table, and the results of the aggregates over them.
 pub(super) struct Eval<'a, A> {
     columns: Vec<Column<'a, A>>,
-    rows: usize,
+    pub(super) rows: usize,
     /// The groups of the rows, if they are in groups.
-    groups: Option<Arc<Groups>>,
+    pub(super) groups: Option<Arc<Groups>>,
     /// Each aggregate's value for each group, or for the table.
-    aggregates: Vec<Aggregated>,
+    pub(super) aggregates: Vec<Aggregated>,
     /// The rows of a block are groups, whose cells are the aggregates'.
-    over_groups: Flag<bool>,
-    /// Whether an operation that gives `NaN` is an error ([`Rows::refuses_nan`]).
-    refuses_nan: bool,
+    pub(super) over_groups: Flag<bool>,
+    /// What an operation does that gives `NaN` of operands that are not.
+    pub(super) on_nan: Flag<OnNan>,
+    /// Whether a block of a comparison over several operations held a missing cell, after
+    /// which each block is evaluated once, with the tests of `NaN` at each operation: a
+    /// missing cell can hide a `NaN` of another operation.
+    meets_missing: AtomicBool,
+    /// Whether a comparison that computes ([`OnNan::Computes`]) had a missing cell that can
+    /// come of a `NaN`, whose cause a second evaluation finds.
+    pub(super) lacks_by_nan: AtomicBool,
+    /// Whether the aggregate computed last left out a cell for its `NaN`, or for a missing
+    /// value that can come of one.
+    pub(super) skipped: Flag<bool>,
+    /// The places of the aggregates that left out such a cell.
+    pub(super) skipping: Vec<usize>,
+    /// By the place of an aggregate or a call, the cause of a `NaN` in its operands, for
+    /// each group, as a state ([`super::nan_causes`]).
+    pub(super) causes: RefCell<HashMap<usize, Arc<[u8]>>>,
     /// The threads that the aggregates of a column may run on.
     threads: usize,
     /// By the address of a comparison with literals, what it is for each level
@@ -2126,6 +2195,8 @@ struct Acc {
     /// A group with a `NaN` other than R's missing double, which `skip`
     /// leaves out.
     nan: Vec<bool>,
+    /// Whether `skip` left out a missing cell, and a `NaN`.
+    skipped: (bool, bool),
     /// The value of each row, for a gathered aggregate: `NaN` where it has
     /// none.
     by_row: Vec<f64>,
@@ -2136,13 +2207,17 @@ impl Acc {
     fn note(&mut self, k: usize, s: u8) {
         if s > MISSING || !self.skip {
             self.states[k] = self.states[k].max(s);
+        } else {
+            self.skipped.0 = true;
         }
     }
 
     /// A `NaN` of group `k` other than R's missing double, which `skip`
     /// leaves out.
     fn note_nan(&mut self, k: usize) {
-        if !self.skip {
+        if self.skip {
+            self.skipped.1 = true;
+        } else {
             self.nan[k] = true;
         }
     }
@@ -2272,7 +2347,15 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             groups,
             aggregates: Vec::with_capacity(of.aggregates),
             over_groups: Flag::new(false),
-            refuses_nan: of.refuses_nan,
+            on_nan: Flag::new(match of.refuses_nan {
+                true => OnNan::Refuses,
+                false => OnNan::Computes,
+            }),
+            meets_missing: AtomicBool::new(false),
+            lacks_by_nan: AtomicBool::new(false),
+            skipped: Flag::new(false),
+            skipping: Vec::new(),
+            causes: RefCell::default(),
             threads,
             levels: RefCell::default(),
             met: RefCell::default(),
@@ -2312,6 +2395,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             };
             done(at, started, v.is_ok());
             eval.aggregates.push(v?);
+            if eval.skipped.replace(false) {
+                eval.skipping.push(at);
+            }
         }
         Ok(eval)
     }
@@ -2832,6 +2918,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             )?,
             states: try_zeros(g, STATES)?,
             nan: try_zeros(g, STATES)?,
+            skipped: (false, false),
             by_row: try_vec(if gather { self.rows } else { 0 }, f64::NAN, STATES)?,
         };
         let mut times: Option<(Vec<i64>, Instant)> = None;
@@ -2918,8 +3005,11 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             mut states,
             nan,
             by_row,
+            skipped: (missing, nans),
             ..
         } = acc;
+        self.skipped
+            .set(nans || missing && operands.iter().any(nan_causes::is_missing_by_nan));
         let missing_where_none = |values: &mut Vec<f64>, states: &mut Vec<u8>| {
             for k in 0..g {
                 if count[k] == 0 && states[k] == 0 && !nan[k] {
@@ -3175,6 +3265,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         // the key of each text.
         let mut seen: HashSet<(u32, u64)> = HashSet::new();
         let mut texts: hashbrown::HashMap<String, u64> = hashbrown::HashMap::new();
+        let mut is_skipped = false;
         self.over_groups.set(false);
         for lo in (0..self.rows).step_by(BLOCK) {
             crate::progress::tick_block();
@@ -3200,7 +3291,10 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 }
                 match op {
                     Op::NaCount => counts[k] += u64::from(s == MISSING),
-                    Op::NDistinct if s == MISSING => missing[k] = true,
+                    Op::NDistinct if s == MISSING => {
+                        missing[k] = true;
+                        is_skipped |= skip;
+                    }
                     Op::NDistinct => {
                         if seen.insert((k as u32, distinct_key(&b, i, &mut texts)?)) {
                             counts[k] += 1;
@@ -3215,6 +3309,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         } else {
                             s
                         };
+                        is_skipped |= s == MISSING && skip;
                         if (first && decided[k]) || (s == MISSING && skip) {
                             continue;
                         }
@@ -3233,6 +3328,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 }
             }
         }
+        self.skipped.set(is_skipped && nan_causes::can_be_nan(e));
         let values = match op {
             Op::NaCount => Values::Numbers(try_collect(counts.iter().map(|&c| c as f64), STATES)?),
             Op::NDistinct => Values::Numbers(try_collect(
@@ -3271,12 +3367,18 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 at,
                 ..
             } => {
+                if self.on_nan.get() == OnNan::Traces {
+                    return self.traced(e, *at, lo, hi);
+                }
                 let of = &self.aggregates[*at];
                 let states = &of.states[lo..hi];
                 let states = states.iter().any(|&s| s != 0).then(|| states.to_vec());
                 Ok(values_of(of, lo..hi, states))
             }
             Expr::Aggregate { at, .. } | Expr::Call { at, .. } => {
+                if self.on_nan.get() == OnNan::Traces {
+                    return self.traced(e, *at, lo, hi);
+                }
                 Ok(self.aggregate_block(&self.aggregates[*at], lo, hi))
             }
             Expr::And(parts) | Expr::Or(parts) => {
@@ -3294,7 +3396,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 }
                 Ok(Block::Bool(out))
             }
-            Expr::IsNa(inner) => Ok(Block::Bool(match self.block(inner, lo, hi)? {
+            Expr::IsNa(inner) => Ok(Block::Bool(match self.tested(inner, lo, hi)? {
                 Block::Bool(x) => x
                     .into_iter()
                     .map(|v| if v > NA { v } else { u8::from(v == NA) })
@@ -3333,7 +3435,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 }
             })),
             // A missing number is a `NaN` too, by its payload or its state.
-            Expr::IsNan(inner) => Ok(Block::Bool(match self.block(inner, lo, hi)? {
+            Expr::IsNan(inner) => Ok(Block::Bool(match self.tested(inner, lo, hi)? {
                 Block::Number(x, states) => {
                     let nan = |x: f64| u8::from(x.is_nan() && !is_na_real(x));
                     let mut out: Vec<u8> = x.all().iter().map(|&x| nan(x)).collect();
@@ -3351,7 +3453,10 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 _ => vec![0; n],
             })),
             Expr::If(parts) => self.choice(parts, lo, hi),
-            Expr::Op(op, args) => self.operation(e, *op, args, lo, hi),
+            Expr::Op(op, args) => {
+                let marks_nan = self.on_nan.get() != OnNan::Computes;
+                self.operation(e, *op, args, (lo, hi), marks_nan)
+            }
             _ => Err(RowsNotEvaluated::Internal(OperandFault::WholeField)),
         }
     }
@@ -3359,7 +3464,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     /// The numbers of `e` over the rows `lo..hi`, as [`Eval::block`] gives
     /// them: an addition, a subtraction, a product, a quotient, or a power of
     /// two operands of numbers is computed into `out`, without a block of its
-    /// own, and gives its states; any other expression gives its block.
+    /// own, and gives its states; any other expression gives its block. It serves a
+    /// computed column, whose operations give `NaN` ([`OnNan::Computes`]).
     pub(super) fn numbers_into<'e>(
         &'e self,
         e: &'e Expr,
@@ -3380,21 +3486,10 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         let (a, b) = (self.block(x, lo, hi)?, self.block(y, lo, hi)?);
         let ((x, s), (y, t)) = (a.numbers(n)?, b.numbers(n)?);
         if op == Op::Pow {
-            let (states, found) = power_into((x, s), (y, t), out, self.refuses_nan);
+            let (states, found) = power_into((x, s), (y, t), out, false);
             return Ok(Placed::Written(states, found));
         }
-        let mut states = merge(s, t);
-        if op == Op::Div && self.refuses_nan {
-            // A zero divisor is rare: its cells are marked once one is found.
-            let any = match y {
-                Operand::Many(ys) => ys.contains(&0.0),
-                Operand::One(d) => d == 0.0,
-            };
-            if any {
-                let (is, state) = undefined_quotients(op, x, y, n);
-                states = mark(states, &is, state);
-            }
-        }
+        let states = merge(s, t);
         let found = match op {
             Op::Add => x.write_with(y, out, |a, b| a + b),
             Op::Sub => x.write_with(y, out, |a, b| a - b),
@@ -3506,7 +3601,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         let rows = by_group.of(k);
                         read += rows.len();
                         if read >= BLOCK {
-                            if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                            if cancel.load(Ordering::Relaxed) {
                                 break;
                             }
                             crate::progress::tick_block();
@@ -3562,6 +3657,10 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         };
         self.over_groups.set(false);
         let (x, y) = (read(&operands[0])?, read(&operands[1])?);
+        let has_nan = |x: &[f64]| x.iter().any(|x| x.is_nan() && !is_na_real(*x));
+        let is_calculated = operands[..2].iter().any(nan_causes::can_be_nan);
+        self.skipped
+            .set(skip && is_calculated && (has_nan(&x) || has_nan(&y)));
         let coefficient = match operands.get(2) {
             Some(Expr::Lit(Scalar::Str(name))) => Coefficient::parse(name).unwrap_or_default(),
             _ => Coefficient::default(),
@@ -3845,7 +3944,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 }
             };
             for at in (lo..hi).step_by(BLOCK) {
-                if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                if cancel.load(Ordering::Relaxed) {
                     break;
                 }
                 crate::progress::tick_block();
@@ -4011,16 +4110,25 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         Err(RowsNotEvaluated::Internal(OperandFault::BranchKinds))
     }
 
+    /// The cells of an operation in the rows `lo..hi`. With `marks_nan`, a cell where it
+    /// gives `NaN` of operands that are not has the state of its cause.
     fn operation<'e>(
         &'e self,
         e: &'e Expr,
         op: Op,
         args: &'e [Expr],
-        lo: usize,
-        hi: usize,
+        (lo, hi): (usize, usize),
+        marks_nan: bool,
     ) -> Result<Block<'e, 'a>, RowsNotEvaluated> {
         let n = hi - lo;
-        let one = |k: usize| self.block(&args[k], lo, hi);
+        let computed = |k: usize| match &args[k] {
+            Expr::Op(op, of) => self.operation(&args[k], *op, of, (lo, hi), false),
+            x => self.block(x, lo, hi),
+        };
+        let one = |k: usize| match marks_nan {
+            true => self.block(&args[k], lo, hi),
+            false => computed(k),
+        };
         match op {
             Op::Not => Ok(Block::Bool(
                 one(0)?
@@ -4045,7 +4153,37 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 {
                     return Ok(Block::Bool(x));
                 }
-                self.compare(e, op, &one(0)?, &one(1)?, n)
+                // A comparison that refuses NaN computes its operands without a test of
+                // each operation: a NaN makes the comparison missing, and only a block
+                // with such a cell is evaluated with the tests.
+                let is_refusing = self.on_nan.get() == OnNan::Refuses;
+                if is_refusing && !self.meets_missing.load(Ordering::Relaxed) {
+                    let (is_nested, passes) = nan_causes::passes_nan_on(args);
+                    if passes {
+                        let (a, b) = (computed(0)?, computed(1)?);
+                        let made = self.compare(e, op, &a, &b, n)?;
+                        let is_settled = made.has_every_logical()
+                            || !is_nested && !made.is_missing_by_nan([&a, &b]);
+                        if is_settled {
+                            return Ok(made);
+                        }
+                        if is_nested {
+                            self.meets_missing.store(true, Ordering::Relaxed);
+                        }
+                    }
+                }
+                let (a, b) = (one(0)?, one(1)?);
+                let made = self.compare(e, op, &a, &b, n)?;
+                if self.on_nan.get() == OnNan::Computes
+                    && !self.lacks_by_nan.load(Ordering::Relaxed)
+                    && !made.has_every_logical()
+                {
+                    let (is_nested, passes) = nan_causes::passes_nan_on(args);
+                    if is_nested || !passes || made.is_missing_by_nan([&a, &b]) {
+                        self.lacks_by_nan.store(true, Ordering::Relaxed);
+                    }
+                }
+                Ok(made)
             }
             Op::In => {
                 if let [Expr::Cell(k), Expr::Lit(Scalar::Array(xs))] = args
@@ -4204,7 +4342,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     ));
                 }
                 let mut out = vec![0.0; n];
-                let (states, _) = power_into((x, s), (y, t), &mut out, self.refuses_nan);
+                let (states, _) = power_into((x, s), (y, t), &mut out, marks_nan);
                 Ok(Block::Number(Numbers::Own(out), states))
             }
             Op::Add
@@ -4240,7 +4378,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                             // A zero divisor is rare: its cells are marked once
                             // one is found.
                             let is_checked =
-                                self.refuses_nan || matches!(op, Op::IntegerMod | Op::IntegerDiv);
+                                marks_nan || matches!(op, Op::IntegerMod | Op::IntegerDiv);
                             let any = is_checked
                                 && match y {
                                     Operand::Many(ys) => ys.contains(&0.0),
@@ -4257,6 +4395,17 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                             }
                         }
                     };
+                    if marks_nan && has_made_nan(&next) {
+                        let is = |(i, v): (usize, &f64)| {
+                            let y = match y {
+                                Operand::Many(y) => y[i],
+                                Operand::One(y) => y,
+                            };
+                            v.is_nan() && !acc[i].is_nan() && !y.is_nan()
+                        };
+                        let is: Vec<bool> = next.iter().enumerate().map(is).collect();
+                        states = mark(states, &is, INFINITE_STATE);
+                    }
                     acc = Cow::Owned(next);
                 }
                 Ok(Block::Number(Numbers::Own(acc.into_owned()), states))
@@ -4295,13 +4444,13 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     Op::Abs => x.numbers_each(n, f64::abs),
                     Op::Sign => x.numbers_each(n, super::eval::sign),
                     Op::Sqrt => {
-                        if self.refuses_nan {
+                        if marks_nan {
                             states = mark(states, &x.each(n, |x| x < 0.0), ROOT_STATE);
                         }
                         x.numbers_each(n, f64::sqrt)
                     }
                     Op::Log | Op::Log10 | Op::Log2 => {
-                        if self.refuses_nan {
+                        if marks_nan {
                             states = mark(states, &x.each(n, |x| x < 0.0), LOG_STATE);
                         }
                         x.numbers_each(
@@ -4314,7 +4463,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         )
                     }
                     Op::Log1p => {
-                        if self.refuses_nan {
+                        if marks_nan {
                             states = mark(states, &x.each(n, |x| x < -1.0), LOG_STATE);
                         }
                         x.numbers_each(n, crate::math::log1p)
@@ -4808,7 +4957,7 @@ fn instants<'e, 'a>(x: Vec<i64>, of: Instant) -> Block<'e, 'a> {
 }
 
 /// The block of the values of `a` at the places `at`, with their states.
-fn values_of<'e, 'a>(
+pub(super) fn values_of<'e, 'a>(
     a: &'e Aggregated,
     at: impl Iterator<Item = usize>,
     st: States,
@@ -4887,7 +5036,7 @@ fn order_key(b: &Block<'_, '_>, places: Option<&[i32]>, i: usize) -> Result<u64,
 }
 
 /// Whether cell `i` of `b` is a number `NaN` other than R's missing double.
-fn is_nan_value(b: &Block<'_, '_>, i: usize) -> bool {
+pub(super) fn is_nan_value(b: &Block<'_, '_>, i: usize) -> bool {
     let x = match b {
         Block::Number(x, s) if s.as_ref().is_none_or(|s| s[i] == 0) => x.all()[i],
         Block::One(Scalar::Num(x)) => *x,
@@ -5181,6 +5330,9 @@ struct MissingCount {
     /// Whether the condition reads one column, whose missing cells alone make it
     /// missing ([`missing_by_cells()`]), so that no cell is read again.
     one: bool,
+    /// The rows of these where the condition is missing through an operation that gives
+    /// `NaN`.
+    nan: Option<RowError>,
 }
 
 impl MissingCount {
@@ -5214,6 +5366,11 @@ impl MissingCount {
                 .logicals(found.len())?;
             let both = found.iter().zip(&is_missing);
             *n += both.filter(|&(&v, &m)| v == NA && m == 1).count() as u64;
+        }
+        if here > 0 && eval.lacks_by_nan(&of.invariant) {
+            let is_missing = |i: usize| found[i - lo] == NA;
+            let rows = lo..lo + found.len();
+            eval.nan_among(&of.invariant, rows, is_missing, &mut self.nan)?;
         }
         Ok(())
     }
@@ -5252,7 +5409,7 @@ fn cells_of(e: &Expr, out: &mut Vec<usize>) {
 }
 
 /// The aggregates and calls of `e`, with their places.
-fn aggregates<'e>(e: &'e Expr, out: &mut Vec<(usize, Found<'e>)>) {
+pub(super) fn aggregates<'e>(e: &'e Expr, out: &mut Vec<(usize, Found<'e>)>) {
     match e {
         Expr::Aggregate {
             op,

@@ -1,0 +1,292 @@
+use std::sync::Arc;
+
+use super::super::{
+    Aggregate, ArrayValue, Assignment, ColumnNames, Error, Notes, OwnedColumn, Settings, Table,
+    Values,
+};
+use crate::ir::{FieldType, Logic};
+use crate::memory::MemoryLimit;
+use crate::metadata::TableMetadata;
+use crate::problem::Neutral;
+use crate::rules::{ExprPlace, NoSession, parse};
+use crate::table::reshape::Pivot;
+
+const NAN: f64 = f64::NAN;
+const INF: f64 = f64::INFINITY;
+
+/// Eight rows of two groups, `g`, in which `a / b` divides 0 by 0 in the rows 4 and 6, and
+/// `c` holds a `NaN` of its own.
+fn labs() -> Table {
+    let doubles = |x: [f64; 8]| OwnedColumn::Double(x.to_vec().into());
+    let g = ["m", "m", "m", "f", "f", "f", "f", "f"].map(Some);
+    let columns = vec![
+        OwnedColumn::Character(g.into_iter().collect()),
+        doubles([1.0, 2.0, 3.0, 0.0, 4.0, 0.0, 1.0, 2.0]),
+        doubles([2.0, 2.0, 0.0, 0.0, 2.0, 0.0, 1.0, 1.0]),
+        doubles([1.0, NAN, 4.0, -1.0, 9.0, -4.0, INF, 1.0]),
+    ];
+    let names = Arc::new(ColumnNames::from_iter(["g", "a", "b", "c"]));
+    let mut metadata = TableMetadata::builder(columns.len());
+    for x in &columns {
+        metadata.push(x.stored_type(), Default::default());
+    }
+    Table::new(8, names, columns, Arc::new(metadata.finish())).unwrap()
+}
+
+fn logic(text: &str, place: ExprPlace) -> Logic {
+    parse(text, place, &NoSession).unwrap_or_else(|e| panic!("{text}: {e:?}"))
+}
+
+fn messages(notes: &Notes) -> Vec<String> {
+    let of = |d: crate::diagnostic::Diagnostic| d.render(&Neutral);
+    notes.diagnostics(&Neutral).into_iter().map(of).collect()
+}
+
+fn assigned(text: &str, ty: Option<&FieldType>) -> Result<(Table, Notes), Error> {
+    let e = logic(text, ExprPlace::Calculation);
+    let r = Assignment {
+        column: "r",
+        values: Values::Expr(&e),
+        ty,
+    };
+    labs().assign(&[r], &[], &Settings::default())
+}
+
+/// The first line of the message of `set({r: text})`, and `""` without one.
+fn set(text: &str) -> String {
+    let (_, notes) = assigned(text, None).unwrap_or_else(|e| panic!("{text}: {e:?}"));
+    let all = messages(&notes);
+    assert!(all.len() < 2, "{text}: {all:?}");
+    let first = all.first().and_then(|m| m.lines().next());
+    first.unwrap_or_default().replace(" [calculation_nan]", "")
+}
+
+fn summarized(text: &str, by: &[&str]) -> Vec<String> {
+    let e = logic(text, ExprPlace::Calculation);
+    let r = Aggregate {
+        name: "r",
+        expr: &e,
+        ty: None,
+    };
+    let made = labs().summarize(&[r], by, &Settings::default());
+    messages(&made.unwrap_or_else(|e| panic!("{text}: {e:?}")).1)
+}
+
+#[test]
+fn a_column_states_where_an_operation_gives_nan_and_why() {
+    for (text, expected) in [
+        (
+            "a / b",
+            "`r` is NaN in 2 of 8 rows, first in row 4: division of 0 by 0.",
+        ),
+        (
+            "round(a / b) + 1",
+            "`r` is NaN in 2 of 8 rows, first in row 4: division of 0 by 0.",
+        ),
+        (
+            "sqrt(c)",
+            "`r` is NaN in 2 of 8 rows, first in row 4: the square root of a negative number.",
+        ),
+        (
+            "log(c)",
+            "`r` is NaN in 2 of 8 rows, first in row 4: the logarithm of a negative number.",
+        ),
+        (
+            "c^0.5",
+            "`r` is NaN in 2 of 8 rows, first in row 4: a negative number to a fractional power.",
+        ),
+        (
+            "a % b",
+            "`r` is NaN in 3 of 8 rows, first in row 3: the remainder of a division by 0.",
+        ),
+        (
+            "c - c",
+            "`r` is NaN in 1 of 8 rows, in row 7: a calculation with an infinite value that has no result (`c` is Inf).",
+        ),
+        (
+            "a / b > 1",
+            "`r` is missing in 2 of 8 rows, where its calculation is NaN: division of 0 by 0, first in row 4.",
+        ),
+        (
+            "rank(sqrt(c))",
+            "`r` is NaN in 2 of 8 rows, first in row 4: the square root of a negative number.",
+        ),
+    ] {
+        assert_eq!(set(text), expected, "{text}");
+    }
+}
+
+/// `NaN` of the table's own cells, an infinite result, and a fault that the calculation
+/// tests give no message.
+#[test]
+fn a_calculation_that_guards_its_fault_gives_no_message() {
+    for text in [
+        "c + 1",
+        "c > 1",
+        "a / (b * 0 + 1)",
+        "if a == 0 && b == 0 { missing } else { a / b }",
+        "if is_nan(a / b) { 0.0 } else { a / b }",
+        "coalesce(a / b, 0.0)",
+        "is_nan(a / b)",
+        "is_missing(sqrt(c))",
+        "a == 0 || a / b > 1",
+        "a > 0 && a / b > 1",
+    ] {
+        assert_eq!(set(text), "", "{text}");
+    }
+    // An operand that decides in some rows alone leaves the others.
+    let expected = "`r` is missing in 1 of 8 rows, where its calculation is NaN: division of 0 by 0, in row 6.";
+    assert_eq!(set("c == -1 || a / b > 1"), expected);
+    assert_eq!(set("c != -1 && a / b > 1"), expected);
+}
+
+#[test]
+fn a_summary_states_its_groups_and_the_rows_that_it_leaves_out() {
+    let of_groups = "`r` is NaN in 1 of 2 groups, in the group `g` = \"f\": division of 0 by 0. [calculation_nan]\n  \
+                     Suggestion: to give a missing value instead, write";
+    assert!(summarized("mean(a / b)", &["g"])[0].starts_with(of_groups));
+    let first = |text: &str| {
+        let all = summarized(text, &[]);
+        let line = all.first().and_then(|m| m.lines().next());
+        line.unwrap_or_default().replace(" [calculation_nan]", "")
+    };
+    for (text, expected) in [
+        (
+            "mean(sqrt(c))",
+            "`r` is NaN: the square root of a negative number.",
+        ),
+        (
+            "(sum(a) - 13) / (sum(b) - 8)",
+            "`r` is NaN: division of 0 by 0.",
+        ),
+        ("last(sqrt(c))", ""),
+        ("max(a / b)", "`r` is NaN: division of 0 by 0."),
+        (
+            "max(a / b, skip_missing = true)",
+            "`r` leaves out 2 of 8 rows, where the calculation is NaN: division of 0 by 0, first in row 4.",
+        ),
+        (
+            "count(a / b > 1, skip_missing = true)",
+            "`r` leaves out 2 of 8 rows, where the calculation is NaN: division of 0 by 0, first in row 4.",
+        ),
+        (
+            "max(if b == 0 { missing } else { a / b }, skip_missing = true)",
+            "",
+        ),
+        ("mean(c, skip_missing = true)", ""),
+        ("n_distinct(a / b)", ""),
+    ] {
+        assert_eq!(first(text), expected, "{text}");
+    }
+}
+
+#[test]
+fn a_column_without_missing_values_refuses_the_calculation() {
+    let double = FieldType::Double(Default::default());
+    let e = assigned("a / b", Some(&double)).unwrap_err();
+    let d = e.diagnostic(&Neutral);
+    assert_eq!(d.code, "expression_no_value");
+    assert_eq!(
+        d.headline,
+        "`r` must have a value in every row, and it is NaN in 2 of 8 rows, first in row 4: division of 0 by 0."
+    );
+    // A column that admits missing values takes the NaN, and the message states it.
+    let optional = FieldType::of_option(double.clone());
+    let (made, notes) = assigned("a / b", Some(&optional)).unwrap();
+    let OwnedColumn::Double(r) = made.columns().last().unwrap() else {
+        panic!("a column of doubles")
+    };
+    assert!(r[3].is_nan() && r[5].is_nan());
+    assert!(messages(&notes)[0].starts_with("`r` is NaN in 2 of 8 rows, first in row 4: "));
+    // The first problem is the cell that is NaN in the table.
+    let e = assigned("c * 1", Some(&double)).unwrap_err();
+    assert_eq!(e.diagnostic(&Neutral).code, "value_problems");
+}
+
+#[test]
+fn a_filter_states_the_cause_of_the_rows_that_it_leaves_out() {
+    let of = |text: &str| {
+        let e = logic(text, ExprPlace::Filter);
+        messages(&labs().filter(&e, &Settings::default()).unwrap().1).join("\n")
+    };
+    let all = of("a / b > 1");
+    let expected = "The condition is missing in 2 of 8 rows, which were left out: division of 0 by 0, first in row 4.";
+    assert!(all.starts_with(expected), "{all}");
+    assert!(
+        all.contains("keep them with the condition `a / b > 1 || is_missing(a / b > 1)`"),
+        "{all}"
+    );
+    let some = of("sqrt(c) > 1");
+    let expected = "The condition is missing in 3 of 8 rows, which were left out. [rule_rows_missing]\n  \
+                    It is NaN in 2 of them: the square root of a negative number, first in row 4\n  \
+                    `c` is missing in 1 of them";
+    assert!(some.starts_with(expected), "{some}");
+    assert!(of("c > 1").starts_with("1 of 8 rows was left out because `c` is missing in it."));
+}
+
+#[test]
+fn a_pivot_states_the_cells_without_rows() {
+    let e = logic("sum(a) / n()", ExprPlace::Calculation);
+    let r = Aggregate {
+        name: "r",
+        expr: &e,
+        ty: None,
+    };
+    let call = Pivot {
+        aggregates: Some(&[r]),
+        by: Some(&["b"]),
+        names_from: "g",
+        values_from: None,
+        separator: "_",
+        max_columns: 100,
+        memory_limit: MemoryLimit::Unlimited,
+        threads: 1,
+    };
+    let (_, notes) = labs().pivot(&call, None, &Settings::default()).unwrap();
+    let all = messages(&notes).join("\n");
+    let expected = "`r` is NaN in the cell without rows, where 0 was divided by 0.";
+    assert!(all.contains(expected), "{all}");
+}
+
+#[test]
+fn a_calculation_outside_a_table_names_its_operation() {
+    let x = ArrayValue::array(OwnedColumn::Double(vec![0.0, 1.0, 0.0].into()));
+    let of = |text: &str| {
+        let e = logic(text, ExprPlace::Arrays);
+        let made = ArrayValue::calculate(&e, &[("x", &x)], &Settings::default());
+        let (_, notes) = made.unwrap_or_else(|e| panic!("{text}: {e:?}"));
+        let first = |m: String| m.lines().next().unwrap_or_default().to_string();
+        let all: Vec<_> = messages(&notes).into_iter().map(first).collect();
+        all.join("\n").replace(" [calculation_nan]", "")
+    };
+    for (text, expected) in [
+        ("0 / 0", "`0 / 0` is NaN: division of 0 by 0."),
+        (
+            "x / x",
+            "`x / x` is NaN in 2 of 3 items, first in item 1: division of 0 by 0.",
+        ),
+        ("mean(x / x)", "`mean(x / x)` is NaN: division of 0 by 0."),
+        ("if is_nan(mean(x / x)) { 0.0 } else { mean(x / x) }", ""),
+        (
+            "x / 0",
+            "`x / 0` is NaN in 2 of 3 items, first in item 1: division of 0 by 0.",
+        ),
+        (
+            "map(x, .x / .x)",
+            "`.x / .x` is NaN in 2 of 3 items, first in item 1: division of 0 by 0.",
+        ),
+        (
+            "mean(x / x, skip_missing = true)",
+            "`mean(x / x, skip_missing = true)` leaves out 2 of 3 items, where the calculation is NaN: division of 0 by 0, first in item 1.",
+        ),
+    ] {
+        assert_eq!(of(text), expected, "{text}");
+    }
+    // An infinite value is named, whether it is one value or an item.
+    let values = ArrayValue::array(OwnedColumn::Double(vec![1.0, -INF].into()));
+    let e = logic("y - y", ExprPlace::Arrays);
+    let made = ArrayValue::calculate(&e, &[("y", &values)], &Settings::default());
+    let all = messages(&made.unwrap().1).join("\n");
+    let expected = "`y - y` is NaN in 1 of 2 items, in item 2: a calculation with an infinite value that has no result (`y` is -Inf).";
+    assert!(all.starts_with(expected), "{all}");
+}

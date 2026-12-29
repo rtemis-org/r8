@@ -193,7 +193,7 @@ fn rows_where_a_condition_has_no_value_state_the_cause() {
         &x,
         "log(age - 20) > 0",
         &[
-            "Received: `log(age - 20) > 0` has no value in 2 of 4 rows because of a logarithm of a number that is not positive: rows 2 (`age` 16) and 4 (`age` 17)",
+            "Received: `log(age - 20) > 0` has no value in 2 of 4 rows because of the logarithm of a negative number: rows 2 (`age` 16) and 4 (`age` 17)",
             "Suggestion: keep the rows where it has a value with `filter()`, save them under a name, and write that name after `assert`",
         ],
     );
@@ -203,10 +203,10 @@ fn rows_where_a_condition_has_no_value_state_the_cause() {
 #[test]
 fn each_way_to_fail_names_its_own_rows() {
     let x = cohort(8, &[]);
-    let found = message(&x, &[condition("1 / (age - 70) > 0")]).unwrap();
+    let found = message(&x, &[condition("(age - 70) / (age - 70) > 1")]).unwrap();
     assert!(found.contains("is false in 7 of 8 rows"), "{found}");
     assert!(
-        found.contains("it has no value in 1 row because of division by zero: row 8 (`age` 70)"),
+        found.contains("it has no value in 1 row because of division of 0 by 0: row 8 (`age` 70)"),
         "{found}"
     );
 }
@@ -418,7 +418,7 @@ fn a_report_reads_rules_as_an_assertion_does() {
     let (line, _) = check(8, "rank(age) <= 7", 5);
     assert_eq!((line.checked, line.failed), (8, 1));
     // Rows 1 to 7 are false, and row 8 is an error.
-    let (line, _) = check(8, "1 / (age - 70) > 0", 3);
+    let (line, _) = check(8, "(age - 70) / (age - 70) > 1", 3);
     let kinds: Vec<_> = (line.problems.iter())
         .map(|p| (p.row, matches!(p.kind, Kind::Violation(_))))
         .collect();

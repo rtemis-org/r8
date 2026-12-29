@@ -4,8 +4,10 @@ use std::borrow::Cow;
 
 use super::assign::{not_computed, without_calls};
 use super::host::{OwnedColumns, gathered, unpivoted};
+use super::nan_results::{explained, nan_results};
 use super::results::table;
 use super::{Error, Notes, OwnedColumn, OwnedView, Settings, Table, TableError};
+use crate::diagnostic::calculation_nan::{CalculationNan, NanPlaces};
 use crate::ir::build::with_missing;
 use crate::memory::Budget;
 use crate::rules::calc::{Computed, NoFunctions, NotComputed, OwnColumns};
@@ -90,16 +92,22 @@ impl Table {
             });
             columns.collect::<Result<Vec<_>, _>>()
         };
-        let (mut over, mut none) = (Vec::new(), Vec::new());
+        let (mut over, mut none, mut nan) = (Vec::new(), Vec::new(), Vec::new());
         if call.aggregates.is_some() {
             let (own, functions) = (&mut OwnColumns, &NoFunctions);
             let made = aggregate(view, def, &pivoted, call, docs, functions, own);
-            over = stored(
-                made.map_err(|why| refused(why, &cell_of, false))?.columns,
-                false,
-            )?;
+            let made = made.map_err(|why| refused(why, &cell_of, false))?.columns;
+            let groups = NanPlaces::Groups(None);
+            nan = nan_results(&made, &computed, (x, &cell_of), &groups);
+            over = stored(made, false).map_err(|why| explained(why, &nan))?;
             let made = aggregate_of_no_rows(view, def, &pivoted, call, docs, functions);
             if let Some(made) = made.map_err(|why| refused(why, &cell_of, true))? {
+                let without_rows = NanPlaces::CellsWithoutRows;
+                let of_none = nan_results(&made.columns, &computed, (x, &[]), &without_rows);
+                nan.extend(of_none.into_iter().map(|n| CalculationNan {
+                    count: pivoted.cells_absent,
+                    ..n
+                }));
                 none = stored(made.columns, true)?;
             }
         }
@@ -134,6 +142,7 @@ impl Table {
             pivot_by_default: pivoted.by_default,
             pivot_types: Some(pivoted.types).filter(|t| !t.is_empty()),
             memory_share: whole.share().or(pivoted.memory),
+            nan_results: nan,
             ..Notes::default()
         };
         Ok((made, notes))

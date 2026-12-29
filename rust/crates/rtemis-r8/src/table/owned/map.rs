@@ -3,8 +3,9 @@
 use super::arrays::Items;
 use super::error::TableError;
 use super::results::table;
-use super::{Error, Settings, Table};
+use super::{Error, Notes, Settings, Table};
 use crate::access::ColumnFacts;
+use crate::diagnostic::calculation_nan::{CalculationNan, NanSubject};
 use crate::diagnostic::call::{call, expression};
 use crate::ir::{Closure, Element, FieldPath, Logic, Operator, Spelling, build};
 use crate::metadata::TableMetadata;
@@ -19,11 +20,15 @@ const MAP: &str = "R8::map";
 /// The most columns that the suggestion of a refusal names.
 const NAMED: usize = 3;
 
+/// The cells that each `filter()` of a function leaves out, with the column that its
+/// condition reads.
+type LeftOut = Vec<(ItemsMissing, Logic)>;
+
 impl Table {
-    /// `(table, function, settings) -> (table, left out)`: a column for each column of the
-    /// table, of its name, that holds the value of `function` for it, and the
-    /// cells that each `filter()` in the function leaves out because its condition is
-    /// missing.
+    /// `(table, function, settings) -> (table, notes)`: a column for each column of the
+    /// table, of its name, that holds the value of `function` for it; the cells that each
+    /// `filter()` in the function leaves out because its condition is missing; and where an
+    /// operation gives `NaN`.
     ///
     /// The element of `function` is a column, an array, and every other name in it is a
     /// column of the table. The result has the rows of the function's value: one row for
@@ -58,10 +63,10 @@ impl Table {
         &self,
         function: &Closure,
         settings: &Settings,
-    ) -> Result<(Table, Vec<ItemsMissing>), Error> {
+    ) -> Result<(Table, Notes), Error> {
         let element = Element::new(0, &[] as &[&str], function.written().clone());
         let made = self.mapped(function.body(), function.written().name(), settings);
-        let made = made.map(|(t, mut left_out)| {
+        let made = made.map(|(t, mut left_out, nan_results)| {
             // The conditions name the element, which stands for each column.
             if let Ok(element) = element {
                 let element = Logic::Element(Box::new(element));
@@ -71,7 +76,12 @@ impl Table {
             }
             let mut all = Vec::new();
             left_out.into_iter().for_each(|(x, _)| x.added_to(&mut all));
-            (t, all)
+            let notes = Notes {
+                items_missing: all,
+                nan_results,
+                ..Notes::default()
+            };
+            (t, notes)
         });
         made.map_err(|why| TableError::from(why).of_call(MAP, self))
     }
@@ -81,7 +91,7 @@ impl Table {
         f: &Logic,
         element: &str,
         settings: &Settings,
-    ) -> Result<(Table, Vec<(ItemsMissing, Logic)>), Error> {
+    ) -> Result<(Table, LeftOut, Vec<CalculationNan>), Error> {
         let rows = self.mapped_rows(f, element)?;
         let sensitive = self.sensitive_places();
         let is_sensitive = |i: usize| sensitive.binary_search(&i).is_ok();
@@ -94,6 +104,7 @@ impl Table {
             .map(|(name, i)| (&**name, Items::Array(self.columns()[*i].clone())))
             .collect();
         let mut left_out = Vec::new();
+        let mut nan = Vec::new();
         let mut columns = Vec::with_capacity(self.columns().len());
         let mut metadata = TableMetadata::builder(self.columns().len());
         let mut refused = Vec::new();
@@ -107,7 +118,12 @@ impl Table {
             let sensitive = reads_sensitive || is_sensitive(i);
             match Items::calculated(&e, &values, sensitive, settings) {
                 Ok((made, n)) if refused.is_empty() => {
-                    left_out.extend(n.into_iter().map(|x| (x, of.clone())));
+                    left_out.extend(n.items_missing.into_iter().map(|x| (x, of.clone())));
+                    nan.extend(n.nan_results.into_iter().next().map(|x| CalculationNan {
+                        subject: NanSubject::Column(name.to_string()),
+                        guarded: None,
+                        ..x
+                    }));
                     let made = made.into_cells();
                     let facts = ColumnFacts {
                         sensitive,
@@ -124,7 +140,7 @@ impl Table {
             return Err(refusal(self.not_read(&refused)));
         }
         let made = table(None, rows, self.names().iter(), columns, metadata.finish());
-        Ok((made, left_out))
+        Ok((made, left_out, nan))
     }
 
     /// The places of the sensitive columns, in order.

@@ -3,8 +3,10 @@
 use super::assign::{Expressions, not_computed, without_calls};
 use super::call::{Notes, Settings};
 use super::host::gathered;
+use super::nan_results::{explained, nan_results};
 use super::results::table;
 use super::{Error, OwnedColumn, OwnedView, Table, TableError};
+use crate::diagnostic::calculation_nan::NanPlaces;
 use crate::ir::Logic;
 use crate::memory::Budget;
 use crate::metadata::TableMetadata;
@@ -120,6 +122,11 @@ impl Table {
             None,
         )
         .map_err(|why| exprs.refused(by, why))?;
+        let places = match by {
+            [] => NanPlaces::One,
+            _ => NanPlaces::Groups(None),
+        };
+        let nan_results = nan_results(&out.columns, &exprs.names, (x, by), &places);
         let described = columns.iter().zip(&out.columns).zip(&exprs.types);
         let described = described.map(|((column, c), ty)| Computed {
             name: &column.name,
@@ -135,7 +142,8 @@ impl Table {
         let computed = out.columns.into_iter().zip(&exprs.names).zip(&exprs.types);
         let computed = computed
             .map(|((c, name), ty)| OwnedColumn::from_computed(c, name, ty.as_ref(), sensitive))
-            .collect::<Result<Vec<_>, _>>()?;
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|why| explained(why, &nan_results))?;
         let shown = out.groups.as_ref().map_or(&[][..], |g| &g.shown);
         let budget = whole
             .holding(GROUPS, shown.len() as u64 * 4)
@@ -161,6 +169,7 @@ impl Table {
         let made = table(None, rows, names.into_iter(), columns, metadata);
         let notes = Notes {
             memory_share: whole.share(),
+            nan_results,
             ..Notes::default()
         };
         Ok((made, notes))

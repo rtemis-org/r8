@@ -437,8 +437,8 @@ impl TableArguments for StepArguments {
 /// `l` with the value of each summary of an array in its place.
 fn with_values(l: &Logic, items_missing: &mut Vec<ItemsMissing>) -> Result<Logic, Error> {
     with_summaries(l.clone(), &mut |l| {
-        let (made, missing) = ArrayValue::calculate(l, &[], &Settings::default())?;
-        items_missing.extend(missing);
+        let (made, notes) = ArrayValue::calculate(l, &[], &Settings::default())?;
+        items_missing.extend(notes.items_missing);
         let is_one = !made.is_array();
         Ok(is_one.then(|| constant_of_cell(made.cells(), 0)).flatten())
     })

@@ -54,6 +54,7 @@ mod map;
 #[cfg(test)]
 mod memory_tests;
 mod names;
+mod nan_results;
 mod page;
 #[cfg(test)]
 mod plot_tests;

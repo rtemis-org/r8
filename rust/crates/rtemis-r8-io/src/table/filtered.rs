@@ -342,17 +342,17 @@ impl<F: FileCells> Reads<'_, F> {
         let columns = self.columns_of(rule, settings)?;
         let groups = self.groups_of(rule, &columns, memory)?;
         let table = self.table(&columns, self.read(&columns, memory, groups.as_ref())?)?;
-        let of_file = |k| groups.as_ref().map_or(k, |read| read.row(k));
+        let at = |k| groups.as_ref().map_or(k, |read| read.row(k));
         let (rows, notes) = table
             .rows_where(rule, settings)
-            .map_err(|e| e.map_rows(of_file))?;
+            .map_err(|e| e.map_rows(at))?;
         let of_file = groups
             .as_ref()
             .map_or(table.rows() as u64, RowsKept::of_file);
         Ok(KeptRows {
             kept: RowsKept::at(groups.as_ref(), of_file, &rows),
             skipped: of_file - table.rows() as u64,
-            rows_missing: notes.rows_missing,
+            rows_missing: notes.rows_missing.map(|note| note.map_rows(at)),
         })
     }
 
@@ -390,6 +390,7 @@ impl<F: FileCells> Reads<'_, F> {
         let mut rows_missing: Option<RowsNote> = None;
         // The kinds of the columns over which the condition is known to read its row alone.
         let mut by_row: Vec<ColumnKind> = Vec::new();
+        let mut before = 0;
         let holds = |read: ColumnsRead| {
             let table = self.table(columns, read).ok()?;
             let kinds: Vec<_> = table.columns().iter().map(|c| c.kind()).collect();
@@ -399,7 +400,10 @@ impl<F: FileCells> Reads<'_, F> {
                 by_row = kinds;
             }
             let (rows, notes) = table.rows_where(rule, settings).ok()?;
+            let from = before;
+            before += table.rows() as u64;
             if let Some(more) = notes.rows_missing {
+                let more = more.map_rows(|k| from + k);
                 rows_missing = Some(match rows_missing.take() {
                     Some(before) => before.joined(more),
                     None => more,
