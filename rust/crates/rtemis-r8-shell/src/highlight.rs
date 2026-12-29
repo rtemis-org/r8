@@ -50,6 +50,37 @@ pub enum Highlight {
     Error,
 }
 
+/// `part -> colors`: the color of a part of r8's text on a light and on a dark page, for a host
+/// that has no theme of its own, such as the browser; `None` for a part in the color of text. The
+/// name of an argument has that of [`Highlight::SessionValue`].
+pub fn page_colors(part: Highlight) -> Option<[&'static str; 2]> {
+    Some(match part {
+        Highlight::Function => ["#345B82", "#79A2CE"],
+        Highlight::SessionValue | Highlight::Parameter => ["#955301", "#DB9557"],
+        Highlight::Type => ["#8F3799", "#E397EA"],
+        Highlight::Word => ["#5B58A5", "#A3A4F8"],
+        Highlight::Number | Highlight::Constant => ["#00757A", "#00BDC5"],
+        Highlight::String => ["#346B69", "#6CA3A0"],
+        _ => return None,
+    })
+}
+
+/// `part -> name`: the name of the color of a part of r8's text in an editor, `r8-function`, which
+/// a page of VS Code reads as `--vscode-r8-function`; `None` for a part in the color of text. The
+/// extension contributes each as a color, `r8.function`, whose default is the color of r8's prompt
+/// in the theme's terminal, and the browser's page states [`page_colors()`].
+pub fn theme_color(part: Highlight) -> Option<&'static str> {
+    Some(match part {
+        Highlight::Function => "r8-function",
+        Highlight::SessionValue | Highlight::Parameter => "r8-argument",
+        Highlight::Type => "r8-type",
+        Highlight::Word => "r8-keyword",
+        Highlight::Number | Highlight::Constant => "r8-number",
+        Highlight::String => "r8-string",
+        _ => return None,
+    })
+}
+
 impl Session {
     /// `text -> parts`: the parts of `text` in order, which together are the
     /// text, each with what it is.
@@ -111,7 +142,8 @@ pub fn highlight_tokens(text: &str) -> Vec<(Highlight, &str)> {
 }
 
 /// `text -> parts`: the parts of `text`, code in a help, as [`highlight_tokens()`] gives them,
-/// and where the whole of it is a type, `Array<string>`, its names as [`Highlight::Type`].
+/// and where the whole of it is a type, `Array<string>`, its names as [`Highlight::Type`]. A
+/// character that is no token of r8, such as `~` in a path, is [`Highlight::Plain`].
 pub fn highlight_code(text: &str) -> Vec<(Highlight, &str)> {
     let mut painted = Painted {
         bytes: vec![Highlight::Plain; text.len()],
@@ -122,7 +154,15 @@ pub fn highlight_code(text: &str) -> Vec<(Highlight, &str)> {
             paint_tokens(tokens, text, 0, &mut painted, Types::of_type());
             painted.parts(text)
         }
-        _ => highlight_tokens(text),
+        _ => {
+            let mut parts = highlight_tokens(text);
+            for (part, _) in &mut parts {
+                if *part == Highlight::Error {
+                    *part = Highlight::Plain;
+                }
+            }
+            parts
+        }
     }
 }
 
@@ -152,6 +192,9 @@ impl Types {
             self.brackets = begins.then_some(0);
             return false;
         };
+        // `min` in `integer(min = 1)` is the name of a limit, and `integer` in `n: integer = 5` is
+        // a type before a default.
+        let is_limit = next.is("=") && self.began < Some(*brackets);
         let is_any = |of: &[&str]| of.iter().any(|p| token.is(p));
         if self.began == Some(*brackets) && is_any(&[",", "=", ")", "{"]) {
             self.began = None;
@@ -165,9 +208,8 @@ impl Types {
         } else if token.is("{") && *brackets == 0 {
             self.brackets = None;
         }
-        // `min` in `integer(min = 1)` is the name of a limit.
         let is_constant = matches!(token, Token::Name(n) if n == "true" || n == "false");
-        self.began.is_some() && matches!(token, Token::Name(_)) && !is_constant && !next.is("=")
+        self.began.is_some() && matches!(token, Token::Name(_)) && !is_constant && !is_limit
     }
 }
 
@@ -491,6 +533,11 @@ mod tests {
                 "Word workflow; Function f; Type File; Type File; Function g",
             ),
             (
+                "workflow f(n: integer = 5, by: string = \"a\") -> File { g(n) }",
+                "Word workflow; Function f; Type integer; Number 5; Type string; String \"a\"; \
+                 Type File; Function g",
+            ),
+            (
                 "workflow f(n: integer(min = 1) = 5, a: Array<string> = [\"b\"], c: double) -> File {\n  \
                  x = g({n: n})\n}",
                 "Word workflow; Function f; Type integer; Number 1; Number 5; Type Array; \
@@ -535,6 +582,7 @@ mod tests {
             ),
             ("output_file()", "Function output_file"),
             ("crp > 10", "Number 10"),
+            ("~", ""),
         ] {
             let parts = highlight_code(text).into_iter();
             let parts = parts.filter(|(k, _)| *k != Highlight::Plain);

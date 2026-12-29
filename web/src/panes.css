@@ -81,6 +81,17 @@
 .r8-show * {
   color: inherit;
 }
+.r8-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.r8-name:hover {
+  text-decoration: underline;
+}
 .r8-values {
   font: var(--r8-font-size, 13px) / 1.6 var(--r8-font, ui-monospace, monospace);
   font-feature-settings: var(--r8-font-features, normal);
@@ -122,13 +133,14 @@
 .r8-values dd {
   margin: 0;
 }
-/* The language server writes the names of an editor's theme into the help. */
+/* The language server names each color of the help. The core holds their values. */
 .r8-help {
-  --vscode-terminal-ansiBlue: light-dark(#006bb9, #69aaea);
-  --vscode-terminal-ansiYellow: light-dark(#9c5400, #fdb808);
-  --vscode-terminal-ansiGreen: light-dark(#00784a, #45bf82);
-  --vscode-terminal-ansiCyan: light-dark(#00757a, #00bdc5);
-  --vscode-terminal-ansiBrightMagenta: light-dark(#ae379b, #da81c7);
+  --vscode-r8-function: light-dark(#345b82, #79a2ce);
+  --vscode-r8-argument: light-dark(#955301, #db9557);
+  --vscode-r8-string: light-dark(#346b69, #6ca3a0);
+  --vscode-r8-number: light-dark(#00757a, #00bdc5);
+  --vscode-r8-type: light-dark(#8f3799, #e397ea);
+  --vscode-r8-keyword: light-dark(#5b58a5, #a3a4f8);
   --vscode-descriptionForeground: var(--r8-muted);
 }
 .r8-help :is(header, footer) {
@@ -180,6 +192,10 @@
 .r8-help a {
   color: var(--r8-accent);
   text-decoration: none;
+}
+.r8-help a:hover,
+.r8-help a:hover span {
+  text-decoration: underline;
 }
 .r8-help pre {
   margin: 0.6rem 0;

@@ -18,13 +18,15 @@ pub(crate) struct Word {
     pub note: Option<&'static str>,
     /// What it does with a missing value, where that is not what its group does.
     missing: Option<&'static str>,
-    /// Each argument, for a word that takes more than one value: its name, what it takes as
-    /// [`ArgumentHelp::takes`] states it, empty where the meaning says it, and what it means.
+    /// Each argument: its name, what it takes as [`ArgumentHelp::takes`] states it, and what it
+    /// means.
     /// The arguments of `each` have names, and so has `group` of `extract_match()`; the others
     /// are given by position.
     pub arguments: &'static [Argument],
     /// The type of what it gives, as [`FunctionHelp::result`] states it.
-    result: Option<&'static str>,
+    result: &'static str,
+    /// What the name is beside a function, as [`FunctionHelp::more`] states it.
+    more: Option<(&'static str, &'static [&'static str])>,
 }
 
 /// The name of an argument, what it takes, and what it means.
@@ -38,7 +40,8 @@ const fn word(name: &'static str, gives: &'static str, example: &'static str) ->
         note: None,
         missing: None,
         arguments: &[],
-        result: None,
+        result: "",
+        more: None,
     }
 }
 
@@ -62,8 +65,12 @@ impl Word {
     }
 
     const fn result(self, result: &'static str) -> Word {
+        Word { result, ..self }
+    }
+
+    const fn more(self, does: &'static str, examples: &'static [&'static str]) -> Word {
         Word {
-            result: Some(result),
+            more: Some((does, examples)),
             ..self
         }
     }
@@ -86,15 +93,13 @@ impl Word {
             is_repeated: false,
         };
         let op = self.operator();
-        let most = op.and_then(operand_counts).map_or(0, |c| *c.end());
-        let mut out: Vec<_> = match self.arguments {
-            [] if most == 0 => Vec::new(),
-            [] => vec![help("x", "the values", "column or calculation")],
-            of => of
-                .iter()
-                .map(|(name, takes, means)| help(name, means, takes))
-                .collect(),
-        };
+        let of = self.arguments.iter();
+        let mut out: Vec<_> = of
+            .map(|(name, takes, means)| ArgumentHelp {
+                default: default_of(self.name, name),
+                ..help(name, means, takes)
+            })
+            .collect();
         if self.name == EACH.name {
             for (i, a) in out.iter_mut().enumerate() {
                 (a.is_required, a.is_by_name_alone) = (false, i > 0);
@@ -131,6 +136,51 @@ impl Word {
     }
 }
 
+/// The value that stands for the argument `name` of the word `word` where a call leaves it out;
+/// `None` for one that has none.
+fn default_of(word: &str, name: &str) -> Option<String> {
+    let default = match (word, name) {
+        ("cor", "coefficient") => "\"pearson\"",
+        ("round", "digits") => "0",
+        _ => return None,
+    };
+    Some(default.to_string())
+}
+
+/// The argument of most functions that read many numbers, and those of the functions that read
+/// one value of each row.
+const NUMBERS: [Argument; 1] = [("x", "`Array<double>`", "the numbers")];
+const NUMBER: [Argument; 1] = [("x", "`double`", "the numbers")];
+const STRING: [Argument; 1] = [("x", "`string`", "the strings")];
+const VALUES: [Argument; 1] = [("x", OF_ANY_TYPE, "the values")];
+const IN_ORDER: [Argument; 1] = [("x", OF_ANY_TYPE, "numbers, dates, or date-times")];
+
+/// What an argument takes that reads values of several types.
+const OF_ANY_TYPE: &str = "column or calculation";
+
+/// What an argument takes that is a day or an instant, whose clocks may have any time zone.
+const DATE_OR_TIME: &str = "`date` or date-time";
+
+/// What an argument takes that has a clock time, of a stated time zone or of none.
+const OF_A_CLOCK: &str = "date-time, or date and clock time";
+const CLOCKS: [Argument; 1] = [("x", OF_A_CLOCK, "the date-times")];
+
+/// What an argument takes that has a day.
+const OF_A_DAY: &str = "`date`, date-time, or date and clock time";
+const DAYS: [Argument; 1] = [("x", OF_A_DAY, "the dates or the date-times")];
+
+/// What an argument takes that reads one string as a list of one.
+const ONE_OR_MORE: &str = "`string` or `Array<string>`";
+
+/// What an argument takes that is a string to look for, one of several, or a column of them.
+const SOUGHT: &str = "column, `string`, or `Array<string>`";
+
+/// The type of the result of a function that computes integers from integers.
+const AS_ITS_NUMBERS: &str = "`integer` or `double`";
+
+/// The type of the result of a function that gives one of the values that it reads.
+const AS_X: &str = "type of `x`";
+
 /// The argument of a function of many rows that leaves out the missing values.
 const SKIP_MISSING: &str = "skip_missing";
 
@@ -141,12 +191,13 @@ pub(crate) fn help_of(name: &str) -> Option<FunctionHelp> {
     let returns: Vec<_> = returns.into_iter().flatten().collect();
     Some(FunctionHelp {
         function: word.name,
+        form: None,
         group: group.heading,
         about: format!("gives {}", word.gives),
         examples: std::slice::from_ref(&word.example),
-        more: None,
+        more: word.more,
         returns: returns.join(" "),
-        result: word.result,
+        result: Some(word.result),
         given: if word.name == EACH.name {
             "by position"
         } else {
@@ -238,42 +289,54 @@ const OF_MANY_ROWS: [Word; 17] = [
         "labs |> summarize({patients: n()}, by = site)",
     )
     .note("It takes no argument.")
-.missing("It counts the rows with missing values too."),
+.missing("It counts the rows with missing values too.")
+    .result("`integer`"),
     word(
         "count",
         "the number of rows where a condition is true",
         "labs |> summarize({high: count(crp > 10, skip_missing = true)})",
     )
-    .arguments(&[("x", "", "the condition, a calculation that is `true` or `false`")]),
+    .arguments(&[("x", "condition", "the condition, a calculation that is `true` or `false`")])
+    .result("`integer`"),
     word(
         "n_missing",
         "the number of missing values",
         "labs |> summarize({unknown: n_missing(crp)}, by = site)",
     )
-    .missing("It always gives a number, and takes no `skip_missing`."),
+    .missing("It always gives a number, and takes no `skip_missing`.")
+    .arguments(&VALUES)
+    .result("`integer`"),
     word(
         "n_distinct",
         "the number of different values",
         "labs |> summarize({sites: n_distinct(site)})",
     )
-    .missing("All missing values together count as one. `skip_missing = true` leaves them out."),
+    .missing("All missing values together count as one. `skip_missing = true` leaves them out.")
+    .arguments(&VALUES)
+    .result("`integer`"),
     word(
         "sum",
         "the sum of the numbers",
         "labs |> summarize({total: sum(crp, skip_missing = true)}, by = site)",
     )
-    .note("If `skip_missing = true` leaves no value, the sum is 0."),
+    .note("If `skip_missing = true` leaves no value, the sum is 0.")
+    .arguments(&NUMBERS)
+    .result(AS_ITS_NUMBERS),
     word(
         "mean",
         "the mean of the numbers",
         "labs |> summarize({mean_crp: mean(crp, skip_missing = true)}, by = site)",
-    ),
+    )
+    .arguments(&NUMBERS)
+    .result("`double`"),
     word(
         "median",
         "the number in the middle, when they are sorted",
         "labs |> summarize({middle: median(crp, skip_missing = true)}, by = site)",
     )
-    .note("Of an even count, it is the mean of the two in the middle."),
+    .note("Of an even count, it is the mean of the two in the middle.")
+    .arguments(&NUMBERS)
+    .result("`double`"),
     word(
         "quantile",
         "the number below which a given part of the numbers lies",
@@ -294,13 +357,17 @@ const OF_MANY_ROWS: [Word; 17] = [
         "the standard deviation of the numbers",
         "labs |> summarize({spread: sd(crp, skip_missing = true)}, by = site)",
     )
-    .note("It divides by the count minus 1, so one number alone gives `missing`."),
+    .note("It divides by the count minus 1, so one number alone gives `missing`.")
+    .arguments(&NUMBERS)
+    .result("`double`"),
     word(
         "variance",
         "the variance of the numbers",
         "labs |> summarize({spread: variance(crp, skip_missing = true)}, by = site)",
     )
-    .note("It divides by the count minus 1, so one number alone gives `missing`."),
+    .note("It divides by the count minus 1, so one number alone gives `missing`.")
+    .arguments(&NUMBERS)
+    .result("`double`"),
     word(
         "cor",
         "the correlation of two columns of numbers, one value from -1 to 1",
@@ -308,10 +375,11 @@ const OF_MANY_ROWS: [Word; 17] = [
     )
     .note("If all numbers of a column are equal, it is `missing`. For a table of all pairs, `pairwise_cor()`.")
     .arguments(&[
-        ("x", "", "the numbers of one column"),
-        ("y", "", "the numbers of the other"),
-        ("coefficient", "", "`\"pearson\"`, the default, or `\"spearman\"`, which correlates the ranks"),
-    ]),
+        ("x", "`Array<double>`", "the numbers of one column"),
+        ("y", "`Array<double>`", "the numbers of the other"),
+        ("coefficient", "`string(values = [\"pearson\", \"spearman\"])`", "`\"pearson\"` correlates the values, and `\"spearman\"` their ranks"),
+    ])
+    .result("`double`"),
     word(
         "rank",
         "the place of each value when they are sorted, from 1",
@@ -319,38 +387,50 @@ const OF_MANY_ROWS: [Word; 17] = [
     )
     .note("Equal values share the mean of their places. `rank(-x)` gives 1 to the largest number.")
     .missing("A missing value has no rank and is not counted. It takes no `skip_missing`.")
-    .arguments(&[("x", "", "numbers, dates, date-times, or an ordered factor")]),
+    .arguments(&[("x", OF_ANY_TYPE, "numbers, dates, date-times, or an ordered factor")])
+    .result("`double`"),
     word(
         "row_number",
         "the number of each row in the order of the table, from 1",
         "labs |> set({nth: row_number()}, by = site)",
     )
     .note("It takes no argument. `rank(crp)` numbers the rows by the values of `crp`.")
-    .missing("It numbers the rows with missing values too."),
+    .missing("It numbers the rows with missing values too.")
+    .result("`integer`"),
     word(
         "min",
         "the smallest number, or the earliest date",
         "labs |> summarize({first_visit: min(visit)}, by = site)",
     )
-    .note("Of several columns, it is the smallest of all their values. For each row, write `pmin()`."),
+    .note("Of several columns, it is the smallest of all their values. For each row, write `pmin()`.")
+    .arguments(&IN_ORDER)
+    .result(AS_X),
     word(
         "max",
         "the largest number, or the latest date",
         "labs |> summarize({last_visit: max(visit)}, by = site)",
     )
-    .note("Of several columns, it is the largest of all their values. For each row, write `pmax()`."),
+    .note("Of several columns, it is the largest of all their values. For each row, write `pmax()`.")
+    .arguments(&IN_ORDER)
+    .result(AS_X),
     word(
         "first",
         "the value in the first row",
         "labs |> sort(visit) |> summarize({crp: first(crp)}, by = site)",
     )
-    .missing("If that value is missing, so is the result. `skip_missing = true` takes the first one that is not."),
+    .missing("If that value is missing, so is the result. `skip_missing = true` takes the first one that is not.")
+    .note("A factor gives strings.")
+    .arguments(&VALUES)
+    .result(AS_X),
     word(
         "last",
         "the value in the last row",
         "labs |> sort(visit) |> summarize({crp: last(crp)}, by = site)",
     )
-    .missing("If that value is missing, so is the result. `skip_missing = true` takes the last one that is not."),
+    .missing("If that value is missing, so is the result. `skip_missing = true` takes the last one that is not.")
+    .note("A factor gives strings.")
+    .arguments(&VALUES)
+    .result(AS_X),
 ];
 
 const OF_EACH_ROW: [Word; 52] = [
@@ -360,26 +440,32 @@ const OF_EACH_ROW: [Word; 52] = [
         "labs |> filter(!is_missing(crp))",
     )
     .note("It is `true` for `NaN` too.")
-    .missing("It is always `true` or `false`."),
+    .missing("It is always `true` or `false`.")
+    .arguments(&VALUES)
+    .result("`logical`"),
     word(
         "coalesce",
         "the first value that is not missing",
         "labs |> set({filled: coalesce(crp, mean(crp, skip_missing = true))})",
     )
+    .note("A factor gives strings.")
     .missing("It gives `missing` only where all of them are missing.")
-    .arguments(&[("values", "", "two or more columns or values of one type, in the order to try")]),
+    .arguments(&[("values", "columns or calculations", "two or more columns or values of one type, in the order to try")])
+    .result("type of `values`"),
     word(
         "pmin",
         "the smallest of the numbers in the row",
         "labs |> set({at_most_20: pmin(crp, 20.0)})",
     )
-    .arguments(&[("values", "", "two or more columns or numbers")]),
+    .arguments(&[("values", "`double`", "two or more columns or numbers")])
+    .result(AS_ITS_NUMBERS),
     word(
         "pmax",
         "the largest of the numbers in the row",
         "labs |> set({at_least_5: pmax(crp, 5.0)})",
     )
-    .arguments(&[("values", "", "two or more columns or numbers")]),
+    .arguments(&[("values", "`double`", "two or more columns or numbers")])
+    .result(AS_ITS_NUMBERS),
     word(
         "round",
         "the number rounded to a whole one, or to `digits` decimal places",
@@ -389,25 +475,32 @@ const OF_EACH_ROW: [Word; 52] = [
         "A half goes to the even digit: 2.5 to 2. The double held decides: `round(2.675, 2)` is 2.67.",
     )
     .arguments(&[
-        ("x", "", "the numbers to round"),
-        ("digits", "", "a whole number, 0 where it is left out; -2 rounds to hundreds"),
-    ]),
+        ("x", "`double`", "the numbers to round"),
+        ("digits", "`integer`", "the number of decimal places; -2 rounds to hundreds"),
+    ])
+    .result("`double`"),
     word(
         "floor",
         "the number rounded down to a whole number",
         "labs |> set({decade: floor(age / 10) * 10})",
-    ),
+    )
+    .arguments(&NUMBER)
+    .result("`double`"),
     word(
         "ceiling",
         "the number rounded up to a whole number",
         "labs |> set({rounded_up: ceiling(crp)})",
-    ),
+    )
+    .arguments(&NUMBER)
+    .result("`double`"),
     word(
         "trunc",
         "the number without its decimal places",
         "labs |> set({whole: trunc(crp - 20)})",
     )
-    .note("It rounds toward 0: -1.7 gives -1, where `floor()` gives -2."),
+    .note("It rounds toward 0: -1.7 gives -1, where `floor()` gives -2.")
+    .arguments(&NUMBER)
+    .result("`double`"),
     word(
         "floor_div",
         "how many whole times the second number goes into the first",
@@ -415,54 +508,71 @@ const OF_EACH_ROW: [Word; 52] = [
     )
     .note("It rounds down, so -1 by 7 gives -1. Division by 0 is an error.")
     .arguments(&[
-        ("a", "", "the number to divide"),
-        ("b", "", "the number to divide by"),
-    ]),
+        ("a", "`double`", "the numbers to divide"),
+        ("b", "`double`", "the numbers to divide by"),
+    ])
+    .result(AS_ITS_NUMBERS),
     word(
         "abs",
         "the number without its sign",
         "labs |> set({from_10: abs(crp - 10)})",
-    ),
+    )
+    .arguments(&NUMBER)
+    .result(AS_ITS_NUMBERS),
     word(
         "sign",
         "1 for a number above 0, -1 for one below it, and 0 for 0",
         "labs |> set({side: sign(crp - 10)})",
-    ),
+    )
+    .arguments(&NUMBER)
+    .result("`double`"),
     word(
         "sqrt",
         "the square root of the number",
         "labs |> set({root: sqrt(crp)})",
     )
-    .note("A negative number is an error."),
+    .note("A negative number is an error.")
+    .arguments(&NUMBER)
+    .result("`double`"),
     word(
         "log",
         "the natural logarithm of the number",
         "labs |> set({log_crp: log(crp)})",
     )
-    .note("0 and a negative number are errors."),
+    .note("0 and a negative number are errors.")
+    .arguments(&NUMBER)
+    .result("`double`"),
     word(
         "log10",
         "the logarithm to base 10 of the number",
         "labs |> set({log_crp: log10(crp)})",
     )
-    .note("0 and a negative number are errors."),
+    .note("0 and a negative number are errors.")
+    .arguments(&NUMBER)
+    .result("`double`"),
     word(
         "log2",
         "the logarithm to base 2 of the number",
         "labs |> set({log_crp: log2(crp)})",
     )
-    .note("0 and a negative number are errors."),
+    .note("0 and a negative number are errors.")
+    .arguments(&NUMBER)
+    .result("`double`"),
     word(
         "log1p",
         "the natural logarithm of 1 plus the number",
         "labs |> set({log_crp: log1p(crp)})",
     )
-    .note("It takes 0, which `log()` does not."),
+    .note("It takes 0, which `log()` does not.")
+    .arguments(&NUMBER)
+    .result("`double`"),
     word(
         "exp",
         "e to the power of the number, the inverse of `log()`",
         "labs |> set({growth: exp(crp / 10)})",
-    ),
+    )
+    .arguments(&NUMBER)
+    .result("`double`"),
     word(
         "contains",
         "whether the string contains a given string",
@@ -470,9 +580,10 @@ const OF_EACH_ROW: [Word; 52] = [
     )
     .note("Upper and lower case differ. An empty cell of `part` is in every string.")
     .arguments(&[
-        ("x", "", "the strings to search"),
-        ("part", "", "a string, a list of which one is enough, or a column"),
-    ]),
+        ("x", "`string`", "the strings to search"),
+        ("part", SOUGHT, "what to look for; one of a list is enough"),
+    ])
+    .result("`logical`"),
     word(
         "starts_with",
         "whether the string begins with a given string",
@@ -480,9 +591,10 @@ const OF_EACH_ROW: [Word; 52] = [
     )
     .note("Upper and lower case differ. Every string begins with an empty cell of `prefix`.")
     .arguments(&[
-        ("x", "", "the strings to search"),
-        ("prefix", "", "a string, a list of which one is enough, or a column"),
-    ]),
+        ("x", "`string`", "the strings to search"),
+        ("prefix", SOUGHT, "the beginning to look for; one of a list is enough"),
+    ])
+    .result("`logical`"),
     word(
         "ends_with",
         "whether the string ends with a given string",
@@ -490,9 +602,10 @@ const OF_EACH_ROW: [Word; 52] = [
     )
     .note("Upper and lower case differ. Every string ends with an empty cell of `suffix`.")
     .arguments(&[
-        ("x", "", "the strings to search"),
-        ("suffix", "", "a string, a list of which one is enough, or a column"),
-    ]),
+        ("x", "`string`", "the strings to search"),
+        ("suffix", SOUGHT, "the end to look for; one of a list is enough"),
+    ])
+    .result("`logical`"),
     word(
         "matches",
         "whether a regular expression matches anywhere in the string",
@@ -500,33 +613,42 @@ const OF_EACH_ROW: [Word; 52] = [
     )
     .note("`^` stands for the beginning of the string and `$` for its end.")
     .arguments(&[
-        ("x", "", "the strings to search"),
-        ("pattern", "", "a string, or a list of which one is enough"),
-    ]),
+        ("x", "`string`", "the strings to search"),
+        ("pattern", ONE_OR_MORE, "the regular expression; one of a list is enough"),
+    ])
+    .result("`logical`"),
     word(
         "n_chars",
         "the number of characters of the string",
         "labs |> set({letters: n_chars(site)})",
     )
-    .note("It counts code points of Unicode, so an accent written apart counts too."),
+    .note("It counts code points of Unicode, so an accent written apart counts too.")
+    .arguments(&STRING)
+    .result("`integer`"),
     word(
         "trim",
         "the string without the white space at both ends",
         "labs |> set({site: trim(site)})",
     )
-    .note("White space inside the string stays. A factor gives strings."),
+    .note("White space inside the string stays. A factor gives strings.")
+    .arguments(&STRING)
+    .result("`string`"),
     word(
         "to_lowercase",
         "the string in lowercase",
         "labs |> filter(contains(to_lowercase(site), \"nor\"))",
     )
-    .note("The mapping is Unicode's, the same in every language. A factor gives strings."),
+    .note("The mapping is Unicode's, the same in every language. A factor gives strings.")
+    .arguments(&STRING)
+    .result("`string`"),
     word(
         "to_uppercase",
         "the string in uppercase",
         "labs |> set({code: to_uppercase(site)})",
     )
-    .note("The mapping is Unicode's: `ß` becomes `SS`. A factor gives strings."),
+    .note("The mapping is Unicode's: `ß` becomes `SS`. A factor gives strings.")
+    .arguments(&STRING)
+    .result("`string`"),
     word(
         "replace",
         "the string with every occurrence of a given string replaced",
@@ -534,10 +656,11 @@ const OF_EACH_ROW: [Word; 52] = [
     )
     .note("It reads `from` as it is written, and upper and lower case differ.")
     .arguments(&[
-        ("x", "", "the strings to change"),
-        ("from", "", "the string to replace"),
-        ("to", "", "what takes its place, a string or a column"),
-    ]),
+        ("x", "`string`", "the strings to change"),
+        ("from", "`string`", "the string to replace"),
+        ("to", "column or `string`", "what takes its place"),
+    ])
+    .result("`string`"),
     word(
         "replace_matches",
         "the string with every match of a pattern replaced",
@@ -545,10 +668,11 @@ const OF_EACH_ROW: [Word; 52] = [
     )
     .note("In `to`, `$1` is the first group of the match, `${name}` a named one, and `$$` a dollar sign.")
     .arguments(&[
-        ("x", "", "the strings to change"),
-        ("pattern", "", "a regular expression, a string"),
-        ("to", "", "what takes the place of a match, a string"),
-    ]),
+        ("x", "`string`", "the strings to change"),
+        ("pattern", "`string`", "a regular expression"),
+        ("to", "`string`", "what takes the place of a match"),
+    ])
+    .result("`string`"),
     word(
         "extract_match",
         "the first match of a regular expression in the string",
@@ -557,10 +681,11 @@ const OF_EACH_ROW: [Word; 52] = [
     .note("A pattern with parentheses needs `group`. The numbers it gives are strings.")
     .missing("A string without a match gives `missing`, and so does a missing one.")
     .arguments(&[
-        ("x", "", "the strings to search"),
-        ("pattern", "", "a regular expression, a string"),
-        ("group", "", "the group to take, by number or name; 0 is the whole match"),
-    ]),
+        ("x", "`string`", "the strings to search"),
+        ("pattern", "`string`", "a regular expression"),
+        ("group", "`integer` or `string`", "the group to take, by its number or its name; 0 is the whole match. Without it, the whole match, of a pattern without parentheses"),
+    ])
+    .result("`string`"),
     word(
         "extract_part",
         "the part of the string at a position, between separators",
@@ -569,16 +694,19 @@ const OF_EACH_ROW: [Word; 52] = [
     .note("It reads `separator` as it is written.")
     .missing("A string with fewer parts gives `missing`, and so does a missing one.")
     .arguments(&[
-        ("x", "", "the strings to divide"),
-        ("separator", "", "the string between two parts"),
-        ("position", "", "a whole number, 1 for the first part"),
-    ]),
+        ("x", "`string`", "the strings to divide"),
+        ("separator", "`string`", "the string between two parts"),
+        ("position", "`integer(min = 1)`", "the place of the part, 1 for the first"),
+    ])
+    .result("`string`"),
     word(
         "parse_double",
         "the number that the string writes, as a double",
         "labs |> set({number: parse_double(extract_match(id, \"[0-9]+\"))})",
     )
-    .note("A string that is not a number, such as `<0.3` or an empty one, is an error of its row."),
+    .note("A string that is not a number, such as `<0.3` or an empty one, is an error of its row.")
+    .arguments(&STRING)
+    .result("`double`"),
     word(
         "parse_date",
         "the date that the string writes",
@@ -586,9 +714,10 @@ const OF_EACH_ROW: [Word; 52] = [
     )
     .note("`\"%d/%m/%Y\"` reads 31/1/2026, and no format 2026-01-31. Another string is an error of its row.")
     .arguments(&[
-        ("x", "", "the strings to read"),
-        ("date_format", "", "the form of a date; `%b` is `Jan`, and `%B` is `January`"),
-    ]),
+        ("x", "`string`", "the strings to read"),
+        ("date_format", "`string`", "the form of a date; `%b` is `Jan`, and `%B` is `January`. Without it, the form is that of 2026-01-31"),
+    ])
+    .result("`date`"),
     word(
         "parse_instant",
         "the date-time that the string writes",
@@ -596,15 +725,18 @@ const OF_EACH_ROW: [Word; 52] = [
     )
     .note("It reads `2026-01-31 10:00Z` and `2026-01-31T10:00:00+02:00`. Another string is an error.")
     .arguments(&[
-        ("x", "", "the strings to read"),
-        ("time_zone", "", "the zone of the times without an offset, `\"Europe/Oslo\"`"),
-    ]),
+        ("x", "`string`", "the strings to read"),
+        ("time_zone", "`string`", "the zone of the times without an offset, `\"Europe/Oslo\"`. Without it, such a time is an error"),
+    ])
+    .result("date-time"),
     word(
         "parse_civil_datetime",
         "the date and clock time that the string writes",
         "labs |> set({seen: parse_civil_datetime(concat(visit, \" 08:30\"))})",
     )
-    .note("It reads `2026-01-31 10:00`, and seconds. Another string is an error, also with an offset."),
+    .note("It reads `2026-01-31 10:00`, and seconds. Another string is an error, also with an offset.")
+    .arguments(&STRING)
+    .result("date and clock time"),
     word(
         "with_time_zone",
         "the same instant, by the clocks of another time zone",
@@ -612,67 +744,90 @@ const OF_EACH_ROW: [Word; 52] = [
     )
     .note("`date()` and `hour()` of the result read those clocks.")
     .arguments(&[
-        ("x", "", "the date-times"),
-        ("time_zone", "", "the name of the zone, `\"Europe/Oslo\"`"),
-    ]),
+        ("x", "date-time", "the date-times"),
+        ("time_zone", "`string`", "the name of the zone, `\"Europe/Oslo\"`"),
+    ])
+    .result("date-time"),
     word(
         "date",
         "the date of a date-time, by the clocks of its time zone",
         "labs |> set({day: date(parse_civil_datetime(concat(visit, \" 08:30\")))})",
     )
-    .note("A column that states no time zone takes one: `date(with_time_zone(x, \"Europe/Oslo\"))`."),
+    .note("A column that states no time zone takes one: `date(with_time_zone(x, \"Europe/Oslo\"))`.")
+    .arguments(&CLOCKS)
+    .result("`date`")
+    .more(
+        "As a type, such as that of a parameter, `date` holds a day without a time, and it can state `allow_missing`, whether the day may be missing. A comparison takes a day as a string of the form year-month-day:",
+        &["labs |> filter(visit >= \"2026-01-15\")"],
+    ),
     word(
         "year",
         "the year of a date or of a date-time",
         "labs |> set({year: year(visit)})",
-    ),
+    )
+    .arguments(&DAYS)
+    .result("`integer`"),
     word(
         "month",
         "the month of a date or of a date-time, 1 to 12",
         "labs |> set({month: month(visit)})",
-    ),
+    )
+    .arguments(&DAYS)
+    .result("`integer`"),
     word(
         "day",
         "the day of the month of a date or of a date-time, 1 to 31",
         "labs |> set({day: day(visit)})",
-    ),
+    )
+    .arguments(&DAYS)
+    .result("`integer`"),
     word(
         "weekday",
         "the day of the week, from 1, Monday, to 7, Sunday",
         "labs |> set({weekday: weekday(visit)})",
-    ),
+    )
+    .arguments(&DAYS)
+    .result("`integer`"),
     word(
         "weekday_name",
         "the English name of the day of the week",
         "labs |> set({weekday: weekday_name(visit)})",
     )
-    .note("A column of them is an ordinal, so `weekday_name(x) < \"Saturday\"` reads its order."),
+    .note("A column of them is an ordinal, so `weekday_name(x) < \"Saturday\"` reads its order.")
+    .arguments(&DAYS)
+    .result("`ordinal`"),
     word(
         "month_name",
         "the English name of the month",
         "labs |> set({month: month_name(visit)})",
     )
-    .note("A column of them is an ordinal from January to December."),
+    .note("A column of them is an ordinal from January to December.")
+    .arguments(&DAYS)
+    .result("`ordinal`"),
     word(
         "hour",
         "the hour of a date-time, 0 to 23, by the clocks of its time zone",
         "labs |> set({hour: hour(parse_civil_datetime(concat(visit, \" 08:30\")))})",
     )
-    .note("A column that states no time zone takes one: `hour(with_time_zone(x, \"Europe/Oslo\"))`."),
+    .note("A column that states no time zone takes one: `hour(with_time_zone(x, \"Europe/Oslo\"))`.")
+    .arguments(&CLOCKS)
+    .result("`integer`"),
     word(
         "minutes_between",
         "the minutes from one date-time to another",
         "labs |> set({seen: parse_instant(concat(visit, \"T08:30Z\"))}) |> set({minutes: minutes_between(min(seen), seen)})",
     )
     .note("A result is negative where `end` is earlier than `start`.")
-    .arguments(&[("start", "", "the date-times to count from"), ("end", "", "the date-times to count to")]),
+    .arguments(&[("start", "date-time", "the date-times to count from"), ("end", "date-time", "the date-times to count to")])
+    .result("`double`"),
     word(
         "hours_between",
         "the hours from one date-time to another",
         "labs |> set({seen: parse_instant(concat(visit, \"T08:30Z\"))}) |> set({hours: hours_between(min(seen), seen)})",
     )
     .note("Seven and a half hours are 7.5. The result is negative where `end` is earlier than `start`.")
-    .arguments(&[("start", "", "the date-times to count from"), ("end", "", "the date-times to count to")]),
+    .arguments(&[("start", "date-time", "the date-times to count from"), ("end", "date-time", "the date-times to count to")])
+    .result("`double`"),
     word(
         "days_between",
         "the days from one date or date-time to another",
@@ -680,9 +835,10 @@ const OF_EACH_ROW: [Word; 52] = [
     )
     .note("A day between two date-times is 24 hours; `days_between(date(x), date(y))` counts calendar days.")
     .arguments(&[
-        ("start", "", "the dates or the date-times to count from"),
-        ("end", "", "the dates or the date-times to count to"),
-    ]),
+        ("start", DATE_OR_TIME, "the dates or the date-times to count from"),
+        ("end", DATE_OR_TIME, "the dates or the date-times to count to"),
+    ])
+    .result("`double`"),
     word(
         "years_between",
         "the years from one date to another, such as an age",
@@ -690,9 +846,10 @@ const OF_EACH_ROW: [Word; 52] = [
     )
     .note("It is 18 on the 18th birthday. A birthday on 29 February is 1 March in other years.")
     .arguments(&[
-        ("start", "", "the dates or the date-times to count from"),
-        ("end", "", "the dates or the date-times to count to"),
-    ]),
+        ("start", DATE_OR_TIME, "the dates or the date-times to count from"),
+        ("end", DATE_OR_TIME, "the dates or the date-times to count to"),
+    ])
+    .result("`double`"),
     word(
         "parse_logical",
         "true or false, as the string writes it",
@@ -700,41 +857,51 @@ const OF_EACH_ROW: [Word; 52] = [
     )
     .note("It reads `true` and `false`, also as `TRUE`. Another string is an error of its row.")
     .arguments(&[
-        ("x", "", "the strings to read"),
-        ("true_strings", "", "the strings that mean true, such as `\"yes\"`"),
-        ("false_strings", "", "the strings that mean false; a call gives both of these or none"),
-    ]),
+        ("x", "`string`", "the strings to read"),
+        ("true_strings", ONE_OR_MORE, "the strings that mean true, such as `\"yes\"`. Without it, `true` in any case"),
+        ("false_strings", ONE_OR_MORE, "the strings that mean false; a call gives both of these or none. Without it, `false` in any case"),
+    ])
+    .result("`logical`"),
     word(
         "concat",
         "one string, made of strings, numbers, and dates",
         "labs |> set({key: concat(site, \"-\", id)})",
     )
     .note("It puts nothing between the parts. A date reads as 2026-01-15.")
-    .arguments(&[("parts", "", "columns, strings, numbers, or dates, in order")]),
+    .arguments(&[("parts", "columns or calculations", "columns, strings, numbers, or dates, in order")])
+    .result("`string`"),
     word(
         "as_integer",
         "the whole number as an integer",
         "labs |> set({rounded: as_integer(round(crp))})",
     )
-    .note("A number with decimal places is an error, so round it first."),
+    .note("A number with decimal places is an error, so round it first.")
+    .arguments(&NUMBER)
+    .result("`integer`"),
     word(
         "as_double",
         "the number as a double",
         "labs |> set({age_double: as_double(age)})",
     )
-    .note("Convert before you multiply: two integers whose product is above 2,147,483,647 give an error."),
+    .note("Convert before you multiply: two integers whose product is above 2,147,483,647 give an error.")
+    .arguments(&NUMBER)
+    .result("`double`"),
     word(
         "is_finite",
         "whether the number is not infinite, `NaN`, or missing",
         "labs |> filter(is_finite(crp))",
     )
-    .missing("It is always `true` or `false`."),
+    .missing("It is always `true` or `false`.")
+    .arguments(&NUMBER)
+    .result("`logical`"),
     word(
         "is_nan",
         "whether the number is `NaN`, such as infinity minus infinity",
         "labs |> filter(!is_nan(crp))",
     )
-    .missing("For a missing value it is `false`."),
+    .missing("For a missing value it is `false`.")
+    .arguments(&NUMBER)
+    .result("`logical`"),
 ];
 
 const EACH: Word = word(
@@ -748,19 +915,20 @@ const EACH: Word = word(
 .arguments(&[
     (
         "names",
-        "",
-        "the names of columns, one after another, without `names =`",
+        "one or more names",
+        "the columns, one after another, without `names =`. Without it, every column that the other arguments admit",
     ),
     (
         "base_type",
-        "",
-        "the types of the columns, such as `\"double\"`",
+        ONE_OR_MORE,
+        "the types of the columns, such as `\"double\"`. Without it, the columns of every type",
     ),
-    ("starts_with", "", "how their names begin"),
-    ("ends_with", "", "how their names end"),
-    ("matches", "", "regular expressions that their names match"),
-    ("exclude", "", "the names of columns to leave out"),
-]);
+    ("starts_with", ONE_OR_MORE, "how their names begin. Without it, they begin with anything"),
+    ("ends_with", ONE_OR_MORE, "how their names end. Without it, they end with anything"),
+    ("matches", ONE_OR_MORE, "regular expressions, one of which their names match. Without it, their names match anything"),
+    ("exclude", "column or list of columns", "the columns to leave out. Without it, none is"),
+])
+.result("columns");
 
 #[cfg(test)]
 mod tests {
@@ -849,12 +1017,9 @@ mod tests {
                 continue;
             };
             let counts = operand_counts(*op).expect("the count of its operands");
-            // `min()` and `max()` read one column, as a rule, and `pmin()` and `pmax()` several.
-            let is_of_one = *counts.end() <= 1 || matches!(word.name, "min" | "max");
-            let is_told_apart = matches!(word.name, "count" | "rank");
             assert_eq!(
                 word.arguments.is_empty(),
-                is_of_one && !is_told_apart,
+                *counts.end() == 0,
                 "{}",
                 word.name
             );
@@ -899,15 +1064,15 @@ mod tests {
             parts.map(|(_, text)| text).collect()
         };
         for (name, expected) in [
-            ("n", "n()"),
-            ("mean", "mean(x, skip_missing = false)"),
+            ("n", "n() -> integer"),
+            ("mean", "mean(x, skip_missing = false) -> double"),
             ("quantile", "quantile(x, p, skip_missing = false) -> double"),
-            ("round", "round(x, digits = optional)"),
+            ("round", "round(x, digits = 0) -> double"),
             (
                 "extract_match",
-                "extract_match(x, pattern, group = optional)",
+                "extract_match(x, pattern, group = optional) -> string",
             ),
-            ("coalesce", "coalesce(values, ...)"),
+            ("coalesce", "coalesce(values, ...) -> type of values"),
         ] {
             assert_eq!(usage(name), expected);
         }
@@ -1003,6 +1168,131 @@ each 1 age_mean double 55
         assert_eq!(given, RESULTS);
     }
 
+    /// The type of the first argument of each word is that of the columns that the word reads, and
+    /// the type after `->` that of the column that it gives.
+    #[test]
+    fn the_types_of_each_word_are_those_that_it_reads_and_gives() {
+        // Each column, with its type as `inspect()` prints it. An integer stands for a double.
+        const COLUMNS: [(&str, &str); 7] = [
+            ("flag", "logical"),
+            ("age", "integer"),
+            ("whole", "double"),
+            ("site", "character"),
+            ("visit", "date"),
+            ("seen", "POSIXct"),
+            ("clock", "civil_datetime"),
+        ];
+        for word in words().filter(|w| **w != EACH) {
+            let text = match word.name {
+                "parse_double" => "1.5",
+                "parse_date" => "2026-01-31",
+                "parse_instant" => "2026-01-31 10:00Z",
+                "parse_civil_datetime" => "2026-01-31 10:00",
+                "parse_logical" => "true",
+                _ => "o",
+            };
+            let calls: Vec<_> = COLUMNS
+                .iter()
+                .map(|(column, of)| {
+                    let others =
+                        match word.name {
+                            "quantile" => ", 0.5",
+                            "cor" => ", age",
+                            "floor_div" => ", 2",
+                            "coalesce" | "pmin" | "pmax" => &format!(", {column}"),
+                            "contains" | "starts_with" | "ends_with" | "matches"
+                            | "extract_match" => ", \"o\"",
+                            "replace" | "replace_matches" => ", \"o\", \"a\"",
+                            "extract_part" => ", \"-\", 1",
+                            "with_time_zone" => ", \"Asia/Tokyo\"",
+                            "minutes_between" | "hours_between" | "days_between"
+                            | "years_between" => &format!(", {column}"),
+                            _ => "",
+                        };
+                    let argument = if word.arguments.is_empty() {
+                        ""
+                    } else {
+                        column
+                    };
+                    let given = printed(&format!(
+                        "labs |> set({{flag: crp > 10, whole: trunc(crp), site: {text:?}, \
+                         seen: with_time_zone(parse_instant(\"2026-01-31 10:00Z\"), \"Europe/Oslo\"), \
+                         clock: parse_civil_datetime(\"2026-01-31 10:00\")}}) |> \
+                         set({{v: {}({argument}{others})}}) |> select(v) |> inspect(head = 1)",
+                        word.name
+                    ));
+                    let given = given.ok().map(|text| {
+                        let line = text.lines().last().unwrap_or_default();
+                        line.split_whitespace()
+                            .nth(1)
+                            .unwrap_or_default()
+                            .to_string()
+                    });
+                    (*of, given)
+                })
+                .collect();
+            let read: Vec<_> = calls
+                .iter()
+                .filter(|(_, g)| g.is_some())
+                .map(|(of, _)| *of)
+                .collect();
+            let expected: &[&str] = match word.arguments.first().map(|a| (a.1, a.2)) {
+                Some(("date-time", _)) => &["POSIXct"],
+                Some((OF_A_CLOCK, _)) => &["POSIXct", "civil_datetime"],
+                Some((OF_A_DAY, _)) => &["date", "POSIXct", "civil_datetime"],
+                Some((DATE_OR_TIME, _)) => &["date", "POSIXct"],
+                None => &COLUMNS.map(|(_, of)| of),
+                Some(("condition", _)) => &["logical"],
+                Some(("`Array<double>`" | "`double`", _)) => &["integer", "double"],
+                Some(("`string`", _)) => &["character"],
+                Some((OF_ANY_TYPE, means)) if means.starts_with("numbers, dates") => {
+                    &["integer", "double", "date", "POSIXct", "civil_datetime"]
+                }
+                Some(("columns or calculations", _)) if word.name == "concat" => &[
+                    "integer",
+                    "double",
+                    "character",
+                    "date",
+                    "POSIXct",
+                    "civil_datetime",
+                ],
+                Some(_) => &COLUMNS.map(|(_, of)| of),
+            };
+            assert_eq!(read, expected, "{}", word.name);
+            for (of, given) in calls {
+                let Some(given) = given else { continue };
+                let expected = match word.result {
+                    "type of `x`" | "type of `values`" | AS_ITS_NUMBERS => of,
+                    "`string`" => "character",
+                    "`ordinal`" => "factor",
+                    "date-time" => "POSIXct",
+                    "date and clock time" => "civil_datetime",
+                    result => result.trim_matches('`'),
+                };
+                assert_eq!(given, expected, "{}, {of}", word.name);
+            }
+        }
+    }
+
+    /// The default that the help states gives what a call without the argument gives.
+    #[test]
+    fn each_default_is_what_a_call_without_it_takes() {
+        for (without, with) in [
+            ("round(crp)", "round(crp, 0)"),
+            (
+                "cor(age, crp, skip_missing = true)",
+                "cor(age, crp, coefficient = \"pearson\", skip_missing = true)",
+            ),
+        ] {
+            let of = |c: &str| printed(&format!("labs |> set({{v: {c}}}) |> inspect(head = 8)"));
+            let value = of(without).expect(without);
+            assert_eq!(of(with), Ok(value), "{with}");
+        }
+        let stated = words().flat_map(|w| w.argument_helps());
+        let stated = stated.filter(|a| a.default.is_some() && a.name != SKIP_MISSING);
+        assert_eq!(stated.count(), 2);
+    }
+
     /// What the notes state of a value, and the calculations that they call an error.
     #[test]
     fn each_note_holds() {
@@ -1090,6 +1380,7 @@ each 1 age_mean double 55
                 "false",
             ),
             ("n_distinct(crp, skip_missing = true)", "7"),
+            ("round(1234.5, -2)", "1200"),
         ] {
             let text = printed(&format!(
                 "labs |> set({{v: {calculation}}}) |> inspect(head = 1)"
@@ -1173,8 +1464,10 @@ each 1 age_mean double 55
         for w in words() {
             let texts = w.arguments.iter().map(|a| a.2).chain([w.gives]);
             for text in texts.clone() {
+                // The sentence on a call without the argument follows.
+                let first = text.split(". Without it, ").next().unwrap_or(text);
                 assert!(
-                    text.len() <= 72 && !text.ends_with('.'),
+                    first.len() <= 72 && !text.ends_with('.'),
                     "{}: {text}",
                     w.name
                 );

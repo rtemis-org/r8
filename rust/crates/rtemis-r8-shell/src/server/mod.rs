@@ -427,14 +427,19 @@ impl Server {
                 let of = |name| r.params.get(name);
                 let help = match (of("function"), of("position")) {
                     (None, None) => {
-                        let functions = self.session.function_helps();
+                        let session = &self.session;
+                        let functions = session.function_helps().chain(session.topic_helps());
                         let functions =
                             functions.map(|h| json!({"name": h.function, "about": h.about}));
                         let functions: Vec<_> = functions.collect();
                         return Response::new_ok(id, json!({"functions": functions}));
                     }
                     (Some(name), _) if name == "" => {
-                        let html = help::list(self.session.function_helps());
+                        let html = help::list(
+                            self.session
+                                .function_helps()
+                                .chain(self.session.topic_helps()),
+                        );
                         return Response::new_ok(id, json!({"html": html}));
                     }
                     (Some(name), _) => {

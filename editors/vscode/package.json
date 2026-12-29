@@ -450,6 +450,36 @@
         "id": "r8.typeForeground",
         "description": "The type of what a statement gives, beside it before it runs, drawn in the font's lightest weight.",
         "defaults": { "dark": "#a0a0a0", "light": "#5c5c5c", "highContrast": "#c5c5c5", "highContrastLight": "#515151" }
+      },
+      {
+        "id": "r8.function",
+        "description": "The name of a function in the help.",
+        "defaults": { "dark": "terminal.ansiBlue", "light": "terminal.ansiBlue", "highContrast": "terminal.ansiBlue", "highContrastLight": "terminal.ansiBlue" }
+      },
+      {
+        "id": "r8.argument",
+        "description": "The name of an argument in the help.",
+        "defaults": { "dark": "terminal.ansiYellow", "light": "terminal.ansiYellow", "highContrast": "terminal.ansiYellow", "highContrastLight": "terminal.ansiYellow" }
+      },
+      {
+        "id": "r8.type",
+        "description": "The type of an argument or a result in the help.",
+        "defaults": { "dark": "terminal.ansiMagenta", "light": "terminal.ansiMagenta", "highContrast": "terminal.ansiMagenta", "highContrastLight": "terminal.ansiMagenta" }
+      },
+      {
+        "id": "r8.keyword",
+        "description": "A word of the grammar, such as if or workflow, in the help. The word is bold.",
+        "defaults": { "dark": "terminal.ansiMagenta", "light": "terminal.ansiMagenta", "highContrast": "terminal.ansiMagenta", "highContrastLight": "terminal.ansiMagenta" }
+      },
+      {
+        "id": "r8.string",
+        "description": "A string in the help.",
+        "defaults": { "dark": "terminal.ansiGreen", "light": "terminal.ansiGreen", "highContrast": "terminal.ansiGreen", "highContrastLight": "terminal.ansiGreen" }
+      },
+      {
+        "id": "r8.number",
+        "description": "A number, true, false, or missing in the help.",
+        "defaults": { "dark": "terminal.ansiCyan", "light": "terminal.ansiCyan", "highContrast": "terminal.ansiCyan", "highContrastLight": "terminal.ansiCyan" }
       }
     ],
     "configurationDefaults": {

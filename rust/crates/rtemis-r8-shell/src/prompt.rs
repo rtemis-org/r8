@@ -369,16 +369,15 @@ pub fn enter(
 }
 
 /// The color of a part of r8's text, one of the terminal's own sixteen, which its theme
-/// makes legible.
+/// makes legible. A type has the color of a word of the grammar, which is bold.
 fn color_of(part: Highlight) -> Color {
     match part {
         Highlight::String => Color::Green,
         Highlight::Number | Highlight::Constant => Color::Cyan,
-        Highlight::Word => Color::Purple,
+        Highlight::Word | Highlight::Type => Color::Purple,
         Highlight::Function => Color::Blue,
         // A parameter is a name that holds a value too.
         Highlight::SessionValue | Highlight::Parameter => Color::Yellow,
-        Highlight::Type => Color::LightPurple,
         Highlight::Unknown | Highlight::Error => Color::Red,
         _ => Color::Default,
     }
@@ -404,6 +403,7 @@ fn painted(help: &HelpText) -> String {
             // A terminal can draw a bold blue as its bright blue, a gray in some themes.
             HelpPart::Function if !has_colors => color.bold(),
             HelpPart::Muted => color.dimmed(),
+            HelpPart::Code(Highlight::Word) => color.bold(),
             _ => color.normal(),
         };
         style.foreground = Some(color).filter(|c| has_colors && *c != Color::Default);
@@ -940,6 +940,7 @@ impl Highlighter for Colors {
             let style = match part {
                 Highlight::Comment => Color::Default.dimmed(),
                 Highlight::Error => color_of(part).underline(),
+                Highlight::Word => color_of(part).bold(),
                 _ => color_of(part).normal(),
             };
             // The bracket at the cursor and its other half, in the terminal's own color.

@@ -84,7 +84,7 @@ export const look = EditorView.theme({
     ...color("muted", "#8a8a8a", "#7a7a7a"),
   },
   ".r8-prompt": { minWidth: "3ch", textAlign: "right" },
-  ".r8-help-mark": color("name", "#9C5400", "#FDB808"),
+  ".r8-help-mark": color("name", "#955301", "#DB9557"),
   ".cm-activeLine": { background: "color-mix(in srgb, currentColor 4%, transparent)" },
   ".cm-panels": {
     background: "var(--r8-background, Canvas)",
@@ -122,10 +122,12 @@ export const look = EditorView.theme({
   },
   // Darker than in the script, for a tip on gray: 4.5 to 1 on #b7b7b7.
   ".r8-tip": {
-    "--r8-function": "light-dark(#004A80, #69AAEA)",
+    "--r8-function": "light-dark(#2A4A69, #79A2CE)",
+    "--r8-name": "light-dark(#6B3C01, #DB9557)",
+    "--r8-type": "light-dark(#702B77, #E397EA)",
     "--r8-number": "light-dark(#004F53, #00BDC5)",
-    "--r8-string": "light-dark(#00502F, #45BF82)",
-    "--r8-keyword": "light-dark(#4B2E94, #A696EB)",
+    "--r8-string": "light-dark(#264E4D, #6CA3A0)",
+    "--r8-keyword": "light-dark(#43417A, #A3A4F8)",
   },
   ".r8-tip pre, .r8-tip code": {
     font: "1em / 1.5 var(--r8-font, ui-monospace, Menlo, Consolas, monospace)",
@@ -141,7 +143,7 @@ export const look = EditorView.theme({
     font: "inherit",
     cursor: "pointer",
     textDecoration: "underline",
-    ...color("function", "#006BB9", "#69AAEA"),
+    ...color("function", "#345B82", "#79A2CE"),
   },
   ".cm-tooltip.cm-tooltip-autocomplete > ul": {
     fontFamily: "var(--r8-font, ui-monospace, Menlo, Consolas, monospace)",
@@ -180,11 +182,11 @@ export const look = EditorView.theme({
   ".r8-code-comment": color("muted", "#767676", "#8f8f8f"),
   // The gray of a comment has a contrast below 4.5 to 1 with the selection.
   ".r8-code-comment::selection": { color: "light-dark(#000, #FFF)" },
-  ".r8-code-function": color("function", "#006BB9", "#69AAEA"),
-  ".r8-code-keyword": color("keyword", "#7550D1", "#A696EB"),
+  ".r8-code-function": color("function", "#345B82", "#79A2CE"),
+  ".r8-code-keyword": color("keyword", "#5B58A5", "#A3A4F8"),
   ".r8-code-number": color("number", "#00757A", "#00BDC5"),
-  ".r8-code-string": color("string", "#00784A", "#45BF82"),
-  ".r8-code-name": color("name", "#9C5400", "#FDB808"),
-  ".r8-code-parameter": color("name", "#9C5400", "#FDB808"),
-  ".r8-code-type": color("type", "#AE379B", "#DA81C7"),
+  ".r8-code-string": color("string", "#346B69", "#6CA3A0"),
+  ".r8-code-name": color("name", "#955301", "#DB9557"),
+  ".r8-code-parameter": color("name", "#955301", "#DB9557"),
+  ".r8-code-type": color("type", "#8F3799", "#E397EA"),
 });

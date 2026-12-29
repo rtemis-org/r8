@@ -16,6 +16,7 @@ use crate::highlight::{Highlight, highlight_code, highlight_tokens};
 use crate::remove::REMOVE;
 use crate::session::{SYNTAX, Session};
 use crate::syntax;
+use crate::topics;
 use crate::words;
 use crate::workflow::{
     FORMAT_SHELL, OUTPUT_DIRECTORY, OUTPUT_FILE, WORKFLOW, default_text, is_of_program,
@@ -135,12 +136,20 @@ const HELP: [About; 33] = [
             "File(\"genome.fa\", secondary_files = \".fai\")",
         ],
         "A file, with its name, its size, and the SHA-256 of its contents, which are read whole. Two files of equal contents are equal, whatever their names.",
+    )
+    .more(
+        "As a type, such as that of a parameter, it can state `format`, the ending of the file's name, and `secondary_files`, those that must stand beside it:",
+        &["workflow start(genome: File(secondary_files = \".fai\")) -> File {\n  program(\"head\", [genome], stdout = output_file(\"start.fa\"))\n}"],
     ),
     about(
         DIRECTORY,
         "gives a directory as a value, known by the contents of its files",
         ["Directory(\"runs\")", "Directory(\"runs/s1\")"],
         "A directory, with the path, the size, and the SHA-256 of the contents of each file in it, at any depth. Files that the operating system adds, such as `.DS_Store`, are left out, with a message.",
+    )
+    .more(
+        "As a type, such as that of a parameter, it can state `must_contain`, the paths that the directory holds:",
+        &["workflow listed(run: Directory(must_contain = \"counts.csv\")) -> File {\n  program(\"ls\", [run], stdout = output_file(\"listed.txt\"))\n}"],
     ),
     about(
         "filter",
@@ -207,7 +216,7 @@ const HELP: [About; 33] = [
             "set_levels(labs, site, [\"south\", \"north\", \"east\"])",
             "labs |> set_levels(site, [\"south\", \"north\", \"east\"])",
         ],
-        "A table whose column is categorical, with exactly these levels. Each cell keeps its text. A level that a cell holds must be in the list, and one that no cell holds is removed, with a message.",
+        "A table whose column is categorical, with exactly these levels. Each cell keeps its text. The list must have the text of every cell. A level that the column had before and that is not in the list is removed, with a message.",
     ),
     about(
         "rename_levels",
@@ -519,7 +528,7 @@ fn step_arguments(function: &str) -> Vec<ArgumentHelp> {
             ),
             given(
                 "secondary_files",
-                "the files that the program writes beside it, each by its ending, such as `\".bai\"`",
+                "the files that the program writes beside it, each by its ending, such as `\".bai\"`. Without it, none belongs to the file",
                 STRINGS,
             ),
         ],
@@ -531,7 +540,7 @@ fn step_arguments(function: &str) -> Vec<ArgumentHelp> {
             ),
             given(
                 "must_contain",
-                "the paths in the directory that the program must have written",
+                "the paths in the directory that the program must have written. Without it, the directory alone must be there",
                 STRINGS,
             ),
         ],
@@ -548,12 +557,12 @@ fn step_arguments(function: &str) -> Vec<ArgumentHelp> {
             ),
             given(
                 "result",
-                "what the program writes itself, under the name that `args` gives it. Several stand in braces, each with a name: `{bam: output_file(\"a.bam\")}`",
+                "what the program writes itself, under the name that `args` gives it. Several stand in braces, each with a name: `{bam: output_file(\"a.bam\")}`. Without it, `stdout` names the file",
                 "`output_file()` or `output_directory()`",
             ),
             given(
                 "stdout",
-                "the file in which r8 keeps what the program prints",
+                "the file in which r8 keeps what the program prints. Without it, `result` names what the program writes",
                 "`output_file()`",
             ),
             given(
@@ -563,12 +572,12 @@ fn step_arguments(function: &str) -> Vec<ArgumentHelp> {
             ),
             given(
                 "env",
-                "the environment variables to set for the program: `{OMP_NUM_THREADS: 4}`. A run saves each value, so a name whose last word is `TOKEN`, `SECRET`, `PASSWORD`, or `API_KEY`, and the value of a sensitive field, are refused",
+                "the environment variables to set for the program: `{OMP_NUM_THREADS: 4}`. A run saves each value, so a name whose last word is `TOKEN`, `SECRET`, `PASSWORD`, or `API_KEY`, and the value of a sensitive field, are refused. Without it, none is set",
                 "string or number for each name",
             ),
             given(
                 "pass_env",
-                "the variables of your own environment that the program gets, such as `HF_TOKEN`; a run saves their names alone",
+                "the variables of your own environment that the program gets, such as `HF_TOKEN`; a run saves their names alone. Without it, the program gets the usual ones alone, such as `PATH`, `HOME`, and that of your language",
                 STRINGS,
             ),
         ],
@@ -698,6 +707,20 @@ const SEE_ALSO: &[(&str, &str)] = &[
     ("parse_double", "as_double"),
     ("as_integer", "as_double"),
     ("is_finite", "is_nan"),
+    ("integer", "double"),
+    ("categorical", "ordinal"),
+    ("categorical", "set_levels"),
+    ("BTreeMap", "IndexMap"),
+    ("optional", "missing"),
+    ("missing", "is_missing"),
+    ("missing", "coalesce"),
+    ("/", "floor_div"),
+    ("/", "%"),
+    ("%", "floor_div"),
+    ("==", "!="),
+    ("==", "in"),
+    ("&&", "||"),
+    ("!", "!="),
 ];
 
 /// The functions that [`SEE_ALSO`] pairs with `function`, each with what it does.
@@ -709,7 +732,9 @@ fn see_also(function: &str) -> Vec<(&'static str, String)> {
     };
     let about = |name| match about_of(name) {
         Some(about) => Some((name, about.does.to_string())),
-        None => words::help_of(name).map(|h| (name, h.about)),
+        None => words::help_of(name)
+            .or_else(|| topics::help_of(name))
+            .map(|h| (name, h.about)),
     };
     SEE_ALSO
         .iter()
@@ -755,6 +780,7 @@ impl Session {
                     (FUNCTIONS.into_iter())
                         .chain(steps.clone())
                         .chain(words::words().map(|w| w.name))
+                        .chain(topics::names())
                 };
                 nearest(topic, all()).map_or_else(|| sharing_word(topic, FUNCTIONS), |f| vec![f])
             }
@@ -771,11 +797,13 @@ impl Session {
     }
 
     /// `typed -> topics`: the functions with a help that `typed` completes to, `syntax`, and
-    /// `differences`, each with what it does. Those of a calculation, which are many, wait for
-    /// the first letter.
+    /// `differences`, each with what it does. The functions of a calculation, the types, and the
+    /// operators, which are many, wait for the first letter.
     pub fn help_topics(&self, typed: &str) -> Vec<(&'static str, String)> {
         let words = words::words().filter(|_| !typed.is_empty());
         let words = words.map(|w| (w.name, w.gives.replace('`', "")));
+        let others = topics::helps().filter(|_| !typed.is_empty());
+        let words = words.chain(others.map(|h| (h.function, h.about.replace('`', ""))));
         let steps = STEP_HELP.iter().map(|a| a.name);
         let topics = (FUNCTIONS.into_iter().chain(steps)).map(|f| (f, purpose(f).to_string()));
         let forms = [
@@ -849,17 +877,23 @@ impl Session {
         names.filter_map(|name| self.function_help(name))
     }
 
+    /// The help of each type, operator, and word that is no function.
+    pub fn topic_helps(&self) -> impl Iterator<Item = FunctionHelp> {
+        topics::helps().filter_map(|h| self.function_help(h.function))
+    }
+
     /// `function -> help`: what a function of the shell or of a calculation does and gives,
-    /// its examples, and its arguments, for a program that lays them out; `None` for a name
-    /// of neither.
+    /// its examples, and its arguments, for a program that lays them out, and the same of a type,
+    /// an operator, or a word, such as `double`, `%`, or `if`; `None` for another name.
     pub fn function_help(&self, function: &str) -> Option<FunctionHelp> {
         let Some(about) = about_of(function) else {
-            let help = words::help_of(function)?;
-            let see_also = see_also(function);
+            let help = words::help_of(function).or_else(|| topics::help_of(function))?;
+            let see_also = see_also(help.function);
             return Some(FunctionHelp { see_also, ..help });
         };
         let of = |group, arguments| FunctionHelp {
             function: about.name,
+            form: None,
             group,
             about: about.does.into(),
             examples: &about.examples,
@@ -894,6 +928,9 @@ impl Session {
 pub struct FunctionHelp {
     /// The name of the function.
     pub function: &'static str,
+    /// How a type, an operator, or a word is written, `x > y`; `None` for a function, whose call
+    /// its name begins.
+    pub form: Option<&'static str>,
     /// The functions that it is listed with: "Functions of many rows".
     pub group: &'static str,
     /// What the function does, after its name: "keeps the rows where a condition is
@@ -925,8 +962,8 @@ const BY_POSITION_OR_NAME: &str = "by position or by name";
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ArgumentBlock<'a> {
-    /// "Required arguments", "Optional arguments", or "Keyword arguments". The first two take a
-    /// position, and the last are given by name alone.
+    /// "Required arguments", "Optional arguments", or "Keyword arguments", of which the first two
+    /// take a position, and the last are given by name alone; or "Limits", those of a type.
     pub heading: &'static str,
     /// How a call gives them, after the heading and a colon; empty where the heading says it.
     pub given: &'static str,
@@ -952,9 +989,7 @@ fn blocks_of<'a>(arguments: &'a [ArgumentHelp], given: &'static str) -> Vec<Argu
         arguments: arguments.iter().filter(|a| is_of(a)).collect(),
     };
     let blocks = [
-        block("Required arguments", given, |a| {
-            !a.is_by_name_alone && a.is_required
-        }),
+        block("Required arguments", given, ArgumentHelp::is_under_required),
         block("Optional arguments", given, |a| {
             !a.is_by_name_alone && !a.is_required
         }),
@@ -1001,10 +1036,18 @@ impl ArgumentHelp {
         line.trim_end().to_string()
     }
 
-    /// What stands beside the type: `required`, the default, or `optional`.
+    /// Whether the heading "Required arguments" stands over the argument and says that it is
+    /// required.
+    pub(crate) fn is_under_required(&self) -> bool {
+        self.is_required && !self.is_by_name_alone
+    }
+
+    /// What stands beside the type: the default, or `optional`; `required` only where the heading
+    /// over the argument does not say it.
     fn state(&self) -> HelpLine {
         match &self.default {
             Some(value) => [vec![(HelpPart::Muted, "default ".into())], code(value)].concat(),
+            None if self.is_under_required() => Vec::new(),
             None if self.is_required => vec![(HelpPart::Muted, "required".into())],
             None => vec![(HelpPart::Muted, OPTIONAL.into())],
         }
@@ -1013,7 +1056,15 @@ impl ArgumentHelp {
 
 impl FunctionHelp {
     /// The arguments under the headings that say whether a call gives them and how.
+    /// Those of a type are its limits.
     pub fn blocks(&self) -> Vec<ArgumentBlock<'_>> {
+        if self.form.is_some() && !self.arguments.is_empty() {
+            return vec![ArgumentBlock {
+                heading: "Limits",
+                given: "by name",
+                arguments: self.arguments.iter().collect(),
+            }];
+        }
         blocks_of(&self.arguments, self.given)
     }
 
@@ -1023,7 +1074,12 @@ impl FunctionHelp {
     /// `optional` where it has none. The parts of each argument stand together, for a host that
     /// wraps the line. `shown` names the arguments of a short form, which ends in `...`.
     pub fn usage(&self, shown: Option<&[&str]>) -> Vec<Vec<(HelpPart, String)>> {
-        let mut out = vec![vec![(HelpPart::Function, self.function.into()), plain("(")]];
+        let mut first = match self.form {
+            Some(form) => code(form),
+            None => vec![(HelpPart::Function, self.function.into())],
+        };
+        first.extend(self.is_called().then(|| plain("(")));
+        let mut out = vec![first];
         let is_shown = |a: &&ArgumentHelp| shown.is_none_or(|s| s.contains(&&*a.name));
         out.extend(self.arguments.iter().filter(is_shown).map(usage_of));
         out.extend(shown.map(|_| vec![plain("...")]));
@@ -1035,9 +1091,22 @@ impl FunctionHelp {
         out
     }
 
+    /// Whether the usage has brackets: that of a function, and of a type with limits.
+    fn is_called(&self) -> bool {
+        self.form.is_none() || !self.arguments.is_empty()
+    }
+
+    /// The heading of [`FunctionHelp::returns`]: "Returns", or "Values" for a type.
+    pub fn returns_heading(&self) -> &'static str {
+        match self.group {
+            topics::TYPES => "Values",
+            _ => "Returns",
+        }
+    }
+
     /// The end of the usage: the closing bracket, and the type that the call gives.
     pub(crate) fn usage_end(&self) -> Vec<(HelpPart, String)> {
-        let mut out = vec![plain(")")];
+        let mut out: Vec<_> = self.is_called().then(|| plain(")")).into_iter().collect();
         if let Some(result) = self.result {
             out.push(plain(" -> "));
             out.extend(takes_parts(result));
@@ -1050,7 +1119,7 @@ impl FunctionHelp {
     fn text(&self) -> HelpText {
         let mut out = HelpText::default();
         out.line(vec![
-            (HelpPart::Function, self.function.into()),
+            name_part(self.function),
             (HelpPart::Plain, format!("  {}", self.about)),
         ]);
         let heading = |text: &str| {
@@ -1060,16 +1129,22 @@ impl FunctionHelp {
         out.blank();
         out.usage(heading("Usage"), self.usage(None));
         out.blank();
-        out.code(heading("Examples"), self.examples);
+        if !self.examples.is_empty() {
+            out.code(heading("Examples"), self.examples);
+        }
         if let Some((does, calls)) = self.more {
             out.blank();
             out.paragraph(vec![space(HEADING)], does);
             out.code(vec![space(HEADING)], calls);
         }
-        out.blank();
-        out.paragraph(heading("Returns"), &self.returns);
-        out.blank();
-        out.arguments(&self.blocks());
+        if !self.examples.is_empty() || self.more.is_some() {
+            out.blank();
+        }
+        out.paragraph(heading(self.returns_heading()), &self.returns);
+        if !self.arguments.is_empty() {
+            out.blank();
+            out.arguments(&self.blocks());
+        }
         out.see_also(heading("See also"), &self.see_also);
         out
     }
@@ -1151,6 +1226,15 @@ pub(crate) fn sentence(text: &str) -> String {
         out.push('.');
     }
     out
+}
+
+/// The name of a page in its color.
+fn name_part(name: &str) -> (HelpPart, String) {
+    let part = match topics::part_of(name) {
+        Highlight::Type => HelpPart::Code(Highlight::Type),
+        _ => HelpPart::Function,
+    };
+    (part, name.to_string())
 }
 
 fn plain(text: &str) -> (HelpPart, String) {
@@ -1635,6 +1719,7 @@ fn overview() -> HelpText {
         "On a table, `filter(crp > @limit)` reads the column `crp` and the value `limit`.",
         "A cell without a value is `missing`, and `is_missing(crp)` tests for it.",
         "`:help mean` explains a calculation's function, and `:help syntax` how to write.",
+        "`:help double` explains a type, and `:help %` an operator.",
         "`:help differences` gives r8's form of what dplyr and polars write.",
     ] {
         out.line(vec![(HelpPart::Plain, text.into())]);
@@ -1718,8 +1803,8 @@ impl HelpText {
     }
 
     /// The arguments of `blocks` under their headings, each in two parts: its name, what it takes,
-    /// and `required`, the default, or `optional` in a line of three columns; and under what it
-    /// takes, what it means.
+    /// and its state, such as the default, in a line of three columns; and under what it takes,
+    /// what it means.
     fn arguments(&mut self, blocks: &[ArgumentBlock]) {
         let arguments = || blocks.iter().flat_map(|b| b.arguments.iter());
         let names = arguments().map(|a| a.name.len());
@@ -1777,19 +1862,18 @@ impl HelpText {
             return;
         }
         self.blank();
-        let name = |name: &str| (HelpPart::Function, name.to_string());
         if self.lines.len() + others.len() > SCREEN {
             for (i, (other, _)) in others.iter().enumerate() {
                 let comma = (HelpPart::Plain, ", ".to_string());
                 lead.extend((i > 0).then_some(comma));
-                lead.push(name(other));
+                lead.push(name_part(other));
             }
             return self.line(lead);
         }
         let indent = width(&lead);
         let widest = others.iter().map(|(n, _)| n.len()).max().unwrap_or(0);
         for (other, does) in others {
-            lead.extend([name(other), space(widest + 2 - other.len())]);
+            lead.extend([name_part(other), space(widest + 2 - other.len())]);
             self.paragraph(std::mem::replace(&mut lead, vec![space(indent)]), does);
         }
     }
@@ -1805,6 +1889,7 @@ impl HelpText {
 /// a session.
 #[cfg(test)]
 pub(crate) fn examples() -> Vec<&'static str> {
+    let topics = topics::helps().flat_map(|h| h.examples);
     // `remove()`, whose example ends the session, is the last function.
     let functions = HELP.iter().flat_map(|a| {
         let more = a.more.map_or(&[][..], |(_, c)| c);
@@ -1813,13 +1898,18 @@ pub(crate) fn examples() -> Vec<&'static str> {
     let forms = syntax::FORMS.iter().chain(&syntax::DIFFERENCES);
     let forms = forms.map(|f| f.example).chain(syntax::SCRIPT);
     let (first, others) = (functions.clone().take(1), functions.skip(1));
-    first.chain(forms).chain(others).collect()
+    first
+        .chain(forms)
+        .chain(topics.copied())
+        .chain(others)
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::call::first_position;
+    use rtemis_r8_parser::{Form, Operator, r8_spelling};
 
     #[test]
     fn each_function_has_help_within_a_screen() {
@@ -1833,6 +1923,7 @@ mod tests {
             .chain(["", "syntax", "differences"])
             .chain(STEP_HELP.iter().map(|a| a.name))
             .chain(words)
+            .chain(topics::helps().map(|h| h.function))
         {
             let text = session.help(topic).expect("a help").to_string();
             // `set()` and `join()` take ten arguments, `draw_histogram()` sixteen,
@@ -1840,7 +1931,7 @@ mod tests {
             // `draw_survival()` more, and `draw_scatter()` thirty-five; the overview lists
             // every function and command.
             let most = match topic {
-                "" => 63,
+                "" => 64,
                 "program" => 72,
                 "syntax" => 45,
                 "differences" => 72,
@@ -1912,9 +2003,9 @@ mod tests {
             "          labs |> filter(crp > 10)",
             "Returns   A table with the same columns and the rows where the condition is",
             "Required arguments: by position or by name",
-            "x          table or array                                              required",
+            "x          table or array",
             "           The table or the array to work on. `|>` can give it.",
-            "rule       condition                                                   required",
+            "rule       condition",
             "           The rows to keep, such as `crp > 10`, or the items of an array,",
             "Keyword arguments",
             "n_threads  integer(min = 1)                                            optional",
@@ -2068,10 +2159,10 @@ mod tests {
     fn the_help_says_what_happens_without_an_optional_argument() {
         for help in Session::new().function_helps() {
             let is_chart = ChartKind::of_function(help.function).is_some();
-            let is_of_shell = FUNCTIONS.contains(&help.function);
             let has_result = !matches!(help.function, "inspect" | REMOVE);
-            assert!(!is_of_shell || help.result.is_some() == has_result);
-            for a in help.arguments.iter().filter(|_| is_of_shell && !is_chart) {
+            assert_eq!(help.result.is_some(), has_result, "{}", help.function);
+            for a in help.arguments.iter().filter(|_| !is_chart) {
+                assert!(!a.takes.is_empty(), "{}, {}", help.function, a.name);
                 let is_optional = a.default.is_none() && !a.is_required;
                 let is_said = a.meaning.contains("Without it, ");
                 assert_eq!(is_optional, is_said, "{}, {}", help.function, a.name);
@@ -2082,7 +2173,8 @@ mod tests {
 
     #[test]
     fn a_value_in_a_text_of_the_help_stands_between_backticks() {
-        for help in Session::new().function_helps() {
+        let session = Session::new();
+        for help in session.function_helps().chain(session.topic_helps()) {
             // The blocks hold the arguments in the order of the usage.
             let blocks = help.blocks();
             let in_blocks = blocks.iter().flat_map(|b| b.arguments.iter().copied());
@@ -2103,6 +2195,73 @@ mod tests {
             let last = help.arguments.iter().position(|a| a.name == "verbosity");
             assert!(last.is_none_or(|i| i + 1 == help.arguments.len()));
         }
+    }
+
+    #[test]
+    fn each_type_operator_and_word_has_its_help() {
+        let session = Session::new();
+        let helps: Vec<_> = session.topic_helps().collect();
+        let of = |name: &str| session.function_help(name).expect(name);
+        // The parser of types states its names, and the limits that it takes.
+        for name in type_text::NAMES {
+            let help = of(name);
+            let form = help.form.unwrap_or(name);
+            let refused = type_text::parse(&format!("{form}(none = 1)"), &|_| None);
+            let refused = refused.expect_err(form).sentence(SYNTAX);
+            let limits = refused
+                .split_once("must be ")
+                .and_then(|(_, r)| r.split_once(", not "));
+            let limits = limits.map_or(vec![], |(l, _)| l.split([',', ' ', '`']).collect());
+            let limits = limits.into_iter().filter(|l| !["", "or"].contains(l));
+            if [FILE, DIRECTORY, "date"].contains(&name) {
+                let (about, _) = help.more.expect("the type");
+                assert!(
+                    limits.clone().all(|l| about.contains(&format!("`{l}`"))),
+                    "{refused}"
+                );
+                assert!(limits.count() > 0, "{refused}");
+                continue;
+            }
+            let given = help.arguments.iter().map(|a| &*a.name);
+            assert!(limits.eq(given), "{name}: {refused}");
+            assert_eq!(help.returns_heading(), "Values", "{name}");
+            for a in &help.arguments {
+                let value = match (&a.default, &*a.takes) {
+                    (Some(default), _) => default.as_str(),
+                    (_, "`integer`" | "`integer(min = 0)`") => "1",
+                    (_, "`double`") => "1.0",
+                    (_, "`Array<integer>`") => "[1]",
+                    (_, "`Array<double>`") => "[1.0]",
+                    (_, "`Array<string>`") => "[\"a\"]",
+                    (_, "`string`") => "\"a\"",
+                    other => panic!("{name}: {other:?}"),
+                };
+                let ty = format!("{form}({} = {value})", a.name);
+                let read = type_text::parse(&ty, &|_| None);
+                assert!(read.is_ok(), "{ty}: {read:?}");
+            }
+        }
+        let operators = Operator::ALL.iter();
+        let operators =
+            operators.flat_map(|o| [Form::Infix, Form::Prefix].map(|f| r8_spelling(*o, f)));
+        for operator in operators.flatten().chain(["|>", "@", "if", "missing"]) {
+            let help = of(operator);
+            assert!(!help.examples.is_empty(), "{operator}");
+            let written = help.examples.iter().any(|e| e.contains(operator));
+            assert!(written && help.arguments.is_empty(), "{operator}");
+        }
+        assert_eq!(of("else").function, "if");
+        // A name has one help.
+        for help in &helps {
+            assert!(
+                !session
+                    .function_helps()
+                    .any(|h| h.function == help.function)
+            );
+            assert!(!help.about.is_empty() && help.returns.ends_with('.'));
+        }
+        let error = session.help("integr").expect_err("no help");
+        assert!(error.contains("`:help integer`"), "{error}");
     }
 
     #[test]

@@ -382,7 +382,6 @@ fn a_command_runs_as_a_cell() {
     kernel.run(":save b.r8 b");
     let saved = std::fs::read_to_string(kernel.folder.join("b.r8")).expect("a file");
     assert_eq!(saved, "# %% a\na = 1\n\n# %% b\nb = a + 12\n");
-    assert!(kernel.stream("?filter").1.contains("filter("));
     kernel.run("metadata {title: \"Labs\", goal: \"a\"}");
     kernel.run(":title The labs");
     assert_eq!(kernel.stream(":save a.r8").0, "stdout");
@@ -499,6 +498,35 @@ fn a_cell_that_is_written_gets_completions_and_help() {
             (format!("{kind}_reply"), &reply)
         );
     }
+}
+
+/// The help of a cell and the help at the cursor are one, as text and as HTML in r8's colors.
+#[test]
+fn a_help_is_shown_as_html_and_as_text() {
+    let mut kernel = Kernel::new("help");
+    let (outputs, reply) = kernel.run("?filter");
+    assert_eq!((outputs.len(), &reply["status"]), (1, &json!("ok")));
+    assert_eq!(outputs[0].0, "display_data");
+    let data = &outputs[0].1["data"];
+    let text = data["text/plain"].as_str().expect("text");
+    let html = data["text/html"].as_str().expect("HTML");
+    assert!(text.contains("filter(") && !text.contains('<'), "{text}");
+    let name = "<span style=\"color:#567EA8;color:var(--vscode-r8-function,\
+                light-dark(#345B82,#79A2CE))\">filter</span>";
+    assert!(html.contains(name), "{html}");
+    assert!(html.starts_with("<pre ") && html.ends_with("</pre>"));
+    // The page shows the text of the help: the elements hold nothing else.
+    let shown = html
+        .split('<')
+        .filter_map(|part| Some(part.split_once('>')?.1));
+    let shown: String = shown.collect();
+    let shown = shown.replace("&lt;", "<").replace("&gt;", ">");
+    let lines = shown.replace("&amp;", "&");
+    let lines: Vec<_> = lines.lines().map(str::trim_end).collect();
+    assert_eq!(lines, text.lines().collect::<Vec<_>>());
+    let place = json!({"code": "filter", "cursor_pos": 3, "detail_level": 0});
+    kernel.ask("inspect_request", place);
+    assert_eq!(&kernel.shell.message().0.content["data"], data);
 }
 
 impl Kernel {

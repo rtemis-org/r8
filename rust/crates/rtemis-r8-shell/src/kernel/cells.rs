@@ -136,7 +136,8 @@ fn cell(session: &mut Session, code: &str, outputs: &mut Outputs) -> Result<(), 
     };
     if let Some(help) = command.help(session) {
         let help = help.map_err(refused)?;
-        outputs.stream("stdout", &help.to_string());
+        let data = json!({"data": help::as_data(&help), "metadata": {}});
+        outputs.publish("display_data", data);
         return Ok(());
     }
     let done = match command {

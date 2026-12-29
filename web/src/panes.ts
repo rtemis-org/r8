@@ -206,6 +206,14 @@ export class Results {
       else void this.#draw(given.chart_json, made);
     } else if (given.kind === "help" && help) {
       link("Show the help", () => help(given.topic), element("pre", "r8-lines", given.title));
+    } else if (given.kind === "title" && help) {
+      // The name of the function leads to its help, in its color.
+      const name = made.querySelector(".r8-role-function");
+      const button = element("button", "r8-name", name?.textContent ?? given.topic) as HTMLButtonElement;
+      button.type = "button";
+      button.title = "Show the help";
+      button.onclick = () => help(given.topic);
+      name?.replaceChildren(button);
     }
     return made;
   }

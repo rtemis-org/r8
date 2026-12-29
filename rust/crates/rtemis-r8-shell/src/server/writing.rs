@@ -103,7 +103,7 @@ pub fn hover(document: &Document, position: Position, takes_html: bool) -> Optio
     let session = Session::following();
     let (name, value) = match kind {
         Highlight::Word if part == "metadata" => (start..start + part.len(), help::metadata()),
-        Highlight::Function => {
+        Highlight::Function | Highlight::Type | Highlight::Word | Highlight::Constant => {
             let help = session.function_help(part)?;
             let value = match takes_html {
                 true => help::function_in_html(&help),

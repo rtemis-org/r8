@@ -19,7 +19,7 @@ footer { margin-top: 20px; padding-top: 6px; border-top: 1px solid var(--vscode-
 h1 { margin: 14px 0 18px; font-size: 1.5em; font-weight: normal; line-height: 1.35; overflow-wrap: anywhere; }
 h2 { margin: 24px 0 8px; font-size: 1em; }
 a { color: var(--vscode-textLink-foreground); text-decoration: none; }
-a:hover { text-decoration: underline; }
+a:hover, a:hover span { text-decoration: underline; }
 p { margin: 0 0 12px; }
 .empty { color: var(--vscode-descriptionForeground); }
 .empty code { white-space: nowrap; }
