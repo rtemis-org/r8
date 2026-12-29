@@ -14,7 +14,7 @@ use rtemis_r8_run::tables::TABLE_FUNCTIONS;
 use super::*;
 use crate::arrays::expression_of;
 use crate::calculation::{marked_names, over_rows};
-use crate::call::{Takes, condition_of_rule, first_position, is_rule, of_r8};
+use crate::call::{Takes, condition_of_rule, entries_of_calcs, first_position, is_rule, of_r8};
 use crate::files;
 use crate::select::each_of;
 
@@ -82,6 +82,10 @@ impl<'a> Walk<'a, '_> {
         if matches!(takes, Takes::Unread) || !files::is_carried(function, p) {
             return Err(refuse::unread(name, v.span()));
         }
+        let v = match takes {
+            Takes::Entries => entries_of_calcs(v).unwrap_or(v),
+            _ => v,
+        };
         let refused = |at| {
             let (expected, example) = takes.form(name).expect("form");
             refuse::argument(name, at, expected, example)

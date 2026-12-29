@@ -11,6 +11,7 @@ use rtemis_r8::rules::{Fault, ParseFault, Part, Phrase, Shape, Ty, Undefined};
 use rtemis_r8::table::owned::OwnedColumn;
 use rtemis_r8_lang::{Correction, SourceSpan, corrected, marked, refusal};
 
+use crate::call::CALCS;
 use crate::complete::bare;
 use crate::habits::leaving;
 use crate::help::FunctionHelp;
@@ -1123,14 +1124,34 @@ pub(crate) fn mixed_items(at: SourceSpan, fault: Box<Fault>) -> Refusal {
 }
 
 /// A record outside a call.
-pub(crate) fn record_alone(at: SourceSpan) -> Refusal {
-    must(
+///
+/// Where a name takes the calculations `written`, the suggestion keeps them by `calcs()`.
+pub(crate) fn record_alone(at: SourceSpan, written: Option<&str>) -> Refusal {
+    let refusal = must(
         UNSUPPORTED,
         at,
         "names and values in braces",
         "must be",
         "given to a function",
-    )
+    );
+    let Some(written) = written else {
+        return refusal;
+    };
+    let hint = [
+        Part::Words("write "),
+        code(&format!("{CALCS}({written})")),
+        Part::Words(" to keep calculations for later"),
+    ];
+    hinted(refusal, phrase(hint))
+}
+
+/// The suggestion to read the calculations that the name `name` holds by the mark `@`.
+pub(crate) fn with_mark(name: &str) -> Phrase {
+    phrase([
+        Part::Words("write "),
+        code(&format!("@{}", bare(name))),
+        Part::Words(" to read the calculations that the name holds"),
+    ])
 }
 
 /// `nothing` outside a call.

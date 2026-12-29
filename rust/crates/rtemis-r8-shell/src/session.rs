@@ -552,7 +552,18 @@ impl Session {
                 }
                 Ok(value.0)
             }
-            ValueKind::Record(_) => Err(refuse::record_alone(v.span())),
+            ValueKind::Record(entries) => {
+                let at = v.span();
+                let is_bound = run.text[run.at.start as usize..at.start as usize]
+                    .trim_end()
+                    .ends_with('=');
+                let has_calculation = entries
+                    .iter()
+                    .any(|e| crate::call::is_calculation(e.value()));
+                let written = &run.text[at.start as usize..at.end as usize];
+                let is_kept = is_bound && has_calculation && !written.contains('\n');
+                Err(refuse::record_alone(at, is_kept.then_some(written)))
+            }
             ValueKind::Nothing => Err(refuse::nothing_alone(v.span())),
             _ => Err(refuse::declaration("namespace", v.span())),
         }
