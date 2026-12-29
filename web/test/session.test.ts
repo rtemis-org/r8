@@ -981,6 +981,42 @@ for (const name of names) {
         assert.equal(got.restarts, isShared ? 0 : 1);
       });
 
+      test("a stop ends the first run or call that waits, and it does not start", async () => {
+        await open(page, served.address, "/worker.js");
+        const got = await page.evaluate(async () => {
+          const { session } = r8;
+          await session.addFile("labs.csv", new Blob(["id,crp\na,1\nb,2\n"]));
+          // With nothing to stop, the next statement runs.
+          session.interrupt();
+          await r8.run("a = 1");
+          const before = session.values();
+          const given: OutputDocument[][] = [[], []];
+          const runs = ["a = 2", "b = 3"].map((text, i) => session.run(text, (d) => given[i]?.push(d)));
+          session.interrupt();
+          session.interrupt();
+          await Promise.all([before, ...runs]);
+          const [first, second] = given.map((run) => run.at(-1));
+          const values = session.values();
+          const call = session.readTable("labs.csv").catch((e: Error) => e.name);
+          session.interrupt();
+          const { rowCount } = await session.readTable("labs.csv");
+          return {
+            first,
+            told: r8.told(first),
+            second,
+            lines: (await values).values.map((v) => `${v.name}: ${v.line}`),
+            call: await call,
+            rowCount,
+            restarts: r8.dropped.length,
+          };
+        });
+        assert.equal((got.first as EndedDocument).state, "interrupted");
+        assert.match(got.told, /^The statement was stopped\. It gave no value, and each name keeps/);
+        assert.equal((got.second as EndedDocument).state, "value");
+        assert.deepEqual(got.lines.sort(), ["a: integer, 1", "b: integer, 3"]);
+        assert.deepEqual([got.call, got.rowCount, got.restarts], ["InterruptedError", 2, 0]);
+      });
+
       test("a stop while the session is restored names what is left out", async () => {
         await open(page, served.address, "/lost.js");
         const got = await page.evaluate(async () => {

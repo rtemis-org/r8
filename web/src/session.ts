@@ -93,6 +93,9 @@ type Reset = { isReset: true };
 /** What made the session, in its order. */
 type Step = File | Statement | Call | Removal | FileRemoval | Reset;
 
+/** A run or a call over a table, from the moment that the page asks for it. */
+type Turn = { hasStarted: boolean; isStopped: boolean };
+
 type Reply = Exclude<Answer, { document: string }>;
 type Take = (document: OutputDocument, bytes?: ArrayBuffer) => void;
 
@@ -145,6 +148,8 @@ export class Session {
   /** Whether statements or a call over a table run, which a stop then ends. */
   #isRunning = false;
   #isStopped = false;
+  /** The runs and the calls over a table that have not ended, in the order of the queue. */
+  #turns: Turn[] = [];
   #isClosed = false;
 
   private constructor(options: SessionOptions) {
@@ -169,7 +174,8 @@ export class Session {
 
   /** Runs the statements of `text`, and gives `take` each document as it comes. */
   run(text: string, take: Take): Promise<void> {
-    return this.#queued(async () => {
+    const stopped = async () => take(await this.#document<EndedDocument>("restarted", "", 0, 1));
+    return this.#stoppableTurn(stopped, async () => {
       let ended = 0;
       let outputs: number[] = [];
       const reply = await this.#running(text, (document) => {
@@ -206,10 +212,16 @@ export class Session {
 
   /**
    * Ends the statement that runs, whose names keep their values, or the call over a table,
-   * which rejects with `InterruptedError`.
+   * which rejects with `InterruptedError`. Where the first of them still waits for another
+   * answer of r8, such as `values()`, it ends in the same way without starting. With none, it
+   * does nothing.
    */
   interrupt(): void {
-    if (!this.#isRunning) return;
+    if (!this.#isRunning) {
+      const [first] = this.#turns;
+      if (first && !first.hasStarted) first.isStopped = true;
+      return;
+    }
     this.#isStopped = true;
     if (this.#flag) Atomics.store(this.#flag, 0, 1);
     else this.#end("stopped");
@@ -457,7 +469,7 @@ export class Session {
       return [column, { levels: of.levels, is_ordered: of.isOrdered }];
     });
     const asked = JSON.stringify({ file, ...options, levels: Object.fromEntries(levels) });
-    return this.#queued(() => this.#made({ call: "open", asked }));
+    return this.#called(() => this.#made({ call: "open", asked }));
   }
 
   /**
@@ -477,7 +489,7 @@ export class Session {
    * alone tells whether a table has the columns and the levels.
    */
   recipeCalls(recipe: RecipeEntry[]): Promise<RecipeCallsDocument["entries"]> {
-    return this.#queued(async () => {
+    return this.#called(async () => {
       const asked = JSON.stringify(recipe);
       return (await this.#answer<RecipeCallsDocument>({ name: "recipe_calls", text: asked })).document.entries;
     });
@@ -488,7 +500,7 @@ export class Session {
    * rest of each text as it is written.
    */
   renameRecipe(recipe: RecipeEntry[], from: string[], to: string[]): Promise<RecipeEntry[]> {
-    return this.#queued(async () => {
+    return this.#called(async () => {
       const text = JSON.stringify({ recipe, from, to });
       return (await this.#answer<RecipeDocument>({ name: "rename_recipe", text })).document.recipe;
     });
@@ -496,7 +508,7 @@ export class Session {
 
   /** The text of a condition in r8, `age >= 40`, as an entry of a recipe holds it. */
   conditionText(condition: Expression): Promise<string> {
-    return this.#queued(async () => {
+    return this.#called(async () => {
       checkFinite(condition, "condition of `conditionText()`");
       const text = JSON.stringify(condition);
       return (await this.#answer<ConditionTextDocument>({ name: "condition_text", text })).document.text;
@@ -505,7 +517,7 @@ export class Session {
 
   /** The table of a `.r8d` file that the page added or a table wrote, with its type. */
   read(file: string): Promise<Table> {
-    return this.#queued(() => this.#made({ call: "read", asked: file }));
+    return this.#called(() => this.#made({ call: "read", asked: file }));
   }
 
   /**
@@ -514,7 +526,7 @@ export class Session {
    * copied.
    */
   bind(name: string, table: Table): Promise<TextDocument> {
-    return this.#queued(async () => {
+    return this.#called(async () => {
       const of = this.#journal.find((s) => "call" in s && s.table === table) as Call | undefined;
       const numbers = [this.#tables.get(table) ?? 0];
       const { document } = await this.#answer<TextDocument>({ name: "bind", text: name, numbers });
@@ -525,7 +537,7 @@ export class Session {
 
   /** The table that `name` holds, which stays with the page when the name takes another value. */
   table(name: string): Promise<Table> {
-    return this.#queued(() => {
+    return this.#called(() => {
       const reads = this.#journal.findLast((s) => "text" in s && s.name === name);
       return this.#made({ call: "table", asked: name, reads: reads as Statement | undefined });
     });
@@ -539,7 +551,7 @@ export class Session {
    * table, or one made from it, is held.
    */
   tableFromArrays(columns: ColumnArray[]): Promise<Table> {
-    return this.#queued(async () => {
+    return this.#called(async () => {
       const { places, bytes } = placed(columns);
       const asked = JSON.stringify({ columns: places });
       return this.#made({ call: "table_from_arrays", asked, bytes });
@@ -549,13 +561,13 @@ export class Session {
   /** What the tables of the page ask. No table has the number 0, which r8 refuses. */
   #asks: Asks = {
     columns: (table, { offset, count }) =>
-      this.#queued(async () => {
+      this.#called(async () => {
         const at = this.#tables.get(table) ?? 0;
         const numbers = [at, offset, count];
         return (await this.#answer<ColumnsDocument>({ name: "table_columns", numbers })).document;
       }),
     page: (table, rows, columns) =>
-      this.#queued(async () => {
+      this.#called(async () => {
         const range = [rows.offset, rows.count, columns.offset, columns.count];
         const at = this.#tables.get(table);
         // The answer of `page` to a lost output names a statement, which a table has not.
@@ -567,33 +579,33 @@ export class Session {
         return page;
       }),
     make: (name, asked, table, bytes) =>
-      this.#queued(() => {
+      this.#called(() => {
         const step = { call: name, asked: JSON.stringify(asked), bytes, of: this.#maker(table) };
         return this.#made(step, table);
       }),
     slice: ({ offset, count }, table) =>
-      this.#queued(() => {
+      this.#called(() => {
         const step = { call: "slice" as const, numbers: [offset, count], of: this.#maker(table) };
         return this.#made(step, table);
       }),
     bindRows: (below, table) =>
-      this.#queued(() => {
+      this.#called(() => {
         const [of, under] = [this.#maker(table), this.#maker(below)];
         return this.#made({ call: "bind_rows", of, below: under }, table, below);
       }),
     distributions: (asked, table) =>
-      this.#queued(async () => {
+      this.#called(async () => {
         const numbers = [this.#tables.get(table) ?? 0];
         const call = { name: "distributions" as const, text: JSON.stringify(asked), numbers };
         return (await this.#answer<DistributionsDocument>(call)).document;
       }),
     hash: (table, include) =>
-      this.#queued(async () => {
+      this.#called(async () => {
         const numbers = [this.#tables.get(table) ?? 0, include ? 1 : 0];
         return (await this.#answer<HashDocument>({ name: "hash", numbers })).document.hash;
       }),
     arrays: (names, table) =>
-      this.#queued(async () => {
+      this.#called(async () => {
         const at = this.#tables.get(table) ?? 0;
         const text = JSON.stringify(names);
         const { document, bytes } = await this.#answer<ArraysDocument>({
@@ -604,7 +616,7 @@ export class Session {
         return arraysOf(document.n_rows, document.columns, bytes ?? new ArrayBuffer(0));
       }),
     write: (name, asked, table) =>
-      this.#queued(async () => {
+      this.#called(async () => {
         const numbers = [this.#tables.get(table) ?? 0];
         const text = JSON.stringify(asked);
         const { document } = await this.#answer<WrittenDocument>({ name, text, numbers });
@@ -722,6 +734,25 @@ export class Session {
     const next = this.#last.then(work);
     this.#last = next.catch(() => {});
     return next;
+  }
+
+  /** Queues a run or a call, in whose place `stopped` gives the answer where a stop comes first. */
+  #stoppableTurn<T>(stopped: () => Promise<T>, work: () => Promise<T>): Promise<T> {
+    const turn: Turn = { hasStarted: false, isStopped: false };
+    this.#turns.push(turn);
+    return this.#queued(async () => {
+      turn.hasStarted = true;
+      try {
+        return await (turn.isStopped ? stopped() : work());
+      } finally {
+        this.#turns.shift();
+      }
+    });
+  }
+
+  /** Queues a call over a table, which `interrupt()` ends. */
+  #called<T>(work: () => Promise<T>): Promise<T> {
+    return this.#stoppableTurn(() => Promise.reject(new InterruptedError()), work);
   }
 
   async #open(): Promise<void> {
