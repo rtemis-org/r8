@@ -33,4 +33,4 @@ document	rust/crates/rtemis-r8-shell/src/table_server.rs  # the table of a file 
 4	r/R/extendr-wrappers.R  # raised 2026-12-13: A rule's JSON in the generated source, and the corpus's IR in R
 1	r/R/values.R
 1	r/src/rust/src/oracle.rs
-61	r/src/rust/src/oracle/encoder.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
+66	r/src/rust/src/oracle/encoder.rs  # raised 2026-12-29: the oracle writes the zone beside the instants

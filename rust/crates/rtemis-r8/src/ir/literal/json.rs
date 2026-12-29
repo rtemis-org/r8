@@ -96,7 +96,7 @@ fn beside_zone(member: &str, zone: Option<&str>, cells: Tree) -> Tree {
 }
 
 /// The zone of the first of `items` that states one.
-fn zone_of<'l>(mut items: impl Iterator<Item = &'l Literal>) -> Option<&'l str> {
+pub(super) fn zone_of<'l>(mut items: impl Iterator<Item = &'l Literal>) -> Option<&'l str> {
     items.find_map(|x| match x {
         Literal::Datetime { zone, .. } => zone.as_deref(),
         _ => None,

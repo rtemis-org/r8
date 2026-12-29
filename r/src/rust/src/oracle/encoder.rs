@@ -401,6 +401,17 @@ impl Encoder<'_> {
         }
     }
 
+    /// The document of `content`, the text of one date-time or the texts of several, of a
+    /// type `ft` without a zone: an object that states the zone of `x`, their vector, beside
+    /// it as `member`. The content of another type is its own document.
+    fn beside_zone(x: &Robj, ft: &FieldType, member: &str, content: Value) -> Value {
+        if !matches!(unwrap_option(ft).0, FieldType::PosixctOpen { .. }) {
+            return content;
+        }
+        let zone = crate::rview::host_zone(unsafe { x.get() });
+        serde_json::json!({ "zone": zone.name(), member: content })
+    }
+
     fn scalar(&mut self, x: &Robj, ft: &FieldType, path: &str) -> Value {
         let allowed: &[&str] = match ft {
             FieldType::Date | FieldType::CivilDatetime => &["class"],
@@ -422,7 +433,10 @@ impl Encoder<'_> {
                 if v.is_null() && self.errors.len() == before {
                     return self.form(Form::na_value(ft), path);
                 }
-                v
+                match v.is_null() {
+                    true => v,
+                    false => Self::beside_zone(x, ft, "instant", v),
+                }
             }
             None => Value::Null,
         }
@@ -489,7 +503,9 @@ impl Encoder<'_> {
                         return Value::Null;
                     }
                     match self.atomic(x, element, path, &|k| format!("{path}/{k}")) {
-                        Some(items) => Value::Array(items),
+                        Some(items) => {
+                            Self::beside_zone(x, element, "instants", Value::Array(items))
+                        }
                         None => Value::Null,
                     }
                 } else {
@@ -533,7 +549,9 @@ impl Encoder<'_> {
                         format!("{path}/{}", pointer_token(&names[k]))
                     }
                 };
-                let items: Vec<Value> = match x.as_list() {
+                let mut zone = None;
+                let is_open = matches!(unwrap_option(value).0, FieldType::PosixctOpen { .. });
+                let mut items: Vec<Value> = match x.as_list() {
                     Some(list) => list
                         .values()
                         .enumerate()
@@ -544,9 +562,27 @@ impl Encoder<'_> {
                         if !inner.is_scalar() {
                             return self.mismatch(path, ValueKind::NamedList);
                         }
-                        self.atomic(x, value, path, &at).unwrap_or_default()
+                        zone = Some(Self::beside_zone(x, value, "instant", Value::Null));
+                        let items = self.atomic(x, value, path, &at).unwrap_or_default();
+                        let of = |v: Value| match v.is_null() || !ordered {
+                            true => v,
+                            false => Self::beside_zone(x, value, "instant", v),
+                        };
+                        items.into_iter().map(of).collect()
                     }
                 };
+                if is_open && !ordered {
+                    // The items of a list state their one zone each.
+                    if let Some(first) = items.iter().find(|v| v.is_object()) {
+                        zone = Some(first.clone());
+                    }
+                    for v in items.iter_mut().filter(|v| v.is_object()) {
+                        *v = v["instant"].take();
+                    }
+                    let instants: Map<String, Value> = names.into_iter().zip(items).collect();
+                    let zone = zone.map_or(Value::Null, |mut z| z["zone"].take());
+                    return serde_json::json!({"zone": zone, "instants": instants});
+                }
                 if ordered {
                     Value::Array(
                         names
@@ -677,7 +713,8 @@ impl Encoder<'_> {
             .unwrap_or_default();
         let mut m = Map::new();
         m.insert("shape".into(), Value::from(shape));
-        m.insert("data".into(), Value::Array(data));
+        let data = Self::beside_zone(x, element, "instants", Value::Array(data));
+        m.insert("data".into(), data);
         if let Some(names) = dimnames(x.get_attrib("dimnames")) {
             m.insert("dimnames".into(), names);
         }
@@ -804,10 +841,9 @@ impl Encoder<'_> {
             let v = if let Some((levels, ordered)) = inner.factor_parts() {
                 self.factor(&col, levels, ordered, &p)
             } else {
-                Value::Array(
-                    self.atomic(&col, &ft, &p, &|k| format!("{p}/{k}"))
-                        .unwrap_or_default(),
-                )
+                let cells = self.atomic(&col, &ft, &p, &|k| format!("{p}/{k}"));
+                let cells = Value::Array(cells.unwrap_or_default());
+                Self::beside_zone(&col, &ft, "instants", cells)
             };
             m.insert(name.to_string(), v);
         }

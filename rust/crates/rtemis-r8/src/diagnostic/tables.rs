@@ -2670,6 +2670,28 @@ pub enum DecodeFault {
     /// An array that a decoder reads as an atomic vector of the element type
     /// that it holds, which no atomic vector stores.
     NotAtomic(FieldType),
+    /// An item of the kind `kind` that a decoder reads into an atomic vector of `element`,
+    /// which stores no such item.
+    Item {
+        /// The element type of the vector.
+        element: FieldType,
+        /// The kind of the item, "an object".
+        kind: &'static str,
+    },
+    /// A node of the kind `kind`, "an object", whose items a decoder reads.
+    Items {
+        /// The kind of the node.
+        kind: &'static str,
+    },
+    /// A column that holds other cells than one for each row of its table.
+    ColumnCells {
+        /// The name of the column.
+        column: String,
+        /// The number of its cells.
+        cells: usize,
+        /// The number of rows that the document states.
+        rows: usize,
+    },
 }
 
 impl DecodeFault {
@@ -2704,6 +2726,21 @@ impl DecodeFault {
             DecodeFault::NotAtomic(element) => format!(
                 "the decoder reads an array of {} as an atomic vector, which stores no such element",
                 notation(element, s)
+            ),
+            DecodeFault::Item { element, kind } => format!(
+                "the decoder reads {kind} into an atomic vector of {}, which stores no such item",
+                notation(element, s)
+            ),
+            DecodeFault::Items { kind } => {
+                format!("the decoder reads the items of an array, and the value holds {kind}")
+            }
+            DecodeFault::ColumnCells {
+                column,
+                cells,
+                rows,
+            } => format!(
+                "the column {} holds {cells} cells, and its table states {rows} rows",
+                s.name(column)
             ),
         }
     }
@@ -3089,6 +3126,25 @@ mod tests {
                     name: QualifiedName::parse("geo::Point").unwrap(),
                 }),
                 "the decoder reads an array of `geo::Point` as an atomic vector, which stores no such element.",
+            ),
+            (
+                DecodeFault::Item {
+                    element: FieldType::Date,
+                    kind: "an object",
+                },
+                "the decoder reads an object into an atomic vector of date, which stores no such item.",
+            ),
+            (
+                DecodeFault::Items { kind: "an object" },
+                "the decoder reads the items of an array, and the value holds an object.",
+            ),
+            (
+                DecodeFault::ColumnCells {
+                    column: "seen".to_string(),
+                    cells: 0,
+                    rows: 2,
+                },
+                "the column `seen` holds 0 cells, and its table states 2 rows.",
             ),
         ];
         for (fault, cause) in cases {

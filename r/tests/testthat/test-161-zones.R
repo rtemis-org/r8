@@ -257,7 +257,9 @@ test_that("a document keeps the one zone of several date-times of any zone", {
         each = type_vec(type_posixct_open(allow_missing = TRUE)),
         sorted = type_btree_map(type_posixct_open(allow_missing = TRUE)),
         ordered = type_index_map(type_posixct_open()),
-        log = type_table(seen = type_posixct_open(allow_missing = TRUE))
+        log = type_table(
+          columns = list(seen = type_posixct_open(allow_missing = TRUE))
+        )
       )
     )
   })
@@ -282,6 +284,65 @@ test_that("a document keeps the one zone of several date-times of any zone", {
   read(twice)
   read(twice[3])
   read(twice[0])
+})
+
+test_that("a call's document and a default keep the zone of a date-time of any zone", {
+  oslo <- .POSIXct(c(0, NA), tz = "Europe/Oslo")
+  f <- declare_in("tz7c", {
+    new_function(
+      "f",
+      function(
+        one = arg(type_posixct_open()),
+        each = arg(type_vec(type_posixct_open(allow_missing = TRUE)))
+      ) {
+        list(one, each)
+      }
+    )
+  })
+  call <- paste0(
+    '{"$function": "tz7c::f", "arguments": {',
+    '"one": {"zone": "Asia/Tokyo", "instant": "1970-01-01T00:00:00.000000Z"}, ',
+    '"each": {"zone": "Europe/Oslo", "instants": ["1970-01-01T00:00:00.000000Z", null]}}}'
+  )
+  expect_identical(
+    r8call_from_json(list(f), call),
+    list(.POSIXct(0, tz = "Asia/Tokyo"), oslo)
+  )
+  S <- declare_in("tz7d", {
+    new_struct(
+      "S",
+      fields = list(
+        one = field(type_posixct_open(), default = oslo[1]),
+        each = field(
+          type_vec(type_posixct_open(allow_missing = TRUE)),
+          default = oslo
+        )
+      )
+    )
+  })
+  back <- r8from_json(S, '{"$type": "tz7d::S", "$types": {"tz7d::S": 1}}')
+  expect_identical(back$one, oslo[1])
+  expect_identical(back$each, oslo)
+})
+
+test_that("a text that names no zone is refused for a date-time of any zone", {
+  S <- declare_in(
+    "tz7t",
+    new_struct("S", fields = list(t = type_posixct_open()))
+  )
+  for (t in c(
+    '"1970-01-01T00:00:00.000000Z"',
+    '{"instant": "1970-01-01T00:00:00.000000Z"}'
+  )) {
+    e <- expect_error(
+      r8from_json(
+        S,
+        paste0('{"$type": "tz7t::S", "$types": {"tz7t::S": 1}, "t": ', t, "}")
+      ),
+      class = "r8_error_value_problems"
+    )
+    expect_identical(e[["problems"]][["code"]], "zone_form")
+  }
 })
 
 test_that("typed arguments of a stated zone, an unset zone, and any zone", {
