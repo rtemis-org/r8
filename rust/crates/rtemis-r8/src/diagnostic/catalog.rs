@@ -1023,6 +1023,7 @@ pub static LANG_ENTRIES: &[Entry] = &[
     record("parameter_repeated", Syntax, Severity::Error),
     record("pipe_without_call", Syntax, Severity::Error),
     record("pipeline_misplaced", Syntax, Severity::Error),
+    record("script_argument_optional", Syntax, Severity::Error),
     record("script_argument_repeated", Syntax, Severity::Error),
     record("script_argument_reserved", Syntax, Severity::Error),
     record("token_unexpected", Syntax, Severity::Error),
@@ -1036,6 +1037,7 @@ pub static LANG_ENTRIES: &[Entry] = &[
 /// a binding. [`entries()`] gives them after [`LANG_ENTRIES`].
 pub static SHELL_ENTRIES: &[Entry] = &[
     record("argument_form", Syntax, Severity::Error),
+    record("argument_undescribed", Syntax, Severity::Warning),
     record("branch_unreached", Syntax, Severity::Warning),
     record("chart_arguments", Argument, Severity::Error),
     record("chart_column_sensitive", Argument, Severity::Error),

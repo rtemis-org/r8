@@ -7,8 +7,11 @@ use rtemis_r8::script::{fields, metadata_type};
 use rtemis_r8_lang::{Entry, Value, ValueKind, format};
 use rtemis_r8_parser::{Mode, ParsedExprKind, Token, Tokens};
 
+use crate::arguments::{ARGS, SINGLE_TYPES};
 use crate::complete::bare;
+use crate::file_values::{DIRECTORY, FILE};
 use crate::session::SYNTAX;
+use crate::topics;
 
 /// The name of the entry that holds the title of the script.
 const TITLE: &str = "title";
@@ -232,6 +235,68 @@ pub(crate) fn fields_at(text: &str, start: usize, cursor: usize) -> Option<Vec<(
     }
 }
 
+/// The attributes of an argument, each with what it states.
+const ATTRIBUTES: [(&str, &str); 2] = [
+    ("description(", "states what the argument is"),
+    ("unit(", "states the unit of the value"),
+];
+
+/// `(text, start) -> words`: what can stand in the block `args` that begins `text` at the word
+/// from `start` to its end: an attribute after `#[`, and a type after `:` and in `<>`. None where
+/// a name or a value stands, and `None` outside the braces of a block.
+pub(crate) fn of_arguments(text: &str, start: usize) -> Option<Vec<(String, String)>> {
+    let mut tokens = Tokens::new(&text[..start], Mode::Statements).ok()?;
+    while matches!(tokens.peek().0, Token::LineEnd | Token::Rationale(_)) {
+        tokens.next();
+    }
+    if !tokens.next().0.is(ARGS) || !tokens.peek().0.is("{") {
+        return None;
+    }
+    let mut open = 0_usize;
+    let mut last = Token::LineEnd;
+    loop {
+        let token = tokens.next().0;
+        let is_any = |of: &[&str]| of.iter().any(|p| token.is(p));
+        match &token {
+            Token::End => break,
+            Token::LineEnd | Token::Rationale(_) => continue,
+            _ if is_any(&["{", "#[", "(", "[", "<"]) => open += 1,
+            _ if is_any(&["}", "]", ")", ">"]) => open -= 1,
+            _ => {}
+        }
+        if open == 0 {
+            return None;
+        }
+        last = token;
+    }
+    let of_type = |word: &str| {
+        let form = match word {
+            "Array" => "Array<",
+            word => word,
+        };
+        let about = match word {
+            FILE => "a file, by its path",
+            DIRECTORY => "a folder, by its path",
+            word => topics::purpose(word),
+        };
+        (form.to_string(), about.to_string())
+    };
+    let single = SINGLE_TYPES.iter().copied();
+    Some(match last {
+        _ if last.is("#[") => {
+            let of = ATTRIBUTES.iter();
+            of.map(|(word, about)| (word.to_string(), about.to_string()))
+                .collect()
+        }
+        _ if last.is(":") && open == 1 => {
+            let all = single.chain(["Array", FILE, DIRECTORY]);
+            all.map(of_type).collect()
+        }
+        _ if last.is("<") => single.map(of_type).collect(),
+        _ => Vec::new(),
+    })
+}
+
 /// Where the name before the `:` at `colon` begins.
 fn last_start(text: &str, colon: u32) -> usize {
     let is_part = |c: char| c.is_alphanumeric() || c == '_';
@@ -249,6 +314,26 @@ mod tests {
         let text = text.replace('‸', "");
         let found = Session::new().completions(&text, cursor);
         found.into_iter().map(|c| c.text).collect()
+    }
+
+    #[test]
+    fn a_block_of_arguments_takes_types_and_attributes() {
+        let single = ["logical", "integer", "double", "string"];
+        let all = [&single[..], &["Array<", "File", "Directory"]].concat();
+        for (text, expected) in [
+            ("args { a: ‸ }", &all[..]),
+            ("args {\n  a: double = 1,\n  b: ‸", &all),
+            ("args { a: do‸ }", &["double"]),
+            ("args { a: Array<‸> }", &single),
+            ("args {\n  #[‸\n  a: double\n}", &["description(", "unit("]),
+            ("args { #[u‸] a: double }", &["unit("]),
+            ("args { lo‸ }", &[]),
+            ("args { a: logical = tr‸ }", &[]),
+            ("args { a: integer(m‸) }", &[]),
+        ] {
+            assert_eq!(at(text), expected, "{text}");
+        }
+        assert!(at("args { a: double }\nfil‸").contains(&"filter(".to_string()));
     }
 
     #[test]

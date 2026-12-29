@@ -186,6 +186,7 @@ impl Session {
             name,
             value,
             rationale,
+            ..
         } in &followed.arguments
         {
             self.bind(name, value.clone());

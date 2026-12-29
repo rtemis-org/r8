@@ -240,6 +240,16 @@ pub(crate) fn bound(s: &Statement) -> Option<&Identifier> {
     }
 }
 
+/// The names that a statement binds: one, or those of the arguments of the block `args`.
+pub(crate) fn all_bound(s: &Statement) -> Vec<&Identifier> {
+    match s.kind() {
+        StatementKind::Arguments(arguments) => {
+            arguments.iter().map(|a| a.parameter().name()).collect()
+        }
+        _ => bound(s).into_iter().collect(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

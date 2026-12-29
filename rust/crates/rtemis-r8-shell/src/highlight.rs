@@ -14,6 +14,7 @@ use rtemis_r8_parser::{
     Aside, Mode, ParseErrorKind, ParsedExprKind, Token, Tokens, asides, is_expression_function,
 };
 
+use crate::arguments::ARGS;
 use crate::call::FUNCTIONS;
 use crate::parameters::{Parameters, ends_value};
 use crate::remove::REMOVE;
@@ -173,11 +174,13 @@ pub fn highlight_code(text: &str) -> Vec<(Highlight, &str)> {
 }
 
 /// The places of types among the tokens of a text: in the header of a workflow, after the `:` of
-/// a parameter and after `->`.
+/// a parameter and after `->`, and in the block `args` after the `:` of an argument.
 #[derive(Default)]
 struct Types {
-    /// The brackets that are open in the header, `None` outside one.
+    /// The brackets that are open in the header or the block, `None` outside one.
     brackets: Option<usize>,
+    /// Whether they are those of the block `args`.
+    is_block: bool,
     /// The brackets that were open where the type began.
     began: Option<usize>,
 }
@@ -188,16 +191,23 @@ impl Types {
         Types {
             brackets: Some(0),
             began: Some(0),
+            is_block: false,
         }
     }
 
-    /// Reads `token`, before `next`, and gives whether it is the name of a type.
-    fn read(&mut self, token: &Token, next: &Token) -> bool {
+    /// Reads `token`, between `before` and `next`, and gives whether it is the name of a type.
+    fn read(&mut self, before: &Token, token: &Token, next: &Token) -> bool {
         let Some(brackets) = &mut self.brackets else {
+            self.is_block = token.is(ARGS) && next.is("{") && matches!(before, Token::LineEnd);
             let begins = token.is("workflow") && matches!(next, Token::Name(_));
-            self.brackets = begins.then_some(0);
+            self.brackets = (begins || self.is_block).then_some(0);
             return false;
         };
+        if self.is_block && (token.is("{") || token.is("}")) {
+            self.began = None;
+            self.brackets = token.is("{").then_some(1);
+            return false;
+        }
         // `min` in `integer(min = 1)` is the name of a limit, and `integer` in `n: integer = 5` is
         // a type before a default.
         let is_limit = next.is("=") && self.began < Some(*brackets);
@@ -205,7 +215,7 @@ impl Types {
         if self.began == Some(*brackets) && is_any(&[",", "=", ")", "{"]) {
             self.began = None;
         }
-        if is_any(&["(", "[", "<"]) {
+        if is_any(&["(", "[", "<", "#["]) {
             *brackets += 1;
         } else if is_any(&[")", "]", ">"]) {
             *brackets = brackets.saturating_sub(1);
@@ -342,11 +352,11 @@ fn paint_tokens(
         }
         let (next, next_at) = tokens.peek();
         let is_parameter = parameters.read(&before, &token);
-        let is_type = types.read(&token, next);
+        let is_type = types.read(&before, &token, next);
         let is_name = |t: &Token| matches!(t, Token::Name(_) | Token::QuotedName(_));
         let is_argument =
             matches!(token, Token::Name(_)) && next.is("=") && calls.last() == Some(&true);
-        if ["(", "[", "{"].iter().any(|p| token.is(p)) {
+        if ["(", "[", "{", "#["].iter().any(|p| token.is(p)) {
             calls.push(token.is("(") && is_name(&before) && end == at.start);
         } else if [")", "]", "}"].iter().any(|p| token.is(p)) {
             calls.pop();
@@ -372,7 +382,10 @@ fn paint_tokens(
             Token::Name(n) => match n.as_str() {
                 "true" | "false" | "missing" | "nothing" => Highlight::Constant,
                 "if" | "else" | "in" => Highlight::Word,
-                "metadata" if next.is("{") && matches!(before, Token::LineEnd) => Highlight::Word,
+                "metadata" | ARGS if next.is("{") && matches!(before, Token::LineEnd) => {
+                    Highlight::Word
+                }
+                _ if before.is("#[") => Highlight::Word,
                 "const" | "namespace" | "workflow" if matches!(next, Token::Name(_)) => {
                     Highlight::Word
                 }
@@ -412,6 +425,10 @@ impl<'a> Names<'a> {
                 self.bound.push(name.name().to_string());
             }
             StatementKind::Workflow(w) => self.declare(w.name().name()),
+            StatementKind::Arguments(arguments) => {
+                let names = arguments.iter().map(|a| a.parameter().name().name());
+                self.bound.extend(names.map(str::to_string));
+            }
             _ => {}
         }
     }
@@ -581,6 +598,13 @@ mod tests {
                 "Word workflow; Function f; Type integer; Argument min; Number 1; Number 5; \
                  Type Array; Type string; String \"b\"; Type double; Type File; Function g",
             ),
+            (
+                "args {\n  /// Why.\n  #[unit(\"mg/L\")]\n  a: double(min = 0) = 5,\n  \
+                 b: Array<string>,\n}\nc = [a, b, d]",
+                "Word args; Comment /// Why.; Word unit; String \"mg/L\"; Type double; Argument min; \
+                 Number 0; Number 5; Type Array; Type string; Unknown d",
+            ),
+            ("args = 1", "Number 1"),
             (
                 "labs |> filter(crp |> log() > 1)",
                 "Function filter; Function log; Number 1",

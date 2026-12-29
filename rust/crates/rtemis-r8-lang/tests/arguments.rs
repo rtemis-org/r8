@@ -186,6 +186,11 @@ fn a_refusal_states_what_to_write() {
         ),
         ("args { a }", "Suggestion: write `min_age: integer`"),
         (
+            "args { optional by: string }",
+            "The argument `by` must have a default in place of the word `optional`. \
+             [script_argument_optional]",
+        ),
+        (
             "args { #[unt(\"mg\")] a: double }",
             "The attribute `unt` must be `description` or `unit`. [attribute_unknown]",
         ),

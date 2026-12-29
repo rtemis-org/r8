@@ -178,6 +178,11 @@ pub enum SyntaxErrorKind {
     },
     /// An argument of a script by the name `help`, whose option prints the script's help.
     ScriptArgumentReserved,
+    /// The word `optional` before the name of an argument of a script.
+    ScriptArgumentOptional {
+        /// The name.
+        name: Box<str>,
+    },
     /// `#[word]` of a word that the declaration takes as no attribute.
     AttributeUnknown {
         /// The word.

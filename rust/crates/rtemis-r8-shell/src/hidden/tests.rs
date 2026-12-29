@@ -358,6 +358,12 @@ pub(crate) fn scripts() -> Vec<String> {
          unit = {crp: \"Ada\"}) |> rename(from = [\"crp\"], to = [\"Ada\"])"
             .to_string(),
     );
+    all.push(
+        "args {\n  /// Ada.\n  #[description(\"Ada\")] #[unit(\"Eve\")]\n  \
+         arm: string(values = [\"Ada\", \"Eve\"]) = \"Ada\",\n  /// Eve.\n  n: integer = 4417,\n  \
+         sites: Array<string> = [\"Bob\"],\n}\nn + 1\narm\nm = sites"
+            .to_string(),
+    );
     let probes: Vec<String> = all.iter().map(|text| probed(text)).collect();
     all.extend(probes);
     all

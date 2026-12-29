@@ -12,6 +12,7 @@ use rtemis_r8_lang::{Rationale, SourceSpan};
 
 use super::document::Document;
 use super::help;
+use crate::arguments::FollowedArgument;
 use crate::value::type_of;
 
 /// The statement of `document` at `position`, the byte of `position` in it, and the
@@ -152,6 +153,9 @@ fn value_at(document: &Document, offset: u32, kind: Highlight) -> Option<(Range<
     let name = &text[place.clone()];
     let is_marked = text[..place.start].ends_with('@');
     let now = document.followed().get(before.len());
+    if let Some(a) = argument_at(text, &place, kind, before, now) {
+        return Some((place, help::script_argument(a)));
+    }
     let gives = |f: &&Followed| f.name.as_deref() == Some(name);
     let of = match kind {
         Highlight::SessionValue if is_marked => before.iter().rfind(gives),
@@ -193,6 +197,39 @@ fn value_at(document: &Document, offset: u32, kind: Highlight) -> Option<(Range<
             help::value(name, &ty, &rationale, description),
         )
     })
+}
+
+/// The argument of the block `args` that the name at `place` of the statement `text` declares or
+/// reads, a part of the kind `kind`. `before` holds the statements before it, and `now` is what
+/// the statement itself gives.
+fn argument_at<'a>(
+    text: &str,
+    place: &Range<usize>,
+    kind: Highlight,
+    before: &'a [Followed],
+    now: Option<&'a Followed>,
+) -> Option<&'a FollowedArgument> {
+    let name = &text[place.clone()];
+    let of = |f: &'a Followed| f.arguments.iter().find(|a| *a.name == *name);
+    match kind {
+        Highlight::SessionValue => {}
+        Highlight::Plain => match now {
+            Some(now) if !now.arguments.is_empty() => return of(now),
+            now => {
+                let is_read = now?.reads.iter().any(|n| **n == *name);
+                if !is_read || named_at(text, place.start).is_some() {
+                    return None;
+                }
+            }
+        },
+        _ => return None,
+    }
+    // A later statement can give the name another value.
+    let last = before.iter().rev();
+    let last = last.map(|f| (f.name.as_deref() == Some(name), of(f)));
+    last.filter(|(is_bound, a)| *is_bound || a.is_some())
+        .map(|(_, a)| a)
+        .next()?
 }
 
 /// The Markdown `value` for the part `name` of the statement at `at`.

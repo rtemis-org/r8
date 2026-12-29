@@ -389,6 +389,13 @@ fn the_outline_holds_the_sections_and_the_names_in_them() {
         ("Cell 2", names(&["a"])),
     ];
     assert_eq!(beside, want.map(|(n, c)| (n.to_string(), c)));
+    let blocks = outline_of(&[block, "args {a: double, b: integer = 1}\n# %%\nc = 1"].concat());
+    let want = [
+        ("metadata", names(&[])),
+        ("args", names(&["a", "b"])),
+        ("Cell 1", names(&["c"])),
+    ];
+    assert_eq!(blocks, want.map(|(n, c)| (n.to_string(), c)));
     let alone = outline::outline(&Document::new(block.into(), 1, Session::following()));
     assert_eq!(alone[0].detail.as_deref(), Some("Labs"));
     let told = asked::<DocumentSymbolRequest>(
@@ -607,6 +614,23 @@ fn the_help_stands_beside_a_function_and_in_its_call() {
     ] {
         assert_eq!(hover(text), None, "{text}");
     }
+    // An argument of the script: its description and then its rationale.
+    let block = "args {\n  /// The protocol states it.\n  #[description(\"The *lowest* CRP.\")]\n  \
+                 #[unit(\"mg/L\")]\n  low: double = 5,\n  site: string,\n}\n";
+    let low = "`low` double (mg/L)\n\n**Description**\n\nThe \\*lowest\\* CRP.\n\n**Rationale**\n\n\
+               The protocol states it.\n";
+    for (text, shown) in [
+        (block.replace("low:", "lo‸w:"), Some(low)),
+        (format!("{block}a = lo‸w + 1"), Some(low)),
+        (format!("{block}labs |> filter(crp > @lo‸w)"), Some(low)),
+        (format!("{block}a = si‸te"), Some("`site` string\n")),
+        (format!("{block}labs |> filter(lo‸w > 1)"), None),
+    ] {
+        let found = hover(&text).map(|(help, ..)| help);
+        assert_eq!(found.as_deref(), shown, "{text}");
+    }
+    let (help, ..) = hover("ar‸gs { a: double }").expect("a help");
+    assert!(help.contains("declares the arguments"), "{help}");
     // The lines of `///` at each use of the name, of the statement before that gave it a value.
     let script = "/// Adults *only*.\n///\n/// Section 4,\n/// of the `protocol`.\nadults = 1\n";
     let first = "`adults` integer\n\nAdults \\*only\\*.\n\nSection 4, of the `protocol`.\n";
@@ -1184,6 +1208,25 @@ fn an_analysis_gives_diagnostics_and_types_and_no_value() {
     );
     // The text is no open document, whose names the prompt would complete.
     assert!(local.script_bindings().is_empty());
+}
+
+/// The analysis of a script tells the arguments that a run of it takes.
+#[test]
+fn an_analysis_gives_the_arguments_of_a_script() {
+    let text = "args {\n  /// Why.\n  #[description(\"What.\")] #[unit(\"mg/L\")]\n  low: double = 5,\n  \
+                file: File,\n}\nb = low";
+    let answer = analysis::analyze(&Document::new(text.into(), 0, Session::following()));
+    assert_eq!(answer["diagnostics"], json!([]));
+    let expected = json!([
+        {"name": "low", "type": "double", "is_required": false, "description": "What.",
+         "unit": "mg/L", "rationale": "Why."},
+        {"name": "file", "type": "File", "is_required": true, "description": null,
+         "unit": null, "rationale": null},
+    ]);
+    assert_eq!(answer["statements"][0]["arguments"], expected);
+    let after = &answer["statements"][1];
+    assert_eq!(after["type"], "double");
+    assert!(after["arguments"].is_null());
 }
 
 /// With `hidden_values`, `r8/analyze` gives the text with marks, the values of the marks, and

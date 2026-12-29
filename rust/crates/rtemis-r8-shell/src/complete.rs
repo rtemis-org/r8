@@ -219,7 +219,10 @@ impl Session {
         let typed = before[start..].trim_start_matches(['"', '`']);
         let mut found = match block::fields_at(text, start, cursor) {
             Some(fields) => fields,
-            None => self.found(before, start, in_string).unwrap_or_default(),
+            None => match block::of_arguments(before, start) {
+                Some(found) => found,
+                None => self.found(before, start, in_string).unwrap_or_default(),
+            },
         };
         found.retain(|(t, _)| *t != before[start..]);
         if with_dot.is_some() {
@@ -853,6 +856,8 @@ fn word(text: &str) -> Option<(usize, bool)> {
             }
             (Some((q, _)), _) if c == q => quote = None,
             (None, '"' | '`') => quote = Some((c, i)),
+            // `#[` begins an attribute.
+            (None, '#') if text[i..].starts_with("#[") => {}
             (None, '#' | '/') if c == '#' || text[i..].starts_with("///") => {
                 chars.find(|(_, c)| *c == '\n')?;
             }
