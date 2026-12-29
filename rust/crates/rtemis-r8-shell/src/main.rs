@@ -50,7 +50,7 @@ fn fault_of(run: &mut dyn FnMut()) -> Option<String> {
 }
 
 const USAGE: &str = "\
-Usage: r8 [OPTION]... [FILE]
+Usage: r8 [OPTION]... [FILE [--NAME=VALUE]...]
        r8 format [--check] FILE...
        r8 lint FILE...
        r8 convert [--overwrite] FILE [NEW]
@@ -60,6 +60,14 @@ Runs the statements of FILE. Without FILE, r8 starts a prompt, or runs the
 statements that another program pipes to it. Only the prompt prints a line when
 a name takes a value, such as `a: 1`. With `lsp`, r8 is the language server
 that an editor starts; a file of that name is written `./lsp`.
+
+The block `args` at the top of FILE declares the arguments that it takes, such as
+`args {cutoff: double = 0.5}`, and `r8 study.r8 --cutoff=50` gives one a value.
+Each argument stands after FILE with its name, an `=`, and the value, and one
+without a default is required. A string is taken as you write it, so that
+`--site=missing` gives the text \"missing\"; every other value is written as in
+r8: `--strict=true`, `--sites='[\"north\", \"east\"]'`. Give no password and no other
+secret this way, since other users of the computer can read a command line.
 
 `r8 format` lays out each FILE in r8's one style, in place, and changes no
 value, name, or comment. With `--check` it writes nothing and says which files
@@ -389,7 +397,7 @@ fn main() -> ExitCode {
             listen(&[SIGINT, SIGTERM]);
             return status(guarded(|| convert::convert(&asked)));
         }
-        [file] if !is_word(file) => {
+        [file, ..] if !is_word(file) => {
             std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.to_string_lossy()))
         }
         _ => {
@@ -404,7 +412,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    if let [file] = &arguments[..]
+    if let [file, ..] = &arguments[..]
         && let Err(e) = allowed(file.as_ref(), &text, allows_changed)
     {
         print_message(e);
@@ -426,6 +434,17 @@ fn main() -> ExitCode {
     };
     session.keep_hashes(Box::new(UserHashes::of_user()));
     session.set_program_options(programs);
+    if let [file, words @ ..] = &arguments[..] {
+        let words: Vec<_> = words
+            .iter()
+            .map(|w| w.to_string_lossy().into_owned())
+            .collect();
+        let file = file.to_string_lossy();
+        if let Err(errors) = session.take_arguments(text, &words, &file, &mut Terminal::default()) {
+            errors.iter().for_each(|e| print_message(message_text(e)));
+            return ExitCode::from(2);
+        }
+    }
     if let Err(e) = session.ask_before(text, &mut Terminal::default()) {
         let file = arguments.first().map(|f| f.to_string_lossy());
         print_message(e.text(file.as_deref()));
@@ -482,7 +501,7 @@ fn options(arguments: &mut Vec<OsString>, is_terminal: bool) -> Option<Options> 
     } = &options;
     let of_run = programs.allows_all || programs.rerun_all || programs.on_code_change.is_some();
     let belongs = match &arguments[..] {
-        [file] if !is_word(file) => true,
+        [file, ..] if !is_word(file) => true,
         // The prompt asks, and the standard input is no script with a record.
         [] => !allows_changed && !(of_run && is_terminal),
         _ => !allows_changed && !of_run && programs.runs.is_none(),

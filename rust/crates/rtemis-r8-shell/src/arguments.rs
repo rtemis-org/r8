@@ -14,7 +14,7 @@ use rtemis_r8::value::Cell;
 use rtemis_r8_lang::{
     ScriptArgument, SourceSpan, StatementKind, Value as Written, ValueKind, parse,
 };
-use rtemis_r8_parser::{Aside, ParsedExprKind, asides};
+use rtemis_r8_parser::{Aside, Mode, ParsedExprKind, Token, Tokens, asides};
 
 use crate::file_values::{DIRECTORY, FILE};
 use crate::log::{ArgumentEntry, FileUse};
@@ -534,10 +534,60 @@ fn has_comments(arguments: &[ScriptArgument], text: &str, at: SourceSpan) -> boo
     asides.any(|(aside, _)| aside == Aside::Comment)
 }
 
+/// `"--site=\"New York\" --n=3" -> words`: the words after the file of `:run`, split at the
+/// spaces outside quotes and brackets, as the system's shell gives them to the program. A value
+/// in quotes stands without them.
+pub(crate) fn words_of(text: &str) -> Vec<String> {
+    let mut words = vec![String::new()];
+    let (mut quote, mut depth, mut is_escaped) = (None, 0_usize, false);
+    for c in text.chars() {
+        match (quote, c) {
+            _ if is_escaped => is_escaped = false,
+            (Some('"'), '\\') => is_escaped = true,
+            (Some(q), c) if q == c => quote = None,
+            (None, '"' | '\'') => quote = Some(c),
+            (None, '[') => depth += 1,
+            (None, ']') => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        match quote.is_none() && depth == 0 && c.is_whitespace() {
+            true => words.push(String::new()),
+            false => words.last_mut().expect("a word").push(c),
+        }
+    }
+    words.retain(|w| !w.is_empty());
+    words.iter().map(|w| unquoted(w)).collect()
+}
+
+/// `word` without the quotes around it, or around the value after its `=`.
+fn unquoted(word: &str) -> String {
+    let inner = |text: &str| -> Option<String> {
+        if let Some(inner) = text.strip_prefix('\'').and_then(|t| t.strip_suffix('\'')) {
+            return (!inner.contains('\'')).then(|| inner.to_string());
+        }
+        let mut tokens = Tokens::new(text, Mode::Statements).ok()?;
+        match (tokens.next().0, tokens.next().0) {
+            (Token::String(s), Token::End) => Some(s),
+            _ => None,
+        }
+    };
+    if let Some(inner) = inner(word) {
+        return inner;
+    }
+    match word.split_once('=') {
+        Some((name, value)) => match inner(value) {
+            Some(value) => format!("{name}={value}"),
+            None => word.to_string(),
+        },
+        None => word.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;
 
+    use super::words_of;
     use crate::script::tests::Directory;
     use crate::value::type_of;
     use crate::{Session, Transcript, Value, message_text};
@@ -712,6 +762,23 @@ mod tests {
         let refused = ran(text, &[]).map(|(_, said)| said).expect_err("no file");
         assert!(refused.contains("/nowhere/a.csv"), "{refused}");
         assert!(Path::new(&csv).exists());
+    }
+
+    #[test]
+    fn the_words_after_a_file_are_those_of_a_shell() {
+        for (text, words) in [
+            ("--a=1  --b=2", &["--a=1", "--b=2"][..]),
+            ("--a=\"New York\" --b=2", &["--a=New York", "--b=2"]),
+            ("\"--a=New York\"", &["--a=New York"]),
+            ("--a='x \"y\"'", &["--a=x \"y\""]),
+            ("--a=[\"b c\", \"d\"]", &["--a=[\"b c\", \"d\"]"]),
+            ("--a='[\"b c\", \"d\"]'", &["--a=[\"b c\", \"d\"]"]),
+            ("--a=\"b\\\" c\"", &["--a=b\" c"]),
+            ("--a=", &["--a="]),
+            ("", &[]),
+        ] {
+            assert_eq!(words_of(text), words, "{text}");
+        }
     }
 
     /// The log holds the value that a run took, from which its text gives the value again.
