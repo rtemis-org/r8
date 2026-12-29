@@ -32,7 +32,7 @@ use crate::canonical::{date_days, datetime_micros};
 use crate::emit::number_text;
 use crate::ir::logic::RESULT;
 use crate::ir::{
-    Element, FieldDef, FieldPath, FieldType, Logic, Operator, ReturnType, Spelling, TypeDef,
+    Double, Element, FieldDef, FieldPath, FieldType, Logic, Operator, ReturnType, Spelling, TypeDef,
 };
 use crate::name::QualifiedName;
 use rtemis_r8_parser::{Form, r8_spelling};
@@ -412,6 +412,13 @@ const WHOLE: Ty = Ty::Number {
     exact: true,
     int: true,
 };
+
+/// `percentage -> (percentage, part)`: the hundredth of `p`, whose decimal digits are
+/// those of `p`: 0.975 for 97.5.
+fn hundredth(p: f64) -> Option<(f64, Double)> {
+    let part = format!("{p}e-2").parse().ok()?;
+    Some((p, Double::constant(part).ok()?))
+}
 
 /// Whether an expression is the missing constant, or arithmetic of constants of
 /// which one is missing, such as `-NA` and `NA + 1`.
@@ -2432,6 +2439,30 @@ impl Compiler<'_> {
                     e if reads_cell(e) => values_of(args[1]),
                     _ => phrase![&parts[1].1],
                 };
+                // A number above 1 and at most 100 is a percentage: 50 for 0.5.
+                let part = match &parts[1].0 {
+                    Expr::Lit(Scalar::Num(p)) if *p > 1.0 && *p <= 100.0 => hundredth(*p),
+                    _ => None,
+                };
+                let hint = match part {
+                    Some((percent, part)) => {
+                        let mut of = vec![args[0].clone(), Logic::Double(part)];
+                        if skip {
+                            of = vec![crate::ir::build::call(Operator::NaRm, of)];
+                        }
+                        phrase![
+                            "write ",
+                            expr(&crate::ir::build::call(Operator::Quantile, of)),
+                            " for ",
+                            Part::Double(percent),
+                            "%",
+                        ]
+                    }
+                    None => phrase![
+                        "one entry for each probability, as in ",
+                        Example::Quantile90
+                    ],
+                };
                 self.error(
                     "rule_probability",
                     &format!("{path}/1"),
@@ -2445,10 +2476,7 @@ impl Compiler<'_> {
                         ],
                     )
                     .found(found)
-                    .hint(phrase![
-                        "one entry for each probability, as in ",
-                        Example::Quantile90
-                    ]),
+                    .hint(hint),
                 );
             }
             Ty::Number {

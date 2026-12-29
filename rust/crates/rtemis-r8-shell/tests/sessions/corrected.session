@@ -979,6 +979,18 @@ The name `workflow` must be another word, since r8 reserves this one. [name_not_
     workflow = 1
     ^^^^^^^^
   Suggestion: choose another name
+r8> bills = [39.1, 40.3]
+bills: 2 values
+r8> quantile(bills, 50)
+The probability of `quantile()` must be one number from 0 to 1, a constant or `@name`, not 50. [rule_probability]
+    quantile(bills, 50)
+    ^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `quantile(bills, 0.5)` for 50%
+r8> labs |> summarize({high: quantile(crp, 97.5, skip_missing = true)})
+`high` cannot be computed: the probability of `quantile()` must be one number from 0 to 1, a constant or `@name`, not 97.5. [expression_problems]
+    labs |> summarize({high: quantile(crp, 97.5, skip_missing = true)})
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `quantile(crp, 0.975, skip_missing = true)` for 97.5%
 r8> labs |> filter(visit > "January")
 A string compared with a date must be a date, YYYY-MM-DD, not "January". [expression_problems]
     labs |> filter(visit > "January")

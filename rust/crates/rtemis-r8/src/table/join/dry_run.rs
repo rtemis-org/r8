@@ -312,12 +312,7 @@ pub(super) fn describe<'a, A: Access<'a>>(
         y_unmatched += u64::from(!hits.has_match(g));
         y_several += u64::from(hits.several(g));
     }
-    let relationship_found = match (counts.several == 0, y_several == 0) {
-        (true, true) => Relationship::OneToOne,
-        (true, false) => Relationship::ManyToOne,
-        (false, true) => Relationship::OneToMany,
-        (false, false) => Relationship::ManyToMany,
-    };
+    let relationship_found = Relationship::strictest(counts.several > 0, y_several > 0);
     let keys = xs
         .keys
         .iter()

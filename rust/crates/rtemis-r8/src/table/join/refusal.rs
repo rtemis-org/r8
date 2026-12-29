@@ -268,6 +268,8 @@ pub enum JoinRefusal {
     Relationship {
         /// The relationship.
         relationship: Relationship,
+        /// The strictest relationship that admits the matches of the two tables.
+        admits: Relationship,
         /// The table whose rows match several rows of the other.
         side: Side,
         /// The number of keys that match several rows.
@@ -1325,17 +1327,11 @@ impl Refusal for JoinRefusal {
                 )),
             ],
             JoinRefusal::Relationship {
-                relationship,
+                admits,
                 side,
                 given,
                 ..
             } => {
-                // The relationship that admits the matches of this side.
-                let admits = match (relationship, side) {
-                    (Relationship::OneToOne, Side::X) => Relationship::OneToMany,
-                    (Relationship::OneToOne, Side::Y) => Relationship::ManyToOne,
-                    _ => Relationship::ManyToMany,
-                };
                 vec![
                     Suggestion::call(
                         given.call(&[("relationship", text_value(admits.name()))]),
@@ -1505,7 +1501,8 @@ mod tests {
                 names: vec!["a_y".into()],
             },
             JoinRefusal::Relationship {
-                relationship: Relationship::ManyToOne,
+                relationship: Relationship::OneToMany,
+                admits: Relationship::ManyToOne,
                 side: Side::Y,
                 keys: 2,
                 first: Breach {
@@ -1689,6 +1686,7 @@ mod tests {
     fn a_breach_names_its_key_and_its_rows() {
         let r = JoinRefusal::Relationship {
             relationship: Relationship::OneToOne,
+            admits: Relationship::ManyToOne,
             side: Side::Y,
             keys: 2,
             first: Breach {

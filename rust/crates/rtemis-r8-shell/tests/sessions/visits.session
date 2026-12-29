@@ -67,7 +67,7 @@ r8> sites |> join(labs, by = site)
              ^^^^
     Expected: each row of `x` matching at most one row of `y`, as `relationship` = "many_to_one" states
     Received: `site` = "north", first in row 1 of `x`, matches rows 1, 3, and 6 of `y`
-  Suggestion: join(sites, y = labs, by = site, relationship = "many_to_many") admits rows of `x` that match several rows of `y`;
+  Suggestion: join(sites, y = labs, by = site, relationship = "one_to_many") admits rows of `x` that match several rows of `y`;
               add to `by` another column that both tables have, such as a date, so that each row matches only one
 r8> seen = sites |> join(labs, by = site, how = "inner", relationship = "one_to_many")
 seen: 8 rows × 7 columns
