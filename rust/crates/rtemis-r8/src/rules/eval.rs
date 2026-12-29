@@ -35,7 +35,7 @@ use std::sync::{Arc, LazyLock};
 
 use super::compile::{Collection, Expr, Op, Root, Step, VariantTag};
 use super::date_format::DateFormat;
-use super::date_parts::{TimePart, clock_of_date};
+use super::date_parts::{TimePart, TimeUnit, clock_of_date};
 use super::diagnose::shown_scalar;
 use super::eval_error::{Condition, EvalError, Misplaced, Takes, Undefined};
 use super::exact::ExactSum;
@@ -2560,6 +2560,25 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
         Op::WithTimeZone => match &a[0] {
             Scalar::DateTime(t) => Ok(Scalar::DateTime(*t)),
             other => Err(operand_error(op.operator(), Takes::Instant, other)),
+        },
+        Op::Between(unit) => match (&a[0], &a[1]) {
+            (Scalar::DateTime(x), Scalar::DateTime(y)) => Ok(Scalar::Num(unit.between(*x, *y))),
+            (Scalar::Date(x), Scalar::Date(y)) if unit == TimeUnit::Day => {
+                Ok(Scalar::Num((y - x) as f64))
+            }
+            (x, y) => {
+                let is_time = |v: &Scalar| match v {
+                    Scalar::DateTime(_) => true,
+                    Scalar::Date(_) => unit == TimeUnit::Day,
+                    _ => false,
+                };
+                let found = if is_time(x) { y } else { x };
+                let takes = match unit {
+                    TimeUnit::Day => Takes::TwoTimes,
+                    _ => Takes::Instants,
+                };
+                Err(operand_error(op.operator(), takes, found))
+            }
         },
         Op::Part(part) => {
             let clock = match (&a[0], a.get(1)) {

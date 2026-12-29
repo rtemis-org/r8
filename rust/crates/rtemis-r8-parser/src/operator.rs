@@ -286,4 +286,12 @@ operators! {
     Day = "day",
     /// `weekday`: the day of the week of a date or of a date-time, from 1, Monday, to 7.
     Weekday = "weekday",
+    /// `minutes_between`: the minutes from an instant to another, negative where the second is
+    /// earlier.
+    MinutesBetween = "minutes_between",
+    /// `hours_between`: the hours from an instant to another.
+    HoursBetween = "hours_between",
+    /// `days_between`: the days from a date to another, or from an instant to another, each
+    /// of 24 hours.
+    DaysBetween = "days_between",
 }

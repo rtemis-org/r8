@@ -93,6 +93,7 @@
 #' `extract_match()`, `extract_part()`, `parse_double()`, `parse_date()`, `parse_logical()`,
 #' `parse_instant()`, `parse_civil_datetime()`, `with_time_zone()`, `date()`, `hour()`,
 #' `year()`, `month()`, `day()`, `weekday()`,
+#' `minutes_between()`, `hours_between()`, `days_between()`,
 #' `nrow()`, `ncol()`,
 #' `dim()`, `colnames()`, `rownames()`, `column_types()`, `levels()`,
 #' `abs()`, `sign()`, `sqrt()`, `log()`, `log10()`,
@@ -160,6 +161,12 @@
 #' `year(x)`, `month(x)`, `day(x)`, and `weekday(x)` read a date too: the month from 1 to 12, the
 #' day of the month from 1 to 31, and the day of the week from 1, Monday, to 7, as ISO 8601
 #' counts. `as.POSIXlt(x)$wday` counts from 0, Sunday, to 6.
+#'
+#' `minutes_between(start, end)` and `hours_between(start, end)` give the time from a date-time to
+#' another as a number, and `days_between(start, end)` from a date to another too, all negative
+#' where `end` is earlier. A day between two date-times is 24 hours, and
+#' `days_between(date(x), date(y))` counts calendar days. A text constant stands for a date, as in
+#' `days_between("2026-01-15", visit)`. `end - start` of two times is refused with the call.
 #'
 #' `paste0()`, or `concat()`, joins strings, numbers, and dates, without anything between them.
 #'

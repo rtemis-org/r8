@@ -5,6 +5,8 @@
 //! so a rule's mistakes are declaration errors. The result is a typed tree
 //! that `eval` runs.
 
+mod elapsed;
+
 use std::sync::Arc;
 
 use regex::Regex;
@@ -12,7 +14,7 @@ use regex::Regex;
 use super::calc::{Kind, kind_of};
 use super::correlation::Coefficient;
 use super::date_format::{DateFormat, FormatFault};
-use super::date_parts::TimePart;
+use super::date_parts::{TimePart, TimeUnit};
 use super::eval::{Scalar, unwrap_option};
 use super::fault::{
     Among, Doc, Example, ExprPlace, Fault, Part, Phrase, Shape, count, expr, name, phrase, typed,
@@ -251,6 +253,9 @@ pub enum Op {
     /// `date(x)`, `hour(x)`, and the other parts of a time: of an instant, whose zone is a
     /// compiled constant ([`Scalar::Zone`]), of a civil date-time, without one, or of a date.
     Part(TimePart),
+    /// `minutes_between(start, end)`, `hours_between()`, and `days_between()`: the time from
+    /// an instant or a date to another, in the unit.
+    Between(TimeUnit),
 }
 
 impl Op {
@@ -271,7 +276,7 @@ impl Op {
             Op::Sqrt | Op::Log | Op::Log10 | Op::Log2 | Op::Log1p | Op::Pow => true,
             Op::ParseDouble | Op::ParseDate | Op::ParseLogical => true,
             Op::ParseInstant | Op::ParseCivilDatetime => true,
-            Op::WithTimeZone | Op::Part(_) => false,
+            Op::WithTimeZone | Op::Part(_) | Op::Between(_) => false,
             // Of an empty array, or of one without an order.
             Op::Min | Op::Max | Op::Sum | Op::Mean | Op::Median | Op::Sd | Op::Variance => true,
             Op::Quantile | Op::NDistinct | Op::NaCount | Op::First | Op::Last => true,
@@ -366,6 +371,7 @@ impl Op {
             Op::RowNumber => O::RowNumber,
             Op::WithTimeZone => O::WithTimeZone,
             Op::Part(part) => part.operator(),
+            Op::Between(unit) => unit.operator(),
         }
     }
 }
@@ -618,7 +624,8 @@ fn rounds(x: &Expr) -> bool {
             | Op::Log10
             | Op::Log2
             | Op::Log1p
-            | Op::Exp => true,
+            | Op::Exp
+            | Op::Between(_) => true,
             Op::Abs | Op::Min | Op::Max | Op::FloorMod | Op::First | Op::Last => {
                 operands.iter().any(rounds)
             }
@@ -1212,6 +1219,9 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         O::Day => (Op::Part(TimePart::Day), 1..=1),
         O::Weekday => (Op::Part(TimePart::Weekday), 1..=1),
         O::Hour => (Op::Part(TimePart::Hour), 1..=1),
+        O::MinutesBetween => (Op::Between(TimeUnit::Minute), 2..=2),
+        O::HoursBetween => (Op::Between(TimeUnit::Hour), 2..=2),
+        O::DaysBetween => (Op::Between(TimeUnit::Day), 2..=2),
         O::IsNa
         | O::IsNan
         | O::LooseEq
@@ -3479,6 +3489,11 @@ impl Compiler<'_> {
             | Operator::Hour => {
                 return self.read_time(op, args, path);
             }
+            Operator::MinutesBetween => {
+                return self.time_between(TimeUnit::Minute, op, args, path);
+            }
+            Operator::HoursBetween => return self.time_between(TimeUnit::Hour, op, args, path),
+            Operator::DaysBetween => return self.time_between(TimeUnit::Day, op, args, path),
             Operator::Round if args.len() == 2 => return self.round_to(op, args, path),
             Operator::InBounds => return self.in_bounds(args, path),
             Operator::Disjoint => return self.disjoint(args, path),
@@ -3611,6 +3626,12 @@ impl Compiler<'_> {
         }
         if matches!(code, Op::Eq | Op::Ne | Op::In) {
             self.cases(&parts, path, args);
+        }
+        if code == Op::Sub
+            && self.errors.len() == before
+            && self.is_difference_of_times(&parts, args, path)
+        {
+            return (Expr::Lit(Scalar::Null), Ty::Any);
         }
         if code == Op::Subset
             && let [(a, at), (b, bt)] = &parts[..]
@@ -3840,6 +3861,8 @@ impl Compiler<'_> {
             Op::WithTimeZone => Ty::Posixct,
             Op::Part(TimePart::Date) => Ty::Date,
             Op::Part(_) => WHOLE,
+            // `time_between()` checks the operands.
+            Op::Between(_) => num,
             Op::Cat => {
                 for (i, x) in t.iter().enumerate() {
                     if !matches!(
@@ -4424,10 +4447,7 @@ impl Compiler<'_> {
                 Some(phrase![expr(written), " is a date; use it without ", op])
             }
             (Operator::ParseDate, Ty::Posixct | Ty::Civil) => {
-                let date = match *t == Ty::Civil || self.stated_zone(x).is_ok() {
-                    true => crate::ir::build::call(Operator::Date, vec![written.clone()]),
-                    false => read_in_zone(Operator::Date, written),
-                };
+                let date = self.date_call((x, t), written);
                 Some(phrase![
                     "to read the date of a date-time, write ",
                     expr(&date)
@@ -4524,15 +4544,12 @@ impl Compiler<'_> {
         if self.errors.len() > before {
             return refused;
         }
-        if let (true, Expr::Lit(Scalar::Str(text))) = (op == Operator::Date || of_date(op), &x) {
-            if !valid_date(text) {
-                let subject = phrase!["the text of ", op];
-                let fault = Fault::wrong(Shape::Operand, subject, "must be", "a date, YYYY-MM-DD");
-                self.error("rule_date", &at, fault.found(Part::Str(text.clone())));
+        if op == Operator::Date || of_date(op) {
+            let is_text = matches!(x, Expr::Lit(Scalar::Str(_)));
+            if !self.reads_date(op, (&mut x, &mut t), &at) {
                 return refused;
             }
-            (x, t) = (Expr::Lit(Scalar::Date(date_days(text))), Ty::Date);
-            if op == Operator::Date {
+            if is_text && op == Operator::Date {
                 return (x, t);
             }
         }

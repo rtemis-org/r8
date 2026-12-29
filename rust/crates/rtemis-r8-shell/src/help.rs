@@ -688,6 +688,8 @@ const SEE_ALSO: &[(&str, &str)] = &[
     ("year", "month"),
     ("month", "day"),
     ("day", "weekday"),
+    ("minutes_between", "hours_between"),
+    ("hours_between", "days_between"),
     ("parse_double", "as_double"),
     ("as_integer", "as_double"),
     ("is_finite", "is_nan"),

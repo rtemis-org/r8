@@ -326,6 +326,53 @@ r8> times |> set({z: wday(visit)})
 `wday()` must be written `weekday()`. [unknown_rule_function]
     times |> set({z: wday(visit)})
                      ^^^^^^^^^^^
+r8> times |> set({z: seen - seen})
+`z` cannot be computed: `-` must take numbers, not two date-times. [expression_problems]
+    times |> set({z: seen - seen})
+                     ^^^^^^^^^^^
+  Suggestion: write `hours_between(seen, seen)`, or `minutes_between()` or `days_between()`
+r8> times |> set({z: visit - "2026-01-01"})
+`z` cannot be computed: `-` must take numbers, not a date and a string. [expression_problems]
+    times |> set({z: visit - "2026-01-01"})
+                     ^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `days_between("2026-01-01", visit)`
+r8> times |> set({z: seen - visit})
+`z` cannot be computed: `-` must take numbers, not a date-time and a date. [expression_problems]
+    times |> set({z: seen - visit})
+                     ^^^^^^^^^^^^
+  Suggestion: write `days_between(visit, date(with_time_zone(seen, "Europe/Oslo")))`
+r8> times |> set({z: days_between(visit, seen)})
+`z` cannot be computed: `days_between()` must take two dates or two date-times, not a date and a date-time. [expression_problems]
+    times |> set({z: days_between(visit, seen)})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: to count calendar days, write `days_between(visit, date(with_time_zone(seen, "Europe/Oslo")))`
+r8> times |> set({z: hours_between(clock, seen)})
+`z` cannot be computed: `hours_between()` must take two date-times, not a civil date-time. [expression_problems]
+    times |> set({z: hours_between(clock, seen)})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: state the time zone of the clock, as in `parse_instant(concat(clock), time_zone = "Europe/Oslo")`
+r8> times |> set({z: hours_between(visit, seen)})
+`z` cannot be computed: `hours_between()` must take two date-times, not a date. [expression_problems]
+    times |> set({z: hours_between(visit, seen)})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: a date holds no time of day; `days_between()` takes two dates
+r8> times |> set({z: minutes_between(seen, concat(visit, "T10:00Z"))})
+`z` cannot be computed: `minutes_between()` must take two date-times, not a string. [expression_problems]
+    times |> set({z: minutes_between(seen, concat(visit, "T10:00Z"))})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: to read a text, write `parse_instant(concat(visit, "T10:00Z"))`
+r8> times |> set({z: days_between("1/1/2026", visit)})
+`z` cannot be computed: the text of `days_between()` must be a date, YYYY-MM-DD, not "1/1/2026". [expression_problems]
+    times |> set({z: days_between("1/1/2026", visit)})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+r8> times |> set({z: days_between(crp, visit)})
+`z` cannot be computed: `days_between()` must take two dates or two date-times, not a number. [expression_problems]
+    times |> set({z: days_between(crp, visit)})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^
+r8> times |> set({z: difftime(seen, seen)})
+`difftime()` must be written `days_between()`. [unknown_rule_function]
+    times |> set({z: difftime(seen, seen)})
+                     ^^^^^^^^^^^^^^^^^^^^
 r8> labs |> set({z: parse_logical(site)})
 `z` has no value in 8 rows. [expression_no_value]
     labs |> set({z: parse_logical(site)})

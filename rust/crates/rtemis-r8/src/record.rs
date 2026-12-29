@@ -653,6 +653,7 @@ operator_tags! {
     90 Cor, 91 Rank, 92 Map, 93 Filter, 94 RowNumber, 95 Range,
     96 ParseLogical, 97 ParseInstant, 98 ParseCivilDatetime,
     99 WithTimeZone, 100 Date, 101 Hour, 102 Year, 103 Month, 104 Day, 105 Weekday,
+    106 MinutesBetween, 107 HoursBetween, 108 DaysBetween,
 }
 
 /// A literal of the IR ([`crate::ir::Literal`]), each arm at its own tag: 0

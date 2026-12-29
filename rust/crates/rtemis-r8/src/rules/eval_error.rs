@@ -200,6 +200,10 @@ pub enum Takes {
     String,
     /// An instant, a date-time with a time zone.
     Instant,
+    /// Two instants.
+    Instants,
+    /// Two dates or two instants, which `days_between()` takes.
+    TwoTimes,
     /// A date-time that a clock reads: a civil date-time, or an instant in a stated zone.
     ClockTime,
     /// A factor.
@@ -232,6 +236,8 @@ impl Takes {
             Takes::Arrays => "must take arrays",
             Takes::String => "must take a string",
             Takes::Instant => "must take a date-time",
+            Takes::Instants => "must take two date-times",
+            Takes::TwoTimes => "must take two dates or two date-times",
             Takes::ClockTime => {
                 "must take a civil date-time, or a date-time whose time zone is stated"
             }

@@ -178,8 +178,11 @@ const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
         ("convert_time_zone", O::WithTimeZone, Same),
         ("corr", O::Cor, Same),
         ("correlation", O::Cor, Same),
+        ("date_diff", O::DaysBetween, Other),
+        ("datediff", O::DaysBetween, Other),
         ("dayofmonth", O::Day, Same),
         ("dayofweek", O::Weekday, Other),
+        ("difftime", O::DaysBetween, Other),
         ("dmy", O::ParseDate, Other),
         ("endsWith", O::EndsWith, Same),
         ("endswith", O::EndsWith, Same),
@@ -405,7 +408,10 @@ fn is_function(op: Operator) -> bool {
         | O::Year
         | O::Month
         | O::Day
-        | O::Weekday => true,
+        | O::Weekday
+        | O::MinutesBetween
+        | O::HoursBetween
+        | O::DaysBetween => true,
         O::StrictEq
         | O::StrictNe
         | O::LooseEq

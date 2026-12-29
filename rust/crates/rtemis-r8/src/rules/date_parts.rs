@@ -57,6 +57,36 @@ impl TimePart {
     }
 }
 
+/// A unit of elapsed time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimeUnit {
+    Minute,
+    Hour,
+    /// 24 hours.
+    Day,
+}
+
+impl TimeUnit {
+    pub(super) fn operator(self) -> Operator {
+        match self {
+            TimeUnit::Minute => Operator::MinutesBetween,
+            TimeUnit::Hour => Operator::HoursBetween,
+            TimeUnit::Day => Operator::DaysBetween,
+        }
+    }
+
+    /// The time from the instant `start` to `end`. The microseconds between two instants are
+    /// below 2^53, so their count is exact as a double, and one division rounds once.
+    pub(super) fn between(self, start: i64, end: i64) -> f64 {
+        let unit = match self {
+            TimeUnit::Minute => HOUR / 60,
+            TimeUnit::Hour => HOUR,
+            TimeUnit::Day => DAY,
+        };
+        (end - start) as f64 / unit as f64
+    }
+}
+
 /// The reading of midnight at the start of the date `days`.
 pub(super) fn clock_of_date(days: i64) -> i64 {
     days * DAY
@@ -105,6 +135,20 @@ mod tests {
             assert_eq!(parts.map(|p| p.of(clock_of_date(days))), of, "{text}");
             assert_eq!(parts.map(|p| p.of(clock_of_date(days) + DAY - 1)), of);
         }
+    }
+
+    #[test]
+    fn a_whole_count_of_a_unit_is_exact() {
+        for k in [0, 1, 31, 7 * 60 + 13, 1_000_003] {
+            assert_eq!(TimeUnit::Minute.between(0, k * HOUR / 60), k as f64);
+            assert_eq!(TimeUnit::Hour.between(k * HOUR, 0), -(k as f64));
+        }
+        assert_eq!(TimeUnit::Day.between(0, 36 * HOUR), 1.5);
+        let limits = (-POSIXCT_MICROS, POSIXCT_MICROS);
+        assert!(
+            limits.1 - limits.0 <= 1 << 53,
+            "a count that a double holds"
+        );
     }
 
     /// Both changes of a clock, an offset of 45 minutes, and the limits of an instant, whose

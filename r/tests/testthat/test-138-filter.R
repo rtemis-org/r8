@@ -252,6 +252,37 @@ test_that("year(), month(), day(), and weekday() read a date and a date-time", {
   expect_identical(as.integer(z$weekday), as.integer(format(day, "%u")))
 })
 
+test_that("the functions of the time between two times give R's difftime()", {
+  start <- as.POSIXct("2026-03-28 22:30:00", tz = "Europe/Oslo") + 3600 * 0:4
+  end <- start + c(60, -90, 86400, 0, 5400)
+  attr(end, "tzone") <- "UTC"
+  day <- as.Date("2024-02-28") + 0:4
+  z <- r8set(
+    Raven(start = start, end = end, day = day),
+    calcs(
+      minutes = minutes_between(start, end),
+      hours = hours_between(start, end),
+      days = days_between(start, end),
+      since = days_between("2024-03-01", day)
+    ),
+    verbosity = 0L
+  )
+  apart <- function(units) as.numeric(difftime(end, start, units = units))
+  expect_equal(z$minutes, apart("mins"))
+  expect_equal(z$hours, apart("hours"))
+  expect_equal(z$days, apart("days"))
+  expect_identical(z$since, as.numeric(day - as.Date("2024-03-01")))
+  e <- expect_error(
+    r8set(z, calcs(d = day - "2024-03-01")),
+    class = "r8_error_expression_problems"
+  )
+  expect_match(
+    conditionMessage(e),
+    'days_between("2024-03-01", day)',
+    fixed = TRUE
+  )
+})
+
 test_that("parse_logical() reads the logicals of a text and of a factor column", {
   x <- Raven(
     a = c("TRUE", NA, " false "),

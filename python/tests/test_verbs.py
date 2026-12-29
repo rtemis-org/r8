@@ -406,6 +406,24 @@ def test_round_gives_what_round_of_python_gives() -> None:
         assert np.asarray(made).tolist() == expected, digits
 
 
+def test_time_between_two_times() -> None:
+    texts = ["2026-03-29 00:59Z", "2026-03-29 01:30Z", "2026-10-25 23:30Z"]
+    x = labs().set({"site": texts}, verbosity=0)
+    first = 'parse_instant("2026-03-29 01:00Z")'
+    made = x.set(
+        {
+            "minutes": f"minutes_between({first}, parse_instant(site))",
+            "days": 'days_between("2026-03-01", parse_date(extract_match(site, "^[0-9-]+")))',
+        }
+    )
+    of = [datetime.datetime.fromisoformat(t).timestamp() for t in texts]
+    start = datetime.datetime.fromisoformat("2026-03-29 01:00Z").timestamp()
+    assert list(made["minutes"]) == [(t - start) / 60 for t in of]
+    assert list(made["days"]) == [28.0, 28.0, 238.0]
+    text = raised(r8.ValidationError, x.set, {"d": f"parse_instant(site) - {first}"})
+    assert "hours_between(" in text
+
+
 def test_date_and_hour_read_the_clock_of_the_zone() -> None:
     texts = ["2026-03-29 00:59Z", "2026-03-29 01:00Z", "2026-10-25 23:30Z"]
     x = labs().set({"site": texts}, verbosity=0)

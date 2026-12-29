@@ -328,7 +328,7 @@ const OF_MANY_ROWS: [Word; 17] = [
     .missing("If that value is missing, so is the result. `skip_missing = true` takes the last one that is not."),
 ];
 
-const OF_EACH_ROW: [Word; 46] = [
+const OF_EACH_ROW: [Word; 49] = [
     word(
         "is_missing",
         "whether the value is missing",
@@ -626,6 +626,30 @@ const OF_EACH_ROW: [Word; 46] = [
     )
     .note("A column that states no time zone takes one: `hour(with_time_zone(x, \"Europe/Oslo\"))`."),
     word(
+        "minutes_between",
+        "the minutes from one date-time to another",
+        "labs |> set({seen: parse_instant(concat(visit, \"T08:30Z\"))}) |> set({minutes: minutes_between(min(seen), seen)})",
+    )
+    .note("A result is negative where `end` is earlier than `start`.")
+    .arguments(&[("start", "the date-times to count from"), ("end", "the date-times to count to")]),
+    word(
+        "hours_between",
+        "the hours from one date-time to another",
+        "labs |> set({seen: parse_instant(concat(visit, \"T08:30Z\"))}) |> set({hours: hours_between(min(seen), seen)})",
+    )
+    .note("Seven and a half hours are 7.5. The result is negative where `end` is earlier than `start`.")
+    .arguments(&[("start", "the date-times to count from"), ("end", "the date-times to count to")]),
+    word(
+        "days_between",
+        "the days from one date or date-time to another",
+        "labs |> set({days: days_between(\"2026-01-01\", visit)})",
+    )
+    .note("A day between two date-times is 24 hours; `days_between(date(x), date(y))` counts calendar days.")
+    .arguments(&[
+        ("start", "the dates or the date-times to count from"),
+        ("end", "the dates or the date-times to count to"),
+    ]),
+    word(
         "parse_logical",
         "true or false, as the string writes it",
         "labs |> set({high: parse_logical(if crp > 10 { \"true\" } else { \"false\" })})",
@@ -904,6 +928,9 @@ month 8 month integer 1 1 1 1 1 1 1 1
 day 8 day integer 12 13 13 15 16 19 20 21
 weekday 8 weekday integer 1 2 2 4 5 1 2 3
 hour 8 hour integer 8 8 8 8 8 8 8 8
+minutes_between 8 minutes double 0 1440 1440 4320 5760 10080 11520 12960
+hours_between 8 hours double 0 24 24 72 96 168 192 216
+days_between 8 days double 11 12 12 14 15 18 19 20
 parse_logical 8 high logical false true missing true false true false true
 concat 8 key character "north-p01" "south-p02" "north-p03" "east-p04" ...
 as_integer 8 rounded integer 4 18 missing 27 10 33 6 13
@@ -999,6 +1026,11 @@ each 1 age_mean double 55
             ),
             ("date(\"2026-01-12\") == visit", "true"),
             ("weekday(\"2026-02-01\")", "7"),
+            (
+                "hours_between(parse_instant(\"2026-01-31T22:00Z\"), parse_instant(\"2026-02-01T05:30Z\"))",
+                "7.5",
+            ),
+            ("days_between(\"2026-02-01\", \"2026-01-31\")", "-1"),
             ("parse_logical(\" True \")", "true"),
             (
                 "parse_logical(\"N\", false_strings = \"N\", true_strings = [\"Y\", \"J\"])",

@@ -1,0 +1,166 @@
+{
+  "$corpus": 1,
+  "description": "The time between two instants and between two dates in a calculation.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "ns",
+    "types": [
+      {
+        "kind": "table",
+        "name": "Stay",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {"name": "g", "type": {"kind": "character"}, "description": ""},
+          {
+            "name": "start",
+            "type": {"kind": "option", "inner": {"kind": "posixct", "zone": "Europe/Oslo"}},
+            "description": ""
+          },
+          {
+            "name": "end",
+            "type": {"kind": "option", "inner": {"kind": "posixct", "zone": "UTC"}},
+            "description": ""
+          },
+          {
+            "name": "civil",
+            "type": {"kind": "option", "inner": {"kind": "civil_datetime"}},
+            "description": ""
+          },
+          {"name": "from", "type": {"kind": "option", "inner": {"kind": "date"}}, "description": ""},
+          {"name": "to", "type": {"kind": "option", "inner": {"kind": "date"}}, "description": ""}
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "time-between-two-instants",
+      "description": "Minutes, hours, and days of 24 hours from `start` to `end`, negative where `end` is earlier: 31 minutes over the change of the clock in Oslo are 31. The two columns have two zones.",
+      "op": "calc",
+      "type": "ns::Stay",
+      "input": {
+        "$length": 5,
+        "g": ["a", "a", "b", "b", "c"],
+        "start": ["2026-03-29T00:30:00.000000Z", "2026-10-25T01:30:00.000000Z", null, "2024-02-29T00:00:00.000000Z", "1969-12-31T23:59:59.500000Z"],
+        "end": ["2026-03-29T01:01:00.000000Z", "2026-10-24T01:30:00.000000Z", "2026-01-01T00:00:00.000000Z", "2024-03-01T12:00:00.000000Z", "1970-01-01T00:00:00.500000Z"],
+        "civil": [null, null, null, null, null],
+        "from": ["2024-02-28", "2023-02-28", "2026-01-31", null, "1969-12-31"],
+        "to": ["2024-03-01", "2023-03-01", "2026-01-01", "2026-01-01", "1970-01-02"]
+      },
+      "options": {
+        "entries": [
+          {"name": "minutes", "expr": {"minutes_between": [{"val": ["start"]}, {"val": ["end"]}]}},
+          {"name": "hours", "expr": {"hours_between": [{"val": ["start"]}, {"val": ["end"]}]}},
+          {"name": "days", "expr": {"days_between": [{"val": ["start"]}, {"val": ["end"]}]}}
+        ]
+      },
+      "expect": {
+        "columns": {
+          "minutes": {"kind": "double", "cells": [31.0, -1440.0, null, 2160.0, 0.016666666666666666]},
+          "hours": {"kind": "double", "cells": [0.5166666666666667, -24.0, null, 36.0, 0.0002777777777777778]},
+          "days": {"kind": "double", "cells": [0.021527777777777778, -1.0, null, 1.5, 1.1574074074074073e-05]}
+        }
+      }
+    },
+    {
+      "id": "days-between-two-dates",
+      "description": "The days from a date to another, and from a constant text, which stands for a date.",
+      "op": "calc",
+      "type": "ns::Stay",
+      "input": {
+        "$length": 5,
+        "g": ["a", "a", "b", "b", "c"],
+        "start": ["2026-03-29T00:30:00.000000Z", "2026-10-25T01:30:00.000000Z", null, "2024-02-29T00:00:00.000000Z", "1969-12-31T23:59:59.500000Z"],
+        "end": ["2026-03-29T01:01:00.000000Z", "2026-10-24T01:30:00.000000Z", "2026-01-01T00:00:00.000000Z", "2024-03-01T12:00:00.000000Z", "1970-01-01T00:00:00.500000Z"],
+        "civil": [null, null, null, null, null],
+        "from": ["2024-02-28", "2023-02-28", "2026-01-31", null, "1969-12-31"],
+        "to": ["2024-03-01", "2023-03-01", "2026-01-01", "2026-01-01", "1970-01-02"]
+      },
+      "options": {
+        "entries": [
+          {"name": "days", "expr": {"days_between": [{"val": ["from"]}, {"val": ["to"]}]}},
+          {"name": "since", "expr": {"days_between": ["2026-01-01", {"val": ["from"]}]}}
+        ]
+      },
+      "expect": {
+        "columns": {
+          "days": {"kind": "double", "cells": [2.0, 1.0, -30.0, null, 2.0]},
+          "since": {"kind": "double", "cells": [-673.0, -1038.0, 30.0, null, -20455.0]}
+        }
+      }
+    },
+    {
+      "id": "no-rows",
+      "description": "Over no rows, the time between is a column of doubles.",
+      "op": "calc",
+      "type": "ns::Stay",
+      "input": {"$length": 0, "g": [], "start": [], "end": [], "civil": [], "from": [], "to": []},
+      "options": {"entries": [{"name": "d", "expr": {"days_between": [{"val": ["from"]}, {"val": ["to"]}]}}]},
+      "expect": {"columns": {"d": {"kind": "double", "cells": []}}}
+    },
+    {
+      "id": "a-date-beside-an-instant",
+      "description": "The days from a date to an instant depend on the time of day and on the zone.",
+      "op": "calc",
+      "type": "ns::Stay",
+      "input": {"$length": 0, "g": [], "start": [], "end": [], "civil": [], "from": [], "to": []},
+      "options": {"entries": [{"name": "r", "expr": {"days_between": [{"val": ["from"]}, {"val": ["end"]}]}}]},
+      "expect": {"errors": [{"code": "rule_type", "path": "/days_between"}]}
+    },
+    {
+      "id": "hours-between-dates",
+      "description": "A date holds no hour.",
+      "op": "calc",
+      "type": "ns::Stay",
+      "input": {"$length": 0, "g": [], "start": [], "end": [], "civil": [], "from": [], "to": []},
+      "options": {"entries": [{"name": "r", "expr": {"hours_between": [{"val": ["start"]}, {"val": ["to"]}]}}]},
+      "expect": {"errors": [{"code": "rule_type", "path": "/hours_between/1"}]}
+    },
+    {
+      "id": "civil-date-times",
+      "description": "A change of the clock between two civil date-times is unknown.",
+      "op": "calc",
+      "type": "ns::Stay",
+      "input": {"$length": 0, "g": [], "start": [], "end": [], "civil": [], "from": [], "to": []},
+      "options": {"entries": [{"name": "r", "expr": {"minutes_between": [{"val": ["civil"]}, {"val": ["end"]}]}}]},
+      "expect": {"errors": [{"code": "rule_type", "path": "/minutes_between/0"}]}
+    },
+    {
+      "id": "a-text-that-is-no-date",
+      "description": "A constant text is a date as YYYY-MM-DD.",
+      "op": "calc",
+      "type": "ns::Stay",
+      "input": {"$length": 0, "g": [], "start": [], "end": [], "civil": [], "from": [], "to": []},
+      "options": {"entries": [{"name": "r", "expr": {"days_between": ["1/1/2026", {"val": ["to"]}]}}]},
+      "expect": {"errors": [{"code": "rule_date", "path": "/days_between/0"}]}
+    },
+    {
+      "id": "a-difference-of-instants",
+      "description": "`-` takes numbers.",
+      "op": "calc",
+      "type": "ns::Stay",
+      "input": {"$length": 0, "g": [], "start": [], "end": [], "civil": [], "from": [], "to": []},
+      "options": {"entries": [{"name": "r", "expr": {"-": [{"val": ["end"]}, {"val": ["start"]}]}}]},
+      "expect": {"errors": [{"code": "rule_type", "path": "/-"}]}
+    },
+    {
+      "id": "a-difference-of-dates",
+      "description": "`-` takes numbers.",
+      "op": "calc",
+      "type": "ns::Stay",
+      "input": {"$length": 0, "g": [], "start": [], "end": [], "civil": [], "from": [], "to": []},
+      "options": {"entries": [{"name": "r", "expr": {"-": [{"val": ["to"]}, {"val": ["from"]}]}}]},
+      "expect": {"errors": [{"code": "rule_type", "path": "/-"}]}
+    },
+    {
+      "id": "one-time",
+      "description": "The time between takes two arguments.",
+      "op": "calc",
+      "type": "ns::Stay",
+      "input": {"$length": 0, "g": [], "start": [], "end": [], "civil": [], "from": [], "to": []},
+      "options": {"entries": [{"name": "r", "expr": {"days_between": [{"val": ["to"]}]}}]},
+      "expect": {"errors": [{"code": "rule_arity", "path": "/days_between"}]}
+    }
+  ]
+}
