@@ -156,7 +156,8 @@ fn value_at(document: &Document, offset: u32, kind: Highlight) -> Option<(Range<
     let of = match kind {
         Highlight::SessionValue if is_marked => before.iter().rfind(gives),
         Highlight::Plain | Highlight::Function if !name.is_empty() && !is_marked => {
-            let is_target = place.start == 0 || text[..place.start].trim() == "workflow";
+            let is_target =
+                place.start == 0 || ["const", "workflow"].contains(&text[..place.start].trim());
             match now.filter(gives) {
                 Some(now) if is_target => Some(now),
                 _ if named_at(text, place.start).is_some() => None,

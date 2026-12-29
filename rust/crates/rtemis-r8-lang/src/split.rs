@@ -76,7 +76,7 @@ pub fn statements(text: &str) -> Vec<StatementText> {
     let Ok(tokens) = Tokens::new(&readable(text), Mode::Statements) else {
         return whole();
     };
-    let mut p = Parser::new(tokens);
+    let mut p = Parser::new(text, tokens);
     // The place of each statement, and its refusal by its place among the others.
     let mut found: Vec<(SourceSpan, Option<Rationale>, Option<SyntaxError>)> = Vec::new();
     loop {
@@ -146,6 +146,13 @@ pub fn statements(text: &str) -> Vec<StatementText> {
     read.collect()
 }
 
+/// Whether the token `n` after the position begins `name = value` or `const name = value`.
+fn begins_binding(tokens: &Tokens, n: usize) -> bool {
+    let is_named =
+        |n| matches!(tokens.peek_nth(n).0, Token::Name(_)) && tokens.peek_nth(n + 1).0.is("=");
+    is_named(n) || tokens.peek_nth(n).0.is("const") && is_named(n + 1)
+}
+
 /// Passes over the statement at the position, which the grammar refuses, and gives
 /// the end of its last token.
 fn pass_statement(tokens: &mut Tokens) -> u32 {
@@ -180,8 +187,8 @@ fn pass_statement(tokens: &mut Tokens) -> u32 {
                 let below = (1..).find(|n| !matches!(tokens.peek_nth(*n).0, Token::Rationale(_)));
                 let below = below.unwrap_or(1);
                 let after = tokens.peek_nth(below).0;
-                let is_new = matches!(after, Token::LineEnd | Token::End)
-                    || matches!(after, Token::Name(_)) && tokens.peek_nth(below + 1).0.is("=");
+                let is_new =
+                    matches!(after, Token::LineEnd | Token::End) || begins_binding(tokens, below);
                 if is_new || !goes_on {
                     return end;
                 }

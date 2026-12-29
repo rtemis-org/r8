@@ -338,6 +338,11 @@ fn edit(e: &SyntaxError, text: &str, at: Range<usize>) -> Option<(Range<usize>, 
     let new = match e.kind() {
         K::ArrowBinding { .. } => "=".into(),
         K::PipedNameWithoutCall { name } if !goes_on => format!("{name}()"),
+        K::ConstantInWorkflow => {
+            let rest = &text[at.end..];
+            let name = at.end + (rest.len() - rest.trim_start().len());
+            return Some((at.start..name, String::new()));
+        }
         // A comment stands above any statement, and after one.
         K::RationaleMisplaced(AboveUnnamed | AboveClosingBrace) if !held.contains('\n') => {
             held.replacen("///", "#", 1)
@@ -472,6 +477,8 @@ fn code(kind: &K) -> &'static str {
         K::ArrowBinding { .. } => "binding_arrow",
         K::BindingTargetInvalid => "binding_target",
         K::NameNotIdentifier { .. } => "name_not_identifier",
+        K::ConstantRepeated { .. } => "constant_repeated",
+        K::ConstantInWorkflow => "constant_in_workflow",
         K::NamespaceNotFirst => "namespace_not_first",
         K::RationaleMisplaced(_) => "triple_slash_misplaced",
         K::WorkflowNested => "workflow_nested",
@@ -527,6 +534,15 @@ fn fault(kind: &K) -> Fault {
             ..
         } => must("a parameter", "must state", "its type")
             .hint(phrase([Words("write "), Token("reads: File")])),
+        K::Unexpected {
+            expected: ExpectedPart::ValueOfConstant,
+            ..
+        } => must("a constant", "must have", "a value on its line").hint(phrase([
+            Words("write it after "),
+            Token("="),
+            Words(", such as "),
+            Token("const min_age = 18"),
+        ])),
         K::Unexpected { expected, found } => {
             must("the text", "must go on with", expectation(*expected)).found(found)
         }
@@ -563,6 +579,33 @@ fn fault(kind: &K) -> Fault {
             "made of letters, digits, and underscores, and start with a letter",
         )
         .hint("choose another name"),
+        K::ConstantRepeated {
+            name: n,
+            lines: [first, second],
+        } => {
+            let line = |n: &usize| Part::Integer(*n as i128);
+            must(
+                phrase([Words("the constant "), name(n)]),
+                "must be",
+                "defined once",
+            )
+            .found(phrase([
+                Words("on lines "),
+                line(first),
+                Words(" and "),
+                line(second),
+            ]))
+            .hint(phrase([
+                Words("change the value on line "),
+                line(first),
+                Words(", or give this one another name"),
+            ]))
+        }
+        K::ConstantInWorkflow => must(
+            Token("const"),
+            "must stand",
+            "outside the braces of a workflow, whose steps have names of their own",
+        ),
         K::NamespaceNotFirst => must(Token("namespace"), "must stand", "before every other statement")
             .hint(phrase([
                 Words("move the line to the top of the text, or directly below the block "),
@@ -712,7 +755,9 @@ fn expectation(e: ExpectedPart) -> Phrase {
             Words("the name and the type of a parameter, such as "),
             Token("reads: File"),
         ]),
-        ExpectedPart::TypeOfParameter | ExpectedPart::TypeOfResult => {
+        ExpectedPart::TypeOfParameter
+        | ExpectedPart::TypeOfResult
+        | ExpectedPart::ValueOfConstant => {
             unreachable!("a sentence of its own")
         }
         ExpectedPart::StepsOfWorkflow => {

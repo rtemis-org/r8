@@ -99,7 +99,7 @@ pub(crate) fn is_parts(topic: &str) -> bool {
 pub(crate) const PARTS_AFTER: &str = "Comments, cells, and prose: `:help script`.";
 
 /// The parts of a script, in the order in which a script has them.
-pub(crate) const PARTS: [Syntax; 6] = [
+pub(crate) const PARTS: [Syntax; 7] = [
     syntax(
         "metadata { ... }",
         "says what the script is, once and before everything else; each field is optional",
@@ -114,6 +114,11 @@ pub(crate) const PARTS: [Syntax; 6] = [
         "///",
         "above a statement, gives the rationale of the name that it defines: why it is in this script, what it is used for, and why it is defined so; an editor shows it at each use of the name",
         "/// Children follow another protocol.\nadults = labs |>\n  filter(age >= 18)",
+    ),
+    syntax(
+        "const",
+        "before a name, gives it one value for the whole script; a second definition is an error",
+        "const min_age = 18",
     ),
     syntax(
         "#",

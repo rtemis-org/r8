@@ -147,6 +147,15 @@ pub enum SyntaxErrorKind {
         /// The name.
         name: Box<str>,
     },
+    /// A second definition of a name in one text, where either of the two is `const name = value`.
+    ConstantRepeated {
+        /// The name.
+        name: Box<str>,
+        /// The lines of the first definition and of this one, from 1.
+        lines: [usize; 2],
+    },
+    /// `const name = value` as a step of a workflow.
+    ConstantInWorkflow,
     /// `namespace name` after another statement.
     NamespaceNotFirst,
     /// A line of `///` that stands directly above no statement that gives a name a value.
@@ -306,6 +315,8 @@ pub enum ExpectedPart {
     Step,
     /// `}` after the last step of a workflow.
     ClosingBraceOfWorkflow,
+    /// `=` and the value after the name of a constant.
+    ValueOfConstant,
     /// The end of the line, or `|>`, after a statement's value.
     EndOfStatement,
 }

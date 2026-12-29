@@ -49,6 +49,8 @@ pub struct Followed {
     pub name: Option<Box<str>>,
     /// The text of the lines of `///` above the statement, without their marks.
     pub rationale: Option<Box<str>>,
+    /// Whether the statement is `const name = value`.
+    pub(crate) is_constant: bool,
     /// The names of the session that the statement reads without a mark, `labs`, as far as
     /// its text tells.
     pub(crate) reads: Vec<Box<str>>,
@@ -130,6 +132,7 @@ impl Session {
             warnings: Vec::new(),
             name: None,
             rationale: None,
+            is_constant: false,
             reads: Vec::new(),
             removed: Vec::new(),
             guessed: Vec::new(),
@@ -162,7 +165,10 @@ impl Session {
     /// that it removes, as
     /// [`Session::follow()`] did in the session that followed it.
     pub fn hold(&mut self, followed: &Followed) {
-        if let Some(name) = &followed.name {
+        // A refused statement leaves a constant its value.
+        let is_kept = |name: &str| self.is_constant(name) && followed.failure.is_some();
+        if let Some(name) = followed.name.as_ref().filter(|n| !is_kept(n)) {
+            self.set_constant(name, followed.is_constant);
             self.bind(name, followed.value.clone());
             self.guess(name, &followed.guessed);
             self.count(name, followed.rows);
@@ -231,6 +237,7 @@ impl Session {
             return Err(Refusal::NotKnown);
         };
         let sink = &mut Transcript::default();
+        self.keeps_constant(s, text)?;
         let mut run = Run::new(text, s.span(), sink);
         let mut removed = Vec::new();
         let value = match s.kind() {
@@ -244,7 +251,7 @@ impl Session {
                 Ok(None) => self.any_value(v, &mut run),
                 Err(refused) => Err(refused),
             },
-            StatementKind::Binding { name, value } => self.bound(name.name(), value, &mut run),
+            StatementKind::Binding { name, value, .. } => self.bound(name.name(), value, &mut run),
             StatementKind::Metadata(_) => Ok(Value::Unknown),
             StatementKind::Workflow(w) => crate::workflow::declare(w, text, self)
                 .map(|d| Value::Workflow(Box::new(d.workflow))),
@@ -262,6 +269,7 @@ impl Session {
             warnings: self.warnings(s, text),
             name: None,
             rationale: None,
+            is_constant: crate::session::is_constant(s),
             reads: Vec::new(),
             removed,
             guessed,
@@ -304,7 +312,7 @@ impl Session {
 }
 
 /// The name that the statement `text` binds, a refused one too: `labs = $`, R's
-/// `labs <- 1`, `rule adult { age >= 18 }`, and `workflow align(reads: File) -> File { … }`.
+/// `labs <- 1`, `const limit = 10`, `rule adult { age >= 18 }`, and `workflow align(reads: File) -> File { … }`.
 fn bound(text: &str) -> Option<&str> {
     if let Some(rest) = text.strip_prefix("rule ") {
         let name = rest.split(|c: char| c.is_whitespace() || c == '{').next()?;
@@ -316,6 +324,7 @@ fn bound(text: &str) -> Option<&str> {
             return Some(name);
         }
     }
+    let text = text.strip_prefix("const ").unwrap_or(text);
     let (name, rest) = text.split_at(text.find(['=', '<'])?);
     let binds = rest.starts_with("<-") || rest.starts_with('=') && !rest.starts_with("==");
     (binds && is_identifier(name.trim())).then_some(name.trim())
@@ -376,6 +385,28 @@ mod tests {
         ] {
             assert_eq!(failures(text).join("; "), expected, "{text}");
         }
+    }
+
+    /// A constant keeps its value where a statement without `const` is refused, and a cell can
+    /// give it a new one.
+    #[test]
+    fn a_constant_takes_a_value_from_const_alone() {
+        let mut session = Session::following();
+        let follow = |session: &mut Session, text: &str| {
+            let found = statements(text);
+            let of = found.iter().map(|s| session.follow(s, text).failure);
+            let codes: Vec<_> = of.flatten().map(|f| f.error.code.to_string()).collect();
+            codes.join("; ")
+        };
+        let text = "const a = 1\na = \"x\"\nb = a + 1";
+        assert_eq!(follow(&mut session, text), "constant_repeated");
+        assert_eq!(session.get("b").map(Value::text).as_deref(), Some("2"));
+        session.end_cell();
+        assert_eq!(follow(&mut session, "a = 2"), "constant_kept");
+        assert_eq!(follow(&mut session, "const a = 5\nc = a"), "");
+        assert_eq!(session.get("c").map(Value::text).as_deref(), Some("5"));
+        assert_eq!(follow(&mut session, "remove(a)\na = 2"), "");
+        assert!(!session.is_constant("a"));
     }
 
     /// A value that only a run gives decides no error.

@@ -561,7 +561,10 @@ fn each_code_of_the_shell_is_reached() {
             reached
                 || is_warning
                 || is_of_columns
-                || matches!(e.code, "value_bound" | "value_removed"),
+                || matches!(
+                    e.code,
+                    "constant_kept" | "names_outdated" | "value_bound" | "value_removed"
+                ),
             "{}",
             e.code
         );

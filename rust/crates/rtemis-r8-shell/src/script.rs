@@ -1212,7 +1212,7 @@ pub(crate) mod tests {
         };
         let mut log = Log::default();
         let mut add = |text: &str, name, reads: &str, files| {
-            log.add(text, "", name, &[reads.into()], files);
+            log.add(text, "", name, false, &[reads.into()], files);
         };
         add("cutoff = 41", Some("cutoff"), "", vec![]);
         add("other = 1", Some("other"), "", vec![]);

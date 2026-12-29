@@ -358,7 +358,9 @@ fn paint_tokens(
                 "true" | "false" | "missing" | "nothing" => Highlight::Constant,
                 "if" | "else" | "in" => Highlight::Word,
                 "metadata" if next.is("{") && matches!(before, Token::LineEnd) => Highlight::Word,
-                "namespace" | "workflow" if matches!(next, Token::Name(_)) => Highlight::Word,
+                "const" | "namespace" | "workflow" if matches!(next, Token::Name(_)) => {
+                    Highlight::Word
+                }
                 _ if before.is("|>") || next.is("(") && next_at.start as usize == at.end => {
                     Highlight::Function
                 }
@@ -387,7 +389,7 @@ impl<'a> Names<'a> {
             // `=` may still follow a name that begins the statement.
             StatementKind::Value(v) if self.is_open_name(v) => {}
             StatementKind::Value(v) => self.value(v, true),
-            StatementKind::Binding { name, value } => {
+            StatementKind::Binding { name, value, .. } => {
                 self.value(value, true);
                 self.bound.push(name.name().to_string());
             }

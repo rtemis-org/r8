@@ -45,6 +45,8 @@ const REFUSED: &[&str] = &[
     "x = 1\nmetadata {}",
     "metadata {title: labs}",
     "workflow f(x: File, x: File) -> File { g(x) }",
+    "const a = 1\na = 2",
+    "workflow f(x: File) -> File { const a = h(x) }",
     "workflow f(x: File) -> File { workflow g(x: File) -> File { h(x) } }",
 ];
 
@@ -91,7 +93,7 @@ fn an_expression_keeps_its_code_and_takes_the_kind_of_a_statement() {
     }
 }
 
-/// Twelve of the texts have a corrected line, each of which the parser reads; the
+/// Thirteen of the texts have a corrected line, each of which the parser reads; the
 /// other suggestions are in words.
 #[test]
 fn a_corrected_line_reads() {
@@ -101,7 +103,7 @@ fn a_corrected_line_reads() {
             corrected += usize::from(parse(&s.gloss).is_ok());
         }
     }
-    assert_eq!(corrected, 12);
+    assert_eq!(corrected, 13);
 }
 
 /// The edit of a refusal gives the corrected line of its message. That of a rule with
@@ -120,7 +122,7 @@ fn an_edit_gives_the_corrected_line() {
         assert_eq!(record(text).suggestions[0].gloss, c.line);
         edits += 1;
     }
-    assert_eq!(edits, 12);
+    assert_eq!(edits, 13);
 }
 
 #[test]
@@ -241,4 +243,23 @@ fn a_misplaced_line_of_slashes_states_its_place() {
         assert_eq!(e.code, "triple_slash_misplaced");
         assert_eq!(e.suggestions[0].text(&Neutral), suggestion, "{text}");
     }
+}
+
+#[test]
+fn a_refused_constant_states_what_to_write() {
+    prints(
+        "const min_age = 18\nmin_age = 21",
+        "The constant `min_age` must be defined once, not on lines 1 and 2. [constant_repeated]\n    \
+         2 | min_age = 21\n      | ^^^^^^^\n  \
+         Suggestion: change the value on line 1, or give this one another name",
+    );
+    prints(
+        "workflow f(x: File) -> File { const a = h(x) }",
+        "`const` must stand outside the braces of a workflow, whose steps have names of their own. \
+         [constant_in_workflow]\n    \
+         workflow f(x: File) -> File { const a = h(x) }\n                                  ^^^^^\n  \
+         Suggestion: workflow f(x: File) -> File { a = h(x) }",
+    );
+    let e = record("const min_age");
+    assert_eq!(e.headline, "A constant must have a value on its line.");
 }

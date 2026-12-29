@@ -2,7 +2,8 @@
 //!
 //! Only the parser builds a tree, so every tree holds its invariants: a name
 //! bound is an identifier, no call repeats an argument's name, no record
-//! repeats an entry's, an argument by position stands before those by name, and
+//! repeats an entry's, an argument by position stands before those by name, a constant is
+//! the one definition of its name, and
 //! a namespace is the first statement, but for the block `metadata` before it.
 
 use rtemis_r8_parser::{LimitValue, ParsedExpr, ParsedType, ParsedTypeKind, SourceSpan};
@@ -53,9 +54,18 @@ impl Statement {
         match (&self.kind, &other.kind) {
             (K::Namespace(a), K::Namespace(b)) => a.name == b.name,
             (K::Metadata(a), K::Metadata(b)) | (K::Value(a), K::Value(b)) => a.is_same(b),
-            (K::Binding { name: n, value: a }, K::Binding { name: m, value: b }) => {
-                n.name == m.name && a.is_same(b)
-            }
+            (
+                K::Binding {
+                    name: n,
+                    value: a,
+                    is_constant: c,
+                },
+                K::Binding {
+                    name: m,
+                    value: b,
+                    is_constant: d,
+                },
+            ) => n.name == m.name && c == d && a.is_same(b),
             (K::Workflow(a), K::Workflow(b)) => a.is_same(b),
             (
                 K::Namespace(_) | K::Metadata(_) | K::Value(_) | K::Binding { .. } | K::Workflow(_),
@@ -125,12 +135,15 @@ pub enum StatementKind {
     /// `R8::ScriptMetadata` admits (`rtemis_r8::script`). It stands once, before every
     /// other statement, and no statement reads it.
     Metadata(Value),
-    /// `name = value`, which binds the name in the session.
+    /// `name = value`, which binds the name in the session, or `const name = value`.
     Binding {
         /// The name.
         name: Identifier,
         /// The value.
         value: Value,
+        /// Whether `const` stands before the name. No other statement of the text then gives
+        /// the name a value, and in a session a statement with `const` alone gives it a new one.
+        is_constant: bool,
     },
     /// `workflow name(parameters) -> type { steps }`, which declares a workflow.
     Workflow(Workflow),
