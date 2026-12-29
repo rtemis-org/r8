@@ -361,7 +361,9 @@ impl Refusal for IoRefusal {
                 descriptor_words(s)
             ),
             IoRefusal::DescriptorInvalid { .. } => format!(
-                "`descriptor` must be TRUE, FALSE, or the path of a descriptor {}, a `.r8h` file.",
+                "`descriptor` must be {}, {}, or the path of a descriptor {}, a `.r8h` file.",
+                s.call(&CallExpr::Logical(true)),
+                s.call(&CallExpr::Logical(false)),
                 descriptor_words(s)
             ),
             IoRefusal::ParquetCompressed { .. } => {
@@ -470,9 +472,11 @@ impl Refusal for IoRefusal {
                 "the delimiter of the format, or `descriptor = {}`",
                 s.call(&CallExpr::Logical(false))
             ),
-            IoRefusal::DescriptorInvalid { .. } => {
-                "TRUE, FALSE, or the path of a `.r8h` file".to_string()
-            }
+            IoRefusal::DescriptorInvalid { .. } => format!(
+                "{}, {}, or the path of a `.r8h` file",
+                s.call(&CallExpr::Logical(true)),
+                s.call(&CallExpr::Logical(false))
+            ),
             IoRefusal::ParquetCompressed { .. } | IoRefusal::DelimitedCompressed { .. } => {
                 "a name that does not end in .gz".to_string()
             }

@@ -121,19 +121,19 @@ pub fn rows_read(label: &str, rows: RowsOfFile) -> Diagnostic {
 /// The cells are separated by semicolons (`delimiter = ";"`).
 /// ```
 pub(crate) fn delimiter_line(delimiter: u8, s: &dyn Syntax) -> String {
-    let text = Logic::String(char::from(delimiter).to_string().into());
+    let text = CallExpr::Text(char::from(delimiter).to_string());
     format!(
-        "The cells are separated by {} (`delimiter = {}`).",
+        "The cells are separated by {} (`{}`).",
         delimiters(delimiter),
-        s.call(&CallExpr::Expression(text))
+        s.argument("delimiter", &text)
     )
 }
 
 /// The line of a read of a file of one line, which holds the names of the columns.
 pub(crate) fn header_only_line(s: &dyn Syntax) -> String {
     format!(
-        "The file has one line, which was read as the names of the columns, so the table has no row. `header = {}` reads the line as a row.",
-        s.call(&CallExpr::Logical(false))
+        "The file has one line, which was read as the names of the columns, so the table has no row. `{}` reads the line as a row.",
+        s.argument("header", &CallExpr::Logical(false))
     )
 }
 
