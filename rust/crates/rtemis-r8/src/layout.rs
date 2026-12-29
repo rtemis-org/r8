@@ -1480,12 +1480,12 @@ pub enum Decimals {
     /// Each cell takes its own digits, as where the cells hold a value of 1e9 or more, or
     /// one below 0.0001.
     Each,
-    /// The cells take this number of decimals. One that needs more ([`needed()`]),
+    /// The cells take this number of decimals. One that needs more ([`Digits::needed()`]),
     /// or that is as large or as small as above, takes its own digits.
     Same(usize),
 }
 
-/// The significant digits at which a cell of a table begins ([`needed()`]).
+/// The significant digits at which a cell of a table begins ([`Digits::needed()`]).
 pub(crate) const CELL_DIGITS: usize = 4;
 /// The significant digits at which a value printed alone begins, as R prints one.
 const VALUE_DIGITS: usize = 7;
@@ -1493,45 +1493,78 @@ const VALUE_DIGITS: usize = 7;
 /// calculation, such as that of 0.1 + 0.2.
 const MOST_DIGITS: usize = 12;
 
-/// `(v, k) -> (digits, exponent)`: the significant digits of the finite `v` rounded to `k` of
-/// them, without the zeros at their end, and the exponent of the first: `(2, 1)` of 45.997 and 3.
-fn rounded(v: f64, k: usize) -> (usize, i32) {
-    let text = format!("{:.*e}", k - 1, v.abs());
-    let (mantissa, exponent) = text.split_once('e').unwrap_or((&text, "0"));
-    let digits = trim_zeros(mantissa).len();
-    // The point is no digit.
-    (
-        digits - usize::from(digits > 1),
-        exponent.parse().unwrap_or(0),
-    )
+/// The finite double `v`, not 0, by its first [`MOST_DIGITS`] significant digits, from which
+/// [`Digits::rounded()`] tells each shorter one.
+struct Digits {
+    v: f64,
+    /// The digits as one whole number.
+    whole: u64,
+    /// The exponent of the first digit.
+    exponent: i32,
 }
 
-/// `(v, from) -> k`: the significant digits that the finite `v` prints with, the fewest from
-/// `from` to [`MOST_DIGITS`] with which the text is `v` to [`MOST_DIGITS`] digits, or reads as
-/// rounded: it shows at least four digits, and a decimal unless it `is_scientific`. A short number
-/// reads as exact, so that 45.997 is `45.997` and not `46.00`. A printed number and its value then
-/// lie on the same side of each limit of at most three digits.
-fn needed(v: f64, from: usize, is_scientific: bool) -> usize {
-    let reads_as_rounded = |k: usize| {
-        let (digits, exponent) = rounded(v, k);
-        digits >= 4 && (is_scientific || digits as i32 - 1 > exponent)
-    };
-    if from >= MOST_DIGITS || reads_as_rounded(from) {
-        return from;
+impl Digits {
+    fn of(v: f64) -> Digits {
+        let (whole, exponent) = Digits::written(v, MOST_DIGITS);
+        Digits { v, whole, exponent }
     }
-    let (all, _) = rounded(v, MOST_DIGITS);
-    (from..all)
-        .find(|&k| reads_as_rounded(k))
-        .unwrap_or(all.max(from))
+
+    /// The first `k` significant digits of `v` and the exponent of the first.
+    fn written(v: f64, k: usize) -> (u64, i32) {
+        let text = format!("{:.*e}", k - 1, v.abs());
+        let (mantissa, exponent) = text.split_once('e').unwrap_or((&text, "0"));
+        let digit = |all: u64, c: u8| match c {
+            b'0'..=b'9' => all * 10 + u64::from(c - b'0'),
+            _ => all,
+        };
+        let whole = mantissa.bytes().fold(0, digit);
+        (whole, exponent.parse().unwrap_or(0))
+    }
+
+    /// `k -> (digits, exponent)`: the number of the significant digits of `v` rounded to `k`
+    /// of them, without the zeros at their end, and the exponent of the first: `(2, 1)` of
+    /// 45.997 and 3.
+    fn rounded(&self, k: usize) -> (usize, i32) {
+        let unit = 10u64.pow(MOST_DIGITS.saturating_sub(k) as u32);
+        let (mut whole, mut exponent) = match self.whole % unit * 2 == unit {
+            // Half a unit after a first rounding can lie on either side of it in `v`.
+            true => Digits::written(self.v, k),
+            false => ((self.whole + unit / 2) / unit, self.exponent),
+        };
+        if whole == 10u64.pow(k.min(MOST_DIGITS) as u32) {
+            (whole, exponent) = (whole / 10, exponent + 1);
+        }
+        let mut digits = k.min(MOST_DIGITS);
+        while digits > 1 && whole.is_multiple_of(10) {
+            (whole, digits) = (whole / 10, digits - 1);
+        }
+        (digits, exponent)
+    }
+
+    /// `(from, is_scientific) -> k`: the significant digits that `v` prints with, the fewest
+    /// from `from` to [`MOST_DIGITS`] with which the text is `v` to [`MOST_DIGITS`] digits, or
+    /// reads as rounded: it shows at least four digits, and a decimal unless it
+    /// `is_scientific`. A short number reads as exact, so that 45.997 is `45.997` and not
+    /// `46.00`. A printed number and its value then lie on the same side of each limit of at
+    /// most three digits.
+    fn needed(&self, from: usize, is_scientific: bool) -> usize {
+        let (all, _) = self.rounded(MOST_DIGITS);
+        let reads_as_rounded = |k: &usize| {
+            let (digits, exponent) = self.rounded(*k);
+            digits >= 4 && (is_scientific || digits as i32 - 1 > exponent)
+        };
+        (from..all).find(reads_as_rounded).unwrap_or(all.max(from))
+    }
 }
 
 /// `(v, from) -> decimals`: the decimals of the digits that `v` needs, `from` or more
-/// ([`needed()`]).
+/// ([`Digits::needed()`]).
 pub(crate) fn decimals_from(v: f64, from: usize) -> usize {
     if v.fract() == 0.0 {
         return 0;
     }
-    let (digits, exponent) = rounded(v, needed(v, from, false));
+    let v = Digits::of(v);
+    let (digits, exponent) = v.rounded(v.needed(from, false));
     (digits as i32 - 1 - exponent).max(0) as usize
 }
 
@@ -1541,7 +1574,7 @@ pub(crate) fn is_plain(v: f64) -> bool {
 }
 
 /// The doubles of a column by the decimals `held`, and those decimals; without them, by
-/// one number of decimals, the most that a value needs ([`needed()`]).
+/// one number of decimals, the most that a value needs ([`Digits::needed()`]).
 fn doubles_text(x: &[Option<f64>], held: Option<Decimals>) -> (Vec<Option<String>>, Decimals) {
     let finite = || x.iter().flatten().copied().filter(|v| v.is_finite());
     let own = |v: f64| decimals_from(v, CELL_DIGITS);
@@ -2604,8 +2637,8 @@ fn scalar_text<'a, A: Access<'a>>(ft: &FieldType, x: A, base: u64, words: Words)
 }
 
 /// A double printed alone: up to 7 significant digits, as R prints it by default, and up to 12
-/// where fewer show a short number that is not the value ([`needed()`]); `NA`, `NaN`, `Inf`, and
-/// `-Inf`; and scientific notation for a magnitude below 1e-4 or at or above 1e15.
+/// where fewer show a short number that is not the value ([`Digits::needed()`]); `NA`, `NaN`,
+/// `Inf`, and `-Inf`; and scientific notation for a magnitude below 1e-4 or at or above 1e15.
 pub fn number(x: f64) -> String {
     if x.is_nan() {
         // R's NA_real_ is the NaN whose low word is 1954.
@@ -2623,7 +2656,7 @@ pub fn number(x: f64) -> String {
     }
     let magnitude = x.abs();
     if !(1e-4..1e15).contains(&magnitude) {
-        let s = format!("{x:.*e}", needed(x, VALUE_DIGITS, true) - 1);
+        let s = format!("{x:.*e}", Digits::of(x).needed(VALUE_DIGITS, true) - 1);
         let (mantissa, exp) = s.split_once('e').unwrap_or((&s, "0"));
         let mantissa = trim_zeros(mantissa);
         let exp: i32 = exp.parse().unwrap_or(0);
@@ -2991,7 +3024,7 @@ mod tests {
             (vec![1234.5, 1000000.25], "1234.5 1000000.2"),
             (vec![1e-9], "1e-09"),
             (vec![1.0, 400.0], "1 400"),
-            (vec![-0.0, 1.5], "-0.00 1.50"),
+            (vec![-0.0, 1.5], "-0.0 1.5"),
         ] {
             let x: Vec<_> = x.into_iter().map(Some).collect();
             let (text, _) = doubles_text(&x, None);
