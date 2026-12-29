@@ -122,7 +122,7 @@
 
 # R8 0.7.2
 
-- An error of an argument that takes an R8 object says what the argument must be, and names a value or a type given in its place: "`type` must be a struct type, not a value of `demo::Point`." `r8set()` names the element of `types` that is not a column type: "`types$b` must be a column type, not a text."
+- An error of an argument that takes an R8 object says what the argument must be, and names a value or a type given in its place: "`type` must be a struct type, not a value of `demo::Point`." `r8set()` names the element of `types` that is not a column type: "`types$b` must be a column type, not a string."
 - The error of a wrong argument of a declaration says what the argument must be and what was given: "`fields` must be a named list, not 1." The condition holds both, in `expected` and `received`.
 - An error names an object of R8 given in place of another by what it is, "the trait `demo::Fit`", "the generic `describe`", or "a rule", instead of its class in R.
 - `field()`, `column()`, and `variant()` refuse a `description` that is not one string, and `field()` and `column()` a `unit` that is not: "`description` must be one string, not 1." R8 0.7.1 accepted them without a message. `new_struct()`, `new_enum()`, and `new_table_type()` name the `description` that is not one string, and `new_enum()` the `tag`, where R8 0.7.1 stated "an argument is one string", without a code.

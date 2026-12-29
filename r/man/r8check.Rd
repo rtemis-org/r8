@@ -29,7 +29,9 @@ of threads.}
 }
 \value{
 A value of the struct \code{R8::Report}, with the fields \code{type}, the type that the
-table was held against or \code{NULL}, \code{rows}, \code{rules}, and \code{problems}.
+table was held against or \code{NULL}, \code{rows}, \code{rules}, and \code{problems}. The column \code{kind}
+of both tables is \code{"rule"} or \code{"column"}, and \code{description} of \code{rules} holds the whole
+description of a rule, whose first paragraph the printed report shows.
 }
 \description{
 \code{r8check()} holds every row of a table against the columns and the rules of a

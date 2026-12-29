@@ -575,7 +575,7 @@ test_that("options(r8.show_values = FALSE) hides an object's text and a pivot's 
   )
   refusals <- list(
     "Received: a value of `textshidden::P`" = \() r8sort(P(s = "zq"), "s"),
-    "Received: a text" = \() r8sort("zq", "s"),
+    "Received: a string" = \() r8sort("zq", "s"),
     "a value of `factor of 2 levels`" = \() {
       r8pivot(f, "k", values_from = "v", by = "id", fill = "zq3")
     }

@@ -27,8 +27,9 @@ of threads.}
 \item{verbosity}{Integer [0, Inf): 0 writes no message and signals none, and 1
 the message of the rules of \code{x} that the result leaves (\code{rules_dropped})
 and, for \code{r8filter()}, of the rows left out because \code{rule} is missing in them
-(\code{rule_rows_missing}), or of its aggregates whose value is missing
-(\code{rule_aggregate_na}).}
+(\code{rule_rows_missing}), of its aggregates whose value is missing
+(\code{rule_aggregate_na}), or that it reads no column
+(\code{rule_reads_no_column}).}
 
 \item{columns}{Character, an \code{\link[=each]{each()}}, or List: The columns, by name, each
 once, the columns that an \code{each()} selects, or a list of names and \code{each()},
@@ -122,6 +123,14 @@ column that the result lacks is dropped, and one message names each such rule
 and the columns it reads (\code{rules_dropped}, of the condition class \code{r8_rules});
 \code{x[, j]} and \code{x[j]} write the same message. A filter and a sort keep every
 rule, since each row they keep satisfies it.
+}
+
+\section{A rule without a column}{
+
+A rule that reads no column, such as the \code{TRUE} by which a program states that
+it filters nothing, keeps every row or none. An information message says so
+(\code{rule_reads_no_column}, of the condition class \code{r8_cost}), and \code{verbosity = 0}
+leaves it out.
 }
 
 \section{Missing aggregates}{

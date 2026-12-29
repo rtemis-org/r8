@@ -172,7 +172,11 @@ test_that("parse_date() reads the dates of a text and of a factor column", {
     class = "r8_error_expression_no_value"
   )
   m <- conditionMessage(e)
-  expect_match(m, "a string that does not read as a date in row 1", fixed = TRUE)
+  expect_match(
+    m,
+    "a string that does not read as a date in row 1",
+    fixed = TRUE
+  )
   expect_match(m, 'parse_date(x, date_format = "%d/%m/%Y")', fixed = TRUE)
   expect_no_match(m, "31/12")
   # The calls of R's function, and a format without its name.
