@@ -97,6 +97,18 @@ impl Log {
             let is_relative = !Path::new(&*path).is_absolute();
             is_relative.then(|| below_home(&whole_of(&f.from, &path)))
         };
+        self.code_with(at, whole)
+    }
+
+    /// The same script as `code_of()` gives, with each path as the user wrote it: the code for
+    /// a page of a browser, whose files have names and no directory of the user's.
+    pub fn code_as_written(&self, at: usize) -> String {
+        self.code_with(at, |_| None)
+    }
+
+    /// The statement at `at` after those that it needs, with each path as `written` gives it,
+    /// where it gives one.
+    fn code_with(&self, at: usize, written: impl Fn(&FileUse) -> Option<String>) -> String {
         // A statement that binds no name gives another one nothing but a file.
         let is_kept = |e: &Entry| e.name().is_some();
         let needed = self.needed_from(at, is_kept);
@@ -114,7 +126,7 @@ impl Log {
                      left out, since the file is there.\n"
                 }
             };
-            let text = e.with_paths(whole).map_or_else(
+            let text = e.with_paths(&written).map_or_else(
                 |f| {
                     let from = shown(&below_home(&f.from)).to_string();
                     format!(

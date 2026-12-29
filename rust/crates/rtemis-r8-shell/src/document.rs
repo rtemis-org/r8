@@ -82,6 +82,8 @@ pub enum End<'a> {
         text: &'a str,
         /// A table that it gave or bound, in one line, `table, 344 rows × 8 columns`.
         table: Option<&'a str>,
+        /// For a statement that drew a chart, the statements that draw it in a new session.
+        code: Option<&'a str>,
     },
     /// An error ended it, which has a document of its own.
     Failed,
@@ -409,11 +411,15 @@ fn ended(end: &End) -> Json {
             at,
             text,
             table,
+            code,
         } => {
             let mut of = ran(entry, *position);
             of["kind"] = json!("ended");
             of["at"] = range(text, *at);
             of["table_line"] = json!(table);
+            if let Some(code) = code {
+                of["code"] = json!(code);
+            }
             of
         }
         End::Failed => json!({"kind": "ended", "state": "failed"}),

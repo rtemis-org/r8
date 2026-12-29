@@ -222,6 +222,7 @@ fn a_document_withholds_a_sensitive_column() {
         text: "",
         statement: 0,
         table: None,
+        has_chart: false,
         send: &mut |d| sent.push(d),
     };
     page.value(&Value::Table(table), SourceSpan { start: 0, end: 0 });
@@ -1000,6 +1001,25 @@ fn a_chart_gives_its_document() {
     assert!(text(chart).contains("crp"), "{chart}");
     let drawn = read(chart["chart_json"].as_str().expect("a text"));
     assert_eq!(drawn["type"], "histogram");
+}
+
+/// The end of a statement that drew a chart gives the statements that draw it in a new
+/// session, with the paths as they stand in the text.
+#[test]
+fn the_end_of_a_chart_gives_its_code() {
+    let labs = Labs::new("chart_code", 5);
+    let mut host = Host::default();
+    let path = labs.0.join("labs.csv").display().to_string();
+    let read = format!("labs = read_table({path:?})");
+    let draw = "labs |> draw_histogram(crp)";
+    let sent = run(&mut host, &format!("{read}\nunused = 1\n{draw}\n"));
+    let ended: Vec<_> = sent.iter().filter(|d| d["kind"] == "ended").collect();
+    assert_eq!(ended.len(), 3);
+    assert_eq!(
+        (&ended[0]["code"], &ended[1]["code"]),
+        (&Json::Null, &Json::Null)
+    );
+    assert_eq!(ended[2]["code"], format!("{read}\n{draw}\n"));
 }
 
 /// A path of a file keeps the suggestion of `File()` with that path.

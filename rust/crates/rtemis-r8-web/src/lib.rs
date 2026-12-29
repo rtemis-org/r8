@@ -119,6 +119,7 @@ impl Host {
             text,
             statement: 0,
             table: None,
+            has_chart: false,
             send,
         };
         let mut ran = guarded(|| self.session.run(text, &mut page));
@@ -305,6 +306,8 @@ struct Page<'a> {
     statement: usize,
     /// The table that the statement printed, in one line.
     table: Option<String>,
+    /// Whether the statement drew a chart.
+    has_chart: bool,
     send: &'a mut dyn FnMut(String),
 }
 
@@ -324,6 +327,7 @@ impl Sink for Page<'_> {
         let table = match value {
             Value::Table(table) => table,
             Value::Chart(chart) => {
+                self.has_chart = true;
                 return self.send(&OutputDocument::Chart(chart, &value.layout(WIDTH)));
             }
             _ => return self.send(&OutputDocument::Value(&value.layout(WIDTH))),
@@ -357,8 +361,11 @@ impl Sink for Page<'_> {
             let bound = entry.name().and_then(|n| session.get(n));
             let bound = bound.filter(|v| matches!(v, Value::Table(_)));
             let table = bound.map(Value::line).or(self.table.take());
+            let has_chart = std::mem::take(&mut self.has_chart);
+            let code = has_chart.then(|| session.log().code_as_written(position));
             self.send(&OutputDocument::Ended(End::Whole {
                 table: table.as_deref(),
+                code: code.as_deref(),
                 entry,
                 position,
                 at,
