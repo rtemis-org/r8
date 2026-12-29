@@ -103,6 +103,7 @@ impl Session {
                 session: self,
                 text,
                 bound: Vec::new(),
+                workflows: Vec::new(),
                 painted: &mut painted,
             };
             match &parsed {
@@ -374,6 +375,8 @@ struct Names<'a> {
     text: &'a str,
     /// The names that the statements before bind.
     bound: Vec<String>,
+    /// The workflows that the statements before declare.
+    workflows: Vec<String>,
     painted: &'a mut Painted,
 }
 
@@ -385,10 +388,26 @@ impl<'a> Names<'a> {
             StatementKind::Value(v) => self.value(v, true),
             StatementKind::Binding { name, value } => {
                 self.value(value, true);
+                self.workflows.retain(|w| w != name.name());
                 self.bound.push(name.name().to_string());
             }
+            StatementKind::Workflow(w) => self.declare(w.name().name()),
             _ => {}
         }
+    }
+
+    /// The name `name` is that of a workflow from here on.
+    fn declare(&mut self, name: &str) {
+        self.workflows.push(name.to_string());
+        self.bound.push(name.to_string());
+    }
+
+    /// Whether a call of `name` runs one of r8's functions, or a workflow of the session or of a
+    /// statement before.
+    fn is_function(&self, name: &str) -> bool {
+        FUNCTIONS.contains(&name)
+            || self.workflows.iter().any(|w| w == name)
+            || !self.bound.iter().any(|b| b == name) && self.session.workflow(name).is_some()
     }
 
     /// Whether `v` is a name after which the text is still written.
@@ -414,7 +433,9 @@ impl<'a> Names<'a> {
             if let Token::Name(n) | Token::QuotedName(n) = &token {
                 let begins = matches!(before, Token::LineEnd);
                 let bound_first = before.is("=") && matches!(first, Token::Name(_));
-                if begins && next.is("=") {
+                if before.is("workflow") && next.is("(") {
+                    self.declare(n);
+                } else if begins && next.is("=") {
                     self.bound.push(n.to_string());
                 } else if before.is("@") {
                     let start = at.start - 1;
@@ -423,7 +444,7 @@ impl<'a> Names<'a> {
                     self.name(n, at);
                 } else if before.is("|>")
                     && next.is("(")
-                    && !FUNCTIONS.contains(&n.as_str())
+                    && !self.is_function(n)
                     && !is_expression_function(n)
                 {
                     self.painted.unknown(at);
@@ -456,7 +477,7 @@ impl<'a> Names<'a> {
     }
 
     fn call(&mut self, c: &Call) {
-        if c.namespace().is_none() && !FUNCTIONS.contains(&c.name().name()) {
+        if c.namespace().is_none() && !self.is_function(c.name().name()) {
             self.painted.unknown(c.name().span());
         }
         let removes = c.name().name() == REMOVE;
@@ -664,6 +685,33 @@ mod tests {
             ("labs |> set({a: 1,\n", "Function set; Number 1"),
         ] {
             assert_eq!(shown_at(text, Some(text.len())), expected, "{text}");
+        }
+    }
+
+    /// A call of a workflow that the session or the text before declares is that of a function.
+    #[test]
+    fn a_call_of_a_declared_workflow_has_no_mark() {
+        let declared = "workflow sorted(a: File) -> File {\n  \
+                        program(\"sort\", [a], stdout = output_file(\"o.txt\"))\n}";
+        let mut session = Session::new();
+        let ran = session.run(declared, &mut Transcript::default());
+        ran.expect("a workflow");
+        let in_text = declared.replace("sorted", "again");
+        for (text, unknown) in [
+            ("sorted(File(\"a.txt\"))".to_string(), None),
+            ("File(\"a.txt\") |> sorted()".to_string(), None),
+            (format!("{in_text}\nagain(File(\"a.txt\"))"), None),
+            (
+                format!("{in_text}\nx = File(\"a.txt\") |> again() |> so"),
+                None,
+            ),
+            ("again(File(\"a.txt\"))".to_string(), Some("again")),
+            (format!("again(1)\n{in_text}"), Some("again")),
+            ("sorted = 1\nsorted(2)".to_string(), Some("sorted")),
+        ] {
+            let parts = session.highlight(&text, None);
+            let found = parts.iter().find(|(k, _)| *k == Highlight::Unknown);
+            assert_eq!(found.map(|(_, p)| *p), unknown, "{text}");
         }
     }
 
