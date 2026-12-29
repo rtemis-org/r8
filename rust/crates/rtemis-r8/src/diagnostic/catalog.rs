@@ -1037,6 +1037,7 @@ pub static LANG_ENTRIES: &[Entry] = &[
 /// a binding. [`entries()`] gives them after [`LANG_ENTRIES`].
 pub static SHELL_ENTRIES: &[Entry] = &[
     record("argument_form", Syntax, Severity::Error),
+    record("argument_undescribed", Syntax, Severity::Warning),
     record("branch_unreached", Syntax, Severity::Warning),
     record("chart_arguments", Argument, Severity::Error),
     record("chart_column_sensitive", Argument, Severity::Error),

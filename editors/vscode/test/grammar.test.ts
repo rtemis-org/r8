@@ -78,8 +78,15 @@ test("the parts of a statement have the colors that a script gives them", async 
     "keyword.control namespace",
     "keyword.control const",
   ]);
+  assert.deepEqual(await inBlock("args {", "  #[unit(\"mg/L\")]", "  a: double = 5,", "}", "b = args"), [
+    "keyword.control args",
+    "keyword.control unit",
+    "string.quoted \"mg/L\"",
+    "constant.numeric 5",
+  ]);
   assert.deepEqual(await inBlock("/// Counts", "#[key]", "true_x = in_x", "labs |> n"), [
     "comment.line /// Counts",
+    "keyword.control key",
     "entity.name n",
   ]);
 });

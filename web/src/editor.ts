@@ -83,6 +83,18 @@ export type ScriptAnalysis = {
     rationale: string | null;
     /** `null` where only a run gives it. */
     type: string | null;
+    /** The arguments that a run of the script takes, of its block `args` alone. */
+    arguments?: {
+      name: string;
+      /** `null` for a type that no argument takes, which has a diagnostic. */
+      type: string | null;
+      is_required: boolean;
+      /** What the argument is. */
+      description: string | null;
+      unit: string | null;
+      /** The text of its lines of `///`: why the script takes it. */
+      rationale: string | null;
+    }[];
     /** The first 100 columns of a table, and the number of all. */
     columns?: { name: string; type: string }[];
     n_columns?: number;

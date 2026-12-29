@@ -1,16 +1,17 @@
 //! The outline of a text, and the part of it around a place.
 
 use gen_lsp_types::{DocumentSymbol, Position, SelectionRange, SymbolKind};
-use rtemis_r8_lang::{Entry, Section, SourceSpan, StatementKind, Value, ValueKind, parse};
+use rtemis_r8_lang::{Entry, SourceSpan, StatementKind, Value, ValueKind, parse};
 use rtemis_r8_parser::ParsedExprKind;
 
 use super::document::Document;
+use crate::arguments::ARGS;
 use crate::changes::bound;
 
 /// The sections and cells of `document`, each a module that holds the names bound in
 /// it, or the names alone in a text without a mark. A cell without a title takes its
-/// number among them. The block `metadata` before the first mark stands alone, with the
-/// script's title beside it, and is no cell.
+/// number among them. The blocks `metadata` and `args` before the first mark stand alone, the
+/// first with the script's title beside it and the second over its arguments, and are no cell.
 pub fn outline(document: &Document) -> Vec<DocumentSymbol> {
     let sections = document.sections();
     if let [one] = sections
@@ -20,16 +21,20 @@ pub fn outline(document: &Document) -> Vec<DocumentSymbol> {
     {
         return names(document, one.span());
     }
-    let is_alone = |s: &&Section| {
+    let first = sections
+        .first()
+        .filter(|s| s.title().is_empty() && sections.len() > 1);
+    let blocks = first.map_or(Vec::new(), |s| {
         let of_section = document.statements().iter();
         let of_section = of_section.take_while(|of| of.span().start < s.span().end);
-        s.title().is_empty() && of_section.count() == 1
-    };
-    let first = sections.first().filter(is_alone);
-    let block = first
-        .and_then(|s| names(document, s.span()).pop())
-        .filter(|held| held.kind == SymbolKind::Object && sections.len() > 1);
-    let cells = &sections[usize::from(block.is_some())..];
+        let held = names(document, s.span());
+        let is_whole = held.len() == of_section.count();
+        match is_whole && held.iter().all(|h| h.kind == SymbolKind::Object) {
+            true => held,
+            false => Vec::new(),
+        }
+    });
+    let cells = &sections[usize::from(!blocks.is_empty())..];
     let numbered = cells.iter().zip(1..);
     let symbol = numbered.map(|(s, number)| {
         let at = s.span();
@@ -49,11 +54,11 @@ pub fn outline(document: &Document) -> Vec<DocumentSymbol> {
             children,
         )
     });
-    block.into_iter().chain(symbol).collect()
+    blocks.into_iter().chain(symbol).collect()
 }
 
-/// The names that the statements at `section` bind, each over its statement, and the block
-/// `metadata`.
+/// The names that the statements at `section` bind, each over its statement, and the blocks
+/// `metadata` and `args`.
 fn names(document: &Document, section: SourceSpan) -> Vec<DocumentSymbol> {
     let statements = document.statements().iter();
     let held = statements.filter(|s| (section.start..section.end).contains(&s.span().start));
@@ -61,16 +66,42 @@ fn names(document: &Document, section: SourceSpan) -> Vec<DocumentSymbol> {
         let at = s.span();
         let script = parse(document.part(at)).ok()?;
         let statement = script.statements().first()?;
+        let block = |word: &str, children| {
+            let end = at.start + word.len() as u32;
+            let place = SourceSpan { end, ..at };
+            symbol(
+                document,
+                word.into(),
+                SymbolKind::Object,
+                at,
+                place,
+                children,
+            )
+        };
         let (name, kind) = match statement.kind() {
             StatementKind::Metadata(record) => {
-                const WORD: &str = "metadata";
-                let end = at.start + WORD.len() as u32;
-                let place = SourceSpan { end, ..at };
-                let block = symbol(document, WORD.into(), SymbolKind::Object, at, place, None);
                 return Some(DocumentSymbol {
                     detail: title(record),
-                    ..block
+                    ..block("metadata", None)
                 });
+            }
+            StatementKind::Arguments(arguments) => {
+                let children = arguments.iter().map(|a| {
+                    let p = a.parameter();
+                    let place = |s: SourceSpan| SourceSpan {
+                        start: at.start + s.start,
+                        end: at.start + s.end,
+                    };
+                    let end = p.default().map_or(p.ty().span, |v| v.span()).end;
+                    let whole = place(SourceSpan {
+                        end,
+                        ..p.name().span()
+                    });
+                    let own = place(p.name().span());
+                    let name = p.name().name().to_string();
+                    symbol(document, name, SymbolKind::Constant, whole, own, None)
+                });
+                return Some(block(ARGS, Some(children.collect())));
             }
             StatementKind::Workflow(w) => (w.name(), SymbolKind::Function),
             _ => (bound(statement)?, SymbolKind::Variable),

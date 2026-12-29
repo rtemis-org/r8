@@ -9,6 +9,7 @@ use rtemis_r8_lang::RATIONALE;
 
 use super::document::Document;
 use super::told;
+use crate::arguments::FollowedArgument;
 use crate::columns::column_summaries;
 use crate::document::severity_name;
 use crate::{Followed, Session, Value, restore};
@@ -19,7 +20,8 @@ const COLUMNS: usize = 100;
 /// `document -> {diagnostics, statements}`: the errors and the warnings that the editor shows, and for
 /// each statement its first and last line, from 1, the name that it binds, the text of the lines
 /// of `///` above it, `null` where there are none, and its type, `null` where only a run tells it. A table has the names and the types of its first columns, and the
-/// number of all.
+/// number of all. The block `args` has its arguments, each with its name, its type, whether a run
+/// must give it, its description, its unit, and its lines of `///`.
 pub fn analyze(document: &Document) -> Json {
     let line = |at: u32| document.position(at as usize).line + 1;
     let diagnostics = document.failures().map(|f| {
@@ -48,6 +50,9 @@ fn statements<'a>(document: &Document, given: impl Iterator<Item = Option<&'a Fo
         if f.is_none() {
             given["is_withheld"] = true.into();
         }
+        if let Some(f) = f.filter(|f| !f.arguments.is_empty()) {
+            given["arguments"] = f.arguments.iter().map(argument).collect();
+        }
         if let Some(Value::Table(t)) = f.map(|f| &f.value) {
             let columns = column_summaries(t, 0, COLUMNS).into_iter();
             given["columns"] = columns
@@ -58,6 +63,18 @@ fn statements<'a>(document: &Document, given: impl Iterator<Item = Option<&'a Fo
         given
     });
     statements.collect()
+}
+
+/// An argument of the block `args`.
+fn argument(a: &FollowedArgument) -> Json {
+    json!({
+        "name": a.name,
+        "type": (!a.ty.is_empty()).then_some(&a.ty),
+        "is_required": a.is_required,
+        "description": a.description,
+        "unit": a.unit,
+        RATIONALE: Some(&a.rationale).filter(|r| !r.is_empty()),
+    })
 }
 
 /// `(document, session, values) -> {text, hidden_values, diagnostics, statements}`: the answer of [`analyze()`]

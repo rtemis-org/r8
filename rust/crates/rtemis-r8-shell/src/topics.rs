@@ -113,6 +113,14 @@ pub(crate) fn help_of(name: &str) -> Option<FunctionHelp> {
     helps().find(|h| h.function == name)
 }
 
+/// What the type `name` holds, after its name: "holds a whole number"; empty for another name.
+pub(crate) fn purpose(name: &str) -> &'static str {
+    OF_TYPES
+        .iter()
+        .find(|t| t.name == name)
+        .map_or("", |t| t.does)
+}
+
 /// What the name of a page is, by which a host colors it: a type, or else a function, whose color
 /// an operator and a word share in a list.
 pub(crate) fn part_of(name: &str) -> Highlight {
@@ -356,10 +364,11 @@ const ARITHMETIC: &str = "Two integers give an integer, and any other pair a dou
 /// What a comparison of order takes.
 const ORDER: &str = "Numbers, dates, and date-times, where one before another is less. Where either is missing, it gives `missing`, and `filter()` leaves the row out.";
 
-const OF_OPERATORS: [Topic; 21] = [
+const OF_OPERATORS: [Topic; 22] = [
     operator(["|>", "x |> f()"], "gives the value before it to the function after it", "What the function gives: `labs |> sort(crp)` is `sort(labs, crp)`. The value is the first argument, or `data` of a chart.", None, &["labs |> filter(crp > 10) |> sort(crp)", "labs |> filter(crp |> log() > 1)"]),
     operator(["@", "@name"], "reads a value of the session inside a calculation", "The value of that name. A name without `@` is a column.", None, &["limit = 10", "labs |> filter(crp > @limit)"]),
     operator(["const", "const name = value"], "gives a name a value that no other line of a script changes", "The name stands for its value, as after `name = value`. A script holds one definition of it. At the prompt and in a notebook another `const` gives it a new value, and r8 then names the results that were made with the earlier one. The same line again, over the same values, changes nothing.", None, &["const min_age = 18\nadults = labs |>\n  filter(age >= @min_age)"]),
+    operator(["args", "args { name: type = default }"], "declares the arguments that a run of a script takes", "Each argument is a constant of the script. `r8 study.r8 --cutoff=50` gives `cutoff` a value, and without one it takes its default. An argument without a default is required. The block stands once, at the top of the script or below `metadata`. `#[description(\"...\")]` above a name says what the argument is, and `#[unit(\"...\")]` gives its unit.", None, &["args {\n  #[description(\"The lowest CRP that counts as high.\")]\n  #[unit(\"mg/L\")]\n  cutoff: double = 10.0,\n}"]),
     operator(["+", "x + y"], "adds two numbers", ARITHMETIC, NUMBER, &["labs |> set({next_age: age + 1})"]),
     operator(["-", "x - y"], "subtracts the second number from the first, or changes the sign of one", ARITHMETIC, NUMBER, &["labs |> set({above: crp - 10, negative: -crp})"]),
     operator(["*", "x * y"], "multiplies two numbers", ARITHMETIC, NUMBER, &["labs |> set({crp_ug: crp * 1000})"]),

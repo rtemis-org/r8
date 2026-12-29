@@ -2,6 +2,7 @@
 //! editor's own colors where it takes HTML inside Markdown, and in Markdown alone
 //! elsewhere.
 
+use crate::arguments::FollowedArgument;
 use crate::help::ArgumentBlock;
 use crate::help::usage_of;
 use crate::syntax::{self, DIFFERENCES, FORMS, PARTS, SCRIPT, SCRIPT_MEANS, Syntax};
@@ -11,7 +12,7 @@ use crate::{
 };
 use rtemis_r8::ir::FieldDef;
 use rtemis_r8::script;
-use rtemis_r8_lang::RATIONALE;
+use rtemis_r8_lang::{RATIONALE, Rationale};
 
 /// The variables that color the names of a help ([`theme_color()`]), and its secondary text.
 const FUNCTION: &str = "r8-function";
@@ -454,20 +455,46 @@ pub fn field(name: &str, about: &str) -> String {
 /// paragraphs of its lines of `///`, and then the description that the value itself has, under
 /// headings where both are there.
 pub fn value(name: &str, ty: &str, rationale: &[String], description: Option<&str>) -> String {
+    let description: Vec<_> = description.map(str::to_string).into_iter().collect();
+    told(
+        name,
+        ty,
+        [(RATIONALE, rationale), (DESCRIPTION, &description)],
+    )
+}
+
+/// What a script says of an argument that it takes: its type with its unit, its description,
+/// and then its rationale, under headings where both are there.
+pub(crate) fn script_argument(a: &FollowedArgument) -> String {
+    let ty = match &a.unit {
+        Some(unit) => format!("{} ({unit})", a.ty),
+        None => a.ty.to_string(),
+    };
+    let description: Vec<_> = a.description.iter().map(|d| d.to_string()).collect();
+    let rationale = Rationale::paragraphs(&a.rationale);
+    told(
+        &a.name,
+        &ty,
+        [(DESCRIPTION, &description), (RATIONALE, &rationale)],
+    )
+}
+
+const DESCRIPTION: &str = "description";
+
+/// The name `name` and its type `ty`, and below them the paragraphs of each part, under its
+/// heading where both parts have some.
+fn told(name: &str, ty: &str, of: [(&str, &[String]); 2]) -> String {
     let head = match ty {
         "" => format!("`{name}`"),
         ty => format!("`{name}` {}", escaped(ty)),
     };
     let mut parts = vec![head];
-    let heading = |word: &str| {
+    let has_both = of.iter().all(|(_, paragraphs)| !paragraphs.is_empty());
+    for (word, paragraphs) in of {
         let (first, rest) = word.split_at(1);
-        format!("**{}{rest}**", first.to_uppercase())
-    };
-    let has_both = !rationale.is_empty() && description.is_some();
-    parts.extend(has_both.then(|| heading(RATIONALE)));
-    parts.extend(rationale.iter().map(|p| plain(p)));
-    parts.extend(has_both.then(|| heading("description")));
-    parts.extend(description.map(plain));
+        parts.extend(has_both.then(|| format!("**{}{rest}**", first.to_uppercase())));
+        parts.extend(paragraphs.iter().map(|p| plain(p)));
+    }
     parts.join("\n\n") + "\n"
 }
 

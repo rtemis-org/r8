@@ -2,6 +2,7 @@ The block `args` at the prompt, which takes the defaults.
 
 r8> args {
   >   /// The laboratory reports no lower value.
+  >   #[description("The lowest CRP that counts as high.")]
   >   #[unit("mg/L")]
   >   cutoff: double = 0.5,
   >   sites: Array<string> = ["north", "east"],

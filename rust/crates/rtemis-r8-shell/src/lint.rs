@@ -6,8 +6,8 @@ use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::Operator;
 use rtemis_r8::problem::Syntax;
 use rtemis_r8_lang::{
-    Call, ParsedExpr, SourceSpan, Statement, StatementKind, StatementText, Value, ValueKind,
-    corrected, marked, parse, passages,
+    Call, ParsedExpr, Rationale, ScriptArgument, SourceSpan, Statement, StatementKind,
+    StatementText, Value, ValueKind, corrected, marked, parse, passages,
 };
 use rtemis_r8_parser::ParsedExprKind;
 
@@ -46,6 +46,23 @@ pub fn statements_in_prose(text: &str, statements: &[StatementText]) -> Vec<Fail
     found
 }
 
+/// `(argument, text) -> warning`: the argument `a` of a script that has lines of `///` and no
+/// description, with the correction that makes the one of the other.
+fn undescribed(a: &ScriptArgument, text: &str) -> Option<Failure> {
+    let rationale = a.rationale().filter(|_| a.description().is_none())?;
+    let words = Rationale::paragraphs(rationale.text()).join(" ");
+    let attribute = format!("#[description({})]", SYNTAX.string(&words));
+    let correction = corrected(text, range(rationale.span()), &attribute);
+    let warning = Warning::Undescribed {
+        name: a.parameter().name().name(),
+        attribute: &attribute,
+    };
+    Some(Failure {
+        correction,
+        ..warning.record(rationale.span(), text)
+    })
+}
+
 impl Session {
     /// `(statement, text) -> warnings`: the mistakes in `s`, a statement of `text` that
     /// the session takes, in the order of the text.
@@ -60,6 +77,9 @@ impl Session {
                 self.warnings_of(e, text, &mut found);
             }
             self.read_values(value, s.span(), text, &mut found);
+        }
+        if let StatementKind::Arguments(arguments) = s.kind() {
+            found.extend(arguments.iter().filter_map(|a| undescribed(a, text)));
         }
         found.sort_by_key(|w| w.at.start);
         found
@@ -289,6 +309,9 @@ enum Warning<'a> {
     },
     /// `labs = read_table("labs.csv")` in a passage of prose.
     InProse { line: &'a str },
+    /// An argument of a script with lines of `///` alone, and the attribute that holds their
+    /// words.
+    Undescribed { name: &'a str, attribute: &'a str },
 }
 
 impl Warning<'_> {
@@ -313,6 +336,7 @@ impl Message for Warning<'_> {
             Warning::ItemRepeated { .. } => "warn_item_repeated",
             Warning::ValueOverColumn { .. } => "warn_value_over_column",
             Warning::InProse { .. } => "warn_statement_in_prose",
+            Warning::Undescribed { .. } => "warn_argument_undescribed",
         }
     }
 
@@ -346,6 +370,10 @@ impl Message for Warning<'_> {
             Warning::InProse { line } => {
                 format!("`{line}` stands between two lines of `\"\"\"`, so r8 does not run it.")
             }
+            Warning::Undescribed { name, .. } => format!(
+                "The argument `{name}` has no description. Its lines of `///` say why the script \
+                 takes it, not what it is."
+            ),
         }
     }
 
@@ -380,6 +408,10 @@ impl Message for Warning<'_> {
                 format!("for the column, write `{instead}`")
             }
             Warning::InProse { .. } => "to run it, move it below the passage".to_string(),
+            Warning::Undescribed { attribute, .. } => format!(
+                "if those lines say what it is, write `{attribute}` in their place; if not, add \
+                 a line of that form below them"
+            ),
         };
         vec![Suggestion::words(words)]
     }
@@ -409,6 +441,35 @@ mod tests {
             }
         }
         found.join("; ")
+    }
+
+    /// An argument with `///` alone has a warning, and the correction writes a description.
+    #[test]
+    fn an_argument_states_what_it_is() {
+        let of = |argument: &str| {
+            let text = format!("args {{\n{argument}\n}}");
+            let mut session = Session::following();
+            let s = &statements(&text)[0];
+            let found = session.follow(s, &text).warnings.pop()?;
+            let new = found.correction.expect("a correction");
+            let place = super::range(new.at);
+            let now = [&text[..place.start], &new.new, &text[place.end..]].concat();
+            assert!(
+                session
+                    .follow(&statements(&now)[0], &now)
+                    .warnings
+                    .is_empty()
+            );
+            Some(new.new)
+        };
+        let two = "  /// The \"lowest\" CRP.\n  /// In mg/L.\n  a: double = 5";
+        let expected = "#[description(\"The \\\"lowest\\\" CRP. In mg/L.\")]";
+        assert_eq!(of(two).as_deref(), Some(expected));
+        assert_eq!(
+            of("  /// Why.\n  #[description(\"What.\")]\n  a: double = 5"),
+            None
+        );
+        assert_eq!(of("  a: double = 5"), None);
     }
 
     #[test]

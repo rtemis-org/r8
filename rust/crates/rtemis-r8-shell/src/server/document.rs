@@ -1,6 +1,7 @@
 //! The text of an open document, its statements, and its places in the editor's
 //! count.
 
+use crate::arguments::ARGS;
 use crate::{Command, Failure, Followed, Session, statements_in_prose};
 use gen_lsp_types::{Position, Range, TextDocumentContentChangeEvent as Change};
 use rtemis_r8::diagnostic::Severity;
@@ -178,11 +179,17 @@ impl Document {
 
     /// The names that the statements bind, in order, each with its line, from 1.
     pub fn names(&self) -> impl Iterator<Item = (Box<str>, usize)> {
-        self.statements.iter().filter_map(|s| {
-            let script = parse(self.part(s.span())).ok()?;
-            let name = crate::changes::bound(script.statements().first()?)?;
-            let line = self.position(s.span().start as usize).line as usize + 1;
-            Some((name.name().into(), line))
+        self.statements.iter().flat_map(|s| {
+            let script = parse(self.part(s.span())).ok();
+            let statement = script.as_ref().and_then(|s| s.statements().first());
+            let names = statement.map(crate::changes::all_bound).unwrap_or_default();
+            let is_block = names.len() > 1;
+            let line = |at: u32| self.position(at as usize).line as usize + 1;
+            let named = names.into_iter().map(|n| {
+                let within = if is_block { n.span().start } else { 0 };
+                (n.name().into(), line(s.span().start + within))
+            });
+            named.collect::<Vec<_>>()
         })
     }
 
@@ -193,7 +200,8 @@ impl Document {
 
     /// The statement that is written at the byte `offset`, up to the end of its line or
     /// of the statement, and what the statements before it give. A line that ends in `|>` goes on.
-    /// The block `metadata` is there whole, since a name after `offset` is one that it states.
+    /// The blocks `metadata` and `args` are there whole, since a name after `offset` is one
+    /// that they state.
     /// Between two statements it is the text of the line.
     pub fn written_at(&self, offset: u32) -> (SourceSpan, &[Followed]) {
         let line = |at: u32| self.text[at as usize..].find('\n');
@@ -292,9 +300,9 @@ impl Document {
     }
 }
 
-/// Whether `statement` is a block `metadata`, also one that r8 refuses.
+/// Whether `statement` is a block `metadata` or `args`, also one that r8 refuses.
 fn is_block(statement: &str) -> bool {
-    let rest = statement.strip_prefix("metadata");
+    let rest = (statement.strip_prefix("metadata")).or_else(|| statement.strip_prefix(ARGS));
     rest.is_some_and(|rest| rest.trim_start().starts_with('{'))
 }
 

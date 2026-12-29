@@ -1309,7 +1309,7 @@ pub(crate) fn workflow_call(name: &str, at: SourceSpan) -> Refusal {
 /// holds.
 pub(crate) fn type_of_argument(name: &str, ty: &str, at: SourceSpan) -> Refusal {
     let array = Part::Words("an array of one of these");
-    let single = ["logical", "integer", "double", "string"].map(code);
+    let single = crate::arguments::SINGLE_TYPES.map(code);
     let held = single
         .into_iter()
         .chain([array, code("File"), code("Directory")]);

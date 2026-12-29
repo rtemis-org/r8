@@ -99,11 +99,16 @@ pub(crate) fn is_parts(topic: &str) -> bool {
 pub(crate) const PARTS_AFTER: &str = "Comments, cells, and prose: `:help script`.";
 
 /// The parts of a script, in the order in which a script has them.
-pub(crate) const PARTS: [Syntax; 7] = [
+pub(crate) const PARTS: [Syntax; 8] = [
     syntax(
         "metadata { ... }",
         "says what the script is, once and before everything else; each field is optional",
         "metadata {title: \"CRP by site\", goal: \"Compare the sites\"}",
+    ),
+    syntax(
+        "args { ... }",
+        "declares the arguments that a run of the script takes, once and after `metadata`; `r8 study.r8 --cutoff=50` gives one a value, and one without a default is required",
+        "args {\n  #[description(\"The lowest CRP that counts as high.\")]\n  #[unit(\"mg/L\")]\n  cutoff: double = 10.0,\n}",
     ),
     syntax(
         "\"\"\"",

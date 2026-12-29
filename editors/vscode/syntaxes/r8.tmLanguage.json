@@ -49,7 +49,15 @@
       "match": "(?:if|else|in)(?![A-Za-z0-9_])|(?:const|namespace)(?=\\s+[A-Za-z_])"
     },
     {
-      "match": "^\\s*(metadata)(?=\\s*\\{)",
+      "match": "^\\s*(metadata|args)(?=\\s*\\{)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.r8"
+        }
+      }
+    },
+    {
+      "match": "#\\[\\s*([A-Za-z_][A-Za-z0-9_]*)",
       "captures": {
         "1": {
           "name": "keyword.control.r8"

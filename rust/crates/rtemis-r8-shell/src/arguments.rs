@@ -27,6 +27,9 @@ use crate::workflow::declared_type;
 /// The word before the braces of the block.
 pub(crate) const ARGS: &str = "args";
 
+/// The types of a single value that an argument takes, which an array holds too.
+pub(crate) const SINGLE_TYPES: [&str; 4] = ["logical", "integer", "double", "string"];
+
 /// The options of the program `r8`, which stand before the file.
 const OPTIONS: [&str; 7] = [
     "quiet",
@@ -57,6 +60,11 @@ pub(crate) struct Valued {
 pub(crate) struct FollowedArgument {
     pub name: Box<str>,
     pub value: Value,
+    /// The type in r8's text; empty for one that no argument takes.
+    pub ty: Box<str>,
+    pub is_required: bool,
+    pub description: Option<Box<str>>,
+    pub unit: Option<Box<str>>,
     pub rationale: Box<str>,
 }
 
@@ -490,7 +498,10 @@ impl Session {
         let mut refused = None;
         let mut value = |a: &ScriptArgument| {
             let p = a.parameter();
-            let value = self.argument_type(a).and_then(|ty| match p.default() {
+            let ty = self.argument_type(a);
+            let text = ty.as_ref().map(|ty| notation(ty, SYNTAX));
+            let text = text.unwrap_or_default().into();
+            let value = ty.and_then(|ty| match p.default() {
                 Some(v) => self.argument_value(v, p.name().name(), &ty, run),
                 None => Err(Refusal::NotKnown),
             });
@@ -503,6 +514,10 @@ impl Session {
             FollowedArgument {
                 name: p.name().name().into(),
                 value,
+                ty: text,
+                is_required: p.default().is_none(),
+                description: a.description().map(Into::into),
+                unit: a.unit().map(Into::into),
                 rationale: rationale_of(a),
             }
         };
