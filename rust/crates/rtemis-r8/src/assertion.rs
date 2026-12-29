@@ -67,13 +67,12 @@ pub fn check_conditions<'a, A: Access<'a>>(
     conditions: &[AssertedCondition],
     lookup: &dyn TypeLookup,
 ) -> Result<Tested, NotTested> {
-    let t = table
-        .table::<ColumnDef>(&[], true)
-        .map_err(NotTested::Table)?;
+    let declared = own.unwrap_or(&[]);
+    let t = table.table(declared, true).map_err(NotTested::Table)?;
     let meta = table
-        .table_metadata::<ColumnDef>(&[], &t)
+        .table_metadata(declared, &t)
         .map_err(NotTested::Table)?;
-    let held = Held::<A, ColumnDef>::new(&[], table, &t, &meta);
+    let held = Held::new(declared, table, &t, &meta);
     let withheld = Withheld::of(own, &t, &meta);
     let mut tallies = Vec::with_capacity(conditions.len());
     for (i, c) in conditions.iter().enumerate() {
