@@ -155,11 +155,9 @@ fn computed(
     {
         return Err(refuse::not_finite(written, x.is_nan(), at));
     }
-    let single = match &made {
-        ArrayValue::Single(x) => constant_of_cell(x, 0),
-        ArrayValue::Array(_) => None,
-    };
-    match single {
+    // A constant holds no mark.
+    let is_constant = !made.is_array() && !made.is_sensitive();
+    match is_constant.then(|| constant_of_cell(cells, 0)).flatten() {
         Some(x) if x != Logic::Null => Ok(Value::Constant(x)),
         _ if is_held(cells) => Ok(Value::Typed(made)),
         _ => Err(refuse::not_saved(written, cells, at)),

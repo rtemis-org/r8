@@ -140,14 +140,14 @@ fn value_of(x: Cell, ty: &FieldType) -> Value {
         Cell::Integer(x) => Logic::Integer(x),
         Cell::Double(x) => Logic::Double(Double::value(x)),
         Cell::Text(x) => Logic::String(x.as_ref().into()),
-        Cell::Column(x) => return Value::Typed(ArrayValue::Array((*x).clone())),
+        Cell::Column(x) => return Value::Typed(ArrayValue::array((*x).clone())),
         Cell::File(x) => return Value::File(x),
         Cell::Directory(x) => return Value::Directory(x),
         // A missing value keeps its type.
         _ => {
             let items = sample(required(ty)).map(|x| Logic::Array([Logic::Null, x].into()));
             return match items.as_ref().and_then(ArrayValue::of_literal) {
-                Some(x) => Value::Typed(ArrayValue::Single(x.cells().slice(0..1))),
+                Some(x) => Value::Typed(ArrayValue::single(x.cells().slice(0..1))),
                 None => Value::Constant(Logic::Null),
             };
         }

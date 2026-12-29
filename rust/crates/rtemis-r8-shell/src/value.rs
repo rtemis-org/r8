@@ -134,7 +134,7 @@ impl Value {
             Value::Constant(Logic::Array(items)) => {
                 pluralize(items.len() as u64, "value", "values")
             }
-            Value::Typed(ArrayValue::Array(x)) => pluralize(x.len() as u64, "value", "values"),
+            Value::Typed(x) if x.is_array() => pluralize(x.cells().len() as u64, "value", "values"),
             Value::Table(t) => extent(t),
             Value::Structure(..) | Value::Distributions(..) => type_of(self),
             Value::File(_) | Value::Directory(_) => {
@@ -285,7 +285,7 @@ impl Value {
         Ok(match ArrayValue::of_literal(&made) {
             Some(x) => {
                 let items = x.cells().slice(0..items.len());
-                Value::Typed(ArrayValue::Array(items))
+                Value::Typed(ArrayValue::array(items))
             }
             None => Value::Constant(made),
         })
@@ -296,9 +296,14 @@ impl Value {
 /// item of an array of the shell is one that a constant holds.
 fn logic(x: &ArrayValue, count: usize) -> Logic {
     let cell = |x: &OwnedColumn, i: usize| constant_of_cell(x, i).unwrap_or_else(|| unreachable!());
-    match x {
-        ArrayValue::Single(x) => cell(x, 0),
-        ArrayValue::Array(x) => Logic::Array((0..count.min(x.len())).map(|i| cell(x, i)).collect()),
+    let cells = x.cells();
+    match x.is_array() {
+        false => cell(cells, 0),
+        true => Logic::Array(
+            (0..count.min(cells.len()))
+                .map(|i| cell(cells, i))
+                .collect(),
+        ),
     }
 }
 
@@ -395,9 +400,9 @@ pub(crate) fn type_of(x: &Value) -> String {
         Value::Constant(Logic::Null) => "missing".to_string(),
         Value::Typed(x) => {
             let kind = kind_of(&of_type(x.cells())).unwrap_or_default();
-            match x {
-                ArrayValue::Single(_) => kind,
-                ArrayValue::Array(_) => format!("Array<{kind}>"),
+            match x.is_array() {
+                false => kind,
+                true => format!("Array<{kind}>"),
             }
         }
         Value::Constant(l) => match l {

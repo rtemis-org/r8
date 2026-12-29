@@ -3,7 +3,7 @@
 
 use rtemis_r8::ir::Logic;
 use rtemis_r8::name::clean::{Style, clean_name};
-use rtemis_r8::table::owned::{ArrayValue, Table};
+use rtemis_r8::table::owned::Table;
 use rtemis_r8::table::view::{Arrangement, Rows, example};
 use rtemis_r8_lang::{Call, Statement, StatementKind, ValueKind, format, parse};
 
@@ -48,9 +48,8 @@ impl Session {
         };
         let given = match &value {
             Value::Table(table) => return Ok(table.clone()),
-            Value::Constant(Logic::Array(_)) | Value::Typed(ArrayValue::Array(_)) => {
-                "a list".to_string()
-            }
+            Value::Constant(Logic::Array(_)) => "a list".to_string(),
+            Value::Typed(x) if x.is_array() => "a list".to_string(),
             Value::Rule(_) => "a rule".to_string(),
             other => match other.printed_kind() {
                 Some(kind) => kind.to_string(),

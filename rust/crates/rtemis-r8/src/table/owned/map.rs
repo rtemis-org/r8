@@ -1,6 +1,6 @@
 //! The map of a function over the columns of a table.
 
-use super::arrays::ArrayValue;
+use super::arrays::Items;
 use super::error::TableError;
 use super::results::table;
 use super::{Error, Settings, Table};
@@ -34,7 +34,7 @@ impl Table {
     ///
     /// The refusals: those of [`shape_of()`]; a name that is no column; a function whose
     /// values differ in number between columns; the columns that the function cannot
-    /// read, named together; and a value that is undefined ([`ArrayValue::calculate()`]).
+    /// read, named together; and a value that is undefined ([`super::ArrayValue::calculate()`]).
     ///
     /// ```
     /// use rtemis_r8::ir::Logic;
@@ -91,7 +91,7 @@ impl Table {
         }
         let reads_sensitive = read.iter().any(|(_, i)| is_sensitive(*i));
         let read: Vec<_> = (read.iter())
-            .map(|(name, i)| (&**name, ArrayValue::Array(self.columns()[*i].clone())))
+            .map(|(name, i)| (&**name, Items::Array(self.columns()[*i].clone())))
             .collect();
         let mut left_out = Vec::new();
         let mut columns = Vec::with_capacity(self.columns().len());
@@ -101,11 +101,11 @@ impl Table {
             let of = path(name).expect("the name of a column");
             let e = f.with_element(&of);
             let e = e.expect("a function whose shape is checked");
-            let x = ArrayValue::Array(x.clone());
+            let x = Items::Array(x.clone());
             let mut values = vec![(name, &x)];
             values.extend(read.iter().map(|(n, x)| (*n, x)));
             let sensitive = reads_sensitive || is_sensitive(i);
-            match ArrayValue::calculated(&e, &values, sensitive, settings) {
+            match Items::calculated(&e, &values, sensitive, settings) {
                 Ok((made, n)) if refused.is_empty() => {
                     left_out.extend(n.into_iter().map(|x| (x, of.clone())));
                     let made = made.into_cells();

@@ -14,7 +14,6 @@ use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::{
     ExprPlace, ItemsMissing, ParseFault, SessionValue, SessionValues, from_parsed,
 };
-use rtemis_r8::table::owned::ArrayValue;
 use rtemis_r8_io::{KeptHashes, SessionHashes};
 use rtemis_r8_lang::{
     Correction, ParsedExpr, SourceSpan, Statement, StatementKind, SyntaxError, SyntaxErrorKind,
@@ -655,7 +654,7 @@ impl Session {
             ValueKind::List(items) => {
                 let item = |v: &rtemis_r8_lang::Value| match self.any_value(v, run)? {
                     Value::Unknown => Err(Refusal::NotKnown),
-                    value @ Value::Typed(ArrayValue::Single(_)) => Ok(value),
+                    Value::Typed(x) if !x.is_array() => Ok(Value::Typed(x)),
                     Value::Constant(l) if is_scalar(&l) => Ok(Value::Constant(l)),
                     _ => Err(refuse::not_an_item(v.span())),
                 };
