@@ -14,8 +14,8 @@ use rtemis_r8_parser::{
 use crate::error::{ExpectedPart, RationalePlace, SyntaxError, SyntaxErrorKind as K};
 use crate::metadata::check_metadata;
 use crate::tree::{
-    Argument, Call, Entry, Identifier, Parameter, Rationale, Script, Statement, StatementKind,
-    Value, ValueKind, Workflow,
+    Argument, Attribute, Call, Entry, Identifier, Parameter, Rationale, Script, ScriptArgument,
+    Statement, StatementKind, Value, ValueKind, Workflow,
 };
 
 /// The words that begin a declaration. A value takes none of them as its name, and a column
@@ -64,6 +64,8 @@ pub(crate) struct Parser {
     in_workflow: bool,
     /// The byte at which each line of the text begins.
     lines: Vec<u32>,
+    /// The lines that hold no character, from 1.
+    empty_lines: Vec<usize>,
     /// The names that the statements before define, each with its line, from 1, and whether it
     /// is a constant. The steps of a workflow are none of them.
     defined: Vec<(Box<str>, usize, bool)>,
@@ -75,6 +77,8 @@ enum Before {
     Nothing,
     /// The block `metadata` alone.
     Metadata,
+    /// The block `args`, after the block `metadata` where the text has one.
+    Arguments,
     /// Another statement.
     Statement,
 }
@@ -108,6 +112,12 @@ impl Parser {
             before: Before::Nothing,
             in_workflow: false,
             lines: std::iter::once(0).chain(ends).collect(),
+            empty_lines: text
+                .lines()
+                .enumerate()
+                .filter(|(_, l)| l.trim().is_empty())
+                .map(|(i, _)| i + 1)
+                .collect(),
             defined: Vec::new(),
         }
     }
@@ -116,6 +126,11 @@ impl Parser {
     pub(crate) fn leave_brackets(&mut self) {
         self.depth = 0;
         self.in_workflow = false;
+    }
+
+    /// The line of the byte `at`, from 1.
+    fn line(&self, at: u32) -> usize {
+        self.lines.partition_point(|&b| b <= at)
     }
 
     /// The refusal of the token at the position, where the grammar takes
@@ -205,7 +220,7 @@ impl Parser {
         if self.in_workflow {
             return Ok(());
         }
-        let line = self.lines.partition_point(|&b| b <= name.span.start);
+        let line = self.line(name.span.start);
         let before = self.defined.iter().find(|(n, ..)| *n == name.name);
         match before {
             Some((_, first, was_constant)) if is_constant || *was_constant => {
@@ -259,6 +274,15 @@ impl Parser {
             let record = self.record(false)?;
             check_metadata(&record)?;
             StatementKind::Metadata(record)
+        } else if first.is("args") && second.is("{") {
+            if !matches!(before, Before::Nothing | Before::Metadata) || self.in_workflow {
+                return Err(refuse(K::ArgumentsNotFirst, start));
+            }
+            self.before = Before::Arguments;
+            self.tokens.next();
+            let (arguments, brace) = self.script_arguments()?;
+            end = brace;
+            StatementKind::Arguments(arguments)
         } else if first.is("workflow") && named {
             if self.in_workflow {
                 return Err(refuse(K::WorkflowNested, start));
@@ -291,6 +315,11 @@ impl Parser {
                 name, is_constant, ..
             } => self.define(name, *is_constant)?,
             StatementKind::Workflow(w) => self.define(w.name(), false)?,
+            StatementKind::Arguments(arguments) => {
+                for a in arguments {
+                    self.define(a.parameter.name(), true)?;
+                }
+            }
             _ => {}
         }
         let last = match &kind {
@@ -298,7 +327,7 @@ impl Parser {
             StatementKind::Binding { value, .. }
             | StatementKind::Value(value)
             | StatementKind::Metadata(value) => value.span,
-            StatementKind::Workflow(_) => end,
+            StatementKind::Workflow(_) | StatementKind::Arguments(_) => end,
         };
         let span = join(start, last);
         match self.tokens.peek().0 {
@@ -357,25 +386,141 @@ impl Parser {
         }
     }
 
+    /// `"{" [argument { "," argument } [","]] "}"` of the block `args`, and the place of its
+    /// last brace.
+    fn script_arguments(&mut self) -> Parse<(Box<[ScriptArgument]>, SourceSpan)> {
+        let start = self.tokens.next().1;
+        let read = self.items("}", start, Parser::script_argument);
+        let read = read.and_then(|arguments| {
+            let end = self.expect("}", ExpectedPart::CommaOrClosingBrace)?;
+            Ok((arguments.into(), end))
+        });
+        read.map_err(|e| match e.found() {
+            Some(TokenFound::Rationale) => {
+                refuse(K::RationaleMisplaced(RationalePlace::InArgument), e.span())
+            }
+            _ => e,
+        })
+    }
+
+    /// `{ "///" text } { attribute } name ":" type ["=" value]`, added to the `arguments`
+    /// before it.
+    fn script_argument(&mut self, arguments: &mut Vec<ScriptArgument>) -> Parse<()> {
+        // The brace or the comma before the argument.
+        let position = self.tokens.position();
+        self.tokens.set_position(position - 1);
+        let start = self.tokens.next().1.start;
+        let before = self.line(start);
+        let rationale = self.rationale();
+        if let Some(r) = &rationale {
+            let last = self.line(r.span.end - 1);
+            let place = match self.tokens.peek().0 {
+                _ if self.line(r.span.start) == before => Some(RationalePlace::InArgument),
+                Token::End => Some(RationalePlace::AboveEnd),
+                t if t.is("}") => Some(RationalePlace::AboveClosingBrace),
+                _ if self.empty_lines.contains(&(last + 1)) => Some(RationalePlace::AboveEmptyLine),
+                _ => None,
+            };
+            if let Some(place) = place {
+                return Err(refuse(K::RationaleMisplaced(place), r.span));
+            }
+        }
+        let attributes = self.attributes(&ScriptArgument::ATTRIBUTES)?;
+        let (token, at) = self.tokens.peek();
+        if let Token::Name(n) = token {
+            if arguments.iter().any(|a| *a.parameter.name.name == **n) {
+                let name = n.as_str().into();
+                return Err(refuse(K::ScriptArgumentRepeated { name }, at));
+            }
+            if n == "help" {
+                return Err(refuse(K::ScriptArgumentReserved, at));
+            }
+        }
+        let parameter =
+            self.declared([ExpectedPart::ArgumentName, ExpectedPart::TypeOfArgument])?;
+        arguments.push(ScriptArgument {
+            parameter,
+            attributes,
+            rationale: rationale.filter(|r| !r.text.trim().is_empty()),
+        });
+        Ok(())
+    }
+
+    /// `{ "#[" word "(" string ")" "]" }`, the attributes above a part of a declaration, which
+    /// takes those of the words `known`.
+    fn attributes(&mut self, known: &'static [&'static str]) -> Parse<Box<[Attribute]>> {
+        let mut attributes: Vec<Attribute> = Vec::new();
+        while self.tokens.peek().0.is("#[") {
+            let start = self.tokens.next().1;
+            let Token::Name(word) = self.tokens.peek().0.clone() else {
+                return Err(self.unexpected(ExpectedPart::AttributeWord));
+            };
+            let at = self.tokens.next().1;
+            let word: Box<str> = word.into();
+            if !known.contains(&&*word) {
+                return Err(refuse(K::AttributeUnknown { word, known }, at));
+            }
+            if attributes.iter().any(|a| a.word.name == word) {
+                return Err(refuse(K::AttributeRepeated { word }, at));
+            }
+            let is_opened = self.tokens.peek().0.is("(");
+            let value = match (is_opened, self.tokens.peek_nth(1).0) {
+                (true, Token::String(s))
+                    if !s.trim().is_empty() && !s.contains(char::is_control) =>
+                {
+                    Box::from(s.as_str())
+                }
+                _ => return Err(refuse(K::AttributeValue { word }, at)),
+            };
+            self.tokens.next();
+            self.tokens.next();
+            if !self.tokens.peek().0.is(")") {
+                return Err(refuse(K::AttributeValue { word }, at));
+            }
+            self.tokens.next();
+            let end = self.expect("]", ExpectedPart::ClosingBracketOfAttribute)?;
+            attributes.push(Attribute {
+                word: Identifier {
+                    name: word,
+                    span: at,
+                },
+                value,
+                span: join(start, end),
+            });
+        }
+        Ok(attributes.into())
+    }
+
     /// `name ":" type ["=" value]`, added to the `parameters` before it.
     fn parameter(&mut self, parameters: &mut Vec<Parameter>) -> Parse<()> {
+        let (token, at) = self.tokens.peek();
+        if let Token::Name(n) = token
+            && parameters.iter().any(|p| *p.name.name == **n)
+        {
+            let name = n.as_str().into();
+            return Err(refuse(K::ParameterRepeated { name }, at));
+        }
+        let parameter =
+            self.declared([ExpectedPart::ParameterName, ExpectedPart::TypeOfParameter])?;
+        parameters.push(parameter);
+        Ok(())
+    }
+
+    /// `name ":" type ["=" value]`, of which a refusal expects `parts`: a name with its type,
+    /// and the type after a name.
+    fn declared(&mut self, parts: [ExpectedPart; 2]) -> Parse<Parameter> {
         if !matches!(self.tokens.peek().0, Token::Name(_) | Token::QuotedName(_)) {
-            return Err(self.unexpected(ExpectedPart::ParameterName));
+            return Err(self.unexpected(parts[0]));
         }
         let name = self.bound_name()?;
-        if parameters.iter().any(|p| p.name.name == name.name) {
-            let kind = K::ParameterRepeated { name: name.name };
-            return Err(refuse(kind, name.span));
-        }
-        self.expect(":", ExpectedPart::TypeOfParameter)?;
+        self.expect(":", parts[1])?;
         let ty = self.tokens.type_expression()?;
         let mut default = None;
         if self.tokens.peek().0.is("=") {
             self.tokens.next();
             default = Some(self.value()?);
         }
-        parameters.push(Parameter { name, ty, default });
-        Ok(())
+        Ok(Parameter { name, ty, default })
     }
 
     /// Refuses `name <- value` at the token `from` after the position: a name, a `<`, and a `-`

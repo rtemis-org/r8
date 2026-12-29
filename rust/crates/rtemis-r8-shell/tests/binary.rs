@@ -74,6 +74,36 @@ fn a_file_is_found_from_the_home_directory() {
     std::fs::remove_dir_all(&directory).expect("the directory");
 }
 
+/// The arguments of a script stand after its file, and the options of r8 before it.
+#[test]
+fn a_script_takes_its_arguments_after_the_file() {
+    let directory = std::env::temp_dir().join(format!("r8-arguments-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let file = directory.join("study.r8");
+    std::fs::write(
+        &file,
+        "args { cutoff: double, site: string = \"a\" }\ncutoff\nsite",
+    )
+    .expect("a script");
+    let file = file.to_str().expect("a path");
+    let out = r8(&[file, "--site=New York", "--cutoff=50"], "");
+    assert_eq!(
+        (text(&out.stdout), text(&out.stderr)),
+        ("50.0\n\"New York\"\n", "")
+    );
+    let out = r8(&["--allow-changed", file, "--cutoff=1"], "");
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let out = r8(&[file, "--site=a", "--sites=b"], "");
+    assert_eq!((out.status.code(), text(&out.stdout)), (Some(2), ""));
+    for stated in ["`--sites` must be", "`--cutoff` must be given"] {
+        assert!(text(&out.stderr).contains(stated), "{}", text(&out.stderr));
+    }
+    // The standard input is a script without a command, which takes the defaults.
+    let out = r8(&[], "args { a: integer = 3 }\na");
+    assert_eq!(text(&out.stdout), "3\n");
+    std::fs::remove_dir_all(&directory).expect("the directory");
+}
+
 /// A script that differs from its record runs from a pipe only under `--allow-changed`.
 #[test]
 fn a_changed_script_needs_an_answer_or_the_option() {
@@ -236,12 +266,19 @@ sorted(File("reads.r8"))
         &["--runs-dir"],
         &["--runs-dir", "", "reads.r8"],
         &["--runs-dir", "runs", "lsp"],
-        &["reads.r8", "--allow-programs"],
     ] {
         let refused = run(wrong, "");
         assert_eq!(refused.status.code(), Some(2), "{wrong:?}");
         assert!(text(&refused.stderr).starts_with("Usage: "), "{wrong:?}");
     }
+    let refused = run(&["reads.r8", "--allow-programs"], "");
+    assert_eq!(refused.status.code(), Some(2));
+    let stated = "`--allow-programs` must stand before the file";
+    assert!(
+        text(&refused.stderr).starts_with(stated),
+        "{}",
+        text(&refused.stderr)
+    );
     std::fs::remove_dir_all(&directory).expect("the directory");
 }
 
@@ -364,7 +401,7 @@ fn a_wrong_use_ends_with_status_2() {
     assert!(text(&out.stderr).starts_with("r8 could not read no-such-file.r8: "));
     let out = r8(&["--unknown"], "");
     assert_eq!(out.status.code(), Some(2));
-    assert!(text(&out.stderr).starts_with("Usage: r8 [OPTION]... [FILE]"));
+    assert!(text(&out.stderr).starts_with("Usage: r8 [OPTION]... [FILE [--NAME=VALUE]...]"));
 }
 
 #[test]

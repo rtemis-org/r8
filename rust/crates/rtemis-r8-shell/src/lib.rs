@@ -15,6 +15,7 @@
 //! assert_eq!(out.text(), "cutoff: 10\n10\n");
 //! ```
 
+mod arguments;
 mod arrays;
 #[cfg(feature = "documents")]
 mod banner;

@@ -19,16 +19,18 @@ use rtemis_r8::value::{Cell, OwnedList, Refused, Within};
 use rtemis_r8_lang::{Call, SourceSpan, Value as Written, ValueKind};
 
 use super::DeclaredWorkflow;
+use crate::arguments::ARGS;
 use crate::call::{Source, matched, takes_doubles, to_doubles};
 use crate::file_values::{DIRECTORY, FILE};
 use crate::refusal::{self as refuse, Refusal};
 use crate::session::{Run, SYNTAX, Session};
 use crate::value::{Value, literal};
 
-/// A parameter at the call of `workflow`: its name, its type, and the place of its argument.
+/// A parameter at the call of `workflow`, or an argument of a script where there is none: its
+/// name, its type, and the place of its argument.
 #[derive(Clone, Copy)]
 struct Place<'p> {
-    workflow: &'p str,
+    workflow: Option<&'p str>,
     name: &'p str,
     ty: &'p FieldType,
     at: SourceSpan,
@@ -88,7 +90,7 @@ impl Session {
             };
             let ty = d.ty.as_ref().expect("typed");
             let of = |at| Place {
-                workflow: name,
+                workflow: Some(name),
                 name: &d.name,
                 ty,
                 at,
@@ -156,6 +158,26 @@ impl Session {
         }
         let value = self.any_value(v, run)?;
         self.cell(&value, of, told)
+    }
+
+    /// `(value, name, type) -> cell`: the value `x`, written at `at`, in the stored form of the
+    /// type `ty` of an argument of a script, which messages call `name`.
+    pub(crate) fn argument_cell(
+        &self,
+        x: &Value,
+        name: &str,
+        ty: &FieldType,
+        at: SourceSpan,
+        told: &mut Conversions,
+    ) -> Result<Cell, Refusal> {
+        let workflow = None;
+        let of = Place {
+            workflow,
+            name,
+            ty,
+            at,
+        };
+        self.cell(x, of, told)
     }
 
     /// The value `x` as an argument.
@@ -242,7 +264,10 @@ impl Session {
         }
         let cell = Cell::of(x, of.ty, &Within::session(docs));
         let cell = cell.map_err(|e| refused(e, of, self))?;
-        let subject = Subject::given_values(Named::Function(of.workflow.to_string()));
+        let subject = Subject::given_values(match of.workflow {
+            Some(name) => Named::Function(name.to_string()),
+            None => Named::Type(ARGS.to_string()),
+        });
         told.add(subject, checked.changes);
         Ok(cell)
     }
