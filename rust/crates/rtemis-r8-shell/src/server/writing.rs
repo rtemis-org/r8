@@ -111,7 +111,7 @@ pub fn hover(document: &Document, position: Position, takes_html: bool) -> Optio
             };
             (start..start + part.len(), value)
         }
-        Highlight::Plain => {
+        Highlight::Plain | Highlight::Argument => {
             if let Some((name, about)) = field_at(text, of) {
                 let value = help::field(&text[name.clone()], &about);
                 return Some(shown(document, at, name, value));

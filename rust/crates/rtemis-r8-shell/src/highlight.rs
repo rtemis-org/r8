@@ -44,6 +44,8 @@ pub enum Highlight {
     /// The item that a function reads, `.x`, or the name that the function gives it, `v` in
     /// `|v| v > 1`.
     Parameter,
+    /// The name of an argument in a call, `by` in `join(labs, sites, by = site)`.
+    Argument,
     /// The name of a type, `integer` in `integer(min = 1)`.
     Type,
     /// A name that the session lacks, or a function that the shell lacks.
@@ -53,12 +55,13 @@ pub enum Highlight {
 }
 
 /// `part -> colors`: the color of a part of r8's text on a light and on a dark page, for a host
-/// that has no theme of its own, such as the browser; `None` for a part in the color of text. The
-/// name of an argument has that of [`Highlight::SessionValue`].
+/// that has no theme of its own, such as the browser; `None` for a part in the color of text.
 pub fn page_colors(part: Highlight) -> Option<[&'static str; 2]> {
     Some(match part {
         Highlight::Function => ["#345B82", "#79A2CE"],
-        Highlight::SessionValue | Highlight::Parameter => ["#955301", "#DB9557"],
+        Highlight::SessionValue | Highlight::Parameter | Highlight::Argument => {
+            ["#955301", "#DB9557"]
+        }
         Highlight::Type => ["#8F3799", "#E397EA"],
         Highlight::Word => ["#5B58A5", "#A3A4F8"],
         Highlight::Number | Highlight::Constant => ["#00757A", "#00BDC5"],
@@ -74,7 +77,7 @@ pub fn page_colors(part: Highlight) -> Option<[&'static str; 2]> {
 pub fn theme_color(part: Highlight) -> Option<&'static str> {
     Some(match part {
         Highlight::Function => "r8-function",
-        Highlight::SessionValue | Highlight::Parameter => "r8-argument",
+        Highlight::SessionValue | Highlight::Parameter | Highlight::Argument => "r8-argument",
         Highlight::Type => "r8-type",
         Highlight::Word => "r8-keyword",
         Highlight::Number | Highlight::Constant => "r8-number",
@@ -325,6 +328,8 @@ fn paint_tokens(
     let mut parameters = Parameters::default();
     // Whether the last token is the dot of `.x`.
     let mut is_item = false;
+    // Whether each open bracket is the parenthesis of a call.
+    let mut calls = Vec::new();
     loop {
         let (token, at) = tokens.next();
         let at = at.start as usize..at.end as usize;
@@ -338,12 +343,21 @@ fn paint_tokens(
         let (next, next_at) = tokens.peek();
         let is_parameter = parameters.read(&before, &token);
         let is_type = types.read(&token, next);
+        let is_name = |t: &Token| matches!(t, Token::Name(_) | Token::QuotedName(_));
+        let is_argument =
+            matches!(token, Token::Name(_)) && next.is("=") && calls.last() == Some(&true);
+        if ["(", "[", "{"].iter().any(|p| token.is(p)) {
+            calls.push(token.is("(") && is_name(&before) && end == at.start);
+        } else if [")", "]", "}"].iter().any(|p| token.is(p)) {
+            calls.pop();
+        }
         let begins_item = token.is(".") && next.is("x") && !ends_value(&before);
         let is_item = std::mem::replace(&mut is_item, begins_item);
         let as_ = match &token {
             Token::End => return,
-            _ if is_parameter || is_item || begins_item => Highlight::Parameter,
             _ if is_type => Highlight::Type,
+            _ if is_argument => Highlight::Argument,
+            _ if is_parameter || is_item || begins_item => Highlight::Parameter,
             Token::Number(..) => Highlight::Number,
             Token::String(_) => Highlight::String,
             Token::Description(_) => Highlight::Comment,
@@ -558,8 +572,8 @@ mod tests {
             (
                 "workflow f(n: integer(min = 1) = 5, a: Array<string> = [\"b\"], c: double) -> File {\n  \
                  x = g({n: n})\n}",
-                "Word workflow; Function f; Type integer; Number 1; Number 5; Type Array; \
-                 Type string; String \"b\"; Type double; Type File; Function g",
+                "Word workflow; Function f; Type integer; Argument min; Number 1; Number 5; \
+                 Type Array; Type string; String \"b\"; Type double; Type File; Function g",
             ),
             (
                 "labs |> filter(crp |> log() > 1)",
@@ -576,7 +590,19 @@ mod tests {
             ),
             (
                 "map(x, |v| v + labs.x, v = v)\nv",
-                "Function map; Parameter v; Parameter v; Unknown v",
+                "Function map; Parameter v; Parameter v; Argument v; Unknown v",
+            ),
+            (
+                "labs |> sort([\"crp\"], descending = [\"crp\"])",
+                "Function sort; String \"crp\"; Argument descending; String \"crp\"",
+            ),
+            (
+                "x = f({a: g(n = 1)}, b = (n))",
+                "Unknown f; Unknown g; Argument n; Number 1; Argument b",
+            ),
+            (
+                "map(x, |v| round(v, digits = v))",
+                "Function map; Parameter v; Function round; Parameter v; Argument digits; Parameter v",
             ),
             ("", ""),
         ] {
@@ -589,10 +615,10 @@ mod tests {
         for (text, expected) in [
             ("string", "Type string"),
             ("Array<double, 2>", "Type Array; Type double; Number 2"),
-            ("integer(min = 1)", "Type integer; Number 1"),
+            ("integer(min = 1)", "Type integer; Argument min; Number 1"),
             (
                 "categorical(levels = [\"a\", \"b\"])",
-                "Type categorical; String \"a\"; String \"b\"",
+                "Type categorical; Argument levels; String \"a\"; String \"b\"",
             ),
             (
                 "optional(Array<string>)",
@@ -681,6 +707,7 @@ mod tests {
             ),
             ("x = [1, @cutof", "Number 1; SessionValue @cutof"),
             ("a = 1.", ""),
+            ("x = sort(labs, by = [", "Function sort; Argument by"),
             ("rule(a &", "Function rule"),
             ("labs |> set({a: 1,\n", "Function set; Number 1"),
         ] {
