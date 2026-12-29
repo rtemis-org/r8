@@ -286,6 +286,10 @@ operators! {
     Day = "day",
     /// `weekday`: the day of the week of a date or of a date-time, from 1, Monday, to 7.
     Weekday = "weekday",
+    /// `weekday_name`: the English name of the day of the week, from Monday to Sunday.
+    WeekdayName = "weekday_name",
+    /// `month_name`: the English name of the month, from January to December.
+    MonthName = "month_name",
     /// `minutes_between`: the minutes from an instant to another, negative where the second is
     /// earlier.
     MinutesBetween = "minutes_between",

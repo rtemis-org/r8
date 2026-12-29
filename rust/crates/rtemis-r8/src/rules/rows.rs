@@ -881,6 +881,25 @@ fn part_of_times<'e, 'a>(
         let days = (0..n).map(|i| parts(i).unwrap_or(0)).collect();
         return Block::Time(days, states, Instant::Date);
     }
+    if let Some(names) = part.names() {
+        let codes: Vec<i32> = (0..n)
+            .map(|i| parts(i).map_or(i32::MIN, |code| code as i32))
+            .collect();
+        let texts = names.iter().map(|&name| Cow::Borrowed(name)).collect();
+        // A block of labels holds no error of a row.
+        return match states {
+            Some(states) if states.iter().any(|&s| s > MISSING) => {
+                let text =
+                    |&code: &i32| Cow::Borrowed(*names.get(code as usize - 1).unwrap_or(&""));
+                Block::Text(codes.iter().map(text).collect(), Some(states))
+            }
+            _ => {
+                let none = Vec::new();
+                let levels = Levels::Changed(Arc::new(ChangedLevels { texts, none }));
+                Block::Label(Cow::Owned(codes), levels)
+            }
+        };
+    }
     let numbers = (0..n).map(|i| parts(i).map_or(f64::NAN, |part| part as f64));
     let numbers = numbers.collect();
     Block::Number(Numbers::Own(numbers), states)

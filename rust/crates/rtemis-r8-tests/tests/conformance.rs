@@ -3922,6 +3922,9 @@ fn calc_of<'a, A: rtemis_r8::access::Access<'a>>(
                 if let Some(u) = &c.unit {
                     entry["unit"] = Value::String(u.clone());
                 }
+                if let Some(levels) = c.levels {
+                    entry["levels"] = serde_json::json!(levels);
+                }
                 if c.kind == Kind::DateTime {
                     entry["zone"] = serde_json::json!(c.zone.as_deref());
                 }

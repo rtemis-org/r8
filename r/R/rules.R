@@ -92,7 +92,7 @@
 #' `trim()`, `to_lowercase()`, `to_uppercase()`, `replace()`, `replace_matches()`,
 #' `extract_match()`, `extract_part()`, `parse_double()`, `parse_date()`, `parse_logical()`,
 #' `parse_instant()`, `parse_civil_datetime()`, `with_time_zone()`, `date()`, `hour()`,
-#' `year()`, `month()`, `day()`, `weekday()`,
+#' `year()`, `month()`, `day()`, `weekday()`, `weekday_name()`, `month_name()`,
 #' `minutes_between()`, `hours_between()`, `days_between()`, `years_between()`,
 #' `nrow()`, `ncol()`,
 #' `dim()`, `colnames()`, `rownames()`, `column_types()`, `levels()`,
@@ -160,7 +160,10 @@
 #'
 #' `year(x)`, `month(x)`, `day(x)`, and `weekday(x)` read a date too: the month from 1 to 12, the
 #' day of the month from 1 to 31, and the day of the week from 1, Monday, to 7, as ISO 8601
-#' counts. `as.POSIXlt(x)$wday` counts from 0, Sunday, to 6.
+#' counts. `as.POSIXlt(x)$wday` counts from 0, Sunday, to 6. `weekday_name(x)` and
+#' `month_name(x)` give the English names in every locale. A column of them is an ordered factor
+#' with all seven or twelve levels, and `weekday_name(x) < "Saturday"` compares by their order.
+#' Within `if` and `paste0()` a name is a string.
 #'
 #' `minutes_between(start, end)` and `hours_between(start, end)` give the time from a date-time to
 #' another as a number, and `days_between(start, end)` from a date to another too, all negative

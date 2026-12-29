@@ -22,7 +22,38 @@ pub enum TimePart {
     Weekday,
     /// 0 to 23.
     Hour,
+    /// The name of the day of the week, one of [`WEEKDAYS`].
+    WeekdayName,
+    /// The name of the month, one of [`MONTHS`].
+    MonthName,
 }
+
+/// The days of the week in their order, the levels of `weekday_name()`.
+const WEEKDAYS: [&str; 7] = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+];
+
+/// The months in their order, the levels of `month_name()`.
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
 
 impl TimePart {
     pub(super) fn operator(self) -> Operator {
@@ -33,6 +64,8 @@ impl TimePart {
             TimePart::Day => Operator::Day,
             TimePart::Weekday => Operator::Weekday,
             TimePart::Hour => Operator::Hour,
+            TimePart::WeekdayName => Operator::WeekdayName,
+            TimePart::MonthName => Operator::MonthName,
         }
     }
 
@@ -42,16 +75,35 @@ impl TimePart {
         !matches!(self, TimePart::Date | TimePart::Hour)
     }
 
-    /// The part of the reading `clock`.
+    /// The names of the part in their order, where it is one of names. English in every
+    /// locale, so that each host gives the same levels.
+    pub fn names(self) -> Option<&'static [&'static str]> {
+        match self {
+            TimePart::WeekdayName => Some(&WEEKDAYS),
+            TimePart::MonthName => Some(&MONTHS),
+            _ => None,
+        }
+    }
+
+    /// The part as a number, whose order is that of its names.
+    pub(super) fn numbered(self) -> TimePart {
+        match self {
+            TimePart::WeekdayName => TimePart::Weekday,
+            TimePart::MonthName => TimePart::Month,
+            part => part,
+        }
+    }
+
+    /// The part of the reading `clock`, that of a name its place among the names, from 1.
     pub(super) fn of(self, clock: i64) -> i64 {
         let days = clock.div_euclid(DAY);
         match self {
             TimePart::Date => days,
             TimePart::Year => civil_from_days(days).0,
-            TimePart::Month => civil_from_days(days).1.into(),
+            TimePart::Month | TimePart::MonthName => civil_from_days(days).1.into(),
             TimePart::Day => civil_from_days(days).2.into(),
             // 1970-01-01 is a Thursday.
-            TimePart::Weekday => (days + 3).rem_euclid(7) + 1,
+            TimePart::Weekday | TimePart::WeekdayName => (days + 3).rem_euclid(7) + 1,
             TimePart::Hour => clock.rem_euclid(DAY) / HOUR,
         }
     }

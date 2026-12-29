@@ -326,6 +326,37 @@ r8> times |> set({z: wday(visit)})
 `wday()` must be written `weekday()`. [unknown_rule_function]
     times |> set({z: wday(visit)})
                      ^^^^^^^^^^^
+r8> times |> set({z: weekday_name(visit) == "monday"})
+`z` cannot be computed: "monday" is not a name that `weekday_name()` gives, which are "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday". [expression_problems]
+    times |> set({z: weekday_name(visit) == "monday"})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    Expected: a name that `weekday_name()` gives: "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"
+    Received: "monday"
+r8> times |> set({z: weekday_name(visit) < "Mon"})
+`z` cannot be computed: "Mon" is not a name that `weekday_name()` gives, which are "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday". [expression_problems]
+    times |> set({z: weekday_name(visit) < "Mon"})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    Expected: a name that `weekday_name()` gives: "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"
+    Received: "Mon"
+r8> times |> set({z: month_name(visit) in ["January", "Febuary"]})
+`z` cannot be computed: "Febuary" is not a name that `month_name()` gives, which are "January", "February", "March", "April", "May", "June", "July", "August", and 4 others. [expression_problems]
+    times |> set({z: month_name(visit) in ["January", "Febuary"]})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    Expected: a name that `month_name()` gives: "January", "February", "March", "April", "May", "June", "July", "August", and 4 others
+    Received: "Febuary"
+r8> times |> set({z: weekday_name(visit) < month_name(visit)})
+`z` cannot be computed: `weekday_name(visit)` must be compared with one of its names, such as "Monday", or with another `weekday_name()`, not `month_name(visit)`. [expression_problems]
+    times |> set({z: weekday_name(visit) < month_name(visit)})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+r8> times |> set({z: weekday_name(visit) < site})
+`z` cannot be computed: `weekday_name(visit)` must be compared with one of its names, such as "Monday", or with another `weekday_name()`, not `site`. [expression_problems]
+    times |> set({z: weekday_name(visit) < site})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+r8> times |> set({z: weekdays(visit)})
+`weekdays()` must be written `weekday_name()`. [unknown_rule_function]
+    times |> set({z: weekdays(visit)})
+                     ^^^^^^^^^^^^^^^
+  Suggestion: write `weekday_name(visit)`
 r8> times |> set({z: seen - seen})
 `z` cannot be computed: `-` must take numbers, not two date-times. [expression_problems]
     times |> set({z: seen - seen})

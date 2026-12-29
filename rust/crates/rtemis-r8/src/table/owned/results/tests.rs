@@ -105,6 +105,7 @@ fn a_computed_column_has_the_cells_of_its_kind() {
             unit: None,
             data: Some(data),
             zone: zone.map(Box::from),
+            levels: None,
             non_finite: None,
             sensitive: false,
         };
@@ -157,6 +158,7 @@ fn a_computed_date_beyond_an_i32_is_refused() {
             unit: None,
             data: Some(Data::Date(vec![None, Some(days)])),
             zone: None,
+            levels: None,
             non_finite: None,
             sensitive: false,
         };
@@ -181,6 +183,7 @@ fn a_computed_column_takes_the_storage_of_the_type_that_the_call_states() {
             unit: None,
             data: Some(data),
             zone: None,
+            levels: None,
             non_finite: None,
             sensitive: false,
         };

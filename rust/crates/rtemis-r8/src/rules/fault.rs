@@ -49,6 +49,8 @@ pub enum Among {
     Operators,
     /// The levels of a factor column, by the column's name.
     Levels(String),
+    /// The names that a function gives, such as `weekday_name()`.
+    Names(Operator),
 }
 
 /// The shape of a fault that is not an unknown name.
@@ -649,7 +651,7 @@ impl Fault {
         let near = seeks_nearest
             && !matches!(
                 among,
-                Among::Levels(_) | Among::Operators | Among::Functions
+                Among::Levels(_) | Among::Names(_) | Among::Operators | Among::Functions
             );
         let mut kept = Vec::new();
         let mut total = 0;
@@ -694,6 +696,11 @@ impl Fault {
             known.clear();
         }
         fault
+    }
+
+    /// A text that is none of `names`, those that `op` gives, such as `weekday_name()`.
+    pub(crate) fn unknown_name(name: &str, op: Operator, names: &[&str]) -> Fault {
+        Fault::unknown(name, Among::Names(op), names.iter().copied())
     }
 
     /// A fault of the shape `shape`: `subject verb expected`, whose `verb` begins
@@ -808,6 +815,12 @@ impl Fault {
                             format!("`{name}` is not a function of r8{}", near("function"))
                         }
                     },
+                    Among::Names(op) => format!(
+                        "{} is not a name that `{}` gives, which are {}",
+                        string_literal(s, name),
+                        super::text::operator_in(*op, s),
+                        listed(among, known, *total, s)
+                    ),
                     Among::Levels(c) if withholds_levels(known, s) => format!(
                         "{} is not one of the {} of {}",
                         string_literal(s, name),
@@ -937,6 +950,9 @@ impl Fault {
                         return format!("one of the {levels} of {}", s.name(c));
                     }
                     Among::Levels(c) => format!("a level of {}", s.name(c)),
+                    Among::Names(op) => {
+                        format!("a name that `{}` gives", super::text::operator_in(*op, s))
+                    }
                 };
                 if known.is_empty() {
                     return what;
@@ -956,7 +972,7 @@ impl Fault {
         match self {
             Fault::Unknown {
                 name,
-                among: Among::Levels(_),
+                among: Among::Levels(_) | Among::Names(_),
                 ..
             } => string_literal(s, name),
             Fault::Unknown {
@@ -1047,7 +1063,7 @@ fn listed(among: &Among, known: &[String], total: usize, s: &dyn Syntax) -> Stri
         .iter()
         .take(LISTED)
         .map(|n| match among {
-            Among::Levels(_) => string_literal(s, n),
+            Among::Levels(_) | Among::Names(_) => string_literal(s, n),
             _ => s.name(n),
         })
         .collect();

@@ -123,7 +123,7 @@ same as \code{&&} and \code{||}), \code{\%in\%}, \code{if}, \code{is.na()}, \cod
 \code{trim()}, \code{to_lowercase()}, \code{to_uppercase()}, \code{replace()}, \code{replace_matches()},
 \code{extract_match()}, \code{extract_part()}, \code{parse_double()}, \code{parse_date()}, \code{parse_logical()},
 \code{parse_instant()}, \code{parse_civil_datetime()}, \code{with_time_zone()}, \code{date()}, \code{hour()},
-\code{year()}, \code{month()}, \code{day()}, \code{weekday()},
+\code{year()}, \code{month()}, \code{day()}, \code{weekday()}, \code{weekday_name()}, \code{month_name()},
 \code{minutes_between()}, \code{hours_between()}, \code{days_between()}, \code{years_between()},
 \code{nrow()}, \code{ncol()},
 \code{dim()}, \code{colnames()}, \code{rownames()}, \code{column_types()}, \code{levels()},
@@ -191,7 +191,10 @@ of a type, the type of the column states the zone.
 
 \code{year(x)}, \code{month(x)}, \code{day(x)}, and \code{weekday(x)} read a date too: the month from 1 to 12, the
 day of the month from 1 to 31, and the day of the week from 1, Monday, to 7, as ISO 8601
-counts. \code{as.POSIXlt(x)$wday} counts from 0, Sunday, to 6.
+counts. \code{as.POSIXlt(x)$wday} counts from 0, Sunday, to 6. \code{weekday_name(x)} and
+\code{month_name(x)} give the English names in every locale. A column of them is an ordered factor
+with all seven or twelve levels, and \code{weekday_name(x) < "Saturday"} compares by their order.
+Within \code{if} and \code{paste0()} a name is a string.
 
 \code{minutes_between(start, end)} and \code{hours_between(start, end)} give the time from a date-time to
 another as a number, and \code{days_between(start, end)} from a date to another too, all negative

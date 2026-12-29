@@ -44,7 +44,7 @@ impl OwnedColumn {
         let data = c.data.ok_or_else(|| {
             TableError::Parts(format!("a buffer of the host holds the cells of `{name}`"))
         })?;
-        let own = OwnedColumn::of_data(data, c.zone, name)?;
+        let own = OwnedColumn::of_data(data, c.zone, c.levels, name)?;
         let Some(ty) = ty else {
             limits(&own, name, sensitive)?;
             return Ok(own);
@@ -57,11 +57,13 @@ impl OwnedColumn {
     }
 
     /// The column of the computed cells `data`, named `name`, in the storage of
-    /// their kind, date-times in the zone `zone`; or the refusal of its memory, or
-    /// of the first dates beyond an `i32`. The limits of the kind are not checked.
+    /// their kind, date-times in the zone `zone`, and strings among the names `levels`, an
+    /// ordered factor of them; or the refusal of its memory, or of the first dates beyond an
+    /// `i32`. The limits of the kind are not checked.
     pub(super) fn of_data(
         data: Data,
         zone: Option<Box<str>>,
+        levels: Option<&[&str]>,
         name: &str,
     ) -> Result<OwnedColumn, TableError> {
         fn cells<T, R>(
@@ -83,7 +85,18 @@ impl OwnedColumn {
             }
             Data::Integer(x) => OwnedColumn::Integer(cells(x, i32::MIN, |v| v)?),
             Data::Double(x) => OwnedColumn::Double(x.into()),
-            Data::Character(x) => OwnedColumn::Character(texts(&x)?),
+            Data::Character(x) => match levels {
+                Some(levels) => {
+                    let code = |text: String| {
+                        let at = levels.iter().position(|l| *l == text);
+                        at.expect("one of the names") as i32 + 1
+                    };
+                    let names = levels.iter().map(|&l| l.into()).collect();
+                    let codes = cells(x, i32::MIN, code)?;
+                    OwnedColumn::Factor(FactorColumn::of_kernel(codes, names, true))
+                }
+                None => OwnedColumn::Character(texts(&x)?),
+            },
             Data::Date(x) => {
                 let beyond = |d: &Option<i64>| d.is_some_and(|d| day(d).is_none());
                 let at = x.iter().enumerate().filter(|(_, d)| beyond(d));

@@ -180,6 +180,7 @@ const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
         ("correlation", O::Cor, Same),
         ("date_diff", O::DaysBetween, Other),
         ("datediff", O::DaysBetween, Other),
+        ("dayname", O::WeekdayName, Same),
         ("dayofmonth", O::Day, Same),
         ("dayofweek", O::Weekday, Other),
         ("difftime", O::DaysBetween, Other),
@@ -199,6 +200,8 @@ const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
         ("ln", O::Log, Same),
         ("lower", O::ToLowercase, Same),
         ("mdy", O::ParseDate, Other),
+        ("monthname", O::MonthName, Same),
+        ("months", O::MonthName, Same),
         ("n_unique", O::NDistinct, Same),
         ("nunique", O::NDistinct, Same),
         ("nvl", O::Coalesce, Same),
@@ -245,6 +248,7 @@ const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
         ("var", O::Variance, Same),
         ("var_samp", O::Variance, Same),
         ("wday", O::Weekday, Other),
+        ("weekdays", O::WeekdayName, Same),
         ("with_tz", O::WithTimeZone, Same),
         ("ymd", O::ParseDate, Other),
         ("ymd_hm", O::ParseInstant, Same),
@@ -409,6 +413,8 @@ fn is_function(op: Operator) -> bool {
         | O::Month
         | O::Day
         | O::Weekday
+        | O::WeekdayName
+        | O::MonthName
         | O::MinutesBetween
         | O::HoursBetween
         | O::DaysBetween

@@ -146,6 +146,10 @@ pub struct Computed {
     /// crate, or `None` where it is unset; `None` for a column of another
     /// kind.
     pub zone: Option<Box<str>>,
+    /// For a column of strings that `weekday_name()` or `month_name()` gives, and for which
+    /// the call states no type, the names in their order: the column is an ordered factor of
+    /// these levels, whatever its cells hold. `None` for another column.
+    pub levels: Option<&'static [&'static str]>,
     /// For a column of doubles in the host's buffer, the values other than
     /// numbers and missing cells that it holds, found in the loops that write
     /// each block; a cell that its state then makes missing may count, so the
@@ -159,9 +163,10 @@ pub struct Computed {
 impl Computed {
     /// The column type of the column: `stated`, the type that the call states
     /// for it (`calc(type = )`), or else the default type of its kind
-    /// ([`Kind::column_type`]), of a column of date-times in its zone.
+    /// ([`Kind::column_type`]), of a column of date-times in its zone, and that of an
+    /// ordered factor for a column with levels.
     pub fn column_type(&self, stated: Option<&FieldType>) -> FieldType {
-        kind_type(self.kind, &self.zone, stated)
+        kind_type(self.kind, &self.zone, self.levels, stated)
     }
 }
 
@@ -182,11 +187,22 @@ fn reads_sensitive(calc: &Calc) -> bool {
 }
 
 /// The column type of a computed column of the kind `kind`, whose date-times
-/// are in the zone `zone`: `stated`, or else the default type of the kind.
-fn kind_type(kind: Kind, zone: &Option<Box<str>>, stated: Option<&FieldType>) -> FieldType {
-    match stated {
-        Some(t) => t.clone(),
-        None => in_zone(kind.column_type(), zone),
+/// are in the zone `zone` and whose strings are the names `levels`: `stated`, or else the
+/// default type of the kind, or an ordered factor of the levels, whose cells can be missing.
+fn kind_type(
+    kind: Kind,
+    zone: &Option<Box<str>>,
+    levels: Option<&[&str]>,
+    stated: Option<&FieldType>,
+) -> FieldType {
+    match (stated, levels) {
+        (Some(t), _) => t.clone(),
+        (None, Some(levels)) => FieldType::Factor {
+            levels: levels.iter().map(|&l| l.into()).collect(),
+            ordered: true,
+            missing: true,
+        },
+        (None, None) => in_zone(kind.column_type(), zone),
     }
 }
 
@@ -2748,6 +2764,7 @@ pub fn compute_grouped_into<'a, 't, A: Access<'a>>(
                     unit,
                     data,
                     zone: calc.zone.clone(),
+                    levels: calc.levels.filter(|_| types.of(at).is_none()),
                     non_finite,
                     sensitive: reads_sensitive(calc),
                 });
@@ -2965,7 +2982,7 @@ pub fn kinds<'a, 't, A: Access<'a>>(
                     };
                     let stated = types.of(at);
                     ComputedType {
-                        ty: kind_type(kind_of(&calc.ty), &calc.zone, stated),
+                        ty: kind_type(kind_of(&calc.ty), &calc.zone, calc.levels, stated),
                         unit,
                         sensitive: reads_sensitive(calc),
                     }

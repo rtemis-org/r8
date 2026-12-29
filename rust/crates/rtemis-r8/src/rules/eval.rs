@@ -2594,7 +2594,10 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
             };
             match clock {
                 Some(t) if part == TimePart::Date => Ok(Scalar::Date(part.of(t))),
-                Some(t) => Ok(Scalar::Num(part.of(t) as f64)),
+                Some(t) => Ok(match part.names() {
+                    Some(names) => Scalar::Str(names[part.of(t) as usize - 1].into()),
+                    None => Scalar::Num(part.of(t) as f64),
+                }),
                 None => Err(operand_error(op.operator(), Takes::ClockTime, &a[0])),
             }
         }

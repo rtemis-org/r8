@@ -4000,7 +4000,7 @@ impl rtemis_r8::rules::calc::Output for RColumns {
 
 /// The R vector of a computed column; a date-time is a `POSIXct` whose
 /// `tzone` is the zone that the core fixed for the column, `""` where it is
-/// unset.
+/// unset, and the names of a part of a date are an ordered factor of all of them.
 fn computed_vector(c: &rtemis_r8::rules::calc::Computed) -> Robj {
     use rtemis_r8::rules::calc::Data;
     let Some(data) = &c.data else {
@@ -4017,6 +4017,18 @@ fn computed_vector(c: &rtemis_r8::rules::calc::Computed) -> Robj {
             Integers::from_values(v.iter().map(|i| i.map_or(Rint::na(), Rint::from))).into()
         }
         Data::Double(v) => Robj::from(v.as_slice()),
+        Data::Character(v) if c.levels.is_some() => {
+            let levels = c.levels.unwrap_or_default();
+            let code = |t: &str| levels.iter().position(|l| *l == t);
+            let codes = v.iter().map(|t| match t.as_deref().and_then(code) {
+                Some(at) => Rint::from(at as i32 + 1),
+                None => Rint::na(),
+            });
+            let mut f: Robj = Integers::from_values(codes).into();
+            let _ = f.set_attrib("levels", levels.to_vec());
+            let _ = f.set_class(["ordered", "factor"]);
+            f
+        }
         Data::Character(v) => Strings::from_values(v.iter().map(|t| match t {
             Some(t) => Rstr::from(t.as_str()),
             None => Rstr::na(),

@@ -328,7 +328,7 @@ const OF_MANY_ROWS: [Word; 17] = [
     .missing("If that value is missing, so is the result. `skip_missing = true` takes the last one that is not."),
 ];
 
-const OF_EACH_ROW: [Word; 50] = [
+const OF_EACH_ROW: [Word; 52] = [
     word(
         "is_missing",
         "whether the value is missing",
@@ -619,6 +619,18 @@ const OF_EACH_ROW: [Word; 50] = [
         "the day of the week, from 1, Monday, to 7, Sunday",
         "labs |> set({weekday: weekday(visit)})",
     ),
+    word(
+        "weekday_name",
+        "the English name of the day of the week",
+        "labs |> set({weekday: weekday_name(visit)})",
+    )
+    .note("A column of them is an ordinal, so `weekday_name(x) < \"Saturday\"` reads its order."),
+    word(
+        "month_name",
+        "the English name of the month",
+        "labs |> set({month: month_name(visit)})",
+    )
+    .note("A column of them is an ordinal from January to December."),
     word(
         "hour",
         "the hour of a date-time, 0 to 23, by the clocks of its time zone",
@@ -937,6 +949,8 @@ year 8 year integer 2026 2026 2026 2026 2026 2026 2026 2026
 month 8 month integer 1 1 1 1 1 1 1 1
 day 8 day integer 12 13 13 15 16 19 20 21
 weekday 8 weekday integer 1 2 2 4 5 1 2 3
+weekday_name 8 weekday factor (7 levels) Monday Tuesday Tuesday Thursday Friday Monday ...
+month_name 8 month factor (12 levels) January January January January January January ...
 hour 8 hour integer 8 8 8 8 8 8 8 8
 minutes_between 8 minutes double 0 1440 1440 4320 5760 10080 11520 12960
 hours_between 8 hours double 0 24 24 72 96 168 192 216
@@ -1037,6 +1051,8 @@ each 1 age_mean double 55
             ),
             ("date(\"2026-01-12\") == visit", "true"),
             ("weekday(\"2026-02-01\")", "7"),
+            ("weekday_name(\"2026-02-01\") > \"Monday\"", "true"),
+            ("month_name(\"2026-04-01\") > \"August\"", "false"),
             (
                 "hours_between(parse_instant(\"2026-01-31T22:00Z\"), parse_instant(\"2026-02-01T05:30Z\"))",
                 "7.5",

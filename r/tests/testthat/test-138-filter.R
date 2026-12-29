@@ -252,6 +252,40 @@ test_that("year(), month(), day(), and weekday() read a date and a date-time", {
   expect_identical(as.integer(z$weekday), as.integer(format(day, "%u")))
 })
 
+test_that("weekday_name() and month_name() give ordered factors of all names", {
+  day <- as.Date(c("2026-01-05", "2026-02-01", NA))
+  x <- Raven(day = day)
+  z <- r8set(
+    x,
+    calcs(weekday = weekday_name(day), month = month_name(day)),
+    verbosity = 0L
+  )
+  weekdays <- c(
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday"
+  )
+  want <- factor(c("Monday", "Sunday", NA), levels = weekdays, ordered = TRUE)
+  expect_identical(z$weekday, want)
+  expect_identical(levels(z$month), month.name)
+  expect_true(is.ordered(z$month))
+  expect_identical(as.character(z$month), c("January", "February", NA))
+  early <- r8filter(x, rule(weekday_name(day) < "Saturday"), verbosity = 0L)
+  expect_identical(early$day, day[[1L]])
+  y <- r8summarize(z, calcs(n = n()), by = "weekday", verbosity = 0L)
+  expect_true(is.ordered(y$weekday))
+  s <- r8summarize(
+    x,
+    calcs(first = weekday_name(min(day, na.rm = TRUE))),
+    verbosity = 0L
+  )
+  expect_identical(as.character(s$first), "Monday")
+})
+
 test_that("the functions of the time between two times give R's difftime()", {
   start <- as.POSIXct("2026-03-28 22:30:00", tz = "Europe/Oslo") + 3600 * 0:4
   end <- start + c(60, -90, 86400, 0, 5400)

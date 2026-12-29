@@ -479,7 +479,7 @@ impl Table {
             computed = columns
                 .map(|((c, buffer), name)| {
                     let data = c.data.unwrap_or(Data::Double(buffer));
-                    OwnedColumn::of_data(data, c.zone, name)
+                    OwnedColumn::of_data(data, c.zone, c.levels, name)
                 })
                 .collect::<Result<Vec<_>, TableError>>()?
                 .into_iter();

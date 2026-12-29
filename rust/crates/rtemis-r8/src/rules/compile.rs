@@ -6,6 +6,7 @@
 //! that `eval` runs.
 
 mod elapsed;
+mod names;
 
 use std::sync::Arc;
 
@@ -396,7 +397,12 @@ fn read_in_zone(op: Operator, written: &Logic) -> Logic {
 fn of_date(op: Operator) -> bool {
     matches!(
         op,
-        Operator::Year | Operator::Month | Operator::Day | Operator::Weekday
+        Operator::Year
+            | Operator::Month
+            | Operator::Day
+            | Operator::Weekday
+            | Operator::WeekdayName
+            | Operator::MonthName
     )
 }
 
@@ -1220,6 +1226,8 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         O::Day => (Op::Part(TimePart::Day), 1..=1),
         O::Weekday => (Op::Part(TimePart::Weekday), 1..=1),
         O::Hour => (Op::Part(TimePart::Hour), 1..=1),
+        O::WeekdayName => (Op::Part(TimePart::WeekdayName), 1..=1),
+        O::MonthName => (Op::Part(TimePart::MonthName), 1..=1),
         O::MinutesBetween => (Op::Between(TimeUnit::Minute), 2..=2),
         O::HoursBetween => (Op::Between(TimeUnit::Hour), 2..=2),
         O::DaysBetween => (Op::Between(TimeUnit::Day), 2..=2),
@@ -3488,6 +3496,8 @@ impl Compiler<'_> {
             | Operator::Month
             | Operator::Day
             | Operator::Weekday
+            | Operator::WeekdayName
+            | Operator::MonthName
             | Operator::Hour => {
                 return self.read_time(op, args, path);
             }
@@ -3616,6 +3626,9 @@ impl Compiler<'_> {
             self.read_dates(&mut parts, path, &|_| true, None);
             if matches!(code, Op::Eq | Op::Ne | Op::In) {
                 self.labels(&parts, path);
+                self.names_of_part(&parts, path);
+            } else if let Some(numbers) = self.by_names(&parts, path, args) {
+                return (Expr::Op(code, numbers), Ty::Bool);
             } else if self.by_levels(op, &parts, path, args) {
                 let operands = parts.into_iter().map(|(e, _)| e).collect();
                 return (Expr::Op(code, operands), Ty::Bool);
@@ -3863,6 +3876,7 @@ impl Compiler<'_> {
             // `read_time()` checks the operands.
             Op::WithTimeZone => Ty::Posixct,
             Op::Part(TimePart::Date) => Ty::Date,
+            Op::Part(part) if part.names().is_some() => Ty::String,
             Op::Part(_) => WHOLE,
             // `time_between()` checks the operands.
             Op::Between(_) => num,
@@ -4535,6 +4549,7 @@ impl Compiler<'_> {
         let ty = match op {
             Operator::WithTimeZone => Ty::Posixct,
             Operator::Date => Ty::Date,
+            Operator::WeekdayName | Operator::MonthName => Ty::String,
             _ => WHOLE,
         };
         let refused = (Expr::Lit(Scalar::Null), ty.clone());
@@ -5628,6 +5643,10 @@ pub struct Calc {
     /// evaluated ([`super::zones`]); `None` where it is unset, and for a
     /// column of another kind.
     pub zone: Zone,
+    /// For a column of the names of a part of a date, as `weekday_name()` gives them, all
+    /// the names in their order, the levels of an ordered factor; `None` where a function
+    /// or `if` takes the names as strings.
+    pub levels: Option<&'static [&'static str]>,
 }
 
 /// An aggregate that takes the column `cell` as a summary's whole expression,
@@ -5758,7 +5777,12 @@ pub fn compile_calc(
         }
     }
     if c.errors.is_empty() {
+        let levels = match &expr {
+            Expr::Op(Op::Part(part), _) => part.names(),
+            _ => None,
+        };
         Ok(Calc {
+            levels,
             rows: Rows {
                 invariant: expr,
                 when: None,

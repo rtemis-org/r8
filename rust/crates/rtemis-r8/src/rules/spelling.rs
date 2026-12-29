@@ -91,6 +91,8 @@ pub const SPELLINGS: &[Spelling] = &[
     s(Operator::Month, "month", Function),
     s(Operator::Day, "day", Function),
     s(Operator::Weekday, "weekday", Function),
+    s(Operator::WeekdayName, "weekday_name", Function),
+    s(Operator::MonthName, "month_name", Function),
     s(Operator::MinutesBetween, "minutes_between", Function),
     s(Operator::HoursBetween, "hours_between", Function),
     s(Operator::DaysBetween, "days_between", Function),

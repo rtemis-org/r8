@@ -406,6 +406,18 @@ def test_round_gives_what_round_of_python_gives() -> None:
         assert np.asarray(made).tolist() == expected, digits
 
 
+def test_the_names_of_a_day_and_of_a_month() -> None:
+    x = labs().set({"site": ["2026-01-05", "2026-02-01", "2026-04-30"]}, verbosity=0)
+    names = {n: f"{n}(parse_date(site))" for n in ["weekday_name", "month_name"]}
+    made = x.set(names)
+    assert list(made["weekday_name"]) == ["Monday", "Sunday", "Thursday"]
+    assert list(made["month_name"]) == ["January", "February", "April"]
+    late = made.filter(
+        'weekday_name >= "Thursday" && month_name(parse_date(site)) > "March"'
+    )
+    assert list(late["month_name"]) == ["April"]
+
+
 def test_time_between_two_times() -> None:
     texts = ["2026-03-29 00:59Z", "2026-03-29 01:30Z", "2026-10-25 23:30Z"]
     x = labs().set({"site": texts}, verbosity=0)

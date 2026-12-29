@@ -496,6 +496,10 @@ fn a_function_of_strings_keeps_the_mark() {
             true,
         ),
         (
+            r#"month_name(parse_date(replace_matches(hidden, "^.+$", "2026-01-31")))"#,
+            true,
+        ),
+        (
             r#"year(parse_date(replace_matches(hidden, "^.+$", "2026-01-31")))"#,
             true,
         ),

@@ -276,6 +276,149 @@
       "expect": {"errors": [{"code": "rule_zone", "path": "/month/0"}]}
     },
     {
+      "id": "names-of-a-date",
+      "description": "The names have all levels in their order, whatever the cells hold. Within `if` and `cat` a name is a string.",
+      "op": "calc",
+      "type": "ns::Seen",
+      "input": {
+        "$length": 6,
+        "g": ["a", "a", "b", "b", "c", "c"],
+        "oslo": [null, null, null, null, null, null],
+        "kathmandu": ["2026-01-31T18:15:00.000000Z", "2026-01-31T18:14:59.000000Z", null, "1969-12-31T18:30:00.000000Z", "2026-02-28T18:15:00.000000Z", "2024-02-28T18:15:00.000000Z"],
+        "unset": [null, null, null, null, null, null],
+        "civil": ["2024-02-29T23:59:59.999999", "1968-02-29T00:00:00.000000", null, "1969-12-31T23:59:59.500000", "2026-01-31T10:00:00.000000", "1970-01-01T00:00:00.000000"],
+        "day": ["2024-02-29", "1900-02-28", "2026-01-04", "2026-01-05", "1969-12-31", "9999-12-31"]
+      },
+      "options": {
+        "entries": [
+          {"name": "weekday", "expr": {"weekday_name": [{"val": ["day"]}]}},
+          {"name": "month", "expr": {"month_name": [{"val": ["day"]}]}},
+          {"name": "text", "expr": {"cat": [{"weekday_name": [{"val": ["day"]}]}, "!"]}},
+          {
+            "name": "chosen",
+            "expr": {
+              "if": [{"<": [{"weekday": [{"val": ["day"]}]}, 4]}, {"weekday_name": [{"val": ["day"]}]}, "late"]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "columns": {
+          "weekday": {
+            "kind": "character",
+            "cells": ["Thursday", "Wednesday", "Sunday", "Monday", "Wednesday", "Friday"],
+            "levels": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+          },
+          "month": {
+            "kind": "character",
+            "cells": ["February", "February", "January", "January", "December", "December"],
+            "levels": ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+          },
+          "text": {
+            "kind": "character",
+            "cells": ["Thursday!", "Wednesday!", "Sunday!", "Monday!", "Wednesday!", "Friday!"]
+          },
+          "chosen": {"kind": "character", "cells": ["late", "Wednesday", "late", "Monday", "Wednesday", "late"]}
+        }
+      }
+    },
+    {
+      "id": "names-compare-by-their-order",
+      "description": "Monday is the least name of a day, and January that of a month.",
+      "op": "calc",
+      "type": "ns::Seen",
+      "input": {
+        "$length": 6,
+        "g": ["a", "a", "b", "b", "c", "c"],
+        "oslo": [null, null, null, null, null, null],
+        "kathmandu": ["2026-01-31T18:15:00.000000Z", "2026-01-31T18:14:59.000000Z", null, "1969-12-31T18:30:00.000000Z", "2026-02-28T18:15:00.000000Z", "2024-02-28T18:15:00.000000Z"],
+        "unset": [null, null, null, null, null, null],
+        "civil": ["2024-02-29T23:59:59.999999", "1968-02-29T00:00:00.000000", null, "1969-12-31T23:59:59.500000", "2026-01-31T10:00:00.000000", "1970-01-01T00:00:00.000000"],
+        "day": ["2024-02-29", "1900-02-28", "2026-01-04", "2026-01-05", "1969-12-31", "9999-12-31"]
+      },
+      "options": {
+        "entries": [
+          {"name": "before", "expr": {"<": [{"weekday_name": [{"val": ["day"]}]}, "Thursday"]}},
+          {"name": "from", "expr": {">=": ["March", {"month_name": [{"val": ["day"]}]}]}},
+          {"name": "is", "expr": {"===": [{"weekday_name": [{"val": ["day"]}]}, "Sunday"]}},
+          {
+            "name": "same",
+            "expr": {"<=": [{"weekday_name": [{"val": ["day"]}]}, {"weekday_name": [{"val": ["day"]}]}]}
+          }
+        ]
+      },
+      "expect": {
+        "columns": {
+          "before": {"kind": "logical", "cells": [false, true, false, true, true, false]},
+          "from": {"kind": "logical", "cells": [true, true, true, true, false, false]},
+          "is": {"kind": "logical", "cells": [false, false, true, false, false, false]},
+          "same": {"kind": "logical", "cells": [true, true, true, true, true, true]}
+        }
+      }
+    },
+    {
+      "id": "a-text-that-is-no-name",
+      "description": "A name is written as the function gives it.",
+      "op": "calc",
+      "type": "ns::Seen",
+      "input": {"$length": 0, "g": [], "oslo": [], "kathmandu": [], "unset": [], "civil": [], "day": []},
+      "options": {"entries": [{"name": "r", "expr": {"===": [{"weekday_name": [{"val": ["day"]}]}, "monday"]}}]},
+      "expect": {"errors": [{"code": "rule_level", "path": "/===/1"}]}
+    },
+    {
+      "id": "an-order-of-a-text-that-is-no-name",
+      "description": "A text that is no name has no place in the order.",
+      "op": "calc",
+      "type": "ns::Seen",
+      "input": {"$length": 0, "g": [], "oslo": [], "kathmandu": [], "unset": [], "civil": [], "day": []},
+      "options": {"entries": [{"name": "r", "expr": {"<": [{"weekday_name": [{"val": ["day"]}]}, "Mon"]}}]},
+      "expect": {"errors": [{"code": "rule_level", "path": "/</1"}]}
+    },
+    {
+      "id": "names-of-two-parts",
+      "description": "The names of a day and of a month have no one order.",
+      "op": "calc",
+      "type": "ns::Seen",
+      "input": {"$length": 0, "g": [], "oslo": [], "kathmandu": [], "unset": [], "civil": [], "day": []},
+      "options": {
+        "entries": [
+          {
+            "name": "r",
+            "expr": {"<": [{"weekday_name": [{"val": ["day"]}]}, {"month_name": [{"val": ["day"]}]}]}
+          }
+        ]
+      },
+      "expect": {"errors": [{"code": "rule_type", "path": "/</1"}]}
+    },
+    {
+      "id": "names-of-a-group",
+      "description": "The name of the day of an aggregate has its levels.",
+      "op": "summarize",
+      "type": "ns::Seen",
+      "input": {
+        "$length": 6,
+        "g": ["a", "a", "b", "b", "c", "c"],
+        "oslo": [null, null, null, null, null, null],
+        "kathmandu": ["2026-01-31T18:15:00.000000Z", "2026-01-31T18:14:59.000000Z", null, "1969-12-31T18:30:00.000000Z", "2026-02-28T18:15:00.000000Z", "2024-02-28T18:15:00.000000Z"],
+        "unset": [null, null, null, null, null, null],
+        "civil": ["2024-02-29T23:59:59.999999", "1968-02-29T00:00:00.000000", null, "1969-12-31T23:59:59.500000", "2026-01-31T10:00:00.000000", "1970-01-01T00:00:00.000000"],
+        "day": ["2024-02-29", "1900-02-28", "2026-01-04", "2026-01-05", "1969-12-31", "9999-12-31"]
+      },
+      "options": {"by": ["g"], "entries": [{"name": "first", "expr": {"weekday_name": [{"min": [{"val": ["day"]}]}]}}]},
+      "expect": {
+        "keys": {"g": {"cells": ["a", "b", "c"]}},
+        "first": [0, 2, 4],
+        "columns": {
+          "first": {
+            "kind": "character",
+            "cells": ["Wednesday", "Sunday", "Wednesday"],
+            "levels": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+          }
+        },
+        "types": {"g": "character", "first": "ordered factor {\"Monday\", \"Tuesday\", \"Wednesday\", \"Thursday\", \"Friday\", and 2 more} or missing"}
+      }
+    },
+    {
       "id": "parts-of-a-group",
       "description": "The latest hour of the instants of a group, and the hour of its earliest instant.",
       "op": "summarize",
