@@ -322,7 +322,7 @@ test_that("years_between() counts birthdays and the share of a year", {
     birth = as.Date(c("2008-05-05", "2004-02-29", "2004-02-29", NA)),
     visit = as.Date(c("2026-05-05", "2022-03-01", "2022-02-28", "2026-01-01"))
   )
-  z <- r8set(x, calc(years_between(birth, visit)), to = "age", verbosity = 0L)
+  z <- r8set(x, calcs(age = years_between(birth, visit)), verbosity = 0L)
   expect_identical(z$age, c(18, 18, 17 + 364 / 365, NA))
   adults <- r8filter(x, rule(years_between(birth, visit) >= 18), verbosity = 0L)
   expect_identical(nrow(adults), 2L)

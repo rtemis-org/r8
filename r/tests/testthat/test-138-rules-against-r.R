@@ -226,9 +226,9 @@ test_that("every operator and function that rules share with R is compared", {
     words %in% c(ls(baseenv(), all.names = TRUE), getNamespaceExports("stats"))
   ]
   # R's `&&` and `||` take one value, and a rule's are `&` and `|`; R's all(),
-  # any(), and subset() have another meaning, and its replace() changes the
-  # elements at the positions given.
-  apart <- c("&&", "||", "all", "any", "subset", "replace")
+  # any(), and subset() have another meaning, its replace() changes the
+  # elements at the positions given, and its date() gives the time now.
+  apart <- c("&&", "||", "all", "any", "subset", "replace", "date")
   expect_identical(
     setdiff(shared, c(ls(met, all.names = TRUE), apart)),
     character()
