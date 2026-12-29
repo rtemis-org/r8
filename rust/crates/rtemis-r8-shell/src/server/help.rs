@@ -90,7 +90,7 @@ pub fn page(help: &FunctionHelp) -> String {
 /// Each of `functions` on a line, as a link to its help, with what it does.
 fn listed(functions: &[(&str, String)]) -> String {
     let line = |(name, about): &(&str, String)| {
-        let link = link(name, &html(name));
+        let link = link(name, &colored(FUNCTION, &html(name)));
         format!("\n<p>{}&nbsp; {}</p>", code(&link), text(about))
     };
     functions.iter().map(line).collect()
@@ -603,7 +603,8 @@ mod tests {
         let list = list(session.function_helps());
         assert_eq!(list.matches("<h2>").count(), 5, "{list}");
         for help in session.function_helps() {
-            assert!(list.contains(&link(help.function, help.function)), "{list}");
+            let name = colored(FUNCTION, help.function);
+            assert!(list.contains(&link(help.function, &name)), "{list}");
         }
     }
 }

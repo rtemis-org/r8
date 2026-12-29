@@ -182,6 +182,10 @@
   color: var(--r8-accent);
   text-decoration: none;
 }
+.r8-help a:hover,
+.r8-help a:hover span {
+  text-decoration: underline;
+}
 .r8-help pre {
   margin: 0.6rem 0;
   padding: 0.5rem 0.8rem;

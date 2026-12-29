@@ -126,7 +126,8 @@ pub fn highlight_tokens(text: &str) -> Vec<(Highlight, &str)> {
 }
 
 /// `text -> parts`: the parts of `text`, code in a help, as [`highlight_tokens()`] gives them,
-/// and where the whole of it is a type, `Array<string>`, its names as [`Highlight::Type`].
+/// and where the whole of it is a type, `Array<string>`, its names as [`Highlight::Type`]. A
+/// character that is no token of r8, such as `~` in a path, is [`Highlight::Plain`].
 pub fn highlight_code(text: &str) -> Vec<(Highlight, &str)> {
     let mut painted = Painted {
         bytes: vec![Highlight::Plain; text.len()],
@@ -137,7 +138,15 @@ pub fn highlight_code(text: &str) -> Vec<(Highlight, &str)> {
             paint_tokens(tokens, text, 0, &mut painted, Types::of_type());
             painted.parts(text)
         }
-        _ => highlight_tokens(text),
+        _ => {
+            let mut parts = highlight_tokens(text);
+            for (part, _) in &mut parts {
+                if *part == Highlight::Error {
+                    *part = Highlight::Plain;
+                }
+            }
+            parts
+        }
     }
 }
 
@@ -557,6 +566,7 @@ mod tests {
             ),
             ("output_file()", "Function output_file"),
             ("crp > 10", "Number 10"),
+            ("~", ""),
         ] {
             let parts = highlight_code(text).into_iter();
             let parts = parts.filter(|(k, _)| *k != Highlight::Plain);
