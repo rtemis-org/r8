@@ -4,6 +4,7 @@
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::problem::{R8Syntax, Syntax};
 use rtemis_r8::rules::Part;
+use rtemis_r8::rules::each::ArgumentTakes;
 use rtemis_r8::rules::fault::{code, must, phrase_of as phrase};
 use rtemis_r8::rules::text;
 use rtemis_r8_parser::{Operator, ParsedExpr, ParsedExprKind, SourceSpan};
@@ -24,6 +25,17 @@ pub struct RecipeCall {
     /// The place of the entry's own text in it.
     arguments: SourceSpan,
     call: Call,
+}
+
+/// Where an expression of an entry stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Within {
+    /// The arguments of the operation.
+    Operation,
+    /// The names of columns that an `each()` takes.
+    EachColumns,
+    /// Another argument of an `each()`, such as the start of a name.
+    EachOther,
 }
 
 /// Why an entry is none of a recipe.
@@ -56,6 +68,8 @@ pub enum RecipeFault {
         at: SourceSpan,
         /// The entry's text with the value in place of the name, where the session holds one.
         corrected: Option<String>,
+        /// Whether it stands for names of columns.
+        is_columns: bool,
     },
 }
 
@@ -102,12 +116,17 @@ impl RecipeFault {
                 text,
                 at,
                 corrected,
+                is_columns,
             } => {
                 let name = code(&text[at.start as usize..at.end as usize]);
                 let fault = must("A view", "must hold", "each value itself");
                 let fault = fault.found(phrase([Part::Words("the name "), name.clone()]));
                 let fault = fault.hint(match corrected {
                     Some(text) => phrase([Part::Words("write "), code(text)]),
+                    None if *is_columns => phrase([
+                        Part::Words("write the names of the columns in place of "),
+                        name,
+                    ]),
                     None => phrase([Part::Words("write a number or a string in place of "), name]),
                 });
                 refusal(text, *at, "statement_unsupported", &fault, s)
@@ -187,28 +206,49 @@ impl RecipeCall {
         value: impl Fn(&ParsedExpr) -> Option<String>,
     ) -> Option<RecipeFault> {
         let mut found = None;
-        self.each_expression(&mut |e| {
+        self.each_expression(&mut |e, within| {
             if let ParsedExprKind::SessionValue(_) = e.kind()
                 && found.is_none()
             {
-                found = Some((e.span(), value(e)));
+                found = Some((e.span(), within, value(e)));
             }
         });
-        let (at, value) = found?;
+        let (at, within, value) = found?;
+        let before = &self.text[self.arguments.start as usize..at.start as usize];
+        // Several names join the list that they stand in.
+        let is_item = match within {
+            Within::Operation => before.matches('[').count() > before.matches(']').count(),
+            _ => !before.trim_end().ends_with('='),
+        };
+        let is_columns = within == Within::EachColumns || self.operation() != "filter";
+        let items = |v: String| match v.strip_prefix('[').and_then(|v| v.strip_suffix(']')) {
+            Some(items) if is_item && is_columns => items.to_string(),
+            _ => v,
+        };
         Some(RecipeFault::SessionValue {
-            corrected: value.map(|v| self.with(vec![(at, v)])),
+            corrected: value.map(|v| self.with(vec![(at, items(v))])),
+            is_columns,
             text: self.text.clone(),
             at,
         })
     }
 
     /// `names -> arguments`: the entry's text with the new name that `to` gives each column,
-    /// all of them at once, and every other character as it is. The names within `each()` and
-    /// the strings of a condition are no columns.
+    /// all of them at once, and every other character as it is. An `each()` names columns in
+    /// `names` and `exclude`; its other arguments and the strings of a condition name none.
     pub fn rename(&self, to: &dyn Fn(&str) -> Option<String>) -> String {
         let selects = self.operation() != "filter";
         let mut edits = Vec::new();
-        self.each_expression(&mut |e| match e.kind() {
+        self.each_expression(&mut |e, within| match e.kind() {
+            _ if within == Within::EachOther => {}
+            // The parser gives the string of a bare name of an `each()`.
+            ParsedExprKind::String(name) if within == Within::EachColumns => {
+                let is_quoted = self.text[e.span().start as usize..].starts_with(['"', '\'']);
+                edits.extend(to(name).map(|n| match is_quoted {
+                    true => (e.span(), R8Syntax.string(&n)),
+                    false => (e.span(), text::name(&n, &R8Syntax)),
+                }));
+            }
             // `select()` reads `Sepal.Length` as the name of one column.
             ParsedExprKind::Path(names) if selects && names.len() > 1 => {
                 let name: Vec<&str> = names.iter().map(|(n, _)| &**n).collect();
@@ -240,34 +280,55 @@ impl RecipeCall {
         text + &self.text[from as usize..self.arguments.end as usize]
     }
 
-    /// Gives `take` each expression of the arguments, and each one within it but those of an
-    /// `each()`, whose names are of its own.
-    fn each_expression(&self, take: &mut dyn FnMut(&ParsedExpr)) {
-        fn within(e: &ParsedExpr, take: &mut dyn FnMut(&ParsedExpr)) {
-            take(e);
+    /// Gives `take` each expression of the arguments, and each one within it, with where it
+    /// stands.
+    fn each_expression(&self, take: &mut dyn FnMut(&ParsedExpr, Within)) {
+        fn of_expression(
+            e: &ParsedExpr,
+            within: Within,
+            take: &mut dyn FnMut(&ParsedExpr, Within),
+        ) {
+            take(e, within);
             match e.kind() {
+                // Pairs of the name of an argument and its values.
                 ParsedExprKind::Call {
-                    op: Operator::Each, ..
-                } => {}
-                ParsedExprKind::Call { args, .. } | ParsedExprKind::Array(args) => {
-                    args.iter().for_each(|x| within(x, take));
+                    op: Operator::Each,
+                    args,
+                    ..
+                } => {
+                    for [name, values] in args.as_chunks::<2>().0 {
+                        let within = match name.kind() {
+                            ParsedExprKind::String(name)
+                                if ArgumentTakes::of(name) == Some(ArgumentTakes::Columns) =>
+                            {
+                                Within::EachColumns
+                            }
+                            _ => Within::EachOther,
+                        };
+                        of_expression(values, within, take);
+                    }
                 }
-                ParsedExprKind::Closure { body, .. } => within(body, take),
+                ParsedExprKind::Call { args, .. } | ParsedExprKind::Array(args) => {
+                    args.iter().for_each(|x| of_expression(x, within, take));
+                }
+                ParsedExprKind::Closure { body, .. } => of_expression(body, within, take),
                 _ => {}
             }
         }
-        fn of_call(c: &Call, take: &mut dyn FnMut(&ParsedExpr)) {
+        fn of_call(c: &Call, take: &mut dyn FnMut(&ParsedExpr, Within)) {
             match c.expression() {
-                Some(e) => within(e, take),
+                Some(e) => of_expression(e, Within::Operation, take),
                 None => c.arguments().iter().for_each(|a| of_value(a.value(), take)),
             }
         }
-        fn of_value(v: &Value, take: &mut dyn FnMut(&ParsedExpr)) {
+        fn of_value(v: &Value, take: &mut dyn FnMut(&ParsedExpr, Within)) {
             if let Some(e) = v.expression() {
-                return within(e, take);
+                return of_expression(e, Within::Operation, take);
             }
             match v.kind() {
-                ValueKind::Expression(e) | ValueKind::Rule(e) => within(e, take),
+                ValueKind::Expression(e) | ValueKind::Rule(e) => {
+                    of_expression(e, Within::Operation, take);
+                }
                 ValueKind::Call(c) => of_call(c, take),
                 ValueKind::List(items) => items.iter().for_each(|v| of_value(v, take)),
                 ValueKind::Record(items) => items.iter().for_each(|e| of_value(e.value(), take)),
@@ -325,6 +386,21 @@ mod tests {
                 "select",
                 "[a, each(starts_with = \"a\")]",
                 "[b, each(starts_with = \"a\")]",
+            ),
+            (
+                "select",
+                "each(exclude = [a, \"crp\", `old name`])",
+                "each(exclude = [b, \"C-reactive protein\", age])",
+            ),
+            (
+                "select",
+                "[each(a, crp, ends_with = \"a\", exclude = b)]",
+                "[each(b, `C-reactive protein`, ends_with = \"a\", exclude = a)]",
+            ),
+            (
+                "filter",
+                "each(base_type = \"a\", exclude = [a]) > b",
+                "each(base_type = \"a\", exclude = [b]) > a",
             ),
         ] {
             let call = RecipeCall::parse(op, text).unwrap_or_else(|e| panic!("{text}: {e:?}"));
