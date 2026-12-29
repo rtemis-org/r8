@@ -228,12 +228,13 @@ impl<'a> TextGiven<'a> {
         let text = self.text();
         let made = match parsed(&text, &reader) {
             Ok(made) => made,
-            Err(e) if reader.asks.get() => return Err(self.asked(&text, Some(e.at), &[], s)),
-            // A name without a value as the `skip_missing` of a call.
+            // A name without a value as the `skip_missing` of a call, which the parse also
+            // looks up among the values.
             Err(e) if flag_name(&text, &e).is_some() => {
                 let names: Vec<String> = flag_name(&text, &e).into_iter().collect();
                 return Err(self.asked(&text, None, &names, s));
             }
+            Err(e) if reader.asks.get() => return Err(self.asked(&text, Some(e.at), &[], s)),
             Err(e) if is_shell_form(&text, &e) => return Err(outside(e.at, s)),
             Err(e) if self.is_brace(&text, e.at) => return Err(self.braced(e.at, s)),
             Err(e) if reader.member.borrow().is_some() => {
@@ -654,6 +655,22 @@ mod tests {
                 &["sbp > val(limit)"],
                 &[],
                 &[r#"write it as in `t"sbp > {limit}"`"#],
+            ),
+            (
+                &["mean(age, skip_missing = flag) > 1"],
+                &[],
+                &[
+                    "`flag` must be written `{flag}` in a template string",
+                    r#"write `t"mean(age, skip_missing = {flag}) > 1"`"#,
+                ],
+            ),
+            (
+                &["mean(age, skip_missing = @flag) > 1"],
+                &[],
+                &[
+                    "`@flag` must be written `{flag}` in a template string",
+                    r#"write `t"mean(age, skip_missing = {flag}) > 1"`"#,
+                ],
             ),
             (&["sbp > @"], &[], &["in braces in a template string"]),
             (
