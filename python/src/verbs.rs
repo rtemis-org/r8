@@ -73,7 +73,15 @@ fn key(name: &str) -> &'static str {
         | "skip_missing"
         | "allow_exact_matches"
         | "reorder_levels"
-        | "convert_zones" => "flag",
+        | "convert_zones"
+        | "descriptor"
+        | "header"
+        | "missing_if_quoted"
+        | "overwrite" => "flag",
+        "infer_types" => "infer_types",
+        "format" => "table_format",
+        "encoding" => "encoding",
+        "delimiter" | "time_zone" => "string",
         "column" | "names_from" | "names_to" | "values_to" | "separator" | "suffix_y" => "string",
         "asof" | "asof_y" | "point" | "point_y" => "string",
         "verbosity" | "max_columns" => "count",
@@ -110,7 +118,7 @@ fn checked<'a, 'py>(
 
 /// The entry of the column `column` of the argument `argument`, a dictionary, as code:
 /// `types["dose"]`.
-fn entry_of(argument: &str, column: &str) -> String {
+pub(crate) fn entry_of(argument: &str, column: &str) -> String {
     let path = [
         Segment::Field(argument.to_string()),
         Segment::Key(column.to_string(), None),
@@ -120,7 +128,7 @@ fn entry_of(argument: &str, column: &str) -> String {
 
 /// The names `x`, given for the argument or the entry `name`: one string, or a list of
 /// strings.
-fn names_of(name: &str, x: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
+pub(crate) fn names_of(name: &str, x: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
     if let Ok(one) = x.cast::<PyString>() {
         return Ok(vec![one.extract()?]);
     }
@@ -137,24 +145,24 @@ fn entries_of(read: &[(String, Logic)]) -> Vec<Aggregate<'_>> {
 }
 
 /// The arguments of a call by name; `None` is an argument left out.
-struct Arguments<'a, 'py>(&'a Bound<'py, PyDict>);
+pub(crate) struct Arguments<'a, 'py>(pub &'a Bound<'py, PyDict>);
 
 impl<'py> Arguments<'_, 'py> {
     /// The argument `name` as the call gives it.
-    fn given(&self, name: &str) -> PyResult<Bound<'py, PyAny>> {
+    pub(crate) fn given(&self, name: &str) -> PyResult<Bound<'py, PyAny>> {
         let none = || self.0.py().None().into_bound(self.0.py());
         Ok(self.0.get_item(name)?.unwrap_or_else(none))
     }
 
     /// The argument `name`, which its declared type admits.
-    fn checked(&self, name: &str) -> PyResult<Bound<'py, PyAny>> {
+    pub(crate) fn checked(&self, name: &str) -> PyResult<Bound<'py, PyAny>> {
         let x = self.given(name)?;
         checked(name, key(name), &x)?;
         Ok(x)
     }
 
     /// The text of the argument `name`; `None` where the call leaves it out.
-    fn text(&self, name: &str) -> PyResult<Option<String>> {
+    pub(crate) fn text(&self, name: &str) -> PyResult<Option<String>> {
         match self.given(name)?.is_none() {
             true => Ok(None),
             false => self.checked(name)?.extract().map(Some),
@@ -173,7 +181,7 @@ impl<'py> Arguments<'_, 'py> {
     }
 
     /// The names of the argument `name`; `None` where the call leaves it out.
-    fn names_given(&self, name: &str) -> PyResult<Option<Vec<String>>> {
+    pub(crate) fn names_given(&self, name: &str) -> PyResult<Option<Vec<String>>> {
         match self.given(name)?.is_none() {
             true => Ok(None),
             false => self.names(name).map(Some),
@@ -220,7 +228,7 @@ impl<'py> Arguments<'_, 'py> {
 
     /// `(argument, read) -> entries`: the entries of the argument `name`, a dictionary by
     /// column, each as `read` gives it; none where the call leaves it out.
-    fn by_column<T>(
+    pub(crate) fn by_column<T>(
         &self,
         name: &str,
         example: &str,
@@ -282,7 +290,7 @@ impl<'py> Arguments<'_, 'py> {
     }
 
     /// The settings of the call.
-    fn settings(&self) -> PyResult<Settings> {
+    pub(crate) fn settings(&self) -> PyResult<Settings> {
         let mut settings = Settings::default();
         if !self.given("n_threads")?.is_none() {
             settings = settings.with_threads(self.checked("n_threads")?.extract()?);
@@ -297,7 +305,7 @@ impl<'py> Arguments<'_, 'py> {
 }
 
 /// The text `x`, given for `name`: a `str` or a template string.
-fn text_given(name: &str, x: &Bound<'_, PyAny>) -> PyResult<GivenText> {
+pub(crate) fn text_given(name: &str, x: &Bound<'_, PyAny>) -> PyResult<GivenText> {
     match is_template(x)? {
         true => GivenText::of(x),
         false => GivenText::of(checked(name, "string", x)?),
@@ -306,7 +314,12 @@ fn text_given(name: &str, x: &Bound<'_, PyAny>) -> PyResult<GivenText> {
 
 /// The expression of the text `text`, given for `name`, the argument or the column that it
 /// computes.
-fn expression(py: Python<'_>, name: &str, text: GivenText, place: ExprPlace) -> PyResult<Logic> {
+pub(crate) fn expression(
+    py: Python<'_>,
+    name: &str,
+    text: GivenText,
+    place: ExprPlace,
+) -> PyResult<Logic> {
     text.expression(py, name, place, |py, d| refusal(py, d, &[]))
 }
 
@@ -461,7 +474,7 @@ fn refusal(py: Python<'_>, d: &Diagnostic, errors: &[ValueError]) -> PyErr {
 }
 
 /// The exception of the refusal `e` of the core.
-fn failed(py: Python<'_>, e: &Error) -> PyErr {
+pub(crate) fn failed(py: Python<'_>, e: &Error) -> PyErr {
     let d = e.diagnostic(&PythonSyntax);
     match e.why() {
         _ if e.is_unknown_column() => not_found(py, &d),
@@ -474,7 +487,7 @@ fn failed(py: Python<'_>, e: &Error) -> PyErr {
 }
 
 /// The refusal of `x`, given for the argument `argument`, which takes `takes`.
-fn wrong(argument: &str, takes: Takes, x: &Bound<'_, PyAny>) -> PyErr {
+pub(crate) fn wrong(argument: &str, takes: Takes, x: &Bound<'_, PyAny>) -> PyErr {
     let refused = WrongKind {
         argument: argument.to_string(),
         takes,
@@ -485,7 +498,7 @@ fn wrong(argument: &str, takes: Takes, x: &Bound<'_, PyAny>) -> PyErr {
 }
 
 /// The table `x`, given for the argument `argument`, as [`registered()`] gives it.
-fn table_of(argument: &str, x: &Bound<'_, PyAny>) -> PyResult<Table> {
+pub(crate) fn table_of(argument: &str, x: &Bound<'_, PyAny>) -> PyResult<Table> {
     let held = x.cast::<TableValue>();
     let held = held.map_err(|_| wrong(argument, Takes::Table, x))?;
     registered(x.py(), &held.get().0)
@@ -516,7 +529,7 @@ fn say(py: Python<'_>, x: &Table, mut notes: Notes) -> PyResult<()> {
 }
 
 /// Gives `records` to the logger, or prints each text once in a run.
-fn tell(py: Python<'_>, records: &[Diagnostic]) -> PyResult<()> {
+pub(crate) fn tell(py: Python<'_>, records: &[Diagnostic]) -> PyResult<()> {
     static PRINTED: Mutex<Option<(i64, HashSet<String>)>> = Mutex::new(None);
     if records.is_empty() {
         return Ok(());

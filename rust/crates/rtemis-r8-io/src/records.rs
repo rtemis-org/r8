@@ -32,6 +32,17 @@ pub fn text(t: &str) -> Received {
     }
 }
 
+/// The description of the path `path`: the name of its file where the path is longer than
+/// [`text()`] shows, since the start of a long path holds directories alone.
+pub(crate) fn path(path: &str) -> Received {
+    let name = std::path::Path::new(path).file_name();
+    let name = name.and_then(std::ffi::OsStr::to_str);
+    match name.filter(|_| path.chars().count() > 40) {
+        Some(name) => text(name),
+        None => text(path),
+    }
+}
+
 /// The description of the number `v`, as a host describes one double.
 pub fn number(v: f64) -> Received {
     Received {
@@ -361,7 +372,9 @@ impl Refusal for IoRefusal {
                 descriptor_words(s)
             ),
             IoRefusal::DescriptorInvalid { .. } => format!(
-                "`descriptor` must be TRUE, FALSE, or the path of a descriptor {}, a `.r8h` file.",
+                "`descriptor` must be {}, {}, or the path of a descriptor {}, a `.r8h` file.",
+                s.call(&CallExpr::Logical(true)),
+                s.call(&CallExpr::Logical(false)),
                 descriptor_words(s)
             ),
             IoRefusal::ParquetCompressed { .. } => {
@@ -470,9 +483,11 @@ impl Refusal for IoRefusal {
                 "the delimiter of the format, or `descriptor = {}`",
                 s.call(&CallExpr::Logical(false))
             ),
-            IoRefusal::DescriptorInvalid { .. } => {
-                "TRUE, FALSE, or the path of a `.r8h` file".to_string()
-            }
+            IoRefusal::DescriptorInvalid { .. } => format!(
+                "{}, {}, or the path of a `.r8h` file",
+                s.call(&CallExpr::Logical(true)),
+                s.call(&CallExpr::Logical(false))
+            ),
             IoRefusal::ParquetCompressed { .. } | IoRefusal::DelimitedCompressed { .. } => {
                 "a name that does not end in .gz".to_string()
             }
@@ -1333,6 +1348,15 @@ mod tests {
     use rtemis_r8::problem::Neutral;
 
     /// `format` names no format of an Excel file, so its refusal does not offer it.
+    #[test]
+    fn a_long_path_is_described_by_the_name_of_its_file() {
+        let of = |p: &str| path(p).text.unwrap();
+        assert_eq!(of("study/labs.xlsx"), "study/labs.xlsx");
+        let long = format!("{}/labs.xlsx", "study".repeat(9));
+        assert_eq!(of(&long), "labs.xlsx");
+        assert_eq!(of("/"), "/");
+    }
+
     #[test]
     fn an_excel_file_is_answered_by_a_csv_file() {
         for (file, write, words) in [

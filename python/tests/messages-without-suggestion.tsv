@@ -2,4 +2,3 @@
 # suggests is of a function that Python lacks: one line for each, its code and the
 # functions, separated by a tab, as the check of `conftest.py` prints them.
 join_rules	R8::rules, R8::to_raven
-r8d_magic	R8::read_table

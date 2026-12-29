@@ -418,10 +418,11 @@ impl Takes {
             );
         }
         // A host without type objects of its own declares a type by a class.
-        if !s.has("R8::schema") && matches!(self, Takes::Type | Takes::Json) {
+        if !s.has("R8::schema") && matches!(self, Takes::Type | Takes::TableType | Takes::Json) {
             let class = "a class of `r8.Struct`, `r8.Enum`, or `r8.Table`".to_string();
             return match self {
                 Takes::Json => format!("a value, a table, or {class}"),
+                Takes::TableType => "a class of `r8.Table`".to_string(),
                 _ => class,
             };
         }

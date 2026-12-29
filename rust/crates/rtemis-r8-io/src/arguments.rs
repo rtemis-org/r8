@@ -286,6 +286,8 @@ pub fn recode_not_admitted(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::decode::Encoding;
+    use crate::format::Format;
     use rtemis_r8::problem::Neutral;
 
     fn names(n: &[&str]) -> Vec<String> {
@@ -304,6 +306,28 @@ mod tests {
         }
         for i in InferTypes::ALL {
             assert_eq!(InferTypes::from_name(i.name()), Some(i));
+        }
+    }
+
+    /// The core declares the values of each argument, and this crate reads them.
+    #[test]
+    fn the_core_declares_each_value_of_an_argument() {
+        let named = [
+            (
+                "infer_types",
+                InferTypes::ALL.map(InferTypes::name).to_vec(),
+            ),
+            ("table_format", Format::ALL.map(Format::name).to_vec()),
+            ("encoding", Encoding::ALL.map(Encoding::name).to_vec()),
+        ];
+        for (key, mut names) in named {
+            let Some(FieldType::Character(ty)) = rtemis_r8::arguments::field_type(key) else {
+                panic!("no texts for `{key}`");
+            };
+            let mut declared: Vec<_> = ty.values.iter().flatten().map(|v| &**v).collect();
+            declared.sort_unstable();
+            names.sort_unstable();
+            assert_eq!(declared, names, "{key}");
         }
     }
 

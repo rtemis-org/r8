@@ -159,6 +159,9 @@ fn strings(unique: bool) -> FieldType {
 ///   `search_direction`, and `bounds`, of a join, `row_order`, of an unpivot, and
 ///   `coefficient`, of the correlations of columns,
 ///   each with the names of its enum of [`crate::table`];
+/// - the options of the read and the write of a table file `infer_types`,
+///   `table_format`, and `encoding`, each with the names of its enum of
+///   `rtemis-r8-io`;
 /// - `setting`, the key of one of R8's settings ([`crate::settings::KEYS`]).
 pub fn field_type(key: &str) -> Option<FieldType> {
     Some(match key {
@@ -211,6 +214,9 @@ pub fn field_type(key: &str) -> Option<FieldType> {
         "bounds" => one_of(&["[]", "[)", "(]", "()"]),
         "row_order" => one_of(&["row_major", "column_major"]),
         "coefficient" => one_of(&["pearson", "spearman"]),
+        "infer_types" => one_of(&["strict", "smart", "none"]),
+        "table_format" => one_of(&["csv", "tsv", "parquet"]),
+        "encoding" => one_of(&["UTF-8", "latin1", "windows-1252"]),
         "string_writes" => one_of(&["api", "direct"]),
         "setting" => one_of(&crate::settings::KEYS),
         _ => return None,
