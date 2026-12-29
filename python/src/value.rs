@@ -34,7 +34,8 @@ use rtemis_r8::problem::{PythonSyntax, Segment};
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::text::notebook_html;
 use rtemis_r8::validate::{
-    Change, Options, RuleCache, ValueError, check_argument_access, check_change, check_construction,
+    Change, Converted, Options, RuleCache, ValueError, check_argument_access, check_change,
+    check_construction,
 };
 use rtemis_r8::value::{Cell, OwnedValue, Refused as Unmade, ValueType, Within};
 
@@ -201,6 +202,7 @@ fn same_form(n: &Node, ty: &FieldType) -> Option<Cell> {
     let whole = |x: i64| i32::try_from(x).ok().filter(|&x| x != i32::MIN);
     Some(match (n, ty) {
         (Node::None, ty) if is_option && !ty.is_scalar() => Cell::Absent,
+        // A `NaN` of another type than a double is a change, which the check states.
         (Node::Missing, ty) if is_option && ty.is_scalar() => Cell::Missing,
         (Node::Bool(x), FieldType::Logical) => Cell::Logical(*x),
         (Node::Int(x), FieldType::Integer(_)) => Cell::integer(whole(*x)?),
@@ -335,11 +337,18 @@ fn made(
     Ok(x)
 }
 
+/// Those of `changes` that lose a part of what was given: a `NaN` stored as missing
+/// without its reason.
+pub fn losses(mut changes: Vec<Change>) -> Vec<Change> {
+    changes.retain(|c| matches!(c.converted, Converted::Missing { .. }));
+    changes
+}
+
 /// Reports the changes that a call made to the values given for the type `name`, by one
 /// message to the logger `rtemis.r8`. Where the application has set no handler, the
 /// message is printed, once for each type and kind of change in a run of a script or of
 /// a cell of a notebook.
-pub fn report(py: Python<'_>, name: &QualifiedName, changes: Vec<Change>) -> PyResult<()> {
+pub fn report(py: Python<'_>, name: impl ToString, changes: Vec<Change>) -> PyResult<()> {
     static PRINTED: Mutex<(i64, Option<Throttle>)> = Mutex::new((0, None));
     if changes.is_empty() {
         return Ok(());
@@ -459,6 +468,7 @@ pub fn object<'py>(py: Python<'py>, x: &Cell) -> PyResult<Bound<'py, PyAny>> {
     match x {
         Cell::Omitted | Cell::Absent => Ok(py.None().into_bound(py)),
         Cell::Missing => missing(py),
+        Cell::Double(x) if x.is_nan() => missing(py),
         Cell::Logical(x) => x.into_bound_py_any(py),
         Cell::Integer(x) | Cell::Position(x) => x.into_bound_py_any(py),
         Cell::Double(x) => x.into_bound_py_any(py),
@@ -570,7 +580,9 @@ impl Value {
 
     /// Another object is not equal to a value, by Python's own `==`.
     fn __eq__(&self, other: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-        crate::declare::equality(other, |o: &Bound<'_, Value>| self.0 == o.get().0)
+        crate::declare::equality(other, |o: &Bound<'_, Value>| {
+            self.0.equal_but_reasons(&o.get().0)
+        })
     }
 
     /// The value itself, which never changes.

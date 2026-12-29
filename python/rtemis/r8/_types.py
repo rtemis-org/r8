@@ -72,7 +72,8 @@ def type_double(
     `type_double(min=0, exclusive_max=float("inf"))` does not. `nan` is a missing value,
     which `allow_missing` admits. `values` lists the admitted values. With
     `integers`, an array of integers is stored as doubles without a message.
-    With `allow_missing`, the value can be `r8.missing` or `nan`.
+    With `allow_missing`, the value can be `r8.missing` or `nan`, which keeps its reason
+    in the table and reads as `r8.missing`.
     """
     return field_type("R8::type_double", locals())
 

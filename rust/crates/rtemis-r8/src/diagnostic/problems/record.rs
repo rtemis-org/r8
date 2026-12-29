@@ -14,7 +14,7 @@ use super::{
 use crate::diagnostic::call::{CallExpr, call, hole, logical, reference, variable, whole_type};
 use crate::diagnostic::facts::{Takes, WrongKind, implementor_expected};
 use crate::diagnostic::given::{
-    CONVERTERS, GivenContext, GivenFacts, flags_closing, is_time_nan, suggestions_of_given,
+    CONVERTERS, GivenContext, GivenFacts, flags_closing, suggestions_of_given,
 };
 use crate::diagnostic::messages::{FactError, FactProblem, FactSource, named_argument};
 use crate::diagnostic::{Diagnostic, ProblemRow, Received, Suggestion, catalog};
@@ -549,7 +549,7 @@ pub fn record(
     }
     let admitted = admits.is_some();
     let hints = errors.iter().zip(&given).filter_map(|(e, h)| {
-        let covered = admitted && e.code == "nan_value" && !is_time_nan(e);
+        let covered = admitted && e.code == "nan_value";
         h.clone().filter(|_| !covered)
     });
     // A suggestion of a call stays one, in which the host writes the caller's

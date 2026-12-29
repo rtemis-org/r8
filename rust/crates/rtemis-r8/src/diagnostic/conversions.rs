@@ -98,6 +98,10 @@ pub fn what(c: &Converted, s: &dyn Syntax) -> String {
                 )
             }
         }
+        Converted::Missing { count } => format!(
+            "{} stored as missing",
+            article_or_count(*count, "a NaN", "NaN values")
+        ),
         Converted::Factor { count } => format!(
             "{} stored as {} of a factor",
             article_or_count(*count, "a text", "texts"),
@@ -237,6 +241,7 @@ pub fn kind_text(c: &Converted) -> &'static str {
             ..
         } => "civil date-times held as integers, stored as doubles",
         Converted::Doubles { .. } => "date-times held as integers, stored as doubles",
+        Converted::Missing { .. } => "NaN values stored as missing",
         Converted::Factor { .. } => "texts stored as levels of factors",
         Converted::Map {
             from_list: true, ..
@@ -267,6 +272,7 @@ pub fn from_to(c: &Converted, s: &dyn Syntax) -> (String, String) {
     match c {
         Converted::Integers { .. } => pair("double", "integer"),
         Converted::Doubles { .. } => pair("integer", "double"),
+        Converted::Missing { .. } => pair("NaN", "missing"),
         Converted::Factor { .. } => pair("character", "factor"),
         Converted::Map {
             from_list: true, ..
@@ -438,6 +444,7 @@ fn merge(into: &mut Change, c: &Change) -> bool {
     match (&mut into.converted, &c.converted) {
         (Converted::Integers { count: a }, Converted::Integers { count: b })
         | (Converted::Rounded { count: a }, Converted::Rounded { count: b })
+        | (Converted::Missing { count: a }, Converted::Missing { count: b })
         | (Converted::Factor { count: a }, Converted::Factor { count: b }) => {
             *a += b;
             true
@@ -1210,6 +1217,17 @@ mod tests {
              [stored_as_integer]"
         );
         assert!(Conversions::default().record(&Neutral, true).is_none());
+    }
+
+    #[test]
+    fn a_nan_stored_without_its_reason_is_stated_with_its_count() {
+        for (count, text) in [
+            (1, "a NaN stored as missing"),
+            (1200, "1,200 NaN values stored as missing"),
+        ] {
+            let c = change("stored_as_missing", "age", Converted::Missing { count });
+            assert!(c.is_permitted() && what(&c.converted, &Neutral) == text);
+        }
     }
 
     #[test]

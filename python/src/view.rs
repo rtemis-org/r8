@@ -31,7 +31,12 @@ pub enum Ref<'a> {
     Node(&'a Node),
     /// Cell `i` of an array, in column-major order.
     Cell(&'a Array, usize),
+    /// A list of labels, whose items that are `NaN` read as `r8.missing`.
+    Labels(&'a [Node]),
 }
+
+/// `r8.missing`, which a `NaN` among labels reads as.
+const MISSING: &Node = &Node::Missing;
 
 impl<'a> Ref<'a> {
     /// Runs `f` on the node, or on the cell as a node.
@@ -39,6 +44,8 @@ impl<'a> Ref<'a> {
         match self {
             Ref::Node(n) => f(n),
             Ref::Cell(a, i) => f(&a.cell(i).unwrap_or(Node::None)),
+            // The reader of a factor asks a list for its items alone.
+            Ref::Labels(_) => f(&Node::List(Vec::new())),
         }
     }
 
@@ -97,7 +104,7 @@ pub(crate) fn without_kind(n: &Node) -> Option<Form> {
     let Node::List(items) = n else {
         return None;
     };
-    let class = match items.iter().find(|n| !n.is_absent_item())? {
+    let class = match items.iter().find(|n| !n.is_missing_item())? {
         Node::Bytes(_) => "bytes".to_string(),
         Node::List(_) => "list".to_string(),
         Node::Dict(_) => "dict".to_string(),
@@ -114,7 +121,7 @@ pub(crate) fn without_kind(n: &Node) -> Option<Form> {
 
 impl<'a> JsonNode<'a> for Ref<'a> {
     fn is_null(self) -> bool {
-        self.read(Node::is_absent_item)
+        self.read(|n| matches!(n, Node::None | Node::Missing))
     }
     fn as_bool(self) -> Option<bool> {
         self.read(|n| match n {
@@ -153,6 +160,7 @@ impl<'a> JsonNode<'a> for Ref<'a> {
     fn array_len(self) -> Option<usize> {
         match self {
             Ref::Node(Node::List(v)) => Some(v.len()),
+            Ref::Labels(v) => Some(v.len()),
             Ref::Node(Node::Array(a)) if a.shape.len() == 1 => Some(a.len),
             _ => None,
         }
@@ -160,6 +168,9 @@ impl<'a> JsonNode<'a> for Ref<'a> {
     fn item(self, i: usize) -> Option<Self> {
         match self {
             Ref::Node(Node::List(v)) => v.get(i).map(Ref::Node),
+            Ref::Labels(v) => v
+                .get(i)
+                .map(|n| Ref::Node(if n.is_nan() { MISSING } else { n })),
             Ref::Node(Node::Array(a)) if i < a.len => Some(Ref::Cell(a, i)),
             _ => None,
         }
@@ -218,6 +229,14 @@ impl<'a> JsonNode<'a> for Ref<'a> {
 #[derive(Debug, Clone, Copy)]
 pub struct PyView<'a>(JsonOf<Ref<'a>>);
 
+/// How a message states a missing value that a field is given: a `NaN` as itself.
+fn shown_missing(n: &Node) -> Shown {
+    match n {
+        Node::Float(x) => Shown::number(*x),
+        _ => Shown::Missing,
+    }
+}
+
 /// The zone of an aware `datetime`; `None` for another object.
 fn zone_of(n: &Node) -> Option<HostZone<'_>> {
     match n {
@@ -248,17 +267,17 @@ impl<'a> PyView<'a> {
     /// otherwise none. The labels of a list, stored as levels where a factor takes them, are
     /// texts.
     pub fn storage_of_objects(self) -> Option<Storage> {
-        let is_float = |n: &Node| matches!(n, Node::Float(_));
+        let is_float = |n: &Node| matches!(n, Node::Float(_)) && !n.is_nan();
         let any = match self.at()? {
             Ref::Node(Node::Array(_)) => return self.storage(),
             Ref::Node(Node::List(v)) => {
-                if let Some(Node::Str(_)) = v.iter().find(|n| !n.is_absent_item()) {
+                if let Some(Node::Str(_)) = v.iter().find(|n| !n.is_missing_item()) {
                     return Some(Storage::Atomic);
                 }
                 v.iter().any(is_float)
             }
             Ref::Node(n) => is_float(n),
-            Ref::Cell(..) => return None,
+            Ref::Cell(..) | Ref::Labels(_) => return None,
         };
         any.then_some(Storage::Doubles)
     }
@@ -286,7 +305,7 @@ impl<'a> PyView<'a> {
         if self.is_missing_member()
             && let Some(ty) = scalar_of(want)
         {
-            return Form::na_value(&ty);
+            return Form::missing_value(&ty, self.read(shown_missing));
         }
         Form::mismatch_shown(want, Some(ValueForm::Python), self.read(kind))
     }
@@ -302,9 +321,9 @@ impl<'a> PyView<'a> {
         not_a_file(ty, text.as_deref(), found)
     }
 
-    /// Whether the handle names `r8.missing` and no item of a sequence.
+    /// Whether the handle names `r8.missing` or a `NaN`, and no item of a sequence.
     fn is_missing_member(self) -> bool {
-        matches!(self.0, JsonOf::V(Ref::Node(Node::Missing)))
+        matches!(self.0, JsonOf::V(Ref::Node(n)) if matches!(n, Node::Missing) || n.is_nan())
     }
 
     /// Whether the object is a list or a tuple.
@@ -415,20 +434,22 @@ impl<'a> Access<'a> for PyView<'a> {
     /// Python counts positions from 0.
     const POSITION_BASE: i64 = 0;
 
-    /// `r8.missing` is absent as an item of a sequence ([`Access::item`]). A member that
-    /// is `r8.missing` is present: the missing value of a scalar type
+    /// `r8.missing` and a `NaN` are absent as items of a sequence ([`Access::item`]). A
+    /// member that is one of them is present: the missing value of a scalar type
     /// ([`Access::is_null_of`]), which another type refuses.
     fn is_absent(self) -> bool {
-        !self.is_missing_member() && self.0.is_absent()
+        let is_item = matches!(self.0, JsonOf::Cell(..));
+        !self.is_missing_member() && (self.0.is_absent() || is_item && self.read(Node::is_nan))
     }
 
     /// `r8.missing` is the missing value of the option of a scalar type alone; that of
-    /// another option is `None`.
+    /// another option is `None`. A `NaN` is one where the type is no double, which holds
+    /// it with its reason.
     fn is_null_of(self, inner: &FieldType) -> bool {
-        match self.read(|n| matches!(n, Node::Missing)) {
-            true => inner.is_scalar(),
-            false => self.is_absent(),
-        }
+        self.read(|n| match n {
+            Node::Missing | Node::Float(_) => n.is_missing_of(inner),
+            _ => self.is_absent(),
+        })
     }
 
     fn is_omitted(self) -> bool {
@@ -449,7 +470,7 @@ impl<'a> Access<'a> for PyView<'a> {
         self.read(|n| match n {
             Node::Int(i) => Ok(*i),
             Node::BigInt(i) => Err(out_of_range(i.shown())),
-            Node::Float(x) => integer_of_double(*x),
+            Node::Float(x) if !x.is_nan() => integer_of_double(*x),
             _ => Err(self.mismatch(ValueKind::Integer)),
         })
     }
@@ -500,7 +521,7 @@ impl<'a> Access<'a> for PyView<'a> {
         match self.at()? {
             Ref::Node(Node::List(v)) => v.iter().find_map(zone_of),
             Ref::Node(n) => zone_of(n),
-            Ref::Cell(..) => None,
+            Ref::Cell(..) | Ref::Labels(_) => None,
         }
     }
 
@@ -533,7 +554,7 @@ impl<'a> Access<'a> for PyView<'a> {
         let n = match self.at() {
             None => return Ok(SemiNode::Null),
             Some(Ref::Node(n)) => n,
-            Some(r @ Ref::Cell(..)) => return Err(r.read(not_semi_structured)),
+            Some(r @ (Ref::Cell(..) | Ref::Labels(_))) => return Err(r.read(not_semi_structured)),
         };
         Ok(match n {
             Node::None => SemiNode::Null,
@@ -592,7 +613,7 @@ impl<'a> Access<'a> for PyView<'a> {
             return PyView(JsonOf::Missing);
         };
         PyView(match of.item(i) {
-            Some(Ref::Node(Node::Missing)) => JsonOf::Cell(of, i),
+            Some(x) if x.read(|n| matches!(n, Node::Missing) || n.is_nan()) => JsonOf::Cell(of, i),
             Some(x) => JsonOf::V(x),
             None => JsonOf::Missing,
         })
@@ -614,7 +635,9 @@ impl<'a> Access<'a> for PyView<'a> {
             let x = self.item(i);
             f(
                 i,
-                if x.is_absent() {
+                if x.read(Node::is_nan) {
+                    Ok(Some(f64::NAN))
+                } else if x.is_absent() {
                     Ok(None)
                 } else {
                     x.double().map(Some)
@@ -645,6 +668,20 @@ impl<'a> Access<'a> for PyView<'a> {
         }
     }
 
+    fn count_nan_as_missing(self, ty: &FieldType, _n: usize) -> usize {
+        if matches!(ty, FieldType::Double(_)) {
+            return 0;
+        }
+        match self.at() {
+            Some(Ref::Node(Node::List(v))) => v.iter().filter(|n| n.is_nan()).count(),
+            Some(Ref::Node(Node::Array(a))) => a
+                .f64s()
+                .map_or(0, |x| x.iter().filter(|x| x.is_nan()).count()),
+            Some(x) => usize::from(x.read(Node::is_nan)),
+            None => 0,
+        }
+    }
+
     /// The storage of a number, an array, or a list whose numbers are all of
     /// one class; `None` for a list of both, whose items differ.
     fn storage(self) -> Option<Storage> {
@@ -662,12 +699,12 @@ impl<'a> Access<'a> for PyView<'a> {
                 Cells::Bools(_) => None,
             },
             Ref::Node(Node::List(v)) => {
-                let mut held = v.iter().filter(|n| !n.is_absent_item()).map(of);
+                let mut held = v.iter().filter(|n| !n.is_missing_item()).map(of);
                 let first = held.next()??;
                 held.all(|s| s == Some(first)).then_some(first)
             }
             Ref::Node(n) => of(n),
-            Ref::Cell(..) => None,
+            Ref::Cell(..) | Ref::Labels(_) => None,
         }
     }
 
@@ -687,11 +724,17 @@ impl<'a> Access<'a> for PyView<'a> {
     }
 
     fn factor(self, declared: Option<&[Box<str>]>, ordered: bool) -> Read<Factor<'a, Self>> {
-        let f = self.0.factor(declared, ordered)?;
+        let of = match self.at() {
+            Some(Ref::Node(Node::List(v))) if v.iter().any(Node::is_nan) => {
+                JsonOf::V(Ref::Labels(v))
+            }
+            _ => self.0,
+        };
+        let f = of.factor(declared, ordered)?;
         // An item that is no label is named in Python's words.
         let own = |e: Form| {
             let at = e.suffix.strip_prefix('/').and_then(|i| i.parse().ok());
-            let is_text = |n: &Node| matches!(n, Node::Str(_)) || n.is_absent_item();
+            let is_text = |n: &Node| matches!(n, Node::Str(_)) || n.is_missing_item();
             match at.map(|i| self.item(i)) {
                 Some(item) if !item.read(is_text) => item.mismatch(ValueKind::Level).at(e.suffix),
                 _ => e,

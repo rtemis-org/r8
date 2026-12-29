@@ -111,7 +111,7 @@ def test_each_scalar_reads_as_it_was_given() -> None:
     assert eval(repr(x.text)) == "é\n"
 
 
-@pytest.mark.parametrize("given", [float("nan"), float("inf"), float("-inf"), -0.0])
+@pytest.mark.parametrize("given", [float("inf"), float("-inf"), -0.0])
 def test_a_double_of_no_ordinary_number(given: float) -> None:
     assert repr(scalars(**{**SCALARS, "double": given}).double) == repr(given)
 

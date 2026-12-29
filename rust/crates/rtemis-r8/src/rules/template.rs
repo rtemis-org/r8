@@ -603,7 +603,10 @@ mod tests {
             (
                 &["sbp > ", ""],
                 &["nan"],
-                &["`{nan}` must hold one value, a list of values, or a rule, not NaN"],
+                &[
+                    "`{nan}` must hold one value, a list of values, or a rule, not NaN",
+                    "test for a missing value with `is_missing()`",
+                ],
             ),
             (&["sbp > ", ""], &["big"], &["from -2,147,483,647"]),
             (

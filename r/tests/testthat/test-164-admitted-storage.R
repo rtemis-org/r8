@@ -126,7 +126,7 @@ test_that("whole_doubles admits whole numbers in range and nothing else", {
   P <- t[["P"]]
   # A number that is not whole is no integer, and a whole number beyond the
   # range of an integer is out of range, as in every host.
-  for (bad in list(3.5, Inf, -Inf, NaN)) {
+  for (bad in list(3.5, Inf, -Inf)) {
     expect_error(
       do.call(P, p_fields(n = bad)),
       "not_integer",
@@ -179,10 +179,10 @@ test_that("whole_doubles admits whole numbers in range and nothing else", {
     "not_integer",
     class = "r8_error_value_problems"
   )
-  # A NaN other than `NA` is no integer, and no missing item.
+  # A NaN is a missing value, which the items do not admit.
   expect_error(
     do.call(P, p_fields(v = c(1, NaN))),
-    "not_integer",
+    "missing_value",
     class = "r8_error_value_problems"
   )
 })

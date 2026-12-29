@@ -57,7 +57,7 @@ use crate::diagnostic::received_of;
 use crate::strings::Str;
 use gather::gather_rows;
 
-use crate::construct::{atomic, character, factor, mkchar, problems, with_cache};
+use crate::construct::{atomic, character, factor, mkchar, no_nan_in, problems, with_cache};
 use crate::declare::registry;
 use crate::rview::{
     MAX_ROWS, RView, attr, compact_rows, inherits, is_null, list_member, list_rows, set_rows,
@@ -562,6 +562,7 @@ pub(crate) fn assemble(
     def: &TableDef,
     meta: TableMetadata,
     own_vectors: bool,
+    no_nan: bool,
     lookup: &dyn TypeLookup,
 ) -> Result<Robj> {
     let given = names_of(fields);
@@ -578,6 +579,7 @@ pub(crate) fn assemble(
         def,
         meta,
         own_vectors,
+        no_nan,
         lookup,
         list_rows(fields),
         None,
@@ -612,6 +614,7 @@ fn assemble_columns(
     def: &TableDef,
     meta: TableMetadata,
     own_vectors: bool,
+    no_nan: bool,
     lookup: &dyn TypeLookup,
     rows: u64,
     from: Option<FromHeld>,
@@ -640,6 +643,7 @@ fn assemble_columns(
                 declared,
                 stored,
                 own_vectors,
+                no_nan,
                 &mut made,
             )?);
         } else {
@@ -697,13 +701,16 @@ fn assemble_columns(
 /// it as `declared`, or not at all, and whose metadata stores the type
 /// `stored`, in its stored form: a factor of the declared or stored levels, an
 /// atomic vector of its type, or a view of `col`; a copy with `own_vectors`.
-/// `made` holds the column, which is protected while `made` lives.
+/// `no_nan` states that the check of the column found no `NaN`
+/// ([`crate::construct::no_nan_in`]). `made` holds the column, which is protected
+/// while `made` lives.
 fn stored_column(
     col: SEXP,
     name: &str,
     declared: Option<&ColumnDef>,
     stored: Option<&FieldType>,
     own_vectors: bool,
+    no_nan: bool,
     made: &mut NewColumns,
 ) -> Result<SEXP> {
     // An extra column that is a logical, integer, double, or character vector
@@ -741,7 +748,7 @@ fn stored_column(
             let (levels, ordered) = t.factor_parts().unwrap_or((None, false));
             factor(col, levels, ordered, own_vectors)
         }
-        Some(t) => atomic(col, t, own_vectors),
+        Some(t) => atomic(col, t, own_vectors, no_nan),
         None => return Err(fail(format!("column `{name}` has no type"))),
     };
     Ok(made.hold(match stored {
@@ -829,7 +836,8 @@ pub(crate) fn check_and_assemble(
     if !errors.is_empty() {
         return Ok(Err(errors));
     }
-    let v = assemble(unsafe { draft.get() }, q, def, meta, false, lookup)?;
+    let no_nan = no_nan_in(&checked.changes);
+    let v = assemble(unsafe { draft.get() }, q, def, meta, false, no_nan, lookup)?;
     Ok(Ok((v, checked.changes)))
 }
 
@@ -1159,7 +1167,8 @@ fn table_new(
         place(&mut checked.errors);
         return typed_problems(&checked.errors, stated);
     }
-    let out = assemble(xs, q, def, marked(meta), own, &*docs)?;
+    let no_nan = no_nan_in(&checked.changes);
+    let out = assemble(xs, q, def, marked(meta), own, no_nan, &*docs)?;
     crate::conversion::note(
         crate::conversion::given_values_of_type(&q.to_string(), ""),
         checked.changes,
@@ -1276,6 +1285,7 @@ fn table_convert(h: &Held, q: &QualifiedName) -> Result<Robj> {
         def,
         c.meta,
         false, // own_vectors
+        no_nan_in(&checked.changes),
         &*h.docs,
         h.rows,
         Some(FromHeld {
@@ -1361,7 +1371,7 @@ fn missing_columns(columns: SEXP, given: &HashMap<String, FieldType>) -> Option<
         }
         let typed = match inner.factor_parts() {
             Some((levels, ordered)) => crate::construct::factor(col, levels, ordered, true),
-            None => crate::construct::atomic(col, &inner, true),
+            None => crate::construct::atomic(col, &inner, true, false),
         };
         let Some(typed) = typed else {
             continue;
@@ -2543,6 +2553,8 @@ fn assigned(
         Err(problems) => return Ok(Err(problems.into())),
     };
     crate::conversion::note_facts_dropped(a.dropped);
+    // A cell that the write does not give is that of `h`, which holds no `NaN`.
+    let no_nan = no_nan_in(&changes);
     let (width, m) = (h.meta.len(), a.columns.len());
     // Each given column is put in its stored form, held as it is made until
     // the list holds it.
@@ -2558,7 +2570,7 @@ fn assigned(
                     .first()
                     .map(|c| &def.columns[c]);
                 let stored = a.stored_types[j].as_ref().or(a.meta.stored_type(k));
-                stored_column(values[j], name, declared, stored, false, &mut made)?
+                stored_column(values[j], name, declared, stored, false, no_nan, &mut made)?
             }
         };
         unsafe { SET_VECTOR_ELT(list.get(), k as R_xlen_t, col) };
@@ -2984,7 +2996,7 @@ fn renamed_value(
     let mut stored = HashMap::with_capacity(taken.columns.len());
     for (k, c) in &taken.columns {
         let (from, name) = (h.column(*k), c.name.as_str());
-        let to = stored_column(from, name, Some(c), None, false, &mut made)?;
+        let to = stored_column(from, name, Some(c), None, false, false, &mut made)?;
         if to != from {
             stored.insert(*k, to);
         }
@@ -3410,6 +3422,7 @@ fn retyped_raven(
         def,
         meta,
         false,
+        no_nan_in(&found.changes),
         &*h.docs,
         h.rows,
         Some(FromHeld {

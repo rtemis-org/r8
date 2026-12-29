@@ -1,5 +1,6 @@
 """The missing value of a column, of labels, of a `Vec`, and of a field."""
 
+from numbers import Real
 from typing import Any, Never, Self, TypeIs, final
 
 from rtemis.r8 import _core
@@ -89,20 +90,21 @@ missing = Missing()
 
 
 def is_missing(x: object) -> TypeIs[Missing]:
-    """Whether the value `x` is `r8.missing`, the missing value.
+    """Whether the value `x` is missing: `r8.missing`, or a `NaN` of `float` or of `numpy`.
 
     A missing item of a column, of labels, or of a `Vec`, and a missing field of a single
-    value, read as `r8.missing`::
+    value, read as `r8.missing`, and so does a `NaN`::
 
         known = [v for v in visits["bmi"] if not r8.is_missing(v)]
 
-    `None`, `NaN`, and every other single value give `False`. A list, a tuple, an array, a
-    `Vec`, and labels raise `TypeError`: the test is of one value.
+    `None` and every other single value give `False`. A list, a tuple, an array, a `Vec`,
+    and labels raise `TypeError`: the test is of one value.
     """
     several = isinstance(x, (list, tuple, _core.Vec, _core.Labels))
     if several or getattr(x, "ndim", 0):
         _core.refuse_missing_items(type(x).__name__)
-    return x is missing
+    # `NaN` is the one number that differs from itself.
+    return x is missing or (isinstance(x, Real) and bool(x != x))  # noqa: PLR0124
 
 
 # A traceback and `help()` name the function by the module that exports it.

@@ -42,7 +42,7 @@ use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::resolution::StaleType;
 use rtemis_r8::rules::TypeLookup;
-use rtemis_r8::validate::{Change, Options, RuleCache, ValueError};
+use rtemis_r8::validate::{Change, Converted, Options, RuleCache, ValueError};
 
 use crate::declare::registry;
 use crate::rview::*;
@@ -294,8 +294,9 @@ fn micros_exact(x: SEXP) -> bool {
 }
 
 /// Whether `x` is an atomic vector in the stored form of the scalar type
-/// `inner`, with `extra` other attributes.
-fn atomic_ok(x: SEXP, inner: &FieldType, extra: usize) -> bool {
+/// `inner`, with `extra` other attributes. `no_nan` states that a check of `x`
+/// found no `NaN`, so that a vector of dates is not scanned for one.
+fn atomic_ok(x: SEXP, inner: &FieldType, extra: usize, no_nan: bool) -> bool {
     let n = attrib_count(x);
     let t = sexptype(x);
     match inner {
@@ -303,9 +304,17 @@ fn atomic_ok(x: SEXP, inner: &FieldType, extra: usize) -> bool {
         FieldType::Integer(_) | FieldType::Position => t == SEXPTYPE::INTSXP && n == extra,
         FieldType::Double(_) => t == SEXPTYPE::REALSXP && n == extra,
         FieldType::Character(_) => t == SEXPTYPE::STRSXP && n == extra,
-        FieldType::Date => t == SEXPTYPE::REALSXP && class_is(x, &["Date"]) && n == extra + 1,
+        FieldType::Date => {
+            t == SEXPTYPE::REALSXP
+                && class_is(x, &["Date"])
+                && n == extra + 1
+                && (no_nan || nan_count(x) == 0)
+        }
         FieldType::CivilDatetime => {
-            t == SEXPTYPE::REALSXP && class_is(x, &["r8_civil_datetime"]) && n == extra + 1
+            t == SEXPTYPE::REALSXP
+                && class_is(x, &["r8_civil_datetime"])
+                && n == extra + 1
+                && (no_nan || nan_count(x) == 0)
         }
         // A stated zone is the vector's `tzone`; an unset zone is `""` or no
         // `tzone`, kept as given; an open declaration keeps the vector's zone,
@@ -332,13 +341,16 @@ fn atomic_ok(x: SEXP, inner: &FieldType, extra: usize) -> bool {
 }
 
 /// Whether the elements of `x` are those of its stored form as the scalar type
-/// `inner`, whatever its attributes.
-fn elements_ok(x: SEXP, inner: &FieldType) -> bool {
+/// `inner`, whatever its attributes, with `no_nan` as [`atomic_ok`] takes it.
+fn elements_ok(x: SEXP, inner: &FieldType, no_nan: bool) -> bool {
     let t = sexptype(x);
     match inner {
         FieldType::Logical => t == SEXPTYPE::LGLSXP,
         FieldType::Integer(_) | FieldType::Position => t == SEXPTYPE::INTSXP,
-        FieldType::Double(_) | FieldType::Date | FieldType::CivilDatetime => t == SEXPTYPE::REALSXP,
+        FieldType::Double(_) => t == SEXPTYPE::REALSXP,
+        FieldType::Date | FieldType::CivilDatetime => {
+            t == SEXPTYPE::REALSXP && (no_nan || nan_count(x) == 0)
+        }
         FieldType::Character(_) => t == SEXPTYPE::STRSXP,
         FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
             t == SEXPTYPE::REALSXP && micros_exact(x)
@@ -388,9 +400,9 @@ fn set_stored_attributes(x: SEXP, inner: &FieldType, source: Option<SEXP>) {
 /// attributes alone differ, and a new vector otherwise, and always with
 /// `own_vector`. The vector is unprotected: the caller protects it or stores
 /// it in a protected object before the next allocation.
-fn stored_form(x: SEXP, inner: &FieldType, own_vector: bool) -> SEXP {
+fn stored_form(x: SEXP, inner: &FieldType, own_vector: bool, no_nan: bool) -> SEXP {
     if !own_vector
-        && elements_ok(x, inner)
+        && elements_ok(x, inner, no_nan)
         && let Some(v) = crate::value::bare(x)
     {
         unsafe {
@@ -433,7 +445,9 @@ fn build_atomic(
             FieldType::Integer(_) | FieldType::Position => {
                 let v = Rf_protect(Rf_allocVector(SEXPTYPE::INTSXP, n));
                 for (k, (x, i)) in items.enumerate() {
-                    *INTEGER(v).add(k) = number(x, i).map_or(NA_INT, |d| d as i32);
+                    // A `NaN` is missing; a cast would store 0.
+                    let whole = number(x, i).filter(|d| !d.is_nan());
+                    *INTEGER(v).add(k) = whole.map_or(NA_INT, |d| d as i32);
                 }
                 v
             }
@@ -457,6 +471,14 @@ fn build_atomic(
                         Some(s) if !s.is_nan() => rtemis_r8::access::micros_nearest(s) as f64 / 1e6,
                         _ => NA_REAL,
                     };
+                }
+                v
+            }
+            // A `NaN` of a date or a civil date-time is missing.
+            FieldType::Date | FieldType::CivilDatetime => {
+                let v = Rf_protect(Rf_allocVector(SEXPTYPE::REALSXP, n));
+                for (k, (x, i)) in items.enumerate() {
+                    *REAL(v).add(k) = number(x, i).filter(|d| !d.is_nan()).unwrap_or(NA_REAL);
                 }
                 v
             }
@@ -565,13 +587,21 @@ pub(crate) fn scalar_to_r(v: &rtemis_r8::rules::Scalar, ft: &FieldType) -> Resul
     }
 }
 
+/// Whether the changes of a check state that no vector it read holds a `NaN` that is
+/// stored as `NA`. The check counts them (`count_nan_as_missing()`), so the stored
+/// form of its vectors needs no scan of its own.
+pub(crate) fn no_nan_in(changes: &[Change]) -> bool {
+    (changes.iter()).all(|c| !matches!(c.converted, Converted::Missing { .. }))
+}
+
 /// The stored form of an atomic vector of the scalar type `inner`, or
 /// `None` when `x` is in it. With `own_vector`, the stored form shares no vector.
+/// `no_nan` states that a check of `x` found no `NaN` ([`no_nan_in`]).
 /// The vector is unprotected: the caller protects it or stores it in a
 /// protected object before the next allocation, as a table's columns are held
 /// in one protected list (`crate::table::NewColumns`).
-pub(crate) fn atomic(x: SEXP, inner: &FieldType, own_vector: bool) -> Option<SEXP> {
-    (!atomic_ok(x, inner, 0)).then(|| stored_form(x, inner, own_vector))
+pub(crate) fn atomic(x: SEXP, inner: &FieldType, own_vector: bool, no_nan: bool) -> Option<SEXP> {
+    (!atomic_ok(x, inner, 0, no_nan)).then(|| stored_form(x, inner, own_vector, no_nan))
 }
 
 /// The missing value of one value of the scalar type `inner`, R's form of the
@@ -666,7 +696,7 @@ pub(crate) fn normalize(x: SEXP, ft: &FieldType, lookup: &dyn TypeLookup) -> Res
         | FieldType::Date
         | FieldType::Posixct { .. }
         | FieldType::PosixctOpen { .. }
-        | FieldType::CivilDatetime => atomic(x, ft, false).map(own),
+        | FieldType::CivilDatetime => atomic(x, ft, false, false).map(own),
         FieldType::Raw
         | FieldType::File { .. }
         | FieldType::Directory { .. }
@@ -677,7 +707,7 @@ pub(crate) fn normalize(x: SEXP, ft: &FieldType, lookup: &dyn TypeLookup) -> Res
         FieldType::Vec { element, .. } => {
             let inner = unwrap_option(element);
             if inner.is_scalar() {
-                atomic(x, inner, false).map(own)
+                atomic(x, inner, false, false).map(own)
             } else {
                 list_items(x, element, lookup)?
             }
@@ -899,7 +929,7 @@ fn map(x: SEXP, value: &FieldType, ordered: bool, lookup: &dyn TypeLookup) -> Re
     let input_list = sexptype(x) == SEXPTYPE::VECSXP;
     let sorted_keys: Vec<&str> = order.iter().map(|&k| keys[k].as_str()).collect();
     if atomic_store {
-        if !input_list && sorted && atomic_ok(x, inner, 1) {
+        if !input_list && sorted && atomic_ok(x, inner, 1, false) {
             return Ok(None);
         }
         let items: Vec<(SEXP, usize)> = order
@@ -1051,10 +1081,10 @@ fn dense(x: SEXP, inner: &FieldType) -> Option<Robj> {
     let dn = attr(x, sym_dimnames());
     let has_dn = !is_null(dn);
     let dn_named = has_dn && !is_null(attr(dn, sym_names()));
-    if !dn_named && atomic_ok(x, inner, 1 + usize::from(has_dn)) {
+    if !dn_named && atomic_ok(x, inner, 1 + usize::from(has_dn), false) {
         return None;
     }
-    let r = own(stored_form(x, inner, false));
+    let r = own(stored_form(x, inner, false, false));
     set_attr(&r, sym_dim(), attr(x, sym_dim()));
     if has_dn {
         set_attr(&r, sym_dimnames(), unsafe { without_names(dn).get() });
@@ -1135,7 +1165,7 @@ fn table<C: rtemis_r8::ir::Column>(x: SEXP, columns: &[C]) -> Result<Option<Robj
                 let (levels, ordered) = inner.factor_parts().unwrap_or((None, false));
                 factor(col, levels, ordered, by_reference)
             }
-            inner => atomic(col, inner, by_reference),
+            inner => atomic(col, inner, by_reference, false),
         });
         held.hold(match stored {
             Some(v) => v,
@@ -1161,11 +1191,13 @@ fn table<C: rtemis_r8::ir::Column>(x: SEXP, columns: &[C]) -> Result<Option<Robj
 
 /// Assembles a value of the type `q` from validated fields: each field in
 /// declaration order, in its stored form, an absent field with a default
-/// given its default.
+/// given its default. `no_nan` states that the check of a table's columns found no
+/// `NaN` ([`no_nan_in`]).
 pub(crate) fn assemble(
     fields: SEXP,
     q: &QualifiedName,
     variant: &str,
+    no_nan: bool,
     lookup: &dyn TypeLookup,
 ) -> Result<Robj> {
     let def = lookup
@@ -1180,7 +1212,7 @@ pub(crate) fn assemble(
                 Default::default(),
                 &mut Default::default(),
             );
-            return crate::table::assemble(fields, q, t, meta, false, lookup);
+            return crate::table::assemble(fields, q, t, meta, false, no_nan, lookup);
         }
         TypeDef::Enum(_) => Some(variant),
     };
@@ -1331,7 +1363,7 @@ fn r8_new_value(
         if !checked.errors.is_empty() {
             return problems(&checked.errors);
         }
-        let out = assemble(x, &q, variant, &*docs)?;
+        let out = assemble(x, &q, variant, no_nan_in(&checked.changes), &*docs)?;
         if !checked.changes.is_empty() {
             crate::conversion::note(
                 crate::conversion::given_values_of_type(type_name, variant),

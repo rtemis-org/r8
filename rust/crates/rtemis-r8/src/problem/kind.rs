@@ -111,14 +111,6 @@ impl ValueKind {
         instant_given: false,
     };
 
-    /// The kinds of time, whose values admit no `NaN` (`nan_value`), each
-    /// named by R8's noun.
-    pub const TIMES: [ValueKind; 3] = [
-        ValueKind::Date,
-        ValueKind::DATETIME,
-        ValueKind::CIVIL_DATETIME,
-    ];
-
     /// The noun of the kind, with its article, in the words of `form`, or in
     /// R8's own words where `form` is `None` or names the kind as R8 does.
     pub fn noun(self, form: Option<ValueForm>) -> Cow<'static, str> {
@@ -401,7 +393,12 @@ mod tests {
 
     #[test]
     fn the_kinds_of_time_take_r8s_nouns() {
-        let nouns: Vec<Cow<str>> = ValueKind::TIMES.iter().map(|k| k.noun(None)).collect();
+        let times = [
+            ValueKind::Date,
+            ValueKind::DATETIME,
+            ValueKind::CIVIL_DATETIME,
+        ];
+        let nouns = times.map(|k| k.noun(None));
         assert_eq!(nouns, ["a date", "a date-time", "a civil date-time"]);
     }
 }

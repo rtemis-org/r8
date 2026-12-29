@@ -105,12 +105,16 @@ fn column_type(x: &Option<Bound<'_, PyAny>>) -> PyResult<Option<FieldType>> {
 }
 
 /// The type of a column of the cells `x`, by the class of the first that is not
-/// `None`: the default of its kind, a date-time in the zone of that cell, and doubles
-/// where an `int` and a `float` are among them; `None` where no cell has a class of a
-/// column's.
+/// missing: the default of its kind, a date-time in the zone of that cell, and doubles
+/// where an `int` and a `float`, a `NaN` included, are among them; `None` where no cell
+/// has a class of a column's.
 pub(crate) fn own_type(x: &Node) -> Option<FieldType> {
     let first = match x {
-        Node::List(items) => items.iter().find(|n| !n.is_absent_item()),
+        // A list of missing items is one of doubles where one is a `NaN`.
+        Node::List(items) => {
+            let present = items.iter().find(|n| !n.is_missing_item());
+            present.or_else(|| items.iter().find(|n| n.is_nan()))
+        }
         _ => None,
     };
     if let Some(Node::Instant(_, Zone::Named(zone))) = first {

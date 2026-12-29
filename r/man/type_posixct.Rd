@@ -52,8 +52,8 @@ reads the session's zone.
 A \code{POSIXct} of a subclass, or of the classes \code{c("POSIXt", "POSIXct")}, is
 stored with the classes \code{c("POSIXct", "POSIXt")}, with a message that names
 the classes given (\code{class_dropped}, \code{class_reordered}). \code{NA} is a missing
-value, which \code{allow_missing = TRUE} admits; any other \code{NaN} is refused
-(\code{nan_value}).
+value, which \code{allow_missing = TRUE} admits; \code{NaN} is stored as \code{NA}, with a
+message (\code{stored_as_missing}).
 
 A double of seconds that is not a whole number of microseconds, such as
 some results of \code{t + 0.001}, is refused with \code{not_microsecond}.

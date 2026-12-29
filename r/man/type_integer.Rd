@@ -43,7 +43,9 @@ integer, and the change prints an \code{r8_conversion} message
 (\code{stored_as_integer}); a double of another value is refused. \code{whole_doubles = TRUE} declares the conversion, which
 is then made without a message: the type of a count that R code often
 writes as \code{10} rather than \code{10L}. \code{-0} is stored as \code{0L}, and \code{NA_real_} as
-\code{NA_integer_} where the type admits a missing value.
+\code{NA_integer_} where the type admits a missing value. So is \code{NaN}, and an
+\code{r8_conversion} message counts the values that are \code{NaN}
+(\code{stored_as_missing}).
 }
 \examples{
 type_integer(min = 1L)

@@ -260,6 +260,10 @@ impl<'a> Access<'a> for Arg<'a> {
     /// the numbers of a list have the storage of the core only where one is a
     /// `float`: a `float` given for an integer is reported, also in a list. An
     /// array and a `Vec` state the storage of their cells.
+    fn count_nan_as_missing(self, ty: &FieldType, n: usize) -> usize {
+        read!(self, |v| v.count_nan_as_missing(ty, n))
+    }
+
     fn storage(self) -> Option<Storage> {
         match self.leaf() {
             Object(v) => v.storage_of_objects(),

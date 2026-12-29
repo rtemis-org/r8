@@ -1624,7 +1624,13 @@ fn update_value(
             FactsLeft::default(),
         ));
     }
-    let out = crate::construct::assemble(xs, &q, v, lookup)?;
+    let out = crate::construct::assemble(
+        xs,
+        &q,
+        v,
+        crate::construct::no_nan_in(&checked.changes),
+        lookup,
+    )?;
     if !is_value(unsafe { out.get() }) {
         return Err(Refused::Codec(out));
     }

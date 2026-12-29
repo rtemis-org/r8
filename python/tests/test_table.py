@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pytest
 
+from rtemis import r8
 from rtemis.r8._core import Declarations, R8Error, Table, read_r8d
 
 OPTION = {"kind": "option", "inner": {"kind": "character"}}
@@ -60,8 +61,10 @@ def test_a_column_reads_each_kind_of_cell() -> None:
         column = t.column(name)
         assert len(column) == 3
         read = list(column)
-        assert [type(x) for x in read] == [type(x) for x in VALUE[name]]
-        assert repr(read) == repr(VALUE[name])
+        # The probe's table reads each missing cell, a `NaN` included, as `None`.
+        cells = [None if r8.is_missing(x) else x for x in VALUE[name]]
+        assert [type(x) for x in read] == [type(x) for x in cells]
+        assert repr(read) == repr(cells)
     assert t.column("at")[0].tzinfo == ZoneInfo("Europe/Athens")
 
 

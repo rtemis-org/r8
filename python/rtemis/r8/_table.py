@@ -148,6 +148,11 @@ class Table(_core.TableValue, metaclass=TableMeta):
     A column of the type `r8.type_factor()` is annotated by `r8.Categorical`, or by
     `r8.Ordinal` where its levels have an order, and reads as that object.
 
+    `==` of two tables is one `bool`: whether both are of one type and hold equal cells.
+    Two missing cells are equal, a `NaN` included, since both read as `r8.missing`. The
+    strict equality of r8, `r8equal()` in R, and the hash of the contents tell a `NaN`
+    from another missing cell.
+
     `visits[Visits.start]` reads the column as well, and a type checker then knows the
     type of its items. A column whose name is an attribute of every table, such as
     `rows` or `filter`, is declared under another attribute, with its name in the call::
@@ -670,8 +675,8 @@ class Table(_core.TableValue, metaclass=TableMeta):
             visits.deduplicate(by="patient")
 
         The rows keep their order and every column, so that `sort()` before the call
-        decides which row is the first. A missing value equals a missing value, and `NaN`
-        equals `NaN` alone. `memory_limit` is the number of bytes that the call may take,
+        decides which row is the first. A missing value equals a missing value, a `NaN`
+        included. `memory_limit` is the number of bytes that the call may take,
         and `verbosity=0` silences the messages.
         """
         return _core.table_verb(
@@ -704,9 +709,8 @@ class Table(_core.TableValue, metaclass=TableMeta):
         `"spearman"`, that of their ranks, where equal numbers have the mean of their
         ranks.
 
-        A missing value in a pair makes its correlation missing, and otherwise a `NaN`
-        makes it `NaN`; `skip_missing=True` leaves out the rows where one of the two
-        columns has either. The correlation of fewer than two rows, or of a column whose
+        A missing value in a pair, a `NaN` included, makes its correlation missing;
+        `skip_missing=True` leaves out the rows where one of the two columns has one. The correlation of fewer than two rows, or of a column whose
         numbers are all equal, is missing. Where a column is sensitive, so are
         `correlation` and `n_used`.
 
