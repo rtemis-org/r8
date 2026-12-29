@@ -1338,4 +1338,42 @@ mod text_tests {
         let described: Vec<_> = r.lines.iter().map(|l| l.description.as_deref()).collect();
         assert_eq!(described, [None, Some("sbp exceeds dbp.")]);
     }
+
+    /// A rule of the row's number or rank is read in each row, though it reads no cell of
+    /// its own row by itself, and in no row of a table without rows.
+    #[test]
+    fn a_rule_of_the_row_s_number_or_rank_is_read_in_each_row() {
+        let full = json!({"$length": 5, "a": [1.0, 5.0, 3.0, 2.0, 4.0]});
+        let none = json!({"$length": 0, "a": []});
+        let number = json!({"<=": [{"row_number": []}, 3]});
+        let rank = json!({"<=": [{"rank": [{"val": ["a"]}]}, 3]});
+        let positive = json!({">": [{"val": ["a"]}, 3]});
+        let of = |table: &serde_json::Value, rule: serde_json::Value| {
+            let rule: RuleDef = serde_json::from_value(rule).unwrap();
+            let table = Json::new(table);
+            let (_, mut found) =
+                check_rules(table, Some(&[]), std::slice::from_ref(&rule), &NoLookup, 10).unwrap();
+            let line = found.remove(0);
+            let rows: Vec<_> = line.problems.iter().map(|p| p.row).collect();
+            (line.checked, line.failed, rows)
+        };
+        for (rule, failed) in [
+            (json!({"invariant": number}), [3, 4]),
+            (json!({"invariant": rank}), [1, 4]),
+            // The row's number in `when` alone, with a constant invariant.
+            (
+                json!({"invariant": {"<": [2, 1]}, "when": {">": [{"row_number": []}, 3]}}),
+                [3, 4],
+            ),
+        ] {
+            assert_eq!(of(&none, rule.clone()), (0, 0, vec![]), "{rule}");
+            assert_eq!(
+                of(&full, rule.clone()),
+                (5, 2, failed.map(Some).to_vec()),
+                "{rule}"
+            );
+        }
+        let both = json!({"invariant": positive, "when": {">": [{"row_number": []}, 3]}});
+        assert_eq!(of(&full, both), (5, 1, vec![Some(3)]));
+    }
 }
