@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "The standard deviation, the variance, the median, and the mean of numbers near the greatest and the least double.",
+  "description": "The standard deviation, the variance, the median, and the mean of numbers near the greatest and the least double, and of equal numbers.",
   "ir": {
     "$ir": 1,
     "namespace": "ns",
@@ -20,13 +20,13 @@
   "cases": [
     {
       "id": "by-group",
-      "description": "By group: a result that a double holds is right where the sum of the numbers or a square on the way to it is beyond the doubles, or so small that it loses digits; a result beyond the greatest double is `Inf`; equal numbers have the deviation 0; and a missing cell is left out by `skip_missing` alone.",
+      "description": "By group: a result that a double holds is right where the sum of the numbers or a square on the way to it is beyond the doubles, or so small that it loses digits; a result beyond the greatest double is `Inf`; equal numbers have the deviation 0, also where their mean is rounded to another number; and a missing cell is left out by `skip_missing` alone.",
       "op": "summarize",
       "type": "ns::Numbers",
       "input": {
-        "$length": 20,
-        "g": ["large", "large", "large", "equal", "equal", "opposite", "opposite", "tiny", "tiny", "tiny", "small", "small", "small", "usual", "usual", "usual", "missing", "missing", "missing", "missing"],
-        "x": [1e+300, -1e+300, 3.0, 1.7e+308, 1.7e+308, 1.7e+308, -1.7e+308, 1e-300, 2e-300, 4e-300, 1e-160, 2e-160, 4e-160, 1.0, 2.0, 4.0, 1e+300, null, -1e+300, 3.0]
+        "$length": 31,
+        "g": ["large", "large", "large", "equal", "equal", "opposite", "opposite", "tiny", "tiny", "tiny", "small", "small", "small", "usual", "usual", "usual", "missing", "missing", "missing", "missing", "tenths", "tenths", "tenths", "tenths and missing", "tenths and missing", "tenths and missing", "tenths and missing", "tenths and one more", "tenths and one more", "tenths and one more", "tenths and one more"],
+        "x": [1e+300, -1e+300, 3.0, 1.7e+308, 1.7e+308, 1.7e+308, -1.7e+308, 1e-300, 2e-300, 4e-300, 1e-160, 2e-160, 4e-160, 1.0, 2.0, 4.0, 1e+300, null, -1e+300, 3.0, 0.1, 0.1, 0.1, 0.1, null, 0.1, 0.1, 0.1, 0.1, 0.1, 0.2]
       },
       "options": {
         "by": ["g"],
@@ -42,7 +42,11 @@
         ]
       },
       "expect": {
-        "keys": {"g": {"cells": ["equal", "large", "missing", "opposite", "small", "tiny", "usual"]}},
+        "keys": {
+          "g": {
+            "cells": ["equal", "large", "missing", "opposite", "small", "tenths", "tenths and missing", "tenths and one more", "tiny", "usual"]
+          }
+        },
         "types": {
           "g": "character",
           "sd": "double or missing",
@@ -54,33 +58,36 @@
           "mean": "double or missing",
           "mean_present": "double or missing"
         },
-        "first": [3, 0, 16, 5, 10, 7, 13],
+        "first": [3, 0, 16, 5, 10, 20, 23, 27, 7, 13],
         "columns": {
           "sd": {
             "kind": "double",
-            "cells": [0.0, 1e+300, null, "Infinity", 1.5275252316519466e-160, 1.5275252316519467e-300, 1.5275252316519468]
+            "cells": [0.0, 1e+300, null, "Infinity", 1.5275252316519466e-160, 0.0, null, 0.05, 1.5275252316519467e-300, 1.5275252316519468]
           },
           "sd_present": {
             "kind": "double",
-            "cells": [0.0, 1e+300, 1e+300, "Infinity", 1.5275252316519466e-160, 1.5275252316519467e-300, 1.5275252316519468]
+            "cells": [0.0, 1e+300, 1e+300, "Infinity", 1.5275252316519466e-160, 0.0, 0.0, 0.05, 1.5275252316519467e-300, 1.5275252316519468]
           },
           "var": {
             "kind": "double",
-            "cells": [0.0, "Infinity", null, "Infinity", 2.3335e-320, 0.0, 2.3333333333333335]
+            "cells": [0.0, "Infinity", null, "Infinity", 2.3335e-320, 0.0, null, 0.0025, 0.0, 2.3333333333333335]
           },
           "var_present": {
             "kind": "double",
-            "cells": [0.0, "Infinity", "Infinity", "Infinity", 2.3335e-320, 0.0, 2.3333333333333335]
+            "cells": [0.0, "Infinity", "Infinity", "Infinity", 2.3335e-320, 0.0, 0.0, 0.0025, 0.0, 2.3333333333333335]
           },
-          "median": {"kind": "double", "cells": [1.7e+308, 3.0, null, 0.0, 2e-160, 2e-300, 2.0]},
-          "median_present": {"kind": "double", "cells": [1.7e+308, 3.0, 3.0, 0.0, 2e-160, 2e-300, 2.0]},
+          "median": {
+            "kind": "double",
+            "cells": [1.7e+308, 3.0, null, 0.0, 2e-160, 0.1, null, 0.1, 2e-300, 2.0]
+          },
+          "median_present": {"kind": "double", "cells": [1.7e+308, 3.0, 3.0, 0.0, 2e-160, 0.1, 0.1, 0.1, 2e-300, 2.0]},
           "mean": {
             "kind": "double",
-            "cells": [1.7e+308, 1.0, null, 0.0, 2.3333333333333335e-160, 2.3333333333333336e-300, 2.3333333333333335]
+            "cells": [1.7e+308, 1.0, null, 0.0, 2.3333333333333335e-160, 0.10000000000000002, null, 0.125, 2.3333333333333336e-300, 2.3333333333333335]
           },
           "mean_present": {
             "kind": "double",
-            "cells": [1.7e+308, 1.0, 1.0, 0.0, 2.3333333333333335e-160, 2.3333333333333336e-300, 2.3333333333333335]
+            "cells": [1.7e+308, 1.0, 1.0, 0.0, 2.3333333333333335e-160, 0.10000000000000002, 0.10000000000000002, 0.125, 2.3333333333333336e-300, 2.3333333333333335]
           }
         }
       }
@@ -198,6 +205,35 @@
           "var": {"kind": "double", "cells": [2.3335e-320]},
           "median": {"kind": "double", "cells": [2e-160]},
           "mean": {"kind": "double", "cells": [2.3333333333333335e-160]}
+        }
+      }
+    },
+    {
+      "id": "of-the-table-tenths",
+      "description": "Of a whole table, equal numbers whose mean is rounded to another number.",
+      "op": "summarize",
+      "type": "ns::Numbers",
+      "input": {"$length": 3, "g": ["a", "a", "a"], "x": [0.1, 0.1, 0.1]},
+      "options": {
+        "entries": [
+          {"name": "sd", "expr": {"sd": [{"val": ["x"]}]}},
+          {"name": "var", "expr": {"variance": [{"val": ["x"]}]}},
+          {"name": "median", "expr": {"median": [{"val": ["x"]}]}},
+          {"name": "mean", "expr": {"mean": [{"val": ["x"]}]}}
+        ]
+      },
+      "expect": {
+        "types": {
+          "sd": "double or missing",
+          "var": "double or missing",
+          "median": "double or missing",
+          "mean": "double or missing"
+        },
+        "columns": {
+          "sd": {"kind": "double", "cells": [0.0]},
+          "var": {"kind": "double", "cells": [0.0]},
+          "median": {"kind": "double", "cells": [0.1]},
+          "mean": {"kind": "double", "cells": [0.10000000000000002]}
         }
       }
     },
