@@ -999,3 +999,323 @@ fn the_form_of_a_text_file_stands_beside_its_table() {
     assert!(read(&host.open(&asked)).get("text_form").is_none());
     assert!(read(&host.slice(table, 0..1)).get("text_form").is_none());
 }
+
+/// What `recipe_calls()` states of the entry `op` of the text `r8`.
+fn entry_of(host: &Host, op: &str, r8: &str) -> Json {
+    let asked = json!([{"op": op, "r8": r8}]).to_string();
+    read(&host.recipe_calls(&asked))["entries"][0].clone()
+}
+
+/// The condition of each question of a filter panel has a text in r8, which is that of the same
+/// condition and has the form of the question.
+#[test]
+fn a_condition_of_a_panel_has_a_text_and_a_form() {
+    let host = Host::default();
+    let cell = || json!({"val": ["crp"]});
+    let int = |i: i32| json!({"$integer": i});
+    let missing = || json!({"is_na": [cell()]});
+    let listed = || json!({"in": [cell(), ["a", "b"]]});
+    let lower = || json!({"cat": [cell()]});
+    let range = |ends: Json| {
+        let mut of = json!({"kind": "range"});
+        for (name, end) in ends.as_object().expect("ends") {
+            of[name] = end.clone();
+        }
+        of
+    };
+    let of_list = |values: Json, is_negated: bool, or_missing: bool| json!({"kind": "in", "values": values, "is_negated": is_negated, "or_missing": or_missing});
+    let ab = || json!(["a", "b"]);
+    for (condition, text, form) in [
+        (
+            json!({">=": [cell(), int(40)]}),
+            "crp >= 40",
+            range(json!({"least": {"value": int(40)}})),
+        ),
+        (
+            json!({"<": [cell(), 2.5]}),
+            "crp < 2.5",
+            range(json!({"greatest": {"value": 2.5, "exclusive": true}})),
+        ),
+        (
+            json!({"and": [{">": [cell(), int(-5)]}, {"<=": [cell(), int(60)]}]}),
+            "crp > -5 && crp <= 60",
+            range(json!({
+                "least": {"value": int(-5), "exclusive": true},
+                "greatest": {"value": int(60)},
+            })),
+        ),
+        (
+            json!({"and": [{">=": [cell(), "2024-03-01"]}, {"<=": [cell(), "2024-03-31"]}]}),
+            "crp >= \"2024-03-01\" && crp <= \"2024-03-31\"",
+            range(json!({"least": {"value": "2024-03-01"}, "greatest": {"value": "2024-03-31"}})),
+        ),
+        (
+            json!({"===": [cell(), "a"]}),
+            "crp == \"a\"",
+            json!({"kind": "equals", "value": "a"}),
+        ),
+        (
+            listed(),
+            "crp in [\"a\", \"b\"]",
+            of_list(ab(), false, false),
+        ),
+        (
+            json!({"!": [listed()]}),
+            "!(crp in [\"a\", \"b\"])",
+            of_list(ab(), true, false),
+        ),
+        (
+            json!({"or": [missing(), listed()]}),
+            "is_missing(crp) || crp in [\"a\", \"b\"]",
+            of_list(ab(), false, true),
+        ),
+        (
+            json!({"or": [missing(), {"!": [listed()]}]}),
+            "is_missing(crp) || !(crp in [\"a\", \"b\"])",
+            of_list(ab(), true, true),
+        ),
+        (
+            json!({"or": [missing(), false]}),
+            "is_missing(crp) || false",
+            of_list(json!([]), false, true),
+        ),
+        (
+            json!({"!": [missing()]}),
+            "!is_missing(crp)",
+            json!({"kind": "present"}),
+        ),
+        (
+            json!({"contains": [cell(), "a.B"]}),
+            "contains(crp, \"a.B\")",
+            json!({"kind": "contains", "string": "a.B", "ignores_case": false}),
+        ),
+        (
+            json!({"contains": [{"to_lowercase": [cell()]}, "a.b"]}),
+            "contains(to_lowercase(crp), \"a.b\")",
+            json!({"kind": "contains", "string": "a.b", "ignores_case": true}),
+        ),
+        (
+            json!({"matches": [cell(), "(?i)a\\."]}),
+            "matches(crp, \"(?i)a\\\\.\")",
+            json!({"kind": "matches", "pattern": "(?i)a\\."}),
+        ),
+        (
+            json!({"matches": [lower(), "1"]}),
+            "matches(concat(crp), \"1\")",
+            json!({"kind": "matches", "pattern": "1", "text": lower()}),
+        ),
+    ] {
+        let given = read(&host.condition_text(&condition.to_string()));
+        assert_eq!(given["text"], text);
+        let entry = entry_of(&host, "filter", text);
+        let mut form = form;
+        form["column"] = json!("crp");
+        assert_eq!(entry["condition"], form, "{text}: {entry}");
+        assert_eq!(entry["reads"], json!(["crp"]));
+        // The text gives the condition again.
+        let again = host.session.recipe_arguments("filter", text, None);
+        let rtemis_r8_shell::RecipeArguments::Filter(again) = again.expect(text) else {
+            panic!("{text}")
+        };
+        assert_eq!(serde_json::to_value(&again).expect("json"), condition);
+    }
+    for text in [
+        "crp > 2.0 * age",
+        "crp > 1 && age < 2",
+        "crp > 1 && crp > 2",
+        "is_missing(crp) || age in [1, 2]",
+        "matches(concat(crp, age), \"1\")",
+        "crp != 3",
+        "!(crp > 3)",
+        "crp > mean(crp)",
+    ] {
+        let entry = entry_of(&host, "filter", text);
+        assert_eq!(entry["kind"], "recipe_call", "{text}: {entry}");
+        assert_eq!(entry["condition"], Json::Null, "{text}: {entry}");
+    }
+}
+
+/// The conditions that a filter panel writes have their forms, whose ends and values stay as
+/// they are written.
+#[test]
+fn a_panel_reads_each_condition_that_it_writes() {
+    let host = Host::default();
+    let int = |i: i32| json!({"$integer": i});
+    let of_list = |values: Json, is_negated: bool, or_missing: bool| json!({"column": "crp", "kind": "in", "values": values, "is_negated": is_negated, "or_missing": or_missing});
+    let months = |least: &str, greatest: &str| {
+        (
+            format!("seen >= \"{least}\" && seen < \"{greatest}\""),
+            json!({
+                "column": "seen",
+                "kind": "range",
+                "least": {"value": least},
+                "greatest": {"value": greatest, "exclusive": true},
+            }),
+        )
+    };
+    let at_least = |column: &str, value: Json| json!({"column": column, "kind": "range", "least": {"value": value}});
+    for (text, form) in [
+        ("crp >= -5".into(), at_least("crp", int(-5))),
+        ("crp >= -2.5".into(), at_least("crp", json!(-2.5))),
+        months("2024-01-01", "2024-02-01"),
+        months("2024-01-01T00:00:00Z", "2024-02-01T00:00:00Z"),
+        months("2024-01-01 00:00:00", "2024-02-01 00:00:00"),
+        ("crp in []".into(), of_list(json!([]), false, false)),
+        (
+            "is_missing(crp) || crp in []".into(),
+            of_list(json!([]), false, true),
+        ),
+        ("crp in [true]".into(), of_list(json!([true]), false, false)),
+        (
+            "crp in [1, -1]".into(),
+            of_list(json!([int(1), int(-1)]), false, false),
+        ),
+        (
+            "crp in [1.0, -1.5]".into(),
+            of_list(json!([1, -1.5]), false, false),
+        ),
+        (
+            "!(crp in [\"a\"]) || is_missing(crp)".into(),
+            of_list(json!(["a"]), true, true),
+        ),
+        (
+            "is_missing(crp) || !(crp in [\"a\"])".into(),
+            of_list(json!(["a"]), true, true),
+        ),
+        ("`body mass` >= 40".into(), at_least("body mass", int(40))),
+    ] {
+        let entry = entry_of(&host, "filter", &text);
+        assert_eq!(entry["condition"], form, "{text}: {entry}");
+    }
+}
+
+/// Each entry states the columns that it names, and an entry that stores no call is refused,
+/// beside the others.
+#[test]
+fn a_recipe_states_what_each_entry_reads() {
+    let mut host = Host::default();
+    run(&mut host, "cutoff = 10");
+    for (op, r8, reads, by_type) in [
+        ("filter", "crp > 2.0 * age", json!(["crp", "age"]), false),
+        ("filter", "crp > max(doses)", json!(["crp", "doses"]), false),
+        (
+            "sort",
+            "[arm, crp], descending = crp",
+            json!(["arm", "crp"]),
+            false,
+        ),
+        (
+            "select",
+            "[id, \"mean crp\"]",
+            json!(["id", "mean crp"]),
+            false,
+        ),
+        (
+            "select",
+            "[id, each(base_type = \"double\")]",
+            json!(["id"]),
+            true,
+        ),
+        ("select", "each(base_type = \"double\")", json!([]), true),
+    ] {
+        let entry = entry_of(&host, op, r8);
+        assert_eq!(
+            (&entry["reads"], &entry["reads_by_type"]),
+            (&reads, &json!(by_type)),
+            "{r8}: {entry}"
+        );
+    }
+    for (op, r8, said) in [
+        ("filter", "crp > @cutoff", "write `crp > 10`"),
+        (
+            "filter",
+            "crp > @limit",
+            "write a number or a string in place of `@limit`",
+        ),
+        ("filter", "crp >", ""),
+        (
+            "filter",
+            "crp > 1) |> set({a: 1}",
+            "must hold that one call",
+        ),
+        (
+            "filter",
+            "crp > 1, verbosity = 0",
+            "`verbosity` must be left out",
+        ),
+        ("sort", "crp, descending = true", "`descending = crp`"),
+        ("group", "crp", "not `group`"),
+    ] {
+        let entry = entry_of(&host, op, r8);
+        assert_eq!(entry["severity"], "error", "{entry}");
+        assert!(text(&entry).contains(said), "{}", text(&entry));
+    }
+}
+
+/// A recipe gives the rows and the columns of its calls one after another, its refusal states
+/// the entry, and a rename keeps what it gives.
+#[test]
+fn a_recipe_makes_the_table_of_its_entries() {
+    let (_labs, mut host, table) = opened("recipe", 100);
+    let recipe = json!([
+        {"op": "filter", "r8": "crp >= 10  # high"},
+        {"op": "sort", "r8": "crp, descending = crp"},
+        {"op": "filter", "r8": "crp == max(crp)"},
+        {"op": "select", "r8": "[each(base_type = \"double\"), id]"},
+    ]);
+    let made = read(&host.apply_recipe(&recipe.to_string(), table));
+    assert_eq!(
+        (&made["n_rows"], &made["n_columns"]),
+        (&json!(2), &json!(2))
+    );
+    let said = made["messages"].to_string();
+    assert!(said.contains("is missing"), "{said}");
+    let made = number(&made);
+    let names = json!({"recipe": recipe, "from": ["crp", "id"], "to": ["id", "CRP mg"]});
+    let renamed = read(&host.rename_recipe(&names.to_string()));
+    let texts = renamed["recipe"].as_array().expect("entries").iter();
+    let texts: Vec<_> = texts.map(|e| e["r8"].as_str().expect("a text")).collect();
+    assert_eq!(
+        texts,
+        [
+            "id >= 10  # high",
+            "id, descending = id",
+            "id == max(id)",
+            "[each(base_type = \"double\"), `CRP mg`]"
+        ]
+    );
+    let other = number(&read(&host.rename(&names.to_string(), table)));
+    let again = number(&read(
+        &host.apply_recipe(&renamed["recipe"].to_string(), other),
+    ));
+    let back = json!({"from": ["id", "CRP mg"], "to": ["crp", "id"]});
+    let again = number(&read(&host.rename(&back.to_string(), again)));
+    assert_eq!(host.hash(again, true), host.hash(made, true));
+
+    let whole = number(&read(&host.apply_recipe("[]", table)));
+    assert_eq!(host.hash(whole, true), host.hash(table, true));
+    for (entry, code) in [
+        (json!({"op": "filter", "r8": "crpp > 1"}), "crpp"),
+        (json!({"op": "select", "r8": "[crpp]"}), "crpp"),
+        (json!({"op": "filter", "r8": "crp >"}), ""),
+        (json!({"op": "group", "r8": "crp"}), "group"),
+        (json!({"op": "sort", "r8": "id"}), "id"),
+    ] {
+        let recipe = json!([{"op": "select", "r8": "crp"}, entry]);
+        let refused = read(&host.apply_recipe(&recipe.to_string(), table));
+        assert_eq!(
+            (&refused["severity"], &refused["entry"]),
+            (&json!("error"), &json!(1)),
+            "{refused}"
+        );
+        assert!(text(&refused).contains(code), "{}", text(&refused));
+    }
+    assert_eq!(
+        refusal(&host.apply_recipe("[]", 999)),
+        crate::typed::RELEASED
+    );
+    let refused = read(&host.rename_recipe(
+        &json!({"recipe": [{"op": "sort", "r8": "crp)"}], "from": [], "to": []}).to_string(),
+    ));
+    assert_eq!(refused["entry"], 0);
+}

@@ -1,5 +1,6 @@
 /** The functions of the module, whose names there begin with `r8_`. */
 export type FunctionName =
+  | "apply_recipe"
   | "arrays"
   | "banner"
   | "bind"
@@ -7,6 +8,7 @@ export type FunctionName =
   | "call_help"
   | "columns"
   | "complete"
+  | "condition_text"
   | "deduplicate"
   | "describe"
   | "distributions"
@@ -21,10 +23,12 @@ export type FunctionName =
   | "page"
   | "pairwise_cor"
   | "read"
+  | "recipe_calls"
   | "release"
   | "relevel"
   | "remove"
   | "rename"
+  | "rename_recipe"
   | "restarted"
   | "role_styles"
   | "rows_at_extremes"

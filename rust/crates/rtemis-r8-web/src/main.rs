@@ -351,6 +351,54 @@ mod exports {
         with(|h, send| send(h.sort(&asked, table)));
     }
 
+    /// Sends what each entry of the recipe of a view reads.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_recipe_calls(asked: *const u8, length: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.recipe_calls(&asked)));
+    }
+
+    /// Sends a recipe with new names of columns.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_rename_recipe(asked: *const u8, length: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.rename_recipe(&asked)));
+    }
+
+    /// Keeps the table `table` after the entries of a recipe, and sends its number.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_apply_recipe(asked: *const u8, length: usize, table: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.apply_recipe(&asked, table)));
+    }
+
+    /// Sends the text of a condition in r8.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_condition_text(asked: *const u8, length: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.condition_text(&asked)));
+    }
+
     /// Keeps the table `table` with columns computed from expressions, or of the arrays that
     /// the page gives, and sends its number.
     ///

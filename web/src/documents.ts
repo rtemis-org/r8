@@ -3,7 +3,7 @@
  * name ends in `_index` or `_offset` counts from 0, and one that ends in `_number` from 1.
  */
 
-import type { ArrayPlace } from "./table.ts";
+import type { ArrayPlace, Expression } from "./table.ts";
 
 /** A part of a line, and its role in it, such as `column_name`. */
 export type Span = [text: string, role: string];
@@ -95,6 +95,8 @@ export type TextDocument = {
    * has none, such as "a text that is not a number", its number, from 1, and their count.
    */
   rows_without_value?: { reason: string; first_row_number: number; n_rows: number };
+  /** The entry of a recipe that r8 refuses, by its position from 0. */
+  entry?: number;
   /** The session started over, by `:reset`: `reads` counts the statements after it from 0. */
   is_reset?: true;
 };
@@ -244,6 +246,54 @@ export type UnreadColumnsDocument = {
   columns: { name: string; reason: string }[];
 };
 
+/**
+ * An entry of the recipe of a view: an operation, and the text of its arguments in r8 without
+ * the table, `{ op: "sort", r8: "crp, descending = crp" }`.
+ */
+export type RecipeEntry = { op: "filter" | "sort" | "select"; r8: string };
+
+export type RecipeDocument = { kind: "recipe"; recipe: RecipeEntry[] };
+
+/** An end of a range, which `exclusive` leaves out of it, as in `age > 40`. */
+export type RangeEnd = { value: Expression; exclusive?: true };
+
+/**
+ * The form of a condition on one column, as a filter panel sets it. An integer among its values
+ * is `{ $integer: 40 }`.
+ */
+export type ConditionForm = { column: string } & (
+  /** At least one of the two ends. */
+  | { kind: "range"; least?: RangeEnd; greatest?: RangeEnd }
+  | { kind: "equals"; value: Expression }
+  /** `is_missing(site)` lists no value. */
+  | { kind: "in"; values: Expression[]; is_negated: boolean; or_missing: boolean }
+  | { kind: "present" }
+  /** The characters of `string` as they are written, in lowercase where `ignores_case` holds. */
+  | { kind: "contains"; string: string; ignores_case: boolean }
+  /** `text` is what the pattern searches where it is computed from the cell. */
+  | { kind: "matches"; pattern: string; text?: Expression }
+);
+
+/** What an entry of a recipe reads. */
+export type RecipeCall = {
+  kind: "recipe_call";
+  /** The columns that it names. */
+  reads: string[];
+  /** Whether `each()` reads others, which the table decides. */
+  reads_by_type: boolean;
+  /** The form of the condition of a filter, and `null` for one that has none. */
+  condition: ConditionForm | null;
+};
+
+/** What each entry of a recipe reads, or its refusal, of the kind `error`. */
+export type RecipeCallsDocument = {
+  kind: "recipe_calls";
+  entries: (RecipeCall | (Omit<TextDocument, "kind"> & { kind: "error" }))[];
+};
+
+/** The text of a condition in r8. */
+export type ConditionTextDocument = { kind: "condition_text"; text: string };
+
 /** The hash of the content of a table, `sha256:` and 64 digits. */
 export type HashDocument = { kind: "hash"; hash: string };
 
@@ -290,6 +340,9 @@ export type OutputDocument =
   | WrittenDocument
   | HashDocument
   | UnreadColumnsDocument
+  | RecipeDocument
+  | RecipeCallsDocument
+  | ConditionTextDocument
   | DistributionsDocument
   | RoleStylesDocument
   | LogDocument;
