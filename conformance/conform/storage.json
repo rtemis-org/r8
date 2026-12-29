@@ -253,7 +253,7 @@
     },
     {
       "id": "a-nan-for-an-integer-is-stored-as-missing",
-      "description": "One NaN given for an integer that can be missing is stored as missing.",
+      "description": "One NaN given for an integer that can be missing is stored as missing, the value that the field has without one.",
       "op": "conform",
       "type": "conform_storage::Visit",
       "requires": [
@@ -262,6 +262,11 @@
       "input": {
         "n": {
           "$double": "NaN"
+        },
+        "ages": {
+          "$integer": [
+            40
+          ]
         }
       },
       "expect": {
@@ -273,7 +278,9 @@
           }
         ],
         "value": {
-          "n": null
+          "ages": [
+            40
+          ]
         }
       }
     },

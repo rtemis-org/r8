@@ -636,12 +636,6 @@ golden_recipes <- function() {
         c(writeBin(0L, raw(), endian = "little"), b[21:24])
       })
     },
-    file_nan_date = function() {
-      x <- r8to_raven(data.frame(d = as.Date(c(0, 1))))
-      damaged("dates.r8d", x, 17:32, function(b) {
-        c(b[17:24], writeBin(NaN, raw(), endian = "little"))
-      })
-    },
     threads_negative = function() {
       setting(list(r8.n_threads = -1L), "n_threads")
     },

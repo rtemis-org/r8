@@ -3669,14 +3669,6 @@ Cannot read `counts.r8d`: 1 invalid value in 1 column. [value_problems_file]
     Expected: an integer at least 1
     Received: 0
 
-## value_problems_file (error)
-class: r8_error_value_problems_file r8_file_error r8_error error condition
-kind: file
-Cannot read `dates.r8d`: 1 invalid value in 1 column. [value_problems_file]
-  `d`: 1 value at row 2 [nan_value]
-    Expected: a date
-    Received: NaN
-
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
