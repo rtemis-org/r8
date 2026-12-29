@@ -3,7 +3,7 @@
 use super::MOST_COLUMNS;
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
 use crate::message::group_digits;
-use crate::metadata::ColumnKind;
+use crate::metadata::{ColumnKind, factor_words};
 use crate::problem::Syntax;
 
 /// The refusal of the columns that a call names, each with the column or the argument
@@ -68,16 +68,22 @@ impl Refusal for ColumnsRefusal {
         format!("{name} must name {}, not {given}.", self.expected(s))
     }
 
-    fn expected(&self, _: &dyn Syntax) -> String {
+    fn expected(&self, s: &dyn Syntax) -> String {
         match self {
             ColumnsRefusal::NotNumbers { .. } => "columns of numbers".to_string(),
             ColumnsRefusal::Few { .. } => "at least two columns".to_string(),
             ColumnsRefusal::NoneCompared { .. } => "at least one column".to_string(),
             ColumnsRefusal::NoOrder { .. } => {
-                "a column of numbers, dates, or date-times, or an ordered factor".to_string()
+                format!(
+                    "a column of numbers, dates, or date-times, or {}",
+                    factor_words(true, true, s)
+                )
             }
             ColumnsRefusal::NoExtreme { .. } => {
-                "columns of numbers, dates, or date-times, or ordered factors".to_string()
+                format!(
+                    "columns of numbers, dates, or date-times, or {}",
+                    factor_words(true, false, s)
+                )
             }
             ColumnsRefusal::Count { .. } => {
                 format!("at most {} columns", group_digits(MOST_COLUMNS as u64))
@@ -97,7 +103,7 @@ impl Refusal for ColumnsRefusal {
             ColumnsRefusal::NotNumbers { column, held }
             | ColumnsRefusal::NoOrder { column, held }
             | ColumnsRefusal::NoExtreme { column, held } => {
-                format!("{}, {} column", s.name(column), held.noun())
+                format!("{}, {} column", s.name(column), held.noun_in(s))
             }
             ColumnsRefusal::Count { columns } => format!(
                 "{}, which make {} pairs",
@@ -120,7 +126,10 @@ impl Refusal for ColumnsRefusal {
             | ColumnsRefusal::NoExtreme {
                 held: ColumnKind::Factor { .. },
                 ..
-            } => "declare the factor as ordered, if its levels have an order".to_string(),
+            } => match s.has_type_text() {
+                true => "declare the column as ordinal, if its levels have an order".to_string(),
+                false => "declare the factor as ordered, if its levels have an order".to_string(),
+            },
             ColumnsRefusal::NotNumbers { column, .. }
             | ColumnsRefusal::NoExtreme { column, .. } => {
                 format!("leave {} out of `columns`", s.name(column))
@@ -128,7 +137,7 @@ impl Refusal for ColumnsRefusal {
             ColumnsRefusal::NoOrder { held, .. } => {
                 format!(
                     "name another column, since {} column has no ranks",
-                    held.noun()
+                    held.noun_in(s)
                 )
             }
             ColumnsRefusal::Few {

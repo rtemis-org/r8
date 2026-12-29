@@ -24,9 +24,10 @@ use rtemis_r8::name::{
 use rtemis_r8::name_index::Found;
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::calc::NotComputed;
+use rtemis_r8::rules::each::repeated_entry;
 use rtemis_r8::rules::{
-    ExprPlace, NoColumnRead, ParseFault, TypeLookup, call_with_function, conditional_rule,
-    from_parsed,
+    ExprPlace, NoColumnRead, ParseFault, RuleError, TypeLookup, call_with_function,
+    conditional_rule, from_parsed,
 };
 use rtemis_r8::table::argument_missing;
 use rtemis_r8::table::join::How;
@@ -205,13 +206,17 @@ pub(crate) const MAP: &str = "map";
 /// The name of the function that keeps a condition for later.
 pub(crate) const RULE: &str = "rule";
 
+/// The name of the function that keeps named calculations for later.
+pub(crate) const CALCS: &str = "calcs";
+
 /// The name of the function that counts the cells of columns.
 pub(crate) const DISTRIBUTION: &str = "distribution";
 
 /// r8's functions that the shell has, in code-point order.
-pub(crate) const FUNCTIONS: [&str; 34] = [
+pub(crate) const FUNCTIONS: [&str; 35] = [
     DIRECTORY,
     FILE,
+    CALCS,
     "deduplicate",
     DISTRIBUTION,
     ChartKind::Bars.function(),
@@ -327,6 +332,12 @@ static OF_RULE: LazyLock<[ParamDef; 4]> = LazyLock::new(|| {
         ParamDef::Full(string("description", "What the rule means, for a reader.")),
         ParamDef::Full(string("id", "The name of the rule in a report.")),
     ]
+});
+
+/// The parameter of `calcs()`: names and calculations, as `summarize()` takes them.
+static OF_CALCS: LazyLock<[ParamDef; 1]> = LazyLock::new(|| {
+    let of = parameter("calculations", "Names and calculations in braces.");
+    [ParamDef::Full(of)]
 });
 
 /// The parameters of `map()`: a table or an array, the function of each column or item, and
@@ -519,7 +530,7 @@ impl Takes {
             (None, "names") => Takes::Value,
             (None, "rule" | "filter" | "condition" | "when") => Takes::Condition,
             (None, "f") => Takes::Function,
-            (None, "values" | "aggregates") => Takes::Entries,
+            (None, "values" | "aggregates" | "calculations") => Takes::Entries,
             (None, "descriptor" | "xlim" | "ylim" | "value_limits" | "landmarks") => {
                 Takes::Constant
             }
@@ -577,6 +588,7 @@ impl Takes {
                 "labs |> select([age, crp]) |> map(mean)",
             ),
             (Takes::Entries, "values") => (calculations, "set({log_crp: log(crp)})"),
+            (Takes::Entries, "calculations") => (calculations, "calcs({mean_crp: mean(crp)})"),
             (Takes::Entries, _) => (calculations, "summarize({mean_crp: mean(crp)})"),
             (Takes::Texts, _) => (
                 "names of columns, each with a string or a list of strings, in braces",
@@ -706,6 +718,7 @@ impl Session {
             ("R8", MAP) => return Some((&OF_MAP[..], Some(2), None)),
             ("R8", FORMAT_SHELL) => return Some((&*OF_FORMAT_SHELL, None, None)),
             ("R8", REMOVE) => return Some((&*OF_REMOVE, Some(1), None)),
+            ("R8", CALCS) => return Some((&*OF_CALCS, Some(1), None)),
             ("R8", RULE) => return Some((&*OF_RULE, Some(1), None)),
             ("R8", f) if makes_file(f) => return Some((file_values::parameters(f), None, None)),
             ("R8", "read") => return Some((&OF_FILE[0], Some(1), None)),
@@ -741,6 +754,10 @@ impl Session {
             arguments.map_err(|refused| if by_guess { Refusal::NotKnown } else { refused })?;
         if c.name().name() == RULE {
             return Ok((rule(&arguments)?, Vec::new()));
+        }
+        if c.name().name() == CALCS {
+            let kept = arguments.entries("calculations");
+            return Ok((Value::Calculations(kept.into()), Vec::new()));
         }
         let mut given = arguments.given.iter();
         let is_unknown = given.any(|(_, g, _)| matches!(g, Given::Value(Value::Unknown)));
@@ -844,7 +861,9 @@ impl Session {
             if let Refusal::Record { error, at } = &mut refused {
                 let named = error.argument.as_deref().and_then(|p| arguments.place(p));
                 let of = match arguments.get("x") {
-                    Some(Given::Value(Value::Table(x))) => faulty(c, x, &arguments, &why, error),
+                    Some(Given::Value(Value::Table(x))) => {
+                        faulty(c, x, &arguments, &why, error, self)
+                    }
                     _ => None,
                 };
                 let rule = || arguments.place("rule");
@@ -878,11 +897,17 @@ impl Session {
             }
             if let (Refusal::Record { error, at }, TableError::NotComputed { why, .. }) =
                 (&mut refused, why.why())
-                && let NotComputed::Entry { errors, .. } = &**why
+                && let NotComputed::Entry { errors, at: entry } = &**why
                 && errors.iter().any(|e| e.code.starts_with("calc_name"))
+                // The suggestion for an entry that has a name is the core's.
+                && (arguments.entries("values").iter())
+                    .chain(arguments.entries("aggregates"))
+                    .nth(*entry)
+                    .is_none_or(|(name, _)| name.is_none())
                 && let Some(Given::Value(Value::Table(x))) = arguments.get("x")
             {
-                let named = self.named_entry(x, &arguments, *at, run.text);
+                let named = (self.unmarked(*at, run.text))
+                    .or_else(|| self.named_entry(x, &arguments, *at, run.text));
                 error.suggestions = named.into_iter().map(Suggestion::words).collect();
             }
             if let Refusal::Record { error, .. } = &mut refused
@@ -1681,6 +1706,22 @@ impl Session {
         Ok(names.ok_or_else(|| Some(Value::Constant(held).text())))
     }
 
+    /// The calculations that `name` holds, which `v` reads, `@name`; `None` where it holds
+    /// another value.
+    fn kept(&self, name: &str, v: &Written) -> Result<Option<&Entries>, Refusal> {
+        match self.get(name) {
+            Some(Value::Calculations(kept)) => Ok(Some(kept)),
+            Some(Value::Unknown) => Err(Refusal::NotKnown),
+            Some(_) => Ok(None),
+            None => Err(refuse::unknown_value(
+                &format!("@{name}"),
+                v.span(),
+                true,
+                self,
+            )),
+        }
+    }
+
     /// The argument `source` at `at` as the parameter `p` takes it; `before`
     /// holds the arguments of the parameters before it.
     fn argument(
@@ -1795,11 +1836,36 @@ impl Session {
                 return Ok(Given::Condition(summarized(read, v.span())?, None));
             }
             (Takes::Entries, Source::Written(v)) => {
+                let v = entries_of_calcs(v).unwrap_or(v);
                 let ValueKind::Record(items) = v.kind() else {
-                    return Err(form());
+                    // `summarize(labs, @summaries)`.
+                    let Some(name) = marked_name(v) else {
+                        // `summarize(labs, summaries)`, without the mark `@`.
+                        let name = name_alone(v);
+                        let is_kept =
+                            |n: &String| matches!(self.get(n), Some(Value::Calculations(_)));
+                        return Err(match name.filter(is_kept) {
+                            Some(name) => refuse::hinted(form(), refuse::with_mark(&name)),
+                            None => form(),
+                        });
+                    };
+                    return Ok(Given::Entries(
+                        self.kept(name, v)?.ok_or_else(form)?.to_vec(),
+                    ));
                 };
+                if items.is_empty() && function == CALCS {
+                    return Err(form());
+                }
                 let mut read = Vec::with_capacity(items.len());
+                let mut places = Vec::with_capacity(items.len());
                 for e in items {
+                    if let Some(name) = marked_name(e.value()).filter(|_| e.name().is_none())
+                        && let Some(kept) = self.kept(name, e.value())?
+                    {
+                        read.extend_from_slice(kept);
+                        places.resize(read.len(), e.value().span());
+                        continue;
+                    }
                     if let Some(refused) = over(e.value()) {
                         return Err(refused);
                     }
@@ -1817,6 +1883,14 @@ impl Session {
                         refuse::argument(name, e.value().span(), "a calculation", "{n: n()}")
                     })??;
                     read.push((written.map(Into::into), of));
+                    places.push(e.value().span());
+                }
+                // A call with a table refuses a name of two calculations with the columns.
+                if function == CALCS
+                    && let Some((i, RuleError { code, fault, .. })) = repeated_entry(&read)
+                {
+                    let at = places[i];
+                    return Err(Refusal::Fault(Box::new(ParseFault { code, at, fault })));
                 }
                 return Ok(Given::Entries(read));
             }
@@ -2017,6 +2091,14 @@ impl Session {
         let (before, after) = (part(at.start, v.span().start), part(v.span().end, at.end));
         let (expected, _) = Takes::Facts.form(name).expect("a form");
         refuse::bare_text(name, at, expected, &format!("{before}{value}{after}"))
+    }
+
+    /// The suggestion to write the mark `@` before the name at `at`, an entry of a call, where
+    /// the name holds calculations.
+    fn unmarked(&self, at: SourceSpan, text: &str) -> Option<String> {
+        let name = &text[at.start as usize..at.end as usize];
+        let is_kept = matches!(self.get(name), Some(Value::Calculations(_)));
+        is_kept.then(|| refuse::with_mark(name).text(SYNTAX))
     }
 
     /// The suggestion to name the calculation at `at`, an entry of the call of
@@ -2284,6 +2366,38 @@ pub(crate) fn condition_of_rule(v: &Written) -> Option<&Written> {
     }
 }
 
+/// `value -> braces`: those of `calcs({...})`, which stand in a call as the braces alone do.
+pub(crate) fn entries_of_calcs(v: &Written) -> Option<&Written> {
+    let ValueKind::Call(c) = v.kind() else {
+        return None;
+    };
+    let is_calcs = c.namespace().is_none() && c.name().name() == CALCS;
+    match c.arguments() {
+        [a] if is_calcs && a.name().is_none_or(|n| n.name() == "calculations") => Some(a.value()),
+        _ => None,
+    }
+}
+
+/// `value -> name`: the name that `v` alone is, `summaries`.
+fn name_alone(v: &Written) -> Option<String> {
+    let mut names = Vec::new();
+    names_of_value(v, &mut names);
+    let (name, at) = names.pop()?;
+    (at == v.span()).then_some(name)
+}
+
+/// `value -> name`: the name of the session that `v` alone reads, `summaries` of
+/// `@summaries`.
+fn marked_name(v: &Written) -> Option<&str> {
+    let ValueKind::Expression(e) = v.kind() else {
+        return None;
+    };
+    match e.kind() {
+        ParsedExprKind::SessionValue(names) if names.len() == 1 => Some(&names[0].0),
+        _ => None,
+    }
+}
+
 /// The place of the first `count()` of `c` without an argument, for which `n()` stands.
 fn count_of_rows(c: &Call) -> Option<SourceSpan> {
     fn of(e: &ParsedExpr) -> Option<SourceSpan> {
@@ -2311,6 +2425,7 @@ fn faulty(
     a: &Arguments,
     error: &Error,
     record: &Diagnostic,
+    session: &Session,
 ) -> Option<SourceSpan> {
     let is_computed = matches!(
         error.why(),
@@ -2338,15 +2453,29 @@ fn faulty(
     let TableError::NotComputed { columns, why, .. } = error.why() else {
         return None;
     };
-    let mut entries = c.arguments().iter().flat_map(|a| match a.value().kind() {
-        ValueKind::Record(entries) => &entries[..],
-        _ => &[],
+    // The calculations of `@summaries` stand at the place of its name.
+    let times = |v: &Written| {
+        let kept = marked_name(v).and_then(|n| session.get(n));
+        let count = match kept {
+            Some(Value::Calculations(kept)) => kept.len(),
+            _ => 1,
+        };
+        std::iter::repeat_n(v.span(), count)
+    };
+    let mut entries = c.arguments().iter().flat_map(|a| {
+        let v = entries_of_calcs(a.value()).unwrap_or(a.value());
+        let items: Vec<_> = match v.kind() {
+            ValueKind::Record(entries) => entries.iter().flat_map(|e| times(e.value())).collect(),
+            _ if marked_name(v).is_some() => times(v).collect(),
+            _ => Vec::new(),
+        };
+        items
     });
     let column = match &**why {
         NotComputed::Rule { at, .. } | NotComputed::Row { at, .. } => Some(columns.get(*at)?),
         // An entry without a name, which the core cannot name.
         NotComputed::Entry { .. } if columns.is_empty() => None,
-        NotComputed::Entry { at, .. } => return Some(entries.nth(*at)?.value().span()),
+        NotComputed::Entry { at, .. } => return entries.nth(*at),
         _ => return None,
     };
     let given = a.entries("values").iter().chain(a.entries("aggregates"));
@@ -2356,7 +2485,7 @@ fn faulty(
         let name = name.as_ref().map(ToString::to_string).or_else(own);
         name.as_ref() == column
     });
-    of.next().map(|(e, _)| e.value().span())
+    of.next().map(|(at, _)| at)
 }
 
 /// The place in `c` of the key of its argument `by` that `record` received, and otherwise

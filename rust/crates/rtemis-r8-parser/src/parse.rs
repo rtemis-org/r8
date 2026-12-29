@@ -1400,7 +1400,7 @@ mod tests {
         assert_eq!(found("a &&"), (TokenFound::EndOfText, 4));
         assert_eq!(found("a &&\n"), (TokenFound::EndOfText, 5));
         assert_eq!(found("a\n&& b"), (TokenFound::Punctuation("&&"), 2));
-        assert_eq!(found("a +\n/// b"), (TokenFound::Description, 4));
+        assert_eq!(found("a +\n/// b"), (TokenFound::Rationale, 4));
     }
 
     /// Each expression counts its own depth, so a long text of shallow ones

@@ -1658,6 +1658,32 @@ pub fn call(op: super::Operator, mut args: Vec<Logic>) -> Logic {
     }
 }
 
+/// `(aggregate, operands, skip_missing) -> call`: the call without the missing values where
+/// `flag` is `true`, and with them where it is `false`. Any other `flag`, such as a value that
+/// a workflow gives at the run, is the first operand of a `na_rm_if`.
+pub(crate) fn call_skipping(op: super::Operator, mut operands: Vec<Logic>, flag: Logic) -> Logic {
+    use super::Operator::{NaRm, NaRmIf};
+    let within = match flag {
+        Logic::Bool(false) => return call(op, operands),
+        Logic::Bool(true) => NaRm,
+        flag => {
+            operands.insert(0, flag);
+            NaRmIf
+        }
+    };
+    call(op, vec![call(within, operands)])
+}
+
+/// `(operands of an aggregate) -> (skip_missing, its operands)`: the parts of a call whose
+/// `skip_missing` is neither `true` nor `false` ([`call_skipping()`]); `None` for another call.
+pub(crate) fn skip_missing_of(args: &[Logic]) -> Option<(&Logic, &[Logic])> {
+    use super::Operator::NaRmIf;
+    match args {
+        [Logic::Call { op: NaRmIf, args }] => args.split_first(),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

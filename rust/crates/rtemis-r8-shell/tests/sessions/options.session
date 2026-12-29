@@ -218,13 +218,13 @@ r8> labs |> set({share: crp / sum(crp, skip_missing = true)}) |> select([id, sha
   Suggestion: keep it with the condition `share > 0.2 || is_missing(share)`;
               leave it out without this message with the condition `share > 0.2 && !is_missing(share)`
 <raven table> 2 rows × 2 columns
-┌───┬────────┬────────┐
-│   │ id     │  share │
-│   │ string │ double │
-├───┼────────┼────────┤
-│ 1 │ p04    │ 0.2426 │
-│ 2 │ p06    │ 0.2990 │
-└───┴────────┴────────┘
+┌───┬────────┬─────────┐
+│   │ id     │   share │
+│   │ string │  double │
+├───┼────────┼─────────┤
+│ 1 │ p04    │ 0.24261 │
+│ 2 │ p06    │ 0.29902 │
+└───┴────────┴─────────┘
 r8> # A column keeps its type, and stores a number of the other kind that loses nothing.
 r8> labs |> set({age: 1.0}) |> select([id, age]) |> filter(id == "p01")
 Converted 1 column of the table.

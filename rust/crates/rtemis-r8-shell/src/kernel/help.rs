@@ -120,7 +120,7 @@ fn part_in_html(part: HelpPart, text: &str) -> String {
         HelpPart::Strong => (Highlight::Plain, "font-weight:bold"),
         HelpPart::Muted => (Highlight::Plain, "opacity:0.7"),
         HelpPart::Function => (Highlight::Function, ""),
-        HelpPart::Argument => (Highlight::Parameter, "font-weight:bold"),
+        HelpPart::Argument => (Highlight::Argument, "font-weight:bold"),
         HelpPart::Code(Highlight::Word) => (Highlight::Word, "font-weight:bold"),
         HelpPart::Code(of) => (of, ""),
         _ => return html,

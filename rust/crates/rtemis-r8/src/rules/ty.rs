@@ -568,7 +568,7 @@ impl Ty {
             Ty::Date => "a date".into(),
             Ty::Posixct => "a date-time".into(),
             Ty::Civil => "a civil date-time".into(),
-            Ty::Factor { .. } => "a factor".into(),
+            Ty::Factor { .. } => crate::metadata::factor_words(false, true, s).into(),
             Ty::Array(e) => {
                 let items = match &**e {
                     Ty::Bool => "logicals",

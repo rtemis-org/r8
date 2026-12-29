@@ -218,7 +218,9 @@ fn value_of(value: RunValue) -> Value {
 mod tests {
     use std::fs;
 
-    use rtemis_r8::ir::{Action, Argument, Constant, Literal, StepValue, WorkflowDef};
+    use rtemis_r8::ir::{
+        Action, Argument, Constant, FieldPath, Literal, ParamDef, StepValue, WorkflowDef,
+    };
     use rtemis_r8::registry::Registry;
     use rtemis_r8::value::OwnedList;
     use rtemis_r8::value::workflow_run::{
@@ -533,6 +535,18 @@ mod tests {
         arguments: Vec<Cell>,
         build: Option<&str>,
     ) -> Result<rtemis_r8_run::RunEnd, PrepareError> {
+        ran_by(session, place, def, arguments, build, (false, true))
+    }
+
+    /// The same, where `rerun_all` and `hash_tables` are the pair `asks`.
+    fn ran_by(
+        session: &Session,
+        place: &Folder,
+        def: &WorkflowDef,
+        arguments: Vec<Cell>,
+        build: Option<&str>,
+        asks: (bool, bool),
+    ) -> Result<rtemis_r8_run::RunEnd, PrepareError> {
         let runs = PathBuf::from(place.file("own"));
         let name = format!("global::{}", def.name);
         let call = WorkflowCall {
@@ -545,9 +559,9 @@ mod tests {
             environment: Vec::new(),
             docs: Arc::clone(&session.declarations),
             zone: None,
-            rerun_all: false,
+            rerun_all: asks.0,
             build,
-            hash_tables: true,
+            hash_tables: asks.1,
         };
         let mut hashes = SessionHashes::default();
         let prepared = prepare(call, &mut hashes, &mut |_| {})?;
@@ -805,6 +819,120 @@ mod tests {
         assert_eq!((states, reason), (ran, Some(RerunReason::Result)));
     }
 
+    /// A table that no step reads is computed in the first run, which finds a mistake in its
+    /// call, and again where a later run cannot rely on that.
+    #[test]
+    fn a_table_that_no_step_reads_is_computed_once() {
+        let place = Folder::new("workflow-unread");
+        let text = "workflow kept(a: File) -> File {\n\
+                    labs = read_table(a)\n\
+                    own = set(labs, sensitive = {id: true})\n\
+                    high = filter(labs, crp > 5)\n\
+                    write_table(labs, output_file(\"b.csv\"))\n}\nx = kept(@a)";
+        let (session, _, end) = ran_in(&place, "id,crp\n1,4\n2,12\n", text);
+        end.unwrap_or_else(|f| panic!("{:?}", f.error));
+        let def = session.workflow("kept").expect("declared").held.def();
+        let of = |build: Option<&str>, asks: (bool, bool)| {
+            let mut hashes = SessionHashes::default();
+            let path = place.file("a.csv");
+            let read = read_file(&path, Path::new(""), &[], &mut hashes, &mut |_| {});
+            let file = Cell::File(Arc::new(read.expect("a file").0));
+            let end = ran_by(&session, &place, def, vec![file], build, asks).expect("a plan");
+            assert!(end.result.is_ok(), "{:?}", end.result);
+            let states: Vec<_> = end.record.steps.iter().map(|s| s.status.clone()).collect();
+            (states, end.record.steps[2].clone())
+        };
+        use StepStatus::{Completed, NotComputed, Reused};
+        let computed = vec![Completed, Completed, Completed, Reused];
+        let plain = (false, false);
+        let first = of(Some("1"), plain);
+        assert_eq!(first.0, [Completed, Completed, Completed, Completed]);
+        // The table with a sensitive column has a key of the call, which reads no cell.
+        let taken = [NotComputed, NotComputed, NotComputed, Reused];
+        for _ in 0..2 {
+            let (states, high) = of(Some("1"), plain);
+            assert_eq!(states, taken);
+            assert_eq!(high.reused_from.as_ref(), Some(&first.1.run));
+        }
+        // Every step runs, a call that asks for hashes, and a build without an identity.
+        let every = vec![Completed; 4];
+        assert_eq!(of(Some("1"), (true, false)).0, every);
+        assert_eq!(of(Some("1"), (false, true)).0, computed);
+        assert_eq!(of(None, plain).0, every);
+        let last = of(Some("1"), plain).1.reused_from.expect("a run");
+        fs::remove_dir_all(PathBuf::from(place.file("own")).join(last)).expect("a run");
+        assert_eq!(of(Some("1"), plain).0[2], Completed);
+        fs::write(place.file("a.csv"), "id,crp\n1,4\n2,14\n").expect("a file");
+        assert_eq!(of(Some("1"), plain).0, every);
+    }
+
+    /// A step that reads a sensitive value has no key, so that each run computes its table.
+    #[test]
+    fn a_table_of_a_sensitive_value_is_computed_in_each_run() {
+        use rtemis_r8::value::OwnedValue;
+        let place = Folder::new("workflow-unread-sensitive");
+        let text = "workflow kept(a: File, mark: string) -> File {\n\
+                    labs = read_table(a)\n\
+                    own = read_table(a, delimiter = mark)\n\
+                    write_table(labs, output_file(\"b.csv\"))\n}\nx = kept(@a, mark = \",\")";
+        let (mut session, _, end) = ran_in(&place, "id,crp\n1,4\n", text);
+        end.unwrap_or_else(|f| panic!("{:?}", f.error));
+        let held = r#"{"$ir": 1, "namespace": "pa", "types": [{"kind": "struct", "name": "Held",
+            "version": 1, "fields": [
+                {"name": "mark", "type": {"kind": "character"}, "sensitive": true}]}]}"#;
+        let held = rtemis_r8::ir::IrDocument::from_json(held, &rtemis_r8::rules::NoLookup);
+        let held = held.expect("a document").types.remove(0);
+        let registry = Registry::new();
+        let namespace = rtemis_r8::name::Name::new("pa").expect("a name");
+        registry.declare_type(&namespace, held).expect("a type");
+        session.declarations = registry.snapshot();
+        let docs = &session.declarations;
+        let q = rtemis_r8::name::QualifiedName::parse("pa::Held").expect("a name");
+        let ty = docs.value_type(&q).expect("the type");
+        let made = OwnedValue::construct(
+            &ty,
+            0,
+            vec![Cell::Text(",".into())],
+            docs,
+            Default::default(),
+        );
+        let mark = Cell::Value(made.expect("a value").0);
+
+        let mut def = session
+            .workflow("kept")
+            .expect("declared")
+            .held
+            .def()
+            .clone();
+        let ParamDef::Full(param) = &mut def.params[1] else {
+            panic!("a typed parameter")
+        };
+        param.ty =
+            serde_json::from_str(r#"{"kind": "named", "name": "pa::Held"}"#).expect("a type");
+        let StepValue::Always(Action::Call(call)) = &mut def.steps[1].value else {
+            panic!("a call")
+        };
+        let of_mark = FieldPath::new(&["mark", "mark"]).expect("a path");
+        call.args.last_mut().expect("an argument").1 = Argument::Source(of_mark);
+        let Some(Value::File(a)) = session.get("x") else {
+            panic!("a file")
+        };
+        use StepStatus::{Completed, NotComputed, Reused};
+        for (labs, written) in [
+            (Completed, Completed),
+            (NotComputed, Reused),
+            (NotComputed, Reused),
+        ] {
+            let arguments = vec![Cell::File(a.clone()), mark.clone()];
+            let asks = (false, false);
+            let end = ran_by(&session, &place, &def, arguments, Some("1"), asks).expect("a plan");
+            assert!(end.result.is_ok(), "{:?}", end.result);
+            let states = end.record.steps.iter().map(|s| s.status.clone());
+            assert_eq!(states.collect::<Vec<_>>(), [labs, Completed, written]);
+            assert_eq!(end.record.steps[1].key, None);
+        }
+    }
+
     /// A step refuses to write a sensitive column with the words of the function, and writes a
     /// table without one. A write to a path of its own, which another host states, is refused
     /// before the run.
@@ -885,6 +1013,28 @@ mod tests {
         assert_eq!(states, [Completed, Failed, Pending, Completed]);
         let recorded = record.steps[1].failure.as_ref().map(|f| &*f.message);
         assert_eq!(recorded, Some(&*failed.error.headline));
+    }
+
+    /// A logical of a workflow is the `skip_missing` of an aggregate, as if it were written.
+    #[test]
+    fn skip_missing_takes_a_logical_of_the_workflow() {
+        let place = Folder::new("workflow-flag");
+        let text = "workflow means(a: File, flag: logical) -> File {\n\
+             labs = read_table(a)\n\
+             m = labs |> summarize({m: mean(crp, skip_missing = @flag)}, by = site)\n\
+             out = write_table(m, output_file(\"out.csv\"))\n}\n\
+             x = means(@a, flag = true)\n\
+             y = means(@a, flag = false)";
+        let (session, _, end) = ran_in(&place, "site,crp\na,4\na,\nb,12\n", text);
+        end.unwrap_or_else(|f| panic!("{:?}", f.error));
+        let made = |name: &str| {
+            let Some(Value::File(x)) = session.get(name) else {
+                panic!("a file")
+            };
+            fs::read_to_string(x.path().expect("a path")).expect("a file")
+        };
+        assert_eq!(made("x"), "site,m\na,4\nb,12\n");
+        assert_eq!(made("y"), "site,m\na,\nb,12\n");
     }
 
     /// A condition and a calculation take the values of parameters, as if each were written, and

@@ -44,6 +44,8 @@ pub enum Highlight {
     /// The item that a function reads, `.x`, or the name that the function gives it, `v` in
     /// `|v| v > 1`.
     Parameter,
+    /// The name of an argument in a call, `by` in `join(labs, sites, by = site)`.
+    Argument,
     /// The name of a type, `integer` in `integer(min = 1)`.
     Type,
     /// A name that the session lacks, or a function that the shell lacks.
@@ -53,12 +55,13 @@ pub enum Highlight {
 }
 
 /// `part -> colors`: the color of a part of r8's text on a light and on a dark page, for a host
-/// that has no theme of its own, such as the browser; `None` for a part in the color of text. The
-/// name of an argument has that of [`Highlight::SessionValue`].
+/// that has no theme of its own, such as the browser; `None` for a part in the color of text.
 pub fn page_colors(part: Highlight) -> Option<[&'static str; 2]> {
     Some(match part {
         Highlight::Function => ["#345B82", "#79A2CE"],
-        Highlight::SessionValue | Highlight::Parameter => ["#955301", "#DB9557"],
+        Highlight::SessionValue | Highlight::Parameter | Highlight::Argument => {
+            ["#955301", "#DB9557"]
+        }
         Highlight::Type => ["#8F3799", "#E397EA"],
         Highlight::Word => ["#5B58A5", "#A3A4F8"],
         Highlight::Number | Highlight::Constant => ["#00757A", "#00BDC5"],
@@ -74,7 +77,7 @@ pub fn page_colors(part: Highlight) -> Option<[&'static str; 2]> {
 pub fn theme_color(part: Highlight) -> Option<&'static str> {
     Some(match part {
         Highlight::Function => "r8-function",
-        Highlight::SessionValue | Highlight::Parameter => "r8-argument",
+        Highlight::SessionValue | Highlight::Parameter | Highlight::Argument => "r8-argument",
         Highlight::Type => "r8-type",
         Highlight::Word => "r8-keyword",
         Highlight::Number | Highlight::Constant => "r8-number",
@@ -103,6 +106,7 @@ impl Session {
                 session: self,
                 text,
                 bound: Vec::new(),
+                workflows: Vec::new(),
                 painted: &mut painted,
             };
             match &parsed {
@@ -324,12 +328,14 @@ fn paint_tokens(
     let mut parameters = Parameters::default();
     // Whether the last token is the dot of `.x`.
     let mut is_item = false;
+    // Whether each open bracket is the parenthesis of a call.
+    let mut calls = Vec::new();
     loop {
         let (token, at) = tokens.next();
         let at = at.start as usize..at.end as usize;
         for (aside, place) in asides(&text[end..at.start]) {
             let part = match aside {
-                Aside::Comment => Highlight::Comment,
+                Aside::Comment | Aside::Rationale => Highlight::Comment,
                 Aside::Passage => Highlight::Prose,
             };
             painted.paint(from + end + place.start..from + end + place.end, part);
@@ -337,15 +343,28 @@ fn paint_tokens(
         let (next, next_at) = tokens.peek();
         let is_parameter = parameters.read(&before, &token);
         let is_type = types.read(&token, next);
+        let is_name = |t: &Token| matches!(t, Token::Name(_) | Token::QuotedName(_));
+        let is_argument =
+            matches!(token, Token::Name(_)) && next.is("=") && calls.last() == Some(&true);
+        if ["(", "[", "{"].iter().any(|p| token.is(p)) {
+            calls.push(token.is("(") && is_name(&before) && end == at.start);
+        } else if [")", "]", "}"].iter().any(|p| token.is(p)) {
+            calls.pop();
+        }
         let begins_item = token.is(".") && next.is("x") && !ends_value(&before);
         let is_item = std::mem::replace(&mut is_item, begins_item);
         let as_ = match &token {
             Token::End => return,
-            _ if is_parameter || is_item || begins_item => Highlight::Parameter,
             _ if is_type => Highlight::Type,
+            _ if is_argument => Highlight::Argument,
+            _ if is_parameter || is_item || begins_item => Highlight::Parameter,
             Token::Number(..) => Highlight::Number,
             Token::String(_) => Highlight::String,
-            Token::Description(_) => Highlight::Comment,
+            Token::Rationale(_) => {
+                painted.paint(from + at.start..from + at.end, Highlight::Comment);
+                (end, before) = (at.end, Token::LineEnd);
+                continue;
+            }
             Token::Name(_) | Token::QuotedName(_) if before.is("@") => Highlight::SessionValue,
             Token::Punctuation("@") if matches!(next, Token::Name(_) | Token::QuotedName(_)) => {
                 Highlight::SessionValue
@@ -354,7 +373,9 @@ fn paint_tokens(
                 "true" | "false" | "missing" | "nothing" => Highlight::Constant,
                 "if" | "else" | "in" => Highlight::Word,
                 "metadata" if next.is("{") && matches!(before, Token::LineEnd) => Highlight::Word,
-                "namespace" | "workflow" if matches!(next, Token::Name(_)) => Highlight::Word,
+                "const" | "namespace" | "workflow" if matches!(next, Token::Name(_)) => {
+                    Highlight::Word
+                }
                 _ if before.is("|>") || next.is("(") && next_at.start as usize == at.end => {
                     Highlight::Function
                 }
@@ -374,6 +395,8 @@ struct Names<'a> {
     text: &'a str,
     /// The names that the statements before bind.
     bound: Vec<String>,
+    /// The workflows that the statements before declare.
+    workflows: Vec<String>,
     painted: &'a mut Painted,
 }
 
@@ -383,12 +406,28 @@ impl<'a> Names<'a> {
             // `=` may still follow a name that begins the statement.
             StatementKind::Value(v) if self.is_open_name(v) => {}
             StatementKind::Value(v) => self.value(v, true),
-            StatementKind::Binding { name, value } => {
+            StatementKind::Binding { name, value, .. } => {
                 self.value(value, true);
+                self.workflows.retain(|w| w != name.name());
                 self.bound.push(name.name().to_string());
             }
+            StatementKind::Workflow(w) => self.declare(w.name().name()),
             _ => {}
         }
+    }
+
+    /// The name `name` is that of a workflow from here on.
+    fn declare(&mut self, name: &str) {
+        self.workflows.push(name.to_string());
+        self.bound.push(name.to_string());
+    }
+
+    /// Whether a call of `name` runs one of r8's functions, or a workflow of the session or of a
+    /// statement before.
+    fn is_function(&self, name: &str) -> bool {
+        FUNCTIONS.contains(&name)
+            || self.workflows.iter().any(|w| w == name)
+            || !self.bound.iter().any(|b| b == name) && self.session.workflow(name).is_some()
     }
 
     /// Whether `v` is a name after which the text is still written.
@@ -412,9 +451,11 @@ impl<'a> Names<'a> {
             let (token, at) = tokens.next();
             let next = tokens.peek().0;
             if let Token::Name(n) | Token::QuotedName(n) = &token {
-                let begins = matches!(before, Token::LineEnd);
+                let begins = matches!(before, Token::LineEnd | Token::Rationale(_));
                 let bound_first = before.is("=") && matches!(first, Token::Name(_));
-                if begins && next.is("=") {
+                if before.is("workflow") && next.is("(") {
+                    self.declare(n);
+                } else if begins && next.is("=") {
                     self.bound.push(n.to_string());
                 } else if before.is("@") {
                     let start = at.start - 1;
@@ -423,7 +464,7 @@ impl<'a> Names<'a> {
                     self.name(n, at);
                 } else if before.is("|>")
                     && next.is("(")
-                    && !FUNCTIONS.contains(&n.as_str())
+                    && !self.is_function(n)
                     && !is_expression_function(n)
                 {
                     self.painted.unknown(at);
@@ -456,7 +497,7 @@ impl<'a> Names<'a> {
     }
 
     fn call(&mut self, c: &Call) {
-        if c.namespace().is_none() && !FUNCTIONS.contains(&c.name().name()) {
+        if c.namespace().is_none() && !self.is_function(c.name().name()) {
             self.painted.unknown(c.name().span());
         }
         let removes = c.name().name() == REMOVE;
@@ -537,8 +578,8 @@ mod tests {
             (
                 "workflow f(n: integer(min = 1) = 5, a: Array<string> = [\"b\"], c: double) -> File {\n  \
                  x = g({n: n})\n}",
-                "Word workflow; Function f; Type integer; Number 1; Number 5; Type Array; \
-                 Type string; String \"b\"; Type double; Type File; Function g",
+                "Word workflow; Function f; Type integer; Argument min; Number 1; Number 5; \
+                 Type Array; Type string; String \"b\"; Type double; Type File; Function g",
             ),
             (
                 "labs |> filter(crp |> log() > 1)",
@@ -555,7 +596,19 @@ mod tests {
             ),
             (
                 "map(x, |v| v + labs.x, v = v)\nv",
-                "Function map; Parameter v; Parameter v; Unknown v",
+                "Function map; Parameter v; Parameter v; Argument v; Unknown v",
+            ),
+            (
+                "labs |> sort([\"crp\"], descending = [\"crp\"])",
+                "Function sort; String \"crp\"; Argument descending; String \"crp\"",
+            ),
+            (
+                "x = f({a: g(n = 1)}, b = (n))",
+                "Unknown f; Unknown g; Argument n; Number 1; Argument b",
+            ),
+            (
+                "map(x, |v| round(v, digits = v))",
+                "Function map; Parameter v; Function round; Parameter v; Argument digits; Parameter v",
             ),
             ("", ""),
         ] {
@@ -568,10 +621,10 @@ mod tests {
         for (text, expected) in [
             ("string", "Type string"),
             ("Array<double, 2>", "Type Array; Type double; Number 2"),
-            ("integer(min = 1)", "Type integer; Number 1"),
+            ("integer(min = 1)", "Type integer; Argument min; Number 1"),
             (
                 "categorical(levels = [\"a\", \"b\"])",
-                "Type categorical; String \"a\"; String \"b\"",
+                "Type categorical; Argument levels; String \"a\"; String \"b\"",
             ),
             (
                 "optional(Array<string>)",
@@ -660,10 +713,38 @@ mod tests {
             ),
             ("x = [1, @cutof", "Number 1; SessionValue @cutof"),
             ("a = 1.", ""),
+            ("x = sort(labs, by = [", "Function sort; Argument by"),
             ("rule(a &", "Function rule"),
             ("labs |> set({a: 1,\n", "Function set; Number 1"),
         ] {
             assert_eq!(shown_at(text, Some(text.len())), expected, "{text}");
+        }
+    }
+
+    /// A call of a workflow that the session or the text before declares is that of a function.
+    #[test]
+    fn a_call_of_a_declared_workflow_has_no_mark() {
+        let declared = "workflow sorted(a: File) -> File {\n  \
+                        program(\"sort\", [a], stdout = output_file(\"o.txt\"))\n}";
+        let mut session = Session::new();
+        let ran = session.run(declared, &mut Transcript::default());
+        ran.expect("a workflow");
+        let in_text = declared.replace("sorted", "again");
+        for (text, unknown) in [
+            ("sorted(File(\"a.txt\"))".to_string(), None),
+            ("File(\"a.txt\") |> sorted()".to_string(), None),
+            (format!("{in_text}\nagain(File(\"a.txt\"))"), None),
+            (
+                format!("{in_text}\nx = File(\"a.txt\") |> again() |> so"),
+                None,
+            ),
+            ("again(File(\"a.txt\"))".to_string(), Some("again")),
+            (format!("again(1)\n{in_text}"), Some("again")),
+            ("sorted = 1\nsorted(2)".to_string(), Some("sorted")),
+        ] {
+            let parts = session.highlight(&text, None);
+            let found = parts.iter().find(|(k, _)| *k == Highlight::Unknown);
+            assert_eq!(found.map(|(_, p)| *p), unknown, "{text}");
         }
     }
 

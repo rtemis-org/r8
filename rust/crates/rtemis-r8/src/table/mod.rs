@@ -176,6 +176,9 @@ pub fn summaries(
 }
 
 #[cfg(test)]
+mod words_tests;
+
+#[cfg(test)]
 mod tests {
     /// The summaries of a command come in the order of a call's messages,
     /// the rules of the joins apart from the rules of other functions, and a

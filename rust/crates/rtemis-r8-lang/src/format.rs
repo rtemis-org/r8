@@ -11,7 +11,7 @@ use rtemis_r8_parser::{Mode, SourceSpan, Token, Tokens, asides, infix_precedence
 
 use crate::error::SyntaxError;
 use crate::parse::parse;
-use crate::tree::{Call, Statement, StatementKind, Value, ValueKind};
+use crate::tree::{Call, Parameter, Statement, StatementKind, Value, ValueKind};
 
 /// The characters of a line at most, without the comment at its end.
 const WIDTH: usize = 80;
@@ -30,6 +30,7 @@ const STEP: usize = 2;
 ///   rule hold one value, which stays on their line where it fits.
 /// - The braces of a `workflow` end its first line, or the last line of its parameters,
 ///   and each step begins a line of its own.
+/// - Each argument of the block `args` begins a line, below a line for each of its attributes.
 /// - A long calculation goes on after its operators of the lowest precedence.
 /// - Numbers, strings, names, parentheses, comments, and passages of prose stay as written. A comment on a
 ///   line of its own keeps its line, and one after code stays after the same token. One
@@ -89,7 +90,7 @@ struct Part<'a> {
 
 impl Part<'_> {
     fn is_open(&self) -> bool {
-        ["(", "[", "{"].iter().any(|p| self.token.is(p))
+        ["(", "[", "{", "#["].iter().any(|p| self.token.is(p))
     }
 
     fn is_close(&self) -> bool {
@@ -114,7 +115,6 @@ fn parts(text: &str) -> Result<Vec<Part<'_>>, SyntaxError> {
     let Places {
         takes_comma,
         firsts,
-        metadata,
         types,
         workflows,
     } = places;
@@ -130,7 +130,9 @@ fn parts(text: &str) -> Result<Vec<Part<'_>>, SyntaxError> {
             continue;
         }
         // Between two tokens stand spaces, ends of lines, comments, and passages alone.
-        let gap = &text[end..at.start as usize];
+        // A line of `///` has the layout of a comment.
+        let is_rationale = matches!(token, Token::Rationale(_));
+        let gap = &text[end..if is_rationale { at.end } else { at.start } as usize];
         let mut from = 0;
         for (_, place) in asides(gap) {
             let lines = gap[from..place.start].matches('\n').count();
@@ -148,6 +150,9 @@ fn parts(text: &str) -> Result<Vec<Part<'_>>, SyntaxError> {
         }
         is_apart |= gap[from..].matches('\n').count() > usize::from(end + from > 0);
         end = at.end as usize;
+        if is_rationale {
+            continue;
+        }
         if token.is(",") {
             parts.last_mut().expect("a comma follows a part").comma = true;
             continue;
@@ -171,11 +176,12 @@ fn parts(text: &str) -> Result<Vec<Part<'_>>, SyntaxError> {
             ends_line: false,
         };
         if part.is_open() {
-            let follows = |p: &Part| !p.comma && (p.ends_operand() || p.token.is("else"));
-            part.is_block = part.token.is("{")
-                && !part.is_first
-                && metadata != Some(at.start)
-                && parts.last().is_some_and(follows);
+            // The braces of the blocks `metadata` and `args` hold entries.
+            let is_word = |p: &Part| p.is_first && matches!(p.token, Token::Name(_));
+            let follows =
+                |p: &Part| !is_word(p) && !p.comma && (p.ends_operand() || p.token.is("else"));
+            part.is_block =
+                part.token.is("{") && !part.is_first && parts.last().is_some_and(follows);
             if part.token.is("{") && open.is_empty() && is_within(at, &workflows) {
                 (part.is_block, part.is_of_steps) = (true, true);
             }
@@ -212,8 +218,6 @@ struct Places {
     takes_comma: HashSet<u32>,
     /// The start of each statement, a step of a `workflow` among them.
     firsts: HashSet<u32>,
-    /// The start of the braces of the block `metadata`, which follow a name and hold entries.
-    metadata: Option<u32>,
     /// The types, in the text's order.
     types: Vec<SourceSpan>,
     /// The workflows, in the text's order.
@@ -229,20 +233,27 @@ impl Places {
             }
             StatementKind::Metadata(record) => {
                 brackets_of(record, &mut self.takes_comma);
-                self.metadata = Some(record.span().start);
             }
             StatementKind::Workflow(w) => {
                 self.workflows.push(s.span());
-                for p in w.parameters() {
-                    self.types.push(p.ty().span);
-                    if let Some(value) = p.default() {
-                        brackets_of(value, &mut self.takes_comma);
-                    }
-                }
+                w.parameters().iter().for_each(|p| self.add_parameter(p));
                 self.types.push(w.result().span);
                 w.steps().iter().for_each(|s| self.add(s));
             }
+            StatementKind::Arguments(arguments) => {
+                self.takes_comma.insert(s.span().end);
+                for a in arguments {
+                    self.add_parameter(a.parameter());
+                }
+            }
             StatementKind::Namespace(_) => {}
+        }
+    }
+
+    fn add_parameter(&mut self, p: &Parameter) {
+        self.types.push(p.ty().span);
+        if let Some(value) = p.default() {
+            brackets_of(value, &mut self.takes_comma);
         }
     }
 }
@@ -684,6 +695,13 @@ impl Layout<'_> {
             let end = last.unwrap_or(close - 1) + 1;
             self.new_line(next);
             self.begin(start, start > open + 1);
+            while self.parts[start].token.is("#[") {
+                let after = self.parts[start].close + 1;
+                self.lay(start, after, next, 0);
+                self.new_line(next);
+                self.begin(after, true);
+                start = after;
+            }
             self.lay(start, end, next, 1);
             if takes_comma || self.parts[end - 1].comma {
                 self.write(",");

@@ -531,9 +531,14 @@ pub(crate) fn present_value(
 
 /// The type `ty` as [`present_text`] names it: the one-line text of its call
 /// in the syntax `s`, such as `type_double()`, a factor of more than
-/// [`LISTED`] levels with its first [`LISTED`] and `and n more`.
+/// [`LISTED`] levels with its first [`LISTED`] and `and n more`; the text of the type,
+/// `double`, where the syntax has one.
 fn required_type(ty: &crate::ir::FieldType, s: &dyn Syntax) -> Option<String> {
-    crate::diagnostic::call::field_type(ty).map(|c| s.call_line(&c))
+    let call = crate::diagnostic::call::field_type(ty)?;
+    Some(match s.has_type_text() {
+        true => crate::ir::notation::notation(ty, s),
+        false => s.call_line(&call),
+    })
 }
 
 /// The noun of one logical value, which [`noun_in`] writes in a host's words.
@@ -1168,7 +1173,8 @@ pub trait Syntax: std::fmt::Debug {
         self.missing_value()
     }
     /// The two values of a logical, as a requirement names them: "TRUE or
-    /// FALSE" in R and by default, and "True or False" in Python.
+    /// FALSE" in R and by default, "True or False" in Python, and "true or false" in
+    /// r8.
     fn logical_noun(&self) -> &'static str {
         LOGICAL_NOUN
     }

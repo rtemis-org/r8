@@ -203,7 +203,7 @@ fn held_workflow(
 }
 
 /// The type that `ty` states. A name without a namespace is one of the session's own types.
-fn declared_type(ty: &ParsedType, session: &Session) -> Result<FieldType, Refusal> {
+pub(crate) fn declared_type(ty: &ParsedType, session: &Session) -> Result<FieldType, Refusal> {
     let declared = |name: &str| {
         let name = match name.contains("::") {
             true => QualifiedName::parse(name),

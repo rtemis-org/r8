@@ -9,8 +9,11 @@ use rtemis_r8::rules::fault::{self, code, phrase_of as phrase};
 use rtemis_r8::rules::text::text as rules_text;
 use rtemis_r8::rules::{Fault, ParseFault, Part, Phrase, Shape, Ty, Undefined};
 use rtemis_r8::table::owned::OwnedColumn;
-use rtemis_r8_lang::{Correction, SourceSpan, corrected, marked, refusal};
+use rtemis_r8_lang::{
+    Correction, Identifier, SourceSpan, Statement, StatementKind, corrected, marked, refusal, shown,
+};
 
+use crate::call::CALCS;
 use crate::complete::bare;
 use crate::habits::leaving;
 use crate::help::FunctionHelp;
@@ -222,6 +225,26 @@ pub(crate) fn function_uncalled(help: &FunctionHelp, at: SourceSpan) -> Refusal 
     }
 }
 
+/// The statement `s` of `text`, without `const`, that gives `name`, a constant, a value. The
+/// correction of a binding writes `const` before it.
+pub(crate) fn constant_kept(name: &Identifier, s: &Statement, text: &str) -> Refusal {
+    let refusal = must(
+        "constant_kept",
+        name.span(),
+        phrase(["the constant ".into(), Part::Name(name.name().into())]),
+        "must be given a new value",
+        phrase(["with ".into(), code("const")]),
+    );
+    if !matches!(s.kind(), StatementKind::Binding { .. }) {
+        return hinted(refusal, "give the workflow another name");
+    }
+    let start = s.span().start as usize;
+    match corrected(text, start..start, "const ") {
+        Some(c) => hinted(refusal, write(&c.line)).corrected_by(Some(c)),
+        None => refusal,
+    }
+}
+
 /// A call of a function that the shell lacks, with the suggestion `instead`.
 pub(crate) fn unknown_function(name: &str, at: SourceSpan, instead: String) -> Refusal {
     no_function(name, at, Some(instead))
@@ -389,7 +412,7 @@ pub(crate) fn write_as_in(lead: &'static str, example: &str) -> Phrase {
 /// without the one given by its name.
 pub(crate) fn given_twice(name: &str, at: SourceSpan, call: &str) -> Refusal {
     let refusal = must(
-        "argument_repeated",
+        REPEATED,
         at,
         phrase([Part::Words("the argument "), Part::Name(name.to_string())]),
         "must be",
@@ -445,6 +468,10 @@ pub(crate) fn not_run(name: &str, at: SourceSpan) -> Refusal {
 }
 
 const ARGUMENT: &str = "argument_form";
+const REPEATED: &str = "argument_repeated";
+
+/// The place of a word of a command line, which no text holds.
+const NO_PLACE: SourceSpan = SourceSpan { start: 0, end: 0 };
 
 /// An argument for which `expected` stands, such as a condition, with an
 /// example of it.
@@ -523,38 +550,6 @@ pub(crate) fn keeps_missing(at: SourceSpan, correction: Option<Correction>) -> R
         Some(c) => hinted(refusal, write(&c.line)).corrected_by(correction),
         None => refusal,
     }
-}
-
-/// The name `name` at `at` as the `skip_missing` of `op` in a step of a workflow, which
-/// states it before the workflow runs.
-pub(crate) fn flag_in_step(op: Operator, name: &str, at: SourceSpan) -> Refusal {
-    let refusal = must(
-        "rule_na_rm",
-        at,
-        phrase([
-            Part::Token("skip_missing"),
-            Part::Words(" of "),
-            Part::Op(op),
-            Part::Words(" in a step of a workflow"),
-        ]),
-        "must be",
-        phrase([
-            Part::Token("true"),
-            Part::Words(" or "),
-            Part::Token("false"),
-        ]),
-    );
-    let refusal = found_as(
-        refusal,
-        phrase([Part::Words("the name "), Part::Name(name.to_string())]),
-    );
-    let hint = [
-        Part::Words("write two steps, one with "),
-        Part::Token("skip_missing = true"),
-        Part::Words(" and one without it, and choose between their results with "),
-        Part::Token("if"),
-    ];
-    hinted(refusal, phrase(hint))
 }
 
 /// A function that the text calls after the point `at`; `line` is the statement
@@ -1070,7 +1065,7 @@ pub(crate) fn not_finite(written: &str, nan: bool, at: SourceSpan) -> Refusal {
 pub(crate) fn not_saved(written: &str, column: &OwnedColumn, at: SourceSpan) -> Refusal {
     let found = match column {
         OwnedColumn::Date(_) => "a date",
-        OwnedColumn::Factor(_) => "a category of a factor",
+        OwnedColumn::Factor(_) => "a level of a categorical column",
         _ => "a date and time",
     };
     let hint = match column {
@@ -1123,14 +1118,34 @@ pub(crate) fn mixed_items(at: SourceSpan, fault: Box<Fault>) -> Refusal {
 }
 
 /// A record outside a call.
-pub(crate) fn record_alone(at: SourceSpan) -> Refusal {
-    must(
+///
+/// Where a name takes the calculations `written`, the suggestion keeps them by `calcs()`.
+pub(crate) fn record_alone(at: SourceSpan, written: Option<&str>) -> Refusal {
+    let refusal = must(
         UNSUPPORTED,
         at,
         "names and values in braces",
         "must be",
         "given to a function",
-    )
+    );
+    let Some(written) = written else {
+        return refusal;
+    };
+    let hint = [
+        Part::Words("write "),
+        code(&format!("{CALCS}({written})")),
+        Part::Words(" to keep calculations for later"),
+    ];
+    hinted(refusal, phrase(hint))
+}
+
+/// The suggestion to read the calculations that the name `name` holds by the mark `@`.
+pub(crate) fn with_mark(name: &str) -> Phrase {
+    phrase([
+        Part::Words("write "),
+        code(&format!("@{}", bare(name))),
+        Part::Words(" to read the calculations that the name holds"),
+    ])
 }
 
 /// `nothing` outside a call.
@@ -1288,6 +1303,179 @@ pub(crate) fn workflow_call(name: &str, at: SourceSpan) -> Refusal {
         must(UNSUPPORTED, at, call, "must be", expected),
         "run this statement there",
     )
+}
+
+/// The argument `name` of a script, whose type `ty` in notation, at `at`, no name of a session
+/// holds.
+pub(crate) fn type_of_argument(name: &str, ty: &str, at: SourceSpan) -> Refusal {
+    let array = Part::Words("an array of one of these");
+    let single = ["logical", "integer", "double", "string"].map(code);
+    let held = single
+        .into_iter()
+        .chain([array, code("File"), code("Directory")]);
+    let refusal = must(
+        UNSUPPORTED,
+        at,
+        phrase([
+            Part::Words("the type of the argument "),
+            Part::Name(name.to_string()),
+        ]),
+        "must be",
+        phrase([
+            Part::Series(held.collect(), "or"),
+            Part::Words(", not "),
+            code(ty),
+        ]),
+    );
+    hinted(
+        refusal,
+        phrase([
+            Part::Words("declare it as "),
+            code("string"),
+            Part::Words(", and convert the string where the script reads it"),
+        ]),
+    )
+}
+
+/// The default of the argument `name` of a script that is no constant.
+pub(crate) fn default_calculated(name: &str, at: SourceSpan) -> Refusal {
+    let refusal = must(
+        ARGUMENT,
+        at,
+        phrase([Part::Words("the default of "), Part::Name(name.to_string())]),
+        "must be",
+        phrase([
+            Part::Words("a value, such as "),
+            code("0.5"),
+            Part::Words(" or "),
+            code("[\"a\", \"b\"]"),
+            Part::Words(", not a calculation"),
+        ]),
+    );
+    hinted(
+        refusal,
+        write_as_in("write the value itself, as in ", "cutoff: double = 0.5"),
+    )
+}
+
+/// The argument `name` of a script, of the type `ty` in notation, for which a run without a
+/// command line has no value.
+pub(crate) fn argument_without_value(name: &str, at: SourceSpan, ty: &str) -> Refusal {
+    let refusal = must(
+        ARGUMENT,
+        at,
+        phrase([Part::Words("the argument "), Part::Name(name.to_string())]),
+        "must have",
+        "a value here, since it has no default",
+    );
+    hinted(
+        refusal,
+        phrase([
+            Part::Words("write a default after its type, "),
+            code(ty),
+            Part::Words(", or run the file with a value, as in "),
+            code(&format!(":run study.r8 --{name}=...")),
+        ]),
+    )
+}
+
+/// The argument `option` of a script, `--file` of the type `ty` in notation, which a command
+/// leaves out.
+pub(crate) fn script_argument_missing(option: &str, ty: &str) -> Refusal {
+    let refusal = must(
+        ARGUMENT,
+        NO_PLACE,
+        code(option),
+        "must be",
+        "given, since the script has no default for it",
+    );
+    hinted(
+        refusal,
+        phrase([
+            Part::Words("add "),
+            code(&[option, "=..."].concat()),
+            Part::Words(" with a value of the type "),
+            code(ty),
+        ]),
+    )
+}
+
+/// The argument `option` of a script that a command gives again.
+pub(crate) fn script_argument_twice(option: &str) -> Refusal {
+    let refusal = must(REPEATED, NO_PLACE, code(option), "must be", "given once");
+    hinted(refusal, "keep one of its values")
+}
+
+/// `written`, `--cutof`, which no argument of a script is called. `all` lists those that it has,
+/// and `near` is the nearest one with the value.
+pub(crate) fn script_argument_unknown(
+    written: &str,
+    all: &[String],
+    near: Option<String>,
+) -> Refusal {
+    let all = all.iter().map(|a| code(a)).collect();
+    let expected = phrase([
+        Part::Words("an argument of the script: "),
+        Part::Series(all, "or"),
+    ]);
+    let refusal = must(ARGUMENT, NO_PLACE, code(written), "must be", expected);
+    match near {
+        Some(near) => hinted(refusal, write(&near)),
+        None => refusal,
+    }
+}
+
+/// `written`, `--cutoff`, given to the script `file`, which takes no arguments.
+pub(crate) fn script_without_arguments(written: &str, file: &str) -> Refusal {
+    let expected = phrase([
+        Part::Words("left out, since "),
+        code(&shown(file)),
+        Part::Words(" takes no arguments"),
+    ]);
+    let refusal = must(ARGUMENT, NO_PLACE, code(written), "must be", expected);
+    hinted(
+        refusal,
+        write_as_in(
+            "delete it, or declare it at the top of the file, as in ",
+            "args {cutoff: double = 0.5}",
+        ),
+    )
+}
+
+/// The option `written` of the program `r8`, given as `word` after the script `file`.
+pub(crate) fn option_after_file(written: &str, word: &str, file: &str) -> Refusal {
+    let refusal = must(
+        ARGUMENT,
+        NO_PLACE,
+        code(written),
+        "must stand",
+        "before the file, since it is an option of r8 and no argument of the script",
+    );
+    hinted(refusal, write(&format!("r8 {word} {}", shown(file))))
+}
+
+/// `word`, a value after a script without the name of its argument; `example` is the word with
+/// the name of the first argument.
+pub(crate) fn word_unnamed(word: &str, example: Option<&str>) -> Refusal {
+    let expected = "given with the name of its argument";
+    let refusal = must(ARGUMENT, NO_PLACE, code(word), "must be", expected);
+    match example {
+        Some(example) => hinted(
+            refusal,
+            write_as_in("write the name first, as in ", example),
+        ),
+        None => hinted(refusal, "delete it, since the script takes no arguments"),
+    }
+}
+
+/// `word`, `--cutoff` without `=` and a value; `example` is the argument with its value.
+pub(crate) fn value_of_argument(word: &str, example: Option<&str>) -> Refusal {
+    let expected = phrase([code("="), Part::Words(" and its value directly after it")]);
+    let refusal = must(ARGUMENT, NO_PLACE, code(word), "must have", expected);
+    match example {
+        Some(example) => hinted(refusal, write(example)),
+        None => refusal,
+    }
 }
 
 /// A declaration that begins with `word`, `namespace` or `workflow`, which the shell reads

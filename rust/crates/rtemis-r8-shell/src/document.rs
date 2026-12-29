@@ -440,7 +440,7 @@ fn part_name(part: HelpPart) -> &'static str {
         HelpPart::Strong => "strong",
         HelpPart::Muted => "muted",
         HelpPart::Function | HelpPart::Code(Highlight::Function) => "function",
-        HelpPart::Argument => "argument",
+        HelpPart::Argument | HelpPart::Code(Highlight::Argument) => "argument",
         HelpPart::Code(Highlight::String) => "string",
         HelpPart::Code(Highlight::Number) => "number",
         HelpPart::Code(Highlight::Constant) => "constant",
@@ -560,7 +560,9 @@ mod tests {
             json!([
                 ["`my dose` > ", "plain"],
                 ["mean", "function"],
-                ["(other_1, skip_missing = ", "plain"],
+                ["(other_1, ", "plain"],
+                ["skip_missing", "argument"],
+                [" = ", "plain"],
                 ["true", "constant"],
                 [")", "plain"],
             ])

@@ -237,11 +237,13 @@ fn refused_again(typed: &str, at: SourceSpan, hint: &str, session: &Session) -> 
     let mut out = String::new();
     for piece in pieces {
         let name = piece.trim_end_matches("()");
-        // A name, a mark, a part of a date's format, a file, and a write of a file, which stays unwritten.
+        // A name, a mark, a part of a date's format, a file, the command of a script,
+        // and a write of a file, which stays unwritten.
         if name
             .chars()
             .all(|c| c.is_alphanumeric() || "_@=|>%{".contains(c))
             || piece.ends_with(".r8h")
+            || piece.starts_with(":run ")
             || piece.contains("write_table")
         {
             continue;
@@ -280,6 +282,8 @@ fn refused_again(typed: &str, at: SourceSpan, hint: &str, session: &Session) -> 
                 true => typed.replace(piece, &format!("`{piece}`")),
                 false => typed.replace(condition, piece),
             },
+            // A call whose names the text writes without the mark `@`.
+            typed.replace(&piece.replace('@', ""), piece),
             format!("labs |> {piece}"),
             format!("{table} |> {piece}"),
             format!("labs |> filter({piece})"),
@@ -448,7 +452,7 @@ fn no_optional_argument_is_refused_when_it_is_left_out() {
             ran.unwrap_or_else(|e| panic!("{line}: {}", message_text(&e.error)));
         }
     }
-    assert_eq!(functions, 107);
+    assert_eq!(functions, 108);
 }
 
 /// `example`, a statement with a call of the function of `help`, without the arguments of that

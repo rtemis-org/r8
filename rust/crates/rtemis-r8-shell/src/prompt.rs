@@ -376,8 +376,8 @@ fn color_of(part: Highlight) -> Color {
         Highlight::Number | Highlight::Constant => Color::Cyan,
         Highlight::Word | Highlight::Type => Color::Purple,
         Highlight::Function => Color::Blue,
-        // A parameter is a name that holds a value too.
-        Highlight::SessionValue | Highlight::Parameter => Color::Yellow,
+        // A parameter and an argument are names that hold a value too.
+        Highlight::SessionValue | Highlight::Parameter | Highlight::Argument => Color::Yellow,
         Highlight::Unknown | Highlight::Error => Color::Red,
         _ => Color::Default,
     }
@@ -393,8 +393,7 @@ pub(crate) fn painted(help: &HelpText) -> String {
     let paint = |(part, text): &(HelpPart, String)| {
         let color = match part {
             HelpPart::Function => color_of(Highlight::Function),
-            // An argument has the color of a name that holds a value.
-            HelpPart::Argument => color_of(Highlight::SessionValue),
+            HelpPart::Argument => color_of(Highlight::Argument),
             HelpPart::Code(part) => color_of(*part),
             _ => Color::Default,
         };

@@ -1480,21 +1480,59 @@ pub enum Decimals {
     /// Each cell takes its own digits, as where the cells hold a value of 1e9 or more, or
     /// one below 0.0001.
     Each,
-    /// The cells take this number of decimals. One whose four significant digits need more,
+    /// The cells take this number of decimals. One that needs more ([`needed()`]),
     /// or that is as large or as small as above, takes its own digits.
     Same(usize),
 }
 
-/// The decimals of four significant digits of `v`, and no more than it has.
-fn own_decimals(v: f64) -> usize {
-    if v == 0.0 {
+/// The significant digits at which a cell of a table begins ([`needed()`]).
+pub(crate) const CELL_DIGITS: usize = 4;
+/// The significant digits at which a value printed alone begins, as R prints one.
+const VALUE_DIGITS: usize = 7;
+/// The most significant digits of a printed double. The digits after them hold the noise of a
+/// calculation, such as that of 0.1 + 0.2.
+const MOST_DIGITS: usize = 12;
+
+/// `(v, k) -> (digits, exponent)`: the significant digits of the finite `v` rounded to `k` of
+/// them, without the zeros at their end, and the exponent of the first: `(2, 1)` of 45.997 and 3.
+fn rounded(v: f64, k: usize) -> (usize, i32) {
+    let text = format!("{:.*e}", k - 1, v.abs());
+    let (mantissa, exponent) = text.split_once('e').unwrap_or((&text, "0"));
+    let digits = trim_zeros(mantissa).len();
+    // The point is no digit.
+    (
+        digits - usize::from(digits > 1),
+        exponent.parse().unwrap_or(0),
+    )
+}
+
+/// `(v, from) -> k`: the significant digits that the finite `v` prints with, the fewest from
+/// `from` to [`MOST_DIGITS`] with which the text is `v` to [`MOST_DIGITS`] digits, or reads as
+/// rounded: it shows at least four digits, and a decimal unless it `is_scientific`. A short number
+/// reads as exact, so that 45.997 is `45.997` and not `46.00`. A printed number and its value then
+/// lie on the same side of each limit of at most three digits.
+fn needed(v: f64, from: usize, is_scientific: bool) -> usize {
+    let reads_as_rounded = |k: usize| {
+        let (digits, exponent) = rounded(v, k);
+        digits >= 4 && (is_scientific || digits as i32 - 1 > exponent)
+    };
+    if from >= MOST_DIGITS || reads_as_rounded(from) {
+        return from;
+    }
+    let (all, _) = rounded(v, MOST_DIGITS);
+    (from..all)
+        .find(|&k| reads_as_rounded(k))
+        .unwrap_or(all.max(from))
+}
+
+/// `(v, from) -> decimals`: the decimals of the digits that `v` needs, `from` or more
+/// ([`needed()`]).
+pub(crate) fn decimals_from(v: f64, from: usize) -> usize {
+    if v.fract() == 0.0 {
         return 0;
     }
-    let wanted = (3 - v.abs().log10().floor() as i32).max(0) as usize;
-    match format!("{v:.wanted$}").split_once('.') {
-        Some((_, d)) => d.trim_end_matches('0').len(),
-        None => 0,
-    }
+    let (digits, exponent) = rounded(v, needed(v, from, false));
+    (digits as i32 - 1 - exponent).max(0) as usize
 }
 
 /// Whether a table writes `v` with decimals, not by its own digits alone.
@@ -1503,18 +1541,16 @@ pub(crate) fn is_plain(v: f64) -> bool {
 }
 
 /// The doubles of a column by the decimals `held`, and those decimals; without them, by
-/// one number of decimals: four significant digits of the smallest, and no more than a
-/// value has.
+/// one number of decimals, the most that a value needs ([`needed()`]).
 fn doubles_text(x: &[Option<f64>], held: Option<Decimals>) -> (Vec<Option<String>>, Decimals) {
     let finite = || x.iter().flatten().copied().filter(|v| v.is_finite());
+    let own = |v: f64| decimals_from(v, CELL_DIGITS);
     let decimals = held.unwrap_or_else(|| match finite().all(is_plain) {
-        true => Decimals::Same(finite().map(own_decimals).max().unwrap_or(0)),
+        true => Decimals::Same(finite().map(own).max().unwrap_or(0)),
         false => Decimals::Each,
     });
     let text = |v: f64| match decimals {
-        Decimals::Same(d)
-            if v.is_finite() && (held.is_none() || is_plain(v) && own_decimals(v) <= d) =>
-        {
+        Decimals::Same(d) if v.is_finite() && (held.is_none() || is_plain(v) && own(v) <= d) => {
             format!("{v:.d$}")
         }
         _ => number(v),
@@ -2567,9 +2603,9 @@ fn scalar_text<'a, A: Access<'a>>(ft: &FieldType, x: A, base: u64, words: Words)
     text.unwrap_or_else(|_| "?".to_string())
 }
 
-/// A double as R prints it by default: up to 7 significant digits, `NA`,
-/// `NaN`, `Inf`, and `-Inf`, and scientific notation for a magnitude below
-/// 1e-4 or at or above 1e15.
+/// A double printed alone: up to 7 significant digits, as R prints it by default, and up to 12
+/// where fewer show a short number that is not the value ([`needed()`]); `NA`, `NaN`, `Inf`, and
+/// `-Inf`; and scientific notation for a magnitude below 1e-4 or at or above 1e15.
 pub fn number(x: f64) -> String {
     if x.is_nan() {
         // R's NA_real_ is the NaN whose low word is 1954.
@@ -2587,7 +2623,7 @@ pub fn number(x: f64) -> String {
     }
     let magnitude = x.abs();
     if !(1e-4..1e15).contains(&magnitude) {
-        let s = format!("{x:.6e}");
+        let s = format!("{x:.*e}", needed(x, VALUE_DIGITS, true) - 1);
         let (mantissa, exp) = s.split_once('e').unwrap_or((&s, "0"));
         let mantissa = trim_zeros(mantissa);
         let exp: i32 = exp.parse().unwrap_or(0);
@@ -2597,8 +2633,7 @@ pub fn number(x: f64) -> String {
             exp.abs()
         );
     }
-    let digits = magnitude.log10().floor() as i32;
-    let decimals = (6 - digits).max(0) as usize;
+    let decimals = decimals_from(x, VALUE_DIGITS);
     trim_zeros(&format!("{x:.decimals$}")).to_string()
 }
 
@@ -2936,6 +2971,69 @@ mod tests {
         assert_eq!(number(f64::INFINITY), "Inf");
         assert_eq!(number(f64::from_bits(0x7FF0_0000_0000_07A2)), "NA");
         assert_eq!(number(f64::NAN), "NaN");
+    }
+
+    /// A number that a short text would hide takes more digits, and the noise of a calculation
+    /// none.
+    #[test]
+    fn a_column_shows_where_a_short_number_is_not_its_value() {
+        let sum = [0.1, 0.2].iter().sum();
+        for (x, expected) in [
+            (vec![45.997, 46.0004, 52.75], "45.9970 46.0004 52.7500"),
+            (vec![45.9, 46.0, 52.3], "45.9 46.0 52.3"),
+            (vec![45.9958932, 46.0013689], "45.996 46.001"),
+            (vec![48.78988, 51.097], "48.790 51.097"),
+            (vec![48.78988, 51.123], "48.79 51.12"),
+            (vec![0.0499996, 0.05], "0.0499996 0.0500000"),
+            (vec![sum, 0.3], "0.3 0.3"),
+            (vec![1e12 + 0.1], "1000000000000"),
+            (vec![1234.56, 2345.67, 3456.5], "1234.6 2345.7 3456.5"),
+            (vec![1234.5, 1000000.25], "1234.5 1000000.2"),
+            (vec![1e-9], "1e-09"),
+            (vec![1.0, 400.0], "1 400"),
+            (vec![-0.0, 1.5], "-0.00 1.50"),
+        ] {
+            let x: Vec<_> = x.into_iter().map(Some).collect();
+            let (text, _) = doubles_text(&x, None);
+            let text: Vec<_> = text.into_iter().flatten().collect();
+            assert_eq!(text.join(" "), expected, "{x:?}");
+        }
+    }
+
+    #[test]
+    fn a_value_alone_shows_where_a_short_number_is_not_it() {
+        for (x, expected) in [
+            (48.78988, "48.78988"),
+            (0.1 + 0.2, "0.3"),
+            (45.99999996, "45.99999996"),
+            (0.049999999, "0.049999999"),
+            (123456789.123, "123456789.1"),
+            (4.9999999996e-7, "4.9999999996e-07"),
+            (1.0 / 3e8, "3.333333e-09"),
+        ] {
+            assert_eq!(number(x), expected);
+        }
+    }
+
+    /// A printed number and its value lie on the same side of each limit of at most three
+    /// digits.
+    #[test]
+    fn a_printed_cell_and_its_value_lie_on_one_side_of_a_short_limit() {
+        for limit in [0.05, 0.3, 1.0, 1.25, 46.0, 98.6, 120.0, 999.0] {
+            for e in 3..11 {
+                for sign in [-1.0, 1.0] {
+                    let x: f64 = limit * (1.0 + sign * 4.0 * 10f64.powi(-e));
+                    let (text, _) = doubles_text(&[Some(x)], None);
+                    let printed: f64 = text[0]
+                        .as_deref()
+                        .expect("a cell")
+                        .parse()
+                        .expect("a number");
+                    assert_eq!(printed < limit, x < limit, "{x}: {printed}");
+                    assert_ne!(printed, limit, "{x}");
+                }
+            }
+        }
     }
 
     /// The types `demo::Kernel`, `demo::Fit`, `demo::Path`, `demo::Node`, and

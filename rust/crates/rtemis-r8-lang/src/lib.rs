@@ -19,6 +19,14 @@
 //! A text can begin with the block `metadata {title: "Labs cleaning"}`, what a script says
 //! of itself, whose fields `rtemis_r8::script` declares.
 //!
+//! The block `args {cutoff: double = 10.0}` below it declares the arguments that a run of the
+//! script takes. Each is a constant of the script, with the attributes above its name,
+//! `#[description("...")]` and `#[unit("...")]`.
+//!
+//! Lines of `///` directly above a statement give the rationale of the name that it defines:
+//! why it is in this script, what it is used for, and why it is defined so. They belong to the
+//! name ([`Statement::rationale()`]), and change no value.
+//!
 //! `workflow name(reads: File) -> File { ... }` declares a workflow, whose braces hold its
 //! steps, each a statement on its own line.
 //!
@@ -38,7 +46,7 @@ mod sections;
 mod split;
 mod tree;
 
-pub use error::{ExpectedPart, SyntaxError, SyntaxErrorKind, WrittenForm};
+pub use error::{ExpectedPart, RationalePlace, SyntaxError, SyntaxErrorKind, WrittenForm};
 pub use format::format;
 pub use message::{Correction, corrected, marked, refusal, shown};
 pub use parse::parse;
@@ -47,8 +55,8 @@ pub use rtemis_r8_parser::{ParseError, ParsedExpr, ParsedType, SourceSpan, Token
 pub use sections::{Section, SectionKind, passages, sections};
 pub use split::{StatementText, statements};
 pub use tree::{
-    Argument, Call, Entry, Identifier, Parameter, Script, Statement, StatementKind, Value,
-    ValueKind, Workflow,
+    Argument, Attribute, Call, Entry, Identifier, Parameter, RATIONALE, Rationale, Script,
+    ScriptArgument, Statement, StatementKind, Value, ValueKind, Workflow,
 };
 
 /// The line and the column of the byte `offset` of `text`, each from 1, the

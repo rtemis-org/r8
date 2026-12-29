@@ -282,6 +282,21 @@ impl Logic {
         out
     }
 
+    /// The first aggregate of the expression whose `skip_missing` is the value `path` of a
+    /// workflow, `mean(crp, skip_missing = @flag)`.
+    pub(crate) fn skipping_by(&self, path: &FieldPath) -> Option<&Logic> {
+        match self {
+            Logic::Closure(c) => c.body.skipping_by(path),
+            Logic::Call { args, .. }
+                if super::build::skip_missing_of(args)
+                    .is_some_and(|(flag, _)| matches!(flag, Logic::Source(p) if p == path)) =>
+            {
+                Some(self)
+            }
+            e => e.operands().iter().find_map(|x| x.skipping_by(path)),
+        }
+    }
+
     /// The expression with the constant that `value` gives in the place of each value of a
     /// workflow. It is the expression that the text with those constants gives.
     pub fn with_sources<E>(
@@ -297,7 +312,13 @@ impl Logic {
         Ok(match self {
             Logic::Source(p) => value(p)?,
             Logic::Array(items) => Logic::array(all(items, value)?.into()),
-            Logic::Call { op, args } => super::build::call(*op, all(args, value)?),
+            Logic::Call { op, args } => match super::build::skip_missing_of(args) {
+                Some((flag, operands)) => {
+                    let operands = all(operands, value)?;
+                    super::build::call_skipping(*op, operands, flag.with_sources(value)?)
+                }
+                None => super::build::call(*op, all(args, value)?),
+            },
             Logic::Closure(c) => {
                 let body = c.body.with_sources(value)?;
                 Logic::Closure(Box::new(Closure::new(c.written.clone(), body)))
@@ -441,6 +462,22 @@ mod tests {
         let written = "age >= 40 && site in [\"a\", \"b\"] && age < 40";
         let written = parse(written, ExprPlace::Filter, &NoSession).expect("a condition");
         assert_eq!(e.with_sources(&mut value), Ok(written));
+        // The `skip_missing` of an aggregate, whose `false` is the call without it.
+        let skipping: Logic = serde_json::from_value(serde_json::json!({"quantile": [
+            {"na_rm_if": [{"source": ["flag"]}, {"val": ["age"]}, 0.5]},
+        ]}))
+        .expect("an expression");
+        assert_eq!(text(&skipping), "quantile(age, 0.5, skip_missing = @flag)");
+        assert_eq!(
+            crate::rules::text::text_in(&skipping, &crate::problem::RSyntax),
+            "quantile(age, 0.5, na.rm = val(flag))"
+        );
+        for flag in [true, false] {
+            let written = format!("quantile(age, 0.5, skip_missing = {flag})");
+            let written = parse(&written, ExprPlace::Calculation, &NoSession).expect("a call");
+            let mut value = |_: &FieldPath| Ok::<_, ()>(Logic::Bool(flag));
+            assert_eq!(skipping.with_sources(&mut value), Ok(written));
+        }
         let other = Logic::Source(FieldPath::new(&["other"]).expect("a path"));
         assert_eq!(
             all(other, "v", outer(0, "v")).with_sources(&mut value),

@@ -7,15 +7,18 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use rtemis_r8::diagnostic::Suggestion;
+use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::file::{NotWritten, Replacement, WriteError};
-use rtemis_r8::message::pluralize;
+use rtemis_r8::message::{cut_text, group_digits, pluralize};
 use rtemis_r8::problem::and_list;
-use rtemis_r8_lang::{SourceSpan, parse, shown};
+use rtemis_r8_lang::{SourceSpan, Statement, format, line_column, parse, shown};
 use rtemis_r8_parser::{Aside, Mode, Token, Tokens, asides};
 
+use crate::arguments::{ARGS, words_of};
 use crate::block;
 use crate::files::{beside, expanded, nearest_file};
 use crate::log::{Entry, FileUse, Log, place_of};
+use crate::output::Outdated;
 use crate::records::{ChangedScript, changed_script};
 use crate::refusal::unknown_name;
 use crate::session::SYNTAX;
@@ -48,6 +51,8 @@ impl Saved {
 
 /// A script of statements of a log.
 struct Script {
+    /// The block `args`, which stands before the statements; empty where the log has none.
+    arguments: String,
     text: String,
     /// The number of paths written as seen from the directory of the save.
     moved: usize,
@@ -94,6 +99,11 @@ impl Log {
         // A statement that binds no name gives another one nothing but a file.
         let is_kept = |e: &Entry| e.name().is_some();
         let needed = self.needed_from(at, is_kept);
+        // A value can need two definitions of a constant, which no text holds. Without `const`,
+        // each gives the name its value for the statements after it.
+        let once = defined_again(self.entries(), &needed);
+        let mut begun: Vec<&str> = Vec::new();
+        let mut arguments = Vec::new();
         let statements = needed.into_iter().map(|i| {
             let e = &self.entries()[i];
             let left_out = match e.reads().iter().all(|r| is_kept(&self.entries()[*r])) {
@@ -109,14 +119,34 @@ impl Log {
                     format!(
                         "# The path in the next line starts at {from}. Start r8 in that folder to run \
                          this code.\n{}\n",
-                        e.text()
+                        e.with_rationale(e.text())
                     )
                 },
-                |(text, _)| text + "\n",
+                |(text, _)| {
+                    if e.is_argument() && !e.name().is_some_and(|n| once.contains(&n)) {
+                        arguments.push((e, text));
+                        return String::new();
+                    }
+                    let again = e.name().filter(|n| once.contains(n));
+                    let is_again = again.is_some();
+                    let replaces = match again.filter(|n| begun.contains(n)) {
+                        Some(name) => format!(
+                            "# The next line replaces the value of `{name}`, which the lines above \
+                             read.\n"
+                        ),
+                        None => String::new(),
+                    };
+                    begun.extend(again);
+                    let plain = text.strip_prefix("const").filter(|_| is_again && e.is_constant());
+                    let binding = e.binding(&text);
+                    let plain = binding.as_deref().or(plain.map(str::trim_start));
+                    replaces + &e.with_rationale(plain.unwrap_or(&text)) + "\n"
+                },
             );
             format!("{left_out}{text}")
         });
-        statements.collect()
+        let statements: String = statements.collect();
+        args_block(&arguments) + &statements
     }
 
     /// The statements as the command `:log` prints them: each after its number, from 1,
@@ -142,16 +172,110 @@ impl Log {
         entries.iter().enumerate().map(line).collect()
     }
 
+    /// The statements of `positions` as a file holds them, which defines a constant once: the
+    /// last definition of each, at the place of the first where a statement between them reads
+    /// the name, and else at its own. A statement written again for the last definition, which
+    /// is then the same as an earlier one, stands once.
+    ///
+    /// The error is the message of a last definition that cannot stand at the first place, since it
+    /// reads what a later statement makes.
+    fn as_file(&self, positions: &[usize]) -> Result<Arranged<'_>, String> {
+        let entries = self.entries();
+        let names = defined_again(entries, positions);
+        // The place of each entry in the file, and the entry that stands for it.
+        let mut place: Vec<usize> = (0..entries.len()).collect();
+        let mut stands: Vec<usize> = place.clone();
+        for name in &names {
+            let of = positions.iter().copied();
+            let defined: Vec<usize> = of.filter(|i| entries[*i].name() == Some(name)).collect();
+            let (first, last) = (defined[0], defined[defined.len() - 1]);
+            let reads = |i: usize| entries[i].reads().iter().any(|r| defined.contains(r));
+            let between = || {
+                positions
+                    .iter()
+                    .copied()
+                    .filter(|i| (first..last).contains(i))
+            };
+            for i in between().filter(|i| reads(*i) && is_removal(&entries[*i])) {
+                stands[i] = last;
+            }
+            let reader = between().find(|i| reads(*i) && stands[*i] == *i);
+            let at = if reader.is_some() { first } else { last };
+            let is_there = |r: &usize| place[*r] < at;
+            if reads(last) || !entries[last].reads().iter().all(is_there) {
+                let written = |i: usize| {
+                    let line = entries[i].text().lines().next().unwrap_or_default();
+                    format!("statement {}, `{}`", i + 1, shown(line))
+                };
+                let mut needs = entries[last].reads().iter().filter(|r| !is_there(r));
+                let why = match (reader, needs.next()) {
+                    (Some(r), Some(&needed)) if !reads(last) => format!(
+                        "needs {}, which comes after {}, and that one reads `{name}`",
+                        written(needed),
+                        written(r)
+                    ),
+                    _ => format!(
+                        "reads the earlier value of `{name}`, which the file would not hold"
+                    ),
+                };
+                return Err(format!(
+                    "`:save` cannot write this session: a file defines the constant `{name}` once, \
+                     above every line that reads it. The last definition, {}, {why}.\n  Suggestion: \
+                     run {} again, give the last value a name of its own, such as `{name}_2`, and \
+                     save",
+                    written(last),
+                    written(first)
+                ));
+            }
+            for i in defined {
+                (place[i], stands[i]) = (at, last);
+            }
+        }
+        let is_kept = |stands: &[usize], i: usize| stands[i] == i;
+        let mut order: Vec<usize> = positions.to_vec();
+        order.retain(|i| is_kept(&stands, *i));
+        order.sort_by_key(|i| place[*i]);
+        // Without a constant defined again, each repeat is the user's own.
+        for n in (1..order.len()).filter(|_| !names.is_empty()) {
+            let e = &entries[order[n]];
+            let binds = |i: &&usize| is_kept(&stands, **i) && entries[**i].name() == e.name();
+            let Some(&i) = order[..n]
+                .iter()
+                .rfind(binds)
+                .filter(|_| e.name().is_some())
+            else {
+                continue;
+            };
+            let made_of = |e: &Entry| e.reads().iter().map(|r| stands[*r]).collect::<Vec<_>>();
+            let is_same = entries[i].text() == e.text() && made_of(&entries[i]) == made_of(e);
+            if is_same && e.files().is_empty() {
+                stands[order[n]] = i;
+            }
+        }
+        order.retain(|i| is_kept(&stands, *i));
+        Ok(Arranged {
+            order,
+            stands,
+            names,
+        })
+    }
+
     /// The script of the statements at `positions`, each under a cell mark with the name
     /// that it binds, whose relative paths are those seen from the directory `now`; the
     /// error is the message of a path that the script cannot hold.
-    fn script(&self, positions: &[usize], now: &Path) -> Result<Script, String> {
+    fn script(&self, positions: &[usize], now: &Path) -> Result<(Script, Arranged<'_>), String> {
+        let arranged = self.as_file(positions)?;
+        let mut arguments = Vec::new();
         let mut out = Script {
+            arguments: String::new(),
             text: String::new(),
             moved: 0,
         };
-        for i in positions {
+        for i in &arranged.order {
             let e = &self.entries()[*i];
+            // The prose above a statement that another one stands for is kept.
+            let prose = positions.iter().filter(|p| arranged.stands[**p] == *i);
+            let prose: String = prose.map(|p| self.entries()[*p].prose()).collect();
             let seen = |f: &FileUse| {
                 let path = expanded(&f.path);
                 let is_there = f.from == now || Path::new(&*path).is_absolute();
@@ -169,6 +293,11 @@ impl Log {
                 )
             })?;
             out.moved += moved;
+            if e.is_argument() {
+                out.arguments += &prose;
+                arguments.push((e, text));
+                continue;
+            }
             if !out.text.is_empty() {
                 out.text.push('\n');
             }
@@ -177,11 +306,12 @@ impl Log {
                 out.text.push(' ');
                 out.text += name;
             }
-            for part in ["\n", e.prose(), &text, "\n"] {
+            for part in ["\n", &prose, &e.with_rationale(&text), "\n"] {
                 out.text += part;
             }
         }
-        Ok(out)
+        out.arguments += &args_block(&arguments);
+        Ok((out, arranged))
     }
 
     /// The files that a statement of `positions` read and a later statement, of `positions`
@@ -204,6 +334,58 @@ impl Log {
         }
         found
     }
+}
+
+/// The statements of a log as a file holds them ([`Log::as_file()`]).
+struct Arranged<'a> {
+    /// The positions of the statements, in the order of the file.
+    order: Vec<usize>,
+    /// For each entry of the log, the one that stands for it, which is itself for most.
+    stands: Vec<usize>,
+    /// The names of which the file holds one definition of several.
+    names: Vec<&'a str>,
+}
+
+/// The names that several of the entries at `positions` bind, one of them as a constant, in
+/// the order of their first statements.
+fn defined_again<'a>(entries: &'a [Entry], positions: &[usize]) -> Vec<&'a str> {
+    let mut names: Vec<(&str, usize, bool)> = Vec::new();
+    for e in positions.iter().map(|i| &entries[*i]) {
+        let Some(name) = e.name() else { continue };
+        match names.iter_mut().find(|(n, ..)| *n == name) {
+            Some((_, n, is_constant)) => {
+                *n += 1;
+                *is_constant |= e.is_constant();
+            }
+            None => names.push((name, 1, e.is_constant())),
+        }
+    }
+    let again = names
+        .into_iter()
+        .filter(|(_, n, is_constant)| *n > 1 && *is_constant);
+    again.map(|(name, ..)| name).collect()
+}
+
+/// The block `args` of the entries `arguments`, each with its text, and an empty line after it;
+/// empty for no entry. The default of each argument is the value that its run took.
+fn args_block(arguments: &[(&Entry, String)]) -> String {
+    if arguments.is_empty() {
+        return String::new();
+    }
+    let item = |(e, text): &(&Entry, String)| {
+        let own = text.strip_prefix(ARGS).unwrap_or(text).trim_start();
+        let own = own.strip_prefix('{').and_then(|t| t.strip_suffix('}'));
+        e.with_rationale(own.unwrap_or_default()) + ",\n"
+    };
+    let items: String = arguments.iter().map(item).collect();
+    let text = format!("{ARGS} {{\n{items}}}\n");
+    format(&text).unwrap_or(text) + "\n"
+}
+
+/// Whether `e` is a statement `remove(...)`, which no value depends on.
+fn is_removal(e: &Entry) -> bool {
+    let rest = e.text().strip_prefix(crate::remove::REMOVE);
+    rest.is_some_and(|r| r.trim_start().starts_with('(')) && e.name().is_none()
 }
 
 /// Whether `text` is one string and no calculation.
@@ -322,7 +504,7 @@ impl Session {
         if all == 0 {
             return Err(log.text().trim_end().to_string());
         }
-        let positions = match name {
+        let mut positions = match name {
             "" => (0..all).collect(),
             name => log.needed_by(name).ok_or_else(|| {
                 let at = SourceSpan {
@@ -337,8 +519,18 @@ impl Session {
             })?,
         };
         let now = std::env::current_dir().unwrap_or_default();
-        let mut script = log.script(&positions, &now)?;
+        let (mut script, arranged) = log.script(&positions, &now)?;
+        // The file holds the value of each statement that another one stands for.
+        let saved = std::mem::replace(&mut positions, arranged.order);
+        let names = arranged.names;
+        let is_left_out = |i: &&usize| !positions.contains(i);
+        let left_out: Vec<_> = saved
+            .iter()
+            .filter(is_left_out)
+            .map(|i| group_digits(*i as u64 + 1))
+            .collect();
         let head = block::text(self.block.as_ref(), self.title());
+        script.text.insert_str(0, &script.arguments);
         script.text.insert_str(0, &head);
         if name.is_empty() && !log.last_prose().is_empty() {
             script.text += "\n";
@@ -379,6 +571,33 @@ impl Session {
                 pluralize(script.moved as u64, "path was", "paths were"),
             );
         }
+        if !left_out.is_empty() {
+            message += &format!(
+                "\n  Left out: {} {}, which other lines of the file replace.",
+                if left_out.len() == 1 {
+                    "statement"
+                } else {
+                    "statements"
+                },
+                and_list(&left_out)
+            );
+        }
+        for name in names {
+            message += &format!("\n  {label} defines `{name}` once, with its last value.");
+            let outdated = self.outdated(name);
+            let mut made: Vec<_> = outdated.iter().map(Outdated::made).collect();
+            let files = log.files_outdated_by(name);
+            made.extend(files.iter().map(|f| format!("`{}` was written", shown(f))));
+            if !made.is_empty() {
+                message += &format!(
+                    " Here, {} with an earlier value, so a run of {label} gives another result.",
+                    and_list(&made)
+                );
+            }
+            if let Some(outdated) = outdated {
+                message += &format!("\n  Suggestion: {}", outdated.again());
+            }
+        }
         for i in &positions {
             let files = log.entries()[*i].files().iter();
             for f in files.filter(|f| f.is_written && !f.is_replaced && f.place.exists()) {
@@ -408,6 +627,16 @@ impl Session {
         if self.block.as_ref().is_some_and(|b| b.has_comments) {
             message += "\n  The comments of the block `metadata` were left out.";
         }
+        for i in &positions {
+            let e = &log.entries()[*i];
+            if let (Some(name), Some(value)) = (e.name(), e.changed_value()) {
+                let value = cut_text(&shown(value), 60);
+                message += &format!("\n  `{name}` is saved with `{value}`, the value of this run.");
+            }
+        }
+        if self.has_argument_comments && !script.arguments.is_empty() {
+            message += "\n  The comments of the block `args` were left out.";
+        }
         if commands > 0 {
             message += &format!(
                 "\n  {} of the system's shell {} left out.",
@@ -416,7 +645,7 @@ impl Session {
             );
         }
         // The links of its directory are followed once the file exists.
-        self.saved.keep(place_of(place), script.text, positions);
+        self.saved.keep(place_of(place), script.text, saved);
         Ok(message)
     }
 }
@@ -428,6 +657,9 @@ impl Session {
     /// states the names. The error is that of a file that is not read or of a statement
     /// that failed, after which this session is as it was.
     ///
+    /// The words after the file give values to the arguments of its block `args`, as in
+    /// `study.r8 --cutoff=50`.
+    ///
     /// A file that differs from its record, which `:hash` makes, runs where `allow` admits it;
     /// the error of `allow` is that of the run.
     pub fn run_file(
@@ -436,20 +668,39 @@ impl Session {
         sink: &mut dyn Sink,
         allow: &mut dyn FnMut(&ChangedScript) -> Result<(), String>,
     ) -> Result<String, String> {
+        let (script, words) = ScriptFile::with_words(arguments, ":run")?;
         let ScriptFile {
             file,
             label,
             place,
             text,
-        } = ScriptFile::read(arguments, ":run")?;
+        } = script;
         if let Some(changed) = changed_script(&file, &place, &text)? {
             allow(&changed)?;
         }
         // Some editors write a byte-order mark before the text.
         let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+        let read = parse(text).ok();
+        let statements = read.iter().flat_map(|s| s.statements());
+        let is_kept = |s: &&Statement| self.keeps_constant(s, text).is_err();
+        if let Some(s) = { statements }.find(is_kept)
+            && let Some(name) = crate::changes::bound(s)
+        {
+            let (name, (line, _)) = (name.name(), line_column(text, s.span().start));
+            return Err(format!(
+                "`{name}` is a constant of this session, and line {line} of {label} gives it a \
+                 value without `const`.\n  Suggestion: write `const` before the name in {label}, or \
+                 run `remove({name})` first"
+            ));
+        }
         let mut own = Session::of_file();
         own.take_host(self);
         own.set_script(&place);
+        own.take_arguments(text, &words_of(&words), &file, sink)
+            .map_err(|errors| {
+                let texts: Vec<_> = errors.iter().map(message_text).collect();
+                texts.join("\n")
+            })?;
         #[cfg(feature = "program")]
         {
             own.programs.options.caller = crate::ProgramCaller::Script(file.clone());
@@ -478,12 +729,18 @@ impl Session {
 
         let start = self.log.entries().len();
         self.log.append(&own.log);
+        self.has_argument_comments = own.has_argument_comments;
         if has_comments(text) {
             let of = start..self.log.entries().len();
             self.commented.push((of, label.as_str().into()));
         }
         let (mut new, mut replaced) = (Vec::new(), Vec::new());
-        for (name, value) in own.into_bindings() {
+        let constants: Vec<Box<str>> = own
+            .names()
+            .filter(|n| own.is_constant(n))
+            .map(Into::into)
+            .collect();
+        for (name, value, rationale) in own.into_bindings() {
             let of = if self.get(&name).is_some() {
                 &mut replaced
             } else {
@@ -491,17 +748,23 @@ impl Session {
             };
             of.push(format!("`{name}`"));
             self.bind(&name, value);
+            self.set_rationale(&name, rationale.as_deref());
+            self.set_constant(&name, constants.contains(&name));
         }
-        let ran = pluralize(
-            (self.log.entries().len() - start) as u64,
-            "statement",
-            "statements",
-        );
+        // The block `args` is one statement, with an entry for each argument.
+        let (of_block, others): (Vec<_>, Vec<_>) = self.log.entries()[start..]
+            .iter()
+            .partition(|e| e.is_argument());
+        let count = others.len() + usize::from(!of_block.is_empty());
+        let ran = pluralize(count as u64, "statement", "statements");
         let mut message = format!("Ran {ran} of {label}.");
         for (what, names) in [("New", new), ("Replaced", replaced)] {
             if !names.is_empty() {
                 message += &format!("\n  {what}: {}.", and_list(&names));
             }
+        }
+        for outdated in constants.iter().filter_map(|n| self.outdated(n)) {
+            message += &format!("\n  {}", outdated.text(SYNTAX));
         }
         Ok(message)
     }
@@ -647,7 +910,24 @@ impl ScriptFile {
     /// is that of the arguments or of a file that is not read.
     pub fn read(arguments: &str, command: &str) -> Result<ScriptFile, String> {
         let file = file_and_rest(arguments).filter(|(_, rest)| rest.is_empty());
-        let (file, _) = file.ok_or_else(|| {
+        ScriptFile::of(file.map(|(file, _)| file), command)
+    }
+
+    /// `("study.r8 --cutoff=50", ":run") -> (script, "--cutoff=50")`: the script, and the
+    /// arguments that `command` gives it.
+    fn with_words(arguments: &str, command: &str) -> Result<(ScriptFile, String), String> {
+        let file = file_and_rest(arguments).filter(|(_, rest)| match rest.chars().next() {
+            // Another word is a second file, or a part of a path with a space.
+            Some(c) => c == '-' || rest.starts_with("\"--") || rest.starts_with("'--"),
+            None => true,
+        });
+        let words = file.as_ref().map_or("", |(_, rest)| rest).to_string();
+        let file = ScriptFile::of(file.map(|(file, _)| file), command)?;
+        Ok((file, words))
+    }
+
+    fn of(file: Option<String>, command: &str) -> Result<ScriptFile, String> {
+        let file = file.ok_or_else(|| {
             format!(
                 "`{command}` must be given one file, in quotes where its path has a space.\n  \
                  Suggestion: write `{command} clean.r8`, or `{command} \"my script.r8\"`"
@@ -699,7 +979,7 @@ pub(crate) mod tests {
     use super::{below_home, file_and_rest, seen_from};
     use crate::log::{FileUse, Log, place_of};
     use crate::tests::path_text;
-    use crate::{Session, Transcript};
+    use crate::{Session, Transcript, Value};
 
     fn run(session: &mut Session, text: &str) {
         let ran = session.run(text, &mut Transcript::default());
@@ -920,6 +1200,44 @@ pub(crate) mod tests {
         assert!(text.ends_with("\n\n# %%\nhigh\n"), "{text}");
     }
 
+    /// The lines of `///` belong to the name until it takes a new value, and a saved script and a
+    /// run of it keep them.
+    #[test]
+    fn a_name_and_a_saved_file_hold_the_lines_of_slashes() {
+        let place = Directory::new("slashes");
+        let file = place.file("clean.r8");
+        let mut session = Session::new();
+        let text = "/// The limit # of 2025.\n///\n/// Section \"4\".\na = 1\n/// Twice.\nb = a * 2\nc = a\n";
+        run(&mut session, text);
+        let limit = "The limit # of 2025.\n\nSection \"4\".";
+        let rationales = |s: &Session| ["a", "b", "c"].map(|n| s.rationale(n).map(str::to_string));
+        let want = [Some(limit.to_string()), Some("Twice.".into()), None];
+        assert_eq!(rationales(&session), want);
+        assert_eq!(session.log().entries()[0].rationale(), limit);
+
+        session.save(&file, 0).expect("a file");
+        let saved = "# %% a\n/// The limit # of 2025.\n///\n/// Section \"4\".\na = 1\n\n\
+                     # %% b\n/// Twice.\nb = a * 2\n\n# %% c\nc = a\n";
+        assert_eq!(std::fs::read_to_string(&file).expect("the file"), saved);
+        assert!(
+            session
+                .log()
+                .code_of(1)
+                .ends_with("/// Twice.\nb = a * 2\n")
+        );
+        let mut again = Session::new();
+        let told = again.run_file(&file, &mut Transcript::default(), &mut |_| Ok(()));
+        told.expect("a run");
+        assert_eq!(rationales(&again), want);
+
+        // A failed statement leaves the name as it was, and a new value ends the text.
+        let failed = again.run("/// No.\nb = d", &mut Transcript::default());
+        assert!(failed.is_err());
+        assert_eq!(again.rationale("b"), Some("Twice."));
+        run(&mut again, "b = 3\nremove(a)");
+        assert_eq!(rationales(&again), [None, None, None]);
+    }
+
     /// A saved script holds each passage of prose before the statement that it stood before,
     /// and a run of the script gives the same script.
     #[test]
@@ -1033,6 +1351,246 @@ pub(crate) mod tests {
         );
         let message = session.save(&clean, 0).expect("a file");
         assert!(message.contains("Statement 4 writes"), "{message}");
+    }
+
+    /// A file holds a constant once, with the last value, where the statements that read it stand.
+    #[test]
+    fn a_saved_file_defines_a_constant_once() {
+        let place = Directory::new("constant");
+        let file = place.file("clean.r8");
+        let csv = place.file("b.csv");
+        let saved = |inputs: &[&str]| {
+            let _ = std::fs::remove_file(&file);
+            let _ = std::fs::remove_file(&csv);
+            let mut session = Session::new();
+            inputs.iter().for_each(|text| run(&mut session, text));
+            let message = session
+                .save(&file, 0)
+                .map(|m| m.replace(&file, "clean.r8"))?;
+            assert!(
+                !session
+                    .log()
+                    .entries()
+                    .iter()
+                    .enumerate()
+                    .any(|(i, _)| !session.saved.holds(i))
+            );
+            let text = std::fs::read_to_string(&file).expect("the file");
+            let _ = std::fs::remove_file(&csv);
+            let mut again = Session::of_file();
+            run(&mut again, &text);
+            let lines = text
+                .lines()
+                .filter(|l| !l.is_empty() && !l.starts_with("# %%"));
+            Ok::<_, String>((message, lines.collect::<Vec<_>>().join("; "), again))
+        };
+        // The repeat for the new value stands once.
+        let (message, text, again) = saved(&[
+            "/// Old.\nconst a = 1",
+            "b = a + 1",
+            "/// New.\nconst a = 5",
+            "b = a + 1",
+            "c = b",
+        ])
+        .expect("a file");
+        assert_eq!(text, "/// New.; const a = 5; b = a + 1; c = b");
+        assert_eq!(again.get("c").map(Value::text).as_deref(), Some("6"));
+        assert_eq!(
+            message,
+            "Wrote 3 of 5 statements to clean.r8.\n  Left out: statements 1 and 4, which other \
+             lines of the file replace.\n  clean.r8 defines `a` once, with its last value."
+        );
+        // What still holds a result of the earlier value.
+        let labs = "labs = [1, 2] |> filter(.x > a)";
+        let (message, text, _) = saved(&["const a = 1", labs, "const a = 0"]).expect("a file");
+        assert_eq!(text, format!("const a = 0; {labs}"));
+        assert!(
+            message.ends_with(&format!(
+                "Here, `labs` was made with an earlier value, so a run of clean.r8 gives another \
+                 result.\n  Suggestion: run this statement again: `{labs}`"
+            )),
+            "{message}"
+        );
+        let labs = "labs = read_table(\"L\")".replace(
+            'L',
+            concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions/files/labs.csv"),
+        );
+        let write = format!("labs |> filter(age > @a) |> write_table(\"{csv}\")");
+        let (message, ..) = saved(&["const a = 50", &labs, &write, "const a = 0"]).expect("a file");
+        let stated = format!("Here, `{csv}` was written with an earlier value");
+        assert!(message.contains(&stated), "{message}");
+        // Without a reader between the two, the definition stands where it ran.
+        let texts = ["const a = 1", "b = 2", "const a = b * 2", "c = a"];
+        let (_, text, again) = saved(&texts).expect("a file");
+        assert_eq!(text, "b = 2; const a = b * 2; c = a");
+        assert_eq!(again.get("c").map(Value::text).as_deref(), Some("4"));
+        let (_, text, _) = saved(&["const a = 1", "b = a", "remove(a)", "a = 3"]).expect("a file");
+        assert_eq!(text, "a = 3; b = a");
+        // Two constants, of which one reads the other.
+        let texts = [
+            "const a = 1",
+            "const b = a * 2",
+            "c = b",
+            "const a = 5",
+            "const b = a * 2",
+        ];
+        let (_, text, again) = saved(&texts).expect("a file");
+        assert_eq!(text, "const a = 5; const b = a * 2; c = b");
+        assert_eq!(again.get("c").map(Value::text).as_deref(), Some("10"));
+        for (texts, why) in [
+            (
+                &["const a = 1", "b = a", "c = 7", "const a = c * 2"][..],
+                "needs statement 3, `c = 7`, which comes after statement 2, `b = a`, and that one reads `a`",
+            ),
+            (
+                &["const a = 1", "const a = a + 1"],
+                "statement 2, `const a = a + 1`, reads the earlier value of `a`",
+            ),
+        ] {
+            let refused = saved(texts).expect_err("a refusal");
+            assert!(refused.contains(why), "{refused}");
+            assert!(!Path::new(&file).exists());
+        }
+        // What the first refusal suggests.
+        let texts = [
+            "const a = 1",
+            "b = a",
+            "c = 7",
+            "const a = c * 2",
+            "const a = 1",
+            "const a_2 = c * 2",
+        ];
+        let (_, text, _) = saved(&texts).expect("a file");
+        assert_eq!(text, "const a = 1; b = a; c = 7; const a_2 = c * 2");
+    }
+
+    /// The code of a value that two values of a constant made runs as it stands.
+    #[test]
+    fn the_code_of_a_value_holds_two_values_of_a_constant() {
+        let mut session = Session::new();
+        for text in ["const a = 1", "b = a", "const a = 5", "a + b"] {
+            run(&mut session, text);
+        }
+        let code = session.log().code_of(3);
+        assert_eq!(
+            code,
+            "a = 1\nb = a\n# The next line replaces the value of `a`, which the lines above \
+             read.\na = 5\na + b\n"
+        );
+        let mut out = Transcript::default();
+        Session::of_file().run(&code, &mut out).expect("a run");
+        assert!(out.text().ends_with("\n6\n"));
+        assert_eq!(session.log().code_of(2), "const a = 5\n");
+    }
+
+    /// `:run` gives the arguments of a file, and `:save` writes the block with the values that
+    /// the run took.
+    #[test]
+    fn a_saved_file_holds_the_arguments_of_the_run() {
+        let place = Directory::new("arguments");
+        let (file, saved) = (place.file("study.r8"), place.file("saved.r8"));
+        let text = "metadata {title: \"Labs\"}\n\nargs {\n  # A comment.\n  /// Why.\n  \
+                    #[description(\"The cutoff.\")]\n  cutoff: double = 0.5,\n  site: string,\n  \
+                    unused: integer = 1\n}\n\nb = cutoff * 2\nc = site";
+        std::fs::write(&file, text).expect("a file");
+        let mut session = Session::new();
+        let mut of = |words: &str| {
+            let given = format!("{file} {words}");
+            let ran = session.run_file(&given, &mut Transcript::default(), &mut |_| Ok(()));
+            ran.map(|m| m.replace(&file, "study.r8"))
+        };
+        let refused = of("--cutoff=low").expect_err("two refusals");
+        assert!(refused.contains("`--cutoff` must be a number"), "{refused}");
+        assert!(refused.contains("`--site` must be given"), "{refused}");
+        assert!(of("labs.csv").is_err());
+        assert_eq!(
+            of("--cutoff=50 --site=\"New York\"").as_deref(),
+            Ok("Ran 3 statements of study.r8.\n  New: `cutoff`, `site`, `unused`, `b`, and `c`.")
+        );
+        assert!(session.is_constant("cutoff"));
+        let message = session.save(&saved, 0).expect("a file");
+        assert!(
+            message.contains("The comments of the block `args` were left out."),
+            "{message}"
+        );
+        // The default of `unused` is the script's own.
+        let changed = "\n  `cutoff` is saved with `50`, the value of this run.\n  `site` is saved with \
+                       `\"New York\"`, the value of this run.\n";
+        assert!(
+            message.contains(changed) && !message.contains("`unused`"),
+            "{message}"
+        );
+        let written = std::fs::read_to_string(&saved).expect("the file");
+        let block = "args {\n  /// Why.\n  #[description(\"The cutoff.\")]\n  cutoff: double = \
+                     50,\n  site: string = \"New York\",\n  unused: integer = 1,\n}\n\n# %% b\n";
+        assert!(written.starts_with(block), "{written}");
+        let mut again = Session::of_file();
+        run(&mut again, &written);
+        assert_eq!(again.get("b").map(Value::text).as_deref(), Some("100.0"));
+        // The arguments that a value needs alone, and a later value of one.
+        run(&mut session, "const cutoff = 1.5");
+        run(&mut session, "b = cutoff * 2");
+        session.save(&saved, 0).expect("a file");
+        let written = std::fs::read_to_string(&saved).expect("the file");
+        assert!(written.starts_with("args {\n  site: string"), "{written}");
+        assert!(written.contains("const cutoff = 1.5\n"), "{written}");
+        session.save(&format!("{saved} c"), 0).expect("a file");
+        let written = std::fs::read_to_string(&saved).expect("the file");
+        assert_eq!(
+            written,
+            "args {\n  site: string = \"New York\",\n}\n\n# %% c\nc = site\n"
+        );
+        // A long value is saved whole.
+        let long: Vec<_> = (0..500).map(|i| format!("\"site {i}\"")).collect();
+        let long = format!("[{}]", long.join(", "));
+        std::fs::write(&file, "args {sites: Array<string>}").expect("a file");
+        let mut other = Session::new();
+        let given = format!("{file} --sites={long}");
+        other
+            .run_file(&given, &mut Transcript::default(), &mut |_| Ok(()))
+            .expect("a run");
+        let many = place.file("many.r8");
+        other.save(&many, 0).expect("a file");
+        let mut again = Session::of_file();
+        let text = std::fs::read_to_string(&many).expect("the file");
+        run(&mut again, &text);
+        assert_eq!(again.get("sites").map(Value::text), Some(long));
+    }
+
+    /// A file gives a constant of the session a value by `const` alone.
+    #[test]
+    fn a_file_keeps_the_constants_of_the_session() {
+        let place = Directory::new("kept-constant");
+        let file = place.file("clean.r8");
+        let mut session = Session::new();
+        run(&mut session, "const a = 1");
+        run(&mut session, "b = a");
+        let mut of_file = |text: &str| {
+            std::fs::write(&file, text).expect("a file");
+            let ran = session.run_file(&file, &mut Transcript::default(), &mut |_| Ok(()));
+            let a = session.get("a").map(Value::text).unwrap_or_default();
+            let of = |m: String| {
+                (
+                    m.replace(&file, "clean.r8"),
+                    a.clone(),
+                    session.is_constant("a"),
+                )
+            };
+            ran.map(of).map_err(of)
+        };
+        let (refused, a, _) = of_file("c = 1\na = 2").expect_err("a refusal");
+        assert_eq!(
+            (refused.as_str(), a.as_str()),
+            (
+                "`a` is a constant of this session, and line 2 of clean.r8 gives it a value without \
+                 `const`.\n  Suggestion: write `const` before the name in clean.r8, or run \
+                 `remove(a)` first",
+                "1"
+            )
+        );
+        let (message, a, is_constant) = of_file("const a = 2").expect("a run");
+        assert!(message.ends_with("Replaced: `a`.\n  `b` was made with an earlier value of `a`."));
+        assert_eq!((a.as_str(), is_constant), ("2", true));
     }
 
     /// A file runs without the names of the session, whose names and log it then joins.
@@ -1173,7 +1731,7 @@ pub(crate) mod tests {
         };
         let mut log = Log::default();
         let mut add = |text: &str, name, reads: &str, files| {
-            log.add(text, name, &[reads.into()], files);
+            log.add(text, "", name, false, &[reads.into()], files);
         };
         add("cutoff = 41", Some("cutoff"), "", vec![]);
         add("other = 1", Some("other"), "", vec![]);

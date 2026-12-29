@@ -186,6 +186,12 @@ impl Requires {
 /// relation that they have to it.
 fn type_words(t: &FieldType, s: &dyn Syntax) -> String {
     match t {
+        // r8's text has one kind of table.
+        FieldType::Dyn { r#trait }
+            if s.has_type_text() && r#trait.to_string() == crate::ir::dispatch::TABLE =>
+        {
+            "a table".to_string()
+        }
         FieldType::Dyn { r#trait } => {
             crate::diagnostic::facts::implementor_expected(&r#trait.to_string())
         }
@@ -1293,6 +1299,13 @@ impl BodyFault {
                     NoOperand::Sensitive => format!(
                         "{of} must not come from a field marked `sensitive`, since a message of the run could show its value; give the workflow a parameter for it"
                     ),
+                    NoOperand::NotLogical(part) => {
+                        let logical = type_words(&FieldType::Logical, s);
+                        format!(
+                            "{of} must be {logical} for `{}`, not {ty}; change the type of the {giver} {name} to {logical}",
+                            text(part)
+                        )
+                    }
                     NoOperand::Unfit(part) => format!(
                         "{of} must have a type that `{}` takes, not {ty}; change the type of the {giver} {name}, or the expression",
                         text(part)

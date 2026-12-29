@@ -138,7 +138,7 @@ impl ChangedScript {
         let label = shown(&self.file);
         let Some(changes) = &self.changes else {
             return format!(
-                "{label} has changed since `:hash` recorded it, and r8 cannot show how, since the \
+                "{label} has changed since `:hash` was last run, and r8 cannot show how, since the \
                  record is damaged or of another version of r8.{code}"
             );
         };
@@ -154,7 +154,7 @@ impl ChangedScript {
         }
         let verb = if n + m == 1 { "differs" } else { "differ" };
         let mut told = format!(
-            "{label} has changed since `:hash` recorded it: {} {verb}.{code}",
+            "{label} has changed since `:hash` was last run: {} {verb}.{code}",
             counts.join(" and ")
         );
         for change in &changes.metadata {
@@ -164,6 +164,10 @@ impl ChangedScript {
         for change in &changes.statements {
             let of = |p: &Part| format!("Line {}", p.line);
             told += &shown_change(change, &change.now.as_ref().map_or("Removed".into(), of));
+        }
+        for change in &changes.rationales {
+            let name = change.name.as_deref().unwrap_or_default();
+            told += &shown_change(change, &format!("The lines of `///` above `{name}`"));
         }
         told
     }
@@ -383,7 +387,7 @@ mod tests {
         }
         assert_eq!(
             told("metadata {title: \"A\"}\nhigh = low +\n  3\nhigh\nlow = 1\nnew = 2"),
-            "clean.r8 has changed since `:hash` recorded it: 3 statements and 1 field of `metadata` differ.\n\
+            "clean.r8 has changed since `:hash` was last run: 3 statements and 1 field of `metadata` differ.\n\
              \x20 `metadata`, `title`:\n    before: \"Labs\"\n    now:    \"A\"\n\
              \x20 Line 2:\n    before: high = low +\n              2\n    now:    high = low +\n              3\n\
              \x20 Line 4, moved from line 5:\n            high\n\
@@ -392,7 +396,16 @@ mod tests {
         let removed = "metadata {title: \"Labs\"}\nlow = 1\nhigh = low + 2";
         assert_eq!(
             told(removed),
-            "clean.r8 has changed since `:hash` recorded it: 1 statement differs.\n  Removed:\n    before: high"
+            "clean.r8 has changed since `:hash` was last run: 1 statement differs.\n  Removed:\n    before: high"
+        );
+        // The lines of `///` that differ make no change alone, and stand beside another one.
+        let above = before.replace("high = low", "/// Twice.\nhigh = low");
+        assert!(changed(&above).expect("a record").is_none());
+        assert_eq!(
+            told(&above.replace("low = 1", "low = 3")),
+            "clean.r8 has changed since `:hash` was last run: 1 statement differs.\n\
+             \x20 Line 2:\n    before: low = 1\n    now:    low = 3\n\
+             \x20 The lines of `///` above `high`, new:\n    now:    /// Twice."
         );
         let refused = changed(removed).expect("a record").expect("a change");
         for (refusal, then) in [

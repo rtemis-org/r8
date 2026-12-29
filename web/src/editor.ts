@@ -79,6 +79,8 @@ export type ScriptAnalysis = {
     first_line_number: number;
     last_line_number: number;
     name: string | null;
+    /** The text of the lines of `///` above the statement: why the name is in this script. */
+    rationale: string | null;
     /** `null` where only a run gives it. */
     type: string | null;
     /** The first 100 columns of a table, and the number of all. */

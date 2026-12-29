@@ -25,7 +25,7 @@ const fn syntax(form: &'static str, means: &'static str, example: &'static str) 
 }
 
 /// The forms, in the order in which a session meets them.
-pub(crate) const FORMS: [Syntax; 10] = [
+pub(crate) const FORMS: [Syntax; 9] = [
     syntax(
         "high = ...",
         "gives a value the name `high`, for the statements after it",
@@ -71,11 +71,6 @@ pub(crate) const FORMS: [Syntax; 10] = [
         "a cell without a value: `is_missing()` finds it, and `skip_missing = true` leaves it out of a mean or a sum",
         "labs |> filter(is_missing(crp))",
     ),
-    syntax(
-        "# %%",
-        "starts a cell of a script; `#` starts a comment, and prose stands between two lines of `\"\"\"`",
-        "# %% Patients with a high CRP",
-    ),
 ];
 
 /// What the statements of a script have in common, before [`SCRIPT`].
@@ -85,6 +80,61 @@ pub(crate) const SCRIPT_MEANS: &str = "A statement begins with its table, and ea
 pub(crate) const SCRIPT: [&str; 2] = [
     "adults = labs |> filter(age >= 18) |> set({log_crp: log(crp)})",
     "adults |> summarize({mean_log: mean(log_crp, skip_missing = true)}, by = site) |> draw_bar(site, mean_log)",
+];
+
+/// The topic of the help that explains what a script holds beside its statements.
+pub(crate) const PARTS_TOPIC: &str = "script";
+
+/// What that topic holds, after its name.
+pub(crate) const PARTS_PURPOSE: &str = "the parts of a script";
+
+/// Whether `topic` asks for the parts of a script, by the name of that topic in any case or by its
+/// plural.
+pub(crate) fn is_parts(topic: &str) -> bool {
+    let topic = topic.strip_suffix(['s', 'S']).unwrap_or(topic);
+    topic.eq_ignore_ascii_case(PARTS_TOPIC)
+}
+
+/// Where the topic of the forms sends a reader for the parts of a script.
+pub(crate) const PARTS_AFTER: &str = "Comments, cells, and prose: `:help script`.";
+
+/// The parts of a script, in the order in which a script has them.
+pub(crate) const PARTS: [Syntax; 7] = [
+    syntax(
+        "metadata { ... }",
+        "says what the script is, once and before everything else; each field is optional",
+        "metadata {title: \"CRP by site\", goal: \"Compare the sites\"}",
+    ),
+    syntax(
+        "\"\"\"",
+        "alone on a line, begins prose between two statements, and ends it; r8 never runs prose, which is Markdown",
+        "\"\"\"\nThe laboratory changed its assay in March.\n\"\"\"",
+    ),
+    syntax(
+        "///",
+        "above a statement, gives the rationale of the name that it defines: why it is in this script, what it is used for, and why it is defined so; an editor shows it at each use of the name",
+        "/// Children follow another protocol.\nadults = labs |>\n  filter(age >= 18)",
+    ),
+    syntax(
+        "const",
+        "before a name, gives it one value for the whole script; a second definition is an error",
+        "const min_age = 18",
+    ),
+    syntax(
+        "#",
+        "starts a comment, to the end of the line",
+        "adults |> sort(crp)  # the lowest first",
+    ),
+    syntax(
+        "# Title ----",
+        "starts a section, which the outline of an editor lists",
+        "# Read the data ----",
+    ),
+    syntax(
+        "# %%",
+        "starts a cell, whose statements an editor runs together; a title can follow",
+        "# %% Patients with a high CRP",
+    ),
 ];
 
 /// The topic of the help that explains what differs from dplyr and polars.

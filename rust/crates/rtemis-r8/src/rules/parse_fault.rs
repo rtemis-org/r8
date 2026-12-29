@@ -94,7 +94,7 @@ impl From<&TokenFound> for Part {
             TokenFound::String => Part::Words("a string"),
             TokenFound::Name(n) => Part::Name(n.to_string()),
             TokenFound::Punctuation(p) => Part::Token(p),
-            TokenFound::Description => Part::Words("a description"),
+            TokenFound::Rationale => Part::Token("///"),
             TokenFound::EndOfLine => Part::Words("the end of the line"),
             TokenFound::EndOfText => Part::Words("the end of the text"),
             // A token that a later version of the parser adds.

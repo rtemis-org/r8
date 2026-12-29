@@ -18,7 +18,7 @@ use rtemis_r8_parser::{
 };
 
 use crate::Transcript;
-use crate::call::{FUNCTIONS, MAP, RULE, Takes, first_position};
+use crate::call::{CALCS, FUNCTIONS, MAP, RULE, Takes, first_position};
 use crate::file_values::{DIRECTORY, FILE, makes_file};
 use crate::files::is_path;
 use crate::help::FunctionHelp;
@@ -434,7 +434,7 @@ impl Session {
                 let is_step = |f: &&&str| {
                     !f.starts_with("read")
                         && !makes_file(f)
-                        && ![REMOVE, FORMAT_SHELL, RULE].contains(*f)
+                        && ![REMOVE, FORMAT_SHELL, RULE, CALCS].contains(*f)
                 };
                 let steps = FUNCTIONS.iter().filter(is_step);
                 // Files are the arguments of workflows, and no step of a table takes one.
@@ -840,7 +840,7 @@ fn dotted_word(text: &str, start: usize) -> Option<usize> {
 }
 
 /// Where the word before the cursor, the end of `text`, begins, and whether it is
-/// a string without its end; `None` in a comment and a number. A name in backticks
+/// a string without its end; `None` in a comment, a line of `///`, and a number. A name in backticks
 /// begins at the first one.
 fn word(text: &str) -> Option<(usize, bool)> {
     // The quote that is open, and its place.
@@ -853,7 +853,7 @@ fn word(text: &str) -> Option<(usize, bool)> {
             }
             (Some((q, _)), _) if c == q => quote = None,
             (None, '"' | '`') => quote = Some((c, i)),
-            (None, '#') => {
+            (None, '#' | '/') if c == '#' || text[i..].starts_with("///") => {
                 chars.find(|(_, c)| *c == '\n')?;
             }
             _ => {}
@@ -900,6 +900,11 @@ fn opened(text: &str, is_called: &dyn Fn(&str) -> bool) -> Option<(Vec<Open>, To
     loop {
         let (token, at) = tokens.next();
         let (start, end) = (at.start as usize, at.end as usize);
+        // A line of `///` ends with its token, and a statement begins below it.
+        let token = match token {
+            Token::Rationale(_) => Token::LineEnd,
+            token => token,
+        };
         let top = open.last_mut()?;
         let go_on = |top: &mut Open| (top.start, top.pipe) = (end, None);
         // An entry goes on after its name with `:`, or is a calculation alone.
@@ -1106,6 +1111,8 @@ mod tests {
     #[test]
     fn a_statement_and_a_step_take_a_function() {
         assert_eq!(at("la‸"), ["labs", "last("]);
+        assert_eq!(at("/// a \"b\n/// c's\nla‸"), ["labs", "last("]);
+        assert_eq!(at("/// la‸"), [""; 0]);
         assert_eq!(
             at("x = r‸"),
             [

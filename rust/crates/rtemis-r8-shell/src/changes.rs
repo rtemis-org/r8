@@ -1,8 +1,9 @@
 //! What differs between two texts of one script: the statements, and the fields of the block
-//! `metadata`. Comments, layout, and the marks of sections and cells are no difference.
+//! `metadata`. Comments, layout, and the marks of sections and cells are no difference. The
+//! lines of `///` that differ are listed apart, since they change no value.
 
 use rtemis_r8_lang::{
-    Entry, Identifier, Script, Statement, StatementKind, SyntaxError, ValueKind, parse,
+    Entry, Identifier, Rationale, Script, Statement, StatementKind, SyntaxError, ValueKind, parse,
 };
 
 /// A part of a script in one of its two texts.
@@ -32,9 +33,13 @@ pub(crate) struct Changes {
     pub statements: Vec<Change>,
     /// The fields of the block `metadata`, whose order makes no difference.
     pub metadata: Vec<Change>,
+    /// The lines of `///` above the statements that both texts have, in the order of the new
+    /// text. A line that differs alone changes no value.
+    pub rationales: Vec<Change>,
 }
 
 impl Changes {
+    /// Whether a run of the two texts gives the same.
     pub fn is_empty(&self) -> bool {
         self.statements.is_empty() && self.metadata.is_empty()
     }
@@ -49,8 +54,10 @@ pub(crate) fn changes(before: &str, now: &str) -> Result<Changes, SyntaxError> {
     let (new_block, new) = split(&new);
     let blocks = [(before, old_block), (now, new_block)];
     let [a, b] = blocks.map(|(text, block)| Side(text, entries(block)));
+    let (old, new) = (Side(before, old), Side(now, new));
     Ok(Changes {
-        statements: statements(&Side(before, old), &Side(now, new)),
+        rationales: rationales(&old, &new),
+        statements: statements(&old, &new),
         metadata: fields(&a, &b),
     })
 }
@@ -116,6 +123,25 @@ fn fields(old: &Side<Entry>, new: &Side<Entry>) -> Vec<Change> {
         is_moved: false,
     }));
     found
+}
+
+/// The lines of `///` that differ above two statements of one name, a line of one text alone
+/// among them. Those of a name in one text alone come and go with its statement.
+fn rationales(old: &Side<Statement>, new: &Side<Statement>) -> Vec<Change> {
+    let pairs = paired(old.1, new.1).into_iter().zip(new.1);
+    let differ = pairs.filter_map(|(i, now)| {
+        let before = &old.1[i?];
+        let [a, b] = [before, now].map(Statement::rationale);
+        let text = |r: Option<&Rationale>| r.map(|r| r.text().to_string());
+        let part = |of: &Side<Statement>, r: &Rationale| of.part(r.span().start, r.span().end);
+        (text(a) != text(b)).then(|| Change {
+            name: bound(now).map(|n| n.name().to_string()),
+            before: a.map(|r| part(old, r)),
+            now: b.map(|r| part(new, r)),
+            is_moved: false,
+        })
+    });
+    differ.collect()
 }
 
 /// The statements that differ, in the order of the new text, those of the old text alone
@@ -246,6 +272,34 @@ mod tests {
                    b = [1, 2], # d\n)\n# Two ----\nlabs |>\n  filter((crp > 1)) |>\n  sort(crp)\n";
         let changed = changes(before, now).expect("two scripts");
         assert!(changed.is_empty(), "{changed:?}");
+    }
+
+    /// The lines of `///` that differ are apart from the statements, and change nothing alone.
+    #[test]
+    fn lines_of_slashes_differ_apart_from_the_statements() {
+        let before = "/// one\na = 1\nb = 2\n/// three\nc = 3\n/// four\nd = 4";
+        let now = "/// one\n/// more\na = 1\n\n/// two\nb = 2\nc = 3\n/// four\ne = 4\n";
+        let changed = changes(before, now).expect("two scripts");
+        let line = |p: &Option<Part>| p.as_ref().map(|p| (p.line, p.text.clone()));
+        let found: Vec<_> = (changed.rationales.iter())
+            .map(|c| {
+                (
+                    c.name.as_deref().expect("a name"),
+                    line(&c.before),
+                    line(&c.now),
+                )
+            })
+            .collect();
+        let at = |line, text: &str| Some((line, text.to_string()));
+        let want = [
+            ("a", at(1, "/// one"), at(1, "/// one\n/// more")),
+            ("b", None, at(5, "/// two")),
+            ("c", at(4, "/// three"), None),
+        ];
+        assert_eq!(found, want);
+        assert_eq!(changed.statements.len(), 2);
+        let alone = changes("/// a\nb = 1", "/// c\nb = 1").expect("two scripts");
+        assert!(alone.is_empty() && alone.rationales.len() == 1);
     }
 
     #[test]

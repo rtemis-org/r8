@@ -1,0 +1,73 @@
+A name that `const` gives its value, a new value at the prompt, and the results made with the earlier one.
+
+r8> const min_age = 18
+min_age: 18
+r8> labs = read_table("labs.csv")
+labs: 8 rows × 5 columns
+r8> adults = labs |> filter(age >= @min_age)
+1 of 8 rows was left out because `age` is missing in it.
+  Suggestion: keep it with the condition `age >= @min_age || is_missing(age)`;
+              leave it out without this message with the condition `age >= @min_age && !is_missing(age)`
+adults: 7 rows × 5 columns
+r8> n_adults = adults |> summarize({n: n()})
+n_adults: 1 row × 1 column
+r8> min_age = 21
+The constant `min_age` must be given a new value with `const`. [constant_kept]
+    min_age = 21
+    ^^^^^^^
+  Suggestion: write `const min_age = 21`
+r8> const min_age = 21
+min_age: 21, in place of its earlier value
+`adults` and `n_adults` were made with an earlier value of `min_age`.
+  Suggestion: run the statements that define them again, in their order
+r8> adults = labs |> filter(age >= @min_age)
+1 of 8 rows was left out because `age` is missing in it.
+  Suggestion: keep it with the condition `age >= @min_age || is_missing(age)`;
+              leave it out without this message with the condition `age >= @min_age && !is_missing(age)`
+adults: 7 rows × 5 columns, in place of its earlier value
+r8> const min_age = 21
+min_age: 21, in place of its earlier value
+`n_adults` was made with an earlier value of `min_age`.
+  Suggestion: run this statement again: `n_adults = adults |> summarize({n: n()})`
+r8> n_adults = adults |> summarize({n: n()})
+n_adults: 1 row × 1 column, in place of its earlier value
+r8> const min_age = 21
+min_age: 21, in place of its earlier value
+r8> a = min_age
+a: 21
+r8> b = min_age * 2
+b: 42
+r8> c = min_age * 3
+c: 63
+r8> const min_age = 30
+min_age: 30, in place of its earlier value
+`adults`, `n_adults`, `a`, `b`, and `c` were made with an earlier value of `min_age`.
+  Suggestion: run the statements that define them again, in their order
+r8> const min_age = 21
+min_age: 21, in place of its earlier value
+r8> const min_age = 40
+min_age: 40, in place of its earlier value
+`adults`, `n_adults`, `a`, `b`, and `c` were made with an earlier value of `min_age`.
+  Suggestion: run the statements that define them again, in their order
+r8> remove(min_age)
+Removed `min_age`.
+r8> min_age = 5
+min_age: 5
+r8> const min_age = 6
+min_age: 6, in place of its earlier value
+`adults`, `n_adults`, `a`, `b`, and `c` were made with an earlier value of `min_age`.
+  Suggestion: run the statements that define them again, in their order
+r8> const a = 1
+a: 1, in place of its earlier value
+r8> workflow a(x: File) -> File { program("sort", [x], stdout = output_file("o.txt")) }
+The constant `a` must be given a new value with `const`. [constant_kept]
+    workflow a(x: File) -> File { program("sort", [x], stdout = output_file("o.txt")) }
+             ^
+  Suggestion: give the workflow another name
+r8> const a = @b
+`@b` must be written without `@`, which marks a saved value among the columns of a table. [statement_unsupported]
+    const a = @b
+              ^^
+  Suggestion: write `const a = b`
+r8> a + 1
+2

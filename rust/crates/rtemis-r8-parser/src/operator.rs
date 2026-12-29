@@ -151,6 +151,9 @@ operators! {
     /// `na_rm`: the cells of the operand of an aggregate that are not
     /// missing, which R writes as the argument `na.rm = TRUE`.
     NaRm = "na_rm",
+    /// `na_rm_if`: the operands of an aggregate after the first, without their missing cells
+    /// where the first, a logical that a workflow gives at the run, is true.
+    NaRmIf = "na_rm_if",
     /// `each`: a column of a selection of a table's columns, which a call over
     /// a table expands into one expression for each selected column
     /// (`rules::calc::expanded`); its operands are pairs of an argument's

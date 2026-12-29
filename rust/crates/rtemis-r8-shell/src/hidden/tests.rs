@@ -115,6 +115,11 @@ fn a_malformed_text_is_hidden() {
         ("x = 1 // Ada L", "x = \"<hidden 1>\" // <hidden 2>"),
         ("# Ada L\n\n#Ada L", "# <hidden 1>\n\n# <hidden 2>"),
         ("t |> filter(`Ada L` > 1)", "t |> filter(`Ada L` > 1)"),
+        // Each line of `///` is hidden whole.
+        (
+            "/// Ada L, id 4417\n/// as \"HIV\"\nx = \"b\"",
+            "/// <hidden 1>\n/// <hidden 2>\nx = \"<hidden 3>\"",
+        ),
         // A passage of prose keeps its marks and its count of lines, also without its end.
         (
             "a\n\"\"\"\nAda L, id 4417:\n\"HIV\" # b\n\"\"\"\nx = \"b\"",

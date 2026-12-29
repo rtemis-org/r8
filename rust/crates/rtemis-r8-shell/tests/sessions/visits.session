@@ -128,14 +128,14 @@ r8> labs |> set({log(crp)}) |> select([id, crp_log])
 │   │ string │    double │
 │   │        │ 1 missing │
 ├───┼────────┼───────────┤
-│ 1 │ p01    │     1.435 │
-│ 2 │ p02    │     2.918 │
+│ 1 │ p01    │    1.4351 │
+│ 2 │ p02    │    2.9178 │
 │ 3 │ p03    │   missing │
-│ 4 │ p04    │     3.300 │
-│ 5 │ p05    │     2.282 │
-│ 6 │ p06    │     3.509 │
-│ 7 │ p07    │     1.792 │
-│ 8 │ p08    │     2.542 │
+│ 4 │ p04    │    3.2995 │
+│ 5 │ p05    │    2.2824 │
+│ 6 │ p06    │    3.5086 │
+│ 7 │ p07    │    1.7918 │
+│ 8 │ p08    │    2.5416 │
 └───┴────────┴───────────┘
 r8> labs |> summarize({n_missing(crp), variance(age), floor_div(max(age), 2)})
 <raven table> 1 row × 3 columns

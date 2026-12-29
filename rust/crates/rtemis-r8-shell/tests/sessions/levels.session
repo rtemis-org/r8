@@ -54,6 +54,11 @@ r8> visits |> sort(site) |> select([id, site])
 │ 7 │ p05    │ south       │
 │ 8 │ p08    │ south       │
 └───┴────────┴─────────────┘
+r8> visits |> set({place: rank(site)})
+`place` cannot be computed: `rank()` must take numbers, dates, date-times, or an ordinal column, not `site`, a categorical column whose levels have no order. [expression_problems]
+    visits |> set({place: rank(site)})
+                          ^^^^^^^^^^
+  Suggestion: declare the column as ordinal, if its levels have an order
 r8> visits |> set_levels(site)
 `levels` must list the levels of column `site`, in their order. [levels_not_stated]
     visits |> set_levels(site)
@@ -62,6 +67,35 @@ r8> visits |> set_levels(site)
 r8> visits = visits |> set_levels(site, ["south", "north", "east"])
 Level "west" of column `site` was removed, since no cell holds it.
 visits: 8 rows × 5 columns, in place of its earlier value
+r8> others = labs |> set_levels(site, ["east", "north", "south"])
+others: 8 rows × 5 columns
+r8> visits |> join(others, by = site, how = "full", suffix_y = "_2")
+With `how` = "full", a row found only in `y` takes its key from `y`, but the column `site` of `y` has other levels than `site` of `x`. [join_outer_levels]
+    visits |> join(others, by = site, how = "full", suffix_y = "_2")
+              ^^^^
+    Expected: categorical keys of one type with `how` = "full": the same levels in the same order, ordered alike
+    Received: a categorical column of the levels "east", "north", and "south"
+  Suggestion: a join with `how` = "left" takes these keys, and leaves out the rows of `y` that match no row of `x`
+r8> visits |> join(labs, by = site, how = "full", suffix_y = "_2")
+With `how` = "full", a row found only in `y` takes its key from `y`, but key `site` of `x` is a categorical column and key `site` of `y` is a column of strings. [join_outer_kinds]
+    visits |> join(labs, by = site, how = "full", suffix_y = "_2")
+              ^^^^
+    Expected: keys of one kind with `how` = "full"
+    Received: a column of strings
+  Suggestion: a join with `how` = "left" takes these keys, and leaves out the rows of `y` that match no row of `x`
+r8> visits |> join(labs, by = site, by_y = visit, suffix_y = "_2")
+Key `site` of `x` is a categorical column, and key `visit` of `y`, the table that is joined, is a column of dates. [join_key_kinds]
+    visits |> join(labs, by = site, by_y = visit, suffix_y = "_2")
+              ^^^^
+    Expected: keys that compare by value: numbers with numbers, strings and levels with strings and levels, and logicals, dates, date-times, or civil date-times with their own kind
+    Received: a column of dates
+r8> visits |> draw_histogram(site)
+`x` must be a column of numbers, dates, or date-times, not `site`, a categorical column. [chart_column_type]
+    visits |> draw_histogram(site)
+                             ^^^^
+    Expected: a column of numbers, dates, or date-times
+    Received: `site`, a categorical column
+  Suggestion: count the values of `site` with `distribution()`
 r8> visits |> summarize({mean_crp: mean(crp, skip_missing = true)}, by = site)
 <raven table> 3 rows × 2 columns
 ┌───┬─────────────┬──────────┐
@@ -127,7 +161,7 @@ r8> visits |> rename_levels(site, ["north", "east"], "Oslo")
                                                      ^^^^^^
 r8> visits |> set({site: if crp > 10 { "north" } else { "south" }}) |> select([id, site])
 Converted 1 column of the table.
-  `site`: 8 strings stored as levels of a factor [stored_as_factor]
+  `site`: 8 strings stored as levels of a categorical column [stored_as_factor]
 <raven table> 8 rows × 2 columns
 ┌───┬────────┬─────────────┐
 │   │ id     │ site        │

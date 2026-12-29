@@ -200,7 +200,8 @@ fn a_factor_without_a_list_of_levels_is_a_text() {
     let line = "`site` and `stage` were read as text. They were written as factors, but the file does not hold their lists of levels.";
     let call = " `r8set_levels(x, column = \"site\", levels = levels)` makes `site` a factor of the levels that you give in `levels`.";
     assert_eq!(said(&path, &notes, &RSyntax), [format!("{line}{call}")]);
-    let call = " `set_levels(x, column = site, levels = levels)` makes `site` a factor of the levels that you give in `levels`.";
+    let line = line.replace("factors", "categorical columns");
+    let call = " `set_levels(x, column = site, levels = levels)` makes `site` a categorical column of the levels that you give in `levels`.";
     assert_eq!(said(&path, &notes, &R8Syntax), [format!("{line}{call}")]);
     parts_are_the_whole(&path, &["site == \"a\""]);
     let path = fixture("no_rows");

@@ -200,6 +200,7 @@ mod tests {
         let own = [
             Operator::If,
             Operator::NaRm,
+            Operator::NaRmIf,
             Operator::Each,
             Operator::Call,
             Operator::LooseEq,

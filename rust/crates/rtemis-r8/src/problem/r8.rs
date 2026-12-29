@@ -135,6 +135,9 @@ impl Syntax for R8Syntax {
                 | "R8::read_table(recode_in)"
         )
     }
+    fn logical_noun(&self) -> &'static str {
+        "true or false"
+    }
     fn has_type_text(&self) -> bool {
         true
     }
@@ -345,6 +348,24 @@ mod tests {
             ),
         ] {
             assert_eq!(R8Syntax.path(&path), text);
+        }
+    }
+
+    #[test]
+    fn a_requirement_names_the_values_and_the_type_as_r8_writes_them() {
+        use crate::ir::FieldType;
+        use crate::problem::present_text;
+        for (ty, text) in [
+            (
+                FieldType::Logical,
+                "true or false in every row, as logical requires",
+            ),
+            (
+                FieldType::Double(Default::default()),
+                "a number in every row, as double requires",
+            ),
+        ] {
+            assert_eq!(present_text(&ty, None, Some("row"), &R8Syntax), text);
         }
     }
 

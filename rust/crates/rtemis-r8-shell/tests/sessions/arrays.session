@@ -164,7 +164,7 @@ r8> labs |> summarize({share: mean(crp, skip_missing = true) / sum(@x)})
 │   │  share │
 │   │ double │
 ├───┼────────┤
-│ 1 │   2.28 │
+│ 1 │ 2.2796 │
 └───┴────────┘
 r8> labs |> set({d: crp - mean([1, "a"])})
 The items of `[1, "a"]` must have one type, not a number and a string. [rule_type]

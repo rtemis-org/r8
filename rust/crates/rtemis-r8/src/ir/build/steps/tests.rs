@@ -644,6 +644,47 @@ fn a_value_in_a_condition_has_a_type_that_the_condition_takes() {
     );
     let (code, _) = one("all", &compared(">=", "age", "gone"));
     assert_eq!(code, "workflow_source");
+    // The `skip_missing` of an aggregate takes a logical, in a calculation as well.
+    let skipping = |flag: &str| {
+        let mean = format!(
+            r#"{{"mean": [{{"na_rm_if": [{{"source": ["{flag}"]}}, {{"val": ["age"]}}]}}]}}"#
+        );
+        (format!(r#"{{">": [{{"val": ["age"]}}, {mean}]}}"#), mean)
+    };
+    let asks_flag = |of: &dyn Fn(&str) -> String| {
+        let mut all = first_steps();
+        all.push(asked("flag", r#"{"kind": "logical"}"#));
+        all.push(step("x", &of("flag")));
+        over_tables(&all)
+    };
+    let filtered = |table: &str, flag: &str| filter(table, &skipping(flag).0);
+    let mapped = |flag: &str| {
+        let column = r#"{"val": ["age"]}"#;
+        let calc = constant_of(
+            "calc",
+            &format!(
+                r#""expr": {}"#,
+                skipping(flag).1.replace(column, r#"{"each": []}"#)
+            ),
+        );
+        over("generic", "map", "all", &[("f", &calc)])
+    };
+    assert_eq!(asks_flag(&|flag| filtered("all", flag)), []);
+    assert_eq!(asks_flag(&mapped), []);
+    for wrong in [
+        filtered("all", "count"),
+        filtered("any", "count"),
+        mapped("count"),
+    ] {
+        let refused = asks_flag(&|_| wrong.clone());
+        assert_eq!(refused.len(), 1, "{refused:?}");
+        assert_eq!(refused[0].0, "workflow_type_mismatch");
+        let (_, _, text) = &refused[0];
+        assert!(text.contains("must be logical for `mean("), "{text}");
+        let end =
+            "na.rm = val(count))`, not integer; change the type of the step `count` to logical";
+        assert!(text.ends_with(end), "{text}");
+    }
     // A wrong part without a value of the workflow has its own refusal.
     let other = format!(
         r#"{{"and": [{}, {{">": [{{"val": ["age"]}}, "a"]}}]}}"#,
@@ -664,6 +705,15 @@ fn a_value_in_a_condition_has_a_type_that_the_condition_takes() {
     assert_eq!(
         refused[0].message(&RSyntax),
         "`val(file)` must be in a step of a workflow; write the value itself"
+    );
+    let alone: Logic = serde_json::from_str(&skipping("flag").0).unwrap();
+    let refused = crate::rules::RowRule::filter(&alone, &columns, &both())
+        .err()
+        .unwrap();
+    assert_eq!(refused[0].code, "rule_na_rm");
+    assert_eq!(
+        refused[0].message(&crate::problem::Neutral),
+        "`skip_missing` of `mean()` must be `true` or `false`, not `@flag`"
     );
 }
 

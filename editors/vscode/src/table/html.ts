@@ -38,7 +38,7 @@ body { display: flex; flex-direction: column; background: var(--vscode-editor-ba
 .code-string { color: var(--vscode-terminal-ansiGreen); }
 .code-number, .code-constant { color: var(--vscode-terminal-ansiCyan); }
 .code-word { color: var(--vscode-terminal-ansiMagenta); }
-.code-session_value, .code-parameter { color: var(--vscode-terminal-ansiYellow); }
+.code-session_value, .code-parameter, .code-argument { color: var(--vscode-terminal-ansiYellow); }
 .code-unknown, .code-error { color: var(--vscode-terminal-ansiRed); }
 .code-error { text-decoration: underline; }
 .code-comment { color: var(--vscode-descriptionForeground); }

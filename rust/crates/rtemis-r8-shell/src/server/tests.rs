@@ -10,6 +10,7 @@ use gen_lsp_types::{
     TextDocumentItem, VersionedTextDocumentIdentifier,
 };
 
+use rtemis_r8_lang::{RATIONALE, SourceSpan};
 use serde_json::Value as Json;
 
 use super::*;
@@ -414,6 +415,14 @@ fn a_place_gives_its_statement_its_cell_and_the_text() {
     };
     let (one, two) = text.split_at(13);
     assert_eq!(around(0, 2), ["a = 1", one, text]);
+    // A statement runs with the lines of `///` above it, from each of its lines.
+    let above = Document::new("b = 0\n/// x\na = 1\n".into(), 1, Session::following());
+    for line in [1, 2] {
+        let found = outline::around(&above, Position { line, character: 2 });
+        let at = [found.range.start, found.range.end].map(|p| above.offset(p));
+        let [start, end] = at;
+        assert_eq!(above.part(SourceSpan { start, end }), "/// x\na = 1");
+    }
     assert_eq!(around(0, 7), ["a = 1 #", one, text]);
     assert_eq!(around(4, 0), ["b = [\n  2]", two, text]);
     // A comment and an empty line before a statement go to it, also from another cell.
@@ -598,6 +607,32 @@ fn the_help_stands_beside_a_function_and_in_its_call() {
     ] {
         assert_eq!(hover(text), None, "{text}");
     }
+    // The lines of `///` at each use of the name, of the statement before that gave it a value.
+    let script = "/// Adults *only*.\n///\n/// Section 4,\n/// of the `protocol`.\nadults = 1\n";
+    let first = "`adults` integer\n\nAdults \\*only\\*.\n\nSection 4, of the `protocol`.\n";
+    for (text, shown) in [
+        (
+            format!("{script}\nb = 2").replacen("\nadults", "\nadu‸lts", 1),
+            Some(first),
+        ),
+        (format!("{script}b = adu‸lts + 1"), Some(first)),
+        (
+            format!("{script}labs |> filter(crp > @adul‸ts)"),
+            Some(first),
+        ),
+        (format!("{script}adults = 3\nb = adu‸lts"), None),
+        (format!("{script}adu‸lts = 3"), None),
+        (format!("{script}b = adults\nc = ‸b"), None),
+        (format!("{script}labs |> filter(adu‸lts > 1)"), None),
+        (format!("{script}f(adu‸lts = 1)"), None),
+    ] {
+        let help = hover(&text).map(|(help, ..)| help);
+        assert_eq!(help.as_deref(), shown, "{text}");
+    }
+    // A backtick without its pair begins no code, and both texts have their headings.
+    let both = super::help::value("a", "rule", &["# [x](y) `".into()], Some("Of *age*."));
+    let want = "`a` rule\n\n**Rationale**\n\n\\# \\[x\\](y) \u{2019}\n\n**Description**\n\nOf \\*age\\*.\n";
+    assert_eq!(both, want);
     let (d, at) = marked("labs |> sort(crp, descending = ‸");
     let help = writing::call_help(&d, at).expect("a call");
     let of = &help.signatures[0];
@@ -1063,7 +1098,8 @@ fn the_list_of_functions_begins_with_the_forms() {
     let page = super::help::list(crate::Session::new().function_helps());
     let (_, rest) = page.split_once("<section>").expect("a section");
     let (forms, functions) = rest.rsplit_once("</section>").expect("its end");
-    let count = crate::syntax::FORMS.len() + crate::syntax::DIFFERENCES.len();
+    let count =
+        crate::syntax::FORMS.len() + crate::syntax::PARTS.len() + crate::syntax::DIFFERENCES.len();
     assert_eq!(forms.matches("<tr>").count(), count);
     assert!(!forms.contains("<h2>") && !forms.contains("<p>"), "{forms}");
     assert!(functions.contains("<h2>Functions</h2>"));
@@ -1106,7 +1142,7 @@ fn an_analysis_gives_diagnostics_and_types_and_no_value() {
          types |> filter(arm == \"other\" && ward == \"other\")\n\
          types |> filter(ward == 1)\ntypes |> filter(armm == \"other\")\n\
          types |> set({{ward: \"other\"}}) |>\n  summarize({{n: n()}}, by = arm)\n\
-         cells |> set({{arm: ward + 1}})\ntypes |> mutate({{a: 1}})",
+         cells |> set({{arm: ward + 1}})\ntypes |> mutate({{a: 1}})\n/// Why.\nz = 1",
         path("cells.csv"),
         path("types.r8d")
     );
@@ -1133,7 +1169,10 @@ fn an_analysis_gives_diagnostics_and_types_and_no_value() {
         message.contains("Suggestion: types |> set({a: 1})"),
         "{message}"
     );
+    let last = &answer["statements"][8];
+    assert_eq!([&last["name"], &last[RATIONALE]], ["z", "Why."]);
     let types = &answer["statements"][1];
+    assert!(types[RATIONALE].is_null());
     assert_eq!(types["name"], "types");
     assert_eq!(types["n_columns"], 3);
     let arm = json!({"name": "arm", "type": "categorical (2 levels)"});

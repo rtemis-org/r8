@@ -20,8 +20,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use rtemis_r8::diagnostic::Severity;
 use rtemis_r8_lang::{
-    Call, ParsedExpr, Script, SourceSpan, Statement, StatementKind, Value as Written, ValueKind,
-    parse, statements,
+    Call, ParsedExpr, Script, ScriptArgument, SourceSpan, Statement, StatementKind,
+    Value as Written, ValueKind, parse, statements,
 };
 use rtemis_r8_parser::{Operator, ParsedExprKind, ParsedType, ParsedTypeKind, passage_length};
 
@@ -594,7 +594,7 @@ enum Part<'a> {
 fn of_statement<'a>(s: &'a Statement, take: &mut impl FnMut(Part<'a>)) {
     match s.kind() {
         StatementKind::Metadata(v) | StatementKind::Value(v) => of_value(v, take),
-        StatementKind::Binding { name, value } => {
+        StatementKind::Binding { name, value, .. } => {
             take(Part::Bound(name.name(), value));
             of_value(value, take);
         }
@@ -607,6 +607,14 @@ fn of_statement<'a>(s: &'a Statement, take: &mut impl FnMut(Part<'a>)) {
                 }
             }
             w.steps().iter().for_each(|s| of_statement(s, take));
+        }
+        StatementKind::Arguments(arguments) => {
+            for p in arguments.iter().map(ScriptArgument::parameter) {
+                take(Part::Type(p.ty()));
+                if let Some(value) = p.default() {
+                    take(Part::Bound(p.name().name(), value));
+                }
+            }
         }
         StatementKind::Namespace(_) => {}
         _ => take(Part::Unknown(s.span())),

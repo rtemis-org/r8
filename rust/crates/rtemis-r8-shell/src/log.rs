@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rtemis_r8_lang::SourceSpan;
+use rtemis_r8_lang::{Rationale, SourceSpan};
 use rtemis_r8_parser::{Aside, Mode, Token, Tokens, asides};
 
 /// A statement that ran whole.
@@ -15,9 +15,24 @@ pub struct Entry {
     text: Box<str>,
     /// The passages of prose that stood before it, each with its marks and a line's end.
     prose: Box<str>,
+    /// The text of the lines of `///` directly above it.
+    rationale: Box<str>,
     name: Option<Box<str>>,
+    /// Whether the statement is `const name = value`.
+    is_constant: bool,
+    /// What an entry of the block `args` states beside its text.
+    argument: Option<ArgumentEntry>,
     reads: Vec<usize>,
     files: Vec<FileUse>,
+}
+
+/// An argument of the block `args`, whose entry holds the block of this argument alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ArgumentEntry {
+    /// The byte of the entry's text at which the value begins.
+    pub value_at: usize,
+    /// Whether the value is another one than the default of the script, or the script has none.
+    pub is_changed: bool,
 }
 
 impl Entry {
@@ -32,9 +47,44 @@ impl Entry {
         &self.prose
     }
 
+    /// The text of the lines of `///` directly above the statement, without their marks;
+    /// empty where there is none.
+    pub fn rationale(&self) -> &str {
+        &self.rationale
+    }
+
+    /// The statement below its lines of `///`.
+    pub(crate) fn with_rationale(&self, text: &str) -> String {
+        Rationale::written(&self.rationale) + text
+    }
+
     /// The name that the statement bound; `None` where it bound none.
     pub fn name(&self) -> Option<&str> {
         self.name.as_deref()
+    }
+
+    /// Whether the statement is `const name = value`.
+    pub fn is_constant(&self) -> bool {
+        self.is_constant
+    }
+
+    /// Whether the entry is one argument of the block `args`, with the value that the run took
+    /// as its default. Its text is a block of this argument alone.
+    pub(crate) fn is_argument(&self) -> bool {
+        self.argument.is_some()
+    }
+
+    /// `name = value` for an argument, whose block is `text`, that of the entry with other paths
+    /// at most; `None` for another statement.
+    pub(crate) fn binding(&self, text: &str) -> Option<String> {
+        let value = text[self.argument?.value_at..].strip_suffix('}')?;
+        Some([self.name()?, " = ", value].concat())
+    }
+
+    /// The value of an argument that is not the default of the script, as the entry writes it.
+    pub(crate) fn changed_value(&self) -> Option<&str> {
+        let argument = self.argument.filter(|a| a.is_changed)?;
+        self.text[argument.value_at..].strip_suffix('}')
     }
 
     /// The positions in the log, from 0 and in order, of the statements that made what
@@ -104,12 +154,14 @@ impl Log {
         }
     }
 
-    /// Adds the statement `text`, which bound `name`, read the bare names `names`, and used
-    /// `files`.
+    /// Adds the statement `text`, which stands below the lines `rationale`, bound `name`, read
+    /// the bare names `names`, and used `files`.
     pub(crate) fn add(
         &mut self,
         text: &str,
+        rationale: &str,
         name: Option<&str>,
+        is_constant: bool,
         names: &[Box<str>],
         files: Vec<FileUse>,
     ) {
@@ -125,10 +177,27 @@ impl Log {
         Arc::make_mut(&mut self.0).push(Entry {
             text: text.into(),
             prose: std::mem::take(&mut self.1).into(),
+            rationale: rationale.into(),
             name: name.map(Into::into),
+            is_constant,
+            argument: None,
             reads,
             files,
         });
+    }
+
+    /// Adds an argument of the block `args`: `text` is the block of this one alone.
+    pub(crate) fn add_argument(
+        &mut self,
+        text: &str,
+        argument: ArgumentEntry,
+        rationale: &str,
+        name: &str,
+        files: Vec<FileUse>,
+    ) {
+        self.add(text, rationale, Some(name), true, &[], files);
+        let last = Arc::make_mut(&mut self.0).last_mut();
+        last.expect("the entry").argument = Some(argument);
     }
 
     /// Adds the entries of `other`, the log of a session of its own that ran after this
@@ -169,6 +238,47 @@ impl Log {
         Some(self.needed_from(self.binds(name)?, |_| true))
     }
 
+    /// The names whose last binding needs an earlier definition of the constant `name` than its
+    /// last, each with the text of that binding, in the order in which they ran. A definition
+    /// of the same text that reads the same entries counts as the last one.
+    pub(crate) fn outdated_by(&self, name: &str) -> Vec<(Box<str>, Box<str>)> {
+        let needs = self.needs_earlier(name);
+        let of = self.0.iter().enumerate().filter_map(|(i, e)| {
+            let bound = e.name().filter(|n| *n != name && needs[i])?;
+            (self.binds(bound) == Some(i)).then(|| (bound.into(), e.text.clone()))
+        });
+        of.collect()
+    }
+
+    /// The files, as the statements name them, that hold a result of an earlier definition of the
+    /// constant `name`, as [`Log::outdated_by()`] finds the names.
+    pub(crate) fn files_outdated_by(&self, name: &str) -> Vec<&str> {
+        let needs = self.needs_earlier(name);
+        let mut found = Vec::new();
+        for (i, e) in self.0.iter().enumerate().filter(|(i, _)| needs[*i]) {
+            let is_last = |f: &&FileUse| !self.0[i + 1..].iter().any(|e| e.writes(&f.place));
+            let written = e.files.iter().filter(|f| f.is_written);
+            found.extend(written.filter(is_last).map(|f| &*f.path));
+        }
+        found
+    }
+
+    /// Whether each entry needs an earlier definition of `name` than the last.
+    fn needs_earlier(&self, name: &str) -> Vec<bool> {
+        let Some(last) = self.binds(name) else {
+            return vec![false; self.0.len()];
+        };
+        let now = &self.0[last];
+        let is_earlier =
+            |e: &Entry| e.name() == Some(name) && (e.text != now.text || e.reads != now.reads);
+        // An entry reads those before it alone.
+        let mut needs: Vec<bool> = Vec::with_capacity(self.0.len());
+        for e in self.0.iter() {
+            needs.push(is_earlier(e) || e.reads.iter().any(|r| needs[*r]));
+        }
+        needs
+    }
+
     /// The entry at `at` and those before it whose values it needs, of which `follows` tells
     /// whether to take one, in their order.
     pub(crate) fn needed_from(&self, at: usize, follows: impl Fn(&Entry) -> bool) -> Vec<usize> {
@@ -184,15 +294,21 @@ impl Log {
     }
 }
 
-/// The names that `text`, a statement that ran, reads with a mark, `@cutoff`.
+/// The names that `text`, a statement that ran, reads with a mark, `@cutoff`. A workflow
+/// reads none: each `@cutoff` of its steps is a parameter of its own.
 fn marked_names(text: &str) -> Vec<String> {
     let mut names = Vec::new();
     let Ok(mut tokens) = Tokens::new(text, Mode::Statements) else {
         return names;
     };
     let mut is_marked = false;
+    let mut token = tokens.next().0;
+    // The word begins a declaration alone, since no value can have it as its name.
+    if token.is("workflow") {
+        return names;
+    }
     loop {
-        match tokens.next().0 {
+        match token {
             Token::End => return names,
             Token::Name(n) if is_marked => {
                 names.push(n);
@@ -200,6 +316,7 @@ fn marked_names(text: &str) -> Vec<String> {
             }
             token => is_marked = token.is("@"),
         }
+        token = tokens.next().0;
     }
 }
 
@@ -246,6 +363,18 @@ mod tests {
         let workflow = format!("workflow sorted(x: File) -> File {{ {step} }}");
         let session = session(&["a = 1", &workflow]);
         assert_eq!(session.log().needed_by("sorted"), Some(vec![1]));
+    }
+
+    /// A parameter that a step reads as `@limit` is no value of the session.
+    #[test]
+    fn a_parameter_of_a_workflow_is_no_read_of_the_name() {
+        let workflow = "workflow high(file: File, limit: double) -> File {
+  labs = read_table(file)
+  rows = filter(labs, crp > @limit)
+  write_table(rows, output_file(\"high.csv\"))
+}";
+        let session = session(&["limit = 10", workflow, "above = rule(crp > @limit)"]);
+        assert_eq!(reads(&session), [&[][..], &[], &[0]]);
     }
 
     /// A read points to the statement that bound the name at that time.

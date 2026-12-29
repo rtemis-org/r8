@@ -4,8 +4,8 @@ use std::path::Path;
 
 use rtemis_r8::consent::OnCodeChange;
 use rtemis_r8::diagnostic::messages::Message;
-use rtemis_r8::diagnostic::{Diagnostic, Severity};
-use rtemis_r8::message::faulted;
+use rtemis_r8::diagnostic::{Diagnostic, Severity, Suggestion};
+use rtemis_r8::message::{faulted, group_digits};
 use rtemis_r8::problem::{Syntax, and_list};
 use rtemis_r8_lang::{SourceSpan, shown};
 
@@ -202,6 +202,63 @@ pub fn fault_text(place: &str, keeps: bool) -> String {
     };
     let more = format!(", not of the statement.{kept}");
     faulted(&more, "report the statement and ", place)
+}
+
+/// The names whose values come from an earlier value of a constant.
+pub(crate) struct Outdated {
+    pub constant: Box<str>,
+    /// Each name with the text of its statement, in the order in which they ran.
+    pub names: Vec<(Box<str>, Box<str>)>,
+}
+
+impl Outdated {
+    /// The most names that the message holds; the others are counted.
+    const NAMES: usize = 10;
+
+    /// `` `adult` was made`` or `` `a`, `b`, and 12 other names were made``.
+    pub fn made(&self) -> String {
+        let n = self.names.len();
+        // One name takes no more room than its count.
+        let shown = if n > Self::NAMES + 1 { Self::NAMES } else { n };
+        let mut names: Vec<_> = self.names[..shown]
+            .iter()
+            .map(|(n, _)| format!("`{n}`"))
+            .collect();
+        if n > shown {
+            names.push(format!("{} other names", group_digits((n - shown) as u64)));
+        }
+        let verb = if n == 1 { "was" } else { "were" };
+        format!("{} {verb} made", and_list(&names))
+    }
+
+    /// What gives the names values from the present one.
+    pub fn again(&self) -> String {
+        match &self.names[..] {
+            [(_, text)] if !text.contains('\n') && text.chars().count() <= 60 => {
+                format!("run this statement again: `{text}`")
+            }
+            [(name, _)] => format!("run the statement that defines `{name}` again"),
+            _ => "run the statements that define them again, in their order".to_string(),
+        }
+    }
+}
+
+impl Message for Outdated {
+    fn key(&self) -> &'static str {
+        "info_names_outdated"
+    }
+
+    fn text(&self, _: &dyn Syntax) -> String {
+        format!(
+            "{} with an earlier value of `{}`.",
+            self.made(),
+            self.constant
+        )
+    }
+
+    fn suggestions(&self, _: &dyn Syntax) -> Vec<Suggestion> {
+        vec![Suggestion::words(self.again())]
+    }
 }
 
 /// The line of a binding: the name, its value in brief, and whether the name
