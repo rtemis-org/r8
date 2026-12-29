@@ -347,7 +347,9 @@ fn edit(e: &SyntaxError, text: &str, at: Range<usize>) -> Option<(Range<usize>, 
             return Some((at.start..name, String::new()));
         }
         // A comment stands above any statement, and after one.
-        K::AttributeUnknown { word, known } => nearest(word, known.iter().copied())?.to_string(),
+        K::AttributeUnknown { word, known } if attribute_place(word).is_none() => {
+            nearest(word, known.iter().copied())?.to_string()
+        }
         K::RationaleMisplaced(AboveUnnamed | AboveClosingBrace) if !held.contains('\n') => {
             held.replacen("///", "#", 1)
         }
@@ -429,10 +431,10 @@ fn rationale_fault(place: RationalePlace) -> Fault {
                 Part::Token("#"),
             ]));
         }
-        RationalePlace::InArgument => {
-            let whole = "on a line of its own, above the name of an argument and its attributes";
+        RationalePlace::InMember => {
+            let whole = "on a line of its own, above a name and its attributes";
             return must(Part::Token("///"), "must stand", whole).hint(phrase([
-                Part::Words("move the line above the argument, or write a comment there with "),
+                Part::Words("move the line above the name, or write a comment there with "),
                 Part::Token("#"),
             ]));
         }
@@ -501,6 +503,11 @@ fn code(kind: &K) -> &'static str {
         K::ScriptArgumentOptional { .. } => "script_argument_optional",
         K::AttributeUnknown { .. } => "attribute_unknown",
         K::AttributeRepeated { .. } => "attribute_repeated",
+        K::AttributeMisplaced => "attribute_misplaced",
+        K::StructInWorkflow => "struct_in_workflow",
+        K::FieldTypeOptional { .. } => "field_type_optional",
+        K::FieldOptionalDefault { .. } => "field_optional_default",
+        K::RuleForm => "rule_form",
         K::AttributeValue { .. } => "attribute_value",
         K::MetadataValue { .. } => "metadata_value",
         K::MetadataInvalid { error, .. } => error.code,
@@ -557,6 +564,32 @@ fn fault(kind: &K) -> Fault {
             ..
         } => must("an argument", "must state", "its type")
             .hint(phrase([Words("write "), Token("min_age: integer")])),
+        K::Unexpected {
+            expected: ExpectedPart::TypeOfField,
+            ..
+        } => must("a field", "must state", "its type")
+            .hint(phrase([Words("write "), Token("age: integer")])),
+        K::Unexpected {
+            expected: ExpectedPart::FieldsOfStruct,
+            ..
+        } => must(
+            Token("{"),
+            "must stand",
+            "directly after the name of the struct, on its line",
+        )
+        .hint(phrase([
+            Words("write it as in "),
+            Token("struct Visit { day: integer }"),
+        ])),
+        K::Unexpected {
+            expected: ExpectedPart::ClosingBraceAfterRules,
+            ..
+        } => must(
+            phrase([Words("the block "), Token("rules")]),
+            "must stand",
+            "below every field, without a comma after it",
+        )
+        .hint("move the block to the end of the struct"),
         K::Unexpected {
             expected: ExpectedPart::ValueOfConstant,
             ..
@@ -692,30 +725,85 @@ fn fault(kind: &K) -> Fault {
             Token("cutoff: double = 0.5"),
         ])),
         K::AttributeUnknown { word, known } => {
-            let known = known.iter().map(|w| Token(w)).collect();
-            must(
-                phrase([Words("the attribute "), name(word)]),
-                "must be",
-                Part::Series(known, "or"),
-            )
+            let attribute = phrase([Words("the attribute "), name(word)]);
+            match attribute_place(word) {
+                Some(place) => {
+                    must(attribute, "must stand", place).hint("move it there, or remove it")
+                }
+                None => {
+                    let known = known.iter().map(|w| Token(w)).collect();
+                    must(attribute, "must be", Part::Series(known, "or"))
+                }
+            }
         }
-        K::AttributeRepeated { word } => must(
-            phrase([Words("the attribute "), name(word)]),
+        K::AttributeRepeated { word, key } => must(
+            match key {
+                Some(key) => phrase([Words("the extension "), name(key)]),
+                None => phrase([Words("the attribute "), name(word)]),
+            },
             "must be",
             "written once above a name",
         )
         .hint("keep one of the two"),
-        K::AttributeValue { word } => must(
-            phrase([Words("the attribute "), name(word)]),
-            "must have",
-            "one string of one line in parentheses after it",
+        K::AttributeMisplaced => must(
+            "an attribute",
+            "must stand",
+            phrase([
+                Words("directly above a "),
+                Token("struct"),
+                Words(", or above a name in the braces of a "),
+                Token("struct"),
+                Words(" or of the block "),
+                Token("args"),
+            ]),
         )
         .hint(phrase([
-            Words("write "),
-            Token(match &**word {
-                "unit" => "#[unit(\"mg/L\")]",
-                _ => "#[description(\"The age at the first visit.\")]",
-            }),
+            Words("remove it, or write a comment with "),
+            Token("#"),
+        ])),
+        K::AttributeValue { word } => attribute_fault(word),
+        K::StructInWorkflow => must(
+            Token("struct"),
+            "must stand",
+            "outside the braces of a workflow",
+        )
+        .hint("move this struct above the workflow"),
+        K::FieldTypeOptional { name: n } => must(
+            phrase([Words("the field "), name(n)]),
+            "must have",
+            phrase([
+                Words("the word "),
+                Token("optional"),
+                Words(" before its name, not in its type"),
+            ]),
+        )
+        .hint(phrase([
+            Words("write it as in "),
+            Token("optional weight: double"),
+        ])),
+        K::FieldOptionalDefault { name: n } => must(
+            phrase([Words("the field "), name(n)]),
+            "must have",
+            phrase([
+                Words("either the word "),
+                Token("optional"),
+                Words(" or a default"),
+            ]),
+        )
+        .hint(phrase([
+            Words("remove the default, so that a field left out holds "),
+            Token("nothing"),
+            Words(", or remove the word "),
+            Token("optional"),
+        ])),
+        K::RuleForm => must(
+            phrase([Words("each line of the block "), Token("rules")]),
+            "must hold",
+            phrase([Words("one rule, written with "), Token("rule()")]),
+        )
+        .hint(phrase([
+            Words("write it as in "),
+            Token("adult = rule(age >= 18)"),
         ])),
         K::MetadataValue {
             name: n,
@@ -812,6 +900,67 @@ fn fault(kind: &K) -> Fault {
     }
 }
 
+/// The parts of a text that take the attribute `word`, where not every declaration does.
+fn attribute_place(word: &str) -> Option<Phrase> {
+    use Part::{Token, Words};
+    Some(match word {
+        "unit" => phrase([
+            Words("above a field of a "),
+            Token("struct"),
+            Words(" or above an argument of the block "),
+            Token("args"),
+        ]),
+        "sensitive" | "resolve" => phrase([Words("above a field of a "), Token("struct")]),
+        "version" => phrase([Words("above a "), Token("struct")]),
+        "extension" => phrase([
+            Words("above a "),
+            Token("struct"),
+            Words(" or above a field of one"),
+        ]),
+        _ => return None,
+    })
+}
+
+/// The sentence of the attribute `word` without what it takes after it.
+fn attribute_fault(word: &str) -> Fault {
+    use Part::{Token, Words};
+    let of = phrase([Words("the attribute "), Part::Name(word.into())]);
+    let (what, example) = match word {
+        "sensitive" => {
+            let alone = "written without parentheses";
+            return must(of, "must be", alone)
+                .hint(phrase([Words("write "), Token("#[sensitive]")]));
+        }
+        "version" => (
+            "a whole number from 1 in parentheses after it",
+            "#[version(2)]",
+        ),
+        "extension" => (
+            "a key in quotes and its value in parentheses after it",
+            "#[extension(\"lab:tunable\", true)]",
+        ),
+        "resolve" => {
+            let source = "in parentheses where the value of the field comes from";
+            return must(of, "must state", source).hint(phrase([
+                Words("write "),
+                Token("#[resolve(context)]"),
+                Words(" for a value that you give later, or "),
+                Token("#[resolve(compute = weight / height)]"),
+                Words(" for one that r8 calculates from other fields"),
+            ]));
+        }
+        "unit" => (
+            "one string of one line in parentheses after it",
+            "#[unit(\"mg/L\")]",
+        ),
+        _ => (
+            "one string of one line in parentheses after it",
+            "#[description(\"The age at the first visit.\")]",
+        ),
+    };
+    must(of, "must have", what).hint(phrase([Words("write "), Token(example)]))
+}
+
 /// What the grammar takes, after "must go on with".
 fn expectation(e: ExpectedPart) -> Phrase {
     use Part::{Token, Words};
@@ -852,10 +1001,25 @@ fn expectation(e: ExpectedPart) -> Phrase {
         ExpectedPart::ClosingBracketOfAttribute => Token("]").into(),
         ExpectedPart::TypeOfParameter
         | ExpectedPart::TypeOfArgument
+        | ExpectedPart::TypeOfField
+        | ExpectedPart::FieldsOfStruct
+        | ExpectedPart::ClosingBraceAfterRules
         | ExpectedPart::TypeOfResult
         | ExpectedPart::ValueOfConstant => {
             unreachable!("a sentence of its own")
         }
+        ExpectedPart::Declaration => phrase([
+            Words("the declaration that the attribute belongs to, such as "),
+            Token("struct Visit { day: integer }"),
+        ]),
+        ExpectedPart::NameOfStruct => {
+            phrase([Words("the name of the struct, such as "), Token("Visit")])
+        }
+        ExpectedPart::FieldName => phrase([
+            Words("the name and the type of a field, such as "),
+            Token("age: integer"),
+        ]),
+        ExpectedPart::EndOfRule => phrase([Words("the next line, or "), Token("}")]),
         ExpectedPart::StepsOfWorkflow => {
             phrase([Token("{"), Words(" and the steps of the workflow")])
         }

@@ -1478,8 +1478,20 @@ pub(crate) fn value_of_argument(word: &str, example: Option<&str>) -> Refusal {
     }
 }
 
-/// A declaration that begins with `word`, `namespace` or `workflow`, which the shell reads
-/// and does not run.
+/// The struct `name`, declared at `at`, which the shell reads and has no values of.
+pub(crate) fn struct_without_values(name: &str, at: SourceSpan) -> Refusal {
+    let refusal = must(
+        UNSUPPORTED,
+        at,
+        phrase([Part::Words("the struct "), code(name)]),
+        "must be",
+        "left out, since r8 cannot make a value of a struct yet",
+    );
+    hinted(refusal, "delete its declaration")
+}
+
+/// A declaration that begins with `word`, such as `namespace`, which the shell reads and
+/// does not run.
 pub(crate) fn declaration(word: &'static str, at: SourceSpan) -> Refusal {
     let refusal = must(
         UNSUPPORTED,

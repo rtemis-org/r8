@@ -190,16 +190,35 @@ pub enum SyntaxErrorKind {
         /// The attributes that the declaration takes.
         known: &'static [&'static str],
     },
-    /// Two attributes of one word above one part of a declaration.
+    /// Two attributes of one word above one part of a declaration, or two extensions of one key.
     AttributeRepeated {
         /// The word.
         word: Box<str>,
+        /// The key of the extension.
+        key: Option<Box<str>>,
     },
-    /// An attribute without one string of one line in parentheses after its word.
+    /// An attribute above a statement that declares no type.
+    AttributeMisplaced,
+    /// An attribute without what its word takes after it, such as one string of one line in
+    /// parentheses.
     AttributeValue {
         /// The word.
         word: Box<str>,
     },
+    /// A `struct` within the braces of a workflow.
+    StructInWorkflow,
+    /// A field `name: Option<T>` or `name: optional(T)`.
+    FieldTypeOptional {
+        /// The name.
+        name: Box<str>,
+    },
+    /// A default of a field `optional name: T`, which holds `nothing` where a value leaves it out.
+    FieldOptionalDefault {
+        /// The name.
+        name: Box<str>,
+    },
+    /// An item of the block `rules` that is neither a call of `rule()` nor `@name`.
+    RuleForm,
     /// An entry of the block `metadata` that is no constant, or an entry of its `custom`
     /// that is none of the values that `custom` takes.
     MetadataValue {
@@ -255,7 +274,7 @@ pub enum SyntaxErrorKind {
         /// The name.
         name: Box<str>,
     },
-    /// Two entries of one name in a record.
+    /// Two entries of one name in a record, two fields of one name, or two rules.
     EntryRepeated {
         /// The name.
         name: Box<str>,
@@ -274,12 +293,13 @@ pub enum RationalePlace {
     AboveEmptyLine,
     /// Above the end of the text.
     AboveEnd,
-    /// Above the closing brace of a workflow or of the block `args`.
+    /// Above the closing brace of a workflow, of the block `args`, or of a struct.
     AboveClosingBrace,
     /// Above a statement that gives no name a value.
     AboveUnnamed,
-    /// In the block `args`, below an attribute or after a part of an argument on its line.
-    InArgument,
+    /// In the block `args` or in a struct, below an attribute or after a part of a member on its
+    /// line.
+    InMember,
 }
 
 /// The form of a value that a text writes.
@@ -348,6 +368,20 @@ pub enum ExpectedPart {
     AttributeWord,
     /// `]` after an attribute.
     ClosingBracketOfAttribute,
+    /// A declaration below its attributes.
+    Declaration,
+    /// The name of a struct.
+    NameOfStruct,
+    /// `{` and the fields of a struct.
+    FieldsOfStruct,
+    /// The name of a field.
+    FieldName,
+    /// `:` and the type after the name of a field.
+    TypeOfField,
+    /// The end of the line, or `}`, after a rule.
+    EndOfRule,
+    /// `}` after the block `rules`.
+    ClosingBraceAfterRules,
     /// `->` and the type of a workflow's result.
     TypeOfResult,
     /// `{` and the steps of a workflow.

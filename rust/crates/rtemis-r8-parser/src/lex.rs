@@ -6,7 +6,8 @@
 //! is a space. [`Mode::Statements`] reads statements and declarations: it adds
 //! `|>`, `:`, `#[`, a comment from `#` to the line's end, a passage of prose between two
 //! lines of `"""`, the description of a declaration after `///`, and the end of a line, which it gives outside
-//! brackets alone, and between the statements in the braces of a `workflow`. An operator at the end of a line does not join the next
+//! brackets alone, between the statements in the braces of a `workflow`, and between the rules
+//! in those of a block `rules`. An operator at the end of a line does not join the next
 //! line here, since the `>` of `vec<double>` ends one: the parser of
 //! expressions passes over a line's end where an operand must follow.
 
@@ -62,7 +63,7 @@ pub enum Token {
     /// end of its line, without the one space after the slashes.
     Rationale(String),
     /// The end of a line outside brackets, or directly within the braces of a
-    /// `workflow`, which hold statements. A line that holds a comment alone, a line of
+    /// `workflow` or of the block `rules` of a declaration. A line that holds a comment alone, a line of
     /// a passage of prose, or a line of `///` has none, and an empty line has its own.
     LineEnd,
     /// The end of the text.
@@ -234,7 +235,8 @@ pub(super) fn lex(text: &str, mode: Mode) -> Parse<Vec<(Token, SourceSpan)>> {
                 "(" | "[" | "{" | "#[" => {
                     let is_named = |at: usize| matches!(out.get(at + 1), Some((Token::Name(_), _)));
                     let is_body = *p == "{" && open.is_empty();
-                    open.push(is_body && declaration.take().is_some_and(is_named));
+                    let is_of_steps = is_body && declaration.take().is_some_and(is_named);
+                    open.push(is_of_steps || *p == "{" && !open.is_empty() && follows_rules(&out));
                 }
                 ")" | "]" | "}" => {
                     open.pop();
@@ -262,6 +264,15 @@ pub(super) fn lex(text: &str, mode: Mode) -> Parse<Vec<(Token, SourceSpan)>> {
     }
     out.push((Token::End, span(b.len(), b.len())));
     Ok(out)
+}
+
+/// Whether `tokens` end in the word `rules` where a member of a declaration begins, whose
+/// braces hold one rule on each line.
+fn follows_rules(tokens: &[(Token, SourceSpan)]) -> bool {
+    let [.., (before, _), (word, _)] = tokens else {
+        return false;
+    };
+    word.is("rules") && (before.is("{") || before.is(",") || matches!(before, Token::Rationale(_)))
 }
 
 /// The least mark of a passage of prose, which stands alone on the line before it and on the
@@ -627,6 +638,9 @@ mod tests {
             ("#[unit(\n\"mg\")\n]\na", 1),
             (")\na\n", 2),
             ("a \"#\" `#`\n", 1),
+            ("s {\n a: b,\n rules {\n  c(\n)\n  d\n }\n}", 3),
+            ("if rules {\n 1\n}", 0),
+            ("f(if rules {\n 1\n})", 0),
         ] {
             assert_eq!(ends(text), n, "{text}");
         }

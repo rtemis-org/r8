@@ -14,9 +14,11 @@ use rtemis_r8_parser::{
 use crate::error::{ExpectedPart, RationalePlace, SyntaxError, SyntaxErrorKind as K};
 use crate::metadata::check_metadata;
 use crate::tree::{
-    Argument, Attribute, Call, Entry, Identifier, Parameter, Rationale, Script, ScriptArgument,
-    Statement, StatementKind, Value, ValueKind, Workflow,
+    Argument, Call, Entry, Identifier, Parameter, Rationale, Script, ScriptArgument, Statement,
+    StatementKind, Value, ValueKind, Workflow,
 };
+
+mod declare;
 
 /// The words that begin a declaration. A value takes none of them as its name, and a column
 /// can: `filter(trait == "height")`.
@@ -201,7 +203,7 @@ impl Parser {
         })?;
         let is_named = matches!(
             statement.kind,
-            StatementKind::Binding { .. } | StatementKind::Workflow(_)
+            StatementKind::Binding { .. } | StatementKind::Workflow(_) | StatementKind::Struct(_)
         );
         match rationale {
             Some(rationale) if !is_named => {
@@ -242,7 +244,9 @@ impl Parser {
         let before = std::mem::replace(&mut self.before, Before::Statement);
         // No statement that a line could go on stands before it.
         let alone = before != Before::Statement;
-        let (first, start) = self.tokens.peek();
+        let start = self.tokens.peek().1;
+        let attributes = self.attributes_of_statement()?;
+        let first = self.tokens.peek().0;
         // `in = 1` gives a name a value, and `in` is no name.
         let is_bound = matches!(first, Token::Name(_)) && self.tokens.peek_nth(1).0.is("=");
         if !is_bound && (first.is("|>") || is_infix(first)) && !(alone && first.is("-")) {
@@ -257,7 +261,7 @@ impl Parser {
         self.arrow_binding(usize::from(is_constant))?;
         let second = self.tokens.peek_nth(1).0;
         let named = matches!(second, Token::Name(_) | Token::QuotedName(_)) && !is_infix(second);
-        // The closing brace of a workflow.
+        // The closing brace of a declaration.
         let mut end = start;
         let kind = if first.is("namespace") && named {
             if !alone {
@@ -291,6 +295,14 @@ impl Parser {
             let (workflow, brace) = self.workflow()?;
             end = brace;
             StatementKind::Workflow(workflow)
+        } else if first.is("struct") && (named || second.is("{")) {
+            if self.in_workflow {
+                return Err(refuse(K::StructInWorkflow, start));
+            }
+            self.tokens.next();
+            let of = self.structure(attributes)?;
+            end = of.braces;
+            StatementKind::Struct(of)
         } else if second.is("=") || is_constant && named {
             if is_constant {
                 if self.in_workflow {
@@ -315,6 +327,7 @@ impl Parser {
                 name, is_constant, ..
             } => self.define(name, *is_constant)?,
             StatementKind::Workflow(w) => self.define(w.name(), false)?,
+            StatementKind::Struct(s) => self.define(s.name(), false)?,
             StatementKind::Arguments(arguments) => {
                 for a in arguments {
                     self.define(a.parameter.name(), true)?;
@@ -327,7 +340,9 @@ impl Parser {
             StatementKind::Binding { value, .. }
             | StatementKind::Value(value)
             | StatementKind::Metadata(value) => value.span,
-            StatementKind::Workflow(_) | StatementKind::Arguments(_) => end,
+            StatementKind::Workflow(_) | StatementKind::Struct(_) | StatementKind::Arguments(_) => {
+                end
+            }
         };
         let span = join(start, last);
         match self.tokens.peek().0 {
@@ -397,7 +412,7 @@ impl Parser {
         });
         read.map_err(|e| match e.found() {
             Some(TokenFound::Rationale) => {
-                refuse(K::RationaleMisplaced(RationalePlace::InArgument), e.span())
+                refuse(K::RationaleMisplaced(RationalePlace::InMember), e.span())
             }
             _ => e,
         })
@@ -406,26 +421,8 @@ impl Parser {
     /// `{ "///" text } { attribute } name ":" type ["=" value]`, added to the `arguments`
     /// before it.
     fn script_argument(&mut self, arguments: &mut Vec<ScriptArgument>) -> Parse<()> {
-        // The brace or the comma before the argument.
-        let position = self.tokens.position();
-        self.tokens.set_position(position - 1);
-        let start = self.tokens.next().1.start;
-        let before = self.line(start);
-        let rationale = self.rationale();
-        if let Some(r) = &rationale {
-            let last = self.line(r.span.end - 1);
-            let place = match self.tokens.peek().0 {
-                _ if self.line(r.span.start) == before => Some(RationalePlace::InArgument),
-                Token::End => Some(RationalePlace::AboveEnd),
-                t if t.is("}") => Some(RationalePlace::AboveClosingBrace),
-                _ if self.empty_lines.contains(&(last + 1)) => Some(RationalePlace::AboveEmptyLine),
-                _ => None,
-            };
-            if let Some(place) = place {
-                return Err(refuse(K::RationaleMisplaced(place), r.span));
-            }
-        }
-        let attributes = self.attributes(&ScriptArgument::ATTRIBUTES)?;
+        let rationale = self.rationale_of_member()?;
+        let attributes = self.attributes(&ScriptArgument::ATTRIBUTES, &[])?;
         let (token, at) = self.tokens.peek();
         if token.is("optional")
             && let Token::Name(n) | Token::QuotedName(n) = self.tokens.peek_nth(1).0
@@ -447,54 +444,9 @@ impl Parser {
         arguments.push(ScriptArgument {
             parameter,
             attributes,
-            rationale: rationale.filter(|r| !r.text.trim().is_empty()),
+            rationale,
         });
         Ok(())
-    }
-
-    /// `{ "#[" word "(" string ")" "]" }`, the attributes above a part of a declaration, which
-    /// takes those of the words `known`.
-    fn attributes(&mut self, known: &'static [&'static str]) -> Parse<Box<[Attribute]>> {
-        let mut attributes: Vec<Attribute> = Vec::new();
-        while self.tokens.peek().0.is("#[") {
-            let start = self.tokens.next().1;
-            let Token::Name(word) = self.tokens.peek().0.clone() else {
-                return Err(self.unexpected(ExpectedPart::AttributeWord));
-            };
-            let at = self.tokens.next().1;
-            let word: Box<str> = word.into();
-            if !known.contains(&&*word) {
-                return Err(refuse(K::AttributeUnknown { word, known }, at));
-            }
-            if attributes.iter().any(|a| a.word.name == word) {
-                return Err(refuse(K::AttributeRepeated { word }, at));
-            }
-            let is_opened = self.tokens.peek().0.is("(");
-            let value = match (is_opened, self.tokens.peek_nth(1).0) {
-                (true, Token::String(s))
-                    if !s.trim().is_empty() && !s.contains(char::is_control) =>
-                {
-                    Box::from(s.as_str())
-                }
-                _ => return Err(refuse(K::AttributeValue { word }, at)),
-            };
-            self.tokens.next();
-            self.tokens.next();
-            if !self.tokens.peek().0.is(")") {
-                return Err(refuse(K::AttributeValue { word }, at));
-            }
-            self.tokens.next();
-            let end = self.expect("]", ExpectedPart::ClosingBracketOfAttribute)?;
-            attributes.push(Attribute {
-                word: Identifier {
-                    name: word,
-                    span: at,
-                },
-                value,
-                span: join(start, end),
-            });
-        }
-        Ok(attributes.into())
     }
 
     /// `name ":" type ["=" value]`, added to the `parameters` before it.

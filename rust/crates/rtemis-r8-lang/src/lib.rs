@@ -55,8 +55,9 @@ pub use rtemis_r8_parser::{ParseError, ParsedExpr, ParsedType, SourceSpan, Token
 pub use sections::{Section, SectionKind, passages, sections};
 pub use split::{StatementText, statements};
 pub use tree::{
-    Argument, Attribute, Call, Entry, Identifier, Parameter, RATIONALE, Rationale, Script,
-    ScriptArgument, Statement, StatementKind, Value, ValueKind, Workflow,
+    Argument, Attribute, AttributeValue, Call, DeclaredRule, Entry, Field, Identifier, Parameter,
+    RATIONALE, Rationale, Script, ScriptArgument, Statement, StatementKind, Struct, Value,
+    ValueKind, Workflow,
 };
 
 /// The line and the column of the byte `offset` of `text`, each from 1, the

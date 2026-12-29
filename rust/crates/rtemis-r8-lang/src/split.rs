@@ -154,13 +154,15 @@ fn begins_binding(tokens: &Tokens, n: usize) -> bool {
 }
 
 /// Passes over the statement at the position, which the grammar refuses, and gives
-/// the end of its last token.
+/// the end of its last token. The lines of attributes that begin it are a part of it.
 fn pass_statement(tokens: &mut Tokens) -> u32 {
     let (mut last, at) = tokens.next();
     let mut end = at.end;
     let is_workflow = last.is("workflow");
     // The brackets open, among them the braces of a `workflow`, whose lines have ends.
-    let mut open = 0_u32;
+    let mut open = u32::from(last.is("#["));
+    // Whether attributes alone stand before the position, outside brackets.
+    let mut is_attribute = open > 0;
     loop {
         let goes_on = ["=", "|>", "!", "else"].iter().any(|p| last.is(p)) || is_infix(&last);
         match tokens.peek().0 {
@@ -174,6 +176,10 @@ fn pass_statement(tokens: &mut Tokens) -> u32 {
             }
             Token::LineEnd => {
                 let after = tokens.peek_nth(1).0;
+                if is_attribute && !matches!(after, Token::LineEnd | Token::End) {
+                    tokens.next();
+                    continue;
+                }
                 if open > 0 || is_workflow && (after.is("->") || after.is("{")) {
                     tokens.next();
                     continue;
@@ -196,6 +202,7 @@ fn pass_statement(tokens: &mut Tokens) -> u32 {
             }
             _ => {
                 let (token, at) = tokens.next();
+                is_attribute &= open > 0 || token.is("#[");
                 if ["(", "[", "{", "#["].iter().any(|p| token.is(p)) {
                     open += 1;
                 } else if [")", "]", "}"].iter().any(|p| token.is(p)) {

@@ -153,6 +153,12 @@ const REFUSED: &[(&str, &str, &str, &str)] = &[
         "`namespace` must be left out, since this version of r8 cannot run it yet.",
     ),
     (
+        "struct Visit { day: integer }",
+        "statement_unsupported",
+        "Visit",
+        "The struct `Visit` must be left out, since r8 cannot make a value of a struct yet.",
+    ),
+    (
         "cutoff |> head(5)",
         "function_unknown",
         "head",

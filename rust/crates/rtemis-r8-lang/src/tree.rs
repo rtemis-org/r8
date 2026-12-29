@@ -8,6 +8,11 @@
 
 use rtemis_r8_parser::{LimitValue, ParsedExpr, ParsedType, ParsedTypeKind, SourceSpan};
 
+mod declaration;
+
+pub(crate) use declaration::Rules;
+pub use declaration::{Attribute, AttributeValue, DeclaredRule, Field, Struct};
+
 /// The statements of a text, in order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Script {
@@ -67,6 +72,7 @@ impl Statement {
                 },
             ) => n.name == m.name && c == d && a.is_same(b),
             (K::Workflow(a), K::Workflow(b)) => a.is_same(b),
+            (K::Struct(a), K::Struct(b)) => a.is_same(b),
             (K::Arguments(a), K::Arguments(b)) => are_same(a, b, ScriptArgument::is_same),
             (
                 K::Namespace(_)
@@ -74,7 +80,8 @@ impl Statement {
                 | K::Arguments(_)
                 | K::Value(_)
                 | K::Binding { .. }
-                | K::Workflow(_),
+                | K::Workflow(_)
+                | K::Struct(_),
                 _,
             ) => false,
         }
@@ -157,6 +164,8 @@ pub enum StatementKind {
     },
     /// `workflow name(parameters) -> type { steps }`, which declares a workflow.
     Workflow(Workflow),
+    /// `struct name { fields }`, which declares a type.
+    Struct(Struct),
     /// A value alone, which a prompt prints.
     Value(Value),
 }
@@ -262,19 +271,12 @@ impl ScriptArgument {
 
     /// `#[description("...")]`: what the argument is, for the reader of the script's help.
     pub fn description(&self) -> Option<&str> {
-        self.attribute("description")
+        Attribute::string_of(&self.attributes, "description")
     }
 
     /// `#[unit("...")]`: the unit of the value.
     pub fn unit(&self) -> Option<&str> {
-        self.attribute("unit")
-    }
-
-    fn attribute(&self, word: &str) -> Option<&str> {
-        let mut attributes = self.attributes.iter();
-        attributes
-            .find(|a| a.word.name() == word)
-            .map(Attribute::value)
+        Attribute::string_of(&self.attributes, "unit")
     }
 
     /// The lines of `///` directly above the argument: why the script takes it.
@@ -284,34 +286,7 @@ impl ScriptArgument {
 
     fn is_same(&self, other: &ScriptArgument) -> bool {
         self.parameter.is_same(&other.parameter)
-            && are_same(&self.attributes, &other.attributes, |a, b| {
-                a.word.name == b.word.name && a.value == b.value
-            })
-    }
-}
-
-/// `#[word("value")]` above a part of a declaration, a fact of it apart from its type.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Attribute {
-    pub(crate) word: Identifier,
-    pub(crate) value: Box<str>,
-    pub(crate) span: SourceSpan,
-}
-
-impl Attribute {
-    /// The word, one of those that the declaration takes.
-    pub fn word(&self) -> &Identifier {
-        &self.word
-    }
-
-    /// The string in the parentheses, one line with a character that prints.
-    pub fn value(&self) -> &str {
-        &self.value
-    }
-
-    /// The place from `#[` to `]`.
-    pub fn span(&self) -> SourceSpan {
-        self.span
+            && are_same(&self.attributes, &other.attributes, Attribute::is_same)
     }
 }
 

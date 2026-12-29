@@ -483,6 +483,12 @@ impl Session {
                 run.sink.binding(&told, run.at);
             }
             StatementKind::Arguments(_) => unreachable!("the block runs apart"),
+            StatementKind::Struct(of) => {
+                return Err(refuse::struct_without_values(
+                    of.name().name(),
+                    of.name().span(),
+                ));
+            }
             _ => return Err(refuse::declaration("namespace", s.span())),
         }
         Ok(())
