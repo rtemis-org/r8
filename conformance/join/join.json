@@ -14,20 +14,16 @@
           {
             "name": "patient_id",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer"
-              }
+              "kind": "integer",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "sbp",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": "",
             "unit": "mmHg"
@@ -41,17 +37,15 @@
                 "Cardiology",
                 "Oncology"
               ],
-              "missing": true
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "day",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "date"
-              }
+              "kind": "date",
+              "allow_missing": true
             },
             "description": ""
           }
@@ -100,30 +94,24 @@
           {
             "name": "patient_id",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer"
-              }
+              "kind": "integer",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "day",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "date"
-              }
+              "kind": "date",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "value",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": ""
           }
@@ -138,20 +126,16 @@
           {
             "name": "name",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "floor",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer"
-              }
+              "kind": "integer",
+              "allow_missing": true
             },
             "description": ""
           }
@@ -172,17 +156,15 @@
                 "ICU",
                 "Cardiology"
               ],
-              "missing": true
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "head",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "description": ""
           }
@@ -203,17 +185,15 @@
                 "Cardiology",
                 "Oncology"
               ],
-              "missing": true
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "head",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "description": ""
           }
@@ -228,20 +208,16 @@
           {
             "name": "patient_id",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "label",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "description": ""
           }
@@ -256,21 +232,17 @@
           {
             "name": "at",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "posixct",
-                "zone": "UTC"
-              }
+              "kind": "posixct",
+              "zone": "UTC",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "n",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer"
-              }
+              "kind": "integer",
+              "allow_missing": true
             },
             "description": ""
           }
@@ -285,20 +257,16 @@
           {
             "name": "flag",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "logical"
-              }
+              "kind": "logical",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "n",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer"
-              }
+              "kind": "integer",
+              "allow_missing": true
             },
             "description": ""
           }
@@ -313,10 +281,8 @@
           {
             "name": "sbp",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": "",
             "unit": "kPa"
@@ -324,10 +290,8 @@
           {
             "name": "n",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer"
-              }
+              "kind": "integer",
+              "allow_missing": true
             },
             "description": ""
           }
@@ -342,20 +306,16 @@
           {
             "name": "patient_id",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer"
-              }
+              "kind": "integer",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "sbp",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": "",
             "unit": "mmHg"
@@ -371,20 +331,16 @@
           {
             "name": "patient_id",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer"
-              }
+              "kind": "integer",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "sbp",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": "",
             "unit": "mmHg"
@@ -392,10 +348,8 @@
           {
             "name": "sbp_r",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": "",
             "unit": "mmHg"
@@ -411,20 +365,16 @@
           {
             "name": "patient_id",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer"
-              }
+              "kind": "integer",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "sbp",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": "",
             "unit": "mmHg"
@@ -2980,16 +2930,12 @@
           ],
           "$columns": {
             "at": {
-              "kind": "option",
-              "inner": {
-                "kind": "posixct"
-              }
+              "kind": "posixct",
+              "allow_missing": true
             },
             "m": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer"
-              }
+              "kind": "integer",
+              "allow_missing": true
             }
           }
         }

@@ -744,10 +744,8 @@
           {
             "name": "seen",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "civil_datetime"
-              }
+              "kind": "civil_datetime",
+              "allow_missing": true
             },
             "description": ""
           },
@@ -761,20 +759,16 @@
           {
             "name": "at",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "posixct"
-              }
+              "kind": "posixct",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "day",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "date"
-              }
+              "kind": "date",
+              "allow_missing": true
             },
             "description": ""
           },

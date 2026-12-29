@@ -21,10 +21,8 @@
           {
             "name": "crp",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": "",
             "unit": "mg/L"
@@ -32,10 +30,8 @@
           {
             "name": "visit",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "date"
-              }
+              "kind": "date",
+              "allow_missing": true
             },
             "description": ""
           },
@@ -49,7 +45,7 @@
                 "critical"
               ],
               "ordered": true,
-              "missing": true
+              "allow_missing": true
             },
             "description": ""
           },

@@ -497,10 +497,8 @@
               {
                 "name": "by",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "columns_of": "x"
               }
@@ -800,12 +798,10 @@
               {
                 "name": "verbosity",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "integer",
-                    "min": 0,
-                    "whole_doubles": true
-                  }
+                  "kind": "integer",
+                  "min": 0,
+                  "whole_doubles": true,
+                  "allow_missing": true
                 }
               }
             ]

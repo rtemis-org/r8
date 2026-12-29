@@ -95,10 +95,8 @@
             {
               "name": "note",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               },
               "default": null,
               "description": ""
@@ -458,10 +456,8 @@
           ],
           "positional": 1,
           "return_type": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "rules": [
             {

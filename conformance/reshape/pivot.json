@@ -28,10 +28,8 @@
           {
             "name": "value",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": "The result.",
             "unit": "mmol/L"
@@ -109,10 +107,8 @@
           {
             "name": "name",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "description": ""
           },
@@ -182,10 +178,8 @@
           {
             "name": "note",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "description": ""
           },

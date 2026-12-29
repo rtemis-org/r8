@@ -35,7 +35,7 @@
                   "a",
                   "b"
                 ],
-                "missing": true
+                "allow_missing": true
               },
               "description": ""
             }
@@ -95,10 +95,8 @@
             {
               "name": "w",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "double"
-                }
+                "kind": "double",
+                "allow_missing": true
               },
               "description": "",
               "unit": "kg",
@@ -138,10 +136,8 @@
             {
               "name": "t",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "posixct_open"
-                }
+                "kind": "posixct_open",
+                "allow_missing": true
               },
               "description": ""
             }
@@ -390,10 +386,8 @@
         ],
         "$columns": {
           "note": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         }
       },
@@ -419,10 +413,8 @@
             ],
             "$columns": {
               "note": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               }
             }
           },
@@ -491,7 +483,7 @@
                   "a",
                   "b"
                 ],
-                "missing": true
+                "allow_missing": true
               }
             },
             "$order": [
@@ -687,7 +679,7 @@
                   "a",
                   "b"
                 ],
-                "missing": true
+                "allow_missing": true
               }
             },
             "$order": [
@@ -789,7 +781,7 @@
                   "a",
                   "b"
                 ],
-                "missing": true
+                "allow_missing": true
               }
             },
             "$order": [
@@ -918,10 +910,8 @@
         ],
         "$columns": {
           "note": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         }
       },
@@ -948,10 +938,8 @@
             ],
             "$columns": {
               "note": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               }
             }
           },

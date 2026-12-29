@@ -14,10 +14,8 @@
           {
             "name": "x",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "default": null,
             "description": ""

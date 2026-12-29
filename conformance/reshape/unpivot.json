@@ -33,12 +33,10 @@
           {
             "name": "sbp_v1",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double",
-                "min": 0.0,
-                "max": 300.0
-              }
+              "kind": "double",
+              "min": 0.0,
+              "max": 300.0,
+              "allow_missing": true
             },
             "description": "Systolic blood pressure.",
             "unit": "mm[Hg]"
@@ -46,12 +44,10 @@
           {
             "name": "sbp_v2",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double",
-                "min": 0.0,
-                "max": 300.0
-              }
+              "kind": "double",
+              "min": 0.0,
+              "max": 300.0,
+              "allow_missing": true
             },
             "description": "Systolic blood pressure.",
             "unit": "mm[Hg]"
@@ -59,12 +55,10 @@
           {
             "name": "sbp_v3",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double",
-                "min": 50.0,
-                "max": 250.0
-              }
+              "kind": "double",
+              "min": 50.0,
+              "max": 250.0,
+              "allow_missing": true
             },
             "description": "Systolic blood pressure at the third visit.",
             "unit": "mm[Hg]"
@@ -72,10 +66,8 @@
           {
             "name": "dbp_v1",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": "",
             "unit": "mm[Hg]"
@@ -83,10 +75,8 @@
           {
             "name": "dbp_v2",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": "",
             "unit": "mm[Hg]"
@@ -94,10 +84,8 @@
           {
             "name": "dbp_v3",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": "",
             "unit": "mm[Hg]"
@@ -151,30 +139,24 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "b",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer"
-              }
+              "kind": "integer",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "u1",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": "",
             "unit": "kg"
@@ -182,10 +164,8 @@
           {
             "name": "u2",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": "",
             "unit": "[lb_av]"
@@ -193,32 +173,26 @@
           {
             "name": "u3",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "t1",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "posixct",
-                "zone": "UTC"
-              }
+              "kind": "posixct",
+              "zone": "UTC",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "t2",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "posixct",
-                "zone": "America/New_York"
-              }
+              "kind": "posixct",
+              "zone": "America/New_York",
+              "allow_missing": true
             },
             "description": ""
           },
@@ -230,7 +204,7 @@
                 "x",
                 "y"
               ],
-              "missing": true
+              "allow_missing": true
             },
             "description": ""
           },
@@ -242,7 +216,7 @@
                 "y",
                 "x"
               ],
-              "missing": true
+              "allow_missing": true
             },
             "description": ""
           },
@@ -250,7 +224,7 @@
             "name": "o1",
             "type": {
               "kind": "factor_open",
-              "missing": true
+              "allow_missing": true
             },
             "description": ""
           },
@@ -258,27 +232,23 @@
             "name": "o2",
             "type": {
               "kind": "factor_open",
-              "missing": true
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "x1",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "x2",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": ""
           }
@@ -345,20 +315,16 @@
           {
             "name": "note_v1",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "note_v2",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "description": ""
           }

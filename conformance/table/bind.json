@@ -35,7 +35,7 @@
                   "a",
                   "b"
                 ],
-                "missing": true
+                "allow_missing": true
               },
               "description": ""
             }
@@ -95,10 +95,8 @@
             {
               "name": "w",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "double"
-                }
+                "kind": "double",
+                "allow_missing": true
               },
               "description": "",
               "unit": "kg",
@@ -138,10 +136,8 @@
             {
               "name": "t",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "posixct_open"
-                }
+                "kind": "posixct_open",
+                "allow_missing": true
               },
               "description": ""
             }

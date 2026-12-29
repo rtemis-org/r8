@@ -6134,10 +6134,8 @@
               {
                 "name": "total_g",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "double"
-                  }
+                  "kind": "double",
+                  "allow_missing": true
                 },
                 "unit": "g",
                 "resolve": {
@@ -6314,10 +6312,8 @@
               {
                 "name": "total_g",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "double"
-                  }
+                  "kind": "double",
+                  "allow_missing": true
                 },
                 "unit": "g",
                 "resolve": {
@@ -6365,10 +6361,8 @@
               {
                 "name": "b",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "double"
-                  }
+                  "kind": "double",
+                  "allow_missing": true
                 },
                 "resolve": {
                   "policy": "computed",
@@ -6387,10 +6381,8 @@
               {
                 "name": "c",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "double"
-                  }
+                  "kind": "double",
+                  "allow_missing": true
                 },
                 "resolve": {
                   "policy": "computed",
@@ -6430,10 +6422,8 @@
               {
                 "name": "b",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "double"
-                  }
+                  "kind": "double",
+                  "allow_missing": true
                 },
                 "resolve": {
                   "policy": "computed",
@@ -6447,10 +6437,8 @@
               {
                 "name": "c",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "double"
-                  }
+                  "kind": "double",
+                  "allow_missing": true
                 },
                 "resolve": {
                   "policy": "computed",
@@ -6663,10 +6651,8 @@
               {
                 "name": "dose",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "double"
-                  }
+                  "kind": "double",
+                  "allow_missing": true
                 }
               }
             ],
@@ -6818,7 +6804,7 @@
                     "lo",
                     "hi"
                   ],
-                  "missing": true
+                  "allow_missing": true
                 }
               }
             ],
@@ -6864,7 +6850,7 @@
                     "lo",
                     "hi"
                   ],
-                  "missing": true
+                  "allow_missing": true
                 }
               }
             ],

@@ -60,10 +60,8 @@
         ],
         "$columns": {
           "seen": {
-            "kind": "option",
-            "inner": {
-              "kind": "civil_datetime"
-            }
+            "kind": "civil_datetime",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -98,10 +96,8 @@
             "type": {
               "kind": "vec",
               "element": {
-                "kind": "option",
-                "inner": {
-                  "kind": "civil_datetime"
-                }
+                "kind": "civil_datetime",
+                "allow_missing": true
               }
             },
             "description": ""

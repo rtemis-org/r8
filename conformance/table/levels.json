@@ -41,7 +41,7 @@
               "name": "ward",
               "type": {
                 "kind": "factor_open",
-                "missing": true
+                "allow_missing": true
               },
               "description": "",
               "sensitive": true
@@ -81,10 +81,8 @@
         ],
         "$columns": {
           "arm": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         }
       },
@@ -115,7 +113,7 @@
                   "L",
                   "H"
                 ],
-                "missing": true
+                "allow_missing": true
               }
             }
           },
@@ -143,7 +141,7 @@
               "P",
               "H"
             ],
-            "missing": true
+            "allow_missing": true
           }
         },
         "$facts": {
@@ -177,7 +175,7 @@
                   "H",
                   "P"
                 ],
-                "missing": true
+                "allow_missing": true
               }
             },
             "$facts": {
@@ -270,7 +268,7 @@
               "P",
               "H"
             ],
-            "missing": true
+            "allow_missing": true
           }
         }
       },
@@ -368,10 +366,8 @@
         ],
         "$columns": {
           "arm": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         }
       },
@@ -410,7 +406,7 @@
               "H",
               "pbo"
             ],
-            "missing": true
+            "allow_missing": true
           }
         },
         "$facts": {
@@ -448,7 +444,7 @@
                   "placebo",
                   "H"
                 ],
-                "missing": true
+                "allow_missing": true
               }
             },
             "$facts": {

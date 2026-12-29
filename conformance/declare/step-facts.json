@@ -128,10 +128,8 @@
           }
         ],
         "return_type": {
-          "kind": "option",
-          "inner": {
-            "kind": "double"
-          }
+          "kind": "double",
+          "allow_missing": true
         }
       },
       {
@@ -2233,10 +2231,8 @@
                 "type": {
                   "kind": "vec",
                   "element": {
-                    "kind": "option",
-                    "inner": {
-                      "kind": "double"
-                    }
+                    "kind": "double",
+                    "allow_missing": true
                   }
                 },
                 "columns": [],
@@ -2503,10 +2499,8 @@
                   {
                     "name": "dose",
                     "type": {
-                      "kind": "option",
-                      "inner": {
-                        "kind": "double"
-                      }
+                      "kind": "double",
+                      "allow_missing": true
                     },
                     "always": true
                   }
@@ -2550,10 +2544,8 @@
                   {
                     "name": "dose",
                     "type": {
-                      "kind": "option",
-                      "inner": {
-                        "kind": "double"
-                      }
+                      "kind": "double",
+                      "allow_missing": true
                     },
                     "always": true
                   }
@@ -3477,10 +3469,8 @@
                         "constant": {
                           "kind": "value",
                           "type": {
-                            "kind": "option",
-                            "inner": {
-                              "kind": "logical"
-                            }
+                            "kind": "logical",
+                            "allow_missing": true
                           },
                           "value": false
                         }
@@ -3829,10 +3819,8 @@
                 "type": {
                   "kind": "vec",
                   "element": {
-                    "kind": "option",
-                    "inner": {
-                      "kind": "double"
-                    }
+                    "kind": "double",
+                    "allow_missing": true
                   }
                 },
                 "columns": [],

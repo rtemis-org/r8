@@ -14,30 +14,24 @@
           {
             "name": "patient_id",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer"
-              }
+              "kind": "integer",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "visit_date",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "date"
-              }
+              "kind": "date",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "sbp",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": "",
             "unit": "mmHg"
@@ -53,30 +47,24 @@
           {
             "name": "patient_id",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer"
-              }
+              "kind": "integer",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "lab_date",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "date"
-              }
+              "kind": "date",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "hba1c",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": ""
           }
@@ -91,30 +79,24 @@
           {
             "name": "patient_id",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer"
-              }
+              "kind": "integer",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "day",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "date"
-              }
+              "kind": "date",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "note",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "description": ""
           }
@@ -129,30 +111,24 @@
           {
             "name": "patient_id",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer"
-              }
+              "kind": "integer",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "day",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "date"
-              }
+              "kind": "date",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "kg",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": "",
             "unit": "kg"
@@ -175,11 +151,9 @@
           {
             "name": "given_at",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "posixct",
-                "zone": "UTC"
-              }
+              "kind": "posixct",
+              "zone": "UTC",
+              "allow_missing": true
             },
             "description": ""
           },
@@ -208,11 +182,9 @@
           {
             "name": "taken_at",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "posixct",
-                "zone": "UTC"
-              }
+              "kind": "posixct",
+              "zone": "UTC",
+              "allow_missing": true
             },
             "description": ""
           },
@@ -241,10 +213,8 @@
           {
             "name": "t",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": "",
             "unit": "h"
@@ -252,10 +222,8 @@
           {
             "name": "value",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": ""
           }
@@ -277,10 +245,8 @@
           {
             "name": "at",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": "",
             "unit": "h"
@@ -288,10 +254,8 @@
           {
             "name": "mark",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "description": ""
           }
@@ -313,10 +277,8 @@
           {
             "name": "at",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": "",
             "unit": "min"
@@ -324,10 +286,8 @@
           {
             "name": "mark",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "description": ""
           }
@@ -349,20 +309,16 @@
           {
             "name": "tick",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer"
-              }
+              "kind": "integer",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "code",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "description": ""
           }
@@ -377,10 +333,8 @@
           {
             "name": "at",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": "",
             "unit": "h"
@@ -388,10 +342,8 @@
           {
             "name": "rate",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": ""
           }
@@ -406,30 +358,24 @@
           {
             "name": "patient_id",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer"
-              }
+              "kind": "integer",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "event_date",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "date"
-              }
+              "kind": "date",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "code",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "description": ""
           }
@@ -444,40 +390,32 @@
           {
             "name": "patient_id",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer"
-              }
+              "kind": "integer",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "admitted",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "date"
-              }
+              "kind": "date",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "discharged",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "date"
-              }
+              "kind": "date",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "ward",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "description": ""
           }

@@ -22,20 +22,16 @@
             {
               "name": "n",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "integer"
-                }
+                "kind": "integer",
+                "allow_missing": true
               },
               "description": ""
             },
             {
               "name": "sbp",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "double"
-                }
+                "kind": "double",
+                "allow_missing": true
               },
               "description": "systolic pressure",
               "unit": "mmHg"
@@ -43,10 +39,8 @@
             {
               "name": "ward",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               },
               "description": ""
             },
@@ -59,38 +53,32 @@
                   "mid",
                   "high"
                 ],
-                "missing": true
+                "allow_missing": true
               },
               "description": ""
             },
             {
               "name": "seen",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "logical"
-                }
+                "kind": "logical",
+                "allow_missing": true
               },
               "description": ""
             },
             {
               "name": "day",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "date"
-                }
+                "kind": "date",
+                "allow_missing": true
               },
               "description": ""
             },
             {
               "name": "at",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "posixct",
-                  "zone": "UTC"
-                }
+                "kind": "posixct",
+                "zone": "UTC",
+                "allow_missing": true
               },
               "description": ""
             }

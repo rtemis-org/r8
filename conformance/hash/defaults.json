@@ -14,10 +14,8 @@
           {
             "name": "x",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "default": 0.5,
             "description": "An optional double with a default."
@@ -33,10 +31,8 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer"
-              }
+              "kind": "integer",
+              "allow_missing": true
             },
             "default": 20,
             "description": "An optional integer with a default."

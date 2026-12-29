@@ -35,39 +35,33 @@
                 "north",
                 "south"
               ],
-              "missing": true
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "seen",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "date"
-              }
+              "kind": "date",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "at",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "posixct",
-                "zone": "UTC"
-              }
+              "kind": "posixct",
+              "zone": "UTC",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "dose",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double",
-                "min": 0.0
-              }
+              "kind": "double",
+              "min": 0.0,
+              "allow_missing": true
             },
             "description": "",
             "unit": "mg"
@@ -75,40 +69,32 @@
           {
             "name": "note",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "flag",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "logical"
-              }
+              "kind": "logical",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "when",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "civil_datetime"
-              }
+              "kind": "civil_datetime",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "arm",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "description": "",
             "required": false
@@ -131,10 +117,8 @@
           {
             "name": "at",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "posixct_open"
-              }
+              "kind": "posixct_open",
+              "allow_missing": true
             },
             "description": ""
           }
@@ -214,10 +198,8 @@
           {
             "name": "note",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "default": null,
             "description": ""
@@ -225,10 +207,8 @@
           {
             "name": "missing",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer"
-              }
+              "kind": "integer",
+              "allow_missing": true
             },
             "default": null,
             "description": ""
@@ -274,10 +254,8 @@
             "type": {
               "kind": "vec",
               "element": {
-                "kind": "option",
-                "inner": {
-                  "kind": "double"
-                }
+                "kind": "double",
+                "allow_missing": true
               }
             },
             "description": ""
@@ -287,10 +265,8 @@
             "type": {
               "kind": "vec",
               "element": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               }
             },
             "description": ""
@@ -500,10 +476,8 @@
           {
             "name": "size",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer"
-              }
+              "kind": "integer",
+              "allow_missing": true
             },
             "default": null,
             "description": ""
@@ -881,10 +855,8 @@
           {
             "name": "x",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "default": 0.5,
             "description": ""
@@ -900,10 +872,8 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer"
-              }
+              "kind": "integer",
+              "allow_missing": true
             },
             "default": 20,
             "description": ""
@@ -1148,11 +1118,9 @@
         },
         "$columns": {
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer",
-              "min": 0
-            }
+            "kind": "integer",
+            "min": 0,
+            "allow_missing": true
           },
           "grade": {
             "kind": "factor",
@@ -1163,16 +1131,12 @@
             "ordered": true
           },
           "x": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "t": {
-            "kind": "option",
-            "inner": {
-              "kind": "posixct"
-            }
+            "kind": "posixct",
+            "allow_missing": true
           }
         },
         "$facts": {
@@ -1231,10 +1195,8 @@
         },
         "$columns": {
           "score": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         }
       },
@@ -1275,17 +1237,13 @@
         },
         "$columns": {
           "d": {
-            "kind": "option",
-            "inner": {
-              "kind": "date"
-            }
+            "kind": "date",
+            "allow_missing": true
           },
           "t": {
-            "kind": "option",
-            "inner": {
-              "kind": "posixct",
-              "zone": "UTC"
-            }
+            "kind": "posixct",
+            "zone": "UTC",
+            "allow_missing": true
           }
         }
       },
@@ -1304,10 +1262,8 @@
         "s": [],
         "$columns": {
           "s": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         }
       },
@@ -2126,10 +2082,8 @@
           ],
           "$columns": {
             "y": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             }
           }
         }

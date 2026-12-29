@@ -145,10 +145,8 @@
           {
             "name": "note",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "description": ""
           },
@@ -320,7 +318,7 @@
             "type": {
               "kind": "factor_open",
               "ordered": true,
-              "missing": true
+              "allow_missing": true
             },
             "description": ""
           },
@@ -416,10 +414,8 @@
           {
             "name": "label",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "default": null,
             "description": ""
@@ -464,10 +460,8 @@
                 {
                   "name": "v",
                   "type": {
-                    "kind": "option",
-                    "inner": {
-                      "kind": "double"
-                    }
+                    "kind": "double",
+                    "allow_missing": true
                   },
                   "description": "",
                   "required": false
@@ -561,10 +555,8 @@
           {
             "name": "doubled",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": "",
             "resolve": {
@@ -585,10 +577,8 @@
           {
             "name": "site",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "description": "",
             "resolve": {
@@ -721,10 +711,8 @@
           {
             "name": "sbp",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": "",
             "unit": "mm[Hg]",

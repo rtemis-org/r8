@@ -16,10 +16,8 @@
             "type": {
               "kind": "vec",
               "element": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               }
             },
             "description": ""
@@ -29,10 +27,8 @@
             "type": {
               "kind": "vec",
               "element": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               }
             },
             "description": ""
@@ -69,10 +65,8 @@
             "type": {
               "kind": "vec",
               "element": {
-                "kind": "option",
-                "inner": {
-                  "kind": "double"
-                }
+                "kind": "double",
+                "allow_missing": true
               }
             },
             "description": ""
@@ -82,10 +76,8 @@
             "type": {
               "kind": "vec",
               "element": {
-                "kind": "option",
-                "inner": {
-                  "kind": "double"
-                }
+                "kind": "double",
+                "allow_missing": true
               }
             },
             "description": ""
@@ -325,20 +317,16 @@
                 {
                   "name": "a",
                   "type": {
-                    "kind": "option",
-                    "inner": {
-                      "kind": "character"
-                    }
+                    "kind": "character",
+                    "allow_missing": true
                   },
                   "description": ""
                 },
                 {
                   "name": "b",
                   "type": {
-                    "kind": "option",
-                    "inner": {
-                      "kind": "character"
-                    }
+                    "kind": "character",
+                    "allow_missing": true
                   },
                   "description": ""
                 }
@@ -392,20 +380,16 @@
                 {
                   "name": "a",
                   "type": {
-                    "kind": "option",
-                    "inner": {
-                      "kind": "character"
-                    }
+                    "kind": "character",
+                    "allow_missing": true
                   },
                   "description": ""
                 },
                 {
                   "name": "b",
                   "type": {
-                    "kind": "option",
-                    "inner": {
-                      "kind": "character"
-                    }
+                    "kind": "character",
+                    "allow_missing": true
                   },
                   "description": ""
                 }

@@ -14,16 +14,16 @@
           {"name": "g", "type": {"kind": "character"}, "description": ""},
           {
             "name": "oslo",
-            "type": {"kind": "option", "inner": {"kind": "posixct", "zone": "Europe/Oslo"}},
+            "type": {"kind": "posixct", "zone": "Europe/Oslo", "allow_missing": true},
             "description": ""
           },
           {
             "name": "kathmandu",
-            "type": {"kind": "option", "inner": {"kind": "posixct", "zone": "Asia/Kathmandu"}},
+            "type": {"kind": "posixct", "zone": "Asia/Kathmandu", "allow_missing": true},
             "description": ""
           },
-          {"name": "unset", "type": {"kind": "option", "inner": {"kind": "posixct"}}, "description": ""},
-          {"name": "civil", "type": {"kind": "option", "inner": {"kind": "civil_datetime"}}, "description": ""},
+          {"name": "unset", "type": {"kind": "posixct", "allow_missing": true}, "description": ""},
+          {"name": "civil", "type": {"kind": "civil_datetime", "allow_missing": true}, "description": ""},
           {"name": "day", "type": {"kind": "date"}, "description": ""}
         ]
       }

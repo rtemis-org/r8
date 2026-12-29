@@ -14,10 +14,8 @@
           {
             "name": "at",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "posixct_open"
-              }
+              "kind": "posixct_open",
+              "allow_missing": true
             },
             "default": null,
             "description": ""
@@ -25,10 +23,8 @@
           {
             "name": "unset",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "posixct"
-              }
+              "kind": "posixct",
+              "allow_missing": true
             },
             "default": null,
             "description": ""
@@ -36,11 +32,9 @@
           {
             "name": "local",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "posixct",
-                "zone": "Europe/Athens"
-              }
+              "kind": "posixct",
+              "zone": "Europe/Athens",
+              "allow_missing": true
             },
             "default": null,
             "description": ""
@@ -52,10 +46,8 @@
               "inner": {
                 "kind": "vec",
                 "element": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "posixct_open"
-                  }
+                  "kind": "posixct_open",
+                  "allow_missing": true
                 }
               }
             },
@@ -68,10 +60,8 @@
               "inner": {
                 "kind": "btree_map",
                 "value": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "posixct_open"
-                  }
+                  "kind": "posixct_open",
+                  "allow_missing": true
                 }
               }
             },
@@ -84,10 +74,8 @@
               "inner": {
                 "kind": "index_map",
                 "value": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "posixct_open"
-                  }
+                  "kind": "posixct_open",
+                  "allow_missing": true
                 }
               }
             },
@@ -103,10 +91,8 @@
                   {
                     "name": "seen",
                     "type": {
-                      "kind": "option",
-                      "inner": {
-                        "kind": "posixct_open"
-                      }
+                      "kind": "posixct_open",
+                      "allow_missing": true
                     },
                     "description": ""
                   }

@@ -847,11 +847,9 @@
               "type": {
                 "kind": "vec",
                 "element": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "integer",
-                    "min": 0
-                  }
+                  "kind": "integer",
+                  "min": 0,
+                  "allow_missing": true
                 }
               },
               "description": "Sequence lengths; missing when unknown."
@@ -861,10 +859,8 @@
               "type": {
                 "kind": "vec",
                 "element": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "logical"
-                  }
+                  "kind": "logical",
+                  "allow_missing": true
                 }
               },
               "description": "Whether each sequence is circular; missing when unknown."
@@ -874,10 +870,8 @@
               "type": {
                 "kind": "vec",
                 "element": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 }
               },
               "description": "Genome assembly of each sequence; missing when unknown."
@@ -1262,10 +1256,8 @@
                   "type": {
                     "kind": "matrix",
                     "element": {
-                      "kind": "option",
-                      "inner": {
-                        "kind": "integer"
-                      }
+                      "kind": "integer",
+                      "allow_missing": true
                     }
                   },
                   "description": ""
@@ -1282,10 +1274,8 @@
                   "type": {
                     "kind": "matrix",
                     "element": {
-                      "kind": "option",
-                      "inner": {
-                        "kind": "double"
-                      }
+                      "kind": "double",
+                      "allow_missing": true
                     }
                   },
                   "description": ""

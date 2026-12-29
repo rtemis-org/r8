@@ -86,10 +86,8 @@
         "tb": {
           "$columns": {
             "score": {
-              "inner": {
-                "kind": "double"
-              },
-              "kind": "option"
+              "allow_missing": true,
+              "kind": "double"
             }
           },
           "$length": 3,
@@ -461,11 +459,9 @@
             {
               "name": "mtry",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "integer",
-                  "min": 1
-                }
+                "kind": "integer",
+                "min": 1,
+                "allow_missing": true
               },
               "description": "Variables per split.",
               "resolve": {
@@ -561,10 +557,8 @@
               "type": {
                 "kind": "matrix",
                 "element": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "double"
-                  }
+                  "kind": "double",
+                  "allow_missing": true
                 }
               },
               "description": "A matrix."
@@ -607,10 +601,8 @@
             {
               "name": "note",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               },
               "default": null,
               "description": ""
@@ -642,10 +634,8 @@
                   {
                     "name": "n",
                     "type": {
-                      "kind": "option",
-                      "inner": {
-                        "kind": "integer"
-                      }
+                      "kind": "integer",
+                      "allow_missing": true
                     },
                     "description": ""
                   },
@@ -730,10 +720,8 @@
               "type": {
                 "kind": "sparse_matrix",
                 "element": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "double"
-                  }
+                  "kind": "double",
+                  "allow_missing": true
                 }
               },
               "description": ""

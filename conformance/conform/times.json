@@ -28,11 +28,9 @@
           {
             "name": "local",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "posixct",
-                "zone": "Asia/Tokyo"
-              }
+              "kind": "posixct",
+              "zone": "Asia/Tokyo",
+              "allow_missing": true
             },
             "default": null,
             "description": ""
@@ -40,10 +38,8 @@
           {
             "name": "unset",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "posixct"
-              }
+              "kind": "posixct",
+              "allow_missing": true
             },
             "default": null,
             "description": ""
@@ -51,10 +47,8 @@
           {
             "name": "any",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "posixct_open"
-              }
+              "kind": "posixct_open",
+              "allow_missing": true
             },
             "default": null,
             "description": ""
@@ -79,10 +73,8 @@
               "inner": {
                 "kind": "vec",
                 "element": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "civil_datetime"
-                  }
+                  "kind": "civil_datetime",
+                  "allow_missing": true
                 }
               }
             },

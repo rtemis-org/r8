@@ -14,10 +14,8 @@
           {
             "name": "x",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "default": 0.5,
             "description": "An optional double with a default."
@@ -33,10 +31,8 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer"
-              }
+              "kind": "integer",
+              "allow_missing": true
             },
             "default": 20,
             "description": "An optional integer with a default."
@@ -84,20 +80,16 @@
           {
             "name": "stated",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": "A value or its null, given in every value."
           },
           {
             "name": "omitted",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "default": null,
             "description": "A value, null where omitted."
@@ -105,10 +97,8 @@
           {
             "name": "computed",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": "Twice `stated`.",
             "resolve": {

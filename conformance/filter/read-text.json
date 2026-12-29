@@ -14,10 +14,8 @@
           {
             "name": "text",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "description": ""
           },
@@ -30,7 +28,7 @@
                 "10",
                 "high"
               ],
-              "missing": true
+              "allow_missing": true
             },
             "description": ""
           },

@@ -2187,10 +2187,8 @@
           {
             "name": "d",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "date"
-              }
+              "kind": "date",
+              "allow_missing": true
             },
             "default": null,
             "description": ""
@@ -2198,10 +2196,8 @@
           {
             "name": "t",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "posixct"
-              }
+              "kind": "posixct",
+              "allow_missing": true
             },
             "default": null,
             "description": ""
@@ -2209,11 +2205,9 @@
           {
             "name": "tz",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "posixct",
-                "zone": "Asia/Tokyo"
-              }
+              "kind": "posixct",
+              "zone": "Asia/Tokyo",
+              "allow_missing": true
             },
             "default": null,
             "description": ""
@@ -2221,10 +2215,8 @@
           {
             "name": "ta",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "posixct_open"
-              }
+              "kind": "posixct_open",
+              "allow_missing": true
             },
             "default": null,
             "description": ""
@@ -2270,10 +2262,8 @@
               "inner": {
                 "kind": "matrix",
                 "element": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "double"
-                  }
+                  "kind": "double",
+                  "allow_missing": true
                 },
                 "nrow": 2
               }
@@ -2319,10 +2309,8 @@
                   {
                     "name": "auc",
                     "type": {
-                      "kind": "option",
-                      "inner": {
-                        "kind": "double"
-                      }
+                      "kind": "double",
+                      "allow_missing": true
                     },
                     "description": "",
                     "required": false
@@ -2421,10 +2409,8 @@
           {
             "name": "inf",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "default": null,
             "description": ""
@@ -2432,10 +2418,8 @@
           {
             "name": "fin",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "default": null,
             "description": ""
@@ -2443,11 +2427,9 @@
           {
             "name": "wd",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer",
-                "whole_doubles": true
-              }
+              "kind": "integer",
+              "whole_doubles": true,
+              "allow_missing": true
             },
             "default": null,
             "description": ""
@@ -2455,11 +2437,9 @@
           {
             "name": "ni",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double",
-                "integers": true
-              }
+              "kind": "double",
+              "integers": true,
+              "allow_missing": true
             },
             "default": null,
             "description": ""
@@ -2467,12 +2447,10 @@
           {
             "name": "tr",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "posixct",
-                "zone": "UTC",
-                "round_to_microsecond": true
-              }
+              "kind": "posixct",
+              "zone": "UTC",
+              "round_to_microsecond": true,
+              "allow_missing": true
             },
             "default": null,
             "description": ""
@@ -2480,10 +2458,8 @@
           {
             "name": "c",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "civil_datetime"
-              }
+              "kind": "civil_datetime",
+              "allow_missing": true
             },
             "default": null,
             "description": ""
@@ -2491,11 +2467,9 @@
           {
             "name": "code",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character",
-                "pattern": "^[A-Z]{3}$"
-              }
+              "kind": "character",
+              "pattern": "^[A-Z]{3}$",
+              "allow_missing": true
             },
             "default": null,
             "description": ""
@@ -2543,7 +2517,7 @@
                   "a",
                   "b"
                 ],
-                "missing": true
+                "allow_missing": true
               }
             },
             "description": ""
@@ -2554,7 +2528,7 @@
               "kind": "option",
               "inner": {
                 "kind": "factor_open",
-                "missing": true
+                "allow_missing": true
               }
             },
             "description": ""
@@ -2778,10 +2752,8 @@
             "type": {
               "kind": "sparse_matrix",
               "element": {
-                "kind": "option",
-                "inner": {
-                  "kind": "double"
-                }
+                "kind": "double",
+                "allow_missing": true
               }
             },
             "description": ""
