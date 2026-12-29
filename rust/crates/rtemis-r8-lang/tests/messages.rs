@@ -7,6 +7,9 @@ use rtemis_r8_lang::parse;
 
 /// Each text with a refusal of its own.
 const REFUSED: &[&str] = &[
+    "assert labs {}",
+    "assert labs[crp] { crp > 1 }",
+    "workflow f(x: File) -> File { assert { x == 1 } }",
     "/// a\n\nb = 1",
     "cutoff <- 10",
     "labs$crp = 1",

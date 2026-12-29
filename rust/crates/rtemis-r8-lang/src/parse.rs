@@ -18,6 +18,7 @@ use crate::tree::{
     StatementKind, TypeName, Value, ValueKind, Workflow,
 };
 
+mod assertion;
 mod declare;
 
 /// The words that begin a declaration. A value takes none of them as its name, and a column
@@ -212,7 +213,11 @@ impl Parser {
         );
         match rationale {
             Some(rationale) if !is_named => {
-                Err(misplaced(RationalePlace::AboveUnnamed, rationale.span))
+                let place = match statement.kind {
+                    StatementKind::Assertion(_) => RationalePlace::AboveAssertion,
+                    _ => RationalePlace::AboveUnnamed,
+                };
+                Err(misplaced(place, rationale.span))
             }
             rationale => {
                 statement.rationale = rationale.filter(|r| !r.text.trim().is_empty());
@@ -300,6 +305,13 @@ impl Parser {
             let (workflow, brace) = self.workflow()?;
             end = brace;
             StatementKind::Workflow(workflow)
+        } else if first.is(assertion::ASSERT) && (named || second.is("{")) {
+            if self.in_workflow {
+                return Err(refuse(K::AssertionInWorkflow, start));
+            }
+            let assertion;
+            (assertion, end) = self.assertion()?;
+            StatementKind::Assertion(assertion)
         } else if let Some(word) = self.declares_type() {
             if self.in_workflow {
                 return Err(refuse(K::DeclarationInWorkflow { word }, start));
@@ -352,6 +364,7 @@ impl Parser {
             | StatementKind::Table(_)
             | StatementKind::Enum(_)
             | StatementKind::Type(_)
+            | StatementKind::Assertion(_)
             | StatementKind::Arguments(_) => end,
         };
         let span = join(start, last);

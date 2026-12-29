@@ -353,6 +353,10 @@ fn edit(e: &SyntaxError, text: &str, at: Range<usize>) -> Option<(Range<usize>, 
         K::RationaleMisplaced(AboveUnnamed | AboveClosingBrace) if !held.contains('\n') => {
             held.replacen("///", "#", 1)
         }
+        K::Unexpected {
+            expected: ExpectedPart::EndOfCondition,
+            found: TokenFound::Punctuation(","),
+        } => String::new(),
         K::EntryBackticksRequired { name } => ticked(name),
         K::EntryBackticksUnnecessary { name } => name.to_string(),
         K::Unexpected {
@@ -430,6 +434,26 @@ fn rationale_fault(place: RationalePlace) -> Fault {
                 Part::Words("move the line above the statement, or write a comment there with "),
                 Part::Token("#"),
             ]));
+        }
+        RationalePlace::InCondition => {
+            let whole = "on a line of its own, above a condition";
+            return must(Part::Token("///"), "must stand", whole).hint(phrase([
+                Part::Words("move the line above the condition, or write a comment there with "),
+                Part::Token("#"),
+            ]));
+        }
+        RationalePlace::AboveAssertion => {
+            let within = phrase([
+                Part::Words("in the braces of "),
+                Part::Token("assert"),
+                Part::Words(", above the condition that it explains"),
+            ]);
+            return must(Part::Token("///"), "must stand", within)
+                .found(phrase([Part::Words("above "), Part::Token("assert")]))
+                .hint(phrase([
+                    Part::Words("move the line there, or write a comment here with "),
+                    Part::Token("#"),
+                ]));
         }
         RationalePlace::InMember => {
             let whole = "on a line of its own, above a name and its attributes";
@@ -516,6 +540,11 @@ fn code(kind: &K) -> &'static str {
         K::FieldTypeOptional { .. } => "field_type_optional",
         K::FieldOptionalDefault { .. } => "field_optional_default",
         K::RuleForm => "rule_form",
+        K::AssertionInWorkflow => "assertion_in_workflow",
+        K::AssertionOfValue => "assertion_of_value",
+        K::AssertionEmpty | K::AssertionBinding { .. } | K::AssertionForm { .. } => {
+            "assertion_form"
+        }
         K::AttributeValue { .. } => "attribute_value",
         K::MetadataValue { .. } => "metadata_value",
         K::MetadataInvalid { error, .. } => error.code,
@@ -619,6 +648,22 @@ fn fault(kind: &K) -> Fault {
             )
             .hint(hint)
         }
+        K::Unexpected {
+            expected: ExpectedPart::ConditionsOfAssertion,
+            ..
+        } => must(
+            Token("{"),
+            "must stand",
+            phrase([
+                Words("on the line of "),
+                Token("assert"),
+                Words(", after the name of the table"),
+            ]),
+        )
+        .hint(phrase([
+            Words("write it as in "),
+            Token("assert cohort { age >= 18 }"),
+        ])),
         K::Unexpected {
             expected: ExpectedPart::ValueOfConstant,
             ..
@@ -935,6 +980,55 @@ fn fault(kind: &K) -> Fault {
             Words(", or remove the word "),
             Token("optional"),
         ])),
+        K::AssertionInWorkflow => must(
+            Token("assert"),
+            "must stand",
+            "outside the braces of a workflow",
+        )
+        .hint("test the values on a line before the call of the workflow, or its result after it"),
+        K::AssertionOfValue => must(
+            Token("assert"),
+            "must have",
+            phrase([Words("the name of one table before "), Token("{")]),
+        )
+        .hint(phrase([
+            Words("give the table a name on a line above, and write it as in "),
+            Token("assert cohort { age >= 18 }"),
+        ])),
+        K::AssertionEmpty => must(Token("assert"), "must have", "a condition in its braces")
+            .hint(phrase([
+                Words("write one as in "),
+                Token("assert cohort { age >= 18 }"),
+            ])),
+        K::AssertionBinding { name: n } => must(
+            phrase([Words("each line of "), Token("assert")]),
+            "must hold",
+            "a condition",
+        )
+        .found(phrase([Words("a value given to "), name(n)]))
+        .hint(phrase([
+            Words("write "),
+            Token("=="),
+            Words(" to compare two values, or move the line above "),
+            Token("assert"),
+        ])),
+        K::AssertionForm { is_rule: true } => must(
+            phrase([Words("a condition of "), Token("assert")]),
+            "must be",
+            phrase([Words("written without "), Token("rule()")]),
+        )
+        .hint(phrase([
+            Words("write the condition alone, such as "),
+            Token("age >= 18"),
+        ])),
+        K::AssertionForm { is_rule: false } => must(
+            phrase([Words("each line of "), Token("assert")]),
+            "must hold",
+            phrase([
+                Words("a condition that is true or false, such as "),
+                Token("age >= 18"),
+            ]),
+        ),
         K::RuleForm => must(
             phrase([Words("each line of the block "), Token("rules")]),
             "must hold",
@@ -1180,6 +1274,7 @@ fn expectation(e: ExpectedPart) -> Phrase {
         | ExpectedPart::TypeOfMember(_)
         | ExpectedPart::MembersOf(_)
         | ExpectedPart::ClosingBraceAfterRules(_)
+        | ExpectedPart::ConditionsOfAssertion
         | ExpectedPart::TypeOfResult
         | ExpectedPart::ValueOfConstant => {
             unreachable!("a sentence of its own")
@@ -1216,6 +1311,9 @@ fn expectation(e: ExpectedPart) -> Phrase {
             Words("the name and the type of a column, such as "),
             Token("age: integer"),
         ]),
+        ExpectedPart::EndOfCondition => {
+            phrase([Words("an operator, the next line, or "), Token("}")])
+        }
         ExpectedPart::EndOfRule => phrase([Words("the next line, or "), Token("}")]),
         ExpectedPart::StepsOfWorkflow => {
             phrase([Token("{"), Words(" and the steps of the workflow")])

@@ -177,6 +177,12 @@ const REFUSED: &[(&str, &str, &str, &str)] = &[
         "`Kernel::Linear` must be left out, since r8 cannot make a value of an enum yet.",
     ),
     (
+        "assert { 1 < 2 }",
+        "statement_unsupported",
+        "assert { 1 < 2 }",
+        "`assert` must be left out, since this version of r8 cannot run it yet.",
+    ),
+    (
         "open table Visits { day: integer }",
         "statement_unsupported",
         "Visits",
