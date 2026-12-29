@@ -12,7 +12,7 @@ use crate::complete::fit;
 use crate::file_values::{DIRECTORY, FILE};
 use crate::files;
 use crate::habits::{Habit, habit};
-use crate::highlight::{Highlight, highlight_tokens};
+use crate::highlight::{Highlight, highlight_code, highlight_tokens};
 use crate::remove::REMOVE;
 use crate::session::{SYNTAX, Session};
 use crate::syntax;
@@ -810,7 +810,7 @@ impl Session {
         if !arguments.is_empty() {
             help.blank();
         }
-        help.arguments(&arguments);
+        help.arguments(&blocks_of(&arguments, BY_POSITION_OR_NAME));
         Some(help.named(name, WORKFLOW))
     }
 
@@ -848,6 +848,7 @@ impl Session {
             more: about.more,
             returns: about.returns.into(),
             result: result_of(about.name),
+            given: BY_POSITION_OR_NAME,
             arguments,
             see_also: see_also(function),
         };
@@ -889,11 +890,60 @@ pub struct FunctionHelp {
     /// The type of what the function gives, as [`ArgumentHelp::takes`] writes one; `None` for a
     /// function that gives nothing.
     pub result: Option<&'static str>,
-    /// The arguments: those that a call gives by position or by name, then those by name
-    /// alone, `verbosity` last.
+    /// How a call gives the arguments that take a position, "by position or by name"; empty for a
+    /// function of a calculation, which reads most of them by position alone.
+    pub given: &'static str,
+    /// The arguments: the required ones, the optional ones that take a position, and those by
+    /// name alone, `verbosity` last ([`FunctionHelp::blocks()`]).
     pub arguments: Vec<ArgumentHelp>,
     /// The functions whose pages it leads to, each with what it does.
     pub see_also: Vec<(&'static str, String)>,
+}
+
+/// How a call gives an argument that takes a position.
+const BY_POSITION_OR_NAME: &str = "by position or by name";
+
+/// The arguments of a function that a call gives in one way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ArgumentBlock<'a> {
+    /// "Required arguments", "Optional arguments", or "Keyword arguments". The first two take a
+    /// position, and the last are given by name alone.
+    pub heading: &'static str,
+    /// How a call gives them, after the heading and a colon; empty where the heading says it.
+    pub given: &'static str,
+    /// The arguments, in the order of the usage.
+    pub arguments: Vec<&'a ArgumentHelp>,
+}
+
+impl ArgumentBlock<'_> {
+    /// How a call gives the arguments, after the heading: ": by position or by name".
+    pub(crate) fn rest(&self) -> String {
+        match self.given {
+            "" => String::new(),
+            given => format!(": {given}"),
+        }
+    }
+}
+
+/// `arguments` in their blocks, without the empty ones; `given` is that of [`FunctionHelp`].
+fn blocks_of<'a>(arguments: &'a [ArgumentHelp], given: &'static str) -> Vec<ArgumentBlock<'a>> {
+    let block = |heading, given, is_of: fn(&ArgumentHelp) -> bool| ArgumentBlock {
+        heading,
+        given,
+        arguments: arguments.iter().filter(|a| is_of(a)).collect(),
+    };
+    let blocks = [
+        block("Required arguments", given, |a| {
+            !a.is_by_name_alone && a.is_required
+        }),
+        block("Optional arguments", given, |a| {
+            !a.is_by_name_alone && !a.is_required
+        }),
+        block("Keyword arguments", "", |a| a.is_by_name_alone),
+    ];
+    let blocks = blocks.into_iter();
+    blocks.filter(|b| !b.arguments.is_empty()).collect()
 }
 
 /// The help of an argument, in its parts, whose texts hold code between backticks.
@@ -944,6 +994,11 @@ impl ArgumentHelp {
 }
 
 impl FunctionHelp {
+    /// The arguments under the headings that say whether a call gives them and how.
+    pub fn blocks(&self) -> Vec<ArgumentBlock<'_>> {
+        blocks_of(&self.arguments, self.given)
+    }
+
     /// The call with every argument in the order of [`FunctionHelp::arguments`], as the
     /// parameters state it, and the type that it gives: `sort(x, by) -> table`. A required
     /// argument has its name alone, every other its default after `=`, or the muted word
@@ -996,7 +1051,7 @@ impl FunctionHelp {
         out.blank();
         out.paragraph(heading("Returns"), &self.returns);
         out.blank();
-        out.arguments(&self.arguments);
+        out.arguments(&self.blocks());
         out.see_also(heading("See also"), &self.see_also);
         out
     }
@@ -1130,7 +1185,7 @@ fn takes_lines(text: &str, width: usize) -> Vec<HelpLine> {
 
 /// `text`, a piece of r8, in its colors.
 fn code(text: &str) -> HelpLine {
-    let parts = highlight_tokens(text).into_iter();
+    let parts = highlight_code(text).into_iter();
     parts
         .map(|(h, text)| (HelpPart::Code(h), text.to_string()))
         .collect()
@@ -1229,7 +1284,8 @@ pub(crate) fn argument_help(function: &str, p: &ParamDef, is_by_name_alone: bool
         meaning,
         takes: takes_of(function, p.name(), &takes, ty),
         default,
-        is_required: is_required(p),
+        // The core reads a call without the levels, to refuse it with a list of the texts.
+        is_required: is_required(p) || (function, p.name()) == ("set_levels", "levels"),
         is_by_name_alone,
         is_repeated: (function, p.name()) == (REMOVE, "names"),
     }
@@ -1325,9 +1381,6 @@ fn left_out(function: &str, name: &str) -> Option<&'static str> {
         ("deduplicate", "by") => "every column is compared",
         ("sort", "descending") => "every column is ordered from low to high",
         ("set", "values") => "no column is added",
-        ("set_levels", "levels") => {
-            "the call is refused, with a message that lists the texts of the column"
-        }
         ("set", "unit" | "description" | "of" | "sensitive" | "unique") => {
             "each column keeps what it has"
         }
@@ -1384,17 +1437,19 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         ("rename", "from") => "the columns to rename",
         ("rename", "to") => "their new names, in the same order",
         ("set_levels" | "rename_levels", "column") => "the column",
-        ("set_levels", "levels") => "its levels, in the order that you want",
+        ("set_levels", "levels") => {
+            "its levels, in the order that you want. A call without them is refused, with a message that lists the texts of the column"
+        }
         ("rename_levels", "from") => "the levels to rename",
         ("rename_levels", "to") => "their new names, in the same order",
         ("set", "values") => "the columns to add or to replace, in braces: `{log_crp: log(crp)}`",
         ("set" | "summarize", "by") => "the groups",
-        ("set", "unit" | "description") => "a text for each column; `{crp: missing}` removes it",
+        ("set", "unit" | "description") => "a string for each column; `{crp: missing}` removes it",
         ("set", "of") => {
             "the column whose original strings a column holds, as in `{crp_text: crp}`"
         }
         ("set", "sensitive") => {
-            "which columns print as `<sensitive>`: `{crp: true}` marks `crp` and the column of its original texts, `{crp: false}` unmarks `crp` alone"
+            "which columns print as `<sensitive>`: `{crp: true}` marks `crp` and the column of its original strings, `{crp: false}` unmarks `crp` alone"
         }
         ("set", "unique") => {
             "the columns whose values must not repeat, though missing values may: `{id: true}` checks and marks `id`, `{id: false}` unmarks it"
@@ -1644,19 +1699,26 @@ impl HelpText {
         self.line(line);
     }
 
-    /// `arguments`, each in two parts: its name, what it takes, and `required`, the default, or
-    /// `optional` in a line of three columns; and under what it takes, what it means.
-    fn arguments(&mut self, arguments: &[ArgumentHelp]) {
-        let names = arguments.iter().map(|a| a.name.len());
+    /// The arguments of `blocks` under their headings, each in two parts: its name, what it takes,
+    /// and `required`, the default, or `optional` in a line of three columns; and under what it
+    /// takes, what it means.
+    fn arguments(&mut self, blocks: &[ArgumentBlock]) {
+        let arguments = || blocks.iter().flat_map(|b| b.arguments.iter());
+        let names = arguments().map(|a| a.name.len());
         let widest = names.filter(|w| *w <= NAME_WIDTH).max().unwrap_or(0);
-        let states = arguments.iter().map(|a| width(&a.state()));
+        let states = arguments().map(|a| width(&a.state()));
         let middle = WIDTH - widest - 2 - states.max().unwrap_or(0) - 2;
-        let mut is_by_name = false;
-        for a in arguments {
-            if a.is_by_name_alone && !is_by_name {
-                is_by_name = true;
-                self.blank();
-                self.line(vec![(HelpPart::Muted, "Only by name".into())]);
+        let headed = blocks.iter().enumerate().flat_map(|(i, b)| {
+            let of = b.arguments.iter().enumerate();
+            of.map(move |(j, a)| ((j == 0).then_some((i, b)), a))
+        });
+        for (begins, a) in headed {
+            if let Some((i, block)) = begins {
+                if i > 0 {
+                    self.blank();
+                }
+                let heading = (HelpPart::Strong, block.heading.into());
+                self.line(vec![heading, (HelpPart::Muted, block.rest())]);
             }
             let mut lead = vec![(HelpPart::Argument, a.name.clone())];
             if a.name.len() > widest {
@@ -1766,14 +1828,14 @@ mod tests {
                 "differences" => 72,
                 "read_table" => 86,
                 "join" => 46,
-                "set" => 51,
+                "set" => 53,
                 "draw_scatter" => 152,
                 "draw_bar" => 87,
                 "draw_boxplot" => 92,
                 "draw_density" => 80,
                 "draw_violin" => 105,
                 "draw_line" => 87,
-                "draw_heatmap" => 53,
+                "draw_heatmap" => 54,
                 "draw_histogram" => 82,
                 "draw_survival" => 87,
                 _ => SCREEN,
@@ -1831,11 +1893,12 @@ mod tests {
             "Examples  filter(labs, crp > 10)",
             "          labs |> filter(crp > 10)",
             "Returns   A table with the same columns and the rows where the condition is",
+            "Required arguments: by position or by name",
             "x          table or array                                              required",
             "           The table or the array to work on. `|>` can give it.",
             "rule       condition                                                   required",
             "           The rows to keep, such as `crp > 10`, or the items of an array,",
-            "Only by name",
+            "Keyword arguments",
             "n_threads  integer(min = 1)                                            optional",
             "           The most threads that the work takes. Without it, r8 chooses how",
             "verbosity  integer(min = 0)                                            default 1",
@@ -1854,7 +1917,14 @@ mod tests {
         assert_eq!(parts(HelpPart::Function), functions);
         assert_eq!(
             parts(HelpPart::Strong),
-            ["Usage", "Examples", "Returns", "See also"]
+            [
+                "Usage",
+                "Examples",
+                "Returns",
+                "Required arguments",
+                "Keyword arguments",
+                "See also"
+            ]
         );
         assert_eq!(
             parts(HelpPart::Argument),
@@ -1862,7 +1932,8 @@ mod tests {
         );
         // A type and a default have the colors of code.
         let called = parts(HelpPart::Code(Highlight::Function));
-        assert_eq!(called, [&["filter"; 3][..], &["integer"; 2]].concat());
+        assert_eq!(called, ["filter"; 3]);
+        assert_eq!(parts(HelpPart::Code(Highlight::Type)), ["integer"; 2]);
         assert_eq!(parts(HelpPart::Code(Highlight::Number))[..2], ["1", "10"]);
         assert_eq!(session.help("\"filter\""), session.help("filter()"));
     }
@@ -1888,6 +1959,7 @@ mod tests {
                         (_, ("read_table", "encoding")) => "encoding = \"UTF-8\"".into(),
                         (_, ("read_table", "descriptor")) => "descriptor = true".into(),
                         (_, (REMOVE, "names")) => "names, ...".into(),
+                        (_, ("set_levels", "levels")) => "levels".into(),
                         _ if is_required(p) => p.name().into(),
                         _ => format!("{} = optional", p.name()),
                     }
@@ -1993,6 +2065,10 @@ mod tests {
     #[test]
     fn a_value_in_a_text_of_the_help_stands_between_backticks() {
         for help in Session::new().function_helps() {
+            // The blocks hold the arguments in the order of the usage.
+            let blocks = help.blocks();
+            let in_blocks = blocks.iter().flat_map(|b| b.arguments.iter().copied());
+            assert!(in_blocks.eq(&help.arguments), "{}", help.function);
             let arguments = help.arguments.iter();
             let arguments = arguments.flat_map(|a| [&*a.meaning, &*a.takes]);
             for text in arguments.chain([&*help.about, &help.returns]) {

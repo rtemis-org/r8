@@ -597,7 +597,7 @@ fn a_question_completes_and_its_help_has_bold_names() {
     let mut screen = Screen::new(&directory, 100);
     screen.wait_for("r8> ");
     screen.press("?filter\n");
-    let shown = screen.wait_for("Only by name");
+    let shown = screen.wait_for("Keyword arguments");
     assert!(!shown.contains('\u{1b}'), "{shown}");
 }
 

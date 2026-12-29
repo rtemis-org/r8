@@ -6,6 +6,7 @@
 
 use std::ops::Range;
 
+use rtemis_r8::ir::type_text;
 use rtemis_r8_lang::{
     Call, ParsedExpr, SourceSpan, Statement, StatementKind, SyntaxErrorKind, Value, ValueKind,
 };
@@ -41,6 +42,8 @@ pub enum Highlight {
     /// The item that a function reads, `.x`, or the name that the function gives it, `v` in
     /// `|v| v > 1`.
     Parameter,
+    /// The name of a type, `integer` in `integer(min = 1)`.
+    Type,
     /// A name that the session lacks, or a function that the shell lacks.
     Unknown,
     /// The part that a syntax error marks.
@@ -107,6 +110,67 @@ pub fn highlight_tokens(text: &str) -> Vec<(Highlight, &str)> {
     painted.parts(text)
 }
 
+/// `text -> parts`: the parts of `text`, code in a help, as [`highlight_tokens()`] gives them,
+/// and where the whole of it is a type, `Array<string>`, its names as [`Highlight::Type`].
+pub fn highlight_code(text: &str) -> Vec<(Highlight, &str)> {
+    let mut painted = Painted {
+        bytes: vec![Highlight::Plain; text.len()],
+        cursor: None,
+    };
+    match Tokens::new(text, Mode::Statements) {
+        Ok(tokens) if type_text::parse(text, &|_| None).is_ok() => {
+            paint_tokens(tokens, text, 0, &mut painted, Types::of_type());
+            painted.parts(text)
+        }
+        _ => highlight_tokens(text),
+    }
+}
+
+/// The places of types among the tokens of a text: in the header of a workflow, after the `:` of
+/// a parameter and after `->`.
+#[derive(Default)]
+struct Types {
+    /// The brackets that are open in the header, `None` outside one.
+    brackets: Option<usize>,
+    /// The brackets that were open where the type began.
+    began: Option<usize>,
+}
+
+impl Types {
+    /// The places in a text that is a type alone.
+    fn of_type() -> Types {
+        Types {
+            brackets: Some(0),
+            began: Some(0),
+        }
+    }
+
+    /// Reads `token`, before `next`, and gives whether it is the name of a type.
+    fn read(&mut self, token: &Token, next: &Token) -> bool {
+        let Some(brackets) = &mut self.brackets else {
+            let begins = token.is("workflow") && matches!(next, Token::Name(_));
+            self.brackets = begins.then_some(0);
+            return false;
+        };
+        let is_any = |of: &[&str]| of.iter().any(|p| token.is(p));
+        if self.began == Some(*brackets) && is_any(&[",", "=", ")", "{"]) {
+            self.began = None;
+        }
+        if is_any(&["(", "[", "<"]) {
+            *brackets += 1;
+        } else if is_any(&[")", "]", ">"]) {
+            *brackets = brackets.saturating_sub(1);
+        } else if token.is(":") && *brackets == 1 || token.is("->") && *brackets == 0 {
+            self.began = Some(*brackets);
+        } else if token.is("{") && *brackets == 0 {
+            self.brackets = None;
+        }
+        // `min` in `integer(min = 1)` is the name of a limit.
+        let is_constant = matches!(token, Token::Name(n) if n == "true" || n == "false");
+        self.began.is_some() && matches!(token, Token::Name(_)) && !is_constant && !next.is("=")
+    }
+}
+
 /// What each byte of a text is, and the place where the text is written.
 struct Painted {
     bytes: Vec<Highlight>,
@@ -160,7 +224,7 @@ fn tokens(text: &str, painted: &mut Painted) -> bool {
         let rest = &text[from..];
         let error = match Tokens::new(rest, Mode::Statements) {
             Ok(tokens) => {
-                paint_tokens(tokens, rest, from, painted);
+                paint_tokens(tokens, rest, from, painted, Types::default());
                 return whole;
             }
             Err(e) => e,
@@ -171,12 +235,14 @@ fn tokens(text: &str, painted: &mut Painted) -> bool {
             return false;
         }
         match Tokens::new(&rest[..at.start], Mode::Statements) {
-            Ok(tokens) => paint_tokens(tokens, &rest[..at.start], from, painted),
+            Ok(tokens) => {
+                paint_tokens(tokens, &rest[..at.start], from, painted, Types::default());
+            }
             // The malformed part is inside the string that begins here.
             Err(string) => {
                 let start = string.span().start as usize;
                 if let Ok(tokens) = Tokens::new(&rest[..start], Mode::Statements) {
-                    paint_tokens(tokens, &rest[..start], from, painted);
+                    paint_tokens(tokens, &rest[..start], from, painted, Types::default());
                 }
                 painted.paint(from + start..text.len(), Highlight::String);
                 // `\u{e9}` is an escape once it is whole.
@@ -200,8 +266,14 @@ fn tokens(text: &str, painted: &mut Painted) -> bool {
 }
 
 /// Paints `tokens`, those of `text`, which begins at `from`, and the comments
-/// between them.
-fn paint_tokens(mut tokens: Tokens, text: &str, from: usize, painted: &mut Painted) {
+/// between them. `types` tells the names of types.
+fn paint_tokens(
+    mut tokens: Tokens,
+    text: &str,
+    from: usize,
+    painted: &mut Painted,
+    mut types: Types,
+) {
     let mut end = 0;
     let mut before = Token::LineEnd;
     let mut parameters = Parameters::default();
@@ -223,11 +295,13 @@ fn paint_tokens(mut tokens: Tokens, text: &str, from: usize, painted: &mut Paint
         }
         let (next, next_at) = tokens.peek();
         let is_parameter = parameters.read(&before, &token);
+        let is_type = types.read(&token, next);
         let begins_item = token.is(".") && next.is("x") && !ends_value(&before);
         let is_item = std::mem::replace(&mut is_item, begins_item);
         let as_ = match &token {
             Token::End => return,
             _ if is_parameter || is_item || begins_item => Highlight::Parameter,
+            _ if is_type => Highlight::Type,
             Token::Number(..) => Highlight::Number,
             Token::String(_) => Highlight::String,
             Token::Description(_) => Highlight::Comment,
@@ -414,7 +488,13 @@ mod tests {
             ("rule = 1", "Number 1"),
             (
                 "workflow f(x: File) -> File { g(x) }",
-                "Word workflow; Function f; Function g",
+                "Word workflow; Function f; Type File; Type File; Function g",
+            ),
+            (
+                "workflow f(n: integer(min = 1) = 5, a: Array<string> = [\"b\"], c: double) -> File {\n  \
+                 x = g({n: n})\n}",
+                "Word workflow; Function f; Type integer; Number 1; Number 5; Type Array; \
+                 Type string; String \"b\"; Type double; Type File; Function g",
             ),
             (
                 "labs |> filter(crp |> log() > 1)",
@@ -436,6 +516,30 @@ mod tests {
             ("", ""),
         ] {
             assert_eq!(shown(text), expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_type_in_a_help_has_one_color_with_or_without_limits() {
+        for (text, expected) in [
+            ("string", "Type string"),
+            ("Array<double, 2>", "Type Array; Type double; Number 2"),
+            ("integer(min = 1)", "Type integer; Number 1"),
+            (
+                "categorical(levels = [\"a\", \"b\"])",
+                "Type categorical; String \"a\"; String \"b\"",
+            ),
+            (
+                "optional(Array<string>)",
+                "Type optional; Type Array; Type string",
+            ),
+            ("output_file()", "Function output_file"),
+            ("crp > 10", "Number 10"),
+        ] {
+            let parts = highlight_code(text).into_iter();
+            let parts = parts.filter(|(k, _)| *k != Highlight::Plain);
+            let parts: Vec<_> = parts.map(|(k, p)| format!("{k:?} {p}")).collect();
+            assert_eq!(parts.join("; "), expected, "{text}");
         }
     }
 

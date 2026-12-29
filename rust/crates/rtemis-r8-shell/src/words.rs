@@ -147,6 +147,11 @@ pub(crate) fn help_of(name: &str) -> Option<FunctionHelp> {
         more: None,
         returns: returns.join(" "),
         result: word.result,
+        given: if word.name == EACH.name {
+            "by position"
+        } else {
+            ""
+        },
         arguments: word.argument_helps(),
         see_also: Vec::new(),
     })
@@ -274,7 +279,7 @@ const OF_MANY_ROWS: [Word; 17] = [
         "the number below which a given part of the numbers lies",
         "labs |> summarize({q90: quantile(crp, 0.9, skip_missing = true)})",
     )
-    .note("Where it falls between two numbers, it is computed from both, as R does by default.")
+    .note("Where the quantile falls between two numbers, it is computed from both, as R does by default.")
     .arguments(&[
         ("x", "`Array<double>`", "the numbers"),
         (
@@ -460,7 +465,7 @@ const OF_EACH_ROW: [Word; 39] = [
     ),
     word(
         "contains",
-        "whether the string holds a text",
+        "whether the string contains a given string",
         "labs |> filter(contains(site, \"or\"))",
     )
     .note("Upper and lower case differ. An empty cell of `part` is in every string.")
@@ -470,7 +475,7 @@ const OF_EACH_ROW: [Word; 39] = [
     ]),
     word(
         "starts_with",
-        "whether the string begins with a text",
+        "whether the string begins with a given string",
         "labs |> filter(starts_with(site, [\"n\", \"s\"]))",
     )
     .note("Upper and lower case differ. Every string begins with an empty cell of `prefix`.")
@@ -480,7 +485,7 @@ const OF_EACH_ROW: [Word; 39] = [
     ]),
     word(
         "ends_with",
-        "whether the string ends with a text",
+        "whether the string ends with a given string",
         "labs |> filter(ends_with(site, \"th\"))",
     )
     .note("Upper and lower case differ. Every string ends with an empty cell of `suffix`.")
@@ -524,13 +529,13 @@ const OF_EACH_ROW: [Word; 39] = [
     .note("The mapping is Unicode's: `ß` becomes `SS`. A factor gives strings."),
     word(
         "replace",
-        "the string with every occurrence of a text replaced",
+        "the string with every occurrence of a given string replaced",
         "labs |> set({short: replace(site, \"th\", \"\")})",
     )
     .note("It reads `from` as it is written, and upper and lower case differ.")
     .arguments(&[
         ("x", "", "the strings to change"),
-        ("from", "", "the text to replace, a string"),
+        ("from", "", "the string to replace"),
         ("to", "", "what takes its place, a string or a column"),
     ]),
     word(
@@ -565,7 +570,7 @@ const OF_EACH_ROW: [Word; 39] = [
     .missing("A string with fewer parts gives `missing`, and so does a missing one.")
     .arguments(&[
         ("x", "", "the strings to divide"),
-        ("separator", "", "the text between two parts, a string"),
+        ("separator", "", "the string between two parts"),
         ("position", "", "a whole number, 1 for the first part"),
     ]),
     word(

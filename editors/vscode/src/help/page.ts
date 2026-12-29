@@ -30,8 +30,10 @@ pre div { padding-left: 4ch; text-indent: -4ch; white-space: pre-wrap; overflow-
 pre, code { background: none; color: inherit; font-family: var(--vscode-editor-font-family); font-size: var(--vscode-editor-font-size); font-variant-ligatures: none; }
 table { border-collapse: collapse; width: 100%; }
 td { padding: 0; vertical-align: top; }
-/* The sentences on an argument, and a heading of arguments. */
+/* The sentences on an argument, and the heading of a block of arguments, placed as an h2. */
 td[colspan] { padding-bottom: 8px; }
+td[colspan="3"] { padding-top: 16px; }
+tr:first-child > td[colspan="3"] { padding-top: 12px; }
 td[align="right"] { white-space: nowrap; }
 code { padding: 0; }
 @media (max-width: 480px) {
@@ -40,6 +42,7 @@ code { padding: 0; }
   tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
   td { overflow-wrap: anywhere; }
   td:empty { display: none; }
+  td[colspan="3"] { grid-column: 1 / 3; }
   td:nth-child(2) { grid-column: 1 / 3; padding-left: 16px; }
   td:nth-child(2):not([colspan]) { grid-row: 2; }
 }

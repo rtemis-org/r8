@@ -378,6 +378,7 @@ fn color_of(part: Highlight) -> Color {
         Highlight::Function => Color::Blue,
         // A parameter is a name that holds a value too.
         Highlight::SessionValue | Highlight::Parameter => Color::Yellow,
+        Highlight::Type => Color::LightPurple,
         Highlight::Unknown | Highlight::Error => Color::Red,
         _ => Color::Default,
     }

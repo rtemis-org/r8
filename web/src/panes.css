@@ -128,6 +128,7 @@
   --vscode-terminal-ansiYellow: light-dark(#9c5400, #fdb808);
   --vscode-terminal-ansiGreen: light-dark(#00784a, #45bf82);
   --vscode-terminal-ansiCyan: light-dark(#00757a, #00bdc5);
+  --vscode-terminal-ansiBrightMagenta: light-dark(#ae379b, #da81c7);
   --vscode-descriptionForeground: var(--r8-muted);
 }
 .r8-help :is(header, footer) {
@@ -194,4 +195,8 @@
 .r8-help td {
   padding: 0 0.8rem 0.4rem 0;
   vertical-align: top;
+}
+/* The heading of a block of arguments, placed as an `h2`. */
+.r8-help td[colspan="3"] {
+  padding-top: 0.8rem;
 }

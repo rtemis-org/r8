@@ -523,8 +523,8 @@ fn the_help_stands_beside_a_function_and_in_its_call() {
     for part in [
         "**filter** keeps the rows where a condition is true\n\n**Usage**\n\n```r8\nfilter(x, rule, ",
         "\n**Examples**\n\n```r8\nfilter(labs, crp > 10)\n",
-        "\n- **x** table or array, required  \n  The table or the array to work on. `|>` can give it.\n",
-        "\nOnly by name:\n\n- **n\\_threads** `integer(min = 1)`, optional  \n  The most",
+        "\n**Required arguments**: by position or by name\n\n- **x** table or array, required  \n  The table or the array to work on. `|>` can give it.\n",
+        "\n**Keyword arguments**\n\n- **n\\_threads** `integer(min = 1)`, optional  \n  The most",
     ] {
         assert!(help.contains(part), "{help}");
     }
