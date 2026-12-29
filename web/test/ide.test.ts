@@ -204,6 +204,16 @@ for (const name of names) {
       await page.locator("#tab-values").click();
       await page.locator("#results .r8-show").first().click();
       await charts.waitFor();
+      // The bin deletes the chart, and each line that led to it says so.
+      const bin = page.getByRole("button", { name: "Delete Chart" });
+      assert.equal(await bin.count(), 1);
+      await bin.focus();
+      assert.equal(await bin.evaluate((of) => getComputedStyle(of).opacity), "1");
+      await page.keyboard.press("Enter");
+      await page.locator("#charts .r8-empty").waitFor();
+      assert.equal(await charts.count(), 0);
+      assert.equal(await page.locator("#results .r8-show").count(), 0);
+      assert.equal(await page.locator("#results .r8-deleted", { hasText: "This chart was deleted." }).count(), 3);
       const type = page.locator("#script .r8-type");
       await type.filter({ hasText: /table, [\d,]+ rows × 5 columns/ }).first().waitFor();
       await type.filter({ hasText: "table, 0 rows × 5 columns" }).waitFor();

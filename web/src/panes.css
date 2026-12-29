@@ -81,6 +81,35 @@
 .r8-show * {
   color: inherit;
 }
+.r8-deleted {
+  color: var(--r8-muted);
+}
+/* The button that deletes a chart shows at the pointer and at the focus of the keyboard, and
+   always where no pointer hovers. */
+.r8-results .r8-document:has(> .r8-delete) {
+  position: relative;
+}
+.r8-delete {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+  display: grid;
+  padding: 0.25rem;
+  border: 0;
+  border-radius: 4px;
+  background: var(--r8-background, Canvas);
+  color: var(--r8-muted);
+  cursor: pointer;
+}
+.r8-delete:hover {
+  color: var(--r8-accent);
+}
+@media (hover: hover) {
+  .r8-document:not(:hover, :focus-within) > .r8-delete {
+    opacity: 0;
+  }
+}
 .r8-name {
   padding: 0;
   border: 0;

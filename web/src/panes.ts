@@ -80,9 +80,29 @@ export type ResultsOptions = {
   showChart?: (given: ChartDocument) => void;
   /** Shows a help in another pane, by its topic, in the same way. */
   showHelp?: (topic: string) => void;
-  /** Whether the pane takes the charts alone. */
+  /** Whether the pane takes the charts alone, each with a button that deletes it. */
   chartsOnly?: boolean;
+  /**
+   * What a page does after the user deleted a chart of a pane of charts. It gets the chart, and
+   * the earlier ones in whose place it stood; `showDeleted()` of the pane beside it takes them.
+   */
+  onDelete?: (charts: ChartDocument[]) => void;
 };
+
+/** The lines of a bin, in a square of 16. */
+const BIN = "M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.6 9h6.8l.6-9M6.7 7v4M9.3 7v4";
+
+/** The button with a bin that calls `remove`. */
+function deleteButton(remove: () => void): HTMLElement {
+  const button = element("button", "r8-delete") as HTMLButtonElement;
+  button.type = "button";
+  button.title = "Delete Chart";
+  button.setAttribute("aria-label", "Delete Chart");
+  const lines = `<path d="${BIN}" fill="none" stroke="currentColor" stroke-width="1.1"/>`;
+  button.innerHTML = `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">${lines}</svg>`;
+  button.onclick = remove;
+  return button;
+}
 
 /** Whether `text` holds a statement, and more than comments. */
 const hasCode = (text: string) => text.split("\n").some((line) => /^\s*[^#\s]/.test(line));
@@ -98,6 +118,7 @@ export class Results {
   readonly #showChart: ResultsOptions["showChart"];
   readonly #showHelp: ResultsOptions["showHelp"];
   readonly #chartsOnly: boolean;
+  readonly #onDelete: ResultsOptions["onDelete"];
   /** The place of each document, with its statement around it. */
   readonly #places = new Map<OutputDocument, HTMLElement>();
   /** The statement of each chart, in a pane of charts. */
@@ -106,13 +127,16 @@ export class Results {
   #endProgress = () => {};
   /** The chart that took the place of an earlier one of the same statement. */
   readonly #newer = new WeakMap<OutputDocument, OutputDocument>();
+  /** The charts whose place a chart took. */
+  readonly #older = new WeakMap<OutputDocument, ChartDocument[]>();
 
-  constructor({ session, empty = "", showChart, showHelp, chartsOnly = false }: ResultsOptions) {
+  constructor({ session, empty = "", showChart, showHelp, chartsOnly = false, onDelete }: ResultsOptions) {
     this.#session = session;
     this.#empty = empty;
     this.#showChart = showChart;
     this.#showHelp = showHelp;
     this.#chartsOnly = chartsOnly;
+    this.#onDelete = onDelete;
     this.clear();
   }
 
@@ -185,7 +209,29 @@ export class Results {
   #replace(chart: OutputDocument, newer: OutputDocument): void {
     if (!this.#places.has(chart)) return;
     this.#newer.set(chart, newer);
+    this.#older.set(newer, [...(this.#older.get(newer) ?? []), ...this.#standsFor(chart)]);
     this.remove(chart);
+  }
+
+  /** `chart`, and the charts whose place it took. */
+  #standsFor(chart: OutputDocument): ChartDocument[] {
+    return chart.kind === "chart" ? [chart, ...(this.#older.get(chart) ?? [])] : [];
+  }
+
+  /** Takes out `chart`, as its button asks. The focus goes to the chart that stands next. */
+  #delete(chart: ChartDocument): void {
+    const buttons = [...this.element.querySelectorAll<HTMLElement>(".r8-delete")];
+    const at = buttons.findIndex((button) => this.#places.get(chart)?.contains(button));
+    const next = buttons[at + 1] ?? buttons[at - 1];
+    this.remove(chart);
+    next?.focus({ preventScroll: true });
+    this.#onDelete?.(this.#standsFor(chart));
+  }
+
+  /** Says in the place of each of `charts` that it was deleted, where a line led to it. */
+  showDeleted(charts: ChartDocument[]): void {
+    const told = "This chart was deleted. Run the statement again to draw it.";
+    for (const chart of charts) this.#places.get(chart)?.replaceChildren(element("pre", "r8-lines r8-deleted", told));
   }
 
   /** The element of `given`, which the pane keeps until `remove()`. */
@@ -204,6 +250,7 @@ export class Results {
     if (given.kind === "chart") {
       if (chart) link("Show the chart", () => chart(given), ...made.childNodes);
       else void this.#draw(given.chart_json, made);
+      if (this.#chartsOnly) made.append(deleteButton(() => this.#delete(given)));
     } else if (given.kind === "help" && help) {
       link("Show the help", () => help(given.topic), element("pre", "r8-lines", given.title));
     } else if (given.kind === "title" && help) {

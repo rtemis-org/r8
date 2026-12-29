@@ -93,7 +93,12 @@ async function start(): Promise<void> {
   });
   styleRoles(await session.roleStyles());
   await session.addFile("labs.csv", new Blob([labs()]));
-  const charts = new Results({ session, empty: "The charts of your statements show here.", chartsOnly: true });
+  const charts = new Results({
+    session,
+    empty: "No chart is shown here. Run a statement that draws one, such as labs |> draw_histogram(age).",
+    chartsOnly: true,
+    onDelete: (deleted) => shown.showDeleted(deleted),
+  });
   const shown = new Results({
     session,
     empty: "Your statements and their results show here. Press Run to run the script, or write a line of r8 below.",
