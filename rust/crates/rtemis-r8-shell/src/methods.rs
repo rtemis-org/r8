@@ -270,31 +270,6 @@ mod tests {
         }
     }
 
-    /// The advice for a table is wrong for a list.
-    #[test]
-    fn a_position_in_a_list_is_refused_as_one() {
-        let shown = |session: &mut Session, text: &str| {
-            let ran = session.run(text, &mut Transcript::default());
-            message_text(&ran.expect_err(text).error)
-        };
-        let text = "x = [10, 20]\nx[1]";
-        let list = "`x[1]` was not read, since r8 does not take one value out of a list by its \
-                    position yet. [token_unexpected]";
-        let found = shown(&mut Session::new(), text);
-        assert!(found.starts_with(list), "{found}");
-        assert!(
-            found.ends_with("write `10`, the first value of `x`"),
-            "{found}"
-        );
-        let mut session = Session::new();
-        let ran = session.run("x = [10, 20]\ny = 5", &mut Transcript::default());
-        assert!(ran.is_ok());
-        assert!(shown(&mut session, "x[1]").starts_with(list));
-        let one = "`y` must be written without brackets, since it holds one value.";
-        assert!(shown(&mut session, "y[1]").starts_with(one));
-        assert!(shown(&mut session, "labs[1]").starts_with("A part of a table must"));
-    }
-
     #[test]
     fn a_chain_ends_at_its_last_parenthesis() {
         let text = "x = labs.filter(site == \"a)\").sort(crp) |> drop(id)";

@@ -174,6 +174,7 @@ fn parameter_of(value: &Value, name: &str, at: SourceSpan) -> Result<(FieldType,
                 let found = match (value, of) {
                     (Value::Table(_), _) => "a table",
                     (Value::Workflow(_), _) => "a workflow",
+                    (x, _) if x.is_sensitive() => "a sensitive value",
                     (_, Some(L::List(_))) => "an array",
                     (_, Some(L::Logical(_))) => "`true` or `false`",
                     _ => "a value of another type",

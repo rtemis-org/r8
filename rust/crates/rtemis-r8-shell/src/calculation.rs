@@ -17,6 +17,7 @@ use rtemis_r8_lang::{ParsedExpr, SourceSpan, corrected};
 use rtemis_r8_parser::ParsedExprKind;
 
 use crate::complete::bare;
+use crate::items::Elements;
 use crate::refusal::{self as refuse, Refusal};
 use crate::session::{Run, SYNTAX, Session};
 use crate::tables::refused;
@@ -110,7 +111,7 @@ pub(crate) fn are_values(
 /// `elements` ([`Session::items()`]). The items that a `filter()` leaves out are those of `run`.
 pub(crate) fn calculated(
     logic: Logic,
-    (names, elements): (Vec<(String, SourceSpan)>, Vec<(String, ArrayValue)>),
+    (names, elements): (Vec<(String, SourceSpan)>, Elements),
     written: &str,
     at: SourceSpan,
     session: &Session,

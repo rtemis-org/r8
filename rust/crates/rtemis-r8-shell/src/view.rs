@@ -15,6 +15,14 @@ use crate::value::Value;
 
 const FORM: &str = "Suggestion: write `:view labs`";
 
+fn is_array(x: &Value) -> bool {
+    match x {
+        Value::Constant(l) => matches!(l, Logic::Array(_)),
+        Value::Typed(x) => x.is_array(),
+        _ => false,
+    }
+}
+
 impl Session {
     /// `"labs |> filter(age >= 18)" -> table`: the table that `text`, one value after
     /// `:view`, gives. It binds no name and the log keeps no entry of it. `sink` takes the
@@ -48,8 +56,7 @@ impl Session {
         };
         let given = match &value {
             Value::Table(table) => return Ok(table.clone()),
-            Value::Constant(Logic::Array(_)) => "a list".to_string(),
-            Value::Typed(x) if x.is_array() => "a list".to_string(),
+            x if is_array(x) => "a list".to_string(),
             Value::Rule(_) => "a rule".to_string(),
             other => match other.printed_kind() {
                 Some(kind) => kind.to_string(),

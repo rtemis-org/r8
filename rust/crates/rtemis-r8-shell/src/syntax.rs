@@ -25,7 +25,7 @@ const fn syntax(form: &'static str, means: &'static str, example: &'static str) 
 }
 
 /// The forms, in the order in which a session meets them.
-pub(crate) const FORMS: [Syntax; 9] = [
+pub(crate) const FORMS: [Syntax; 10] = [
     syntax(
         "high = ...",
         "gives a value the name `high`, for the statements after it",
@@ -45,6 +45,11 @@ pub(crate) const FORMS: [Syntax; 9] = [
         "[id, crp]",
         "an array: a list of names or of values, in their order",
         "labs |> select([id, crp])",
+    ),
+    syntax(
+        "labs[crp]",
+        "a column of a table as an array, outside the call of a table; `weights[2]` is the second item of the array `weights`",
+        "mean(labs[crp], skip_missing = true)",
     ),
     syntax(
         "{high: crp > 10}",
@@ -150,7 +155,7 @@ pub(crate) const DIFFERENCES_PURPOSE: &str = "what r8 writes in another way than
 
 /// What dplyr or polars writes, what r8 has in its place, and a statement of r8. An example can
 /// use a name that an earlier one binds.
-pub(crate) const DIFFERENCES: [Syntax; 16] = [
+pub(crate) const DIFFERENCES: [Syntax; 17] = [
     syntax("x <- 10", "a name takes its value with `=`", "limit = 10"),
     syntax(
         "'a', TRUE, NA",
@@ -181,6 +186,11 @@ pub(crate) const DIFFERENCES: [Syntax; 16] = [
         "labs$x <- ...",
         "no function changes its table: it gives a new one, which a name keeps",
         "labs = labs |> set({log_crp: log(crp)})",
+    ),
+    syntax(
+        "labs$crp",
+        "is `labs[crp]`, an array, in a calculation outside the table",
+        "labs[crp]",
     ),
     syntax(
         "if_else()",

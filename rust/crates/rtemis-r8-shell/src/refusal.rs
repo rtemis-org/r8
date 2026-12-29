@@ -20,7 +20,7 @@ use crate::session::{Failure, SYNTAX, Session};
 use crate::value::{Value, is_scalar};
 
 /// The refusal of a part of a statement.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) enum Refusal {
     /// A fault that the shell or the reader of expressions finds.
     Fault(Box<ParseFault>),
@@ -421,6 +421,45 @@ pub(crate) fn given_twice(name: &str, at: SourceSpan, call: &str) -> Refusal {
     hinted(refusal, phrase([Part::Words("write "), code(call)]))
 }
 
+/// How to use the values of the sensitive column `column` of `table`: from the table without
+/// its mark.
+pub(crate) fn without_mark(table: &str, column: &str) -> Phrase {
+    phrase([
+        Part::Words("calculate it from "),
+        code(&format!("set({table}, sensitive = {{{column}: false}})")),
+        Part::Words(", the table without the mark of "),
+        code(column),
+    ])
+}
+
+/// The value `written`, which is sensitive, in a call that would show it; `way` is how to
+/// use it from a table of the session.
+pub(crate) fn sensitive(written: &str, at: SourceSpan, way: Option<Phrase>) -> Refusal {
+    let expected = "a value that is not sensitive, since this call can show it";
+    let refusal = must("value_sensitive", at, code(written), "must be", expected);
+    let example = || {
+        let lead = "calculate it from the table without the mark, as in ";
+        write_as_in(lead, "set(labs, sensitive = {crp: false})")
+    };
+    hinted(refusal, way.unwrap_or_else(example))
+}
+
+/// The refusal of the call at `at`, whose reason would show the value of `name`, which is
+/// sensitive.
+pub(crate) fn reason_hidden(name: &str, at: SourceSpan) -> Refusal {
+    let headline = format!(
+        "The call was refused for a reason that would show the value of `{name}`, which is \
+         sensitive."
+    );
+    let mut error = Diagnostic::new("value_sensitive", Kind::Syntax, Severity::Error, headline);
+    let way = format!("write another value in place of `{name}` to read the reason");
+    error.suggestions = vec![Suggestion::words(way)];
+    Refusal::Record {
+        error: Box::new(error),
+        at,
+    }
+}
+
 /// Brackets at `name`, which holds one value.
 pub(crate) fn one_value(name: &str, at: SourceSpan) -> Refusal {
     let requirement = "without brackets, since it holds one value";
@@ -433,24 +472,24 @@ pub(crate) fn no_elements(name: &str, found: &'static str, at: SourceSpan) -> Re
     found_as(must(ARGUMENT, at, code(name), "must be", expected), found)
 }
 
-/// The brackets after the array `name`, which hold `held` and no place, with the call
-/// `filter` that takes the items for which a condition holds.
+/// The brackets after the array `name`, which hold `held` and no place, or a condition of
+/// the array in place of the call `filter`, which takes the items for which it holds.
 pub(crate) fn no_place(
     name: &str,
-    held: &Value,
-    filter: Option<String>,
+    held: Option<&Value>,
+    filter: Option<&str>,
     at: SourceSpan,
 ) -> Refusal {
     let subject = phrase([Part::Words("the brackets after "), code(name)]);
     let expected = "the place of one item, a whole number from 1";
     let refusal = must(ARGUMENT, at, subject, "must hold", expected);
-    let refusal = match (&filter, held.constant()) {
-        (Some(_), _) => found_as(refusal, "a condition"),
-        (None, Some(l)) if is_scalar(&l) => found_as(refusal, code(&held.text())),
-        _ => found_as(refusal, "several values"),
+    let refusal = match held.map(|x| (x.constant(), x)) {
+        None => found_as(refusal, "a condition"),
+        Some((Some(l), x)) if is_scalar(&l) => found_as(refusal, code(&x.text())),
+        Some(_) => found_as(refusal, "several values"),
     };
     match filter {
-        Some(call) => hinted(refusal, write(&call)),
+        Some(call) => hinted(refusal, write(call)),
         None => refusal,
     }
 }
@@ -532,19 +571,23 @@ pub(crate) fn column_of_type(
 }
 
 /// The element `written`, the column `column` of `table`, which holds the double `found`,
-/// that no constant of r8's text writes.
+/// that no constant of r8's text writes; `None` in a sensitive column.
 pub(crate) fn column_not_finite(
     written: &str,
     table: &str,
     column: &str,
-    found: String,
+    found: Option<String>,
     at: SourceSpan,
 ) -> Refusal {
     let expected = "finite numbers";
     let refusal = must(UNSUPPORTED, at, code(written), "must hold", expected);
     let example = format!("{table} |> filter(is_finite({column}))");
+    let refusal = match found {
+        Some(found) => found_as(refusal, code(&found)),
+        None => refusal,
+    };
     hinted(
-        found_as(refusal, code(&found)),
+        refusal,
         write_as_in("take the other rows first, as in ", &example),
     )
 }

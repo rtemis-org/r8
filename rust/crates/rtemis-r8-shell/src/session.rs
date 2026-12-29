@@ -29,6 +29,7 @@ use crate::calculation::{calculate, marked_names, needless_mark};
 use crate::call::FUNCTIONS;
 use crate::command::RERUN_ALL;
 use crate::highlight::{Highlight, highlight_tokens};
+use crate::items::Hidden;
 use crate::known::KnownFiles;
 use crate::log::{FileUse, Log};
 use crate::output::{Bound, Outdated, Sink};
@@ -468,6 +469,11 @@ impl Session {
                 }
                 let value = self.any_value(v, run)?;
                 run.sink.value(&value, run.at);
+                if value.is_sensitive() {
+                    let told = Hidden::of(v, self, run.text);
+                    run.sink
+                        .message(&Diagnostic::message(&told, SYNTAX), run.at);
+                }
             }
             StatementKind::Binding { name, value, .. } => {
                 let value = self.bound(name.name(), value, run)?;
@@ -502,9 +508,25 @@ impl Session {
     }
 
     /// The constant that `e`, an expression of the text, gives at `place`, with the
-    /// values of the session in it.
+    /// values of the session in it, of which it reads no sensitive one.
     pub(crate) fn logic(&self, e: &ParsedExpr, place: ExprPlace) -> Result<Logic, Refusal> {
-        let read = from_parsed(e, place, self);
+        self.logic_of(e, place, self)
+    }
+
+    /// The condition `e` of a `filter()`, as [`Session::logic()`] reads it, with sensitive
+    /// values too: a rule would print one, and a column would hold it without its mark, and
+    /// a filter only keeps rows by it.
+    pub(crate) fn condition(&self, e: &ParsedExpr) -> Result<Logic, Refusal> {
+        self.logic_of(e, ExprPlace::Filter, &Condition(self))
+    }
+
+    fn logic_of(
+        &self,
+        e: &ParsedExpr,
+        place: ExprPlace,
+        values: &dyn SessionValues,
+    ) -> Result<Logic, Refusal> {
+        let read = from_parsed(e, place, values);
         let mut names = Vec::new();
         if read.is_err() || self.follows {
             marked_names(e, &mut names);
@@ -516,6 +538,13 @@ impl Session {
                     Some(n) => Err(refuse::unknown_value(&["@", n].concat(), f.at, true, self)),
                     None => Err(f.into()),
                 }
+            }
+            Err(f) if f.code == "session_value_not_constant" => {
+                let is_sensitive = |n: &&str| self.get(n).is_some_and(Value::is_sensitive);
+                Err(match names.into_iter().find(is_sensitive) {
+                    Some(n) => self.sensitive(&["@", n].concat(), f.at),
+                    None => f.into(),
+                })
             }
             _ if (names.iter()).any(|n| matches!(self.get(n), Some(Value::Unknown))) => {
                 Err(Refusal::NotKnown)
@@ -635,6 +664,11 @@ impl Session {
     ) -> Result<Value, Refusal> {
         match self.any_value(v, run)? {
             Value::Unknown => Err(Refusal::NotKnown),
+            value if value.is_sensitive() => {
+                let at = v.span();
+                let written = &run.text[at.start as usize..at.end as usize];
+                Err(self.sensitive(written, at))
+            }
             value => Ok(value.into_constant()),
         }
     }
@@ -857,6 +891,22 @@ impl Session {
             at: e.place(text),
             correction,
         }
+    }
+}
+
+/// The values of a session as the condition of a filter reads them.
+struct Condition<'a>(&'a Session);
+
+impl SessionValues for Condition<'_> {
+    fn value(&self, path: &[&str]) -> Option<SessionValue> {
+        match path {
+            [name] => self.0.get(name).map(Value::in_condition),
+            _ => None,
+        }
+    }
+
+    fn names(&self) -> Vec<&str> {
+        self.0.names().collect()
     }
 }
 

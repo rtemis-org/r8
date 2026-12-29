@@ -563,7 +563,12 @@ fn each_code_of_the_shell_is_reached() {
                 || is_of_columns
                 || matches!(
                     e.code,
-                    "constant_kept" | "names_outdated" | "value_bound" | "value_removed"
+                    "constant_kept"
+                        | "names_outdated"
+                        | "value_bound"
+                        | "value_hidden"
+                        | "value_removed"
+                        | "value_sensitive"
                 ),
             "{}",
             e.code
@@ -721,4 +726,96 @@ fn a_join_says_that_a_sensitive_key_makes_a_raven() {
     assert!(ran.is_ok());
     let why = "The result is a raven: the key `site` is sensitive in `y`, and `t::Visits` does not declare it as sensitive.";
     assert!(out.contains(why), "{out}");
+}
+
+/// A value calculated from a sensitive column stands in no output: neither where a call reads
+/// it nor in the message of a call that is refused. The call that a message states shows it.
+#[test]
+fn no_output_shows_a_value_of_a_sensitive_column() {
+    let files = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions/files");
+    let mut session = Session::new();
+    // The mean of `age` is 55.0, so that `m` is 61.1875.
+    let setup = format!(
+        "labs = set(read_table({:?}), sensitive = {{age: true, id: true}})\n\
+         ages = labs[age]\nm = mean(labs[age], skip_missing = true) * 1.1125\nfirst = labs[id][1]\n\
+         name = concat(first, \".csv\")\nis_old = m > 60",
+        format!("{files}/labs.csv")
+    );
+    let (out, ran) = run(&mut session, &setup);
+    ran.expect("the values");
+    let secrets = ["61.1", "0.611", "p01", "41", "[true", "true\n"];
+    let check = |out: &str, text: &str| {
+        for secret in secrets {
+            assert!(!out.contains(secret), "{text}\n{out}");
+        }
+    };
+    check(&out, &setup);
+    // `m` has a value: three patients are older.
+    let (out, ran) = run(&mut session, "labs |> filter(age > @m)");
+    ran.expect("a condition reads it");
+    assert!(out.contains("3 rows"), "{out}");
+    for text in [
+        "m",
+        "ages",
+        "first",
+        "is_old",
+        "[m, 1.5]",
+        "ages[1]",
+        "map(ages, .x * 2)",
+        "round(m)",
+        "type_of(m)",
+        "labs |> filter(age > @m)",
+        "labs |> filter(site > @m)",
+        "labs |> filter(site == @first)",
+        "labs |> filter(age > @first)",
+        "labs |> filter(crp > @m)",
+        "labs |> set({x: age - @m})",
+        "labs |> set({x: @first})",
+        "labs |> summarize({x: mean(age) - @m})",
+        "rule(age > @m)",
+        "calcs({x: age - @m})",
+        "labs |> filter(row_number() <= @m)",
+        "rule(crp > 1, when = age > @m)",
+        "filter(labs, rule(age > @m))",
+        "labs |> filter(crp > 1, n_threads = m)",
+        "read_table(name)",
+        "read_table(@name)",
+        "write_table(labs, name)",
+        "labs |> draw_scatter(age, crp, title = name)",
+        "m |> round() |> concat(\"a\")",
+        "if m > 60 { 1 } else { 2 }",
+        "ages[ages[1]]",
+        "[1, 2][m]",
+        "inspect(m)",
+        "inspect(ages)",
+    ] {
+        let (out, ran) = run(&mut session, text);
+        check(&out, text);
+        if let Err(e) = ran {
+            check(&message_text(&e.error), text);
+        }
+    }
+    // A refusal that names the value writes `@m` in its place.
+    let refused = run(&mut session, "labs |> filter(site > @m)").1;
+    let shown = message_text(&refused.expect_err("a string and a number").error);
+    assert!(
+        shown.lines().next().is_some_and(|l| l.contains("@m")),
+        "{shown}"
+    );
+    // A column that r8's text cannot hold as an array.
+    let text =
+        "ratios = labs |> set({ratio: 1 / (age - age)}, sensitive = {ratio: true})\nratios[ratio]";
+    let refused = run(&mut session, text).1.expect_err("no finite numbers");
+    let shown = message_text(&refused.error);
+    assert!(!shown.contains("Inf") && !shown.contains("NaN"), "{shown}");
+    let refused = run(&mut session, "labs |> set({x: @m})")
+        .1
+        .expect_err("a sensitive value");
+    assert_eq!(refused.error.code, "value_sensitive");
+    let (out, _) = run(&mut session, "mean(labs[age])");
+    let way = "set(labs, sensitive = {age: false})";
+    assert!(out.contains("<sensitive>") && out.contains(way), "{out}");
+    let (out, ran) = run(&mut session, &format!("open = {way}\nopen[age][1]"));
+    ran.expect("the call of the message");
+    assert!(out.ends_with("41\n"), "{out}");
 }

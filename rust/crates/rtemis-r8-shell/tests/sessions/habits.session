@@ -43,12 +43,12 @@ r8> labs$crp
 A column must be written by its name alone, without `$`. [rule_syntax]
     labs$crp
         ^
-  Suggestion: give the table to a function and name the column there, such as `select(labs, [crp])`, or `filter(labs, crp > 10)`
+  Suggestion: give the table to a function and name the column there, such as `filter(labs, crp > 10)`, or write `labs[crp]` for its values as an array
 r8> labs[1, 2]
-A part of a table must be taken by a function, not in brackets. [token_unexpected]
+The brackets after `labs` must hold one column of a table, or the place of one item of an array, not 2 parts. [rule_syntax]
     labs[1, 2]
         ^
-  Suggestion: write `filter(labs, crp > 10)` for some of its rows, or `select(labs, [crp])` for some of its columns
+  Suggestion: write `filter(labs, crp > 10)` for some of the rows of a table, or `select(labs, [crp])` for some of its columns
 r8> labs %>% filter(crp > 1)
 `%>%` must be written `|>`. [rule_syntax]
     labs %>% filter(crp > 1)
@@ -323,10 +323,10 @@ A string must stand in double quotes, not in single ones. [rule_syntax]
                            ^^^
   Suggestion: labs |> filter(site == "a" and crp > 5)
 r8> labs["crp"]
-A part of a table must be taken by a function, not in brackets. [token_unexpected]
+The brackets after `labs` must hold the name of one column, not a string. [argument_form]
     labs["crp"]
-        ^
-  Suggestion: write `filter(labs, crp > 10)` for some of its rows, or `select(labs, [crp])` for some of its columns
+         ^^^^^
+  Suggestion: write `labs[crp]`
 r8> 5 %% 2
 `%%` must be written `%`. [rule_syntax]
     5 %% 2
@@ -593,14 +593,11 @@ r8> labs |> filter(crp > 10 or age > 60)
     labs |> filter(crp > 10 or age > 60)
                             ^^
   Suggestion: labs |> filter(crp > 10 || age > 60)
-r8> # A position in a list, and a table given by its name after another argument.
+r8> # One item of an array, and a table given by its name after another argument.
 r8> x = [10, 20, 30]
 x: 3 values
 r8> x[1]
-`x[1]` was not read, since r8 does not take one value out of a list by its position yet. [token_unexpected]
-    x[1]
-     ^
-  Suggestion: write `10`, the first value of `x`
+10
 r8> select(age, x = labs)
 The argument `x` must be given once, by its place or by its name. [argument_repeated]
     select(age, x = labs)

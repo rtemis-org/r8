@@ -664,7 +664,7 @@ impl Session {
             if let Some(error) = refused.record() {
                 words(error);
             }
-            refused
+            self.without_sensitive(refused, c.span(), text)
         })?;
         for mut note in notes {
             words(&mut note);
@@ -1755,17 +1755,22 @@ impl Session {
                 fault: Box::new(fault),
             })));
         }
+        let is_filter = matches!(takes, Takes::Condition) && function != RULE;
+        let logic = |e: &ParsedExpr, place| match is_filter {
+            true => self.condition(e),
+            false => self.logic(e, place),
+        };
         // The reader of expressions words the refusal of a function that has no meaning in
         // one, at its place in the text.
         let alone = |v: &Written, place| {
             let read = expression_of(v, run.text, place)?;
-            self.logic(&read, place)
+            logic(&read, place)
         };
         let read = |v: &Written, place| match v.kind() {
-            ValueKind::Expression(e) => Some(self.logic(e, place)),
+            ValueKind::Expression(e) => Some(logic(e, place)),
             ValueKind::Call(c) => Some(match c.expression() {
                 // The call of a typed function on columns.
-                Some(e) => self.logic(e, place),
+                Some(e) => logic(e, place),
                 None => alone(v, place),
             }),
             ValueKind::Pipeline { input, .. } if !self.is_table(input) => Some(alone(v, place)),
@@ -2015,6 +2020,10 @@ impl Session {
             (Takes::Table | Takes::Value, Source::Written(v)) => self.any_value(v, run)?,
             (_, Source::Written(v)) => self.value(v, run)?,
             (Takes::Table | Takes::Value, Source::Piped(v)) => v,
+            (_, Source::Piped(v)) if v.is_sensitive() => {
+                let written = &run.text[at.start as usize..at.end as usize];
+                return Err(self.sensitive(written, at));
+            }
             (_, Source::Piped(v)) => v.into_constant(),
         };
         if let Takes::Table | Takes::Value = takes {

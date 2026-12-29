@@ -1,0 +1,182 @@
+One item of an array, a column of a table as an array, and the mark of a sensitive column.
+
+r8> weights = [0.5, 0.25, 0.25]
+weights: 3 values
+r8> weights[2]
+0.25
+r8> weights[1] + weights[2] * 2
+1.0
+r8> i = 3
+i: 3
+r8> weights[@i]
+`@i` must be written without `@`, which marks a saved value among the columns of a table. [statement_unsupported]
+    weights[@i]
+            ^^
+  Suggestion: write `weights[i]`
+r8> weights[i]
+0.25
+r8> weights[0]
+The place of an item of `weights` must be from 1 to 3, not 0. [argument_form]
+    weights[0]
+            ^
+r8> weights[4]
+The place of an item of `weights` must be from 1 to 3, not 4. [argument_form]
+    weights[4]
+            ^
+r8> weights[-1]
+The place of an item of `weights` must be from 1 to 3, not -1. [argument_form]
+    weights[-1]
+            ^^
+r8> weights[1.5]
+The brackets after `weights` must hold the place of one item, a whole number from 1, not `1.5`. [argument_form]
+    weights[1.5]
+            ^^^
+r8> weights[weights > 0.3]
+The brackets after `weights` must hold the place of one item, a whole number from 1, not a condition. [argument_form]
+    weights[weights > 0.3]
+            ^^^^^^^^^^^^^
+  Suggestion: write `filter(weights, .x > 0.3)`
+r8> cutoff = 10
+cutoff: 10
+r8> cutoff[1]
+`cutoff` must be written without brackets, since it holds one value. [argument_form]
+    cutoff[1]
+    ^^^^^^
+r8> labs = read_table("labs.csv")
+labs: 8 rows × 5 columns
+r8> labs[crp]
+[4.2, 18.5, missing, 27.1, 9.8, 33.4, 6.0, 12.7]
+r8> mean(labs[crp], skip_missing = true)
+15.957142857142857
+r8> middle = median(labs[age], skip_missing = true)
+middle: 58.0
+r8> filter(labs, age > @middle)
+1 of 8 rows was left out because `age` is missing in it.
+  Suggestion: keep it with the condition `age > @middle || is_missing(age)`;
+              leave it out without this message with the condition `age > @middle && !is_missing(age)`
+<raven table> 3 rows × 5 columns
+┌───┬────────┬────────┬────────────┬────────┬─────────┐
+│   │ id     │ site   │ visit      │    crp │     age │
+│   │ string │ string │ date       │ double │ integer │
+├───┼────────┼────────┼────────────┼────────┼─────────┤
+│ 1 │ p02    │ south  │ 2026-01-13 │   18.5 │      63 │
+│ 2 │ p04    │ east   │ 2026-01-15 │   27.1 │      70 │
+│ 3 │ p06    │ north  │ 2026-01-19 │   33.4 │      66 │
+└───┴────────┴────────┴────────────┴────────┴─────────┘
+r8> filter(labs, age > median(labs[age]))
+`labs[age]` must be saved under a name first, since the call of a table reads only columns and saved values. [rule_syntax]
+    filter(labs, age > median(labs[age]))
+                              ^^^^^^^^^
+  Suggestion: write `value = labs[age]` on the line before, and `@value` here
+r8> filter(labs, age > median(@labs[age]))
+`labs[age]` must be saved under a name first, since the call of a table reads only columns and saved values. [rule_syntax]
+    filter(labs, age > median(@labs[age]))
+                              ^^^^^^^^^^
+  Suggestion: write `value = labs[age]` on the line before, and `@value` here
+r8> chosen = "age"
+chosen: "age"
+r8> labs[@chosen][2]
+63
+r8> labs[chosen]
+`chosen` must be a column of `labs`, not a name that holds one. [argument_form]
+    labs[chosen]
+         ^^^^^^
+  Suggestion: write `labs[@chosen]`
+r8> labs["age"]
+The brackets after `labs` must hold the name of one column, not a string. [argument_form]
+    labs["age"]
+         ^^^^^
+  Suggestion: write `labs[age]`
+r8> labs[5]
+The brackets after `labs` must hold the name of one column, not its place. [argument_form]
+    labs[5]
+         ^
+  Suggestion: write `labs[age]`
+r8> labs[[id, age]]
+The brackets after `labs` must hold the name of one column, not an array. [argument_form]
+    labs[[id, age]]
+         ^^^^^^^^^
+  Suggestion: write `select(labs, [id, age])`
+r8> labs[aeg]
+`aeg` is not a column of the table. [unknown_column]
+    labs[aeg]
+         ^^^
+    Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
+    Received: the text "aeg"
+  Suggestion: use the column `age`, whose name is nearest
+r8> labs[visit]
+`labs[visit]` must hold numbers, strings, or logical values, not dates. [statement_unsupported]
+    labs[visit]
+         ^^^^^
+  Suggestion: write `labs |> summarize({max(visit)})` for one value of it, or `select(labs, [visit])` for a table of the column alone
+r8> labs[age > 60]
+The brackets after `labs` must hold the name of one column, not a condition. [argument_form]
+    labs[age > 60]
+         ^^^^^^^^
+  Suggestion: write `filter(labs, age > 60)`
+r8> kept = set(labs, sensitive = {age: true})
+kept: 8 rows × 5 columns
+r8> kept[age]
+<sensitive>
+`kept[age]` is hidden, because the column `age` of `kept` is marked sensitive.
+  Suggestion: calculate it from `set(kept, sensitive = {age: false})`, the table without the mark of `age`
+r8> m = mean(kept[age], skip_missing = true)
+m: <sensitive>
+r8> m
+<sensitive>
+`m` is hidden, because it was calculated from a column marked sensitive.
+  Suggestion: calculate it from `set(kept, sensitive = {age: false})`, the table without the mark of `age`
+r8> 2 * m
+<sensitive>
+`2 * m` is hidden, because it was calculated from a column marked sensitive.
+  Suggestion: calculate it from `set(kept, sensitive = {age: false})`, the table without the mark of `age`
+r8> kept |> filter(age > @m) |> select([id, age])
+1 of 8 rows was left out because `age` is missing in it.
+  Suggestion: keep it with the condition `age > @m || is_missing(age)`;
+              leave it out without this message with the condition `age > @m && !is_missing(age)`
+<raven table> 4 rows × 2 columns
+┌───┬────────┬─────────────┐
+│   │ id     │         age │
+│   │ string │     integer │
+├───┼────────┼─────────────┤
+│ 1 │ p02    │ <sensitive> │
+│ 2 │ p03    │ <sensitive> │
+│ 3 │ p04    │ <sensitive> │
+│ 4 │ p06    │ <sensitive> │
+└───┴────────┴─────────────┘
+set(x, sensitive = {age: false}) shows the values of `age`
+r8> kept |> set({above: age - @m})
+`@m` must be a value that is not sensitive, since this call can show it. [value_sensitive]
+    kept |> set({above: age - @m})
+                              ^^
+  Suggestion: calculate it from `set(kept, sensitive = {age: false})`, the table without the mark of `age`
+r8> rule(age > @m)
+`@m` must be a value that is not sensitive, since this call can show it. [value_sensitive]
+    rule(age > @m)
+               ^^
+  Suggestion: calculate it from `set(kept, sensitive = {age: false})`, the table without the mark of `age`
+r8> n = [12, 30]
+n: 2 values
+r8> n[1.5 + 1]
+The brackets after `n` must hold the place of one item, a whole number from 1, not `2.5`. [argument_form]
+    n[1.5 + 1]
+      ^^^^^^^
+r8> filter(kept, site > @m)
+`site > @m` must compare two numbers, two dates, or two date-times: `site` is a string, and `@m` is a number. [expression_problems]
+    filter(kept, site > @m)
+                 ^^^^^^^^^
+r8> [1.5, m]
+<sensitive>
+`[1.5, m]` is hidden, because it was calculated from a column marked sensitive.
+  Suggestion: calculate it from `set(kept, sensitive = {age: false})`, the table without the mark of `age`
+r8> concat("patients_", kept[id][1], ".csv")
+"patients_p01.csv"
+r8> weights[m]
+`m` must be a value that is not sensitive, since this call can show it. [value_sensitive]
+    weights[m]
+            ^
+  Suggestion: calculate it from `set(kept, sensitive = {age: false})`, the table without the mark of `age`
+r8> open = set(kept, sensitive = {age: false})
+open: 8 rows × 5 columns
+r8> open[age]
+[41, 63, 58, 70, missing, 66, 35, 52]

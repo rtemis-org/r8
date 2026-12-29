@@ -101,10 +101,10 @@ pub fn item_name(e: &ParsedExpr) -> Result<String, Box<ParseFault>> {
 fn item_misplaced(written: &str, place: ExprPlace) -> Fault {
     let written = written.trim_start_matches('@');
     let before = match place {
-        ExprPlace::Rule => "saved under a name before a rule reads it",
-        _ => "saved under a name before an expression of a table reads it",
+        ExprPlace::Rule => "under a name first, since a rule reads only columns and saved values",
+        _ => "under a name first, since the call of a table reads only columns and saved values",
     };
-    let fault = Fault::required(Shape::Form, code(written), "must be", before);
+    let fault = Fault::required(Shape::Form, code(written), "must be saved", before);
     fault.hint(phrase![
         "write ",
         code(&format!("value = {written}")),
