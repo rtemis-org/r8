@@ -48,7 +48,7 @@ impl CommandLine {
         if let [first, ..] = &*self.parameters {
             let text = s.call_line(&CallExpr::from(&*first.word));
             out.push(format!(
-                "Add to the parameters of the workflow {}; a word that names no file is a text, as `{text}`",
+                "Add to the parameters of the workflow {}; a word that names no file is a string, as `{text}`",
                 and_list(&given)
             ));
         }
@@ -79,7 +79,7 @@ impl LineNote {
                 "The result of `{word}` has a name without a folder, since each step runs in a new folder of its own"
             ),
             LineNote::Quoted(word) => format!(
-                "`{word}` stands in quotes and was read as a text; if it is a file, make it a parameter of the workflow"
+                "`{word}` stands in quotes and was read as a string; if it is a file, make it a parameter of the workflow"
             ),
             LineNote::Errors => {
                 "`2>` is left out, since the error output of each program is kept apart from its result"

@@ -418,7 +418,7 @@ r8> labs |> filter(starts_with(id, "p0") && site != "north") |> select([id, site
 │ 5 │ p08       │ south     │
 └───┴───────────┴───────────┘
 r8> labs |> filter(visit > "2026-01-32")
-A text compared with a date must be a date, YYYY-MM-DD, not "2026-01-32". [expression_problems]
+A string compared with a date must be a date, YYYY-MM-DD, not "2026-01-32". [expression_problems]
     labs |> filter(visit > "2026-01-32")
                    ^^^^^^^^^^^^^^^^^^^^
 r8> labs |> filter(crp > "10")

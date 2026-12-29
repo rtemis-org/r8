@@ -275,7 +275,7 @@ test_that("a list by column names each column once, and a refusal names the entr
   refused(
     r8set_types(x, types = list(age = "integer")),
     "not_column_type",
-    "`types$age` must be a column type, not a text."
+    "`types$age` must be a column type, not a string."
   )
   refused(
     r8set_types(x, recode_in = list(crp = list(1))),

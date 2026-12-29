@@ -100,7 +100,7 @@ pub fn what(c: &Converted, s: &dyn Syntax) -> String {
         }
         Converted::Factor { count } => format!(
             "{} stored as {} of a factor",
-            article_or_count(*count, "a text", "texts"),
+            article_or_count(*count, "a string", "strings"),
             if *count == 1 { "a level" } else { "levels" }
         ),
         Converted::Map {
@@ -237,7 +237,7 @@ pub fn kind_text(c: &Converted) -> &'static str {
             ..
         } => "civil date-times held as integers, stored as doubles",
         Converted::Doubles { .. } => "date-times held as integers, stored as doubles",
-        Converted::Factor { .. } => "texts stored as levels of factors",
+        Converted::Factor { .. } => "strings stored as levels of factors",
         Converted::Map {
             from_list: true, ..
         } => "named lists stored as named vectors",

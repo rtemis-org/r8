@@ -852,7 +852,7 @@ impl<'l, S: Write> Describe<'l, S> {
                 if s.contains('\0') {
                     return Err(value_error(
                         "r8d_value",
-                        format!("{} holds a text with the character NUL", self.place()),
+                        format!("{} holds a string with the character NUL", self.place()),
                     ));
                 }
                 self.desc.str(&s);
@@ -1187,7 +1187,7 @@ impl<'l, S: Write> Describe<'l, S> {
                     if t.contains('\0') {
                         return Err(value_error(
                             "r8d_value",
-                            format!("{place} holds a text with the character NUL"),
+                            format!("{place} holds a string with the character NUL"),
                         ));
                     }
                     codes.push(match dictionary.by_text.get(t.as_ref()) {
@@ -1915,7 +1915,7 @@ fn write_texts<'a, A: Access<'a>, S: Write>(
         if text.contains('\0') {
             return Err(value_error(
                 "r8d_value",
-                format!("{place} holds a text with the character NUL"),
+                format!("{place} holds a string with the character NUL"),
             ));
         }
         Ok(dictionary.enter(text)?)

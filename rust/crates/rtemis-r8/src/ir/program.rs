@@ -124,10 +124,10 @@ impl ProgramInput {
                 s.call(&call("R8::program", &[]))
             ),
             ProgramInput::Argument => format!(
-                "each argument of a program in {at} must be a text, a number, a file, a directory, or a list of files"
+                "each argument of a program in {at} must be a string, a number, a file, a directory, or a list of files"
             ),
             ProgramInput::Variable(name) => format!(
-                "the variable {} of a program in {at} must be a text or a number",
+                "the variable {} of a program in {at} must be a string or a number",
                 s.name(name)
             ),
         }
@@ -511,7 +511,7 @@ impl NoArgument {
                 };
                 let file = s.call(&call(function, &[]));
                 let fix = format!(
-                    "write the name of the {what} as a text here, such as {}, and give `{file}` as {}",
+                    "write the name of the {what} as a string here, such as {}, and give `{file}` as {}",
                     text(example),
                     s.name("result")
                 );
@@ -520,7 +520,7 @@ impl NoArgument {
             NoArgument::Logical(x) => (
                 "a logical",
                 format!(
-                    "write the text that the program takes, such as {}",
+                    "write the string that the program takes, such as {}",
                     text(if *x { "true" } else { "false" })
                 ),
             ),
@@ -530,11 +530,11 @@ impl NoArgument {
             ),
             NoArgument::NotFinite => (
                 "a number that is not finite",
-                format!("write the text that the program takes, such as {}", text("inf")),
+                format!("write the string that the program takes, such as {}", text("inf")),
             ),
             NoArgument::Other => (
                 "a value of another kind",
-                "write the text that the program takes".to_string(),
+                "write the string that the program takes".to_string(),
             ),
         };
         (found.to_string(), fix)
@@ -562,7 +562,7 @@ impl ProgramFault {
                 text("samtools"),
                 text(given)
             ),
-            F::Nul => format!("a text for a program of {at} must hold no NUL character"),
+            F::Nul => format!("a string for a program of {at} must hold no NUL character"),
             F::NoResult => format!("{at} must name at least one result"),
             F::LabelRepeated(label) => format!(
                 "each result of {at} must have a name of its own; {} is given twice",
@@ -629,7 +629,7 @@ impl ProgramFault {
             F::Argument(why) => {
                 let (found, fix) = why.words(s);
                 format!(
-                    "each argument of a program in {at} must be one text, one number, one file, or one directory, not {found}; {fix}"
+                    "each argument of a program in {at} must be one string, one number, one file, or one directory, not {found}; {fix}"
                 )
             }
             F::VariableValue { name, why } => {
@@ -637,10 +637,10 @@ impl ProgramFault {
                 let fix = match why {
                     NoArgument::Logical(_) | NoArgument::NotFinite => fix,
                     NoArgument::Missing => "give a value, or leave the variable out".to_string(),
-                    _ => "write the text itself, or give a parameter that holds it".to_string(),
+                    _ => "write the string itself, or give a parameter that holds it".to_string(),
                 };
                 format!(
-                    "the variable {} of a program in {at} must be one text or one number, not {found}; {fix}",
+                    "the variable {} of a program in {at} must be one string or one number, not {found}; {fix}",
                     s.name(name)
                 )
             }
@@ -690,7 +690,7 @@ impl ProgramFault {
                 s.name(param)
             ),
             F::NoText { function, param } => format!(
-                "{} of {} in {at} must be a constant text; write the text itself",
+                "{} of {} in {at} must be a constant string; write the string itself",
                 s.name(param),
                 word(function)
             ),

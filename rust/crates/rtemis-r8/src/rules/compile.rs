@@ -1743,7 +1743,7 @@ impl Compiler<'_> {
                 _ => None,
             });
             for (k, text) in texts {
-                let subject = phrase!["a text compared with ", expr(args[1 - i])];
+                let subject = phrase!["a string compared with ", expr(args[1 - i])];
                 if let Some(fault) = case_fault(of, text, is_list, subject) {
                     let at = match is_list {
                         true => format!("{path}/{i}/{k}"),
@@ -2072,8 +2072,8 @@ impl Compiler<'_> {
                     (" a date-time", "a date-time, YYYY-MM-DDTHH:MM:SSZ")
                 };
                 let subject = match beside {
-                    Some(op) => phrase!["a text that ", op, " gives beside", what],
-                    None => phrase!["a text compared with", what],
+                    Some(op) => phrase!["a string that ", op, " gives beside", what],
+                    None => phrase!["a string compared with", what],
                 };
                 self.errors.push(RuleError::new(
                     "rule_date",
@@ -4155,7 +4155,7 @@ impl Compiler<'_> {
                 Shape::Operand,
                 phrase!["the first argument of ", op],
                 "must be",
-                "the text that is searched",
+                "the string that is searched",
             );
             let hint = phrase!["write ", written(args[1], args[0])];
             let fault = fault.found(expr(args[0])).hint(hint);
@@ -5085,7 +5085,7 @@ impl Compiler<'_> {
         let (expected, hint) = match fault {
             ReferenceFault::Alone => (
                 phrase![
-                    "a text whose ",
+                    "a string whose ",
                     Part::Token("$"),
                     " begins a reference, such as ",
                     Part::Token("$1")
@@ -5097,7 +5097,7 @@ impl Compiler<'_> {
                 ],
             ),
             ReferenceFault::Unbraced(group) => (
-                phrase!["a text with braces around its group"],
+                phrase!["a string with braces around its group"],
                 phrase!["write ", expr(&braced(to, &group))],
             ),
             ReferenceFault::Unknown => {
@@ -5108,7 +5108,10 @@ impl Compiler<'_> {
                     }
                     n => phrase!["the pattern has ", Part::Count(n, "group", "groups")],
                 };
-                (phrase!["a text that refers to groups of the pattern"], has)
+                (
+                    phrase!["a string that refers to groups of the pattern"],
+                    has,
+                )
             }
         };
         let subject = phrase![name("to"), " of ", op];

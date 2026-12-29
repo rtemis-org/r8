@@ -452,7 +452,7 @@ impl Refusal for IoRefusal {
             IoRefusal::ColumnsSensitive(r) => r.expected(s),
             IoRefusal::ColumnNotVector { .. } => "a vector of one element for each row".to_string(),
             IoRefusal::RecodeMissing { .. } => {
-                "a value for each text; `missing_strings_in` makes a text missing".to_string()
+                "a value for each string; `missing_strings_in` makes a string missing".to_string()
             }
             IoRefusal::RecodeNotAdmitted { expected, .. } => expected.clone(),
             // The cells of an Excel file are of none of the formats that `format` names.
@@ -541,9 +541,9 @@ impl Refusal for IoRefusal {
                 Refused::Inferred(_) => {
                     "a declared column, whose type the values of `recode_in` take".to_string()
                 }
-                Refused::Twice(_) => "one value for each text".to_string(),
-                Refused::Missing(_) => "a text that is not missing".to_string(),
-                Refused::Reads(_) => "a text that does not read as the column's type".to_string(),
+                Refused::Twice(_) => "one value for each string".to_string(),
+                Refused::Missing(_) => "a string that is not missing".to_string(),
+                Refused::Reads(_) => "a string that does not read as the column's type".to_string(),
                 Refused::Kind(_) => "a value of the column's type".to_string(),
                 Refused::Limits | Refused::LimitsNowhere => {
                     "a column of numbers, declared or decided by `infer_types = \"smart\"`"

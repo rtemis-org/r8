@@ -384,7 +384,7 @@
           "code": "levels_not_stated",
           "headline": "`levels` must list the levels of column `arm`, in their order.",
           "suggestions": [
-            "r8set_levels(x, column = \"arm\", levels = c(\"H\", \"P\")) makes each text a level, in the order that you write"
+            "r8set_levels(x, column = \"arm\", levels = c(\"H\", \"P\")) makes each string a level, in the order that you write"
           ]
         }
       }

@@ -108,15 +108,15 @@ impl Undefined {
                 "an integer outside the range from -2,147,483,647 to 2,147,483,647"
             }
             Undefined::NotWhole => "an integer made of a number that is not whole",
-            Undefined::NotNumber => "a text that is not a number",
-            Undefined::NotDate => "a text that does not read as a date",
-            Undefined::NotLogical => "a text that does not read as true or false",
-            Undefined::NotDateTime => "a text that does not read as a date and a time",
+            Undefined::NotNumber => "a string that is not a number",
+            Undefined::NotDate => "a string that does not read as a date",
+            Undefined::NotLogical => "a string that does not read as true or false",
+            Undefined::NotDateTime => "a string that does not read as a date and a time",
             Undefined::LacksOffset => "a date-time without an offset from UTC",
             Undefined::HasOffset => "a date-time with an offset from UTC",
             Undefined::SkippedReading => "a clock time that the time zone skips",
             Undefined::RepeatedReading => "a clock time that occurs twice in the time zone",
-            Undefined::EmptyText => "an empty text",
+            Undefined::EmptyText => "an empty string",
         }
     }
 
@@ -125,15 +125,15 @@ impl Undefined {
     pub fn requirement(self) -> Option<&'static str> {
         match self {
             Undefined::DivisionByZero => Some("a finite result, and a division by zero has none"),
-            Undefined::NotNumber => Some("a text that is a number, such as \"5.4\""),
+            Undefined::NotNumber => Some("a string that holds a number, such as \"5.4\""),
             Undefined::NotDate => Some(
-                "a text that is a date as `date_format` states it, or as 2026-01-31 without it",
+                "a string that holds a date, such as \"2026-01-31\", or a date in the form that its argument `date_format` states",
             ),
             Undefined::NotLogical => Some(
-                "a text that is one of `true_strings` or `false_strings`, or `true` or `false` without them",
+                "a string that is one of `true_strings` or `false_strings`, or `true` or `false` without them",
             ),
             Undefined::NotDateTime => {
-                Some("a text that is a date and a time, such as \"2026-01-31 10:00\"")
+                Some("a string that holds a date and a time, such as \"2026-01-31 10:00\"")
             }
             Undefined::LacksOffset => {
                 Some("a date-time with its offset, such as \"2026-01-31 10:00Z\"")
@@ -144,7 +144,7 @@ impl Undefined {
             Undefined::SkippedReading | Undefined::RepeatedReading => {
                 Some("a clock time that occurs once in the time zone")
             }
-            Undefined::EmptyText => Some("a text that is not empty"),
+            Undefined::EmptyText => Some("a string that is not empty"),
             _ => None,
         }
     }

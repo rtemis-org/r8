@@ -422,7 +422,7 @@ fn kind_text(k: ColumnKind) -> &'static str {
         ColumnKind::Logical => "a column of logicals",
         ColumnKind::Integer => "a column of integers",
         ColumnKind::Double => "a column of doubles",
-        ColumnKind::Character => "a column of texts",
+        ColumnKind::Character => "a column of strings",
         ColumnKind::Date => "a column of dates",
         ColumnKind::DateTime => "a column of date-times",
         ColumnKind::CivilDatetime => "a column of civil date-times",
@@ -937,11 +937,11 @@ impl Refusal for JoinRefusal {
             JoinRefusal::KeyUnread { .. } => "a key column whose cells read".to_string(),
             JoinRefusal::TableUnread { .. } => "an R8 table".to_string(),
             JoinRefusal::KeyType { .. } => {
-                "a key column of logicals, numbers, texts, a factor, dates, date-times, or civil date-times"
+                "a key column of logicals, numbers, strings, a factor, dates, date-times, or civil date-times"
                     .to_string()
             }
             JoinRefusal::KeyKinds { .. } => {
-                "keys that compare by value: numbers with numbers, texts and factors with texts and factors, and logicals, dates, date-times, or civil date-times with their own kind"
+                "keys that compare by value: numbers with numbers, strings and factors with strings and factors, and logicals, dates, date-times, or civil date-times with their own kind"
                     .to_string()
             }
             JoinRefusal::KeyUnits { .. } => "keys of one unit".to_string(),

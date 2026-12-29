@@ -580,7 +580,7 @@ fn the_help_stands_beside_a_function_and_in_its_call() {
     // The block `metadata` and its fields, also in one that r8 refuses.
     let (help, start, end) = hover("meta‸data {}").expect("a help");
     assert!(
-        help.contains("\n- `title`: The title of the script, a text.\n"),
+        help.contains("\n- `title`: The title of the script, a string.\n"),
         "{help}"
     );
     assert_eq!((start, end), (0, 8));
@@ -590,7 +590,7 @@ fn the_help_stands_beside_a_function_and_in_its_call() {
     ] {
         let (help, ..) = hover(text).expect("a help");
         let about =
-            "`goal`: The goal of the script, a text. A block states a question or a goal.\n";
+            "`goal`: The goal of the script, a string. A block states a question or a goal.\n";
         assert_eq!(help, about);
     }
     for text in [

@@ -216,7 +216,7 @@ fn kind_text(k: Option<ColumnKind>) -> &'static str {
         Some(ColumnKind::Logical) => "a column of logicals",
         Some(ColumnKind::Integer) => "a column of integers",
         Some(ColumnKind::Double) => "a column of doubles",
-        Some(ColumnKind::Character) => "a column of texts",
+        Some(ColumnKind::Character) => "a column of strings",
         Some(ColumnKind::Date) => "a column of dates",
         Some(ColumnKind::DateTime) => "a column of date-times",
         Some(ColumnKind::CivilDatetime) => "a column of civil date-times",
@@ -405,12 +405,12 @@ impl Refusal for PivotRefusal {
             PivotRefusal::ColumnUnread { .. } => "a column whose cells read".to_string(),
             PivotRefusal::TableUnread { .. } => "an R8 table".to_string(),
             PivotRefusal::NamesType { .. } => {
-                "a names column of texts, integers, dates, or a factor".to_string()
+                "a names column of strings, integers, dates, or a factor".to_string()
             }
             PivotRefusal::NamesSensitive { .. } => "a names column that is not sensitive".to_string(),
             PivotRefusal::NamesMissing { .. } => "a name in every row".to_string(),
             PivotRefusal::ValueType { .. } => {
-                "value columns of logicals, numbers, texts, a factor, dates, date-times, or civil date-times"
+                "value columns of logicals, numbers, strings, a factor, dates, date-times, or civil date-times"
                     .to_string()
             }
             PivotRefusal::Columns { max, .. } if !s.has("R8::setting") => {
@@ -611,7 +611,7 @@ impl Refusal for PivotRefusal {
                 crate::name::nearest_clause(name, n)
             ))],
             PivotRefusal::NamesType { name, .. } => vec![Suggestion::words(format!(
-                "convert {} to texts, integers, dates, or a factor with {}, so that its values name the new columns",
+                "convert {} to strings, integers, dates, or a factor with {}, so that its values name the new columns",
                 s.name(name),
                 ["R8::to_raven", "R8::set"]
                     .into_iter()

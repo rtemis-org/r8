@@ -1112,7 +1112,7 @@ mod tests {
             ),
             (
                 "double(min = \"a\")",
-                "`min` must be one finite number, not a text.",
+                "`min` must be one finite number, not a string.",
             ),
             (
                 "string(pattern = \"(\")",

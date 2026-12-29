@@ -173,7 +173,8 @@ fn a_filter_keeps_positions_and_every_function_reads_its_rows() {
 fn a_refusal_states_the_rows_in_which_an_expression_has_no_value() {
     let (_labs, mut host, labs) = opened("no-value", 5);
     let number = json!({"parse_double": [{"val": ["id"]}]});
-    let all = json!({"reason": "a text that is not a number", "first_row_number": 1, "n_rows": 5});
+    let all =
+        json!({"reason": "a string that is not a number", "first_row_number": 1, "n_rows": 5});
     let set = json!({"columns": [["n", number]]}).to_string();
     let refused = read(&host.set(&set, labs, &mut |_, _| panic!("no array")));
     assert_eq!(refused["code"], "expression_no_value");

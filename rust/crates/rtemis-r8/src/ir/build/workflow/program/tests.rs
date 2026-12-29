@@ -139,7 +139,7 @@ fn a_constant_that_is_no_argument_is_refused() {
     let logical = |l| value(l, true, &[ConstantKind::Logical]);
     assert_eq!(
         of(logical(Literal::Logical(true))),
-        "a logical; write the text that the program takes, such as \"true\""
+        "a logical; write the string that the program takes, such as \"true\""
     );
     let missing = "a missing value; give a value, or leave the argument out";
     assert_eq!(of(logical(Literal::Null)), missing);
@@ -248,7 +248,7 @@ fn a_variable_has_one_text() {
         (
             1,
             "/steps/0/value/commands/0/env/0/value/text",
-            "the variable `A` of a program in step `sorted` must be one text or one number, not a missing value; give a value, or leave the variable out"
+            "the variable `A` of a program in step `sorted` must be one string or one number, not a missing value; give a value, or leave the variable out"
         )
     );
 }

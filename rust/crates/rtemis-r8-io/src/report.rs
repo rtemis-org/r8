@@ -16,7 +16,7 @@ pub fn unread_message(kind: &Kind) -> &'static str {
         Kind::DateTime => "must be a date-time, such as 2024-01-31T10:00:00Z",
         Kind::Civil => "must be a civil date-time, such as 2024-01-31 10:00:00",
         Kind::Factor { .. } | Kind::FactorOpen { .. } => "must be one of the levels",
-        Kind::Text | Kind::Infer | Kind::Smart => "must be a text",
+        Kind::Text | Kind::Infer | Kind::Smart => "must be a string",
     }
 }
 

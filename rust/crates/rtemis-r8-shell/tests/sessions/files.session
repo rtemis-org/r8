@@ -136,7 +136,7 @@ r8> read_table("labs.csv", columns = crpp)
   Suggestion: use the column `crp`, whose name is nearest
 r8> read_table("codes.csv")
 `codes.csv`: "NA" was read as a missing value in 1 cell of `country`.
-  Suggestion: missing_strings = [""] in the call keeps "NA" as a text, and `missing_strings_in` names the columns where it is a missing value
+  Suggestion: missing_strings = [""] in the call keeps "NA" as a string, and `missing_strings_in` names the columns where it is a missing value
 <raven table> 2 rows × 2 columns
 ┌───┬───────────┬───────────┐
 │   │ site      │ country   │
@@ -157,7 +157,7 @@ r8> read_table("codes.csv", missing_strings = "")
 └───┴───────────┴───────────┘
 r8> read_table("labs.csv", infer_types = "none") |> select([id, crp]) |> filter(crp == "6.0")
 `labs.csv`: "NA" was read as a missing value in 1 cell of `age`.
-  Suggestion: missing_strings = [""] in the call keeps "NA" as a text, and `missing_strings_in` names the columns where it is a missing value
+  Suggestion: missing_strings = [""] in the call keeps "NA" as a string, and `missing_strings_in` names the columns where it is a missing value
 1 of 8 rows was left out because `crp` is missing in it.
   Suggestion: keep it with the condition `crp == "6.0" || is_missing(crp)`;
               leave it out without this message with the condition `crp == "6.0" && !is_missing(crp)`
@@ -327,7 +327,7 @@ r8> read_table("codes.csv", keep_text_in = countri)
   Suggestion: use the column `country`, whose name is nearest
 r8> read_table("quoted.csv", missing_if_quoted = false)
 `quoted.csv`: "NA" was read as a missing value in 1 cell of `country`.
-  Suggestion: missing_strings = [""] in the call keeps "NA" as a text, and `missing_strings_in` names the columns where it is a missing value
+  Suggestion: missing_strings = [""] in the call keeps "NA" as a string, and `missing_strings_in` names the columns where it is a missing value
 <raven table> 3 rows × 2 columns
 ┌───┬───────────┬───────────┐
 │   │ site      │ country   │

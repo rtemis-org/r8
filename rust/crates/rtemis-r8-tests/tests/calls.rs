@@ -347,7 +347,7 @@ fn a_call_with_values_of_another_count_or_kind_is_refused() {
     assert_eq!(message("ns::short"), "the host gives 0 values for 2 calls");
     assert_eq!(
         message("ns::wrong"),
-        "the function gives a text, and its declared return type is a double"
+        "the function gives a string, and its declared return type is a double"
     );
 }
 
@@ -403,7 +403,7 @@ fn the_evaluators_refusals_write_their_texts() {
                 given: CallValue::Text("a".to_string()),
                 declared: Kind::Double,
             }),
-            "the function gives a text, and its declared return type is a double",
+            "the function gives a string, and its declared return type is a double",
         ),
         (
             RowsNotEvaluated::Internal(OperandFault::CompareKinds),

@@ -936,7 +936,7 @@ fn a_program_takes_values_of_these_types() {
     ] {
         assert_eq!(of(ty, &runs("", &["a"], BAM)), [], "{ty}");
     }
-    let must = "each argument of a program in step `b` must be a text, a number, a file, a directory, or a list of files, not ";
+    let must = "each argument of a program in step `b` must be a string, a number, a file, a directory, or a list of files, not ";
     let texts = r#"{"kind": "vec", "element": {"kind": "character"}}"#;
     let option = r#"{"kind": "option", "inner": {"kind": "double"}}"#;
     let path = "/steps/1/value/commands/0/args/0/path";
@@ -970,7 +970,7 @@ fn a_program_takes_values_of_these_types() {
     assert_eq!(all[0].1, "/steps/1/value/commands/0/env/0/value/path");
     assert!(
         all[0].2.starts_with(
-            "the variable `A` of a program in step `b` must be a text or a number, not file"
+            "the variable `A` of a program in step `b` must be a string or a number, not file"
         ),
         "{all:?}"
     );

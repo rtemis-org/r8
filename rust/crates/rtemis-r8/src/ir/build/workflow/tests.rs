@@ -299,7 +299,7 @@ fn a_constant_that_no_workflow_holds_is_refused() {
     let raw = value(Literal::Raw(Box::default()), true, &[]);
     assert_eq!(
         refused("size", raw),
-        "`size` of `fit()` in step `a` must be a logical, a number, a text, a date, a date-time, or a factor, not a raw vector; make the value a parameter of the workflow"
+        "`size` of `fit()` in step `a` must be a logical, a number, a string, a date, a date-time, or a factor, not a raw vector; make the value a parameter of the workflow"
     );
     let text = value(
         Literal::Character("a".into()),

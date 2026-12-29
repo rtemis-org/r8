@@ -64,7 +64,7 @@ pub fn texts_missing(
     let empty = s.call(&CallExpr::Expression(empty));
     Diagnostic {
         suggestions: vec![Suggestion::words(format!(
-            "missing_strings = {empty} in the call keeps {} as a text, and `missing_strings_in` names the columns where it is a missing value",
+            "missing_strings = {empty} in the call keeps {} as a string, and `missing_strings_in` names the columns where it is a missing value",
             quote(text)
         ))],
         ..Progress::TextsMissing.record(headline, None)

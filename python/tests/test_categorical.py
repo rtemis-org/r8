@@ -198,7 +198,7 @@ def test_a_field_holds_labels(caplog: pytest.LogCaptureFixture) -> None:
         assert not caplog.records
         # A list of labels is stored as levels, which a message states.
         y = Visit(arm=["drug", "placebo", "drug"], stage=list(ordinal()))
-    assert "texts stored as levels" in caplog.text
+    assert "strings stored as levels" in caplog.text
     assert x == y and x.site is None
     assert_type(x.arm, r8.Categorical)
     assert_type(x.stage, r8.Ordinal)

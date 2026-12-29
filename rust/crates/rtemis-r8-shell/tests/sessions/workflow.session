@@ -78,7 +78,7 @@ The default of `n` must be at least 2, not 1. [declaration_failed]
     1 | workflow high(text: File, n: integer(min = 2) = 1) -> File {
       |                                                 ^
 r8> workflow sorted(reads: File) -> File { system("samtools sort -@ 4 -o sorted.bam reads.bam") }
-Step `result` must call a typed function or a program, not `system()`, which gives a line to the system shell; write `program("samtools", ["sort", "-@", "4", "-o", "sorted.bam", reads], result = output_file("sorted.bam"))` in its place. Add to the parameters of the workflow `reads: File` for `reads.bam`; a word that names no file is a text, as `"reads.bam"`. Where a program also needs a file beside `reads.bam`, such as an index `reads.bam.bai`, state it in the type, as in `reads: File(secondary_files = [".bai"])`. `sorted.bam`, which follows `-o`, is taken as the file that the program writes. [declaration_failed]
+Step `result` must call a typed function or a program, not `system()`, which gives a line to the system shell; write `program("samtools", ["sort", "-@", "4", "-o", "sorted.bam", reads], result = output_file("sorted.bam"))` in its place. Add to the parameters of the workflow `reads: File` for `reads.bam`; a word that names no file is a string, as `"reads.bam"`. Where a program also needs a file beside `reads.bam`, such as an index `reads.bam.bai`, state it in the type, as in `reads: File(secondary_files = [".bai"])`. `sorted.bam`, which follows `-o`, is taken as the file that the program writes. [declaration_failed]
     workflow sorted(reads: File) -> File { system("samtools sort -@ 4 -o sorted.bam reads.bam") }
                                            ^^^^^^
 r8> workflow sorted(reads: File, threads: integer = 4) -> File {
@@ -100,7 +100,7 @@ r8> workflow high(text: File) -> File {
   >   sorted = program("sort", [text])
   >   system("rm sorted.txt")
   > }
-Step `result` must call a typed function or a program, not `system()`, which gives a line to the system shell; write `program("rm", [sorted], result = output_file("..."))` in its place. Give the name of the file that the program writes in place of `...`, and write `stdout` in place of `result` where the program prints its output. Add to the parameters of the workflow `sorted: File` for `sorted.txt`; a word that names no file is a text, as `"sorted.txt"`. Where a program also needs a file beside `sorted.txt`, such as an index `sorted.txt.bai`, state it in the type, as in `sorted: File(secondary_files = [".bai"])`. [declaration_failed]
+Step `result` must call a typed function or a program, not `system()`, which gives a line to the system shell; write `program("rm", [sorted], result = output_file("..."))` in its place. Give the name of the file that the program writes in place of `...`, and write `stdout` in place of `result` where the program prints its output. Add to the parameters of the workflow `sorted: File` for `sorted.txt`; a word that names no file is a string, as `"sorted.txt"`. Where a program also needs a file beside `sorted.txt`, such as an index `sorted.txt.bai`, state it in the type, as in `sorted: File(secondary_files = [".bai"])`. [declaration_failed]
     3 |   system("rm sorted.txt")
       |   ^^^^^^
 r8> workflow high(text: File) -> File {

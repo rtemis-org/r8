@@ -6,7 +6,7 @@ r8> labs |> set_levels(site)
 `levels` must list the levels of column `site`, in their order. [levels_not_stated]
     labs |> set_levels(site)
             ^^^^^^^^^^
-  Suggestion: set_levels(labs, column = site, levels = ["east", "north", "south"]) makes each text a level, in the order that you write
+  Suggestion: set_levels(labs, column = site, levels = ["east", "north", "south"]) makes each string a level, in the order that you write
 r8> labs |> set_levels(site, ["north", "south"])
 `levels` must hold every text in the cells of column `site`, but it lacks "east" (2 cells). [levels_held]
     labs |> set_levels(site, ["north", "south"])
@@ -21,7 +21,7 @@ r8> labs |> set_levels(site, [])
     labs |> set_levels(site, [])
                              ^^
 r8> labs |> set_levels(crp, ["low", "high"])
-Column `crp` must hold texts or be categorical, but it holds doubles. [levels_column_type]
+Column `crp` must hold strings or be categorical, but it holds doubles. [levels_column_type]
     labs |> set_levels(crp, ["low", "high"])
                        ^^^
 r8> labs |> set_levels(sitee, ["north", "south", "east"])
@@ -127,7 +127,7 @@ r8> visits |> rename_levels(site, ["north", "east"], "Oslo")
                                                      ^^^^^^
 r8> visits |> set({site: if crp > 10 { "north" } else { "south" }}) |> select([id, site])
 Converted 1 column of the table.
-  `site`: 8 texts stored as levels of a factor [stored_as_factor]
+  `site`: 8 strings stored as levels of a factor [stored_as_factor]
 <raven table> 8 rows × 2 columns
 ┌───┬───────────┬───────────┐
 │   │ id        │ site      │

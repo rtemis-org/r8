@@ -7,10 +7,10 @@ Row 3 of the logical column `arm` must hold 0 or 1, not 7.
 Row 2 of the column `arm` must hold the code of a level, from 0 to 1, not 2.
 Row 1 of the column `arm` must be missing, since the column has no level, not the code -1.
 Each level of the column `arm` must be stated once, not again as level 2.
-Level 1 of the column `arm` must be a text that r8 can store, not one with the invisible character U+0000.
+Level 1 of the column `arm` must be a string that r8 can store, not one with the invisible character U+0000.
 The offsets of the column `arm` must rise from 0 to at most 2, the bytes of its texts, not hold 2 and then 1.
 The offsets of the column `arm` must rise from 0 to at most 2, the bytes of its texts, not hold 1 and then 9.
-Row 2 of the column `arm` must hold a text in UTF-8, not bytes of another encoding.
+Row 2 of the column `arm` must hold a string in UTF-8, not bytes of another encoding.
 Row 2 of the column `arm` must hold a number above -2,147,483,648, not that number, which r8 keeps for a missing value.
 Row 1 of the column `arm` must hold a number above -9,223,372,036,854,775,808, not that number, which r8 keeps for a missing value.
 The time zone of the column `arm` must be a name of {database}, such as "Europe/Athens", not "Mars/Base".

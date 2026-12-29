@@ -35,7 +35,7 @@ r8> labs |> filter(startswith(site, "n"))
                    ^^^^^^^^^^^^^^^^^^^^^
   Suggestion: write `starts_with(site, "n")`
 r8> labs |> filter(contains("north", site))
-The first argument of `contains()` must be the text that is searched, not `"north"`. [expression_problems]
+The first argument of `contains()` must be the string that is searched, not `"north"`. [expression_problems]
     labs |> filter(contains("north", site))
                    ^^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: write `contains(site, "north")`
@@ -60,7 +60,7 @@ r8> labs |> filter(contains(to_lowercase(site), "North"))
                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: write "north"
 r8> labs |> filter(to_uppercase(site) in ["NORTH", "South"])
-A text compared with `to_uppercase(site)` must be in uppercase, as `to_uppercase()` gives it, not "South" in the list. [expression_problems]
+A string compared with `to_uppercase(site)` must be in uppercase, as `to_uppercase()` gives it, not "South" in the list. [expression_problems]
     labs |> filter(to_uppercase(site) in ["NORTH", "South"])
                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: write "SOUTH"
@@ -97,12 +97,12 @@ r8> labs |> set({z: replace_matches(site, "o*", "-")})
                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: write `"o+"`
 r8> labs |> set({z: replace_matches(site, "o", "$1")})
-`z` cannot be computed: `to` of `replace_matches()` must be a text that refers to groups of the pattern, not `"$1"`. [expression_problems]
+`z` cannot be computed: `to` of `replace_matches()` must be a string that refers to groups of the pattern, not `"$1"`. [expression_problems]
     labs |> set({z: replace_matches(site, "o", "$1")})
                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: the pattern has no group; put parentheses around the part to keep
 r8> labs |> set({z: replace_matches(site, "(?<v>o)", "$v")})
-`z` cannot be computed: `to` of `replace_matches()` must be a text with braces around its group, not `"$v"`. [expression_problems]
+`z` cannot be computed: `to` of `replace_matches()` must be a string with braces around its group, not `"$v"`. [expression_problems]
     labs |> set({z: replace_matches(site, "(?<v>o)", "$v")})
                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: write `"${v}"`
@@ -130,16 +130,16 @@ r8> labs |> set({z: parse_double(site)})
     labs |> set({z: parse_double(site)})
                     ^^^^^^^^^^^^^^^^^^
     Expected: a value in every row
-    Received: a text that is not a number in row 1, and in 7 other rows
-  Suggestion: to give a missing value for texts that you name, write `if x in ["NA", "<0.3"] { missing } else { parse_double(x) }`;
-              to give a missing value for every text with other characters than a number, write `if matches(x, "^[-+0-9.eE ]+$") { parse_double(x) } else { missing }`
+    Received: a string that is not a number in row 1, and in 7 other rows
+  Suggestion: to give a missing value for strings that you name, write `if x in ["NA", "<0.3"] { missing } else { parse_double(x) }`;
+              to give a missing value for every string with other characters than a number, write `if matches(x, "^[-+0-9.eE ]+$") { parse_double(x) } else { missing }`
 r8> labs |> set({z: parse_double(replace_matches(site, "^n.*$", " "))})
 `z` has no value in 8 rows. [expression_no_value]
     labs |> set({z: parse_double(replace_matches(site, "^n.*$", " "))})
                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
     Expected: a value in every row
-    Received: an empty text in row 1, and in 7 other rows
-  Suggestion: to give a missing value for an empty text, write `if trim(x) == "" { missing } else { x }` in place of `x`
+    Received: an empty string in row 1, and in 7 other rows
+  Suggestion: to give a missing value for an empty string, write `if trim(x) == "" { missing } else { x }` in place of `x`
 r8> labs |> set({z: parse_double(crp)})
 `z` cannot be computed: `parse_double()` must take a string, not a number. [expression_problems]
     labs |> set({z: parse_double(crp)})
@@ -150,18 +150,18 @@ r8> labs |> set({z: parse_date(site)})
     labs |> set({z: parse_date(site)})
                     ^^^^^^^^^^^^^^^^
     Expected: a value in every row
-    Received: a text that does not read as a date in row 1, and in 7 other rows
+    Received: a string that does not read as a date in row 1, and in 7 other rows
   Suggestion: to read dates of another form than 2026-01-31, state the form, as in `parse_date(x, date_format = "%d/%m/%Y")`;
-              to give a missing value for texts that you name, write `if x in ["NA", "unknown"] { missing } else { parse_date(x) }`;
-              to give a missing value for every text of another form than 2026-01-31, write `if matches(x, "^[0-9]{4}-[0-9]{2}-[0-9]{2}$") { parse_date(x) } else { missing }`
+              to give a missing value for strings that you name, write `if x in ["NA", "unknown"] { missing } else { parse_date(x) }`;
+              to give a missing value for every string of another form than 2026-01-31, write `if matches(x, "^[0-9]{4}-[0-9]{2}-[0-9]{2}$") { parse_date(x) } else { missing }`
 r8> labs |> set({z: parse_instant(site)})
 `z` has no value in 8 rows. [expression_no_value]
     labs |> set({z: parse_instant(site)})
                     ^^^^^^^^^^^^^^^^^^^
     Expected: a value in every row
-    Received: a text that does not read as a date and a time in row 1, and in 7 other rows
+    Received: a string that does not read as a date and a time in row 1, and in 7 other rows
   Suggestion: to read dates without a time, write `parse_date(x)`;
-              to give a missing value for texts that you name, write `if x in ["NA", "unknown"] { missing } else { x }` in place of `x`
+              to give a missing value for strings that you name, write `if x in ["NA", "unknown"] { missing } else { x }` in place of `x`
 r8> labs |> set({z: parse_instant(visit)})
 `z` cannot be computed: `parse_instant()` must take a string, not a date. [expression_problems]
     labs |> set({z: parse_instant(visit)})
@@ -434,9 +434,9 @@ r8> labs |> set({z: parse_logical(site)})
     labs |> set({z: parse_logical(site)})
                     ^^^^^^^^^^^^^^^^^^^
     Expected: a value in every row
-    Received: a text that does not read as true or false in row 1, and in 7 other rows
-  Suggestion: to read other texts than `true` and `false`, state them, as in `parse_logical(x, true_strings = "yes", false_strings = "no")`;
-              to give a missing value for texts that you name, write `if x in ["NA", "unknown"] { missing } else { parse_logical(x) }`
+    Received: a string that does not read as true or false in row 1, and in 7 other rows
+  Suggestion: to read other strings than `true` and `false`, state them, as in `parse_logical(x, true_strings = "yes", false_strings = "no")`;
+              to give a missing value for strings that you name, write `if x in ["NA", "unknown"] { missing } else { parse_logical(x) }`
 r8> labs |> set({z: parse_logical(crp)})
 `z` cannot be computed: `parse_logical()` must take a string, not a number. [expression_problems]
     labs |> set({z: parse_logical(crp)})
@@ -518,9 +518,9 @@ The rule has no value in 8 rows. [expression_no_value]
     labs |> filter(parse_double(id) > 1)
                    ^^^^^^^^^^^^^^^^^^^^
     Expected: a value in every row
-    Received: a text that is not a number in row 1, and in 7 other rows
-  Suggestion: to give a missing value for texts that you name, write `if x in ["NA", "<0.3"] { missing } else { parse_double(x) }`;
-              to give a missing value for every text with other characters than a number, write `if matches(x, "^[-+0-9.eE ]+$") { parse_double(x) } else { missing }`
+    Received: a string that is not a number in row 1, and in 7 other rows
+  Suggestion: to give a missing value for strings that you name, write `if x in ["NA", "<0.3"] { missing } else { parse_double(x) }`;
+              to give a missing value for every string with other characters than a number, write `if matches(x, "^[-+0-9.eE ]+$") { parse_double(x) } else { missing }`
 r8> labs |> set({z: if site in ["north", "south", "east"] { missing } else { parse_double(site) }}) |> summarize({n: n_missing(z)})
 <raven table> 1 row × 1 column
 ┌───┬─────────┐
@@ -530,7 +530,7 @@ r8> labs |> set({z: if site in ["north", "south", "east"] { missing } else { par
 │ 1 │       8 │
 └───┴─────────┘
 r8> parse_double("<0.3")
-`parse_double("<0.3")` must have a text that is a number, such as "5.4". [expression_no_value]
+`parse_double("<0.3")` must have a string that holds a number, such as "5.4". [expression_no_value]
     parse_double("<0.3")
     ^^^^^^^^^^^^^^^^^^^^
 r8> labs |> set({z: concat(site, crp > 10)})
@@ -979,3 +979,7 @@ The name `workflow` must be another word, since r8 reserves this one. [name_not_
     workflow = 1
     ^^^^^^^^
   Suggestion: choose another name
+r8> labs |> filter(visit > "January")
+A string compared with a date must be a date, YYYY-MM-DD, not "January". [expression_problems]
+    labs |> filter(visit > "January")
+                   ^^^^^^^^^^^^^^^^^

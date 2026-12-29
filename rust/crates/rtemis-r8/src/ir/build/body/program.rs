@@ -446,7 +446,7 @@ impl<'a, C> Reader<'a, C> {
             at: self.at(i),
             function: t.function.clone(),
             param: param.to_string(),
-            takes: Requires::Words("a constant text"),
+            takes: Requires::Words("a constant string"),
             given: match form {
                 Form::List(..) => "a list",
                 _ => "a value of the workflow",

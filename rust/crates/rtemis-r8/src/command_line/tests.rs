@@ -260,7 +260,7 @@ fn the_answer_gives_the_call_and_what_to_look_at() {
     let of = |line| answer(line, &RSyntax).unwrap_or_default();
     assert_eq!(
         of("sort ../ids > s.txt 2> log"),
-        "write `program(\"sort\", list(ids), stdout = output_file(\"s.txt\"))` in its place. Add to the parameters of the workflow `ids = arg(type_directory())` for `../ids`; a word that names no file is a text, as `\"../ids\"`. `2>` is left out, since the error output of each program is kept apart from its result"
+        "write `program(\"sort\", list(ids), stdout = output_file(\"s.txt\"))` in its place. Add to the parameters of the workflow `ids = arg(type_directory())` for `../ids`; a word that names no file is a string, as `\"../ids\"`. `2>` is left out, since the error output of each program is kept apart from its result"
     );
     // Each note stands once, however many parameters and pipes there are.
     let all = of("a x.fa | b y.fa | c -o out/z.fa");
