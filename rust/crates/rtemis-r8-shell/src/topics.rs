@@ -130,6 +130,31 @@ pub(crate) fn part_of(name: &str) -> Highlight {
     }
 }
 
+/// The word that names the page of `name` in an address of the documentation: `name` itself, or a
+/// word for an operator of signs, `remainder` for `%`.
+pub fn page_address(name: &str) -> &str {
+    match name {
+        "+" => "add",
+        "-" => "subtract",
+        "*" => "multiply",
+        "/" => "divide",
+        "^" => "power",
+        "%" => "remainder",
+        "==" => "equal",
+        "!=" => "not-equal",
+        "<" => "less",
+        "<=" => "less-or-equal",
+        ">" => "greater",
+        ">=" => "greater-or-equal",
+        "&&" => "and",
+        "||" => "or",
+        "!" => "not",
+        "|>" => "pipe",
+        "@" => "session-value",
+        word => word,
+    }
+}
+
 /// The names of the types and the words, for the nearest one to an unknown name.
 pub(crate) fn names() -> impl Iterator<Item = &'static str> {
     let names = OF_TYPES.iter().chain(&OF_OPERATORS).map(|t| t.name);
