@@ -389,7 +389,7 @@ const OF_MANY_ROWS: [Word; 17] = [
     )
     .note("Equal values share the mean of their places. `rank(-x)` gives 1 to the largest number.")
     .missing("A missing value has no rank and is not counted. It takes no `skip_missing`.")
-    .arguments(&[("x", OF_ANY_TYPE, "numbers, dates, date-times, or an ordered categorical column")])
+    .arguments(&[("x", OF_ANY_TYPE, "numbers, dates, date-times, or an ordinal column")])
     .result("`double`"),
     word(
         "row_number",

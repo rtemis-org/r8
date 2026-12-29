@@ -264,7 +264,7 @@ r8> labs |> summarize({place: rank(crp)}, by = site)
                               ^^^^^^^^^
   Suggestion: `set()` computes a column with a value for every row
 r8> labs |> set({place: rank(site)})
-`place` cannot be computed: `rank()` must take numbers, dates, date-times, or an ordered factor, not a string. [expression_problems]
+`place` cannot be computed: `rank()` must take numbers, dates, date-times, or an ordinal column, not a string. [expression_problems]
     labs |> set({place: rank(site)})
                         ^^^^^^^^^^
 r8> labs |> set({place: rank(crp, skip_missing = true)})

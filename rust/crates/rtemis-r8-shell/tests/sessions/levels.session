@@ -54,6 +54,11 @@ r8> visits |> sort(site) |> select([id, site])
 │ 7 │ p05    │ south       │
 │ 8 │ p08    │ south       │
 └───┴────────┴─────────────┘
+r8> visits |> set({place: rank(site)})
+`place` cannot be computed: `rank()` must take numbers, dates, date-times, or an ordinal column, not `site`, a categorical column whose levels have no order. [expression_problems]
+    visits |> set({place: rank(site)})
+                          ^^^^^^^^^^
+  Suggestion: declare the column as ordinal, if its levels have an order
 r8> visits |> set_levels(site)
 `levels` must list the levels of column `site`, in their order. [levels_not_stated]
     visits |> set_levels(site)

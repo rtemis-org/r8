@@ -714,7 +714,7 @@ fn an_ordered_factor_compares_by_its_levels() {
         ),
         (
             json!({">": [{"val": ["arm"]}, "a"]}),
-            "a factor whose levels have no order",
+            "a categorical column whose levels have no order",
         ),
         (
             json!({">": [stage, {"val": ["grade"]}]}),

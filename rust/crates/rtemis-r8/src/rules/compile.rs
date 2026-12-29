@@ -823,10 +823,16 @@ fn levels(ty: &FieldType) -> Option<&[Box<str>]> {
 
 /// The words of the messages of a comparison by levels, and of `rank()`, for the types of
 /// its operands.
-const ORDERED_FACTOR: &str = "an ordered factor";
-const ORDERED_FACTORS: &str = "ordered factors";
-const UNORDERED_FACTOR: &str = "a factor whose levels have no order";
-const DECLARE_ORDER: &str = "declare the factor as ordered, if its levels have an order";
+const ORDERED_FACTOR: Part = Part::TypeWords(["an ordered factor", "an ordinal column"]);
+const ORDERED_FACTORS: Part = Part::TypeWords(["ordered factors", "ordinal columns"]);
+const UNORDERED_FACTOR: Part = Part::TypeWords([
+    "a factor whose levels have no order",
+    "a categorical column whose levels have no order",
+]);
+const DECLARE_ORDER: Part = Part::TypeWords([
+    "declare the factor as ordered, if its levels have an order",
+    "declare the column as ordinal, if its levels have an order",
+]);
 
 /// Whether `==` compares values of the types `a` and `b`, which `in`,
 /// `subset()`, and `disjoint()` ask of their items too.
@@ -2179,7 +2185,7 @@ impl Compiler<'_> {
                 phrase!["numbers, dates, date-times, or ", ORDERED_FACTORS],
             )
             .found(phrase![expr(args[i]), ", ", UNORDERED_FACTOR])
-            .hint(DECLARE_ORDER);
+            .hint(phrase![DECLARE_ORDER]);
             self.error("rule_type", &format!("{path}/{i}"), fault);
             return true;
         }
@@ -2610,7 +2616,7 @@ impl Compiler<'_> {
             let fault = match of_factor {
                 true => fault
                     .found(phrase![expr(arg), ", ", UNORDERED_FACTOR])
-                    .hint(DECLARE_ORDER),
+                    .hint(phrase![DECLARE_ORDER]),
                 false => fault.found(&t),
             };
             return self.error("rule_type", &format!("{path}/0"), fault);
