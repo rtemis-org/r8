@@ -9,6 +9,7 @@ use rtemis_r8::name::is_identifier;
 use rtemis_r8_lang::{Correction, StatementKind, StatementText, parse, statements};
 
 use crate::Transcript;
+use crate::arguments::FollowedArgument;
 use crate::complete::open_word;
 use crate::help::{ArgumentHelp, purpose};
 use crate::known::KnownFiles;
@@ -51,6 +52,9 @@ pub struct Followed {
     pub rationale: Option<Box<str>>,
     /// Whether the statement is `const name = value`.
     pub(crate) is_constant: bool,
+    /// The arguments of the block `args`, each with its value and the text of its lines of
+    /// `///`.
+    pub(crate) arguments: Vec<FollowedArgument>,
     /// The names of the session that the statement reads without a mark, `labs`, as far as
     /// its text tells.
     pub(crate) reads: Vec<Box<str>>,
@@ -117,14 +121,16 @@ impl Session {
         let start = s.span().start;
         let own = &text[start as usize..s.span().end as usize];
         let mut reads = Vec::new();
+        let mut arguments = Vec::new();
         let read = match s.error() {
             Some(e) => Err(Some(self.syntax_failure(e, own))),
-            None => self
-                .followed(own, &mut reads)
-                .map_err(|refused| match refused {
-                    Refusal::NotKnown => None,
-                    refused => Some(refused.failure(own)),
-                }),
+            None => {
+                self.followed(own, &mut reads, &mut arguments)
+                    .map_err(|refused| match refused {
+                        Refusal::NotKnown => None,
+                        refused => Some(refused.failure(own)),
+                    })
+            }
         };
         let mut followed = read.unwrap_or_else(|failure| Followed {
             value: Value::Unknown,
@@ -133,6 +139,7 @@ impl Session {
             name: None,
             rationale: None,
             is_constant: false,
+            arguments: Vec::new(),
             reads: Vec::new(),
             removed: Vec::new(),
             guessed: Vec::new(),
@@ -142,6 +149,7 @@ impl Session {
         followed.name = bound(own).map(Into::into);
         followed.rationale = s.rationale().map(|r| r.text().into());
         followed.reads = reads;
+        followed.arguments = arguments;
         let line = 1 + text[..start as usize].matches('\n').count();
         for (_, of) in &mut followed.removed {
             *of = self.is_of_file.then_some(line);
@@ -173,6 +181,19 @@ impl Session {
             self.guess(name, &followed.guessed);
             self.count(name, followed.rows);
             self.set_rationale(name, followed.rationale.as_deref());
+        }
+        for FollowedArgument {
+            name,
+            value,
+            rationale,
+        } in &followed.arguments
+        {
+            self.bind(name, value.clone());
+            self.guess(name, &[]);
+            self.count(name, None);
+            self.set_constant(name, true);
+            let rationale = Some(&**rationale).filter(|r| !r.is_empty());
+            self.set_rationale(name, rationale);
         }
         for (name, line) in &followed.removed {
             self.take_out(std::slice::from_ref(name), *line);
@@ -229,9 +250,14 @@ impl Session {
         None
     }
 
-    /// What the statement `text` gives, and in `reads` the names that it reads, also where it
-    /// fails.
-    fn followed(&self, text: &str, reads: &mut Vec<Box<str>>) -> Result<Followed, Refusal> {
+    /// What the statement `text` gives, in `reads` the names that it reads, and in `arguments`
+    /// those of the block `args`, also where it fails.
+    fn followed(
+        &self,
+        text: &str,
+        reads: &mut Vec<Box<str>>,
+        arguments: &mut Vec<FollowedArgument>,
+    ) -> Result<Followed, Refusal> {
         let script = parse(text).ok();
         let Some(s) = script.as_ref().and_then(|s| s.statements().first()) else {
             return Err(Refusal::NotKnown);
@@ -255,6 +281,11 @@ impl Session {
             StatementKind::Metadata(_) => Ok(Value::Unknown),
             StatementKind::Workflow(w) => crate::workflow::declare(w, text, self)
                 .map(|d| Value::Workflow(Box::new(d.workflow))),
+            StatementKind::Arguments(of) => {
+                let refused;
+                (*arguments, refused) = self.followed_arguments(of, &mut run);
+                refused.map_or(Ok(Value::Unknown), Err)
+            }
             _ => Err(refuse::declaration("namespace", s.span())),
         };
         reads.append(&mut run.reads);
@@ -270,6 +301,7 @@ impl Session {
             name: None,
             rationale: None,
             is_constant: crate::session::is_constant(s),
+            arguments: Vec::new(),
             reads: Vec::new(),
             removed,
             guessed,

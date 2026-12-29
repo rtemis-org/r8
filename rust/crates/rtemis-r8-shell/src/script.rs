@@ -9,11 +9,12 @@ use std::sync::Arc;
 use rtemis_r8::diagnostic::Suggestion;
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::file::{NotWritten, Replacement, WriteError};
-use rtemis_r8::message::{group_digits, pluralize};
+use rtemis_r8::message::{cut_text, group_digits, pluralize};
 use rtemis_r8::problem::and_list;
-use rtemis_r8_lang::{SourceSpan, Statement, line_column, parse, shown};
+use rtemis_r8_lang::{SourceSpan, Statement, format, line_column, parse, shown};
 use rtemis_r8_parser::{Aside, Mode, Token, Tokens, asides};
 
+use crate::arguments::ARGS;
 use crate::block;
 use crate::files::{beside, expanded, nearest_file};
 use crate::log::{Entry, FileUse, Log, place_of};
@@ -50,6 +51,8 @@ impl Saved {
 
 /// A script of statements of a log.
 struct Script {
+    /// The block `args`, which stands before the statements; empty where the log has none.
+    arguments: String,
     text: String,
     /// The number of paths written as seen from the directory of the save.
     moved: usize,
@@ -100,6 +103,7 @@ impl Log {
         // each gives the name its value for the statements after it.
         let once = defined_again(self.entries(), &needed);
         let mut begun: Vec<&str> = Vec::new();
+        let mut arguments = Vec::new();
         let statements = needed.into_iter().map(|i| {
             let e = &self.entries()[i];
             let left_out = match e.reads().iter().all(|r| is_kept(&self.entries()[*r])) {
@@ -119,6 +123,10 @@ impl Log {
                     )
                 },
                 |(text, _)| {
+                    if e.is_argument() && !e.name().is_some_and(|n| once.contains(&n)) {
+                        arguments.push((e, text));
+                        return String::new();
+                    }
                     let again = e.name().filter(|n| once.contains(n));
                     let is_again = again.is_some();
                     let replaces = match again.filter(|n| begun.contains(n)) {
@@ -130,13 +138,15 @@ impl Log {
                     };
                     begun.extend(again);
                     let plain = text.strip_prefix("const").filter(|_| is_again && e.is_constant());
-                    let text = plain.map_or(&*text, str::trim_start);
-                    replaces + &e.with_rationale(text) + "\n"
+                    let binding = e.binding(&text);
+                    let plain = binding.as_deref().or(plain.map(str::trim_start));
+                    replaces + &e.with_rationale(plain.unwrap_or(&text)) + "\n"
                 },
             );
             format!("{left_out}{text}")
         });
-        statements.collect()
+        let statements: String = statements.collect();
+        args_block(&arguments) + &statements
     }
 
     /// The statements as the command `:log` prints them: each after its number, from 1,
@@ -255,7 +265,9 @@ impl Log {
     /// error is the message of a path that the script cannot hold.
     fn script(&self, positions: &[usize], now: &Path) -> Result<(Script, Arranged<'_>), String> {
         let arranged = self.as_file(positions)?;
+        let mut arguments = Vec::new();
         let mut out = Script {
+            arguments: String::new(),
             text: String::new(),
             moved: 0,
         };
@@ -281,6 +293,11 @@ impl Log {
                 )
             })?;
             out.moved += moved;
+            if e.is_argument() {
+                out.arguments += &prose;
+                arguments.push((e, text));
+                continue;
+            }
             if !out.text.is_empty() {
                 out.text.push('\n');
             }
@@ -293,6 +310,7 @@ impl Log {
                 out.text += part;
             }
         }
+        out.arguments += &args_block(&arguments);
         Ok((out, arranged))
     }
 
@@ -346,6 +364,22 @@ fn defined_again<'a>(entries: &'a [Entry], positions: &[usize]) -> Vec<&'a str> 
         .into_iter()
         .filter(|(_, n, is_constant)| *n > 1 && *is_constant);
     again.map(|(name, ..)| name).collect()
+}
+
+/// The block `args` of the entries `arguments`, each with its text, and an empty line after it;
+/// empty for no entry. The default of each argument is the value that its run took.
+fn args_block(arguments: &[(&Entry, String)]) -> String {
+    if arguments.is_empty() {
+        return String::new();
+    }
+    let item = |(e, text): &(&Entry, String)| {
+        let own = text.strip_prefix(ARGS).unwrap_or(text).trim_start();
+        let own = own.strip_prefix('{').and_then(|t| t.strip_suffix('}'));
+        e.with_rationale(own.unwrap_or_default()) + ",\n"
+    };
+    let items: String = arguments.iter().map(item).collect();
+    let text = format!("{ARGS} {{\n{items}}}\n");
+    format(&text).unwrap_or(text) + "\n"
 }
 
 /// Whether `e` is a statement `remove(...)`, which no value depends on.
@@ -496,6 +530,7 @@ impl Session {
             .map(|i| group_digits(*i as u64 + 1))
             .collect();
         let head = block::text(self.block.as_ref(), self.title());
+        script.text.insert_str(0, &script.arguments);
         script.text.insert_str(0, &head);
         if name.is_empty() && !log.last_prose().is_empty() {
             script.text += "\n";
@@ -592,6 +627,16 @@ impl Session {
         if self.block.as_ref().is_some_and(|b| b.has_comments) {
             message += "\n  The comments of the block `metadata` were left out.";
         }
+        for i in &positions {
+            let e = &log.entries()[*i];
+            if let (Some(name), Some(value)) = (e.name(), e.changed_value()) {
+                let value = cut_text(&shown(value), 60);
+                message += &format!("\n  `{name}` is saved with `{value}`, the value of this run.");
+            }
+        }
+        if self.has_argument_comments && !script.arguments.is_empty() {
+            message += "\n  The comments of the block `args` were left out.";
+        }
         if commands > 0 {
             message += &format!(
                 "\n  {} of the system's shell {} left out.",
@@ -675,6 +720,7 @@ impl Session {
 
         let start = self.log.entries().len();
         self.log.append(&own.log);
+        self.has_argument_comments = own.has_argument_comments;
         if has_comments(text) {
             let of = start..self.log.entries().len();
             self.commented.push((of, label.as_str().into()));
@@ -696,11 +742,12 @@ impl Session {
             self.set_rationale(&name, rationale.as_deref());
             self.set_constant(&name, constants.contains(&name));
         }
-        let ran = pluralize(
-            (self.log.entries().len() - start) as u64,
-            "statement",
-            "statements",
-        );
+        // The block `args` is one statement, with an entry for each argument.
+        let (of_block, others): (Vec<_>, Vec<_>) = self.log.entries()[start..]
+            .iter()
+            .partition(|e| e.is_argument());
+        let count = others.len() + usize::from(!of_block.is_empty());
+        let ran = pluralize(count as u64, "statement", "statements");
         let mut message = format!("Ran {ran} of {label}.");
         for (what, names) in [("New", new), ("Replaced", replaced)] {
             if !names.is_empty() {

@@ -1,0 +1,31 @@
+The block `args` at the prompt, which takes the defaults.
+
+r8> args {
+  >   /// The laboratory reports no lower value.
+  >   #[unit("mg/L")]
+  >   cutoff: double = 0.5,
+  >   sites: Array<string> = ["north", "east"],
+  > }
+cutoff: 0.5
+sites: 2 values
+r8> high = cutoff * 2
+high: 1.0
+r8> cutoff = 2
+The constant `cutoff` must be given a new value with `const`. [constant_kept]
+    cutoff = 2
+    ^^^^^^
+  Suggestion: write `const cutoff = 2`
+r8> args {cutoff: double = 2}
+cutoff: 2.0, in place of its earlier value
+`high` was made with an earlier value of `cutoff`.
+  Suggestion: run this statement again: `high = cutoff * 2`
+r8> args {file: string}
+The argument `file` must have a value here, since it has no default. [argument_form]
+    args {file: string}
+          ^^^^
+  Suggestion: write a default after its type, `string`, or run the file with a value, as in `:run study.r8 --file=...`
+r8> args {since: date = "2024-01-01"}
+The type of the argument `since` must be `logical`, `integer`, `double`, `string`, an array of one of these, `File`, or `Directory`, not `date`. [statement_unsupported]
+    args {since: date = "2024-01-01"}
+                 ^^^^
+  Suggestion: declare it as `string`, and convert the string where the script reads it

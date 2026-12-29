@@ -20,8 +20,19 @@ pub struct Entry {
     name: Option<Box<str>>,
     /// Whether the statement is `const name = value`.
     is_constant: bool,
+    /// What an entry of the block `args` states beside its text.
+    argument: Option<ArgumentEntry>,
     reads: Vec<usize>,
     files: Vec<FileUse>,
+}
+
+/// An argument of the block `args`, whose entry holds the block of this argument alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ArgumentEntry {
+    /// The byte of the entry's text at which the value begins.
+    pub value_at: usize,
+    /// Whether the value is another one than the default of the script, or the script has none.
+    pub is_changed: bool,
 }
 
 impl Entry {
@@ -55,6 +66,25 @@ impl Entry {
     /// Whether the statement is `const name = value`.
     pub fn is_constant(&self) -> bool {
         self.is_constant
+    }
+
+    /// Whether the entry is one argument of the block `args`, with the value that the run took
+    /// as its default. Its text is a block of this argument alone.
+    pub(crate) fn is_argument(&self) -> bool {
+        self.argument.is_some()
+    }
+
+    /// `name = value` for an argument, whose block is `text`, that of the entry with other paths
+    /// at most; `None` for another statement.
+    pub(crate) fn binding(&self, text: &str) -> Option<String> {
+        let value = text[self.argument?.value_at..].strip_suffix('}')?;
+        Some([self.name()?, " = ", value].concat())
+    }
+
+    /// The value of an argument that is not the default of the script, as the entry writes it.
+    pub(crate) fn changed_value(&self) -> Option<&str> {
+        let argument = self.argument.filter(|a| a.is_changed)?;
+        self.text[argument.value_at..].strip_suffix('}')
     }
 
     /// The positions in the log, from 0 and in order, of the statements that made what
@@ -150,9 +180,24 @@ impl Log {
             rationale: rationale.into(),
             name: name.map(Into::into),
             is_constant,
+            argument: None,
             reads,
             files,
         });
+    }
+
+    /// Adds an argument of the block `args`: `text` is the block of this one alone.
+    pub(crate) fn add_argument(
+        &mut self,
+        text: &str,
+        argument: ArgumentEntry,
+        rationale: &str,
+        name: &str,
+        files: Vec<FileUse>,
+    ) {
+        self.add(text, rationale, Some(name), true, &[], files);
+        let last = Arc::make_mut(&mut self.0).last_mut();
+        last.expect("the entry").argument = Some(argument);
     }
 
     /// Adds the entries of `other`, the log of a session of its own that ran after this

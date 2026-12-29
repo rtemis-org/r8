@@ -237,11 +237,13 @@ fn refused_again(typed: &str, at: SourceSpan, hint: &str, session: &Session) -> 
     let mut out = String::new();
     for piece in pieces {
         let name = piece.trim_end_matches("()");
-        // A name, a mark, a part of a date's format, a file, and a write of a file, which stays unwritten.
+        // A name, a mark, a part of a date's format, a file, the command of a script,
+        // and a write of a file, which stays unwritten.
         if name
             .chars()
             .all(|c| c.is_alphanumeric() || "_@=|>%{".contains(c))
             || piece.ends_with(".r8h")
+            || piece.starts_with(":run ")
             || piece.contains("write_table")
         {
             continue;

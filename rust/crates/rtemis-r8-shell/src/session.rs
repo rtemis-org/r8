@@ -24,6 +24,7 @@ use rtemis_r8_parser::{
     Form, Operator, ParseErrorKind, ParsedExprKind, is_expression_function, r8_spelling,
 };
 
+use crate::arguments::Valued;
 use crate::block::Block;
 use crate::calculation::{calculate, marked_names, needless_mark};
 use crate::call::FUNCTIONS;
@@ -169,6 +170,11 @@ pub struct Session {
     pub(crate) block: Option<Block>,
     /// Whether the last input was a `:reset` that the session refused.
     pub(crate) is_reset_refused: bool,
+    /// The arguments that a command gives the script which runs next
+    /// ([`Session::take_arguments()`]).
+    pub(crate) given: Option<Vec<Valued>>,
+    /// Whether the last block `args` held a comment that its entries of the log do not.
+    pub(crate) has_argument_comments: bool,
 }
 
 impl Default for Session {
@@ -237,6 +243,8 @@ impl Session {
             title: None,
             block: None,
             is_reset_refused: false,
+            given: None,
+            has_argument_comments: false,
         }
     }
 
@@ -345,7 +353,7 @@ impl Session {
     }
 
     /// Binds `name` to `value`, and gives the line that states it.
-    fn bound_line(&mut self, name: &str, value: Value) -> Diagnostic {
+    pub(crate) fn bound_line(&mut self, name: &str, value: Value) -> Diagnostic {
         let bound = Bound {
             name,
             value: &value,
@@ -403,6 +411,14 @@ impl Session {
                 sink.ended(self, at);
                 continue;
             }
+            if let StatementKind::Arguments(arguments) = s.kind() {
+                let gap = &text[end..at.start as usize];
+                self.run_arguments(arguments, text, at, gap, sink)
+                    .map_err(|r| Box::new(r.failure(text)))?;
+                end = at.end as usize;
+                sink.ended(self, at);
+                continue;
+            }
             let mut run = Run::new(text, at, sink);
             let ran = self
                 .keeps_constant(s, text)
@@ -427,9 +443,7 @@ impl Session {
                 .add(written, rationale, name, is_constant, &reads, files);
             if let Some(name) = name.filter(|_| is_constant) {
                 self.set_constant(name, true);
-                if let Some(outdated) = self.outdated(name) {
-                    sink.message(&Diagnostic::message(&outdated, SYNTAX), at);
-                }
+                self.tell_outdated(name, at, sink);
             }
             sink.ended(self, at);
         }
@@ -468,6 +482,7 @@ impl Session {
                 let told = self.bound_line(w.name().name(), value);
                 run.sink.binding(&told, run.at);
             }
+            StatementKind::Arguments(_) => unreachable!("the block runs apart"),
             _ => return Err(refuse::declaration("namespace", s.span())),
         }
         Ok(())
@@ -573,6 +588,14 @@ impl Session {
             constant: name.into(),
             names,
         })
+    }
+
+    /// Gives `sink` the message on the results of an earlier value of the constant `name`, where
+    /// there are any.
+    pub(crate) fn tell_outdated(&self, name: &str, at: SourceSpan, sink: &mut dyn Sink) {
+        if let Some(outdated) = self.outdated(name) {
+            sink.message(&Diagnostic::message(&outdated, SYNTAX), at);
+        }
     }
 
     /// Gives `name` the value `value`, in place of the one that it holds.
