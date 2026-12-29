@@ -303,9 +303,14 @@ fn atomic_ok(x: SEXP, inner: &FieldType, extra: usize) -> bool {
         FieldType::Integer(_) | FieldType::Position => t == SEXPTYPE::INTSXP && n == extra,
         FieldType::Double(_) => t == SEXPTYPE::REALSXP && n == extra,
         FieldType::Character(_) => t == SEXPTYPE::STRSXP && n == extra,
-        FieldType::Date => t == SEXPTYPE::REALSXP && class_is(x, &["Date"]) && n == extra + 1,
+        FieldType::Date => {
+            t == SEXPTYPE::REALSXP && class_is(x, &["Date"]) && n == extra + 1 && nan_count(x) == 0
+        }
         FieldType::CivilDatetime => {
-            t == SEXPTYPE::REALSXP && class_is(x, &["r8_civil_datetime"]) && n == extra + 1
+            t == SEXPTYPE::REALSXP
+                && class_is(x, &["r8_civil_datetime"])
+                && n == extra + 1
+                && nan_count(x) == 0
         }
         // A stated zone is the vector's `tzone`; an unset zone is `""` or no
         // `tzone`, kept as given; an open declaration keeps the vector's zone,
@@ -338,7 +343,8 @@ fn elements_ok(x: SEXP, inner: &FieldType) -> bool {
     match inner {
         FieldType::Logical => t == SEXPTYPE::LGLSXP,
         FieldType::Integer(_) | FieldType::Position => t == SEXPTYPE::INTSXP,
-        FieldType::Double(_) | FieldType::Date | FieldType::CivilDatetime => t == SEXPTYPE::REALSXP,
+        FieldType::Double(_) => t == SEXPTYPE::REALSXP,
+        FieldType::Date | FieldType::CivilDatetime => t == SEXPTYPE::REALSXP && nan_count(x) == 0,
         FieldType::Character(_) => t == SEXPTYPE::STRSXP,
         FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
             t == SEXPTYPE::REALSXP && micros_exact(x)
@@ -459,6 +465,14 @@ fn build_atomic(
                         Some(s) if !s.is_nan() => rtemis_r8::access::micros_nearest(s) as f64 / 1e6,
                         _ => NA_REAL,
                     };
+                }
+                v
+            }
+            // A `NaN` of a date or a civil date-time is missing.
+            FieldType::Date | FieldType::CivilDatetime => {
+                let v = Rf_protect(Rf_allocVector(SEXPTYPE::REALSXP, n));
+                for (k, (x, i)) in items.enumerate() {
+                    *REAL(v).add(k) = number(x, i).filter(|d| !d.is_nan()).unwrap_or(NA_REAL);
                 }
                 v
             }

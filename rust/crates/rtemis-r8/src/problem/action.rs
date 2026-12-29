@@ -70,9 +70,6 @@ pub enum HostAction {
         /// The declared levels, in their order.
         levels: Option<Vec<super::Lit>>,
     },
-    /// Give the missing value of a date or a date-time for each of its
-    /// NaN: `x[is.nan(x)] <- NA` in R.
-    NanToNa,
     /// Give date-times in several zones one zone, as one vector:
     /// `.POSIXct(unlist(x), tz = attr(x[[1]], "tzone"))` in R.
     OneZone,
@@ -166,7 +163,6 @@ impl HostAction {
             HostAction::FactorOfLevels { levels: None } => {
                 self.with_code("make a factor of its levels in their order", code)
             }
-            HostAction::NanToNa => self.with_code("give a missing value for NaN", code),
             HostAction::RoundMicroseconds => {
                 self.with_code("round to the nearest microsecond", code)
             }
@@ -185,22 +181,11 @@ impl HostAction {
     pub const DECLARED_LEVELS: &'static str = "give the factor the declared levels";
 
     /// The words `words` of the action joined to the host's code `code`, after
-    /// `with`, in the host's words of the action ([`HostAction::host_words()`]);
-    /// `words` alone where the host has no code.
+    /// `with`; `words` alone where the host has no code.
     fn with_code(&self, words: &str, code: Option<String>) -> String {
         match code {
-            Some(c) => format!("{} with `{c}`", self.host_words(words)),
+            Some(c) => format!("{words} with `{c}`"),
             None => words.to_string(),
-        }
-    }
-
-    /// The words of the action where the host's code follows them, which
-    /// name the host's own value where the code reads it: `NA` for the
-    /// missing value that `x[is.nan(x)] <- NA` gives.
-    fn host_words<'a>(&self, words: &'a str) -> &'a str {
-        match self {
-            HostAction::NanToNa => "give NA for NaN",
-            _ => words,
         }
     }
 }
@@ -212,7 +197,7 @@ mod tests {
 
     /// The number of the variants of [`HostAction`], which [`variant()`]
     /// numbers.
-    const VARIANTS: usize = 15;
+    const VARIANTS: usize = 14;
 
     /// The number of the variant of `a`: a new variant fails to compile here,
     /// and its number then needs a sample in [`samples()`].
@@ -227,12 +212,11 @@ mod tests {
             HostAction::Order => 6,
             HostAction::PlainDataFrame => 7,
             HostAction::FactorOfLevels { .. } => 8,
-            HostAction::NanToNa => 9,
-            HostAction::OneZone => 10,
-            HostAction::RoundMicroseconds => 11,
-            HostAction::IntegerAsDouble { .. } => 12,
-            HostAction::IndexByNames { .. } => 13,
-            HostAction::ColumnNamesAt { .. } => 14,
+            HostAction::OneZone => 9,
+            HostAction::RoundMicroseconds => 10,
+            HostAction::IntegerAsDouble { .. } => 11,
+            HostAction::IndexByNames { .. } => 12,
+            HostAction::ColumnNamesAt { .. } => 13,
         }
     }
 
@@ -261,7 +245,6 @@ mod tests {
                 ]),
             },
             HostAction::FactorOfLevels { levels: None },
-            HostAction::NanToNa,
             HostAction::OneZone,
             HostAction::RoundMicroseconds,
             HostAction::IntegerAsDouble {

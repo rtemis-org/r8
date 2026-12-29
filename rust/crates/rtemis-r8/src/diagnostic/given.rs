@@ -80,16 +80,6 @@ fn expected_kind(e: &ValueError) -> Option<ValueKind> {
     }
 }
 
-/// Whether the problem `e` is the NaN of a date, a date-time, or a civil
-/// date-time, a kind of [`ValueKind::TIMES`], whose types admit no NaN.
-pub fn is_time_nan(e: &ValueError) -> bool {
-    e.code == "nan_value"
-        && matches!(
-            &e.problem,
-            Some(Problem::Kind { kind, .. }) if ValueKind::TIMES.contains(kind)
-        )
-}
-
 /// The functions that take the permission arguments of a conversion.
 pub(crate) const CONVERTERS: [&str; 4] = ["R8::convert", "R8::conform", "R8::to_raven", "R8::set"];
 
@@ -213,16 +203,6 @@ fn of_code(e: &ValueError, context: &GivenContext, s: &dyn Syntax) -> Option<Opt
         // A factor's missing code, which the factor type admits.
         "missing_value" if matches!(e.problem, Some(Problem::PresentCode)) => {
             Some(crate::problem::missing_code_remedy(s))
-        }
-        // The NaN of a date or a date-time, whose missing value is the same at
-        // one value and in a cell.
-        "nan_value" if is_time_nan(e) => {
-            let words = HostAction::NanToNa.text(s);
-            let na = on(s, "allow_missing");
-            Some(match s.action(&HostAction::NanToNa) {
-                Some(_) => format!("{words}, a missing value that `{na}` in the type admits"),
-                None => format!("{words}, which `{na}` in the type admits"),
-            })
         }
         "nan_value" => Some(format!(
             "admit NaN as a missing value with `{}` in the type",
@@ -395,8 +375,7 @@ fn of_object(
 ///
 /// - `allow_missing = TRUE` in the type for a missing value, or `optional()` where the
 ///   value is a whole object, such as a vector or a struct, unless the type
-///   is R8's own; `x[is.nan(x)] <- NA` for the NaN of
-///   a date or a date-time;
+///   is R8's own;
 /// - `NA`, or `default = NA` in the declaration, for a field left out whose
 ///   type admits a missing value;
 /// - the declared levels, with `factor(x, levels = c(...))` where the problem
@@ -435,12 +414,11 @@ pub fn suggestions_of_given(
 /// `NaN` (`nan_value`) that their types do not admit: the argument that admits
 /// a missing value, in the type of each column within `types`, which
 /// `to_raven(x, types = )` gives, or, where `calc` holds, in the type of a
-/// computed column, `calc(type = )`; `None` where no problem is of these. The
-/// NaN of a date or a date-time, which its type refuses, is left out.
+/// computed column, `calc(type = )`; `None` where no problem is of these.
 pub fn flags_closing(errors: &[ValueError], calc: bool, s: &dyn Syntax) -> Option<String> {
     let mut columns: Vec<String> = Vec::new();
     for e in errors {
-        if e.code != "nan_value" || is_time_nan(e) {
+        if e.code != "nan_value" {
             continue;
         }
         let column = e
@@ -554,20 +532,6 @@ mod tests {
             [
                 Some("admit NaN as a missing value with `allow_missing = TRUE` in the type".into()),
                 Some("admit NaN as a missing value with `allow_missing = true` in the type".into()),
-            ]
-        );
-        let time = problem(
-            "nan_value",
-            Some(Problem::Kind {
-                kind: ValueKind::Date,
-                form: None,
-            }),
-        );
-        assert_eq!(
-            both(&time, None, NONE),
-            [
-                Some("give NA for NaN with `x[is.nan(x)] <- NA`, a missing value that `allow_missing = TRUE` in the type admits".into()),
-                Some("give a missing value for NaN, which `allow_missing = true` in the type admits".into()),
             ]
         );
         for code in ["na_value", "missing_value"] {
@@ -965,7 +929,7 @@ mod tests {
     }
 
     /// The closing line of the flags names each column's flags within
-    /// `types`, or the type of `calc()`, and leaves out the NaN of a date.
+    /// `types`, or the type of `calc()`.
     #[test]
     fn the_flags_closing_names_each_column_s_flags() {
         let at = |code: &'static str, column: &str| ValueError {
@@ -985,16 +949,5 @@ mod tests {
             flags_closing(&errors, true, &RSyntax).as_deref(),
             Some("the type of calc(expr, type = ) admits these values with `allow_missing = TRUE`")
         );
-        let date = ValueError {
-            code: "nan_value",
-            path: "/d/0".into(),
-            problem: Some(Problem::Kind {
-                kind: ValueKind::Date,
-                form: None,
-            }),
-            ..Default::default()
-        };
-        assert!(is_time_nan(&date));
-        assert_eq!(flags_closing(&[date], false, &RSyntax), None);
     }
 }

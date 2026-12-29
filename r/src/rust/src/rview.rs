@@ -1162,25 +1162,10 @@ fn atomic_kind(x: SEXP, ft: &FieldType) -> Read<()> {
     Err(Form::type_mismatch(r_kind_of(want), Some(r_found(x))))
 }
 
-/// The problem of `NaN` in a date, a date-time, or a civil date-time, one of
-/// [`ValueKind::TIMES`], named in R8's words: R's `NA_real_` is the missing
-/// cell, and any other `NaN`, such as the `mean()` of no dates, is refused
-/// (`nan_value`), also where the type admits a missing value.
-fn time_nan(kind: ValueKind) -> Form {
-    Form::problem(
-        "nan_value",
-        Problem::Kind { kind, form: None },
-        Some(Shown::number(f64::NAN)),
-    )
-}
-
-/// The microseconds of an `r8_civil_datetime`, a double that R8 makes whole;
-/// arithmetic on the double can make it otherwise, which is refused
-/// (`invalid_civil_datetime`), as `NaN` is (`nan_value`).
+/// The microseconds of an `r8_civil_datetime`, a double that R8 makes whole and that
+/// is not `NaN`, a missing value; arithmetic on the double can make it a fraction,
+/// which is refused (`invalid_civil_datetime`).
 fn civil_micros(m: f64) -> Read<i64> {
-    if m.is_nan() {
-        return Err(time_nan(ValueKind::TIMES[2]));
-    }
     if m.is_finite() && m.fract() == 0.0 && m.abs() < 9.2e18 {
         Ok(m as i64)
     } else {
@@ -1192,12 +1177,9 @@ fn civil_micros(m: f64) -> Read<i64> {
     }
 }
 
-/// The days of a `Date`, a double that R holds whole: `NaN` is refused
-/// (`nan_value`), and a fraction of a day (`date_fraction`).
+/// The days of a `Date`, a double that R holds whole and that is not `NaN`, a missing
+/// value; a fraction of a day is refused (`date_fraction`).
 fn date_days(d: f64) -> Read<i64> {
-    if d.is_nan() {
-        return Err(time_nan(ValueKind::TIMES[0]));
-    }
     if d.fract() != 0.0 {
         return Err(Form::problem(
             "date_fraction",
@@ -1206,15 +1188,6 @@ fn date_days(d: f64) -> Read<i64> {
         ));
     }
     Ok(d as i64)
-}
-
-/// The microseconds of a `POSIXct`, the nearest to its seconds: `NaN` is
-/// refused (`nan_value`).
-fn datetime_micros(s: f64) -> Read<i64> {
-    if s.is_nan() {
-        return Err(time_nan(ValueKind::TIMES[1]));
-    }
-    Ok(rtemis_r8::access::micros_nearest(s))
 }
 
 /// The element of a numeric vector as a double, `None` for `NA`.
@@ -1395,13 +1368,12 @@ impl<'a> RView<'a> {
                 if RView::Elem(x, 0).is_absent() {
                     return Err(Form::na_value(ft));
                 }
-                if is_nan_for_integer(x, ft) {
-                    return Err(Form::missing_value(ft, Shown::number(f64::NAN)));
-                }
+                nan_refused(x, 0, ft)?;
                 Ok((x, 0))
             }
             RView::Elem(x, i) => {
                 atomic_kind(x, ft)?;
+                nan_refused(x, i, ft)?;
                 Ok((x, i))
             }
             _ => Err(Form::mismatch(ValueKind::Value, R, self.found_form())),
@@ -1507,27 +1479,58 @@ pub(crate) fn not_named_type_error(x: Option<SEXP>, name: &QualifiedName) -> For
 /// Whether `x` is the missing value of one value of the scalar type `ft`: a
 /// vector of length 1 whose element is `NA`, of `ft`'s kind with the
 /// attributes that `ft` admits, or R's logical `NA` without attributes, which
-/// R writes for a missing value of any type. A `NaN` is the missing value of an
-/// integer or a position, which stores it without its reason.
+/// R writes for a missing value of any type. A `NaN` is the missing value of every
+/// type of numbers but a double, which stores it as it is.
 pub(crate) fn missing_one(x: SEXP, ft: &FieldType) -> bool {
     if xlen(x) != 1 || sexptype(x) == SEXPTYPE::VECSXP {
         return false;
     }
-    if !RView::Elem(x, 0).is_absent() && !is_nan_for_integer(x, ft) {
+    if !RView::Elem(x, 0).is_absent() && !is_nan_as_missing(x, 0, ft) {
         return false;
     }
     (sexptype(x) == SEXPTYPE::LGLSXP && attrib_count(x) == 0) || atomic_kind(x, ft).is_ok()
 }
 
-/// Whether `x`, one value, is a `NaN` given for an integer or a position.
-fn is_nan_for_integer(x: SEXP, ft: &FieldType) -> bool {
-    matches!(ft, FieldType::Integer(_) | FieldType::Position) && nan_count(x) == 1
+/// Whether the scalar type `ft` stores a `NaN` as `NA`: a type whose R form is a vector
+/// of numbers, except a double, which stores a `NaN` as it is.
+fn stores_nan_as_missing(ft: &FieldType) -> bool {
+    matches!(
+        ft,
+        FieldType::Integer(_) | FieldType::Position | FieldType::Date | FieldType::CivilDatetime
+    ) || ft.is_posixct()
+}
+
+/// Whether element `i` of `x` is a `NaN` that the type `ft` stores as `NA`.
+fn is_nan_as_missing(x: SEXP, i: usize, ft: &FieldType) -> bool {
+    stores_nan_as_missing(ft)
+        && sexptype(x) == SEXPTYPE::REALSXP
+        && number_elt(x, i).is_some_and(f64::is_nan)
+}
+
+/// Refuses element `i` of `x` as a missing value (`na_value`) where it is a `NaN` that
+/// the type `ft` stores as `NA`.
+fn nan_refused(x: SEXP, i: usize, ft: &FieldType) -> Read<()> {
+    match is_nan_as_missing(x, i, ft) {
+        true => Err(Form::missing_value(ft, Shown::number(f64::NAN))),
+        false => Ok(()),
+    }
+}
+
+/// Whether a vector of doubles may hold a `NaN` or an `NA`: false after one pass
+/// without a branch on each element, which the vectors without either end at.
+fn may_hold_nan(x: SEXP) -> bool {
+    data::<f64>(x).is_none_or(|s| {
+        s.chunks(WALK).any(|part| {
+            crate::interrupt::tick_block();
+            part.iter().fold(false, |any, d| any | d.is_nan())
+        })
+    })
 }
 
 /// The number of `NaN` in a vector of doubles, without its `NA`; 0 of another vector.
-fn nan_count(x: SEXP) -> usize {
+pub(crate) fn nan_count(x: SEXP) -> usize {
     let mut count = 0;
-    if sexptype(x) == SEXPTYPE::REALSXP {
+    if sexptype(x) == SEXPTYPE::REALSXP && may_hold_nan(x) {
         for_reals(x, 0, xlen(x), |_, d| {
             count += usize::from(d.is_nan() && !is_na_real(d));
         });
@@ -1595,6 +1598,7 @@ impl<'a> Access<'a> for RView<'a> {
     fn is_null_of(self, inner: &FieldType) -> bool {
         match self {
             RView::Whole(x) => is_null(x) || (inner.is_scalar() && missing_one(x, inner)),
+            RView::Elem(x, i) => self.is_absent() || is_nan_as_missing(x, i, inner),
             _ => self.is_absent(),
         }
     }
@@ -1663,7 +1667,8 @@ impl<'a> Access<'a> for RView<'a> {
         let (x, i) = self.scalar(&FieldType::PosixctOpen {
             round_to_microsecond: false,
         })?;
-        datetime_micros(number_elt(x, i).unwrap_or(f64::NAN))
+        let seconds = number_elt(x, i).unwrap_or(f64::NAN);
+        Ok(rtemis_r8::access::micros_nearest(seconds))
     }
 
     fn civil_datetime(self) -> Read<i64> {
@@ -1671,11 +1676,12 @@ impl<'a> Access<'a> for RView<'a> {
         civil_micros(number_elt(x, i).unwrap_or(f64::NAN))
     }
 
-    /// A vector of doubles given for integers or positions. R's text, logical, and factor take no
-    /// vector of doubles, and a `NaN` in a date or a date-time is refused (`time_nan()`).
+    /// A vector of doubles given for a type that `stores_nan_as_missing()`. R's text,
+    /// logical, and factor take no vector of doubles.
     fn count_nan_as_missing(self, ty: &FieldType, _n: usize) -> usize {
         match (self, ty) {
-            (RView::Whole(x), FieldType::Integer(_) | FieldType::Position) => nan_count(x),
+            (RView::Whole(x), ty) if stores_nan_as_missing(ty) => nan_count(x),
+            (RView::Elem(x, i), ty) => usize::from(is_nan_as_missing(x, i, ty)),
             _ => 0,
         }
     }
@@ -2284,12 +2290,11 @@ impl<'a> Access<'a> for RView<'a> {
     fn each_date_in(self, start: usize, end: usize, mut f: impl FnMut(usize, Read<Option<i64>>)) {
         let Some(x) = self.sexp() else { return };
         match sexptype(x) {
-            // R's `NA_real_` is a missing cell; another `NaN` is no date
-            // (`date_days()`).
+            // `NA` and `NaN` are missing cells (`count_nan_as_missing()`).
             SEXPTYPE::REALSXP => for_reals(x, start, end, |i, d| {
                 f(
                     i,
-                    if rtemis_r8::access::is_na_real(d) {
+                    if d.is_nan() {
                         Ok(None)
                     } else {
                         date_days(d).map(Some)
@@ -2312,12 +2317,11 @@ impl<'a> Access<'a> for RView<'a> {
     ) {
         let Some(x) = self.sexp() else { return };
         match sexptype(x) {
-            // R's `NA_real_` is a missing cell; another `NaN` is no civil
-            // date-time (`civil_micros()`).
+            // `NA` and `NaN` are missing cells (`count_nan_as_missing()`).
             SEXPTYPE::REALSXP => for_reals(x, start, end, |i, m| {
                 f(
                     i,
-                    if rtemis_r8::access::is_na_real(m) {
+                    if m.is_nan() {
                         Ok(None)
                     } else {
                         civil_micros(m).map(Some)
@@ -2340,16 +2344,11 @@ impl<'a> Access<'a> for RView<'a> {
     ) {
         let Some(x) = self.sexp() else { return };
         match sexptype(x) {
-            // R's `NA_real_` is a missing cell; another `NaN` is no
-            // date-time (`datetime_micros()`).
+            // `NA` and `NaN` are missing cells (`count_nan_as_missing()`).
             SEXPTYPE::REALSXP => for_reals(x, start, end, |i, s| {
                 f(
                     i,
-                    if rtemis_r8::access::is_na_real(s) {
-                        Ok(None)
-                    } else {
-                        datetime_micros(s).map(Some)
-                    },
+                    Ok((!s.is_nan()).then(|| rtemis_r8::access::micros_nearest(s))),
                 )
             }),
             SEXPTYPE::INTSXP => for_ints(x, start, end, |i, v| {

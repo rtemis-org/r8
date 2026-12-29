@@ -21,8 +21,8 @@ One calendar date from 0000-01-01 to 9999-12-31, a \code{Date} of length 1 in R;
 \code{type_vec(type_date())} declares a vector of dates. A \code{Date} of a
 subclass, such as \code{data.table}'s \code{IDate}, is stored as a \code{Date}, with a
 message that names the classes given (\code{class_dropped}). \code{NA} is a missing
-value, which \code{allow_missing = TRUE} admits; any other \code{NaN}, such as the \code{mean()} of
-no dates, is refused (\code{nan_value}).
+value, which \code{allow_missing = TRUE} admits; \code{NaN}, such as the \code{mean()} of
+no dates, is stored as \code{NA}, with a message (\code{stored_as_missing}).
 }
 \examples{
 type_date()

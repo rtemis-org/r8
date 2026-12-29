@@ -244,7 +244,6 @@ impl Syntax for PythonSyntax {
             | A::Order
             | A::PlainDataFrame
             | A::FactorOfLevels { .. }
-            | A::NanToNa
             | A::OneZone
             | A::RoundMicroseconds
             | A::IndexByNames { .. }
@@ -873,10 +872,6 @@ mod tests {
         assert_eq!(
             HostAction::VectorAsList { path }.text(&PythonSyntax),
             "give `k` as a list of its items, with `list()`"
-        );
-        assert_eq!(
-            HostAction::NanToNa.text(&PythonSyntax),
-            "give a missing value for NaN"
         );
     }
 }

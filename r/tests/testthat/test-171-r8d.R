@@ -332,14 +332,17 @@ test_that("a write states the file, what it holds, the format, and the size, and
   )
 })
 
-test_that("a civil date-time column refuses NaN, which a file cannot hold", {
-  e <- refuses(
-    r8to_raven(data.frame(
-      t = structure(c(0, NaN), class = "r8_civil_datetime")
-    )),
-    "value_problems"
+test_that("a NaN of a civil date-time column is a missing cell of the file", {
+  file <- tempfile(fileext = ".r8d")
+  on.exit(unlink(file), add = TRUE)
+  r <- suppressMessages(r8to_raven(data.frame(
+    t = structure(c(0, NaN), class = "r8_civil_datetime")
+  )))
+  r8write(r, file, verbosity = 0L)
+  expect_identical(
+    r8read(file, verbosity = 0L)$t,
+    structure(c(0, NA), class = "r8_civil_datetime")
   )
-  expect_identical(e[["problems"]][["code"]], "nan_value")
 })
 
 test_that("a file of a value that its declarations refuse is refused with the problems at their rows", {
@@ -379,7 +382,7 @@ test_that("a file of a value that its declarations refuse is refused with the pr
   )
 })
 
-test_that("a file whose date cell is NaN is refused with nan_value at its row", {
+test_that("a file whose date cell is NaN is refused at its row", {
   file <- tempfile(fileext = ".r8d")
   on.exit(unlink(file), add = TRUE)
   r8write(r8to_raven(data.frame(d = as.Date(c(0, 1)))), file, verbosity = 0L)
@@ -391,17 +394,11 @@ test_that("a file whose date cell is NaN is refused with nan_value at its row", 
     c(b[17:24], writeBin(NaN, raw(), endian = "little"))
   )
   writeBin(b, file)
-  e <- refuses(r8read(file), "value_problems_file")
-  expect_identical(
-    conditionMessage(e),
-    paste0(
-      "Cannot read `",
-      file,
-      "`: 1 invalid value in 1 column. [value_problems_file]\n",
-      "  `d`: 1 value at row 2 [nan_value]\n",
-      "    Expected: a date\n",
-      "    Received: NaN"
-    )
+  expect_error(
+    r8read(file),
+    "is damaged: row 2 of column `d` holds NaN",
+    fixed = TRUE,
+    class = "r8_file_error"
   )
 })
 

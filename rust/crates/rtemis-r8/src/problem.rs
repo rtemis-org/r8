@@ -1880,7 +1880,6 @@ impl Syntax for Neutral {
             | A::Order
             | A::PlainDataFrame
             | A::FactorOfLevels { .. }
-            | A::NanToNa
             | A::OneZone
             | A::RoundMicroseconds
             | A::IndexByNames { .. }

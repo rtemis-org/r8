@@ -3966,19 +3966,19 @@ kind: result
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
 `h()` returned a result that fails its return type. The arguments passed their checks; the code of `h()` must return a value of that type. [value_problems_result]
-  the result [nan_value]
-    Expected: a date
+  the result [na_value]
+    Expected: a date, as type_date() requires
     Received: NaN
-  Suggestion: give NA for NaN with `x[is.nan(x)] <- NA`, a missing value that `allow_missing = TRUE` in the type admits
+  Suggestion: admit a missing value with `allow_missing = TRUE` in the type
 
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
 `h()` returned a result that fails its return type. The arguments passed their checks; the code of `h()` must return a value of that type. [value_problems_result]
-  the result [nan_value]
-    Expected: a date-time
+  the result [na_value]
+    Expected: a date-time, as type_posixct(zone = "UTC") requires
     Received: NaN
-  Suggestion: give NA for NaN with `x[is.nan(x)] <- NA`, a missing value that `allow_missing = TRUE` in the type admits
+  Suggestion: admit a missing value with `allow_missing = TRUE` in the type
 
 ## value_without_identity (error)
 class: r8_error_value_without_identity r8_type_error r8_error error condition
