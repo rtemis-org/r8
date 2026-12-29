@@ -87,6 +87,16 @@ earlier step, a field of one (\code{a$b}), or a constant, and takes its paramete
 by its full name or by position. A step may stand under \verb{if (condition)},
 whose \verb{else} gives another call or an earlier step.
 
+A step is one call. A call inside another one, which \verb{|>} writes as well, is
+refused (\code{workflow_form}): give each call a step of its own, and read the
+first by its name. In place of
+\code{high <- r8summarize(r8filter(labs, rule(crp > 100)), calcs(n = n()), by = "site")},
+write:
+
+\if{html}{\out{<div class="sourceCode">}}\preformatted{high_filter <- r8filter(labs, rule(crp > 100))
+high <- r8summarize(high_filter, calcs(n = n()), by = "site")
+}\if{html}{\out{</div>}}
+
 A constant is a number, a text, a logical, \code{NULL}, \code{\link[=c]{c()}} or \code{\link[=list]{list()}} of
 constants, \code{\link[=rule]{rule()}}, \code{\link[=calc]{calc()}}, \code{\link[=each]{each()}}, a field type, a constructor whose
 arguments are constants, or \code{val(x)} for the value that any other object \code{x}
