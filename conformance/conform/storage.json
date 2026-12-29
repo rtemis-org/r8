@@ -83,6 +83,22 @@
               }
             },
             "description": ""
+          },
+          {
+            "name": "known",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "vec",
+                "element": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "integer"
+                  }
+                }
+              }
+            },
+            "description": ""
           }
         ]
       }
@@ -189,6 +205,98 @@
         "errors": [
           {
             "code": "not_integer",
+            "path": "/ages/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-nan-among-whole-doubles-is-stored-as-missing",
+      "description": "A NaN given for an integer that can be missing is stored as missing, and the change states how many were NaN.",
+      "op": "conform",
+      "type": "conform_storage::Visit",
+      "requires": [
+        "storage"
+      ],
+      "input": {
+        "known": {
+          "$double": [
+            40,
+            "NaN",
+            null,
+            52
+          ]
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "stored_as_missing",
+            "path": "/known",
+            "count": 1
+          },
+          {
+            "code": "stored_as_integer",
+            "path": "/known",
+            "count": 4
+          }
+        ],
+        "value": {
+          "known": [
+            40,
+            null,
+            null,
+            52
+          ]
+        }
+      }
+    },
+    {
+      "id": "a-nan-for-an-integer-is-stored-as-missing",
+      "description": "One NaN given for an integer that can be missing is stored as missing.",
+      "op": "conform",
+      "type": "conform_storage::Visit",
+      "requires": [
+        "storage"
+      ],
+      "input": {
+        "n": {
+          "$double": "NaN"
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "stored_as_missing",
+            "path": "/n",
+            "count": 1
+          }
+        ],
+        "value": {
+          "n": null
+        }
+      }
+    },
+    {
+      "id": "a-nan-for-an-integer-that-admits-none-is-refused",
+      "description": "A NaN is a missing value, which an integer without missing values refuses at its place.",
+      "op": "conform",
+      "type": "conform_storage::Visit",
+      "requires": [
+        "storage"
+      ],
+      "input": {
+        "ages": {
+          "$double": [
+            40,
+            "NaN"
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "missing_value",
             "path": "/ages/1"
           }
         ]

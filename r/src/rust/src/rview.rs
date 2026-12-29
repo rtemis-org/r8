@@ -1395,6 +1395,9 @@ impl<'a> RView<'a> {
                 if RView::Elem(x, 0).is_absent() {
                     return Err(Form::na_value(ft));
                 }
+                if is_nan_for_integer(x, ft) {
+                    return Err(Form::missing_value(ft, Shown::number(f64::NAN)));
+                }
                 Ok((x, 0))
             }
             RView::Elem(x, i) => {
@@ -1504,12 +1507,32 @@ pub(crate) fn not_named_type_error(x: Option<SEXP>, name: &QualifiedName) -> For
 /// Whether `x` is the missing value of one value of the scalar type `ft`: a
 /// vector of length 1 whose element is `NA`, of `ft`'s kind with the
 /// attributes that `ft` admits, or R's logical `NA` without attributes, which
-/// R writes for a missing value of any type.
+/// R writes for a missing value of any type. A `NaN` is the missing value of an
+/// integer or a position, which stores it without its reason.
 pub(crate) fn missing_one(x: SEXP, ft: &FieldType) -> bool {
-    if xlen(x) != 1 || sexptype(x) == SEXPTYPE::VECSXP || !RView::Elem(x, 0).is_absent() {
+    if xlen(x) != 1 || sexptype(x) == SEXPTYPE::VECSXP {
+        return false;
+    }
+    if !RView::Elem(x, 0).is_absent() && !is_nan_for_integer(x, ft) {
         return false;
     }
     (sexptype(x) == SEXPTYPE::LGLSXP && attrib_count(x) == 0) || atomic_kind(x, ft).is_ok()
+}
+
+/// Whether `x`, one value, is a `NaN` given for an integer or a position.
+fn is_nan_for_integer(x: SEXP, ft: &FieldType) -> bool {
+    matches!(ft, FieldType::Integer(_) | FieldType::Position) && nan_count(x) == 1
+}
+
+/// The number of `NaN` in a vector of doubles, without its `NA`; 0 of another vector.
+fn nan_count(x: SEXP) -> usize {
+    let mut count = 0;
+    if sexptype(x) == SEXPTYPE::REALSXP {
+        for_reals(x, 0, xlen(x), |_, d| {
+            count += usize::from(d.is_nan() && !is_na_real(d));
+        });
+    }
+    count
 }
 
 /// Whether `x` is a logical vector without attributes whose every element is
@@ -1646,6 +1669,15 @@ impl<'a> Access<'a> for RView<'a> {
     fn civil_datetime(self) -> Read<i64> {
         let (x, i) = self.scalar(&FieldType::CivilDatetime)?;
         civil_micros(number_elt(x, i).unwrap_or(f64::NAN))
+    }
+
+    /// A vector of doubles given for integers or positions. R's text, logical, and factor take no
+    /// vector of doubles, and a `NaN` in a date or a date-time is refused (`time_nan()`).
+    fn count_nan_as_missing(self, ty: &FieldType, _n: usize) -> usize {
+        match (self, ty) {
+            (RView::Whole(x), FieldType::Integer(_) | FieldType::Position) => nan_count(x),
+            _ => 0,
+        }
     }
 
     /// The storage of a whole R vector: R holds a number, a date, and a
@@ -2192,11 +2224,12 @@ impl<'a> Access<'a> for RView<'a> {
             SEXPTYPE::INTSXP => for_ints(x, start, end, |i, v| {
                 f(i, Ok((v != NA_INT).then_some(i64::from(v))))
             }),
-            // `NA` is a missing item; a NaN other than `NA` is no integer.
+            // `NA` is a missing item, and so is a `NaN`, whose reason an integer does
+            // not store (`count_nan_as_missing()`).
             SEXPTYPE::REALSXP => for_reals(x, start, end, |i, d| {
                 f(
                     i,
-                    if is_na_real(d) {
+                    if d.is_nan() {
                         Ok(None)
                     } else {
                         rtemis_r8::access::integer_of_double(d).map(Some)

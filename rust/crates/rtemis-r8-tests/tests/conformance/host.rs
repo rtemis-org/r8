@@ -33,6 +33,8 @@ struct Facts {
     storage: Option<Storage>,
     /// A number of `$integer` or `$double`.
     number: bool,
+    /// A `"NaN"` of `$double`.
+    nan: bool,
     /// A date of `$date`, in days.
     day: Option<i64>,
     /// A date-time of `$datetime`, in seconds.
@@ -60,6 +62,7 @@ impl Facts {
     fn merge(&mut self, o: Facts) {
         self.storage = self.storage.or(o.storage);
         self.number |= o.number;
+        self.nan |= o.nan;
         self.day = self.day.or(o.day);
         self.instant = self.instant.or(o.instant);
         self.civil = self.civil.or(o.civil);
@@ -240,6 +243,10 @@ fn each_number(
                 out.push((at, f(n.as_f64().unwrap_or(f64::NAN))));
                 Ok(())
             }
+            Value::String(s) if s == "NaN" => {
+                out.push((at, f(f64::NAN)));
+                Ok(())
+            }
             _ => Err(format!("{at}: a number or null")),
         }
     };
@@ -302,8 +309,9 @@ fn strip(v: &Value, at: &str, out: &mut Vec<(String, Facts)>) -> Result<Value, S
             } else {
                 Storage::Doubles
             };
-            each_number(body, at, out, |_| Facts {
+            each_number(body, at, out, |x| Facts {
                 number: true,
+                nan: x.is_nan(),
                 ..Facts::default()
             })?;
             out.push((
@@ -565,6 +573,10 @@ impl<'a> HostJson<'a> {
         self.node().and_then(|v| self.host.facts.get(&address(v)))
     }
 
+    fn is_nan(self) -> bool {
+        self.facts().is_some_and(|f| f.nan)
+    }
+
     /// R's logical `NA` of `$na` at one value: a value present and missing.
     fn untyped_na(self) -> bool {
         self.node().is_some_and(Value::is_null) && self.facts().is_some_and(|f| f.untyped_missing)
@@ -618,7 +630,7 @@ impl<'a> Access<'a> for HostJson<'a> {
         if self.untyped_na() {
             return inner.is_scalar();
         }
-        self.j.is_absent()
+        (self.is_nan() && matches!(inner, FieldType::Integer(_))) || self.j.is_absent()
     }
 
     fn all_missing(self) -> bool {
@@ -766,6 +778,29 @@ impl<'a> Access<'a> for HostJson<'a> {
             return self.wrap(m.values().nth(i).map_or(JsonOf::Missing, JsonOf::V));
         }
         self.wrap(self.j.item(i))
+    }
+
+    /// A `NaN` among integers is missing, as in a host's vector of doubles.
+    fn each_integer_in(
+        self,
+        start: usize,
+        end: usize,
+        mut f: impl FnMut(usize, Read<Option<i64>>),
+    ) {
+        for i in start..end {
+            let x = self.item(i);
+            let is_missing = x.is_absent() || x.is_nan();
+            f(i, (!is_missing).then(|| x.integer()).transpose());
+        }
+    }
+
+    fn count_nan_as_missing(self, ty: &FieldType, n: usize) -> usize {
+        let items = || (0..n).filter(|&i| self.item(i).is_nan()).count();
+        match (ty, self.node()) {
+            (FieldType::Integer(_), Some(Value::Array(_))) => items(),
+            (FieldType::Integer(_), _) => usize::from(self.is_nan()),
+            _ => 0,
+        }
     }
 
     fn storage(self) -> Option<Storage> {

@@ -117,7 +117,9 @@ type_logical <- function(..., allow_missing = FALSE) {
 #' (`stored_as_integer`); a double of another value is refused. `whole_doubles = TRUE` declares the conversion, which
 #' is then made without a message: the type of a count that R code often
 #' writes as `10` rather than `10L`. `-0` is stored as `0L`, and `NA_real_` as
-#' `NA_integer_` where the type admits a missing value.
+#' `NA_integer_` where the type admits a missing value. So is `NaN`, and an
+#' `r8_conversion` message counts the values that are `NaN`
+#' (`stored_as_missing`).
 #'
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
@@ -164,7 +166,8 @@ type_integer <- function(
 #' every language: R writes `c(1L, 4L, 5L)` as `[0, 3, 4]`. A position from 1
 #' is at least 1; 0, a negative number, and, without `allow_missing = TRUE`, `NA` are
 #' refused. A whole double is stored as an integer, and the change prints an
-#' `r8_conversion` message (`stored_as_integer`).
+#' `r8_conversion` message (`stored_as_integer`). With `allow_missing = TRUE`, a
+#' `NaN` is stored as `NA`, with a message (`stored_as_missing`).
 #'
 #' The type takes no bounds. A rule bounds positions by a count:
 #' `in_bounds(p, n)` holds when each position of `p` names one of `n`

@@ -179,10 +179,10 @@ test_that("whole_doubles admits whole numbers in range and nothing else", {
     "not_integer",
     class = "r8_error_value_problems"
   )
-  # A NaN other than `NA` is no integer, and no missing item.
+  # A NaN is a missing value, which the items do not admit.
   expect_error(
     do.call(P, p_fields(v = c(1, NaN))),
-    "not_integer",
+    "missing_value",
     class = "r8_error_value_problems"
   )
 })

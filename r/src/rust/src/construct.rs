@@ -433,7 +433,9 @@ fn build_atomic(
             FieldType::Integer(_) | FieldType::Position => {
                 let v = Rf_protect(Rf_allocVector(SEXPTYPE::INTSXP, n));
                 for (k, (x, i)) in items.enumerate() {
-                    *INTEGER(v).add(k) = number(x, i).map_or(NA_INT, |d| d as i32);
+                    // A `NaN` is missing; a cast would store 0.
+                    let whole = number(x, i).filter(|d| !d.is_nan());
+                    *INTEGER(v).add(k) = whole.map_or(NA_INT, |d| d as i32);
                 }
                 v
             }

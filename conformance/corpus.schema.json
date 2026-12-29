@@ -7454,6 +7454,36 @@
         }
       ]
     },
+    "doubles": {
+      "description": "A number, the text `NaN` for the double that is not a number, or an array of either and null.",
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        {
+          "const": "NaN"
+        },
+        {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              {
+                "const": "NaN"
+              }
+            ]
+          }
+        }
+      ]
+    },
     "host_value": {
       "description": "A value in a host's form: a tagged node, or JSON whose objects name no member with `$` but a table document's `$length`, `$columns`, and `$facts`.",
       "if": {
@@ -7542,7 +7572,7 @@
           "additionalProperties": false,
           "properties": {
             "$double": {
-              "$ref": "#/$defs/numbers"
+              "$ref": "#/$defs/doubles"
             }
           }
         },

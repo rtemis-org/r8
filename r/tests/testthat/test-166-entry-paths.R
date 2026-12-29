@@ -294,6 +294,62 @@ test_that("nan_value: NaN in a date, a date-time, or a civil date-time", {
   expect_match(conditionMessage(e), "x[is.nan(x)] <- NA", fixed = TRUE)
 })
 
+test_that("stored_as_missing: a NaN given for an integer that can be missing", {
+  type <- type_integer(allow_missing = TRUE)
+  expect_paths(
+    field_paths("ep71", type, NaN, 1L),
+    fields_expect("stored_as_missing"),
+    NA_integer_
+  )
+  # A column counts the double's storage as well, which the paths that name the
+  # type leave unsaid.
+  both <- c("stored_as_missing", "stored_as_integer")
+  got <- column_paths("ep71", type, NaN, 1L)
+  for (path in names(got)) {
+    lax <- !path %in% c("r8convert", "r8to_raven")
+    expect_identical(got[[path]]$refused, character(), info = path)
+    expect_identical(
+      got[[path]]$changes,
+      if (lax) both else "stored_as_missing",
+      info = path
+    )
+    expect_identical(got[[path]]$value, NA_integer_, info = path)
+  }
+  # Without `allow_missing = TRUE`, a NaN is refused as `NA` is.
+  expect_paths(
+    field_paths("ep72", type_integer(), NaN, 1L),
+    fields_expect("refused:na_value")
+  )
+  expect_paths(
+    column_paths("ep72", type_integer(), NaN, 1L),
+    columns_expect("refused:missing_value")
+  )
+})
+
+test_that("stored_as_missing: the message counts the NaN and not the NA", {
+  Visit <- declare_in(
+    "ep73",
+    new_struct(
+      "Visit",
+      fields = list(
+        n = type_vec(type_integer(allow_missing = TRUE)),
+        at = type_vec(type_position(allow_missing = TRUE))
+      )
+    )
+  )
+  n <- c(1, NaN, NA, NaN)
+  expect_message(
+    x <- Visit(n = n, at = c(1L, 2L)),
+    "2 NaN values stored as missing",
+    fixed = TRUE,
+    class = "r8_conversion"
+  )
+  expect_identical(x$n, c(1L, NA, NA, NA))
+  got <- outcome(r8conform(list(n = n, at = c(NaN, 2)), Visit))
+  expect_identical(got$changes, rep("stored_as_missing", 2L))
+  expect_identical(got$value$at, c(NA, 2L))
+})
+
 test_that("missing_value: a missing cell of a factor type without `allow_missing = TRUE`", {
   ok <- factor("ED", levels = c("ED", "ICU"))
   given <- factor(NA, levels = c("ED", "ICU"))
