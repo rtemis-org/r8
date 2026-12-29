@@ -6,12 +6,45 @@ use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::Operator;
 use rtemis_r8::problem::Syntax;
 use rtemis_r8_lang::{
-    Call, ParsedExpr, SourceSpan, Statement, StatementKind, Value, ValueKind, corrected, marked,
+    Call, ParsedExpr, SourceSpan, Statement, StatementKind, StatementText, Value, ValueKind,
+    corrected, marked, parse, passages,
 };
 use rtemis_r8_parser::ParsedExprKind;
 
 use crate::possible::is_possible;
 use crate::session::{Failure, SYNTAX, Session};
+
+/// `(text, statements) -> warnings`: each line of a passage of prose of `text` that is a whole
+/// statement, a binding or a pipeline. A lost mark `"""` turns the statements after it into
+/// prose. The lines of an example, between two lines of three backticks, have none.
+pub fn statements_in_prose(text: &str, statements: &[StatementText]) -> Vec<Failure> {
+    let is_statement = |line: &str| {
+        parse(line).is_ok_and(|script| match script.statements() {
+            [s] => match s.kind() {
+                StatementKind::Binding { .. } => true,
+                StatementKind::Value(v) => matches!(v.kind(), ValueKind::Pipeline { .. }),
+                _ => false,
+            },
+            _ => false,
+        })
+    };
+    let mut found = Vec::new();
+    for passage in passages(text, statements) {
+        let mut start = passage.start;
+        let mut is_example = false;
+        for whole in text[range(passage)].split_inclusive('\n') {
+            let line = whole.trim();
+            is_example ^= line.starts_with("```");
+            if !is_example && is_statement(line) {
+                let start = start + whole.find(line).unwrap_or_default() as u32;
+                let end = start + line.len() as u32;
+                found.push(Warning::InProse { line }.record(SourceSpan { start, end }, text));
+            }
+            start += whole.len() as u32;
+        }
+    }
+    found
+}
 
 impl Session {
     /// `(statement, text) -> warnings`: the mistakes in `s`, a statement of `text` that
@@ -255,6 +288,8 @@ enum Warning<'a> {
         reader: &'a str,
         instead: &'a str,
     },
+    /// `labs = read_table("labs.csv")` in a passage of prose.
+    InProse { line: &'a str },
 }
 
 impl Warning<'_> {
@@ -278,6 +313,7 @@ impl Message for Warning<'_> {
             Warning::Unreached { .. } => "warn_branch_unreached",
             Warning::ItemRepeated { .. } => "warn_item_repeated",
             Warning::ValueOverColumn { .. } => "warn_value_over_column",
+            Warning::InProse { .. } => "warn_statement_in_prose",
         }
     }
 
@@ -307,6 +343,9 @@ impl Message for Warning<'_> {
                     "`{name}` is both a saved value and a column of `{table}`, and {reader} reads \
                      the saved value."
                 )
+            }
+            Warning::InProse { line } => {
+                format!("`{line}` stands between two lines of `\"\"\"`, so r8 does not run it.")
             }
         }
     }
@@ -341,6 +380,7 @@ impl Message for Warning<'_> {
             Warning::ValueOverColumn { instead, .. } => {
                 format!("for the column, write `{instead}`")
             }
+            Warning::InProse { .. } => "to run it, move it below the passage".to_string(),
         };
         vec![Suggestion::words(words)]
     }
@@ -508,5 +548,20 @@ mod tests {
         ] {
             assert_eq!(warnings(text), "", "{text}");
         }
+    }
+
+    /// A binding or a pipeline that is a whole line of prose has a warning, and words, names,
+    /// and the lines of an example have none.
+    #[test]
+    fn a_statement_in_prose_has_a_warning() {
+        let text = "\"\"\"\nWe keep adults\nage\n  labs = f(\"a\")\nlabs |> head(5)\n\
+                    ```r8\nx = 1\n```\nfilter(labs)\n\"\"\"\ny = 1";
+        let found = super::statements_in_prose(text, &statements(text));
+        let of = |f: &crate::Failure| [&*f.error.code, ": ", &text[super::range(f.at)]].concat();
+        let found: Vec<_> = found.iter().map(of).collect();
+        assert_eq!(
+            found.join("; "),
+            "statement_in_prose: labs = f(\"a\"); statement_in_prose: labs |> head(5)"
+        );
     }
 }

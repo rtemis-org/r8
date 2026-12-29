@@ -7,7 +7,7 @@
 
 use std::collections::HashSet;
 
-use rtemis_r8_parser::{Mode, SourceSpan, Token, Tokens, infix_precedence};
+use rtemis_r8_parser::{Mode, SourceSpan, Token, Tokens, asides, infix_precedence};
 
 use crate::error::SyntaxError;
 use crate::parse::parse;
@@ -31,7 +31,7 @@ const STEP: usize = 2;
 /// - The braces of a `workflow` end its first line, or the last line of its parameters,
 ///   and each step begins a line of its own.
 /// - A long calculation goes on after its operators of the lowest precedence.
-/// - Numbers, strings, names, parentheses, and comments stay as written. A comment on a
+/// - Numbers, strings, names, parentheses, comments, and passages of prose stay as written. A comment on a
 ///   line of its own keeps its line, and one after code stays after the same token. One
 ///   empty line between statements, or between the parts in a bracket, stays, and several
 ///   become one.
@@ -50,7 +50,7 @@ pub fn format(text: &str) -> Result<String, SyntaxError> {
     Ok(new)
 }
 
-/// A comment on a line of its own.
+/// A comment on a line of its own, or a passage of prose with its marks.
 struct Comment<'a> {
     text: &'a str,
     /// Whether an empty line stands before it.
@@ -129,23 +129,24 @@ fn parts(text: &str) -> Result<Vec<Part<'_>>, SyntaxError> {
         if token == Token::LineEnd {
             continue;
         }
-        // Between two tokens stand spaces, ends of lines, and comments alone.
-        let mut lines = text[end..at.start as usize].split('\n').peekable();
-        let mut is_same_line = end > 0;
-        while let Some(line) = lines.next() {
-            let comment = line.find('#').map(|n| line[n..].trim_end());
-            match (comment, parts.last_mut()) {
-                (Some(text), Some(last)) if is_same_line && last.after.is_none() => {
-                    last.after = Some(text);
+        // Between two tokens stand spaces, ends of lines, comments, and passages alone.
+        let gap = &text[end..at.start as usize];
+        let mut from = 0;
+        for (_, place) in asides(gap) {
+            let lines = gap[from..place.start].matches('\n').count();
+            let aside = &gap[place.clone()];
+            match parts.last_mut() {
+                Some(last) if from == 0 && lines == 0 && last.after.is_none() => {
+                    last.after = Some(aside);
                 }
-                (Some(text), _) => {
-                    before.push(Comment { text, is_apart });
-                    is_apart = false;
-                }
-                (None, _) => is_apart |= !is_same_line && lines.peek().is_some(),
+                _ => before.push(Comment {
+                    text: aside,
+                    is_apart: std::mem::take(&mut is_apart) || lines > usize::from(end + from > 0),
+                }),
             }
-            is_same_line = false;
+            from = place.end;
         }
+        is_apart |= gap[from..].matches('\n').count() > usize::from(end + from > 0);
         end = at.end as usize;
         if token.is(",") {
             parts.last_mut().expect("a comma follows a part").comma = true;
@@ -319,8 +320,10 @@ struct Contents {
 fn contents(text: &str) -> Result<Contents, SyntaxError> {
     let parts = parts(text)?;
     let (mut tokens, mut comments) = (Vec::new(), Vec::new());
+    // The lines of a passage of prose may end in both ways, and those of the new text in one.
+    let of_lines = |c: &Comment| c.text.replace("\r\n", "\n");
     for (i, p) in parts.iter().enumerate() {
-        comments.extend(p.before.iter().map(|c| (i, c.text.to_string())));
+        comments.extend(p.before.iter().map(|c| (i, of_lines(c))));
         comments.extend(p.after.map(|c| (i + 1, c.to_string())));
         tokens.extend(p.is_first.then(|| "\n".to_string()));
         tokens.push(p.text.to_string());
@@ -375,7 +378,8 @@ fn lay_out(text: &str) -> Result<String, SyntaxError> {
         new.push('\n');
     }
     if text.contains("\r\n") {
-        new = new.replace('\n', "\r\n");
+        // The lines of a passage of prose have their ends as written.
+        new = new.replace("\r\n", "\n").replace('\n', "\r\n");
     }
     Ok(new)
 }

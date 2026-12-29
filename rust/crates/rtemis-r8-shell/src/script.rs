@@ -11,7 +11,7 @@ use rtemis_r8::file::{NotWritten, Replacement, WriteError};
 use rtemis_r8::message::pluralize;
 use rtemis_r8::problem::and_list;
 use rtemis_r8_lang::{SourceSpan, parse, shown};
-use rtemis_r8_parser::{Mode, Token, Tokens};
+use rtemis_r8_parser::{Aside, Mode, Token, Tokens, asides};
 
 use crate::block;
 use crate::files::{beside, expanded, nearest_file};
@@ -177,7 +177,7 @@ impl Log {
                 out.text.push(' ');
                 out.text += name;
             }
-            for part in ["\n", &text, "\n"] {
+            for part in ["\n", e.prose(), &text, "\n"] {
                 out.text += part;
             }
         }
@@ -340,6 +340,10 @@ impl Session {
         let mut script = log.script(&positions, &now)?;
         let head = block::text(self.block.as_ref(), self.title());
         script.text.insert_str(0, &head);
+        if name.is_empty() && !log.last_prose().is_empty() {
+            script.text += "\n";
+            script.text += log.last_prose();
+        }
         let place = place_of(&*expanded(&file));
         let is_ours = match self.saved.is_as_written(&place) {
             _ if place.symlink_metadata().is_err() => false,
@@ -620,8 +624,11 @@ fn has_comments(text: &str) -> bool {
         start = s.span().end as usize;
     }
     between.push(&text[start..]);
-    let mut lines = between.iter().flat_map(|t| t.lines()).map(str::trim);
-    lines.any(|l| l.starts_with('#') && !l.starts_with("# %%"))
+    let is_comment = |t: &&str, (aside, place): (Aside, Range<usize>)| {
+        aside == Aside::Comment && !t[place].starts_with("# %%")
+    };
+    let mut gaps = between.iter();
+    gaps.any(|t| asides(t).into_iter().any(|a| is_comment(t, a)))
 }
 
 /// A script that a command reads.
@@ -911,6 +918,33 @@ pub(crate) mod tests {
         assert_eq!(message, format!("Wrote 4 statements to {file}.\n  {left}"));
         let text = std::fs::read_to_string(&file).expect("the file");
         assert!(text.ends_with("\n\n# %%\nhigh\n"), "{text}");
+    }
+
+    /// A saved script holds each passage of prose before the statement that it stood before,
+    /// and a run of the script gives the same script.
+    #[test]
+    fn a_saved_file_holds_the_prose() {
+        let place = Directory::new("prose");
+        let file = place.file("clean.r8");
+        let mut session = Session::new();
+        run(&mut session, "\"\"\"\nThe limit.\n\"\"\"");
+        run(
+            &mut session,
+            "\"\"\"\nOf 2025.\n\"\"\"\n# no\na = 1\nb = 2\n\n\"\"\"\"\nThe end\n\"\"\"\"",
+        );
+        let first = "# %% a\n\"\"\"\nThe limit.\n\"\"\"\n\"\"\"\nOf 2025.\n\"\"\"\na = 1\n";
+        let whole = format!("{first}\n# %% b\nb = 2\n\n\"\"\"\"\nThe end\n\"\"\"\"\n");
+        for (of, expected) in [("", &*whole), (" a", first)] {
+            session.save(&format!("{file}{of}"), 0).expect("a file");
+            let text = std::fs::read_to_string(&file).expect("the file");
+            assert_eq!(text, expected);
+        }
+        let mut again = Session::new();
+        run(&mut again, &whole);
+        let file = place.file("again.r8");
+        again.save(&file, 0).expect("a file");
+        let text = std::fs::read_to_string(&file).expect("the file");
+        assert_eq!(text, whole);
     }
 
     #[test]

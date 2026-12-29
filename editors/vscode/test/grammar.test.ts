@@ -46,7 +46,7 @@ async function colored(text: string, host = "text.html.markdown"): Promise<strin
     const { tokens, ruleStack } = grammar.tokenizeLine(line, state);
     state = ruleStack;
     return tokens.flatMap(({ scopes, startIndex, endIndex }) => {
-      const scope = scopes.find((s) => s.endsWith(".r8") && !s.startsWith("meta."));
+      const scope = scopes.find((s) => s.endsWith(".r8") && !/^(meta|source)\./.test(s));
       return scope ? [`${scope.split(".").slice(0, 2).join(".")} ${line.slice(startIndex, endIndex)}`] : [];
     });
   });
@@ -81,6 +81,33 @@ test("the parts of a statement have the colors that a script gives them", async 
   assert.deepEqual(await inBlock("/// Counts", "#[key]", "true_x = in_x", "labs |> n"), [
     "comment.line /// Counts",
     "entity.name n",
+  ]);
+});
+
+test("a passage of prose is Markdown to the line with its mark", async () => {
+  const text = [
+    "a = 1",
+    '""""',
+    "* The b's: x = 2 # c",
+    "```r",
+    '"""',
+    "x = 3",
+    '""""',
+    "b = 4",
+    '"""',
+    "x",
+    '"""',
+    'c = ""',
+  ];
+  const mark = "comment.block";
+  assert.deepEqual(await colored(text.join("\n"), "source.r8"), [
+    "constant.numeric 1",
+    `${mark} """"`,
+    `${mark} """"`,
+    "constant.numeric 4",
+    `${mark} """`,
+    `${mark} """`,
+    'string.quoted ""',
   ]);
 });
 

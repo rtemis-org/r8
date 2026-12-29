@@ -938,7 +938,7 @@ impl Highlighter for Colors {
         let mut start = 0;
         for (part, text) in parts {
             let style = match part {
-                Highlight::Comment => Color::Default.dimmed(),
+                Highlight::Comment | Highlight::Prose => Color::Default.dimmed(),
                 Highlight::Error => color_of(part).underline(),
                 _ => color_of(part).normal(),
             };

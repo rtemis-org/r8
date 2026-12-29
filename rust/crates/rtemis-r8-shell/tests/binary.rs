@@ -780,6 +780,18 @@ fn a_file_is_checked_without_a_run() {
     assert_eq!((found, out.status.code()), (&*told, Some(1)));
     assert!(end.ends_with(&format!("{right}: no warning\n")), "{end}");
     assert_eq!(r8(&["lint", &right], "").status.code(), Some(0));
+    // A statement in prose may be an example, so the file passes.
+    let prose = file("c.r8", "\"\"\"\nlabs = f(1)\n\"\"\"\na = 1\n");
+    let out = r8(&["lint", &prose], "");
+    let told = format!(
+        "{prose}: 1 warning\n\
+         `labs = f(1)` stands between two lines of `\"\"\"`, so r8 does not run it. \
+         [statement_in_prose]\n    \
+         2 | labs = f(1)\n      \
+         | ^^^^^^^^^^^\n  \
+         Suggestion: to run it, move it below the passage\n"
+    );
+    assert_eq!((text(&out.stdout), out.status.code()), (&*told, Some(0)));
     assert_eq!(r8(&["lint", "no-such-file.r8"], "").status.code(), Some(2));
     assert_eq!(r8(&["lint"], "").status.code(), Some(2));
     std::fs::remove_dir_all(&place).expect("the directory");

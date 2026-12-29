@@ -27,7 +27,7 @@ mod ty;
 
 pub use error::{Expected, ParseError, ParseErrorKind, TokenFound};
 pub use expr::{ParsedExpr, ParsedExprKind};
-pub use lex::{Mode, SourceSpan, Token};
+pub use lex::{Aside, Mode, SourceSpan, Token, asides, passage_length};
 pub use name::{
     NameErrorKind, R_RESERVED, RUST_UNESCAPABLE, check_name, is_column_name, is_identifier,
 };

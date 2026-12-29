@@ -1,7 +1,10 @@
 //! The statements, the sections, and the cells of texts that are still being
 //! written.
 
-use rtemis_r8_lang::{SectionKind, SourceSpan, SyntaxErrorKind as K, parse, sections, statements};
+use rtemis_r8_lang::{
+    SectionKind, SourceSpan, SyntaxErrorKind as K, parse, passages, sections, statements,
+};
+use rtemis_r8_parser::ParseErrorKind;
 
 fn at(text: &str, span: SourceSpan) -> &str {
     &text[span.start as usize..span.end as usize]
@@ -58,8 +61,7 @@ fn an_error_leaves_the_other_statements_whole() {
 /// a character, has places at whole characters, in order.
 #[test]
 fn a_text_that_is_cut_anywhere_is_read() {
-    let text =
-        "a = f(\"é\\u{e9}\", [1.5e-3, `日 b`]) |>\n  g({x: 1})\n# %% b\nc = 01 // \"(\n|> h\n";
+    let text = "a = f(\"é\\u{e9}\", [1.5e-3, `日 b`]) |>\n  g({x: 1})\n# %% b\n\"\"\"\né (\n\"\"\"\nc = 01 // \"(\n|> h\n";
     for (i, c) in text.char_indices() {
         for part in [
             text[..i].to_string(),
@@ -199,4 +201,42 @@ fn a_text_without_marks_is_one_cell() {
     assert_eq!(parts("# A comment\n\n"), []);
     // A comment before the first mark is no cell.
     assert_eq!(parts("# A comment\n# %% one\n").len(), 1);
+}
+
+/// A passage of prose is in no statement and divides nothing, and one that is open to the end
+/// of the text is refused alone.
+#[test]
+fn a_passage_of_prose_is_between_the_statements() {
+    let text = "a = 1\n\"\"\"\n# %% none\nb = (\n\"\"\"\n# %% c\nd = 2\n\"\"\"\nlast\n\"\"\"";
+    let found = statements(text);
+    assert_eq!(read(text), [("a = 1", None), ("d = 2", None)]);
+    let prose = passages(text, &found);
+    let prose: Vec<_> = prose.into_iter().map(|p| at(text, p)).collect();
+    assert_eq!(
+        prose,
+        ["\"\"\"\n# %% none\nb = (\n\"\"\"", "\"\"\"\nlast\n\"\"\""]
+    );
+    let titles: Vec<_> = parts(text).into_iter().map(|(_, title, _)| title).collect();
+    assert_eq!(titles, ["", "c"]);
+
+    let text = "a = 1\n\"\"\"\nb\n\"\"\"\nc = 3\n\"\"\"\nd = 4\n";
+    let found = statements(text);
+    let [("a = 1", None), ("c = 3", None), (open, Some(_))] = read(text)[..] else {
+        panic!("{:?}", read(text));
+    };
+    assert_eq!(open.trim_end(), "\"\"\"\nd = 4");
+    let e = found[2].error().expect("an error");
+    assert!(e.is_incomplete());
+    // The lines of the whole text, also where a statement is read alone.
+    let lines = |e: &rtemis_r8_lang::SyntaxError| match e.kind() {
+        K::Expression(e) => match e.kind() {
+            ParseErrorKind::PassageOpen { lines, .. } => lines.clone(),
+            kind => panic!("{kind:?}"),
+        },
+        kind => panic!("{kind:?}"),
+    };
+    assert_eq!(lines(e), [6]);
+    let e = parse(text).expect_err("an open passage");
+    assert!(e.is_incomplete());
+    assert_eq!(lines(&e), [2, 4, 6]);
 }

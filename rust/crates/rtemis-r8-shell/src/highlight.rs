@@ -2,7 +2,7 @@
 //!
 //! The parts are those of the grammar's tokens, which stand for a text that is
 //! still being written, and the marks of names are those of its tree, which only
-//! a whole text has. The space between two tokens holds the comments.
+//! a whole text has. The space between two tokens holds the comments and the passages of prose.
 
 use std::ops::Range;
 
@@ -11,7 +11,7 @@ use rtemis_r8_lang::{
     Call, ParsedExpr, SourceSpan, Statement, StatementKind, SyntaxErrorKind, Value, ValueKind,
 };
 use rtemis_r8_parser::{
-    Mode, ParseErrorKind, ParsedExprKind, Token, Tokens, is_expression_function,
+    Aside, Mode, ParseErrorKind, ParsedExprKind, Token, Tokens, asides, is_expression_function,
 };
 
 use crate::call::FUNCTIONS;
@@ -35,6 +35,8 @@ pub enum Highlight {
     Word,
     /// A comment, or the description of a declaration.
     Comment,
+    /// A passage of prose between two statements, with its marks, `"""`.
+    Prose,
     /// The name of a function that is called.
     Function,
     /// `@name`, a value of the session.
@@ -258,6 +260,7 @@ fn tokens(text: &str, painted: &mut Painted) -> bool {
         let place = from + at.start..from + at.end;
         match error.kind() {
             K::QuoteUnclosed => painted.paint(place, Highlight::String),
+            K::PassageOpen { .. } => painted.paint(place, Highlight::Prose),
             _ => painted.error(place, Highlight::Plain),
         }
         from += at.end;
@@ -265,8 +268,8 @@ fn tokens(text: &str, painted: &mut Painted) -> bool {
     whole
 }
 
-/// Paints `tokens`, those of `text`, which begins at `from`, and the comments
-/// between them. `types` tells the names of types.
+/// Paints `tokens`, those of `text`, which begins at `from`, and the comments and the
+/// passages of prose between them. `types` tells the names of types.
 fn paint_tokens(
     mut tokens: Tokens,
     text: &str,
@@ -282,16 +285,12 @@ fn paint_tokens(
     loop {
         let (token, at) = tokens.next();
         let at = at.start as usize..at.end as usize;
-        // Only spaces and comments stand between two tokens.
-        let mut line = end;
-        for part in text[end..at.start].split_inclusive('\n') {
-            if let Some(n) = part.find('#') {
-                painted.paint(
-                    from + line + n..from + line + part.len(),
-                    Highlight::Comment,
-                );
-            }
-            line += part.len();
+        for (aside, place) in asides(&text[end..at.start]) {
+            let part = match aside {
+                Aside::Comment => Highlight::Comment,
+                Aside::Passage => Highlight::Prose,
+            };
+            painted.paint(from + end + place.start..from + end + place.end, part);
         }
         let (next, next_at) = tokens.peek();
         let is_parameter = parameters.read(&before, &token);
@@ -476,6 +475,11 @@ mod tests {
                 "a = -1.5e3 # one\n# two",
                 "Number 1.5e3; Comment # one; Comment # two",
             ),
+            (
+                "a = 1\n\"\"\"\nb = 2 # c\n\"\"\"\n# d",
+                "Number 1; Prose \"\"\"\nb = 2 # c\n\"\"\"; Comment # d",
+            ),
+            ("a = 1\n\"\"\"\nb = 2", "Number 1; Prose \"\"\"\nb = 2"),
             ("[\"é # a\", true]", "String \"é # a\"; Constant true"),
             (
                 "labs |> filter(crp > @cutoff && !is_missing(age))",

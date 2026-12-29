@@ -22,8 +22,8 @@ struct Open {
     pairs: Vec<(usize, usize)>,
     /// The closing brackets without an opening one.
     closers: usize,
-    /// Where the string, the name in backticks, or the comment begins that the end
-    /// of the text stands in.
+    /// Where the string, the name in backticks, the comment, or the passage of prose begins
+    /// that the end of the text stands in.
     inside: Option<usize>,
     /// The last token before the end, and where it ends.
     last: Option<Token>,
@@ -54,7 +54,11 @@ impl Open {
             let string = match Tokens::new(&rest[..start], Mode::Statements) {
                 Ok(tokens) => {
                     open.read(tokens, text, from);
-                    matches!(error.kind(), ParseErrorKind::QuoteUnclosed).then_some(start)
+                    let is_open = matches!(
+                        error.kind(),
+                        ParseErrorKind::QuoteUnclosed | ParseErrorKind::PassageOpen { .. }
+                    );
+                    is_open.then_some(start)
                 }
                 Err(string) => {
                     let start = string.span().start as usize;
@@ -118,12 +122,16 @@ fn indentation(text: &str, at: usize) -> usize {
 }
 
 /// Whether a bracket or a quote, typed at `cursor`, takes its closing half
-/// along: not in a string, a name in backticks, or a comment, and not directly before a
-/// name, a number, or a quote, which it would open.
+/// along: not in a string, a name in backticks, a comment, or a passage of prose, not
+/// directly before a name, a number, or a quote, which it would open, and not after two
+/// quotes that begin a line, where a third one begins a passage.
 pub fn takes_closing_half(text: &str, cursor: usize) -> bool {
     let next = text[cursor..].chars().next();
     let begins = |c: char| c.is_alphanumeric() || matches!(c, '_' | '@' | '"' | '`');
-    !next.is_some_and(begins) && Open::of(&text[..cursor]).inside.is_none()
+    let line = text[..cursor].rsplit('\n').next().unwrap_or_default();
+    !next.is_some_and(begins)
+        && line.trim_start() != "\"\""
+        && Open::of(&text[..cursor]).inside.is_none()
 }
 
 /// `(text, completion) -> (place, closing)`: the part of `text` that a completion replaces,
@@ -377,6 +385,11 @@ mod tests {
             ("\"\\q ‸", false),
             ("`a ‸", false),
             ("a # it‸", false),
+            ("\"\"‸", false),
+            ("a\n  \"\"‸", false),
+            ("a = \"\"‸", true),
+            ("\"\"\"\nthe ‸", false),
+            ("\"\"\"\nthe\n\"\"\"\n‸", true),
         ] {
             let (text, cursor) = at(marked);
             assert_eq!(takes_closing_half(&text, cursor), expected, "{marked}");

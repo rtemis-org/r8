@@ -36,6 +36,8 @@ impl StatementText {
 /// - A bracket that nothing closes takes the lines after it, which are its content.
 /// - A line that begins with an operator belongs to the statement before it, which
 ///   is then refused.
+/// - A passage of prose is in no statement, and one without its last mark is a refused
+///   statement to the end of the text.
 /// - A string without its closing quote ends at the end of its line. A closing
 ///   bracket in its text counts, so that `read("labs.csv)` takes one line.
 pub fn statements(text: &str) -> Vec<StatementText> {
@@ -82,7 +84,12 @@ pub fn statements(text: &str) -> Vec<StatementText> {
     let read = found.into_iter().map(|(span, by_place)| {
         // Alone, `namespace trial` is the first statement of its text.
         let alone = parse(&text[span.start as usize..span.end as usize]);
-        let error = alone.err().or(by_place);
+        let before = || text[..span.start as usize].matches('\n').count() as u32;
+        let error = alone.err().map(|e| match e.is_open_passage() {
+            true => e.after_lines(before()),
+            false => e,
+        });
+        let error = error.or(by_place);
         StatementText { span, error }
     });
     read.collect()

@@ -66,9 +66,8 @@ value, name, or comment. With `--check` it writes nothing and says which files
 would change. The exit code is then 1 where a file would change.
 
 `r8 lint` looks for mistakes in each FILE and runs none of it. It prints errors,
-such as a name that has no value, and warnings for code that runs and is a
-mistake, such as `age > age`. The exit code is 1 where it prints an error or a
-warning.
+such as a name that has no value, and warnings of mistakes that run, such as
+`age > age`. The exit code is 1 for both, and 0 for a warning about prose alone.
 
 `r8 convert labs.csv labs.r8d` reads the table of FILE and writes it to NEW, and
 says how large both files are and how long each step took. The ending of a name

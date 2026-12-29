@@ -31,6 +31,9 @@ pub fn parse(text: &str) -> Result<Script, SyntaxError> {
         // Another line can complete the text where the end of its last line
         // changes nothing: the refusal is still of the end of the text.
         let line = || format!("{}\n", text.trim_end());
+        if e.is_open_passage() {
+            return e.into_incomplete();
+        }
         if e.is_at_end() && read(&line()).is_err_and(|e| e.is_at_end()) {
             e.into_incomplete()
         } else {

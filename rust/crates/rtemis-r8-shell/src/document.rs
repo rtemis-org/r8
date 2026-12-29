@@ -434,7 +434,7 @@ fn part_name(part: HelpPart) -> &'static str {
         HelpPart::Code(Highlight::Number) => "number",
         HelpPart::Code(Highlight::Constant) => "constant",
         HelpPart::Code(Highlight::Word) => "word",
-        HelpPart::Code(Highlight::Comment) => "comment",
+        HelpPart::Code(Highlight::Comment | Highlight::Prose) => "comment",
         HelpPart::Code(Highlight::SessionValue) => "session_value",
         HelpPart::Code(Highlight::Parameter) => "parameter",
         HelpPart::Code(Highlight::Type) => "type",

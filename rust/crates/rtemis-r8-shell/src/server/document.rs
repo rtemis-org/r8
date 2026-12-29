@@ -1,7 +1,7 @@
 //! The text of an open document, its statements, and its places in the editor's
 //! count.
 
-use crate::{Command, Failure, Followed, Session};
+use crate::{Command, Failure, Followed, Session, statements_in_prose};
 use gen_lsp_types::{Position, Range, TextDocumentContentChangeEvent as Change};
 use rtemis_r8::diagnostic::Severity;
 use rtemis_r8_lang::{Section, SourceSpan, StatementText, parse, sections, statements};
@@ -157,7 +157,8 @@ impl Document {
         };
         let can_be_held =
             |f: &Failure| self.is_after_file && f.error.code == "session_value_unknown";
-        let all = self.followed.iter().flat_map(of);
+        let prose = statements_in_prose(&self.text, &self.statements);
+        let all = self.followed.iter().flat_map(of).chain(prose);
         all.filter(move |f| !can_be_held(f))
     }
 

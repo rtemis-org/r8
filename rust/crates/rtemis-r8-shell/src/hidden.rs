@@ -2,7 +2,7 @@
 //! must not have the values, such as a model on a server.
 //!
 //! `labs |> filter(patient == "MRN-004417")` becomes
-//! `labs |> filter(patient == "<hidden 1>")`. Hidden are every comment; every text in quotes,
+//! `labs |> filter(patient == "<hidden 1>")`. Hidden are every comment and passage of prose; every text in quotes,
 //! but for a word of r8's own that its place takes, such as `"left"`, and the name of a
 //! column that the table there is known to have; each number that `==`, `!=`, or `in`
 //! compares, also through a name that the script binds, or that the type of a parameter lists;
@@ -23,7 +23,7 @@ use rtemis_r8_lang::{
     Call, ParsedExpr, Script, SourceSpan, Statement, StatementKind, Value as Written, ValueKind,
     parse, statements,
 };
-use rtemis_r8_parser::{Operator, ParsedExprKind, ParsedType, ParsedTypeKind};
+use rtemis_r8_parser::{Operator, ParsedExprKind, ParsedType, ParsedTypeKind, passage_length};
 
 use crate::follow::Followed;
 use crate::known::{FileColumns, FileRead, KnownFiles};
@@ -226,7 +226,7 @@ pub fn restore(text: &str, values: &[String]) -> Result<String, String> {
             continue;
         }
         let inner = match l.kind {
-            Kind::Comment => source.trim_start_matches(['#', '/']).trim(),
+            Kind::Comment => source.trim_matches(['#', '/', '"', '\n', '\r', ' ', '\t']),
             _ => l.inner(source),
         };
         let Some(n) = number_of(inner) else {
@@ -235,6 +235,7 @@ pub fn restore(text: &str, values: &[String]) -> Result<String, String> {
         let new = value_of(n, l.kind == Kind::Comment, values)?;
         // A text in other quotes, or without its last one, where the mark has both.
         let of = literals(new).into_iter().next();
+        let of = of.filter(|_| l.kind != Kind::Comment);
         let new = match of {
             Some(of) if source.ends_with('"') && !new.starts_with(|c: char| c.is_ascii_digit()) => {
                 match new.starts_with('"') && of.is_closed {
@@ -286,7 +287,7 @@ fn value_of(n: usize, is_comment: bool, values: &[String]) -> Result<&str, Strin
             mark(n)
         ));
     };
-    if value.starts_with(['#', '/']) != is_comment {
+    if (value.starts_with(['#', '/']) || value.starts_with(PASSAGE)) != is_comment {
         let (form, written) = match is_comment {
             true => ("value", format!("\"{}\"", mark(n))),
             false => ("comment", format!("# {}", mark(n))),
@@ -310,6 +311,9 @@ fn not_alone(source: &str) -> String {
 }
 
 const BEGINS: &str = "<hidden ";
+
+/// The least mark on the line before a passage of prose and on the line after it.
+const PASSAGE: &str = "\"\"\"";
 
 /// The mark of the number `n`, from 1.
 fn mark(n: usize) -> String {
@@ -376,7 +380,7 @@ enum Kind {
     /// A text in quotes, in those of another language too.
     Text,
     Number,
-    /// `#`, `///`, or `//` to the end of the line.
+    /// `#`, `///`, or `//` to the end of the line, or a passage of prose with its marks.
     Comment,
 }
 
@@ -407,6 +411,13 @@ impl Literal {
         let last = source.chars().next_back().filter(|_| self.is_closed);
         match self.kind {
             Kind::Number => ["\"", &mark, "\""].concat(),
+            // The mark `"""`, a mark of the value, and as many lines as the passage has.
+            Kind::Comment if source.starts_with('"') => {
+                let quotes = source.lines().next().unwrap_or_default().trim_end();
+                let (least, end) = if self.is_closed { (2, quotes) } else { (1, "") };
+                let lines = "\n".repeat(source.matches('\n').count().max(least) - 1);
+                [quotes, "\n", &mark, &lines, end].concat()
+            }
             Kind::Comment => {
                 let rest =
                     source.trim_start_matches(if source.starts_with('/') { '/' } else { '#' });
@@ -421,7 +432,8 @@ impl Literal {
 }
 
 /// The texts, the numbers, and the comments of `text`, in order, also in a text that r8
-/// refuses. None goes on after its line. A name in backticks is none of them.
+/// refuses. A passage of prose alone goes on after its line. A name in backticks is none of
+/// them.
 fn literals(text: &str) -> Vec<Literal> {
     let mut found = Vec::new();
     let mut i = 0;
@@ -435,7 +447,20 @@ fn literals(text: &str) -> Vec<Literal> {
             _ => None,
         };
         let mut is_closed = true;
-        let (kind, length) = if let Some(quote) = quote {
+        let begins_line = text[..i].rsplit('\n').next().unwrap_or_default();
+        let is_passage = rest.starts_with(PASSAGE)
+            && begins_line.trim().is_empty()
+            && line.trim_end().bytes().all(|c| c == b'"');
+        let (kind, length) = if is_passage {
+            let length = passage_length(rest);
+            is_closed = length.is_some();
+            let length = length.unwrap_or(rest.len());
+            // A passage of two marks alone holds nothing.
+            let is_empty = rest[..length]
+                .bytes()
+                .all(|c| c == b'"' || c.is_ascii_whitespace());
+            ((!is_empty).then_some(Kind::Comment), length)
+        } else if let Some(quote) = quote {
             let end = closing(&line[c.len_utf8()..], quote);
             is_closed = end.is_some();
             let length = end.map_or(line.len(), |n| c.len_utf8() + n);

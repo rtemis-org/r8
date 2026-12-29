@@ -44,7 +44,7 @@ pub use message::{Correction, corrected, marked, refusal, shown};
 pub use parse::parse;
 pub use recipe::{RecipeCall, RecipeFault};
 pub use rtemis_r8_parser::{ParseError, ParsedExpr, ParsedType, SourceSpan, TokenFound};
-pub use sections::{Section, SectionKind, sections};
+pub use sections::{Section, SectionKind, passages, sections};
 pub use split::{StatementText, statements};
 pub use tree::{
     Argument, Call, Entry, Identifier, Parameter, Script, Statement, StatementKind, Value,
