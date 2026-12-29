@@ -1894,6 +1894,17 @@ impl Session {
                     }
                     let of = expression(e.value(), ExprPlace::Calculation);
                     let written = e.name().map(rtemis_r8_lang::Identifier::name);
+                    // `set({age: double})`, a type in place of a calculation.
+                    let word = name_alone(e.value());
+                    let is_column =
+                        |n: &str| table(before).is_some_and(|x| x.names().iter().any(|c| c == n));
+                    if let (Some(column), Some(ty)) = (written, word)
+                        && type_text::NAMES.contains(&&*ty)
+                        && function == "set"
+                        && !is_column(&ty)
+                    {
+                        return Err(refuse::type_as_calculation(column, &ty, e.value().span()));
+                    }
                     let of = of.ok_or_else(|| {
                         let Some(name) = written else {
                             return form();

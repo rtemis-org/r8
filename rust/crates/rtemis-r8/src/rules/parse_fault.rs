@@ -2,6 +2,7 @@
 //! [`ParseError`] its code, its place, and its [`Fault`], which writes the
 //! examples of its hint through the host's syntax.
 
+use crate::diagnostic::call::CallExpr;
 use crate::ir::build::call;
 use crate::ir::{FieldPath, Logic, Operator};
 use crate::name::nearest;
@@ -439,6 +440,34 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
         K::ElementNotOne { of, items } => element_not_one(of, items, place)?,
         K::PrefixPlus => must(Part::Token("+"), "must stand", "between two values")
             .hint(phrase!["write the value without ", Part::Token("+")]),
+        K::LevelsUnnamed { ty, levels } => {
+            let levels = CallExpr::Vector(levels.iter().map(|l| CallExpr::from(&**l)).collect());
+            let written = CallExpr::Call {
+                function: ty.to_string(),
+                arguments: vec![("levels".to_string(), levels)],
+            };
+            must(
+                phrase!["the levels of ", Part::Token(ty)],
+                "must be",
+                phrase!["in a list after the name ", Part::Token("levels")],
+            )
+            .hint(phrase!["write ", Part::Call(Box::new(written))])
+        }
+        K::ComparisonChained { first, next_op, .. } if is_array_type(first, *next_op) => must(
+            phrase!["a type, such as ", Part::Token("Array<double>"), ","],
+            "must be",
+            phrase![
+                "in ",
+                Part::Token("types"),
+                " of ",
+                Part::Function("R8::set"),
+                ", or after the name of a field or a parameter, not in a calculation"
+            ],
+        )
+        .hint(phrase![
+            "to change the type of a column, write it as in ",
+            Part::Token("labs |> set(types = {age: double(allow_missing = true)})")
+        ]),
         K::ComparisonChained {
             first,
             next_op,
@@ -810,6 +839,26 @@ fn na_rm_fault(op: Operator, expected: impl Into<Phrase>) -> Fault {
 pub(crate) fn skip_missing_fault(op: Operator, found: impl Into<Phrase>) -> Fault {
     let expected = phrase![Part::Token("true"), " or ", Part::Token("false")];
     na_rm_fault(op, expected).found(found)
+}
+
+/// Whether `first` and `>` after it are a type, such as `Array<double>`.
+fn is_array_type(first: &ParsedExpr, next_op: Operator) -> bool {
+    let is_array = |x: Option<&ParsedExpr>| {
+        x.is_some_and(
+            |x| matches!(x.kind(), ParsedExprKind::Path(n) if n.len() == 1 && &*n[0].0 == "Array"),
+        )
+    };
+    let is_name =
+        |x: Option<&ParsedExpr>| x.is_some_and(|x| matches!(x.kind(), ParsedExprKind::Path(_)));
+    matches!(
+        first.kind(),
+        ParsedExprKind::Call {
+            op: Operator::Lt,
+            ..
+        }
+    ) && matches!(next_op, Operator::Gt | Operator::Ge)
+        && is_array(first.at(&[0]))
+        && is_name(first.at(&[1]))
 }
 
 /// `a < b < c`, refused with `a < b && b < c` as its suggestion.

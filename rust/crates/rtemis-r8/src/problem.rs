@@ -4,6 +4,7 @@
 //! supplies the subject and its literals in its own syntax, so every host
 //! reads the same.
 
+use crate::metadata::factor_words;
 use crate::rules::Shown;
 
 pub mod action;
@@ -1357,6 +1358,14 @@ impl Problem {
             crate::diagnostic::facts::value_words(&of.to_string())
         };
         Some(match self {
+            Problem::Kind {
+                kind: ValueKind::Column(kind),
+                ..
+            } if s.has_type_text() => kind.column_in(s).to_string(),
+            Problem::Kind {
+                kind: ValueKind::Factor { ordered: Some(o) },
+                form: None | Some(ValueForm::Literal),
+            } if s.has_type_text() => factor_words(*o, true, s).to_string(),
             Problem::Kind { kind, form } => kind.noun(*form).into_owned(),
             Problem::ValueOf { of, form, relation } => {
                 let mut w = match form {
@@ -1583,12 +1592,8 @@ impl Problem {
                 total,
                 ordered,
             } if levels.is_empty() => format!(
-                "{} {}, in their order",
-                if *ordered {
-                    "an ordered factor of"
-                } else {
-                    "a factor of"
-                },
+                "{} of {}, in their order",
+                factor_words(*ordered, true, s),
                 own_levels(*total)
             ),
             Problem::Levels {
@@ -1596,12 +1601,8 @@ impl Problem {
                 total,
                 ordered,
             } => format!(
-                "{} the levels {}{}",
-                if *ordered {
-                    "an ordered factor of"
-                } else {
-                    "a factor of"
-                },
+                "{} of the levels {}{}",
+                factor_words(*ordered, true, s),
                 levels_text(levels, *total, *ordered, &lit),
                 if *ordered { "" } else { ", in this order" }
             ),

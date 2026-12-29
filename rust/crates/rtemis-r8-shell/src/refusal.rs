@@ -651,6 +651,16 @@ pub(crate) fn not_a_column_type(column: &str, at: SourceSpan) -> Refusal {
     )
 }
 
+/// The calculation of the column `column` that is the name of the type `ty`.
+pub(crate) fn type_as_calculation(column: &str, ty: &str, at: SourceSpan) -> Refusal {
+    let name = Part::Name(column.to_string());
+    let refusal = must(ARGUMENT, at, name, "must be", "a calculation");
+    let refusal = found_as(refusal, phrase([Part::Words("the type "), code(ty)]));
+    let hint = "to change the type of a column, write it as in ";
+    let example = "labs |> set(types = {crp: double(allow_missing = true)})";
+    hinted(refusal, phrase([Part::Words(hint), code(example)]))
+}
+
 /// The entry `column` of `types`, a column that `values` of the same call calculates.
 pub(crate) fn type_of_a_calculation(column: &str, at: SourceSpan) -> Refusal {
     let refusal = must(

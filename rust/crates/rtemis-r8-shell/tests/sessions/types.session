@@ -280,6 +280,7 @@ The table has 1 invalid value in 1 column. [value_problems]
   `age`: 1 missing value at row 5 [missing_value]
     Expected: a number in every row, as double requires
     Received: missing
+  Suggestion: set(labs, types = {age: double(allow_missing = true)}) admits the missing values
 r8> labs |> set(types = {site: categorical(levels = ["south", "north", "east"])}) |> inspect(head = 0)
 <raven table> 8 rows × 5 columns
   id     string
@@ -301,8 +302,9 @@ The table has 1 invalid column. [value_problems]
     ordered |> set(types = {site: ordinal(levels = ["north", "south", "east"])})
                ^^^
   `site` [levels_order]
-    Expected: an ordered factor of the levels "north" < "south" < "east"
+    Expected: an ordinal column of the levels "north" < "south" < "east"
     Received: the levels "south" < "north" < "east"
+  Suggestion: set(ordered, types = {site: ordinal(levels = ["north", "south", "east"])}, reorder_levels = true) puts the levels in the order of the type
 r8> ordered |> set(types = {site: ordinal(levels = ["north", "south", "east"])}, reorder_levels = true) |> inspect(head = 0)
 Converted 1 column of the table.
   `site`: levels "south" < "north" < "east" reordered to "north" < "south" < "east" [levels_reordered]
@@ -317,8 +319,8 @@ The table has 1 invalid column. [value_problems]
     labs |> set(types = {site: double})
             ^^^
   `site` [type_mismatch]
-    Expected: a double vector
-    Received: a character vector
+    Expected: a column of doubles
+    Received: a column of strings
 r8> labs |> set(types = {crp: integer(allow_missing = true)})
 The table has 6 invalid values in 1 column. [value_problems]
     labs |> set(types = {crp: integer(allow_missing = true)})
@@ -384,7 +386,68 @@ r8> workflow w(x: File) -> Directory { y = read_table(x) |> set(types = {age: do
 `types` must be left out in a workflow, whose steps cannot change the type of a column. [statement_unsupported]
     workflow w(x: File) -> Directory { y = read_table(x) |> set(types = {age: double}) }
                                                                         ^^^^^^^^^^^^^
-r8> labs |> set(types = {site: categorical("south", "north")})
-A type must go on with the name of a limit, such as `min` in `double(min = 0.0)`, not a string. [rule_syntax]
-    labs |> set(types = {site: categorical("south", "north")})
-                                           ^^^^^^^
+r8> labs |> set(types = {site: categorical("south", "north", "east")})
+The levels of `categorical` must be in a list after the name `levels`. [rule_syntax]
+    labs |> set(types = {site: categorical("south", "north", "east")})
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `categorical(levels = ["south", "north", "east"])`
+r8> labs |> set({age: as_double(age)})
+The table has 1 invalid column. [value_problems]
+    labs |> set({age: as_double(age)})
+            ^^^
+  `age` [column_type_changed]
+    Expected: integer, the column's type
+    Received: a double computed by the expression
+  Suggestion: set(labs, types = {age: double(allow_missing = true)}) changes the type of the column
+r8> labs |> set(types = {age: double(allow_missing = true)}) |> inspect(head = 0)
+<raven table> 8 rows × 5 columns
+  id     string
+  site   string
+  visit  date
+  crp    double
+  age    double
+r8> labs |> set({age: as_double(age) / 2})
+The table has 1 invalid column. [value_problems]
+    labs |> set({age: as_double(age) / 2})
+            ^^^
+  `age` [column_type_changed]
+    Expected: integer, the column's type
+    Received: a double computed by the expression
+  Suggestion: give the result a new name, such as `age_new`, since a column keeps its type
+r8> labs |> set({age: double})
+`age` must be a calculation, not the type `double`. [argument_form]
+    labs |> set({age: double})
+                      ^^^^^^
+  Suggestion: to change the type of a column, write it as in `labs |> set(types = {crp: double(allow_missing = true)})`
+r8> labs |> set({age: Array<double>})
+A type, such as `Array<double>`, must be in `types` of `set()`, or after the name of a field or a parameter, not in a calculation. [rule_comparison_chained]
+    labs |> set({age: Array<double>})
+                                  ^
+  Suggestion: to change the type of a column, write it as in `labs |> set(types = {age: double(allow_missing = true)})`
+r8> labs |> filter(1 < crp > 2)
+A comparison of a comparison must have parentheses. [rule_comparison_chained]
+    labs |> filter(1 < crp > 2)
+                           ^
+  Suggestion: write `1 < crp && crp > 2`
+r8> labs |> set(types = {site: ordinal(["south", "north", "east"])})
+The levels of `ordinal` must be in a list after the name `levels`. [rule_syntax]
+    labs |> set(types = {site: ordinal(["south", "north", "east"])})
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `ordinal(levels = ["south", "north", "east"])`
+r8> gaps = labs |> set({site: if crp > 10 { site } else { missing }}, types = {id: string})
+gaps: 8 rows × 5 columns
+r8> gaps |> set(types = {site: categorical(levels = ["south", "north", "east"])})
+The table has 4 invalid values in 1 column. [value_problems]
+    gaps |> set(types = {site: categorical(levels = ["south", "north", "east"])})
+            ^^^
+  `site`: 4 missing values at rows 1, 3, 5, 7 [missing_value]
+    Expected: a level in every row, as categorical(levels = ["south", "north", "east"]) requires
+    Received: missing
+  Suggestion: set(gaps, types = {site: categorical(levels = ["south", "north", "east"], allow_missing = true)}) admits the missing values
+r8> labs |> set(sensitive = {site: true}) |> set(types = {site: categorical(levels = ["south"])})
+The table has 5 invalid values in 1 column. [value_problems]
+    labs |> set(sensitive = {site: true}) |> set(types = {site: categorical(levels = ["south"])})
+                                             ^^^
+  `site`: 5 values at rows 1, 3, 4, 6, 7 [not_a_level]
+    Expected: one of the levels "south"
+    Received: <sensitive> (5)

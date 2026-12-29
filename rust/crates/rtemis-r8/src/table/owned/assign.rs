@@ -6,12 +6,15 @@ use super::call::{Notes, Settings};
 use super::results::{assembled, part_table, store_checked};
 use super::{ConvertOptions, Error, OwnedColumn, OwnedView, Table, TableError};
 use crate::access::{ColumnFacts, column_type, infer_column_type};
+use crate::diagnostic::Suggestion;
+use crate::diagnostic::call::{CallExpr, call, field_type, logical, reference, suggested};
 use crate::diagnostic::tables::Taking;
-use crate::ir::{FieldType, Logic};
+use crate::ir::build::with_missing;
+use crate::ir::{FieldType, Logic, Operator};
 use crate::memory::{Budget, try_zeros};
 use crate::metadata::{ColumnKind, is_default};
 use crate::name_index::NameIndex;
-use crate::problem::Segment;
+use crate::problem::{Problem, Segment};
 use crate::rules::calc::{
     COMPUTED, ComputedType, Data, Entry, Expansion, Grouping, Naming, NoFunctions, NotComputed,
     Output, compute_grouped_into, expand, holds_each, kinds,
@@ -22,6 +25,7 @@ use crate::table::assign::{AssignCall, Assigned, GivenColumn, NotAssigned, Sourc
 use crate::table::facts::{Facts, Statement, StatementFault, stated_unit_refusal, unknown_column};
 use crate::table::part::{Numbers, check_part, sensitive_refusal, units_refusal};
 use crate::table::text_marks::TextMarks;
+use crate::validate::ValueError;
 
 /// The qualified name of the function of an assignment.
 pub(super) const FUNCTION: &str = "R8::set";
@@ -332,7 +336,12 @@ impl Table {
             facts: facts.as_deref(),
             statements,
         };
-        let mut a = self.described(&given, call)?;
+        let mut a = self.described(&given, call).map_err(|why| match why {
+            TableError::Invalid(errors) => {
+                TableError::Invalid(with_conversions(errors, assignments))
+            }
+            why => why,
+        })?;
         let cells = self.cells(assignments, &exprs, by, settings, &budget)?;
         // A table whose columns all change takes the length of the first column of
         // the result, against which the check of the part refuses another length
@@ -359,7 +368,7 @@ impl Table {
             self.table_type(),
             options.of_check(),
         )
-        .map_err(TableError::Invalid)?;
+        .map_err(|errors| TableError::Invalid(with_calls(errors, assignments)))?;
         let facts_dropped = std::mem::take(&mut a.dropped);
         let (made, mut changes) = assembled(self, a, rows, &cells, |columns, taken| {
             store_checked(columns, taken, checked)
@@ -497,6 +506,77 @@ impl Table {
         };
         Ok(assignments.iter().map(cells).collect())
     }
+}
+
+/// The problems `errors` of the cells of `assignments`, where a problem of a column whose
+/// type the call states suggests the call that converts the column: with missing values
+/// admitted, with `reorder_levels`, or with both.
+fn with_calls(mut errors: Vec<ValueError>, assignments: &[Assignment<'_>]) -> Vec<ValueError> {
+    for a in assignments {
+        let Some(ty) = a.ty else { continue };
+        let of = |e: &ValueError, code| {
+            let column = e.segments.first();
+            e.code == code && matches!(column, Some(Segment::Column(n)) if n == a.column)
+        };
+        let is_missing = errors.iter().any(|e| of(e, "missing_value"));
+        let is_reordered = errors.iter().any(|e| of(e, "levels_order"));
+        let gloss = match (is_missing, is_reordered) {
+            (true, false) => "admits the missing values",
+            (false, true) => "puts the levels in the order of the type",
+            (true, true) => {
+                "admits the missing values, and puts the levels in the order of the type"
+            }
+            (false, false) => continue,
+        };
+        let admitting = is_missing.then(|| with_missing(ty.clone(), true));
+        let flag = is_reordered.then_some("reorder_levels");
+        let call = set_type(a.column, admitting.as_ref().unwrap_or(ty), flag);
+        let first = (errors.iter_mut())
+            .find(|e| of(e, "missing_value") || of(e, "levels_order"))
+            .expect("a problem");
+        if let Some(call) = call {
+            first.suggestion = Some(Suggestion::call(call, gloss));
+        }
+    }
+    errors
+}
+
+/// The problems `errors` of the types of `assignments`, where `as_double(a)` for a column `a` of integers suggests the call that changes its type.
+fn with_conversions(
+    mut errors: Vec<ValueError>,
+    assignments: &[Assignment<'_>],
+) -> Vec<ValueError> {
+    for e in &mut errors {
+        let (Some(Problem::ColumnType { held, computed, .. }), [Segment::Column(name)]) =
+            (&e.problem, &*e.segments)
+        else {
+            continue;
+        };
+        let is_conversion = |a: &Assignment<'_>| {
+            a.column == name
+                && matches!(a.values, Values::Expr(Logic::Call { op: Operator::AsDouble, args })
+                    if matches!(&args[..], [Logic::Path(p)] if matches!(p.names(), [n] if **n == **name)))
+        };
+        if matches!(
+            (&**held, &**computed),
+            (FieldType::Integer(_), FieldType::Double(_))
+        ) && assignments.iter().any(is_conversion)
+        {
+            let ty = with_missing(FieldType::Double(Default::default()), true);
+            let call = set_type(name, &ty, None);
+            e.suggestion = call.map(|c| Suggestion::call(c, "changes the type of the column"));
+        }
+    }
+    errors
+}
+
+/// The call that gives the column `name` of `x` the type `ty`, with the argument `flag`
+/// as `true`; `None` where it holds more values than a suggestion writes.
+fn set_type(name: &str, ty: &FieldType, flag: Option<&str>) -> Option<CallExpr> {
+    let types = CallExpr::record([(name, field_type(ty)?)]);
+    let mut arguments = vec![("x", reference("x")), ("types", types)];
+    arguments.extend(flag.map(|f| (f, logical(true))));
+    suggested(call(FUNCTION, &arguments))
 }
 
 /// `assignments` with an assignment for each column of `expansion` in place of the

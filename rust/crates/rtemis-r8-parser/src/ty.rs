@@ -130,7 +130,7 @@ impl Tokens {
             ParsedTypeKind::Table { is_open, braces }
         } else {
             let (members, n_dims) = self.members()?;
-            let limits = self.limits()?;
+            let limits = self.limits(&name, name_span)?;
             ParsedTypeKind::Named {
                 namespace,
                 name,
@@ -208,8 +208,8 @@ impl Tokens {
         Ok((members, n_dims))
     }
 
-    /// The limits inside `()`.
-    fn limits(&mut self) -> Parse<Vec<ParsedLimit>> {
+    /// The limits of the type `ty` at `ty_span` inside `()`.
+    fn limits(&mut self, ty: &str, ty_span: SourceSpan) -> Parse<Vec<ParsedLimit>> {
         let mut limits = Vec::new();
         if !self.peek().0.is("(") {
             return Ok(limits);
@@ -218,6 +218,14 @@ impl Tokens {
         while !self.peek().0.is(")") {
             let (tok, name_span) = self.next();
             let Token::Name(name) = tok else {
+                let ty = ["categorical", "ordinal"].into_iter().find(|t| *t == ty);
+                if let Some(ty) = ty.filter(|_| limits.is_empty()) {
+                    let levels = self.levels_after(&tok);
+                    if !levels.is_empty() && self.peek().0.is(")") {
+                        let at = ty_span.to(self.next().1);
+                        return Err(refuse(K::LevelsUnnamed { ty, levels }, at));
+                    }
+                }
                 return Err(unexpected(name_span, Expected::LimitName, &tok));
             };
             self.expect("=", Expected::EqualsAfterLimit)?;
@@ -234,6 +242,28 @@ impl Tokens {
         }
         self.expect(")", Expected::CommaOrClosingParenthesis)?;
         Ok(limits)
+    }
+
+    /// The strings from `first`, a string or the `[` of a list of strings, separated by
+    /// commas.
+    fn levels_after(&mut self, first: &Token) -> Vec<Box<str>> {
+        let mut tok = match first.is("[") {
+            true => self.next().0,
+            false => first.clone(),
+        };
+        let mut levels = Vec::new();
+        while let Token::String(s) = &tok {
+            levels.push(s.as_str().into());
+            if !self.peek().0.is(",") {
+                break;
+            }
+            self.next();
+            tok = self.next().0;
+        }
+        if first.is("[") && self.peek().0.is("]") {
+            self.next();
+        }
+        levels
     }
 
     fn limit_value(&mut self) -> Parse<(LimitValue, SourceSpan)> {
@@ -423,6 +453,31 @@ mod tests {
                 panic!("{text}: {e}");
             };
             assert_eq!(*got, expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn levels_without_their_name_are_refused_with_the_levels() {
+        for (text, name, all) in [
+            ("categorical(\"a\", \"b\")", "categorical", vec!["a", "b"]),
+            ("ordinal([\"a\", \"b\"])", "ordinal", vec!["a", "b"]),
+        ] {
+            let e = parse_type(text).expect_err(text);
+            let K::LevelsUnnamed { ty, levels } = e.kind() else {
+                panic!("{text}: {e}");
+            };
+            assert_eq!(*ty, name);
+            assert_eq!(e.span(), at(0, text.len() as u32), "{text}");
+            assert_eq!(levels.iter().map(|l| &**l).collect::<Vec<_>>(), all);
+        }
+        for text in [
+            "categorical([1])",
+            "ordinal(\"a\", allow_missing = true)",
+            "double(\"a\")",
+        ] {
+            let e = parse_type(text).expect_err(text);
+            let expected = Expected::LimitName;
+            assert!(matches!(e.kind(), K::Unexpected { expected: got, .. } if *got == expected));
         }
     }
 
