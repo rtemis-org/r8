@@ -2,6 +2,7 @@
 //! function.
 
 use crate::help::{ArgumentHelp, FunctionHelp, sentence};
+use crate::highlight::Highlight;
 
 /// The heading of the types in a list.
 pub(crate) const TYPES: &str = "Types";
@@ -110,6 +111,15 @@ pub(crate) fn helps() -> impl Iterator<Item = FunctionHelp> {
 pub(crate) fn help_of(name: &str) -> Option<FunctionHelp> {
     let name = if name == "else" { "if" } else { name };
     helps().find(|h| h.function == name)
+}
+
+/// What the name of a page is, by which a host colors it: a type, or else a function, whose color
+/// an operator and a word share in a list.
+pub(crate) fn part_of(name: &str) -> Highlight {
+    match OF_TYPES.iter().any(|t| t.name == name) {
+        true => Highlight::Type,
+        false => Highlight::Function,
+    }
 }
 
 /// The names of the types and the words, for the nearest one to an unknown name.
@@ -263,7 +273,7 @@ const OF_TYPES: [Topic; 11] = [
     topic(
         "double",
         "holds a number with decimal places",
-        "A number written with a decimal point, such as `5.0`, is one, and so is the result of `/`. It keeps about 16 digits. A parameter of a workflow states limits: `part: double(min = 0.0, max = 1.0)`.",
+        "A number written with a decimal point, such as `5.0`, is one, and so is the result of `/`. It keeps about 16 digits. A parameter of a workflow states limits: `double(min = 0.0, max = 1.0)`.",
     )
     .limits(&DOUBLE_LIMITS)
     .examples(&[

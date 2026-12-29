@@ -1113,7 +1113,7 @@ impl FunctionHelp {
     fn text(&self) -> HelpText {
         let mut out = HelpText::default();
         out.line(vec![
-            (HelpPart::Function, self.function.into()),
+            name_part(self.function),
             (HelpPart::Plain, format!("  {}", self.about)),
         ]);
         let heading = |text: &str| {
@@ -1220,6 +1220,15 @@ pub(crate) fn sentence(text: &str) -> String {
         out.push('.');
     }
     out
+}
+
+/// The name of a page in its color.
+fn name_part(name: &str) -> (HelpPart, String) {
+    let part = match topics::part_of(name) {
+        Highlight::Type => HelpPart::Code(Highlight::Type),
+        _ => HelpPart::Function,
+    };
+    (part, name.to_string())
 }
 
 fn plain(text: &str) -> (HelpPart, String) {
@@ -1847,19 +1856,18 @@ impl HelpText {
             return;
         }
         self.blank();
-        let name = |name: &str| (HelpPart::Function, name.to_string());
         if self.lines.len() + others.len() > SCREEN {
             for (i, (other, _)) in others.iter().enumerate() {
                 let comma = (HelpPart::Plain, ", ".to_string());
                 lead.extend((i > 0).then_some(comma));
-                lead.push(name(other));
+                lead.push(name_part(other));
             }
             return self.line(lead);
         }
         let indent = width(&lead);
         let widest = others.iter().map(|(n, _)| n.len()).max().unwrap_or(0);
         for (other, does) in others {
-            lead.extend([name(other), space(widest + 2 - other.len())]);
+            lead.extend([name_part(other), space(widest + 2 - other.len())]);
             self.paragraph(std::mem::replace(&mut lead, vec![space(indent)]), does);
         }
     }

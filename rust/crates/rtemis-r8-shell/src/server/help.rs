@@ -5,6 +5,7 @@
 use crate::help::ArgumentBlock;
 use crate::help::usage_of;
 use crate::syntax::{self, DIFFERENCES, FORMS, SCRIPT, SCRIPT_MEANS, Syntax};
+use crate::topics;
 use crate::{ArgumentHelp, FunctionHelp, HelpPart, Highlight, code_parts, highlight_code};
 use rtemis_r8::ir::FieldDef;
 use rtemis_r8::script;
@@ -98,7 +99,7 @@ pub fn page(help: &FunctionHelp) -> String {
 /// Each of `functions` on a line, as a link to its help, with what it does.
 fn listed(functions: &[(&str, String)]) -> String {
     let line = |(name, about): &(&str, String)| {
-        let link = link(name, &colored(FUNCTION, &html(name)));
+        let link = link(name, &highlighted(topics::part_of(name), name));
         format!("\n<p>{}&nbsp; {}</p>", code(&link), text(about))
     };
     functions.iter().map(line).collect()
@@ -522,6 +523,9 @@ mod tests {
         assert!(!text.contains("Examples"), "{text}");
         let list = list(session.topic_helps());
         assert!(list.contains(&command("|>")), "{list}");
+        // A type has its color where its name leads to its help too.
+        let to_double = link("double", &colored(TYPE, "double"));
+        assert!(page(&of("integer")).contains(&to_double));
     }
 
     #[test]
