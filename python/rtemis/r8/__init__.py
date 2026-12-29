@@ -26,7 +26,7 @@ from rtemis.r8._errors import (
     Error,
     ValidationError,
 )
-from rtemis.r8._files import read, read_table, write
+from rtemis.r8._files import read, read_table, write, write_table
 from rtemis.r8._json import from_json, to_json, to_json_schema
 from rtemis.r8._level import Level
 from rtemis.r8._missing import Missing, is_missing, missing
@@ -116,4 +116,5 @@ __all__ = [
     "type_sparse_matrix",
     "type_vec",
     "write",
+    "write_table",
 ]

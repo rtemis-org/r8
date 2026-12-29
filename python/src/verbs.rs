@@ -74,8 +74,10 @@ fn key(name: &str) -> &'static str {
         | "allow_exact_matches"
         | "reorder_levels"
         | "convert_zones"
+        | "descriptor"
         | "header"
-        | "missing_if_quoted" => "flag",
+        | "missing_if_quoted"
+        | "overwrite" => "flag",
         "infer_types" => "infer_types",
         "format" => "table_format",
         "encoding" => "encoding",
@@ -496,7 +498,7 @@ pub(crate) fn wrong(argument: &str, takes: Takes, x: &Bound<'_, PyAny>) -> PyErr
 }
 
 /// The table `x`, given for the argument `argument`, as [`registered()`] gives it.
-fn table_of(argument: &str, x: &Bound<'_, PyAny>) -> PyResult<Table> {
+pub(crate) fn table_of(argument: &str, x: &Bound<'_, PyAny>) -> PyResult<Table> {
     let held = x.cast::<TableValue>();
     let held = held.map_err(|_| wrong(argument, Takes::Table, x))?;
     registered(x.py(), &held.get().0)

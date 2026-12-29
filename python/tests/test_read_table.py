@@ -1,5 +1,5 @@
-"""`r8.read_table()`: the table of a CSV or TSV file, its arguments, its messages, and
-the exceptions of a file that is not read."""
+"""`r8.read_table()` and `r8.write_table()`: the table of a CSV, TSV, or Parquet file, the
+arguments, the messages, and the exceptions of a file that is not read or not written."""
 
 import datetime
 import gzip
@@ -50,6 +50,15 @@ def raised(of: type[Exception], code: str, *arguments: Any, **named: Any) -> str
     `read_table()` raises."""
     with pytest.raises(of) as e:
         r8.read_table(*arguments, **named)
+    assert e.type is of and getattr(e.value, "code", None) == code
+    return str(e.value)
+
+
+def refused(of: type[Exception], code: str, *arguments: Any, **named: Any) -> str:
+    """The message of the exception of the class `of` with the code `code` that a call of
+    `write_table()` raises."""
+    with pytest.raises(of) as e:
+        r8.write_table(*arguments, **named)
     assert e.type is of and getattr(e.value, "code", None) == code
     return str(e.value)
 
@@ -177,7 +186,8 @@ def test_a_file_that_is_not_read(tmp_path: Path, labs: Path) -> None:
     raised(IsADirectoryError, "file_missing", tmp_path, format="csv")
     raised(ValueError, "path_empty", "")
     raised(TypeError, "type_mismatch", 3)
-    raised(r8.ValidationError, "format_unknown", tmp_path / "labs.xlsx")
+    text = raised(r8.ValidationError, "format_unknown", tmp_path / "labs.xlsx")
+    assert 'Received: the text "labs.xlsx"' in text
     unclosed = written(tmp_path, 'a,b\n"x,1\n', "unclosed.csv")
     raised(r8.DocumentError, "file_unreadable", unclosed)
     uneven = written(tmp_path, "a,b\nx,1\ny\n", "uneven.csv")
@@ -199,6 +209,78 @@ def test_the_arguments_are_refused(labs: Path) -> None:
     assert "Europe/Oslo" in text
     text = raised(TypeError, "call_arguments_unmatched", labs, column="id")
     assert 'columns="id"' in text
+
+
+def test_a_table_is_written_and_read(tmp_path: Path) -> None:
+    rows = 'id,crp,site,late,drawn\n1,0.3,"a, b",true,2026-01-31T10:00:00Z\n2,NA,,NA,\n'
+    x = r8.read_table(written(tmp_path, rows), verbosity=0)
+    for name in ("copy.csv", "copy.tsv", "copy.parquet"):
+        file = tmp_path / name
+        r8.write_table(x, file, verbosity=0)
+        y = r8.read_table(file, verbosity=0)
+        assert cells(y) == cells(x), name
+        text = refused(FileExistsError, "file_exists", x, file)
+        assert "overwrite=True" in text
+        r8.write_table(x, file, overwrite=True, verbosity=0)
+    file = tmp_path / "copy.txt"
+    r8.write_table(x, file, format="csv", delimiter=";", verbosity=0)
+    first = file.read_text(encoding="utf-8").splitlines()[:2]
+    assert first == [
+        "id;crp;site;late;drawn",
+        "1;0.3;a, b;TRUE;2026-01-31T10:00:00.000000Z",
+    ]
+
+
+@pytest.mark.parametrize("name", ["labs.csv", "labs.parquet"])
+def test_a_descriptor_keeps_the_class(
+    tmp_path: Path, name: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    x = Labs(id=[1, 2], crp=[0.3, r8.missing])
+    file = tmp_path / name
+    caplog.set_level("INFO", logger="rtemis.r8")
+    r8.write_table(x, file, descriptor=True)
+    assert f"Wrote 2 rows × 2 columns to {file}" in caplog.text
+    y = r8.read_table(file, verbosity=0)
+    assert type(y) is Labs and y == x
+    assert type(r8.read_table(file, Labs, verbosity=0)) is Labs
+    raised(r8.ValidationError, "descriptor_option", file, infer_types="none")
+    if name.endswith(".csv"):
+        assert (tmp_path / "labs.csv.r8h").is_file()
+        assert "2,\n" in file.read_text(encoding="utf-8")
+        with file.open("a", encoding="utf-8") as f:
+            f.write("3,1\n")
+        raised(r8.DocumentError, "descriptor_rows", file)
+        assert cells(r8.read_table(file, descriptor=False, verbosity=0))["id"][2] == 3
+
+
+def test_a_parquet_file_of_some_columns_and_rows(tmp_path: Path) -> None:
+    x = r8.read_table(written(tmp_path, LABS), verbosity=0)
+    file = tmp_path / "labs.parquet"
+    r8.write_table(x, file, verbosity=0)
+    y = r8.read_table(file, columns=["crp"], filter="id >= 2", verbosity=0)
+    assert cells(y) == {"crp": [None, 5.0]}
+    raised(r8.ValidationError, "argument_of_delimited", file, delimiter=";")
+    file.write_bytes(file.read_bytes()[:40])
+    raised(r8.DocumentError, "file_unreadable", file)
+
+
+def test_a_table_that_is_not_written(tmp_path: Path, labs: Path) -> None:
+    class Private(r8.Table, namespace="read_table_test"):
+        name: r8.Vec[str] = r8.column(r8.type_character(), sensitive=True)
+
+    x = r8.read_table(labs, verbosity=0)
+    refused(r8.ValidationError, "format_unknown", x, tmp_path / "labs.xlsx")
+    refused(OSError, "file_not_written", x, tmp_path / "none" / "labs.csv")
+    refused(TypeError, "not_r8_table", {"id": [1]}, tmp_path / "x.csv")
+    refused(TypeError, "type_mismatch", x, tmp_path / "x.csv", descriptor="x.r8h")
+    text = refused(
+        r8.ValidationError,
+        "columns_sensitive",
+        Private(name=["Ann"]),
+        tmp_path / "p.csv",
+    )
+    assert "Ann" not in text
+    assert [f.name for f in tmp_path.iterdir()] == ["labs.csv"]
 
 
 @pytest.mark.skipif(

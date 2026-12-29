@@ -118,7 +118,7 @@ def read_table(
     memory_limit: float | None = None,
     verbosity: int = 1,
 ) -> Any:
-    """The table of the CSV or TSV file `file`, every cell of it::
+    """The table of the CSV, TSV, or Parquet file `file`, every cell of it::
 
         labs = r8.read_table("labs.csv")
         labs = r8.read_table("labs.csv", Labs)
@@ -138,13 +138,13 @@ def read_table(
     the place of both; `missing_strings_in={"age": "-99"}` gives further texts for a column.
     With `missing_if_quoted=False`, a quoted cell of a column of text is a text.
 
-    `format` is taken from the name of the file. `delimiter` and `header`, whether the
-    first line holds the names of the columns, are found from the first lines, and a file
-    that leaves one of them open is refused with the call to write. `encoding` is "UTF-8"
-    unless stated. Date-times without an offset are civil date-times, or with `time_zone`,
+    `format` is taken from the name of the file. For a CSV or TSV file, `delimiter` and
+    `header`, whether the first line holds the names of the columns, are found from the
+    first lines, and a file that leaves one of them open is refused with the call to
+    write; `encoding` is "UTF-8" unless stated. Date-times without an offset are civil date-times, or with `time_zone`,
     such as "America/New_York", the instants of that zone.
 
-    A file with a descriptor, `labs.csv.r8h` beside `labs.csv`, gives the table that it
+    A file that `write_table()` wrote with a descriptor gives the table that it
     describes. `descriptor=False` reads the cells alone, and a path names another descriptor.
 
     `memory_limit` is the bytes that the call may take, and `verbosity=0` silences the
@@ -171,5 +171,45 @@ def read_table(
     )
 
 
+@refusing
+def write_table(
+    x: Table,
+    file: str | os.PathLike[str],
+    *,
+    format: TableFormat | None = None,
+    delimiter: str | None = None,
+    descriptor: bool = False,
+    overwrite: bool = False,
+    verbosity: int = 1,
+) -> None:
+    """Writes the cells of the table `x` as the CSV, TSV, or Parquet file `file`::
+
+        r8.write_table(labs, "labs.csv")
+        r8.write_table(labs, "labs.parquet")
+
+    The name of the file gives the format, or `format` does, and `delimiter` stands between
+    the cells of a CSV file in place of a comma. In a CSV or TSV file, a missing cell is
+    empty, an instant is written in UTC, and a label as its text.
+
+    The cells hold no unit and no rule. `descriptor=True` writes them with the types, in
+    `labs.csv.r8h` beside `labs.csv` or within the Parquet file, so that `read_table()`
+    gives the table written. A table with a column marked as sensitive is refused; `write()`
+    writes it as a `.r8d` file.
+
+    A file at that path stays as it is, and `FileExistsError` is raised, unless `overwrite`
+    is true. The file is written whole or not at all. `verbosity=0` silences the messages.
+    """
+    _core.write_table(
+        x,
+        file,
+        format=format,
+        delimiter=delimiter,
+        descriptor=descriptor,
+        overwrite=overwrite,
+        verbosity=verbosity,
+    )
+
+
 # A traceback and `help()` name each function by the module that exports it.
-read.__module__ = read_table.__module__ = write.__module__ = "rtemis.r8"
+read.__module__ = read_table.__module__ = "rtemis.r8"
+write.__module__ = write_table.__module__ = "rtemis.r8"

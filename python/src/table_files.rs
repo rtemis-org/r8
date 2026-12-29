@@ -1,4 +1,5 @@
-//! `r8.read_table()`: the table of a CSV or TSV file, by the reader of `rtemis-r8-io`.
+//! `r8.read_table()` and `r8.write_table()`: the table of a CSV, TSV, or Parquet file, by the
+//! reader and the writer of `rtemis-r8-io`.
 //!
 //! A path of no file and a refusal of the file system raise Python's own exceptions of
 //! files, a file that no table is read from `DocumentError`, a name that no column has
@@ -24,7 +25,7 @@ use rtemis_r8::value::Cell;
 use rtemis_r8_io::arguments::InferTypes;
 use rtemis_r8_io::format::Format;
 use rtemis_r8_io::records::IoRefusal;
-use rtemis_r8_io::{Encoding, ReadCall, ReadTableOptions};
+use rtemis_r8_io::{Encoding, ReadCall, ReadTableOptions, WriteTableOptions};
 
 use crate::capture::as_registered;
 use crate::declare::{note_redeclared, registry};
@@ -33,7 +34,9 @@ use crate::files::{self, distinct_names_of, path_of};
 use crate::tables::{table_declaration_of, table_instance};
 use crate::types::received_of;
 use crate::value::invalid;
-use crate::verbs::{Arguments, entry_of, expression, failed, names_of, tell, text_given, wrong};
+use crate::verbs::{
+    Arguments, entry_of, expression, failed, names_of, table_of, tell, text_given, wrong,
+};
 
 /// The registered type of the class `x`, given for the argument `type`; `None` for `None`.
 fn type_of(x: &Bound<'_, PyAny>) -> PyResult<Option<TableType>> {
@@ -117,9 +120,9 @@ fn options_of(a: &Arguments<'_, '_>) -> PyResult<(ReadTableOptions, Option<Strin
     Ok((options.filter(rule), written))
 }
 
-/// The exception of the refusal `e` of the read of the file `label` at `place`, as a table
-/// of the type `ty` where the call gives one.
-fn unread(py: Python<'_>, e: &Error, label: &str, place: &Path, ty: Option<&TableType>) -> PyErr {
+/// The exception of the refusal `e` of a read or a write of the file `label` at `place`,
+/// of a table of the type `ty` where a read gives one.
+fn refused(py: Python<'_>, e: &Error, label: &str, place: &Path, ty: Option<&TableType>) -> PyErr {
     if let (TableError::Invalid(errors), Some(ty)) = (e.why(), ty) {
         let mut context = Context::of(Site::File, label);
         context.attempt = Attempt::Read;
@@ -138,7 +141,7 @@ fn unread(py: Python<'_>, e: &Error, label: &str, place: &Path, ty: Option<&Tabl
     }
 }
 
-/// The table of the CSV or TSV file `file`, of the class `type`, or without one with the
+/// The table of the CSV, TSV, or Parquet file `file`, of the class `type`, or without one with the
 /// types that its cells have.
 #[pyfunction]
 #[pyo3(signature = (file, r#type, /, **arguments))]
@@ -169,7 +172,7 @@ pub fn read_table<'py>(
             None => read.into_table_and_message(settings),
         }
     });
-    let (made, mut notes, said) = read.map_err(|e| unread(py, &e, &label, &place, ty.as_ref()))?;
+    let (made, mut notes, said) = read.map_err(|e| refused(py, &e, &label, &place, ty.as_ref()))?;
     let made: Table = match as_registered(Cell::Table(Arc::new(made.clone()))) {
         Ok(Cell::Table(x)) => Arc::unwrap_or_clone(x),
         _ => made,
@@ -189,4 +192,35 @@ pub fn read_table<'py>(
         tell(py, &notes.diagnostics(&PythonSyntax))?;
     }
     table_instance(py, made)
+}
+
+/// Writes the cells of the table `x` as the CSV, TSV, or Parquet file `file`.
+#[pyfunction]
+#[pyo3(signature = (x, file, /, **arguments))]
+pub fn write_table(
+    x: &Bound<'_, PyAny>,
+    file: &Bound<'_, PyAny>,
+    arguments: Option<&Bound<'_, PyDict>>,
+) -> PyResult<()> {
+    let Some(arguments) = arguments else {
+        unreachable!();
+    };
+    let (py, a) = (x.py(), Arguments(arguments));
+    let (x, verbosity) = (table_of("x", x)?, a.settings()?.verbosity);
+    let (place, label) = path_of("file", file, false)?;
+    let mut options = WriteTableOptions::default()
+        .descriptor(a.checked("descriptor")?.is_truthy()?)
+        .overwrite(a.checked("overwrite")?.is_truthy()?);
+    if let Some(f) = a.text("format")?.and_then(|f| Format::from_name(&f)) {
+        options = options.format(f);
+    }
+    if let Some(d) = a.text("delimiter")? {
+        options = options.delimiter(d);
+    }
+    let written = py.detach(|| rtemis_r8_io::write_table(&x, &place, &options));
+    let notes = written.map_err(|e| refused(py, &e, &label, &place, None))?;
+    match verbosity {
+        0 => Ok(()),
+        _ => tell(py, &notes.diagnostics(&PythonSyntax)),
+    }
 }
