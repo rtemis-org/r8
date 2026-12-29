@@ -231,6 +231,12 @@ impl Tokens {
         self.pos = position.min(self.toks.len() - 1);
     }
 
+    /// Moves to the token that begins at the byte `start`, or to the first one after it.
+    pub fn set_byte(&mut self, start: u32) {
+        let before = self.toks.partition_point(|(_, at)| at.start < start);
+        self.set_position(before);
+    }
+
     /// The token at the position and its place, which moves past it;
     /// [`Token::End`] stays.
     #[expect(

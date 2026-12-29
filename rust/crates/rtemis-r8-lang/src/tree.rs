@@ -8,6 +8,14 @@
 
 use rtemis_r8_parser::{LimitValue, ParsedExpr, ParsedType, ParsedTypeKind, SourceSpan};
 
+mod declaration;
+
+pub use declaration::{
+    Attribute, AttributeValue, Columns, DeclaredRule, Enum, Field, NamedType, Override, Struct,
+    Table, TypeName, Variant, VariantFields, VariantKind,
+};
+pub(crate) use declaration::{Members, OF_DECLARATION, Rules, braces_of};
+
 /// The statements of a text, in order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Script {
@@ -67,6 +75,10 @@ impl Statement {
                 },
             ) => n.name == m.name && c == d && a.is_same(b),
             (K::Workflow(a), K::Workflow(b)) => a.is_same(b),
+            (K::Struct(a), K::Struct(b)) => a.is_same(b),
+            (K::Table(a), K::Table(b)) => a.is_same(b),
+            (K::Enum(a), K::Enum(b)) => a.is_same(b),
+            (K::Type(a), K::Type(b)) => a.is_same(b),
             (K::Arguments(a), K::Arguments(b)) => are_same(a, b, ScriptArgument::is_same),
             (
                 K::Namespace(_)
@@ -74,7 +86,11 @@ impl Statement {
                 | K::Arguments(_)
                 | K::Value(_)
                 | K::Binding { .. }
-                | K::Workflow(_),
+                | K::Workflow(_)
+                | K::Struct(_)
+                | K::Table(_)
+                | K::Enum(_)
+                | K::Type(_),
                 _,
             ) => false,
         }
@@ -125,6 +141,14 @@ fn is_same_name(a: Option<&Identifier>, b: Option<&Identifier>) -> bool {
     a.map(Identifier::name) == b.map(Identifier::name)
 }
 
+/// Whether two optional values are the same.
+fn is_same_value(a: Option<&Value>, b: Option<&Value>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => a.is_same(b),
+        (a, b) => a.is_none() && b.is_none(),
+    }
+}
+
 /// Whether two lists have the same items in the same order, by `is_same`.
 fn are_same<T>(a: &[T], b: &[T], is_same: impl Fn(&T, &T) -> bool) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(a, b)| is_same(a, b))
@@ -157,6 +181,15 @@ pub enum StatementKind {
     },
     /// `workflow name(parameters) -> type { steps }`, which declares a workflow.
     Workflow(Workflow),
+    /// `struct name { fields }`, which declares a type.
+    Struct(Struct),
+    /// `table name { columns }` or `open table name { columns }`, which declares the type of a
+    /// table.
+    Table(Table),
+    /// `enum name { variants }`, which declares a type.
+    Enum(Enum),
+    /// `type name = type`, which gives a type a name.
+    Type(NamedType),
     /// A value alone, which a prompt prints.
     Value(Value),
 }
@@ -170,6 +203,7 @@ pub struct Workflow {
     pub(crate) name: Identifier,
     pub(crate) parameters: Box<[Parameter]>,
     pub(crate) result: ParsedType,
+    pub(crate) tables: Box<[Columns]>,
     pub(crate) steps: Box<[Statement]>,
 }
 
@@ -199,6 +233,7 @@ impl Workflow {
         self.name.name == other.name.name
             && are_same(&self.parameters, &other.parameters, Parameter::is_same)
             && is_same_type(&self.result, &other.result)
+            && are_same(&self.tables, &other.tables, Columns::is_same)
             && are_same(&self.steps, &other.steps, Statement::is_same)
     }
 }
@@ -208,6 +243,8 @@ impl Workflow {
 pub struct Parameter {
     pub(crate) name: Identifier,
     pub(crate) ty: ParsedType,
+    /// The columns of each table in place that the type holds, in the text's order.
+    pub(crate) tables: Box<[Columns]>,
     pub(crate) default: Option<Value>,
 }
 
@@ -228,11 +265,10 @@ impl Parameter {
     }
 
     fn is_same(&self, other: &Parameter) -> bool {
-        let is_same_default = match (&self.default, &other.default) {
-            (Some(a), Some(b)) => a.is_same(b),
-            (a, b) => a.is_none() && b.is_none(),
-        };
-        self.name.name == other.name.name && is_same_type(&self.ty, &other.ty) && is_same_default
+        self.name.name == other.name.name
+            && is_same_type(&self.ty, &other.ty)
+            && are_same(&self.tables, &other.tables, Columns::is_same)
+            && is_same_value(self.default(), other.default())
     }
 }
 
@@ -262,19 +298,12 @@ impl ScriptArgument {
 
     /// `#[description("...")]`: what the argument is, for the reader of the script's help.
     pub fn description(&self) -> Option<&str> {
-        self.attribute("description")
+        Attribute::string_of(&self.attributes, "description")
     }
 
     /// `#[unit("...")]`: the unit of the value.
     pub fn unit(&self) -> Option<&str> {
-        self.attribute("unit")
-    }
-
-    fn attribute(&self, word: &str) -> Option<&str> {
-        let mut attributes = self.attributes.iter();
-        attributes
-            .find(|a| a.word.name() == word)
-            .map(Attribute::value)
+        Attribute::string_of(&self.attributes, "unit")
     }
 
     /// The lines of `///` directly above the argument: why the script takes it.
@@ -284,38 +313,12 @@ impl ScriptArgument {
 
     fn is_same(&self, other: &ScriptArgument) -> bool {
         self.parameter.is_same(&other.parameter)
-            && are_same(&self.attributes, &other.attributes, |a, b| {
-                a.word.name == b.word.name && a.value == b.value
-            })
+            && are_same(&self.attributes, &other.attributes, Attribute::is_same)
     }
 }
 
-/// `#[word("value")]` above a part of a declaration, a fact of it apart from its type.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Attribute {
-    pub(crate) word: Identifier,
-    pub(crate) value: Box<str>,
-    pub(crate) span: SourceSpan,
-}
-
-impl Attribute {
-    /// The word, one of those that the declaration takes.
-    pub fn word(&self) -> &Identifier {
-        &self.word
-    }
-
-    /// The string in the parentheses, one line with a character that prints.
-    pub fn value(&self) -> &str {
-        &self.value
-    }
-
-    /// The place from `#[` to `]`.
-    pub fn span(&self) -> SourceSpan {
-        self.span
-    }
-}
-
-/// Whether two types have the same form, wherever they stand in their texts.
+/// Whether two types have the same form, wherever they stand in their texts, but for the
+/// columns of the tables that they declare in place.
 fn is_same_type(a: &ParsedType, b: &ParsedType) -> bool {
     use ParsedTypeKind as T;
     match (&a.kind, &b.kind) {
@@ -346,7 +349,8 @@ fn is_same_type(a: &ParsedType, b: &ParsedType) -> bool {
                     a.name == b.name && is_same_limit(&a.value, &b.value)
                 })
         }
-        (T::Optional(_) | T::Named { .. }, _) => false,
+        (T::Table { is_open: a, .. }, T::Table { is_open: b, .. }) => a == b,
+        (T::Optional(_) | T::Table { .. } | T::Named { .. }, _) => false,
     }
 }
 
@@ -419,6 +423,9 @@ impl Value {
                 is_same_name(a.name(), b.name()) && a.value.is_same(&b.value)
             }),
             (K::Nothing, K::Nothing) => true,
+            (K::Variant { of: a, name: n }, K::Variant { of: b, name: m }) => {
+                n.name == m.name && a.is_same(b)
+            }
             (
                 K::Pipeline {
                     input: a, calls: f, ..
@@ -433,6 +440,7 @@ impl Value {
                 | K::List(_)
                 | K::Record(_)
                 | K::Nothing
+                | K::Variant { .. }
                 | K::Pipeline { .. },
                 _,
             ) => false,
@@ -458,6 +466,15 @@ pub enum ValueKind {
     Record(Box<[Entry]>),
     /// `nothing`, the value of an argument or a field left out.
     Nothing,
+    /// `Kernel::Linear`, a variant of an enum without values of its own. A variant with values
+    /// has the form of a call, `Kernel::Polynomial(degree = 3)`. The name of the enum begins
+    /// with a capital.
+    Variant {
+        /// The enum.
+        of: TypeName,
+        /// The name of the variant.
+        name: Identifier,
+    },
     /// `value |> call |> call`: each call takes the value before it as its
     /// first argument.
     Pipeline {

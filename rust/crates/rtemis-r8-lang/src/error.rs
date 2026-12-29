@@ -190,16 +190,73 @@ pub enum SyntaxErrorKind {
         /// The attributes that the declaration takes.
         known: &'static [&'static str],
     },
-    /// Two attributes of one word above one part of a declaration.
+    /// Two attributes of one word above one part of a declaration, or two extensions of one key.
     AttributeRepeated {
         /// The word.
         word: Box<str>,
+        /// The key of the extension.
+        key: Option<Box<str>>,
     },
-    /// An attribute without one string of one line in parentheses after its word.
+    /// An attribute above a statement that declares no type.
+    AttributeMisplaced,
+    /// An attribute without what its word takes after it, such as one string of one line in
+    /// parentheses.
     AttributeValue {
         /// The word.
         word: Box<str>,
     },
+    /// A declaration of a type within the braces of a workflow.
+    DeclarationInWorkflow {
+        /// The word that declares the type, such as `struct`.
+        word: &'static str,
+    },
+    /// A field or a column `name: Option<T>` or `name: optional(T)`.
+    FieldTypeOptional {
+        /// The name.
+        name: Box<str>,
+        /// What the name is a member of.
+        of: MemberOf,
+    },
+    /// A field or a column without `:` and a type after its name.
+    MemberWithoutType {
+        /// The name.
+        name: Box<str>,
+        /// What the name is a member of.
+        of: MemberOf,
+    },
+    /// The word `override` in a declaration without a parent.
+    OverrideWithoutParent,
+    /// `override name: T`, where the field keeps the type of the parent.
+    OverrideWithType {
+        /// The name.
+        name: Box<str>,
+    },
+    /// `override name` without a default and without an attribute.
+    OverrideWithoutChange {
+        /// The name.
+        name: Box<str>,
+    },
+    /// Parentheses after the name of a variant that hold no name of one struct.
+    VariantForm {
+        /// The name.
+        name: Box<str>,
+    },
+    /// The word `unique` before the name of a field of a struct.
+    FieldUnique,
+    /// `unique optional name`, whose words stand in the other order.
+    OptionalAfterUnique,
+    /// A default of a column.
+    ColumnDefault {
+        /// The name.
+        name: Box<str>,
+    },
+    /// A default of a field `optional name: T`, which holds `nothing` where a value leaves it out.
+    FieldOptionalDefault {
+        /// The name.
+        name: Box<str>,
+    },
+    /// An item of the block `rules` that is neither a call of `rule()` nor `@name`.
+    RuleForm,
     /// An entry of the block `metadata` that is no constant, or an entry of its `custom`
     /// that is none of the values that `custom` takes.
     MetadataValue {
@@ -255,13 +312,28 @@ pub enum SyntaxErrorKind {
         /// The name.
         name: Box<str>,
     },
-    /// Two entries of one name in a record.
+    /// Two entries of one name in a record, or two fields, two columns, two variants, or two
+    /// rules of one name.
     EntryRepeated {
         /// The name.
         name: Box<str>,
     },
     /// Calls, lists, and records nested deeper than [`crate::parse()`] reads.
     TooDeep,
+}
+
+/// The declaration that a field, a column, or a variant belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum MemberOf {
+    /// A `struct`, whose members are fields.
+    Struct,
+    /// A `table`, or a table in place, whose members are columns.
+    Table,
+    /// An `enum`, whose members are variants.
+    Enum,
+    /// A variant of an `enum`, whose members are fields.
+    Variant,
 }
 
 /// Where a line of `///` stands that belongs to no name.
@@ -274,12 +346,13 @@ pub enum RationalePlace {
     AboveEmptyLine,
     /// Above the end of the text.
     AboveEnd,
-    /// Above the closing brace of a workflow or of the block `args`.
+    /// Above the closing brace of a workflow, of the block `args`, or of a declaration.
     AboveClosingBrace,
     /// Above a statement that gives no name a value.
     AboveUnnamed,
-    /// In the block `args`, below an attribute or after a part of an argument on its line.
-    InArgument,
+    /// In the block `args` or in a declaration, below an attribute or after a part of a member on its
+    /// line.
+    InMember,
 }
 
 /// The form of a value that a text writes.
@@ -348,6 +421,24 @@ pub enum ExpectedPart {
     AttributeWord,
     /// `]` after an attribute.
     ClosingBracketOfAttribute,
+    /// A declaration below its attributes.
+    Declaration,
+    /// The name of a declared type.
+    NameOf(MemberOf),
+    /// `{` and the fields of a struct, the columns of a table, or the variants of an enum.
+    MembersOf(MemberOf),
+    /// The name of a struct after `extends`.
+    NameOfParent,
+    /// `=` and the type after the name of a `type`.
+    TypeAfterName,
+    /// The name of a field, a column, or a variant.
+    MemberName(MemberOf),
+    /// `:` and the type after the name of a field or a column.
+    TypeOfMember(MemberOf),
+    /// The end of the line, or `}`, after a rule.
+    EndOfRule,
+    /// `}` after the block `rules`.
+    ClosingBraceAfterRules(MemberOf),
     /// `->` and the type of a workflow's result.
     TypeOfResult,
     /// `{` and the steps of a workflow.

@@ -9,7 +9,8 @@ use rtemis_r8::rules::fault::{self, code, phrase_of as phrase};
 use rtemis_r8::rules::{Fault, ParseFault, Part, Phrase, Shape, Ty, Undefined};
 use rtemis_r8::table::owned::OwnedColumn;
 use rtemis_r8_lang::{
-    Correction, Identifier, SourceSpan, Statement, StatementKind, corrected, marked, refusal, shown,
+    Correction, Identifier, SourceSpan, Statement, StatementKind, TypeName, corrected, marked,
+    refusal, shown,
 };
 
 use crate::call::CALCS;
@@ -1626,8 +1627,55 @@ pub(crate) fn value_of_argument(word: &str, example: Option<&str>) -> Refusal {
     }
 }
 
-/// A declaration that begins with `word`, `namespace` or `workflow`, which the shell reads
-/// and does not run.
+/// `Kernel::Linear` at `at`, a variant `name` of the enum `of`, or a function without its
+/// parentheses.
+pub(crate) fn variant_alone(of: &TypeName, name: &Identifier, at: SourceSpan) -> Refusal {
+    let refusal = must(
+        UNSUPPORTED,
+        at,
+        code(&format!("{of}::{}", name.name())),
+        "must be",
+        "left out, since r8 cannot make a value of an enum yet",
+    );
+    hinted(
+        refusal,
+        "delete it, or write parentheses after the name of a function",
+    )
+}
+
+/// The type that `name` declares by `word`, such as `struct`, which the shell reads and
+/// has no values of.
+pub(crate) fn type_without_values(word: &'static str, name: &Identifier) -> Refusal {
+    let (subject, since) = match word {
+        "struct" => (
+            "the struct ",
+            "left out, since r8 cannot make a value of a struct yet",
+        ),
+        "enum" => (
+            "the enum ",
+            "left out, since r8 cannot make a value of an enum yet",
+        ),
+        "type" => (
+            "the type ",
+            "left out, since r8 cannot use a declared type yet",
+        ),
+        _ => (
+            "the table ",
+            "left out, since r8 cannot check a table against a declared type yet",
+        ),
+    };
+    let refusal = must(
+        UNSUPPORTED,
+        name.span(),
+        phrase([Part::Words(subject), code(name.name())]),
+        "must be",
+        since,
+    );
+    hinted(refusal, "delete its declaration")
+}
+
+/// A declaration that begins with `word`, such as `namespace`, which the shell reads and
+/// does not run.
 pub(crate) fn declaration(word: &'static str, at: SourceSpan) -> Refusal {
     let refusal = must(
         UNSUPPORTED,

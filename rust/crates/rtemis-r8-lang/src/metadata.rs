@@ -194,6 +194,9 @@ fn form(v: &Value) -> WrittenForm {
         ValueKind::List(_) => WrittenForm::List,
         ValueKind::Record(_) => WrittenForm::Record,
         ValueKind::Nothing => WrittenForm::Nothing,
+        ValueKind::Variant { of, name } => {
+            WrittenForm::Name(format!("{of}::{}", name.name()).into())
+        }
         ValueKind::Call(_) | ValueKind::Pipeline { .. } => WrittenForm::Calculation,
     }
 }

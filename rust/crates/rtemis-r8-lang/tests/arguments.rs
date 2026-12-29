@@ -126,7 +126,7 @@ fn a_wrong_block_is_refused_at_its_place() {
             "\"unit\"",
         ),
         ("args { #[unit(\"mg\")] }", "token_unexpected", "}"),
-        ("#[unit(\"mg\")]\na = 1", "rule_syntax", "#["),
+        ("#[unit(\"mg\")]\na = 1", "attribute_misplaced", "#["),
         ("/// a\nargs {}", "triple_slash_misplaced", "/// a"),
         ("args {\n/// a\n}", "triple_slash_misplaced", "/// a"),
         (
@@ -214,8 +214,8 @@ fn a_refusal_states_what_to_write() {
         ),
         (
             "args {\n  a: string, /// a\n}",
-            "`///` must stand on a line of its own, above the name of an argument and its \
-             attributes. [triple_slash_misplaced]",
+            "`///` must stand on a line of its own, above a name and its attributes. \
+             [triple_slash_misplaced]",
         ),
     ] {
         let message = message(text);

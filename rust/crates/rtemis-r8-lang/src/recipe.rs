@@ -334,7 +334,7 @@ impl RecipeCall {
                     of_value(input, take);
                     calls.iter().for_each(|c| of_call(c, take));
                 }
-                ValueKind::Nothing => {}
+                ValueKind::Nothing | ValueKind::Variant { .. } => {}
             }
         }
         let arguments = self.call.arguments().iter();

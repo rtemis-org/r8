@@ -202,6 +202,7 @@ pub fn refused(e: &rtemis_r8_parser::ParseError) -> TypeFault {
 pub fn read(ty: &ParsedType, declared: DeclaredTypes<'_>) -> Read<FieldType> {
     let (name, name_span, members, n_dims, limits) = match &ty.kind {
         ParsedTypeKind::Optional(inner) => return optional(inner, declared),
+        ParsedTypeKind::Table { .. } => return Err(unknown("Table", ty.span)),
         ParsedTypeKind::Named {
             namespace: Some(namespace),
             name,

@@ -11,7 +11,10 @@ use rtemis_r8_parser::{Mode, SourceSpan, Token, Tokens, asides, infix_precedence
 
 use crate::error::SyntaxError;
 use crate::parse::parse;
-use crate::tree::{Call, Parameter, Statement, StatementKind, Value, ValueKind};
+use crate::tree::{
+    Attribute, AttributeValue, Call, Columns, Members, Parameter, Statement, StatementKind, Value,
+    ValueKind, VariantKind,
+};
 
 /// The characters of a line at most, without the comment at its end.
 const WIDTH: usize = 80;
@@ -30,7 +33,9 @@ const STEP: usize = 2;
 ///   rule hold one value, which stays on their line where it fits.
 /// - The braces of a `workflow` end its first line, or the last line of its parameters,
 ///   and each step begins a line of its own.
-/// - Each argument of the block `args` begins a line, below a line for each of its attributes.
+/// - Each argument of the block `args`, each field of a `struct`, each column of a `table`,
+///   each variant of an `enum`, and each rule of its block `rules` begins a line, below a line for each of its
+///   attributes. An attribute stays on one line where it fits.
 /// - A long calculation goes on after its operators of the lowest precedence.
 /// - Numbers, strings, names, parentheses, comments, and passages of prose stay as written. A comment on a
 ///   line of its own keeps its line, and one after code stays after the same token. One
@@ -64,6 +69,10 @@ struct Part<'a> {
     text: &'a str,
     /// Whether it begins a statement, a step of a `workflow` among them.
     is_first: bool,
+    /// Whether it begins a rule of a block `rules`, which no comma divides from the next.
+    is_rule: bool,
+    /// Whether it is within an attribute, whose braces stay on its line.
+    is_of_attribute: bool,
     /// Whether it is a brace around the steps of a `workflow`.
     is_of_steps: bool,
     /// Whether it is a `<` or a `>` around the members of a type.
@@ -112,11 +121,16 @@ fn parts(text: &str) -> Result<Vec<Part<'_>>, SyntaxError> {
     let script = parse(text)?;
     let mut places = Places::default();
     script.statements().iter().for_each(|s| places.add(s));
+    // The changes to fields of a parent are added after the fields.
+    places.attributes.sort_by_key(|a| a.start);
     let Places {
         takes_comma,
         firsts,
         types,
         workflows,
+        rules,
+        members,
+        attributes,
     } = places;
     let mut tokens = tokens(text, &types)?.into_iter();
     let mut parts: Vec<Part> = Vec::new();
@@ -162,6 +176,8 @@ fn parts(text: &str) -> Result<Vec<Part<'_>>, SyntaxError> {
         let is_angle = ["<", ">"].iter().any(|p| token.is(p)) && is_within(at, &types);
         let mut part = Part {
             is_of_steps: false,
+            is_rule: rules.contains(&at.start),
+            is_of_attribute: is_within(at, &attributes),
             is_angle,
             token,
             text: &text[at.start as usize..end],
@@ -182,6 +198,7 @@ fn parts(text: &str) -> Result<Vec<Part<'_>>, SyntaxError> {
                 |p: &Part| !is_word(p) && !p.comma && (p.ends_operand() || p.token.is("else"));
             part.is_block =
                 part.token.is("{") && !part.is_first && parts.last().is_some_and(follows);
+            part.is_block &= !members.contains(&at.start);
             if part.token.is("{") && open.is_empty() && is_within(at, &workflows) {
                 (part.is_block, part.is_of_steps) = (true, true);
             }
@@ -222,6 +239,13 @@ struct Places {
     types: Vec<SourceSpan>,
     /// The workflows, in the text's order.
     workflows: Vec<SourceSpan>,
+    /// The start of each rule of a block `rules`.
+    rules: HashSet<u32>,
+    /// The start of each brace before the fields, columns, or variants of a declaration, or before its
+    /// rules.
+    members: HashSet<u32>,
+    /// The attributes, in the text's order.
+    attributes: Vec<SourceSpan>,
 }
 
 impl Places {
@@ -237,21 +261,91 @@ impl Places {
             StatementKind::Workflow(w) => {
                 self.workflows.push(s.span());
                 w.parameters().iter().for_each(|p| self.add_parameter(p));
-                self.types.push(w.result().span);
+                self.add_type(w.result().span, &w.tables);
                 w.steps().iter().for_each(|s| self.add(s));
             }
             StatementKind::Arguments(arguments) => {
                 self.takes_comma.insert(s.span().end);
                 for a in arguments {
+                    self.add_attributes(a.attributes());
                     self.add_parameter(a.parameter());
                 }
             }
+            StatementKind::Struct(of) => {
+                self.add_attributes(of.attributes());
+                self.add_members(&of.members);
+            }
+            StatementKind::Table(of) => {
+                self.add_attributes(of.attributes());
+                self.add_members(&of.columns.members);
+            }
+            StatementKind::Enum(of) => {
+                self.add_attributes(of.attributes());
+                self.members.insert(of.braces.start);
+                self.takes_comma.insert(of.braces.end);
+                for v in of.variants() {
+                    self.add_attributes(v.attributes());
+                    if let VariantKind::Fields(f) = v.kind() {
+                        self.add_members(&f.members);
+                    }
+                }
+            }
+            StatementKind::Type(of) => self.add_type(of.ty().span, of.tables()),
             StatementKind::Namespace(_) => {}
         }
     }
 
+    /// Adds the type `ty` but for the braces of its `tables`, whose own types are added in
+    /// their place: a `<` of a rule there is an operator.
+    fn add_type(&mut self, ty: SourceSpan, tables: &[Columns]) {
+        let mut start = ty.start;
+        for t in tables {
+            let braces = t.span();
+            self.types.push(SourceSpan {
+                start,
+                end: braces.start,
+            });
+            self.add_members(&t.members);
+            start = braces.end;
+        }
+        self.types.push(SourceSpan { start, end: ty.end });
+    }
+
+    fn add_members(&mut self, of: &Members) {
+        self.members.insert(of.braces.start);
+        for f in &of.fields {
+            self.add_attributes(f.attributes());
+            self.add_parameter(&f.parameter);
+        }
+        for o in &of.overrides {
+            self.add_attributes(o.attributes());
+            if let Some(value) = o.default() {
+                brackets_of(value, &mut self.takes_comma);
+            }
+        }
+        // The fields end in a comma, and the block `rules` in none.
+        let Some(rules) = &of.rules else {
+            self.takes_comma.insert(of.braces.end);
+            return;
+        };
+        self.members.insert(rules.braces.start);
+        for r in &rules.rules {
+            self.rules.insert(r.start());
+            brackets_of(r.value(), &mut self.takes_comma);
+        }
+    }
+
+    fn add_attributes(&mut self, attributes: &[Attribute]) {
+        for a in attributes {
+            self.attributes.push(a.span());
+            if let AttributeValue::Extension { value, .. } = a.value() {
+                brackets_of(value, &mut self.takes_comma);
+            }
+        }
+    }
+
     fn add_parameter(&mut self, p: &Parameter) {
-        self.types.push(p.ty().span);
+        self.add_type(p.ty().span, &p.tables);
         if let Some(value) = p.default() {
             brackets_of(value, &mut self.takes_comma);
         }
@@ -307,7 +401,7 @@ fn brackets_of(value: &Value, ends: &mut HashSet<u32>) {
             ends.insert(value.span().end);
             entries.iter().for_each(|e| brackets_of(e.value(), ends));
         }
-        ValueKind::Expression(_) | ValueKind::Nothing => {}
+        ValueKind::Expression(_) | ValueKind::Nothing | ValueKind::Variant { .. } => {}
     }
 }
 
@@ -336,7 +430,7 @@ fn contents(text: &str) -> Result<Contents, SyntaxError> {
     for (i, p) in parts.iter().enumerate() {
         comments.extend(p.before.iter().map(|c| (i, of_lines(c))));
         comments.extend(p.after.map(|c| (i + 1, c.to_string())));
-        tokens.extend(p.is_first.then(|| "\n".to_string()));
+        tokens.extend((p.is_first || p.is_rule).then(|| "\n".to_string()));
         tokens.push(p.text.to_string());
         tokens.extend((p.comma && !parts[i + 1].is_close()).then(|| ",".to_string()));
     }
@@ -380,7 +474,8 @@ fn lay_out(text: &str) -> Result<String, SyntaxError> {
             indent = STEP;
         } else if start < last {
             l.mark_steps(start, end);
-            l.lay(start, end, indent, 0);
+            let below = l.lay_attributes(start, indent);
+            l.lay(below, end, indent, 0);
         }
         start = end;
     }
@@ -546,7 +641,8 @@ impl Layout<'_> {
             if i > start && !part.before.is_empty() || i + 1 < end && part.after.is_some() {
                 return None;
             }
-            let has_entries = part.token.is("{") && !part.is_block && part.close > i + 1;
+            let has_entries =
+                part.token.is("{") && !part.is_block && !part.is_of_attribute && part.close > i + 1;
             if has_entries || part.ends_line {
                 return None;
             }
@@ -682,6 +778,19 @@ impl Layout<'_> {
         }
     }
 
+    /// Writes the attributes from `start`, each on a line of its own at `indent`, and gives the
+    /// place of the part below them.
+    fn lay_attributes(&mut self, mut start: usize, indent: usize) -> usize {
+        while self.parts[start].token.is("#[") {
+            let after = self.parts[start].close + 1;
+            self.lay(start, after, indent, 0);
+            self.new_line(indent);
+            self.begin(after, true);
+            start = after;
+        }
+        start
+    }
+
     /// Writes the bracket from `open` to `close`, each of its parts on its own line.
     fn lay_bracket(&mut self, open: usize, close: usize, indent: usize) {
         let next = indent + STEP;
@@ -691,18 +800,12 @@ impl Layout<'_> {
         while start < close {
             let last = {
                 let mut places = self.outer(start, close).map(|i| self.parts[i].close);
-                places.find(|i| self.parts[*i].comma)
+                places.find(|i| self.parts[*i].comma || self.parts[*i + 1].is_rule)
             };
             let end = last.unwrap_or(close - 1) + 1;
             self.new_line(next);
             self.begin(start, start > open + 1);
-            while self.parts[start].token.is("#[") {
-                let after = self.parts[start].close + 1;
-                self.lay(start, after, next, 0);
-                self.new_line(next);
-                self.begin(after, true);
-                start = after;
-            }
+            start = self.lay_attributes(start, next);
             self.lay(start, end, next, 1);
             if takes_comma || self.parts[end - 1].comma {
                 self.write(",");

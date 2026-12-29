@@ -633,6 +633,9 @@ impl<'a> Walk<'a, '_> {
                 Form::List(entries.collect::<Result<_, _>>()?, None)
             }
             ValueKind::Nothing => Form::Constant(ConstantSpec::Null),
+            ValueKind::Variant { of, name } => {
+                return Err(refuse::variant_alone(of, name, v.span()));
+            }
             ValueKind::Pipeline { input, calls, .. } => {
                 let mut form = self.value(input)?;
                 let mut at = input.span();
