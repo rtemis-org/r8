@@ -6,10 +6,11 @@ use crate::ir::build::call;
 use crate::ir::{FieldPath, Logic, Operator};
 use crate::name::nearest;
 use crate::rules::fault::{
-    Among, ExprPlace, Fault, Part, Phrase, Shape, code, if_without_else, must, phrase,
+    Among, ExprPlace, Fault, Part, Phrase, Shape, code, count, if_without_else, must, phrase,
 };
 use crate::rules::parsed::logic;
 use crate::rules::read::{PathFound, ReadFault};
+use crate::rules::text::text;
 use rtemis_r8_parser::{
     Expected, Form, ParseError, ParseErrorKind, ParsedExpr, ParsedExprKind, SourceSpan, TokenFound,
     is_expression_function, is_na_rm_allowed, named_arguments, operand_names, r8_spelling,
@@ -76,6 +77,51 @@ pub(crate) fn word_kind(
 /// The hint that writes `code` in place of the text.
 fn write(code: &'static str) -> Phrase {
     phrase!["write ", Part::Token(code)]
+}
+
+/// The fault of brackets after `of` that hold `items`, several parts or none.
+fn element_not_one(
+    of: &ParsedExpr,
+    items: &[ParsedExpr],
+    place: ExprPlace,
+) -> Result<Fault, Box<ParseFault>> {
+    let of = text(&logic(of, place)?);
+    let written = items.iter().map(|x| Ok(text(&logic(x, place)?)));
+    let written: Vec<String> = written.collect::<Result<_, Box<ParseFault>>>()?;
+    let is_name = |x: &ParsedExpr| {
+        matches!(
+            x.kind(),
+            ParsedExprKind::Path(_) | ParsedExprKind::String(_)
+        )
+    };
+    let condition = (items.iter()).position(|x| matches!(x.kind(), ParsedExprKind::Call { .. }));
+    let table = of.trim_start_matches('@');
+    let hint = match condition {
+        Some(i) => phrase!["write ", code(&format!("filter({table}, {})", written[i]))],
+        None if !items.is_empty() && items.iter().all(is_name) => phrase![
+            "write ",
+            code(&format!("select({table}, [{}])", written.join(", ")))
+        ],
+        None => phrase![
+            "write ",
+            Part::Token("filter(labs, crp > 10)"),
+            " for some of the rows of a table, or ",
+            Part::Token("select(labs, [crp])"),
+            " for some of its columns"
+        ],
+    };
+    let expected = "one column of a table, or the place of one item of an array";
+    let fault = must(
+        phrase!["the brackets after ", code(&of)],
+        "must hold",
+        expected,
+    );
+    let found = match (condition, items.len()) {
+        (Some(_), _) => phrase!["a condition"],
+        (None, 0) => phrase!["nothing"],
+        (None, n) => phrase![count(n, "part", "parts")],
+    };
+    Ok(fault.found(found).hint(hint))
 }
 
 fn if_operand() -> Phrase {
@@ -390,6 +436,7 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
                 Part::Token("|>")
             ],
         ),
+        K::ElementNotOne { of, items } => element_not_one(of, items, place)?,
         K::PrefixPlus => must(Part::Token("+"), "must stand", "between two values")
             .hint(phrase!["write the value without ", Part::Token("+")]),
         K::ComparisonChained {

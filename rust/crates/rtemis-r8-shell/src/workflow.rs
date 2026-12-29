@@ -744,6 +744,7 @@ impl<'a> Walk<'a, '_> {
             }
             K::Closure { .. } | K::Element(_) => Form::Other(OtherForm::Function),
             K::SkipMissing(operands) => self.expression(&operands[0])?,
+            K::Item { .. } => Form::Other(OtherForm::Index),
             K::Call {
                 op: Operator::If,
                 args,

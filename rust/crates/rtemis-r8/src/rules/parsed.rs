@@ -14,10 +14,11 @@ use crate::ir::{Double, Element, FieldPath, Logic, Operator, Spelling};
 use crate::name::is_column_name;
 use crate::rules::closures::{Closures, of_function};
 use crate::rules::compile::{element_misplaced, operand_counts};
-use crate::rules::fault::{ExprPlace, Fault, Part, phrase};
+use crate::rules::fault::{ExprPlace, Fault, Part, Shape, code, phrase};
 use crate::rules::parse_fault::{ParseFault, skip_missing_fault, word_kind};
 use crate::rules::read::{ClosureFault, ReadFault};
 use crate::rules::session::{self, SessionValues};
+use crate::rules::text::text;
 use rtemis_r8_parser::{
     MAX_EXPRESSION_DEPTH, ParseErrorKind, ParsedExpr, ParsedExprKind, SourceSpan, r8_function,
 };
@@ -78,6 +79,41 @@ fn convert(
     reader.expr(e, levels)
 }
 
+/// `(expression, place) -> text`: the element `x[i]`, or an operand of one, in r8's text.
+fn item_text(e: &ParsedExpr, place: ExprPlace) -> Result<String, Box<ParseFault>> {
+    Ok(match e.kind() {
+        ParsedExprKind::Item { of, index } => {
+            format!("{}[{}]", item_text(of, place)?, item_text(index, place)?)
+        }
+        _ => text(&logic(e, place)?),
+    })
+}
+
+/// `expression -> name`: the name by which a calculation over arrays reads the value of the
+/// element `e`, `labs[crp]` ([`crate::table::owned::ArrayValue::calculate()`]).
+pub fn item_name(e: &ParsedExpr) -> Result<String, Box<ParseFault>> {
+    let path = FieldPath::item(&item_text(e, ExprPlace::Arrays)?);
+    Ok(path.names().join("."))
+}
+
+/// The fault of the element `written` where an expression reads the rows of a table or the
+/// fields of a value.
+fn item_misplaced(written: &str, place: ExprPlace) -> Fault {
+    let written = written.trim_start_matches('@');
+    let before = match place {
+        ExprPlace::Rule => "saved under a name before a rule reads it",
+        _ => "saved under a name before an expression of a table reads it",
+    };
+    let fault = Fault::required(Shape::Form, code(written), "must be", before);
+    fault.hint(phrase![
+        "write ",
+        code(&format!("value = {written}")),
+        " on the line before, and ",
+        Part::Token("@value"),
+        " here"
+    ])
+}
+
 /// What the conversion of a node reads beside the node.
 struct Reader<'a> {
     place: ExprPlace,
@@ -119,6 +155,18 @@ impl Reader<'_> {
                     None => Logic::Path(FieldPath::session(names.into_iter())),
                     Some(values) => session::enter(&names, e.span(), values, levels)?,
                 }
+            }
+            // The host computes the element, and the calculation reads it by its text.
+            ParsedExprKind::Item { .. } if self.values.is_none() || place == ExprPlace::Arrays => {
+                Logic::Path(FieldPath::item(&item_text(e, place)?))
+            }
+            ParsedExprKind::Item { .. } => {
+                let fault = item_misplaced(&item_text(e, place)?, place);
+                return Err(Box::new(ParseFault {
+                    code: "rule_syntax",
+                    at: e.span(),
+                    fault: Box::new(fault),
+                }));
             }
             ParsedExprKind::Element(names) => {
                 let names: Vec<&str> = names.iter().map(|(n, _)| &**n).collect();

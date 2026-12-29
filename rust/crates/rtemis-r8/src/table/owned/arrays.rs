@@ -630,7 +630,7 @@ impl Calculation<'_> {
     /// such as the probability of `quantile()` has to be.
     fn operand(&self, e: &Logic, x: Items, operands: &mut Operands) -> Logic {
         let name = match e {
-            Logic::Path(p) => p.names().join("."),
+            Logic::Path(p) if p.item_text().is_none() => p.names().join("."),
             e => text::text(e),
         };
         match &x {

@@ -56,10 +56,11 @@ pub(crate) fn calculate(
     bare_names(e, &mut names);
     are_values(&names, Some(e), session, run)?;
     let logic = session.logic(e, ExprPlace::Arrays)?;
+    let items = session.items(&[e], run)?;
     let written = &text[e.span().start as usize..e.span().end as usize];
     // An argument `verbosity = 0` leaves the items of the arguments before it to their call.
     let before = run.items_missing.take();
-    let made = calculated(logic, names, written, e.span(), session, run);
+    let made = calculated(logic, (names, items), written, e.span(), session, run);
     run.tell_items_missing(false);
     run.items_missing.replace(before);
     made
@@ -105,11 +106,11 @@ pub(crate) fn are_values(
     Ok(())
 }
 
-/// The value of `logic`, which `written` writes at `at`, over the values of `names`. The
-/// items that a `filter()` leaves out are those of `run`.
+/// The value of `logic`, which `written` writes at `at`, over the values of `names` and
+/// `elements` ([`Session::items()`]). The items that a `filter()` leaves out are those of `run`.
 pub(crate) fn calculated(
     logic: Logic,
-    names: Vec<(String, SourceSpan)>,
+    (names, elements): (Vec<(String, SourceSpan)>, Vec<(String, ArrayValue)>),
     written: &str,
     at: SourceSpan,
     session: &Session,
@@ -124,6 +125,8 @@ pub(crate) fn calculated(
             arrays.push((name, x));
         }
     }
+    let elements = elements.iter().map(|(n, x)| (&**n, Cow::Borrowed(x)));
+    arrays.extend(elements);
     let arrays: Vec<_> = arrays.iter().map(|(n, x)| (*n, &**x)).collect();
     let made = match &logic {
         l if is_scalar(l) => Ok(Value::Constant(logic)),
@@ -208,7 +211,7 @@ impl Session {
 }
 
 /// Whether an array of the session has the type of `x`.
-fn is_held(x: &OwnedColumn) -> bool {
+pub(crate) fn is_held(x: &OwnedColumn) -> bool {
     use OwnedColumn as C;
     matches!(
         x,
@@ -233,7 +236,7 @@ pub(crate) fn with_summaries(
 
 /// `value -> value of a calculation`: a value that has a type, which a calculation reads by
 /// its name, so that a message names it.
-fn typed(x: &Value) -> Option<Cow<'_, ArrayValue>> {
+pub(crate) fn typed(x: &Value) -> Option<Cow<'_, ArrayValue>> {
     match x {
         Value::Typed(x) => Some(Cow::Borrowed(x)),
         Value::Constant(l) if !matches!(l, Logic::Array(_)) => {
@@ -323,11 +326,15 @@ pub(crate) fn over_rows(e: &ParsedExpr) -> Option<(Operator, SourceSpan, SourceS
 }
 
 /// The names of `e` without the mark `@`, each with its place, in the order of
-/// the text. The element of a function inside a call is no name.
+/// the text. The element of a function inside a call is no name, and those of an element
+/// `x[i]` are read with it ([`Session::items()`]).
 pub(crate) fn bare_names(e: &ParsedExpr, out: &mut Vec<(String, SourceSpan)>) {
     if let ParsedExprKind::Path(names) = e.kind() {
         let names: Vec<&str> = names.iter().map(|(n, _)| &**n).collect();
         out.push((names.join("."), e.span()));
+    }
+    if let ParsedExprKind::Item { .. } = e.kind() {
+        return;
     }
     use Operator as O;
     let takes_function = matches!(e.kind(), ParsedExprKind::Call { op, .. }

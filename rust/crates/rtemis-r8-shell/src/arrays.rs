@@ -189,6 +189,11 @@ impl Session {
             calls.push(arguments);
         }
         are_values(&names, None, self, run)?;
+        let mut of_text: Vec<&ParsedExpr> = functions.iter().collect();
+        if let ValueKind::Expression(e) = of.kind() {
+            of_text.push(e);
+        }
+        let items = self.items(&of_text, run)?;
         let mut logic = match (logic, of.kind()) {
             (Some(items), _) => items,
             (None, ValueKind::Expression(e)) => self.logic(e, ExprPlace::Arrays)?,
@@ -198,7 +203,14 @@ impl Session {
             logic = call_with_function(step.op, logic, f, ExprPlace::Arrays, self)?;
         }
         let (start, end) = (v.span().start as usize, v.span().end as usize);
-        let made = calculated(logic, names, &text[start..end], v.span(), self, run)?;
+        let made = calculated(
+            logic,
+            (names, items),
+            &text[start..end],
+            v.span(),
+            self,
+            run,
+        )?;
         let is_heard = |x: &ItemsMissing| !is_quiet(steps, &calls, &x.path);
         run.items_missing.borrow_mut().retain(is_heard);
         run.tell_items_missing(false);

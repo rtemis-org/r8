@@ -324,21 +324,6 @@ pub(crate) fn habit(text: &str, at: usize) -> Option<Habit> {
     }
     let before = text[..at].trim_end();
     let follows = |f: fn(char) -> bool| before.ends_with(f);
-    if rest.starts_with('[') && follows(|c| c.is_alphanumeric() || c == '_') {
-        let fault = must(
-            "a part of a table",
-            "must be taken",
-            "by a function, not in brackets",
-        );
-        let hint = [
-            Part::Words("write "),
-            code("filter(labs, crp > 10)"),
-            Part::Words(" for some of its rows, or "),
-            code("select(labs, [crp])"),
-            Part::Words(" for some of its columns"),
-        ];
-        return of(at..at + 1, fault.hint(phrase(hint)), None);
-    }
     if rest.starts_with(':') && follows(|c| c.is_ascii_digit()) {
         let fault = must(
             "a list",

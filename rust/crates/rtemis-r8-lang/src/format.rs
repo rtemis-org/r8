@@ -506,6 +506,7 @@ impl Layout<'_> {
         let is_joined = is_any(&part.token, &[":", "::"])
             || part.token.is(".") && before.ends_operand()
             || part.token.is("(") && (is_name || before.is_angle)
+            || part.token.is("[") && before.ends_operand()
             || part.is_angle
             || before.is_angle && before.token.is("<");
         !is_joined && !is_any(&before.token, &["@", ".", "::"]) && !self.is_prefix(i - 1)

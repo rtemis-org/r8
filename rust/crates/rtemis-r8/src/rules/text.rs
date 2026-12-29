@@ -443,6 +443,9 @@ impl Writer<'_> {
             let names: Vec<String> = names.iter().map(|n| self.name(n)).collect();
             return format!("@{}", names.join("."));
         }
+        if let Some(written) = p.item_text() {
+            return written.to_string();
+        }
         let parts: Vec<String> = p
             .names()
             .iter()

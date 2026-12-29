@@ -6,7 +6,6 @@ use rtemis_r8::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
 use rtemis_r8::ir::{FieldType, Logic, Operator};
 use rtemis_r8::name::nearest;
 use rtemis_r8::rules::fault::{self, code, phrase_of as phrase};
-use rtemis_r8::rules::text::text as rules_text;
 use rtemis_r8::rules::{Fault, ParseFault, Part, Phrase, Shape, Ty, Undefined};
 use rtemis_r8::table::owned::OwnedColumn;
 use rtemis_r8_lang::{
@@ -18,6 +17,7 @@ use crate::complete::bare;
 use crate::habits::leaving;
 use crate::help::FunctionHelp;
 use crate::session::{Failure, SYNTAX, Session};
+use crate::value::{Value, is_scalar};
 
 /// The refusal of a part of a statement.
 #[derive(Debug)]
@@ -421,28 +421,132 @@ pub(crate) fn given_twice(name: &str, at: SourceSpan, call: &str) -> Refusal {
     hinted(refusal, phrase([Part::Words("write "), code(call)]))
 }
 
-/// `written`, such as `x[1]`, a value of `name` taken by its position at `at`, where the
-/// name holds the constant or the list `held`.
-pub(crate) fn no_position(name: &str, written: &str, held: &Logic, at: SourceSpan) -> Refusal {
-    const CODE: &str = "token_unexpected";
-    let Logic::Array(items) = held else {
-        let requirement = "without brackets, since it holds one value";
-        return must(CODE, at, code(name), "must be written", requirement);
+/// Brackets at `name`, which holds one value.
+pub(crate) fn one_value(name: &str, at: SourceSpan) -> Refusal {
+    let requirement = "without brackets, since it holds one value";
+    must(ARGUMENT, at, code(name), "must be written", requirement)
+}
+
+/// Brackets after `name`, which holds `found`, such as a chart.
+pub(crate) fn no_elements(name: &str, found: &'static str, at: SourceSpan) -> Refusal {
+    let expected = "an array or a table, whose elements brackets take";
+    found_as(must(ARGUMENT, at, code(name), "must be", expected), found)
+}
+
+/// The brackets after the array `name`, which hold `held` and no place, with the call
+/// `filter` that takes the items for which a condition holds.
+pub(crate) fn no_place(
+    name: &str,
+    held: &Value,
+    filter: Option<String>,
+    at: SourceSpan,
+) -> Refusal {
+    let subject = phrase([Part::Words("the brackets after "), code(name)]);
+    let expected = "the place of one item, a whole number from 1";
+    let refusal = must(ARGUMENT, at, subject, "must hold", expected);
+    let refusal = match (&filter, held.constant()) {
+        (Some(_), _) => found_as(refusal, "a condition"),
+        (None, Some(l)) if is_scalar(&l) => found_as(refusal, code(&held.text())),
+        _ => found_as(refusal, "several values"),
     };
-    let sentence = format!(
-        "`{written}` was not read, since r8 does not take one value out of a list by its \
-         position yet."
+    match filter {
+        Some(call) => hinted(refusal, write(&call)),
+        None => refusal,
+    }
+}
+
+/// The place `place` in the array `name` of `count` items, which has no item there.
+pub(crate) fn past_the_end(name: &str, place: i32, count: usize, at: SourceSpan) -> Refusal {
+    if count == 0 {
+        let expected = "an item, so that brackets can take one";
+        return must(ARGUMENT, at, code(name), "must have", expected);
+    }
+    let subject = phrase([Part::Words("the place of an item of "), code(name)]);
+    let expected = phrase([
+        Part::Words("from 1 to "),
+        Part::Integer(i128::try_from(count).unwrap_or(i128::MAX)),
+    ]);
+    let refusal = must(ARGUMENT, at, subject, "must be", expected);
+    found_as(refusal, Part::Integer(i128::from(place)))
+}
+
+/// The brackets after `table`, which hold `found` and no name of a column, with the text
+/// `hint` that is meant.
+pub(crate) fn no_column(
+    table: &str,
+    found: &'static str,
+    hint: Option<String>,
+    at: SourceSpan,
+) -> Refusal {
+    let subject = phrase([Part::Words("the brackets after "), code(table)]);
+    let refusal = must(ARGUMENT, at, subject, "must hold", "the name of one column");
+    let refusal = found_as(refusal, found);
+    match hint {
+        Some(hint) => hinted(refusal, write(&hint)),
+        None => refusal,
+    }
+}
+
+/// `name`, a value of the session that holds the name of a column, without its mark in
+/// the brackets after `table`.
+pub(crate) fn unmarked_column(name: &str, table: &str, hint: &str, at: SourceSpan) -> Refusal {
+    let expected = phrase([Part::Words("a column of "), code(table)]);
+    let refusal = must(ARGUMENT, at, code(name), "must be", expected);
+    let refusal = found_as(refusal, "a name that holds one");
+    hinted(refusal, write(hint))
+}
+
+/// The element `written`, the column `column` of `table`, whose cells no array holds.
+pub(crate) fn column_of_type(
+    written: &str,
+    table: &str,
+    column: &str,
+    cells: &OwnedColumn,
+    at: SourceSpan,
+) -> Refusal {
+    let (found, is_ordered) = match cells {
+        OwnedColumn::Date(_) => ("dates", true),
+        OwnedColumn::Factor(_) => ("the levels of a categorical column", false),
+        OwnedColumn::DateTime(_) | OwnedColumn::CivilDatetime(_) => ("dates and times", true),
+        _ => ("values of another type", false),
+    };
+    let expected = "numbers, strings, or logical values";
+    let refusal = found_as(
+        must(UNSUPPORTED, at, code(written), "must hold", expected),
+        found,
     );
-    let mut error = Box::new(Diagnostic::new(
-        CODE,
-        Kind::Syntax,
-        Severity::Error,
-        sentence,
-    ));
-    let first = items.first().map(rules_text);
-    let hint = first.map(|first| format!("write `{first}`, the first value of `{name}`"));
-    error.suggestions = hint.map(Suggestion::words).into_iter().collect();
-    Refusal::Record { error, at }
+    let select = code(&format!("select({table}, [{column}])"));
+    let of_table = Part::Words(" for a table of the column alone");
+    let max = code(&format!("{table} |> summarize({{max({column})}})"));
+    let hint = match is_ordered {
+        true => phrase([
+            Part::Words("write "),
+            max,
+            Part::Words(" for one value of it, or "),
+            select,
+            of_table,
+        ]),
+        false => phrase([Part::Words("write "), select, of_table]),
+    };
+    hinted(refusal, hint)
+}
+
+/// The element `written`, the column `column` of `table`, which holds the double `found`,
+/// that no constant of r8's text writes.
+pub(crate) fn column_not_finite(
+    written: &str,
+    table: &str,
+    column: &str,
+    found: String,
+    at: SourceSpan,
+) -> Refusal {
+    let expected = "finite numbers";
+    let refusal = must(UNSUPPORTED, at, code(written), "must hold", expected);
+    let example = format!("{table} |> filter(is_finite({column}))");
+    hinted(
+        found_as(refusal, code(&found)),
+        write_as_in("take the other rows first, as in ", &example),
+    )
 }
 
 /// An argument of the function `function` that this version does not read.

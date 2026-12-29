@@ -59,6 +59,15 @@ pub enum ParsedExprKind {
     /// after the mark, each with its place in the text. The IR holds the value
     /// itself, which the reader of the text puts in the node's place.
     SessionValue(Box<[(Box<str>, SourceSpan)]>),
+    /// `x[i]`, one element of the value `x`: the item of an array at the place `i`, or the
+    /// column `i` of a table. The IR holds no element, so that the reader of the text
+    /// refuses one where it has no value for it.
+    Item {
+        /// The value before the brackets: a name, or an element itself.
+        of: Box<ParsedExpr>,
+        /// What the brackets hold.
+        index: Box<ParsedExpr>,
+    },
     /// A call of `op` on its operands.
     Call {
         /// The operator.
@@ -110,6 +119,9 @@ impl ParsedExpr {
                     body: of,
                 },
             ) => parameter.0 == other.0 && body.is_same(of),
+            (K::Item { of: a, index: i }, K::Item { of: b, index: j }) => {
+                a.is_same(b) && i.is_same(j)
+            }
             (K::Call { op: f, args: a }, K::Call { op: g, args: b }) => f == g && all(a, b),
             // The other variants hold no place.
             (a, b) => a == b,
@@ -126,13 +138,15 @@ impl ParsedExpr {
     }
 
     /// The nodes below this one: the operands of a call, the items of an array, the
-    /// body of a closure, and the operands and the name of a `skip_missing`.
+    /// body of a closure, the operands and the name of a `skip_missing`, and the value
+    /// `x` of `x[i]`, whose `i` can name a column of `x`.
     pub fn operands(&self) -> &[ParsedExpr] {
         match &self.kind {
             ParsedExprKind::Array(items)
             | ParsedExprKind::Call { args: items, .. }
             | ParsedExprKind::SkipMissing(items) => items,
             ParsedExprKind::Closure { body, .. } => std::slice::from_ref(body),
+            ParsedExprKind::Item { of, .. } => std::slice::from_ref(of),
             _ => &[],
         }
     }

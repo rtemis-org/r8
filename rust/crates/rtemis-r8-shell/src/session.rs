@@ -746,9 +746,6 @@ impl Session {
         if let Some(refused) = self.dotted(text, at.start as usize) {
             return refused.failure(text);
         }
-        if let Some(refused) = self.indexed(text, at.start as usize) {
-            return refused.failure(text);
-        }
         let mut error = e.record(text, SYNTAX);
         let mut correction = e.correction(text);
         if let SyntaxErrorKind::Expression(e) = e.kind() {
