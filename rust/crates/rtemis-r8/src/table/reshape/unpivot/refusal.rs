@@ -440,9 +440,11 @@ impl Refusal for UnpivotRefusal {
                 },
                 s.name(&columns[0])
             ),
-            UnpivotRefusal::Rows { rows } => {
-                format!("The unpivot gives {} rows.", group_digits(*rows))
-            }
+            UnpivotRefusal::Rows { rows } => format!(
+                "The unpivot must give at most {} rows, not {}.",
+                group_digits(MAX_ROWS),
+                group_digits(*rows)
+            ),
             UnpivotRefusal::Memory { memory, .. } => {
                 memory.headline("The unpivot", Some("R8::unpivot"), s)
             }

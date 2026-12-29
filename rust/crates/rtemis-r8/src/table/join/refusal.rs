@@ -529,6 +529,16 @@ fn joined(s: &dyn Syntax) -> String {
     format!("{}, the table that is joined", s.name("y"))
 }
 
+/// The suggestion for a join whose result has too many rows.
+fn more_keys(s: &dyn Syntax) -> Suggestion {
+    Suggestion::words(format!(
+        "add to {} another column that both tables have, so that each row of {} matches fewer rows of {}",
+        s.name("by"),
+        s.name("x"),
+        s.name("y")
+    ))
+}
+
 impl Refusal for JoinRefusal {
     fn code(&self) -> String {
         match self {
@@ -847,13 +857,15 @@ impl Refusal for JoinRefusal {
                 if *count == 1 { "matches" } else { "match" },
                 s.name(side.other().name())
             ),
-            JoinRefusal::Rows { rows, table: None } => {
-                format!("The join gives {} rows.", group_digits(*rows))
-            }
-            JoinRefusal::Rows {
-                rows,
-                table: Some(t),
-            } => format!("{} has {} rows.", s.name(t.name()), group_digits(*rows)),
+            JoinRefusal::Rows { rows, table } => format!(
+                "{} at most {} rows, not {}.",
+                table.as_ref().map_or_else(
+                    || "The join must give".to_string(),
+                    |t| s.name(t.name()) + " must have"
+                ),
+                group_digits(MAX_ROWS),
+                group_digits(*rows)
+            ),
             JoinRefusal::Memory { memory, .. } => memory.headline("The join", Some("R8::join"), s),
             JoinRefusal::Filtering { how, argument } => format!(
                 "A {} join takes no {}: it keeps rows of {} and adds no column.",
@@ -1386,18 +1398,19 @@ impl Refusal for JoinRefusal {
                 ))],
                 _ => Vec::new(),
             },
+            JoinRefusal::Rows { table: None, .. } => vec![more_keys(s)],
+            JoinRefusal::Rows { table: Some(t), .. } => vec![Suggestion::words(format!(
+                "keep fewer rows of {} with {} before the join",
+                s.name(t.name()),
+                s.call(&call("R8::filter", &[]))
+            ))],
             JoinRefusal::Memory { memory, rows, .. } => {
                 // A match refused before it counts the result's rows needs
                 // memory by the rows of the tables, which no key column
                 // lowers.
                 let mut out = Vec::new();
                 if rows.is_some() {
-                    out.push(Suggestion::words(format!(
-                        "add to {} another column that both tables have, so that each row of {} matches fewer rows of {}",
-                        s.name("by"),
-                        s.name("x"),
-                        s.name("y")
-                    )));
+                    out.push(more_keys(s));
                 }
                 out.extend(memory.suggestion(s));
                 out

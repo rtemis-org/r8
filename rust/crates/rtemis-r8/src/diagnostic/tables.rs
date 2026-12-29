@@ -1695,9 +1695,11 @@ impl Refusal for TableRefusal {
             TableRefusal::BindRules { k, .. } => {
                 format!("Value {k} has other rules than the first.")
             }
-            TableRefusal::BindRows { rows, .. } => {
-                format!("The tables hold {} rows together.", group_digits(*rows))
-            }
+            TableRefusal::BindRows { rows, limit } => format!(
+                "The tables must hold at most {} rows together, not {}.",
+                group_digits(*limit),
+                group_digits(*rows)
+            ),
             TableRefusal::ColumnNameInvalid { argument, name, .. } => format!(
                 "{} holds {}, which is not a name of a column.",
                 s.name(argument),
@@ -1925,6 +1927,10 @@ impl Refusal for TableRefusal {
     }
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
         match self {
+            TableRefusal::BindRows { .. } => vec![Suggestion::words(format!(
+                "keep fewer rows of the tables with {} before they are bound",
+                s.call(&call("R8::filter", &[]))
+            ))],
             TableRefusal::UnitDiffers {
                 column,
                 taking,

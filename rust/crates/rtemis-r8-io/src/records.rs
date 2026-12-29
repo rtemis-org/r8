@@ -1168,8 +1168,8 @@ impl Condition for FileState {
                 format!("The header of `{file}` names {} twice.", s.name(name))
             }
             FileState::TooManyRows { file, rows } => format!(
-                "`{file}` has {}, and a table has at most 2,147,483,647.",
-                pluralize(*rows, "row", "rows")
+                "`{file}` must have at most 2,147,483,647 rows, not {}.",
+                group_digits(*rows)
             ),
             FileState::LinesUnequal {
                 file,

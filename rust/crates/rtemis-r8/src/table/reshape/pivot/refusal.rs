@@ -327,10 +327,12 @@ impl Refusal for PivotRefusal {
                 columns,
                 names,
                 names_from,
+                max,
                 ..
             } => format!(
-                "The pivot gives {}: {} holds {}.",
-                pluralize(*columns, "new column", "new columns"),
+                "The pivot must give at most {}, not {}: {} holds {}.",
+                pluralize(*max, "new column", "new columns"),
+                group_digits(*columns),
                 s.name(names_from),
                 pluralize(*names, "value", "values")
             ),
@@ -380,9 +382,12 @@ impl Refusal for PivotRefusal {
                     format!("the new column {}", s.name(column))
                 }
             ),
-            PivotRefusal::Rows { rows } => {
-                format!("{} has {} rows.", s.name("x"), group_digits(*rows))
-            }
+            PivotRefusal::Rows { rows } => format!(
+                "{} must have at most {} rows, not {}.",
+                s.name("x"),
+                group_digits(MAX_ROWS),
+                group_digits(*rows)
+            ),
             PivotRefusal::Memory { memory, .. } | PivotRefusal::GroupingMemory { memory, .. } => {
                 memory.headline("The pivot", Some("R8::pivot"), s)
             }
