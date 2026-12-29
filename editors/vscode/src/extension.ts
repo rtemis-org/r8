@@ -6,7 +6,6 @@ import { execFile } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { LanguageClient } from "vscode-languageclient/node";
 import { Besides } from "./beside.ts";
 import { Cells } from "./cells.ts";
 import { type Channel, registerChannel } from "./channel.ts";
@@ -14,6 +13,7 @@ import { registerCharts } from "./chart/pane.ts";
 import { type Help, registerHelp } from "./help/view.ts";
 import { LONGEST, Queue } from "./queue.ts";
 import { faultOfVersion, INSERTS, type Insert, insertAt, runnable, sent } from "./text.ts";
+import { registerServer, type Server } from "./server/view.ts";
 import { registerFiles } from "./table/file.ts";
 import { registerNotebooks } from "./table/notebook.ts";
 import { registerTables } from "./table/tabs.ts";
@@ -40,14 +40,14 @@ let cells: Cells | undefined;
 /** The texts for the terminals whose r8 starts, or runs a statement. */
 const queue = new Queue<vscode.Terminal>((terminal, text) => terminal.sendText(text, false));
 
-/** The language server, and the program that it runs. */
-let running: { client: LanguageClient; program: string } | undefined;
+/** The language server. */
+let server: Server | undefined;
+
+/** The program r8 that was found last, by the settings as they are. */
+let program: string | undefined;
 
 /** The script that the cursor was in last, which a table's tab writes to. */
 let script: vscode.TextDocument | undefined;
-
-/** The start that has not ended, which every command waits for. */
-let starting: Promise<void> | undefined;
 
 export function activate(context: vscode.ExtensionContext): void {
   const run = (command: (editor: vscode.TextEditor) => Promise<void>) => async () => {
@@ -75,8 +75,8 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.workspace.onDidGrantWorkspaceTrust(start),
     vscode.workspace.onDidChangeConfiguration(async (e) => {
       if (SETTINGS.some((s) => e.affectsConfiguration(s))) {
-        await deactivate();
-        await start();
+        program = undefined;
+        await (vscode.workspace.isTrusted && server?.restartIfWanted());
       }
     }),
   );
@@ -95,7 +95,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.window.onDidCloseTerminal((terminal) => queue.drop(terminal)),
   );
-  besides = new Besides(channel, () => running?.client);
+  besides = new Besides(channel, () => server?.client);
   context.subscriptions.push(besides);
   registerValues(context, channel, (terminal, statement) => queue.send(terminal, sent(statement)));
   registerTables(context, channel, writeStatement);
@@ -107,8 +107,22 @@ export function activate(context: vscode.ExtensionContext): void {
   };
   follow(vscode.window.activeTextEditor);
   context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor(follow));
-  help = registerHelp(context, () => running?.client, start);
+  help = registerHelp(context, () => server?.client, start);
   context.subscriptions.push(channel.onDidAskHelp((html) => void help?.show(html)));
+  const options = () => ({
+    documentSelector: [{ language: LANGUAGE }],
+    initializationOptions: {
+      readColumns: vscode.workspace.getConfiguration("r8").get("readColumns", true),
+      takesHtml: true,
+    },
+    markdown: { supportHtml: true, isTrusted: { enabledCommands: ["r8.openHelp"] } },
+    middleware: { ...besides?.middleware },
+  });
+  server = registerServer(context, findRunnable, options, (client) => {
+    besides?.follow(client);
+    cells?.refresh();
+    help?.refresh();
+  });
   // VS Code fills the extension's views once this function has returned.
   if (isForNotebook()) {
     const first = vscode.workspace.onDidOpenTextDocument(({ languageId }) => {
@@ -131,65 +145,51 @@ function isForNotebook(): boolean {
 }
 
 export async function deactivate(): Promise<void> {
-  await starting;
-  const client = running?.client;
-  running = undefined;
-  await client?.dispose();
+  await server?.stop();
 }
 
-/** Starts the server in a trusted workspace where none runs, or states why r8 cannot
- * start. */
-function start(): Promise<void> {
-  if (!vscode.workspace.isTrusted || running !== undefined) {
-    return Promise.resolve();
+/** Starts the server in a trusted workspace, where none runs and the user has stopped none. */
+async function start(): Promise<void> {
+  if (vscode.workspace.isTrusted) {
+    await server?.startIfWanted();
   }
-  starting ??= startServer().finally(() => (starting = undefined));
-  return starting;
 }
 
-async function startServer(): Promise<void> {
-  const { program, fault } = await findRunnable();
-  if (program === undefined) {
-    const settings = "Open Settings";
-    void vscode.window.showErrorMessage(fault, settings).then((chosen) => {
-      if (chosen === settings) {
-        void vscode.commands.executeCommand("workbench.action.openSettings", "r8.path");
-      }
-    });
-    return;
+/** Whether the server runs, which finds the code for the command `name`. Where the user has
+ * stopped it, a message offers to start it. */
+async function hasServer(name: string): Promise<boolean> {
+  if (server?.state.kind === "stopped") {
+    const [startIt, told] = [
+      "Start Language Server",
+      `${name} finds the code at the cursor by r8's language server, which is stopped. Start it, or select the code to run.`,
+    ];
+    if ((await vscode.window.showWarningMessage(told, startIt)) === startIt) {
+      await server.start();
+    }
   }
-  const readColumns = vscode.workspace.getConfiguration("r8").get("readColumns", true);
-  const client = new LanguageClient(
-    LANGUAGE,
-    "r8",
-    { command: program, args: ["lsp"] },
-    {
-      documentSelector: [{ language: LANGUAGE }],
-      initializationOptions: { readColumns, takesHtml: true },
-      markdown: { supportHtml: true, isTrusted: { enabledCommands: ["r8.openHelp"] } },
-      middleware: {
-        ...besides?.middleware,
-      },
-    },
-  );
-  try {
-    await client.start();
-    running = { client, program };
-    besides?.follow(client);
-    cells?.refresh();
-    help?.refresh();
-  } catch {
-    // The client has stated why.
+  return server?.client !== undefined;
+}
+
+/** The program for a terminal, which needs no server, or a message why there is none. */
+async function programForTerminal(): Promise<string | undefined> {
+  const found = await findRunnable();
+  if (found.fault !== undefined) {
+    void vscode.window.showErrorMessage(found.fault);
   }
+  return found.program;
 }
 
 /** The program r8 that the extension runs, or why it runs none. */
 export type Runnable = { program: string; fault?: undefined } | { program?: undefined; fault: string };
 
 async function findRunnable(): Promise<Runnable> {
-  const program = findProgram();
-  const fault = program === undefined ? MISSING : await faultOf(program);
-  return program === undefined || fault !== undefined ? { fault: fault ?? MISSING } : { program };
+  if (program !== undefined && isProgram(program)) {
+    return { program };
+  }
+  const found = findProgram();
+  const fault = found === undefined ? MISSING : await faultOf(found);
+  program = fault === undefined ? found : undefined;
+  return program === undefined ? { fault: fault ?? MISSING } : { program };
 }
 
 const MISSING =
@@ -243,11 +243,11 @@ async function faultOf(program: string): Promise<string | undefined> {
 async function runStatement(editor: vscode.TextEditor): Promise<void> {
   const { document, selection } = editor;
   if (!selection.isEmpty) {
-    send(document, selection);
+    await send(document, selection);
     return;
   }
-  const found = await statementAt(document, selection.active);
-  if (found !== undefined && send(document, found)) {
+  const found = (await hasServer("Run Statement")) ? await statementAt(document, selection.active) : undefined;
+  if (found !== undefined && (await send(document, found))) {
     await moveTo(editor, found.end.line + 1);
   }
 }
@@ -282,7 +282,7 @@ async function writeStatement(statement: string): Promise<void> {
 
 /** The statement at `place`, or else the next one. */
 async function statementAt(document: vscode.TextDocument, place: vscode.Position): Promise<vscode.Range | undefined> {
-  const client = running?.client;
+  const client = server?.client;
   const answer = await client?.sendRequest<Around[] | null>("textDocument/selectionRange", {
     textDocument: { uri: client.code2ProtocolConverter.asUri(document.uri) },
     positions: [place],
@@ -295,13 +295,13 @@ async function statementAt(document: vscode.TextDocument, place: vscode.Position
  * after which the cursor goes to the next one. */
 async function runCell(editor: vscode.TextEditor): Promise<void> {
   const { document, selection } = editor;
-  if (running === undefined) {
+  if (!(await hasServer("Run Cell"))) {
     return;
   }
   const parts = await partsOf(document);
   // Text before the first mark that binds nothing is no cell.
   const cell = parts.findLast((c) => !c.start.isAfter(selection.active)) ?? parts[0];
-  if (send(document, cell) && cell !== undefined) {
+  if ((await send(document, cell)) && cell !== undefined) {
     // A cell ends where the next one starts, and the last one after its last line's text.
     await moveTo(editor, cell.end.character === 0 ? cell.end.line : cell.end.line + 1);
   }
@@ -311,13 +311,13 @@ async function runCell(editor: vscode.TextEditor): Promise<void> {
 async function runPart(part: vscode.Range, document?: vscode.TextDocument): Promise<void> {
   if (document !== undefined && vscode.workspace.isTrusted) {
     await start();
-    send(document, part);
+    await send(document, part);
   }
 }
 
 /** The cells and the sections of `document`, in their order. */
 async function partsOf(document: vscode.TextDocument): Promise<vscode.Range[]> {
-  const client = running?.client;
+  const client = server?.client;
   const found = await client?.sendRequest<Marked[] | null>("textDocument/documentSymbol", {
     textDocument: { uri: client.code2ProtocolConverter.asUri(document.uri) },
   });
@@ -327,8 +327,9 @@ async function partsOf(document: vscode.TextDocument): Promise<vscode.Range[]> {
 /** Shows r8's terminal, with the cursor in it, and opens one where none runs. */
 async function startRepl(): Promise<void> {
   await start();
-  if (running !== undefined) {
-    terminalOf(running.program, vscode.window.activeTextEditor?.document).show();
+  const program = vscode.workspace.isTrusted ? await programForTerminal() : undefined;
+  if (program !== undefined) {
+    terminalOf(program, vscode.window.activeTextEditor?.document).show();
   }
 }
 
@@ -337,7 +338,8 @@ async function startRepl(): Promise<void> {
  * record. */
 async function runFile(editor: vscode.TextEditor): Promise<void> {
   const { document } = editor;
-  if (!(await document.save()) || running === undefined) {
+  const program = (await document.save()) ? await programForTerminal() : undefined;
+  if (program === undefined) {
     return;
   }
   const file = document.uri.fsPath;
@@ -346,7 +348,7 @@ async function runFile(editor: vscode.TextEditor): Promise<void> {
     vscode.TaskScope.Workspace,
     path.basename(file),
     LANGUAGE,
-    new vscode.ProcessExecution(running.program, [file], { cwd: folderOf(document) }),
+    new vscode.ProcessExecution(program, [file], { cwd: folderOf(document) }),
   );
   task.presentationOptions = { clear: true, focus: true };
   await vscode.tasks.executeTask(task);
@@ -383,7 +385,7 @@ async function moveTo(editor: vscode.TextEditor, line: number): Promise<void> {
 
 /** Runs the text at `range`, or the whole one, in r8's terminal, and gives whether it was
  * sent. */
-function send(document: vscode.TextDocument, range?: vscode.Range): boolean {
+async function send(document: vscode.TextDocument, range?: vscode.Range): Promise<boolean> {
   const checked = runnable(document.getText(range));
   if (typeof checked !== "string") {
     if (checked.fault !== undefined) {
@@ -391,10 +393,11 @@ function send(document: vscode.TextDocument, range?: vscode.Range): boolean {
     }
     return false;
   }
-  if (running === undefined) {
+  const program = await programForTerminal();
+  if (program === undefined) {
     return false;
   }
-  const terminal = terminalOf(running.program, document);
+  const terminal = terminalOf(program, document);
   terminal.show(true);
   besides?.sent(terminal, checked, document, range);
   queue.send(terminal, sent(checked));

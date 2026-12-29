@@ -144,6 +144,34 @@
         "enablement": "isWorkspaceTrusted"
       },
       {
+        "command": "r8.startServer",
+        "title": "Start Language Server",
+        "category": "r8",
+        "icon": "$(play)",
+        "enablement": "isWorkspaceTrusted && r8.serverState =~ /^(stopped|failed)$/"
+      },
+      {
+        "command": "r8.restartServer",
+        "title": "Restart Language Server",
+        "category": "r8",
+        "icon": "$(debug-restart)",
+        "enablement": "isWorkspaceTrusted && r8.serverState =~ /^(running|failed)$/"
+      },
+      {
+        "command": "r8.stopServer",
+        "title": "Stop Language Server",
+        "category": "r8",
+        "icon": "$(debug-stop)",
+        "enablement": "isWorkspaceTrusted && r8.serverState =~ /^(running)$/"
+      },
+      {
+        "command": "r8.showServerLog",
+        "title": "Show Language Server Log",
+        "category": "r8",
+        "icon": "$(output)",
+        "enablement": "r8.serverState"
+      },
+      {
         "command": "r8.clearResults",
         "title": "Clear Results",
         "category": "r8"
@@ -340,6 +368,26 @@
       ],
       "view/title": [
         {
+          "command": "r8.startServer",
+          "when": "view == r8.server && r8.serverState =~ /^(stopped|failed)$/",
+          "group": "navigation@1"
+        },
+        {
+          "command": "r8.restartServer",
+          "when": "view == r8.server && r8.serverState =~ /^(running|failed)$/",
+          "group": "navigation@2"
+        },
+        {
+          "command": "r8.stopServer",
+          "when": "view == r8.server && r8.serverState =~ /^(running)$/",
+          "group": "navigation@3"
+        },
+        {
+          "command": "r8.showServerLog",
+          "when": "view == r8.server",
+          "group": "navigation@4"
+        },
+        {
           "command": "r8.previousChart",
           "when": "view == r8.charts",
           "group": "navigation@1"
@@ -418,6 +466,11 @@
         {
           "id": "r8.functions",
           "name": "Functions"
+        },
+        {
+          "id": "r8.server",
+          "name": "Language Server",
+          "initialSize": 0.2
         }
       ],
       "r8-panes": [
@@ -441,6 +494,16 @@
       {
         "view": "r8.functions",
         "contents": "The functions of r8 are listed once VS Code trusts this folder.",
+        "when": "!isWorkspaceTrusted"
+      },
+      {
+        "view": "r8.functions",
+        "contents": "The functions of r8 are listed once its language server runs.\n[Start Language Server](command:r8.startServer)",
+        "when": "isWorkspaceTrusted && r8.serverState =~ /^(stopped|failed)$/"
+      },
+      {
+        "view": "r8.server",
+        "contents": "The language server starts once VS Code trusts this folder.",
         "when": "!isWorkspaceTrusted"
       },
       {

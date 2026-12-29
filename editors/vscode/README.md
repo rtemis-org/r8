@@ -70,6 +70,8 @@ r8 starts in a trusted workspace alone. In any other one, its scripts have no co
 | Insert Cell | Cmd+Option+3, Ctrl+Alt+3 | writes `# %%` for a new cell |
 | Insert Pipe | Cmd+Option+M, Ctrl+Alt+M | writes `\|>` |
 | Start REPL | | opens r8's terminal, or shows the one that is open |
+| Start Language Server, Restart Language Server, Stop Language Server | the buttons of the view | starts or ends the server of this window |
+| Show Language Server Log | the log button of the view | opens what the server and the extension wrote |
 | Clear Results | | removes the results beside the lines |
 | Open Help | Shift+F1 | opens the help of the function at the cursor |
 | View Table | | shows the table whose name is at the cursor in a tab |
@@ -113,6 +115,12 @@ Enter gives the next line the indentation of that layout, after `|>` and within 
 ## Errors and warnings
 
 An error, underlined in red, stops a script. A warning, in yellow, marks code that runs and is a mistake: a column that is compared with itself, `filter(age > age)`; a value that a list holds more than once, `site in ["A", "A"]`; a condition that no row can match, `filter(age > 65 && age < 18)`; and a branch of an `if` that no row reaches, since an earlier one takes each row that matches it. A statement within a passage of prose has a warning too, since r8 does not run it. Where one edit corrects it, the light bulb offers the edit. In a terminal, `r8 lint clean.r8` prints both, and runs nothing.
+
+## The language server
+
+The language server, `r8 lsp`, reads the scripts as they are written, and gives the colors, the errors, the types, the completions, and the help. The view Language Server in r8's sidebar shows its state: Starting, Running with the version of r8, Stopped, or Failed with the reason. A click on a failed one opens the log.
+
+A server that the user stopped stays so in this window until the user starts it. Without it, Run File, Start REPL, and a run of selected code still work. A server that ends by itself starts again, up to four times in three minutes.
 
 ## The types beside the lines
 
