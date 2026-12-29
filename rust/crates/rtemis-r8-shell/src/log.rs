@@ -184,15 +184,21 @@ impl Log {
     }
 }
 
-/// The names that `text`, a statement that ran, reads with a mark, `@cutoff`.
+/// The names that `text`, a statement that ran, reads with a mark, `@cutoff`. A workflow
+/// reads none: each `@cutoff` of its steps is a parameter of its own.
 fn marked_names(text: &str) -> Vec<String> {
     let mut names = Vec::new();
     let Ok(mut tokens) = Tokens::new(text, Mode::Statements) else {
         return names;
     };
     let mut is_marked = false;
+    let mut token = tokens.next().0;
+    // The word begins a declaration alone, since no value can have it as its name.
+    if token.is("workflow") {
+        return names;
+    }
     loop {
-        match tokens.next().0 {
+        match token {
             Token::End => return names,
             Token::Name(n) if is_marked => {
                 names.push(n);
@@ -200,6 +206,7 @@ fn marked_names(text: &str) -> Vec<String> {
             }
             token => is_marked = token.is("@"),
         }
+        token = tokens.next().0;
     }
 }
 
@@ -246,6 +253,18 @@ mod tests {
         let workflow = format!("workflow sorted(x: File) -> File {{ {step} }}");
         let session = session(&["a = 1", &workflow]);
         assert_eq!(session.log().needed_by("sorted"), Some(vec![1]));
+    }
+
+    /// A parameter that a step reads as `@limit` is no value of the session.
+    #[test]
+    fn a_parameter_of_a_workflow_is_no_read_of_the_name() {
+        let workflow = "workflow high(file: File, limit: double) -> File {
+  labs = read_table(file)
+  rows = filter(labs, crp > @limit)
+  write_table(rows, output_file(\"high.csv\"))
+}";
+        let session = session(&["limit = 10", workflow, "above = rule(crp > @limit)"]);
+        assert_eq!(reads(&session), [&[][..], &[], &[0]]);
     }
 
     /// A read points to the statement that bound the name at that time.
