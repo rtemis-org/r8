@@ -117,6 +117,7 @@
 - `sd()` and `var()` in `calc()` and in a rule give the right result for numbers of any size, such as `1e300`, whose squares are beyond the greatest double, and `1e-160`, whose squares lose digits. A variance beyond the greatest double is `Inf`. Equal numbers, such as 0.1 three times, have a standard deviation of 0.
 - `mean()` in `calc()` and in a rule gives the mean of numbers whose sum is beyond the greatest double, such as 1.7e308 and 1.7e308, in place of `Inf`.
 - `median()` in `calc()` and in a rule gives the mean of the two middle numbers where their sum is beyond the greatest double, such as 1.7e308 and 1.7e308, in place of `Inf`.
+- `r8to_json()` writes the time zone of a date-time of `type_posixct_open()` beside its instant, `{"zone": "Europe/Athens", "instant": "2026-12-28T07:30:00.000000Z"}`, so `r8from_json()` gives 09:30 in Athens back as 09:30 in Athens. A vector, a map, and a declared column state their zone once. `r8from_json()` refuses a text alone (`zone_form`); R8 0.7.3 wrote one and lost the zone.
 
 # R8 0.7.3
 

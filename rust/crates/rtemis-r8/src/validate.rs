@@ -2056,7 +2056,7 @@ impl<'l> Validator<'l, '_> {
             FieldType::Posixct {
                 zone,
                 round_to_microsecond,
-            } => match v.datetime() {
+            } => match v.instant_form(ft).and_then(|()| v.datetime()) {
                 Ok(m) => {
                     self.zone(zone.as_deref(), v, path);
                     self.datetime(m, path);
@@ -2067,7 +2067,7 @@ impl<'l> Validator<'l, '_> {
             },
             FieldType::PosixctOpen {
                 round_to_microsecond,
-            } => match v.datetime() {
+            } => match v.instant_form(ft).and_then(|()| v.datetime()) {
                 Ok(m) => {
                     self.known_zone(v, path);
                     self.datetime(m, path);
@@ -2497,7 +2497,7 @@ impl<'l> Validator<'l, '_> {
         let mut previous: Option<std::borrow::Cow<'a, str>> = None;
         let mut unsorted = false;
         let mut seen: HashMap<std::borrow::Cow<'a, str>, usize> = HashMap::new();
-        v.each_entry(|i, entry| {
+        v.each_entry(value, ordered, |i, entry| {
             let at = P::Idx(path, i);
             let (k, x) = match entry {
                 Ok(e) => e,

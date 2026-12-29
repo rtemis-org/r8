@@ -150,6 +150,22 @@ def in_zone(t: datetime, zone: str | None) -> datetime:
         raise NotHeld("a zone outside the database") from None
 
 
+def beside_zone(x: Any, member: str, kind: type) -> tuple[Any, str | None]:
+    """The member `member`, `"instant"` or `"instants"`, a `kind`, of the object of a
+    document that states a zone beside it, and the zone."""
+    if not isinstance(x, dict) or x.keys() != {"zone", member}:
+        raise NotHeld("date-times of a document that states no zone for them")
+    of, zone = x[member], x["zone"]
+    if not isinstance(of, kind) or not isinstance(zone, str | None):
+        raise NotHeld("instants or a zone of another kind")
+    if zone == "":
+        raise NotHeld("a zone outside the database")
+    items = of.values() if isinstance(of, dict) else of
+    if zone and all(v is None for v in items):
+        raise NotHeld("a zone of no date-time")
+    return of, zone
+
+
 def is_number(x: Any) -> bool:
     return isinstance(x, int | float) and not isinstance(x, bool)
 
@@ -210,6 +226,9 @@ class Native:
         inner = element["inner"] if element.get("kind") == "option" else element
         if inner.get("kind") in ("factor", "factor_open"):
             return self.field(inner, x)
+        if inner.get("kind") == "posixct_open" and not self.host:
+            instants, zone = beside_zone(x, "instants", list)
+            return self.sequence(inner | {"kind": "posixct", "zone": zone}, instants)
         if not isinstance(x, list):
             return x
         items = [self.field(element, v) for v in x]
@@ -262,7 +281,10 @@ class Native:
             case "posixct":
                 return parsed_datetime(x, t.get("zone"), civil=False)
             case "posixct_open":
-                return parsed_datetime(x, None, civil=False)
+                if self.host:
+                    return x
+                instant, zone = beside_zone(x, "instant", str)
+                return parsed_datetime(instant, zone, civil=False)
             case "civil_datetime":
                 return parsed_datetime(x, None, civil=True)
             case "raw":
@@ -284,8 +306,13 @@ class Native:
             case "vec":
                 return self.sequence(t["element"], x)
             case "btree_map":
+                value = t["value"]
+                inner = value["inner"] if value["kind"] == "option" else value
+                if inner["kind"] == "posixct_open" and not self.host:
+                    x, zone = beside_zone(x, "instants", dict)
+                    value = inner | {"kind": "posixct", "zone": zone}
                 if isinstance(x, dict):
-                    return {k: self.field(t["value"], v) for k, v in x.items()}
+                    return {k: self.field(value, v) for k, v in x.items()}
                 return x
             case "index_map":
                 return self.ordered(t, x)
@@ -428,6 +455,8 @@ def host(x: Any, factors: bool = False) -> Any:
         case "$datetime":
             if body.get("storage", "doubles") == "integers":
                 raise NotHeld("a date-time stored as integers")
+            if body["zone"] and body["seconds"] == []:
+                raise NotHeld("a zone of no date-time")
             return each(body["seconds"], lambda s: instant(s, body["zone"]))
         case "$civil":
             return each(body["micros"], civil)

@@ -1,0 +1,338 @@
+{
+  "$corpus": 1,
+  "description": "The document of a date-time of `type_posixct_open()` reads to a value that keeps its zone.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "zones",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "Visit",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "at",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "posixct_open"
+              }
+            },
+            "default": null,
+            "description": ""
+          },
+          {
+            "name": "unset",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "posixct"
+              }
+            },
+            "default": null,
+            "description": ""
+          },
+          {
+            "name": "local",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "posixct",
+                "zone": "Europe/Athens"
+              }
+            },
+            "default": null,
+            "description": ""
+          },
+          {
+            "name": "each",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "vec",
+                "element": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "posixct_open"
+                  }
+                }
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "sorted",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "btree_map",
+                "value": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "posixct_open"
+                  }
+                }
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "ordered",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "index_map",
+                "value": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "posixct_open"
+                  }
+                }
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "log",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "table",
+                "columns": [
+                  {
+                    "name": "seen",
+                    "type": {
+                      "kind": "option",
+                      "inner": {
+                        "kind": "posixct_open"
+                      }
+                    },
+                    "description": ""
+                  }
+                ],
+                "open": true
+              }
+            },
+            "description": ""
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "one",
+      "description": "The zone and the instant of one date-time.",
+      "op": "canonical",
+      "type": "zones::Visit",
+      "input": {
+        "at": {
+          "zone": "Europe/Athens",
+          "instant": "2026-10-25T00:30:00.000000Z"
+        }
+      },
+      "expect": {
+        "json": "{\"at\":{\"instant\":\"2026-10-25T00:30:00.000000Z\",\"zone\":\"Europe/Athens\"},\"each\":null,\"local\":null,\"log\":null,\"ordered\":null,\"sorted\":null,\"unset\":null}"
+      }
+    },
+    {
+      "id": "one-in-an-unset-zone",
+      "description": "A zone of null is an unset zone.",
+      "op": "canonical",
+      "type": "zones::Visit",
+      "input": {
+        "at": {
+          "zone": null,
+          "instant": "2026-10-25T00:30:00.000000Z"
+        }
+      },
+      "expect": {
+        "json": "{\"at\":{\"instant\":\"2026-10-25T00:30:00.000000Z\",\"zone\":null},\"each\":null,\"local\":null,\"log\":null,\"ordered\":null,\"sorted\":null,\"unset\":null}"
+      }
+    },
+    {
+      "id": "a-missing-value",
+      "description": "A missing value is null.",
+      "op": "canonical",
+      "type": "zones::Visit",
+      "input": {
+        "at": null
+      },
+      "expect": {
+        "json": "{\"at\":null,\"each\":null,\"local\":null,\"log\":null,\"ordered\":null,\"sorted\":null,\"unset\":null}"
+      }
+    },
+    {
+      "id": "several",
+      "description": "A missing item is null.",
+      "op": "canonical",
+      "type": "zones::Visit",
+      "input": {
+        "each": {
+          "zone": "Europe/Athens",
+          "instants": [
+            "2026-10-25T00:30:00.000000Z",
+            null,
+            "2026-10-25T01:30:00.000000Z"
+          ]
+        }
+      },
+      "expect": {
+        "json": "{\"at\":null,\"each\":{\"instants\":[\"2026-10-25T00:30:00.000000Z\",null,\"2026-10-25T01:30:00.000000Z\"],\"zone\":\"Europe/Athens\"},\"local\":null,\"log\":null,\"ordered\":null,\"sorted\":null,\"unset\":null}"
+      }
+    },
+    {
+      "id": "several-in-an-unset-zone",
+      "description": "A zone of null is the unset zone of every item.",
+      "op": "canonical",
+      "type": "zones::Visit",
+      "input": {
+        "each": {
+          "zone": null,
+          "instants": [
+            "2026-10-25T00:30:00.000000Z"
+          ]
+        }
+      },
+      "expect": {
+        "json": "{\"at\":null,\"each\":{\"instants\":[\"2026-10-25T00:30:00.000000Z\"],\"zone\":null},\"local\":null,\"log\":null,\"ordered\":null,\"sorted\":null,\"unset\":null}"
+      }
+    },
+    {
+      "id": "no-items",
+      "description": "A vector without items keeps its zone.",
+      "op": "canonical",
+      "type": "zones::Visit",
+      "input": {
+        "each": {
+          "zone": "Europe/Athens",
+          "instants": []
+        }
+      },
+      "expect": {
+        "json": "{\"at\":null,\"each\":{\"instants\":[],\"zone\":\"Europe/Athens\"},\"local\":null,\"log\":null,\"ordered\":null,\"sorted\":null,\"unset\":null}"
+      }
+    },
+    {
+      "id": "a-map",
+      "description": "A `type_btree_map()` states one zone.",
+      "op": "canonical",
+      "type": "zones::Visit",
+      "input": {
+        "sorted": {
+          "zone": "Europe/Athens",
+          "instants": {
+            "b": "2026-10-25T00:30:00.000000Z",
+            "a": null
+          }
+        }
+      },
+      "expect": {
+        "json": "{\"at\":null,\"each\":null,\"local\":null,\"log\":null,\"ordered\":null,\"sorted\":{\"instants\":{\"a\":null,\"b\":\"2026-10-25T00:30:00.000000Z\"},\"zone\":\"Europe/Athens\"},\"unset\":null}"
+      }
+    },
+    {
+      "id": "a-map-without-entries",
+      "description": "A map without entries keeps its zone.",
+      "op": "canonical",
+      "type": "zones::Visit",
+      "input": {
+        "sorted": {
+          "zone": "Europe/Athens",
+          "instants": {}
+        }
+      },
+      "expect": {
+        "json": "{\"at\":null,\"each\":null,\"local\":null,\"log\":null,\"ordered\":null,\"sorted\":{\"instants\":{},\"zone\":\"Europe/Athens\"},\"unset\":null}"
+      }
+    },
+    {
+      "id": "a-map-of-missing-values",
+      "description": "A map whose values are all missing keeps its zone.",
+      "op": "canonical",
+      "type": "zones::Visit",
+      "input": {
+        "sorted": {
+          "zone": "Europe/Athens",
+          "instants": {
+            "a": null
+          }
+        }
+      },
+      "expect": {
+        "json": "{\"at\":null,\"each\":null,\"local\":null,\"log\":null,\"ordered\":null,\"sorted\":{\"instants\":{\"a\":null},\"zone\":\"Europe/Athens\"},\"unset\":null}"
+      }
+    },
+    {
+      "id": "an-ordered-map",
+      "description": "Each value of a `type_index_map()` states its own zone.",
+      "op": "canonical",
+      "type": "zones::Visit",
+      "input": {
+        "ordered": [
+          {
+            "name": "b",
+            "value": {
+              "zone": "Europe/Athens",
+              "instant": "2026-10-25T00:30:00.000000Z"
+            }
+          },
+          {
+            "name": "a",
+            "value": null
+          },
+          {
+            "name": "c",
+            "value": {
+              "zone": "UTC",
+              "instant": "2026-10-25T00:30:00.000000Z"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "json": "{\"at\":null,\"each\":null,\"local\":null,\"log\":null,\"ordered\":[{\"name\":\"b\",\"value\":{\"instant\":\"2026-10-25T00:30:00.000000Z\",\"zone\":\"Europe/Athens\"}},{\"name\":\"a\",\"value\":null},{\"name\":\"c\",\"value\":{\"instant\":\"2026-10-25T00:30:00.000000Z\",\"zone\":\"UTC\"}}],\"sorted\":null,\"unset\":null}"
+      }
+    },
+    {
+      "id": "a-column",
+      "description": "A declared column states its zone once.",
+      "op": "canonical",
+      "type": "zones::Visit",
+      "input": {
+        "log": {
+          "$length": 2,
+          "seen": {
+            "zone": "Europe/Athens",
+            "instants": [
+              "2026-10-25T00:30:00.000000Z",
+              null
+            ]
+          }
+        }
+      },
+      "expect": {
+        "json": "{\"at\":null,\"each\":null,\"local\":null,\"log\":{\"$length\":2,\"seen\":{\"instants\":[\"2026-10-25T00:30:00.000000Z\",null],\"zone\":\"Europe/Athens\"}},\"ordered\":null,\"sorted\":null,\"unset\":null}"
+      }
+    },
+    {
+      "id": "a-column-without-rows",
+      "description": "A column without rows keeps its zone.",
+      "op": "canonical",
+      "type": "zones::Visit",
+      "input": {
+        "log": {
+          "$length": 0,
+          "seen": {
+            "zone": "Europe/Athens",
+            "instants": []
+          }
+        }
+      },
+      "expect": {
+        "json": "{\"at\":null,\"each\":null,\"local\":null,\"log\":{\"$length\":0,\"seen\":{\"instants\":[],\"zone\":\"Europe/Athens\"}},\"ordered\":null,\"sorted\":null,\"unset\":null}"
+      }
+    }
+  ]
+}

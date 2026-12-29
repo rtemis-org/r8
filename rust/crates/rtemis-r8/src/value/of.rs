@@ -243,7 +243,7 @@ fn map<'a, A: Access<'a>>(
 ) -> Result<Cell, Refused> {
     let mut entries: Vec<(Cow<'a, str>, A)> = Vec::with_capacity(v.map(value, ordered)?);
     let mut failed = None;
-    v.each_entry(|_, e| match e {
+    v.each_entry(value, ordered, |_, e| match e {
         Ok(e) => entries.push(e),
         Err(f) => {
             failed.get_or_insert(f);
@@ -258,19 +258,28 @@ fn map<'a, A: Access<'a>>(
     let cells = entries.iter().map(|(_, x)| Cell::of(*x, value, within));
     let cells = cells.collect::<Result<Vec<_>, _>>()?;
     let values = match !ordered && is_scalar(value) {
-        true => Cell::column(column_of(&cells, value)?)?,
+        true => Cell::column(column_of(&cells, value, v.datetime_zone())?)?,
         false => Cell::List(Arc::new(OwnedList::new(cells)?)),
     };
     let names = entries.into_iter().map(|(k, _)| k.into()).collect();
     Ok(Cell::Map(Arc::new(OwnedMap::new(names, values)?)))
 }
 
-/// The column of `cells`, each stored as the scalar type `ty`.
-fn column_of(cells: &[Cell], ty: &FieldType) -> Result<OwnedColumn, Refused> {
+/// The column of `cells`, each stored as the scalar type `ty`. `zone` is the zone that the
+/// map states beside its date-times, which keeps that of a map without one present.
+fn column_of(
+    cells: &[Cell],
+    ty: &FieldType,
+    zone: Option<HostZone<'_>>,
+) -> Result<OwnedColumn, Refused> {
     use crate::table::owned::ColumnBuilder;
     let kind = crate::r8d::kind_of(ty).expect("a scalar type");
     let out = ColumnBuilder::with_capacity(kind, cells.len(), "the values of a map");
     let mut out = out.map_err(|e| Refused::Failed(e.into()))?;
+    if let (ColumnBuilder::DateTime { zone: held, .. }, Some(HostZone::Named(z))) = (&mut out, zone)
+    {
+        *held = Some(Arc::from(&*z));
+    }
     for (i, cell) in cells.iter().enumerate() {
         match (&mut out, cell) {
             (_, Cell::Absent | Cell::Missing) => out.push_missing(),

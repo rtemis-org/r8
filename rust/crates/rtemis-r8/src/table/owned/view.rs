@@ -427,6 +427,11 @@ impl<'a> Access<'a> for OwnedView<'a> {
                 Cell::Datetime(x) => Some(named(x.zone.as_deref())),
                 _ => None,
             }),
+            // The values of a sorted map, whose one zone a map without entries keeps.
+            At::Held(Cell::Map(x)) => match x.values() {
+                Cell::Column(c) => OwnedView(At::Column(c)).datetime_zone(),
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -464,7 +469,7 @@ impl<'a> Access<'a> for OwnedView<'a> {
             At::Held(Cell::List(x)) => SemiNode::List(x.items().len()),
             At::Held(Cell::Map(x)) => {
                 let mut entries = Vec::with_capacity(x.names().len());
-                self.each_entry(|_, e| entries.extend(e));
+                self.each_entry(&FieldType::SemiStructured, false, |_, e| entries.extend(e));
                 SemiNode::Map(entries)
             }
             _ => {
@@ -734,7 +739,12 @@ impl<'a> Access<'a> for OwnedView<'a> {
         }
     }
 
-    fn each_entry(self, mut f: impl FnMut(usize, Read<(Cow<'a, str>, Self)>)) {
+    fn each_entry(
+        self,
+        _value: &FieldType,
+        _ordered: bool,
+        mut f: impl FnMut(usize, Read<(Cow<'a, str>, Self)>),
+    ) {
         if let At::Held(Cell::Map(x)) = self.0 {
             let values = OwnedView::of(x.values());
             for (i, name) in x.names().iter().enumerate() {

@@ -218,7 +218,7 @@ test_that("an instant keeps its microsecond through a field, a document, and a s
   expect_identical(readRDS(path)$t, x)
 })
 
-test_that("a document reads an instant in the zone of its type", {
+test_that("a document reads an instant in the zone of its type, or in the one that it states", {
   S <- declare_in("tz7", {
     new_struct(
       "S",
@@ -237,12 +237,51 @@ test_that("a document reads an instant in the zone of its type", {
   back <- r8from_json(S, r8to_json(s))
   expect_identical(back$tokyo, .POSIXct(0, tz = "Asia/Tokyo"))
   expect_identical(back$unset, .POSIXct(0, tz = ""))
-  expect_identical(back$open, .POSIXct(0, tz = ""))
+  expect_identical(back$open, .POSIXct(0, tz = "Europe/Paris"))
+  expect_match(
+    r8to_json(s),
+    '"open": *[{]\\s*"zone": *"Europe/Paris",\\s*"instant": *"1970-01-01T00:00:00.000000Z"'
+  )
   expect_true(r8equal(back, s))
   path <- tempfile(fileext = ".rds")
   on.exit(unlink(path))
   saveRDS(s, path)
   expect_identical(readRDS(path)$unset, no_tzone(.POSIXct(0)))
+})
+
+test_that("a document keeps the one zone of several date-times of any zone", {
+  S <- declare_in("tz7s", {
+    new_struct(
+      "S",
+      fields = list(
+        each = type_vec(type_posixct_open(allow_missing = TRUE)),
+        sorted = type_btree_map(type_posixct_open(allow_missing = TRUE)),
+        ordered = type_index_map(type_posixct_open()),
+        log = type_table(seen = type_posixct_open(allow_missing = TRUE))
+      )
+    )
+  })
+  # The two times 03:30 of the night when the clocks of Athens go back.
+  twice <- .POSIXct(c(1792888200, 1792891800, NA), tz = "Europe/Athens")
+  expect_identical(format(twice[1:2], "%H:%M"), c("03:30", "03:30"))
+  read <- function(x) {
+    s <- S(
+      each = x,
+      sorted = setNames(x, letters[seq_along(x)]),
+      ordered = list(b = twice[1], a = .POSIXct(0, tz = "UTC")),
+      log = data.frame(seen = x)
+    )
+    back <- r8from_json(S, r8to_json(s))
+    expect_identical(back$each, x)
+    expect_identical(attr(back$sorted, "tzone"), "Europe/Athens")
+    expect_identical(as.numeric(back$sorted), as.numeric(x))
+    expect_identical(back$log$seen, x)
+    expect_identical(attr(back$ordered$b, "tzone"), "Europe/Athens")
+    expect_identical(attr(back$ordered$a, "tzone"), "UTC")
+  }
+  read(twice)
+  read(twice[3])
+  read(twice[0])
 })
 
 test_that("typed arguments of a stated zone, an unset zone, and any zone", {

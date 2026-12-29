@@ -1212,7 +1212,7 @@ impl V2<'_, '_> {
             }
             FieldType::BtreeMap { value, .. } => {
                 let mut entries: Vec<(Cow<'a, str>, A)> = Vec::new();
-                v.each_entry(|_, e| {
+                v.each_entry(value, false, |_, e| {
                     if let Ok(e) = e {
                         entries.push(e);
                     }
@@ -1227,7 +1227,7 @@ impl V2<'_, '_> {
             }
             FieldType::IndexMap { value, .. } => {
                 let mut entries: Vec<(Cow<'a, str>, A)> = Vec::new();
-                v.each_entry(|_, e| {
+                v.each_entry(value, true, |_, e| {
                     if let Ok(e) = e {
                         entries.push(e);
                     }

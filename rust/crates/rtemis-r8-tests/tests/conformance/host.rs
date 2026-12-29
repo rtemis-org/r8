@@ -17,7 +17,7 @@ use std::collections::{BTreeSet, HashMap};
 use rtemis_r8::access::{
     Access, Codes, Dense, Factor, Form, HostAttribute, HostAttributes, HostTable, HostZone, Json,
     JsonOf, MISSING_CODE, Names, Read, SemiNode, Sparse, Storage, Table, TableMeta, Unnamed,
-    micros_nearest, micros_of_seconds,
+    micros_nearest, micros_of_seconds, zone_in_value,
 };
 use rtemis_r8::ir::{Column, EnumDef, FieldType};
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
@@ -760,7 +760,7 @@ impl<'a> Access<'a> for HostJson<'a> {
     }
 
     fn vec(self, element: &FieldType) -> Read<usize> {
-        self.j.vec(element)
+        self.j.vec(&zone_in_value(element))
     }
 
     fn item(self, i: usize) -> Self {
@@ -850,13 +850,19 @@ impl<'a> Access<'a> for HostJson<'a> {
         }
         match self.node().and_then(Value::as_object) {
             Some(m) => Ok(m.len()),
-            None => self.j.map(value, ordered),
+            None => self.j.map(&zone_in_value(value), ordered),
         }
     }
 
-    fn each_entry(self, mut f: impl FnMut(usize, Read<(Cow<'a, str>, Self)>)) {
-        self.j
-            .each_entry(|i, e| f(i, e.map(|(k, x)| (k, self.wrap(x)))));
+    fn each_entry(
+        self,
+        value: &FieldType,
+        ordered: bool,
+        mut f: impl FnMut(usize, Read<(Cow<'a, str>, Self)>),
+    ) {
+        self.j.each_entry(&zone_in_value(value), ordered, |i, e| {
+            f(i, e.map(|(k, x)| (k, self.wrap(x))))
+        });
     }
 
     fn factor(self, declared: Option<&[Box<str>]>, ordered: bool) -> Read<Factor<'a, Self>> {
@@ -921,7 +927,7 @@ impl<'a> Access<'a> for HostJson<'a> {
     }
 
     fn dense(self, element: &FieldType) -> Read<Dense<Self>> {
-        let d = self.j.dense(element)?;
+        let d = self.j.dense(&zone_in_value(element))?;
         Ok(Dense {
             shape: d.shape,
             data: self.wrap(d.data),

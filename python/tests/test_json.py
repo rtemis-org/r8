@@ -3,6 +3,7 @@
 import datetime as dt
 import json
 from typing import Any, final
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -235,3 +236,38 @@ def test_arguments_of_another_kind_are_refused() -> None:
     refused(TypeError, "type_mismatch", lambda: g(FIT, declarations=1))
     refused(ValueError, "not_in_values", lambda: g(FIT, sensitive="redact"))
     refused(TypeError, "type_mismatch", lambda: g(FIT, sensitive=True))
+
+
+class Stamps(r8.Struct, namespace="json_test"):
+    one: dt.datetime = r8.type_posixct_open()
+    each: r8.Vec[dt.datetime | r8.Missing] = r8.type_vec(
+        r8.type_posixct_open(allow_missing=True)
+    )
+
+
+def test_a_document_keeps_the_zone_of_a_date_time_whose_type_states_none() -> None:
+    athens = ZoneInfo("Europe/Athens")
+    # The two times 03:30 of the night when the clocks of Athens go back.
+    night = dt.datetime(2026, 10, 25, 3, 30, tzinfo=athens)
+    x = Stamps(one=night, each=[night, night.replace(fold=1), r8.missing])
+    document = json.loads(r8.to_json(x))
+    assert document["one"] == {
+        "zone": "Europe/Athens",
+        "instant": "2026-10-25T00:30:00.000000Z",
+    }
+    assert document["each"] == {
+        "zone": "Europe/Athens",
+        "instants": [
+            "2026-10-25T00:30:00.000000Z",
+            "2026-10-25T01:30:00.000000Z",
+            None,
+        ],
+    }
+    back = r8.from_json(Stamps, json.dumps(document))
+    assert back.one.isoformat() == "2026-10-25T03:30:00+03:00"
+    assert back.each[1].isoformat() == "2026-10-25T03:30:00+02:00"
+    assert back.each[2] is r8.missing
+    document["one"] = document["one"]["instant"]
+    with pytest.raises(r8.ValidationError) as e:
+        r8.from_json(Stamps, json.dumps(document))
+    assert [(p["code"], p["path"]) for p in e.value.problems] == [("zone_form", "/one")]

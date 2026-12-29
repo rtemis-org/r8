@@ -1164,13 +1164,21 @@ pub trait Access<'a>: Copy + 'a {
     fn date(self) -> Read<i64>;
     /// Microseconds since 1970-01-01T00:00:00Z.
     fn datetime(self) -> Read<i64>;
+    /// Whether one date-time has the form of its type `ty`, before
+    /// [`Access::datetime()`] reads it: in a JSON document, a text where the type
+    /// states the zone, and an object with the zone and the instant where the type
+    /// is `type_posixct_open()`. A host whose form is the same under both types
+    /// checks nothing here.
+    fn instant_form(self, _ty: &FieldType) -> Read<()> {
+        Ok(())
+    }
     /// Microseconds since the civil reading 1970-01-01T00:00:00 of a
     /// `type_civil_datetime()` value.
     fn civil_datetime(self) -> Read<i64>;
     /// The zone that the host form of a date-time, or of a sequence of
     /// date-times, states: R's `tzone`, which a vector holds for all its
-    /// items. `None` where the form carries no zone of its own, as a JSON
-    /// date-time, written in UTC, whose zone is its type's. The validator
+    /// items. `None` where the form carries no zone of its own, as the JSON
+    /// text of a date-time, in UTC, whose zone is its type's. The validator
     /// compares it with the zone of the type (`Problem::Zone`).
     fn datetime_zone(self) -> Option<HostZone<'a>> {
         None
@@ -1601,7 +1609,12 @@ pub trait Access<'a>: Copy + 'a {
     fn map(self, value: &FieldType, ordered: bool) -> Read<usize>;
     /// Each entry of a map, in the host's order: its key and its value. A
     /// [`Form`] error's suffix is relative to the entry.
-    fn each_entry(self, f: impl FnMut(usize, Read<(Cow<'a, str>, Self)>));
+    fn each_entry(
+        self,
+        value: &FieldType,
+        ordered: bool,
+        f: impl FnMut(usize, Read<(Cow<'a, str>, Self)>),
+    );
 
     /// Whether the value is a table of the host that states no R8 type, such as
     /// R's data frame, which a `dyn()` value can be: a rule reads it as an open
@@ -2349,6 +2362,37 @@ pub trait Node<'a>: Copy + std::fmt::Debug + 'a {
     }
 }
 
+/// The member of a document that states the zone of date-times whose type leaves it open.
+pub(crate) const ZONE: &str = "zone";
+/// The member of a document that holds one instant, beside [`ZONE`].
+pub(crate) const INSTANT: &str = "instant";
+/// The member of a document that holds several instants of one [`ZONE`].
+pub(crate) const INSTANTS: &str = "instants";
+
+/// Whether `ty` is `type_posixct_open()`, with or without missing values, so that a
+/// document states the zone beside the instant.
+pub(crate) fn is_open_instant(ty: &FieldType) -> bool {
+    let inner = match ty {
+        FieldType::Option { inner, .. } => inner,
+        ty => ty,
+    };
+    matches!(inner, FieldType::PosixctOpen { .. })
+}
+
+/// The type under which [`JsonOf`] reads the values of a host whose date-times state their
+/// zones themselves, for a value of the type `ty`: such a host has no object that states a
+/// zone beside instants, so date-times of `type_posixct_open()` have the form of a type that
+/// states its zone.
+pub fn zone_in_value(ty: &FieldType) -> Cow<'_, FieldType> {
+    match is_open_instant(ty) {
+        true => Cow::Owned(FieldType::Posixct {
+            zone: None,
+            round_to_microsecond: false,
+        }),
+        false => Cow::Borrowed(ty),
+    }
+}
+
 /// A handle into a value's JSON form, over the nodes `N`.
 #[derive(Debug, Clone, Copy)]
 pub enum JsonOf<N> {
@@ -2358,9 +2402,13 @@ pub enum JsonOf<N> {
     Missing,
     /// Row `i` of a table object.
     Row(N, usize),
-    /// Cell `i` of a table column: an array, or a factor's
-    /// `{"levels", "codes"}`.
+    /// Cell `i` of a table column: an array, a factor's
+    /// `{"levels", "codes"}`, or the `{"zone", "instants"}` of date-times whose
+    /// type leaves the zone open.
     Cell(N, usize),
+    /// Instants whose document states their zone beside them, and the zone: the
+    /// text of one, or the array of a sequence.
+    Instants(N, N),
     /// The cells of an extra column of a table document, with the column's
     /// type in `"$columns"`, which the column's kind reads without a lookup
     /// ([`Access::column_kind()`]).
@@ -2376,8 +2424,9 @@ impl<'a, N: Node<'a>> JsonOf<N> {
     /// The node the handle names, if it names one.
     fn val(self) -> Option<N> {
         match self {
-            JsonOf::V(v) | JsonOf::Column(v, _) => Some(v),
+            JsonOf::V(v) | JsonOf::Column(v, _) | JsonOf::Instants(v, _) => Some(v),
             JsonOf::Cell(c, i) if c.is_array() => c.item(i),
+            JsonOf::Cell(c, i) => c.get(INSTANTS)?.item(i),
             _ => None,
         }
     }
@@ -2391,7 +2440,7 @@ impl<'a, N: Node<'a>> JsonOf<N> {
     fn kind(self) -> &'static str {
         match self {
             JsonOf::Row(..) => "a table row",
-            JsonOf::Cell(c, _) if c.object_len().is_some() => "a factor code",
+            JsonOf::Cell(c, _) if c.get("codes").is_some() => "a factor code",
             _ => self.val().map_or("null", Node::kind),
         }
     }
@@ -2412,6 +2461,74 @@ impl<'a, N: Node<'a>> JsonOf<N> {
             problem,
             Some(crate::rules::Shown::Kind(self.kind().to_string())),
         )
+    }
+
+    /// The member `member`, `"instant"` or `"instants"`, of an object that states a zone
+    /// beside it; `None` for every other form.
+    fn member_of_zone(self, member: &str) -> Option<N> {
+        let (JsonOf::V(v) | JsonOf::Column(v, _)) = self else {
+            return None;
+        };
+        v.get(ZONE).and_then(|_| v.get(member))
+    }
+
+    /// The member `member`, `"instant"` or `"instants"`, and the member `"zone"` of the
+    /// object that a date-time, or several, of `type_posixct_open()` have in a document;
+    /// `zone_form` for another form.
+    fn with_zone(self, member: &str) -> Read<(N, N)> {
+        let v = self.val();
+        let members = v.and_then(Node::entries);
+        if let (Some(v), Some(2)) = (v, members.as_ref().map(Vec::len))
+            && let (Some(cells), Some(zone)) = (v.get(member), v.get(ZONE))
+        {
+            return match zone.is_null() || zone.is_string() {
+                true => Ok((cells, zone)),
+                false => Err(Form::problem(
+                    "zone_form",
+                    Problem::TextForm("the name of a time zone, or `null`".to_string()),
+                    Some(crate::rules::Shown::Kind(zone.kind().to_string())),
+                )
+                .at(format!("/{ZONE}"))),
+            };
+        }
+        let example = match member {
+            INSTANT => r#""2026-12-28T07:30:00.000000Z""#,
+            _ => r#"["2026-12-28T07:30:00.000000Z"]"#,
+        };
+        let form = format!(
+            r#"an object with the members `zone` and `{member}` alone, such as {{"zone": "UTC", "{member}": {example}}}, whose `zone` is `null` where the zone is unset"#
+        );
+        let found = match (v.and_then(Node::as_str), &members) {
+            (Some(s), _) => crate::rules::Shown::string(s),
+            (None, Some(of)) if !of.is_empty() => {
+                let names: Vec<String> = of.iter().map(|(k, _)| format!("`{k}`")).collect();
+                let noun = if of.len() == 1 { "member" } else { "members" };
+                let found = format!(
+                    "an object with the {noun} {}",
+                    crate::problem::and_list(&names)
+                );
+                crate::rules::Shown::content(found, "an object")
+            }
+            _ => crate::rules::Shown::Kind(self.kind().to_string()),
+        };
+        Err(Form::problem(
+            "zone_form",
+            Problem::TextForm(form),
+            Some(found),
+        ))
+    }
+
+    /// The instant of a text.
+    fn instant(self) -> Read<i64> {
+        let s = self.string(ValueKind::DATETIME)?;
+        if valid_posixct(s) {
+            Ok(datetime_micros(s))
+        } else {
+            let form = format!(
+                "a date-time of the form YYYY-MM-DDTHH:MM:SS.ffffffZ from {POSIXCT_MIN} to {POSIXCT_MAX}"
+            );
+            Err(Form::text_form("invalid_posixct", form, s))
+        }
     }
 
     /// The string of the node, which writes a value of the kind `want`.
@@ -2660,7 +2777,7 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
         match self {
             JsonOf::Missing => true,
             JsonOf::Row(..) => false,
-            JsonOf::Cell(c, i) if c.object_len().is_some() => c
+            JsonOf::Cell(c, i) if c.get("codes").is_some() => c
                 .get("codes")
                 .and_then(|codes| codes.item(i))
                 .is_none_or(Node::is_null),
@@ -2709,15 +2826,57 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
         }
     }
 
+    /// The instant of a text, or of the object that states its zone beside it.
     fn datetime(self) -> Read<i64> {
-        let s = self.string(ValueKind::DATETIME)?;
-        if valid_posixct(s) {
-            Ok(datetime_micros(s))
-        } else {
-            let form = format!(
-                "a date-time of the form YYYY-MM-DDTHH:MM:SS.ffffffZ from {POSIXCT_MIN} to {POSIXCT_MAX}"
+        match self.member_of_zone(INSTANT) {
+            Some(x) => JsonOf::V(x)
+                .instant()
+                .map_err(|e| e.at(format!("/{INSTANT}"))),
+            None => self.instant(),
+        }
+    }
+
+    fn instant_form(self, ty: &FieldType) -> Read<()> {
+        match self {
+            JsonOf::V(_) if is_open_instant(ty) => self.with_zone(INSTANT).map(|_| ()),
+            _ if self.val().is_some_and(Node::is_string) => Ok(()),
+            _ => Err(self.mismatch(ValueKind::DATETIME)),
+        }
+    }
+
+    /// The zone that an object of an instant, or of several, states; `None` for a
+    /// text and an array, whose zone is their type's.
+    fn datetime_zone(self) -> Option<HostZone<'a>> {
+        let zone = match self {
+            JsonOf::Instants(_, zone) => Some(zone),
+            JsonOf::Cell(c, _) => c.get(INSTANTS).and_then(|_| c.get(ZONE)),
+            _ => [INSTANT, INSTANTS]
+                .into_iter()
+                .find_map(|k| self.member_of_zone(k))
+                .and_then(|_| self.val()?.get(ZONE)),
+        }?;
+        Some(match zone.as_str() {
+            Some(name) => HostZone::Named(Cow::Borrowed(name)),
+            None => HostZone::Unset,
+        })
+    }
+
+    /// The items of a sequence are texts alone: the zone stands once, beside them.
+    fn each_datetime_in(
+        self,
+        start: usize,
+        end: usize,
+        mut f: impl FnMut(usize, Read<Option<i64>>),
+    ) {
+        for i in start..end {
+            let x = self.item(i);
+            f(
+                i,
+                match x.is_absent() {
+                    true => Ok(None),
+                    false => x.instant().map(Some),
+                },
             );
-            Err(Form::text_form("invalid_posixct", form, s))
         }
     }
 
@@ -2801,16 +2960,35 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
         ))
     }
 
-    fn vec(self, _element: &FieldType) -> Read<usize> {
-        self.val()
+    fn vec(self, element: &FieldType) -> Read<usize> {
+        let of = match is_open_instant(element) {
+            true => {
+                let (cells, _) = self.with_zone(INSTANTS)?;
+                let len = cells.array_len();
+                return len.ok_or_else(|| {
+                    let cells = JsonOf::V(cells).mismatch(ValueKind::Vec);
+                    cells.at(format!("/{INSTANTS}"))
+                });
+            }
+            false => self,
+        };
+        of.val()
             .and_then(Node::array_len)
             .ok_or_else(|| self.mismatch(ValueKind::Vec))
     }
 
     fn item(self, i: usize) -> Self {
-        match self.val().and_then(|v| v.item(i)) {
-            Some(x) => JsonOf::V(x),
-            None => JsonOf::Missing,
+        if let Some(x) = self.val().and_then(|v| v.item(i)) {
+            return match self {
+                JsonOf::Instants(_, zone) => JsonOf::Instants(x, zone),
+                _ => JsonOf::V(x),
+            };
+        }
+        // The items of the object that states their zone beside them.
+        let cells = self.member_of_zone(INSTANTS).and_then(|c| c.item(i));
+        match (cells, self.val().and_then(|v| v.get(ZONE))) {
+            (Some(x), Some(zone)) => JsonOf::Instants(x, zone),
+            _ => JsonOf::Missing,
         }
     }
 
@@ -2818,7 +2996,14 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
         self.val().and_then(Node::f64_slice)
     }
 
-    fn map(self, _value: &FieldType, ordered: bool) -> Read<usize> {
+    fn map(self, value: &FieldType, ordered: bool) -> Read<usize> {
+        if !ordered && is_open_instant(value) {
+            let (cells, _) = self.with_zone(INSTANTS)?;
+            return cells.object_len().ok_or_else(|| {
+                let cells = JsonOf::V(cells).mismatch(ValueKind::Map { ordered });
+                cells.at(format!("/{INSTANTS}"))
+            });
+        }
         let v = self.val();
         match (
             ordered,
@@ -2832,7 +3017,21 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
         }
     }
 
-    fn each_entry(self, mut f: impl FnMut(usize, Read<(Cow<'a, str>, Self)>)) {
+    fn each_entry(
+        self,
+        value: &FieldType,
+        ordered: bool,
+        mut f: impl FnMut(usize, Read<(Cow<'a, str>, Self)>),
+    ) {
+        if !ordered && is_open_instant(value) {
+            let Ok((cells, zone)) = self.with_zone(INSTANTS) else {
+                return;
+            };
+            for (i, (k, x)) in cells.entries().unwrap_or_default().into_iter().enumerate() {
+                f(i, Ok((Cow::Borrowed(k), JsonOf::Instants(x, zone))));
+            }
+            return;
+        }
         let Some(v) = self.val() else { return };
         if let Some(members) = v.entries() {
             for (i, (k, x)) in members.into_iter().enumerate() {
@@ -2968,7 +3167,7 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
         }
     }
 
-    fn dense(self, _element: &FieldType) -> Read<Dense<Self>> {
+    fn dense(self, element: &FieldType) -> Read<Dense<Self>> {
         let m = self
             .val()
             .filter(|v| v.object_len().is_some())
@@ -2999,12 +3198,16 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
         }
         let data = m
             .get("data")
-            .filter(|d| d.is_array())
+            .filter(|d| d.is_array() || is_open_instant(element))
             .ok_or_else(|| Form::new("matrix_form", "`data` must be an array"))?;
+        let len = JsonOf::V(data).vec(element).map_err(|e| {
+            let place = format!("/data{}", e.suffix);
+            e.at(place)
+        })?;
         let dimnames = document_dimnames(m, &shape, &mut problems);
         Ok(Dense {
             shape,
-            len: data.array_len().unwrap_or(0),
+            len,
             data: JsonOf::V(data),
             dimnames,
             problems,

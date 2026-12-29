@@ -20,6 +20,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
 
+use crate::access::{INSTANT, INSTANTS, ZONE, is_open_instant};
 use crate::ir::{DoubleType, FieldDef, FieldType, Literal, RuleDef, TypeDef, VariantKind};
 use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
@@ -91,6 +92,40 @@ fn number_or(n: Value, texts: Vec<&str>) -> Value {
         n
     } else {
         json!({"anyOf": [n, {"enum": texts}]})
+    }
+}
+
+/// The schema of the text of an instant, in UTC.
+fn instant() -> Value {
+    json!({
+        "type": "string",
+        "format": "date-time",
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$"
+    })
+}
+
+/// The schema of the object of date-times whose type leaves the zone open: `zone`, the name of
+/// a time zone or `null`, and the member `member` of the schema `of`. The pattern holds the
+/// characters of the names; the reader checks the name itself, since the names of the time
+/// zone database change with its versions.
+fn beside_zone(member: &str, of: Value) -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            ZONE: {"type": ["string", "null"], "pattern": "^[A-Za-z][A-Za-z0-9_+/-]*$"},
+            member: of
+        },
+        "required": [ZONE, member],
+        "additionalProperties": false
+    })
+}
+
+/// The schema `of` of several items of `element`, with their zone beside them where they are
+/// date-times whose type leaves it open.
+fn several(element: &FieldType, of: Value) -> Value {
+    match is_open_instant(element) {
+        true => beside_zone(INSTANTS, of),
+        false => of,
     }
 }
 
@@ -193,11 +228,8 @@ impl Writer<'_> {
             FieldType::Date => {
                 json!({"type": "string", "format": "date", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"})
             }
-            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => json!({
-                "type": "string",
-                "format": "date-time",
-                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$"
-            }),
+            FieldType::Posixct { .. } => instant(),
+            FieldType::PosixctOpen { .. } => beside_zone(INSTANT, instant()),
             FieldType::CivilDatetime => json!({
                 "type": "string",
                 "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}$"
@@ -277,7 +309,7 @@ impl Writer<'_> {
                 max_length,
                 unique,
             } => {
-                let mut s = json!({"type": "array", "items": self.element(element)});
+                let mut s = json!({"type": "array", "items": self.item(element)});
                 let m = s.as_object_mut().unwrap();
                 if let Some(x) = min_length {
                     m.insert("minItems".into(), json!(x));
@@ -288,14 +320,17 @@ impl Writer<'_> {
                 if *unique {
                     m.insert("uniqueItems".into(), json!(true));
                 }
-                s
+                several(element, s)
             }
             FieldType::Option { inner, .. } => self.optional(inner),
-            FieldType::BtreeMap { value, keys } => json!({
-                "type": "object",
-                "propertyNames": key_schema(keys),
-                "additionalProperties": self.element(value)
-            }),
+            FieldType::BtreeMap { value, keys } => {
+                let entries = json!({
+                    "type": "object",
+                    "propertyNames": key_schema(keys),
+                    "additionalProperties": self.item(value)
+                });
+                several(value, entries)
+            }
             FieldType::IndexMap { value, keys } => json!({
                 "type": "array",
                 "items": {
@@ -357,6 +392,16 @@ impl Writer<'_> {
         self.ty(ft)
     }
 
+    /// An item of an array or a sorted map: the text alone of a date-time whose type leaves
+    /// the zone open, which stands beside the items ([`several()`]).
+    fn item(&mut self, ft: &FieldType) -> Value {
+        match (is_open_instant(ft), ft) {
+            (true, FieldType::Option { .. }) => nullable(instant()),
+            (true, _) => instant(),
+            (false, _) => self.element(ft),
+        }
+    }
+
     fn lookup_tag(&self, tr: &QualifiedName) -> String {
         self.lookup.type_member(tr).to_string()
     }
@@ -385,11 +430,15 @@ impl Writer<'_> {
     }
 
     fn dense(&mut self, element: &FieldType, shape: Value) -> Value {
+        let data = several(
+            element,
+            json!({"type": "array", "items": self.item(element)}),
+        );
         json!({
             "type": "object",
             "properties": {
                 "shape": shape,
-                "data": {"type": "array", "items": self.element(element)},
+                "data": data,
                 "dimnames": dimnames()
             },
             "required": ["shape", "data"],
@@ -408,12 +457,13 @@ impl Writer<'_> {
             } => self.factor(Some(levels), *missing),
             FieldType::FactorOpen { missing, .. } => self.factor(None, *missing),
             other => {
-                let cell = if optional {
-                    self.optional(other)
-                } else {
-                    self.ty(other)
+                let cell = match (is_open_instant(other), optional) {
+                    (true, true) => nullable(instant()),
+                    (true, false) => instant(),
+                    (false, true) => self.optional(other),
+                    (false, false) => self.ty(other),
                 };
-                let mut s = json!({"type": "array", "items": cell});
+                let mut s = several(other, json!({"type": "array", "items": cell}));
                 if unique {
                     s["x-r8"] = json!({"unique": true});
                 }

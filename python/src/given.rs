@@ -278,9 +278,14 @@ impl<'a> Access<'a> for Arg<'a> {
     fn map(self, value: &FieldType, ordered: bool) -> Read<usize> {
         read!(self, |v| v.map(value, ordered))
     }
-    fn each_entry(self, mut f: impl FnMut(usize, Read<(Cow<'a, str>, Self)>)) {
+    fn each_entry(
+        self,
+        value: &FieldType,
+        ordered: bool,
+        mut f: impl FnMut(usize, Read<(Cow<'a, str>, Self)>),
+    ) {
         read_parts!(self, |v, of| v
-            .each_entry(|i, e| f(i, e.map(|(k, x)| (k, of(x))))))
+            .each_entry(value, ordered, |i, e| f(i, e.map(|(k, x)| (k, of(x))))))
     }
 
     /// A factor of declared levels takes a list of labels, and one whose values state their

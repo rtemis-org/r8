@@ -503,7 +503,7 @@ impl Eq<'_> {
         let entries = |v: A| {
             let mut out: Vec<(Cow<'a, str>, A)> = Vec::new();
             let mut ok = true;
-            v.each_entry(|_, e| match e {
+            v.each_entry(value, ordered, |_, e| match e {
                 Ok(e) => out.push(e),
                 Err(_) => ok = false,
             });

@@ -966,9 +966,9 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                         _ => None,
                     };
                     cur = match ty.map(unwrap_option) {
-                        Some(FieldType::BtreeMap { .. }) => {
+                        Some(FieldType::BtreeMap { value, .. }) => {
                             let mut found = None;
-                            cur.each_entry(|_, e| {
+                            cur.each_entry(value, false, |_, e| {
                                 if let Ok((key, x)) = e
                                     && found.is_none()
                                     && key == k.as_str()
@@ -989,8 +989,13 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                     ty = next_ty;
                 }
                 Step::OrderedKey(k) => {
+                    ty = match ty.map(unwrap_option) {
+                        Some(FieldType::IndexMap { value, .. }) => Some(value.as_ref()),
+                        _ => None,
+                    };
                     let mut found = None;
-                    cur.each_entry(|_, e| {
+                    let value = ty.unwrap_or(&SEMI_STRUCTURED);
+                    cur.each_entry(value, true, |_, e| {
                         if let Ok((key, x)) = e
                             && found.is_none()
                             && key == k.as_str()
@@ -998,10 +1003,6 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                             found = Some(x);
                         }
                     });
-                    ty = match ty.map(unwrap_option) {
-                        Some(FieldType::IndexMap { value, .. }) => Some(value.as_ref()),
-                        _ => None,
-                    };
                     match found {
                         Some(x) => cur = x,
                         None => return Ok(Err(Absent)),
@@ -1708,7 +1709,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             kind == Collection::IndexMap || matches!(ty, Some(FieldType::IndexMap { .. }));
         a.map(value, ordered)?;
         let mut entries = Vec::new();
-        a.each_entry(|i, e| {
+        a.each_entry(value, ordered, |i, e| {
             if let Ok((k, x)) = e {
                 let suffix = if ordered {
                     Suffix::Item(i)

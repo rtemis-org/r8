@@ -65,7 +65,7 @@ const DOC: &str = r#"{
 const VALUE: &str = r#"{
   "b": true, "i": -7, "pos": 3, "d": -0.0, "s": "x", "raw": "AQID",
   "day": "2024-02-29", "at": "2024-01-01T12:00:00.000000Z",
-  "open": "2024-01-01T12:00:00.000001Z", "civil": "2024-01-01T12:00:00.000000",
+  "open": {"zone": null, "instant": "2024-01-01T12:00:00.000001Z"}, "civil": "2024-01-01T12:00:00.000000",
   "f": ["b", null, "a"], "fo": {"levels": ["x", "y", "z"], "codes": [2, null]},
   "m": {"shape": [2, 2], "data": [1.5, 2, 3, 4], "dimnames": [["r1", "r2"], null]},
   "v": [1, null, 2.5], "bm": {"z": 1, "a": 2},
@@ -448,21 +448,18 @@ fn a_literal_writes_its_document_form_and_reads_it_back() {
             Literal::double(x)
         );
     }
-    // The zone of a date-time of `type_posixct_open()` has no place in the
-    // document form.
+    // A date-time of `type_posixct_open()` states its zone beside its instant.
     let open: FieldType = serde_json::from_str(r#"{"kind": "posixct_open"}"#).unwrap();
     let zoned = Literal::Datetime {
         micros: 5,
         zone: Some("Asia/Tokyo".into()),
     };
-    let back = Literal::from_tree(&zoned.to_tree(&open, &doc).unwrap(), &open, &doc).unwrap();
+    let t = zoned.to_tree(&open, &doc).unwrap();
     assert_eq!(
-        back,
-        Literal::Datetime {
-            micros: 5,
-            zone: None
-        }
+        serde_json::to_string(&t).unwrap(),
+        r#"{"zone":"Asia/Tokyo","instant":"1970-01-01T00:00:00.000005Z"}"#
     );
+    assert_eq!(Literal::from_tree(&t, &open, &doc).unwrap(), zoned);
     // A literal of another kind than its type's has no document form.
     let e = Literal::Integer(1).to_tree(&double, &doc).unwrap_err();
     assert_eq!(

@@ -985,7 +985,8 @@ pub(crate) fn collect_contained_types<'a, A: Access<'a>>(
             }
         }
         FieldType::BtreeMap { value, .. } | FieldType::IndexMap { value, .. } => {
-            v.each_entry(|_, e| {
+            let ordered = matches!(ft, FieldType::IndexMap { .. });
+            v.each_entry(value, ordered, |_, e| {
                 if let Ok((_, x)) = e {
                     collect_contained_types(x, value, lookup, out);
                 }

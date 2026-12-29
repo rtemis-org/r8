@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use rtemis_r8::access::{
     Access, Dense, Dimnames, Factor, Form, HostZone, JsonOf, Names, Node as JsonNode, Read,
-    SemiNode, Sparse, Storage, Table, Unnamed, integer_of_double, out_of_range,
+    SemiNode, Sparse, Storage, Table, Unnamed, integer_of_double, out_of_range, zone_in_value,
 };
 use rtemis_r8::ir::{Column, EnumDef, FieldDef, FieldType};
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
@@ -286,7 +286,7 @@ impl<'a> PyView<'a> {
     /// row.
     fn at(self) -> Option<Ref<'a>> {
         match self.0 {
-            JsonOf::V(n) | JsonOf::Column(n, _) => Some(n),
+            JsonOf::V(n) | JsonOf::Column(n, _) | JsonOf::Instants(n, _) => Some(n),
             JsonOf::Cell(c, i) => c.item(i),
             JsonOf::Missing | JsonOf::Row(..) => None,
         }
@@ -718,9 +718,15 @@ impl<'a> Access<'a> for PyView<'a> {
         }
     }
 
-    fn each_entry(self, mut f: impl FnMut(usize, Read<(Cow<'a, str>, Self)>)) {
+    fn each_entry(
+        self,
+        value: &FieldType,
+        ordered: bool,
+        mut f: impl FnMut(usize, Read<(Cow<'a, str>, Self)>),
+    ) {
+        let value = zone_in_value(value);
         self.0
-            .each_entry(|i, e| f(i, e.map(|(k, x)| (k, PyView(x)))));
+            .each_entry(&value, ordered, |i, e| f(i, e.map(|(k, x)| (k, PyView(x)))));
     }
 
     fn factor(self, declared: Option<&[Box<str>]>, ordered: bool) -> Read<Factor<'a, Self>> {
@@ -767,7 +773,7 @@ impl<'a> Access<'a> for PyView<'a> {
                 problems: Vec::new(),
             });
         }
-        let d = self.0.dense(element)?;
+        let d = self.0.dense(&zone_in_value(element))?;
         PyView(d.data).fits(element, Some(1))?;
         Ok(Dense {
             shape: d.shape,

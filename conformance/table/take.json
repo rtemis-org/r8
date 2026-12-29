@@ -756,7 +756,7 @@
     },
     {
       "id": "open-zone-kept",
-      "description": "An open date-time column keeps the zone of its vector, which the document does not hold.",
+      "description": "An open date-time column keeps the zone of its vector.",
       "op": "take",
       "type": "tab::Times",
       "input": {
@@ -798,15 +798,15 @@
               2,
               1
             ],
-            "t": [
-              "1970-01-01T01:00:00.000000Z",
-              "1970-01-01T00:00:00.000000Z"
-            ]
+            "t": {
+              "zone": "Asia/Tokyo",
+              "instants": [
+                "1970-01-01T01:00:00.000000Z",
+                "1970-01-01T00:00:00.000000Z"
+              ]
+            }
           },
-          "hash": "sha256:cd7aed8552fee4ec0c8fa5f024fa2568b0d73b57bf4fd30867b465848e47b7f0",
-          "zones": {
-            "t": "Asia/Tokyo"
-          }
+          "hash": "sha256:cd7aed8552fee4ec0c8fa5f024fa2568b0d73b57bf4fd30867b465848e47b7f0"
         }
       },
       "requires": [

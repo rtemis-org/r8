@@ -1953,13 +1953,16 @@
       "id": "raven-open-zone-canonical",
       "op": "canonical",
       "type": "ns::Raven",
-      "description": "A column of the open date-time stores the open type; its cells are instants, without a zone.",
+      "description": "A column of the open date-time stores the open type, and its cells state their zone, here unset, beside the instants.",
       "input": {
         "$length": 2,
-        "t": [
-          "2026-01-01T00:00:00.000000Z",
-          null
-        ],
+        "t": {
+          "instants": [
+            "2026-01-01T00:00:00.000000Z",
+            null
+          ],
+          "zone": null
+        },
         "$columns": {
           "t": {
             "kind": "option",
@@ -1970,20 +1973,23 @@
         }
       },
       "expect": {
-        "json": "{\"$columns\":{\"t\":{\"inner\":{\"kind\":\"posixct_open\"},\"kind\":\"option\"}},\"$length\":2,\"t\":[\"2026-01-01T00:00:00.000000Z\",null]}"
+        "json": "{\"$columns\":{\"t\":{\"inner\":{\"kind\":\"posixct_open\"},\"kind\":\"option\"}},\"$length\":2,\"t\":{\"instants\":[\"2026-01-01T00:00:00.000000Z\",null],\"zone\":null}}"
       }
     },
     {
       "id": "raven-open-zone",
       "op": "hash",
       "type": "ns::Raven",
-      "description": "A column of the open date-time stores the open type; its cells are instants, without a zone.",
+      "description": "A column of the open date-time stores the open type; the hash reads its instants alone.",
       "input": {
         "$length": 2,
-        "t": [
-          "2026-01-01T00:00:00.000000Z",
-          null
-        ],
+        "t": {
+          "instants": [
+            "2026-01-01T00:00:00.000000Z",
+            null
+          ],
+          "zone": null
+        },
         "$columns": {
           "t": {
             "kind": "option",

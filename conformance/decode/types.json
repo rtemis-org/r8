@@ -87,7 +87,10 @@
       "op": "decode",
       "type": "ns::T",
       "input": {
-        "ta": "2024-02-29T13:45:00.000001Z"
+        "ta": {
+          "zone": "Asia/Tokyo",
+          "instant": "2024-02-29T13:45:00.000001Z"
+        }
       },
       "expect": {
         "valid": true

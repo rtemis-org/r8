@@ -2328,7 +2328,7 @@ fn described<'a, A: Access<'a>>(ft: &FieldType, x: A, options: &LayoutOptions) -
                 return d;
             }
             let mut shown = Vec::new();
-            x.each_entry(|i, e| {
+            x.each_entry(vt, ordered, |i, e| {
                 if i < options.head
                     && let Ok((k, item)) = e
                 {

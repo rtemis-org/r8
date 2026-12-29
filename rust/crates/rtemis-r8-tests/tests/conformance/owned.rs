@@ -590,10 +590,6 @@ fn value_differs(made: &Table, docs: &Snapshot, expect: &Value) -> Option<String
     let errors = validate_access(view, ty, docs, &mut RuleCache::new());
     let hash = content_hash(view, ty, docs, &whole()).unwrap();
     let want = &expect["value"];
-    let zones = made.names().iter().zip(made.columns()).all(|(name, c)| {
-        let want = want["zones"].get(name);
-        want.is_none_or(|z| matches!(c, OwnedColumn::DateTime(t) if t.zone() == z.as_str()))
-    });
     if !CODED.get() {
         let file = rtemis_r8::r8d::write(Vec::new(), view, ty, docs).unwrap();
         FILE.with_borrow(|path| {
@@ -601,7 +597,7 @@ fn value_differs(made: &Table, docs: &Snapshot, expect: &Value) -> Option<String
             std::fs::write(path, file).unwrap();
         });
     }
-    let same = zones && want["type"] == ty.to_string() && want["hash"] == hash;
+    let same = want["type"] == ty.to_string() && want["hash"] == hash;
     (!same || !errors.is_empty()).then(|| format!("{ty} {hash} {errors:?}, expected {expect}"))
 }
 

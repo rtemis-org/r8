@@ -1,0 +1,532 @@
+{
+  "$corpus": 1,
+  "description": "A date-time of `type_posixct_open()` is an object of a zone and an instant in a document, and several of one zone an object of the zone and the instants.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "zones",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "Visit",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "at",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "posixct_open"
+              }
+            },
+            "default": null,
+            "description": ""
+          },
+          {
+            "name": "unset",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "posixct"
+              }
+            },
+            "default": null,
+            "description": ""
+          },
+          {
+            "name": "local",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "posixct",
+                "zone": "Europe/Athens"
+              }
+            },
+            "default": null,
+            "description": ""
+          },
+          {
+            "name": "each",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "vec",
+                "element": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "posixct_open"
+                  }
+                }
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "sorted",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "btree_map",
+                "value": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "posixct_open"
+                  }
+                }
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "ordered",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "index_map",
+                "value": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "posixct_open"
+                  }
+                }
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "log",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "table",
+                "columns": [
+                  {
+                    "name": "seen",
+                    "type": {
+                      "kind": "option",
+                      "inner": {
+                        "kind": "posixct_open"
+                      }
+                    },
+                    "description": ""
+                  }
+                ],
+                "open": true
+              }
+            },
+            "description": ""
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "a-text-alone",
+      "description": "A text names no zone.",
+      "op": "decode",
+      "type": "zones::Visit",
+      "input": {
+        "at": "2026-10-25T00:30:00.000000Z"
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "zone_form",
+            "path": "/at"
+          }
+        ]
+      }
+    },
+    {
+      "id": "no-zone",
+      "description": "An unset zone is stated as null.",
+      "op": "decode",
+      "type": "zones::Visit",
+      "input": {
+        "at": {
+          "instant": "2026-10-25T00:30:00.000000Z"
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "zone_form",
+            "path": "/at"
+          }
+        ]
+      }
+    },
+    {
+      "id": "no-instant",
+      "description": "A zone alone is no date-time.",
+      "op": "decode",
+      "type": "zones::Visit",
+      "input": {
+        "at": {
+          "zone": "Europe/Athens"
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "zone_form",
+            "path": "/at"
+          }
+        ]
+      }
+    },
+    {
+      "id": "another-member",
+      "description": "The object has two members.",
+      "op": "decode",
+      "type": "zones::Visit",
+      "input": {
+        "at": {
+          "zone": "Europe/Athens",
+          "instant": "2026-10-25T00:30:00.000000Z",
+          "offset": 3
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "zone_form",
+            "path": "/at"
+          }
+        ]
+      }
+    },
+    {
+      "id": "the-form-of-several",
+      "description": "One date-time has an instant, not instants.",
+      "op": "decode",
+      "type": "zones::Visit",
+      "input": {
+        "at": {
+          "zone": "Europe/Athens",
+          "instants": [
+            "2026-10-25T00:30:00.000000Z"
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "zone_form",
+            "path": "/at"
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-instant-of-null",
+      "description": "A missing date-time is null, in place of the object.",
+      "op": "decode",
+      "type": "zones::Visit",
+      "input": {
+        "at": {
+          "zone": "Europe/Athens",
+          "instant": null
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "type_mismatch",
+            "path": "/at/instant"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-zone-of-a-number",
+      "description": "A zone is a name or null.",
+      "op": "decode",
+      "type": "zones::Visit",
+      "input": {
+        "at": {
+          "zone": 3,
+          "instant": "2026-10-25T00:30:00.000000Z"
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "zone_form",
+            "path": "/at/zone"
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-unknown-zone",
+      "description": "The bundled IANA database names no such zone.",
+      "op": "decode",
+      "type": "zones::Visit",
+      "input": {
+        "at": {
+          "zone": "Europe/Athen",
+          "instant": "2026-10-25T00:30:00.000000Z"
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "zone_unknown",
+            "path": "/at"
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-empty-zone",
+      "description": "An unset zone is null, and an empty name is no zone.",
+      "op": "decode",
+      "type": "zones::Visit",
+      "input": {
+        "at": {
+          "zone": "",
+          "instant": "2026-10-25T00:30:00.000000Z"
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "zone_unknown",
+            "path": "/at"
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-offset",
+      "description": "The instant is written in UTC.",
+      "op": "decode",
+      "type": "zones::Visit",
+      "input": {
+        "at": {
+          "zone": "Europe/Athens",
+          "instant": "2026-10-25T03:30:00.000000+03:00"
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "invalid_posixct",
+            "path": "/at/instant"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-suffix",
+      "description": "The zone stands beside the instant, not within its text.",
+      "op": "decode",
+      "type": "zones::Visit",
+      "input": {
+        "at": {
+          "zone": "Europe/Athens",
+          "instant": "2026-10-25T00:30:00.000000Z[Europe/Athens]"
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "invalid_posixct",
+            "path": "/at/instant"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-zone-beside-a-type-of-one-zone",
+      "description": "The type states the zone, and the document writes the text alone.",
+      "op": "decode",
+      "type": "zones::Visit",
+      "input": {
+        "local": {
+          "zone": "Europe/Athens",
+          "instant": "2026-10-25T00:30:00.000000Z"
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "type_mismatch",
+            "path": "/local"
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-array-of-texts",
+      "description": "Several texts name no zone.",
+      "op": "decode",
+      "type": "zones::Visit",
+      "input": {
+        "each": [
+          "2026-10-25T00:30:00.000000Z"
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "zone_form",
+            "path": "/each"
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-array-of-objects",
+      "description": "A vector states its one zone once.",
+      "op": "decode",
+      "type": "zones::Visit",
+      "input": {
+        "each": [
+          {
+            "zone": "Europe/Athens",
+            "instant": "2026-10-25T00:30:00.000000Z"
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "zone_form",
+            "path": "/each"
+          }
+        ]
+      }
+    },
+    {
+      "id": "instants-of-another-kind",
+      "description": "The instants of a vector are an array.",
+      "op": "decode",
+      "type": "zones::Visit",
+      "input": {
+        "each": {
+          "zone": "Europe/Athens",
+          "instants": "2026-10-25T00:30:00.000000Z"
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "type_mismatch",
+            "path": "/each/instants"
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-item-that-is-no-instant",
+      "description": "The path of an item is that of the value.",
+      "op": "decode",
+      "type": "zones::Visit",
+      "input": {
+        "each": {
+          "zone": "Europe/Athens",
+          "instants": [
+            "2026-10-25T00:30:00.000000Z",
+            "noon"
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "invalid_posixct",
+            "path": "/each/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-map-of-texts",
+      "description": "The values of a map name no zone.",
+      "op": "decode",
+      "type": "zones::Visit",
+      "input": {
+        "sorted": {
+          "a": "2026-10-25T00:30:00.000000Z"
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "zone_form",
+            "path": "/sorted"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-map-of-an-array",
+      "description": "The instants of a map are an object.",
+      "op": "decode",
+      "type": "zones::Visit",
+      "input": {
+        "sorted": {
+          "zone": "Europe/Athens",
+          "instants": [
+            "2026-10-25T00:30:00.000000Z"
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "type_mismatch",
+            "path": "/sorted/instants"
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-ordered-map-of-texts",
+      "description": "Each value of a `type_index_map()` states its zone.",
+      "op": "decode",
+      "type": "zones::Visit",
+      "input": {
+        "ordered": [
+          {
+            "name": "a",
+            "value": "2026-10-25T00:30:00.000000Z"
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "zone_form",
+            "path": "/ordered/0/value"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-column-of-texts",
+      "description": "The cells of a declared column name no zone.",
+      "op": "decode",
+      "type": "zones::Visit",
+      "input": {
+        "log": {
+          "$length": 1,
+          "seen": [
+            "2026-10-25T00:30:00.000000Z"
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "zone_form",
+            "path": "/log/seen"
+          }
+        ]
+      }
+    }
+  ]
+}

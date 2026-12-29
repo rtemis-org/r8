@@ -185,8 +185,9 @@ fn sample_default(ty: &FieldType) -> Option<rtemis_r8::ir::Literal> {
         FieldType::Character(_) => json!("a"),
         FieldType::Raw => json!("AA=="),
         FieldType::Date => json!("2026-01-01"),
-        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
-            json!("2026-01-01T00:00:00.000000Z")
+        FieldType::Posixct { .. } => json!("2026-01-01T00:00:00.000000Z"),
+        FieldType::PosixctOpen { .. } => {
+            json!({"instant": "2026-01-01T00:00:00.000000Z", "zone": null})
         }
         FieldType::CivilDatetime => json!("2026-01-01T00:00:00.000000"),
         FieldType::Factor { levels, .. } => json!([&*levels[0]]),

@@ -521,6 +521,12 @@ type_posixct <- function(
 #' `type_vec(type_posixct_open())` names the class `POSIXct`, and the scalar
 #' type is refused with that form as its suggestion.
 #'
+#' A JSON document states the zone beside the instant, which it writes in UTC:
+#' `{"zone": "Europe/Athens", "instant": "2026-12-28T07:30:00.000000Z"}`, with
+#' `null` for an unset zone. A vector, a [type_btree_map()], and a column that a
+#' table type declares state their one zone once, with `instants`. A text alone,
+#' which names no zone, is refused.
+#'
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.

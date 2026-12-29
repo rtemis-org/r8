@@ -233,7 +233,12 @@ impl<'a> Access<'a> for LiteralRef<'a> {
         }
     }
 
-    fn each_entry(self, mut f: impl FnMut(usize, Read<(Cow<'a, str>, Self)>)) {
+    fn each_entry(
+        self,
+        _value: &FieldType,
+        _ordered: bool,
+        mut f: impl FnMut(usize, Read<(Cow<'a, str>, Self)>),
+    ) {
         if let LiteralRef::Of(Literal::Map(m)) = self {
             for (i, (k, x)) in m.iter().enumerate() {
                 f(i, Ok((Cow::Borrowed(k), LiteralRef::Of(x))));

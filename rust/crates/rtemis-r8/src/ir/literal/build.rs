@@ -129,6 +129,7 @@ impl Builder<'_> {
                     .map_err(|_| Reason::DateRange(d).into())
             }
             FieldType::Posixct { zone, .. } => {
+                v.instant_form(ft)?;
                 let micros = v.datetime()?;
                 if let Some(found) = v.datetime_zone()
                     && !found.fits(zone.as_deref())
@@ -142,6 +143,7 @@ impl Builder<'_> {
                 Ok(Literal::Datetime { micros, zone: None })
             }
             FieldType::PosixctOpen { .. } => {
+                v.instant_form(ft)?;
                 let micros = v.datetime()?;
                 let zone = match v.datetime_zone() {
                     Some(HostZone::Named(z)) => Some(Box::from(z.as_ref())),
@@ -236,7 +238,7 @@ impl Builder<'_> {
         let n = v.map(value, ordered)?;
         let mut read: Vec<(Box<str>, A)> = Vec::with_capacity(n);
         let mut failed = None;
-        v.each_entry(|i, e| match e {
+        v.each_entry(value, ordered, |i, e| match e {
             Ok((k, x)) => read.push((k.into(), x)),
             Err(f) if failed.is_none() => {
                 failed = Some(LiteralError::from(f).within(Step::Item(i)))

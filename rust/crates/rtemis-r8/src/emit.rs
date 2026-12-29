@@ -17,7 +17,10 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde_json::Value;
 
-use crate::access::{Access, Dimnames, Indices, MISSING_CODE, SemiNode, Table, base64_encode};
+use crate::access::{
+    Access, Dimnames, HostZone, INSTANT, INSTANTS, Indices, MISSING_CODE, SemiNode, Table, ZONE,
+    base64_encode, is_open_instant,
+};
 use crate::canonical::{civil_datetime_text, date_text, datetime_text};
 use crate::file_value::document;
 use crate::ir::{Column, FieldDef, FieldType, TableDef, TypeDef, VariantKind};
@@ -570,8 +573,13 @@ impl<'l, S: Sink> Emitter<'l, S> {
                 self.w.string(&base64_encode(&b));
             }
             FieldType::Date => self.w.string(&date_text(v.date().unwrap_or(0))),
-            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
-                self.w.string(&datetime_text(v.datetime().unwrap_or(0)))
+            FieldType::Posixct { .. } => {
+                self.w.string(&datetime_text(v.datetime().unwrap_or(0)));
+            }
+            FieldType::PosixctOpen { .. } => {
+                self.beside_zone(INSTANT, v.datetime_zone(), |e| {
+                    e.w.string(&datetime_text(v.datetime().unwrap_or(0)));
+                });
             }
             FieldType::CivilDatetime => self
                 .w
@@ -586,13 +594,30 @@ impl<'l, S: Sink> Emitter<'l, S> {
             }
             FieldType::BtreeMap { value, .. } => {
                 let mut entries: Vec<(Cow<'a, str>, A)> = Vec::new();
-                v.each_entry(|_, e| {
+                v.each_entry(value, false, |_, e| {
                     if let Ok(e) = e {
                         entries.push(e);
                     }
                 });
                 if self.w.writes_sorted_members() {
                     entries.sort_by(|a, b| member_order(&a.0, &b.0));
+                }
+                if is_open_instant(value) {
+                    // A host's map of its own holds the zone in its values.
+                    let zone = v.datetime_zone();
+                    let zone = zone.or_else(|| entries.iter().find_map(|(_, x)| x.datetime_zone()));
+                    self.beside_zone(INSTANTS, zone, |e| {
+                        e.w.begin_object();
+                        for (k, x) in entries {
+                            e.w.key(&k);
+                            match x.is_absent() {
+                                true => e.w.null(),
+                                false => e.w.string(&datetime_text(x.datetime().unwrap_or(0))),
+                            }
+                        }
+                        e.w.end_object();
+                    });
+                    return;
                 }
                 self.w.begin_object();
                 for (k, x) in entries {
@@ -603,7 +628,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
             }
             FieldType::IndexMap { value, .. } => {
                 let mut entries: Vec<(Cow<'a, str>, A)> = Vec::new();
-                v.each_entry(|_, e| {
+                v.each_entry(value, true, |_, e| {
                     if let Ok(e) = e {
                         entries.push(e);
                     }
@@ -724,6 +749,36 @@ impl<'l, S: Sink> Emitter<'l, S> {
         }
     }
 
+    /// The object of date-times whose type leaves the zone open: the member `zone`, `null`
+    /// where the zone is unset, and the member `member`, which `write` writes.
+    fn beside_zone(
+        &mut self,
+        member: &str,
+        zone: Option<HostZone<'_>>,
+        write: impl FnOnce(&mut Self),
+    ) {
+        let name = zone.as_ref().and_then(HostZone::name);
+        let write_zone = |w: &mut S| {
+            w.key(ZONE);
+            match name {
+                Some(name) => w.string(name),
+                None => w.null(),
+            }
+        };
+        self.w.begin_object();
+        // Sorted: instant or instants, zone; declared: zone first.
+        let is_sorted = self.w.writes_sorted_members();
+        if !is_sorted {
+            write_zone(&mut self.w);
+        }
+        self.w.key(member);
+        write(self);
+        if is_sorted {
+            write_zone(&mut self.w);
+        }
+        self.w.end_object();
+    }
+
     /// Items `0..n` of a sequence of `element`.
     fn sequence<'a, A: Access<'a>>(&mut self, element: &FieldType, v: A, n: usize) {
         let inner = unwrap_option(element);
@@ -746,6 +801,16 @@ impl<'l, S: Sink> Emitter<'l, S> {
             self.w.end_array();
             return;
         }
+        if is_open_instant(inner) {
+            return self.beside_zone(INSTANTS, v.datetime_zone(), |e| {
+                e.scalars(inner, v, n);
+            });
+        }
+        self.scalars(inner, v, n);
+    }
+
+    /// The array of items `0..n` of a sequence of the scalar type `inner`.
+    fn scalars<'a, A: Access<'a>>(&mut self, inner: &FieldType, v: A, n: usize) {
         let w = &mut self.w;
         w.begin_array();
         match inner {
@@ -1247,7 +1312,7 @@ fn walk<'a, A: Access<'a>>(
         {
             let ordered = matches!(unwrap_option(ft), FieldType::IndexMap { .. });
             let mut entries = Vec::new();
-            v.each_entry(|i, e| {
+            v.each_entry(value, ordered, |i, e| {
                 if let Ok((k, x)) = e {
                     entries.push((i, k.into_owned(), x));
                 }

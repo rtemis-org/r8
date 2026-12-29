@@ -128,7 +128,8 @@ def type_posixct_open(
 ) -> FieldType:
     """One instant of any time zone, which keeps its zone.
 
-    Equality and the hash compare the instants without their zones.
+    Equality and the hash compare the instants without their zones. A JSON document
+    states the zone beside the instant, which it writes in UTC.
     `round_to_microsecond` is that of `type_posixct()`.
     With `allow_missing`, the value can be `r8.missing`.
     """

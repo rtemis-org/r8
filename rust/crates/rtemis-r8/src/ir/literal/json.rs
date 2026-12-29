@@ -4,7 +4,7 @@
 //! literal.
 
 use super::{Literal, LiteralError, Members, Reason, Step, VariantValue};
-use crate::access::{JsonOf, base64_encode};
+use crate::access::{INSTANT, INSTANTS, JsonOf, ZONE, base64_encode, is_open_instant};
 use crate::canonical::{civil_datetime_text, date_text, datetime_text};
 use crate::ir::{Double, FieldDef, FieldType, Number, TypeDef, VariantKind};
 use crate::name::QualifiedName;
@@ -88,6 +88,21 @@ fn object(members: Vec<(Box<str>, Tree)>) -> Result<Tree, LiteralError> {
     }
 }
 
+/// The object of date-times whose type leaves the zone open: `zone`, `null` where it is unset,
+/// and their texts `cells` as the member `member`.
+fn beside_zone(member: &str, zone: Option<&str>, cells: Tree) -> Tree {
+    let zone = zone.map_or(Tree::Null, text);
+    Tree::Object([(ZONE.into(), zone), (member.into(), cells)].into())
+}
+
+/// The zone of the first of `items` that states one.
+fn zone_of<'l>(mut items: impl Iterator<Item = &'l Literal>) -> Option<&'l str> {
+    items.find_map(|x| match x {
+        Literal::Datetime { zone, .. } => zone.as_deref(),
+        _ => None,
+    })
+}
+
 /// The writer of a literal's document form.
 struct Writer<'l> {
     lookup: &'l dyn TypeLookup,
@@ -128,9 +143,11 @@ impl Writer<'_> {
                 .into()),
                 _ => Ok(text(&datetime_text(*micros))),
             },
-            (FieldType::PosixctOpen { .. }, Literal::Datetime { micros, .. }) => {
-                Ok(text(&datetime_text(*micros)))
-            }
+            (FieldType::PosixctOpen { .. }, Literal::Datetime { micros, zone }) => Ok(beside_zone(
+                INSTANT,
+                zone.as_deref(),
+                text(&datetime_text(*micros)),
+            )),
             (FieldType::Posixct { .. } | FieldType::PosixctOpen { .. }, _) => kind("a date-time"),
             (FieldType::CivilDatetime, Literal::CivilDatetime(m)) => {
                 Ok(text(&civil_datetime_text(*m)))
@@ -197,18 +214,25 @@ impl Writer<'_> {
             (FieldType::File { .. }, _) => Err(Reason::NoLiteral("type_file()").into()),
             (FieldType::Directory { .. }, _) => Err(Reason::NoLiteral("type_directory()").into()),
             (FieldType::SemiStructured, _) => json(l),
-            (FieldType::Vec { element, .. }, Literal::List(xs)) => xs
-                .iter()
-                .enumerate()
-                .map(|(i, x)| self.write(x, element).map_err(|e| e.within(Step::Item(i))))
-                .collect::<Result<Box<[Tree]>, _>>()
-                .map(Tree::Array),
+            (FieldType::Vec { element, .. }, Literal::List(xs)) => self.items(xs, element),
             (FieldType::Vec { .. }, _) => kind("a vector"),
-            (FieldType::BtreeMap { value, .. }, Literal::Map(m)) => object(
-                m.iter()
-                    .map(|(k, x)| Ok((k.clone(), self.member(x, value, k)?)))
-                    .collect::<Result<_, LiteralError>>()?,
-            ),
+            (FieldType::BtreeMap { value, .. }, Literal::Map(m)) => {
+                let is_open = is_open_instant(value);
+                let entries = object(
+                    m.iter()
+                        .map(|(k, x)| match x {
+                            Literal::Datetime { micros, .. } if is_open => {
+                                Ok((k.clone(), text(&datetime_text(*micros))))
+                            }
+                            _ => Ok((k.clone(), self.member(x, value, k)?)),
+                        })
+                        .collect::<Result<_, LiteralError>>()?,
+                )?;
+                Ok(match is_open {
+                    true => beside_zone(INSTANTS, zone_of(m.iter().map(|(_, x)| x)), entries),
+                    false => entries,
+                })
+            }
             (FieldType::IndexMap { value, .. }, Literal::Map(m)) => {
                 if let Some(k) = crate::tree::first_repeated(m.iter().map(|(k, _)| &**k)) {
                     return Err(Reason::RepeatedKey(k.into()).into());
@@ -241,6 +265,22 @@ impl Writer<'_> {
         }
     }
 
+    /// The items `xs` of the type `element`: an array, and beside it the zone of date-times
+    /// whose type leaves it open.
+    fn items(&self, xs: &[Literal], element: &FieldType) -> Result<Tree, LiteralError> {
+        let is_open = is_open_instant(element);
+        let item = |(i, x): (usize, &Literal)| match x {
+            Literal::Datetime { micros, .. } if is_open => Ok(text(&datetime_text(*micros))),
+            _ => self.write(x, element).map_err(|e| e.within(Step::Item(i))),
+        };
+        let items = xs.iter().enumerate().map(item);
+        let items = Tree::Array(items.collect::<Result<Box<[Tree]>, _>>()?);
+        Ok(match is_open {
+            true => beside_zone(INSTANTS, zone_of(xs.iter()), items),
+            false => items,
+        })
+    }
+
     /// The value `x` of the member or the entry `k`, of the type `ft`.
     fn member(&self, x: &Literal, ft: &FieldType, k: &str) -> Result<Tree, LiteralError> {
         self.write(x, ft)
@@ -267,15 +307,7 @@ impl Writer<'_> {
                 "shape".into(),
                 Tree::Array(shape.iter().map(|&x| Tree::Num(Number::U64(x))).collect()),
             ),
-            (
-                "data".into(),
-                Tree::Array(
-                    data.iter()
-                        .enumerate()
-                        .map(|(i, x)| self.write(x, element).map_err(|e| e.within(Step::Item(i))))
-                        .collect::<Result<_, _>>()?,
-                ),
-            ),
+            ("data".into(), self.items(data, element)?),
         ];
         if let Some(dn) = dimnames {
             let names = dn

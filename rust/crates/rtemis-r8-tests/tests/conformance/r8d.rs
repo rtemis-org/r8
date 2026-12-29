@@ -947,12 +947,13 @@ fn labels_of_a_fixed_factor_write_the_codes_of_its_levels() {
     }))
     .unwrap();
     let by_levels = write(Vec::new(), stated.root(), &q, &docs).unwrap();
-    let labels = json!({"grade": ["high", "low", "high"], "extra": {"a": 1}, "stamps": {}});
+    let labels = json!({"grade": ["high", "low", "high"], "extra": {"a": 1}, "stamps": {"zone": null, "instants": {}}});
     assert_eq!(
         write(Vec::new(), Json::new(&labels), &q, &docs).unwrap(),
         by_levels
     );
-    let high = json!({"grade": ["high"], "extra": {"a": 1}, "stamps": {}});
+    let high =
+        json!({"grade": ["high"], "extra": {"a": 1}, "stamps": {"zone": null, "instants": {}}});
     let one = read_value(
         &write(Vec::new(), Json::new(&high), &q, &docs).unwrap(),
         Some(&docs),
@@ -961,7 +962,7 @@ fn labels_of_a_fixed_factor_write_the_codes_of_its_levels() {
         one.unwrap().value["grade"],
         json!({"$factor": {"levels": ["low", "high"], "codes": [2], "ordered": false}})
     );
-    let other = json!({"grade": ["high", "mid"], "extra": {"a": 1}, "stamps": {}});
+    let other = json!({"grade": ["high", "mid"], "extra": {"a": 1}, "stamps": {"zone": null, "instants": {}}});
     let e = write(Vec::new(), Json::new(&other), &q, &docs).unwrap_err();
     assert_eq!(e.code(), "levels_undeclared", "{e}");
     // The label is content of the value, which the refusal leaves out.
@@ -988,7 +989,7 @@ fn a_semi_structured_value_writes_one_file_for_one_value() {
         "stamps": {"$map": {"entries": [], "storage": "map"}}
     }))
     .unwrap();
-    let b = json!({"grade": ["low"], "extra": {"a": [-0.0, 2.5], "b": 1}, "stamps": {}});
+    let b = json!({"grade": ["low"], "extra": {"a": [-0.0, 2.5], "b": 1}, "stamps": {"zone": null, "instants": {}}});
     let bytes = write(Vec::new(), a.root(), &q, &docs).unwrap();
     assert_eq!(write(Vec::new(), Json::new(&b), &q, &docs).unwrap(), bytes);
     let read = read_value(&bytes, Some(&docs)).unwrap();
@@ -997,9 +998,10 @@ fn a_semi_structured_value_writes_one_file_for_one_value() {
     let zero = read.value["extra"]["a"][0].as_f64().unwrap();
     assert!(zero == 0.0 && zero.is_sign_negative());
     assert_eq!(write_value(&read.value, &q, &docs).unwrap().0, bytes);
-    let integer = json!({"grade": ["low"], "extra": {"n": {"$integer": 1}}, "stamps": {}});
+    let integer = json!({"grade": ["low"], "extra": {"n": {"$integer": 1}}, "stamps": {"zone": null, "instants": {}}});
     let bytes = write(Vec::new(), Json::new(&integer), &q, &docs).unwrap();
-    let double = json!({"grade": ["low"], "extra": {"n": 1}, "stamps": {}});
+    let double =
+        json!({"grade": ["low"], "extra": {"n": 1}, "stamps": {"zone": null, "instants": {}}});
     assert_ne!(
         write(Vec::new(), Json::new(&double), &q, &docs).unwrap(),
         bytes

@@ -2399,7 +2399,12 @@ impl<'a> Access<'a> for RView<'a> {
         Ok(xlen(x))
     }
 
-    fn each_entry(self, mut f: impl FnMut(usize, Read<(Cow<'a, str>, Self)>)) {
+    fn each_entry(
+        self,
+        _value: &FieldType,
+        _ordered: bool,
+        mut f: impl FnMut(usize, Read<(Cow<'a, str>, Self)>),
+    ) {
         let Some(x) = self.sexp() else { return };
         let names = attr(x, sym_names());
         if sexptype(names) != SEXPTYPE::STRSXP {

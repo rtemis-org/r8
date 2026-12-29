@@ -987,7 +987,7 @@ impl<'l, S: Write> Describe<'l, S> {
         let n = v.map(value, ordered).map_err(|e| self.host(e))?;
         let mut entries: Vec<(Cow<'a, str>, A)> = try_with_capacity(n, CELLS)?;
         let mut failed: Option<HostForm> = None;
-        v.each_entry(|_, e| match e {
+        v.each_entry(value, ordered, |_, e| match e {
             Ok(e) => entries.push(e),
             Err(e) => {
                 failed.get_or_insert(e);

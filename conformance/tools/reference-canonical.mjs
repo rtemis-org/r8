@@ -83,6 +83,10 @@ const byUtf8 = (a, b) => Buffer.compare(Buffer.from(a, "utf8"), Buffer.from(b, "
 const unwrap = (t) => (t.kind === "option" ? t.inner : t);
 const TAG = { logical: 1, integer: 2, double: 3, character: 4, date: 5, posixct: 6, posixct_open: 6, factor: 7, factor_open: 7, civil_datetime: 8, position: 9 };
 const tagOf = (t) => TAG[unwrap(t).kind] ?? 0;
+// The instants of `v`, a date-time of the open type `t` or several, which a
+// document writes beside their zone; any other value as it is. The content hash
+// reads the instants alone.
+const instants = (t, v) => (unwrap(t).kind === "posixct_open" && v !== null ? v.instant ?? v.instants ?? v : v);
 
 function bitmap(out, items) {
   const b = new Array(Math.ceil(items.length / 8)).fill(0);
@@ -138,7 +142,7 @@ function denseDigest(element, v) {
   const out = new Bytes(), tag = tagOf(element);
   out.ascii("R8M2"); out.u8(tag); out.u32(v.shape.length);
   v.shape.forEach((d) => out.u64(d));
-  out.raw(runDigest(tag, v.data));
+  out.raw(runDigest(tag, instants(element, v.data)));
   dimnames(out, v);
   return digest(out.done());
 }
@@ -160,7 +164,7 @@ function sparseDigest(element, v) {
     ix.forEach((x) => b.u64(x));
     out.raw(digest(b.done()));
   }
-  out.raw(runDigest(tag, v.data));
+  out.raw(runDigest(tag, instants(element, v.data)));
   dimnames(out, v);
   return digest(out.done());
 }
@@ -211,7 +215,7 @@ function tableDigest(columns, v) {
   for (const name of names) {
     const t = columnType(columns, v, name), tag = tagOf(t);
     out.str(name);
-    out.raw(tag === 7 ? factorDigest(t, v[name]) : runDigest(tag, v[name]));
+    out.raw(tag === 7 ? factorDigest(t, v[name]) : runDigest(tag, instants(t, v[name])));
   }
   return digest(out.done());
 }
@@ -266,8 +270,8 @@ function normalizer(find) {
     if (v === null) return null;
     switch (t.kind) {
       case "option": return val(t.inner, v);
-      case "vec": return v.map((x) => val(t.element, x));
-      case "btree_map": return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, val(t.value, x)]));
+      case "vec": return unwrap(t.element).kind === "posixct_open" ? v : v.map((x) => val(t.element, x));
+      case "btree_map": return unwrap(t.value).kind === "posixct_open" ? v : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, val(t.value, x)]));
       case "index_map": return v.map((p) => ({ name: p.name, value: val(t.value, p.value) }));
       case "named": return named(t.name, v);
       case "file": {
@@ -330,20 +334,20 @@ function hashWriter(find) {
       case "character": out.u8(4); out.str(v); return;
       case "raw": { const b = Buffer.from(v, "base64"); out.u8(7); out.u64(b.length); out.raw(b); return; }
       case "date": out.u8(5); out.i32(days(v)); return;
-      case "posixct": case "posixct_open": out.u8(6); out.i64(micros(v)); return;
+      case "posixct": case "posixct_open": out.u8(6); out.i64(micros(instants(t, v))); return;
       case "civil_datetime": out.u8(20); out.i64(micros(v)); return;
       case "factor": case "factor_open": out.u8(8); out.raw(factorDigest(t, v)); return;
       case "vec": {
         const tag = tagOf(t.element);
-        if ((tag >= 1 && tag <= 6) || tag === 8 || tag === 9) { out.u8(8); out.raw(runDigest(tag, v)); return; }
+        if ((tag >= 1 && tag <= 6) || tag === 8 || tag === 9) { out.u8(8); out.raw(runDigest(tag, instants(t.element, v))); return; }
         out.u8(9); out.u64(v.length);
         v.forEach((x) => value(t.element, x));
         return;
       }
       case "btree_map": {
-        const keys = Object.keys(v).sort(byUtf8);
+        const of = instants(t.value, v), keys = Object.keys(of).sort(byUtf8);
         out.u8(10); out.u64(keys.length);
-        keys.forEach((k) => { out.str(k); value(t.value, v[k]); });
+        keys.forEach((k) => { out.str(k); value(t.value, of[k]); });
         return;
       }
       case "index_map":

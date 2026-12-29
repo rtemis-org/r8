@@ -10,8 +10,7 @@
 #
 # A result table is checked in four layers: its hash against the reference
 # hash, its document against the expected document with the members of each
-# object in any order, its type and the zones of its open date-time columns,
-# and its `.r8d` file, which reads back to the same hash and writes again to
+# object in any order, its type, and its `.r8d` file, which reads back to the same hash and writes again to
 # the same bytes. A refusal and each message compare each part of the
 # condition exactly. A source package has no corpus, so the test skips outside
 # the repository.
@@ -491,12 +490,6 @@ test_that("R's functions give the tables and the refusals of the corpus", {
               value[["type"]]
             )
           )
-        }
-        for (column in names(value[["zones"]])) {
-          zone <- attr(got[[column]], "tzone", exact = TRUE)
-          if (!identical(zone, value[["zones"]][[column]])) {
-            problems <- c(problems, paste0("zone of `", column, "`"))
-          }
         }
         # The `.r8d` file reads back to the same hash and writes again to the
         # same bytes; it is kept for the comparison of two hosts' files.

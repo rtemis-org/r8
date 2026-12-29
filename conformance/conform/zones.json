@@ -1,0 +1,448 @@
+{
+  "$corpus": 1,
+  "description": "A date-time of `type_posixct_open()` of a host states its zone, which the document of its value keeps beside the instant, in UTC. Several of one zone state it once.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "zones",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "Visit",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "at",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "posixct_open"
+              }
+            },
+            "default": null,
+            "description": ""
+          },
+          {
+            "name": "unset",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "posixct"
+              }
+            },
+            "default": null,
+            "description": ""
+          },
+          {
+            "name": "local",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "posixct",
+                "zone": "Europe/Athens"
+              }
+            },
+            "default": null,
+            "description": ""
+          },
+          {
+            "name": "each",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "vec",
+                "element": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "posixct_open"
+                  }
+                }
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "sorted",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "btree_map",
+                "value": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "posixct_open"
+                  }
+                }
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "ordered",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "index_map",
+                "value": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "posixct_open"
+                  }
+                }
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "log",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "table",
+                "columns": [
+                  {
+                    "name": "seen",
+                    "type": {
+                      "kind": "option",
+                      "inner": {
+                        "kind": "posixct_open"
+                      }
+                    },
+                    "description": ""
+                  }
+                ],
+                "open": true
+              }
+            },
+            "description": ""
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "one-in-a-stated-zone",
+      "description": "The document of a date-time states its zone.",
+      "op": "conform",
+      "type": "zones::Visit",
+      "requires": [
+        "zone"
+      ],
+      "input": {
+        "at": {
+          "$datetime": {
+            "seconds": 1792888200,
+            "zone": "Europe/Athens"
+          }
+        }
+      },
+      "expect": {
+        "changes": [],
+        "value": {
+          "at": {
+            "zone": "Europe/Athens",
+            "instant": "2026-10-25T00:30:00.000000Z"
+          }
+        }
+      }
+    },
+    {
+      "id": "one-in-utc",
+      "description": "UTC is a zone as any other.",
+      "op": "conform",
+      "type": "zones::Visit",
+      "requires": [
+        "zone"
+      ],
+      "input": {
+        "at": {
+          "$datetime": {
+            "seconds": 1792888200,
+            "zone": "UTC"
+          }
+        }
+      },
+      "expect": {
+        "changes": [],
+        "value": {
+          "at": {
+            "zone": "UTC",
+            "instant": "2026-10-25T00:30:00.000000Z"
+          }
+        }
+      }
+    },
+    {
+      "id": "one-in-an-unset-zone",
+      "description": "The zone of a date-time whose zone is unset is null.",
+      "op": "conform",
+      "type": "zones::Visit",
+      "requires": [
+        "zone"
+      ],
+      "input": {
+        "at": {
+          "$datetime": {
+            "seconds": 1792888200,
+            "zone": null
+          }
+        }
+      },
+      "expect": {
+        "changes": [],
+        "value": {
+          "at": {
+            "zone": null,
+            "instant": "2026-10-25T00:30:00.000000Z"
+          }
+        }
+      }
+    },
+    {
+      "id": "a-type-of-one-zone-writes-a-text",
+      "description": "A date-time of a type that states its zone, or leaves it unset, is a text alone.",
+      "op": "conform",
+      "type": "zones::Visit",
+      "requires": [
+        "zone"
+      ],
+      "input": {
+        "unset": {
+          "$datetime": {
+            "seconds": 1792888200,
+            "zone": null
+          }
+        },
+        "local": {
+          "$datetime": {
+            "seconds": 1792891800,
+            "zone": "Europe/Athens"
+          }
+        }
+      },
+      "expect": {
+        "changes": [],
+        "value": {
+          "unset": "2026-10-25T00:30:00.000000Z",
+          "local": "2026-10-25T01:30:00.000000Z"
+        }
+      }
+    },
+    {
+      "id": "a-vector-states-its-zone-once",
+      "description": "The two times 03:30 of the night when the clocks of Athens go back, with a missing item.",
+      "op": "conform",
+      "type": "zones::Visit",
+      "requires": [
+        "zone"
+      ],
+      "input": {
+        "each": {
+          "$datetime": {
+            "seconds": [
+              1792888200,
+              1792891800,
+              null
+            ],
+            "zone": "Europe/Athens"
+          }
+        }
+      },
+      "expect": {
+        "changes": [],
+        "value": {
+          "each": {
+            "zone": "Europe/Athens",
+            "instants": [
+              "2026-10-25T00:30:00.000000Z",
+              "2026-10-25T01:30:00.000000Z",
+              null
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "an-empty-vector-keeps-its-zone",
+      "description": "A vector without items states its zone.",
+      "op": "conform",
+      "type": "zones::Visit",
+      "requires": [
+        "zone"
+      ],
+      "input": {
+        "each": {
+          "$datetime": {
+            "seconds": [],
+            "zone": "Europe/Athens"
+          }
+        }
+      },
+      "expect": {
+        "changes": [],
+        "value": {
+          "each": {
+            "zone": "Europe/Athens",
+            "instants": []
+          }
+        }
+      }
+    },
+    {
+      "id": "a-map-states-its-zone-once",
+      "description": "A `type_btree_map()` holds its values in one zone.",
+      "op": "conform",
+      "type": "zones::Visit",
+      "requires": [
+        "storage",
+        "zone",
+        "name_order"
+      ],
+      "input": {
+        "sorted": {
+          "$map": {
+            "entries": [
+              [
+                "a",
+                {
+                  "$datetime": {
+                    "seconds": 1792888200,
+                    "zone": "Europe/Athens"
+                  }
+                }
+              ],
+              [
+                "b",
+                {
+                  "$datetime": {
+                    "seconds": 1792891800,
+                    "zone": "Europe/Athens"
+                  }
+                }
+              ]
+            ],
+            "storage": "list"
+          }
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "stored_as_map",
+            "path": "/sorted",
+            "count": 2
+          }
+        ],
+        "value": {
+          "sorted": {
+            "zone": "Europe/Athens",
+            "instants": {
+              "a": "2026-10-25T00:30:00.000000Z",
+              "b": "2026-10-25T01:30:00.000000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "each-entry-of-an-ordered-map-states-its-zone",
+      "description": "Each value of a `type_index_map()` has a zone of its own.",
+      "op": "conform",
+      "type": "zones::Visit",
+      "requires": [
+        "storage",
+        "zone",
+        "name_order"
+      ],
+      "input": {
+        "ordered": {
+          "$map": {
+            "entries": [
+              [
+                "b",
+                {
+                  "$datetime": {
+                    "seconds": 1792888200,
+                    "zone": "Europe/Athens"
+                  }
+                }
+              ],
+              [
+                "a",
+                {
+                  "$datetime": {
+                    "seconds": 1792891800,
+                    "zone": "UTC"
+                  }
+                }
+              ]
+            ],
+            "storage": "list"
+          }
+        }
+      },
+      "expect": {
+        "changes": [],
+        "value": {
+          "ordered": [
+            {
+              "name": "b",
+              "value": {
+                "zone": "Europe/Athens",
+                "instant": "2026-10-25T00:30:00.000000Z"
+              }
+            },
+            {
+              "name": "a",
+              "value": {
+                "zone": "UTC",
+                "instant": "2026-10-25T01:30:00.000000Z"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a-declared-column-states-its-zone",
+      "description": "A column that the type of its table declares.",
+      "op": "conform",
+      "type": "zones::Visit",
+      "requires": [
+        "zone"
+      ],
+      "input": {
+        "log": {
+          "$length": 3,
+          "seen": {
+            "$datetime": {
+              "seconds": [
+                1792888200,
+                null,
+                1792891800
+              ],
+              "zone": "Europe/Athens"
+            }
+          }
+        }
+      },
+      "expect": {
+        "changes": [],
+        "value": {
+          "log": {
+            "$length": 3,
+            "seen": {
+              "zone": "Europe/Athens",
+              "instants": [
+                "2026-10-25T00:30:00.000000Z",
+                null,
+                "2026-10-25T01:30:00.000000Z"
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}
