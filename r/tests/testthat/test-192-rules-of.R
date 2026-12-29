@@ -170,6 +170,62 @@ test_that("a table type, type_table(), and a table give their rules", {
   expect_identical(r8rules(Raven), list())
 })
 
+test_that("type_table() refuses the rules that a declared table type refuses", {
+  columns <- list(a = type_double())
+  refusal <- function(expr, name) {
+    e <- expect_error(expr, class = "r8_error_declaration_failed")
+    message <- conditionMessage(e)
+    expect_match(message, name, fixed = TRUE)
+    strsplit(message, "\n", fixed = TRUE)[[1L]][[2L]]
+  }
+  for (whole in list(
+    rule(row_number() <= 3),
+    rule(rank(a) <= 3),
+    rule(n() > 9),
+    rule(mean(a) > 9),
+    rule(a > 0, when = n_distinct(a) > 1),
+    rule(b > 0)
+  )) {
+    rules <- list(whole)
+    unnamed <- refusal(
+      type_table(columns = columns, rules = rules),
+      "type_table()"
+    )
+    declared <- refusal(
+      new_table_type("RulesWhole", columns = columns, rules = rules),
+      "RulesWhole"
+    )
+    expect_identical(unnamed, declared)
+  }
+  expect_match(
+    refusal(
+      type_table(columns = columns, rules = list(rule(n() > 9))),
+      "type_table()"
+    ),
+    "[rule_aggregate]",
+    fixed = TRUE
+  )
+})
+
+test_that("r8conform() holds every row against the rules of a table field", {
+  Low <- new_struct(
+    "RulesLow",
+    fields = list(
+      d = type_table(
+        columns = list(a = type_double()),
+        rules = list(rule(a <= 3))
+      )
+    )
+  )
+  x <- r8conform(list(d = data.frame(a = c(1, 3))), Low)
+  expect_identical(x$d$a, c(1, 3))
+  e <- expect_error(
+    r8conform(list(d = data.frame(a = c(1, 3, 5, 2, 4))), Low),
+    class = "r8_error_value_problems"
+  )
+  expect_match(conditionMessage(e), "rows 3, 5", fixed = TRUE)
+})
+
 test_that("a typed function and a generic give the rules of their parameters", {
   rules <- list(ORDER = rule(lo <= hi, description = "lo is at most hi."))
   clamp <- new_function(

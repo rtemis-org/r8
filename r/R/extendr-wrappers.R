@@ -2867,8 +2867,8 @@ r8_declare <- function(kind, name, description, version, tag, members, rules, na
 r8_own_types <- function() .Call(wrap__r8_own_types)
 
 #' `type_table(columns = , open = , rules = )`, its columns as fields; a
-#' declaration that does not read is the refusal `declaration_failed` of
-#' `type_table()`.
+#' declaration that does not read, and rules that a declared table type would
+#' refuse, are the refusal `declaration_failed` of `type_table()`.
 #' @keywords internal
 #' @noRd
 r8_ft_table <- function(columns, open, rules) .Call(wrap__r8_ft_table, columns, open, rules)

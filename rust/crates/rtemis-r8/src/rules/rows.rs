@@ -505,10 +505,15 @@ fn read_cells(e: &Expr, out: &mut [bool]) {
     }
 }
 
-/// Whether an expression reads a cell of the row, and not only whole columns.
+/// Whether an expression has a value for each row, since it reads a cell of the row
+/// or the row's rank or number, and not only whole columns.
 fn reads_row(e: &Expr) -> bool {
     match e {
-        Expr::Cell(_) => true,
+        Expr::Cell(_)
+        | Expr::Aggregate {
+            op: Op::Rank | Op::RowNumber,
+            ..
+        } => true,
         Expr::If(xs) | Expr::And(xs) | Expr::Or(xs) | Expr::Op(_, xs) => xs.iter().any(reads_row),
         Expr::IsNa(x) | Expr::IsNan(x) | Expr::IsNull(x) => reads_row(x),
         _ => false,

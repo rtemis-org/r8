@@ -801,23 +801,31 @@ fn extend(
 }
 
 /// `type_table(columns = , open = , rules = )`, its columns as fields; a
-/// declaration that does not read is the refusal `declaration_failed` of
-/// `type_table()`.
+/// declaration that does not read, and rules that a declared table type would
+/// refuse, are the refusal `declaration_failed` of `type_table()`.
 /// @keywords internal
 /// @noRd
 #[extendr]
 fn r8_ft_table(columns: Robj, open: Robj, rules: Robj) -> extendr_api::Result<Robj> {
     let snapshot = crate::declare::snapshot()?;
-    let built = (|| -> Read<FieldType> {
-        Ok(FieldType::Table {
-            columns: self::columns(unsafe { columns.get() }, &*snapshot, "/columns")?
-                .into_boxed_slice(),
-            open: is_true(unsafe { open.get() }),
-            rules: self::rules(unsafe { rules.get() }, "/rules")?.into_boxed_slice(),
-        })
+    let read = (|| -> Read<_> {
+        let columns = self::columns(unsafe { columns.get() }, &*snapshot, "/columns")?;
+        Ok((columns, self::rules(unsafe { rules.get() }, "/rules")?))
     })();
-    Ok(match built {
-        Ok(t) => {
+    Ok(match read {
+        Ok((columns, rules)) => {
+            let problems = rtemis_r8::ir::check_table_rules(&columns, &rules);
+            if !problems.is_empty() {
+                return Ok(crate::declare::declaration_refused(
+                    "type_table()",
+                    &problems,
+                ));
+            }
+            let t = FieldType::Table {
+                columns: columns.into_boxed_slice(),
+                open: is_true(unsafe { open.get() }),
+                rules: rules.into_boxed_slice(),
+            };
             let mut out =
                 crate::irser::to_r(&t).map_err(|e| extendr_api::Error::Other(e.to_string()))?;
             out.set_class(["r8_field_type"])?;

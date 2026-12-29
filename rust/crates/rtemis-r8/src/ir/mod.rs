@@ -41,8 +41,8 @@ mod workflow;
 pub(crate) use check::extension_value_invalid_error;
 pub use check::{
     DeclError, RSourceRefusal, check_column_type, check_document, check_document_records,
-    check_function, check_r_source, check_trait, check_type, check_workflow, is_column_type,
-    problem_line, problem_lines, rule_set, trait_defaults,
+    check_function, check_r_source, check_table_rules, check_trait, check_type, check_workflow,
+    is_column_type, problem_line, problem_lines, rule_set, trait_defaults,
 };
 pub(crate) use check::{Holder, field_table_problems, names_in, problem_line_in};
 pub use check::{ambiguity_error, check_nesting};

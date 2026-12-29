@@ -756,6 +756,96 @@
           }
         ]
       }
+    },
+    {
+      "id": "row-numbers",
+      "description": "Rules of the number and the rank of a row, which are read in each row.",
+      "op": "check",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 5,
+        "a": [
+          1.0,
+          5.0,
+          3.0,
+          2.0,
+          4.0
+        ],
+        "$columns": {
+          "a": {
+            "kind": "double"
+          }
+        }
+      },
+      "options": {
+        "rules": [
+          {
+            "invariant": {
+              "<=": [
+                {
+                  "row_number": []
+                },
+                3
+              ]
+            }
+          },
+          {
+            "invariant": {
+              "<=": [
+                {
+                  "rank": [
+                    {
+                      "val": [
+                        "a"
+                      ]
+                    }
+                  ]
+                },
+                3
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "rows": 5,
+        "lines": [
+          {
+            "rule": 0,
+            "checked": 5,
+            "failed": 2,
+            "missing": 0,
+            "errors": 0,
+            "problems": [
+              {
+                "row": 3,
+                "code": "rule_violation"
+              },
+              {
+                "row": 4,
+                "code": "rule_violation"
+              }
+            ]
+          },
+          {
+            "rule": 1,
+            "checked": 5,
+            "failed": 2,
+            "missing": 0,
+            "errors": 0,
+            "problems": [
+              {
+                "row": 1,
+                "code": "rule_violation"
+              },
+              {
+                "row": 4,
+                "code": "rule_violation"
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }

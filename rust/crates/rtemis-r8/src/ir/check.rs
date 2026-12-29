@@ -2241,6 +2241,20 @@ pub fn check_column_type(ty: &FieldType) -> Vec<DeclError> {
             K::ColumnType { position: false },
         )];
     }
+    checked_alone(|c| c.field_type(ty, "", false))
+}
+
+/// `(columns, rules) -> problems`: the problems of the rules of a table type without a name,
+/// which a declaration of a table with these columns and rules has too, such as a rule that
+/// reads a whole column (`rule_aggregate`); each path begins at `/rules`. A host checks the
+/// type as it is made, since no declaration does.
+pub fn check_table_rules(columns: &[ColumnDef], rules: &[RuleDef]) -> Vec<DeclError> {
+    let fields: Vec<FieldDef> = columns.iter().map(|c| c.field.clone()).collect();
+    checked_alone(|c| c.rules(rules, &fields, Scope::Rows, "/rules"))
+}
+
+/// The problems that `check` finds, in the scope of a document without declarations.
+fn checked_alone(check: impl FnOnce(&mut Checker<'_>)) -> Vec<DeclError> {
     let doc = IrDocument {
         ir_version: super::document::IR_VERSION,
         namespace: Name::new("R8").expect("R8 is a name"),
@@ -2256,7 +2270,7 @@ pub fn check_column_type(ty: &FieldType) -> Vec<DeclError> {
         defaults: None,
         r_source: None,
     };
-    c.field_type(ty, "", false);
+    check(&mut c);
     c.errors
 }
 

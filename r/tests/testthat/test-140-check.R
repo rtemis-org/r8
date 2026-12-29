@@ -165,6 +165,31 @@ test_that("a condition of a rule, and a rule without an answer, are told apart",
   )
 })
 
+test_that("a rule of the row's number or rank is read in each row", {
+  x <- data.frame(a = c(1, 5, 3, 2, 4))
+  set <- list(
+    number = rule(row_number() <= 3),
+    place = rule(rank(a) <= 3),
+    late = rule(a > 3, when = row_number() > 3)
+  )
+  r <- r8check(x, rules = set)
+  expect_identical(r$rules$checked, c(5L, 5L, 5L))
+  expect_identical(r$rules$failed, c(2L, 2L, 1L))
+  expect_identical(r$problems$row, c(4L, 5L, 2L, 5L, 4L))
+  e <- expect_error(
+    r8validate(x, rules = set["number"]),
+    class = "r8_error_report_invalid"
+  )
+  expect_match(conditionMessage(e), "number .* 2 rows fail")
+  expect_identical(
+    r8validate(x[1:3, , drop = FALSE], rules = set["number"]),
+    x[1:3, , drop = FALSE]
+  )
+  none <- r8check(x[0L, , drop = FALSE], rules = set)
+  expect_identical(none$rules$checked, c(0L, 0L, 0L))
+  expect_identical(none$rules$failed, c(0L, 0L, 0L))
+})
+
 test_that("a problem shows what its rule read", {
   x <- data.frame(x = c(1, 2, 3, 10), id = c(1L, 2L, 2L, 3L))
   r <- r8check(x, rules = list(s = rule(sum(x) < 10), m = rule(x <= mean(x))))

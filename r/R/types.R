@@ -1241,7 +1241,9 @@ type_sparse_matrix <- function(
 #'   `r words_help("columns")`
 #' @param open Logical: If `TRUE`, a value of the type may hold columns besides
 #'   the declared ones.
-#' @param rules List of [rule()]: The rules over a row's columns.
+#' @param rules List of [rule()]: The rules over a row's columns. A rule that a
+#'   table type of [new_table_type()] refuses, such as one that reads a whole
+#'   column with `mean()`, is refused here too (`declaration_failed`).
 #'   `r words_help("rules")`
 #' @param of Optional R8 struct type: The struct whose fields are the columns,
 #'   in place of `columns`, `open`, and `rules`.
