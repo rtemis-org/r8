@@ -47,15 +47,15 @@ An \code{r8_field_type}.
 }
 \description{
 One double within the bounds, a double vector of length 1 in R. R8's types
-are scalars: \code{type_vec(type_double())} declares a vector of doubles. \code{Inf} and
-\code{-Inf} are numbers, which the bounds admit or exclude: \code{type_double(min = 0)}
-is \verb{[0, Inf]}, \code{type_double(min = 0, exclusive_max = Inf)} is \verb{[0, Inf)}, and
-\code{type_double(exclusive_min = -Inf, exclusive_max = Inf)} admits every finite
-number. \code{allow_missing = TRUE} admits the missing value, \code{NA_real_}, as for every atomic type, and \code{NaN}, the result of a
-calculation that is undefined, which is a missing value too. An integer is
-stored as a double, and the change prints an \code{r8_conversion} message
-(\code{stored_as_double}); \code{integers = TRUE} declares the conversion, which is
-then made without a message.
+are scalars: \code{type_vec(type_double())} declares a vector of doubles. \code{Inf}
+and \code{-Inf} are numbers, which the bounds admit or exclude: \code{type_double(min = 0)} is \verb{[0, Inf]}, \code{type_double(min = 0, exclusive_max = Inf)} is \verb{[0, Inf)},
+and \code{type_double(exclusive_min = -Inf, exclusive_max = Inf)} admits every
+finite number. \code{allow_missing = TRUE} admits the missing value, \code{NA_real_},
+as for every atomic type, and \code{NaN}, the result of a calculation that is
+undefined, which is a missing value too. An integer is stored as a double,
+and the change prints an \code{r8_conversion} message (\code{stored_as_double});
+\code{integers = TRUE} declares the conversion, which is then made without a
+message.
 }
 \details{
 A calculation on a value's field is R's and has no type. Its result is checked

@@ -1409,7 +1409,7 @@ r8_column_types_of_record <- function(record) .Call(wrap__r8_column_types_of_rec
 
 #' `type_logical()`, `type_position()`, `type_date()`, and
 #' `type_civil_datetime()`, the constructors of an atomic type whose one
-#' argument is `na`; `kind` is the type's kind in the IR, `"logical"`,
+#' argument is `allow_missing`; `kind` is the type's kind in the IR, `"logical"`,
 #' `"position"`, `"date"`, or else `"civil_datetime"`.
 #' @keywords internal
 #' @noRd

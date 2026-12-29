@@ -329,7 +329,7 @@ test_that("rbind() refuses an ordered open column whose levels differ", {
   expect_match(conditionMessage(e), "\"lo\", \"mid\", \"hi\"", fixed = TRUE)
 })
 
-test_that("na = TRUE admits NA among a factor's codes, in every entry path", {
+test_that("allow_missing = TRUE admits NA among a factor's codes, in every entry path", {
   expect_true(type_factor(levels = c("a", "b"), allow_missing = TRUE)[[
     "missing"
   ]])
@@ -457,7 +457,7 @@ test_that("R's NA is the missing value of a factor type", {
 
 test_that("logical(0) is the empty factor of a type that states its levels", {
   for (na in c(FALSE, TRUE)) {
-    G <- type_factor(levels = c("lo", "hi"), ordered = TRUE, na = na)
+    G <- type_factor(levels = c("lo", "hi"), ordered = TRUE, allow_missing = na)
     empty <- factor(character(), levels = c("lo", "hi"), ordered = TRUE)
     one <- factor("lo", levels = c("lo", "hi"), ordered = TRUE)
     declared <- declare_in(paste0("fac12", na), {
@@ -585,7 +585,7 @@ test_that("a factor column with missing cells is declared with allow_missing = T
   expect_problem_at(e, "table_column at /columns/0/type")
   expect_match(
     conditionMessage(e),
-    "na = TRUE) declares a factor column whose cells may be missing",
+    "allow_missing = TRUE) declares a factor column whose cells may be missing",
     fixed = TRUE
   )
   e <- expect_error(

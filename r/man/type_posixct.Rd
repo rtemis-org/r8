@@ -4,7 +4,12 @@
 \alias{type_posixct}
 \title{Date-time field type}
 \usage{
-type_posixct(..., zone = NULL, round_to_microsecond = FALSE, allow_missing = FALSE)
+type_posixct(
+  ...,
+  zone = NULL,
+  round_to_microsecond = FALSE,
+  allow_missing = FALSE
+)
 }
 \arguments{
 \item{...}{Must be empty. Marks the end of the positional parameters:

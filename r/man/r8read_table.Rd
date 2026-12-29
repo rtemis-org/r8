@@ -363,8 +363,9 @@ A cell is missing where its text is exactly one of \code{missing_strings} or of 
 read it: a quoted \code{""} is missing under the default codes. A report counts the texts of
 missing cells other than the empty one, such as \code{NA}, among the replaced texts.
 \code{missing_strings = ""} keeps the text \code{"NA"}. With \code{missing_if_quoted = FALSE}, a quoted
-\code{""} or \code{"NA"} is a text in a column of text, unless \code{missing_strings_in} names it, as
-\code{data.table::fread()} reads it: the files of \code{write.csv()}, of PostgreSQL, and of
+cell of a column of text is a text for every string of \code{missing_strings}, such as \code{""},
+\code{"NA"}, or the \code{"ND"} of \code{missing_strings = c("", "ND")}; \code{missing_strings_in} makes a
+quoted cell of its column missing. The files of \code{write.csv()}, of PostgreSQL, and of
 \code{\link[=r8write_table]{r8write_table()}} quote a text and leave a missing cell unquoted. A string \code{""} or
 \code{"NA"} of a Parquet file is a text, and the file's nulls are its missing cells.
 }

@@ -15,9 +15,9 @@
 CONFORM_TYPES <- new.env(parent = emptyenv())
 
 # The R field type of an IR field type, for the kinds that the suites declare.
-# `na` states that the type admits `NA`: the IR's option of an atomic type, or
+# `allow_missing` states that the type admits `NA`: the IR's option of an atomic type, or
 # a factor's member `missing`.
-conform_type <- function(t, na = isTRUE(t[["missing"]])) {
+conform_type <- function(t, allow_missing = isTRUE(t[["missing"]])) {
   switch(
     t[["kind"]],
     option = if (
@@ -36,18 +36,18 @@ conform_type <- function(t, na = isTRUE(t[["missing"]])) {
     } else {
       conform_type(t[["inner"]], allow_missing = TRUE)
     },
-    integer = type_integer(na = na),
-    double = type_double(na = na),
-    character = type_character(na = na),
-    logical = type_logical(na = na),
-    date = type_date(na = na),
-    posixct = type_posixct(zone = t[["zone"]], na = na),
-    posixct_open = type_posixct_open(na = na),
-    civil_datetime = type_civil_datetime(na = na),
+    integer = type_integer(allow_missing = allow_missing),
+    double = type_double(allow_missing = allow_missing),
+    character = type_character(allow_missing = allow_missing),
+    logical = type_logical(allow_missing = allow_missing),
+    date = type_date(allow_missing = allow_missing),
+    posixct = type_posixct(zone = t[["zone"]], allow_missing = allow_missing),
+    posixct_open = type_posixct_open(allow_missing = allow_missing),
+    civil_datetime = type_civil_datetime(allow_missing = allow_missing),
     factor = type_factor(
       unlist(t[["levels"]]),
       ordered = isTRUE(t[["ordered"]]),
-      na = na || isTRUE(t[["missing"]])
+      allow_missing = allow_missing || isTRUE(t[["missing"]])
     ),
     vec = type_vec(conform_type(t[["element"]])),
     btree_map = type_btree_map(conform_type(t[["value"]])),
