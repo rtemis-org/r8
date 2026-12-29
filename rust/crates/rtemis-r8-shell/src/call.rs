@@ -688,7 +688,7 @@ impl Session {
             run.sink.message(&note, run.at);
         }
         // A quiet call has dropped its own.
-        run.tell_items_missing(false);
+        run.tell_notes();
         Ok(value)
     }
 
@@ -1009,7 +1009,7 @@ impl Session {
             }
         }
         if arguments.integer("verbosity") == Some(0) {
-            run.items_missing.take();
+            run.notes.take();
         }
         Ok((value, notes))
     }
@@ -1794,13 +1794,8 @@ impl Session {
             _ => None,
         };
         let summarized = |l: Logic, at: SourceSpan| {
-            let left_out = &mut run.items_missing.borrow_mut();
-            with_summaries(
-                l,
-                &run.text[at.start as usize..at.end as usize],
-                at,
-                left_out,
-            )
+            let notes = &mut run.notes.borrow_mut();
+            with_summaries(l, &run.text[at.start as usize..at.end as usize], at, notes)
         };
         let expression =
             |v: &Written, place| Some(read(v, place)?.and_then(|l| summarized(l, v.span())));

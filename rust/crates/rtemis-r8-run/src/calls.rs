@@ -14,7 +14,6 @@ use rtemis_r8::ir::{
     Action, Argument, Callee, Constant, ConstantError, Double, FieldPath, FieldType, Literal,
     Logic, Output, ParamDef, StepCall, written_table,
 };
-use rtemis_r8::rules::ItemsMissing;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::rules::calc::selection_of_items;
 use rtemis_r8::rules::each::SelectItem;
@@ -80,7 +79,7 @@ pub(crate) fn write_to(
     docs: &Snapshot,
     path: &Path,
 ) -> Result<Notes, Error> {
-    let a = StepArguments::of(WRITE_TABLE, call, values, docs, &mut Vec::new())?;
+    let a = StepArguments::of(WRITE_TABLE, call, values, docs, &mut Notes::default())?;
     let notes = write_table(a.table("x"), path, &write_options(&a))?;
     Ok(match a.integer("verbosity") {
         Some(0) => Notes::default(),
@@ -233,8 +232,8 @@ pub(crate) fn parameters<'d>(call: &StepCall, docs: &'d Snapshot) -> &'d [ParamD
 /// gives, each of whose sources has a value or is absent.
 pub(crate) fn table_of(call: &StepCall, values: &Values, docs: &Snapshot) -> MadeTable {
     let name = table_function(&call.callee).expect("a function that the plan takes");
-    let mut items_missing = Vec::new();
-    let a = StepArguments::of(name, call, values, docs, &mut items_missing)?;
+    let mut of_values = Notes::default();
+    let a = StepArguments::of(name, call, values, docs, &mut of_values)?;
     let made = match name {
         "read_table" => read_cells(a.string("file").expect("a file"), None, &a),
         name => compute(name, &a).expect("a function of tables"),
@@ -243,7 +242,7 @@ pub(crate) fn table_of(call: &StepCall, values: &Values, docs: &Snapshot) -> Mad
     if a.integer("verbosity") == Some(0) {
         return Ok((table, Notes::default()));
     }
-    notes.items_missing.extend(items_missing);
+    notes.add_calculation(of_values);
     Ok((table, notes))
 }
 
@@ -264,7 +263,7 @@ impl StepArguments {
         call: &StepCall,
         values: &Values,
         docs: &Snapshot,
-        items_missing: &mut Vec<ItemsMissing>,
+        all: &mut Notes,
     ) -> Result<StepArguments, Error> {
         let params = parameters(call, docs);
         let mut out = StepArguments(Vec::with_capacity(params.len()));
@@ -277,7 +276,7 @@ impl StepArguments {
                 },
                 Some(Argument::Constant(c)) => {
                     let c = with_given(c, values).expect("a value that the check took");
-                    Some(out.of_constant(function, p, &c, items_missing)?)
+                    Some(out.of_constant(function, p, &c, all)?)
                 }
                 Some(Argument::Function(_) | Argument::Named(_)) => {
                     unreachable!("`{function}` calls no function")
@@ -302,9 +301,9 @@ impl StepArguments {
         function: &str,
         p: &ParamDef,
         c: &Constant,
-        items_missing: &mut Vec<ItemsMissing>,
+        all: &mut Notes,
     ) -> Result<Read, Error> {
-        let mut computed = |l: &Logic| with_values(l, items_missing);
+        let mut computed = |l: &Logic| with_values(l, all);
         Ok(match c {
             Constant::Value { value, .. } => match value {
                 Literal::Map(entries) | Literal::Record(entries) => {
@@ -435,10 +434,10 @@ impl TableArguments for StepArguments {
 }
 
 /// `l` with the value of each summary of an array in its place.
-fn with_values(l: &Logic, items_missing: &mut Vec<ItemsMissing>) -> Result<Logic, Error> {
+fn with_values(l: &Logic, all: &mut Notes) -> Result<Logic, Error> {
     with_summaries(l.clone(), &mut |l| {
         let (made, notes) = ArrayValue::calculate(l, &[], &Settings::default())?;
-        items_missing.extend(notes.items_missing);
+        all.add_calculation(notes);
         let is_one = !made.is_array();
         Ok(is_one.then(|| constant_of_cell(made.cells(), 0)).flatten())
     })

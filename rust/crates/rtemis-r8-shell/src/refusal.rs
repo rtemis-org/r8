@@ -590,28 +590,6 @@ pub(crate) fn column_of_type(
     hinted(refusal, hint)
 }
 
-/// The element `written`, the column `column` of `table`, which holds the double `found`,
-/// that no constant of r8's text writes; `None` in a sensitive column.
-pub(crate) fn column_not_finite(
-    written: &str,
-    table: &str,
-    column: &str,
-    found: Option<String>,
-    at: SourceSpan,
-) -> Refusal {
-    let expected = "finite numbers";
-    let refusal = must(UNSUPPORTED, at, code(written), "must hold", expected);
-    let example = format!("{table} |> filter(is_finite({column}))");
-    let refusal = match found {
-        Some(found) => found_as(refusal, code(&found)),
-        None => refusal,
-    };
-    hinted(
-        refusal,
-        write_as_in("take the other rows first, as in ", &example),
-    )
-}
-
 /// An argument of the function `function` that this version does not read.
 pub(crate) fn unread(name: &str, at: SourceSpan) -> Refusal {
     must(
@@ -1267,17 +1245,6 @@ pub(crate) fn no_value(
         None => ("a value", Some(cause.text())),
     };
     result(written, (expected, found), None, hint, at)
-}
-
-/// The calculation `written`, whose result is infinite, or `NaN` where `nan` is true, as
-/// the difference of two infinite results is; `None` for a sensitive result, whose refusal
-/// does not state which.
-pub(crate) fn not_finite(written: &str, nan: Option<bool>, at: SourceSpan) -> Refusal {
-    let found = match nan {
-        Some(true) => ("a number as its result", Some("NaN")),
-        _ => ("a finite result", nan.map(|_| "an infinite one")),
-    };
-    result(written, found, None, None, at)
 }
 
 /// The calculation `written`, whose result, the one cell of `column`, is of a type that no

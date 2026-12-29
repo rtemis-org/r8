@@ -329,10 +329,14 @@ impl Value {
     }
 }
 
-/// The value `x`, an array by its first `count` items, as an expression holds it. Every
-/// item of an array of the shell is one that a constant holds.
+/// The value `x`, an array by its first `count` items, as an expression holds it. An
+/// infinite number and `NaN`, which no constant of a rule holds, are values.
 fn logic(x: &ArrayValue, count: usize) -> Logic {
-    let cell = |x: &OwnedColumn, i: usize| constant_of_cell(x, i).unwrap_or_else(|| unreachable!());
+    let cell = |x: &OwnedColumn, i: usize| match (constant_of_cell(x, i), x) {
+        (Some(x), _) => x,
+        (None, OwnedColumn::Double(x)) => Logic::Double(Double::value(x[i])),
+        (None, _) => unreachable!(),
+    };
     let cells = x.cells();
     match x.is_array() {
         false => cell(cells, 0),

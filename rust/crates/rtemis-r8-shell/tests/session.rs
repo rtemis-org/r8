@@ -307,9 +307,50 @@ fn a_calculation_gives_a_value() {
         ("[1, 2] * 2", "[2, 4]\n"),
         ("2 * mean([1, 2])", "3.0\n"),
         ("length([1, 2])", "2\n"),
+        (
+            "x = 1e308 * 10\n[x, -4 / 0, 1]",
+            "x: Inf\n[Inf, -Inf, 1.0]\n",
+        ),
         ("(1 + 1) in [1, 2]", "true\n"),
     ] {
         assert_eq!(printed(text), expected, "{text}");
+    }
+}
+
+/// `NaN` is held and printed, with the message of the calculation that gives it. A call that
+/// reads columns refuses it by its name.
+#[test]
+fn a_name_holds_nan_and_an_infinite_value() {
+    let mut session = Session::new();
+    let files = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions/files");
+    let setup = format!(
+        "labs = read_table({:?})\nx = 4 / 0\ny = 0 / 0",
+        format!("{files}/labs.csv")
+    );
+    let (out, ran) = run(&mut session, &setup);
+    ran.expect("the values");
+    assert!(out.contains("x: Inf\n"), "{out}");
+    let told = "`0 / 0` is NaN: division of 0 by 0.";
+    assert!(out.contains(told) && out.ends_with("y: NaN\n"), "{out}");
+    let (out, ran) = run(&mut session, "x - x");
+    ran.expect("a value");
+    let told =
+        "`x - x` is NaN: a calculation with an infinite value that has no result (`x` is Inf).";
+    assert!(out.contains(told), "{out}");
+    for (text, given) in [
+        ("filter(crp < @x)", "Inf"),
+        ("filter(crp < @y)", "NaN"),
+        ("set({z: crp * @x})", "Inf"),
+    ] {
+        let refused = run(&mut session, &format!("labs |> {text}")).1;
+        let error = refused.expect_err(text).error;
+        let name = if given == "Inf" { "@x" } else { "@y" };
+        assert_eq!(error.code, "session_value_not_constant");
+        assert!(
+            error.headline.contains(name) && error.headline.contains(given),
+            "{}",
+            error.headline
+        );
     }
 }
 
@@ -323,20 +364,8 @@ fn a_refused_calculation_says_what_to_write() {
         ),
         ("@cutoff / 0", "write `cutoff / 0`"),
         (
-            "cutoff / 0",
-            "`cutoff / 0` must have a finite result, and a division by zero has none. [expression_no_value]",
-        ),
-        (
             "parse_date(\"May\")",
             "`parse_date()` must be given a string that holds a date, such as \"2026-01-31\", or a date in the form that its argument `date_format` states, not \"May\".",
-        ),
-        (
-            "1e308 * 10",
-            "must have a finite result, not an infinite one.",
-        ),
-        (
-            "1e308 * 10 - 1e308 * 10",
-            "must have a number as its result, not NaN.",
         ),
         (
             "2147483647 + 1",
@@ -839,12 +868,14 @@ fn no_output_shows_a_value_of_a_sensitive_column() {
         shown.lines().next().is_some_and(|l| l.contains("@m")),
         "{shown}"
     );
-    // A column that r8's text cannot hold as an array.
-    let text =
-        "ratios = labs |> set({ratio: 1 / (age - age)}, sensitive = {ratio: true})\nratios[ratio]";
-    let refused = run(&mut session, text).1.expect_err("no finite numbers");
-    let shown = message_text(&refused.error);
-    assert!(!shown.contains("Inf") && !shown.contains("NaN"), "{shown}");
+    // An infinite value is one that no output shows.
+    let text = "far = 1 / (m - m)\nfar\nfar - far\nlabs |> set({x: crp - @far})\nlabs |> filter(crp > @far)";
+    for line in text.lines() {
+        let (out, ran) = run(&mut session, line);
+        let shown = ran.err().map(|e| message_text(&e.error));
+        let shown = out + &shown.unwrap_or_default();
+        assert!(!shown.contains("Inf"), "{line}\n{shown}");
+    }
     let refused = run(&mut session, "labs |> set({x: @m})")
         .1
         .expect_err("a sensitive value");

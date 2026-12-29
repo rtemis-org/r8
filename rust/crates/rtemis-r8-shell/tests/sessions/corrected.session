@@ -698,9 +698,8 @@ r8> as_integer(3.5)
     ^^^^^^^^^^^^^^^
   Suggestion: round the number first, as in `as_integer(round(3.5))`
 r8> sqrt(-1)
-`sqrt(-1)` must have a value, not the square root of a negative number. [expression_no_value]
-    sqrt(-1)
-    ^^^^^^^^
+`sqrt(-1)` is NaN: the square root of a negative number.
+NaN
 r8> labs |> summarize({n: n()}, by = [site, site])
 `by` has an invalid value. [value_problems_argument]
     labs |> summarize({n: n()}, by = [site, site])
