@@ -55,13 +55,15 @@ pub fn function_in_html(help: &FunctionHelp) -> String {
         b.arguments.retain(is_shown);
     }
     blocks.retain(|b| !b.arguments.is_empty());
-    // The argument of the command is the JSON list `["sort"]`, encoded for a link.
-    let mut out = format!(
-        "{}&nbsp;&nbsp; [{link}](command:r8.openHelp?%5B%22{name}%22%5D)\n\n",
-        head(help)
-    );
-    out += &format!("{}\n\n{}", usage(help, shown), examples(help));
-    out + "\n\n" + &table(&blocks, "&nbsp;")
+    let mut out = format!("{}&nbsp;&nbsp; [{link}]({})\n\n", head(help), command(name));
+    out += &usage(help, shown);
+    if !calls(help).is_empty() {
+        out += &format!("\n\n{}", examples(help));
+    }
+    match blocks.is_empty() {
+        true => out,
+        false => out + "\n\n" + &table(&blocks, "&nbsp;"),
+    }
 }
 
 /// The whole `help` in HTML, for a page of its own.
@@ -75,8 +77,14 @@ pub fn page(help: &FunctionHelp) -> String {
     for (heading, html) in [
         ("Usage", laid_out_usage(help)),
         ("Examples", calls(help)),
-        ("Returns", format!("<p>{}</p>", text(&help.returns))),
-    ] {
+        (
+            help.returns_heading(),
+            format!("<p>{}</p>", text(&help.returns)),
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, html)| !html.is_empty())
+    {
         body += &format!("<h2>{heading}</h2>\n{html}\n");
     }
     body += &arguments;
@@ -173,15 +181,31 @@ fn framed(group: &str, body: &str) -> String {
     )
 }
 
+/// The command that opens the help of `function`: its argument is the JSON list `["sort"]`, encoded
+/// for a link, in which each character of an operator is its bytes.
+fn command(function: &str) -> String {
+    let byte = |b: u8| match b.is_ascii_alphanumeric() || b == b'_' {
+        true => char::from(b).to_string(),
+        false => format!("%{b:02X}"),
+    };
+    let name: String = function.bytes().map(byte).collect();
+    format!("command:r8.openHelp?%5B%22{name}%22%5D")
+}
+
 /// A link that opens the help of `function`, or the list of the functions where it is empty.
 fn link(function: &str, html: &str) -> String {
     // Without a title, VS Code shows the command at the pointer.
-    format!("<a href=\"command:r8.openHelp?%5B%22{function}%22%5D\" title=\"Open Help\">{html}</a>")
+    let command = command(function);
+    format!("<a href=\"{command}\" title=\"Open Help\">{html}</a>")
 }
 
 /// The function and what it does.
 fn head(help: &FunctionHelp) -> String {
-    named(&colored(FUNCTION, help.function), &help.about)
+    let name = match help.form {
+        Some(_) => r8(help.function),
+        None => colored(FUNCTION, help.function),
+    };
+    named(&name, &help.about)
 }
 
 /// The HTML `name` before what it does.
@@ -238,9 +262,15 @@ fn examples(help: &FunctionHelp) -> String {
 }
 
 fn calls(help: &FunctionHelp) -> String {
-    let mut out = block(help.examples);
+    let mut out = match help.examples {
+        [] => String::new(),
+        examples => block(examples),
+    };
     if let Some((does, calls)) = help.more {
-        out += &format!("\n\n<p>{}</p>\n\n{}", text(does), block(calls));
+        out += &format!("\n\n<p>{}</p>", text(does));
+        if !calls.is_empty() {
+            out += &format!("\n\n{}", block(calls));
+        }
     }
     out
 }
@@ -365,11 +395,17 @@ pub fn function_in_markdown(help: &FunctionHelp) -> String {
     let usage = help.usage(None).into_iter().flatten();
     let usage: String = usage.map(|(_, text)| text).collect();
     out += &format!("**Usage**\n\n{}\n", block(&[&usage]));
-    out += &format!("**Examples**\n\n{}", block(help.examples));
-    if let Some((does, calls)) = help.more {
-        out += &format!("\n{}\n\n{}", escaped(does), block(calls));
+    if !help.examples.is_empty() {
+        out += &format!("**Examples**\n\n{}", block(help.examples));
     }
-    out += &format!("\n**Returns** {}\n\n", escaped(&help.returns));
+    if let Some((does, calls)) = help.more {
+        out += &format!("\n{}\n", escaped(does));
+        if !calls.is_empty() {
+            out += &format!("\n{}", block(calls));
+        }
+    }
+    let returns = escaped(&help.returns);
+    out += &format!("\n**{}** {returns}\n\n", help.returns_heading());
     for b in help.blocks() {
         let items: String = b
             .arguments
@@ -472,6 +508,23 @@ mod tests {
     }
 
     #[test]
+    fn the_help_of_an_operator_and_of_a_type_is_a_page() {
+        let session = Session::new();
+        let of = |name| session.function_help(name).expect("a help");
+        assert_eq!(command("%"), "command:r8.openHelp?%5B%22%25%22%5D");
+        let html = function_in_html(&of("&&"));
+        assert!(html.contains("<code>x &amp;&amp; y -&gt; "), "{html}");
+        assert!(html.contains(&command("&&")) && !html.contains("<table>"));
+        // A type without examples or limits has no heading over nothing.
+        let maps = page(&of("BTreeMap"));
+        assert!(!maps.contains("Examples") && maps.contains("<h2>Values</h2>"));
+        let text = function_in_markdown(&of("BTreeMap"));
+        assert!(!text.contains("Examples"), "{text}");
+        let list = list(session.topic_helps());
+        assert!(list.contains(&command("|>")), "{list}");
+    }
+
+    #[test]
     fn each_line_of_an_example_is_an_element() {
         let help = Session::new().function_help("program").expect("a help");
         let html = calls(&help);
@@ -541,14 +594,10 @@ mod tests {
             let text = parts.collect::<String>().replace("&quot;", "\"");
             text.replace("&nbsp;", " ").replace("&gt;", ">")
         };
-        for help in session.function_helps() {
+        for help in session.function_helps().chain(session.topic_helps()) {
             let page = page(&help);
-            for part in [
-                "<h1>",
-                "r8 Documentation",
-                "<h2>Usage</h2>",
-                "<h2>Returns</h2>",
-            ] {
+            let returns = format!("<h2>{}</h2>", help.returns_heading());
+            for part in ["<h1>", "r8 Documentation", "<h2>Usage</h2>", &returns] {
                 assert_eq!(page.matches(part).count(), 1, "{part}: {page}");
             }
             assert!(
@@ -557,14 +606,13 @@ mod tests {
             );
             assert!(page.contains(env!("CARGO_PKG_VERSION")), "{page}");
             for (other, _) in &help.see_also {
-                let link = format!("command:r8.openHelp?%5B%22{other}%22%5D");
-                assert!(page.contains(&link), "{page}");
+                assert!(page.contains(&command(other)), "{page}");
             }
             let has_section = page.contains("<h2>See also</h2>");
             assert_eq!(has_section, !help.see_also.is_empty(), "{page}");
             assert!(page.contains("command:r8.openHelp?%5B%22%22%5D"), "{page}");
             // `each()` takes strings alone, for which the names of its usage stand.
-            if help.function == "each" {
+            if help.function == "each" || help.form.is_some() {
                 continue;
             }
             let usage = plain(&laid_out_usage(&help));

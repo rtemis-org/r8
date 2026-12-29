@@ -60,6 +60,7 @@ mod syntax;
 mod tables;
 #[cfg(test)]
 mod tests;
+mod topics;
 mod value;
 mod view;
 mod words;

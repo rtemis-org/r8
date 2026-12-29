@@ -170,6 +170,7 @@ pub(crate) fn help_of(name: &str) -> Option<FunctionHelp> {
     let returns: Vec<_> = returns.into_iter().flatten().collect();
     Some(FunctionHelp {
         function: word.name,
+        form: None,
         group: group.heading,
         about: format!("gives {}", word.gives),
         examples: std::slice::from_ref(&word.example),

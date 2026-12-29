@@ -34,8 +34,8 @@ use crate::rules::{ExprPlace, ParseFault};
 /// `trial::Patient`; `None` where no such type is declared.
 pub type DeclaredTypes<'a> = &'a dyn Fn(&str) -> Option<QualifiedName>;
 
-/// The names of r8's types, for the nearest one to an unknown name.
-const NAMES: [&str; 13] = [
+/// The names of r8's types.
+pub const NAMES: [&str; 13] = [
     "logical",
     "integer",
     "double",
