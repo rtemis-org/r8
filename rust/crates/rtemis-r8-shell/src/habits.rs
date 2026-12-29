@@ -107,6 +107,20 @@ const SURVIVAL: Habit = function(
     "trial |> draw_survival(months, died)",
 );
 const TYPE_OF: Habit = function("type_of", "type_of(labs)");
+/// The functions of R, dplyr, data.table, pandas, and polars that `function` stands for, for a
+/// reader who looks for it by one of those names. A name that r8 has too is left out.
+pub fn names_elsewhere(function: &str) -> impl Iterator<Item = &'static str> {
+    let stands_for = move |habit: &Habit| match habit {
+        Habit::Function { name, .. } => *name == function,
+        Habit::Remove => function == "remove",
+        Habit::Table => function == "read_table",
+        _ => false,
+    };
+    let of = HABITS.iter().filter(move |(_, habit)| stands_for(habit));
+    of.map(|(name, _)| *name)
+        .filter(|name| crate::words::help_of(name).is_none())
+}
+
 /// Names of functions of R, dplyr, data.table, pandas, and polars that have a
 /// counterpart in r8, in code-point order. A name near a function of r8, such as
 /// `summarise`, or with a word of one, such as `read_csv`, needs no row.
@@ -521,6 +535,17 @@ mod tests {
 
     /// A script has no line for the system's shell, and a call whose line is no string of one
     /// line gets an example.
+    #[test]
+    fn a_function_has_the_names_of_other_languages() {
+        let of = |function| names_elsewhere(function).collect::<Vec<_>>();
+        let set = ["assign", "mutate", "transform", "with_columns"];
+        assert_eq!(of("set"), set);
+        assert_eq!(of("remove"), ["del", "delete", "rm"]);
+        // r8 has a function `cor()` of its own.
+        assert_eq!(of("pairwise_cor"), ["corr", "correlate", "correlation"]);
+        assert!(of("mean").is_empty());
+    }
+
     #[test]
     fn a_line_of_the_system_shell_is_answered_by_where_it_stands() {
         let answer = |mut session: Session, text: &str| {
