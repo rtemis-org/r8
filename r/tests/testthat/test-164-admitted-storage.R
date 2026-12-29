@@ -340,10 +340,10 @@ test_that("a refusal of R8's own argument suggests no change to its type", {
   e <- tryCatch(type_integer(whole_doubles = NA), error = identity)
   expect_s3_class(e, "r8_error_value_problems_argument")
   expect_identical(e$problems$code, "na_value")
-  expect_no_match(conditionMessage(e), "na = TRUE", fixed = TRUE)
+  expect_no_match(conditionMessage(e), "allow_missing = TRUE", fixed = TRUE)
   e <- tryCatch(type_double(min = NaN), error = identity)
   expect_identical(e$problems$code, "nan_value")
-  expect_no_match(conditionMessage(e), "na = TRUE", fixed = TRUE)
+  expect_no_match(conditionMessage(e), "allow_missing = TRUE", fixed = TRUE)
 })
 
 test_that("R8's own arguments of one number admit the other storage", {
