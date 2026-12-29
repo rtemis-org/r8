@@ -350,14 +350,23 @@ fn r8_ft_atomic(kind: &str, allow_missing: Robj) -> Robj {
 /// (`rtemis_r8::ir::build::with_missing()`), or the refusal of either.
 fn with_missing(built: Built<FieldType>, allow_missing: &Robj) -> Built<FieldType> {
     let ty = built?;
-    Ok(build::with_missing(ty, flag(unsafe { allow_missing.get() }, "allow_missing")?))
+    Ok(build::with_missing(
+        ty,
+        flag(unsafe { allow_missing.get() }, "allow_missing")?,
+    ))
 }
 
 /// `type_integer()`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_ft_integer(min: Robj, max: Robj, values: Robj, whole_doubles: Robj, allow_missing: Robj) -> Robj {
+fn r8_ft_integer(
+    min: Robj,
+    max: Robj,
+    values: Robj,
+    whole_doubles: Robj,
+    allow_missing: Robj,
+) -> Robj {
     let built = (|| {
         let v = numbers(unsafe { values.get() }, "values")?;
         build::integer(
