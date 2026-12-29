@@ -144,6 +144,10 @@ pub enum Op {
     Div,
     FloorMod,
     FloorDiv,
+    /// `FloorMod` of integers, which have no `NaN`: a remainder by 0 is an error.
+    IntegerMod,
+    /// `FloorDiv` of integers, which have no `NaN`: a division by 0 is an error.
+    IntegerDiv,
     Min,
     Max,
     In,
@@ -275,6 +279,7 @@ impl Op {
             Op::Contains | Op::StartsWith | Op::EndsWith | Op::Matches => false,
             Op::Replace | Op::ReplaceMatches | Op::ExtractMatch | Op::ExtractPart => false,
             Op::Div | Op::FloorMod | Op::FloorDiv | Op::AsInteger => true,
+            Op::IntegerMod | Op::IntegerDiv => true,
             Op::Sqrt | Op::Log | Op::Log10 | Op::Log2 | Op::Log1p | Op::Pow => true,
             Op::ParseDouble | Op::ParseDate | Op::ParseLogical => true,
             Op::ParseInstant | Op::ParseCivilDatetime => true,
@@ -306,8 +311,8 @@ impl Op {
             Op::Sub => O::Sub,
             Op::Mul => O::Mul,
             Op::Div => O::Div,
-            Op::FloorMod => O::FloorMod,
-            Op::FloorDiv => O::FloorDiv,
+            Op::FloorMod | Op::IntegerMod => O::FloorMod,
+            Op::FloorDiv | Op::IntegerDiv => O::FloorDiv,
             Op::Min => O::Min,
             Op::Max => O::Max,
             Op::In => O::In,
@@ -425,7 +430,17 @@ fn hundredth(p: f64) -> Option<(f64, Double)> {
 fn missing_constant(e: &Expr) -> bool {
     match e {
         Expr::Lit(Scalar::Null) => true,
-        Expr::Op(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::FloorMod | Op::FloorDiv, args) => {
+        Expr::Op(
+            Op::Add
+            | Op::Sub
+            | Op::Mul
+            | Op::Div
+            | Op::FloorMod
+            | Op::FloorDiv
+            | Op::IntegerMod
+            | Op::IntegerDiv,
+            args,
+        ) => {
             args.iter()
                 .all(|a| matches!(a, Expr::Lit(_)) || missing_constant(a))
                 && args.iter().any(missing_constant)
@@ -640,7 +655,7 @@ fn rounds(x: &Expr) -> bool {
             | Op::Log1p
             | Op::Exp
             | Op::Between(_) => true,
-            Op::Abs | Op::Min | Op::Max | Op::FloorMod | Op::First | Op::Last => {
+            Op::Abs | Op::Min | Op::Max | Op::FloorMod | Op::IntegerMod | Op::First | Op::Last => {
                 operands.iter().any(rounds)
             }
             _ => false,
@@ -1112,9 +1127,19 @@ fn is_exact_power(parts: &[(Expr, Ty)]) -> bool {
 
 /// `e`, an operation of type `t`, wrapped in [`Op::AsInteger`] where it is a
 /// sum, difference, or product of integers, whose value may leave R's
-/// integers. A remainder, an absolute value, a negation, a smallest, and a
-/// largest of integers stay within them.
-fn checked_integer(e: Expr, t: &Ty) -> Expr {
+/// integers. An absolute value, a negation, a smallest, and a largest of
+/// integers stay within them, and so do a remainder and a floored quotient, whose
+/// divisor of 0 is an error ([`Op::IntegerMod`], [`Op::IntegerDiv`]).
+fn checked_integer(mut e: Expr, t: &Ty) -> Expr {
+    if let Expr::Op(op, _) = &mut e
+        && int_of(t)
+    {
+        *op = match *op {
+            Op::FloorMod => Op::IntegerMod,
+            Op::FloorDiv => Op::IntegerDiv,
+            op => op,
+        };
+    }
     let wraps = match &e {
         Expr::Op(Op::Add | Op::Mul | Op::Sum, _) => true,
         Expr::Op(Op::Sub, args) => args.len() > 1,
@@ -3787,7 +3812,7 @@ impl Compiler<'_> {
                     int: t.iter().all(int_of),
                 }
             }
-            Op::Mul | Op::Div | Op::FloorMod | Op::FloorDiv => {
+            Op::Mul | Op::Div | Op::FloorMod | Op::FloorDiv | Op::IntegerMod | Op::IntegerDiv => {
                 for (i, x) in t.iter().enumerate() {
                     self.expect_number(x, &format!("{path}/{i}"), || expr(args[i]));
                 }
@@ -5623,6 +5648,10 @@ pub struct Rows {
     /// place `at`, as the conditions write it, for the message
     /// `rule_aggregate_na` ([`super::AggregateNa`]).
     pub kept_missing: Vec<(usize, Logic)>,
+    /// Whether an operation that gives `NaN` is an error: in a rule, which a
+    /// `NaN` would leave without an answer. A calculation and a filter take
+    /// the `NaN`.
+    pub refuses_nan: bool,
 }
 
 /// The values that `e`, an operand of an aggregate, reads: "the values of
@@ -5670,6 +5699,7 @@ pub fn compile_rows(
             cells: c.cells,
             aggregates: c.aggregates,
             kept_missing: c.kept_missing,
+            refuses_nan: matches!(place, ExprPlace::Rule),
         })
     } else {
         Err(c.errors)
@@ -5833,6 +5863,7 @@ pub fn compile_calc(
                 cells: c.cells,
                 aggregates: c.aggregates,
                 kept_missing: c.kept_missing,
+                refuses_nan: false,
             },
             ty,
             zone,

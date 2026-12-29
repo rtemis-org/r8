@@ -5430,11 +5430,12 @@
         }
       },
       "expect": {
-        "row_error": {
-          "row": 1,
-          "count": 1
-        }
-      }
+        "rows": [
+          0,
+          1
+        ]
+      },
+      "description": "A division of 1 by 0 is `Inf`, which is above 0."
     },
     {
       "id": "guarded-division",
@@ -5809,11 +5810,11 @@
         }
       },
       "expect": {
-        "row_error": {
-          "row": 1,
-          "count": 2
-        }
-      }
+        "rows": [
+          0
+        ]
+      },
+      "description": "The logarithm of 0 is `-Inf`, and that of a negative number is NaN, a missing condition."
     },
     {
       "id": "root",
@@ -5926,11 +5927,12 @@
         }
       },
       "expect": {
-        "row_error": {
-          "row": 4,
-          "count": 1
-        }
-      }
+        "rows": [
+          0,
+          1
+        ]
+      },
+      "description": "The square root of a negative number is NaN, a missing condition."
     },
     {
       "id": "if",
@@ -6996,7 +6998,7 @@
     },
     {
       "id": "one-to-a-missing-aggregate",
-      "description": "1 to a missing sum is 1, as in R, so the rule holds in every row.",
+      "description": "1 to a missing sum is missing, so the condition is missing in every row.",
       "op": "filter",
       "type": "ns::Visits",
       "input": {
@@ -7111,18 +7113,12 @@
         }
       },
       "expect": {
-        "rows": [
-          0,
-          1,
-          2,
-          3,
-          4
-        ]
+        "rows": []
       }
     },
     {
       "id": "a-missing-value-to-the-power-0",
-      "description": "A missing mean and a missing cell to the power 0 are 1, as in R.",
+      "description": "A missing mean to the power 0 is missing, so the condition is missing in every row.",
       "op": "filter",
       "type": "ns::Visits",
       "input": {
@@ -7256,13 +7252,7 @@
         }
       },
       "expect": {
-        "rows": [
-          0,
-          1,
-          2,
-          3,
-          4
-        ]
+        "rows": []
       }
     },
     {

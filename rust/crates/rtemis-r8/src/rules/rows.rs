@@ -90,12 +90,12 @@ const EXACT_STATES: usize = 1 << 16;
 pub(super) const MISSING: u8 = 1;
 /// The cause of each state of a cell without a value: none for a cell with a
 /// value and for a missing one, and the cause of each error.
-pub(super) const CAUSES: [Option<Undefined>; 17] = [
+pub(super) const CAUSES: [Option<Undefined>; 19] = [
     None,
     None,
     Some(Undefined::DivisionByZero),
     Some(Undefined::NegativeRoot),
-    Some(Undefined::NonPositiveLog),
+    Some(Undefined::NegativeLog),
     Some(Undefined::NegativePower),
     Some(Undefined::IntegerOverflow),
     Some(Undefined::NotWhole),
@@ -108,6 +108,8 @@ pub(super) const CAUSES: [Option<Undefined>; 17] = [
     Some(Undefined::HasOffset),
     Some(Undefined::SkippedReading),
     Some(Undefined::RepeatedReading),
+    Some(Undefined::RemainderByZero),
+    Some(Undefined::IntegerDivisionByZero),
 ];
 const ZERO_STATE: u8 = 2;
 const ROOT_STATE: u8 = 3;
@@ -115,6 +117,8 @@ const LOG_STATE: u8 = 4;
 const POWER_STATE: u8 = 5;
 pub(super) const OVERFLOW_STATE: u8 = 6;
 const NOT_WHOLE_STATE: u8 = 7;
+const REMAINDER_STATE: u8 = 17;
+const INTEGER_DIVISION_STATE: u8 = 18;
 
 /// The logical of a cell in state `s`: 0 is false and 1 true, so that the
 /// result of an `and` without a false operand, and of an `or` without a true
@@ -1370,8 +1374,9 @@ fn missing_as_cells(x: Operand<'_>, s: &mut States) -> Option<Vec<f64>> {
 
 /// `x^y` of each pair of cells, written into `out` as [`Operand::write_with`]
 /// writes it, and the states of the cells: those of the operands, `s` and `t`,
-/// with the errors of the power ([`power_undefined`]). A missing operand is a
-/// missing cell to the power, which decides whether the result is missing.
+/// with the errors of the power ([`power_undefined`]) where `refuses_nan`. A
+/// power with a missing operand is missing, `missing ^ 0` and `1 ^ missing`
+/// included.
 ///
 /// The loop that calls the platform's power does nothing else where no operand
 /// has a `NaN`, a missing cell included: a value that it keeps for each cell
@@ -1380,6 +1385,7 @@ fn power_into(
     (x, mut s): (Operand<'_>, States),
     (y, mut t): (Operand<'_>, States),
     out: &mut [f64],
+    refuses_nan: bool,
 ) -> (States, calc::NonFinite) {
     let cells = (missing_as_cells(x, &mut s), missing_as_cells(y, &mut t));
     let x = cells.0.as_deref().map_or(x, Operand::Many);
@@ -1392,44 +1398,65 @@ fn power_into(
         _ => {}
     }
     let power = crate::math::power();
-    // An error needs a negative base and a fraction, or 0 and a negative
-    // exponent; each comparison lets a `NaN` pass.
-    let may_fail = match y {
-        Operand::One(k) if k >= 0.0 => k.fract() != 0.0 && x.any(|x| x < 0.0),
-        _ => x.any(|x| x <= 0.0),
-    };
-    let failed = may_fail.then(|| {
-        x.with(y, out.len(), |x, y| match power_undefined(x, y) {
-            Some(Undefined::DivisionByZero) => ZERO_STATE,
-            Some(_) => POWER_STATE,
-            None => 0,
-        })
-    });
+    // An error needs a negative base and a fraction; each comparison lets a
+    // `NaN` pass.
+    let may_fail = refuses_nan
+        && match y {
+            Operand::One(k) => k.fract() != 0.0 && x.any(|x| x < 0.0),
+            Operand::Many(_) => x.any(|x| x < 0.0),
+        };
+    let failed = may_fail.then(|| x.with(y, out.len(), power_undefined));
     let has_nan = x.any(f64::is_nan) || y.any(f64::is_nan);
     match (y, has_nan) {
         // A constant exponent other than 2, 3, and 4 takes the platform's
         // power without a test of its own.
         (Operand::One(_), false) => x.fill(y, out, |x, y| power.of(x, y)),
         (_, false) => x.fill(y, out, |x, y| power_of(power, x, y)),
-        (Operand::One(_), true) => {
-            x.fill(y, out, |x, y| nan_of(one_or(x, y, || power.of(x, y)), x, y))
-        }
+        (Operand::One(_), true) => x.fill(y, out, |x, y| of_present(x, y, |x, y| power.of(x, y))),
         (_, true) => x.fill(y, out, |x, y| {
-            nan_of(one_or(x, y, || power_of(power, x, y)), x, y)
+            of_present(x, y, |x, y| power_of(power, x, y))
         }),
     }
-    if let Some(failed) = failed.filter(|f| f.iter().any(|&f| f != 0)) {
-        let marked = states.get_or_insert_with(|| vec![0; out.len()]);
-        for ((o, s), &f) in out.iter_mut().zip(marked).zip(&failed) {
-            if f != 0 {
-                *o = f64::NAN;
-                if *s <= MISSING {
-                    *s = f;
-                }
-            }
+    // The library gives `-Inf` for `-0` to a negative odd power.
+    let may_divide = match y {
+        Operand::One(k) => k < 0.0,
+        Operand::Many(_) => true,
+    };
+    if may_divide && x.any(|x| x == 0.0) {
+        let infinite = x.with(y, out.len(), |x, y| x == 0.0 && y < 0.0);
+        for (o, _) in out.iter_mut().zip(infinite).filter(|(_, is)| *is) {
+            *o = f64::INFINITY;
         }
     }
+    if let Some(failed) = failed {
+        states = mark(states, &failed, POWER_STATE);
+    }
     (states, super::kernel::found(out))
+}
+
+/// `x^y` by `power` where `x` or `y` may be a `NaN`: missing where one is
+/// missing, and as [`one_or()`] gives it elsewhere.
+#[inline(always)]
+fn of_present(x: f64, y: f64, power: impl FnOnce(f64, f64) -> f64) -> f64 {
+    match is_na_real(x) || is_na_real(y) {
+        true => NA_NUMBER,
+        false => nan_of(one_or(x, y, || power(x, y)), x, y),
+    }
+}
+
+/// The cells `x op y` of two finite or infinite numbers that have no value, for
+/// `op` a division, a floored division, or a remainder, and their state.
+fn undefined_quotients(op: Op, x: Operand<'_>, y: Operand<'_>, n: usize) -> (Vec<bool>, u8) {
+    match op {
+        Op::FloorMod | Op::IntegerMod | Op::IntegerDiv => {
+            let state = match op {
+                Op::IntegerDiv => INTEGER_DIVISION_STATE,
+                _ => REMAINDER_STATE,
+            };
+            (x.with(y, n, |a, b| b == 0.0 && !a.is_nan()), state)
+        }
+        _ => (x.with(y, n, |a, b| b == 0.0 && a == 0.0), ZERO_STATE),
+    }
 }
 
 /// What [`Eval::numbers_into`] gives: numbers written into the caller's
@@ -2068,6 +2095,8 @@ pub(super) struct Eval<'a, A> {
     aggregates: Vec<Aggregated>,
     /// The rows of a block are groups, whose cells are the aggregates'.
     over_groups: Flag<bool>,
+    /// Whether an operation that gives `NaN` is an error ([`Rows::refuses_nan`]).
+    refuses_nan: bool,
     /// The threads that the aggregates of a column may run on.
     threads: usize,
     /// By the address of a comparison with literals, what it is for each level
@@ -2243,6 +2272,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             groups,
             aggregates: Vec::with_capacity(of.aggregates),
             over_groups: Flag::new(false),
+            refuses_nan: of.refuses_nan,
             threads,
             levels: RefCell::default(),
             met: RefCell::default(),
@@ -3350,19 +3380,19 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         let (a, b) = (self.block(x, lo, hi)?, self.block(y, lo, hi)?);
         let ((x, s), (y, t)) = (a.numbers(n)?, b.numbers(n)?);
         if op == Op::Pow {
-            let (states, found) = power_into((x, s), (y, t), out);
+            let (states, found) = power_into((x, s), (y, t), out, self.refuses_nan);
             return Ok(Placed::Written(states, found));
         }
         let mut states = merge(s, t);
-        if op == Op::Div {
+        if op == Op::Div && self.refuses_nan {
             // A zero divisor is rare: its cells are marked once one is found.
             let any = match y {
                 Operand::Many(ys) => ys.contains(&0.0),
                 Operand::One(d) => d == 0.0,
             };
             if any {
-                let zero = x.with(y, n, |a, d| d == 0.0 && !a.is_nan());
-                states = mark(states, &zero, ZERO_STATE);
+                let (is, state) = undefined_quotients(op, x, y, n);
+                states = mark(states, &is, state);
             }
         }
         let found = match op {
@@ -3400,6 +3430,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         | Op::Div
                         | Op::FloorMod
                         | Op::FloorDiv
+                        | Op::IntegerMod
+                        | Op::IntegerDiv
                         | Op::Min
                         | Op::Max
                         | Op::Pow
@@ -4172,7 +4204,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     ));
                 }
                 let mut out = vec![0.0; n];
-                let (states, _) = power_into((x, s), (y, t), &mut out);
+                let (states, _) = power_into((x, s), (y, t), &mut out, self.refuses_nan);
                 Ok(Block::Number(Numbers::Own(out), states))
             }
             Op::Add
@@ -4181,6 +4213,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             | Op::Div
             | Op::FloorMod
             | Op::FloorDiv
+            | Op::IntegerMod
+            | Op::IntegerDiv
             | Op::Min
             | Op::Max
                 if args.len() > 1 =>
@@ -4205,17 +4239,20 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         _ => {
                             // A zero divisor is rare: its cells are marked once
                             // one is found.
-                            let any = match y {
-                                Operand::Many(ys) => ys.contains(&0.0),
-                                Operand::One(b) => b == 0.0,
-                            };
+                            let is_checked =
+                                self.refuses_nan || matches!(op, Op::IntegerMod | Op::IntegerDiv);
+                            let any = is_checked
+                                && match y {
+                                    Operand::Many(ys) => ys.contains(&0.0),
+                                    Operand::One(b) => b == 0.0,
+                                };
                             if any {
-                                let zero = a.with(y, n, |a, b| b == 0.0 && !a.is_nan());
-                                states = mark(states, &zero, ZERO_STATE);
+                                let (is, state) = undefined_quotients(op, a, y, n);
+                                states = mark(states, &is, state);
                             }
                             match op {
                                 Op::Div => a.numbers_with(y, n, |a, b| a / b),
-                                Op::FloorMod => a.numbers_with(y, n, floored_mod),
+                                Op::FloorMod | Op::IntegerMod => a.numbers_with(y, n, floored_mod),
                                 _ => a.numbers_with(y, n, floor_div),
                             }
                         }
@@ -4258,11 +4295,15 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     Op::Abs => x.numbers_each(n, f64::abs),
                     Op::Sign => x.numbers_each(n, super::eval::sign),
                     Op::Sqrt => {
-                        states = mark(states, &x.each(n, |x| x < 0.0), ROOT_STATE);
+                        if self.refuses_nan {
+                            states = mark(states, &x.each(n, |x| x < 0.0), ROOT_STATE);
+                        }
                         x.numbers_each(n, f64::sqrt)
                     }
                     Op::Log | Op::Log10 | Op::Log2 => {
-                        states = mark(states, &x.each(n, |x| x <= 0.0), LOG_STATE);
+                        if self.refuses_nan {
+                            states = mark(states, &x.each(n, |x| x < 0.0), LOG_STATE);
+                        }
                         x.numbers_each(
                             n,
                             match op {
@@ -4273,7 +4314,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         )
                     }
                     Op::Log1p => {
-                        states = mark(states, &x.each(n, |x| x <= -1.0), LOG_STATE);
+                        if self.refuses_nan {
+                            states = mark(states, &x.each(n, |x| x < -1.0), LOG_STATE);
+                        }
                         x.numbers_each(n, crate::math::log1p)
                     }
                     Op::Exp => x.numbers_each(n, crate::math::exp),

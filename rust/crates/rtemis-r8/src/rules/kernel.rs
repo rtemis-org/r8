@@ -28,9 +28,8 @@
 //! writes R's missing double for each `NaN` as it computes the values
 //! ([`two_with`]); the last step of a block after one of numbers writes the
 //! values alone, and a block with a value other than a number then passes
-//! over its result once more ([`checked`]). A quotient whose divisor is zero,
-//! an error of its row, marks its value, and a block with one goes to the
-//! evaluation by blocks, which reports the error.
+//! over its result once more ([`checked`]). A division by zero gives an infinity
+//! or `NaN`, as the evaluation by blocks gives it to a calculation.
 
 use super::calc::NonFinite;
 use super::compile::{Expr, Op};
@@ -169,9 +168,8 @@ impl<'a> Kernel<'a> {
 
     /// Writes the cells of the rows `lo..lo + out.len()` into `out`, those of
     /// the evaluation by blocks, with the infinities and the `NaN` of the
-    /// result; `None` where a divisor is zero, with `out` for the evaluation by
-    /// blocks to write, and where a value of `as_integer` is not one of R's
-    /// integers.
+    /// result; `None` where a value of `as_integer` is not one of R's integers,
+    /// with `out` for the evaluation by blocks to write.
     pub(super) fn write(
         &self,
         lo: usize,
@@ -217,16 +215,6 @@ impl<'a> Kernel<'a> {
                 regs[r] = held;
             }
             if leaves {
-                return None;
-            }
-            // The operands of a quotient stay in their buffers.
-            if let Step::Two(Two::Div, a, b, _) = *step
-                && !is_finite(marks.all)
-                && divides_by_zero(
-                    self.input(regs, a, dst, lo, n),
-                    self.input(regs, b, dst, lo, n),
-                )
-            {
                 return None;
             }
         }
@@ -326,18 +314,6 @@ impl<'a, A: Access<'a>> Compiler<'_, 'a, A> {
                     for y in rest {
                         let b = self.operand(y)?;
                         let r = match (acc, b) {
-                            // A quotient writes a buffer of its own, so that
-                            // its operands stay for the test of a zero
-                            // divisor.
-                            _ if op == Two::Div => {
-                                let r = self.reg();
-                                for s in [acc, b] {
-                                    if let Src::Reg(s) = s {
-                                        self.free.push(s);
-                                    }
-                                }
-                                r
-                            }
                             (Src::Reg(r), Src::Reg(s)) => {
                                 self.free.push(s);
                                 r
@@ -555,23 +531,6 @@ fn not_integers(x: &[f64]) -> bool {
     x.iter().fold(false, |z, &v| {
         z | (v.abs() > super::eval::INTEGER_MAX) | (v.is_finite() & (v.fract() != 0.0))
     })
-}
-
-/// Whether a row of the quotient of `a` by `b` divides a value that is not
-/// `NaN` by zero, which the evaluation by blocks makes an error of the row.
-fn divides_by_zero(a: In<'_>, b: In<'_>) -> bool {
-    match (a, b) {
-        (In::Many(a), In::Many(b)) => {
-            a.iter()
-                .zip(b)
-                .fold(0u64, |z, (&x, &y)| z | u64::from((y == 0.0) & !x.is_nan()))
-                != 0
-        }
-        (In::Many(a), In::One(y)) => y == 0.0 && a.iter().any(|x| !x.is_nan()),
-        (In::One(x), In::Many(b)) => !x.is_nan() && b.contains(&0.0),
-        (In::One(x), In::One(y)) => y == 0.0 && !x.is_nan(),
-        _ => unreachable!("a quotient writes a buffer of its own"),
-    }
 }
 
 /// Settles the `NaN` of `out` by the cells of a column of the expression,

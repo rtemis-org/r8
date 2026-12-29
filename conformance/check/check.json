@@ -270,7 +270,7 @@
           120.0,
           118.0,
           null,
-          110.0
+          0.0
         ]
       },
       "expect": {
@@ -326,12 +326,16 @@
           {
             "rule": 0,
             "checked": 4,
-            "failed": 1,
+            "failed": 2,
             "missing": 1,
             "errors": 0,
             "problems": [
               {
                 "row": 1,
+                "code": "rule_violation"
+              },
+              {
+                "row": 3,
                 "code": "rule_violation"
               }
             ]

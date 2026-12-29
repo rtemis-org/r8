@@ -313,6 +313,7 @@ impl CompiledRule {
             outer: None,
             exit: None,
             of_guarantee: false,
+            refuses_nan: true,
         };
         self.outcome(&env)
     }
@@ -468,6 +469,7 @@ pub fn evaluate_computed_access<'a, A: Access<'a>>(
         outer: None,
         exit: None,
         of_guarantee: false,
+        refuses_nan: false,
     };
     let withheld = |mut e: Box<EvalError>| {
         if diagnose::reads_sensitive(&expr, &[], fields, lookup) {
@@ -511,6 +513,7 @@ pub(crate) fn evaluate_over_arrays<'a, A: Access<'a>>(
         outer: None,
         exit: None,
         of_guarantee: true,
+        refuses_nan: false,
     };
     match env.eval(&expr)? {
         Err(Absent) => Ok(None),

@@ -3615,8 +3615,8 @@ mod tests {
             d.render(&RSyntax),
             "`ratio` has no value in 5 rows. [expression_no_value]\n    \
              Expected: a value in every row\n    \
-             Received: division by zero in row 3, and in 4 other rows\n  \
-             Suggestion: to give a missing value in place of division by zero, write `if (n == 0L) NA else x / n`"
+             Received: division of 0 by 0 in row 3, and in 4 other rows\n  \
+             Suggestion: to give a missing value in place of division of 0 by 0, write `if (n == 0L) NA else x / n`"
         );
     }
 
@@ -3721,7 +3721,7 @@ mod tests {
             d.render(&RSyntax),
             "`r` has no value over no rows. [expression_no_value]\n    \
              Expected: a value over no rows, for the cells that no row gives\n    \
-             Received: division by zero over no rows\n  \
+             Received: division of 0 by 0 over no rows\n  \
              Suggestion: give `fill`, the value of the cells that no row gives, in place of the computation over no rows"
         );
     }

@@ -689,6 +689,9 @@ pub(crate) struct Env<'l, A> {
     pub exit: Option<&'l Exit<'l, A>>,
     /// The expression is of a guarantee, which refuses without an answer.
     pub of_guarantee: bool,
+    /// Whether an operation that gives `NaN` is an error, as in a rule and a
+    /// guarantee, which a `NaN` would leave without an answer.
+    pub refuses_nan: bool,
 }
 
 /// The element of a quantifier around another, and those around it.
@@ -730,6 +733,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             }),
             exit: self.exit,
             of_guarantee: self.of_guarantee,
+            refuses_nan: self.refuses_nan,
         }
     }
 
@@ -1158,7 +1162,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                             self.kind_of(v),
                         ));
                     }
-                    return apply(*op, &[self.scalar(v)?]).map(|v| Ok(Val::V(v)));
+                    return apply(*op, &[self.scalar(v)?], self.refuses_nan).map(|v| Ok(Val::V(v)));
                 }
                 if let [x, Expr::Lit(Scalar::Rewrite(rewrite)), to @ ..] = args.as_slice() {
                     return self.rewritten(*op, rewrite, x, to.first());
@@ -1192,7 +1196,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 {
                     return Ok(Err(Absent));
                 }
-                apply(*op, &scalars).map(|v| Ok(Val::V(v)))
+                apply(*op, &scalars, self.refuses_nan).map(|v| Ok(Val::V(v)))
             }
         }
     }
@@ -1307,7 +1311,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
         {
             return Ok(Err(Absent));
         }
-        apply(op, &scalars).map(|v| Ok(Val::V(v)))
+        apply(op, &scalars, self.refuses_nan).map(|v| Ok(Val::V(v)))
     }
 
     /// The items of the array that `e` gives; `None` where it gives another
@@ -2356,18 +2360,15 @@ pub(super) fn extreme(least: bool, a: f64, b: f64) -> f64 {
     }
 }
 
-/// The error of a power without a real value: a negative number to a power
-/// that is not a whole number, and 0 to a negative power, a division by zero.
+/// Whether a power has no real value: a negative number to a power that is not
+/// a whole number.
 #[inline]
-pub(super) fn power_undefined(x: f64, y: f64) -> Option<Undefined> {
-    if x < 0.0 && y.is_finite() && y.fract() != 0.0 {
-        return Some(Undefined::NegativePower);
-    }
-    (x == 0.0 && y < 0.0).then_some(Undefined::DivisionByZero)
+pub(super) fn power_undefined(x: f64, y: f64) -> bool {
+    x < 0.0 && y.is_finite() && y.fract() != 0.0
 }
 
 /// `x^y` by the function `power` of the session's library ([`crate::math`]),
-/// where [`power_undefined()`] gives no error, and by products for the
+/// except for a base of 0 with a negative exponent, and by products for the
 /// exponents 2, 3, and 4 ([`small_power()`]).
 #[inline]
 pub(super) fn power_of(power: crate::math::Power, x: f64, y: f64) -> f64 {
@@ -2379,11 +2380,10 @@ pub(super) fn power_of(power: crate::math::Power, x: f64, y: f64) -> f64 {
 }
 
 /// `x^y` where `x` or `y` may be a `NaN`: 1 where `x` is 1 or `y` is 0, a `NaN`
-/// or a missing cell as the other included, as in R, and `power` elsewhere.
+/// as the other included, as in R, and `power` elsewhere.
 ///
-/// The test stands before the library's function: R's missing double is a
-/// signaling `NaN`, for which `pow()` of glibc gives a `NaN` in both cases,
-/// where that of macOS gives 1.
+/// The test stands before the library's function: for a signaling `NaN`, `pow()`
+/// of glibc gives a `NaN` in both cases, where that of macOS gives 1.
 #[inline(always)]
 pub(super) fn one_or(x: f64, y: f64, power: impl FnOnce() -> f64) -> f64 {
     if x == 1.0 || y == 0.0 { 1.0 } else { power() }
@@ -2468,8 +2468,14 @@ pub(super) fn integer_error(x: f64) -> Option<Undefined> {
     }
 }
 
-fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
+/// `op` of the operands `a`. An operation on numbers without a value, such as
+/// `0 / 0`, is an error where `refuses_nan`, and `NaN` elsewhere.
+fn apply(op: Op, a: &[Scalar], refuses_nan: bool) -> Result<Scalar, Failure> {
     let bool_ = |b: bool| Ok(Scalar::Bool(b));
+    let undefined = |cause: Undefined| match refuses_nan {
+        true => Err(cause.into()),
+        false => Ok(Scalar::Num(f64::NAN)),
+    };
     match op {
         Op::Eq => bool_(scalar_eq(&a[0], &a[1])),
         Op::Ne => bool_(!scalar_eq(&a[0], &a[1])),
@@ -2511,21 +2517,21 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
             Err(operand_error(op.operator(), Takes::NumberArray, &a[0]))
         }
         Op::Sqrt => match want_number(&a[0], op)? {
-            x if x < 0.0 => Err(Undefined::NegativeRoot.into()),
+            x if x < 0.0 => undefined(Undefined::NegativeRoot),
             x => Ok(Scalar::Num(x.sqrt())),
         },
         Op::Log => match want_number(&a[0], op)? {
-            x if x <= 0.0 => Err(Undefined::NonPositiveLog.into()),
+            x if x < 0.0 => undefined(Undefined::NegativeLog),
             x => Ok(Scalar::Num(crate::math::log(x))),
         },
         Op::Exp => Ok(Scalar::Num(crate::math::exp(want_number(&a[0], op)?))),
         Op::Log10 | Op::Log2 => match want_number(&a[0], op)? {
-            x if x <= 0.0 => Err(Undefined::NonPositiveLog.into()),
+            x if x < 0.0 => undefined(Undefined::NegativeLog),
             x if op == Op::Log10 => Ok(Scalar::Num(crate::math::log10(x))),
             x => Ok(Scalar::Num(crate::math::log2(x))),
         },
         Op::Log1p => match want_number(&a[0], op)? {
-            x if x <= -1.0 => Err(Undefined::NonPositiveLog.into()),
+            x if x < -1.0 => undefined(Undefined::NegativeLog),
             x => Ok(Scalar::Num(crate::math::log1p(x))),
         },
         Op::Sign => Ok(Scalar::Num(sign(want_number(&a[0], op)?))),
@@ -2546,9 +2552,11 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
         }
         Op::Pow => {
             let (x, y) = (want_number(&a[0], op)?, want_number(&a[1], op)?);
-            match power_undefined(x, y) {
-                Some(e) => Err(e.into()),
-                None => Ok(Scalar::Num(one_or(x, y, || {
+            match (x, y) {
+                (x, y) if power_undefined(x, y) => undefined(Undefined::NegativePower),
+                // The library gives `-Inf` for `-0` to a negative odd power.
+                (0.0, y) if y < 0.0 => Ok(Scalar::Num(f64::INFINITY)),
+                _ => Ok(Scalar::Num(one_or(x, y, || {
                     power_of(crate::math::power(), x, y)
                 }))),
             }
@@ -2696,14 +2704,25 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
                 None => -x,
             }))
         }
-        Op::Div | Op::FloorMod | Op::FloorDiv => {
+        Op::Div | Op::FloorMod | Op::FloorDiv | Op::IntegerMod | Op::IntegerDiv => {
             let (x, y) = (want_number(&a[0], op)?, want_number(&a[1], op)?);
-            if y == 0.0 && !x.is_nan() {
-                return Err(Undefined::DivisionByZero.into());
+            match op {
+                // Integers have no `NaN`.
+                Op::IntegerMod if y == 0.0 => return Err(Undefined::RemainderByZero.into()),
+                Op::IntegerDiv if y == 0.0 => {
+                    return Err(Undefined::IntegerDivisionByZero.into());
+                }
+                Op::FloorMod if y == 0.0 && !x.is_nan() => {
+                    return undefined(Undefined::RemainderByZero);
+                }
+                Op::Div | Op::FloorDiv if y == 0.0 && x == 0.0 => {
+                    return undefined(Undefined::DivisionByZero);
+                }
+                _ => {}
             }
             Ok(Scalar::Num(match op {
                 Op::Div => x / y,
-                Op::FloorMod => floored_mod(x, y),
+                Op::FloorMod | Op::IntegerMod => floored_mod(x, y),
                 _ => floor_div(x, y),
             }))
         }

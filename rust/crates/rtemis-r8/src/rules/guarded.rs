@@ -35,27 +35,37 @@ fn fault(e: &Logic, cause: Undefined) -> Option<Option<Logic>> {
     let Logic::Call { op, args } = e else {
         return None;
     };
-    let compare = |x: &Logic, with: Operator| {
-        let zero = Logic::Integer(0);
-        (!x.is_constant()).then(|| Some(call(with, vec![x.clone(), zero])))
+    let to = |x: &Logic, with: Operator, bound: i32| {
+        let bound = Logic::Integer(bound);
+        (!x.is_constant()).then(|| Some(call(with, vec![x.clone(), bound])))
     };
+    let compare = |x: &Logic, with: Operator| to(x, with, 0);
+    let is_zero = |x: &Logic| compare(x, O::StrictEq);
     match (cause, op, &args[..]) {
-        (Undefined::DivisionByZero, O::Div | O::FloorDiv | O::FloorMod, [_, by]) => {
-            compare(by, O::StrictEq)
+        (Undefined::DivisionByZero, O::Div | O::FloorDiv, [x, by]) => {
+            match (number(x), number(by)) {
+                (Some(x), _) if x != 0.0 => None,
+                (_, Some(by)) if by != 0.0 => None,
+                (Some(_), _) => is_zero(by),
+                (_, Some(_)) => is_zero(x),
+                // `x / x` has one condition.
+                _ if x == by => is_zero(x),
+                _ => match (is_zero(x), is_zero(by)) {
+                    (Some(Some(x)), Some(Some(by))) => Some(Some(call(O::And, vec![x, by]))),
+                    _ => Some(None),
+                },
+            }
         }
-        (Undefined::DivisionByZero, O::Pow, [x, y]) => match number(y) {
-            Some(y) if y >= 0.0 => None,
-            Some(_) => compare(x, O::StrictEq),
-            None => Some(None),
-        },
+        (Undefined::RemainderByZero, O::FloorMod, [_, by])
+        | (Undefined::IntegerDivisionByZero, O::FloorDiv, [_, by]) => is_zero(by),
         (Undefined::NegativePower, O::Pow, [x, y]) => match number(y) {
             Some(y) if y.fract() == 0.0 => None,
             Some(_) => compare(x, O::Lt),
             None => Some(None),
         },
         (Undefined::NegativeRoot, O::Sqrt, [x]) => compare(x, O::Lt),
-        (Undefined::NonPositiveLog, O::Log | O::Log2 | O::Log10, [x]) => compare(x, O::Le),
-        (Undefined::NonPositiveLog, O::Log1p, _) => Some(None),
+        (Undefined::NegativeLog, O::Log | O::Log2 | O::Log10, [x]) => compare(x, O::Lt),
+        (Undefined::NegativeLog, O::Log1p, [x]) => to(x, O::Lt, -1),
         _ => None,
     }
 }
@@ -171,32 +181,32 @@ mod tests {
             (
                 "crp / (age - 70)",
                 U::DivisionByZero,
-                "if age - 70 == 0 { missing } else { crp / (age - 70) }",
+                "if crp == 0 && age - 70 == 0 { missing } else { crp / (age - 70) }",
             ),
             (
                 "round(crp / age) + 1",
                 U::DivisionByZero,
-                "if age == 0 { missing } else { round(crp / age) + 1 }",
+                "if crp == 0 && age == 0 { missing } else { round(crp / age) + 1 }",
             ),
             (
                 "sum(crp) / sum(age)",
                 U::DivisionByZero,
-                "if sum(age) == 0 { missing } else { sum(crp) / sum(age) }",
+                "if sum(crp) == 0 && sum(age) == 0 { missing } else { sum(crp) / sum(age) }",
             ),
             (
                 "mean(crp / age, skip_missing = true)",
                 U::DivisionByZero,
-                "mean(if age == 0 { missing } else { crp / age }, skip_missing = true)",
+                "mean(if crp == 0 && age == 0 { missing } else { crp / age }, skip_missing = true)",
             ),
             (
                 "coalesce(crp / age, 0)",
                 U::DivisionByZero,
-                "coalesce(if age == 0 { missing } else { crp / age }, 0)",
+                "coalesce(if crp == 0 && age == 0 { missing } else { crp / age }, 0)",
             ),
             (
                 "log(crp) * 2",
-                U::NonPositiveLog,
-                "if crp <= 0 { missing } else { log(crp) * 2 }",
+                U::NegativeLog,
+                "if crp < 0 { missing } else { log(crp) * 2 }",
             ),
             (
                 "sqrt(crp - 1)",
@@ -209,9 +219,24 @@ mod tests {
                 "if crp < 0 { missing } else { crp^0.5 }",
             ),
             (
-                "crp ^ -1",
+                "crp % age",
+                U::RemainderByZero,
+                "if age == 0 { missing } else { crp % age }",
+            ),
+            (
+                "floor_div(crp, age)",
+                U::IntegerDivisionByZero,
+                "if age == 0 { missing } else { floor_div(crp, age) }",
+            ),
+            (
+                "crp / crp",
                 U::DivisionByZero,
-                "if crp == 0 { missing } else { crp^-1 }",
+                "if crp == 0 { missing } else { crp / crp }",
+            ),
+            (
+                "log1p(crp)",
+                U::NegativeLog,
+                "if crp < -1 { missing } else { log1p(crp) }",
             ),
         ] {
             assert_eq!(written(e, cause).as_deref(), Some(expected), "{e}");
@@ -223,8 +248,9 @@ mod tests {
         use Undefined as U;
         for (e, cause) in [
             ("crp / age + crp / sbp", U::DivisionByZero),
-            ("crp / 0", U::DivisionByZero),
-            ("crp ^ age", U::DivisionByZero),
+            ("1 / age", U::DivisionByZero),
+            ("crp / 2", U::DivisionByZero),
+            ("crp ^ -1", U::DivisionByZero),
             ("crp ^ age", U::NegativePower),
             ("if crp / age > 1 { 1 } else { 2 }", U::DivisionByZero),
             ("crp * 2", U::IntegerOverflow),

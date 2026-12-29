@@ -325,15 +325,17 @@ fn a_factor_that_does_not_read_is_an_error_of_the_rule() {
 }
 
 #[test]
-fn division_by_zero_is_an_error_not_a_pass() {
+fn a_calculation_without_a_value_is_an_error_not_a_pass() {
     let doc = svm_doc();
     let r = compile(
         &doc,
         1,
         json!({"id": "D", "invariant": {"<": [{"/": [{"val": ["cost"]}, 0]}, 1]}, "description": "m"}),
     );
+    // 1 / 0 is infinite, which the rule compares.
+    assert_eq!(check(&r, &json!({"cost": 1})).unwrap(), violated(&[""]));
     assert_eq!(
-        *check(&r, &json!({"cost": 1})).unwrap_err(),
+        *check(&r, &json!({"cost": 0})).unwrap_err(),
         EvalError::Undefined(Undefined::DivisionByZero)
     );
 }
@@ -373,7 +375,7 @@ fn the_order_of_the_operands_does_not_decide_a_rule() {
         assert_eq!(of(either, v.clone()).unwrap(), Outcome::Holds);
     }
     // An operand that decides absorbs an error.
-    let error = json!({">": [{"/": [1, {"-": [{"val": ["cost"]}, 1]}]}, 0]});
+    let error = json!({">": [{"sqrt": [{"-": [{"val": ["cost"]}, 2]}]}, 0]});
     for both in [json!({"and": [error, b]}), json!({"and": [b, error]})] {
         assert_eq!(of(both, v.clone()).unwrap(), violated(&[""]));
     }

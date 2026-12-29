@@ -259,6 +259,11 @@ fn a_rule_over_rows_is_the_rule_over_each_row() {
             Value::Object(cells.collect())
         })
         .collect();
+    let target = common::from_value(
+        json!({"name": "made", "type": {"kind": "option", "inner": {"kind": "logical"}}}),
+        &rtemis_r8::rules::NoLookup,
+    )
+    .unwrap();
     let (mut chosen, mut failing, mut errors) = (0, 0, 0);
     for _ in 0..120 {
         let condition = logical(&mut r, 4);
@@ -268,13 +273,26 @@ fn a_rule_over_rows_is_the_rule_over_each_row() {
                 .unwrap_or_else(|e| panic!("{condition}: {e:?}"))
         };
         let (holds, negated) = (of(&condition), of(&json!({"!": [condition]})));
-        let want: Vec<_> = rows
+        for row in &rows {
+            // A condition and its negation are not both false.
+            let _ = of_row(&holds, &negated, row, &fields, &docs);
+        }
+        // A filter takes a `NaN` that a rule refuses, as a calculation does.
+        let condition_ir = Logic::from_value(&condition).unwrap();
+        let want: Vec<Result<Option<bool>, ()>> = rows
             .iter()
-            .map(|row| of_row(&holds, &negated, row, &fields, &docs))
+            .map(|row| {
+                let row = Json::new(row);
+                match evaluate_computed_access(&condition_ir, &fields, &docs, &target, row) {
+                    Ok(Some(Computed::Scalar(Scalar::Bool(b)))) => Ok(Some(b)),
+                    Ok(None | Some(Computed::Scalar(Scalar::Null))) => Ok(None),
+                    Ok(Some(_)) => panic!("not a logical: {condition}"),
+                    Err(_) => Err(()),
+                }
+            })
             .collect();
 
-        let filter =
-            RowRule::filter(&Logic::from_value(&condition).unwrap(), &columns, &docs).unwrap();
+        let filter = RowRule::filter(&condition_ir, &columns, &docs).unwrap();
         match filter.choose(Json::new(&table), ROWS, true).unwrap() {
             Ok(Chosen { rows: got, .. }) => {
                 let expected: Vec<u32> = (0..ROWS as u32)
@@ -295,7 +313,6 @@ fn a_rule_over_rows_is_the_rule_over_each_row() {
                     e.count,
                     "{condition}"
                 );
-                errors += 1;
             }
         }
 
@@ -324,6 +341,7 @@ fn a_rule_over_rows_is_the_rule_over_each_row() {
             "{condition} when {when}"
         );
         failing += expected.len();
+        errors += expected.iter().filter(|(_, is_error)| *is_error).count();
     }
     // The expressions reach every outcome.
     assert!(

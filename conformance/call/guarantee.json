@@ -1121,8 +1121,8 @@
       "input": {
         "arguments": {
           "x": [
-            4.0,
-            6.0
+            0.0,
+            0.0
           ],
           "n": 0,
           "limit": 3.0
@@ -1138,7 +1138,7 @@
             "rule": "#1"
           }
         ],
-        "r": "A guarantee of `share()` cannot be evaluated over its arguments. [value_problems_argument]\n  guarantee 2 [guarantee_error]\n    division by zero\n    Expected: .result <= sum(x) / n"
+        "r": "A guarantee of `share()` cannot be evaluated over its arguments. [value_problems_argument]\n  guarantee 2 [guarantee_error]\n    division of 0 by 0\n    Expected: .result <= sum(x) / n"
       },
       "description": "A part that every value needs and that cannot be evaluated refuses the call before the body."
     },
@@ -1465,7 +1465,7 @@
             "rule": "within"
           }
         ],
-        "r": "A guarantee of `which()` cannot be evaluated over its result. [value_problems_result]\n  guarantee `within` [guarantee_error]\n    division by zero\n    Expected: in_bounds(.result, length(x) / by)\n    Received: length(.result) = 1"
+        "r": "A guarantee of `which()` cannot be evaluated over its result. [value_problems_result]\n  guarantee `within` [guarantee_error]\n    division of 0 by 0\n    Expected: in_bounds(.result, length(x) / by)\n    Received: length(.result) = 1"
       }
     },
     {

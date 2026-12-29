@@ -20,12 +20,16 @@ use crate::problem::{Segment, Syntax};
 /// row of a table, and in a computed column.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Undefined {
-    /// A division by zero, or 0 to a negative power.
+    /// A division of 0 by 0.
     DivisionByZero,
     /// `sqrt` of a negative number.
     NegativeRoot,
-    /// A logarithm of a number that is not positive.
-    NonPositiveLog,
+    /// A logarithm of a negative number, and `log1p` of a number below -1.
+    NegativeLog,
+    /// A remainder of a division by 0.
+    RemainderByZero,
+    /// A floored division of an integer by 0, whose result has no integer.
+    IntegerDivisionByZero,
     /// A negative number to a power that is not a whole number.
     NegativePower,
     /// An integer outside `-2147483647..=2147483647`, from `as_integer` or
@@ -59,7 +63,9 @@ impl Undefined {
         match self {
             Undefined::DivisionByZero => "division_by_zero",
             Undefined::NegativeRoot => "negative_root",
-            Undefined::NonPositiveLog => "non_positive_log",
+            Undefined::NegativeLog => "negative_log",
+            Undefined::RemainderByZero => "remainder_by_zero",
+            Undefined::IntegerDivisionByZero => "integer_division_by_zero",
             Undefined::NegativePower => "negative_power",
             Undefined::IntegerOverflow => "integer_overflow",
             Undefined::NotWhole => "not_whole",
@@ -80,7 +86,9 @@ impl Undefined {
         [
             Undefined::DivisionByZero,
             Undefined::NegativeRoot,
-            Undefined::NonPositiveLog,
+            Undefined::NegativeLog,
+            Undefined::RemainderByZero,
+            Undefined::IntegerDivisionByZero,
             Undefined::NegativePower,
             Undefined::IntegerOverflow,
             Undefined::NotWhole,
@@ -98,14 +106,16 @@ impl Undefined {
         .find(|u| u.name() == name)
     }
 
-    /// The cause in words, the same in every syntax, such as `division by
-    /// zero`.
+    /// The cause in words, the same in every syntax, such as `division of 0
+    /// by 0`.
     pub fn text(self) -> &'static str {
         match self {
-            Undefined::DivisionByZero => "division by zero",
+            Undefined::DivisionByZero => "division of 0 by 0",
             Undefined::NegativeRoot => "the square root of a negative number",
-            Undefined::NonPositiveLog => "a logarithm of a number that is not positive",
-            Undefined::NegativePower => "a negative number to a power that is not a whole number",
+            Undefined::NegativeLog => "the logarithm of a negative number",
+            Undefined::RemainderByZero => "the remainder of a division by 0",
+            Undefined::IntegerDivisionByZero => "the division of an integer by 0",
+            Undefined::NegativePower => "a negative number to a fractional power",
             Undefined::IntegerOverflow => {
                 "an integer outside the range from -2,147,483,647 to 2,147,483,647"
             }
@@ -126,7 +136,6 @@ impl Undefined {
     /// after "must have"; `None` where the error itself says what is wrong.
     pub fn requirement(self) -> Option<&'static str> {
         match self {
-            Undefined::DivisionByZero => Some("a finite result, and a division by zero has none"),
             Undefined::NotNumber => Some("a string that holds a number, such as \"5.4\""),
             Undefined::NotDate => Some(
                 "a string that holds a date, such as \"2026-01-31\", or a date in the form that its argument `date_format` states",

@@ -1817,7 +1817,7 @@ fn double_of(b: &Block<'_, '_>, i: usize) -> (f64, u8) {
 /// Evaluates `e` into `buf`, the cells of the rows from `lo`, a block at a
 /// time: whether a cell is an infinity or a `NaN` other than R's missing
 /// value, and the first error, at its row, with the number of rows with one.
-/// `kernel`, the kernel of `e`, writes each block without a zero divisor,
+/// `kernel`, the kernel of `e`, writes each block that it can,
 /// and the evaluation by blocks writes the others ([`super::kernel`]). A range of another thread than the caller's stops at
 /// a block where `cancel` is set.
 fn doubles_in<'a, A: Access<'a>>(
@@ -2248,6 +2248,7 @@ fn with_row_scope<'a, A: Access<'a>, R, E: From<NotGrouped>>(
             cells,
             aggregates: 0,
             kept_missing: Vec::new(),
+            refuses_nan: false,
         };
         let eval = Eval::new(&keys_of, &|n| held.cells(n), rows, None, 1)
             .map_err(|e| E::from(NotGrouped::Table(super::rows::TableNotRead::Rows(e))))?;

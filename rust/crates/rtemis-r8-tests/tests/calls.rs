@@ -356,7 +356,9 @@ fn a_call_with_values_of_another_count_or_kind_is_refused() {
 #[test]
 fn an_argument_without_a_value_is_refused_by_its_row() {
     let (out, seen) = run(
-        &[json!({"call": ["ns::wmean", "x", {"/": [{"val": ["k"]}, 0]}, "w", {"val": ["k"]}]})],
+        &[
+            json!({"call": ["ns::wmean", "x", {"as_integer": [{"/": [{"val": ["k"]}, 0]}]}, "w", {"val": ["k"]}]}),
+        ],
         &[],
         false,
     );
@@ -364,7 +366,7 @@ fn an_argument_without_a_value_is_refused_by_its_row() {
         Err(NotComputed::Row { at, error, .. }) => {
             assert_eq!(
                 (at, error.row, error.cause),
-                (0, 0, Undefined::DivisionByZero)
+                (0, 0, Undefined::IntegerOverflow)
             );
         }
         other => panic!("not a row error: {other:?}"),

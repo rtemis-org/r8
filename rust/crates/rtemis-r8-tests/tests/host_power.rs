@@ -32,7 +32,7 @@ impl Output for Buffer {
 }
 
 #[test]
-fn one_to_a_missing_power_and_a_missing_cell_to_the_power_0_are_1() {
+fn a_power_with_a_missing_operand_is_missing() {
     set_host_power(power);
     assert!(power(1.0, f64::from_bits(NA_DOUBLE_BITS)).is_nan());
     let ir = json!({
@@ -64,10 +64,10 @@ fn one_to_a_missing_power_and_a_missing_cell_to_the_power_0_are_1() {
     let cases: [(Value, [Option<f64>; 7]); 5] = [
         (
             json!({"^": [x, y]}),
-            [one, one, one, None, None, Some(8.0), None],
+            [None, None, one, None, None, Some(8.0), None],
         ),
-        (json!({"^": [1, y]}), [one; 7]),
-        (json!({"^": [x, 0]}), [one; 7]),
+        (json!({"^": [1, y]}), [None, one, one, None, one, one, one]),
+        (json!({"^": [x, 0]}), [one, None, one, one, None, one, None]),
         (
             json!({"^": [x, 5]}),
             [one, None, one, Some(32.0), None, Some(32.0), None],
@@ -75,7 +75,7 @@ fn one_to_a_missing_power_and_a_missing_cell_to_the_power_0_are_1() {
         // A power that is an operand is computed in a block.
         (
             json!({"-": [{"^": [x, y]}, 1]}),
-            [Some(0.0), Some(0.0), Some(0.0), None, None, Some(7.0), None],
+            [None, None, Some(0.0), None, None, Some(7.0), None],
         ),
     ];
     for (e, expected) in cases {

@@ -872,6 +872,7 @@ impl CompiledRule {
             outer: None,
             exit: None,
             of_guarantee: false,
+            refuses_nan: true,
         };
         self.diagnose(&env, path)
     }

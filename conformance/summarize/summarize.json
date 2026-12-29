@@ -1766,7 +1766,7 @@
       }
     },
     {
-      "id": "an-error-in-every-row",
+      "id": "a-division-by-zero",
       "op": "calc",
       "type": "ns::Visits",
       "input": {
@@ -1873,12 +1873,23 @@
         ]
       },
       "expect": {
-        "row_error": {
-          "column": "d",
-          "row": 0,
-          "count": 8
+        "columns": {
+          "d": {
+            "kind": "double",
+            "cells": [
+              "Infinity",
+              "Infinity",
+              "Infinity",
+              "Infinity",
+              "Infinity",
+              "Infinity",
+              "Infinity",
+              "Infinity"
+            ]
+          }
         }
-      }
+      },
+      "description": "A division of a number above 0 by 0 is `Inf`."
     },
     {
       "id": "a-power-without-a-real-value",
@@ -1979,10 +1990,20 @@
         ]
       },
       "expect": {
-        "row_error": {
-          "column": "r",
-          "row": 0,
-          "count": 8
+        "columns": {
+          "r": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              "NaN",
+              "NaN",
+              "NaN",
+              "NaN",
+              "NaN",
+              "NaN",
+              "NaN"
+            ]
+          }
         }
       }
     },
@@ -8602,7 +8623,7 @@
     },
     {
       "id": "a-logarithm-of-a-number-that-is-not-positive",
-      "description": "`log2` of 0 or of a negative number is an error of its row.",
+      "description": "`log2` of 0 is `-Inf`, and that of a negative number is NaN.",
       "op": "calc",
       "type": "ns::Readings",
       "input": {
@@ -8646,10 +8667,18 @@
         ]
       },
       "expect": {
-        "row_error": {
-          "column": "d",
-          "row": 1,
-          "count": 3
+        "columns": {
+          "d": {
+            "kind": "double",
+            "cells": [
+              0.0,
+              "NaN",
+              1.584962500721156,
+              2.807354922057604,
+              "-Infinity",
+              "NaN"
+            ]
+          }
         }
       }
     },
@@ -11306,8 +11335,8 @@
       }
     },
     {
-      "id": "ones-of-missing-aggregates",
-      "description": "1 to any power and any number to the power 0 are 1, a missing one too, as in R: an aggregate that is missing in one group and not in the other, as the base and as the exponent.",
+      "id": "powers-of-missing-aggregates",
+      "description": "A power with a missing operand is missing, 1 to a missing power and a missing number to the power 0 included: an aggregate that is missing in one group and not in the other, as the base and as the exponent.",
       "op": "summarize",
       "type": "ns::Rates",
       "input": {
@@ -11533,28 +11562,28 @@
           "one_to_sum": {
             "kind": "double",
             "cells": [
-              1.0,
+              null,
               1.0
             ]
           },
           "mean_to_zero": {
             "kind": "double",
             "cells": [
-              1.0,
+              null,
               1.0
             ]
           },
           "min_to_sum": {
             "kind": "double",
             "cells": [
-              1.0,
+              null,
               1.0
             ]
           },
           "sum_to_n": {
             "kind": "double",
             "cells": [
-              1.0,
+              null,
               4.0
             ]
           },
@@ -11582,7 +11611,7 @@
           "inside": {
             "kind": "double",
             "cells": [
-              2.0,
+              null,
               2.0
             ]
           }
@@ -11590,8 +11619,8 @@
       }
     },
     {
-      "id": "ones-of-missing-values-in-rows",
-      "description": "1 to any power and any number to the power 0 are 1, a missing one too, as in R: a cell, an aggregate of the row's group, and an `if` whose condition is missing.",
+      "id": "powers-of-missing-values-in-rows",
+      "description": "A power with a missing operand is missing, 1 to a missing power and a missing number to the power 0 included: a cell, an aggregate of the row's group, and an `if` whose condition is missing.",
       "op": "calc",
       "type": "ns::Rates",
       "input": {
@@ -11821,7 +11850,7 @@
           "one_to_x": {
             "kind": "double",
             "cells": [
-              1.0,
+              null,
               1.0,
               1.0,
               1.0,
@@ -11831,7 +11860,7 @@
           "x_to_zero": {
             "kind": "double",
             "cells": [
-              1.0,
+              null,
               1.0,
               1.0,
               1.0,
@@ -11841,8 +11870,8 @@
           "one_to_sum": {
             "kind": "double",
             "cells": [
-              1.0,
-              1.0,
+              null,
+              null,
               1.0,
               1.0,
               1.0
@@ -11851,8 +11880,8 @@
           "y_to_sum": {
             "kind": "double",
             "cells": [
-              1.0,
-              1.0,
+              null,
+              null,
               1.0,
               1.0,
               1.0
@@ -11861,8 +11890,8 @@
           "sum_to_column_of_zeros": {
             "kind": "double",
             "cells": [
-              1.0,
-              1.0,
+              null,
+              null,
               1.0,
               1.0,
               1.0
@@ -11881,7 +11910,7 @@
           "one_to_choice": {
             "kind": "double",
             "cells": [
-              1.0,
+              null,
               1.0,
               1.0,
               1.0,
@@ -11891,7 +11920,7 @@
           "choice_to_zero": {
             "kind": "double",
             "cells": [
-              1.0,
+              null,
               1.0,
               1.0,
               1.0,
