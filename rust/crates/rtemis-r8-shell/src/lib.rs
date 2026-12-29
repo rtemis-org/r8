@@ -93,5 +93,6 @@ pub use recipe::RecipeArguments;
 pub use records::{ChangedScript, changed_script};
 pub use script::write_whole;
 pub use session::{Failure, Session};
+pub use topics::page_address;
 pub use value::{Table, Value};
 pub use view::{no_editor_text, reading};

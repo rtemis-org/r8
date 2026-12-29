@@ -93,7 +93,11 @@ pub fn page(help: &FunctionHelp) -> String {
     if !others.is_empty() {
         body += &format!("<h2>See also</h2>\n{others}\n");
     }
-    framed(help.group, &body)
+    framed(
+        help.group,
+        &body,
+        &format!("reference/{}/", topics::page_address(help.function)),
+    )
 }
 
 /// Each of `functions` on a line, as a link to its help, with what it does.
@@ -118,7 +122,7 @@ pub fn list(helps: impl Iterator<Item = FunctionHelp>) -> String {
         }
         body += &listed(&[(help.function, help.about)]);
     }
-    framed("", &body)
+    framed("", &body, "reference/")
 }
 
 /// The page of a topic that is no function, by its name in any case: how a statement is written
@@ -140,7 +144,7 @@ pub fn topic(name: &str) -> Option<(&'static str, String)> {
     let (name, purpose, sections) = topics.into_iter().find(is_asked)?;
     Some((
         name,
-        framed("", &(title(&named(name, purpose)) + &sections())),
+        framed("", &(title(&named(name, purpose)) + &sections()), "syntax/"),
     ))
 }
 
@@ -172,11 +176,11 @@ fn section(heading: &str, forms: &[Syntax]) -> String {
 }
 
 /// `body` between the head of a page, with the `group` of its function, and the foot: the version
-/// of the r8 that writes the page, and links to the list of functions and to the website.
-fn framed(group: &str, body: &str) -> String {
+/// of the r8 that writes the page, and links to the list of functions and to the page `address` of the documentation's website.
+fn framed(group: &str, body: &str, address: &str) -> String {
     format!(
         "<header><span>{group}</span><span>r8 Documentation</span></header>\n{body}\n\
-         <footer><span>r8 {}</span>{}<a href=\"https://r8.rtemis.org/docs\">r8.rtemis.org</a></footer>",
+         <footer><span>r8 {}</span>{}<a href=\"https://docs.rtemis.org/r8/{address}\">docs.rtemis.org</a></footer>",
         env!("CARGO_PKG_VERSION"),
         link("", "All functions"),
     )
@@ -525,6 +529,14 @@ mod tests {
         assert!(!text.contains("Examples"), "{text}");
         let list = list(session.topic_helps());
         assert!(list.contains(&command("|>")), "{list}");
+        // Each page leads to its own page of the website, whose address holds no sign.
+        let to = |address: &str| format!("https://docs.rtemis.org/r8/reference/{address}\"");
+        assert!(page(&of("%")).contains(&to("remainder/")) && list.contains(&to("")));
+        let is_sign = |c: char| !c.is_alphanumeric() && !"_-".contains(c);
+        for help in session.function_helps().chain(session.topic_helps()) {
+            let address = topics::page_address(help.function);
+            assert!(!address.contains(is_sign), "{address}");
+        }
         // A type has its color where its name leads to its help too.
         let to_double = link("double", &colored(TYPE, "double"));
         assert!(page(&of("integer")).contains(&to_double));
