@@ -1003,6 +1003,9 @@ pub static LANG_ENTRIES: &[Entry] = &[
     record("args_not_first", Syntax, Severity::Error),
     record("argument_positional_after_named", Syntax, Severity::Error),
     record("argument_repeated", Syntax, Severity::Error),
+    record("assertion_form", Syntax, Severity::Error),
+    record("assertion_in_workflow", Syntax, Severity::Error),
+    record("assertion_of_value", Syntax, Severity::Error),
     record("attribute_misplaced", Syntax, Severity::Error),
     record("attribute_repeated", Syntax, Severity::Error),
     record("attribute_unknown", Syntax, Severity::Error),
@@ -1050,6 +1053,8 @@ pub static LANG_ENTRIES: &[Entry] = &[
 pub static SHELL_ENTRIES: &[Entry] = &[
     record("argument_form", Syntax, Severity::Error),
     record("argument_undescribed", Syntax, Severity::Warning),
+    record("assertion_failed", Operation, Severity::Error),
+    record("assertion_untested", Progress, Severity::Info),
     record("branch_unreached", Syntax, Severity::Warning),
     record("chart_arguments", Argument, Severity::Error),
     record("chart_column_sensitive", Argument, Severity::Error),

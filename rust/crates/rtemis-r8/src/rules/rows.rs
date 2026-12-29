@@ -361,6 +361,22 @@ impl RowRule {
         })
     }
 
+    /// Compiles a condition of an assertion over the rows of a table, a rule that
+    /// admits what a condition of a filter does, such as whole columns and
+    /// `parse_date()`.
+    pub fn assertion(
+        rule: &RuleDef,
+        columns: &dyn RowScope,
+        lookup: &dyn TypeLookup,
+    ) -> Result<RowRule, Vec<RuleError>> {
+        let (condition, when) = (&rule.invariant, rule.when.as_ref());
+        Ok(RowRule {
+            id: rule.id.clone(),
+            description: rule.description.clone(),
+            rows: compile_rows(condition, when, columns, lookup, true, ExprPlace::Filter)?,
+        })
+    }
+
     /// The columns that the rule reads, in the order it reads them.
     pub fn columns(&self) -> impl Iterator<Item = &str> {
         self.rows.cells.iter().map(|c| &*c.name)
@@ -376,30 +392,44 @@ impl RowRule {
     }
 
     /// Counts the rows of `0..rows` by what the rule is in them, and gives the
-    /// first `limit` rows that fail, with the values it reads there. A rule
-    /// that reads whole columns only is read once, for the table.
+    /// first `limit` rows where it is false, the first `limit` where it is an
+    /// error, each with the values it reads there, and the first `limit` where it
+    /// is missing. A rule that reads whole columns only is read once, for the
+    /// table, also for one without rows, where `n() > 0` is false.
     pub fn tally<'a, A: Access<'a>>(
         &self,
         table: A,
         rows: usize,
         limit: usize,
     ) -> Result<Tally, RowsNotEvaluated> {
-        let mut out = Tally::default();
-        if rows == 0 {
+        let by_row =
+            reads_row(&self.rows.invariant) || self.rows.when.as_ref().is_some_and(reads_row);
+        let mut out = Tally {
+            is_of_rows: by_row,
+            ..Tally::default()
+        };
+        if rows == 0 && (by_row || self.rows.aggregates == 0) {
             return Ok(out);
         }
         let eval = Eval::new(&self.rows, &|n| table.member(n), rows, None, 1)?;
-        let by_row =
-            reads_row(&self.rows.invariant) || self.rows.when.as_ref().is_some_and(reads_row);
+        let mut missing = MissingCount::default();
+        let mut errors_found = 0;
         let last = if by_row { rows } else { 1 };
         out.checked = last as u64;
         for lo in (0..last).step_by(BLOCK) {
             let hi = (lo + BLOCK).min(last);
-            for (i, &v) in eval.results(&self.rows, lo, hi)?.iter().enumerate() {
+            let results = eval.results(&self.rows, lo, hi)?;
+            if by_row && results.contains(&NA) {
+                missing.add(&eval, &self.rows, &results, lo)?;
+            }
+            for (i, &v) in results.iter().enumerate() {
                 let error = match v {
                     1 => continue,
                     NA => {
                         out.missing += 1;
+                        if by_row && out.missing_rows.len() < limit {
+                            out.missing_rows.push(lo + i);
+                        }
                         continue;
                     }
                     0 => {
@@ -411,15 +441,22 @@ impl RowRule {
                         CAUSES[e as usize - 1]
                     }
                 };
-                if out.found.len() < limit {
+                let of_kind = match error {
+                    Some(_) => errors_found,
+                    None => out.found.len() - errors_found,
+                };
+                if of_kind < limit {
                     let mut d = self.diagnosis(&eval, lo + i);
                     if error.is_some() {
                         d.operands.clear();
+                        errors_found += 1;
                     }
                     out.found.push((by_row.then_some(lo + i), error, d));
                 }
             }
         }
+        out.missing_cells = missing.rows(&self.rows);
+        out.na_aggregates = eval.na_aggregates(&self.rows);
         Ok(out)
     }
 
@@ -481,15 +518,33 @@ impl RowRule {
 pub struct Tally {
     /// The rows read: one for a rule that reads whole columns only.
     pub checked: u64,
+    /// Whether the rule is read in each row, and not once for the table.
+    pub is_of_rows: bool,
     /// The rows where the rule is false.
     pub failed: u64,
     /// The rows where it is missing.
     pub missing: u64,
     /// The rows where it is an error.
     pub errors: u64,
-    /// The first rows where it is false or an error: the row, unless the rule
-    /// is of the table, the error, and the values that the rule reads.
+    /// The first rows where it is false, and the first where it is an error, in
+    /// the order of the rows: the row, unless the rule is of the table, the error,
+    /// and the values that the rule reads.
     pub found: Vec<(Option<usize>, Option<Undefined>, Diagnosis)>,
+    /// The first rows where it is missing, none for a rule of the table.
+    pub missing_rows: Vec<usize>,
+    /// The columns that are missing in the rows where the rule is missing; `None`
+    /// where it is missing in none, and for a rule of the table.
+    pub missing_cells: Option<MissingRows>,
+    /// The aggregates of the rule whose value is missing.
+    pub na_aggregates: Vec<super::AggregateNa>,
+}
+
+impl Tally {
+    /// Whether the rule is true wherever it is read: false nowhere, missing
+    /// nowhere, and without an error.
+    pub fn is_true(&self) -> bool {
+        self.failed == 0 && self.missing == 0 && self.errors == 0
+    }
 }
 
 /// Marks the cells of the row that an expression reads, without those of columns

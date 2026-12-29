@@ -1708,10 +1708,7 @@ pub(crate) fn variant_alone(of: &TypeName, name: &Identifier, at: SourceSpan) ->
         "must be",
         "left out, since r8 cannot make a value of an enum yet",
     );
-    hinted(
-        refusal,
-        "delete it, or write parentheses after the name of a function",
-    )
+    hinted(refusal, "delete it")
 }
 
 /// The type that `name` declares by `word`, such as `struct`, which the shell reads and

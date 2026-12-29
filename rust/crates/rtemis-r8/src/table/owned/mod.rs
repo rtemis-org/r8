@@ -27,6 +27,8 @@ mod access;
 mod arc_slice;
 mod arrays;
 mod arrow;
+#[cfg(test)]
+mod assertion_tests;
 mod assign;
 mod bind;
 mod builder;

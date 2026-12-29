@@ -79,6 +79,7 @@ impl Statement {
             (K::Table(a), K::Table(b)) => a.is_same(b),
             (K::Enum(a), K::Enum(b)) => a.is_same(b),
             (K::Type(a), K::Type(b)) => a.is_same(b),
+            (K::Assertion(a), K::Assertion(b)) => a.is_same(b),
             (K::Arguments(a), K::Arguments(b)) => are_same(a, b, ScriptArgument::is_same),
             (
                 K::Namespace(_)
@@ -90,7 +91,8 @@ impl Statement {
                 | K::Struct(_)
                 | K::Table(_)
                 | K::Enum(_)
-                | K::Type(_),
+                | K::Type(_)
+                | K::Assertion(_),
                 _,
             ) => false,
         }
@@ -190,8 +192,61 @@ pub enum StatementKind {
     Enum(Enum),
     /// `type name = type`, which gives a type a name.
     Type(NamedType),
+    /// `assert table { conditions }` or `assert { conditions }`, which stops a run where a
+    /// condition does not hold.
+    Assertion(Assertion),
     /// A value alone, which a prompt prints.
     Value(Value),
+}
+
+/// The conditions that a run tests at their place in the text: in each row of a table, or over
+/// values of the session.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Assertion {
+    pub(crate) table: Option<Identifier>,
+    /// The first byte of the braces.
+    pub(crate) opening: u32,
+    pub(crate) conditions: Box<[AssertedCondition]>,
+}
+
+impl Assertion {
+    /// The name of the table whose rows the conditions test; a bare name in them is a column of
+    /// it. `None` where they test values of the session, which a bare name then is.
+    pub fn table(&self) -> Option<&Identifier> {
+        self.table.as_ref()
+    }
+
+    /// The conditions, at least one, in the text's order.
+    pub fn conditions(&self) -> &[AssertedCondition] {
+        &self.conditions
+    }
+
+    fn is_same(&self, other: &Assertion) -> bool {
+        is_same_name(self.table(), other.table())
+            && are_same(&self.conditions, &other.conditions, |a, b| {
+                a.value.is_same(&b.value)
+            })
+    }
+}
+
+/// A condition of an [`Assertion`], on a line of its own.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AssertedCondition {
+    pub(crate) value: Value,
+    pub(crate) rationale: Option<Rationale>,
+}
+
+impl AssertedCondition {
+    /// The condition: an expression, `@name` of a rule alone among them, or the call of a typed
+    /// function.
+    pub fn value(&self) -> &Value {
+        &self.value
+    }
+
+    /// The lines of `///` directly above the condition: why it must hold.
+    pub fn rationale(&self) -> Option<&Rationale> {
+        self.rationale.as_ref()
+    }
 }
 
 /// The declaration of a workflow: its parameters, the type of its result, and its steps.

@@ -500,6 +500,9 @@ impl Session {
             StatementKind::Type(of) => {
                 return Err(refuse::type_without_values("type", of.name()));
             }
+            StatementKind::Assertion(_) => {
+                return Err(refuse::declaration("assert", s.span()));
+            }
             _ => return Err(refuse::declaration("namespace", s.span())),
         }
         Ok(())

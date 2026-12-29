@@ -130,6 +130,7 @@ fn parts(text: &str) -> Result<Vec<Part<'_>>, SyntaxError> {
         workflows,
         rules,
         members,
+        alone,
         attributes,
     } = places;
     let mut tokens = tokens(text, &types)?.into_iter();
@@ -199,6 +200,7 @@ fn parts(text: &str) -> Result<Vec<Part<'_>>, SyntaxError> {
             part.is_block =
                 part.token.is("{") && !part.is_first && parts.last().is_some_and(follows);
             part.is_block &= !members.contains(&at.start);
+            part.is_block |= alone.contains(&at.start);
             if part.token.is("{") && open.is_empty() && is_within(at, &workflows) {
                 (part.is_block, part.is_of_steps) = (true, true);
             }
@@ -239,11 +241,14 @@ struct Places {
     types: Vec<SourceSpan>,
     /// The workflows, in the text's order.
     workflows: Vec<SourceSpan>,
-    /// The start of each rule of a block `rules`.
+    /// The start of each rule of a block `rules`, and of each condition of an `assert`.
     rules: HashSet<u32>,
     /// The start of each brace before the fields, columns, or variants of a declaration, or before its
     /// rules.
     members: HashSet<u32>,
+    /// The start of the braces of each `assert` that stands on one line where it fits: it holds
+    /// one condition without a rationale.
+    alone: HashSet<u32>,
     /// The attributes, in the text's order.
     attributes: Vec<SourceSpan>,
 }
@@ -288,6 +293,21 @@ impl Places {
                     if let VariantKind::Fields(f) = v.kind() {
                         self.add_members(&f.members);
                     }
+                }
+            }
+            StatementKind::Assertion(of) => {
+                // The braces close the statement, after the last condition.
+                let is_alone = matches!(of.conditions(), [c] if c.rationale().is_none());
+                let braces = match is_alone {
+                    true => &mut self.alone,
+                    false => &mut self.members,
+                };
+                braces.insert(of.opening);
+                for c in of.conditions() {
+                    if !is_alone {
+                        self.rules.insert(c.value().span().start);
+                    }
+                    brackets_of(c.value(), &mut self.takes_comma);
                 }
             }
             StatementKind::Type(of) => self.add_type(of.ty().span, of.tables()),
@@ -806,8 +826,9 @@ impl Layout<'_> {
             self.new_line(next);
             self.begin(start, start > open + 1);
             start = self.lay_attributes(start, next);
-            self.lay(start, end, next, 1);
-            if takes_comma || self.parts[end - 1].comma {
+            let has_comma = takes_comma || self.parts[end - 1].comma;
+            self.lay(start, end, next, usize::from(has_comma));
+            if has_comma {
                 self.write(",");
             }
             start = end;

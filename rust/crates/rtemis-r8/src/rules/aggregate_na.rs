@@ -25,7 +25,7 @@ pub struct AggregateNa {
 impl AggregateNa {
     /// The expression with `na.rm = TRUE`, which leaves out the missing
     /// cells: `mean(bill_len, na.rm = TRUE)` in R.
-    fn without_missing(&self) -> Logic {
+    pub(crate) fn without_missing(&self) -> Logic {
         match &self.expr {
             Logic::Call { op, args } => Logic::Call {
                 op: *op,

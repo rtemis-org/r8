@@ -6,8 +6,8 @@
 //! is a space. [`Mode::Statements`] reads statements and declarations: it adds
 //! `|>`, `:`, `#[`, a comment from `#` to the line's end, a passage of prose between two
 //! lines of `"""`, the description of a declaration after `///`, and the end of a line, which it gives outside
-//! brackets alone, between the statements in the braces of a `workflow`, and between the rules
-//! in those of a block `rules`. An operator at the end of a line does not join the next
+//! brackets alone, between the statements in the braces of a `workflow`, between the rules
+//! in those of a block `rules`, and between the conditions in those of an `assert`. An operator at the end of a line does not join the next
 //! line here, since the `>` of `vec<double>` ends one: the parser of
 //! expressions passes over a line's end where an operand must follow.
 
@@ -63,7 +63,7 @@ pub enum Token {
     /// end of its line, without the one space after the slashes.
     Rationale(String),
     /// The end of a line outside brackets, or directly within the braces of a
-    /// `workflow` or of the block `rules` of a declaration. A line that holds a comment alone, a line of
+    /// `workflow`, of an `assert`, or of the block `rules` of a declaration. A line that holds a comment alone, a line of
     /// a passage of prose, or a line of `///` has none, and an empty line has its own.
     LineEnd,
     /// The end of the text.
@@ -129,7 +129,7 @@ pub(super) fn lex(text: &str, mode: Mode) -> Parse<Vec<(Token, SourceSpan)>> {
     // The brackets that are open, each with whether it holds statements, and whether the
     // line holds a comment alone.
     let mut open: Vec<bool> = Vec::new();
-    // The token `workflow` of a declaration whose braces are not open yet.
+    // The token `workflow` or `assert` of a statement whose braces are not open yet.
     let mut declaration = None;
     let mut comment_alone = false;
     let mut i = 0;
@@ -233,7 +233,14 @@ pub(super) fn lex(text: &str, mode: Mode) -> Parse<Vec<(Token, SourceSpan)>> {
             i += p.len();
             match *p {
                 "(" | "[" | "{" | "#[" => {
-                    let is_named = |at: usize| matches!(out.get(at + 1), Some((Token::Name(_), _)));
+                    // `workflow name`, `assert name`, and `assert` alone.
+                    let is_named = |at: usize| match &out[at..] {
+                        [(word, _)] => word.is(ASSERT),
+                        [(word, _), (Token::Name(_), _), rest @ ..] => {
+                            !word.is(ASSERT) || rest.is_empty()
+                        }
+                        _ => false,
+                    };
                     let is_body = *p == "{" && open.is_empty();
                     let is_of_steps = is_body && declaration.take().is_some_and(is_named);
                     open.push(is_of_steps || *p == "{" && !open.is_empty() && follows_rules(&out));
@@ -258,13 +265,16 @@ pub(super) fn lex(text: &str, mode: Mode) -> Parse<Vec<(Token, SourceSpan)>> {
         );
         // The type of the result and the braces may stand on lines of their own.
         if statements && open.is_empty() && begins_line && !tok.is(ARROW) {
-            declaration = tok.is("workflow").then_some(out.len());
+            declaration = (tok.is("workflow") || tok.is(ASSERT)).then_some(out.len());
         }
         out.push((tok, span(start, i)));
     }
     out.push((Token::End, span(b.len(), b.len())));
     Ok(out)
 }
+
+/// The word before the braces of an assertion, or before the name of the table that it tests.
+const ASSERT: &str = "assert";
 
 /// Whether `tokens` end in the word `rules` where a member of a declaration begins, whose
 /// braces hold one rule on each line.
@@ -640,6 +650,11 @@ mod tests {
             ("a \"#\" `#`\n", 1),
             ("s {\n a: b,\n rules {\n  c(\n)\n  d\n }\n}", 3),
             ("if rules {\n 1\n}", 0),
+            ("assert labs {\n a\n f(\n)\n}\n", 4),
+            ("assert {\n a\n}", 2),
+            ("assert labs[a] {\n a\n}", 0),
+            ("f(assert {\n a\n})", 0),
+            ("x = assert {\n a\n}", 0),
             ("f(if rules {\n 1\n})", 0),
         ] {
             assert_eq!(ends(text), n, "{text}");

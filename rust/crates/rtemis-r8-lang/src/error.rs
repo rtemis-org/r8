@@ -255,6 +255,23 @@ pub enum SyntaxErrorKind {
         /// The name.
         name: Box<str>,
     },
+    /// `assert` as a step of a workflow.
+    AssertionInWorkflow,
+    /// Something else than the name of one table between `assert` and its braces.
+    AssertionOfValue,
+    /// The braces of an `assert` without a condition.
+    AssertionEmpty,
+    /// `name = value` in the braces of an `assert`.
+    AssertionBinding {
+        /// The name.
+        name: Box<str>,
+    },
+    /// A list, a record, `nothing`, a variant of an enum, or a call of `rule()` in the place of a
+    /// condition of an `assert`.
+    AssertionForm {
+        /// Whether it is a call of `rule()`.
+        is_rule: bool,
+    },
     /// An item of the block `rules` that is neither a call of `rule()` nor `@name`.
     RuleForm,
     /// An entry of the block `metadata` that is no constant, or an entry of its `custom`
@@ -346,10 +363,15 @@ pub enum RationalePlace {
     AboveEmptyLine,
     /// Above the end of the text.
     AboveEnd,
-    /// Above the closing brace of a workflow, of the block `args`, or of a declaration.
+    /// Above the closing brace of a workflow, of an `assert`, of the block `args`, or of a
+    /// declaration.
     AboveClosingBrace,
     /// Above a statement that gives no name a value.
     AboveUnnamed,
+    /// Above an `assert`, whose conditions take it one by one.
+    AboveAssertion,
+    /// In the braces of an `assert`, within a condition or after a part of one on its line.
+    InCondition,
     /// In the block `args` or in a declaration, below an attribute or after a part of a member on its
     /// line.
     InMember,
@@ -437,6 +459,10 @@ pub enum ExpectedPart {
     TypeOfMember(MemberOf),
     /// The end of the line, or `}`, after a rule.
     EndOfRule,
+    /// `{` and the conditions of an `assert`, on its line.
+    ConditionsOfAssertion,
+    /// An operator, the end of the line, or `}`, after a condition of an `assert`.
+    EndOfCondition,
     /// `}` after the block `rules`.
     ClosingBraceAfterRules(MemberOf),
     /// `->` and the type of a workflow's result.
