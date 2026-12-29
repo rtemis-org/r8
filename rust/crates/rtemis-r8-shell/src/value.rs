@@ -22,6 +22,12 @@ use crate::complete::{bare, columns_of};
 use crate::session::{SYNTAX, Session};
 use crate::workflow::{DeclaredWorkflow, default_text};
 
+/// What a print shows in place of a sensitive value.
+const HIDDEN: &str = "<sensitive>";
+
+/// The items up to which a print shows an array whole.
+const ITEMS: usize = 100;
+
 /// The rows up to which a print shows a table whole.
 const ROWS: usize = 20;
 
@@ -80,6 +86,7 @@ impl Value {
     pub fn text(&self) -> String {
         match self {
             Value::Constant(l) => text(l),
+            Value::Typed(x) if x.is_sensitive() => HIDDEN.to_string(),
             Value::Typed(x) => text(&logic(x, usize::MAX)),
             Value::Rule(r) => rule_call(r),
             Value::Calculations(kept) => format!("calcs({{{}}})", entry_texts(kept).join(", ")),
@@ -123,6 +130,12 @@ impl Value {
             }
             Value::Workflow(w) => w.held.text(&defaults(w), true, SYNTAX, width),
             Value::Unknown => Text::default(),
+            Value::Typed(x) if !x.is_sensitive() && x.cells().len() > ITEMS => {
+                let first = text(&logic(x, ITEMS));
+                let count = pluralize(x.cells().len() as u64, "value", "values");
+                let first = first.strip_suffix(']').unwrap_or(&first);
+                span_text(&format!("{first}, ...]\n{count}"), Role::Scalar)
+            }
             _ => span_text(&self.text(), Role::Scalar),
         }
     }
@@ -134,7 +147,7 @@ impl Value {
             Value::Constant(Logic::Array(items)) => {
                 pluralize(items.len() as u64, "value", "values")
             }
-            Value::Typed(ArrayValue::Array(x)) => pluralize(x.len() as u64, "value", "values"),
+            Value::Typed(x) if x.is_array() => pluralize(x.cells().len() as u64, "value", "values"),
             Value::Table(t) => extent(t),
             Value::Structure(..) | Value::Distributions(..) => type_of(self),
             Value::File(_) | Value::Directory(_) => {
@@ -204,6 +217,10 @@ impl Value {
     pub(crate) fn in_expression(&self) -> SessionValue {
         match self {
             Value::Constant(l) => SessionValue::Constant(l.clone()),
+            Value::Typed(x) if x.is_sensitive() => SessionValue::Other(Received {
+                text: Some("a sensitive value".to_string()),
+                ..Received::of(Object::Other)
+            }),
             Value::Typed(x) => SessionValue::Constant(logic(x, usize::MAX)),
             Value::Rule(r) => SessionValue::Rule(r.clone()),
             Value::Unknown => SessionValue::Constant(Logic::Null),
@@ -227,21 +244,37 @@ impl Value {
 }
 
 impl Value {
+    /// Whether no print and no message shows the value: an array or one value calculated
+    /// from a sensitive column.
+    pub(crate) fn is_sensitive(&self) -> bool {
+        matches!(self, Value::Typed(x) if x.is_sensitive())
+    }
+
+    /// The value as the condition of a `filter()` reads it by `@name`, a sensitive one too,
+    /// which only decides there which rows stay.
+    pub(crate) fn in_condition(&self) -> SessionValue {
+        match self {
+            Value::Typed(x) => SessionValue::Constant(logic(x, usize::MAX)),
+            value => value.in_expression(),
+        }
+    }
+
     /// `value -> constant`: the constant, or the list of constants, as an expression and
-    /// an argument read it; `None` for a value of another kind. A missing value states no
-    /// type there.
+    /// an argument read it; `None` for a value of another kind, and for a sensitive one,
+    /// whose mark a constant would lose. A missing value states no type there.
     pub(crate) fn constant(&self) -> Option<Cow<'_, Logic>> {
         Some(match self {
             Value::Constant(l) => Cow::Borrowed(l),
-            Value::Typed(x) => Cow::Owned(logic(x, usize::MAX)),
+            Value::Typed(x) if !x.is_sensitive() => Cow::Owned(logic(x, usize::MAX)),
             _ => return None,
         })
     }
 
-    /// The value with an array or a missing value as [`Value::constant()`] gives it.
+    /// The value with an array or a missing value as [`Value::constant()`] gives it; a
+    /// sensitive one as it is.
     pub(crate) fn into_constant(self) -> Value {
         match self {
-            Value::Typed(x) => Value::Constant(logic(&x, usize::MAX)),
+            Value::Typed(x) if !x.is_sensitive() => Value::Constant(logic(&x, usize::MAX)),
             value => value,
         }
     }
@@ -257,7 +290,11 @@ impl Value {
     /// constant. The refusal of an item that has another type than the first one, by its
     /// position.
     pub(crate) fn of_items(items: &[Value]) -> Result<Value, (usize, Box<Fault>)> {
-        let constant = |x: &Value| x.constant().map_or(Logic::Null, Cow::into_owned);
+        let constant = |x: &Value| match x.in_condition() {
+            SessionValue::Constant(l) => l,
+            _ => Logic::Null,
+        };
+        let is_sensitive = items.iter().any(Value::is_sensitive);
         let mut typed: Vec<Logic> = items.iter().map(constant).collect();
         // A missing item with a type enters the check, and the choice of the array's
         // type, by a value of its type after the last item.
@@ -285,7 +322,7 @@ impl Value {
         Ok(match ArrayValue::of_literal(&made) {
             Some(x) => {
                 let items = x.cells().slice(0..items.len());
-                Value::Typed(ArrayValue::Array(items))
+                Value::Typed(ArrayValue::array(items).with_sensitive(is_sensitive))
             }
             None => Value::Constant(made),
         })
@@ -296,9 +333,14 @@ impl Value {
 /// item of an array of the shell is one that a constant holds.
 fn logic(x: &ArrayValue, count: usize) -> Logic {
     let cell = |x: &OwnedColumn, i: usize| constant_of_cell(x, i).unwrap_or_else(|| unreachable!());
-    match x {
-        ArrayValue::Single(x) => cell(x, 0),
-        ArrayValue::Array(x) => Logic::Array((0..count.min(x.len())).map(|i| cell(x, i)).collect()),
+    let cells = x.cells();
+    match x.is_array() {
+        false => cell(cells, 0),
+        true => Logic::Array(
+            (0..count.min(cells.len()))
+                .map(|i| cell(cells, i))
+                .collect(),
+        ),
     }
 }
 
@@ -395,9 +437,9 @@ pub(crate) fn type_of(x: &Value) -> String {
         Value::Constant(Logic::Null) => "missing".to_string(),
         Value::Typed(x) => {
             let kind = kind_of(&of_type(x.cells())).unwrap_or_default();
-            match x {
-                ArrayValue::Single(_) => kind,
-                ArrayValue::Array(_) => format!("Array<{kind}>"),
+            match x.is_array() {
+                false => kind,
+                true => format!("Array<{kind}>"),
             }
         }
         Value::Constant(l) => match l {
@@ -408,24 +450,28 @@ pub(crate) fn type_of(x: &Value) -> String {
     }
 }
 
-/// `(value, head, width) -> text`: the structure of `x`: of a table, a line for each
+/// `(value, head, width) -> text`: the structure of `of`: of a table, a line for each
 /// column with its type and its first `head` cells; of any other value, one line with
 /// its type and its first `head` values.
-fn structure(x: &Value, head: usize, width: usize) -> Text {
+fn structure(of: &Value, head: usize, width: usize) -> Text {
     let options = LayoutOptions::default()
         .inspect(true)
         .head(head)
         .width(width)
         .syntax(SYNTAX);
     let shown;
-    let (items, length) = match x {
+    let (items, length) = match of {
         Value::Table(t) => return t.layout(&options),
-        Value::File(_) | Value::Directory(_) => return file_layout(x, &options),
+        Value::File(_) | Value::Directory(_) => return file_layout(of, &options),
         Value::Calculations(kept) => {
             let first = &entry_texts(kept)[..kept.len().min(head)];
-            return layout_items(&type_of(x), first, Some(kept.len()), &options);
+            return layout_items(&type_of(of), first, Some(kept.len()), &options);
         }
         Value::Constant(Logic::Array(items)) => (&items[..], Some(items.len()).filter(|n| *n > 0)),
+        Value::Typed(x) if x.is_sensitive() => {
+            let length = x.is_array().then(|| x.cells().len());
+            return layout_items(&type_of(of), &[HIDDEN.to_string()], length, &options);
+        }
         Value::Typed(x) => {
             shown = logic(x, head);
             match &shown {
@@ -438,7 +484,7 @@ fn structure(x: &Value, head: usize, width: usize) -> Text {
         _ => (&[][..], None),
     };
     let first: Vec<String> = items.iter().take(head).map(text).collect();
-    layout_items(&type_of(x), &first, length, &options)
+    layout_items(&type_of(of), &first, length, &options)
 }
 
 /// The line of a file or of a directory as the core lays it out: its type, its name, and
@@ -492,7 +538,47 @@ pub(crate) fn literal(l: &Logic) -> Option<Literal> {
 
 #[cfg(test)]
 mod tests {
+    use rtemis_r8::rules::SessionValue;
+    use rtemis_r8::table::owned::{ArrayValue, OwnedColumn};
+
+    use super::{Value, literal, structure};
     use crate::{Session, Transcript};
+
+    /// Each form in which a value leaves the session, of a sensitive array and of one sensitive
+    /// value: its text, its lines, its structure, and the constant that a call reads.
+    #[test]
+    fn no_form_of_a_sensitive_value_shows_it() {
+        let items = OwnedColumn::Double(vec![61.1875, 41.5].into());
+        let array = ArrayValue::array(items).with_sensitive(true);
+        let first = array.item(0).expect("an item");
+        for value in [Value::Typed(array), Value::Typed(first)] {
+            let mut session = Session::new();
+            session.give("m", value.clone());
+            let shown = [
+                value.text(),
+                value.layout(80).to_string(),
+                value.layout_with(80, true).to_string(),
+                value.summary(),
+                value.line(),
+                value.columns_text(5).unwrap_or_default(),
+                structure(&value, 5, 80).to_string(),
+                session.values(80),
+                format!("{:?}", value.constant().and_then(|l| literal(&l))),
+                match value.in_expression() {
+                    SessionValue::Other(x) => x.text.unwrap_or_default(),
+                    _ => panic!("a constant"),
+                },
+            ];
+            for text in shown {
+                assert!(!text.contains("61") && !text.contains("41"), "{text}");
+            }
+            assert!(value.clone().into_constant().is_sensitive());
+            let list = Value::of_items(&[value.clone(), value.clone()]);
+            if !matches!(&value, Value::Typed(x) if x.is_array()) {
+                assert!(list.expect("an array").is_sensitive());
+            }
+        }
+    }
 
     #[test]
     fn each_name_has_a_line_with_its_type_and_its_value() {

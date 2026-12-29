@@ -31,8 +31,8 @@ fn value(of: &Value) -> Result<ArrayValue, String> {
     let n = cells.as_array().map_or(0, Vec::len);
     let cells = OwnedColumn::from_access(Json::new(&cells), &ty, n).map_err(|e| e.to_string())?;
     Ok(match is_array {
-        true => ArrayValue::Array(cells),
-        false => ArrayValue::Single(cells),
+        true => ArrayValue::array(cells),
+        false => ArrayValue::single(cells),
     })
 }
 
@@ -146,7 +146,7 @@ pub fn run_map_columns(case: &Value) -> Option<String> {
     }
     made.names().iter().zip(made.columns()).find_map(|(n, x)| {
         let want = value(&want[n]);
-        let x = ArrayValue::Array(x.clone());
+        let x = ArrayValue::array(x.clone());
         (want.as_ref() != Ok(&x)).then(|| format!("`{n}` {x:?}, expected {want:?}"))
     })
 }

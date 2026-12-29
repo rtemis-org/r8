@@ -3,7 +3,7 @@
 
 use rtemis_r8::ir::Logic;
 use rtemis_r8::name::clean::{Style, clean_name};
-use rtemis_r8::table::owned::{ArrayValue, Table};
+use rtemis_r8::table::owned::Table;
 use rtemis_r8::table::view::{Arrangement, Rows, example};
 use rtemis_r8_lang::{Call, Statement, StatementKind, ValueKind, format, parse};
 
@@ -14,6 +14,14 @@ use crate::session::{Failure, Run, SYNTAX, Session};
 use crate::value::Value;
 
 const FORM: &str = "Suggestion: write `:view labs`";
+
+fn is_array(x: &Value) -> bool {
+    match x {
+        Value::Constant(l) => matches!(l, Logic::Array(_)),
+        Value::Typed(x) => x.is_array(),
+        _ => false,
+    }
+}
 
 impl Session {
     /// `"labs |> filter(age >= 18)" -> table`: the table that `text`, one value after
@@ -48,9 +56,7 @@ impl Session {
         };
         let given = match &value {
             Value::Table(table) => return Ok(table.clone()),
-            Value::Constant(Logic::Array(_)) | Value::Typed(ArrayValue::Array(_)) => {
-                "a list".to_string()
-            }
+            x if is_array(x) => "a list".to_string(),
             Value::Rule(_) => "a rule".to_string(),
             other => match other.printed_kind() {
                 Some(kind) => kind.to_string(),

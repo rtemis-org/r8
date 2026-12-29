@@ -10,7 +10,7 @@ use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::name::is_identifier;
 use rtemis_r8::rules::each::{ARGUMENTS, ArgumentTakes};
 use rtemis_r8::rules::operand_counts;
-use rtemis_r8::table::owned::{ArrayValue, OwnedColumn};
+use rtemis_r8::table::owned::OwnedColumn;
 use rtemis_r8_lang::{SourceSpan, StatementKind, parse};
 use rtemis_r8_parser::{
     Form, Mode, Operator, Token, Tokens, is_expression_function, is_na_rm_allowed, r8_function,
@@ -586,7 +586,7 @@ impl Session {
                 let takes_array = ["filter", MAP].contains(&&*call.function);
                 self.held(|v| match v {
                     Value::Table(_) | Value::Unknown => true,
-                    Value::Typed(x) => takes_array && matches!(x, ArrayValue::Array(_)),
+                    Value::Typed(x) => takes_array && x.is_array(),
                     _ => false,
                 })
             }

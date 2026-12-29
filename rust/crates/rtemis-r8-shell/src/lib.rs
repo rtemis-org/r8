@@ -36,6 +36,7 @@ mod habits;
 mod help;
 mod hidden;
 mod highlight;
+mod items;
 mod known;
 mod lint;
 mod log;

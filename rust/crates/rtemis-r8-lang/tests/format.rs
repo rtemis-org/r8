@@ -37,6 +37,11 @@ const LAID_OUT: &[(&str, &str)] = &[
     // A pipeline within brackets or a calculation stays on its line.
     ("mean(x|>map(.x+1))", "mean(x |> map(.x + 1))\n"),
     ("y=x|>mean()+1", "y = x |> mean() + 1\n"),
+    // The brackets of an element follow its value.
+    (
+        "mean(labs [ @name ])-w[ i+1 ]*w[1][2]",
+        "mean(labs[@name]) - w[i + 1] * w[1][2]\n",
+    ),
     ("(x+1)|>abs()", "(x + 1) |>\n  abs()\n"),
     ("(labs|>head(5))", "(labs |> head(5))\n"),
     ("[x|>mean(),1]", "[x |> mean(), 1]\n"),

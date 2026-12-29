@@ -212,6 +212,14 @@ pub enum ParseErrorKind {
         /// The name.
         name: Box<str>,
     },
+    /// Brackets after a name that hold several parts or none, `x[1, 2]`, where `x[i]`
+    /// takes one element of `x`.
+    ElementNotOne {
+        /// The value before the brackets.
+        of: ParsedExpr,
+        /// What the brackets hold, without the empty parts.
+        items: Vec<ParsedExpr>,
+    },
     /// A prefix `+`: `+1`.
     PrefixPlus,
     /// A comparison as the left operand of another, `a < b < c`.
@@ -491,6 +499,7 @@ impl ParseErrorKind {
             | K::PassageMisplaced
             | K::Unexpected { .. }
             | K::IfOperandUnparenthesized { .. }
+            | K::ElementNotOne { .. }
             | K::PrefixPlus
             | K::ArgumentNameNotAllowed { .. }
             | K::ArgumentNameRequired { .. }
@@ -572,6 +581,9 @@ mod tests {
             ("if a { b } else { c } + 1", |k| matches!(k, K::IfOperandUnparenthesized { found: Some(TokenFound::Punctuation("+")) }), "(if a { b } else { c }) + 1"),
             ("1 + if a { b } else { c }", |k| matches!(k, K::IfOperandUnparenthesized { found: None }), "1 + (if a { b } else { c })"),
             ("+1", |k| *k == K::PrefixPlus, "1"),
+            ("x[1, 2]", |k| matches!(k, K::ElementNotOne { items, .. } if items.len() == 2), "x[1]"),
+            ("x[a > 1, ]", |k| matches!(k, K::ElementNotOne { items, .. } if items.len() == 1), "x[a]"),
+            ("x[]", |k| matches!(k, K::ElementNotOne { items, .. } if items.is_empty()), "x[@a][2]"),
             ("a < b < c", |k| matches!(k, K::ComparisonChained { next_op: Operator::Lt, .. }), "a < b && b < c"),
             ("a + 1 |> abs()", |k| matches!(k, K::OperatorBeforePipe { piped: Some(at) } if (at.start, at.end) == (4, 14)), "(a + 1) |> abs()"),
             ("-a |> abs()", |k| matches!(k, K::OperatorBeforePipe { .. }), "(-a) |> abs()"),

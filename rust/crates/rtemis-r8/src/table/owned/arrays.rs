@@ -33,46 +33,77 @@ use crate::rules::{
 };
 use crate::table::reshape::Aggregate;
 
-/// A value outside a table: one value, or an array of one type.
+/// A value outside a table: one value, or an array of one type, with the facts that hold of
+/// it whole.
 #[derive(Debug, Clone, PartialEq)]
-pub enum ArrayValue {
-    /// One value, the cell of a column of one, which keeps its type where it is missing.
-    Single(OwnedColumn),
-    /// The items of an array, of one item or of none too.
-    Array(OwnedColumn),
+pub struct ArrayValue {
+    items: Items,
+    /// `None` where nothing is stated.
+    facts: Option<Arc<Facts>>,
+}
+
+/// What is stated of a value outside a table.
+#[derive(Debug, Default, PartialEq)]
+struct Facts {
+    /// Whether no print and no message shows the value.
+    sensitive: bool,
 }
 
 impl ArrayValue {
-    /// The items, or the one value.
-    pub fn cells(&self) -> &OwnedColumn {
-        match self {
-            ArrayValue::Single(x) | ArrayValue::Array(x) => x,
-        }
+    /// The one value of `cell`, a column of one cell, which keeps its type where it is
+    /// missing.
+    pub fn single(cell: OwnedColumn) -> ArrayValue {
+        Items::Single(cell).into()
     }
 
-    /// [`ArrayValue::cells()`], taken out of the value.
-    pub(super) fn into_cells(self) -> OwnedColumn {
-        match self {
-            ArrayValue::Single(x) | ArrayValue::Array(x) => x,
-        }
+    /// The array of `items`.
+    pub fn array(items: OwnedColumn) -> ArrayValue {
+        Items::Array(items).into()
+    }
+
+    /// The value with the mark `sensitive`, which each value calculated from it has too.
+    pub fn with_sensitive(self, sensitive: bool) -> ArrayValue {
+        let facts = sensitive.then(|| Arc::new(Facts { sensitive }));
+        ArrayValue { facts, ..self }
+    }
+
+    /// Whether the value is sensitive, so that no print and no message shows it.
+    pub fn is_sensitive(&self) -> bool {
+        self.facts.as_ref().is_some_and(|f| f.sensitive)
+    }
+
+    /// The items, or the one value.
+    pub fn cells(&self) -> &OwnedColumn {
+        self.items.cells()
+    }
+
+    /// Whether the value is an array, of one item or of none too.
+    pub fn is_array(&self) -> bool {
+        matches!(self.items, Items::Array(_))
     }
 
     /// The shape of the value.
     pub fn shape(&self) -> ArrayShape {
-        match self {
-            ArrayValue::Single(_) => ArrayShape::Single,
-            ArrayValue::Array(x) => ArrayShape::Array(Some(x.len())),
+        self.items.shape()
+    }
+
+    /// `(array, place) -> value`: the item at `place`, from 0, with the facts of the array;
+    /// `None` past its end.
+    pub fn item(&self, place: usize) -> Option<ArrayValue> {
+        if place >= self.cells().len() {
+            return None;
         }
+        let cell = self.cells().slice(place..place + 1);
+        let facts = self.facts.clone();
+        let items = Items::Single(cell);
+        Some(ArrayValue { items, facts })
     }
 
     /// `expression -> value`: a constant, or an array literal, of one type; `None` for
     /// another expression, and for one without a type: `missing`, and an array in which
     /// no item states it.
     pub fn of_literal(e: &Logic) -> Option<ArrayValue> {
-        match e {
-            Logic::Array(items) => column_of(items).map(ArrayValue::Array),
-            e => column_of(std::slice::from_ref(e)).map(ArrayValue::Single),
-        }
+        Items::of_literal(e).map(ArrayValue::from)
     }
 
     /// `(expression, names, settings) -> (value, left out)`: the value of `e`, whose names
@@ -86,6 +117,8 @@ impl ArrayValue {
     /// which its condition is true; `any()` and `all()` test every item, and are missing
     /// where a missing one leaves them undecided.
     ///
+    /// The value is sensitive where one of `names` is, and a refusal then shows no value.
+    ///
     /// The refusals: those of [`shape_of()`], before anything is computed, and those of
     /// [`Table::assign()`] and [`Table::summarize()`], whose rows are items here.
     ///
@@ -93,11 +126,11 @@ impl ArrayValue {
     /// use rtemis_r8::rules::{ExprPlace, NoSession, parse};
     /// use rtemis_r8::table::owned::{ArrayValue, OwnedColumn, Settings};
     ///
-    /// let x = ArrayValue::Array(OwnedColumn::Integer(vec![1, 2, 6].into()));
+    /// let x = ArrayValue::array(OwnedColumn::Integer(vec![1, 2, 6].into()));
     /// let e = parse("x - mean(x)", ExprPlace::Calculation, &NoSession).unwrap();
     /// let (made, _) = ArrayValue::calculate(&e, &[("x", &x)], &Settings::default())?;
     /// let expected = OwnedColumn::Double(vec![-2.0, -1.0, 3.0].into());
-    /// assert_eq!(made, ArrayValue::Array(expected));
+    /// assert_eq!(made, ArrayValue::array(expected));
     /// # Ok::<(), rtemis_r8::Error>(())
     /// ```
     pub fn calculate(
@@ -105,7 +138,21 @@ impl ArrayValue {
         names: &[(&str, &ArrayValue)],
         settings: &Settings,
     ) -> Result<(ArrayValue, Vec<ItemsMissing>), Error> {
-        ArrayValue::calculated(e, names, false, settings)
+        let sensitive = names.iter().any(|(_, x)| x.is_sensitive());
+        // The names of one value, the usual case, take no list of their own on the heap.
+        let (one, more);
+        let items: &[(&str, &Items)] = match names {
+            [(name, x)] => {
+                one = [(*name, &x.items)];
+                &one
+            }
+            _ => {
+                more = items_of(names);
+                &more
+            }
+        };
+        let (made, left_out) = Items::calculated(e, items, sensitive, settings)?;
+        Ok((ArrayValue::from(made).with_sensitive(sensitive), left_out))
     }
 
     /// `(expression, names, error) -> sentence`: the sentence of the operation of `e` that
@@ -113,7 +160,7 @@ impl ArrayValue {
     /// too large for an integer. The largest is 2,147,483,647." `error` is that of
     /// [`ArrayValue::calculate()`] over the same names, and `written` is the text of `e` as
     /// its user wrote it. `None` where the operation is not certain, such as one inside an
-    /// `if`, and for an error whose cause says all.
+    /// `if`, for an error whose cause says all, and where one of `names` is sensitive.
     pub fn without_value(
         e: &Logic,
         names: &[(&str, &ArrayValue)],
@@ -125,6 +172,9 @@ impl ArrayValue {
         let Logic::Call { op, args } = e else {
             return None;
         };
+        if names.iter().any(|(_, x)| x.is_sensitive()) {
+            return None;
+        }
         if matches!(
             op,
             Operator::If
@@ -146,7 +196,7 @@ impl ArrayValue {
                 continue;
             }
             match ArrayValue::calculate(x, names, settings) {
-                Ok((made, _)) => operands.push(made.constant_at(error.row)),
+                Ok((made, _)) => operands.push(made.items.constant_at(error.row)),
                 Err(why) => {
                     let TableError::NotComputed { why, .. } = why.why() else {
                         return None;
@@ -165,13 +215,67 @@ impl ArrayValue {
         let operands: Vec<Logic> = operands.into_iter().collect::<Option<_>>()?;
         error.cause.over(*op, &operands, written, s)
     }
+}
+
+impl From<Items> for ArrayValue {
+    fn from(items: Items) -> ArrayValue {
+        ArrayValue { items, facts: None }
+    }
+}
+
+/// The items of each of `names`.
+fn items_of<'a>(names: &[(&'a str, &'a ArrayValue)]) -> Vec<(&'a str, &'a Items)> {
+    names.iter().map(|(n, x)| (*n, &x.items)).collect()
+}
+
+/// The cells of a value outside a table, by its shape.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum Items {
+    /// One value, the cell of a column of one, which keeps its type where it is missing.
+    Single(OwnedColumn),
+    /// The items of an array, of one item or of none too.
+    Array(OwnedColumn),
+}
+
+impl Items {
+    /// The items, or the one value.
+    fn cells(&self) -> &OwnedColumn {
+        match self {
+            Items::Single(x) | Items::Array(x) => x,
+        }
+    }
+
+    /// [`Items::cells()`], taken out of the value.
+    pub(super) fn into_cells(self) -> OwnedColumn {
+        match self {
+            Items::Single(x) | Items::Array(x) => x,
+        }
+    }
+
+    /// The shape of the value.
+    fn shape(&self) -> ArrayShape {
+        match self {
+            Items::Single(_) => ArrayShape::Single,
+            Items::Array(x) => ArrayShape::Array(Some(x.len())),
+        }
+    }
+
+    /// `expression -> value`: a constant, or an array literal, of one type; `None` for
+    /// another expression, and for one without a type: `missing`, and an array in which
+    /// no item states it.
+    fn of_literal(e: &Logic) -> Option<Items> {
+        match e {
+            Logic::Array(items) => column_of(items).map(Items::Array),
+            e => column_of(std::slice::from_ref(e)).map(Items::Single),
+        }
+    }
 
     /// The constant of the item `i`, or of the one value; `None` for a value that no
     /// constant writes, such as a date.
     fn constant_at(&self, i: usize) -> Option<Logic> {
         let i = match self {
-            ArrayValue::Single(_) => 0,
-            ArrayValue::Array(_) => i,
+            Items::Single(_) => 0,
+            Items::Array(_) => i,
         };
         match self.cells() {
             OwnedColumn::Integer(x) => x.get(i).map(|x| Logic::Integer(*x)),
@@ -181,14 +285,14 @@ impl ArrayValue {
         }
     }
 
-    /// [`ArrayValue::calculate()`], whose refusals show no value of `names` where
+    /// [`Items::calculate()`], whose refusals show no value of `names` where
     /// `withholds`: an operand is then read by its name, and never written as a constant.
     pub(super) fn calculated(
         e: &Logic,
-        names: &[(&str, &ArrayValue)],
+        names: &[(&str, &Items)],
         withholds: bool,
         settings: &Settings,
-    ) -> Result<(ArrayValue, Vec<ItemsMissing>), Error> {
+    ) -> Result<(Items, Vec<ItemsMissing>), Error> {
         let shapes: Vec<_> = names.iter().map(|(n, x)| (*n, x.shape())).collect();
         if let Err(mut why) = shape_of(e, &shapes) {
             // The shapes state no type, so that a call that a suggestion shows can be
@@ -198,7 +302,7 @@ impl ArrayValue {
                     h.0.iter().any(|part| match part {
                         Part::Expr(x) if !x.reads_element(0) => {
                             shape_of(x, &shapes).is_err()
-                                || ArrayValue::calculated(x, names, withholds, settings).is_err()
+                                || Items::calculated(x, names, withholds, settings).is_err()
                         }
                         _ => false,
                     })
@@ -330,7 +434,7 @@ fn joined(
 ) -> Result<OwnedColumn, Error> {
     let table = |cells| {
         let mut part = Operands::default();
-        part.read("item".to_string(), ArrayValue::Array(cells));
+        part.read("item".to_string(), Items::Array(cells));
         part.table()
     };
     let tables = parts
@@ -380,12 +484,12 @@ fn constant(x: &OwnedColumn, i: usize) -> Option<Logic> {
 #[derive(Default)]
 struct Operands {
     names: Vec<String>,
-    values: Vec<ArrayValue>,
+    values: Vec<Items>,
 }
 
 impl Operands {
     /// The operand `x`, written `text`, as the expression that reads it.
-    fn read(&mut self, text: String, x: ArrayValue) -> Logic {
+    fn read(&mut self, text: String, x: Items) -> Logic {
         let path = |name: &str| FieldPath::new(&[name]).map_or(Logic::Null, Logic::Path);
         let mut name = text;
         while let Some(k) = self.names.iter().position(|n| *n == name) {
@@ -405,8 +509,8 @@ impl Operands {
         let array = self.values.iter().find(|x| x.shape().is_array());
         let rows = array.map_or(1, |x| x.cells().len());
         let columns = self.values.into_iter().map(|x| match x {
-            ArrayValue::Single(x) if rows != 1 => x.take(&vec![0; rows]),
-            ArrayValue::Single(x) | ArrayValue::Array(x) => Ok(x),
+            Items::Single(x) if rows != 1 => x.take(&vec![0; rows]),
+            Items::Single(x) | Items::Array(x) => Ok(x),
         });
         let columns = columns.collect::<Result<Vec<_>, _>>()?;
         let mut metadata = TableMetadata::builder(columns.len());
@@ -420,14 +524,14 @@ impl Operands {
 
 /// A calculation, whose shapes are checked.
 struct Calculation<'c> {
-    names: &'c [(&'c str, &'c ArrayValue)],
+    names: &'c [(&'c str, &'c Items)],
     shapes: Vec<(&'c str, ArrayShape)>,
     settings: &'c Settings,
     /// Whether no value of a name is written as a constant, which a refusal would show.
     withholds: bool,
     /// The items of the functions around the expression, the nearest last: one item, or
     /// every item of an array where the body goes item by item.
-    elements: Vec<ArrayValue>,
+    elements: Vec<Items>,
     /// The items that each `filter()` leaves out because its condition is missing.
     left_out: &'c RefCell<Vec<ItemsMissing>>,
 }
@@ -435,7 +539,7 @@ struct Calculation<'c> {
 impl Calculation<'_> {
     fn reading(&self, e: &Logic) -> Reading {
         // `.x in y` for every item of `x` at once is the test of each item.
-        if let (Some(ArrayValue::Array(_)), Logic::Call { op, args }) = (self.elements.last(), e)
+        if let (Some(Items::Array(_)), Logic::Call { op, args }) = (self.elements.last(), e)
             && (*op == Operator::In && args[0].reads_element(0))
         {
             return Reading::Test(1);
@@ -461,7 +565,7 @@ impl Calculation<'_> {
     }
 
     /// The value that `e`, a name or the item of a function, reads.
-    fn held(&self, e: &Logic) -> Option<&ArrayValue> {
+    fn held(&self, e: &Logic) -> Option<&Items> {
         if let Logic::Element(x) = e {
             return self.elements.iter().rev().nth(usize::from(x.depth()));
         }
@@ -472,11 +576,11 @@ impl Calculation<'_> {
     }
 
     /// The value of `e`, which stands at `at` in the whole expression.
-    fn value(&self, e: &Logic, at: &str) -> Result<ArrayValue, Error> {
+    fn value(&self, e: &Logic, at: &str) -> Result<Items, Error> {
         if let Some(x) = self.held(e) {
             return Ok(x.clone());
         }
-        if let Some(x) = ArrayValue::of_literal(e) {
+        if let Some(x) = Items::of_literal(e) {
             return Ok(x);
         }
         if let Logic::Array(items) = e {
@@ -514,7 +618,7 @@ impl Calculation<'_> {
         let mut made = Vec::with_capacity(args.len());
         for (i, x) in args.iter().enumerate() {
             made.push(match self.held(x) {
-                Some(ArrayValue::Array(of)) if i >= first => self.constants(x, of, operands),
+                Some(Items::Array(of)) if i >= first => self.constants(x, of, operands),
                 _ if i >= first && matches!(x, Logic::Array(_)) => x.clone(),
                 _ => self.part(x, &operand_path(at, *op, i), operands)?,
             });
@@ -529,19 +633,19 @@ impl Calculation<'_> {
         let items: Option<Vec<Logic>> = items.collect();
         match items {
             Some(items) => Logic::Array(items.into()),
-            None => operands.read(text::text(e), ArrayValue::Array(x.clone())),
+            None => operands.read(text::text(e), Items::Array(x.clone())),
         }
     }
 
     /// The operand `x`, the value of `e`: a constant where one holds it, which a parameter
     /// such as the probability of `quantile()` has to be.
-    fn operand(&self, e: &Logic, x: ArrayValue, operands: &mut Operands) -> Logic {
+    fn operand(&self, e: &Logic, x: Items, operands: &mut Operands) -> Logic {
         let name = match e {
-            Logic::Path(p) => p.names().join("."),
+            Logic::Path(p) if p.item_text().is_none() => p.names().join("."),
             e => text::text(e),
         };
         match &x {
-            ArrayValue::Single(of) if !self.withholds => {
+            Items::Single(of) if !self.withholds => {
                 constant(of, 0).unwrap_or_else(|| operands.read(name, x.clone()))
             }
             _ => operands.read(name, x),
@@ -549,7 +653,7 @@ impl Calculation<'_> {
     }
 
     /// The value of `e`, an operation that goes item by item.
-    fn items(&self, e: &Logic, at: &str) -> Result<ArrayValue, Error> {
+    fn items(&self, e: &Logic, at: &str) -> Result<Items, Error> {
         let mut operands = Operands::default();
         let logic = self.part(e, at, &mut operands)?;
         let is_array = operands.values.iter().any(|x| x.shape().is_array());
@@ -567,13 +671,13 @@ impl Calculation<'_> {
         let cells = made.columns().last().cloned();
         let cells = cells.expect("the column that the assignment adds");
         Ok(match is_array {
-            true => ArrayValue::Array(cells),
-            false => ArrayValue::Single(cells),
+            true => Items::Array(cells),
+            false => Items::Single(cells),
         })
     }
 
     /// The value of `e`, a summary.
-    fn summary(&self, e: &Logic, at: &str) -> Result<ArrayValue, Error> {
+    fn summary(&self, e: &Logic, at: &str) -> Result<Items, Error> {
         let mut operands = Operands::default();
         let Logic::Call { op, args } = e else {
             return self.items(e, at);
@@ -581,11 +685,11 @@ impl Calculation<'_> {
         if *op == Operator::Range {
             let ends = [Operator::Min, Operator::Max].map(|of| {
                 let end = crate::ir::build::call(of, args.to_vec());
-                let made = self.summary(&end, at).map(ArrayValue::into_cells);
+                let made = self.summary(&end, at).map(Items::into_cells);
                 made.map_err(|e| of_range(e, &operand_path(at, of, 0), at))
             });
             let [low, high] = ends;
-            return joined([low?, high?], self.settings).map(ArrayValue::Array);
+            return joined([low?, high?], self.settings).map(Items::Array);
         }
         let mut made = Vec::with_capacity(args.len());
         for (i, x) in args.iter().enumerate() {
@@ -599,11 +703,11 @@ impl Calculation<'_> {
         };
         let made = operands.table()?.summarize(&[summary], &[], self.settings);
         let (made, _) = made.map_err(|e| below(e, at))?;
-        Ok(ArrayValue::Single(made.columns()[0].clone()))
+        Ok(Items::Single(made.columns()[0].clone()))
     }
 
     /// The value of `e`, an operation over whole arrays, by the evaluator of rules.
-    fn whole(&self, e: &Logic, at: &str) -> Result<ArrayValue, Error> {
+    fn whole(&self, e: &Logic, at: &str) -> Result<Items, Error> {
         let mut operands = Operands::default();
         let Logic::Call { op, args } = e else {
             return self.items(e, at);
@@ -625,12 +729,12 @@ impl Calculation<'_> {
             });
         }
         let logic = crate::ir::build::call(*op, made);
-        let field = |(name, x): (&String, &ArrayValue)| {
+        let field = |(name, x): (&String, &Items)| {
             let ty = x.cells().stored_type().or(x.cells().kind().default_type());
             let ty = ty.expect("a type of each kind of column");
             let ty = match x {
-                ArrayValue::Single(_) => ty,
-                ArrayValue::Array(_) => FieldType::Vec {
+                Items::Single(_) => ty,
+                Items::Array(_) => FieldType::Vec {
                     element: Box::new(ty),
                     min_length: None,
                     max_length: None,
@@ -644,19 +748,19 @@ impl Calculation<'_> {
         let fields = fields.expect("the name of an operand, which a column can have");
         let views = (operands.names.iter().zip(&operands.values)).map(|(name, x)| {
             let view = match x {
-                ArrayValue::Single(x) => OwnedView::of_cell(x, 0),
-                ArrayValue::Array(x) => OwnedView::of_column(x),
+                Items::Single(x) => OwnedView::of_cell(x, 0),
+                Items::Array(x) => OwnedView::of_column(x),
             };
             (&**name, view)
         });
         let scope = NamedViews(views.collect());
         let value = evaluate_over_arrays(&logic, &fields, OwnedView::of_names(&scope));
-        let single = |x: Logic| ArrayValue::of_literal(&x).expect("a constant that has a type");
+        let single = |x: Logic| Items::of_literal(&x).expect("a constant that has a type");
         match value {
             Ok(None) => {
                 let mut cells = ColumnBuilder::Logical(Vec::new());
                 cells.push_missing();
-                Ok(ArrayValue::Single(cells.finish()?))
+                Ok(Items::Single(cells.finish()?))
             }
             Ok(Some(Scalar::Bool(x))) => Ok(single(Logic::Bool(x))),
             // The one number that an operation over whole arrays gives is a length.
@@ -703,7 +807,7 @@ impl Calculation<'_> {
 
     /// The value of `e`, a call of `map()`, `filter()`, `any()`, or `all()`, which gives
     /// each item of its first operand to the function that is its second.
-    fn each(&self, e: &Logic, at: &str) -> Result<ArrayValue, Error> {
+    fn each(&self, e: &Logic, at: &str) -> Result<Items, Error> {
         let Logic::Call { op, args } = e else {
             return self.items(e, at);
         };
@@ -717,11 +821,11 @@ impl Calculation<'_> {
                 (Some(x), ColumnBuilder::Logical(c)) => c.push(i32::from(x)),
                 (_, cells) => cells.push_missing(),
             }
-            cells.finish().map(ArrayValue::Single)
+            cells.finish().map(Items::Single)
         };
         match op {
-            Operator::Map => return self.mapped(of, f, &place).map(ArrayValue::Array),
-            Operator::Filter if n == 0 => return Ok(ArrayValue::Array(of.clone())),
+            Operator::Map => return self.mapped(of, f, &place).map(Items::Array),
+            Operator::Filter if n == 0 => return Ok(Items::Array(of.clone())),
             _ if n == 0 => return truth(Some(*op == Operator::All)),
             _ => {}
         }
@@ -754,7 +858,7 @@ impl Calculation<'_> {
                     };
                     found.added_to(&mut self.left_out.borrow_mut());
                 }
-                Ok(ArrayValue::Array(of.take(&kept.collect::<Vec<_>>())?))
+                Ok(Items::Array(of.take(&kept.collect::<Vec<_>>())?))
             }
             _ if holds(i32::from(decides)) => truth(Some(decides)),
             _ if holds(i32::MIN) => truth(None),
@@ -767,7 +871,7 @@ impl Calculation<'_> {
     /// item after another. An array without items takes the type of the value for a
     /// missing item.
     fn mapped(&self, of: &OwnedColumn, f: &Logic, at: &str) -> Result<OwnedColumn, Error> {
-        let value = |x: ArrayValue| {
+        let value = |x: Items| {
             let elements = self.elements.iter().cloned().chain([x]).collect();
             let shapes = self.shapes.clone();
             Calculation {
@@ -779,9 +883,9 @@ impl Calculation<'_> {
         };
         let n = of.len();
         if self.goes_by_item(f) {
-            return match value(ArrayValue::Array(of.clone()))? {
-                ArrayValue::Array(x) => Ok(x),
-                ArrayValue::Single(x) => x.take(&vec![0; n]),
+            return match value(Items::Array(of.clone()))? {
+                Items::Array(x) => Ok(x),
+                Items::Single(x) => x.take(&vec![0; n]),
             };
         }
         if n == 0 {
@@ -792,7 +896,7 @@ impl Calculation<'_> {
             };
             let item = missing(&ty, 1, "an item")?;
             let left_out = self.left_out.borrow().clone();
-            let made = value(ArrayValue::Single(item));
+            let made = value(Items::Single(item));
             *self.left_out.borrow_mut() = left_out;
             return made.and_then(|x| x.cells().take(&[])).map_err(|_| {
                 let known = "an item, so that the type of its values is known";
@@ -803,7 +907,7 @@ impl Calculation<'_> {
         }
         let mut cells = Vec::with_capacity(n);
         for i in 0..n as u32 {
-            let item = ArrayValue::Single(of.take(&[i])?);
+            let item = Items::Single(of.take(&[i])?);
             let made = value(item).map_err(|e| at_item(e, i as usize))?;
             cells.push(made.into_cells());
         }
@@ -838,7 +942,7 @@ impl Calculation<'_> {
     fn is_constants(&self, e: &Logic) -> bool {
         match (e, self.held(e)) {
             (Logic::Array(items), _) => !items.is_empty() && !items.contains(&Logic::Null),
-            (_, Some(ArrayValue::Array(x))) if !x.is_empty() => {
+            (_, Some(Items::Array(x))) if !x.is_empty() => {
                 (0..x.len()).all(|i| constant(x, i).is_some())
             }
             _ => false,

@@ -192,6 +192,7 @@ impl Session {
             Value::File(x) => Cell::File(Arc::clone(x)),
             Value::Directory(x) => Cell::Directory(Arc::clone(x)),
             Value::Table(x) => Cell::Table(Arc::new(x.clone())),
+            x if x.is_sensitive() => return Err(self.sensitive(of.name, of.at)),
             x => {
                 let Some(mut l) = x.constant().and_then(|l| literal(&l)) else {
                     return Err(not_of_type(x.printed_kind().unwrap_or("a rule")));

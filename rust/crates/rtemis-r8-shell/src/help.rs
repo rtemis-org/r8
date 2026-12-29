@@ -2066,7 +2066,7 @@ mod tests {
             let most = match topic {
                 "" => 66,
                 "program" => 72,
-                "syntax" => 45,
+                "syntax" => 50,
                 "differences" => 72,
                 "read_table" => 86,
                 "join" => 46,

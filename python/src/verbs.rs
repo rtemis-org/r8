@@ -455,7 +455,7 @@ pub fn map_items(
     };
     let of = FieldPath::new(&["x"]).map_or(Logic::Null, Logic::Path);
     let e = build::call(Operator::Map, vec![of, Logic::Closure(Box::new(f))]);
-    let items = ArrayValue::Array(items.clone());
+    let items = ArrayValue::array(items.clone());
     let made = py.detach(|| ArrayValue::calculate(&e, &[("x", &items)], &Settings::default()));
     let (made, left_out) = made.map_err(|e| failed(py, &e))?;
     if verbosity > 0 {

@@ -439,10 +439,8 @@ fn with_values(l: &Logic, items_missing: &mut Vec<ItemsMissing>) -> Result<Logic
     with_summaries(l.clone(), &mut |l| {
         let (made, missing) = ArrayValue::calculate(l, &[], &Settings::default())?;
         items_missing.extend(missing);
-        Ok(match &made {
-            ArrayValue::Single(x) => constant_of_cell(x, 0),
-            ArrayValue::Array(_) => None,
-        })
+        let is_one = !made.is_array();
+        Ok(is_one.then(|| constant_of_cell(made.cells(), 0)).flatten())
     })
 }
 

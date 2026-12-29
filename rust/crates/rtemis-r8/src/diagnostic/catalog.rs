@@ -1060,8 +1060,10 @@ pub static SHELL_ENTRIES: &[Entry] = &[
     record("statement_in_prose", Syntax, Severity::Warning),
     record("statement_unsupported", Syntax, Severity::Error),
     record("value_bound", Progress, Severity::Info),
+    record("value_hidden", Progress, Severity::Info),
     record("value_over_column", Syntax, Severity::Warning),
     record("value_removed", Progress, Severity::Info),
+    record("value_sensitive", Syntax, Severity::Error),
 ];
 
 /// The messages of the run of a workflow ([`super::workflow_step`]), in the order of their

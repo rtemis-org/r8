@@ -514,7 +514,7 @@ impl Tokens {
                 (Token::Name(n) | Token::QuotedName(n), s) => {
                     bare_or_ticked(&n, self.is_ticked(), false, s)?;
                     let (names, span) = self.names(n, s)?;
-                    Ok(leaf(ParsedExprKind::SessionValue(names), at.to(span)))
+                    self.elements(leaf(ParsedExprKind::SessionValue(names), at.to(span)))
                 }
                 (t, s) => Err(unexpected(s, Expected::NameAfterAt, &t)),
             },
@@ -535,10 +535,50 @@ impl Tokens {
             Token::Name(n) if self.peek().0.is("(") => self.function(n, at, None),
             Token::Name(n) | Token::QuotedName(n) => {
                 bare_or_ticked(&n, self.is_ticked(), true, at)?;
-                self.path(n, at)
+                let path = self.path(n, at)?;
+                self.elements(path)
             }
             other => Err(unexpected(at, Expected::Operand, &other)),
         }
+    }
+
+    /// `x`, or the element of `x` that the brackets after it take, and of that one the
+    /// element of the next: `x[i]`, `x[i][j]`.
+    fn elements(&mut self, mut x: Built) -> Parse<Built> {
+        while self.peek().0.is("[") {
+            let open = self.next().1;
+            let mut items = Vec::new();
+            let mut is_one = true;
+            while !self.peek().0.is("]") {
+                if self.peek().0.is(",") {
+                    is_one = false;
+                    self.next();
+                    continue;
+                }
+                items.push(self.full()?);
+                if !self.peek().0.is(",") {
+                    break;
+                }
+            }
+            self.expect("]", Expected::CommaOrClosingBracket)?;
+            let (of, depth) = x;
+            let at = of.span().to(self.previous_end());
+            if !is_one || items.len() != 1 {
+                let items = items.into_iter().map(|(i, _)| i).collect();
+                return Err(refuse(K::ElementNotOne { of, items }, open));
+            }
+            let (index, below) = items.remove(0);
+            let depth = depth.max(below) + 1;
+            if depth > MAX_EXPRESSION_DEPTH {
+                return Err(refuse(K::TooDeep, open));
+            }
+            let (of, index) = (Box::new(of), Box::new(index));
+            x = (
+                ParsedExpr::new(ParsedExprKind::Item { of, index }, at),
+                depth,
+            );
+        }
+        Ok(x)
     }
 
     /// The closure whose first bar is at `at`: the name of its element, and its body, a

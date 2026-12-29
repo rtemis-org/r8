@@ -272,7 +272,4 @@ r8> labs |> filter(crp in @doses) |> select(id)
 r8> doses |> type_of()
 Array<integer>
 r8> doses[1]
-`doses[1]` was not read, since r8 does not take one value out of a list by its position yet. [token_unexpected]
-    doses[1]
-         ^
-  Suggestion: write `1`, the first value of `doses`
+1

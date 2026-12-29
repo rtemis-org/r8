@@ -47,6 +47,10 @@ pub(crate) const RESULT: &str = ".result";
 /// ([`FieldPath::session`]).
 const SESSION: &str = "$session";
 
+/// The mark before the text of an element of a session's value
+/// ([`FieldPath::item`]).
+const ITEM: &str = "$item";
+
 impl FieldPath {
     /// The path of `names`; the reader's `rule_path` where it holds no name
     /// or a name that is not a column name.
@@ -75,6 +79,18 @@ impl FieldPath {
     /// ([`FieldPath::session`]); `None` for a path of a field or a column.
     pub(crate) fn session_names(&self) -> Option<&[Box<str>]> {
         (self.first() == SESSION).then(|| &self.0[1..])
+    }
+
+    /// The element `labs[crp]` of a value outside a table, which a calculation over arrays
+    /// reads by its text `written`: after [`ITEM`], which no path of a declaration holds.
+    pub(crate) fn item(written: &str) -> FieldPath {
+        FieldPath([ITEM, written].map(Into::into).into())
+    }
+
+    /// The text of the element that the path reads ([`FieldPath::item`]); `None` for a
+    /// path of names.
+    pub(crate) fn item_text(&self) -> Option<&str> {
+        (self.first() == ITEM).then(|| &*self.0[1])
     }
 
     /// The names, in order.

@@ -99,7 +99,7 @@ pub use guarantee::{Guarantees, KeptPart, KeptValues};
 pub(crate) use parallel::STATES;
 pub use parse::parse;
 pub use parse_fault::ParseFault;
-pub use parsed::{bare_function, call_with_function, from_parsed};
+pub use parsed::{bare_function, call_with_function, from_parsed, item_name};
 pub use read::{ClosureFault, INTEGER_MIN, READ_CODES, ReadFault, read};
 pub use rows::{
     CallCause, Groups, NotChosen, OperandFault, RowError, RowRule, RowsNotEvaluated, TableNotRead,

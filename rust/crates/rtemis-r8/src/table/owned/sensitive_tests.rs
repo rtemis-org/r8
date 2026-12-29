@@ -4,8 +4,8 @@ use std::io::Cursor;
 use std::sync::Arc;
 
 use super::test_support::{made, snapshot};
-use super::{Aggregate, Assignment, ColumnNames, ConvertOptions, Notes, OwnedColumn, OwnedView};
-use super::{Error, FactorColumn, Settings, Table, Values};
+use super::{Aggregate, ArrayValue, Assignment, ColumnNames, ConvertOptions, Notes, OwnedColumn};
+use super::{Error, FactorColumn, OwnedView, Settings, Table, Values};
 use crate::access::ColumnFacts;
 use crate::compiled::Snapshot;
 use crate::hash::SensitiveMode;
@@ -1007,4 +1007,48 @@ fn a_pivot_refuses_names_from_a_sensitive_column() {
     );
     let shown = marked(&x, &[("arm", false)]).unwrap();
     assert!(shown.pivot(&call, None, &s).is_ok());
+}
+
+/// A value calculated outside a table from a sensitive one is sensitive, as is each item of a
+/// sensitive array, and a refusal states no value.
+#[test]
+fn a_value_calculated_from_a_sensitive_one_is_sensitive() {
+    let ages = OwnedColumn::Integer(vec![41, 2_000_000_000].into());
+    let ages = ArrayValue::array(ages).with_sensitive(true);
+    let names = OwnedColumn::Character(["p01", "p02"].into_iter().map(Some).collect());
+    let names = ArrayValue::array(names).with_sensitive(true);
+    let open = ArrayValue::array(OwnedColumn::Integer(vec![1, 2].into()));
+    let read = [("ages", &ages), ("names", &names), ("open", &open)];
+    let calculate = |text: &str| {
+        let e = parse(text, ExprPlace::Calculation, &NoSession).expect(text);
+        let read: Vec<_> = read
+            .iter()
+            .copied()
+            .filter(|(n, _)| text.contains(n))
+            .collect();
+        ArrayValue::calculate(&e, &read, &Settings::default())
+    };
+    for text in [
+        "mean(ages)",
+        "ages - mean(ages)",
+        "ages / open",
+        "any(ages, .x > 60)",
+        "map(ages, .x - 1)",
+        "filter(ages, .x > 60)",
+        "concat(names, \".csv\")",
+        "if mean(ages) > 60 { 1 } else { 2 }",
+    ] {
+        let (made, _) = calculate(text).expect(text);
+        assert!(made.is_sensitive(), "{text}");
+    }
+    assert!(!calculate("open + 1").expect("a value").0.is_sensitive());
+    let first = ages.item(0).expect("an item");
+    assert!(first.is_sensitive() && !first.is_array());
+    assert_eq!(ages.item(2), None);
+    let refused = calculate("ages * 2").expect_err("too large");
+    let shown = refused.to_string();
+    assert!(
+        !shown.contains("2,000") && !shown.contains("2000"),
+        "{shown}"
+    );
 }

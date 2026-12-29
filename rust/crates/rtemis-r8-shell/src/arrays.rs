@@ -8,7 +8,7 @@ use rtemis_r8::rules::{
     ExprPlace, ItemsMissing, ParseFault, bare_function, call_with_function, from_parsed,
     operand_counts,
 };
-use rtemis_r8::table::owned::{Aggregate, ArrayValue, Assignment, Settings, Table, Values};
+use rtemis_r8::table::owned::{Aggregate, Assignment, Settings, Table, Values};
 use rtemis_r8_lang::{Call, ParsedExpr, SourceSpan, Value as Written, ValueKind};
 use rtemis_r8_parser::{ParsedExprKind, is_expression_function};
 
@@ -124,9 +124,8 @@ impl Session {
         let is_array = match of.kind() {
             ValueKind::Expression(e) => match e.kind() {
                 ParsedExprKind::Path(names) => match self.get(&names[0].0) {
-                    Some(Value::Typed(ArrayValue::Array(_)) | Value::Constant(Logic::Array(_))) => {
-                        true
-                    }
+                    Some(Value::Typed(x)) if x.is_array() => true,
+                    Some(Value::Constant(Logic::Array(_))) => true,
                     // A single value stands where `filter()` takes a table.
                     Some(Value::Typed(_) | Value::Constant(_)) => steps[0].op == Operator::Map,
                     _ => false,
@@ -190,6 +189,11 @@ impl Session {
             calls.push(arguments);
         }
         are_values(&names, None, self, run)?;
+        let mut of_text: Vec<&ParsedExpr> = functions.iter().collect();
+        if let ValueKind::Expression(e) = of.kind() {
+            of_text.push(e);
+        }
+        let items = self.items(&of_text, run)?;
         let mut logic = match (logic, of.kind()) {
             (Some(items), _) => items,
             (None, ValueKind::Expression(e)) => self.logic(e, ExprPlace::Arrays)?,
@@ -199,7 +203,14 @@ impl Session {
             logic = call_with_function(step.op, logic, f, ExprPlace::Arrays, self)?;
         }
         let (start, end) = (v.span().start as usize, v.span().end as usize);
-        let made = calculated(logic, names, &text[start..end], v.span(), self, run)?;
+        let made = calculated(
+            logic,
+            (names, items),
+            &text[start..end],
+            v.span(),
+            self,
+            run,
+        )?;
         let is_heard = |x: &ItemsMissing| !is_quiet(steps, &calls, &x.path);
         run.items_missing.borrow_mut().retain(is_heard);
         run.tell_items_missing(false);
