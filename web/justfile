@@ -17,10 +17,13 @@ check:
 
 # Needs Emscripten 7.0.0 on the path. On an Apple M5 with three jobs, the first build takes
 # about 23 minutes, and one after a change of r8's own code about 2.
+#
+# The fixed seed gives equal files for one commit: a crate of the Parquet reader draws the keys
+# of its hash tables as it compiles. The keys spread the entries and change no result.
 # Build the module of WebAssembly into target/web
 module:
     emcc --version | grep -qF ' 7.0.0 '
-    cd ../rust && CARGO_TARGET_DIR="{{target}}" CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 cargo build --locked --release -j {{jobs}} -p rtemis-r8-web --features zstd --target wasm32-unknown-emscripten
+    cd ../rust && CARGO_TARGET_DIR="{{target}}" CONST_RANDOM_SEED="r8-web" CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 cargo build --locked --release -j {{jobs}} -p rtemis-r8-web --features zstd --target wasm32-unknown-emscripten
     mkdir -p "{{out}}"
     cp "{{target}}/wasm32-unknown-emscripten/release/r8-web.js" "{{out}}/r8-web.mjs"
     cp "{{target}}/wasm32-unknown-emscripten/release/r8_web.wasm" "{{out}}/"
