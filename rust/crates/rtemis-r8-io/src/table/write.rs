@@ -107,7 +107,7 @@ fn written(
     };
     let received = |argument: &str| match argument {
         "delimiter" => text(options.delimiter.as_deref().unwrap_or_default()),
-        _ => text(label),
+        _ => crate::records::path(label),
     };
     let form =
         file_form(label, Access::Write, given, &received).map_err(|r| Worded::refusal(*r))?;

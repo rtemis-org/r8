@@ -803,7 +803,7 @@ impl<'a> ReadCall<'a> {
             "delimiter" => text(o.delimiter.as_deref().unwrap_or_default()),
             "encoding" => text(o.encoding.unwrap_or_default().name()),
             "header" => logical(o.header.unwrap_or_default()),
-            _ => text(self.label),
+            _ => crate::records::path(self.label),
         };
         let form = file_form(self.label, Access::Read, given, &received)
             .map_err(|r| Worded::refusal(*r))?;
