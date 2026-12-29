@@ -81,6 +81,17 @@
 .r8-show * {
   color: inherit;
 }
+.r8-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.r8-name:hover {
+  text-decoration: underline;
+}
 .r8-values {
   font: var(--r8-font-size, 13px) / 1.6 var(--r8-font, ui-monospace, monospace);
   font-feature-settings: var(--r8-font-features, normal);

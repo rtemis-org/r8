@@ -90,6 +90,7 @@ function contentOf(given: OutputDocument | TablePage, options: ViewOptions): Chi
       return [lines(given.lines, given.kind === "error" || given.severity === "error")];
     case "chart":
     case "help":
+    case "title":
       return [lines(given.lines, false)];
     case "banner":
       return [banner(given)];

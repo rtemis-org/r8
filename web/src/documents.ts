@@ -64,6 +64,9 @@ export type TableDocument = {
 /** The help of a topic, empty for the overview, and its line for a page that shows it elsewhere. */
 export type HelpDocument = { kind: "help"; topic: string; title: string; lines: Span[][] };
 
+/** What the name of a function gives alone on a line: the first line of the help of `topic`. */
+export type TitleDocument = Omit<HelpDocument, "kind"> & { kind: "title"; statement_index?: number };
+
 /**
  * What r8's prompt prints as it starts: the logo in lines of at most `width` characters, whose
  * columns go from the first of `colors` to the second, and the lines that stand beside it from
@@ -326,6 +329,7 @@ export type OutputDocument =
   | TextDocument
   | BannerDocument
   | HelpDocument
+  | TitleDocument
   | ChartDocument
   | StartedDocument
   | EndedDocument
