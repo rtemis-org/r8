@@ -95,7 +95,7 @@ export type TextDocument = {
   correction?: { at: Range; new: string } | null;
   /**
    * The rows in which an expression of a typed function has no value: why the first of them
-   * has none, such as "a text that is not a number", its number, from 1, and their count.
+   * has none, such as "a string that is not a number", its number, from 1, and their count.
    */
   rows_without_value?: { reason: string; first_row_number: number; n_rows: number };
   /** The entry of a recipe that r8 refuses, by its position from 0. */

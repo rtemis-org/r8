@@ -32,7 +32,6 @@ for (const name of names) {
         const load = (name: string) => import(`/${name}.js`);
         const [{ Session }, { ScriptEditor }] = await Promise.all([load("session"), load("editor")]);
         const session = await Session.start({ worker: new URL("worker.js", location.href) });
-        document.body.replaceChildren();
         const open = (text: string) =>
           new ScriptEditor({ session, text, parent: document.body.appendChild(document.createElement("div")) });
         Object.assign(globalThis, { r8: { session, open } });

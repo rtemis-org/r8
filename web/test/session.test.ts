@@ -378,7 +378,7 @@ for (const name of names) {
         assert.deepEqual([got.columns?.name, got.columns?.sensitive], ["mean crp", false]);
         assert.equal(got.refused?.name, "R8Error");
         assert.match(got.refused?.text ?? "", /`crp`/);
-        const reason = "a text that is not a number";
+        const reason = "a string that is not a number";
         assert.deepEqual(got.noValue, { reason, first_row_number: 1, n_rows: 4 });
         assert.match(got.gone as unknown as string, /^r8 no longer holds this table/);
         assert(got.values);
