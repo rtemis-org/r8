@@ -10,8 +10,8 @@ use rtemis_r8_parser::{LimitValue, ParsedExpr, ParsedType, ParsedTypeKind, Sourc
 
 mod declaration;
 
-pub(crate) use declaration::Rules;
-pub use declaration::{Attribute, AttributeValue, DeclaredRule, Field, Struct};
+pub use declaration::{Attribute, AttributeValue, Columns, DeclaredRule, Field, Struct, Table};
+pub(crate) use declaration::{Members, OF_DECLARATION, Rules, braces_of};
 
 /// The statements of a text, in order.
 #[derive(Debug, Clone, PartialEq)]
@@ -73,6 +73,7 @@ impl Statement {
             ) => n.name == m.name && c == d && a.is_same(b),
             (K::Workflow(a), K::Workflow(b)) => a.is_same(b),
             (K::Struct(a), K::Struct(b)) => a.is_same(b),
+            (K::Table(a), K::Table(b)) => a.is_same(b),
             (K::Arguments(a), K::Arguments(b)) => are_same(a, b, ScriptArgument::is_same),
             (
                 K::Namespace(_)
@@ -81,7 +82,8 @@ impl Statement {
                 | K::Value(_)
                 | K::Binding { .. }
                 | K::Workflow(_)
-                | K::Struct(_),
+                | K::Struct(_)
+                | K::Table(_),
                 _,
             ) => false,
         }
@@ -166,6 +168,9 @@ pub enum StatementKind {
     Workflow(Workflow),
     /// `struct name { fields }`, which declares a type.
     Struct(Struct),
+    /// `table name { columns }` or `open table name { columns }`, which declares the type of a
+    /// table.
+    Table(Table),
     /// A value alone, which a prompt prints.
     Value(Value),
 }
@@ -179,6 +184,7 @@ pub struct Workflow {
     pub(crate) name: Identifier,
     pub(crate) parameters: Box<[Parameter]>,
     pub(crate) result: ParsedType,
+    pub(crate) tables: Box<[Columns]>,
     pub(crate) steps: Box<[Statement]>,
 }
 
@@ -208,6 +214,7 @@ impl Workflow {
         self.name.name == other.name.name
             && are_same(&self.parameters, &other.parameters, Parameter::is_same)
             && is_same_type(&self.result, &other.result)
+            && are_same(&self.tables, &other.tables, Columns::is_same)
             && are_same(&self.steps, &other.steps, Statement::is_same)
     }
 }
@@ -217,6 +224,8 @@ impl Workflow {
 pub struct Parameter {
     pub(crate) name: Identifier,
     pub(crate) ty: ParsedType,
+    /// The columns of each table in place that the type holds, in the text's order.
+    pub(crate) tables: Box<[Columns]>,
     pub(crate) default: Option<Value>,
 }
 
@@ -241,7 +250,10 @@ impl Parameter {
             (Some(a), Some(b)) => a.is_same(b),
             (a, b) => a.is_none() && b.is_none(),
         };
-        self.name.name == other.name.name && is_same_type(&self.ty, &other.ty) && is_same_default
+        self.name.name == other.name.name
+            && is_same_type(&self.ty, &other.ty)
+            && are_same(&self.tables, &other.tables, Columns::is_same)
+            && is_same_default
     }
 }
 
@@ -290,7 +302,8 @@ impl ScriptArgument {
     }
 }
 
-/// Whether two types have the same form, wherever they stand in their texts.
+/// Whether two types have the same form, wherever they stand in their texts, but for the
+/// columns of the tables that they declare in place.
 fn is_same_type(a: &ParsedType, b: &ParsedType) -> bool {
     use ParsedTypeKind as T;
     match (&a.kind, &b.kind) {
@@ -321,7 +334,8 @@ fn is_same_type(a: &ParsedType, b: &ParsedType) -> bool {
                     a.name == b.name && is_same_limit(&a.value, &b.value)
                 })
         }
-        (T::Optional(_) | T::Named { .. }, _) => false,
+        (T::Table { is_open: a, .. }, T::Table { is_open: b, .. }) => a == b,
+        (T::Optional(_) | T::Table { .. } | T::Named { .. }, _) => false,
     }
 }
 

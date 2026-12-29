@@ -203,7 +203,10 @@ impl Parser {
         })?;
         let is_named = matches!(
             statement.kind,
-            StatementKind::Binding { .. } | StatementKind::Workflow(_) | StatementKind::Struct(_)
+            StatementKind::Binding { .. }
+                | StatementKind::Workflow(_)
+                | StatementKind::Struct(_)
+                | StatementKind::Table(_)
         );
         match rationale {
             Some(rationale) if !is_named => {
@@ -297,12 +300,21 @@ impl Parser {
             StatementKind::Workflow(workflow)
         } else if first.is("struct") && (named || second.is("{")) {
             if self.in_workflow {
-                return Err(refuse(K::StructInWorkflow, start));
+                let word = "struct";
+                return Err(refuse(K::DeclarationInWorkflow { word }, start));
             }
             self.tokens.next();
             let of = self.structure(attributes)?;
-            end = of.braces;
+            end = of.members.braces;
             StatementKind::Struct(of)
+        } else if self.begins_table() {
+            if self.in_workflow {
+                let word = "table";
+                return Err(refuse(K::DeclarationInWorkflow { word }, start));
+            }
+            let of = self.table(attributes)?;
+            end = of.columns.members.braces;
+            StatementKind::Table(of)
         } else if second.is("=") || is_constant && named {
             if is_constant {
                 if self.in_workflow {
@@ -328,6 +340,7 @@ impl Parser {
             } => self.define(name, *is_constant)?,
             StatementKind::Workflow(w) => self.define(w.name(), false)?,
             StatementKind::Struct(s) => self.define(s.name(), false)?,
+            StatementKind::Table(t) => self.define(t.name(), false)?,
             StatementKind::Arguments(arguments) => {
                 for a in arguments {
                     self.define(a.parameter.name(), true)?;
@@ -340,9 +353,10 @@ impl Parser {
             StatementKind::Binding { value, .. }
             | StatementKind::Value(value)
             | StatementKind::Metadata(value) => value.span,
-            StatementKind::Workflow(_) | StatementKind::Struct(_) | StatementKind::Arguments(_) => {
-                end
-            }
+            StatementKind::Workflow(_)
+            | StatementKind::Struct(_)
+            | StatementKind::Table(_)
+            | StatementKind::Arguments(_) => end,
         };
         let span = join(start, last);
         match self.tokens.peek().0 {
@@ -363,7 +377,7 @@ impl Parser {
         self.line_before("->");
         self.expect("->", ExpectedPart::TypeOfResult)?;
         self.next_line();
-        let result = self.tokens.type_expression()?;
+        let (result, tables) = self.typed()?;
         self.line_before("{");
         self.expect("{", ExpectedPart::StepsOfWorkflow)?;
         self.in_workflow = true;
@@ -387,6 +401,7 @@ impl Parser {
             name,
             parameters: parameters.into(),
             result,
+            tables,
             steps: steps.into(),
         };
         Ok((workflow, end))
@@ -472,13 +487,18 @@ impl Parser {
         }
         let name = self.bound_name()?;
         self.expect(":", parts[1])?;
-        let ty = self.tokens.type_expression()?;
+        let (ty, tables) = self.typed()?;
         let mut default = None;
         if self.tokens.peek().0.is("=") {
             self.tokens.next();
             default = Some(self.value()?);
         }
-        Ok(Parameter { name, ty, default })
+        Ok(Parameter {
+            name,
+            ty,
+            tables,
+            default,
+        })
     }
 
     /// Refuses `name <- value` at the token `from` after the position: a name, a `<`, and a `-`

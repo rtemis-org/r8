@@ -11,6 +11,11 @@ use crate::parse::{Tokens, number, refuse, unexpected};
 /// The word whose parentheses hold a type: `optional(Array<double>)`.
 const OPTIONAL: &str = "optional";
 
+/// The word whose braces hold columns, `Table { day: integer }`, and the word before it that
+/// admits other columns.
+const TABLE: &str = "Table";
+const OPEN: &str = "open";
+
 /// A type as its text writes it, with its place.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParsedType {
@@ -25,6 +30,14 @@ pub struct ParsedType {
 pub enum ParsedTypeKind {
     /// `optional(T)`.
     Optional(Box<ParsedType>),
+    /// `Table { ... }` or `open Table { ... }`, a table whose columns stand in its braces. The
+    /// grammar of declarations reads them, at their place.
+    Table {
+        /// Whether `open` stands before the word.
+        is_open: bool,
+        /// The place of the braces.
+        braces: SourceSpan,
+    },
     /// A name, with what it is made of and its limits.
     Named {
         /// The namespace before `::`.
@@ -108,6 +121,13 @@ impl Tokens {
             let inner = self.type_at()?;
             self.expect(")", Expected::ClosingParenthesis)?;
             ParsedTypeKind::Optional(Box::new(inner))
+        } else if namespace.is_none() && self.opens_table(&name) {
+            let is_open = *name == *OPEN;
+            if is_open {
+                self.next();
+            }
+            let braces = self.pass_braces();
+            ParsedTypeKind::Table { is_open, braces }
         } else {
             let (members, n_dims) = self.members()?;
             let limits = self.limits()?;
@@ -123,6 +143,30 @@ impl Tokens {
         self.recursion -= 1;
         let span = start.to(self.previous_end());
         Ok(ParsedType { kind, span })
+    }
+
+    /// Whether the braces of a table follow the word `name`, before the position.
+    fn opens_table(&self, name: &str) -> bool {
+        let is_braces = |n| self.peek_nth(n).0.is("{");
+        name == TABLE && is_braces(0) || name == OPEN && self.peek().0.is(TABLE) && is_braces(1)
+    }
+
+    /// Passes over the braces at the position with what they hold, up to the end of the text
+    /// where nothing closes them.
+    fn pass_braces(&mut self) -> SourceSpan {
+        let start = self.peek().1;
+        let mut open = 0_u32;
+        loop {
+            let (token, _) = self.next();
+            if ["(", "[", "{", "#["].iter().any(|p| token.is(p)) {
+                open += 1;
+            } else if [")", "]", "}"].iter().any(|p| token.is(p)) {
+                open -= 1;
+            }
+            if open == 0 || self.peek().0 == &Token::End {
+                return start.to(self.previous_end());
+            }
+        }
     }
 
     fn type_name(&mut self) -> Parse<(Box<str>, SourceSpan)> {
@@ -311,6 +355,34 @@ mod tests {
             panic!("a name");
         };
         assert_eq!((namespace.as_deref(), &*name), (Some("trial"), "Patient"));
+    }
+
+    /// The braces of a table are passed over, with what they hold, and end with the text where
+    /// nothing closes them.
+    #[test]
+    fn a_table_in_place_has_the_place_of_its_braces() {
+        let read = |text: &str| {
+            let mut tokens = Tokens::new(text, Mode::Statements).unwrap();
+            let ty = tokens.type_expression().expect(text);
+            let ParsedTypeKind::Table { is_open, braces } = ty.kind else {
+                panic!("{text}");
+            };
+            (is_open, braces, tokens.next().0)
+        };
+        let comma = Token::Punctuation(",");
+        assert_eq!(
+            read("Table { a: B, rules { rule(a) } },"),
+            (false, at(6, 33), comma.clone())
+        );
+        assert_eq!(read("open Table {},"), (true, at(11, 13), comma));
+        assert_eq!(read("Table { a: B"), (false, at(6, 12), Token::End));
+        let mut tokens = Tokens::new("Array<Table { a: B }>", Mode::Statements).unwrap();
+        assert!(tokens.type_expression().is_ok());
+        // Without braces, each word is a name.
+        for text in ["Table", "open", "Table<Visit>"] {
+            let ty = parse_type(text).expect(text);
+            assert!(matches!(ty.kind, ParsedTypeKind::Named { .. }), "{text}");
+        }
     }
 
     /// The type of a field ends before the field's default, also where `>` and

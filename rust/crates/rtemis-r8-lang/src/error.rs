@@ -205,10 +205,31 @@ pub enum SyntaxErrorKind {
         /// The word.
         word: Box<str>,
     },
-    /// A `struct` within the braces of a workflow.
-    StructInWorkflow,
-    /// A field `name: Option<T>` or `name: optional(T)`.
+    /// A declaration of a type within the braces of a workflow.
+    DeclarationInWorkflow {
+        /// The word that declares the type, `struct` or `table`.
+        word: &'static str,
+    },
+    /// A field or a column `name: Option<T>` or `name: optional(T)`.
     FieldTypeOptional {
+        /// The name.
+        name: Box<str>,
+        /// What the name is a member of.
+        of: MemberOf,
+    },
+    /// A field or a column without `:` and a type after its name.
+    MemberWithoutType {
+        /// The name.
+        name: Box<str>,
+        /// What the name is a member of.
+        of: MemberOf,
+    },
+    /// The word `unique` before the name of a field of a struct.
+    FieldUnique,
+    /// `unique optional name`, whose words stand in the other order.
+    OptionalAfterUnique,
+    /// A default of a column.
+    ColumnDefault {
         /// The name.
         name: Box<str>,
     },
@@ -274,13 +295,24 @@ pub enum SyntaxErrorKind {
         /// The name.
         name: Box<str>,
     },
-    /// Two entries of one name in a record, two fields of one name, or two rules.
+    /// Two entries of one name in a record, two fields or two columns of one name, or two
+    /// rules.
     EntryRepeated {
         /// The name.
         name: Box<str>,
     },
     /// Calls, lists, and records nested deeper than [`crate::parse()`] reads.
     TooDeep,
+}
+
+/// The declaration that a field or a column belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum MemberOf {
+    /// A `struct`, whose members are fields.
+    Struct,
+    /// A `table`, or a table in place, whose members are columns.
+    Table,
 }
 
 /// Where a line of `///` stands that belongs to no name.
@@ -293,11 +325,11 @@ pub enum RationalePlace {
     AboveEmptyLine,
     /// Above the end of the text.
     AboveEnd,
-    /// Above the closing brace of a workflow, of the block `args`, or of a struct.
+    /// Above the closing brace of a workflow, of the block `args`, or of a declaration.
     AboveClosingBrace,
     /// Above a statement that gives no name a value.
     AboveUnnamed,
-    /// In the block `args` or in a struct, below an attribute or after a part of a member on its
+    /// In the block `args` or in a declaration, below an attribute or after a part of a member on its
     /// line.
     InMember,
 }
@@ -370,18 +402,18 @@ pub enum ExpectedPart {
     ClosingBracketOfAttribute,
     /// A declaration below its attributes.
     Declaration,
-    /// The name of a struct.
-    NameOfStruct,
-    /// `{` and the fields of a struct.
-    FieldsOfStruct,
-    /// The name of a field.
-    FieldName,
-    /// `:` and the type after the name of a field.
-    TypeOfField,
+    /// The name of a declared type.
+    NameOf(MemberOf),
+    /// `{` and the fields of a struct or the columns of a table.
+    MembersOf(MemberOf),
+    /// The name of a field or a column.
+    MemberName(MemberOf),
+    /// `:` and the type after the name of a field or a column.
+    TypeOfMember(MemberOf),
     /// The end of the line, or `}`, after a rule.
     EndOfRule,
     /// `}` after the block `rules`.
-    ClosingBraceAfterRules,
+    ClosingBraceAfterRules(MemberOf),
     /// `->` and the type of a workflow's result.
     TypeOfResult,
     /// `{` and the steps of a workflow.

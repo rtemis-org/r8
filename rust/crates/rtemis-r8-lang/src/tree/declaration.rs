@@ -1,7 +1,7 @@
-//! The declarations of types: `struct` with its fields and its rules, and the attributes
-//! above each part.
+//! The declarations of types: `struct` with its fields, `table` with its columns, the rules of
+//! each, and the attributes above each part.
 
-use rtemis_r8_parser::{ParsedExpr, ParsedType, SourceSpan};
+use rtemis_r8_parser::{ParsedExpr, ParsedType, ParsedTypeKind, SourceSpan};
 
 use super::{Identifier, Parameter, Rationale, Value, are_same, is_same_name};
 
@@ -14,15 +14,15 @@ use super::{Identifier, Parameter, Rationale, Value, are_same, is_same_name};
 pub struct Struct {
     pub(crate) name: Identifier,
     pub(crate) attributes: Box<[Attribute]>,
-    pub(crate) fields: Box<[Field]>,
-    pub(crate) rules: Option<Rules>,
-    /// The place of the braces around the fields.
-    pub(crate) braces: SourceSpan,
+    pub(crate) members: Members,
 }
+
+/// The words of the attributes that a declaration of a type takes.
+pub(crate) const OF_DECLARATION: [&str; 3] = ["description", "version", "extension"];
 
 impl Struct {
     /// The words of the attributes that a struct takes.
-    pub const ATTRIBUTES: [&'static str; 3] = ["description", "version", "extension"];
+    pub const ATTRIBUTES: [&'static str; 3] = OF_DECLARATION;
 
     /// The name.
     pub fn name(&self) -> &Identifier {
@@ -37,27 +37,132 @@ impl Struct {
 
     /// The fields, no two of one name, in the text's order.
     pub fn fields(&self) -> &[Field] {
-        &self.fields
+        &self.members.fields
     }
 
     /// The rules of the block `rules`, in the text's order.
     pub fn rules(&self) -> &[DeclaredRule] {
-        self.rules.as_ref().map_or(&[], |r| &r.rules)
+        self.members.rules()
     }
 
     pub(super) fn is_same(&self, other: &Struct) -> bool {
         self.name.name == other.name.name
             && are_same(&self.attributes, &other.attributes, Attribute::is_same)
-            && are_same(&self.fields, &other.fields, Field::is_same)
+            && self.members.is_same(&other.members)
+    }
+}
+
+/// `table name { columns, rules { ... } }`, the declaration of the type of a table, or
+/// `open table`, which admits other columns too.
+///
+/// The parser reads the form alone, as that of a [`Struct`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Table {
+    pub(crate) name: Identifier,
+    pub(crate) attributes: Box<[Attribute]>,
+    pub(crate) columns: Columns,
+}
+
+impl Table {
+    /// The words of the attributes that a table takes.
+    pub const ATTRIBUTES: [&'static str; 3] = OF_DECLARATION;
+
+    /// The name.
+    pub fn name(&self) -> &Identifier {
+        &self.name
+    }
+
+    /// The attributes above the declaration, in the text's order: no two of one word, but for
+    /// `extension`, of which no two have one key.
+    pub fn attributes(&self) -> &[Attribute] {
+        &self.attributes
+    }
+
+    /// The columns and the rules.
+    pub fn columns(&self) -> &Columns {
+        &self.columns
+    }
+
+    pub(super) fn is_same(&self, other: &Table) -> bool {
+        self.name.name == other.name.name
+            && are_same(&self.attributes, &other.attributes, Attribute::is_same)
+            && self.columns.is_same(&other.columns)
+    }
+}
+
+/// The columns of a table and its rules: those of a declaration [`Table`], or of a type in
+/// place, `Table { day: integer }`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Columns {
+    pub(crate) is_open: bool,
+    pub(crate) members: Members,
+}
+
+impl Columns {
+    /// The columns, no two of one name, in the text's order. None has a default.
+    pub fn columns(&self) -> &[Field] {
+        &self.members.fields
+    }
+
+    /// The rules of the block `rules`, in the text's order, which each row satisfies.
+    pub fn rules(&self) -> &[DeclaredRule] {
+        self.members.rules()
+    }
+
+    /// Whether the table admits other columns, as `open` states.
+    pub fn is_open(&self) -> bool {
+        self.is_open
+    }
+
+    /// The place of the braces.
+    pub fn span(&self) -> SourceSpan {
+        self.members.braces
+    }
+
+    pub(super) fn is_same(&self, other: &Columns) -> bool {
+        self.is_open == other.is_open && self.members.is_same(&other.members)
+    }
+}
+
+/// The braces of a declaration: its fields or columns, and then its rules.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Members {
+    pub(crate) fields: Box<[Field]>,
+    pub(crate) rules: Option<Rules>,
+    /// The place of the braces.
+    pub(crate) braces: SourceSpan,
+}
+
+impl Members {
+    fn rules(&self) -> &[DeclaredRule] {
+        self.rules.as_ref().map_or(&[], |r| &r.rules)
+    }
+
+    fn is_same(&self, other: &Members) -> bool {
+        are_same(&self.fields, &other.fields, Field::is_same)
             && are_same(self.rules(), other.rules(), DeclaredRule::is_same)
     }
 }
 
-/// A field of a [`Struct`]: a name, its type, and its default, below its attributes.
+/// Gives `take` the place of the braces of each table in place that `ty` holds, in the text's
+/// order.
+pub(crate) fn braces_of(ty: &ParsedType, take: &mut impl FnMut(bool, SourceSpan)) {
+    match &ty.kind {
+        ParsedTypeKind::Optional(inner) => braces_of(inner, take),
+        ParsedTypeKind::Table { is_open, braces } => take(*is_open, *braces),
+        ParsedTypeKind::Named { members, .. } => {
+            members.iter().for_each(|m| braces_of(m, take));
+        }
+    }
+}
+
+/// A field of a [`Struct`]: a name, its type, and its default, below its attributes; or a column
+/// of a table.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Field {
     pub(crate) parameter: Parameter,
     pub(crate) is_optional: bool,
+    pub(crate) is_unique: bool,
     pub(crate) attributes: Box<[Attribute]>,
     pub(crate) rationale: Option<Rationale>,
 }
@@ -66,6 +171,10 @@ impl Field {
     /// The words of the attributes that a field takes.
     pub const ATTRIBUTES: [&'static str; 5] =
         ["description", "unit", "sensitive", "extension", "resolve"];
+
+    /// The words of the attributes that a column takes.
+    pub const ATTRIBUTES_OF_COLUMN: [&'static str; 4] =
+        ["description", "unit", "sensitive", "extension"];
 
     /// The name.
     pub fn name(&self) -> &Identifier {
@@ -83,9 +192,21 @@ impl Field {
     }
 
     /// Whether `optional` stands before the name: the field can hold `nothing`, and holds it
-    /// where a value of the struct leaves the field out. Such a field has no default.
+    /// where a value of the struct leaves the field out. Such a field has no default. A table
+    /// can lack such a column.
     pub fn is_optional(&self) -> bool {
         self.is_optional
+    }
+
+    /// Whether `unique` stands before the name of a column, whose cells are then distinct.
+    pub fn is_unique(&self) -> bool {
+        self.is_unique
+    }
+
+    /// The columns of each table in place, `Table { ... }`, that the type holds, in the text's
+    /// order.
+    pub fn tables(&self) -> &[Columns] {
+        &self.parameter.tables
     }
 
     /// The attributes above the name, in the text's order: no two of one word, but for
@@ -100,7 +221,7 @@ impl Field {
     }
 
     fn is_same(&self, other: &Field) -> bool {
-        self.is_optional == other.is_optional
+        (self.is_optional, self.is_unique) == (other.is_optional, other.is_unique)
             && self.parameter.is_same(&other.parameter)
             && are_same(&self.attributes, &other.attributes, Attribute::is_same)
     }

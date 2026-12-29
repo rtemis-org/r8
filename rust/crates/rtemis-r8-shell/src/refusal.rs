@@ -1478,14 +1478,25 @@ pub(crate) fn value_of_argument(word: &str, example: Option<&str>) -> Refusal {
     }
 }
 
-/// The struct `name`, declared at `at`, which the shell reads and has no values of.
-pub(crate) fn struct_without_values(name: &str, at: SourceSpan) -> Refusal {
+/// The type that `name` declares by `word`, `struct` or `table`, which the shell reads and
+/// has no values of.
+pub(crate) fn type_without_values(word: &'static str, name: &Identifier) -> Refusal {
+    let (subject, since) = match word {
+        "struct" => (
+            "the struct ",
+            "left out, since r8 cannot make a value of a struct yet",
+        ),
+        _ => (
+            "the table ",
+            "left out, since r8 cannot check a table against a declared type yet",
+        ),
+    };
     let refusal = must(
         UNSUPPORTED,
-        at,
-        phrase([Part::Words("the struct "), code(name)]),
+        name.span(),
+        phrase([Part::Words(subject), code(name.name())]),
         "must be",
-        "left out, since r8 cannot make a value of a struct yet",
+        since,
     );
     hinted(refusal, "delete its declaration")
 }

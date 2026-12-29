@@ -484,10 +484,10 @@ impl Session {
             }
             StatementKind::Arguments(_) => unreachable!("the block runs apart"),
             StatementKind::Struct(of) => {
-                return Err(refuse::struct_without_values(
-                    of.name().name(),
-                    of.name().span(),
-                ));
+                return Err(refuse::type_without_values("struct", of.name()));
+            }
+            StatementKind::Table(of) => {
+                return Err(refuse::type_without_values("table", of.name()));
             }
             _ => return Err(refuse::declaration("namespace", s.span())),
         }

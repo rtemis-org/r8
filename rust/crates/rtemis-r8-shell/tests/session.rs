@@ -159,6 +159,13 @@ const REFUSED: &[(&str, &str, &str, &str)] = &[
         "The struct `Visit` must be left out, since r8 cannot make a value of a struct yet.",
     ),
     (
+        "open table Visits { day: integer }",
+        "statement_unsupported",
+        "Visits",
+        "The table `Visits` must be left out, since r8 cannot check a table against a declared \
+         type yet.",
+    ),
+    (
         "cutoff |> head(5)",
         "function_unknown",
         "head",

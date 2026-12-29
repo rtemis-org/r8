@@ -12,7 +12,8 @@ use rtemis_r8_parser::{Mode, SourceSpan, Token, Tokens, asides, infix_precedence
 use crate::error::SyntaxError;
 use crate::parse::parse;
 use crate::tree::{
-    Attribute, AttributeValue, Call, Parameter, Statement, StatementKind, Struct, Value, ValueKind,
+    Attribute, AttributeValue, Call, Columns, Members, Parameter, Statement, StatementKind, Value,
+    ValueKind,
 };
 
 /// The characters of a line at most, without the comment at its end.
@@ -32,9 +33,9 @@ const STEP: usize = 2;
 ///   rule hold one value, which stays on their line where it fits.
 /// - The braces of a `workflow` end its first line, or the last line of its parameters,
 ///   and each step begins a line of its own.
-/// - Each argument of the block `args`, each field of a `struct`, and each rule of its block
-///   `rules` begins a line, below a line for each of its attributes. An attribute stays on
-///   one line where it fits.
+/// - Each argument of the block `args`, each field of a `struct`, each column of a `table`,
+///   and each rule of its block `rules` begins a line, below a line for each of its
+///   attributes. An attribute stays on one line where it fits.
 /// - A long calculation goes on after its operators of the lowest precedence.
 /// - Numbers, strings, names, parentheses, comments, and passages of prose stay as written. A comment on a
 ///   line of its own keeps its line, and one after code stays after the same token. One
@@ -238,7 +239,8 @@ struct Places {
     workflows: Vec<SourceSpan>,
     /// The start of each rule of a block `rules`.
     rules: HashSet<u32>,
-    /// The start of each brace before the fields of a `struct` or before its rules.
+    /// The start of each brace before the fields or the columns of a declaration, or before its
+    /// rules.
     members: HashSet<u32>,
     /// The attributes, in the text's order.
     attributes: Vec<SourceSpan>,
@@ -257,7 +259,7 @@ impl Places {
             StatementKind::Workflow(w) => {
                 self.workflows.push(s.span());
                 w.parameters().iter().for_each(|p| self.add_parameter(p));
-                self.types.push(w.result().span);
+                self.add_type(w.result().span, &w.tables);
                 w.steps().iter().for_each(|s| self.add(s));
             }
             StatementKind::Arguments(arguments) => {
@@ -267,15 +269,37 @@ impl Places {
                     self.add_parameter(a.parameter());
                 }
             }
-            StatementKind::Struct(of) => self.add_struct(of),
+            StatementKind::Struct(of) => {
+                self.add_attributes(of.attributes());
+                self.add_members(&of.members);
+            }
+            StatementKind::Table(of) => {
+                self.add_attributes(of.attributes());
+                self.add_members(&of.columns.members);
+            }
             StatementKind::Namespace(_) => {}
         }
     }
 
-    fn add_struct(&mut self, of: &Struct) {
+    /// Adds the type `ty` but for the braces of its `tables`, whose own types are added in
+    /// their place: a `<` of a rule there is an operator.
+    fn add_type(&mut self, ty: SourceSpan, tables: &[Columns]) {
+        let mut start = ty.start;
+        for t in tables {
+            let braces = t.span();
+            self.types.push(SourceSpan {
+                start,
+                end: braces.start,
+            });
+            self.add_members(&t.members);
+            start = braces.end;
+        }
+        self.types.push(SourceSpan { start, end: ty.end });
+    }
+
+    fn add_members(&mut self, of: &Members) {
         self.members.insert(of.braces.start);
-        self.add_attributes(of.attributes());
-        for f in of.fields() {
+        for f in &of.fields {
             self.add_attributes(f.attributes());
             self.add_parameter(&f.parameter);
         }
@@ -285,7 +309,7 @@ impl Places {
             return;
         };
         self.members.insert(rules.braces.start);
-        for r in of.rules() {
+        for r in &rules.rules {
             self.rules.insert(r.start());
             brackets_of(r.value(), &mut self.takes_comma);
         }
@@ -301,7 +325,7 @@ impl Places {
     }
 
     fn add_parameter(&mut self, p: &Parameter) {
-        self.types.push(p.ty().span);
+        self.add_type(p.ty().span, &p.tables);
         if let Some(value) = p.default() {
             brackets_of(value, &mut self.takes_comma);
         }

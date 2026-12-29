@@ -1,12 +1,15 @@
 //! The declarations of types, and the attributes above each part of a declaration.
 
-use rtemis_r8_parser::{ParsedExprKind, ParsedTypeKind, SourceSpan, Token, TokenFound};
+use rtemis_r8_parser::{
+    MAX_EXPRESSION_DEPTH, ParsedExprKind, ParsedType, ParsedTypeKind, SourceSpan, Token,
+    TokenFound, is_infix,
+};
 
 use super::{Parse, Parser, join, refuse};
-use crate::error::{ExpectedPart, RationalePlace, SyntaxErrorKind as K};
+use crate::error::{ExpectedPart, MemberOf, RationalePlace, SyntaxErrorKind as K};
 use crate::tree::{
-    Attribute, AttributeValue, DeclaredRule, Field, Identifier, Parameter, Rationale, Rules,
-    Struct, Value, ValueKind,
+    Attribute, AttributeValue, Columns, DeclaredRule, Field, Identifier, Members, OF_DECLARATION,
+    Parameter, Rationale, Rules, Struct, Table, Value, ValueKind, braces_of,
 };
 
 /// The word before the braces of the rules of a declaration.
@@ -29,19 +32,21 @@ impl Parser {
                     place,
                 ));
             }
-            t if t.is("struct") => {}
+            t if ["struct", "table", "open"].iter().any(|w| t.is(w)) => {}
             _ => return Err(refuse(K::AttributeMisplaced, at)),
         }
         let mut attributes = Vec::new();
         while self.tokens.peek().0.is("#[") {
-            attributes.extend(self.attributes(&Struct::ATTRIBUTES, &attributes)?);
+            attributes.extend(self.attributes(&OF_DECLARATION, &attributes)?);
             while *self.tokens.peek().0 == Token::LineEnd {
                 self.tokens.next();
             }
         }
         match self.tokens.peek().0 {
             Token::End => Err(self.unexpected(ExpectedPart::Declaration)),
-            _ => Ok(attributes.into()),
+            t if t.is("struct") || self.begins_table() => Ok(attributes.into()),
+            // `table = 1` below an attribute.
+            _ => Err(refuse(K::AttributeMisplaced, at)),
         }
     }
 
@@ -65,26 +70,83 @@ impl Parser {
     /// `struct`, below `attributes`. A comma stands between the last field and `rules`.
     pub(super) fn structure(&mut self, attributes: Box<[Attribute]>) -> Parse<Struct> {
         if self.tokens.peek().0.is("{") {
-            return Err(self.unexpected(ExpectedPart::NameOfStruct));
+            return Err(self.unexpected(ExpectedPart::NameOf(MemberOf::Struct)));
         }
         let name = self.bound_name()?;
-        let start = self.expect("{", ExpectedPart::FieldsOfStruct)?;
-        self.members(name, attributes, start)
-            .map_err(|e| match e.found() {
-                Some(TokenFound::Rationale) => {
-                    refuse(K::RationaleMisplaced(RationalePlace::InMember), e.span())
-                }
-                _ => e,
-            })
+        let members = self.members(MemberOf::Struct)?;
+        Ok(Struct {
+            name,
+            attributes,
+            members,
+        })
     }
 
-    /// The fields and the rules after the brace at `start`.
-    fn members(
-        &mut self,
-        name: Identifier,
-        attributes: Box<[Attribute]>,
-        start: SourceSpan,
-    ) -> Parse<Struct> {
+    /// Whether `table name`, `table {`, or either after `open` stands at the position.
+    pub(super) fn begins_table(&self) -> bool {
+        let is_open = self.tokens.peek().0.is("open");
+        let [word, name] = [0, 1].map(|n| self.tokens.peek_nth(n + usize::from(is_open)).0);
+        let is_name = matches!(name, Token::Name(_) | Token::QuotedName(_)) && !is_infix(name);
+        word.is("table") && (is_name || name.is("{"))
+    }
+
+    /// `["open"] "table" name "{" [column { "," column } [","]] ["rules" "{" { rule } "}"] "}"`,
+    /// below `attributes`.
+    pub(super) fn table(&mut self, attributes: Box<[Attribute]>) -> Parse<Table> {
+        let is_open = self.tokens.next().0.is("open");
+        if is_open {
+            self.tokens.next();
+        }
+        if self.tokens.peek().0.is("{") {
+            return Err(self.unexpected(ExpectedPart::NameOf(MemberOf::Table)));
+        }
+        let name = self.bound_name()?;
+        let members = self.members(MemberOf::Table)?;
+        Ok(Table {
+            name,
+            attributes,
+            columns: Columns { is_open, members },
+        })
+    }
+
+    /// The type at the position, with the columns of each table that it declares in place, in
+    /// the text's order.
+    pub(super) fn typed(&mut self) -> Parse<(ParsedType, Box<[Columns]>)> {
+        let ty = self.tokens.type_expression()?;
+        let mut places = Vec::new();
+        braces_of(&ty, &mut |is_open, braces| places.push((is_open, braces)));
+        if places.is_empty() {
+            return Ok((ty, [].into()));
+        }
+        let after = self.tokens.peek().1.start;
+        let mut tables = Vec::new();
+        for (is_open, braces) in places {
+            self.tokens.set_byte(braces.start);
+            let members = self.members(MemberOf::Table)?;
+            tables.push(Columns { is_open, members });
+        }
+        self.tokens.set_byte(after);
+        Ok((ty, tables.into()))
+    }
+
+    /// `"{" ... "}"`: the fields of a struct, or the columns of a table, and then the rules.
+    fn members(&mut self, of: MemberOf) -> Parse<Members> {
+        let start = self.expect("{", ExpectedPart::MembersOf(of))?;
+        self.depth += 1;
+        if self.depth > MAX_EXPRESSION_DEPTH {
+            return Err(refuse(K::TooDeep, start));
+        }
+        let read = self.members_after(of, start);
+        self.depth -= 1;
+        read.map_err(|e| match e.found() {
+            Some(TokenFound::Rationale) => {
+                refuse(K::RationaleMisplaced(RationalePlace::InMember), e.span())
+            }
+            _ => e,
+        })
+    }
+
+    /// The members after the brace at `start`.
+    fn members_after(&mut self, of: MemberOf, start: SourceSpan) -> Parse<Members> {
         let mut fields = Vec::new();
         let mut rules = None;
         while !self.tokens.peek().0.is("}") {
@@ -97,68 +159,108 @@ impl Parser {
                 rules = Some(self.rules()?);
                 break;
             }
-            self.field(rationale, &mut fields)?;
+            self.field(of, rationale, &mut fields)?;
             if !self.tokens.peek().0.is(",") {
                 break;
             }
             self.tokens.next();
         }
         let expected = match rules {
-            Some(_) => ExpectedPart::ClosingBraceAfterRules,
+            Some(_) => ExpectedPart::ClosingBraceAfterRules(of),
             None => ExpectedPart::CommaOrClosingBrace,
         };
         let end = self.expect("}", expected)?;
-        Ok(Struct {
-            name,
-            attributes,
+        Ok(Members {
             fields: fields.into(),
             rules,
             braces: join(start, end),
         })
     }
 
-    /// `{ attribute } ["optional"] name ":" type ["=" value]` below `rationale`, added to the
+    /// `{ attribute } ["optional"] name ":" type ["=" value]`, or, of a table,
+    /// `{ attribute } ["optional"] ["unique"] name ":" type`, below `rationale`, added to the
     /// `fields` before it.
-    fn field(&mut self, rationale: Option<Rationale>, fields: &mut Vec<Field>) -> Parse<()> {
-        let attributes = self.attributes(&Field::ATTRIBUTES, &[])?;
-        let is_name = |t: &Token| matches!(t, Token::Name(_) | Token::QuotedName(_));
-        let is_optional = self.tokens.peek().0.is("optional") && is_name(self.tokens.peek_nth(1).0);
-        if is_optional {
-            self.tokens.next();
+    fn field(
+        &mut self,
+        of: MemberOf,
+        rationale: Option<Rationale>,
+        fields: &mut Vec<Field>,
+    ) -> Parse<()> {
+        let attributes = match of {
+            MemberOf::Struct => self.attributes(&Field::ATTRIBUTES, &[])?,
+            MemberOf::Table => self.attributes(&Field::ATTRIBUTES_OF_COLUMN, &[])?,
+        };
+        let is_optional = self.passes_word("optional").is_some();
+        let unique = self.passes_word("unique");
+        if let Some(at) = unique {
+            if of == MemberOf::Struct {
+                return Err(refuse(K::FieldUnique, at));
+            }
+            if let Some(at) = self.passes_word("optional") {
+                return Err(refuse(K::OptionalAfterUnique, at));
+            }
         }
-        if !is_name(self.tokens.peek().0) {
-            return Err(self.unexpected(ExpectedPart::FieldName));
+        if !matches!(self.tokens.peek().0, Token::Name(_) | Token::QuotedName(_)) {
+            return Err(self.unexpected(ExpectedPart::MemberName(of)));
         }
         let name = self.entry_name()?;
         if fields.iter().any(|f| f.name().name == name.name) {
             return Err(refuse(K::EntryRepeated { name: name.name }, name.span));
         }
-        self.expect(":", ExpectedPart::TypeOfField)?;
-        let ty = self.tokens.type_expression()?;
+        if ![Token::End, Token::Punctuation(":")].contains(self.tokens.peek().0) {
+            let kind = K::MemberWithoutType {
+                name: name.name,
+                of,
+            };
+            return Err(refuse(kind, name.span));
+        }
+        self.expect(":", ExpectedPart::TypeOfMember(of))?;
+        let (ty, tables) = self.typed()?;
         let is_option = match &ty.kind {
             ParsedTypeKind::Optional(_) => true,
+            ParsedTypeKind::Table { .. } => false,
             ParsedTypeKind::Named {
                 namespace, name, ..
             } => namespace.is_none() && **name == *"Option",
         };
         if is_option {
-            return Err(refuse(K::FieldTypeOptional { name: name.name }, ty.span));
+            let name = name.name;
+            return Err(refuse(K::FieldTypeOptional { name, of }, ty.span));
         }
         let mut default = None;
         if self.tokens.peek().0.is("=") {
             let at = self.tokens.next().1;
+            if of == MemberOf::Table {
+                return Err(refuse(K::ColumnDefault { name: name.name }, at));
+            }
             if is_optional {
                 return Err(refuse(K::FieldOptionalDefault { name: name.name }, at));
             }
             default = Some(self.value()?);
         }
         fields.push(Field {
-            parameter: Parameter { name, ty, default },
+            parameter: Parameter {
+                name,
+                ty,
+                tables,
+                default,
+            },
             is_optional,
+            is_unique: unique.is_some(),
             attributes,
             rationale,
         });
         Ok(())
+    }
+
+    /// The place of `word`, which stands at the position before a name, and which this passes
+    /// over; `None` where it is the name.
+    fn passes_word(&mut self, word: &str) -> Option<SourceSpan> {
+        let is_name = matches!(
+            self.tokens.peek_nth(1).0,
+            Token::Name(_) | Token::QuotedName(_)
+        );
+        (is_name && self.tokens.peek().0.is(word)).then(|| self.tokens.next().1)
     }
 
     /// `"rules" "{" { rule } "}"`, each rule to the end of its line.

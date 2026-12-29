@@ -654,6 +654,7 @@ fn of_value<'a>(v: &'a Written, take: &mut impl FnMut(Part<'a>)) {
 fn listed_values(ty: &ParsedType, take: &mut impl FnMut(SourceSpan)) {
     match &ty.kind {
         ParsedTypeKind::Optional(inner) => listed_values(inner, take),
+        ParsedTypeKind::Table { braces, .. } => take(*braces),
         ParsedTypeKind::Named {
             members, limits, ..
         } => {

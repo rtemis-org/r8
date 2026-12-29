@@ -287,10 +287,8 @@ impl Session {
                 (*arguments, refused) = self.followed_arguments(of, &mut run);
                 refused.map_or(Ok(Value::Unknown), Err)
             }
-            StatementKind::Struct(of) => Err(refuse::struct_without_values(
-                of.name().name(),
-                of.name().span(),
-            )),
+            StatementKind::Struct(of) => Err(refuse::type_without_values("struct", of.name())),
+            StatementKind::Table(of) => Err(refuse::type_without_values("table", of.name())),
             _ => Err(refuse::declaration("namespace", s.span())),
         };
         reads.append(&mut run.reads);

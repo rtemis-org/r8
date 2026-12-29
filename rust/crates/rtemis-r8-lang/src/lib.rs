@@ -46,7 +46,9 @@ mod sections;
 mod split;
 mod tree;
 
-pub use error::{ExpectedPart, RationalePlace, SyntaxError, SyntaxErrorKind, WrittenForm};
+pub use error::{
+    ExpectedPart, MemberOf, RationalePlace, SyntaxError, SyntaxErrorKind, WrittenForm,
+};
 pub use format::format;
 pub use message::{Correction, corrected, marked, refusal, shown};
 pub use parse::parse;
@@ -55,9 +57,9 @@ pub use rtemis_r8_parser::{ParseError, ParsedExpr, ParsedType, SourceSpan, Token
 pub use sections::{Section, SectionKind, passages, sections};
 pub use split::{StatementText, statements};
 pub use tree::{
-    Argument, Attribute, AttributeValue, Call, DeclaredRule, Entry, Field, Identifier, Parameter,
-    RATIONALE, Rationale, Script, ScriptArgument, Statement, StatementKind, Struct, Value,
-    ValueKind, Workflow,
+    Argument, Attribute, AttributeValue, Call, Columns, DeclaredRule, Entry, Field, Identifier,
+    Parameter, RATIONALE, Rationale, Script, ScriptArgument, Statement, StatementKind, Struct,
+    Table, Value, ValueKind, Workflow,
 };
 
 /// The line and the column of the byte `offset` of `text`, each from 1, the

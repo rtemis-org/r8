@@ -161,7 +161,7 @@ fn a_wrong_struct_is_refused_at_its_place() {
         ("struct A", "token_unexpected", ""),
         ("struct A(a: double)", "token_unexpected", "("),
         ("struct if { a: double }", "name_not_identifier", "if"),
-        ("struct A { a }", "token_unexpected", "}"),
+        ("struct A { a }", "token_unexpected", "a"),
         ("struct A { 1: double }", "token_unexpected", "1"),
         ("struct A { a: double b: double }", "token_unexpected", "b"),
         ("struct A { a: double, a: File }", "entry_repeated", "a"),
@@ -309,7 +309,7 @@ fn a_wrong_struct_is_refused_at_its_place() {
         ("const A = 1\nstruct A {}", "constant_repeated", "A"),
         (
             "workflow w(x: File) -> File { struct A {} }",
-            "struct_in_workflow",
+            "declaration_in_workflow",
             "struct",
         ),
     ] {
@@ -341,7 +341,7 @@ fn a_refusal_states_what_to_write() {
     for (text, stated) in [
         (
             "struct A { a }",
-            "A field must state its type. [token_unexpected]",
+            "The field `a` must have a type after its name. [token_unexpected]",
         ),
         (
             "struct A { a: optional(B) }",
@@ -364,12 +364,13 @@ fn a_refusal_states_what_to_write() {
         ),
         (
             "struct A\n{\n  a: B,\n}",
-            "`{` must stand directly after the name of the struct, on its line. [token_unexpected]",
+            "`{` must stand on the line of the name of the struct, directly after the name. \
+             [token_unexpected]",
         ),
         (
             "#[unit(\"mg\")]\na = 1",
-            "An attribute must stand directly above a `struct`, or above a name in the braces of \
-             a `struct` or of the block `args`. [attribute_misplaced]",
+            "An attribute must stand directly above a `struct` or a `table`, above a field or a \
+             column, or above an argument of the block `args`. [attribute_misplaced]",
         ),
         (
             "#[extension(\"a:b\", 1)] #[extension(\"a:b\", 2)] struct A {}",
@@ -386,21 +387,22 @@ fn a_refusal_states_what_to_write() {
         ),
         (
             "#[unit(\"mg\")] struct A {}",
-            "The attribute `unit` must stand above a field of a `struct` or above an argument of \
-             the block `args`. [attribute_unknown]",
+            "The attribute `unit` must stand above a field, a column, or an argument of the \
+             block `args`. [attribute_unknown]",
         ),
         (
             "struct A { #[version(1)] a: B }",
-            "The attribute `version` must stand above a `struct`. [attribute_unknown]",
+            "The attribute `version` must stand above a `struct` or a `table`. [attribute_unknown]",
         ),
         (
             "args { #[sensitive] a: B }",
-            "The attribute `sensitive` must stand above a field of a `struct`. [attribute_unknown]",
+            "The attribute `sensitive` must stand above a field of a `struct` or a column of a \
+             `table`. [attribute_unknown]",
         ),
         (
             "args { #[extension(\"a:b\", 1)] a: B }",
-            "The attribute `extension` must stand above a `struct` or above a field of one. \
-             [attribute_unknown]",
+            "The attribute `extension` must stand above a `struct` or a `table`, or above a field \
+             or a column of one. [attribute_unknown]",
         ),
         ("#[version(1)]", "such as `struct Visit { day: integer }`"),
     ] {

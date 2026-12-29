@@ -18,7 +18,7 @@ use rtemis_r8_parser::{
     is_expression_function, r8_spelling,
 };
 
-use crate::error::{ExpectedPart, RationalePlace, SyntaxError, SyntaxErrorKind as K};
+use crate::error::{ExpectedPart, MemberOf, RationalePlace, SyntaxError, SyntaxErrorKind as K};
 use crate::habits::{after_if, habit, windows_path};
 use crate::line_column;
 use crate::metadata::{invalid_fault, value_fault};
@@ -504,7 +504,11 @@ fn code(kind: &K) -> &'static str {
         K::AttributeUnknown { .. } => "attribute_unknown",
         K::AttributeRepeated { .. } => "attribute_repeated",
         K::AttributeMisplaced => "attribute_misplaced",
-        K::StructInWorkflow => "struct_in_workflow",
+        K::DeclarationInWorkflow { .. } => "declaration_in_workflow",
+        K::MemberWithoutType { .. } => "token_unexpected",
+        K::FieldUnique => "field_unique",
+        K::OptionalAfterUnique => "optional_after_unique",
+        K::ColumnDefault { .. } => "column_default",
         K::FieldTypeOptional { .. } => "field_type_optional",
         K::FieldOptionalDefault { .. } => "field_optional_default",
         K::RuleForm => "rule_form",
@@ -565,31 +569,45 @@ fn fault(kind: &K) -> Fault {
         } => must("an argument", "must state", "its type")
             .hint(phrase([Words("write "), Token("min_age: integer")])),
         K::Unexpected {
-            expected: ExpectedPart::TypeOfField,
+            expected: ExpectedPart::TypeOfMember(of),
             ..
-        } => must("a field", "must state", "its type")
-            .hint(phrase([Words("write "), Token("age: integer")])),
+        } => without_type(Words(match of {
+            MemberOf::Struct => "each field",
+            MemberOf::Table => "each column",
+        })),
         K::Unexpected {
-            expected: ExpectedPart::FieldsOfStruct,
+            expected: ExpectedPart::MembersOf(of),
             ..
         } => must(
             Token("{"),
             "must stand",
-            "directly after the name of the struct, on its line",
+            match of {
+                MemberOf::Struct => "on the line of the name of the struct, directly after the name",
+                MemberOf::Table => "on the line of the name of the table, directly after the name",
+            },
         )
-        .hint(phrase([
-            Words("write it as in "),
-            Token("struct Visit { day: integer }"),
-        ])),
+        .hint(phrase([Words("write it as in "), example_of(*of)])),
         K::Unexpected {
-            expected: ExpectedPart::ClosingBraceAfterRules,
+            expected: ExpectedPart::ClosingBraceAfterRules(of),
             ..
-        } => must(
-            phrase([Words("the block "), Token("rules")]),
-            "must stand",
-            "below every field, without a comma after it",
-        )
-        .hint("move the block to the end of the struct"),
+        } => {
+            let (place, hint) = match of {
+                MemberOf::Struct => (
+                    "below every field, without a comma after it",
+                    "move the block to the end of the struct",
+                ),
+                MemberOf::Table => (
+                    "below every column, without a comma after it",
+                    "move the block to the end of the table",
+                ),
+            };
+            must(
+                phrase([Words("the block "), Token("rules")]),
+                "must stand",
+                place,
+            )
+            .hint(hint)
+        }
         K::Unexpected {
             expected: ExpectedPart::ValueOfConstant,
             ..
@@ -751,9 +769,9 @@ fn fault(kind: &K) -> Fault {
             phrase([
                 Words("directly above a "),
                 Token("struct"),
-                Words(", or above a name in the braces of a "),
-                Token("struct"),
-                Words(" or of the block "),
+                Words(" or a "),
+                Token("table"),
+                Words(", above a field or a column, or above an argument of the block "),
                 Token("args"),
             ]),
         )
@@ -762,13 +780,16 @@ fn fault(kind: &K) -> Fault {
             Token("#"),
         ])),
         K::AttributeValue { word } => attribute_fault(word),
-        K::StructInWorkflow => must(
-            Token("struct"),
+        K::DeclarationInWorkflow { word } => must(
+            Token(word),
             "must stand",
             "outside the braces of a workflow",
         )
-        .hint("move this struct above the workflow"),
-        K::FieldTypeOptional { name: n } => must(
+        .hint("move this declaration above the workflow"),
+        K::FieldTypeOptional {
+            name: n,
+            of: MemberOf::Struct,
+        } => must(
             phrase([Words("the field "), name(n)]),
             "must have",
             phrase([
@@ -780,6 +801,58 @@ fn fault(kind: &K) -> Fault {
         .hint(phrase([
             Words("write it as in "),
             Token("optional weight: double"),
+        ])),
+        K::FieldTypeOptional {
+            name: n,
+            of: MemberOf::Table,
+        } => must(
+            phrase([Words("the type of the column "), name(n)]),
+            "must be",
+            phrase([
+                Words("written without "),
+                Token("Option<>"),
+                Words(" and without "),
+                Token("optional()"),
+            ]),
+        )
+        .hint(phrase([
+            Words("where cells can be missing, write "),
+            Token("double(allow_missing = true)"),
+            Words("; where a table can lack the whole column, write "),
+            Token("optional"),
+            Words(" before its name"),
+        ])),
+        K::MemberWithoutType { name: n, of } => {
+            let member = match of {
+                MemberOf::Struct => "the field ",
+                MemberOf::Table => "the column ",
+            };
+            without_type(phrase([Words(member), name(n)]))
+        }
+        K::FieldUnique => must(
+            phrase([Words("the word "), Token("unique")]),
+            "must stand",
+            phrase([Words("before the name of a column of a "), Token("table")]),
+        )
+        .hint("remove it, since a field holds one value"),
+        K::OptionalAfterUnique => must(
+            phrase([Words("the word "), Token("optional")]),
+            "must stand",
+            phrase([Words("before the word "), Token("unique")]),
+        )
+        .hint(phrase([
+            Words("write it as in "),
+            Token("optional unique id: string"),
+        ])),
+        K::ColumnDefault { name: n } => must(
+            phrase([Words("the column "), name(n)]),
+            "must be",
+            "declared without a default",
+        )
+        .hint(phrase([
+            Words("remove "),
+            Token("="),
+            Words(" and the value after it, and give the column its values when the table is made"),
         ])),
         K::FieldOptionalDefault { name: n } => must(
             phrase([Words("the field "), name(n)]),
@@ -900,22 +973,49 @@ fn fault(kind: &K) -> Fault {
     }
 }
 
+/// The sentence of a `member` that states no type.
+fn without_type(member: impl Into<Phrase>) -> Fault {
+    must(member, "must have", "a type after its name").hint(phrase([
+        Part::Words("write a colon and the type after the name, as in "),
+        Part::Token("age: integer"),
+    ]))
+}
+
+/// A short declaration of the kind `of`.
+fn example_of(of: MemberOf) -> Part {
+    Part::Token(match of {
+        MemberOf::Struct => "struct Visit { day: integer }",
+        MemberOf::Table => "table Visits { day: integer }",
+    })
+}
+
 /// The parts of a text that take the attribute `word`, where not every declaration does.
 fn attribute_place(word: &str) -> Option<Phrase> {
     use Part::{Token, Words};
     Some(match word {
         "unit" => phrase([
-            Words("above a field of a "),
-            Token("struct"),
-            Words(" or above an argument of the block "),
+            Words("above a field, a column, or an argument of the block "),
             Token("args"),
         ]),
-        "sensitive" | "resolve" => phrase([Words("above a field of a "), Token("struct")]),
-        "version" => phrase([Words("above a "), Token("struct")]),
+        "sensitive" => phrase([
+            Words("above a field of a "),
+            Token("struct"),
+            Words(" or a column of a "),
+            Token("table"),
+        ]),
+        "resolve" => phrase([Words("above a field of a "), Token("struct")]),
+        "version" => phrase([
+            Words("above a "),
+            Token("struct"),
+            Words(" or a "),
+            Token("table"),
+        ]),
         "extension" => phrase([
             Words("above a "),
             Token("struct"),
-            Words(" or above a field of one"),
+            Words(" or a "),
+            Token("table"),
+            Words(", or above a field or a column of one"),
         ]),
         _ => return None,
     })
@@ -1001,9 +1101,9 @@ fn expectation(e: ExpectedPart) -> Phrase {
         ExpectedPart::ClosingBracketOfAttribute => Token("]").into(),
         ExpectedPart::TypeOfParameter
         | ExpectedPart::TypeOfArgument
-        | ExpectedPart::TypeOfField
-        | ExpectedPart::FieldsOfStruct
-        | ExpectedPart::ClosingBraceAfterRules
+        | ExpectedPart::TypeOfMember(_)
+        | ExpectedPart::MembersOf(_)
+        | ExpectedPart::ClosingBraceAfterRules(_)
         | ExpectedPart::TypeOfResult
         | ExpectedPart::ValueOfConstant => {
             unreachable!("a sentence of its own")
@@ -1012,11 +1112,18 @@ fn expectation(e: ExpectedPart) -> Phrase {
             Words("the declaration that the attribute belongs to, such as "),
             Token("struct Visit { day: integer }"),
         ]),
-        ExpectedPart::NameOfStruct => {
+        ExpectedPart::NameOf(MemberOf::Struct) => {
             phrase([Words("the name of the struct, such as "), Token("Visit")])
         }
-        ExpectedPart::FieldName => phrase([
+        ExpectedPart::NameOf(MemberOf::Table) => {
+            phrase([Words("the name of the table, such as "), Token("Visits")])
+        }
+        ExpectedPart::MemberName(MemberOf::Struct) => phrase([
             Words("the name and the type of a field, such as "),
+            Token("age: integer"),
+        ]),
+        ExpectedPart::MemberName(MemberOf::Table) => phrase([
+            Words("the name and the type of a column, such as "),
             Token("age: integer"),
         ]),
         ExpectedPart::EndOfRule => phrase([Words("the next line, or "), Token("}")]),
