@@ -5,7 +5,8 @@
 //! A constant enters with its kind, a list of constants as an array, and a
 //! rule as its expression. The IR has no member for a session's value, so a
 //! declaration, a hash, a document, and a print hold the value that the
-//! session held when the text was read.
+//! session held when the text was read. A value of a workflow, which only a
+//! run gives, enters as its path ([`Logic::Source`]).
 
 use crate::diagnostic::{Object, Received};
 use crate::ir::build::call;
@@ -23,6 +24,8 @@ pub enum SessionValue {
     Constant(Logic),
     /// A saved rule. An expression takes a rule without `when`.
     Rule(Box<RuleDef>),
+    /// A value that only a run gives, that of a workflow's parameter or of a step, by its path.
+    Source(FieldPath),
     /// A value of another kind, such as a table, by its description, which the
     /// refusal states.
     Other(Received),
@@ -125,6 +128,7 @@ pub(crate) fn enter(
             let kind = ParseErrorKind::IntegerOutOfRange;
             return Err(word_kind(&kind, at, ExprPlace::Rule));
         }
+        Some(SessionValue::Source(path)) => Logic::Source(path),
         Some(SessionValue::Rule(rule)) => {
             let RuleDef {
                 invariant, when, ..
@@ -152,7 +156,11 @@ fn is_constant(l: &Logic) -> bool {
         Logic::Integer(i) => *i >= INTEGER_MIN,
         Logic::Double(x) => x.get().is_finite(),
         Logic::Null | Logic::Bool(_) | Logic::String(_) => true,
-        Logic::Path(_) | Logic::Call { .. } | Logic::Closure(_) | Logic::Element(_) => false,
+        Logic::Path(_)
+        | Logic::Call { .. }
+        | Logic::Closure(_)
+        | Logic::Element(_)
+        | Logic::Source(_) => false,
     }
 }
 
@@ -175,6 +183,7 @@ pub(crate) fn skips_missing(
         Some(SessionValue::Constant(Logic::Bool(b))) => return Ok(b),
         Some(SessionValue::Constant(l)) => Part::Expr(Box::new(l)).into(),
         Some(SessionValue::Rule(_)) => "a rule".into(),
+        Some(SessionValue::Source(_)) => "a value that the run gives".into(),
         Some(SessionValue::Other(r)) => Part::Received(Box::new(r)).into(),
         Some(SessionValue::OtherItem(_)) => "a list".into(),
         Some(SessionValue::IntegerOutOfRange) => "an integer".into(),
@@ -193,6 +202,7 @@ fn unknown(names: &[&str], values: &dyn SessionValues) -> Fault {
     {
         let held = match held {
             SessionValue::Constant(l) => Part::Expr(Box::new(l)),
+            SessionValue::Source(_) => Part::Words("a value that the run gives"),
             SessionValue::Rule(_) => Part::Words("a rule"),
             SessionValue::IntegerOutOfRange => Part::Words("an integer"),
             SessionValue::Other(r) | SessionValue::OtherItem(r) => Part::Received(Box::new(r)),

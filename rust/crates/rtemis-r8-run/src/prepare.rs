@@ -29,7 +29,9 @@ use rtemis_r8::value::workflow_run::{ProgramChange, RecordedValue, StepRecord, S
 use rtemis_r8_io::records::FileState;
 use rtemis_r8_io::{KeptHashes, check_directory, check_file, read_file};
 
-use crate::calls::{absent_source, is_write, output_of, sources, table_function};
+use crate::calls::{
+    NoConstant, absent_source, is_write, no_constant, output_of, sources, table_function,
+};
 use crate::environment::{Environment, UnsetVariable, is_language, is_library_path};
 use crate::find::{NotFound, find};
 use crate::folder::{kept_step, kept_steps};
@@ -184,6 +186,8 @@ pub enum StepFault {
     Condition(ConditionFault),
     /// A program gets a value that is absent.
     Absent(FieldPath),
+    /// An expression of the step reads a value that no expression holds.
+    NoConstant(NoConstant),
     /// The step calls the function of this qualified name, which is none of r8's functions of
     /// tables ([`crate::tables::TABLE_FUNCTIONS`]).
     Function(String),
@@ -279,6 +283,9 @@ impl PrepareError {
                 StepCause::ConditionWithoutValue(e)
             }
             StepFault::Absent(path) => StepCause::ValueAbsent(path),
+            StepFault::NoConstant(NoConstant { path, found }) => {
+                StepCause::ValueNotConstant { path, found }
+            }
             StepFault::Function(function) => StepCause::FunctionUnsupported(function),
             StepFault::Question => StepCause::Question,
         };
@@ -648,6 +655,9 @@ impl<'a> Preparing<'_, 'a> {
         self.output(call)?;
         if let Some(path) = absent_source(call, &self.values, &self.call.docs) {
             return Err(StepFault::Absent(path.clone()));
+        }
+        if let Some(fault) = no_constant(call, &self.values) {
+            return Err(StepFault::NoConstant(fault));
         }
         for (_, path) in sources(call) {
             if let Given::One(cell) = self.values.read(path).given {

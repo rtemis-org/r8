@@ -715,6 +715,10 @@ impl Form {
                 self.u8(x.depth());
                 self.strs(x.members());
             }
+            Logic::Source(p) => {
+                self.u8(10);
+                self.strs(p.names());
+            }
         }
     }
 

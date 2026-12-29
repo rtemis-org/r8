@@ -158,6 +158,10 @@ fn member(key: &str, operand: &Tree, at: &mut String, r: &mut Reading) -> Logic 
             Ok(p) => Logic::Path(p),
             Err(fault) => refuse(r, at, fault),
         },
+        "source" => match names(key, operand).and_then(|n| FieldPath::new(&n)) {
+            Ok(p) => Logic::Source(p),
+            Err(fault) => refuse(r, at, fault),
+        },
         "element" => match element(operand, &r.elements) {
             Ok(x) => Logic::Element(Box::new(x)),
             Err(fault) => refuse(r, at, fault),

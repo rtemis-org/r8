@@ -1400,6 +1400,15 @@ impl Compiler<'_> {
                 self.reads_open |= is_open(&made.1);
                 made
             }
+            Logic::Source(_) => {
+                let fault = Fault::wrong(
+                    Shape::Place,
+                    expr(logic),
+                    "must be",
+                    "in a step of a workflow",
+                );
+                self.error("rule_source", path, fault.hint("write the value itself"))
+            }
             // `quantifier()` compiles the body of its closure.
             Logic::Closure(_) => {
                 let fault = ReadFault::Closure(ClosureFault::Misplaced(self.place));

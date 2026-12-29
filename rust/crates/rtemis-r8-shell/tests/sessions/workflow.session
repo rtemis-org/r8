@@ -116,14 +116,37 @@ r8> workflow high(text: File) -> File {
 `file` of `read_table()` in step `labs` must be a file that a parameter or an earlier step gives, not a path in double quotes; add the parameter `data: File = File("labs.csv")` to the workflow, and give `data` here. [declaration_failed]
     2 |   labs = read_table("labs.csv")
       |                     ^^^^^^^^^^
+r8> workflow high(text: File) -> File {
+  >   labs = read_table(text)
+  >   adults = filter(labs, age >= @labs)
+  >   program("sort", [text], stdout = output_file("sorted.txt"))
+  > }
+`@labs` in `rule` of `filter()` in step `adults` must be a logical, a number, a string, a date, or a list of these, not an R8 table; read one of its fields, or give the workflow a parameter for the value. [declaration_failed]
+    3 |   adults = filter(labs, age >= @labs)
+      |                         ^^^^^^^^^^^^
 r8> workflow high(text: File, min_age: double) -> File {
   >   labs = read_table(text)
   >   adults = filter(labs, age >= @min_age)
   >   program("sort", [text], stdout = output_file("sorted.txt"))
   > }
-`rule` of `filter()` in step `adults` must be a constant, not an expression that reads `min_age`, which has no value until the workflow runs; write the value itself, or add a step that computes it with a typed function. [declaration_failed]
-    3 |   adults = filter(labs, age >= @min_age)
-      |                         ^^^^^^^^^^^^^^^
+high: workflow, 3 steps
+r8> high
+<r8 workflow global::high>
+high(text, min_age)
+  text     file
+  min_age  double
+  -> file, from step result
+3 steps:
+  labs = read_table(text)
+    file = text  file, checked when it runs
+    -> table
+  adults = filter(labs, age >= @min_age)
+    x = labs                table
+    rule = age >= @min_age
+    -> table
+  result = program("sort", [text], stdout = output_file("sorted.txt"))
+    text  file
+    -> txt file
 r8> workflow high(text: File) -> File {
   >   labs = read_table(text)
   >   adults = filter(labs, age >= 18)
@@ -132,7 +155,7 @@ r8> workflow high(text: File) -> File {
   >   sites = summarize(kept, {mean_crp: mean(crp)}, by = site)
   >   program("sort", [text], stdout = output_file("sorted.txt"))
   > }
-high: workflow, 6 steps
+high: workflow, 6 steps, in place of its earlier value
 r8> high
 <r8 workflow global::high>
 high(text)

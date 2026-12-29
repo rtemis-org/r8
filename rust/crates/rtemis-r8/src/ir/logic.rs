@@ -15,6 +15,10 @@
 //! whose element its body reads as `{"element": ["v"]}`. In R,
 //! `val(x)` inside a rule is R's value of `x`, a constant, which R evaluates
 //! before the IR is built; the document's `val` is a path alone.
+//!
+//! In a step of a workflow alone, `{"source": ["min_age"]}` is the value of a parameter
+//! or of an earlier step, or of a field of one, which a run puts in its place
+//! ([`Logic::with_sources`]).
 
 use serde::de::{self, Deserializer};
 use serde::ser::{SerializeMap, SerializeSeq, Serializer};
@@ -148,6 +152,10 @@ pub enum Logic {
     /// `{"element": ["v", "dose"]}`, the element of an enclosing closure, or a member
     /// of it.
     Element(Box<Element>),
+    /// `{"source": ["min_age"]}`, the value of a workflow's parameter or of an earlier
+    /// step, or of a field of one, in an expression of a step. Every other expression
+    /// refuses it (`rule_source`).
+    Source(FieldPath),
 }
 
 impl Logic {
@@ -168,7 +176,7 @@ impl Logic {
     /// operation without operands, such as `n()`, reads the rows.
     pub fn is_constant(&self) -> bool {
         match self {
-            Logic::Path(_) | Logic::Element(_) => false,
+            Logic::Path(_) | Logic::Element(_) | Logic::Source(_) => false,
             Logic::Closure(c) => c.body().is_constant(),
             Logic::Call { args, .. } => !args.is_empty() && args.iter().all(Logic::is_constant),
             Logic::Array(items) => items.iter().all(Logic::is_constant),
@@ -244,9 +252,9 @@ impl Logic {
             Logic::Double(d) => Tree::Num(Number::F64(d.get())),
             Logic::String(s) => Tree::Str(s.clone()),
             Logic::Array(items) => all(items),
-            Logic::Path(p) => {
+            Logic::Path(p) | Logic::Source(p) => {
                 let names = p.names().iter().map(|n| Tree::Str(n.clone()));
-                of("val", Tree::Array(names.collect()))
+                of(path_key(self), Tree::Array(names.collect()))
             }
             Logic::Call { op, args } => of(op.as_str(), all(args)),
             Logic::Closure(c) => {
@@ -264,6 +272,14 @@ impl Logic {
                 of("element", Tree::Array(names.collect()))
             }
         }
+    }
+}
+
+/// The key of a path in a document: `source` for a value of a workflow.
+fn path_key(e: &Logic) -> &'static str {
+    match e {
+        Logic::Source(_) => "source",
+        _ => "val",
     }
 }
 
@@ -311,9 +327,9 @@ impl Serialize for Within<'_> {
                 }
                 seq.end()
             }
-            Logic::Path(path) => {
+            Logic::Path(path) | Logic::Source(path) => {
                 let mut m = s.serialize_map(Some(1))?;
-                m.serialize_entry("val", path.names())?;
+                m.serialize_entry(path_key(e), path.names())?;
                 m.end()
             }
             Logic::Call { op, args } => {

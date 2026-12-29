@@ -1,7 +1,7 @@
 use std::fs;
 use std::sync::Arc;
 
-use rtemis_r8::ir::{Callee, FieldPath, FieldType, WorkflowDef};
+use rtemis_r8::ir::{Callee, FieldPath, FieldType, Logic, Operator, RuleDef, WorkflowDef};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::TypeLookup;
@@ -220,6 +220,45 @@ fn a_table_is_known_by_the_key_of_its_step() {
         ("n_threads", logical(true)),
     ]);
     assert_eq!(key(&quiet, vec![("x", made("labs"))]), own);
+}
+
+/// `filter(x, rule = crp > of)`.
+fn above(of: Logic) -> StepCall {
+    let crp = Logic::Path(FieldPath::new(&["crp"]).expect("a path"));
+    let rule = Constant::Rule(RuleDef {
+        id: None,
+        invariant: rtemis_r8::ir::build::call(Operator::Gt, vec![crp, of]),
+        when: None,
+        description: None,
+        inherited_from: None,
+    });
+    let args = vec![("x", source("x")), ("rule", Argument::Constant(rule))];
+    call("filter", args)
+}
+
+/// A value of the workflow in a condition gives the key of the value written there, and none
+/// where it is sensitive or not known yet.
+#[test]
+fn a_value_in_a_condition_is_part_of_the_key() {
+    let least = || Logic::Source(FieldPath::new(&["least"]).expect("a path"));
+    let of = |l: Logic, least: Held| {
+        let labs = Held::table(Some(Digest::of(b"labs")));
+        key(&above(l), vec![("x", labs), ("least", least)])
+    };
+    let cell = |x: Cell| held(Given::One(x));
+    let five = of(least(), cell(Cell::Integer(5)));
+    assert!(five.is_some());
+    assert_eq!(of(Logic::Integer(5), cell(Cell::Integer(5))), five);
+    assert_ne!(of(least(), cell(Cell::Integer(6))), five);
+    let day = Logic::String("2024-01-31".into());
+    let none = || held(Given::Absent);
+    assert_eq!(of(least(), cell(Cell::Date(19_753))), of(day, none()));
+    let sensitive = Held {
+        sensitive: true,
+        ..cell(Cell::Integer(5))
+    };
+    assert_eq!(of(least(), sensitive), None);
+    assert_eq!(of(least(), held(Given::Later)), None);
 }
 
 #[test]

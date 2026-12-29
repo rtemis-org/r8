@@ -12,6 +12,7 @@ use super::body_fault::{
     BodyFault as Fault, Given, IfSide, NoSource, NoStep, Place, Requires, Written,
 };
 use super::produced::{Facts, MapOver, Misfit, Side, given as argument_of};
+use super::source_fit::{NoOperand, no_operand};
 use super::workflow::unheld_value;
 use crate::ir::check::{DeclError, value_type_problems, workflow_constant_error};
 use crate::ir::fit::{Connection, connection, items};
@@ -177,15 +178,20 @@ impl<'a> Steps<'a> {
                 continue;
             };
             let misfits: Option<Vec<_>> = (self.facts.source(table).sides.iter())
-                .map(|s| s.columns.misfit(constant, self.lookup))
+                .map(|s| s.columns.misfit(constant, &self.facts, self.lookup))
                 .collect();
             let Some(why) = misfits.and_then(|m| m.into_iter().next()) else {
                 continue;
             };
             let path = match &why {
                 Misfit::Expression { path: at, .. } => format!("{path}{at}"),
-                Misfit::Unknown { .. } => path,
+                Misfit::Unknown { .. } | Misfit::Source { .. } => path,
             };
+            if let Misfit::Source { source, of } = why {
+                let why = NoOperand::Unfit(Box::new(of));
+                self.operand(i, &t.function, name, &source, why, &path);
+                continue;
+            }
             let fault = Fault::Columns {
                 at: self.at(i),
                 function: t.function.clone(),
@@ -253,8 +259,19 @@ impl<'a> Steps<'a> {
     /// read.
     fn read(&mut self, i: usize, t: &Target<'a>, args: &'a [(Box<str>, Argument)], path: &str) {
         for (j, (name, a)) in args.iter().enumerate() {
-            let Argument::Source(p) = a else { continue };
             let path = format!("{path}/args/{j}/value");
+            if let Argument::Constant(c) = a {
+                let path = format!("{path}/constant");
+                for p in c.sources() {
+                    let wrong = self.facts.source(p).sides.iter().find_map(no_operand);
+                    if self.fields(i, p, &path)
+                        && let Some(why) = wrong
+                    {
+                        self.operand(i, &t.function, name, p, why, &path);
+                    }
+                }
+            }
+            let Argument::Source(p) = a else { continue };
             let param = t.params.iter().find(|p| p.name == &**name);
             if self.fields(i, p, &path)
                 && let Some(ty) = param.and_then(|p| p.ty)
@@ -262,6 +279,29 @@ impl<'a> Steps<'a> {
                 self.connection(i, &t.function, name, ty, p, false, &path);
             }
         }
+    }
+
+    /// Refuses the value of `p` in an expression for `param` of `function`.
+    fn operand(
+        &mut self,
+        i: usize,
+        function: &str,
+        param: &str,
+        p: &FieldPath,
+        why: NoOperand,
+        path: &str,
+    ) {
+        let ty = (self.facts.source(p).sides.into_iter()).find_map(|s| s.ty);
+        let fault = Fault::Operand {
+            at: self.at(i),
+            function: function.to_string(),
+            param: param.to_string(),
+            source: p.clone(),
+            is_param: self.params.contains(&p.first()),
+            ty: ty.map(Box::new),
+            why,
+        };
+        self.faults.push(path, fault);
     }
 
     /// Refuses the value of `p` for `param` of `function`, of the type `want`,
@@ -660,6 +700,9 @@ impl<'a> Steps<'a> {
             Argument::Source(p) => self.source(i, p, path),
             Argument::Constant(c) => {
                 let path = format!("{path}/constant");
+                for p in c.sources() {
+                    self.source(i, p, &path);
+                }
                 let given = match c {
                     Constant::Value { .. } => None,
                     Constant::Rule(_) => Some("a rule() value"),

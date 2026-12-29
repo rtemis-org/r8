@@ -26,6 +26,7 @@ use crate::rules::each::{Column as Selectable, SelectItem, map_signature, select
 use crate::rules::{Cell, RowRule, RowScope, RuleError, TableNotRead, TypeLookup, rule_reads};
 
 use super::body::generic_method;
+use super::source_fit::{Unfit, samples, unfit};
 
 /// The rule of the result of one of R8's own functions and generics, stated
 /// beside its declaration.
@@ -127,6 +128,9 @@ pub(crate) enum Misfit {
     Unknown { name: String, columns: Vec<String> },
     /// An expression over the columns, at the path below the constant.
     Expression { path: String, error: RuleError },
+    /// The part `of` of a condition takes no value of the type of `source`, a value of the
+    /// workflow.
+    Source { source: FieldPath, of: Logic },
 }
 
 impl<'a> Columns<'a> {
@@ -260,8 +264,14 @@ impl<'a> Columns<'a> {
     }
 
     /// Why the constant `c`, which names columns of the table, does not fit
-    /// it: a text or texts, a `rule()`, an `each()`, or a list of these.
-    pub(crate) fn misfit(&self, c: &Constant, lookup: &dyn TypeLookup) -> Option<Misfit> {
+    /// it: a text or texts, a `rule()`, an `each()`, or a list of these. The values of the
+    /// workflow that a rule reads are those of `facts`.
+    pub(crate) fn misfit(
+        &self,
+        c: &Constant,
+        facts: &Facts<'_>,
+        lookup: &dyn TypeLookup,
+    ) -> Option<Misfit> {
         match c {
             Constant::Value { value, .. } => self.lacks(texts(value)?),
             Constant::Rule(rule) => {
@@ -273,8 +283,26 @@ impl<'a> Columns<'a> {
                 if !reads.iter().all(typed) {
                     return None;
                 }
-                let errors = RowRule::filter(&rule.invariant, self, lookup).err()?;
-                let error = errors.into_iter().next()?;
+                let levels: Vec<Box<str>> = (reads.iter())
+                    .filter_map(|n| match &self.find(n)?.field.as_ref()?.ty {
+                        FieldType::Factor { levels, .. } => levels.first().cloned(),
+                        _ => None,
+                    })
+                    .collect();
+                let mut given = Vec::new();
+                for source in rule.invariant.sources() {
+                    let mut all = Vec::new();
+                    for side in facts.source(source).sides {
+                        // A value of an unknown type is checked at the run.
+                        all.extend(samples(&side.ty?, &levels)?);
+                    }
+                    given.push((source, all));
+                }
+                let check = |l: &Logic| RowRule::filter(l, self, lookup).err().unwrap_or_default();
+                let error = match unfit(&rule.invariant, &given, &check)? {
+                    Unfit::Source { source, of } => return Some(Misfit::Source { source, of }),
+                    Unfit::Expression(error) => error,
+                };
                 let path = format!("/rule{}", error.path);
                 Some(Misfit::Expression { path, error })
             }
@@ -283,7 +311,9 @@ impl<'a> Columns<'a> {
                 let path = format!("/expr/each{}", error.path);
                 Some(Misfit::Expression { path, error })
             }
-            Constant::List(items) => (items.iter()).find_map(|(_, c)| self.misfit(c, lookup)),
+            Constant::List(items) => {
+                (items.iter()).find_map(|(_, c)| self.misfit(c, facts, lookup))
+            }
             Constant::Calc(_) | Constant::Type(_) => None,
         }
     }

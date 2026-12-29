@@ -199,6 +199,49 @@ pub enum Constant {
     List(Vec<(Option<Box<str>>, Constant)>),
 }
 
+impl Constant {
+    /// The values of the workflow that the expressions of the constant read, each once in an
+    /// expression.
+    pub fn sources(&self) -> Vec<&FieldPath> {
+        match self {
+            Constant::Rule(r) => {
+                let when = r.when.iter().flat_map(Logic::sources);
+                r.invariant.sources().into_iter().chain(when).collect()
+            }
+            Constant::Calc(c) => c.expr.sources(),
+            Constant::Each(e) => e.sources(),
+            Constant::List(items) => items.iter().flat_map(|(_, c)| c.sources()).collect(),
+            Constant::Value { .. } | Constant::Type(_) => Vec::new(),
+        }
+    }
+
+    /// The constant with what `value` gives in the place of each value of the workflow
+    /// ([`Logic::with_sources`]).
+    pub fn with_sources<E>(
+        &self,
+        value: &mut dyn FnMut(&FieldPath) -> Result<Logic, E>,
+    ) -> Result<Constant, E> {
+        let mut out = self.clone();
+        match &mut out {
+            Constant::Rule(r) => {
+                r.invariant = r.invariant.with_sources(value)?;
+                if let Some(when) = &mut r.when {
+                    *when = when.with_sources(value)?;
+                }
+            }
+            Constant::Calc(c) => c.expr = c.expr.with_sources(value)?,
+            Constant::Each(e) => *e = e.with_sources(value)?,
+            Constant::List(items) => {
+                for (_, c) in items {
+                    *c = c.with_sources(value)?;
+                }
+            }
+            Constant::Value { .. } | Constant::Type(_) => {}
+        }
+        Ok(out)
+    }
+}
+
 /// `calc(expr, type = , names = )`: an expression that computes columns.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CalcDef {

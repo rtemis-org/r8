@@ -1,6 +1,7 @@
 //! The key of a step that calls one of r8's functions of tables, which its table has as its
 //! origin.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use rtemis_r8::identity::Digest;
@@ -12,7 +13,7 @@ use rtemis_r8::value::Cell;
 use rtemis_r8_io::descriptor::path_beside;
 use rtemis_r8_io::read_file;
 
-use crate::calls::literal;
+use crate::calls::{literal, with_given};
 use crate::prepare::{Preparing, StepFault};
 use crate::values::{Given, InputValue};
 
@@ -40,7 +41,7 @@ pub(crate) fn settings() -> Vec<(String, String)> {
 
 /// What an argument of the key holds, before the key borrows it.
 enum Part<'c> {
-    Constant(&'c Constant),
+    Constant(Cow<'c, Constant>),
     Value(Literal),
     File(String, Digest, Option<Digest>),
     Made(Digest),
@@ -60,7 +61,15 @@ impl Preparing<'_, '_> {
                 continue;
             }
             let part = match argument {
-                Argument::Constant(c) => Part::Constant(c),
+                Argument::Constant(c) => {
+                    let mut held = c.sources().into_iter().map(|p| self.values.read(p));
+                    if held.any(|x| x.sensitive || matches!(x.given, Given::Later)) {
+                        return Ok(None);
+                    }
+                    // The key is that of the call with the values written.
+                    let c = with_given(c, &self.values).map_err(StepFault::NoConstant)?;
+                    Part::Constant(c)
+                }
                 Argument::Source(path) => {
                     let held = self.values.read(path);
                     if let Some(origin) = held.origin {

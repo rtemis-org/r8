@@ -2,6 +2,7 @@ use super::super::body::read_body;
 use super::super::body::tests::*;
 use super::super::body::{Body, Found, Line};
 use super::*;
+use crate::ir::Logic;
 use crate::ir::build::Form as F;
 use crate::problem::RSyntax;
 use crate::rules::DocumentSet;
@@ -568,6 +569,104 @@ fn a_constant_fits_the_columns_of_a_step() {
     assert_eq!(over_tables(&passes), []);
 }
 
+/// A value of the workflow in a condition has a type that the condition takes, which each
+/// refusal states, and one of an unknown type or over unknown columns is checked at the run.
+#[test]
+fn a_value_in_a_condition_has_a_type_that_the_condition_takes() {
+    let asked = |name: &str, ty: &str| {
+        let question = format!(r#"{{"kind": "question", "type": {ty}}}"#);
+        step(name, &question)
+    };
+    let first_steps = || {
+        vec![
+            asked("word", r#"{"kind": "character"}"#),
+            asked("count", r#"{"kind": "integer"}"#),
+            asked("day", r#"{"kind": "date"}"#),
+            asked(
+                "counts",
+                r#"{"kind": "vec", "element": {"kind": "integer"}}"#,
+            ),
+            asked("days", r#"{"kind": "named", "name": "demo::Visits"}"#),
+        ]
+    };
+    let rule = |e: &str| constant_of("rule", &format!(r#""rule": {{"invariant": {e}}}"#));
+    let filter = |x: &str, e: &str| over("function", "filter", x, &[("rule", &rule(e))]);
+    let compared = |op: &str, column: &str, source: &str| {
+        format!(r#"{{"{op}": [{{"val": ["{column}"]}}, {{"source": ["{source}"]}}]}}"#)
+    };
+    let refusals = |x: &str, e: &str| {
+        let mut all = first_steps();
+        all.push(step("x", &filter(x, e)));
+        over_tables(&all)
+    };
+    for (x, e) in [
+        ("all", compared(">=", "age", "file")),
+        ("all", compared(">=", "age", "count")),
+        ("all", compared("in", "age", "counts")),
+        ("days", compared(">=", "day", "day")),
+        ("days", compared(">=", "day", "word")),
+        ("days", compared("===", "arm", "word")),
+        ("any", compared(">=", "age", "word")),
+    ] {
+        assert_eq!(refusals(x, &e), [], "{e}");
+    }
+    let one = |x: &str, e: &str| {
+        let mut all = refusals(x, e);
+        assert_eq!(all.len(), 1, "{all:?}");
+        let (code, path, text) = all.remove(0);
+        assert!(path.starts_with("/steps/7/value/args/1/value"), "{path}");
+        (code, text)
+    };
+    let unfit = format!(
+        r#"{{"and": [{}, {}]}}"#,
+        compared("<", "age", "file"),
+        compared(">=", "age", "word")
+    );
+    assert_eq!(
+        one("all", &unfit),
+        (
+            "workflow_type_mismatch",
+            "`val(word)` in `rule` of `r8filter()` in step `x` must have a type that `age >= val(word)` takes, not character; change the type of the step `word`, or the expression".into()
+        )
+    );
+    let (code, text) = one("days", &compared(">=", "day", "count"));
+    assert_eq!(code, "workflow_type_mismatch");
+    assert!(
+        text.contains("`day >= val(count)` takes, not integer"),
+        "{text}"
+    );
+    // A table is no value of an expression, whatever the columns are.
+    let (code, text) = one("any", &compared(">=", "age", "all"));
+    assert_eq!(code, "workflow_type_mismatch");
+    assert!(
+        text.contains("must be a logical, a number, a string"),
+        "{text}"
+    );
+    let (code, _) = one("all", &compared(">=", "age", "gone"));
+    assert_eq!(code, "workflow_source");
+    // A wrong part without a value of the workflow has its own refusal.
+    let other = format!(
+        r#"{{"and": [{}, {{">": [{{"val": ["age"]}}, "a"]}}]}}"#,
+        compared("<", "age", "file")
+    );
+    let (code, text) = one("all", &other);
+    assert_eq!(code, "workflow_argument");
+    assert!(text.contains("must fit the columns of `all`"), "{text}");
+    // Outside a step, no expression reads one.
+    let alone: Logic = serde_json::from_str(&compared(">", "age", "file")).unwrap();
+    let field =
+        crate::ir::FieldDef::new(crate::name::Name::new("age").unwrap(), FieldType::Logical);
+    let columns: &[crate::ir::FieldDef] = &[field];
+    let refused = crate::rules::RowRule::filter(&alone, &columns, &both())
+        .err()
+        .unwrap();
+    assert_eq!(refused[0].code, "rule_source");
+    assert_eq!(
+        refused[0].message(&RSyntax),
+        "`val(file)` must be in a step of a workflow; write the value itself"
+    );
+}
+
 /// A table that an `if` gives is refused where each of its values is, since the
 /// step that reads it may stand under the same condition.
 #[test]
@@ -1010,6 +1109,43 @@ fn a_variable_takes_no_sensitive_value() {
     assert_eq!(env("MODE", "login.key"), [refused]);
     // The name alone is reported where it says the same.
     assert_eq!(env("A_TOKEN", "login.key").len(), 1);
+}
+
+/// A condition reads no value of a `sensitive` field, which a message of the run could show.
+#[test]
+fn a_condition_reads_no_sensitive_value() {
+    let of = |path: &str| {
+        let rule = format!(
+            r#""rule": {{"invariant": {{">": [{{"val": ["age"]}}, {{"source": {path}}}]}}}}"#
+        );
+        let rule = constant_of("rule", &rule);
+        let steps = step("a", &over("function", "filter", "labs", &[("rule", &rule)]));
+        let text = format!(
+            r#"{{"$ir": 1, "namespace": "demo", "types": [
+                {{"kind": "struct", "name": "Limits", "version": 1, "fields": [
+                    {{"name": "shown", "type": {{"kind": "double"}}}},
+                    {{"name": "hidden", "type": {{"kind": "double"}}, "sensitive": true}}]}}],
+            "workflows": [{{"name": "w", "steps": [{steps}], "params": [
+                {{"name": "labs", "type": {{"kind": "dyn", "trait": "R8::Table"}}}},
+                {{"name": "limits", "type": {{"kind": "named", "name": "demo::Limits"}}}}]}}]}}"#
+        );
+        let doc = IrDocument::from_json(&text, &both()).unwrap();
+        let lookup = beside(DocumentSet::from_json(&[&text], &both()).unwrap());
+        let all = check_steps(&doc.workflows[0], &doc, &lookup, "").into_iter();
+        let all = all.map(|e| (e.code, e.message_in(&RSyntax)));
+        all.collect::<Vec<_>>()
+    };
+    assert_eq!(of(r#"["limits", "shown"]"#), []);
+    let refused = of(r#"["limits", "hidden"]"#);
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert_eq!(refused[0].0, "workflow_type_mismatch");
+    assert!(
+        refused[0]
+            .1
+            .contains("must not come from a field marked `sensitive`"),
+        "{}",
+        refused[0].1
+    );
 }
 
 /// A later step reads one of several results by its name, and each has the

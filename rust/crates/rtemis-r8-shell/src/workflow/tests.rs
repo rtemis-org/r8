@@ -412,7 +412,14 @@ fn an_argument_of_a_function_of_tables_is_read_as_its_parameter_takes_it() {
             "filter(rule = rule(age > 18 && site == \"a\"), x = t)",
             r#"filter<R8::filter>(rule = rule age > 18 && site == "a", x = t)"#,
         ),
-        ("filter(t, age > @n)", "filter<R8::filter>(t, Reads(\"n\"))"),
+        (
+            "filter(t, age > @n)",
+            "filter<R8::filter>(t, rule age > @n)",
+        ),
+        (
+            "t |> set({b: a / @n}, of = {b: a})",
+            r#"set<R8::set>(t, ~[b = calc a / @n], of = ~[b = "a"])"#,
+        ),
         (
             "filter(t, age > @cutoff)",
             "filter<R8::filter>(t, rule refused)",
@@ -579,7 +586,16 @@ fn a_refusal_of_a_step_of_tables_stands_at_its_argument() {
             "2",
             "`limits` must be left out",
         ),
-        ("t |> filter(age > @n)", "age > @n", "reads `n`"),
+        (
+            "t |> filter(age > @ref)",
+            "age > @ref",
+            "must be a logical, a number, a string",
+        ),
+        (
+            "t |> filter(age > @n && a > @cutoff)",
+            "age > @n && a > @cutoff",
+            "a value of the session",
+        ),
         (
             "t |> filter(age > @cutoff)",
             "age > @cutoff",

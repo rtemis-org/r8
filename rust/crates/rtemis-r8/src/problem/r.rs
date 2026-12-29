@@ -322,7 +322,8 @@ pub(crate) fn unspellable(e: &Logic) -> Option<(String, &Logic, Unspellable)> {
         | Logic::Double(_)
         | Logic::String(_)
         | Logic::Path(_)
-        | Logic::Element(_) => None,
+        | Logic::Element(_)
+        | Logic::Source(_) => None,
     }
 }
 

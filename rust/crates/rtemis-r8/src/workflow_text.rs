@@ -658,9 +658,12 @@ impl<'a> Reader<'a> {
             {
                 text = written;
             }
-            if let Argument::Source(p) = a {
-                add(&mut reads, self.read(p));
-            }
+            let within = match a {
+                Argument::Constant(c) => c.sources(),
+                Argument::Source(p) => vec![p],
+                _ => Vec::new(),
+            };
+            within.iter().for_each(|p| add(&mut reads, self.read(p)));
             if i == 0 {
                 over = Some(text.clone());
             }

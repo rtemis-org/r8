@@ -220,6 +220,7 @@ mod tests {
 
     use rtemis_r8::ir::{Action, Argument, Constant, Literal, StepValue, WorkflowDef};
     use rtemis_r8::registry::Registry;
+    use rtemis_r8::value::OwnedList;
     use rtemis_r8::value::workflow_run::{
         Names, Recorded, RecordedValue, RerunReason, StepStatus, WorkflowRun,
     };
@@ -884,6 +885,70 @@ mod tests {
         assert_eq!(states, [Completed, Failed, Pending, Completed]);
         let recorded = record.steps[1].failure.as_ref().map(|f| &*f.message);
         assert_eq!(recorded, Some(&*failed.error.headline));
+    }
+
+    /// A condition and a calculation take the values of parameters, as if each were written, and
+    /// a change of one runs the steps again that read it.
+    #[test]
+    fn an_expression_of_a_step_takes_the_values_of_parameters() {
+        let place = Folder::new("workflow-values");
+        let csv = "site,crp\na,4\nb,12\na,20\nc,30\n";
+        let steps = |least: &str, sites: &str, by: &str| {
+            format!(
+                "labs = read_table(a)\n\
+                 high = labs |> filter(crp >= {least} && site in {sites})\n\
+                 shares = high |> set({{share: crp / {by}}})\n\
+                 out = write_table(shares, output_file(\"out.csv\"))"
+            )
+        };
+        let text = format!(
+            "workflow named(a: File, least: integer, sites: Array<string>, by: double) -> File {{\n{}\n}}\n\
+             workflow written(a: File) -> File {{\n{}\n}}\n\
+             x = named(@a, least = 12, sites = [\"a\", \"b\"], by = 0.5)\n\
+             y = written(@a)\n\
+             z = named(@a, least = 20, sites = [\"a\", \"b\"], by = 0.5)",
+            steps("@least", "@sites", "@by"),
+            steps("12", "[\"a\", \"b\"]", "0.5"),
+        );
+        let (session, _, end) = ran_in(&place, csv, &text);
+        end.unwrap_or_else(|f| panic!("{:?}", f.error));
+        let made = |name: &str| {
+            let Some(Value::File(x)) = session.get(name) else {
+                panic!("a file")
+            };
+            fs::read_to_string(x.path().expect("a path")).expect("a file")
+        };
+        assert_eq!(made("x"), "site,crp,share\nb,12,24\na,20,40\n");
+        assert_eq!(made("y"), made("x"));
+        assert_eq!(made("z"), "site,crp,share\na,20,40\n");
+        let step = &record(&place, "named").steps[1];
+        let inputs: Vec<&str> = step.inputs.iter().map(|x| &*x.name).collect();
+        // The record of a run holds no list.
+        assert_eq!(inputs, ["labs", "least"]);
+
+        // Each value that no expression holds is refused before the run.
+        let def = session.workflow("named").expect("declared").held.def();
+        let Some(Value::File(a)) = session.get("x") else {
+            panic!("a file")
+        };
+        let sites = || {
+            let items = vec![Cell::Text("a".into())];
+            Cell::List(Arc::new(OwnedList::new(items).expect("a list")))
+        };
+        let refused = |least: Cell, by: f64| {
+            let arguments = vec![Cell::File(a.clone()), least, sites(), Cell::Double(by)];
+            let error = ran_as(&session, &place, def, arguments, None).expect_err("a refusal");
+            RunError::Plan(error).diagnostic(SYNTAX)
+        };
+        for (by, found) in [(f64::NAN, "`NaN`"), (f64::INFINITY, "`Inf`")] {
+            let error = refused(Cell::Integer(1), by);
+            let expected = format!(
+                "`by` must be one value or a list of values in the step `shares`, not {found}."
+            );
+            assert_eq!(error.headline, expected);
+        }
+        let error = refused(Cell::Missing, 1.0);
+        assert_eq!(error.code, "step_value_absent", "{error:?}");
     }
 
     /// A step that reads the table of an `if` without an `else`, which another host writes, is
