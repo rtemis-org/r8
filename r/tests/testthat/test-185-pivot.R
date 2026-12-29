@@ -433,7 +433,7 @@ test_that("fill gives the cells that no row gives its value, in each column's st
       r8pivot(f, "k", values_from = "r", by = "id", fill = "lo")$b,
       factor(c("hi", "lo"), levels = c("lo", "hi"))
     ),
-    "`fill`: a text stored as a level of a factor [stored_as_factor]",
+    "`fill`: a string stored as a level of a factor [stored_as_factor]",
     fixed = TRUE,
     class = "r8_conversion"
   )

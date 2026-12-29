@@ -931,7 +931,7 @@ test_that("a map given as a list states the changes of its items beside its stor
   expect_no_match(conditionMessage(said[[1L]]), "stored_as_double")
 })
 
-test_that("the count of a command adds the texts stored as levels", {
+test_that("the count of a command adds the strings stored as levels", {
   V <- declare_in("cm27", {
     new_struct("V", fields = list(sex = type_factor(c("female", "male"))))
   })
@@ -943,7 +943,7 @@ test_that("the count of a command adds the texts stored as levels", {
   )
   # `expect_match()` evaluates its argument twice.
   said <- command_end()
-  expect_match(said, "4 texts", all = FALSE)
+  expect_match(said, "4 strings", all = FALSE)
 })
 
 test_that("options(r8.show_values = FALSE) counts repeated calls, and hides a map's names in the summary", {

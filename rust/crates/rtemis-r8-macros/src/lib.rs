@@ -18,8 +18,8 @@
 //! and `rule(id = "...", invariant = "<r8 text>",
 //! when = "<r8 text>", description = "...")`, repeated per rule. On a field:
 //! `min`, `max`, `exclusive_min` and `exclusive_max` (of a floating-point
-//! field; an integer field's bounds are inclusive), `pattern`, `infinite`,
-//! `nan`, `whole_doubles`, `integers`, `min_length`, `max_length`, `unique`,
+//! field; an integer field's bounds are inclusive), `pattern`,
+//! `whole_doubles`, `integers`, `min_length`, `max_length`, `unique`,
 //! `default = <expr>`, `unit`, `sensitive`, and `context`, for a field of
 //! type `Option<T>` that `r8resolve(x, context = )` fills. Doc comments are
 //! descriptions. A rule is r8's rule text (`lo <= hi`, `!is_missing(seed)`),
