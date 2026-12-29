@@ -507,7 +507,7 @@ mod tests {
     /// terminal that the prompt gives the part.
     const COLORS: [(&str, Highlight, &str); 6] = [
         (FUNCTION, Highlight::Function, "Blue"),
-        (ARGUMENT, Highlight::SessionValue, "Yellow"),
+        (ARGUMENT, Highlight::Argument, "Yellow"),
         ("r8-type", Highlight::Type, "Magenta"),
         ("r8-keyword", Highlight::Word, "Magenta"),
         ("r8-string", Highlight::String, "Green"),

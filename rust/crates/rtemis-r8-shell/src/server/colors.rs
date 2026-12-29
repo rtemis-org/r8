@@ -31,7 +31,7 @@ fn kind(part: Highlight) -> Option<(SemanticTokenTypes, bool)> {
         Highlight::Number => Some((T::Number, false)),
         Highlight::String => Some((T::String, false)),
         Highlight::SessionValue => Some((T::Variable, false)),
-        Highlight::Parameter => Some((T::Parameter, false)),
+        Highlight::Parameter | Highlight::Argument => Some((T::Parameter, false)),
         Highlight::Type => Some((T::Type, false)),
         Highlight::Constant => Some((T::Variable, true)),
         _ => None,
