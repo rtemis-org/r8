@@ -415,6 +415,10 @@ def test_date_and_hour_read_the_clock_of_the_zone() -> None:
     made = x.set({"day": f"date({at})", "hour": f"hour({at})"})
     assert list(made["day"]) == [t.date() for t in clocks]
     assert list(made["hour"]) == [t.hour for t in clocks]
+    parts = {n: f"{n}({at})" for n in ["year", "month", "day", "weekday"]}
+    made = x.set({f"its_{n}": e for n, e in parts.items()})
+    assert list(made["its_weekday"]) == [t.isoweekday() for t in clocks]
+    assert list(made["its_day"]) == [t.day for t in clocks]
     text = raised(r8.ValidationError, x.set, {"h": "hour(parse_instant(site))"})
     assert "with_time_zone(" in text
 

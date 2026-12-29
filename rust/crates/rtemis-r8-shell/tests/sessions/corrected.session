@@ -304,6 +304,28 @@ r8> times |> set({z: with_tz(seen, tzone = "UTC")})
     times |> set({z: with_tz(seen, tzone = "UTC")})
                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: write `with_time_zone(seen, "UTC")`
+r8> times |> set({z: weekday(seen)})
+`z` cannot be computed: `weekday()` must read a date-time whose time zone is stated, not `seen`, whose time zone is unset. [expression_problems]
+    times |> set({z: weekday(seen)})
+                     ^^^^^^^^^^^^^
+  Suggestion: state the time zone of the clock to read, as in `weekday(with_time_zone(seen, "Europe/Oslo"))`
+r8> times |> set({z: year(concat(visit))})
+`z` cannot be computed: `year()` must take a date, a date-time, or a civil date-time, not a string. [expression_problems]
+    times |> set({z: year(concat(visit))})
+                     ^^^^^^^^^^^^^^^^^^^
+  Suggestion: to read a text, write `year(parse_date(concat(visit)))`
+r8> times |> set({z: day(crp)})
+`z` cannot be computed: `day()` must take a date, a date-time, or a civil date-time, not a number. [expression_problems]
+    times |> set({z: day(crp)})
+                     ^^^^^^^^
+r8> times |> set({z: month("31/01/2026")})
+`z` cannot be computed: the text of `month()` must be a date, YYYY-MM-DD, not "31/01/2026". [expression_problems]
+    times |> set({z: month("31/01/2026")})
+                     ^^^^^^^^^^^^^^^^^^^
+r8> times |> set({z: wday(visit)})
+`wday()` must be written `weekday()`. [unknown_rule_function]
+    times |> set({z: wday(visit)})
+                     ^^^^^^^^^^^
 r8> labs |> set({z: parse_logical(site)})
 `z` has no value in 8 rows. [expression_no_value]
     labs |> set({z: parse_logical(site)})

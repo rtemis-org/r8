@@ -123,6 +123,7 @@ same as \code{&&} and \code{||}), \code{\%in\%}, \code{if}, \code{is.na()}, \cod
 \code{trim()}, \code{to_lowercase()}, \code{to_uppercase()}, \code{replace()}, \code{replace_matches()},
 \code{extract_match()}, \code{extract_part()}, \code{parse_double()}, \code{parse_date()}, \code{parse_logical()},
 \code{parse_instant()}, \code{parse_civil_datetime()}, \code{with_time_zone()}, \code{date()}, \code{hour()},
+\code{year()}, \code{month()}, \code{day()}, \code{weekday()},
 \code{nrow()}, \code{ncol()},
 \code{dim()}, \code{colnames()}, \code{rownames()}, \code{column_types()}, \code{levels()},
 \code{abs()}, \code{sign()}, \code{sqrt()}, \code{log()}, \code{log10()},
@@ -186,6 +187,10 @@ its time zone read it, and of a civil date-time as it is written. A column whose
 unset is refused: \code{hour(with_time_zone(x, "Europe/Oslo"))} states the zone, and
 \code{with_time_zone(x, time_zone)} keeps the instants. \code{date("2026-01-31")} is that date. In a rule
 of a type, the type of the column states the zone.
+
+\code{year(x)}, \code{month(x)}, \code{day(x)}, and \code{weekday(x)} read a date too: the month from 1 to 12, the
+day of the month from 1 to 31, and the day of the week from 1, Monday, to 7, as ISO 8601
+counts. \code{as.POSIXlt(x)$wday} counts from 0, Sunday, to 6.
 
 \code{paste0()}, or \code{concat()}, joins strings, numbers, and dates, without anything between them.
 

@@ -92,6 +92,7 @@
 #' `trim()`, `to_lowercase()`, `to_uppercase()`, `replace()`, `replace_matches()`,
 #' `extract_match()`, `extract_part()`, `parse_double()`, `parse_date()`, `parse_logical()`,
 #' `parse_instant()`, `parse_civil_datetime()`, `with_time_zone()`, `date()`, `hour()`,
+#' `year()`, `month()`, `day()`, `weekday()`,
 #' `nrow()`, `ncol()`,
 #' `dim()`, `colnames()`, `rownames()`, `column_types()`, `levels()`,
 #' `abs()`, `sign()`, `sqrt()`, `log()`, `log10()`,
@@ -155,6 +156,10 @@
 #' unset is refused: `hour(with_time_zone(x, "Europe/Oslo"))` states the zone, and
 #' `with_time_zone(x, time_zone)` keeps the instants. `date("2026-01-31")` is that date. In a rule
 #' of a type, the type of the column states the zone.
+#'
+#' `year(x)`, `month(x)`, `day(x)`, and `weekday(x)` read a date too: the month from 1 to 12, the
+#' day of the month from 1 to 31, and the day of the week from 1, Monday, to 7, as ISO 8601
+#' counts. `as.POSIXlt(x)$wday` counts from 0, Sunday, to 6.
 #'
 #' `paste0()`, or `concat()`, joins strings, numbers, and dates, without anything between them.
 #'

@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "The date and the hour of a date-time in a calculation, and the zone whose clock they read.",
+  "description": "The date, the hour, and the other parts of a date-time in a calculation, and the zone whose clock they read.",
   "ir": {
     "$ir": 1,
     "namespace": "ns",
@@ -154,6 +154,126 @@
           }
         }
       }
+    },
+    {
+      "id": "parts-of-a-date",
+      "description": "The year, the month, the day of the month, and the day of the week from 1, Monday, to 7. 1900 is no leap year.",
+      "op": "calc",
+      "type": "ns::Seen",
+      "input": {
+        "$length": 6,
+        "g": ["a", "a", "b", "b", "c", "c"],
+        "oslo": [null, null, null, null, null, null],
+        "kathmandu": ["2026-01-31T18:15:00.000000Z", "2026-01-31T18:14:59.000000Z", null, "1969-12-31T18:30:00.000000Z", "2026-02-28T18:15:00.000000Z", "2024-02-28T18:15:00.000000Z"],
+        "unset": [null, null, null, null, null, null],
+        "civil": ["2024-02-29T23:59:59.999999", "1968-02-29T00:00:00.000000", null, "1969-12-31T23:59:59.500000", "2026-01-31T10:00:00.000000", "1970-01-01T00:00:00.000000"],
+        "day": ["2024-02-29", "1900-02-28", "2026-01-04", "2026-01-05", "1969-12-31", "9999-12-31"]
+      },
+      "options": {
+        "entries": [
+          {"name": "year", "expr": {"year": [{"val": ["day"]}]}},
+          {"name": "month", "expr": {"month": [{"val": ["day"]}]}},
+          {"name": "day", "expr": {"day": [{"val": ["day"]}]}},
+          {"name": "weekday", "expr": {"weekday": [{"val": ["day"]}]}}
+        ]
+      },
+      "expect": {
+        "columns": {
+          "year": {"kind": "integer", "cells": [2024, 1900, 2026, 2026, 1969, 9999]},
+          "month": {"kind": "integer", "cells": [2, 2, 1, 1, 12, 12]},
+          "day": {"kind": "integer", "cells": [29, 28, 4, 5, 31, 31]},
+          "weekday": {"kind": "integer", "cells": [4, 3, 7, 1, 3, 5]}
+        }
+      }
+    },
+    {
+      "id": "days-in-the-zone-of-the-column",
+      "description": "The parts of the date that the clock of the zone reads: 18:15 in UTC is the next day in Kathmandu.",
+      "op": "calc",
+      "type": "ns::Seen",
+      "input": {
+        "$length": 6,
+        "g": ["a", "a", "b", "b", "c", "c"],
+        "oslo": [null, null, null, null, null, null],
+        "kathmandu": ["2026-01-31T18:15:00.000000Z", "2026-01-31T18:14:59.000000Z", null, "1969-12-31T18:30:00.000000Z", "2026-02-28T18:15:00.000000Z", "2024-02-28T18:15:00.000000Z"],
+        "unset": [null, null, null, null, null, null],
+        "civil": ["2024-02-29T23:59:59.999999", "1968-02-29T00:00:00.000000", null, "1969-12-31T23:59:59.500000", "2026-01-31T10:00:00.000000", "1970-01-01T00:00:00.000000"],
+        "day": ["2024-02-29", "1900-02-28", "2026-01-04", "2026-01-05", "1969-12-31", "9999-12-31"]
+      },
+      "options": {
+        "entries": [
+          {"name": "year", "expr": {"year": [{"val": ["kathmandu"]}]}},
+          {"name": "month", "expr": {"month": [{"val": ["kathmandu"]}]}},
+          {"name": "day", "expr": {"day": [{"val": ["kathmandu"]}]}},
+          {"name": "weekday", "expr": {"weekday": [{"val": ["kathmandu"]}]}}
+        ]
+      },
+      "expect": {
+        "columns": {
+          "year": {"kind": "integer", "cells": [2026, 2026, null, 1970, 2026, 2024]},
+          "month": {"kind": "integer", "cells": [2, 1, null, 1, 3, 2]},
+          "day": {"kind": "integer", "cells": [1, 31, null, 1, 1, 29]},
+          "weekday": {"kind": "integer", "cells": [7, 6, null, 4, 7, 4]}
+        }
+      }
+    },
+    {
+      "id": "days-of-a-civil-date-time",
+      "description": "A civil date-time has the parts of the date that it states.",
+      "op": "calc",
+      "type": "ns::Seen",
+      "input": {
+        "$length": 6,
+        "g": ["a", "a", "b", "b", "c", "c"],
+        "oslo": [null, null, null, null, null, null],
+        "kathmandu": ["2026-01-31T18:15:00.000000Z", "2026-01-31T18:14:59.000000Z", null, "1969-12-31T18:30:00.000000Z", "2026-02-28T18:15:00.000000Z", "2024-02-28T18:15:00.000000Z"],
+        "unset": [null, null, null, null, null, null],
+        "civil": ["2024-02-29T23:59:59.999999", "1968-02-29T00:00:00.000000", null, "1969-12-31T23:59:59.500000", "2026-01-31T10:00:00.000000", "1970-01-01T00:00:00.000000"],
+        "day": ["2024-02-29", "1900-02-28", "2026-01-04", "2026-01-05", "1969-12-31", "9999-12-31"]
+      },
+      "options": {
+        "entries": [
+          {"name": "year", "expr": {"year": [{"val": ["civil"]}]}},
+          {"name": "month", "expr": {"month": [{"val": ["civil"]}]}},
+          {"name": "day", "expr": {"day": [{"val": ["civil"]}]}},
+          {"name": "weekday", "expr": {"weekday": [{"val": ["civil"]}]}}
+        ]
+      },
+      "expect": {
+        "columns": {
+          "year": {"kind": "integer", "cells": [2024, 1968, null, 1969, 2026, 1970]},
+          "month": {"kind": "integer", "cells": [2, 2, null, 12, 1, 1]},
+          "day": {"kind": "integer", "cells": [29, 29, null, 31, 31, 1]},
+          "weekday": {"kind": "integer", "cells": [4, 4, null, 3, 6, 4]}
+        }
+      }
+    },
+    {
+      "id": "year-of-a-text",
+      "description": "A text is read before its year is.",
+      "op": "calc",
+      "type": "ns::Seen",
+      "input": {"$length": 0, "g": [], "oslo": [], "kathmandu": [], "unset": [], "civil": [], "day": []},
+      "options": {"entries": [{"name": "r", "expr": {"year": [{"val": ["g"]}]}}]},
+      "expect": {"errors": [{"code": "rule_type", "path": "/year/0"}]}
+    },
+    {
+      "id": "weekday-of-another-text",
+      "description": "A constant text is a date as YYYY-MM-DD.",
+      "op": "calc",
+      "type": "ns::Seen",
+      "input": {"$length": 0, "g": [], "oslo": [], "kathmandu": [], "unset": [], "civil": [], "day": []},
+      "options": {"entries": [{"name": "r", "expr": {"weekday": ["31/01/2026"]}}]},
+      "expect": {"errors": [{"code": "rule_date", "path": "/weekday/0"}]}
+    },
+    {
+      "id": "month-of-an-unset-zone",
+      "description": "The date of an instant depends on the zone, and so does its month.",
+      "op": "calc",
+      "type": "ns::Seen",
+      "input": {"$length": 0, "g": [], "oslo": [], "kathmandu": [], "unset": [], "civil": [], "day": []},
+      "options": {"entries": [{"name": "r", "expr": {"month": [{"val": ["unset"]}]}}]},
+      "expect": {"errors": [{"code": "rule_zone", "path": "/month/0"}]}
     },
     {
       "id": "parts-of-a-group",

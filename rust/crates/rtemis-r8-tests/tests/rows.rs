@@ -111,7 +111,7 @@ fn number(r: &mut Random, depth: usize) -> Value {
         };
     }
     let d = depth - 1;
-    match r.next(14) {
+    match r.next(15) {
         0 => json!({"+": [number(r, d), number(r, d)]}),
         1 => json!({"-": [number(r, d), number(r, d)]}),
         2 => json!({"*": [number(r, d), number(r, d)]}),
@@ -122,6 +122,10 @@ fn number(r: &mut Random, depth: usize) -> Value {
         7 => json!({*r.of(&["abs", "floor", "ceiling", "round", "-"]): [number(r, d)]}),
         12 => json!({"round": [number(r, d), r.next(5) as i64 - 2]}),
         13 => json!({"hour": [{"val": [*r.of(&["u", "c"])]}]}),
+        14 => {
+            let part = *r.of(&["year", "month", "day", "weekday"]);
+            json!({part: [{"val": [*r.of(&["d", "u", "c"])]}]})
+        }
         8 => json!({*r.of(&["sqrt", "log", "exp"]): [number(r, d)]}),
         9 => json!({"nchar": [text(r, d)]}),
         10 => json!({"if": [logical(r, d), number(r, d), number(r, d)]}),

@@ -278,4 +278,12 @@ operators! {
     Date = "date",
     /// `hour`: the hour of a date-time, 0 to 23, of an instant as a clock of its zone reads it.
     Hour = "hour",
+    /// `year`: the year of a date, or of a date-time as [`Operator::Date`] reads it.
+    Year = "year",
+    /// `month`: the month of a date or of a date-time, 1 to 12.
+    Month = "month",
+    /// `day`: the day of the month of a date or of a date-time, 1 to 31.
+    Day = "day",
+    /// `weekday`: the day of the week of a date or of a date-time, from 1, Monday, to 7.
+    Weekday = "weekday",
 }

@@ -12,6 +12,7 @@ use regex::Regex;
 use super::calc::{Kind, kind_of};
 use super::correlation::Coefficient;
 use super::date_format::{DateFormat, FormatFault};
+use super::date_parts::TimePart;
 use super::eval::{Scalar, unwrap_option};
 use super::fault::{
     Among, Doc, Example, ExprPlace, Fault, Part, Phrase, Shape, count, expr, name, phrase, typed,
@@ -247,10 +248,9 @@ pub enum Op {
     /// `with_time_zone(x, time_zone)`: the instant `x`, whose zone is a compiled constant
     /// ([`Scalar::Zone`]).
     WithTimeZone,
-    /// `date(x)` and `hour(x)`: the date and the hour, 0 to 23, of an instant, whose zone is
-    /// a compiled constant ([`Scalar::Zone`]), or of a civil date-time, without one.
-    Date,
-    Hour,
+    /// `date(x)`, `hour(x)`, and the other parts of a time: of an instant, whose zone is a
+    /// compiled constant ([`Scalar::Zone`]), of a civil date-time, without one, or of a date.
+    Part(TimePart),
 }
 
 impl Op {
@@ -271,7 +271,7 @@ impl Op {
             Op::Sqrt | Op::Log | Op::Log10 | Op::Log2 | Op::Log1p | Op::Pow => true,
             Op::ParseDouble | Op::ParseDate | Op::ParseLogical => true,
             Op::ParseInstant | Op::ParseCivilDatetime => true,
-            Op::WithTimeZone | Op::Date | Op::Hour => false,
+            Op::WithTimeZone | Op::Part(_) => false,
             // Of an empty array, or of one without an order.
             Op::Min | Op::Max | Op::Sum | Op::Mean | Op::Median | Op::Sd | Op::Variance => true,
             Op::Quantile | Op::NDistinct | Op::NaCount | Op::First | Op::Last => true,
@@ -365,8 +365,7 @@ impl Op {
             Op::Rank => O::Rank,
             Op::RowNumber => O::RowNumber,
             Op::WithTimeZone => O::WithTimeZone,
-            Op::Date => O::Date,
-            Op::Hour => O::Hour,
+            Op::Part(part) => part.operator(),
         }
     }
 }
@@ -383,6 +382,15 @@ fn read_in_zone(op: Operator, written: &Logic) -> Logic {
     let zoned = vec![written.clone(), Logic::String("Europe/Oslo".into())];
     let zoned = crate::ir::build::call(Operator::WithTimeZone, zoned);
     crate::ir::build::call(op, vec![zoned])
+}
+
+/// Whether `op` reads a part of a date, such as `year()`, which a date holds as well as a
+/// date-time.
+fn of_date(op: Operator) -> bool {
+    matches!(
+        op,
+        Operator::Year | Operator::Month | Operator::Day | Operator::Weekday
+    )
 }
 
 /// The type of a whole number that a function reads, such as `hour()`.
@@ -1198,8 +1206,12 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         O::ParseInstant => (Op::ParseInstant, 1..=2),
         O::ParseCivilDatetime => (Op::ParseCivilDatetime, 1..=1),
         O::WithTimeZone => (Op::WithTimeZone, 2..=2),
-        O::Date => (Op::Date, 1..=1),
-        O::Hour => (Op::Hour, 1..=1),
+        O::Date => (Op::Part(TimePart::Date), 1..=1),
+        O::Year => (Op::Part(TimePart::Year), 1..=1),
+        O::Month => (Op::Part(TimePart::Month), 1..=1),
+        O::Day => (Op::Part(TimePart::Day), 1..=1),
+        O::Weekday => (Op::Part(TimePart::Weekday), 1..=1),
+        O::Hour => (Op::Part(TimePart::Hour), 1..=1),
         O::IsNa
         | O::IsNan
         | O::LooseEq
@@ -3458,7 +3470,13 @@ impl Compiler<'_> {
             | Operator::ParseCivilDatetime => {
                 return self.parse_text(op, args, path);
             }
-            Operator::WithTimeZone | Operator::Date | Operator::Hour => {
+            Operator::WithTimeZone
+            | Operator::Date
+            | Operator::Year
+            | Operator::Month
+            | Operator::Day
+            | Operator::Weekday
+            | Operator::Hour => {
                 return self.read_time(op, args, path);
             }
             Operator::Round if args.len() == 2 => return self.round_to(op, args, path),
@@ -3820,8 +3838,8 @@ impl Compiler<'_> {
             Op::ParseCivilDatetime => Ty::Civil,
             // `read_time()` checks the operands.
             Op::WithTimeZone => Ty::Posixct,
-            Op::Date => Ty::Date,
-            Op::Hour => WHOLE,
+            Op::Part(TimePart::Date) => Ty::Date,
+            Op::Part(_) => WHOLE,
             Op::Cat => {
                 for (i, x) in t.iter().enumerate() {
                     if !matches!(
@@ -4483,11 +4501,12 @@ impl Compiler<'_> {
         (Expr::Op(code, operands), ty)
     }
 
-    /// `with_time_zone(x, time_zone)`, `date(x)`, and `hour(x)`. The first gives the instants
-    /// of `x` the zone, their instants kept. The others read a clock: that of the zone that
-    /// the operands of `x` give an instant, which is refused where they give none
-    /// ([`Compiler::clock_zone()`]), and a civil date-time as it is written. `date()` of a
-    /// constant text is that date.
+    /// `with_time_zone(x, time_zone)`, `date(x)`, and the functions of a part, such as
+    /// `hour(x)`. The first gives the instants of `x` the zone, their instants kept. The
+    /// others read a clock: that of the zone that the operands of `x` give an instant, which
+    /// is refused where they give none ([`Compiler::clock_zone()`]), and a civil date-time as
+    /// it is written. The parts of a date are read from a date too, and a constant text
+    /// stands for a date in each function but `hour()` and `with_time_zone()`.
     fn read_time(&mut self, op: Operator, args: &[&Logic], path: &str) -> (Expr, Ty) {
         let (code, _) = eager_operator(op).expect("a function of a date-time");
         let ty = match op {
@@ -4501,18 +4520,21 @@ impl Compiler<'_> {
         }
         let before = self.errors.len();
         let at = format!("{path}/0");
-        let (x, t) = self.compile(args[0], &at);
+        let (mut x, mut t) = self.compile(args[0], &at);
         if self.errors.len() > before {
             return refused;
         }
-        if let (Operator::Date, Expr::Lit(Scalar::Str(text))) = (op, &x) {
-            if valid_date(text) {
-                return (Expr::Lit(Scalar::Date(date_days(text))), ty);
+        if let (true, Expr::Lit(Scalar::Str(text))) = (op == Operator::Date || of_date(op), &x) {
+            if !valid_date(text) {
+                let subject = phrase!["the text of ", op];
+                let fault = Fault::wrong(Shape::Operand, subject, "must be", "a date, YYYY-MM-DD");
+                self.error("rule_date", &at, fault.found(Part::Str(text.clone())));
+                return refused;
             }
-            let subject = phrase!["the text of ", op];
-            let fault = Fault::wrong(Shape::Operand, subject, "must be", "a date, YYYY-MM-DD");
-            self.error("rule_date", &at, fault.found(Part::Str(text.clone())));
-            return refused;
+            (x, t) = (Expr::Lit(Scalar::Date(date_days(text))), Ty::Date);
+            if op == Operator::Date {
+                return (x, t);
+            }
         }
         if !self.is_date_time((&x, &t), op, args, &at) {
             return refused;
@@ -4544,13 +4566,19 @@ impl Compiler<'_> {
         use crate::ir::build::call;
         let is_missing = missing_constant(x);
         let sets_zone = op == Operator::WithTimeZone;
-        let is_taken = matches!(t, Ty::Posixct | Ty::Any) || (*t == Ty::Civil && !sets_zone);
+        let is_taken = match t {
+            Ty::Posixct | Ty::Any => true,
+            Ty::Civil => !sets_zone,
+            Ty::Date => of_date(op),
+            _ => false,
+        };
         if is_taken && !is_missing {
             return true;
         }
-        let expected = match sets_zone {
-            true => "a date-time",
-            false => "a date-time or a civil date-time",
+        let expected = match op {
+            Operator::WithTimeZone => "a date-time",
+            _ if of_date(op) => "a date, a date-time, or a civil date-time",
+            _ => "a date-time or a civil date-time",
         };
         let written = || args[0].clone();
         let hint = match (op, t) {
@@ -4578,6 +4606,7 @@ impl Compiler<'_> {
                         call(Operator::ParseInstant, vec![written(), args[1].clone()])
                     }
                     Operator::Date => call(Operator::ParseDate, vec![written()]),
+                    _ if of_date(op) => call(op, vec![call(Operator::ParseDate, vec![written()])]),
                     _ => {
                         let read = call(Operator::ParseCivilDatetime, vec![written()]);
                         call(op, vec![read])

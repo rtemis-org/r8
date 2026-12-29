@@ -35,7 +35,7 @@ use std::sync::{Arc, LazyLock};
 
 use super::compile::{Collection, Expr, Op, Root, Step, VariantTag};
 use super::date_format::DateFormat;
-use super::date_parts::{date_of, hour_of};
+use super::date_parts::{TimePart, clock_of_date};
 use super::diagnose::shown_scalar;
 use super::eval_error::{Condition, EvalError, Misplaced, Takes, Undefined};
 use super::exact::ExactSum;
@@ -2561,15 +2561,16 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
             Scalar::DateTime(t) => Ok(Scalar::DateTime(*t)),
             other => Err(operand_error(op.operator(), Takes::Instant, other)),
         },
-        Op::Date | Op::Hour => {
+        Op::Part(part) => {
             let clock = match (&a[0], a.get(1)) {
                 (Scalar::DateTime(t), Some(Scalar::Zone(zone))) => zone.clock(*t),
                 (Scalar::Civil(t), _) => Some(*t),
+                (Scalar::Date(days), _) if part.is_of_date() => Some(clock_of_date(*days)),
                 _ => None,
             };
             match clock {
-                Some(t) if op == Op::Date => Ok(Scalar::Date(date_of(t))),
-                Some(t) => Ok(Scalar::Num(hour_of(t) as f64)),
+                Some(t) if part == TimePart::Date => Ok(Scalar::Date(part.of(t))),
+                Some(t) => Ok(Scalar::Num(part.of(t) as f64)),
                 None => Err(operand_error(op.operator(), Takes::ClockTime, &a[0])),
             }
         }

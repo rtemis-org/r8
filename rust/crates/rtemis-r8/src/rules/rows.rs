@@ -30,7 +30,7 @@ use super::compile::{
     has_value_of_each_row,
 };
 use super::correlation::{Coefficient, correlation_of};
-use super::date_parts::{date_of, hour_of};
+use super::date_parts::{TimePart, clock_of_date};
 use super::diagnose::{Diagnosis, ValueRead, is_comparison, reads_any, shown_scalar};
 use super::eval::{
     INTEGER_MAX, Scalar, extreme, floor_div, floored_mod, median, one_or, power_of,
@@ -843,16 +843,21 @@ pub(crate) fn row_rule<'a, A: Access<'a>>(
     RowRule::filter(condition, &held, lookup).map_err(NotChosen::Rule)
 }
 
-/// The date, or for `Op::Hour` the hour, of each of the `n` date-times of `x`: of an instant
-/// as a clock of `zone` reads it, and of a civil date-time, without a zone, as it is written.
+/// The `part` of each of the `n` times of `x`: of an instant as a clock of `zone` reads it,
+/// and of a date and a civil date-time, without a zone, as they are written.
 fn part_of_times<'e, 'a>(
-    op: Op,
+    part: TimePart,
     x: &Block<'_, '_>,
     zone: Option<&Zone>,
     n: usize,
 ) -> Block<'e, 'a> {
     let clock = zone.map(|zone| zone.clone().clocks());
-    let read = |t: i64| clock.as_ref().map_or(Some(t), |clock| clock(t));
+    let is_date = x.instant() == Some(Instant::Date);
+    let read = |t: i64| match &clock {
+        _ if is_date => Some(clock_of_date(t)),
+        Some(clock) => clock(t),
+        None => Some(t),
+    };
     let mut states: States = None;
     let mut parts = |i: usize| {
         let reading = x.time(i).and_then(|t| read(t).ok_or(MISSING));
@@ -861,22 +866,16 @@ fn part_of_times<'e, 'a>(
                 states.get_or_insert_with(|| vec![0; n])[i] = state;
                 None
             },
-            |t| {
-                Some(if op == Op::Date {
-                    date_of(t)
-                } else {
-                    hour_of(t)
-                })
-            },
+            |t| Some(part.of(t)),
         )
     };
-    if op == Op::Date {
+    if part == TimePart::Date {
         let days = (0..n).map(|i| parts(i).unwrap_or(0)).collect();
         return Block::Time(days, states, Instant::Date);
     }
-    let hours = (0..n).map(|i| parts(i).map_or(f64::NAN, |hour| hour as f64));
-    let hours = hours.collect();
-    Block::Number(Numbers::Own(hours), states)
+    let numbers = (0..n).map(|i| parts(i).map_or(f64::NAN, |part| part as f64));
+    let numbers = numbers.collect();
+    Block::Number(Numbers::Own(numbers), states)
 }
 
 /// The states of the cells of a block; `None` where each has a value.
@@ -3939,12 +3938,12 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             }
             // The zone of the result is a fact of the whole column (`super::zones`).
             Op::WithTimeZone => one(0),
-            Op::Date | Op::Hour => {
+            Op::Part(part) => {
                 let zone = match args.get(1) {
                     Some(Expr::Lit(Scalar::Zone(zone))) => Some(&**zone),
                     _ => None,
                 };
-                Ok(part_of_times(op, &one(0)?, zone, n))
+                Ok(part_of_times(part, &one(0)?, zone, n))
             }
             Op::ParseLogical => {
                 let words = match args.get(1) {

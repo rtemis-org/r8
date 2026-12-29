@@ -1,6 +1,7 @@
 # R8 0.8.0
 
 - `date(x)` and `hour(x)` in `calc()`, in a rule, and in a filter give the date and the hour, 0 to 23, of a date-time as the clocks of its time zone read it, and of a civil date-time as it is written. `with_time_zone(x, "Europe/Oslo")` gives date-times another time zone and keeps the instants. A column whose time zone is unset is refused with that call.
+- `year(x)`, `month(x)`, `day(x)`, and `weekday(x)` in `calc()`, in a rule, and in a filter give the parts of a date, and of a date-time as `date(x)` reads it. `weekday(x)` counts from 1, Monday, to 7, Sunday.
 - `round(x, 2)` in `calc()`, in a rule, and in a filter rounds to decimal places, and `round(x, -2)` to a multiple of 100. An exact half goes to the even digit, and the number that the double holds decides: `round(2.675, 2)` is 2.67. R8 0.7.3 refused the second argument.
 - `r8read_table("labs.csv")` reads a larger CSV file within the same memory where most columns are numbers. Where the size of the file is above the limit, R8 counts the texts of the cells before it refuses the file.
 - `r8read_table()` reads a factor column of a Parquet file that arrow, pandas, or Polars wrote as a factor, with the levels of the file in their order. A message states the order of an ordered factor, and names a column whose levels the file does not list, which is text. `infer_types = "none"` reads each as text. R8 0.7.3 read every one as text.

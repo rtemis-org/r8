@@ -328,7 +328,7 @@ const OF_MANY_ROWS: [Word; 17] = [
     .missing("If that value is missing, so is the result. `skip_missing = true` takes the last one that is not."),
 ];
 
-const OF_EACH_ROW: [Word; 42] = [
+const OF_EACH_ROW: [Word; 46] = [
     word(
         "is_missing",
         "whether the value is missing",
@@ -599,6 +599,26 @@ const OF_EACH_ROW: [Word; 42] = [
         "labs |> set({day: date(parse_civil_datetime(concat(visit, \" 08:30\")))})",
     )
     .note("A column that states no time zone takes one: `date(with_time_zone(x, \"Europe/Oslo\"))`."),
+    word(
+        "year",
+        "the year of a date or of a date-time",
+        "labs |> set({year: year(visit)})",
+    ),
+    word(
+        "month",
+        "the month of a date or of a date-time, 1 to 12",
+        "labs |> set({month: month(visit)})",
+    ),
+    word(
+        "day",
+        "the day of the month of a date or of a date-time, 1 to 31",
+        "labs |> set({day: day(visit)})",
+    ),
+    word(
+        "weekday",
+        "the day of the week, from 1, Monday, to 7, Sunday",
+        "labs |> set({weekday: weekday(visit)})",
+    ),
     word(
         "hour",
         "the hour of a date-time, 0 to 23, by the clocks of its time zone",
@@ -879,6 +899,10 @@ parse_instant 8 seen POSIXct (zone unset) 2026-01-12 08:30:00Z 2026-01-13 08:30:
 parse_civil_datetime 8 seen civil_datetime 2026-01-12 08:30:00 2026-01-13 08:30:00 ...
 with_time_zone 8 tokyo POSIXct (Asia/Tokyo) 2026-01-12 17:30:00 +09:00 ...
 date 8 day date 2026-01-12 2026-01-13 2026-01-13 2026-01-15 2026-01-16 ...
+year 8 year integer 2026 2026 2026 2026 2026 2026 2026 2026
+month 8 month integer 1 1 1 1 1 1 1 1
+day 8 day integer 12 13 13 15 16 19 20 21
+weekday 8 weekday integer 1 2 2 4 5 1 2 3
 hour 8 hour integer 8 8 8 8 8 8 8 8
 parse_logical 8 high logical false true missing true false true false true
 concat 8 key character "north-p01" "south-p02" "north-p03" "east-p04" ...
@@ -974,6 +998,7 @@ each 1 age_mean double 55
                 "3",
             ),
             ("date(\"2026-01-12\") == visit", "true"),
+            ("weekday(\"2026-02-01\")", "7"),
             ("parse_logical(\" True \")", "true"),
             (
                 "parse_logical(\"N\", false_strings = \"N\", true_strings = [\"Y\", \"J\"])",

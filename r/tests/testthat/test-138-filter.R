@@ -233,6 +233,25 @@ test_that("date() and hour() read the clocks of the zone of a column", {
   )
 })
 
+test_that("year(), month(), day(), and weekday() read a date and a date-time", {
+  day <- as.Date("2024-02-28") + 0:7
+  at <- as.POSIXct("2023-12-31 23:30:00", tz = "Europe/Oslo") + 3600 * 0:7
+  z <- r8set(
+    Raven(day = day, at = at),
+    calcs(
+      year = year(at),
+      month = month(day),
+      of_month = day(day),
+      weekday = weekday(day)
+    ),
+    verbosity = 0L
+  )
+  expect_identical(as.integer(z$year), as.POSIXlt(at)$year + 1900L)
+  expect_identical(as.integer(z$month), as.POSIXlt(day)$mon + 1L)
+  expect_identical(as.integer(z$of_month), as.POSIXlt(day)$mday)
+  expect_identical(as.integer(z$weekday), as.integer(format(day, "%u")))
+})
+
 test_that("parse_logical() reads the logicals of a text and of a factor column", {
   x <- Raven(
     a = c("TRUE", NA, " false "),
