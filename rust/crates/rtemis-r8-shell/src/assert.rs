@@ -74,7 +74,9 @@ impl Session {
         let Some(x) = held.filter(|_| asserted.len() == conditions.len()) else {
             return Ok(());
         };
-        let tested = check_conditions(OwnedView::new(x), Some(&[]), &asserted, &*self.declarations);
+        // The type of the table states levels, units, and sensitive columns.
+        let own = Some(&*x.table_type().def().columns);
+        let tested = check_conditions(OwnedView::new(x), own, &asserted, &*self.declarations);
         let mut tested = tested.map_err(|why| self.untestable(table, conditions, why, run))?;
         for (c, tally) in conditions.iter().zip(&mut tested.tallies) {
             if self.reads_sensitive(c) {

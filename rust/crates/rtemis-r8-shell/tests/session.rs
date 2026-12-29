@@ -673,6 +673,67 @@ fn an_assertion_shows_no_sensitive_value() {
     }
 }
 
+/// An assertion reads what the type of its table declares: the levels of a factor, the units
+/// of two columns, and which column is sensitive.
+#[test]
+fn an_assertion_reads_the_type_of_its_table() {
+    let of = |name: &str, ty: FieldType, unit: Option<&str>| {
+        let mut field = FieldDef::new(Name::new(name).unwrap(), ty);
+        field.unit = unit.map(Into::into);
+        ColumnDef::new(field)
+    };
+    let levels = ["low", "high"].map(Into::into).into();
+    let ordered = true;
+    let grade = FieldType::Factor { levels, ordered };
+    let number = || FieldType::Double(Default::default());
+    let mut score = of("score", number(), None);
+    score.field.sensitive = true;
+    let columns = vec![
+        of("grade", grade, None),
+        of("weight", number(), Some("kg")),
+        of("dose", number(), Some("mg")),
+        score,
+    ];
+    let visits = TableDef::new(Name::new("Visits").unwrap(), columns);
+    let registry = Registry::new();
+    registry
+        .declare_type(&Name::new("t").unwrap(), TypeDef::Table(Arc::new(visits)))
+        .unwrap();
+    let to = registry.table_type(&QualifiedName::parse("t::Visits").unwrap());
+    let numbers = |of: [f64; 2]| OwnedColumn::Double(of.to_vec().into());
+    let raven = Table::new(
+        2,
+        Arc::new(["grade", "weight", "dose", "score"].into_iter().collect()),
+        vec![
+            OwnedColumn::Character(["low", "high"].into_iter().map(Some).collect()),
+            numbers([61.5, 70.0]),
+            numbers([5.0, 7.5]),
+            numbers([4321.0, 8765.0]),
+        ],
+        Arc::new(TableMetadata::empty(4)),
+    )
+    .unwrap();
+    let options = ConvertOptions::default();
+    let x = raven.convert(&to.unwrap(), &options, &Settings::default());
+    let mut session = Session::new();
+    session.give("visits", Value::Table(x.unwrap().0));
+    let holds = "assert visits {\n  grade == \"low\" || weight > 65\n  grade >= \"low\"\n}";
+    run(&mut session, holds).1.expect("conditions that hold");
+    for (condition, code, says) in [
+        ("grade == \"high\"", "assertion_failed", "`grade`"),
+        ("grade == \"hihg\"", "expression_problems", "hihg"),
+        ("weight > dose", "expression_problems", "mg"),
+        ("score > 5000", "assertion_failed", "marked sensitive"),
+    ] {
+        let text = format!("assert visits {{ {condition} }}");
+        let failure = run(&mut session, &text).1.expect_err(condition);
+        let text = message_text(&failure.error);
+        assert_eq!(failure.error.code, code, "{text}");
+        assert!(text.contains(says) && !text.contains("4321"), "{text}");
+        assert!(!text.contains("4,321"), "{text}");
+    }
+}
+
 /// Each code of the shell is one that a test of this file reaches.
 #[test]
 fn each_code_of_the_shell_is_reached() {
