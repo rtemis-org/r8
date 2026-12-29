@@ -602,12 +602,7 @@ impl Misplaced {
     /// `(site, syntax) -> (what the site holds, what to write in its place)`.
     fn words(&self, site: Site, s: &dyn Syntax) -> (String, String) {
         let (found, fix) = match self {
-            Misplaced::Call(f) => {
-                return (
-                    format!("a call of `{f}()` inside another expression"),
-                    format!("give the call of `{f}()` a step of its own, and write its name here"),
-                );
-            }
+            Misplaced::Call(_) => unreachable!("a sentence of its own"),
             Misplaced::Alias(path) => {
                 let path = path_text(path, s);
                 return (
@@ -908,6 +903,11 @@ impl BodyFault {
             }
             B::Form { at, site, found } => {
                 let at = at.text(s);
+                if let Misplaced::Call(f) = found {
+                    return format!(
+                        "a step of a workflow must be one call, and {at} has a call of `{f}()` inside it; make that call a step of its own before {at}, and write the name of the new step in place of the call"
+                    );
+                }
                 let requirement = match site {
                     Site::Step => format!("{at} must be one call"),
                     Site::Branch { otherwise: true } => format!(

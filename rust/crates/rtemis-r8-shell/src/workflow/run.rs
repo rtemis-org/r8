@@ -443,6 +443,84 @@ mod tests {
         (session, sink, end)
     }
 
+    /// The edit of a step of several calls writes each call as a step, and the workflow then gives
+    /// what the calls give outside of one.
+    #[test]
+    fn a_step_of_several_calls_becomes_steps() {
+        let place = Folder::new("workflow-one-call");
+        let csv = "site,crp\na,4\nb,120\na,200\nb,180\n";
+        let last = "write_table(high, output_file(\"o.csv\"))";
+        let write = |step: &str| format!("{step}\n  {last}");
+        let by_site = "summarize(high_filter, {n: n()}, by = site)";
+        for (steps, expected, made) in [
+            (
+                write("high = labs |> filter(crp > 100) |> summarize({n: n()}, by = site)"),
+                write(&format!(
+                    "high_filter = filter(labs, crp > 100)\n  high = {by_site}"
+                )),
+                "site,n\na,1\nb,2\n",
+            ),
+            (
+                write("high = summarize(filter(labs, crp > 100), {n: n()}, by = site)"),
+                write(&format!(
+                    "high_filter = filter(labs, crp > 100)\n  high = {by_site}"
+                )),
+                "site,n\na,1\nb,2\n",
+            ),
+            (
+                write(
+                    "high = labs |>\n    filter(crp > 100) |>\n    filter(crp < 190) |>\n    \
+                     sort(crp)",
+                ),
+                write(
+                    "high_filter = filter(labs, crp > 100)\n  \
+                     high_filter_2 = filter(high_filter, crp < 190)\n  \
+                     high = sort(high_filter_2, crp)",
+                ),
+                "site,crp\nb,120\nb,180\n",
+            ),
+            (
+                write("high = join(labs, y = summarize(labs, {n: n()}, by = site), by = site)"),
+                write(
+                    "high_summarize = summarize(labs, {n: n()}, by = site)\n  \
+                     high = join(labs, y = high_summarize, by = site)",
+                ),
+                "site,crp,n\na,4,2\nb,120,2\na,200,2\nb,180,2\n",
+            ),
+            (
+                "labs |> filter(crp > 190) |> write_table(output_file(\"o.csv\"))".into(),
+                "result_filter = filter(labs, crp > 190)\n  \
+                 write_table(result_filter, output_file(\"o.csv\"))"
+                    .into(),
+                "site,crp\na,200\n",
+            ),
+        ] {
+            let whole = |steps: &str| {
+                format!(
+                    "workflow w(a: File) -> File {{\n  labs = read_table(a)\n  {steps}\n}}\n\
+                     x = w(@a)"
+                )
+            };
+            // The file that `@a` names stands after the edit.
+            let mut text = whole(&steps);
+            let (_, _, end) = ran_in(&place, csv, &text);
+            let failure = end.expect_err(&steps);
+            let correction = failure.correction.unwrap_or_else(|| panic!("{steps}"));
+            let at = correction.at.start as usize..correction.at.end as usize;
+            text.replace_range(at, &correction.new);
+            assert_eq!(text, whole(&expected));
+            let hint = failure.error.suggestions[0].text(SYNTAX);
+            assert!(hint.ends_with(&correction.line), "{hint}");
+            let (session, _, end) = ran_in(&place, csv, &text);
+            end.unwrap_or_else(|f| panic!("{text}: {:?}", f.error));
+            let Some(Value::File(x)) = session.get("x") else {
+                panic!("a file")
+            };
+            let path = x.path().expect("a path");
+            assert_eq!(fs::read_to_string(path).expect("a file"), made);
+        }
+    }
+
     /// The end of a run of `def`, a definition that r8's text does not write, with `arguments`.
     fn ran_as(
         session: &Session,

@@ -230,9 +230,7 @@ fn a_form_that_its_site_does_not_take_is_refused_with_what_to_write() {
         ),
         (
             member(clean(vec![])),
-            format!(
-                "{step}a call of `clean()` inside another expression; give the call of `clean()` a step of its own, and write its name here"
-            ),
+            "a step of a workflow must be one call, and step `x` has a call of `clean()` inside it; make that call a step of its own before step `x`, and write the name of the new step in place of the call".to_string(),
         ),
         (
             Form::Constant(1),
@@ -289,13 +287,10 @@ fn a_form_that_its_site_does_not_take_is_refused_with_what_to_write() {
         let lines = [line("x", form)];
         assert_eq!(one(&lines, "workflow_form", "/steps/0/value"), text);
     }
-    let argument = "each argument of step `x` must be a parameter, an earlier step, a field of one, or a constant, not ";
     let nested = [line("x", clean(vec![name("file"), clean(vec![])]))];
     assert_eq!(
         one(&nested, "workflow_form", "/steps/0/value/args/1/value"),
-        format!(
-            "{argument}a call of `clean()` inside another expression; give the call of `clean()` a step of its own, and write its name here"
-        )
+        "a step of a workflow must be one call, and step `x` has a call of `clean()` inside it; make that call a step of its own before step `x`, and write the name of the new step in place of the call"
     );
     let empty = [line(
         "x",
@@ -303,7 +298,7 @@ fn a_form_that_its_site_does_not_take_is_refused_with_what_to_write() {
     )];
     assert_eq!(
         one(&empty, "workflow_form", "/steps/0/value/args/0/value"),
-        format!("{argument}an empty argument; remove the comma that nothing follows")
+        "each argument of step `x` must be a parameter, an earlier step, a field of one, or a constant, not an empty argument; remove the comma that nothing follows"
     );
     let listed = [line(
         "x",

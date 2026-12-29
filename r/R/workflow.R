@@ -24,6 +24,17 @@
 #' by its full name or by position. A step may stand under `if (condition)`,
 #' whose `else` gives another call or an earlier step.
 #'
+#' A step is one call. A call inside another one, which `|>` writes as well, is
+#' refused (`workflow_form`): give each call a step of its own, and read the
+#' first by its name. In place of
+#' `high <- r8summarize(r8filter(labs, rule(crp > 100)), calcs(n = n()), by = "site")`,
+#' write:
+#'
+#' ```
+#' high_filter <- r8filter(labs, rule(crp > 100))
+#' high <- r8summarize(high_filter, calcs(n = n()), by = "site")
+#' ```
+#'
 #' A constant is a number, a text, a logical, `NULL`, [c()] or [list()] of
 #' constants, [rule()], [calc()], [each()], a field type, a constructor whose
 #' arguments are constants, or `val(x)` for the value that any other object `x`

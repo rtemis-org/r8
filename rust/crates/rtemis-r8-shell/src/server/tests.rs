@@ -291,6 +291,12 @@ fn a_fix_writes_the_corrected_line_in_its_place() {
         ),
         ("my.table = 5", "my.table", "my_table = 5", "my_table = 5"),
         (
+            "workflow w(a: File) -> File {\n  read_table(a) |> write_table(output_file(\"o.csv\"))\n}\n",
+            "read_table",
+            "result_read_table = read_table(a) write_table(result_read_table, output_file(\"o.csv\"))",
+            "workflow w(a: File) -> File {\n  result_read_table = read_table(a)\n  write_table(result_read_table, output_file(\"o.csv\"))\n}\n",
+        ),
+        (
             "labs = $\nlabs.drop(id)",
             "drop",
             "labs |> drop(id)",

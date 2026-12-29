@@ -469,6 +469,10 @@ const STEP_HELP: [About; 3] = [
             "workflow top(text: File, n: integer = 5) -> File {\n  program(\"sort\", [text]) |>\n    program(\"head\", [\"-n\", n], stdout = output_file(\"top.txt\"))\n}",
         ],
         "The file or the directory of `stdout` or `result`, one of which the last program names. A later step reads it by the name of this step. The program runs in the step's own folder, without a system shell, so `*`, `>`, and `$HOME` reach it as they are.",
+    )
+    .more(
+        "A step of a workflow is one call, of a program or of a function of tables. Two calls are two steps, and the second reads the first by its name:",
+        &["workflow sites(visits: File) -> File {\n  labs = read_table(visits)\n  high = filter(labs, crp > 100)\n  counts = summarize(high, {n: n()}, by = site)\n  write_table(counts, output_file(\"counts.csv\"))\n}"],
     ),
     about(
         OUTPUT_FILE,
@@ -1626,7 +1630,7 @@ mod tests {
             // every function and command.
             let most = match topic {
                 "" => 63,
-                "program" => 60,
+                "program" => 72,
                 "syntax" => 45,
                 "differences" => 72,
                 "read_table" => 82,
