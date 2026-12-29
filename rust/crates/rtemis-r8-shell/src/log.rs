@@ -205,6 +205,19 @@ impl Log {
         of.collect()
     }
 
+    /// The files, as the statements name them, that hold a result of an earlier definition of the
+    /// constant `name`, as [`Log::outdated_by()`] finds the names.
+    pub(crate) fn files_outdated_by(&self, name: &str) -> Vec<&str> {
+        let needs = self.needs_earlier(name);
+        let mut found = Vec::new();
+        for (i, e) in self.0.iter().enumerate().filter(|(i, _)| needs[*i]) {
+            let is_last = |f: &&FileUse| !self.0[i + 1..].iter().any(|e| e.writes(&f.place));
+            let written = e.files.iter().filter(|f| f.is_written);
+            found.extend(written.filter(is_last).map(|f| &*f.path));
+        }
+        found
+    }
+
     /// Whether each entry needs an earlier definition of `name` than the last.
     fn needs_earlier(&self, name: &str) -> Vec<bool> {
         let Some(last) = self.binds(name) else {
