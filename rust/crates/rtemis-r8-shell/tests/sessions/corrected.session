@@ -540,30 +540,30 @@ r8> labs |> set({z: concat(site, crp > 10)})
   Suggestion: give the text of each case, as in `if crp > 10 { "yes" } else { "no" }`
 r8> labs |> summarize({n: n()}, by = [site])
 <raven table> 3 rows × 2 columns
-┌───┬───────────┬─────────┐
-│   │ site      │       n │
-│   │ character │ integer │
-├───┼───────────┼─────────┤
-│ 1 │ east      │       2 │
-│ 2 │ north     │       3 │
-│ 3 │ south     │       3 │
-└───┴───────────┴─────────┘
+┌───┬────────┬─────────┐
+│   │ site   │       n │
+│   │ string │ integer │
+├───┼────────┼─────────┤
+│ 1 │ east   │       2 │
+│ 2 │ north  │       3 │
+│ 3 │ south  │       3 │
+└───┴────────┴─────────┘
 r8> labs |> select([site, crp])
 <raven table> 8 rows × 2 columns
-┌───┬───────────┬───────────┐
-│   │ site      │       crp │
-│   │ character │    double │
-│   │           │ 1 missing │
-├───┼───────────┼───────────┤
-│ 1 │ north     │       4.2 │
-│ 2 │ south     │      18.5 │
-│ 3 │ north     │   missing │
-│ 4 │ east      │      27.1 │
-│ 5 │ south     │       9.8 │
-│ 6 │ north     │      33.4 │
-│ 7 │ east      │       6.0 │
-│ 8 │ south     │      12.7 │
-└───┴───────────┴───────────┘
+┌───┬────────┬───────────┐
+│   │ site   │       crp │
+│   │ string │    double │
+│   │        │ 1 missing │
+├───┼────────┼───────────┤
+│ 1 │ north  │       4.2 │
+│ 2 │ south  │      18.5 │
+│ 3 │ north  │   missing │
+│ 4 │ east   │      27.1 │
+│ 5 │ south  │       9.8 │
+│ 6 │ north  │      33.4 │
+│ 7 │ east   │       6.0 │
+│ 8 │ south  │      12.7 │
+└───┴────────┴───────────┘
 r8> labs |> filter(col("crp") > 10)
 The shell has no function `col`. [function_unknown]
     labs |> filter(col("crp") > 10)
@@ -728,19 +728,19 @@ r8> labs |> summarize({
   Suggestion: write `@names_of` for the value that you named `names_of`
 r8> labs |> set({crp_text: "4.2"}) |> set(of = {crp_text: crp}) |> select([crp_text])
 <raven table> 8 rows × 1 column
-┌───┬───────────┐
-│   │ crp_text  │
-│   │ character │
-├───┼───────────┤
-│ 1 │ 4.2       │
-│ 2 │ 4.2       │
-│ 3 │ 4.2       │
-│ 4 │ 4.2       │
-│ 5 │ 4.2       │
-│ 6 │ 4.2       │
-│ 7 │ 4.2       │
-│ 8 │ 4.2       │
-└───┴───────────┘
+┌───┬──────────┐
+│   │ crp_text │
+│   │ string   │
+├───┼──────────┤
+│ 1 │ 4.2      │
+│ 2 │ 4.2      │
+│ 3 │ 4.2      │
+│ 4 │ 4.2      │
+│ 5 │ 4.2      │
+│ 6 │ 4.2      │
+│ 7 │ 4.2      │
+│ 8 │ 4.2      │
+└───┴──────────┘
 r8> 2147483647 + 1
 `2147483647 + 1` gave 2,147,483,648, which is too large for an integer. The largest is 2,147,483,647. [expression_no_value]
     2147483647 + 1
@@ -1024,12 +1024,12 @@ r8> labs |> filter(site == "north" && crp > 10)
   Suggestion: keep it with the condition `site == "north" && (crp > 10 || is_missing(crp))`;
               leave it out without this message with the condition `site == "north" && crp > 10 && !is_missing(crp)`
 <raven table> 1 row × 5 columns
-┌───┬───────────┬───────────┬────────────┬────────┬─────────┐
-│   │ id        │ site      │ visit      │    crp │     age │
-│   │ character │ character │ date       │ double │ integer │
-├───┼───────────┼───────────┼────────────┼────────┼─────────┤
-│ 1 │ p06       │ north     │ 2026-01-19 │   33.4 │      66 │
-└───┴───────────┴───────────┴────────────┴────────┴─────────┘
+┌───┬────────┬────────┬────────────┬────────┬─────────┐
+│   │ id     │ site   │ visit      │    crp │     age │
+│   │ string │ string │ date       │ double │ integer │
+├───┼────────┼────────┼────────────┼────────┼─────────┤
+│ 1 │ p06    │ north  │ 2026-01-19 │   33.4 │      66 │
+└───┴────────┴────────┴────────────┴────────┴─────────┘
 r8> labs |> filter(crp == missing)
 A comparison with `missing` is missing in every row, so no row is kept. [expression_problems]
     labs |> filter(crp == missing)
@@ -1040,3 +1040,20 @@ r8> labs |> set({known: crp != missing})
     labs |> set({known: crp != missing})
                         ^^^^^^^^^^^^^^
   Suggestion: to find the values that are not missing, write `!is_missing(crp)`
+r8> labs |> select(each(base_type = "string")) |> take(1)
+The shell has no function `take`. [function_unknown]
+    labs |> select(each(base_type = "string")) |> take(1)
+                                                  ^^^^
+  Suggestion: write one of `Directory`, `File`, `deduplicate`, `distribution`, `draw_bar`, `draw_boxplot`, `draw_density`, `draw_heatmap`, `draw_histogram`, `draw_line`, `draw_scatter`, `draw_survival`, `draw_violin`, `drop`, `filter`, `format_shell`, `inspect`, `join`, `map`, `pairwise_cor`, `read`, `read_table`, `remove`, `rename`, `rename_levels`, `select`, `set`, `set_levels`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
+r8> labs |> select(each(base_type = "character"))
+`base_type` of `each()` must be "string", not "character". [rule_each]
+    labs |> select(each(base_type = "character"))
+                                    ^^^^^^^^^^^
+r8> labs |> select(each(base_type = "text"))
+`each(base_type = "text")` does not fit the table's columns. [selection_problems]
+    labs |> select(each(base_type = "text"))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  `each(base_type = "text")` [each_base_type]
+    "string" is the base type of texts
+    Expected: one of "logical", "integer", "double", "string", "categorical", "date", "posixct", or "civil_datetime"
+    Received: "text"

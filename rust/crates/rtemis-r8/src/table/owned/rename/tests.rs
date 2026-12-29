@@ -135,7 +135,7 @@ fn what_the_declaration_of_a_new_name_replaces() {
     let text = renamed("w").replaced.unwrap().record(&R8Syntax).unwrap();
     let text = text.render(&R8Syntax);
     assert!(
-        text.contains("`w`: the type double [0, 9] becomes double [0, Inf]"),
+        text.contains("`w`: the type double(min = 0.0, max = 9.0) becomes double(min = 0.0)"),
         "{text}"
     );
     assert!(

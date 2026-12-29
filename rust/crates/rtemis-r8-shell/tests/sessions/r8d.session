@@ -6,34 +6,34 @@ r8> labs |> write("labs.r8d")
 "labs.r8d"
 r8> read("labs.r8d")
 <raven table> 8 rows × 5 columns
-┌───┬───────────┬───────────┬────────────┬───────────┬───────────┐
-│   │ id        │ site      │ visit      │       crp │       age │
-│   │ character │ character │ date       │    double │   integer │
-│   │           │           │            │ 1 missing │ 1 missing │
-├───┼───────────┼───────────┼────────────┼───────────┼───────────┤
-│ 1 │ p01       │ north     │ 2026-01-12 │       4.2 │        41 │
-│ 2 │ p02       │ south     │ 2026-01-13 │      18.5 │        63 │
-│ 3 │ p03       │ north     │ 2026-01-13 │   missing │        58 │
-│ 4 │ p04       │ east      │ 2026-01-15 │      27.1 │        70 │
-│ 5 │ p05       │ south     │ 2026-01-16 │       9.8 │   missing │
-│ 6 │ p06       │ north     │ 2026-01-19 │      33.4 │        66 │
-│ 7 │ p07       │ east      │ 2026-01-20 │       6.0 │        35 │
-│ 8 │ p08       │ south     │ 2026-01-21 │      12.7 │        52 │
-└───┴───────────┴───────────┴────────────┴───────────┴───────────┘
+┌───┬────────┬────────┬────────────┬───────────┬───────────┐
+│   │ id     │ site   │ visit      │       crp │       age │
+│   │ string │ string │ date       │    double │   integer │
+│   │        │        │            │ 1 missing │ 1 missing │
+├───┼────────┼────────┼────────────┼───────────┼───────────┤
+│ 1 │ p01    │ north  │ 2026-01-12 │       4.2 │        41 │
+│ 2 │ p02    │ south  │ 2026-01-13 │      18.5 │        63 │
+│ 3 │ p03    │ north  │ 2026-01-13 │   missing │        58 │
+│ 4 │ p04    │ east   │ 2026-01-15 │      27.1 │        70 │
+│ 5 │ p05    │ south  │ 2026-01-16 │       9.8 │   missing │
+│ 6 │ p06    │ north  │ 2026-01-19 │      33.4 │        66 │
+│ 7 │ p07    │ east   │ 2026-01-20 │       6.0 │        35 │
+│ 8 │ p08    │ south  │ 2026-01-21 │      12.7 │        52 │
+└───┴────────┴────────┴────────────┴───────────┴───────────┘
 r8> read("labs.r8d", columns = [crp, id]) |> filter(crp > 10)
 1 of 8 rows was left out because `crp` is missing in it.
   Suggestion: keep it with the condition `crp > 10 || is_missing(crp)`;
               leave it out without this message with the condition `crp > 10 && !is_missing(crp)`
 <raven table> 4 rows × 2 columns
-┌───┬────────┬───────────┐
-│   │    crp │ id        │
-│   │ double │ character │
-├───┼────────┼───────────┤
-│ 1 │   18.5 │ p02       │
-│ 2 │   27.1 │ p04       │
-│ 3 │   33.4 │ p06       │
-│ 4 │   12.7 │ p08       │
-└───┴────────┴───────────┘
+┌───┬────────┬────────┐
+│   │    crp │ id     │
+│   │ double │ string │
+├───┼────────┼────────┤
+│ 1 │   18.5 │ p02    │
+│ 2 │   27.1 │ p04    │
+│ 3 │   33.4 │ p06    │
+│ 4 │   12.7 │ p08    │
+└───┴────────┴────────┘
 r8> x = read("labs.r8d", columns = site, verbosity = 0)
 x: 8 rows × 1 column
 r8> write(labs, "labs.r8d")
@@ -187,19 +187,19 @@ The shell has no function `read_csv`. [function_unknown]
   Suggestion: read("labs.r8d")
 r8> x
 <raven table> 8 rows × 1 column
-┌───┬───────────┐
-│   │ site      │
-│   │ character │
-├───┼───────────┤
-│ 1 │ north     │
-│ 2 │ south     │
-│ 3 │ north     │
-│ 4 │ east      │
-│ 5 │ south     │
-│ 6 │ north     │
-│ 7 │ east      │
-│ 8 │ south     │
-└───┴───────────┘
+┌───┬────────┐
+│   │ site   │
+│   │ string │
+├───┼────────┤
+│ 1 │ north  │
+│ 2 │ south  │
+│ 3 │ north  │
+│ 4 │ east   │
+│ 5 │ south  │
+│ 6 │ north  │
+│ 7 │ east   │
+│ 8 │ south  │
+└───┴────────┘
 r8> head(labs)
 The shell has no function `head`. [function_unknown]
     head(labs)

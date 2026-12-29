@@ -652,7 +652,7 @@ fn a_print_states_each_output_as_its_call() {
         of(&format!(r#"{{"kind": "printed", {}}}"#, file("a.dat"))),
         both(
             "stdout = output_file(\"a.dat\", format = \"bam\")",
-            "bam file"
+            "File(format = \"bam\")"
         )
     );
     let directory = r#""name": "index", "type": {"kind": "directory", "must_contain": ["i.json"]}"#;
@@ -660,7 +660,7 @@ fn a_print_states_each_output_as_its_call() {
         of(&format!(r#"{{"kind": "written", {directory}}}"#)),
         both(
             "result = output_directory(\"index\", must_contain = \"i.json\")",
-            "directory with {\"i.json\"}"
+            "Directory(must_contain = [\"i.json\"])"
         )
     );
     let several = format!(
@@ -671,7 +671,7 @@ fn a_print_states_each_output_as_its_call() {
         of(&several),
         both(
             "result = {a: output_file(\"a.bam\"), b: output_directory(\"index\", must_contain = \"i.json\")}",
-            "a: bam file, b: directory with {\"i.json\"}"
+            "a: File(format = \"bam\"), b: Directory(must_contain = [\"i.json\"])"
         )
     );
 }

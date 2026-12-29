@@ -820,6 +820,26 @@ pub fn print(ty: &FieldType) -> Option<String> {
     Some(limits.after(name))
 }
 
+/// The word of r8's text for the base type `base` of a column
+/// ([`crate::metadata::ColumnKind::BASE_TYPES`]): `string` for `character`.
+pub fn base_type_word(base: &str) -> &str {
+    let found = BASE_TYPES.iter().find(|(b, _)| *b == base);
+    found.map_or(base, |(_, word)| word)
+}
+
+/// The base type of a column that `word` names in r8's text, or, as the error, the word
+/// for the base type that `word` is.
+pub(crate) fn base_type_of(word: &str) -> Result<&str, &'static str> {
+    match BASE_TYPES.iter().find(|(b, w)| *b == word || *w == word) {
+        Some((base, w)) if *w == word => Ok(base),
+        Some((_, w)) => Err(w),
+        None => Ok(word),
+    }
+}
+
+/// The base types of columns whose word in r8's text is another.
+const BASE_TYPES: [(&str, &str); 2] = [("character", "string"), ("factor", "categorical")];
+
 /// The limits of a type as its text writes them, in order.
 #[derive(Default)]
 struct Printed(Vec<String>);
@@ -857,7 +877,8 @@ fn map(name: &str, value: &FieldType, keys: &CharacterType) -> Option<String> {
     Some(format!("{name}<{key}, {}>", print(value)?))
 }
 
-fn factor(is_ordered: bool) -> String {
+/// The word of a factor type: `ordinal` where it is ordered.
+pub(crate) fn factor(is_ordered: bool) -> String {
     let name = if is_ordered { "ordinal" } else { "categorical" };
     name.to_string()
 }
@@ -1011,6 +1032,53 @@ mod tests {
             assert_eq!(read, ty, "{text}");
             assert_eq!(type_digest(&read), type_digest(&ty), "{text}");
         }
+    }
+
+    /// Every name of a type that r8 prints is a type of its text: the notation in a
+    /// message reads back to the same type, and the header of a column to the same type
+    /// without its limits.
+    #[test]
+    fn a_type_that_r8_prints_reads_back() {
+        let read = |text: &str| {
+            let read = parse(text, &|n| QualifiedName::parse(n).ok());
+            read.unwrap_or_else(|e| panic!("{text}: {e}"))
+        };
+        for ty in constructed() {
+            let printed = crate::ir::notation::notation(&ty, &R8Syntax);
+            assert_eq!(read(printed.trim_matches('`')), ty, "{printed}");
+            let header = crate::layout::short_type(&ty, None, &R8Syntax);
+            let name = header.split(" (").next().unwrap_or_default();
+            // The sizes of three dimensions are no part of a name.
+            if name.contains(", 3>") {
+                continue;
+            }
+            assert_eq!(
+                crate::layout::short_type(&read(name), None, &R8Syntax)
+                    .split(" (")
+                    .next(),
+                Some(name)
+            );
+        }
+        // The levels and the values beyond the first are counted.
+        let levels = ["a", "b", "c", "d", "e", "f"].map(String::from).to_vec();
+        let many = build::with_missing(build::factor(levels, true, false).unwrap(), true);
+        assert_eq!(
+            crate::ir::notation::notation(&many, &R8Syntax),
+            "ordinal(allow_missing = true) of 6 levels"
+        );
+    }
+
+    /// The base types of columns in `each()` and those of the text are the same words.
+    #[test]
+    fn a_base_type_is_a_word_of_the_text() {
+        for base in crate::metadata::ColumnKind::BASE_TYPES {
+            let word = base_type_word(base);
+            assert_eq!(base_type_of(word), Ok(base));
+            let is_date_time = matches!(base, "posixct" | "civil_datetime");
+            assert_eq!(parse(word, &none).is_ok(), !is_date_time, "{word}");
+        }
+        assert_eq!(base_type_of("character"), Err("string"));
+        assert_eq!(base_type_of("factor"), Err("categorical"));
     }
 
     /// A type whose text is not settled has none, also inside another type.

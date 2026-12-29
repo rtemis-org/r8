@@ -242,7 +242,7 @@ pub(super) fn columns<'a, A: Access<'a>>(
             continue;
         };
         let inner = c.ty.split_missing().0;
-        let label = short_type(&c.ty, c.unit.as_deref(), options.syntax.notation());
+        let label = short_type(&c.ty, c.unit.as_deref(), options.syntax);
         let values = if c.sensitive {
             text(Span::new("<sensitive>", Role::Muted), options)
         } else {
@@ -384,8 +384,8 @@ fn stated(ft: &FieldType, options: &LayoutOptions) -> Vec<Span> {
     };
     let name = match inner {
         FieldType::Named { name } => return type_name(name),
-        t if t.is_scalar() => column_label(t, options.syntax.notation()),
-        t if t.is_factor() => element_label(t),
+        t if t.is_scalar() => column_label(t, Words::of(options.syntax)),
+        t if t.is_factor() => label_in(t, Words::of(options.syntax)),
         t => notation(t, options.syntax).replace('`', ""),
     };
     vec![Span::new(name, type_role(inner))]
@@ -446,12 +446,15 @@ fn typed<'a, A: Access<'a>>(
     let mut ty = d.ty;
     match ft {
         FieldType::Vec { element, .. } if column && is_scalar(element) => {
-            let label = short_type(element, None, options.syntax.notation());
+            let label = short_type(element, None, options.syntax);
             ty = vec![Span::new(label, type_role(element))];
         }
         FieldType::Vec { element, .. } if options.syntax.notation() == Notation::R8 => {
-            let kind = column_label(element, Notation::R8);
-            ty = vec![Span::new(list_notation(&[kind]), type_role(element))];
+            let name = match options.syntax.has_type_text() {
+                true => label_in(ft, words),
+                false => list_notation(&[column_label(element, words)]),
+            };
+            ty = vec![Span::new(name, type_role(element))];
             ty.push(length_of_list(d.n));
         }
         _ if column && ft.is_factor() => ty.truncate(1),

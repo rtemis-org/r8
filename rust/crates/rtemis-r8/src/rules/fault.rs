@@ -337,6 +337,9 @@ pub enum Part {
     Double(f64),
     /// A string constant.
     Str(String),
+    /// A base type of a column, as a string of the host's word for it: `"string"` in r8 and
+    /// `"character"` elsewhere.
+    BaseType(String),
     /// A unit's name.
     Unit(String),
     /// Parts in a series, the last after the conjunction.
@@ -391,6 +394,11 @@ pub fn count(n: usize, one: &'static str, many: &'static str) -> Part {
 /// The part of the expression `e`.
 pub fn expr(e: &Logic) -> Part {
     Part::Expr(Box::new(e.clone()))
+}
+
+/// The part that writes the base type `t` of a column.
+pub fn base_type(t: &str) -> Part {
+    Part::BaseType(t.to_string())
 }
 
 /// The series of `items`, each written by `part`, joined by `conj`: the first
@@ -454,6 +462,13 @@ impl Part {
             Part::Integer(i) => out.push_str(&i.to_string()),
             Part::Double(x) => out.push_str(&s.lit(&Lit::Num(*x))),
             Part::Str(t) => out.push_str(&string_literal(s, t)),
+            Part::BaseType(t) => {
+                let word = match s.has_type_text() {
+                    true => crate::ir::type_text::base_type_word(t),
+                    false => t.as_str(),
+                };
+                out.push_str(&string_literal(s, word));
+            }
             Part::Unit(u) => ticked(out, u),
             Part::Series(parts, conj) => {
                 let items: Vec<String> = parts
@@ -508,6 +523,7 @@ impl Part {
             | Part::TypedFunction(_)
             | Part::FieldType(_)
             | Part::Str(_)
+            | Part::BaseType(_)
             | Part::Unit(_)
             | Part::Doc(_)
             | Part::Argument(..) => true,

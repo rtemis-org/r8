@@ -135,11 +135,11 @@ impl Syntax for R8Syntax {
                 | "R8::read_table(recode_in)"
         )
     }
+    fn has_type_text(&self) -> bool {
+        true
+    }
     fn vector_of(&self, items: &str) -> String {
-        match items {
-            "character" => "array of strings".to_string(),
-            items => format!("array of {items}"),
-        }
+        format!("array of {items}")
     }
     fn missing_value(&self) -> &'static str {
         "missing"

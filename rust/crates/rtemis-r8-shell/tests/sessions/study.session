@@ -6,20 +6,20 @@ r8> sites = read_table("sites.csv")
 sites: 3 rows × 3 columns
 r8> labs
 <raven table> 8 rows × 5 columns
-┌───┬───────────┬───────────┬────────────┬───────────┬───────────┐
-│   │ id        │ site      │ visit      │       crp │       age │
-│   │ character │ character │ date       │    double │   integer │
-│   │           │           │            │ 1 missing │ 1 missing │
-├───┼───────────┼───────────┼────────────┼───────────┼───────────┤
-│ 1 │ p01       │ north     │ 2026-01-12 │       4.2 │        41 │
-│ 2 │ p02       │ south     │ 2026-01-13 │      18.5 │        63 │
-│ 3 │ p03       │ north     │ 2026-01-13 │   missing │        58 │
-│ 4 │ p04       │ east      │ 2026-01-15 │      27.1 │        70 │
-│ 5 │ p05       │ south     │ 2026-01-16 │       9.8 │   missing │
-│ 6 │ p06       │ north     │ 2026-01-19 │      33.4 │        66 │
-│ 7 │ p07       │ east      │ 2026-01-20 │       6.0 │        35 │
-│ 8 │ p08       │ south     │ 2026-01-21 │      12.7 │        52 │
-└───┴───────────┴───────────┴────────────┴───────────┴───────────┘
+┌───┬────────┬────────┬────────────┬───────────┬───────────┐
+│   │ id     │ site   │ visit      │       crp │       age │
+│   │ string │ string │ date       │    double │   integer │
+│   │        │        │            │ 1 missing │ 1 missing │
+├───┼────────┼────────┼────────────┼───────────┼───────────┤
+│ 1 │ p01    │ north  │ 2026-01-12 │       4.2 │        41 │
+│ 2 │ p02    │ south  │ 2026-01-13 │      18.5 │        63 │
+│ 3 │ p03    │ north  │ 2026-01-13 │   missing │        58 │
+│ 4 │ p04    │ east   │ 2026-01-15 │      27.1 │        70 │
+│ 5 │ p05    │ south  │ 2026-01-16 │       9.8 │   missing │
+│ 6 │ p06    │ north  │ 2026-01-19 │      33.4 │        66 │
+│ 7 │ p07    │ east   │ 2026-01-20 │       6.0 │        35 │
+│ 8 │ p08    │ south  │ 2026-01-21 │      12.7 │        52 │
+└───┴────────┴────────┴────────────┴───────────┴───────────┘
 r8> cutoff = 5
 cutoff: 5
 r8> high = labs |> filter(crp > @cutoff) |> set({log_crp: log(crp)})
@@ -29,14 +29,14 @@ r8> high = labs |> filter(crp > @cutoff) |> set({log_crp: log(crp)})
 high: 6 rows × 6 columns
 r8> high |> summarize({mean_crp: mean(crp), n: n()}, by = site) |> sort(by = mean_crp, descending = mean_crp)
 <raven table> 3 rows × 3 columns
-┌───┬───────────┬──────────┬─────────┐
-│   │ site      │ mean_crp │       n │
-│   │ character │   double │ integer │
-├───┼───────────┼──────────┼─────────┤
-│ 1 │ north     │    33.40 │       1 │
-│ 2 │ east      │    16.55 │       2 │
-│ 3 │ south     │    13.67 │       3 │
-└───┴───────────┴──────────┴─────────┘
+┌───┬────────┬──────────┬─────────┐
+│   │ site   │ mean_crp │       n │
+│   │ string │   double │ integer │
+├───┼────────┼──────────┼─────────┤
+│ 1 │ north  │    33.40 │       1 │
+│ 2 │ east   │    16.55 │       2 │
+│ 3 │ south  │    13.67 │       3 │
+└───┴────────┴──────────┴─────────┘
 r8> high
   > |> summarize({n: n()})
 An operator that continues a line must stand at the end of that line, not at the start of the next. [operator_at_start]
@@ -57,73 +57,73 @@ The join is by `site`, the column that `x` and `y` share.
 joined: 6 rows × 7 columns
 r8> joined |> select([id, site, place])
 <raven table> 6 rows × 3 columns
-┌───┬───────────┬───────────┬───────────┐
-│   │ id        │ site      │ place     │
-│   │ character │ character │ character │
-├───┼───────────┼───────────┼───────────┤
-│ 1 │ p02       │ south     │ Rome      │
-│ 2 │ p04       │ east      │ Riga      │
-│ 3 │ p05       │ south     │ Rome      │
-│ 4 │ p06       │ north     │ Oslo      │
-│ 5 │ p07       │ east      │ Riga      │
-│ 6 │ p08       │ south     │ Rome      │
-└───┴───────────┴───────────┴───────────┘
+┌───┬────────┬────────┬────────┐
+│   │ id     │ site   │ place  │
+│   │ string │ string │ string │
+├───┼────────┼────────┼────────┤
+│ 1 │ p02    │ south  │ Rome   │
+│ 2 │ p04    │ east   │ Riga   │
+│ 3 │ p05    │ south  │ Rome   │
+│ 4 │ p06    │ north  │ Oslo   │
+│ 5 │ p07    │ east   │ Riga   │
+│ 6 │ p08    │ south  │ Rome   │
+└───┴────────┴────────┴────────┘
 r8> labs |> set({older: age + 1, high: crp > @cutoff})
 <raven table> 8 rows × 7 columns
-┌───┬───────────┬───────────┬────────────┬───────────┬───────────┬───────────┐
-│   │ id        │ site      │ visit      │       crp │       age │     older │
-│   │ character │ character │ date       │    double │   integer │   integer │
-│   │           │           │            │ 1 missing │ 1 missing │ 1 missing │
-├───┼───────────┼───────────┼────────────┼───────────┼───────────┼───────────┤
-│ 1 │ p01       │ north     │ 2026-01-12 │       4.2 │        41 │        42 │
-│ 2 │ p02       │ south     │ 2026-01-13 │      18.5 │        63 │        64 │
-│ 3 │ p03       │ north     │ 2026-01-13 │   missing │        58 │        59 │
-│ 4 │ p04       │ east      │ 2026-01-15 │      27.1 │        70 │        71 │
-│ 5 │ p05       │ south     │ 2026-01-16 │       9.8 │   missing │   missing │
-│ 6 │ p06       │ north     │ 2026-01-19 │      33.4 │        66 │        67 │
-│ 7 │ p07       │ east      │ 2026-01-20 │       6.0 │        35 │        36 │
-│ 8 │ p08       │ south     │ 2026-01-21 │      12.7 │        52 │        53 │
-└───┴───────────┴───────────┴────────────┴───────────┴───────────┴───────────┘
+┌───┬────────┬────────┬────────────┬───────────┬───────────┬───────────┐
+│   │ id     │ site   │ visit      │       crp │       age │     older │
+│   │ string │ string │ date       │    double │   integer │   integer │
+│   │        │        │            │ 1 missing │ 1 missing │ 1 missing │
+├───┼────────┼────────┼────────────┼───────────┼───────────┼───────────┤
+│ 1 │ p01    │ north  │ 2026-01-12 │       4.2 │        41 │        42 │
+│ 2 │ p02    │ south  │ 2026-01-13 │      18.5 │        63 │        64 │
+│ 3 │ p03    │ north  │ 2026-01-13 │   missing │        58 │        59 │
+│ 4 │ p04    │ east   │ 2026-01-15 │      27.1 │        70 │        71 │
+│ 5 │ p05    │ south  │ 2026-01-16 │       9.8 │   missing │   missing │
+│ 6 │ p06    │ north  │ 2026-01-19 │      33.4 │        66 │        67 │
+│ 7 │ p07    │ east   │ 2026-01-20 │       6.0 │        35 │        36 │
+│ 8 │ p08    │ south  │ 2026-01-21 │      12.7 │        52 │        53 │
+└───┴────────┴────────┴────────────┴───────────┴───────────┴───────────┘
 1 column not shown: high
 r8> labs |> filter(is_missing(age))
 <raven table> 1 row × 5 columns
-┌───┬───────────┬───────────┬────────────┬────────┬───────────┐
-│   │ id        │ site      │ visit      │    crp │       age │
-│   │ character │ character │ date       │ double │   integer │
-│   │           │           │            │        │ 1 missing │
-├───┼───────────┼───────────┼────────────┼────────┼───────────┤
-│ 1 │ p05       │ south     │ 2026-01-16 │    9.8 │   missing │
-└───┴───────────┴───────────┴────────────┴────────┴───────────┘
+┌───┬────────┬────────┬────────────┬────────┬───────────┐
+│   │ id     │ site   │ visit      │    crp │       age │
+│   │ string │ string │ date       │ double │   integer │
+│   │        │        │            │        │ 1 missing │
+├───┼────────┼────────┼────────────┼────────┼───────────┤
+│ 1 │ p05    │ south  │ 2026-01-16 │    9.8 │   missing │
+└───┴────────┴────────┴────────────┴────────┴───────────┘
 r8> labs |> filter(age >= 18) |> drop(crp)
 1 of 8 rows was left out because `age` is missing in it.
   Suggestion: keep it with the condition `age >= 18 || is_missing(age)`;
               leave it out without this message with the condition `age >= 18 && !is_missing(age)`
 <raven table> 7 rows × 4 columns
-┌───┬───────────┬───────────┬────────────┬─────────┐
-│   │ id        │ site      │ visit      │     age │
-│   │ character │ character │ date       │ integer │
-├───┼───────────┼───────────┼────────────┼─────────┤
-│ 1 │ p01       │ north     │ 2026-01-12 │      41 │
-│ 2 │ p02       │ south     │ 2026-01-13 │      63 │
-│ 3 │ p03       │ north     │ 2026-01-13 │      58 │
-│ 4 │ p04       │ east      │ 2026-01-15 │      70 │
-│ 5 │ p06       │ north     │ 2026-01-19 │      66 │
-│ 6 │ p07       │ east      │ 2026-01-20 │      35 │
-│ 7 │ p08       │ south     │ 2026-01-21 │      52 │
-└───┴───────────┴───────────┴────────────┴─────────┘
+┌───┬────────┬────────┬────────────┬─────────┐
+│   │ id     │ site   │ visit      │     age │
+│   │ string │ string │ date       │ integer │
+├───┼────────┼────────┼────────────┼─────────┤
+│ 1 │ p01    │ north  │ 2026-01-12 │      41 │
+│ 2 │ p02    │ south  │ 2026-01-13 │      63 │
+│ 3 │ p03    │ north  │ 2026-01-13 │      58 │
+│ 4 │ p04    │ east   │ 2026-01-15 │      70 │
+│ 5 │ p06    │ north  │ 2026-01-19 │      66 │
+│ 6 │ p07    │ east   │ 2026-01-20 │      35 │
+│ 7 │ p08    │ south  │ 2026-01-21 │      52 │
+└───┴────────┴────────┴────────────┴─────────┘
 r8> labs
 <raven table> 8 rows × 5 columns
-┌───┬───────────┬───────────┬────────────┬───────────┬───────────┐
-│   │ id        │ site      │ visit      │       crp │       age │
-│   │ character │ character │ date       │    double │   integer │
-│   │           │           │            │ 1 missing │ 1 missing │
-├───┼───────────┼───────────┼────────────┼───────────┼───────────┤
-│ 1 │ p01       │ north     │ 2026-01-12 │       4.2 │        41 │
-│ 2 │ p02       │ south     │ 2026-01-13 │      18.5 │        63 │
-│ 3 │ p03       │ north     │ 2026-01-13 │   missing │        58 │
-│ 4 │ p04       │ east      │ 2026-01-15 │      27.1 │        70 │
-│ 5 │ p05       │ south     │ 2026-01-16 │       9.8 │   missing │
-│ 6 │ p06       │ north     │ 2026-01-19 │      33.4 │        66 │
-│ 7 │ p07       │ east      │ 2026-01-20 │       6.0 │        35 │
-│ 8 │ p08       │ south     │ 2026-01-21 │      12.7 │        52 │
-└───┴───────────┴───────────┴────────────┴───────────┴───────────┘
+┌───┬────────┬────────┬────────────┬───────────┬───────────┐
+│   │ id     │ site   │ visit      │       crp │       age │
+│   │ string │ string │ date       │    double │   integer │
+│   │        │        │            │ 1 missing │ 1 missing │
+├───┼────────┼────────┼────────────┼───────────┼───────────┤
+│ 1 │ p01    │ north  │ 2026-01-12 │       4.2 │        41 │
+│ 2 │ p02    │ south  │ 2026-01-13 │      18.5 │        63 │
+│ 3 │ p03    │ north  │ 2026-01-13 │   missing │        58 │
+│ 4 │ p04    │ east   │ 2026-01-15 │      27.1 │        70 │
+│ 5 │ p05    │ south  │ 2026-01-16 │       9.8 │   missing │
+│ 6 │ p06    │ north  │ 2026-01-19 │      33.4 │        66 │
+│ 7 │ p07    │ east   │ 2026-01-20 │       6.0 │        35 │
+│ 8 │ p08    │ south  │ 2026-01-21 │      12.7 │        52 │
+└───┴────────┴────────┴────────────┴───────────┴───────────┘

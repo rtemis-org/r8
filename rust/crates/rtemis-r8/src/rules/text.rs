@@ -743,6 +743,12 @@ impl Writer<'_> {
                                 {
                                     self.name(n)
                                 }
+                                Logic::String(t)
+                                    if self.notation == Notation::R8 && key == "base_type" =>
+                                {
+                                    let word = crate::ir::type_text::base_type_word(t);
+                                    self.write(&Logic::String(word.into()))
+                                }
                                 x => self.write(x),
                             };
                             let written: Vec<String> = values.iter().map(write).collect();

@@ -40,20 +40,20 @@ r8> visits = labs |> set_levels(site, ["east", "north", "south", "west"])
 visits: 8 rows × 5 columns
 r8> visits |> sort(site) |> select([id, site])
 <raven table> 8 rows × 2 columns
-┌───┬───────────┬──────────┐
-│   │ id        │ site     │
-│   │ character │ factor   │
-│   │           │ 4 levels │
-├───┼───────────┼──────────┤
-│ 1 │ p04       │ east     │
-│ 2 │ p07       │ east     │
-│ 3 │ p01       │ north    │
-│ 4 │ p03       │ north    │
-│ 5 │ p06       │ north    │
-│ 6 │ p02       │ south    │
-│ 7 │ p05       │ south    │
-│ 8 │ p08       │ south    │
-└───┴───────────┴──────────┘
+┌───┬────────┬─────────────┐
+│   │ id     │ site        │
+│   │ string │ categorical │
+│   │        │ 4 levels    │
+├───┼────────┼─────────────┤
+│ 1 │ p04    │ east        │
+│ 2 │ p07    │ east        │
+│ 3 │ p01    │ north       │
+│ 4 │ p03    │ north       │
+│ 5 │ p06    │ north       │
+│ 6 │ p02    │ south       │
+│ 7 │ p05    │ south       │
+│ 8 │ p08    │ south       │
+└───┴────────┴─────────────┘
 r8> visits |> set_levels(site)
 `levels` must list the levels of column `site`, in their order. [levels_not_stated]
     visits |> set_levels(site)
@@ -64,15 +64,15 @@ Level "west" of column `site` was removed, since no cell holds it.
 visits: 8 rows × 5 columns, in place of its earlier value
 r8> visits |> summarize({mean_crp: mean(crp, skip_missing = true)}, by = site)
 <raven table> 3 rows × 2 columns
-┌───┬──────────┬──────────┐
-│   │ site     │ mean_crp │
-│   │ factor   │   double │
-│   │ 3 levels │          │
-├───┼──────────┼──────────┤
-│ 1 │ south    │    13.67 │
-│ 2 │ north    │    18.80 │
-│ 3 │ east     │    16.55 │
-└───┴──────────┴──────────┘
+┌───┬─────────────┬──────────┐
+│   │ site        │ mean_crp │
+│   │ categorical │   double │
+│   │ 3 levels    │          │
+├───┼─────────────┼──────────┤
+│ 1 │ south       │    13.67 │
+│ 2 │ north       │    18.80 │
+│ 3 │ east        │    16.55 │
+└───┴─────────────┴──────────┘
 r8> visits |> set_levels(site, ["south", "north"])
 `levels` must hold every level in the cells of column `site`, but it lacks "east" (2 cells). [levels_held]
     visits |> set_levels(site, ["south", "north"])
@@ -81,36 +81,36 @@ r8> visits |> set_levels(site, ["south", "north"])
               merge a level into another one first with rename_levels()
 r8> visits |> rename_levels(site, "north", "Oslo") |> select([id, site])
 <raven table> 8 rows × 2 columns
-┌───┬───────────┬──────────┐
-│   │ id        │ site     │
-│   │ character │ factor   │
-│   │           │ 3 levels │
-├───┼───────────┼──────────┤
-│ 1 │ p01       │ Oslo     │
-│ 2 │ p02       │ south    │
-│ 3 │ p03       │ Oslo     │
-│ 4 │ p04       │ east     │
-│ 5 │ p05       │ south    │
-│ 6 │ p06       │ Oslo     │
-│ 7 │ p07       │ east     │
-│ 8 │ p08       │ south    │
-└───┴───────────┴──────────┘
+┌───┬────────┬─────────────┐
+│   │ id     │ site        │
+│   │ string │ categorical │
+│   │        │ 3 levels    │
+├───┼────────┼─────────────┤
+│ 1 │ p01    │ Oslo        │
+│ 2 │ p02    │ south       │
+│ 3 │ p03    │ Oslo        │
+│ 4 │ p04    │ east        │
+│ 5 │ p05    │ south       │
+│ 6 │ p06    │ Oslo        │
+│ 7 │ p07    │ east        │
+│ 8 │ p08    │ south       │
+└───┴────────┴─────────────┘
 r8> visits |> rename_levels(site, ["north", "east"], ["Oslo", "Oslo"]) |> select([id, site])
 <raven table> 8 rows × 2 columns
-┌───┬───────────┬──────────┐
-│   │ id        │ site     │
-│   │ character │ factor   │
-│   │           │ 2 levels │
-├───┼───────────┼──────────┤
-│ 1 │ p01       │ Oslo     │
-│ 2 │ p02       │ south    │
-│ 3 │ p03       │ Oslo     │
-│ 4 │ p04       │ Oslo     │
-│ 5 │ p05       │ south    │
-│ 6 │ p06       │ Oslo     │
-│ 7 │ p07       │ Oslo     │
-│ 8 │ p08       │ south    │
-└───┴───────────┴──────────┘
+┌───┬────────┬─────────────┐
+│   │ id     │ site        │
+│   │ string │ categorical │
+│   │        │ 2 levels    │
+├───┼────────┼─────────────┤
+│ 1 │ p01    │ Oslo        │
+│ 2 │ p02    │ south       │
+│ 3 │ p03    │ Oslo        │
+│ 4 │ p04    │ Oslo        │
+│ 5 │ p05    │ south       │
+│ 6 │ p06    │ Oslo        │
+│ 7 │ p07    │ Oslo        │
+│ 8 │ p08    │ south       │
+└───┴────────┴─────────────┘
 r8> visits |> rename_levels(site, "nroth", "Oslo")
 `from` must name levels of column `site`, which has no level "nroth". [levels_unknown]
     visits |> rename_levels(site, "nroth", "Oslo")
@@ -129,21 +129,21 @@ r8> visits |> set({site: if crp > 10 { "north" } else { "south" }}) |> select([i
 Converted 1 column of the table.
   `site`: 8 strings stored as levels of a factor [stored_as_factor]
 <raven table> 8 rows × 2 columns
-┌───┬───────────┬───────────┐
-│   │ id        │ site      │
-│   │ character │ factor    │
-│   │           │ 3 levels  │
-│   │           │ 1 missing │
-├───┼───────────┼───────────┤
-│ 1 │ p01       │ south     │
-│ 2 │ p02       │ north     │
-│ 3 │ p03       │ missing   │
-│ 4 │ p04       │ north     │
-│ 5 │ p05       │ south     │
-│ 6 │ p06       │ north     │
-│ 7 │ p07       │ south     │
-│ 8 │ p08       │ north     │
-└───┴───────────┴───────────┘
+┌───┬────────┬─────────────┐
+│   │ id     │ site        │
+│   │ string │ categorical │
+│   │        │ 3 levels    │
+│   │        │ 1 missing   │
+├───┼────────┼─────────────┤
+│ 1 │ p01    │ south       │
+│ 2 │ p02    │ north       │
+│ 3 │ p03    │ missing     │
+│ 4 │ p04    │ north       │
+│ 5 │ p05    │ south       │
+│ 6 │ p06    │ north       │
+│ 7 │ p07    │ south       │
+│ 8 │ p08    │ north       │
+└───┴────────┴─────────────┘
 r8> visits |> set({site: if crp > 10 { "nroth" } else { "south" }})
 The table has 4 invalid values in 1 column. [value_problems]
     visits |> set({site: if crp > 10 { "nroth" } else { "south" }})

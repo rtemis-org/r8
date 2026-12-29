@@ -9,27 +9,27 @@ r8> labs |> filter(crp > 20)
   Suggestion: keep it with the condition `crp > 20 || is_missing(crp)`;
               leave it out without this message with the condition `crp > 20 && !is_missing(crp)`
 <raven table> 2 rows × 2 columns
-┌───┬───────────┬────────┐
-│   │ id        │    crp │
-│   │ character │ double │
-│   │           │   mg/L │
-├───┼───────────┼────────┤
-│ 1 │ p04       │   27.1 │
-│ 2 │ p06       │   33.4 │
-└───┴───────────┴────────┘
+┌───┬────────┬────────┐
+│   │ id     │    crp │
+│   │ string │ double │
+│   │        │   mg/L │
+├───┼────────┼────────┤
+│ 1 │ p04    │   27.1 │
+│ 2 │ p06    │   33.4 │
+└───┴────────┴────────┘
 r8> labs |> set({double: crp + crp}) |> filter(crp > 20)
 1 of 8 rows was left out because `crp` is missing in it.
   Suggestion: keep it with the condition `crp > 20 || is_missing(crp)`;
               leave it out without this message with the condition `crp > 20 && !is_missing(crp)`
 <raven table> 2 rows × 3 columns
-┌───┬───────────┬────────┬────────┐
-│   │ id        │    crp │ double │
-│   │ character │ double │ double │
-│   │           │   mg/L │   mg/L │
-├───┼───────────┼────────┼────────┤
-│ 1 │ p04       │   27.1 │   54.2 │
-│ 2 │ p06       │   33.4 │   66.8 │
-└───┴───────────┴────────┴────────┘
+┌───┬────────┬────────┬────────┐
+│   │ id     │    crp │ double │
+│   │ string │ double │ double │
+│   │        │   mg/L │   mg/L │
+├───┼────────┼────────┼────────┤
+│ 1 │ p04    │   27.1 │   54.2 │
+│ 2 │ p06    │   33.4 │   66.8 │
+└───┴────────┴────────┴────────┘
 r8> labs |> set({double: crp + crp}, unit = {double: "g/L"})
 The expression of `double` is in "mg/L", and `unit` states "g/L". [unit_differs]
     labs |> set({double: crp + crp}, unit = {double: "g/L"})
@@ -42,13 +42,13 @@ r8> labs |> set(unit = {crp: missing}) |> filter(crp > 20)
   Suggestion: keep it with the condition `crp > 20 || is_missing(crp)`;
               leave it out without this message with the condition `crp > 20 && !is_missing(crp)`
 <raven table> 2 rows × 2 columns
-┌───┬───────────┬────────┐
-│   │ id        │    crp │
-│   │ character │ double │
-├───┼───────────┼────────┤
-│ 1 │ p04       │   27.1 │
-│ 2 │ p06       │   33.4 │
-└───┴───────────┴────────┘
+┌───┬────────┬────────┐
+│   │ id     │    crp │
+│   │ string │ double │
+├───┼────────┼────────┤
+│ 1 │ p04    │   27.1 │
+│ 2 │ p06    │   33.4 │
+└───┴────────┴────────┘
 r8> scale = "mg/dL"
 scale: "mg/dL"
 r8> labs |> set(unit = {crp: scale}) |> filter(crp > 20)
@@ -56,14 +56,14 @@ r8> labs |> set(unit = {crp: scale}) |> filter(crp > 20)
   Suggestion: keep it with the condition `crp > 20 || is_missing(crp)`;
               leave it out without this message with the condition `crp > 20 && !is_missing(crp)`
 <raven table> 2 rows × 2 columns
-┌───┬───────────┬────────┐
-│   │ id        │    crp │
-│   │ character │ double │
-│   │           │  mg/dL │
-├───┼───────────┼────────┤
-│ 1 │ p04       │   27.1 │
-│ 2 │ p06       │   33.4 │
-└───┴───────────┴────────┘
+┌───┬────────┬────────┐
+│   │ id     │    crp │
+│   │ string │ double │
+│   │        │  mg/dL │
+├───┼────────┼────────┤
+│ 1 │ p04    │   27.1 │
+│ 2 │ p06    │   33.4 │
+└───┴────────┴────────┘
 r8> labs = labs |> set({crp: crp * 2})
 Replacing the column `crp` removed its metadata: the unit, "mg/L"; the description, "C-reactive protein".
   Suggestion: set(labs, unit = {crp: "mg/L"}, description = {crp: "C-reactive protein"}) states the metadata again
@@ -137,26 +137,26 @@ r8> kept |> filter(crp > 20)
   Suggestion: keep it with the condition `crp > 20 || is_missing(crp)`;
               leave it out without this message with the condition `crp > 20 && !is_missing(crp)`
 <raven table> 2 rows × 3 columns
-┌───┬───────────┬─────────────┬─────────────┐
-│   │ id        │         crp │        half │
-│   │ character │      double │      double │
-├───┼───────────┼─────────────┼─────────────┤
-│ 1 │ p04       │ <sensitive> │ <sensitive> │
-│ 2 │ p06       │ <sensitive> │ <sensitive> │
-└───┴───────────┴─────────────┴─────────────┘
+┌───┬────────┬─────────────┬─────────────┐
+│   │ id     │         crp │        half │
+│   │ string │      double │      double │
+├───┼────────┼─────────────┼─────────────┤
+│ 1 │ p04    │ <sensitive> │ <sensitive> │
+│ 2 │ p06    │ <sensitive> │ <sensitive> │
+└───┴────────┴─────────────┴─────────────┘
 set(x, sensitive = {crp: false}) shows the values of `crp`
 r8> set(kept, sensitive = {crp: false, half: false}) |> filter(crp > 20)
 1 of 8 rows was left out because `crp` is missing in it.
   Suggestion: keep it with the condition `crp > 20 || is_missing(crp)`;
               leave it out without this message with the condition `crp > 20 && !is_missing(crp)`
 <raven table> 2 rows × 3 columns
-┌───┬───────────┬────────┬────────┐
-│   │ id        │    crp │   half │
-│   │ character │ double │ double │
-├───┼───────────┼────────┼────────┤
-│ 1 │ p04       │   27.1 │   27.1 │
-│ 2 │ p06       │   33.4 │   33.4 │
-└───┴───────────┴────────┴────────┘
+┌───┬────────┬────────┬────────┐
+│   │ id     │    crp │   half │
+│   │ string │ double │ double │
+├───┼────────┼────────┼────────┤
+│ 1 │ p04    │   27.1 │   27.1 │
+│ 2 │ p06    │   33.4 │   33.4 │
+└───┴────────┴────────┴────────┘
 r8> write_table(kept, "kept.csv")
 The sensitive columns `crp` and `half` must be left out of a file that other programs read. [columns_sensitive]
     write_table(kept, "kept.csv")
@@ -188,27 +188,27 @@ r8> hidden = set(texts, sensitive = {crp: true})
 hidden: 8 rows × 3 columns
 r8> set(texts, sensitive = {crp: true, crp_text: false}) |> filter(crp > 30, verbosity = 0)
 <raven table> 3 rows × 3 columns
-┌───┬───────────┬─────────────┬───────────┐
-│   │ id        │         crp │ crp_text  │
-│   │ character │      double │ character │
-├───┼───────────┼─────────────┼───────────┤
-│ 1 │ p02       │ <sensitive> │ p02       │
-│ 2 │ p04       │ <sensitive> │ p04       │
-│ 3 │ p06       │ <sensitive> │ p06       │
-└───┴───────────┴─────────────┴───────────┘
+┌───┬────────┬─────────────┬──────────┐
+│   │ id     │         crp │ crp_text │
+│   │ string │      double │ string   │
+├───┼────────┼─────────────┼──────────┤
+│ 1 │ p02    │ <sensitive> │ p02      │
+│ 2 │ p04    │ <sensitive> │ p04      │
+│ 3 │ p06    │ <sensitive> │ p06      │
+└───┴────────┴─────────────┴──────────┘
 set(x, sensitive = {crp: false}) shows the values of `crp`
 r8> set(hidden, sensitive = {crp: false}) |> filter(crp > 30, verbosity = 0)
 `crp` is not sensitive, but `crp_text`, which holds its original texts, still is.
   Suggestion: set(hidden, sensitive = {crp: false, crp_text: false}) shows the values of `crp_text`
 <raven table> 3 rows × 3 columns
-┌───┬───────────┬────────┬─────────────┐
-│   │ id        │    crp │ crp_text    │
-│   │ character │ double │ character   │
-├───┼───────────┼────────┼─────────────┤
-│ 1 │ p02       │   37.0 │ <sensitive> │
-│ 2 │ p04       │   54.2 │ <sensitive> │
-│ 3 │ p06       │   66.8 │ <sensitive> │
-└───┴───────────┴────────┴─────────────┘
+┌───┬────────┬────────┬─────────────┐
+│   │ id     │    crp │ crp_text    │
+│   │ string │ double │ string      │
+├───┼────────┼────────┼─────────────┤
+│ 1 │ p02    │   37.0 │ <sensitive> │
+│ 2 │ p04    │   54.2 │ <sensitive> │
+│ 3 │ p06    │   66.8 │ <sensitive> │
+└───┴────────┴────────┴─────────────┘
 set(x, sensitive = {crp_text: false}) shows the values of `crp_text`
 r8> secret = set(labs, sensitive = {id: true}) |> select(id)
 secret: 8 rows × 1 column
@@ -216,7 +216,7 @@ r8> labs |> join(secret, by = id, how = "inner") |> filter(crp > 30, verbosity =
 <raven table> 3 rows × 2 columns
 ┌───┬─────────────┬────────┐
 │   │ id          │    crp │
-│   │ character   │ double │
+│   │ string      │ double │
 ├───┼─────────────┼────────┤
 │ 1 │ <sensitive> │   37.0 │
 │ 2 │ <sensitive> │   54.2 │
@@ -229,52 +229,52 @@ r8> marked |> set({id: "p01"})
 Replacing the column `id` removed its mark `unique`, so its values may repeat.
   Suggestion: set(marked, unique = {id: true}) checks the new values and marks the column again
 <raven table> 8 rows × 2 columns
-┌───┬───────────┬───────────┐
-│   │ id        │       crp │
-│   │ character │    double │
-│   │           │ 1 missing │
-├───┼───────────┼───────────┤
-│ 1 │ p01       │       8.4 │
-│ 2 │ p01       │      37.0 │
-│ 3 │ p01       │   missing │
-│ 4 │ p01       │      54.2 │
-│ 5 │ p01       │      19.6 │
-│ 6 │ p01       │      66.8 │
-│ 7 │ p01       │      12.0 │
-│ 8 │ p01       │      25.4 │
-└───┴───────────┴───────────┘
+┌───┬────────┬───────────┐
+│   │ id     │       crp │
+│   │ string │    double │
+│   │        │ 1 missing │
+├───┼────────┼───────────┤
+│ 1 │ p01    │       8.4 │
+│ 2 │ p01    │      37.0 │
+│ 3 │ p01    │   missing │
+│ 4 │ p01    │      54.2 │
+│ 5 │ p01    │      19.6 │
+│ 6 │ p01    │      66.8 │
+│ 7 │ p01    │      12.0 │
+│ 8 │ p01    │      25.4 │
+└───┴────────┴───────────┘
 r8> marked |> set({id: to_uppercase(id)}, unique = {id: true})
 <raven table> 8 rows × 2 columns
-┌───┬───────────┬───────────┐
-│   │ id        │       crp │
-│   │ character │    double │
-│   │           │ 1 missing │
-├───┼───────────┼───────────┤
-│ 1 │ P01       │       8.4 │
-│ 2 │ P02       │      37.0 │
-│ 3 │ P03       │   missing │
-│ 4 │ P04       │      54.2 │
-│ 5 │ P05       │      19.6 │
-│ 6 │ P06       │      66.8 │
-│ 7 │ P07       │      12.0 │
-│ 8 │ P08       │      25.4 │
-└───┴───────────┴───────────┘
+┌───┬────────┬───────────┐
+│   │ id     │       crp │
+│   │ string │    double │
+│   │        │ 1 missing │
+├───┼────────┼───────────┤
+│ 1 │ P01    │       8.4 │
+│ 2 │ P02    │      37.0 │
+│ 3 │ P03    │   missing │
+│ 4 │ P04    │      54.2 │
+│ 5 │ P05    │      19.6 │
+│ 6 │ P06    │      66.8 │
+│ 7 │ P07    │      12.0 │
+│ 8 │ P08    │      25.4 │
+└───┴────────┴───────────┘
 r8> set(labs, unique = {crp: true, id: true}, sensitive = {crp: true})
 <raven table> 8 rows × 2 columns
-┌───┬───────────┬─────────────┐
-│   │ id        │         crp │
-│   │ character │      double │
-│   │           │   1 missing │
-├───┼───────────┼─────────────┤
-│ 1 │ p01       │ <sensitive> │
-│ 2 │ p02       │ <sensitive> │
-│ 3 │ p03       │ <sensitive> │
-│ 4 │ p04       │ <sensitive> │
-│ 5 │ p05       │ <sensitive> │
-│ 6 │ p06       │ <sensitive> │
-│ 7 │ p07       │ <sensitive> │
-│ 8 │ p08       │ <sensitive> │
-└───┴───────────┴─────────────┘
+┌───┬────────┬─────────────┐
+│   │ id     │         crp │
+│   │ string │      double │
+│   │        │   1 missing │
+├───┼────────┼─────────────┤
+│ 1 │ p01    │ <sensitive> │
+│ 2 │ p02    │ <sensitive> │
+│ 3 │ p03    │ <sensitive> │
+│ 4 │ p04    │ <sensitive> │
+│ 5 │ p05    │ <sensitive> │
+│ 6 │ p06    │ <sensitive> │
+│ 7 │ p07    │ <sensitive> │
+│ 8 │ p08    │ <sensitive> │
+└───┴────────┴─────────────┘
 set(x, sensitive = {crp: false}) shows the values of `crp`
 r8> set(labs, {arm: "a"}, unique = {arm: true})
 The table has 7 invalid values in 1 column. [value_problems]

@@ -1123,11 +1123,11 @@ matches 3 age integer 41 63 58
 n_chars 8 letters integer 5 5 5 4 5 5 4 5
 trim 8 age integer 41 63 58 70 missing 66 35 52
 to_lowercase 3 age integer 41 58 66
-to_uppercase 8 code character "NORTH" "SOUTH" "NORTH" "EAST" "SOUTH" "NORTH" "EAST" ...
-replace 8 short character "nor" "sou" "nor" "east" "sou" "nor" "east" "sou"
-replace_matches 8 code character "1" "2" "3" "4" "5" "6" "7" "8"
-extract_match 8 number character "01" "02" "03" "04" "05" "06" "07" "08"
-extract_part 8 ending character "rth" "uth" "rth" missing "uth" "rth" missing "uth"
+to_uppercase 8 code string "NORTH" "SOUTH" "NORTH" "EAST" "SOUTH" "NORTH" "EAST" "SOUTH"
+replace 8 short string "nor" "sou" "nor" "east" "sou" "nor" "east" "sou"
+replace_matches 8 code string "1" "2" "3" "4" "5" "6" "7" "8"
+extract_match 8 number string "01" "02" "03" "04" "05" "06" "07" "08"
+extract_part 8 ending string "rth" "uth" "rth" missing "uth" "rth" missing "uth"
 parse_double 8 number double 1 2 3 4 5 6 7 8
 parse_date 8 day date 2026-01-12 2026-01-13 2026-01-13 2026-01-15 2026-01-16 ...
 parse_instant 8 seen POSIXct (zone unset) 2026-01-12 08:30:00Z 2026-01-13 08:30:00Z ...
@@ -1138,15 +1138,15 @@ year 8 year integer 2026 2026 2026 2026 2026 2026 2026 2026
 month 8 month integer 1 1 1 1 1 1 1 1
 day 8 day integer 12 13 13 15 16 19 20 21
 weekday 8 weekday integer 1 2 2 4 5 1 2 3
-weekday_name 8 weekday factor (7 levels) Monday Tuesday Tuesday Thursday Friday Monday ...
-month_name 8 month factor (12 levels) January January January January January January ...
+weekday_name 8 weekday ordinal (7 levels) Monday Tuesday Tuesday Thursday Friday Monday ...
+month_name 8 month ordinal (12 levels) January January January January January ...
 hour 8 hour integer 8 8 8 8 8 8 8 8
 minutes_between 8 minutes double 0 1440 1440 4320 5760 10080 11520 12960
 hours_between 8 hours double 0 24 24 72 96 168 192 216
 days_between 8 days double 11 12 12 14 15 18 19 20
 years_between 8 years double 45.69041 45.69315 45.69315 45.69863 45.70137 45.70959 ...
 parse_logical 8 high logical false true missing true false true false true
-concat 8 key character "north-p01" "south-p02" "north-p03" "east-p04" ...
+concat 8 key string "north-p01" "south-p02" "north-p03" "east-p04" "south-p05" ...
 as_integer 8 rounded integer 4 18 missing 27 10 33 6 13
 as_double 8 age_double double 41 63 58 70 missing 66 35 52
 is_finite 7 age integer 41 63 70 missing 66 35 52
@@ -1177,7 +1177,7 @@ each 1 age_mean double 55
             ("flag", "logical"),
             ("age", "integer"),
             ("whole", "double"),
-            ("site", "character"),
+            ("site", "string"),
             ("visit", "date"),
             ("seen", "POSIXct"),
             ("clock", "civil_datetime"),
@@ -1244,14 +1244,14 @@ each 1 age_mean double 55
                 None => &COLUMNS.map(|(_, of)| of),
                 Some(("condition", _)) => &["logical"],
                 Some(("`Array<double>`" | "`double`", _)) => &["integer", "double"],
-                Some(("`string`", _)) => &["character"],
+                Some(("`string`", _)) => &["string"],
                 Some((OF_ANY_TYPE, means)) if means.starts_with("numbers, dates") => {
                     &["integer", "double", "date", "POSIXct", "civil_datetime"]
                 }
                 Some(("columns or calculations", _)) if word.name == "concat" => &[
                     "integer",
                     "double",
-                    "character",
+                    "string",
                     "date",
                     "POSIXct",
                     "civil_datetime",
@@ -1263,8 +1263,6 @@ each 1 age_mean double 55
                 let Some(given) = given else { continue };
                 let expected = match word.result {
                     "type of `x`" | "type of `values`" | AS_ITS_NUMBERS => of,
-                    "`string`" => "character",
-                    "`ordinal`" => "factor",
                     "date-time" => "POSIXct",
                     "date and clock time" => "civil_datetime",
                     result => result.trim_matches('`'),

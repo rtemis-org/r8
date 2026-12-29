@@ -913,7 +913,7 @@ mod tests {
         let given = told(&mut stream, 2, long);
         assert_eq!(
             given[0],
-            "value | list of integer, 2 values | [0,2] | labs | 1 | []"
+            "value | Array<integer>, 2 values | [0,2] | labs | 1 | []"
         );
         assert_eq!(given[1], "value | integer, 2 | [3,3] | null | 2 | [0]");
         assert!(given[2].starts_with("failed | `d` must name"), "{given:?}");
@@ -1110,7 +1110,7 @@ mod tests {
             "r8/columns",
             json!({"name": "arms", "from": 0}),
         );
-        assert_eq!(arms["columns"][0]["type"], "factor (1 level)");
+        assert_eq!(arms["columns"][0]["type"], "categorical (1 level)");
         assert_eq!(arms["columns"][0]["description"], "As given");
         assert_eq!(doses["columns"][0]["unit"], "mg");
         let all = json!([values, doses, arms]).to_string();

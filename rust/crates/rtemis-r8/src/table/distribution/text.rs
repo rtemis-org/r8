@@ -10,7 +10,7 @@ use super::{
 use crate::diagnostic::call::{call, reference};
 use crate::ir::FieldType;
 use crate::layout::{
-    CUT_FLOOR, LayoutOptions, Words, column_label, cut, display_width, escaped_line, is_plain,
+    CUT_FLOOR, LayoutOptions, Words, cut, display_width, escaped_line, header_label, is_plain,
     number, type_role, unit_beside,
 };
 use crate::message::group_digits;
@@ -568,10 +568,7 @@ fn heading(c: &ColumnDistribution, words: Words) -> Line {
 }
 
 fn type_label(ty: &FieldType, words: Words) -> String {
-    match ty.factor_parts() {
-        Some((_, true)) => "ordered".to_string(),
-        _ => column_label(ty, words.notation),
-    }
+    header_label(ty, words)
 }
 
 /// The labels and the counts of the lines: the bins or the levels `values`, the merged

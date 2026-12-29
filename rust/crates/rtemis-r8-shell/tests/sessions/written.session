@@ -62,15 +62,15 @@ r8> labs |> filter(crp > 10)
   Suggestion: keep it with the condition `crp > 10 || is_missing(crp)`;
               leave it out without this message with the condition `crp > 10 && !is_missing(crp)`
 <raven table> 4 rows × 5 columns
-┌───┬───────────┬───────────┬────────────┬────────┬─────────┐
-│   │ id        │ site      │ visit      │    crp │     age │
-│   │ character │ character │ date       │ double │ integer │
-├───┼───────────┼───────────┼────────────┼────────┼─────────┤
-│ 1 │ p02       │ south     │ 2026-01-13 │   18.5 │      63 │
-│ 2 │ p04       │ east      │ 2026-01-15 │   27.1 │      70 │
-│ 3 │ p06       │ north     │ 2026-01-19 │   33.4 │      66 │
-│ 4 │ p08       │ south     │ 2026-01-21 │   12.7 │      52 │
-└───┴───────────┴───────────┴────────────┴────────┴─────────┘
+┌───┬────────┬────────┬────────────┬────────┬─────────┐
+│   │ id     │ site   │ visit      │    crp │     age │
+│   │ string │ string │ date       │ double │ integer │
+├───┼────────┼────────┼────────────┼────────┼─────────┤
+│ 1 │ p02    │ south  │ 2026-01-13 │   18.5 │      63 │
+│ 2 │ p04    │ east   │ 2026-01-15 │   27.1 │      70 │
+│ 3 │ p06    │ north  │ 2026-01-19 │   33.4 │      66 │
+│ 4 │ p08    │ south  │ 2026-01-21 │   12.7 │      52 │
+└───┴────────┴────────┴────────────┴────────┴─────────┘
 r8> selec(crp)
 The shell has no function `selec`. [function_unknown]
     selec(crp)
@@ -127,14 +127,14 @@ r8> labs |> set({s: (crp - 10) ^ 0.5})
   Suggestion: to give a missing value in place of a negative number to a power that is not a whole number, write `if crp - 10 < 0 { missing } else { (crp - 10)^0.5 }`
 r8> labs |> summarize({r: sum(crp, skip_missing = true) / (n() - 1)}, by = site)
 <raven table> 3 rows × 2 columns
-┌───┬───────────┬────────┐
-│   │ site      │      r │
-│   │ character │ double │
-├───┼───────────┼────────┤
-│ 1 │ east      │   33.1 │
-│ 2 │ north     │   18.8 │
-│ 3 │ south     │   20.5 │
-└───┴───────────┴────────┘
+┌───┬────────┬────────┐
+│   │ site   │      r │
+│   │ string │ double │
+├───┼────────┼────────┤
+│ 1 │ east   │   33.1 │
+│ 2 │ north  │   18.8 │
+│ 3 │ south  │   20.5 │
+└───┴────────┴────────┘
 r8> labs |> summarize({r: mean(crp / (age - 70), skip_missing = true)})
 `r` has no value in 1 row. [expression_no_value]
     labs |> summarize({r: mean(crp / (age - 70), skip_missing = true)})

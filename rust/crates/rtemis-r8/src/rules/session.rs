@@ -9,6 +9,7 @@
 
 use crate::diagnostic::Received;
 use crate::ir::build::call;
+use crate::ir::type_text::base_type_of;
 use crate::ir::{FieldPath, Logic, Operator, RuleDef};
 use crate::rules::fault::{ExprPlace, Fault, Part, Phrase, Shape, phrase};
 use crate::rules::parse_fault::{ParseFault, word_kind};
@@ -216,7 +217,7 @@ pub(crate) fn each_arguments(
     args: &[ParsedExpr],
     read: Box<[Logic]>,
 ) -> Result<Box<[Logic]>, Box<ParseFault>> {
-    let mut out = Vec::with_capacity(read.len());
+    let mut out: Vec<Logic> = Vec::with_capacity(read.len());
     for (e, l) in args.iter().zip(read) {
         out.push(match (e.kind(), l) {
             (ParsedExprKind::Array(items), Logic::Array(names)) => {
@@ -229,12 +230,32 @@ pub(crate) fn each_arguments(
                         l => return Err(not_strings(e, l)),
                     }
                 }
+                if out.last().and_then(Logic::as_str) == Some("base_type") {
+                    for t in &mut all {
+                        *t = base_type(t, e)?;
+                    }
+                }
                 Logic::Array(all.into())
             }
             (_, l) => l,
         });
     }
     Ok(out.into())
+}
+
+/// The base type that the string `t` of the list `of` names in r8's text: the type of
+/// `"string"` is `character` in the IR.
+fn base_type(t: &Logic, of: &ParsedExpr) -> Result<Logic, Box<ParseFault>> {
+    let word = t.as_str().unwrap_or_default();
+    base_type_of(word)
+        .map(|b| Logic::String(b.into()))
+        .map_err(|right| {
+            let what = phrase![super::fault::name("base_type"), " of ", Operator::Each];
+            let right = Part::Str(right.to_string());
+            let fault = Fault::required(Shape::Form, what, "must be", right)
+                .found(Part::Str(word.to_string()));
+            refusal("rule_each", of.span(), fault)
+        })
 }
 
 fn is_string(l: &Logic) -> bool {

@@ -572,6 +572,17 @@
       }
     },
     {
+      "id": "selection-of-strings",
+      "description": "The base type of strings is `string` in r8's text, and `character` in the IR.",
+      "op": "parse",
+      "input": {
+        "text": "n_distinct(each(base_type = [\"string\", \"categorical\"]))"
+      },
+      "expect": {
+        "ir": {"n_distinct": [{"each": ["base_type", ["character", "factor"]]}]}
+      }
+    },
+    {
       "id": "typed-call",
       "description": "A typed function is called by its qualified name, its arguments by name.",
       "op": "parse",

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use rtemis_r8::chart::Chart;
 use rtemis_r8::diagnostic::{Object, Received};
 use rtemis_r8::ir::build::{self, constant_type};
-use rtemis_r8::ir::notation::{held_notation, list_notation};
+use rtemis_r8::ir::notation::held_notation;
 use rtemis_r8::ir::{Double, Literal, LiteralRef, Logic, ParamDef, RuleDef};
 use rtemis_r8::layout::{LayoutOptions, display_width, layout_field, layout_items};
 use rtemis_r8::message::{cut_text, pluralize};
@@ -157,7 +157,7 @@ impl Value {
     }
 
     /// The type of the value, then the size of a table or a list, or the value itself:
-    /// `table, 8 rows × 5 columns`, `list of character, 2 values`, `double, 10`.
+    /// `table, 8 rows × 5 columns`, `Array<string>, 2 values`, `double, 10`.
     pub fn line(&self) -> String {
         let of = type_of(self);
         let more = match self {
@@ -337,7 +337,7 @@ fn kind_of(l: &Logic) -> Option<String> {
 }
 
 /// `value -> type`: the type of `x` in one line, in the notation of the core:
-/// `integer`, `list of character`, `table`, or the name of a table's declared type,
+/// `integer`, `Array<string>`, `table`, or the name of a table's declared type,
 /// `labkit::Visits`.
 pub(crate) fn type_of(x: &Value) -> String {
     match x {
@@ -348,8 +348,8 @@ pub(crate) fn type_of(x: &Value) -> String {
         Value::Structure(..) => "structure".to_string(),
         Value::Distributions(..) => crate::call::DISTRIBUTION.to_string(),
         Value::Chart(_) => "chart".to_string(),
-        Value::File(_) => "file".to_string(),
-        Value::Directory(_) => "directory".to_string(),
+        Value::File(_) => "File".to_string(),
+        Value::Directory(_) => "Directory".to_string(),
         Value::Workflow(_) => "workflow".to_string(),
         Value::Unknown => String::new(),
         Value::Constant(Logic::Null) => "missing".to_string(),
@@ -357,12 +357,12 @@ pub(crate) fn type_of(x: &Value) -> String {
             let kind = kind_of(&of_type(x.cells())).unwrap_or_default();
             match x {
                 ArrayValue::Single(_) => kind,
-                ArrayValue::Array(_) => list_notation(&[kind]),
+                ArrayValue::Array(_) => format!("Array<{kind}>"),
             }
         }
         Value::Constant(l) => match l {
-            Logic::Array(items) if items.is_empty() => "empty list".to_string(),
-            Logic::Array(_) => list_notation(&["missing".to_string()]),
+            Logic::Array(items) if items.is_empty() => "empty array".to_string(),
+            Logic::Array(_) => "array of missing values".to_string(),
             l => kind_of(l).unwrap_or_else(|| "missing".to_string()),
         },
     }
@@ -470,9 +470,9 @@ mod tests {
             session.values(80),
             "labs    table, 8 rows × 5 columns\n\
              cutoff  double, 10.5\n\
-             sites   list of character, 2 values\n\
+             sites   Array<string>, 2 values\n\
              gone    double, missing\n\
-             note    character, \"a\\tb\\u{1b}[1m\"\n\
+             note    string, \"a\\tb\\u{1b}[1m\"\n\
              kind    type, table\n\
              shape   structure\n"
         );

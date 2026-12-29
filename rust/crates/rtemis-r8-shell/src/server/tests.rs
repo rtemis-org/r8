@@ -708,7 +708,7 @@ fn the_type_stands_after_the_code_of_a_line() {
         ("a = 1.5\na", "a = 1.5 [double]\na [double]"),
         (
             "sites = [\"a\", \"b\"]",
-            "sites = [\"a\", \"b\"] [list of character]",
+            "sites = [\"a\", \"b\"] [Array<string>]",
         ),
         (
             "labs = read_table(\"no.csv\")",
@@ -782,7 +782,7 @@ fn the_columns_of_a_file_arrive_beside_the_answers() {
         "{types}"
     );
     assert!(
-        types.contains(r#""tooltip":"id: character\ncrp: double""#),
+        types.contains(r#""tooltip":"id: string\ncrp: double""#),
         "{types}"
     );
     let found = editor.ask::<CompletionRequest>(CompletionParams::new(
@@ -1138,7 +1138,7 @@ fn an_analysis_gives_diagnostics_and_types_and_no_value() {
     let types = &answer["statements"][1];
     assert_eq!(types["name"], "types");
     assert_eq!(types["n_columns"], 3);
-    let arm = json!({"name": "arm", "type": "factor (2 levels)"});
+    let arm = json!({"name": "arm", "type": "categorical (2 levels)"});
     assert_eq!(types["columns"][1], arm, "{types}");
     let summary = &answer["statements"][5];
     assert_eq!(
