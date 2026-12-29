@@ -106,7 +106,7 @@ impl OutputDocument<'_> {
                 json!({"kind": "started", "at": range(text, *at)})
             }
             OutputDocument::Table { output, page } => self::page(*output, page),
-            OutputDocument::Value(text) => json!({"kind": "value", "lines": lines(&text.lines)}),
+            OutputDocument::Value(text) => value(text),
             OutputDocument::Chart(chart, text) => json!({
                 "kind": "chart",
                 "lines": lines(&text.lines),
@@ -134,6 +134,15 @@ impl OutputDocument<'_> {
 /// number `output`.
 pub fn page_json(output: usize, page: &TablePage) -> String {
     self::page(output, page).to_string()
+}
+
+fn value(text: &Text) -> Json {
+    json!({"kind": "value", "lines": lines(&text.lines)})
+}
+
+/// `text -> json`: what a prompt prints of a value, as the document of a value.
+pub fn value_json(text: &Text) -> String {
+    value(text).to_string()
 }
 
 /// `help -> json`: a help in its lines, each part with what it is.

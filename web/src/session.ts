@@ -332,6 +332,16 @@ export class Session {
     });
   }
 
+  /**
+   * The table of an output as r8's prompt prints it: its first and last rows, and the columns that
+   * fit in lines of `width` characters.
+   */
+  layout(output: number, width = 80): Promise<TextDocument> {
+    return this.#queued(() =>
+      this.#document("layout", undefined, this.#outputs.get(output) ?? 0, width),
+    );
+  }
+
   /** Lets the table of an output go, whose place on the page is cleared. */
   release(output: number): Promise<void> {
     return this.#queued(async () => {

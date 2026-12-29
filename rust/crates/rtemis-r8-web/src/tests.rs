@@ -5,7 +5,7 @@ use std::sync::Arc;
 use rtemis_r8::access::ColumnFacts;
 use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::table::owned::{FactorColumn, OwnedColumn};
-use rtemis_r8_shell::Table;
+use rtemis_r8_shell::{Table, Transcript};
 use serde_json::{Value as Json, json};
 
 use super::*;
@@ -168,6 +168,32 @@ fn a_table_is_shown_by_pages() {
     assert_eq!(gone["kind"], "message");
     assert_eq!(text(&gone), GONE);
     assert_eq!(read(&host.page(2, 0..1, 0..1))["n_rows"], 40);
+}
+
+/// A page shows a table as r8's prompt prints it: its first and last rows, and the columns
+/// that the width holds.
+#[test]
+fn a_table_is_laid_out_as_the_prompt_prints_it() {
+    let labs = Labs::new("layout", 120);
+    let mut host = Host::default();
+    run(&mut host, &labs.read());
+    assert_eq!(run(&mut host, "labs")[0]["output_id"], 1);
+    let mut session = Session::new();
+    let mut given = Transcript::default();
+    let typed = format!("{}\nlabs", labs.read());
+    assert!(session.run(&typed, &mut given).is_ok());
+    let Some(Value::Table(table)) = session.get("labs") else {
+        panic!("`labs` holds a table");
+    };
+    for width in [80, 24] {
+        let printed = Value::Table(table.clone()).layout(width).to_string();
+        let shown = read(&host.layout(1, width));
+        assert_eq!(shown["kind"], "value");
+        assert_eq!(text(&shown), printed.trim_end(), "{width} characters");
+        assert!(printed.contains("p119"), "the last row");
+    }
+    host.release(1);
+    assert_eq!(text(&read(&host.layout(1, 80))), GONE);
 }
 
 /// No document holds a cell of a sensitive column: neither the output of a table, nor
