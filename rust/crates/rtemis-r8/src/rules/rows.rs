@@ -30,7 +30,7 @@ use super::compile::{
     has_value_of_each_row,
 };
 use super::correlation::{Coefficient, correlation_of};
-use super::date_parts::{TimePart, TimeUnit, clock_of_date};
+use super::date_parts::{TimePart, TimeUnit, clock_of_date, years_in_zone};
 use super::diagnose::{Diagnosis, ValueRead, is_comparison, reads_any, shown_scalar};
 use super::eval::{
     INTEGER_MAX, Scalar, extreme, floor_div, floored_mod, median, one_or, power_of,
@@ -843,6 +843,14 @@ pub(crate) fn row_rule<'a, A: Access<'a>>(
     RowRule::filter(condition, &held, lookup).map_err(NotChosen::Rule)
 }
 
+/// The zone among the operands of a function of times, its last.
+fn zone_among(args: &[Expr]) -> Option<&Zone> {
+    match args.last() {
+        Some(Expr::Lit(Scalar::Zone(zone))) => Some(zone),
+        _ => None,
+    }
+}
+
 /// The `part` of each of the `n` times of `x`: of an instant as a clock of `zone` reads it,
 /// and of a date and a civil date-time, without a zone, as they are written.
 fn part_of_times<'e, 'a>(
@@ -887,20 +895,25 @@ fn mark_missing(states: &mut States, n: usize, i: usize) {
     states.get_or_insert_with(|| vec![0; n])[i] = MISSING;
 }
 
-/// The time from each of the `n` times of `x` to that of `y`, in `unit`: of two instants, or
-/// of two dates.
+/// The time from each of the `n` times of `x` to that of `y`, in `unit`: of two instants,
+/// whose years the calendar of `zone` holds, or of two dates.
 fn time_between<'e, 'a>(
     unit: TimeUnit,
     x: &Block<'_, '_>,
     y: &Block<'_, '_>,
+    zone: Option<&Zone>,
     n: usize,
 ) -> Block<'e, 'a> {
+    let clock = zone.map(|zone| zone.clone().clocks());
     let is_of = |block: &Block<'_, '_>| block.instant() == Some(Instant::Date);
     let of_dates = is_of(x) || is_of(y);
     let mut states: States = None;
     let times = (0..n).map(|i| match (x.time(i), y.time(i)) {
-        (Ok(x), Ok(y)) if of_dates => (y - x) as f64,
-        (Ok(x), Ok(y)) => unit.between(x, y),
+        (Ok(x), Ok(y)) if of_dates => unit.between_dates(x, y),
+        (Ok(x), Ok(y)) => match &clock {
+            Some(clock) => years_in_zone(x, y, clock).unwrap_or(f64::NAN),
+            None => unit.between(x, y),
+        },
         (x, y) => {
             let state = x.err().max(y.err()).unwrap_or(MISSING);
             states.get_or_insert_with(|| vec![0; n])[i] = state;
@@ -3962,12 +3975,12 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             }
             // The zone of the result is a fact of the whole column (`super::zones`).
             Op::WithTimeZone => one(0),
-            Op::Between(unit) => Ok(time_between(unit, &one(0)?, &one(1)?, n)),
+            Op::Between(unit) => {
+                let zone = zone_among(args);
+                Ok(time_between(unit, &one(0)?, &one(1)?, zone, n))
+            }
             Op::Part(part) => {
-                let zone = match args.get(1) {
-                    Some(Expr::Lit(Scalar::Zone(zone))) => Some(&**zone),
-                    _ => None,
-                };
+                let zone = zone_among(args);
                 Ok(part_of_times(part, &one(0)?, zone, n))
             }
             Op::ParseLogical => {

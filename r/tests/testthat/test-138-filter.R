@@ -283,6 +283,17 @@ test_that("the functions of the time between two times give R's difftime()", {
   )
 })
 
+test_that("years_between() counts birthdays and the share of a year", {
+  x <- Raven(
+    birth = as.Date(c("2008-05-05", "2004-02-29", "2004-02-29", NA)),
+    visit = as.Date(c("2026-05-05", "2022-03-01", "2022-02-28", "2026-01-01"))
+  )
+  z <- r8set(x, calc(years_between(birth, visit)), to = "age", verbosity = 0L)
+  expect_identical(z$age, c(18, 18, 17 + 364 / 365, NA))
+  adults <- r8filter(x, rule(years_between(birth, visit) >= 18), verbosity = 0L)
+  expect_identical(nrow(adults), 2L)
+})
+
 test_that("parse_logical() reads the logicals of a text and of a factor column", {
   x <- Raven(
     a = c("TRUE", NA, " false "),

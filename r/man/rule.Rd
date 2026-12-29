@@ -124,7 +124,7 @@ same as \code{&&} and \code{||}), \code{\%in\%}, \code{if}, \code{is.na()}, \cod
 \code{extract_match()}, \code{extract_part()}, \code{parse_double()}, \code{parse_date()}, \code{parse_logical()},
 \code{parse_instant()}, \code{parse_civil_datetime()}, \code{with_time_zone()}, \code{date()}, \code{hour()},
 \code{year()}, \code{month()}, \code{day()}, \code{weekday()},
-\code{minutes_between()}, \code{hours_between()}, \code{days_between()},
+\code{minutes_between()}, \code{hours_between()}, \code{days_between()}, \code{years_between()},
 \code{nrow()}, \code{ncol()},
 \code{dim()}, \code{colnames()}, \code{rownames()}, \code{column_types()}, \code{levels()},
 \code{abs()}, \code{sign()}, \code{sqrt()}, \code{log()}, \code{log10()},
@@ -198,6 +198,10 @@ another as a number, and \code{days_between(start, end)} from a date to another 
 where \code{end} is earlier. A day between two date-times is 24 hours, and
 \code{days_between(date(x), date(y))} counts calendar days. A text constant stands for a date, as in
 \code{days_between("2026-01-15", visit)}. \code{end - start} of two times is refused with the call.
+
+\code{years_between(birth, visit)} counts the birthdays passed and the share of the current year,
+so that it is 18 on the 18th birthday; the birthday of 29 February is 1 March in a year
+without it. Two date-times must state one time zone, whose calendar it reads.
 
 \code{paste0()}, or \code{concat()}, joins strings, numbers, and dates, without anything between them.
 

@@ -411,7 +411,8 @@ fn is_function(op: Operator) -> bool {
         | O::Weekday
         | O::MinutesBetween
         | O::HoursBetween
-        | O::DaysBetween => true,
+        | O::DaysBetween
+        | O::YearsBetween => true,
         O::StrictEq
         | O::StrictNe
         | O::LooseEq

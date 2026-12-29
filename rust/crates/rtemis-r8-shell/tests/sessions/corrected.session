@@ -345,7 +345,7 @@ r8> times |> set({z: days_between(visit, seen)})
 `z` cannot be computed: `days_between()` must take two dates or two date-times, not a date and a date-time. [expression_problems]
     times |> set({z: days_between(visit, seen)})
                      ^^^^^^^^^^^^^^^^^^^^^^^^^
-  Suggestion: to count calendar days, write `days_between(visit, date(with_time_zone(seen, "Europe/Oslo")))`
+  Suggestion: to count between the dates, write `days_between(visit, date(with_time_zone(seen, "Europe/Oslo")))`
 r8> times |> set({z: hours_between(clock, seen)})
 `z` cannot be computed: `hours_between()` must take two date-times, not a civil date-time. [expression_problems]
     times |> set({z: hours_between(clock, seen)})
@@ -373,6 +373,31 @@ r8> times |> set({z: difftime(seen, seen)})
 `difftime()` must be written `days_between()`. [unknown_rule_function]
     times |> set({z: difftime(seen, seen)})
                      ^^^^^^^^^^^^^^^^^^^^
+r8> times |> set({z: years_between(seen, seen)})
+`z` cannot be computed: `years_between()` must read two date-times whose time zone is stated, the same for both, not `seen`, whose time zone is unset. [expression_problems]
+    times |> set({z: years_between(seen, seen)})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: state the time zone whose calendar to read, as in `years_between(with_time_zone(seen, "Europe/Oslo"), with_time_zone(seen, "Europe/Oslo"))`
+r8> times |> set({z: years_between(with_time_zone(seen, "Asia/Tokyo"), seen)})
+`z` cannot be computed: `years_between()` must read two date-times whose time zone is stated, the same for both, not `seen`, whose time zone is unset. [expression_problems]
+    times |> set({z: years_between(with_time_zone(seen, "Asia/Tokyo"), seen)})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: state the time zone whose calendar to read, as in `years_between(with_time_zone(seen, "Asia/Tokyo"), with_time_zone(seen, "Asia/Tokyo"))`
+r8> times |> set({z: years_between(seen, with_time_zone(seen, "Asia/Tokyo"))})
+`z` cannot be computed: `years_between()` must read two date-times whose time zone is stated, the same for both, not `seen`, whose time zone is unset. [expression_problems]
+    times |> set({z: years_between(seen, with_time_zone(seen, "Asia/Tokyo"))})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: state the time zone whose calendar to read, as in `years_between(with_time_zone(seen, "Asia/Tokyo"), with_time_zone(seen, "Asia/Tokyo"))`
+r8> times |> set({z: years_between(with_time_zone(seen, "Asia/Tokyo"), with_time_zone(seen, "UTC"))})
+`z` cannot be computed: `years_between()` must read two date-times whose time zone is stated, the same for both, not "Asia/Tokyo" and "UTC". [expression_problems]
+    times |> set({z: years_between(with_time_zone(seen, "Asia/Tokyo"), with_time_zone(seen, "UTC"))})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: read both in one time zone, as in `years_between(with_time_zone(seen, "Asia/Tokyo"), with_time_zone(seen, "Asia/Tokyo"))`
+r8> times |> set({z: years_between(visit, seen)})
+`z` cannot be computed: `years_between()` must take two dates or two date-times, not a date and a date-time. [expression_problems]
+    times |> set({z: years_between(visit, seen)})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: to count between the dates, write `years_between(visit, date(with_time_zone(seen, "Europe/Oslo")))`
 r8> labs |> set({z: parse_logical(site)})
 `z` has no value in 8 rows. [expression_no_value]
     labs |> set({z: parse_logical(site)})

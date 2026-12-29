@@ -253,8 +253,9 @@ pub enum Op {
     /// `date(x)`, `hour(x)`, and the other parts of a time: of an instant, whose zone is a
     /// compiled constant ([`Scalar::Zone`]), of a civil date-time, without one, or of a date.
     Part(TimePart),
-    /// `minutes_between(start, end)`, `hours_between()`, and `days_between()`: the time from
-    /// an instant or a date to another, in the unit.
+    /// `minutes_between(start, end)`, `hours_between()`, `days_between()`, and
+    /// `years_between()`: the time from an instant or a date to another, in the unit. The
+    /// years between two instants have the zone as a third operand ([`Scalar::Zone`]).
     Between(TimeUnit),
 }
 
@@ -1222,6 +1223,7 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         O::MinutesBetween => (Op::Between(TimeUnit::Minute), 2..=2),
         O::HoursBetween => (Op::Between(TimeUnit::Hour), 2..=2),
         O::DaysBetween => (Op::Between(TimeUnit::Day), 2..=2),
+        O::YearsBetween => (Op::Between(TimeUnit::Year), 2..=2),
         O::IsNa
         | O::IsNan
         | O::LooseEq
@@ -3494,6 +3496,7 @@ impl Compiler<'_> {
             }
             Operator::HoursBetween => return self.time_between(TimeUnit::Hour, op, args, path),
             Operator::DaysBetween => return self.time_between(TimeUnit::Day, op, args, path),
+            Operator::YearsBetween => return self.time_between(TimeUnit::Year, op, args, path),
             Operator::Round if args.len() == 2 => return self.round_to(op, args, path),
             Operator::InBounds => return self.in_bounds(args, path),
             Operator::Disjoint => return self.disjoint(args, path),

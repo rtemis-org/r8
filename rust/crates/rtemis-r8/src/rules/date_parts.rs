@@ -2,7 +2,7 @@
 //! 1970-01-01T00:00:00, which a civil date-time holds and [`crate::civil::Zone::clock()`]
 //! gives for an instant.
 
-use crate::canonical::civil_from_days;
+use crate::canonical::{civil_from_days, days_from_civil};
 use crate::ir::Operator;
 
 const HOUR: i64 = 3_600_000_000;
@@ -64,6 +64,8 @@ pub enum TimeUnit {
     Hour,
     /// 24 hours.
     Day,
+    /// From a birthday to the next one.
+    Year,
 }
 
 impl TimeUnit {
@@ -72,19 +74,64 @@ impl TimeUnit {
             TimeUnit::Minute => Operator::MinutesBetween,
             TimeUnit::Hour => Operator::HoursBetween,
             TimeUnit::Day => Operator::DaysBetween,
+            TimeUnit::Year => Operator::YearsBetween,
         }
     }
 
-    /// The time from the instant `start` to `end`. The microseconds between two instants are
+    /// Whether the unit counts the time between two dates too.
+    pub(super) fn is_of_dates(self) -> bool {
+        matches!(self, TimeUnit::Day | TimeUnit::Year)
+    }
+
+    /// The time from the date `start` to `end`, in days or in years.
+    pub(super) fn between_dates(self, start: i64, end: i64) -> f64 {
+        match self {
+            TimeUnit::Year if end < start => -years(clock_of_date(end), clock_of_date(start)),
+            TimeUnit::Year => years(clock_of_date(start), clock_of_date(end)),
+            _ => (end - start) as f64,
+        }
+    }
+
+    /// The time from the instant `start` to `end`, in a unit other than the year
+    /// ([`years_in_zone()`]). The microseconds between two instants are
     /// below 2^53, so their count is exact as a double, and one division rounds once.
     pub(super) fn between(self, start: i64, end: i64) -> f64 {
         let unit = match self {
             TimeUnit::Minute => HOUR / 60,
             TimeUnit::Hour => HOUR,
-            TimeUnit::Day => DAY,
+            TimeUnit::Day | TimeUnit::Year => DAY,
         };
         (end - start) as f64 / unit as f64
     }
+}
+
+/// The years from the instant `start` to `end`, whose readings `clock` gives, the negative of
+/// the swapped call where `end` is earlier.
+pub(super) fn years_in_zone(
+    start: i64,
+    end: i64,
+    clock: impl Fn(i64) -> Option<i64>,
+) -> Option<f64> {
+    let (from, to) = (clock(start.min(end))?, clock(start.max(end))?);
+    // The reading of a later instant is the earlier one within an hour that a clock repeats.
+    let years = years(from, to.max(from));
+    Some(if end < start { -years } else { years })
+}
+
+/// The birthdays of the reading `start` that have passed at `end`, not earlier, and the share
+/// of the year from the last one to the next. In a year without 29 February, its birthday is
+/// 1 March.
+fn years(start: i64, end: i64) -> f64 {
+    let (year, month, day) = civil_from_days(start.div_euclid(DAY));
+    let time_of_day = start.rem_euclid(DAY);
+    let birthday = |k: i64| {
+        let days = days_from_civil(year + k, month.into(), day.into());
+        clock_of_date(days) + time_of_day
+    };
+    let of_year = TimePart::Year.of(end) - year;
+    let passed = of_year - i64::from(birthday(of_year) > end);
+    let (last, next) = (birthday(passed), birthday(passed + 1));
+    passed as f64 + (end - last) as f64 / (next - last) as f64
 }
 
 /// The reading of midnight at the start of the date `days`.
@@ -149,6 +196,43 @@ mod tests {
             limits.1 - limits.0 <= 1 << 53,
             "a count that a double holds"
         );
+    }
+
+    #[test]
+    fn a_birthday_is_a_whole_count_of_years() {
+        let of = |start: &str, end: &str| {
+            let days = [start, end].map(crate::canonical::date_days);
+            let (there, back) = (days, [days[1], days[0]]);
+            let years = TimeUnit::Year.between_dates(there[0], there[1]);
+            assert_eq!(TimeUnit::Year.between_dates(back[0], back[1]), -years);
+            years
+        };
+        assert_eq!(of("2008-05-05", "2026-05-05"), 18.0);
+        assert!(of("2008-05-05", "2026-05-04") < 18.0);
+        assert_eq!(of("2008-05-05", "2026-05-04"), 17.0 + 364.0 / 365.0);
+        // The birthday of 29 February in a year without one is 1 March.
+        assert_eq!(of("2004-02-29", "2022-03-01"), 18.0);
+        assert_eq!(of("2004-02-29", "2022-02-28"), 17.0 + 364.0 / 365.0);
+        assert_eq!(of("2004-02-29", "2024-02-29"), 20.0);
+        assert_eq!(of("2023-03-01", "2024-02-29"), 365.0 / 366.0);
+        assert_eq!(of("1969-12-31", "1970-01-01"), 1.0 / 365.0);
+        assert_eq!(of("2026-01-01", "2026-01-01"), 0.0);
+    }
+
+    /// The years of two instants follow the clock of the zone, and the hour that it repeats
+    /// gives no negative time.
+    #[test]
+    fn the_years_between_two_instants_have_a_calendar() {
+        let oslo = Zone::from_name("Europe/Oslo").expect("a zone");
+        let years = |a: &str, b: &str| {
+            years_in_zone(datetime_micros(a), datetime_micros(b), |t| oslo.clock(t))
+        };
+        // Midnight of 1 July in Oslo in a summer, and of 1 January in a winter.
+        let (summer, next) = ("2008-06-30T22:00:00.000000Z", "2026-06-30T22:00:00.000000Z");
+        assert_eq!(years(summer, next), Some(18.0));
+        assert_eq!(years(next, summer), Some(-18.0));
+        let (first, second) = ("2026-10-25T00:50:00.000000Z", "2026-10-25T01:10:00.000000Z");
+        assert_eq!(years(first, second), Some(0.0));
     }
 
     /// Both changes of a clock, an offset of 45 minutes, and the limits of an instant, whose

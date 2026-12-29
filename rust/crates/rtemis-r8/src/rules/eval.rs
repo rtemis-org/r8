@@ -35,7 +35,7 @@ use std::sync::{Arc, LazyLock};
 
 use super::compile::{Collection, Expr, Op, Root, Step, VariantTag};
 use super::date_format::DateFormat;
-use super::date_parts::{TimePart, TimeUnit, clock_of_date};
+use super::date_parts::{TimePart, TimeUnit, clock_of_date, years_in_zone};
 use super::diagnose::shown_scalar;
 use super::eval_error::{Condition, EvalError, Misplaced, Takes, Undefined};
 use super::exact::ExactSum;
@@ -2561,20 +2561,25 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
             Scalar::DateTime(t) => Ok(Scalar::DateTime(*t)),
             other => Err(operand_error(op.operator(), Takes::Instant, other)),
         },
-        Op::Between(unit) => match (&a[0], &a[1]) {
-            (Scalar::DateTime(x), Scalar::DateTime(y)) => Ok(Scalar::Num(unit.between(*x, *y))),
-            (Scalar::Date(x), Scalar::Date(y)) if unit == TimeUnit::Day => {
-                Ok(Scalar::Num((y - x) as f64))
+        Op::Between(unit) => match (&a[0], &a[1], a.get(2)) {
+            (Scalar::DateTime(x), Scalar::DateTime(y), Some(Scalar::Zone(zone))) => {
+                Ok(years_in_zone(*x, *y, |t| zone.clock(t)).map_or(Scalar::Null, Scalar::Num))
             }
-            (x, y) => {
+            (Scalar::DateTime(x), Scalar::DateTime(y), _) if unit != TimeUnit::Year => {
+                Ok(Scalar::Num(unit.between(*x, *y)))
+            }
+            (Scalar::Date(x), Scalar::Date(y), _) if unit.is_of_dates() => {
+                Ok(Scalar::Num(unit.between_dates(*x, *y)))
+            }
+            (x, y, _) => {
                 let is_time = |v: &Scalar| match v {
                     Scalar::DateTime(_) => true,
-                    Scalar::Date(_) => unit == TimeUnit::Day,
+                    Scalar::Date(_) => unit.is_of_dates(),
                     _ => false,
                 };
                 let found = if is_time(x) { y } else { x };
                 let takes = match unit {
-                    TimeUnit::Day => Takes::TwoTimes,
+                    _ if unit.is_of_dates() => Takes::TwoTimes,
                     _ => Takes::Instants,
                 };
                 Err(operand_error(op.operator(), takes, found))

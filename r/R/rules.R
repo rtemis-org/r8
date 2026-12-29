@@ -93,7 +93,7 @@
 #' `extract_match()`, `extract_part()`, `parse_double()`, `parse_date()`, `parse_logical()`,
 #' `parse_instant()`, `parse_civil_datetime()`, `with_time_zone()`, `date()`, `hour()`,
 #' `year()`, `month()`, `day()`, `weekday()`,
-#' `minutes_between()`, `hours_between()`, `days_between()`,
+#' `minutes_between()`, `hours_between()`, `days_between()`, `years_between()`,
 #' `nrow()`, `ncol()`,
 #' `dim()`, `colnames()`, `rownames()`, `column_types()`, `levels()`,
 #' `abs()`, `sign()`, `sqrt()`, `log()`, `log10()`,
@@ -167,6 +167,10 @@
 #' where `end` is earlier. A day between two date-times is 24 hours, and
 #' `days_between(date(x), date(y))` counts calendar days. A text constant stands for a date, as in
 #' `days_between("2026-01-15", visit)`. `end - start` of two times is refused with the call.
+#'
+#' `years_between(birth, visit)` counts the birthdays passed and the share of the current year,
+#' so that it is 18 on the 18th birthday; the birthday of 29 February is 1 March in a year
+#' without it. Two date-times must state one time zone, whose calendar it reads.
 #'
 #' `paste0()`, or `concat()`, joins strings, numbers, and dates, without anything between them.
 #'

@@ -94,6 +94,7 @@ pub const SPELLINGS: &[Spelling] = &[
     s(Operator::MinutesBetween, "minutes_between", Function),
     s(Operator::HoursBetween, "hours_between", Function),
     s(Operator::DaysBetween, "days_between", Function),
+    s(Operator::YearsBetween, "years_between", Function),
     s(Operator::Nrow, "nrow", Function),
     s(Operator::Ncol, "ncol", Function),
     s(Operator::Dim, "dim", Function),

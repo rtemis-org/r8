@@ -202,7 +202,8 @@ pub enum Takes {
     Instant,
     /// Two instants.
     Instants,
-    /// Two dates or two instants, which `days_between()` takes.
+    /// Two dates or two instants, which `days_between()` and
+    /// `years_between()` take.
     TwoTimes,
     /// A date-time that a clock reads: a civil date-time, or an instant in a stated zone.
     ClockTime,

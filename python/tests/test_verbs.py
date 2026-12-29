@@ -424,6 +424,12 @@ def test_time_between_two_times() -> None:
     assert "hours_between(" in text
 
 
+def test_years_between_two_dates() -> None:
+    x = labs().set({"site": ["2008-05-05", "2004-02-29", "2004-03-02"]}, verbosity=0)
+    made = x.set({"age": 'years_between(parse_date(site), "2022-03-01")'})
+    assert list(made["age"]) == [13 + 300 / 365, 18.0, 17 + 364 / 365]
+
+
 def test_date_and_hour_read_the_clock_of_the_zone() -> None:
     texts = ["2026-03-29 00:59Z", "2026-03-29 01:00Z", "2026-10-25 23:30Z"]
     x = labs().set({"site": texts}, verbosity=0)

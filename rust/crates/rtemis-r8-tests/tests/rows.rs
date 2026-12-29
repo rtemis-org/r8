@@ -128,7 +128,8 @@ fn number(r: &mut Random, depth: usize) -> Value {
         }
         15 => {
             let (x, y) = *r.of(&[("d", "e"), ("u", "u"), ("e", "d")]);
-            json!({"days_between": [{"val": [x]}, {"val": [y]}]})
+            let between = *r.of(&["days_between", "years_between"]);
+            json!({between: [{"val": [x]}, {"val": [y]}]})
         }
         8 => json!({*r.of(&["sqrt", "log", "exp"]): [number(r, d)]}),
         9 => json!({"nchar": [text(r, d)]}),

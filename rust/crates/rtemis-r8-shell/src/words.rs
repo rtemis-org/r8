@@ -328,7 +328,7 @@ const OF_MANY_ROWS: [Word; 17] = [
     .missing("If that value is missing, so is the result. `skip_missing = true` takes the last one that is not."),
 ];
 
-const OF_EACH_ROW: [Word; 49] = [
+const OF_EACH_ROW: [Word; 50] = [
     word(
         "is_missing",
         "whether the value is missing",
@@ -650,6 +650,16 @@ const OF_EACH_ROW: [Word; 49] = [
         ("end", "the dates or the date-times to count to"),
     ]),
     word(
+        "years_between",
+        "the years from one date to another, such as an age",
+        "labs |> set({years: years_between(\"1980-05-05\", visit)})",
+    )
+    .note("It is 18 on the 18th birthday. A birthday on 29 February is 1 March in other years.")
+    .arguments(&[
+        ("start", "the dates or the date-times to count from"),
+        ("end", "the dates or the date-times to count to"),
+    ]),
+    word(
         "parse_logical",
         "true or false, as the string writes it",
         "labs |> set({high: parse_logical(if crp > 10 { \"true\" } else { \"false\" })})",
@@ -931,6 +941,7 @@ hour 8 hour integer 8 8 8 8 8 8 8 8
 minutes_between 8 minutes double 0 1440 1440 4320 5760 10080 11520 12960
 hours_between 8 hours double 0 24 24 72 96 168 192 216
 days_between 8 days double 11 12 12 14 15 18 19 20
+years_between 8 years double 45.69041 45.69315 45.69315 45.69863 45.70137 45.70959 ...
 parse_logical 8 high logical false true missing true false true false true
 concat 8 key character "north-p01" "south-p02" "north-p03" "east-p04" ...
 as_integer 8 rounded integer 4 18 missing 27 10 33 6 13
@@ -1031,6 +1042,8 @@ each 1 age_mean double 55
                 "7.5",
             ),
             ("days_between(\"2026-02-01\", \"2026-01-31\")", "-1"),
+            ("years_between(\"2008-05-05\", \"2026-05-05\")", "18"),
+            ("years_between(\"2004-02-29\", \"2022-03-01\")", "18"),
             ("parse_logical(\" True \")", "true"),
             (
                 "parse_logical(\"N\", false_strings = \"N\", true_strings = [\"Y\", \"J\"])",
