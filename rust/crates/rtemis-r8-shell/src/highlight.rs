@@ -55,12 +55,12 @@ pub enum Highlight {
 /// name of an argument has that of [`Highlight::SessionValue`].
 pub fn page_colors(part: Highlight) -> Option<[&'static str; 2]> {
     Some(match part {
-        Highlight::Function => ["#006BB9", "#69AAEA"],
-        Highlight::SessionValue | Highlight::Parameter => ["#9C5400", "#FDB808"],
-        Highlight::Type => ["#AE379B", "#DA81C7"],
-        Highlight::Word => ["#7550D1", "#A696EB"],
+        Highlight::Function => ["#345B82", "#79A2CE"],
+        Highlight::SessionValue | Highlight::Parameter => ["#955301", "#DB9557"],
+        Highlight::Type => ["#8F3799", "#E397EA"],
+        Highlight::Word => ["#5B58A5", "#A3A4F8"],
         Highlight::Number | Highlight::Constant => ["#00757A", "#00BDC5"],
-        Highlight::String => ["#00784A", "#45BF82"],
+        Highlight::String => ["#346B69", "#6CA3A0"],
         _ => return None,
     })
 }
