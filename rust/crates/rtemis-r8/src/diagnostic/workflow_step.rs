@@ -57,6 +57,13 @@ pub enum StepCause<'a> {
     ConditionWithoutValue(&'a ComputedError),
     /// A program gets a value that the run does not have: `step_value_absent`.
     ValueAbsent(&'a FieldPath),
+    /// An expression reads a value that no expression holds: `step_value_not_constant`.
+    ValueNotConstant {
+        /// Its path.
+        path: &'a FieldPath,
+        /// What it is in words, such as `a list with a missing value`.
+        found: &'a str,
+    },
     /// The step calls this function, which no run calls: `step_unsupported`.
     FunctionUnsupported(&'a str),
     /// The step asks a question, which no run does: `step_unsupported`.
@@ -142,6 +149,7 @@ impl Condition for StepError<'_> {
             | StepCause::ConditionNotLogical(_)
             | StepCause::ConditionWithoutValue(_) => "step_condition_undecided",
             StepCause::ValueAbsent(_) => "step_value_absent",
+            StepCause::ValueNotConstant { .. } => "step_value_not_constant",
             StepCause::FunctionUnsupported(_) | StepCause::Question | StepCause::Unsupported => {
                 "step_unsupported"
             }
@@ -195,6 +203,10 @@ impl Condition for StepError<'_> {
             }
             StepCause::ValueAbsent(path) => format!(
                 "The {step} reads `{}`, which has no value in this run.",
+                path_text(path, s)
+            ),
+            StepCause::ValueNotConstant { path, found } => format!(
+                "`{}` must be one value or a list of values in the {step}, not {found}.",
                 path_text(path, s)
             ),
             StepCause::FunctionUnsupported(function) => format!(
@@ -318,6 +330,11 @@ impl Condition for StepError<'_> {
             StepCause::ValueAbsent(path) => format!(
                 "give `{0}` a value in every run, or start the step only where `{0}` has one",
                 path.first()
+            ),
+            StepCause::ValueNotConstant { path, .. } => format!(
+                "give `{}` a number, a string, a logical, a date, or a list of these, without a \
+                 missing value, `NaN`, or `Inf`",
+                path_text(path, s)
             ),
             StepCause::ProgramFailed {
                 program,
@@ -604,6 +621,10 @@ mod tests {
             StepCause::ConditionNotLogical("a number"),
             StepCause::ConditionWithoutValue(&compile),
             StepCause::ValueAbsent(&reads),
+            StepCause::ValueNotConstant {
+                path: &reads,
+                found: "`Inf`",
+            },
             StepCause::FunctionUnsupported("stats::fit"),
             StepCause::Question,
             StepCause::Unsupported,
@@ -720,6 +741,8 @@ The condition of the step `sorted` could not be evaluated. [step_condition_undec
   `reeds` is not a field in scope
 The step `sorted` reads `trimmed.r1`, which has no value in this run. [step_value_absent]
   Suggestion: give `trimmed` a value in every run, or start the step only where `trimmed` has one
+`trimmed.r1` must be one value or a list of values in the step `sorted`, not `Inf`. [step_value_not_constant]
+  Suggestion: give `trimmed.r1` a number, a string, a logical, a date, or a list of these, without a missing value, `NaN`, or `Inf`
 The step `sorted` cannot call `fit()` in a run, which calls only r8's functions of tables, such as `filter()`. [step_unsupported]
   Suggestion: call `fit()` outside the workflow, and give the workflow a file of its result
 The step `sorted` calls `question()`, and a running workflow cannot ask for an answer. [step_unsupported]

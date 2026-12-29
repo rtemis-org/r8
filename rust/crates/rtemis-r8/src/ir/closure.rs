@@ -267,6 +267,45 @@ impl Logic {
         }
     }
 
+    /// The values of a workflow that the expression reads, each once, in the order in which
+    /// it names them.
+    pub fn sources(&self) -> Vec<&FieldPath> {
+        fn walk<'l>(e: &'l Logic, out: &mut Vec<&'l FieldPath>) {
+            match e {
+                Logic::Source(p) if !out.contains(&p) => out.push(p),
+                Logic::Closure(c) => walk(&c.body, out),
+                e => e.operands().iter().for_each(|x| walk(x, out)),
+            }
+        }
+        let mut out = Vec::new();
+        walk(self, &mut out);
+        out
+    }
+
+    /// The expression with the constant that `value` gives in the place of each value of a
+    /// workflow. It is the expression that the text with those constants gives.
+    pub fn with_sources<E>(
+        &self,
+        value: &mut dyn FnMut(&FieldPath) -> Result<Logic, E>,
+    ) -> Result<Logic, E> {
+        fn all<E>(
+            items: &[Logic],
+            value: &mut dyn FnMut(&FieldPath) -> Result<Logic, E>,
+        ) -> Result<Vec<Logic>, E> {
+            items.iter().map(|x| x.with_sources(value)).collect()
+        }
+        Ok(match self {
+            Logic::Source(p) => value(p)?,
+            Logic::Array(items) => Logic::array(all(items, value)?.into()),
+            Logic::Call { op, args } => super::build::call(*op, all(args, value)?),
+            Logic::Closure(c) => {
+                let body = c.body.with_sources(value)?;
+                Logic::Closure(Box::new(Closure::new(c.written.clone(), body)))
+            }
+            e => e.clone(),
+        })
+    }
+
     /// The expression with `with` in the place of each `part`, outside the closures that
     /// it holds.
     pub(crate) fn replaced(&self, part: &Logic, with: &Logic) -> Logic {
@@ -335,6 +374,7 @@ impl Logic {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::identity::{Form, Strip};
     use crate::ir::build::call;
     use std::hash::{BuildHasher, RandomState};
 
@@ -354,6 +394,58 @@ mod tests {
 
     fn text(e: &Logic) -> String {
         crate::rules::text::text(e)
+    }
+
+    /// A value of a workflow stays one in a document, in a record, and in the text, and the
+    /// constant in its place gives the expression that the text with the constant gives.
+    #[test]
+    fn a_value_of_a_workflow_is_a_leaf_that_a_constant_replaces() {
+        use crate::rules::{ExprPlace, NoSession, parse};
+        let given = serde_json::json!({"and": [
+            {"and": [
+                {">=": [{"val": ["age"]}, {"source": ["min_age"]}]},
+                {"in": [{"val": ["site"]}, {"source": ["limits", "sites"]}]},
+            ]},
+            {"<": [{"val": ["age"]}, {"source": ["min_age"]}]},
+        ]});
+        let e: Logic = serde_json::from_value(given.clone()).expect("an expression");
+        assert_eq!(serde_json::to_value(&e).expect("a document"), given);
+        assert!(!e.is_constant());
+        let sources: Vec<String> = e.sources().iter().map(|p| p.names().join(".")).collect();
+        assert_eq!(sources, ["min_age", "limits.sites"]);
+        assert_eq!(crate::rules::reads(&e), ["age", "site"]);
+        assert_eq!(
+            text(&e),
+            "age >= @min_age && site in @limits.sites && age < @min_age"
+        );
+        let r = crate::rules::text::text_in(&e, &crate::problem::RSyntax);
+        assert!(r.starts_with("age >= val(min_age) && "), "{r}");
+        let digest = |e: &Logic| {
+            let mut w = Form::new(b"TEST", Strip::Declaration);
+            w.logic(e);
+            w.digest()
+        };
+        let of = |key: &str| {
+            let e = serde_json::json!({">": [{"val": ["age"]}, {key: ["min_age"]}]});
+            serde_json::from_value::<Logic>(e).expect("an expression")
+        };
+        assert_ne!(digest(&of("source")), digest(&of("val")));
+
+        let mut value = |p: &FieldPath| match p.first() {
+            "min_age" => Ok(Logic::Integer(40)),
+            "limits" => Ok(Logic::Array(
+                ["a", "b"].map(|s| Logic::String(s.into())).into(),
+            )),
+            _ => Err(()),
+        };
+        let written = "age >= 40 && site in [\"a\", \"b\"] && age < 40";
+        let written = parse(written, ExprPlace::Filter, &NoSession).expect("a condition");
+        assert_eq!(e.with_sources(&mut value), Ok(written));
+        let other = Logic::Source(FieldPath::new(&["other"]).expect("a path"));
+        assert_eq!(
+            all(other, "v", outer(0, "v")).with_sources(&mut value),
+            Err(())
+        );
     }
 
     /// Closures that differ in the name of the element alone are equal, with one hash,

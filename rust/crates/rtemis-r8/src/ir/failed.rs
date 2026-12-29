@@ -224,7 +224,7 @@ fn subexpression(e: &Logic, steps: &[&str]) -> Option<Logic> {
         }
         (Logic::Closure(c), ["closure", "1", rest @ ..]) => subexpression(c.body(), rest),
         (Logic::Array(items), [i, rest @ ..]) => subexpression(items.get(index(Some(i))?)?, rest),
-        (Logic::Element(_), ["element"]) => Some(e.clone()),
+        (Logic::Element(_), ["element"]) | (Logic::Source(_), ["source"]) => Some(e.clone()),
         (Logic::Path(p), ["val", i]) => {
             Some(Logic::String(p.names().get(index(Some(i))?)?.clone()))
         }

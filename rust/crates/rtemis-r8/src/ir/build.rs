@@ -37,6 +37,7 @@ mod params;
 mod position;
 mod produced;
 mod refusal;
+mod source_fit;
 mod steps;
 mod struct_def;
 mod table_def;

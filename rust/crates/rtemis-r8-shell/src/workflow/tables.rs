@@ -5,14 +5,15 @@
 //! parameter or a step of the workflow. The core matches the arguments to the parameters, so
 //! that one without a parameter is read as a constant or a name.
 
-use rtemis_r8::ir::CalcDef;
 use rtemis_r8::ir::build::UnheldConstant;
+use rtemis_r8::ir::{CalcDef, FieldPath};
+use rtemis_r8::rules::{SessionValue, SessionValues, from_parsed};
 use rtemis_r8_lang::Entry;
 use rtemis_r8_run::tables::TABLE_FUNCTIONS;
 
 use super::*;
 use crate::arrays::expression_of;
-use crate::calculation::over_rows;
+use crate::calculation::{marked_names, over_rows};
 use crate::call::{Takes, first_position, of_r8};
 use crate::files;
 use crate::select::each_of;
@@ -227,14 +228,23 @@ impl<'a> Walk<'a, '_> {
             let column = self.written(column);
             return Err(refuse::every_row(op, &column, true, name, v.span()));
         }
-        Ok(Form::Constant(match e.session_value() {
-            Some(x) => self.marked(x, of),
-            None => of(Ok(self.session.logic(e, place)?)),
-        }))
+        let mut names = Vec::new();
+        marked_names(e, &mut names);
+        if let Some(name) = names.iter().find(|n| !self.is_own(n)) {
+            return Ok(Form::Constant(of(Err(session_value_read(
+                self.line, self.step, name,
+            )))));
+        }
+        Ok(Form::Constant(of(Ok(from_parsed(e, place, self)?))))
     }
 
-    /// The constant of an expression that reads `x`, a name with the mark `@`: no value of a
-    /// parameter or a step is known before the run, and no step reads the session's.
+    /// Whether `name` is a parameter or a step of the workflow.
+    fn is_own(&self, name: &str) -> bool {
+        self.own.iter().any(|n| n == name)
+    }
+
+    /// The constant of the names of columns that reads `x`, a name with the mark `@`: no value
+    /// of a parameter or a step is known before the run, and no step reads the session's.
     fn marked(
         &self,
         x: &ParsedExpr,
@@ -244,7 +254,7 @@ impl<'a> Walk<'a, '_> {
             unreachable!("`@`")
         };
         let name = &*names[0].0;
-        if self.own.iter().any(|n| n == name) {
+        if self.is_own(name) {
             return ConstantSpec::Unheld(UnheldConstant::Reads(name.to_string()));
         }
         of(Err(session_value_read(self.line, self.step, name)))
@@ -287,6 +297,20 @@ impl<'a> Walk<'a, '_> {
             found,
             example,
         ))
+    }
+}
+
+/// `@min_age` in an expression of a step is a value of the workflow, which the run gives.
+impl SessionValues for Walk<'_, '_> {
+    fn value(&self, path: &[&str]) -> Option<SessionValue> {
+        let path = FieldPath::new(path)
+            .ok()
+            .filter(|p| self.is_own(p.first()))?;
+        Some(SessionValue::Source(path))
+    }
+
+    fn names(&self) -> Vec<&str> {
+        self.own.iter().map(String::as_str).collect()
     }
 }
 

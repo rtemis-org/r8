@@ -117,6 +117,7 @@ pub const RULE_CODES: &[&str] = &[
     "rule_pattern",
     "rule_probability",
     "rule_result",
+    "rule_source",
     "rule_syntax",
     "rule_truncated_remainder",
     "rule_type",
@@ -1066,6 +1067,7 @@ pub static RUN_ENTRIES: &[Entry] = &[
     record("step_system", Operation, Severity::Error),
     record("step_unsupported", Operation, Severity::Error),
     record("step_value_absent", Operation, Severity::Error),
+    record("step_value_not_constant", Operation, Severity::Error),
     record("variable_unset", Operation, Severity::Error),
 ];
 

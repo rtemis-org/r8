@@ -790,9 +790,10 @@ pub(crate) fn w_literal(w: &mut W, l: &crate::ir::Literal) {
 /// string; 6 an array, its count and its items; 7 a path, its count of names
 /// and each name; 8 an operation, its operator's tag ([`operator_tag`]), its
 /// count of arguments, and each argument; 9 a closure, 0 for `.x`, 1 and the
-/// name of its element, or 2 for the name of a function, then its body; and 10
+/// name of its element, or 2 for the name of a function, then its body; 10
 /// the element of a closure, the count of the closures between the two and its
-/// members, its name being the closure's.
+/// members, its name being the closure's; and 11 a value of a workflow, its count
+/// of names and each name.
 fn w_logic(w: &mut W, l: &Logic) {
     match l {
         Logic::Null => w.u8(0),
@@ -839,6 +840,10 @@ fn w_logic(w: &mut W, l: &Logic) {
             w.u8(10);
             w.u8(x.depth());
             w_strs(w, x.members());
+        }
+        Logic::Source(p) => {
+            w.u8(11);
+            w.seq(p.names(), |w, n| w.str(n));
         }
     }
 }
@@ -1888,6 +1893,7 @@ fn r_logic_tree(r: &mut R) -> Res<Logic> {
                 let element = Element::new(depth, &members, Spelling::Dot);
                 Logic::Element(Box::new(element.map_err(path_error)?))
             }
+            11 => Logic::Source(r_path(r)?),
             t => return Err(RecordError::Tag("expression", t)),
         })
     })

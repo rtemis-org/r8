@@ -641,6 +641,11 @@ impl Writer<'_> {
                 }
             }
             Logic::Path(p) => self.path(p),
+            // Outside the table: `@min_age` in r8, and `val(min_age)` in R.
+            Logic::Source(p) => match self.notation {
+                Notation::R8 => format!("@{}", self.path(p)),
+                Notation::R => format!("val({})", self.path(p)),
+            },
             Logic::Closure(c) => self.closure(c),
             Logic::Element(x) => self.element(x),
             Logic::Call { op, args, .. } => {

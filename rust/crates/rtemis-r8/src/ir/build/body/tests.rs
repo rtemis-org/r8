@@ -17,6 +17,9 @@ pub(in crate::ir::build) fn docs() -> DocumentSet {
                     {"name": "note", "type": {"kind": "character"}, "default": "none"}]},
                 {"kind": "table", "name": "Cohort", "version": 1, "columns": [
                     {"name": "age", "type": {"kind": "double"}}]},
+                {"kind": "table", "name": "Visits", "version": 1, "columns": [
+                    {"name": "day", "type": {"kind": "date"}},
+                    {"name": "arm", "type": {"kind": "factor", "levels": ["x", "y"]}}]},
                 {"kind": "enum", "name": "Kernel", "version": 1, "variants": [
                     {"name": "Flat", "kind": "unit"},
                     {"name": "Rbf", "kind": "struct", "fields": [

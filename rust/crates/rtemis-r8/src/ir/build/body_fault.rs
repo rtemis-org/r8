@@ -11,13 +11,14 @@ use crate::diagnostic::relations::{Relation, Unmatched, unmatched_received};
 use crate::diagnostic::{Received, Refusal};
 use crate::ir::decl_error::name_sentence;
 use crate::ir::program::{example_program, is_file_name};
-use crate::ir::{FieldType, ProgramFault, ProgramInput};
+use crate::ir::{FieldPath, FieldType, Logic, ProgramFault, ProgramInput};
 use crate::name::{Name, NameError, QualifiedName, nearest, nearest_clause};
 use crate::problem::{Syntax, and_list, listed_names, or_list};
 use crate::rules::TypeLookup;
 
 use super::body::OtherForm;
 use super::produced::{MapOver, Misfit};
+use super::source_fit::NoOperand;
 use super::workflow::UnheldConstant;
 
 /// A line of the body, as a message names it: by its step, or by its number
@@ -516,6 +517,17 @@ pub(crate) enum BodyFault {
         given: Box<Given>,
         item: bool,
     },
+    /// The value of `source`, of the type `ty` where it is known, in an expression for `param`
+    /// of `function`, which does not take it.
+    Operand {
+        at: Place,
+        function: String,
+        param: String,
+        source: FieldPath,
+        is_param: bool,
+        ty: Option<Box<FieldType>>,
+        why: NoOperand,
+    },
     /// A last step whose value never satisfies `return_type`.
     Result {
         takes: Box<FieldType>,
@@ -874,7 +886,9 @@ impl BodyFault {
             | B::TypeUndeclared { .. } => "workflow_argument",
             B::Results { at: None, .. } => "workflow_result",
             B::Source { .. } | B::Field { .. } | B::Results { .. } => "workflow_source",
-            B::Mismatch { .. } | B::ProgramInput { .. } => "workflow_type_mismatch",
+            B::Mismatch { .. } | B::Operand { .. } | B::ProgramInput { .. } => {
+                "workflow_type_mismatch"
+            }
             B::Result { .. } | B::ResultAbsent { .. } => "workflow_result",
             B::ListHolds { .. }
             | B::Constant { .. }
@@ -1223,6 +1237,7 @@ impl BodyFault {
                         "{of} must fit the columns of `{table}`: {}",
                         error.message(s)
                     ),
+                    Misfit::Source { .. } => unreachable!("refused as `Operand`"),
                 }
             }
             B::Mismatch {
@@ -1250,6 +1265,39 @@ impl BodyFault {
                     type_words(takes, s),
                     given.fix(takes, s)
                 )
+            }
+            B::Operand {
+                at,
+                function,
+                param,
+                source,
+                is_param,
+                ty,
+                why,
+            } => {
+                let text = |l: &Logic| crate::rules::text::text_in(l, s);
+                let value = text(&Logic::Source(source.clone()));
+                let of = format!(
+                    "`{value}` in {} of {} in {}",
+                    s.name(param),
+                    called(function, s),
+                    at.text(s)
+                );
+                let ty = ty.as_ref().map(|t| type_words(t, s)).unwrap_or_default();
+                let name = s.name(source.first());
+                let giver = if *is_param { "parameter" } else { "step" };
+                match why {
+                    NoOperand::Type => format!(
+                        "{of} must be a logical, a number, a string, a date, or a list of these, not {ty}; read one of its fields, or give the workflow a parameter for the value"
+                    ),
+                    NoOperand::Sensitive => format!(
+                        "{of} must not come from a field marked `sensitive`, since a message of the run could show its value; give the workflow a parameter for it"
+                    ),
+                    NoOperand::Unfit(part) => format!(
+                        "{of} must have a type that `{}` takes, not {ty}; change the type of the {giver} {name}, or the expression",
+                        text(part)
+                    ),
+                }
             }
             B::ProgramInput { at, input, given } => {
                 let fix = match &given.ty {
