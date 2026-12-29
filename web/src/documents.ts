@@ -277,12 +277,19 @@ export type ConditionForm = { column: string } & (
 /** What an entry of a recipe reads. */
 export type RecipeCall = {
   kind: "recipe_call";
-  /** The columns that it names. */
+  /** The columns that it names, those that `each()` excludes among them. */
   reads: string[];
   /** Whether `each()` reads others, which the table decides. */
   reads_by_type: boolean;
   /** The form of the condition of a filter, and `null` for one that has none. */
   condition: ConditionForm | null;
+  /** The columns of a sort, the first foremost, and those of them in descending order. */
+  order: { by: string[]; descending: string[] } | null;
+  /**
+   * The columns that a selection names, which come first, and `exclude` where every other column
+   * but those follows. `null` for another selection, such as `each(base_type = "double")`.
+   */
+  selection: { columns: string[]; exclude: string[] | null } | null;
 };
 
 /** What each entry of a recipe reads, or its refusal, of the kind `error`. */

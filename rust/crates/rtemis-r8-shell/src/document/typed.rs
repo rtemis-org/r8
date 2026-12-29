@@ -556,8 +556,8 @@ pub fn recipe_json(entries: &[(String, String)]) -> String {
     of_kind("recipe", json!({"recipe": entries}))
 }
 
-/// `entries -> document`: for each entry of a recipe the columns that it reads and, for a
-/// condition, its form in a filter panel, or its refusal.
+/// `entries -> document`: for each entry of a recipe the columns that it reads and the form of
+/// its condition, its order, or its selection, or its refusal.
 pub fn recipe_calls_json(entries: &[Result<RecipeArguments, Box<Diagnostic>>]) -> String {
     let entry = |of: &Result<RecipeArguments, Box<Diagnostic>>| match of {
         Err(refusal) => message("error", refusal),
@@ -566,11 +566,25 @@ pub fn recipe_calls_json(entries: &[Result<RecipeArguments, Box<Diagnostic>>]) -
                 RecipeArguments::Filter(l) => ConditionForm::of(l).map(|f| form_json(&f)),
                 _ => None,
             };
+            let order = match of {
+                RecipeArguments::Sort { by, descending } => {
+                    json!({"by": by, "descending": descending})
+                }
+                _ => Json::Null,
+            };
+            let selection = match of {
+                RecipeArguments::Select { form: Some(f), .. } => {
+                    json!({"columns": f.columns, "exclude": f.exclude})
+                }
+                _ => Json::Null,
+            };
             json!({
                 "kind": "recipe_call",
                 "reads": of.reads(),
                 "reads_by_type": of.reads_by_type(),
                 "condition": condition,
+                "order": order,
+                "selection": selection,
             })
         }
     };

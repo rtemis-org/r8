@@ -199,6 +199,41 @@ pub fn holds_each(e: &Logic) -> bool {
     }
 }
 
+/// The columns that one `each()` call names.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct EachColumns {
+    /// Those of `names`, where the call has it.
+    pub names: Option<Vec<String>>,
+    /// Those of `exclude`, where the call has it.
+    pub exclude: Option<Vec<String>>,
+    /// Whether another argument, such as `base_type`, selects columns too.
+    pub has_condition: bool,
+}
+
+/// `expression -> columns`: what each `each()` call of `e` names, in the order written,
+/// whether or not a table has the columns.
+pub fn each_columns(e: &Logic) -> Vec<EachColumns> {
+    let mut calls = Vec::new();
+    each_calls(e, String::new(), &mut calls);
+    let of = |(call, _): (&Logic, String)| {
+        let mut of = EachColumns::default();
+        for [name, values] in call.operands().as_chunks::<2>().0 {
+            let strings = match values {
+                Logic::Array(items) => items.iter().filter_map(Logic::as_str),
+                _ => continue,
+            };
+            let strings = strings.map(str::to_string).collect();
+            match name.as_str() {
+                Some("names") => of.names = Some(strings),
+                Some("exclude") => of.exclude = Some(strings),
+                _ => of.has_condition = true,
+            }
+        }
+        of
+    };
+    calls.into_iter().map(of).collect()
+}
+
 /// The columns that the `each()` calls of `entries` name, by `names` and by
 /// `exclude`, each once, where every call selects by `names`; `None` where a
 /// call selects otherwise or does not read. Such a selection considers its

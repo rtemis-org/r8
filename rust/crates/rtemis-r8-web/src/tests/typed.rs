@@ -1195,6 +1195,7 @@ fn a_panel_reads_each_condition_that_it_writes() {
 fn a_recipe_states_what_each_entry_reads() {
     let mut host = Host::default();
     run(&mut host, "cutoff = 10");
+    run(&mut host, "hidden = [\"a\", \"mean b\"]");
     for (op, r8, reads, by_type) in [
         ("filter", "crp > 2.0 * age", json!(["crp", "age"]), false),
         ("filter", "crp > max(doses)", json!(["crp", "doses"]), false),
@@ -1217,6 +1218,18 @@ fn a_recipe_states_what_each_entry_reads() {
             true,
         ),
         ("select", "each(base_type = \"double\")", json!([]), true),
+        (
+            "select",
+            "[id, each(exclude = [crp, `mean b`, id])]",
+            json!(["id", "crp", "mean b"]),
+            true,
+        ),
+        (
+            "filter",
+            "each(base_type = \"double\", exclude = dose) > age",
+            json!(["age", "dose"]),
+            true,
+        ),
     ] {
         let entry = entry_of(&host, op, r8);
         assert_eq!(
@@ -1231,6 +1244,23 @@ fn a_recipe_states_what_each_entry_reads() {
             "filter",
             "crp > @limit",
             "write a number or a string in place of `@limit`",
+        ),
+        (
+            "select",
+            "each(exclude = @hidden)",
+            "write `each(exclude = [\"a\", \"mean b\"])`",
+        ),
+        (
+            "select",
+            "each(exclude = [id, @hidden])",
+            "write `each(exclude = [id, \"a\", \"mean b\"])`",
+        ),
+        ("select", "[id, @hidden]", "write `[id, \"a\", \"mean b\"]`"),
+        ("sort", "@hidden", "write `[\"a\", \"mean b\"]`"),
+        (
+            "select",
+            "each(exclude = @gone)",
+            "write the names of the columns in place of `@gone`",
         ),
         ("filter", "crp >", ""),
         (
@@ -1250,6 +1280,101 @@ fn a_recipe_states_what_each_entry_reads() {
         assert_eq!(entry["severity"], "error", "{entry}");
         assert!(text(&entry).contains(said), "{}", text(&entry));
     }
+}
+
+/// The document of a sort states its order, and that of a selection the columns that it names
+/// and those that it leaves out, where no other condition selects them.
+#[test]
+fn a_recipe_states_the_order_and_the_selection() {
+    let host = Host::default();
+    let selection = |columns: Json, exclude: Json| json!({"columns": columns, "exclude": exclude});
+    let abc = "each(exclude = [a, `mean b`, \"c\"])";
+    let left_out = || json!(["a", "mean b", "c"]);
+    for (op, r8, order, selected) in [
+        (
+            "sort",
+            "[arm, crp], descending = crp",
+            json!({"by": ["arm", "crp"], "descending": ["crp"]}),
+            Json::Null,
+        ),
+        (
+            "sort",
+            "crp",
+            json!({"by": ["crp"], "descending": []}),
+            Json::Null,
+        ),
+        (
+            "select",
+            "[id, \"mean crp\"]",
+            Json::Null,
+            selection(json!(["id", "mean crp"]), Json::Null),
+        ),
+        ("select", abc, Json::Null, selection(json!([]), left_out())),
+        (
+            "select",
+            &format!("[id, {abc}]"),
+            Json::Null,
+            selection(json!(["id"]), left_out()),
+        ),
+        (
+            "select",
+            "[id, each(crp, dose)]",
+            Json::Null,
+            selection(json!(["id", "crp", "dose"]), Json::Null),
+        ),
+        (
+            "select",
+            "each()",
+            Json::Null,
+            selection(json!([]), json!([])),
+        ),
+        ("select", &format!("[{abc}, id]"), Json::Null, Json::Null),
+        (
+            "select",
+            "each(base_type = \"double\")",
+            Json::Null,
+            Json::Null,
+        ),
+        (
+            "select",
+            "[id, each(starts_with = \"m\", exclude = [a])]",
+            Json::Null,
+            Json::Null,
+        ),
+        ("filter", "crp > 1", Json::Null, Json::Null),
+    ] {
+        let entry = entry_of(&host, op, r8);
+        assert_eq!(
+            (&entry["order"], &entry["selection"]),
+            (&order, &selected),
+            "{r8}: {entry}"
+        );
+    }
+}
+
+/// A view that leaves out columns gives the same table after a rename of one of them, and is
+/// refused where the table lacks one, which `reads` names.
+#[test]
+fn a_view_follows_the_columns_that_it_leaves_out() {
+    let (_labs, mut host, table) = opened("recipe-hidden", 100);
+    let recipe = json!([{"op": "select", "r8": "each(exclude = [crp])"}]);
+    let made = read(&host.apply_recipe(&recipe.to_string(), table));
+    let columns = made["n_columns"].clone();
+    let made = number(&made);
+    let names = json!({"recipe": recipe, "from": ["crp"], "to": ["CRP mg"]});
+    let renamed = read(&host.rename_recipe(&names.to_string()))["recipe"].clone();
+    assert_eq!(renamed[0]["r8"], "each(exclude = [`CRP mg`])");
+    let other = number(&read(&host.rename(&names.to_string(), table)));
+    let again = read(&host.apply_recipe(&renamed.to_string(), other));
+    assert_eq!(again["n_columns"], columns);
+    assert_eq!(host.hash(number(&again), true), host.hash(made, true));
+
+    // Without the column, as after its deletion.
+    let entry = entry_of(&host, "select", "each(exclude = [crp])");
+    assert_eq!(entry["reads"], json!(["crp"]));
+    let refused = read(&host.apply_recipe(&recipe.to_string(), made));
+    assert_eq!(refused["entry"], 0, "{refused}");
+    assert!(text(&refused).contains("crp"), "{}", text(&refused));
 }
 
 /// A recipe gives the rows and the columns of its calls one after another, its refusal states
