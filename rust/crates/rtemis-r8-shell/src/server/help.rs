@@ -297,11 +297,13 @@ fn table(blocks: &[ArgumentBlock], indent: &str) -> String {
     format!("<table><tbody>{blocks}</tbody></table>")
 }
 
-/// An argument in two rows: its name, what it takes, and `required`, the default, or `optional`;
-/// and what it means, under what it takes.
+/// An argument in two rows: its name, what it takes, and the default, `optional`, or
+/// `required`, which the heading "Required arguments" says for those under it; and what it means,
+/// under what it takes.
 fn rows(a: &ArgumentHelp) -> String {
     let right = match &a.default {
         Some(value) => format!("{} {}", colored(MUTED, "default"), code(&r8(value))),
+        None if a.is_under_required() => String::new(),
         None if a.is_required => colored(MUTED, "required"),
         None => colored(MUTED, "optional"),
     };

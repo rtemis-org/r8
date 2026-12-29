@@ -989,9 +989,7 @@ fn blocks_of<'a>(arguments: &'a [ArgumentHelp], given: &'static str) -> Vec<Argu
         arguments: arguments.iter().filter(|a| is_of(a)).collect(),
     };
     let blocks = [
-        block("Required arguments", given, |a| {
-            !a.is_by_name_alone && a.is_required
-        }),
+        block("Required arguments", given, ArgumentHelp::is_under_required),
         block("Optional arguments", given, |a| {
             !a.is_by_name_alone && !a.is_required
         }),
@@ -1038,10 +1036,18 @@ impl ArgumentHelp {
         line.trim_end().to_string()
     }
 
-    /// What stands beside the type: `required`, the default, or `optional`.
+    /// Whether the heading "Required arguments" stands over the argument and says that it is
+    /// required.
+    pub(crate) fn is_under_required(&self) -> bool {
+        self.is_required && !self.is_by_name_alone
+    }
+
+    /// What stands beside the type: the default, or `optional`; `required` only where the heading
+    /// over the argument does not say it.
     fn state(&self) -> HelpLine {
         match &self.default {
             Some(value) => [vec![(HelpPart::Muted, "default ".into())], code(value)].concat(),
+            None if self.is_under_required() => Vec::new(),
             None if self.is_required => vec![(HelpPart::Muted, "required".into())],
             None => vec![(HelpPart::Muted, OPTIONAL.into())],
         }
@@ -1797,8 +1803,8 @@ impl HelpText {
     }
 
     /// The arguments of `blocks` under their headings, each in two parts: its name, what it takes,
-    /// and `required`, the default, or `optional` in a line of three columns; and under what it
-    /// takes, what it means.
+    /// and its state, such as the default, in a line of three columns; and under what it takes,
+    /// what it means.
     fn arguments(&mut self, blocks: &[ArgumentBlock]) {
         let arguments = || blocks.iter().flat_map(|b| b.arguments.iter());
         let names = arguments().map(|a| a.name.len());
@@ -1997,9 +2003,9 @@ mod tests {
             "          labs |> filter(crp > 10)",
             "Returns   A table with the same columns and the rows where the condition is",
             "Required arguments: by position or by name",
-            "x          table or array                                              required",
+            "x          table or array",
             "           The table or the array to work on. `|>` can give it.",
-            "rule       condition                                                   required",
+            "rule       condition",
             "           The rows to keep, such as `crp > 10`, or the items of an array,",
             "Keyword arguments",
             "n_threads  integer(min = 1)                                            optional",
