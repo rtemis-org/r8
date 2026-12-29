@@ -645,7 +645,7 @@ fn of_value<'a>(v: &'a Written, take: &mut impl FnMut(Part<'a>)) {
                 take(Part::Expression(e));
             }
         }
-        ValueKind::Nothing => {}
+        ValueKind::Nothing | ValueKind::Variant { .. } => {}
         _ => take(Part::Unknown(v.span())),
     }
 }

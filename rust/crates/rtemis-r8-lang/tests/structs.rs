@@ -364,13 +364,13 @@ fn a_refusal_states_what_to_write() {
         ),
         (
             "struct A\n{\n  a: B,\n}",
-            "`{` must stand on the line of the name of the struct, directly after the name. \
+            "`{` must stand on the line of the name of the struct, after the name. \
              [token_unexpected]",
         ),
         (
             "#[unit(\"mg\")]\na = 1",
-            "An attribute must stand directly above a `struct` or a `table`, above a field or a \
-             column, or above an argument of the block `args`. [attribute_misplaced]",
+            "An attribute must stand directly above a `struct`, a `table`, or an `enum`, above \
+             a field, a column, or a variant, or above an argument of the block `args`. [attribute_misplaced]",
         ),
         (
             "#[extension(\"a:b\", 1)] #[extension(\"a:b\", 2)] struct A {}",
@@ -392,7 +392,8 @@ fn a_refusal_states_what_to_write() {
         ),
         (
             "struct A { #[version(1)] a: B }",
-            "The attribute `version` must stand above a `struct` or a `table`. [attribute_unknown]",
+            "The attribute `version` must stand above a `struct`, a `table`, or an `enum`. \
+             [attribute_unknown]",
         ),
         (
             "args { #[sensitive] a: B }",
@@ -401,8 +402,8 @@ fn a_refusal_states_what_to_write() {
         ),
         (
             "args { #[extension(\"a:b\", 1)] a: B }",
-            "The attribute `extension` must stand above a `struct` or a `table`, or above a field \
-             or a column of one. [attribute_unknown]",
+            "The attribute `extension` must stand above a `struct`, a `table`, or an `enum`, or \
+             above a field or a column. [attribute_unknown]",
         ),
         ("#[version(1)]", "such as `struct Visit { day: integer }`"),
     ] {

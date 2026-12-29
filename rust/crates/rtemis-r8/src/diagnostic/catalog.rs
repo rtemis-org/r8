@@ -1027,6 +1027,9 @@ pub static LANG_ENTRIES: &[Entry] = &[
     record("namespace_not_first", Syntax, Severity::Error),
     record("operator_at_start", Syntax, Severity::Error),
     record("optional_after_unique", Syntax, Severity::Error),
+    record("override_with_type", Syntax, Severity::Error),
+    record("override_without_change", Syntax, Severity::Error),
+    record("override_without_parent", Syntax, Severity::Error),
     record("parameter_repeated", Syntax, Severity::Error),
     record("pipe_without_call", Syntax, Severity::Error),
     record("pipeline_misplaced", Syntax, Severity::Error),
@@ -1036,6 +1039,7 @@ pub static LANG_ENTRIES: &[Entry] = &[
     record("script_argument_reserved", Syntax, Severity::Error),
     record("token_unexpected", Syntax, Severity::Error),
     record("triple_slash_misplaced", Syntax, Severity::Error),
+    record("variant_form", Syntax, Severity::Error),
     record("workflow_nested", Syntax, Severity::Error),
 ];
 

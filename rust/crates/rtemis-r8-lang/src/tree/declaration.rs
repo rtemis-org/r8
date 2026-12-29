@@ -1,9 +1,11 @@
-//! The declarations of types: `struct` with its fields, `table` with its columns, the rules of
-//! each, and the attributes above each part.
+//! The declarations of types: `struct` with its fields, `table` with its columns, `enum` with its
+//! variants, `type` with the type that it names, the rules, and the attributes above each part.
 
 use rtemis_r8_parser::{ParsedExpr, ParsedType, ParsedTypeKind, SourceSpan};
 
-use super::{Identifier, Parameter, Rationale, Value, are_same, is_same_name};
+use super::{
+    Identifier, Parameter, Rationale, Value, are_same, is_same_name, is_same_type, is_same_value,
+};
 
 /// `struct name { fields, rules { ... } }`, the declaration of a type whose values have one
 /// value for each field.
@@ -14,6 +16,7 @@ use super::{Identifier, Parameter, Rationale, Value, are_same, is_same_name};
 pub struct Struct {
     pub(crate) name: Identifier,
     pub(crate) attributes: Box<[Attribute]>,
+    pub(crate) parent: Option<TypeName>,
     pub(crate) members: Members,
 }
 
@@ -35,9 +38,20 @@ impl Struct {
         &self.attributes
     }
 
-    /// The fields, no two of one name, in the text's order.
+    /// The struct after `extends`, whose fields and rules this one has too.
+    pub fn parent(&self) -> Option<&TypeName> {
+        self.parent.as_ref()
+    }
+
+    /// The fields, no two of one name, in the text's order, without those of the parent.
     pub fn fields(&self) -> &[Field] {
         &self.members.fields
+    }
+
+    /// The changes to fields of the parent, in the text's order: no two of one name, and none
+    /// of a name of [`fields()`](Struct::fields). A struct without a parent has none.
+    pub fn overrides(&self) -> &[Override] {
+        &self.members.overrides
     }
 
     /// The rules of the block `rules`, in the text's order.
@@ -48,7 +62,239 @@ impl Struct {
     pub(super) fn is_same(&self, other: &Struct) -> bool {
         self.name.name == other.name.name
             && are_same(&self.attributes, &other.attributes, Attribute::is_same)
+            && match (&self.parent, &other.parent) {
+                (Some(a), Some(b)) => a.is_same(b),
+                (a, b) => a.is_none() && b.is_none(),
+            }
             && self.members.is_same(&other.members)
+    }
+}
+
+/// The name of a declared type, `Svm` or `trial::Svm`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TypeName {
+    pub(crate) namespace: Option<Identifier>,
+    pub(crate) name: Identifier,
+}
+
+impl TypeName {
+    /// The namespace before `::`; `None` for a type of the text's own namespace.
+    pub fn namespace(&self) -> Option<&Identifier> {
+        self.namespace.as_ref()
+    }
+
+    /// The name.
+    pub fn name(&self) -> &Identifier {
+        &self.name
+    }
+
+    pub(super) fn is_same(&self, other: &TypeName) -> bool {
+        self.name.name == other.name.name && is_same_name(self.namespace(), other.namespace())
+    }
+}
+
+impl std::fmt::Display for TypeName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some(namespace) = &self.namespace {
+            write!(f, "{}::", namespace.name)?;
+        }
+        f.write_str(&self.name.name)
+    }
+}
+
+/// `override name = value` in a [`Struct`] with a parent: a change to a field that the struct
+/// has from it. The field keeps its type.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Override {
+    pub(crate) name: Identifier,
+    pub(crate) default: Option<Value>,
+    pub(crate) attributes: Box<[Attribute]>,
+    pub(crate) rationale: Option<Rationale>,
+}
+
+impl Override {
+    /// The words of the attributes that a change takes.
+    pub const ATTRIBUTES: [&'static str; 2] = ["description", "sensitive"];
+
+    /// The name of the field.
+    pub fn name(&self) -> &Identifier {
+        &self.name
+    }
+
+    /// The new default, or [`nothing`](super::ValueKind::Nothing), which removes the default;
+    /// `None` where the field keeps its own.
+    pub fn default(&self) -> Option<&Value> {
+        self.default.as_ref()
+    }
+
+    /// The attributes above the word `override`, no two of one word, in the text's order: at
+    /// least one where the change states no default.
+    pub fn attributes(&self) -> &[Attribute] {
+        &self.attributes
+    }
+
+    /// The lines of `///` directly above the change.
+    pub fn rationale(&self) -> Option<&Rationale> {
+        self.rationale.as_ref()
+    }
+
+    fn is_same(&self, other: &Override) -> bool {
+        self.name.name == other.name.name
+            && is_same_value(self.default(), other.default())
+            && are_same(&self.attributes, &other.attributes, Attribute::is_same)
+    }
+}
+
+/// `enum name { variants }`, the declaration of a type whose values are each of one variant.
+///
+/// The parser reads the form alone, as that of a [`Struct`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Enum {
+    pub(crate) name: Identifier,
+    pub(crate) attributes: Box<[Attribute]>,
+    pub(crate) variants: Box<[Variant]>,
+    /// The place of the braces.
+    pub(crate) braces: SourceSpan,
+}
+
+impl Enum {
+    /// The words of the attributes that an enum takes.
+    pub const ATTRIBUTES: [&'static str; 4] = ["description", "version", "extension", "tag"];
+
+    /// The name.
+    pub fn name(&self) -> &Identifier {
+        &self.name
+    }
+
+    /// The attributes above the word `enum`, in the text's order: no two of one word, but for
+    /// `extension`, of which no two have one key.
+    pub fn attributes(&self) -> &[Attribute] {
+        &self.attributes
+    }
+
+    /// `#[tag("...")]`: the member of a document that holds the name of the variant.
+    pub fn tag(&self) -> Option<&str> {
+        Attribute::string_of(&self.attributes, "tag")
+    }
+
+    /// The variants, no two of one name, in the text's order.
+    pub fn variants(&self) -> &[Variant] {
+        &self.variants
+    }
+
+    pub(super) fn is_same(&self, other: &Enum) -> bool {
+        self.name.name == other.name.name
+            && are_same(&self.attributes, &other.attributes, Attribute::is_same)
+            && are_same(&self.variants, &other.variants, Variant::is_same)
+    }
+}
+
+/// A variant of an [`Enum`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Variant {
+    pub(crate) name: Identifier,
+    pub(crate) kind: VariantKind,
+    pub(crate) attributes: Box<[Attribute]>,
+    pub(crate) rationale: Option<Rationale>,
+}
+
+/// What a value of a [`Variant`] holds.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum VariantKind {
+    /// Nothing: `Linear`.
+    Unit,
+    /// Fields of its own: `Polynomial { degree: integer = 3 }`.
+    Fields(VariantFields),
+    /// A value of a struct: `Rbf(RbfKernel)`.
+    Struct(TypeName),
+}
+
+/// The fields of a [`Variant`] and its rules.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VariantFields {
+    pub(crate) members: Members,
+}
+
+impl VariantFields {
+    /// The fields, no two of one name, in the text's order.
+    pub fn fields(&self) -> &[Field] {
+        &self.members.fields
+    }
+
+    /// The rules of the block `rules`, in the text's order.
+    pub fn rules(&self) -> &[DeclaredRule] {
+        self.members.rules()
+    }
+}
+
+impl Variant {
+    /// The words of the attributes that a variant takes.
+    pub const ATTRIBUTES: [&'static str; 1] = ["description"];
+
+    /// The name.
+    pub fn name(&self) -> &Identifier {
+        &self.name
+    }
+
+    /// What a value of the variant holds.
+    pub fn kind(&self) -> &VariantKind {
+        &self.kind
+    }
+
+    /// The attributes above the name, no two of one word, in the text's order.
+    pub fn attributes(&self) -> &[Attribute] {
+        &self.attributes
+    }
+
+    /// The lines of `///` directly above the variant.
+    pub fn rationale(&self) -> Option<&Rationale> {
+        self.rationale.as_ref()
+    }
+
+    fn is_same(&self, other: &Variant) -> bool {
+        use VariantKind as V;
+        let is_same_kind = match (&self.kind, &other.kind) {
+            (V::Unit, V::Unit) => true,
+            (V::Fields(a), V::Fields(b)) => a.members.is_same(&b.members),
+            (V::Struct(a), V::Struct(b)) => a.is_same(b),
+            (V::Unit | V::Fields(_) | V::Struct(_), _) => false,
+        };
+        is_same_kind
+            && self.name.name == other.name.name
+            && are_same(&self.attributes, &other.attributes, Attribute::is_same)
+    }
+}
+
+/// `type name = type`, which gives a type a name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NamedType {
+    pub(crate) name: Identifier,
+    pub(crate) ty: ParsedType,
+    pub(crate) tables: Box<[Columns]>,
+}
+
+impl NamedType {
+    /// The name.
+    pub fn name(&self) -> &Identifier {
+        &self.name
+    }
+
+    /// The type after `=`.
+    pub fn ty(&self) -> &ParsedType {
+        &self.ty
+    }
+
+    /// The columns of each table in place, `Table { ... }`, that the type holds, in the text's
+    /// order.
+    pub fn tables(&self) -> &[Columns] {
+        &self.tables
+    }
+
+    pub(super) fn is_same(&self, other: &NamedType) -> bool {
+        self.name.name == other.name.name
+            && is_same_type(&self.ty, &other.ty)
+            && are_same(&self.tables, &other.tables, Columns::is_same)
     }
 }
 
@@ -124,10 +370,12 @@ impl Columns {
     }
 }
 
-/// The braces of a declaration: its fields or columns, and then its rules.
+/// The braces of a declaration: its fields or columns with the changes to fields of its parent,
+/// and then its rules.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Members {
     pub(crate) fields: Box<[Field]>,
+    pub(crate) overrides: Box<[Override]>,
     pub(crate) rules: Option<Rules>,
     /// The place of the braces.
     pub(crate) braces: SourceSpan,
@@ -140,6 +388,7 @@ impl Members {
 
     fn is_same(&self, other: &Members) -> bool {
         are_same(&self.fields, &other.fields, Field::is_same)
+            && are_same(&self.overrides, &other.overrides, Override::is_same)
             && are_same(self.rules(), other.rules(), DeclaredRule::is_same)
     }
 }
@@ -156,7 +405,7 @@ pub(crate) fn braces_of(ty: &ParsedType, take: &mut impl FnMut(bool, SourceSpan)
     }
 }
 
-/// A field of a [`Struct`]: a name, its type, and its default, below its attributes; or a column
+/// A field of a [`Struct`] or of a [`Variant`]: a name, its type, and its default, below its attributes; or a column
 /// of a table.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Field {
@@ -287,7 +536,7 @@ pub struct Attribute {
 pub enum AttributeValue {
     /// Nothing: `#[sensitive]`.
     Flag,
-    /// `#[description("...")]` or `#[unit("...")]`: one line with a character that prints.
+    /// `#[description("...")]`, `#[unit("...")]`, or `#[tag("...")]`: one line with a character that prints.
     String(Box<str>),
     /// `#[version(2)]`, from 1.
     Version(i32),

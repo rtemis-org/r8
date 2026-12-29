@@ -489,6 +489,12 @@ impl Session {
             StatementKind::Table(of) => {
                 return Err(refuse::type_without_values("table", of.name()));
             }
+            StatementKind::Enum(of) => {
+                return Err(refuse::type_without_values("enum", of.name()));
+            }
+            StatementKind::Type(of) => {
+                return Err(refuse::type_without_values("type", of.name()));
+            }
             _ => return Err(refuse::declaration("namespace", s.span())),
         }
         Ok(())
@@ -696,6 +702,7 @@ impl Session {
                 Err(refuse::record_alone(at, is_kept.then_some(written)))
             }
             ValueKind::Nothing => Err(refuse::nothing_alone(v.span())),
+            ValueKind::Variant { of, name } => Err(refuse::variant_alone(of, name, v.span())),
             _ => Err(refuse::declaration("namespace", v.span())),
         }
     }

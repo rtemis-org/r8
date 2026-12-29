@@ -159,6 +159,24 @@ const REFUSED: &[(&str, &str, &str, &str)] = &[
         "The struct `Visit` must be left out, since r8 cannot make a value of a struct yet.",
     ),
     (
+        "enum Kernel { Linear }",
+        "statement_unsupported",
+        "Kernel",
+        "The enum `Kernel` must be left out, since r8 cannot make a value of an enum yet.",
+    ),
+    (
+        "type Dose = double(min = 0)",
+        "statement_unsupported",
+        "Dose",
+        "The type `Dose` must be left out, since r8 cannot use a declared type yet.",
+    ),
+    (
+        "kernel = Kernel::Linear",
+        "statement_unsupported",
+        "Kernel::Linear",
+        "`Kernel::Linear` must be left out, since r8 cannot make a value of an enum yet.",
+    ),
+    (
         "open table Visits { day: integer }",
         "statement_unsupported",
         "Visits",

@@ -207,7 +207,7 @@ pub enum SyntaxErrorKind {
     },
     /// A declaration of a type within the braces of a workflow.
     DeclarationInWorkflow {
-        /// The word that declares the type, `struct` or `table`.
+        /// The word that declares the type, such as `struct`.
         word: &'static str,
     },
     /// A field or a column `name: Option<T>` or `name: optional(T)`.
@@ -223,6 +223,23 @@ pub enum SyntaxErrorKind {
         name: Box<str>,
         /// What the name is a member of.
         of: MemberOf,
+    },
+    /// The word `override` in a declaration without a parent.
+    OverrideWithoutParent,
+    /// `override name: T`, where the field keeps the type of the parent.
+    OverrideWithType {
+        /// The name.
+        name: Box<str>,
+    },
+    /// `override name` without a default and without an attribute.
+    OverrideWithoutChange {
+        /// The name.
+        name: Box<str>,
+    },
+    /// Parentheses after the name of a variant that hold no name of one struct.
+    VariantForm {
+        /// The name.
+        name: Box<str>,
     },
     /// The word `unique` before the name of a field of a struct.
     FieldUnique,
@@ -295,8 +312,8 @@ pub enum SyntaxErrorKind {
         /// The name.
         name: Box<str>,
     },
-    /// Two entries of one name in a record, two fields or two columns of one name, or two
-    /// rules.
+    /// Two entries of one name in a record, or two fields, two columns, two variants, or two
+    /// rules of one name.
     EntryRepeated {
         /// The name.
         name: Box<str>,
@@ -305,7 +322,7 @@ pub enum SyntaxErrorKind {
     TooDeep,
 }
 
-/// The declaration that a field or a column belongs to.
+/// The declaration that a field, a column, or a variant belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum MemberOf {
@@ -313,6 +330,10 @@ pub enum MemberOf {
     Struct,
     /// A `table`, or a table in place, whose members are columns.
     Table,
+    /// An `enum`, whose members are variants.
+    Enum,
+    /// A variant of an `enum`, whose members are fields.
+    Variant,
 }
 
 /// Where a line of `///` stands that belongs to no name.
@@ -404,9 +425,13 @@ pub enum ExpectedPart {
     Declaration,
     /// The name of a declared type.
     NameOf(MemberOf),
-    /// `{` and the fields of a struct or the columns of a table.
+    /// `{` and the fields of a struct, the columns of a table, or the variants of an enum.
     MembersOf(MemberOf),
-    /// The name of a field or a column.
+    /// The name of a struct after `extends`.
+    NameOfParent,
+    /// `=` and the type after the name of a `type`.
+    TypeAfterName,
+    /// The name of a field, a column, or a variant.
     MemberName(MemberOf),
     /// `:` and the type after the name of a field or a column.
     TypeOfMember(MemberOf),

@@ -10,7 +10,10 @@ use rtemis_r8_parser::{LimitValue, ParsedExpr, ParsedType, ParsedTypeKind, Sourc
 
 mod declaration;
 
-pub use declaration::{Attribute, AttributeValue, Columns, DeclaredRule, Field, Struct, Table};
+pub use declaration::{
+    Attribute, AttributeValue, Columns, DeclaredRule, Enum, Field, NamedType, Override, Struct,
+    Table, TypeName, Variant, VariantFields, VariantKind,
+};
 pub(crate) use declaration::{Members, OF_DECLARATION, Rules, braces_of};
 
 /// The statements of a text, in order.
@@ -74,6 +77,8 @@ impl Statement {
             (K::Workflow(a), K::Workflow(b)) => a.is_same(b),
             (K::Struct(a), K::Struct(b)) => a.is_same(b),
             (K::Table(a), K::Table(b)) => a.is_same(b),
+            (K::Enum(a), K::Enum(b)) => a.is_same(b),
+            (K::Type(a), K::Type(b)) => a.is_same(b),
             (K::Arguments(a), K::Arguments(b)) => are_same(a, b, ScriptArgument::is_same),
             (
                 K::Namespace(_)
@@ -83,7 +88,9 @@ impl Statement {
                 | K::Binding { .. }
                 | K::Workflow(_)
                 | K::Struct(_)
-                | K::Table(_),
+                | K::Table(_)
+                | K::Enum(_)
+                | K::Type(_),
                 _,
             ) => false,
         }
@@ -134,6 +141,14 @@ fn is_same_name(a: Option<&Identifier>, b: Option<&Identifier>) -> bool {
     a.map(Identifier::name) == b.map(Identifier::name)
 }
 
+/// Whether two optional values are the same.
+fn is_same_value(a: Option<&Value>, b: Option<&Value>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => a.is_same(b),
+        (a, b) => a.is_none() && b.is_none(),
+    }
+}
+
 /// Whether two lists have the same items in the same order, by `is_same`.
 fn are_same<T>(a: &[T], b: &[T], is_same: impl Fn(&T, &T) -> bool) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(a, b)| is_same(a, b))
@@ -171,6 +186,10 @@ pub enum StatementKind {
     /// `table name { columns }` or `open table name { columns }`, which declares the type of a
     /// table.
     Table(Table),
+    /// `enum name { variants }`, which declares a type.
+    Enum(Enum),
+    /// `type name = type`, which gives a type a name.
+    Type(NamedType),
     /// A value alone, which a prompt prints.
     Value(Value),
 }
@@ -246,14 +265,10 @@ impl Parameter {
     }
 
     fn is_same(&self, other: &Parameter) -> bool {
-        let is_same_default = match (&self.default, &other.default) {
-            (Some(a), Some(b)) => a.is_same(b),
-            (a, b) => a.is_none() && b.is_none(),
-        };
         self.name.name == other.name.name
             && is_same_type(&self.ty, &other.ty)
             && are_same(&self.tables, &other.tables, Columns::is_same)
-            && is_same_default
+            && is_same_value(self.default(), other.default())
     }
 }
 
@@ -408,6 +423,9 @@ impl Value {
                 is_same_name(a.name(), b.name()) && a.value.is_same(&b.value)
             }),
             (K::Nothing, K::Nothing) => true,
+            (K::Variant { of: a, name: n }, K::Variant { of: b, name: m }) => {
+                n.name == m.name && a.is_same(b)
+            }
             (
                 K::Pipeline {
                     input: a, calls: f, ..
@@ -422,6 +440,7 @@ impl Value {
                 | K::List(_)
                 | K::Record(_)
                 | K::Nothing
+                | K::Variant { .. }
                 | K::Pipeline { .. },
                 _,
             ) => false,
@@ -447,6 +466,15 @@ pub enum ValueKind {
     Record(Box<[Entry]>),
     /// `nothing`, the value of an argument or a field left out.
     Nothing,
+    /// `Kernel::Linear`, a variant of an enum without values of its own. A variant with values
+    /// has the form of a call, `Kernel::Polynomial(degree = 3)`. The name of the enum begins
+    /// with a capital.
+    Variant {
+        /// The enum.
+        of: TypeName,
+        /// The name of the variant.
+        name: Identifier,
+    },
     /// `value |> call |> call`: each call takes the value before it as its
     /// first argument.
     Pipeline {

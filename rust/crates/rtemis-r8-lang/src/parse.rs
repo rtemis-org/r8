@@ -15,7 +15,7 @@ use crate::error::{ExpectedPart, RationalePlace, SyntaxError, SyntaxErrorKind as
 use crate::metadata::check_metadata;
 use crate::tree::{
     Argument, Call, Entry, Identifier, Parameter, Rationale, Script, ScriptArgument, Statement,
-    StatementKind, Value, ValueKind, Workflow,
+    StatementKind, TypeName, Value, ValueKind, Workflow,
 };
 
 mod declare;
@@ -207,6 +207,8 @@ impl Parser {
                 | StatementKind::Workflow(_)
                 | StatementKind::Struct(_)
                 | StatementKind::Table(_)
+                | StatementKind::Enum(_)
+                | StatementKind::Type(_)
         );
         match rationale {
             Some(rationale) if !is_named => {
@@ -298,23 +300,13 @@ impl Parser {
             let (workflow, brace) = self.workflow()?;
             end = brace;
             StatementKind::Workflow(workflow)
-        } else if first.is("struct") && (named || second.is("{")) {
+        } else if let Some(word) = self.declares_type() {
             if self.in_workflow {
-                let word = "struct";
                 return Err(refuse(K::DeclarationInWorkflow { word }, start));
             }
-            self.tokens.next();
-            let of = self.structure(attributes)?;
-            end = of.members.braces;
-            StatementKind::Struct(of)
-        } else if self.begins_table() {
-            if self.in_workflow {
-                let word = "table";
-                return Err(refuse(K::DeclarationInWorkflow { word }, start));
-            }
-            let of = self.table(attributes)?;
-            end = of.columns.members.braces;
-            StatementKind::Table(of)
+            let declared;
+            (declared, end) = self.declaration(word, attributes)?;
+            declared
         } else if second.is("=") || is_constant && named {
             if is_constant {
                 if self.in_workflow {
@@ -341,6 +333,8 @@ impl Parser {
             StatementKind::Workflow(w) => self.define(w.name(), false)?,
             StatementKind::Struct(s) => self.define(s.name(), false)?,
             StatementKind::Table(t) => self.define(t.name(), false)?,
+            StatementKind::Enum(e) => self.define(e.name(), false)?,
+            StatementKind::Type(t) => self.define(t.name(), false)?,
             StatementKind::Arguments(arguments) => {
                 for a in arguments {
                     self.define(a.parameter.name(), true)?;
@@ -356,6 +350,8 @@ impl Parser {
             StatementKind::Workflow(_)
             | StatementKind::Struct(_)
             | StatementKind::Table(_)
+            | StatementKind::Enum(_)
+            | StatementKind::Type(_)
             | StatementKind::Arguments(_) => end,
         };
         let span = join(start, last);
@@ -425,12 +421,7 @@ impl Parser {
             let end = self.expect("}", ExpectedPart::CommaOrClosingBrace)?;
             Ok((arguments.into(), end))
         });
-        read.map_err(|e| match e.found() {
-            Some(TokenFound::Rationale) => {
-                refuse(K::RationaleMisplaced(RationalePlace::InMember), e.span())
-            }
-            _ => e,
-        })
+        read.map_err(declare::misplaced_in_member)
     }
 
     /// `{ "///" text } { attribute } name ":" type ["=" value]`, added to the `arguments`
@@ -646,6 +637,9 @@ impl Parser {
             let kind = ValueKind::Nothing;
             return Ok(Value { kind, span: at });
         }
+        if qualified && let Some(variant) = self.variant_value()? {
+            return Ok(variant);
+        }
         if qualified {
             // A typed function's call is an operand of the dialect too:
             // `stats::scaled(x = crp) > 1.0`.
@@ -688,6 +682,37 @@ impl Parser {
         let e = self.tokens.expression()?;
         debug_assert!(at.start <= e.span().start);
         Ok(expression(e))
+    }
+
+    /// `[namespace ::] enum :: variant` at the position, which no parenthesis follows; `None`
+    /// where a call or a longer name stands there. The name of an enum begins with a capital:
+    /// `stats::scaled` is a function whose parentheses are missing.
+    fn variant_value(&mut self) -> Parse<Option<Value>> {
+        let is_name = |n| matches!(self.tokens.peek_nth(n).0, Token::Name(_));
+        let is_joined = |n| self.tokens.peek_nth(n).0.is("::") && is_name(n + 1);
+        let n_names = 1 + (0..2).take_while(|n| is_joined(2 * n + 1)).count();
+        let is_enum = |n: usize| matches!(self.tokens.peek_nth(n).0, Token::Name(n) if n.starts_with(char::is_uppercase));
+        if n_names == 1
+            || !is_enum(2 * (n_names - 2))
+            || self.tokens.peek_nth(2 * n_names - 1).0.is("(")
+        {
+            return Ok(None);
+        }
+        let mut names = Vec::new();
+        for i in 0..n_names {
+            if i > 0 {
+                self.tokens.next();
+            }
+            names.push(self.function_name()?);
+        }
+        let span = join(names[0].span, names[n_names - 1].span);
+        let name = names.pop().expect("two names at least");
+        let of = TypeName {
+            name: names.pop().expect("two names at least"),
+            namespace: names.pop(),
+        };
+        let kind = ValueKind::Variant { of, name };
+        Ok(Some(Value { kind, span }))
     }
 
     /// An expression that begins with a parenthesis, or a call or a pipeline of tables in

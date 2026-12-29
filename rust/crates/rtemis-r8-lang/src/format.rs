@@ -13,7 +13,7 @@ use crate::error::SyntaxError;
 use crate::parse::parse;
 use crate::tree::{
     Attribute, AttributeValue, Call, Columns, Members, Parameter, Statement, StatementKind, Value,
-    ValueKind,
+    ValueKind, VariantKind,
 };
 
 /// The characters of a line at most, without the comment at its end.
@@ -34,7 +34,7 @@ const STEP: usize = 2;
 /// - The braces of a `workflow` end its first line, or the last line of its parameters,
 ///   and each step begins a line of its own.
 /// - Each argument of the block `args`, each field of a `struct`, each column of a `table`,
-///   and each rule of its block `rules` begins a line, below a line for each of its
+///   each variant of an `enum`, and each rule of its block `rules` begins a line, below a line for each of its
 ///   attributes. An attribute stays on one line where it fits.
 /// - A long calculation goes on after its operators of the lowest precedence.
 /// - Numbers, strings, names, parentheses, comments, and passages of prose stay as written. A comment on a
@@ -121,6 +121,8 @@ fn parts(text: &str) -> Result<Vec<Part<'_>>, SyntaxError> {
     let script = parse(text)?;
     let mut places = Places::default();
     script.statements().iter().for_each(|s| places.add(s));
+    // The changes to fields of a parent are added after the fields.
+    places.attributes.sort_by_key(|a| a.start);
     let Places {
         takes_comma,
         firsts,
@@ -239,7 +241,7 @@ struct Places {
     workflows: Vec<SourceSpan>,
     /// The start of each rule of a block `rules`.
     rules: HashSet<u32>,
-    /// The start of each brace before the fields or the columns of a declaration, or before its
+    /// The start of each brace before the fields, columns, or variants of a declaration, or before its
     /// rules.
     members: HashSet<u32>,
     /// The attributes, in the text's order.
@@ -277,6 +279,18 @@ impl Places {
                 self.add_attributes(of.attributes());
                 self.add_members(&of.columns.members);
             }
+            StatementKind::Enum(of) => {
+                self.add_attributes(of.attributes());
+                self.members.insert(of.braces.start);
+                self.takes_comma.insert(of.braces.end);
+                for v in of.variants() {
+                    self.add_attributes(v.attributes());
+                    if let VariantKind::Fields(f) = v.kind() {
+                        self.add_members(&f.members);
+                    }
+                }
+            }
+            StatementKind::Type(of) => self.add_type(of.ty().span, of.tables()),
             StatementKind::Namespace(_) => {}
         }
     }
@@ -302,6 +316,12 @@ impl Places {
         for f in &of.fields {
             self.add_attributes(f.attributes());
             self.add_parameter(&f.parameter);
+        }
+        for o in &of.overrides {
+            self.add_attributes(o.attributes());
+            if let Some(value) = o.default() {
+                brackets_of(value, &mut self.takes_comma);
+            }
         }
         // The fields end in a comma, and the block `rules` in none.
         let Some(rules) = &of.rules else {
@@ -381,7 +401,7 @@ fn brackets_of(value: &Value, ends: &mut HashSet<u32>) {
             ends.insert(value.span().end);
             entries.iter().for_each(|e| brackets_of(e.value(), ends));
         }
-        ValueKind::Expression(_) | ValueKind::Nothing => {}
+        ValueKind::Expression(_) | ValueKind::Nothing | ValueKind::Variant { .. } => {}
     }
 }
 

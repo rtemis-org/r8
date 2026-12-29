@@ -289,6 +289,8 @@ impl Session {
             }
             StatementKind::Struct(of) => Err(refuse::type_without_values("struct", of.name())),
             StatementKind::Table(of) => Err(refuse::type_without_values("table", of.name())),
+            StatementKind::Enum(of) => Err(refuse::type_without_values("enum", of.name())),
+            StatementKind::Type(of) => Err(refuse::type_without_values("type", of.name())),
             _ => Err(refuse::declaration("namespace", s.span())),
         };
         reads.append(&mut run.reads);

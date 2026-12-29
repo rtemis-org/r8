@@ -253,7 +253,7 @@ fn a_refusal_states_what_to_write() {
         ),
         (
             "table A\n{\n  a: B,\n}",
-            "`{` must stand on the line of the name of the table, directly after the name. \
+            "`{` must stand on the line of the name of the table, after the name. \
              [token_unexpected]",
         ),
         (

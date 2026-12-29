@@ -506,6 +506,10 @@ fn code(kind: &K) -> &'static str {
         K::AttributeMisplaced => "attribute_misplaced",
         K::DeclarationInWorkflow { .. } => "declaration_in_workflow",
         K::MemberWithoutType { .. } => "token_unexpected",
+        K::OverrideWithoutParent => "override_without_parent",
+        K::OverrideWithType { .. } => "override_with_type",
+        K::OverrideWithoutChange { .. } => "override_without_change",
+        K::VariantForm { .. } => "variant_form",
         K::FieldUnique => "field_unique",
         K::OptionalAfterUnique => "optional_after_unique",
         K::ColumnDefault { .. } => "column_default",
@@ -572,8 +576,8 @@ fn fault(kind: &K) -> Fault {
             expected: ExpectedPart::TypeOfMember(of),
             ..
         } => without_type(Words(match of {
-            MemberOf::Struct => "each field",
             MemberOf::Table => "each column",
+            _ => "each field",
         })),
         K::Unexpected {
             expected: ExpectedPart::MembersOf(of),
@@ -582,8 +586,10 @@ fn fault(kind: &K) -> Fault {
             Token("{"),
             "must stand",
             match of {
-                MemberOf::Struct => "on the line of the name of the struct, directly after the name",
-                MemberOf::Table => "on the line of the name of the table, directly after the name",
+                MemberOf::Struct => "on the line of the name of the struct, after the name",
+                MemberOf::Table => "on the line of the name of the table, after the name",
+                MemberOf::Enum => "on the line of the name of the enum, after the name",
+                MemberOf::Variant => "on the line of the name of the variant, after the name",
             },
         )
         .hint(phrase([Words("write it as in "), example_of(*of)])),
@@ -592,7 +598,11 @@ fn fault(kind: &K) -> Fault {
             ..
         } => {
             let (place, hint) = match of {
-                MemberOf::Struct => (
+                MemberOf::Variant => (
+                    "below every field, without a comma after it",
+                    "move the block to the end of the variant",
+                ),
+                MemberOf::Struct | MemberOf::Enum => (
                     "below every field, without a comma after it",
                     "move the block to the end of the struct",
                 ),
@@ -769,9 +779,11 @@ fn fault(kind: &K) -> Fault {
             phrase([
                 Words("directly above a "),
                 Token("struct"),
-                Words(" or a "),
+                Words(", a "),
                 Token("table"),
-                Words(", above a field or a column, or above an argument of the block "),
+                Words(", or an "),
+                Token("enum"),
+                Words(", above a field, a column, or a variant, or above an argument of the block "),
                 Token("args"),
             ]),
         )
@@ -788,7 +800,7 @@ fn fault(kind: &K) -> Fault {
         .hint("move this declaration above the workflow"),
         K::FieldTypeOptional {
             name: n,
-            of: MemberOf::Struct,
+            of: MemberOf::Struct | MemberOf::Enum | MemberOf::Variant,
         } => must(
             phrase([Words("the field "), name(n)]),
             "must have",
@@ -824,11 +836,64 @@ fn fault(kind: &K) -> Fault {
         ])),
         K::MemberWithoutType { name: n, of } => {
             let member = match of {
-                MemberOf::Struct => "the field ",
                 MemberOf::Table => "the column ",
+                _ => "the field ",
             };
             without_type(phrase([Words(member), name(n)]))
         }
+        K::OverrideWithoutParent => must(
+            Token("override"),
+            "must stand",
+            phrase([
+                Words("in a "),
+                Token("struct"),
+                Words(" that extends another struct, as in "),
+                Token("struct Fitted extends Svm"),
+            ]),
+        )
+        .hint(phrase([
+            Words("write "),
+            Token("extends"),
+            Words(" and the other struct after the name, or a field with its type, such as "),
+            Token("cost: double = 10"),
+        ])),
+        K::OverrideWithType { name: n } => must(
+            phrase([Words("the field "), name(n)]),
+            "must keep",
+            phrase([
+                Words("the type that it has in the struct after "),
+                Token("extends"),
+            ]),
+        )
+        .hint(phrase([
+            Words("remove the colon and the type, and give a new default as in "),
+            Token("override cost = 10"),
+        ])),
+        K::OverrideWithoutChange { name: n } => must(
+            phrase([Token("override"), Words(" before "), name(n)]),
+            "must state",
+            "what changes in the field",
+        )
+        .hint(phrase([
+            Words("give a new default, as in "),
+            Token("override cost = 10"),
+            Words(", write "),
+            Token("#[sensitive]"),
+            Words(" or "),
+            Token("#[description(\"...\")]"),
+            Words(" above it, or remove the line"),
+        ])),
+        K::VariantForm { name: n } => must(
+            phrase([Words("the variant "), name(n)]),
+            "must have",
+            "the name of one struct in its parentheses",
+        )
+        .hint(phrase([
+            Words("write it as in "),
+            Token("Rbf(RbfKernel)"),
+            Words(", or write fields in braces, as in "),
+            Token("Rbf { gamma: double }"),
+        ])),
         K::FieldUnique => must(
             phrase([Words("the word "), Token("unique")]),
             "must stand",
@@ -986,6 +1051,7 @@ fn example_of(of: MemberOf) -> Part {
     Part::Token(match of {
         MemberOf::Struct => "struct Visit { day: integer }",
         MemberOf::Table => "table Visits { day: integer }",
+        MemberOf::Enum | MemberOf::Variant => "enum Kernel { Linear, Radial { gamma: double } }",
     })
 }
 
@@ -997,6 +1063,7 @@ fn attribute_place(word: &str) -> Option<Phrase> {
             Words("above a field, a column, or an argument of the block "),
             Token("args"),
         ]),
+        "tag" => phrase([Words("above an "), Token("enum")]),
         "sensitive" => phrase([
             Words("above a field of a "),
             Token("struct"),
@@ -1007,15 +1074,19 @@ fn attribute_place(word: &str) -> Option<Phrase> {
         "version" => phrase([
             Words("above a "),
             Token("struct"),
-            Words(" or a "),
+            Words(", a "),
             Token("table"),
+            Words(", or an "),
+            Token("enum"),
         ]),
         "extension" => phrase([
             Words("above a "),
             Token("struct"),
-            Words(" or a "),
+            Words(", a "),
             Token("table"),
-            Words(", or above a field or a column of one"),
+            Words(", or an "),
+            Token("enum"),
+            Words(", or above a field or a column"),
         ]),
         _ => return None,
     })
@@ -1052,6 +1123,10 @@ fn attribute_fault(word: &str) -> Fault {
         "unit" => (
             "one string of one line in parentheses after it",
             "#[unit(\"mg/L\")]",
+        ),
+        "tag" => (
+            "one string of one line in parentheses after it",
+            "#[tag(\"kind\")]",
         ),
         _ => (
             "one string of one line in parentheses after it",
@@ -1118,7 +1193,21 @@ fn expectation(e: ExpectedPart) -> Phrase {
         ExpectedPart::NameOf(MemberOf::Table) => {
             phrase([Words("the name of the table, such as "), Token("Visits")])
         }
-        ExpectedPart::MemberName(MemberOf::Struct) => phrase([
+        ExpectedPart::NameOf(MemberOf::Enum | MemberOf::Variant) => {
+            phrase([Words("the name of the enum, such as "), Token("Kernel")])
+        }
+        ExpectedPart::NameOfParent => {
+            phrase([Words("the name of a struct, such as "), Token("Svm")])
+        }
+        ExpectedPart::TypeAfterName => phrase([
+            Token("="),
+            Words(" and a type, as in "),
+            Token("type Dose = double(min = 0)"),
+        ]),
+        ExpectedPart::MemberName(MemberOf::Enum) => {
+            phrase([Words("the name of a variant, such as "), Token("Linear")])
+        }
+        ExpectedPart::MemberName(MemberOf::Struct | MemberOf::Variant) => phrase([
             Words("the name and the type of a field, such as "),
             Token("age: integer"),
         ]),

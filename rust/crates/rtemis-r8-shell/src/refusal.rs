@@ -10,7 +10,8 @@ use rtemis_r8::rules::text::text as rules_text;
 use rtemis_r8::rules::{Fault, ParseFault, Part, Phrase, Shape, Ty, Undefined};
 use rtemis_r8::table::owned::OwnedColumn;
 use rtemis_r8_lang::{
-    Correction, Identifier, SourceSpan, Statement, StatementKind, corrected, marked, refusal, shown,
+    Correction, Identifier, SourceSpan, Statement, StatementKind, TypeName, corrected, marked,
+    refusal, shown,
 };
 
 use crate::call::CALCS;
@@ -1478,13 +1479,37 @@ pub(crate) fn value_of_argument(word: &str, example: Option<&str>) -> Refusal {
     }
 }
 
-/// The type that `name` declares by `word`, `struct` or `table`, which the shell reads and
+/// `Kernel::Linear` at `at`, a variant `name` of the enum `of`, or a function without its
+/// parentheses.
+pub(crate) fn variant_alone(of: &TypeName, name: &Identifier, at: SourceSpan) -> Refusal {
+    let refusal = must(
+        UNSUPPORTED,
+        at,
+        code(&format!("{of}::{}", name.name())),
+        "must be",
+        "left out, since r8 cannot make a value of an enum yet",
+    );
+    hinted(
+        refusal,
+        "delete it, or write parentheses after the name of a function",
+    )
+}
+
+/// The type that `name` declares by `word`, such as `struct`, which the shell reads and
 /// has no values of.
 pub(crate) fn type_without_values(word: &'static str, name: &Identifier) -> Refusal {
     let (subject, since) = match word {
         "struct" => (
             "the struct ",
             "left out, since r8 cannot make a value of a struct yet",
+        ),
+        "enum" => (
+            "the enum ",
+            "left out, since r8 cannot make a value of an enum yet",
+        ),
+        "type" => (
+            "the type ",
+            "left out, since r8 cannot use a declared type yet",
         ),
         _ => (
             "the table ",
