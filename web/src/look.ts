@@ -74,6 +74,9 @@ export const look = EditorView.theme({
   },
   ".cm-content": { caretColor: "currentColor" },
   ".cm-cursor": { borderLeftColor: "currentColor" },
+  // The selection lies behind the text. The first selector is as specific as CodeMirror's own.
+  "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground":
+    { background: "var(--r8-selection, light-dark(#CCF2EE, #0A3531))" },
   ".cm-gutters": {
     background: "transparent",
     border: "none",
@@ -174,6 +177,8 @@ export const look = EditorView.theme({
   },
   ".r8-type": { marginLeft: "1.5em", ...color("muted", "#8a8a8a", "#7a7a7a") },
   ".r8-code-comment": color("muted", "#767676", "#8f8f8f"),
+  // The gray of a comment has a contrast below 4.5 to 1 with the selection.
+  ".r8-code-comment::selection": { color: "light-dark(#000, #FFF)" },
   ".r8-code-function": color("function", "#006BB9", "#69AAEA"),
   ".r8-code-keyword": color("keyword", "#7550D1", "#A696EB"),
   ".r8-code-number": color("number", "#00757A", "#00BDC5"),

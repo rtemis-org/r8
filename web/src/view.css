@@ -1,7 +1,8 @@
 /* The style of the elements of view.ts, whose text has the colors of `styleRoles()`. A page
    states the color of the line under a table's head by `--r8-line`, that behind the head by
    `--r8-background`, and its font by `--r8-font`, whose characters have one width,
-   `--r8-font-size`, and `--r8-font-features`, such as the one that joins `|>`. */
+   `--r8-font-size`, and `--r8-font-features`, such as the one that joins `|>`. The color behind
+   selected text is `--r8-selection`. */
 .r8-lines,
 .r8-header,
 .r8-table {
@@ -85,4 +86,20 @@
 }
 .r8-table .r8-number {
   text-align: right;
+}
+/* A browser mixes an opaque color of a selection with white, and keeps one with an alpha. */
+.r8-document ::selection {
+  background: var(--r8-selection, light-dark(rgb(204 242 238 / 0.99), rgb(10 53 49 / 0.99)));
+}
+/* The roles whose contrast with the selection is below 4.5 to 1, on a light or a dark page. */
+:is(
+    .r8-role-summary,
+    .r8-role-muted,
+    .r8-role-type_string,
+    .r8-role-suggestion,
+    .r8-role-error_code,
+    .r8-role-warning_code,
+    .r8-role-info_code
+  )::selection {
+  color: light-dark(#000, #fff);
 }
