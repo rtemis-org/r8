@@ -280,7 +280,9 @@ def test_a_document_keeps_the_zone_of_a_date_time_whose_type_states_none() -> No
     }
     back = r8.from_json(Stamps, json.dumps(document))
     assert back.one.isoformat() == "2026-10-25T03:30:00+03:00"
-    assert back.each[1].isoformat() == "2026-10-25T03:30:00+02:00"
+    second = back.each[1]
+    assert isinstance(second, dt.datetime)
+    assert second.isoformat() == "2026-10-25T03:30:00+02:00"
     assert back.each[2] is r8.missing
     document["one"] = document["one"]["instant"]
     with pytest.raises(r8.ValidationError) as e:
