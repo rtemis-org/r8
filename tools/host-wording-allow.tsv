@@ -27,7 +27,7 @@
 18	host:r/src:wording
 25	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-28: the options and the command that run a step of a workflow again
 1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
-1417	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-28: program(), output_file(), and output_directory(), functions of the shell's workflows alone; the viewer of a table in a notebook, its installation, and a table that is gone; the help of the two arguments of round(); the second example of write_table(), a file of a workflow's step; the help of a workflow, and the steps to write in place of a step of several calls; the help of with_time_zone(), date(), and hour(); the help of the functions of the parts and the names of a date, and of the time between two dates
+1438	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-28: program(), output_file(), and output_directory(), functions of the shell's workflows alone; the viewer of a table in a notebook, its installation, and a table that is gone; the help of the two arguments of round(); the second example of write_table(), a file of a workflow's step; the help of a workflow, and the steps to write in place of a step of several calls; the help of with_time_zone(), date(), and hour(); the help of the functions of the parts and the names of a date, and of the time between two dates; the three headings over the arguments in the help; the two rows of an argument in the help, and what happens without it
 1	host:rust/crates/rtemis-r8-web/src:codes  # raised 2026-12-28: the directories that a web page has not
 0	host:rust/crates/rtemis-r8-web/src:descriptions
 0	host:rust/crates/rtemis-r8-web/src:raises
@@ -141,7 +141,7 @@
 8	rust/crates/rtemis-r8-shell/src/files.rs  # raised 2026-12-25: the columns of files
 1	rust/crates/rtemis-r8-shell/src/follow.rs  # raised 2026-12-26: the rows of a table of unknown columns
 17	rust/crates/rtemis-r8-shell/src/habits.rs  # raised 2026-12-28: the answer to `system()` outside a workflow
-250	rust/crates/rtemis-r8-shell/src/help.rs  # raised 2026-12-28: the help of a workflow states that a step is one call
+264	rust/crates/rtemis-r8-shell/src/help.rs  # raised 2026-12-28: the help of a workflow states that a step is one call; the three headings over the arguments; the help says what happens without each optional argument
 17	rust/crates/rtemis-r8-shell/src/hidden.rs  # raised 2026-12-28: the marks of a script whose values are hidden
 1	rust/crates/rtemis-r8-shell/src/interrupt.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 1	rust/crates/rtemis-r8-shell/src/kernel/cells.rs  # raised 2026-12-26: the kernel for Jupyter that `r8 kernel` starts
@@ -168,7 +168,7 @@
 14	rust/crates/rtemis-r8-shell/src/scripts.rs  # raised 2026-12-25: the command r8 lint and its warnings
 2	rust/crates/rtemis-r8-shell/src/select.rs  # raised 2026-12-25: each() in select() and drop(), its help and its completion
 2	rust/crates/rtemis-r8-shell/src/server/fixes.rs  # raised 2026-12-27: the line of the script to run, and a fix titled by its name
-44	rust/crates/rtemis-r8-shell/src/server/help.rs  # raised 2026-12-27: the heading of the rules for users of dplyr and polars, and the section "A script"
+50	rust/crates/rtemis-r8-shell/src/server/help.rs  # raised 2026-12-28: the headings and the bold names of the page; the page of the help gives each argument two rows
 3	rust/crates/rtemis-r8-shell/src/server/hints.rs  # raised 2026-12-25: the types beside the lines
 8	rust/crates/rtemis-r8-shell/src/server/mod.rs  # raised 2026-12-25: the language server
 2	rust/crates/rtemis-r8-shell/src/server/outline.rs  # raised 2026-12-25: the language server
@@ -179,7 +179,7 @@
 2	rust/crates/rtemis-r8-shell/src/table_server.rs  # raised 2026-12-26: the table of a file in a tab
 18	rust/crates/rtemis-r8-shell/src/value.rs  # raised 2026-12-28: File() and Directory(), and a workflow as a value of the session
 30	rust/crates/rtemis-r8-shell/src/view.rs  # raised 2026-12-26: the table of a file in a tab
-203	rust/crates/rtemis-r8-shell/src/words.rs  # raised 2026-12-28: the help of the two arguments of round(); the help of with_time_zone(), date(), and hour(); the help of the functions of the parts and the names of a date, and of the time between two dates
+204	rust/crates/rtemis-r8-shell/src/words.rs  # raised 2026-12-28: the help of the two arguments of round(); the help of with_time_zone(), date(), and hour(); the help of the functions of the parts and the names of a date, and of the time between two dates; how a call gives the names of each()
 1	rust/crates/rtemis-r8-shell/src/workflow.rs  # raised 2026-12-28: the call of a workflow: its arguments, its defaults, and its help
 3	rust/crates/rtemis-r8-shell/src/workflow/call.rs  # raised 2026-12-28: the call of a workflow: its arguments, its defaults, and its help
 8	rust/crates/rtemis-r8-shell/src/workflow/line.rs  # raised 2026-12-28: a call of program() as one line for a terminal

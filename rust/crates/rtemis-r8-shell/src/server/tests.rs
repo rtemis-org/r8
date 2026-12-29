@@ -529,8 +529,8 @@ fn the_help_stands_beside_a_function_and_in_its_call() {
     for part in [
         "**filter** keeps the rows where a condition is true\n\n**Usage**\n\n```r8\nfilter(x, rule, ",
         "\n**Examples**\n\n```r8\nfilter(labs, crp > 10)\n",
-        "\n- `x`, required: the table to work on: a table, which `|>` can give\n",
-        "\nOnly by name:\n\n- `n_threads`: ",
+        "\n**Required arguments**: by position or by name\n\n- **x** table or array, required  \n  The table or the array to work on. `|>` can give it.\n",
+        "\n**Keyword arguments**\n\n- **n\\_threads** `integer(min = 1)`, optional  \n  The most",
     ] {
         assert!(help.contains(part), "{help}");
     }
@@ -538,8 +538,8 @@ fn the_help_stands_beside_a_function_and_in_its_call() {
     let (help, start, end) = hover("labs |> sort(crp, descen‸ding = \"crp\")").expect("a help");
     assert_eq!(
         help,
-        "- `descending`: the columns of `by` to order from high to low: \
-         a name of a column or a list of names\n"
+        "- **descending** column or list of columns, optional  \n  The columns of `by` to order \
+         from high to low. Without it, every column is ordered from low to high.\n"
     );
     assert_eq!((start, end), (18, 28));
     let (help, ..) = shown("read_‸table(\"labs.csv\")", true).expect("a help");
@@ -550,7 +550,7 @@ fn the_help_stands_beside_a_function_and_in_its_call() {
     assert!(help.contains("<td align=\"right\">"), "{help}");
     // The usage at the pointer states the arguments that the list under it shows.
     let usage = help.lines().find(|l| l.contains("Usage")).expect("a usage");
-    assert!(usage.contains("delimiter") && usage.ends_with("...)</code></p>"));
+    assert!(usage.contains("delimiter") && usage.ends_with("table</span></code></p>"));
     assert!(!usage.contains("time_zone"), "{usage}");
     for (text, function) in [
         ("labs |> fil‸ter(crp > 1)", Some("filter")),
@@ -574,8 +574,7 @@ fn the_help_stands_beside_a_function_and_in_its_call() {
         assert_eq!(hover(text), None, "{text}");
     }
     let (help, start, end) = hover("labs |> filter(me‸an(a) > 1)").expect("a help");
-    let usage =
-        "**mean** gives the mean of the numbers\n\n**Usage**\n\n```r8\nmean(x, skip_missing = ";
+    let usage = "**mean** gives the mean of the numbers\n\n**Usage**\n\n```r8\nmean(x, skip_missing = false)";
     assert!(help.starts_with(usage), "{help}");
     assert_eq!((start, end), (15, 19));
     // The block `metadata` and its fields, also in one that r8 refuses.

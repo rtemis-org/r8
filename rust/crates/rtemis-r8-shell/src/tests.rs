@@ -12,14 +12,15 @@ use std::sync::Arc;
 use rtemis_r8::ir::ParamDef;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8_lang::{SourceSpan, format};
+use rtemis_r8_parser::{Mode, Token, Tokens};
 
 use crate::call::Takes;
 use crate::files::is_carried;
 use crate::help::examples;
 use crate::session::SYNTAX;
 use crate::{
-    FileColumns, FileRead, KnownFiles, Output, Session, Transcript, Value, editing, files_beside,
-    message_text,
+    FileColumns, FileRead, FunctionHelp, KnownFiles, Output, Session, Transcript, Value, editing,
+    files_beside, message_text,
 };
 
 /// The path `path` as a statement takes it on every system: a string of r8 reads a `\`,
@@ -394,12 +395,122 @@ fn each_session_prints_what_its_file_holds() {
         let ran = session.run(line, &mut Transcript::default());
         ran.unwrap_or_else(|e| panic!("{line}: {}", message_text(&e.error)));
     }
+    no_optional_argument_is_refused_when_it_is_left_out();
     std::env::set_current_dir(env!("CARGO_MANIFEST_DIR")).expect("the directory");
     std::fs::remove_dir_all(&place).expect("the copies");
     assert!(
         files > 0 && followed.0 > 60 && followed.1 > 200,
         "{followed:?} errors and tables without a run"
     );
+}
+
+/// Each example of the help runs without the arguments that the help calls optional, over the
+/// tables of the current directory.
+fn no_optional_argument_is_refused_when_it_is_left_out() {
+    let mut functions = 0;
+    let helps: Vec<_> = Session::new().function_helps().collect();
+    for help in &helps {
+        functions += 1;
+        let mut session = Session::new();
+        for line in [
+            "labs = read_table(\"labs.csv\")",
+            "sites = read_table(\"sites.csv\")",
+            "trial = read_table(\"trial.csv\")",
+            "high = 10",
+            "of_visits = labs |> deduplicate(by = visit)",
+            "of_sites = labs |> set_levels(site, [\"south\", \"north\", \"east\"])",
+        ] {
+            let ran = session.run(line, &mut Transcript::default());
+            ran.unwrap_or_else(|e| panic!("{line}: {}", message_text(&e.error)));
+        }
+        for example in help.examples {
+            let example = match help.function {
+                "rename_levels" => example.replace("labs", "of_sites"),
+                // Several rows of one visit are the points of several lines, which `group` tells
+                // apart.
+                "draw_line" => example.replace("labs", "of_visits"),
+                // A pattern with a group in parentheses needs `group`, as the help says.
+                "extract_match" => example.replace(['(', ')'], "").replace(
+                    "labs |> set{number: extract_matchid, \"p[0-9]+\", group = 1}",
+                    "labs |> set({number: extract_match(id, \"p[0-9]+\", group = 0)})",
+                ),
+                // Every column, which `each()` selects, has no mean where it holds strings.
+                "each" => "labs |> select(each(crp, age))".to_string(),
+                _ => example.to_string(),
+            };
+            let line = without_optional(&example, help);
+            // `overwrite` has a default, by which a call that finds its file is refused.
+            let is_writer = help.function.starts_with("write");
+            for file in ["labs.r8d", "copy.csv"].iter().filter(|_| is_writer) {
+                let _ = std::fs::remove_file(file);
+            }
+            let ran = session.run(&line, &mut Transcript::default());
+            ran.unwrap_or_else(|e| panic!("{line}: {}", message_text(&e.error)));
+        }
+    }
+    assert_eq!(functions, 93);
+}
+
+/// `example`, a statement with a call of the function of `help`, without the arguments of that
+/// call that the help calls optional.
+fn without_optional(example: &str, help: &FunctionHelp) -> String {
+    let call = format!("{}(", help.function);
+    let is_name = |c: char| c.is_alphanumeric() || c == '_';
+    let mut places = example.match_indices(&call);
+    let (at, _) = places
+        .find(|(at, _)| !example[..*at].ends_with(is_name))
+        .unwrap_or_else(|| panic!("{example}: no call of {}", help.function));
+    let from = at + call.len();
+    let mut tokens = Tokens::new(&example[from..], Mode::Statements).expect("the tokens");
+    // The arguments, each with its name where the call gives one.
+    let mut given: Vec<(Option<String>, &str)> = Vec::new();
+    let (mut start, mut open, mut name, mut last) = (from, 0, None, None);
+    let end = loop {
+        let (token, span) = tokens.next();
+        let span = from + span.start as usize..from + span.end as usize;
+        if open == 0 && (token.is(",") || token.is(")")) {
+            let text = example[start..span.start].trim();
+            if !text.is_empty() {
+                given.push((name.take(), text));
+            }
+            start = span.end;
+        }
+        match &token {
+            Token::End => panic!("{example}: a call without its end"),
+            t if t.is(")") && open == 0 => break span.start,
+            t if ["(", "[", "{"].iter().any(|p| t.is(p)) => open += 1,
+            t if [")", "]", "}"].iter().any(|p| t.is(p)) => open -= 1,
+            t if t.is("=") && open == 0 => name = last.take(),
+            _ => {}
+        }
+        last = match token {
+            Token::Name(n) => Some(n),
+            _ => None,
+        };
+    };
+    // A table before `|>` is the first argument, or `data` of a chart.
+    let is_piped = example[..at].trim_end().ends_with("|>");
+    let has_table = help.arguments.iter().all(|a| a.name != "data");
+    let mut position = usize::from(is_piped && has_table);
+    let mut kept = Vec::new();
+    for (name, text) in given {
+        let argument = match &name {
+            Some(name) => help.arguments.iter().find(|a| a.name == *name),
+            None => {
+                let first = help.arguments.first().filter(|a| a.is_repeated);
+                let by_position = help.arguments.iter().filter(|a| !a.is_by_name_alone);
+                position += 1;
+                first.or_else(|| by_position.into_iter().nth(position - 1))
+            }
+        };
+        let a = argument.unwrap_or_else(|| panic!("{example}: no argument for {text}"));
+        // A program gives its result by `result` or by `stdout`, as the help says of both.
+        let is_result = help.function == "program" && matches!(&*a.name, "result" | "stdout");
+        if a.is_required || a.default.is_some() || is_result {
+            kept.push(text);
+        }
+    }
+    format!("{}{}{}", &example[..from], kept.join(", "), &example[end..])
 }
 
 /// No output of a session names an argument of `read_table()` or `set()` that the shell

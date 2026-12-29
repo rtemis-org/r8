@@ -8,7 +8,7 @@ use gen_lsp_types::{
 use super::document::Document;
 
 /// The kinds of the tokens, by their place in the legend, which the editor's theme colors.
-const KINDS: [SemanticTokenTypes; 7] = [
+const KINDS: [SemanticTokenTypes; 8] = [
     SemanticTokenTypes::Comment,
     SemanticTokenTypes::Function,
     SemanticTokenTypes::Keyword,
@@ -16,6 +16,7 @@ const KINDS: [SemanticTokenTypes; 7] = [
     SemanticTokenTypes::String,
     SemanticTokenTypes::Variable,
     SemanticTokenTypes::Parameter,
+    SemanticTokenTypes::Type,
 ];
 
 /// The kind of `part`, and whether it is read-only, the one modifier; `None` for a part
@@ -30,6 +31,7 @@ fn kind(part: Highlight) -> Option<(SemanticTokenTypes, bool)> {
         Highlight::String => Some((T::String, false)),
         Highlight::SessionValue => Some((T::Variable, false)),
         Highlight::Parameter => Some((T::Parameter, false)),
+        Highlight::Type => Some((T::Type, false)),
         Highlight::Constant => Some((T::Variable, true)),
         _ => None,
     }

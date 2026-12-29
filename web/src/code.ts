@@ -3,7 +3,7 @@
 import type { LspMessage, Session } from "./session.ts";
 
 /** What a part of a code is, by its place in the legend that the server states. */
-const KINDS = ["comment", "function", "keyword", "number", "string", "name", "parameter"] as const;
+const KINDS = ["comment", "function", "keyword", "number", "string", "name", "parameter", "type"] as const;
 export type CodeKind = (typeof KINDS)[number];
 
 /** A part of a code on one line, whose places count from 0. */

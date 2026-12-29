@@ -447,7 +447,7 @@ mod tests {
             (call.active, &*call.about),
             (Some(2), super::super::WORKFLOW)
         );
-        assert_eq!(call.arguments[2].1, "integer [1, Inf); default `4`");
+        assert_eq!(call.arguments[2].1, "`integer(min = 1)`, default `4`.");
         let help = session.help("align").expect("help").to_string();
         assert!(
             help.starts_with("align(reads, report = File(\"labs.csv\")"),

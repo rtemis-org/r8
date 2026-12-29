@@ -2,8 +2,10 @@
 //! editor's own colors where it takes HTML inside Markdown, and in Markdown alone
 //! elsewhere.
 
+use crate::help::ArgumentBlock;
+use crate::help::usage_of;
 use crate::syntax::{self, DIFFERENCES, FORMS, SCRIPT, SCRIPT_MEANS, Syntax};
-use crate::{ArgumentHelp, FunctionHelp, HelpPart, Highlight, code_parts, highlight_tokens};
+use crate::{ArgumentHelp, FunctionHelp, HelpPart, Highlight, code_parts, highlight_code};
 use rtemis_r8::ir::FieldDef;
 use rtemis_r8::script;
 
@@ -14,6 +16,7 @@ const FUNCTION: &str = "terminal-ansiBlue";
 const ARGUMENT: &str = "terminal-ansiYellow";
 const STRING: &str = "terminal-ansiGreen";
 const NUMBER: &str = "terminal-ansiCyan";
+const TYPE: &str = "terminal-ansiBrightMagenta";
 const MUTED: &str = "descriptionForeground";
 
 /// The arguments that the help at the pointer shows of a function with more than six
@@ -45,33 +48,40 @@ pub fn function_in_html(help: &FunctionHelp) -> String {
         Some(_) => format!("All {} arguments", help.arguments.len()),
         None => "Open the help".to_string(),
     };
-    let is_shown = |a: &&ArgumentHelp| shown.is_none_or(|s| s.contains(&&*a.name));
+    let mut blocks = help.blocks();
+    for b in &mut blocks {
+        let is_shown = |a: &&ArgumentHelp| shown.is_none_or(|s| s.contains(&&*a.name));
+        b.arguments.retain(is_shown);
+    }
+    blocks.retain(|b| !b.arguments.is_empty());
     // The argument of the command is the JSON list `["sort"]`, encoded for a link.
     let mut out = format!(
         "{}&nbsp;&nbsp; [{link}](command:r8.openHelp?%5B%22{name}%22%5D)\n\n",
         head(help)
     );
     out += &format!("{}\n\n{}", usage(help, shown), examples(help));
-    out + "\n\n" + &table(help.arguments.iter().filter(is_shown), "&nbsp;")
+    out + "\n\n" + &table(&blocks, "&nbsp;")
 }
 
 /// The whole `help` in HTML, for a page of its own.
 pub fn page(help: &FunctionHelp) -> String {
     let mut body = title(&head(help));
+    // The headings of the arguments stand in their table, whose columns they share.
     let arguments = match help.arguments.is_empty() {
         true => String::new(),
-        false => table(help.arguments.iter(), ""),
+        false => table(&help.blocks(), "") + "\n",
     };
     for (heading, html) in [
         ("Usage", laid_out_usage(help)),
         ("Examples", calls(help)),
         ("Returns", format!("<p>{}</p>", text(&help.returns))),
-        ("Arguments", arguments),
-        ("See also", listed(&help.see_also)),
     ] {
-        if !html.is_empty() {
-            body += &format!("<h2>{heading}</h2>\n{html}\n");
-        }
+        body += &format!("<h2>{heading}</h2>\n{html}\n");
+    }
+    body += &arguments;
+    let others = listed(&help.see_also);
+    if !others.is_empty() {
+        body += &format!("<h2>See also</h2>\n{others}\n");
     }
     framed(help.group, &body)
 }
@@ -197,34 +207,24 @@ const USAGE_WIDTH: usize = 40;
 /// The whole call as the formatter lays it out, in the width of the page: on one line, or with
 /// each argument on a line of its own.
 fn laid_out_usage(help: &FunctionHelp) -> String {
+    let shown = |parts: Vec<_>| -> String { parts.into_iter().map(usage_part).collect() };
     let parts = help.usage(None);
     let texts = parts.iter().flatten().map(|(_, text)| text.chars().count());
-    let is_wide = texts.sum::<usize>() > USAGE_WIDTH;
-    let count = parts.len();
-    let mut out = String::new();
-    for (i, mut argument) in parts.into_iter().enumerate() {
-        if is_wide && i > 0 {
-            out += "\n  ";
-            // The comma and its space, or the closing bracket.
-            argument.pop();
-        }
-        // The word `optional` has the color of the code, since the block is what a user reads
-        // first.
-        out.extend(argument.into_iter().map(|(part, text)| match part {
-            HelpPart::Muted => html(&text),
-            _ => usage_part((part, text)),
-        }));
-        if is_wide && i > 0 {
-            out += if i + 1 < count { "," } else { "\n)" };
-        }
+    if texts.sum::<usize>() <= USAGE_WIDTH {
+        return lines_of(std::iter::once(&*shown(parts.concat())));
     }
-    lines_of(out.split('\n'))
+    let mut lines = vec![shown(parts[0].clone())];
+    let arguments = help.arguments.iter().map(|a| shown(usage_of(a)));
+    let arguments = arguments.collect::<Vec<_>>().join(",\n");
+    lines.extend(arguments.split('\n').map(|a| format!("  {a}")));
+    lines.push(shown(help.usage_end()));
+    lines_of(lines.iter().map(String::as_str))
 }
 
 fn usage_part((part, text): (HelpPart, String)) -> String {
     match part {
         HelpPart::Function => colored(FUNCTION, &html(&text)),
-        HelpPart::Argument => colored(ARGUMENT, &html(&text)),
+        HelpPart::Argument => bold(&colored(ARGUMENT, &html(&text))),
         HelpPart::Muted => colored(MUTED, &html(&text)),
         HelpPart::Code(h) => highlighted(h, &text),
         _ => html(&text),
@@ -246,44 +246,57 @@ fn calls(help: &FunctionHelp) -> String {
 
 /// The help of one argument in HTML.
 pub fn argument_in_html(help: &ArgumentHelp) -> String {
-    table(std::iter::once(help), "")
+    format!("<table><tbody>{}</tbody></table>", rows(help))
 }
 
-/// `arguments` in three columns: the name; what it means and, under that, what it takes;
-/// and `required`, the default, or `optional`. Those by name alone follow a heading after `indent`,
-/// the space that the editor puts before a name in the font of code.
-fn table<'a>(arguments: impl Iterator<Item = &'a ArgumentHelp>, indent: &str) -> String {
-    let mut out = String::from("<table><tbody>");
-    let arguments: Vec<_> = arguments.collect();
-    let mut has_heading = arguments.len() == 1;
-    // A cell stands in the middle of its row, so a second line holds the name and the
-    // right column beside the first one.
-    for a in arguments {
-        if a.is_by_name_alone && !has_heading {
-            has_heading = true;
-            let heading = colored(MUTED, "Only by name");
-            out += &format!("<tr><td colspan=\"3\">{indent}{heading}</td></tr>");
-        }
-        let right = match &a.default {
-            Some(value) => format!("{} {}", colored(MUTED, "default"), code(&r8(value))),
-            None if a.is_required => colored(MUTED, "required"),
-            None => colored(MUTED, "optional"),
+/// The arguments of `blocks`, each block after its heading, which follows `indent`, the space that
+/// the editor puts before a name in the font of code.
+fn table(blocks: &[ArgumentBlock], indent: &str) -> String {
+    let block = |b: &ArgumentBlock| {
+        let rest = match &*b.rest() {
+            "" => String::new(),
+            rest => colored(MUTED, rest),
         };
-        out += &format!(
-            "<tr><td><strong>{}</strong>&nbsp;&nbsp;<br>&nbsp;</td><td>{}<br>{}</td><td align=\"right\">&nbsp;&nbsp;{right}<br>&nbsp;</td></tr>",
-            code(&colored(ARGUMENT, &a.name)),
-            text(&a.meaning),
-            match a.takes.is_empty() {
-                true => "&nbsp;".to_string(),
-                false => colored(MUTED, &text(&a.takes)),
-            },
-        );
-    }
-    out + "</tbody></table>"
+        let heading = format!("{indent}<strong>{}</strong>{rest}", b.heading);
+        let rows: String = b.arguments.iter().map(|a| rows(a)).collect();
+        format!("<tr><td colspan=\"3\">{heading}</td></tr>{rows}")
+    };
+    let blocks: String = blocks.iter().map(block).collect();
+    format!("<table><tbody>{blocks}</tbody></table>")
+}
+
+/// An argument in two rows: its name, what it takes, and `required`, the default, or `optional`;
+/// and what it means, under what it takes.
+fn rows(a: &ArgumentHelp) -> String {
+    let right = match &a.default {
+        Some(value) => format!("{} {}", colored(MUTED, "default"), code(&r8(value))),
+        None if a.is_required => colored(MUTED, "required"),
+        None => colored(MUTED, "optional"),
+    };
+    format!(
+        "<tr><td><strong>{}</strong>&nbsp;&nbsp;</td><td>{}</td><td align=\"right\">&nbsp;&nbsp;{right}</td></tr>\
+         <tr><td></td><td colspan=\"2\">{}</td></tr>",
+        code(&colored(ARGUMENT, &a.name)),
+        takes(&a.takes),
+        text(&a.meaning),
+    )
+}
+
+/// What an argument takes: a type in the colors of code, and the words of a phrase muted.
+fn takes(text: &str) -> String {
+    let parts = code_parts(text).map(|(is_code, part)| match is_code {
+        true => code(&r8(part)),
+        false => colored(MUTED, &html(part)),
+    });
+    parts.collect()
 }
 
 fn colored(variable: &str, html: &str) -> String {
     format!("<span style=\"color:var(--vscode-{variable});\">{html}</span>")
+}
+
+fn bold(html: &str) -> String {
+    format!("<strong>{html}</strong>")
 }
 
 fn code(html: &str) -> String {
@@ -305,7 +318,7 @@ fn lines_of<'a>(lines: impl Iterator<Item = &'a str>) -> String {
 
 /// `text`, a piece of r8, in its colors.
 fn r8(text: &str) -> String {
-    let parts = highlight_tokens(text).into_iter();
+    let parts = highlight_code(text).into_iter();
     parts.map(|(part, text)| highlighted(part, text)).collect()
 }
 
@@ -313,6 +326,7 @@ fn highlighted(part: Highlight, text: &str) -> String {
     let html = html(text);
     match part {
         Highlight::Function => colored(FUNCTION, &html),
+        Highlight::Type => colored(TYPE, &html),
         Highlight::String => colored(STRING, &html),
         Highlight::Number | Highlight::Constant => colored(NUMBER, &html),
         Highlight::SessionValue | Highlight::Parameter => colored(ARGUMENT, &html),
@@ -353,23 +367,27 @@ pub fn function_in_markdown(help: &FunctionHelp) -> String {
         out += &format!("\n{}\n\n{}", escaped(does), block(calls));
     }
     out += &format!("\n**Returns** {}\n\n", escaped(&help.returns));
-    let (by_name, first): (Vec<_>, Vec<_>) =
-        help.arguments.iter().partition(|a| a.is_by_name_alone);
-    for (heading, arguments) in [("", first), ("\nOnly by name:\n\n", by_name)] {
-        if !arguments.is_empty() {
-            out += heading;
-        }
-        for a in arguments {
-            out += &argument_in_markdown(a);
-        }
+    for b in help.blocks() {
+        let items: String = b
+            .arguments
+            .iter()
+            .map(|a| argument_in_markdown(a))
+            .collect();
+        out += &format!("**{}**{}\n\n{items}\n", b.heading, b.rest());
     }
-    out
+    out.truncate(out.trim_end().len());
+    out + "\n"
 }
 
 /// The help of one argument in Markdown, an item of a list.
 pub fn argument_in_markdown(a: &ArgumentHelp) -> String {
-    let required = if a.is_required { ", required" } else { "" };
-    format!("- `{}`{required}: {}\n", a.name, escaped(&a.line()))
+    let line = escaped(&a.line());
+    // The sentences stand on a line of their own, by the two spaces before it.
+    let line = match a.meaning.is_empty() {
+        true => line,
+        false => line.replacen(". ", "  \n  ", 1),
+    };
+    format!("- **{}** {line}\n", escaped(&a.name))
 }
 
 /// The help of the block `metadata` in Markdown: what it holds, and each of its fields.
@@ -494,6 +512,7 @@ mod tests {
             let usage = plain(&laid_out_usage(&help));
             // `optional` and `...` stand for what a call gives.
             let call = usage.replace("...", "rest");
+            let call = call.split(" -> ").next().unwrap_or_default();
             // An argument after one by its name takes its own.
             let mut is_named = false;
             let arguments = call.split(',').map(|a| {
@@ -507,7 +526,7 @@ mod tests {
                 }
             });
             let call = arguments.collect::<Vec<_>>().join(",");
-            let call = call.replace("skip_missing = optional", "skip_missing = true");
+            let call = call.replace("skip_missing = false", "skip_missing = true");
             let formatted =
                 rtemis_r8_lang::format(&call).unwrap_or_else(|e| panic!("{call}: {e:?}"));
             // The formatter's lines are longer than those of the page, and a call of the shell

@@ -4,7 +4,7 @@
 use rtemis_r8::rules::operand_counts;
 use rtemis_r8_parser::{Form, Operator, is_na_rm_allowed, named_arguments, r8_spelling};
 
-use crate::help::{ArgumentHelp, FunctionHelp};
+use crate::help::{ArgumentHelp, FunctionHelp, sentence};
 
 /// What a word gives, and one statement over the table `labs` that uses it. A text holds
 /// code between backticks.
@@ -18,11 +18,17 @@ pub(crate) struct Word {
     pub note: Option<&'static str>,
     /// What it does with a missing value, where that is not what its group does.
     missing: Option<&'static str>,
-    /// What each argument means, for a word that takes more than one value. The arguments
-    /// of `each` have names, and so has `group` of `extract_match()`; the others are given
-    /// by position.
-    pub arguments: &'static [(&'static str, &'static str)],
+    /// Each argument, for a word that takes more than one value: its name, what it takes as
+    /// [`ArgumentHelp::takes`] states it, empty where the meaning says it, and what it means.
+    /// The arguments of `each` have names, and so has `group` of `extract_match()`; the others
+    /// are given by position.
+    pub arguments: &'static [Argument],
+    /// The type of what it gives, as [`FunctionHelp::result`] states it.
+    result: Option<&'static str>,
 }
+
+/// The name of an argument, what it takes, and what it means.
+type Argument = (&'static str, &'static str, &'static str);
 
 const fn word(name: &'static str, gives: &'static str, example: &'static str) -> Word {
     Word {
@@ -32,6 +38,7 @@ const fn word(name: &'static str, gives: &'static str, example: &'static str) ->
         note: None,
         missing: None,
         arguments: &[],
+        result: None,
     }
 }
 
@@ -50,8 +57,15 @@ impl Word {
         }
     }
 
-    const fn arguments(self, arguments: &'static [(&'static str, &'static str)]) -> Word {
+    const fn arguments(self, arguments: &'static [Argument]) -> Word {
         Word { arguments, ..self }
+    }
+
+    const fn result(self, result: &'static str) -> Word {
+        Word {
+            result: Some(result),
+            ..self
+        }
     }
 
     /// The operator that the word calls; `None` for `each`.
@@ -60,12 +74,11 @@ impl Word {
         Operator::ALL.iter().copied().find(is_named)
     }
 
-    /// The help of each argument, `skip_missing` last, which a call gives by its name alone
-    /// and with the value `true` alone.
+    /// The help of each argument, `skip_missing` last, which a call gives by its name alone.
     fn argument_helps(&self) -> Vec<ArgumentHelp> {
         let help = |name: &str, meaning: &str, takes: &str| ArgumentHelp {
             name: name.into(),
-            meaning: meaning.into(),
+            meaning: sentence(meaning),
             takes: takes.into(),
             default: None,
             is_required: true,
@@ -76,10 +89,10 @@ impl Word {
         let most = op.and_then(operand_counts).map_or(0, |c| *c.end());
         let mut out: Vec<_> = match self.arguments {
             [] if most == 0 => Vec::new(),
-            [] => vec![help("x", "the values", "a column or a calculation")],
+            [] => vec![help("x", "the values", "column or calculation")],
             of => of
                 .iter()
-                .map(|(name, means)| help(name, means, ""))
+                .map(|(name, takes, means)| help(name, means, takes))
                 .collect(),
         };
         if self.name == EACH.name {
@@ -106,10 +119,11 @@ impl Word {
             out.push(ArgumentHelp {
                 is_required: false,
                 is_by_name_alone: true,
+                default: Some("false".into()),
                 ..help(
                     SKIP_MISSING,
                     "whether to leave out the missing values",
-                    "`true`",
+                    "`logical`",
                 )
             });
         }
@@ -132,6 +146,12 @@ pub(crate) fn help_of(name: &str) -> Option<FunctionHelp> {
         examples: std::slice::from_ref(&word.example),
         more: None,
         returns: returns.join(" "),
+        result: word.result,
+        given: if word.name == EACH.name {
+            "by position"
+        } else {
+            ""
+        },
         arguments: word.argument_helps(),
         see_also: Vec::new(),
     })
@@ -224,7 +244,7 @@ const OF_MANY_ROWS: [Word; 17] = [
         "the number of rows where a condition is true",
         "labs |> summarize({high: count(crp > 10, skip_missing = true)})",
     )
-    .arguments(&[("x", "the condition, a calculation that is `true` or `false`")]),
+    .arguments(&[("x", "", "the condition, a calculation that is `true` or `false`")]),
     word(
         "n_missing",
         "the number of missing values",
@@ -259,11 +279,16 @@ const OF_MANY_ROWS: [Word; 17] = [
         "the number below which a given part of the numbers lies",
         "labs |> summarize({q90: quantile(crp, 0.9, skip_missing = true)})",
     )
-    .note("Where it falls between two numbers, it is computed from both, as R does by default.")
+    .note("Where the quantile falls between two numbers, it is computed from both, as R does by default.")
     .arguments(&[
-        ("x", "the numbers"),
-        ("p", "the part, one number from 0 to 1: 0.9 for 90%"),
-    ]),
+        ("x", "`Array<double>`", "the numbers"),
+        (
+            "p",
+            "`double(min = 0.0, max = 1.0)`",
+            "the part of the numbers that lies below: 0.9 for 90%",
+        ),
+    ])
+    .result("`double`"),
     word(
         "sd",
         "the standard deviation of the numbers",
@@ -283,9 +308,9 @@ const OF_MANY_ROWS: [Word; 17] = [
     )
     .note("If all numbers of a column are equal, it is `missing`. For a table of all pairs, `pairwise_cor()`.")
     .arguments(&[
-        ("x", "the numbers of one column"),
-        ("y", "the numbers of the other"),
-        ("coefficient", "`\"pearson\"`, the default, or `\"spearman\"`, which correlates the ranks"),
+        ("x", "", "the numbers of one column"),
+        ("y", "", "the numbers of the other"),
+        ("coefficient", "", "`\"pearson\"`, the default, or `\"spearman\"`, which correlates the ranks"),
     ]),
     word(
         "rank",
@@ -294,7 +319,7 @@ const OF_MANY_ROWS: [Word; 17] = [
     )
     .note("Equal values share the mean of their places. `rank(-x)` gives 1 to the largest number.")
     .missing("A missing value has no rank and is not counted. It takes no `skip_missing`.")
-    .arguments(&[("x", "numbers, dates, date-times, or an ordered factor")]),
+    .arguments(&[("x", "", "numbers, dates, date-times, or an ordered factor")]),
     word(
         "row_number",
         "the number of each row in the order of the table, from 1",
@@ -342,22 +367,19 @@ const OF_EACH_ROW: [Word; 52] = [
         "labs |> set({filled: coalesce(crp, mean(crp, skip_missing = true))})",
     )
     .missing("It gives `missing` only where all of them are missing.")
-    .arguments(&[(
-        "values",
-        "two or more columns or values of one type, in the order to try",
-    )]),
+    .arguments(&[("values", "", "two or more columns or values of one type, in the order to try")]),
     word(
         "pmin",
         "the smallest of the numbers in the row",
         "labs |> set({at_most_20: pmin(crp, 20.0)})",
     )
-    .arguments(&[("values", "two or more columns or numbers")]),
+    .arguments(&[("values", "", "two or more columns or numbers")]),
     word(
         "pmax",
         "the largest of the numbers in the row",
         "labs |> set({at_least_5: pmax(crp, 5.0)})",
     )
-    .arguments(&[("values", "two or more columns or numbers")]),
+    .arguments(&[("values", "", "two or more columns or numbers")]),
     word(
         "round",
         "the number rounded to a whole one, or to `digits` decimal places",
@@ -367,8 +389,8 @@ const OF_EACH_ROW: [Word; 52] = [
         "A half goes to the even digit: 2.5 to 2. The double held decides: `round(2.675, 2)` is 2.67.",
     )
     .arguments(&[
-        ("x", "the numbers to round"),
-        ("digits", "a whole number, 0 where it is left out; -2 rounds to hundreds"),
+        ("x", "", "the numbers to round"),
+        ("digits", "", "a whole number, 0 where it is left out; -2 rounds to hundreds"),
     ]),
     word(
         "floor",
@@ -393,8 +415,8 @@ const OF_EACH_ROW: [Word; 52] = [
     )
     .note("It rounds down, so -1 by 7 gives -1. Division by 0 is an error.")
     .arguments(&[
-        ("a", "the number to divide"),
-        ("b", "the number to divide by"),
+        ("a", "", "the number to divide"),
+        ("b", "", "the number to divide by"),
     ]),
     word(
         "abs",
@@ -443,33 +465,33 @@ const OF_EACH_ROW: [Word; 52] = [
     ),
     word(
         "contains",
-        "whether the string holds a text",
+        "whether the string contains a given string",
         "labs |> filter(contains(site, \"or\"))",
     )
     .note("Upper and lower case differ. An empty cell of `part` is in every string.")
     .arguments(&[
-        ("x", "the strings to search"),
-        ("part", "a string, a list of which one is enough, or a column"),
+        ("x", "", "the strings to search"),
+        ("part", "", "a string, a list of which one is enough, or a column"),
     ]),
     word(
         "starts_with",
-        "whether the string begins with a text",
+        "whether the string begins with a given string",
         "labs |> filter(starts_with(site, [\"n\", \"s\"]))",
     )
     .note("Upper and lower case differ. Every string begins with an empty cell of `prefix`.")
     .arguments(&[
-        ("x", "the strings to search"),
-        ("prefix", "a string, a list of which one is enough, or a column"),
+        ("x", "", "the strings to search"),
+        ("prefix", "", "a string, a list of which one is enough, or a column"),
     ]),
     word(
         "ends_with",
-        "whether the string ends with a text",
+        "whether the string ends with a given string",
         "labs |> filter(ends_with(site, \"th\"))",
     )
     .note("Upper and lower case differ. Every string ends with an empty cell of `suffix`.")
     .arguments(&[
-        ("x", "the strings to search"),
-        ("suffix", "a string, a list of which one is enough, or a column"),
+        ("x", "", "the strings to search"),
+        ("suffix", "", "a string, a list of which one is enough, or a column"),
     ]),
     word(
         "matches",
@@ -478,8 +500,8 @@ const OF_EACH_ROW: [Word; 52] = [
     )
     .note("`^` stands for the beginning of the string and `$` for its end.")
     .arguments(&[
-        ("x", "the strings to search"),
-        ("pattern", "a string, or a list of which one is enough"),
+        ("x", "", "the strings to search"),
+        ("pattern", "", "a string, or a list of which one is enough"),
     ]),
     word(
         "n_chars",
@@ -507,14 +529,14 @@ const OF_EACH_ROW: [Word; 52] = [
     .note("The mapping is Unicode's: `ß` becomes `SS`. A factor gives strings."),
     word(
         "replace",
-        "the string with every occurrence of a text replaced",
+        "the string with every occurrence of a given string replaced",
         "labs |> set({short: replace(site, \"th\", \"\")})",
     )
     .note("It reads `from` as it is written, and upper and lower case differ.")
     .arguments(&[
-        ("x", "the strings to change"),
-        ("from", "the text to replace, a string"),
-        ("to", "what takes its place, a string or a column"),
+        ("x", "", "the strings to change"),
+        ("from", "", "the string to replace"),
+        ("to", "", "what takes its place, a string or a column"),
     ]),
     word(
         "replace_matches",
@@ -523,9 +545,9 @@ const OF_EACH_ROW: [Word; 52] = [
     )
     .note("In `to`, `$1` is the first group of the match, `${name}` a named one, and `$$` a dollar sign.")
     .arguments(&[
-        ("x", "the strings to change"),
-        ("pattern", "a regular expression, a string"),
-        ("to", "what takes the place of a match, a string"),
+        ("x", "", "the strings to change"),
+        ("pattern", "", "a regular expression, a string"),
+        ("to", "", "what takes the place of a match, a string"),
     ]),
     word(
         "extract_match",
@@ -535,9 +557,9 @@ const OF_EACH_ROW: [Word; 52] = [
     .note("A pattern with parentheses needs `group`. The numbers it gives are strings.")
     .missing("A string without a match gives `missing`, and so does a missing one.")
     .arguments(&[
-        ("x", "the strings to search"),
-        ("pattern", "a regular expression, a string"),
-        ("group", "the group to take, by number or name; 0 is the whole match"),
+        ("x", "", "the strings to search"),
+        ("pattern", "", "a regular expression, a string"),
+        ("group", "", "the group to take, by number or name; 0 is the whole match"),
     ]),
     word(
         "extract_part",
@@ -547,9 +569,9 @@ const OF_EACH_ROW: [Word; 52] = [
     .note("It reads `separator` as it is written.")
     .missing("A string with fewer parts gives `missing`, and so does a missing one.")
     .arguments(&[
-        ("x", "the strings to divide"),
-        ("separator", "the text between two parts, a string"),
-        ("position", "a whole number, 1 for the first part"),
+        ("x", "", "the strings to divide"),
+        ("separator", "", "the string between two parts"),
+        ("position", "", "a whole number, 1 for the first part"),
     ]),
     word(
         "parse_double",
@@ -564,8 +586,8 @@ const OF_EACH_ROW: [Word; 52] = [
     )
     .note("`\"%d/%m/%Y\"` reads 31/1/2026, and no format 2026-01-31. Another string is an error of its row.")
     .arguments(&[
-        ("x", "the strings to read"),
-        ("date_format", "the form of a date; `%b` is `Jan`, and `%B` is `January`"),
+        ("x", "", "the strings to read"),
+        ("date_format", "", "the form of a date; `%b` is `Jan`, and `%B` is `January`"),
     ]),
     word(
         "parse_instant",
@@ -574,8 +596,8 @@ const OF_EACH_ROW: [Word; 52] = [
     )
     .note("It reads `2026-01-31 10:00Z` and `2026-01-31T10:00:00+02:00`. Another string is an error.")
     .arguments(&[
-        ("x", "the strings to read"),
-        ("time_zone", "the zone of the times without an offset, `\"Europe/Oslo\"`"),
+        ("x", "", "the strings to read"),
+        ("time_zone", "", "the zone of the times without an offset, `\"Europe/Oslo\"`"),
     ]),
     word(
         "parse_civil_datetime",
@@ -678,9 +700,9 @@ const OF_EACH_ROW: [Word; 52] = [
     )
     .note("It reads `true` and `false`, also as `TRUE`. Another string is an error of its row.")
     .arguments(&[
-        ("x", "the strings to read"),
-        ("true_strings", "the strings that mean true, such as `\"yes\"`"),
-        ("false_strings", "the strings that mean false; a call gives both of these or none"),
+        ("x", "", "the strings to read"),
+        ("true_strings", "", "the strings that mean true, such as `\"yes\"`"),
+        ("false_strings", "", "the strings that mean false; a call gives both of these or none"),
     ]),
     word(
         "concat",
@@ -688,7 +710,7 @@ const OF_EACH_ROW: [Word; 52] = [
         "labs |> set({key: concat(site, \"-\", id)})",
     )
     .note("It puts nothing between the parts. A date reads as 2026-01-15.")
-    .arguments(&[("parts", "columns, strings, numbers, or dates, in order")]),
+    .arguments(&[("parts", "", "columns, strings, numbers, or dates, in order")]),
     word(
         "as_integer",
         "the whole number as an integer",
@@ -726,16 +748,18 @@ const EACH: Word = word(
 .arguments(&[
     (
         "names",
+        "",
         "the names of columns, one after another, without `names =`",
     ),
     (
         "base_type",
+        "",
         "the types of the columns, such as `\"double\"`",
     ),
-    ("starts_with", "how their names begin"),
-    ("ends_with", "how their names end"),
-    ("matches", "regular expressions that their names match"),
-    ("exclude", "the names of columns to leave out"),
+    ("starts_with", "", "how their names begin"),
+    ("ends_with", "", "how their names end"),
+    ("matches", "", "regular expressions that their names match"),
+    ("exclude", "", "the names of columns to leave out"),
 ]);
 
 #[cfg(test)]
@@ -876,8 +900,8 @@ mod tests {
         };
         for (name, expected) in [
             ("n", "n()"),
-            ("mean", "mean(x, skip_missing = optional)"),
-            ("quantile", "quantile(x, p, skip_missing = optional)"),
+            ("mean", "mean(x, skip_missing = false)"),
+            ("quantile", "quantile(x, p, skip_missing = false) -> double"),
             ("round", "round(x, digits = optional)"),
             (
                 "extract_match",
@@ -1147,7 +1171,7 @@ each 1 age_mean double 55
     #[test]
     fn each_text_goes_on_after_the_name_and_holds_code_between_backticks() {
         for w in words() {
-            let texts = w.arguments.iter().map(|a| a.1).chain([w.gives]);
+            let texts = w.arguments.iter().map(|a| a.2).chain([w.gives]);
             for text in texts.clone() {
                 assert!(
                     text.len() <= 72 && !text.ends_with('.'),
